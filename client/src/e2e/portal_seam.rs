@@ -52,7 +52,7 @@ use shared::world::{
 use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
 
 use super::game::{enter_world_with, hold_click, slot};
-use super::harness::{Harness, Options, SERVER};
+use super::harness::{scaled, Harness, Options, SERVER};
 use super::locator::Locator as L;
 use super::portals::{local_player, own_portal, WALL};
 use super::seed::GameFolder;
@@ -1780,7 +1780,7 @@ fn fly_until(h: &mut Harness, key: KeyCode, what: &str, done: impl Fn(Vec3) -> b
         h.frames(1);
         frames += 1;
         assert!(
-            frames < 3000 || started.elapsed() < Duration::from_secs(120),
+            frames < 3000 || started.elapsed() < scaled(Duration::from_secs(120)),
             "never reached {what}: {:?}",
             local_player(h.world()).map(|p| p.position)
         );
@@ -2525,7 +2525,7 @@ fn own_view_with_a_portal_approached(quality: ShaderQuality, hour: Hour) {
         < held_around(h.world(), orange.chunk(), distance).1
     {
         assert!(
-            waited.elapsed() < AREA_WAIT,
+            waited.elapsed() < scaled(AREA_WAIT),
             "the area around the twin never came"
         );
         h.frames(1);

@@ -8,14 +8,14 @@
 //! noon and at midnight, in High, Ultra and without the shaders, a strike too far for its bolt,
 //! and a bolt over the wet terrace. Saved with `UI_SNAPSHOTS=1` as `weather_*`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use shared::world::{BlockId, WeatherKind};
 
 use super::game::enter_world_with;
-use super::harness::{Harness, Options};
+use super::harness::{scaled, Harness, Options};
 use super::seed::GameFolder;
 use super::shaders::{folder, hour, looking, surface, SITE};
 use crate::audio::sounds::Sound;
@@ -1045,7 +1045,10 @@ fn the_rain_is_heard_in_the_open_and_drums_on_a_roof_and_the_thunder_follows() {
         if let Some(&emitter) = emitters.first() {
             break (start.elapsed().as_secs_f32(), emitter);
         }
-        assert!(start.elapsed().as_secs() < 5, "no thunder");
+        assert!(
+            start.elapsed() < scaled(Duration::from_secs(5)),
+            "no thunder"
+        );
     };
     eprintln!("thunder after {:.2} s at {}", heard.0, heard.1 - v.eye);
     assert!(heard.0 > 0.2, "{heard:?}");

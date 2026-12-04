@@ -17,7 +17,7 @@ use bevy::{
 
 use super::connecting::spawn_test_server;
 use super::game::{enter_world, enter_world_with};
-use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
+use super::harness::{scaled, Harness, Options, SCREEN, SERVER, STARTUP};
 use super::helpers::{is_in, main_menu_with};
 use super::locator::{is_inside, is_shown, Locator as L};
 use super::multi::selected_server;
@@ -354,7 +354,7 @@ fn save_now_says_when_the_world_is_saved(
     h.press(KeyCode::Enter);
     let start = Instant::now();
     while h.find(&saved).iter().all(|&found| found == toast) {
-        assert!(start.elapsed() < SERVER, "no second toast");
+        assert!(start.elapsed() < scaled(SERVER), "no second toast");
         h.frames(1);
     }
 }
@@ -396,7 +396,7 @@ fn the_pause_menu_of_a_server_disconnects_back_to_its_card() {
     // our `Exit` stopped the server
     let start = Instant::now();
     while !server.is_finished() {
-        assert!(start.elapsed() < SERVER, "the server still runs");
+        assert!(start.elapsed() < scaled(SERVER), "the server still runs");
         h.frames(1);
     }
     assert_eq!(server.join().unwrap(), Ok(()));
@@ -407,7 +407,7 @@ fn the_pause_menu_of_a_server_disconnects_back_to_its_card() {
 fn wait_for_exit(h: &mut Harness) {
     let start = Instant::now();
     while !h.has_exited() {
-        assert!(start.elapsed() < SERVER, "the app never quit");
+        assert!(start.elapsed() < scaled(SERVER), "the app never quit");
         h.frames(1);
     }
 }

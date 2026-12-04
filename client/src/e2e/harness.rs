@@ -29,6 +29,7 @@ use crate::app::{add_client, ClientSettings};
 use crate::constants::TEXTURE_PATH_BASE;
 use crate::network::LocalServerHandle;
 use crate::state::GameState;
+pub use crate::ui::golden::scaled;
 use crate::ui::menus::MenuState;
 use crate::world::{GraphicsSettings, ShaderQuality};
 
@@ -421,7 +422,7 @@ impl Harness {
     }
 
     /// Runs frames until `condition` holds, and panics, saying what it waited for, if it takes
-    /// longer than `timeout`.
+    /// longer than `timeout`, scaled by `E2E_TIMEOUT_SCALE`.
     #[track_caller]
     pub fn wait_until(
         &mut self,
@@ -429,6 +430,7 @@ impl Harness {
         timeout: Duration,
         mut condition: impl FnMut(&World) -> bool,
     ) {
+        let timeout = scaled(timeout);
         let start = Instant::now();
         while !condition(self.world()) {
             assert!(
@@ -495,8 +497,9 @@ impl Drop for Harness {
         self.world_mut()
             .resource_mut::<NextState<GameState>>()
             .set(GameState::Menu);
+        let timeout = scaled(LEAVE_TIMEOUT);
         let start = Instant::now();
-        while start.elapsed() < LEAVE_TIMEOUT {
+        while start.elapsed() < timeout {
             let server_runs = self
                 .world()
                 .get_resource::<LocalServerHandle>()
@@ -506,7 +509,7 @@ impl Drop for Harness {
             }
             self.frames(1);
         }
-        eprintln!("the integrated server did not stop within {LEAVE_TIMEOUT:?}");
+        eprintln!("the integrated server did not stop within {timeout:?}");
     }
 }
 

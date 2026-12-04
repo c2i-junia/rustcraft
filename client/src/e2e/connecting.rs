@@ -18,7 +18,7 @@ use shared::players::Player;
 use shared::world::world_position_to_chunk_position;
 use shared::{GameFolderPaths, GameServerConfig};
 
-use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
+use super::harness::{scaled, Harness, Options, SCREEN, SERVER, STARTUP};
 use super::helpers::is_in;
 use super::locator::{is_inside, Locator as L};
 use super::multi::selected_server;
@@ -538,7 +538,7 @@ fn a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_car
     let start = Instant::now();
     while !matches!(query_status(&ip), ServerStatus::Online { players: 0, .. }) {
         assert!(
-            start.elapsed() < SERVER,
+            start.elapsed() < scaled(SERVER),
             "the server still counts the other player"
         );
     }

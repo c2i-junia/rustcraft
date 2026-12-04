@@ -3,7 +3,7 @@
 //! can be made out, as bright by night as by day (#195). Saved with `UI_SNAPSHOTS=1`, as
 //! `cave_*`.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -12,7 +12,7 @@ use shared::players::Player;
 use shared::world::{BlockData, BlockDirection, BlockId};
 
 use super::game::enter_world;
-use super::harness::Harness;
+use super::harness::{scaled, Harness};
 use super::seed::GameFolder;
 use super::shaders::{hour, looking, surface};
 use crate::camera::{underwater_fog_system, CameraController};
@@ -91,7 +91,10 @@ pub(super) fn settled_world() -> (Harness, Entity) {
     let grounded = |h: &Harness| surface(h.world().resource::<ClientWorldMap>(), 0, 0).is_some();
     let start = Instant::now();
     while last.1.elapsed().as_secs_f64() < 2. || !grounded(&h) {
-        assert!(start.elapsed().as_secs() < 120, "the ground never came in");
+        assert!(
+            start.elapsed() < scaled(Duration::from_secs(120)),
+            "the ground never came in"
+        );
         h.frames(1);
         let held = h
             .world()

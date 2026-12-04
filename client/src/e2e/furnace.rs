@@ -10,7 +10,7 @@ use shared::players::Inventory;
 use shared::world::{BlockId, Furnace, ItemId};
 
 use super::game::{enter_world, floating, hold_click, place_ahead, slot};
-use super::harness::{Harness, SCREEN, SERVER};
+use super::harness::{scaled, Harness, SCREEN, SERVER};
 use super::inventory::focused_cell;
 use super::locator::Locator as L;
 use super::seed::GameFolder;
@@ -125,7 +125,10 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
     let start = Instant::now();
     let mut widths = Vec::new();
     while widths.len() < 2 {
-        assert!(start.elapsed() < SERVER, "the arrow stopped at {widths:?}");
+        assert!(
+            start.elapsed() < scaled(SERVER),
+            "the arrow stopped at {widths:?}"
+        );
         let width = h.arrow_width();
         if width > 0.0 && widths.last() != Some(&width) {
             widths.push(width);

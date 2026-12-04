@@ -11,7 +11,7 @@
 //! `mesa-vulkan-drivers` on Debian and Ubuntu.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bevy::{
@@ -61,6 +61,37 @@ const MAX_FRAMES: usize = 500;
 /// under the load of the whole suite ("the textures did not load", CI run 47257416156): alone,
 /// the textures load in 4 frames and 0.1 s; with 24 goldens at once, in up to 5.3 s.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// What the waits of the tests are multiplied by: `E2E_TIMEOUT_SCALE`, read once, for a machine
+/// busier or slower than usual. 1 when unset, and when not a number above 0.
+static TIMEOUT_SCALE: LazyLock<f64> = LazyLock::new(|| {
+    let Ok(value) = std::env::var("E2E_TIMEOUT_SCALE") else {
+        return 1.0;
+    };
+    timeout_scale(&value).unwrap_or_else(|| {
+        eprintln!("E2E_TIMEOUT_SCALE={value:?} is not a number above 0: the waits are not scaled");
+        1.0
+    })
+});
+
+/// The scale `value` sets, if it is a number above 0.
+fn timeout_scale(value: &str) -> Option<f64> {
+    value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|scale| scale.is_finite() && *scale > 0.0)
+}
+
+/// `timeout` multiplied by `E2E_TIMEOUT_SCALE`: what every wait of the goldens and of the e2e
+/// tests gives up after. Never for the durations a test plays the game for.
+pub fn scaled(timeout: Duration) -> Duration {
+    let scale = *TIMEOUT_SCALE;
+    if scale == 1.0 {
+        return timeout;
+    }
+    Duration::try_from_secs_f64(timeout.as_secs_f64() * scale).unwrap_or(Duration::MAX)
+}
 
 /// A headless app holding the game's textures, which renders its UI to an image.
 pub struct UiGolden {
@@ -187,13 +218,14 @@ impl UiGolden {
     }
 
     /// Runs frames until `loaded`, and fails saying that `what` did not load if it takes longer
-    /// than `LOAD_TIMEOUT`.
+    /// than `LOAD_TIMEOUT`, scaled.
     fn update_until(&mut self, what: &str, mut loaded: impl FnMut(&mut World) -> bool) {
+        let timeout = scaled(LOAD_TIMEOUT);
         let start = Instant::now();
         while !loaded(self.world_mut()) {
             assert!(
-                start.elapsed() < LOAD_TIMEOUT,
-                "{what} did not load in {LOAD_TIMEOUT:?}"
+                start.elapsed() < timeout,
+                "{what} did not load in {timeout:?}"
             );
             self.update();
         }
@@ -411,6 +443,17 @@ mod tests {
         let mut single = DiffRect::default();
         single.add(7, 0);
         assert_eq!(single.to_string(), "x 7..8, y 0..1 (1×1)");
+    }
+
+    #[test]
+    fn the_timeout_scale_is_a_number_above_0() {
+        assert_eq!(timeout_scale("2"), Some(2.0));
+        assert_eq!(timeout_scale(" 1.5 "), Some(1.5));
+        assert_eq!(timeout_scale("0.5"), Some(0.5));
+        assert_eq!(timeout_scale("1"), Some(1.0));
+        for invalid in ["", "fast", "0", "-2", "NaN", "inf", "1,5"] {
+            assert_eq!(timeout_scale(invalid), None, "{invalid:?}");
+        }
     }
 
     #[test]

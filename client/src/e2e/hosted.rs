@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::account::{client, logged_in_folder, logged_out_folder};
-use super::harness::{Harness, SCREEN};
+use super::harness::{scaled, Harness, SCREEN};
 use super::locator::Locator as L;
 use crate::account::test_hub::{Canned, Recorded, Route, TestHub};
 use crate::account::Account;
@@ -669,7 +669,10 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_error_card_then_joins() {
     )));
     let start = std::time::Instant::now();
     while !step_marks(&mut h).contains(&(UpdateStep::Building, StepMark::Current)) {
-        assert!(start.elapsed() < update, "the build never showed under way");
+        assert!(
+            start.elapsed() < scaled(update),
+            "the build never showed under way"
+        );
         h.frames(1);
     }
     let marks = step_marks(&mut h);

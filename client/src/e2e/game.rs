@@ -15,7 +15,7 @@ use shared::players::inventory::CHEST_SLOT_START;
 use shared::players::{Inventory, ViewMode};
 use shared::world::{grid_slot, raycast, FaceDirectionExt, ItemId};
 
-use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
+use super::harness::{scaled, Harness, Options, SCREEN, SERVER, STARTUP};
 use super::locator::{is_shown, Locator as L};
 use super::seed::GameFolder;
 use crate::camera::CameraController;
@@ -550,7 +550,7 @@ fn a_broken_block_drops_an_item_that_the_player_picks_up() {
     let start = std::time::Instant::now();
     while slot(h.world(), 0) != Some((ItemId::Dirt, 1)) {
         assert!(
-            start.elapsed() < SERVER,
+            start.elapsed() < scaled(SERVER),
             "timed out waiting for the picked up item"
         );
         let world = h.world_mut();

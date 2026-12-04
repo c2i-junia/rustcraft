@@ -22,7 +22,7 @@ use bevy::{
 };
 use shared::{GameFolderPaths, GameServerConfig};
 
-use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
+use super::harness::{scaled, Harness, Options, SCREEN, SERVER, STARTUP};
 use super::helpers::{ctrl, is_in, main_menu_with};
 use super::locator::Locator as L;
 use super::seed::{fixed_status, slow_status, GameFolder};
@@ -84,7 +84,10 @@ fn open_server_list_with(folder: GameFolder, probe: StatusProbe) -> Harness {
 pub(super) fn wait_for_answers(h: &mut Harness) {
     let start = Instant::now();
     while h.is_visible(&L::text("Pinging...")) {
-        assert!(start.elapsed() < SCREEN, "the servers never answered");
+        assert!(
+            start.elapsed() < scaled(SCREEN),
+            "the servers never answered"
+        );
         h.frames(1);
     }
 }
@@ -393,7 +396,10 @@ fn the_keyboard_alone_adds_a_server_sees_it_online_and_joins() {
         query_status_at(status_addr, Duration::from_secs(1)),
         ServerStatus::Online { .. }
     ) {
-        assert!(start.elapsed() < SERVER, "the server never answered");
+        assert!(
+            start.elapsed() < scaled(SERVER),
+            "the server never answered"
+        );
     }
 
     let mut h = main_menu_with(GameFolder::new());
@@ -476,7 +482,7 @@ fn finish_the_lookup(h: &mut Harness, done: usize) {
     LOOKUP_OPEN.store(true, Ordering::SeqCst);
     let start = Instant::now();
     while LOOKUPS_DONE.load(Ordering::SeqCst) < done {
-        assert!(start.elapsed() < SCREEN, "the lookup never ended");
+        assert!(start.elapsed() < scaled(SCREEN), "the lookup never ended");
         thread::sleep(Duration::from_millis(1));
     }
     LOOKUP_OPEN.store(false, Ordering::SeqCst);

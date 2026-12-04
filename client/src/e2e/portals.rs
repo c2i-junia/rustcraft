@@ -15,7 +15,7 @@ use shared::world::{
 use shared::{CHUNK_SIZE, DAY_DURATION_IN_TICKS, NOON_IN_DAY};
 
 use super::game::{enter_world, enter_world_with, hold_click, slot};
-use super::harness::{Harness, Options, SERVER};
+use super::harness::{scaled, Harness, Options, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::camera::CameraController;
@@ -323,7 +323,7 @@ fn the_view_through_a_portal_looks_as_the_world_with(quality: ShaderQuality) {
         let sky = (mean_color(&shot, corner), mean_color(&shot, beside));
         let holds = (sand.0 - sand.1).abs().max_element() < 10.0
             && (sky.0 - sky.1).abs().max_element() < 4.0;
-        if holds || start.elapsed() > SERVER {
+        if holds || start.elapsed() > scaled(SERVER) {
             break (shot, sand, sky);
         }
         h.frames(10);

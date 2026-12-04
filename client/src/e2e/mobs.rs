@@ -11,7 +11,7 @@ use shared::players::Player;
 use shared::world::{ItemId, MobAction, MobKind};
 
 use super::game::{aimed_cells, enter_world, slot};
-use super::harness::{Harness, SERVER};
+use super::harness::{scaled, Harness, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::camera::CameraController;
@@ -237,7 +237,10 @@ fn a_stumpling_hatched_at_night_next_to_a_survival_player_hits_it() {
     let (mut stumpling_struck, mut other_struck): (Option<u32>, Option<u32>) = (None, None);
     let blow = (0u32..)
         .find_map(|frame| {
-            assert!(start.elapsed() < SERVER, "timed out waiting for a blow");
+            assert!(
+                start.elapsed() < scaled(SERVER),
+                "timed out waiting for a blow"
+            );
             h.frames(1);
             let now = local_player(h.world()).health;
             if now < health {
@@ -505,7 +508,7 @@ fn a_cow_held_rye_eats_one_and_hearts_rise_over_it() {
     // and walked to when it went out of reach (3 blocks from the eye to its box)
     let start = Instant::now();
     while slot(h.world(), 1) != Some((ItemId::Rye, 4)) {
-        assert!(start.elapsed() < SERVER, "no rye eaten");
+        assert!(start.elapsed() < scaled(SERVER), "no rye eaten");
         let cow = animals(h.world())
             .into_iter()
             .find(|&(kind, _)| kind == MobKind::Cow)

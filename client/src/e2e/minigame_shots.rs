@@ -14,7 +14,7 @@ use bevy::input::ButtonState;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowEvent};
 
-use super::harness::{Harness, Options, SERVER, STARTUP};
+use super::harness::{scaled, Harness, Options, SERVER, STARTUP};
 use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
@@ -119,7 +119,11 @@ fn forward_until(h: &mut Harness, x: f32, within: Duration) {
     h.key_down(KeyCode::KeyW);
     let start = Instant::now();
     while centre(h).x < x {
-        assert!(start.elapsed() < within, "got to x {x}: at {}", centre(h));
+        assert!(
+            start.elapsed() < scaled(within),
+            "got to x {x}: at {}",
+            centre(h)
+        );
         h.frames(1);
     }
     h.key_up(KeyCode::KeyW);

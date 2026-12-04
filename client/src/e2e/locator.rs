@@ -274,9 +274,10 @@ impl Harness {
     }
 
     /// Runs frames until the locator finds something, and panics, naming the locator and listing
-    /// the texts on screen, if it takes longer than `timeout`.
+    /// the texts on screen, if it takes longer than `timeout`, scaled by `E2E_TIMEOUT_SCALE`.
     #[track_caller]
     pub fn wait_for(&mut self, locator: &Locator, timeout: Duration) {
+        let timeout = crate::ui::golden::scaled(timeout);
         let start = Instant::now();
         while !self.is_visible(locator) {
             if start.elapsed() >= timeout {
