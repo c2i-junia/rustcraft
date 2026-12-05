@@ -10,7 +10,10 @@ use bevy::{
     window::{CursorMoved, PrimaryWindow, WindowEvent},
 };
 
-use super::{harness::Harness, locator::Locator};
+use super::harness::{scaled, Harness, SERVER};
+use super::locator::Locator;
+use crate::network::buffered_client::CurrentFrameInputs;
+use crate::player::DOUBLE_TAP_MS;
 
 impl Harness {
     /// Clicks the centre of the element with the left button.
@@ -68,10 +71,40 @@ impl Harness {
         self.key_up(key);
     }
 
-    /// Toggles the flight as a player does, by tapping the jump key twice.
+    /// Toggles the flight as a player does, by tapping the jump key twice within
+    /// `DOUBLE_TAP_MS`, on the clock of the frames. A loaded client may draw the frames of the two
+    /// presses in more than that: those are not a double tap, so the taps start again once the
+    /// second press can no longer be the first of one, as a player would tap again.
+    #[track_caller]
     pub fn double_jump(&mut self) {
-        self.press(KeyCode::Space);
-        self.press(KeyCode::Space);
+        let start = std::time::Instant::now();
+        loop {
+            let first = self.jump_press();
+            let second = self.jump_press();
+            if second - first <= DOUBLE_TAP_MS {
+                return;
+            }
+            assert!(
+                start.elapsed() < scaled(SERVER),
+                "timed out tapping the jump key twice within {DOUBLE_TAP_MS} ms"
+            );
+            while self.frame_time_ms() <= second + DOUBLE_TAP_MS {
+                self.frames(1);
+            }
+        }
+    }
+
+    /// Presses and releases the jump key; returns the time of the frame that saw it pressed.
+    fn jump_press(&mut self) -> u64 {
+        self.key_down(KeyCode::Space);
+        let pressed = self.frame_time_ms();
+        self.key_up(KeyCode::Space);
+        pressed
+    }
+
+    /// The time of the last frame, in ms of the clock the player's inputs are stamped with.
+    fn frame_time_ms(&self) -> u64 {
+        self.world().resource::<CurrentFrameInputs>().0.time_ms
     }
 
     /// Holds a key down for a frame.

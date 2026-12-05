@@ -82,7 +82,7 @@ pub struct LocalPlayerMoved {
 
 /// The longest time between two presses of the forward key for the second to start a sprint:
 /// 7 ticks, 350 ms, as in Minecraft.
-const DOUBLE_TAP_MS: u64 = 350;
+pub(crate) const DOUBLE_TAP_MS: u64 = 350;
 
 /// The presses of a key tapped twice quickly: the forward key, which sprints, or the jump key,
 /// which toggles the flight.
