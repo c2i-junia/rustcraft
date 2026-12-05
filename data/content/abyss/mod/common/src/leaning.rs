@@ -113,6 +113,12 @@ impl Planted {
         })
     }
 
+    /// The columns, in order, each with its runs.
+    #[cfg(test)]
+    pub(crate) fn columns(&self) -> &[((i32, i32), Vec<Span>)] {
+        &self.columns
+    }
+
     /// The runs of the column `(x, z)`, if it has any.
     pub(crate) fn hits(&self, x: i32, z: i32) -> Option<&[Span]> {
         if x < self.min.0 || x > self.max.0 || z < self.min.1 || z > self.max.1 {
@@ -126,40 +132,103 @@ impl Planted {
 /// Cells planned by several plans, each of a rank: where two meet, the higher rank's is kept.
 #[derive(Default)]
 pub(crate) struct Planter {
-    cells: Vec<PlantedCell>,
+    runs: Vec<PlantedRun>,
 }
 
-/// A planted cell: its column, its height, its rank (the highest first) and its material.
-type PlantedCell = ((i32, i32), i32, std::cmp::Reverse<u8>, Material);
+/// A planted run of cells: its column, its rank (the highest first), its lowest and highest y
+/// and its material.
+type PlantedRun = ((i32, i32), std::cmp::Reverse<u8>, i32, i32, Material);
 
 impl Planter {
     /// Plants `material` at `(x, y, z)`, of `rank`.
     pub(crate) fn put(&mut self, x: i32, y: i32, z: i32, rank: u8, material: Material) {
-        self.cells
-            .push(((x, z), y, std::cmp::Reverse(rank), material));
+        self.put_run(x, z, (y, y), rank, material);
     }
 
-    /// The cells planted, each column's merged into runs from the bottom up; none where none is.
+    /// Plants `material` in the column `(x, z)` from `lo` to `hi`, of `rank`.
+    pub(crate) fn put_run(
+        &mut self,
+        x: i32,
+        z: i32,
+        (lo, hi): (i32, i32),
+        rank: u8,
+        material: Material,
+    ) {
+        self.runs
+            .push(((x, z), std::cmp::Reverse(rank), lo, hi, material));
+    }
+
+    /// The cells planted, each column's merged into runs from the bottom up, the higher rank's
+    /// kept where runs meet; none where none is.
     pub(crate) fn planted(mut self) -> Option<Planted> {
-        self.cells
-            .sort_unstable_by_key(|&(at, y, rank, _)| (at, y, rank));
-        self.cells.dedup_by_key(|&mut (at, y, ..)| (at, y));
+        self.runs
+            .sort_unstable_by_key(|&(at, rank, lo, ..)| (at, rank, lo));
         let mut columns: Vec<((i32, i32), Vec<Span>)> = Vec::new();
-        for (at, y, _, material) in self.cells {
-            let cell = Span {
-                lo: y,
-                hi: y,
-                what: Some(material),
-            };
-            match columns.last_mut() {
-                Some((column, spans)) if *column == at => match spans.last_mut() {
-                    Some(s) if s.what == Some(material) && s.hi + 1 == y => s.hi = y,
-                    _ => spans.push(cell),
-                },
-                _ => columns.push((at, vec![cell])),
+        let mut runs = self.runs.into_iter().peekable();
+        while let Some(&(at, ..)) = runs.peek() {
+            // the runs of a rank and a material that meet are joined, then laid where the
+            // higher ranks left room
+            let mut placed: Vec<Span> = Vec::new();
+            let mut pending: Option<(std::cmp::Reverse<u8>, Span)> = None;
+            while let Some((_, rank, lo, hi, material)) = runs.next_if(|r| r.0 == at) {
+                match &mut pending {
+                    Some((r, s)) if *r == rank && s.what == Some(material) && lo <= s.hi + 1 => {
+                        s.hi = s.hi.max(hi);
+                    }
+                    _ => {
+                        if let Some((_, s)) = pending.take() {
+                            paint(&mut placed, s);
+                        }
+                        let what = Some(material);
+                        pending = Some((rank, Span { lo, hi, what }));
+                    }
+                }
             }
+            if let Some((_, s)) = pending {
+                paint(&mut placed, s);
+            }
+            let mut spans: Vec<Span> = Vec::with_capacity(placed.len());
+            for s in placed {
+                match spans.last_mut() {
+                    Some(last) if last.what == s.what && last.hi + 1 == s.lo => last.hi = s.hi,
+                    _ => spans.push(s),
+                }
+            }
+            columns.push((at, spans));
         }
         Planted::new(columns)
+    }
+}
+
+/// Lays the parts of `run` that no run of `placed` (in order of their `lo`, none meeting) holds.
+fn paint(placed: &mut Vec<Span>, run: Span) {
+    let mut from = run.lo;
+    let mut pieces = Vec::new();
+    for s in placed.iter() {
+        if s.hi < from {
+            continue;
+        }
+        if s.lo > run.hi {
+            break;
+        }
+        if s.lo > from {
+            pieces.push(Span {
+                lo: from,
+                hi: s.lo - 1,
+                ..run
+            });
+        }
+        from = s.hi + 1;
+        if from > run.hi {
+            break;
+        }
+    }
+    if from <= run.hi {
+        pieces.push(Span { lo: from, ..run });
+    }
+    if !pieces.is_empty() {
+        placed.extend(pieces);
+        placed.sort_unstable_by_key(|s| s.lo);
     }
 }
 

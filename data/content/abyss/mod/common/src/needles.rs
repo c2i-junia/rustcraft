@@ -110,7 +110,7 @@ const SKIN_DEPTH: f32 = 2.0;
 const LIANA_ONE_IN: u64 = 5;
 const DEEP_LIANA_ONE_IN: u64 = 4;
 const LIANA_SHORTEST: i32 = 3;
-const LIANA_LONGEST: i32 = 12;
+pub(crate) const LIANA_LONGEST: i32 = 12;
 /// The candidates drawn for each needle of a layout, at most, and the layouts.
 const ATTEMPTS: u64 = 5_000;
 const ROUNDS: u64 = 64;

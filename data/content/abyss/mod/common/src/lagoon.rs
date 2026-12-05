@@ -12,9 +12,9 @@
 //!
 //! Its trees, of three kinds, are planned in `Shape::new` (`plan_trees`): one at most in each
 //! cell of a grid of 20, jittered, on dry ground, their crowns out of `VOID_RADIUS` and their
-//! trunks 10 in from the wall, clear of the needles, the rivers' curtains, the cradles and the
-//! basins. Their cells and the cradles' are the garden: a column finds its runs of them
-//! (`garden_hits`), put in the shaft's air (`garden_cell`).
+//! trunks 10 in from the wall, clear of the needles, the rivers' curtains, the cradles, the
+//! basins and the aerial roots. Their cells and the cradles' are the garden: a column finds its
+//! runs of them (`garden_hits`), put in the shaft's air (`garden_cell`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
@@ -392,7 +392,8 @@ pub(crate) fn plan_trees(
                     && (wx - c.x as f32).hypot(wz - c.z as f32) < reach + c.along + 3.0
             });
             let near_basin = crate::basins::near(shape, (wx, wz), (lowest, highest), reach + 2.0);
-            if near_needle || near_curtain || near_cradle || near_basin {
+            let near_root = crate::roots::near_aerial(shape, (wx, wz), reach + 2.0);
+            if near_needle || near_curtain || near_cradle || near_basin || near_root {
                 continue;
             }
             let tree = FloorTree {

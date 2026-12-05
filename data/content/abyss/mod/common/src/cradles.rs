@@ -11,7 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::lagoon::{HANGER, LEAF, LOG, SOIL};
+use crate::lagoon::{FloorTree, TreeKind, HANGER, LEAF, LOG, SOIL};
 use crate::leaning::Planter;
 use crate::site::{draw, mix};
 use crate::wall::WallAngle;
@@ -208,6 +208,105 @@ pub(crate) fn plan(
         cradles.push(cradle);
     }
     cradles
+}
+
+/// The trees on a root bridge's cradle: their trunk and crown, at least and at most; where they
+/// stand across the bowl, as a share of `across`; ferns and tall grass on its grass, one cell in
+/// so many.
+const BRIDGE_TRUNK: (u64, u64) = (7, 10);
+const BRIDGE_CROWN: (f32, f32) = (4.5, 6.0);
+const BRIDGE_TREE_AT: f32 = 0.45;
+const BRIDGE_FERN_ONE_IN: u64 = 6;
+const BRIDGE_GRASS_ONE_IN: u64 = 4;
+
+/// Plants a cradle on a root bridge (`roots`, `docs/design/abyss-depths.md`, 5): a bowl as at a
+/// gallery's mouth, but a whole ellipse, centred on `(x, z)` with its grass at `top`, reaching
+/// `along` either side along the world angle `angle` and `across` either side of it; its soil of
+/// `rank` (over the bridge's roots); a broad oak or a flowering tree to one side of the crest,
+/// its lianas stopping over `under(x, z, y)`; ferns and tall grass. Returns the lowest cell of
+/// each of its columns, `(x, z, y)`, which the hanging roots and lianas under it start from.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn on_bridge(
+    shape: &Shape,
+    planter: &mut Planter,
+    (x, z): (f32, f32),
+    top: i32,
+    angle: f32,
+    (a, b): (f32, f32),
+    (h, rank): (u64, u8),
+    under: &dyn Fn(i32, i32, i32) -> i32,
+) -> Vec<(i32, i32, i32)> {
+    let (c, s) = (angle.cos(), angle.sin());
+    let rim = (1.0 - RIM / a.min(b)).powi(2);
+    let mut grass = Vec::new();
+    let mut bottoms = Vec::new();
+    let span = a.max(b).ceil() as i32 + 1;
+    let (x0, z0) = (x.floor() as i32, z.floor() as i32);
+    for cx in x0 - span..=x0 + span {
+        for cz in z0 - span..=z0 + span {
+            let (dx, dz) = (cx as f32 + 0.5 - x, cz as f32 + 0.5 - z);
+            let (u, v) = (dx * c + dz * s, dz * c - dx * s);
+            let e = (u / a).powi(2) + (v / b).powi(2);
+            if e > 1.0 {
+                continue;
+            }
+            let depth = (SHALLOWEST + (DEEPEST - SHALLOWEST) * (1.0 - e).sqrt()).round() as i32;
+            let edge = e >= rim;
+            for y in top - depth + 1..=top {
+                let material = if y == top && !edge {
+                    grass.push((cx, cz));
+                    Material::Grass
+                } else if y == top - depth + 1 || edge {
+                    Material::Root
+                } else {
+                    Material::Dirt
+                };
+                planter.put(cx, y, cz, rank, material);
+            }
+            if edge {
+                planter.put(cx, top + 1, cz, rank, Material::Root);
+            }
+            bottoms.push((cx, cz, top - depth + 1));
+        }
+    }
+    // a tree to one side of the crest, a third of the way along
+    let k = mix(h);
+    let side = if k.is_multiple_of(2) { 1.0 } else { -1.0 };
+    let (u, v) = (0.3 * a * side, BRIDGE_TREE_AT * b * -side);
+    let (tx, tz) = (
+        (x + u * c - v * s).floor() as i32,
+        (z + u * s + v * c).floor() as i32,
+    );
+    let unit = |shift: u32| (k >> shift & 0xFFFF) as f32 / 65536.0;
+    let kind = if unit(1) < 0.65 {
+        TreeKind::BroadOak
+    } else {
+        TreeKind::Flowering
+    };
+    let tree = FloorTree {
+        kind,
+        x: tx,
+        z: tz,
+        base: top + 1,
+        trunk: (BRIDGE_TRUNK.0 + (k >> 20) % (BRIDGE_TRUNK.1 - BRIDGE_TRUNK.0 + 1)) as i32,
+        crown: BRIDGE_CROWN.0 + unit(32) * (BRIDGE_CROWN.1 - BRIDGE_CROWN.0),
+    };
+    let planted = grass.contains(&(tx, tz));
+    if planted {
+        crate::lagoon::plant(shape, &tree, &[(tx, tz, top)], mix(k), under, planter);
+    }
+    for (gx, gz) in grass {
+        let g = mix(k ^ mix(u64::from(gx as u32) << 32 | u64::from(gz as u32)));
+        if planted && (gx, gz) == (tx, tz) {
+            continue;
+        }
+        if g.is_multiple_of(BRIDGE_FERN_ONE_IN) {
+            planter.put(gx, top + 1, gz, HANGER, Material::Fern);
+        } else if (g >> 8).is_multiple_of(BRIDGE_GRASS_ONE_IN) {
+            planter.put(gx, top + 1, gz, HANGER, Material::TallGrass);
+        }
+    }
+    bottoms
 }
 
 #[cfg(test)]

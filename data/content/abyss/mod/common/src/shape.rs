@@ -12,6 +12,7 @@ use crate::life::swifts::Colony;
 use crate::needles::Needles;
 use crate::nests::Nests;
 use crate::rivers::Rivers;
+use crate::roots::Roots;
 use crate::traces::Traces;
 use crate::wall::WallPlan;
 use crate::Site;
@@ -19,7 +20,7 @@ use crate::Site;
 /// The abyss of a world: its site and the plans of its wall, the ledges the galleries stand
 /// behind, the needles (with the islands and the terraces) and rivers, the traces, the bracket
 /// staircases, the leaning trees, the nests, the Lagoon, the cradles and the cells of the
-/// floor's trees, the cradles and the gardens' trees and plants.
+/// floor's trees, the cradles and the gardens' trees and plants, and the roots.
 pub struct Shape {
     pub site: Site,
     pub(crate) wall: WallPlan,
@@ -34,6 +35,7 @@ pub struct Shape {
     pub(crate) cradles: Vec<Cradle>,
     pub(crate) basins: Basins,
     pub(crate) garden: Option<Planted>,
+    pub(crate) roots: Roots,
     /// The swifts' colonies, drawn the first time they are asked for (`Shape::colonies`): the
     /// worldgen never asks.
     pub(crate) colonies: OnceLock<Vec<Colony>>,
@@ -51,7 +53,7 @@ impl Shape {
     /// colonies, the thermals and the deck are the worldgen's. What only the cells of a column
     /// look at is left out: the rivers' lips, the Vire, the Bornes, the bracket staircases and
     /// the leaning trees, which read the most of the ground, the cradles, the floor's trees, the
-    /// islands and the terraces under the Veil; `column` is not the world's there.
+    /// islands, the terraces and the roots under the Veil; `column` is not the world's there.
     pub fn for_life(site: Site, ground: &dyn Fn(i32, i32) -> i32) -> Shape {
         Self::planned(site, ground, false)
     }
@@ -73,6 +75,7 @@ impl Shape {
             cradles: Vec::new(),
             basins: Basins::default(),
             garden: None,
+            roots: Roots::default(),
             colonies: OnceLock::new(),
         };
         // the ledges stand on the wall, and the needles keep clear of both
@@ -98,9 +101,11 @@ impl Shape {
         crate::gardens::plan_terraces(&mut shape);
         // the basins under the rivers' curtains, clear of them all and of the galleries' mouths
         Basins::plan(&mut shape);
+        // the roots, clear of them all: on and between the needles, and from the Veil
+        shape.roots = crate::roots::plan(&shape, ground);
         // the cradles under the galleries' mouths, the trees on the basins' lips, the floor's
         // trees clear of them, the needles, the islands, the terraces, the curtains and the
-        // basins, and the terraces' and the islands' trees
+        // basins and the aerial roots, and the terraces' and the islands' trees clear of the roots
         let mut planter = Planter::default();
         shape.cradles = crate::cradles::plan(&shape, ground, &mut planter);
         shape.basins.trees = crate::basins::plant(&shape, &mut planter);

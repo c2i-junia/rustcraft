@@ -546,7 +546,9 @@ pub(crate) fn plant(shape: &Shape, planter: &mut Planter) {
     let needles = &shape.needles;
     for (k, p) in needles.plans.iter().enumerate() {
         for (j, t) in p.terraces.iter().enumerate() {
-            let grass = terrace_grass(needles, shape, p, t);
+            let mut grass = terrace_grass(needles, shape, p, t);
+            // none under a root lying over the terrace
+            grass.retain(|&(x, y, z)| !crate::roots::holds(shape, x, y + 1, z));
             let trees = grass.len().div_ceil(TERRACE_CELLS) as u64;
             let salt = (k * 8 + j) as u64;
             let trunks = trunks(shape, &grass, trees, salt);

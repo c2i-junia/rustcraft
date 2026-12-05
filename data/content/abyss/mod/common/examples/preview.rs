@@ -10,7 +10,9 @@
 //! cradle under a gallery's mouth close up; the needles' gardens under the Veil: a needle with
 //! terraces and an island, each in a section through its axis beside an elevation, and the
 //! shaft sliced at y -150 and -200; each river's stair of basins seen from the void, from above
-//! and in a section across a tier; written as PNG files to `$ABYSS_PREVIEW` (default
+//! and in a section across a tier; the roots: each root bridge seen from the side (along its
+//! chord) and from above, the needle with the most wrapping roots in an elevation and unrolled,
+//! and each aerial root seen from the void; written as PNG files to `$ABYSS_PREVIEW` (default
 //! `target/mods/abyss/preview/`). It asserts nothing.
 
 use std::f32::consts::TAU;
@@ -18,8 +20,8 @@ use std::path::{Path, PathBuf};
 
 use common::{
     arch, basins, bornes, column, cradles, islands, leaning_trees, needles, outline, rivers,
-    staircases, terraces, vire, vire_floor, wall_radius, Cell, Material, Shape, Site, Stone,
-    DOIGT_TOP, FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
+    root_bridges, roots, staircases, terraces, vire, vire_floor, wall_radius, Cell, Material,
+    RootKind, Shape, Site, Stone, DOIGT_TOP, FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
 };
 
 /// The engine's ground, flat, under which `Keep` and `Dam` are rock.
@@ -177,6 +179,7 @@ fn main() {
     cradle_views(&shape, &folder.join("cradles.png"));
     garden_views(&shape, &folder);
     basin_views(&shape, &folder);
+    root_views(&shape, &folder);
     println!("preview: written to {}", folder.display());
 }
 
@@ -995,6 +998,242 @@ fn basin_views(shape: &Shape, folder: &Path) {
             w * CLOSE,
             h * CLOSE,
             &scaled(&rgb, w, CLOSE),
+        );
+    }
+}
+
+/// What a ray across the shaft meets first from `from`, `t` blocks along `(dx, dz)` up to
+/// `depth`, at `y`: its colour, lit by how far it is (black for none).
+fn first_seen<'a>(
+    shape: &'a Shape,
+    (fx, fz): (f32, f32),
+    (dx, dz): (f32, f32),
+    depth: usize,
+    y: i32,
+    columns: &mut std::collections::HashMap<(i32, i32), common::Column<'a>>,
+) -> [u8; 3] {
+    (0..depth)
+        .find_map(|t| {
+            let (x, z) = (
+                (fx + t as f32 * dx).round() as i32,
+                (fz + t as f32 * dz).round() as i32,
+            );
+            let c = columns
+                .entry((x, z))
+                .or_insert_with(|| column(shape, x, z, GROUND));
+            let cell = c.cell(y);
+            (cell != Cell::Air).then(|| {
+                let light = (1.25 - t as f32 / depth as f32 * 0.9).clamp(0.3, 1.25);
+                colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+            })
+        })
+        .unwrap_or([0, 0, 0])
+}
+
+/// An elevation: across `half` blocks either side of `(cx, cz)` along `(ax, az)`, from `top`
+/// down to `bottom`, looking along `(dx, dz)` from `back` blocks behind the plane for `depth`
+/// blocks, 3 pixels a block.
+#[allow(clippy::too_many_arguments)]
+fn elevation(
+    shape: &Shape,
+    path: &Path,
+    (cx, cz): (f32, f32),
+    (ax, az): (f32, f32),
+    (dx, dz): (f32, f32),
+    half: i32,
+    (back, depth): (f32, usize),
+    (top, bottom): (i32, i32),
+) {
+    const SCALE: usize = 3;
+    let w = (2 * half + 1) as usize;
+    let h = (top - bottom + 1) as usize;
+    let mut rgb = vec![0u8; w * h * 3];
+    let mut columns = std::collections::HashMap::new();
+    for (col, t) in (-half..=half).enumerate() {
+        let from = (
+            cx + t as f32 * ax - back * dx,
+            cz + t as f32 * az - back * dz,
+        );
+        for (row, y) in (bottom..=top).rev().enumerate() {
+            let p = first_seen(shape, from, (dx, dz), depth, y, &mut columns);
+            rgb[(row * w + col) * 3..][..3].copy_from_slice(&p);
+        }
+        if columns.len() > 200_000 {
+            columns.clear();
+        }
+    }
+    write(path, w * SCALE, h * SCALE, &scaled(&rgb, w, SCALE));
+}
+
+/// A plan: the first cell under `top` that is not air, darker the deeper, in a square of `half`
+/// blocks around `(cx, cz)`, 3 pixels a block.
+fn plan_from_above(shape: &Shape, path: &Path, (cx, cz): (f32, f32), half: i32, top: i32) {
+    const SCALE: usize = 3;
+    let side = (2 * half + 1) as usize;
+    let mut rgb = vec![0u8; side * side * 3];
+    for (row, z) in (-half..=half).enumerate() {
+        for (col, x) in (-half..=half).enumerate() {
+            let c = column(shape, cx as i32 + x, cz as i32 + z, GROUND);
+            let p = (FLOOR_Y - 2..=top)
+                .rev()
+                .map(|y| (y, c.cell(y)))
+                .find(|&(_, cell)| cell != Cell::Air)
+                .map_or([0, 0, 0], |(y, cell)| {
+                    let light = (1.2 - (top - y) as f32 / 200.0).clamp(0.3, 1.2);
+                    colour(cell, y).map(|c| (f32::from(c) * light).min(255.0) as u8)
+                });
+            rgb[(row * side + col) * 3..][..3].copy_from_slice(&p);
+        }
+    }
+    write(path, side * SCALE, side * SCALE, &scaled(&rgb, side, SCALE));
+}
+
+/// The roots: each root bridge seen from the side, out of the centre looking in across its
+/// chord (40 blocks in front of it to 80 behind), and from above; the needle with the most
+/// wrapping roots seen from out of its outer face, and unrolled (at each angle around its axis
+/// and y, the first cell that is not air going in from 12 out of its widest, a pixel a degree);
+/// and each aerial root seen from the void, looking out across it.
+fn root_views(shape: &Shape, folder: &Path) {
+    let (cx, cz) = (SITE.x as f32, SITE.z as f32);
+    let all = roots(shape);
+    for (b, bridge) in root_bridges(shape).iter().enumerate() {
+        let [e0, e1] = bridge.ends;
+        let (mx, mz) = ((e0[0] + e1[0]) / 2.0, (e0[2] + e1[2]) / 2.0);
+        let len = (e1[0] - e0[0]).hypot(e1[2] - e0[2]).max(1.0);
+        let along = ((e1[0] - e0[0]) / len, (e1[2] - e0[2]) / len);
+        // looking in toward the centre, across the chord
+        let mut look = (-along.1, along.0);
+        if look.0 * (mx - cx) + look.1 * (mz - cz) > 0.0 {
+            look = (-look.0, -look.1);
+        }
+        let across = (-look.1, look.0);
+        // as wide, as deep and as high as its main strand, and some
+        let main = all
+            .iter()
+            .find(|r| {
+                r.kind
+                    == RootKind::Bridge {
+                        bridge: b,
+                        strand: None,
+                    }
+            })
+            .expect("a main strand");
+        let on = |b: &[f32; 4], (ux, uz): (f32, f32)| (b[0] - mx) * ux + (b[2] - mz) * uz;
+        let range = |u| {
+            main.line.iter().fold((f32::MAX, f32::MIN), |(lo, hi), b| {
+                (lo.min(on(b, u) - b[3]), hi.max(on(b, u) + b[3]))
+            })
+        };
+        let (wide, (near, far)) = (range(across), range(look));
+        let half = wide.0.abs().max(wide.1.abs()) as i32 + 16;
+        let (high, low) = main.line.iter().fold((f32::MIN, f32::MAX), |(hi, lo), b| {
+            (hi.max(b[1] + b[3]), lo.min(b[1] - b[3]))
+        });
+        let back = -near + 20.0;
+        elevation(
+            shape,
+            &folder.join(format!("roots_bridge_{b}_side.png")),
+            (mx, mz),
+            across,
+            look,
+            half,
+            (back, (back + far + 20.0) as usize),
+            ((high as i32 + 10).min(VEIL_BOTTOM + 2), low as i32 - 26),
+        );
+        plan_from_above(
+            shape,
+            &folder.join(format!("roots_bridge_{b}_plan.png")),
+            (mx, mz),
+            half,
+            VEIL_BOTTOM - 1,
+        );
+        // its cradle close up, seen across the bridge from out of the centre
+        if let Some(c) = bridge.cradle {
+            let mut look = (-c.angle.sin(), c.angle.cos());
+            if look.0 * (c.x - cx) + look.1 * (c.z - cz) > 0.0 {
+                look = (-look.0, -look.1);
+            }
+            elevation(
+                shape,
+                &folder.join(format!("roots_bridge_{b}_cradle.png")),
+                (c.x, c.z),
+                (-look.1, look.0),
+                look,
+                28,
+                (24.0, 48),
+                (c.y + 18, c.y - 24),
+            );
+        }
+    }
+    // the needle with the most wrapping roots
+    let wrapped = (0..needles(shape).len()).max_by_key(|&k| {
+        all.iter()
+            .filter(|r| matches!(r.kind, RootKind::Wrapping { needle, .. } if needle == k))
+            .count()
+    });
+    if let Some(k) = wrapped {
+        let n = &needles(shape)[k];
+        // from out of the face its roots are on: the mean of their angles
+        let (sx, sz) = all
+            .iter()
+            .filter(|r| matches!(r.kind, RootKind::Wrapping { needle, .. } if needle == k))
+            .flat_map(|r| r.line.iter())
+            .fold((0.0, 0.0), |(sx, sz), b| (sx + b[0] - n.x, sz + b[2] - n.z));
+        let out = sx.hypot(sz).max(1e-3);
+        let (ox, oz) = (sx / out, sz / out);
+        let half = 60;
+        elevation(
+            shape,
+            &folder.join("roots_needle_elevation.png"),
+            (n.x, n.z),
+            (-oz, ox),
+            (-ox, -oz),
+            half,
+            (80.0, 160),
+            (VEIL_BOTTOM + 2, FLOOR_Y - 2),
+        );
+        // unrolled, a pixel a degree, 3 pixels a block down
+        const SCALE: usize = 3;
+        let (top, bottom) = (VEIL_BOTTOM + 2, FLOOR_Y - 2);
+        let (w, h) = (360usize, (top - bottom + 1) as usize);
+        let mut rgb = vec![0u8; w * h * 3];
+        let mut columns = std::collections::HashMap::new();
+        for col in 0..w {
+            let a = (col as f32).to_radians();
+            for (row, y) in (bottom..=top).rev().enumerate() {
+                // the axis leans: through it at this height
+                let h = (n.top - y) as f32 / 100.0;
+                let (ax, az) = (n.x + n.lean[0] * h, n.z + n.lean[1] * h);
+                let from = (ax + 60.0 * a.cos(), az + 60.0 * a.sin());
+                let p = first_seen(shape, from, (-a.cos(), -a.sin()), 60, y, &mut columns);
+                rgb[(row * w + col) * 3..][..3].copy_from_slice(&p);
+            }
+        }
+        write(
+            &folder.join("roots_needle_unrolled.png"),
+            w * SCALE,
+            h * SCALE,
+            &scaled(&rgb, w, SCALE),
+        );
+    }
+    // the aerial roots, seen from the void
+    for (k, root) in all
+        .iter()
+        .filter(|r| matches!(r.kind, RootKind::Aerial { prop: None, .. }))
+        .enumerate()
+    {
+        let [x, _, z, _] = root.line[root.line.len() - 1];
+        let d = (x - cx).hypot(z - cz).max(1.0);
+        let out = ((x - cx) / d, (z - cz) / d);
+        elevation(
+            shape,
+            &folder.join(format!("roots_aerial_{k}.png")),
+            (x, z),
+            (-out.1, out.0),
+            out,
+            40,
+            (30.0, 80),
+            (VEIL_BOTTOM + 2, FLOOR_Y - 2),
         );
     }
 }

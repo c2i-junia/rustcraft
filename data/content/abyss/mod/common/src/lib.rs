@@ -14,6 +14,7 @@ mod needles;
 mod nests;
 mod noise;
 mod rivers;
+mod roots;
 mod shape;
 mod site;
 mod traces;
@@ -33,6 +34,7 @@ pub use needles::{needles, Needle, NeedleTree, DOIGT_TOP};
 pub use nests::{nests, Nest};
 pub use noise::{circle, plane};
 pub use rivers::{rivers, River};
+pub use roots::{root_bridges, roots, BridgeCradle, Root, RootBridge, RootKind};
 pub use shape::*;
 pub use site::*;
 pub use traces::{arch, bornes, vire, vire_floor, Arch, Borne, Vire};
@@ -174,8 +176,9 @@ pub struct Column<'a> {
     pub(crate) leaning: &'a [leaning::Span],
     pub(crate) nests: &'a [leaning::Span],
     /// What the floor's trees, the cradles and the gardens put in the column
-    /// (`lagoon::garden_hits`).
+    /// (`lagoon::garden_hits`), and the roots (`roots::hits`).
     pub(crate) garden: &'a [leaning::Span],
+    pub(crate) roots: &'a [leaning::Span],
     /// The basins whose box holds the column (`basins::hits`), worked out at the first cell of
     /// theirs that asks.
     pub(crate) basins: std::cell::OnceCell<Vec<basins::BasinHit>>,
@@ -209,6 +212,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         leaning: leaning::hits(shape, x, z),
         nests: nests::hits(shape, x, z),
         garden: lagoon::garden_hits(shape, x, z),
+        roots: roots::hits(shape, x, z),
         wall: wall::WallColumn::new(shape, angle, wall::reach(r)),
         shape,
         x,
@@ -227,10 +231,10 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 
 impl Column<'_> {
     /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
-    /// needles and the traces, the floor's trees and the cradles, the leaning trees, the nests,
-    /// the plumes on the lip's ground, and what hangs or grows in the air, out of the rivers'
-    /// gorges and the Vire's headroom: the bracket staircases first, then the chains under the
-    /// arch.
+    /// needles and the traces, the floor's trees and the cradles, the roots, the leaning trees,
+    /// the nests, the plumes on the lip's ground, and what hangs or grows in the air, out of the
+    /// rivers' gorges and the Vire's headroom: the bracket staircases first, then the chains
+    /// under the arch.
     pub fn cell(&self, y: i32) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
@@ -238,6 +242,11 @@ impl Column<'_> {
         let bare = woods::bare_cell(self, y);
         if !self.garden.is_empty() {
             if let Some(cell) = lagoon::garden_cell(self, y, bare) {
+                return cell;
+            }
+        }
+        if !self.roots.is_empty() {
+            if let Some(cell) = roots::root_cell(self, y, bare) {
                 return cell;
             }
         }
