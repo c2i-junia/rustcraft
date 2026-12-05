@@ -56,7 +56,7 @@ Behind the Skyway's gate, on a terrace of The Maze's islet, the École de l'Éla
 | Ice axes | Climb a wall of ice six high |
 | Chain grapple | Swing from an anchor over a trench of five |
 | Bounce mushroom | Bounce up onto the belvedere |
-| Zipline | Ride the cable down from the belvedere |
+| Zipline | At the edge of the belvedere, by the post, right-click the cable and ride it down over the terrace |
 | Glide | Glide off a small tower, over the path, to the gold ring |
 
 - The stations of the ice axes, the grapple and the wings hand them to you. The École takes them back when you leave it.

@@ -1760,7 +1760,7 @@
     "lobby.ecole.bounce": "Bounce mushroom",
     "lobby.ecole.bounce_hint": "Jump on the cap and steer onto the belvedere",
     "lobby.ecole.zipline": "Zipline",
-    "lobby.ecole.zipline_hint": "On the belvedere, right-click the cable to ride it down",
+    "lobby.ecole.zipline_hint": "At the edge of the belvedere, by the post, right-click the cable",
     "lobby.ecole.glide": "Glide",
     "lobby.ecole.glide_hint": "Take the wings up the tower, jump off and press jump to open them",
     "lobby.ecole.given.ice_axes": "Ice axes in both hands: until you leave the École",

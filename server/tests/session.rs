@@ -4676,6 +4676,13 @@ const LOBBY_ECOLE_GRAPPLE: Vec3 = Vec3::new(-82.5, 81.0, -49.5);
 const LOBBY_ECOLE_WINGS: Vec3 = Vec3::new(-92.5, 87.0, -50.5);
 const LOBBY_ECOLE_DOOR: Vec3 = Vec3::new(-92.5, 81.0, -28.5);
 const LOBBY_ECOLE_UNDER: &str = "-92.5 30 -50.5";
+/// The zipline of the École (`common::zipline_posts`): its top post, on a mast on the belvedere,
+/// its bottom one, the feet of a player standing at the edge of the belvedere beside the top
+/// post, and the station's gold block, under the end of the ride.
+const LOBBY_ZIP_TOP: IVec3 = IVec3::new(-99, 88, -34);
+const LOBBY_ZIP_BOTTOM: IVec3 = IVec3::new(-99, 84, -21);
+const LOBBY_ZIP_BELVEDERE: Vec3 = Vec3::new(-97.5, 86.0, -33.5);
+const LOBBY_ZIP_GOLD: IVec3 = IVec3::new(-99, 80, -22);
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
@@ -4759,7 +4766,10 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         update.movement.position
     );
     let lines = sidebar_with(&mut alex, "Shards: 12");
-    assert!(lines.contains(&"Wins: 3".to_string()), "{lines:?}");
+    assert!(
+        lines.contains(&"Wins: 3  Rounds: 5".to_string()),
+        "{lines:?}"
+    );
     sidebar_with(&mut alex, "floor     Collapse          7");
 
     // /play: the instance starts, a second ask waits for the answer, then the hub places it
@@ -4964,6 +4974,93 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     assert_eq!(queued.len(), 1, "{queued:?}");
     assert!(queued[0].contains(r#""skyway""#), "{}", queued[0]);
     received_chat(&mut alex, "Off to The Skyway!");
+}
+
+#[test]
+fn the_ecole_zipline_is_caught_from_the_belvedere_and_ridden_down_to_its_gold() {
+    let hub_api = server::mods::testing::FakeHub::start(|_| {
+        (404, r#"{"error":"not_found","message":"No."}"#.into())
+    });
+    let hub = TestHub::new();
+    let lobby = RealmConfig {
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        ..lobby_config(false)
+    };
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+
+    // On the belvedere, at its edge beside the top post: the lobby strings the cable once the
+    // chunks of both posts are loaded
+    let feet = LOBBY_ZIP_BELVEDERE;
+    alex.send(chat_message(&format!(
+        "/tp {} {} {}",
+        feet.x, feet.y, feet.z
+    )));
+    in_adventure_at(&mut alex, feet);
+    let line = shared::world::Zipline::new(LOBBY_ZIP_TOP, LOBBY_ZIP_BOTTOM);
+    alex.wait_for("the zipline of the École strung", |m| match m {
+        ServerToClientMessage::Ziplines(lines) if lines.contains(&line) => Some(()),
+        _ => None,
+    });
+
+    // Facing down the cable, its hand empty in adventure as the lobby leaves it, a press of use
+    // hangs Alex from it
+    let eye = feet + Vec3::Y * 1.62;
+    let camera = Transform::from_translation(eye).looking_to(Vec3::new(0.0, -0.3, 1.0), Vec3::Y);
+    let mut time_ms = 1;
+    let mut ride = |client: &mut TestClient, actions: &[NetworkAction], frames: u64| {
+        let inputs = (time_ms..time_ms + frames)
+            .map(|time_ms| PlayerFrameInput {
+                time_ms,
+                delta_ms: 50,
+                inputs: actions.iter().cloned().collect(),
+                camera,
+                ..Default::default()
+            })
+            .collect();
+        time_ms += frames;
+        client.send(ClientToServerMessage::PlayerInputs(inputs));
+        let (id, last) = (client.id, time_ms - 1);
+        client.wait_for("the inputs of the ride acknowledged", |m| match m {
+            ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == last => {
+                Some(u.movement)
+            }
+            _ => None,
+        })
+    };
+    let caught = ride(&mut alex, &[NetworkAction::RightClick], 1);
+    let zip = caught.footwork.zip.expect("hanging from the cable");
+    assert_eq!(zip.line, line);
+
+    // It slides down, the whole cable, and stops by the bottom post
+    let mut fastest: f32 = 0.0;
+    for _ in 0..16 {
+        let state = ride(&mut alex, &[], 5);
+        fastest = fastest.max(state.footwork.zip.expect("still hanging").speed.abs());
+    }
+    let end = ride(&mut alex, &[], 1);
+    let zip = end.footwork.zip.expect("hanging at the end");
+    assert_eq!(zip.speed, 0.0);
+    let bottom = shared::world::zipline::tie_point(LOBBY_ZIP_BOTTOM);
+    let from_bottom = line.point(zip.along).distance(bottom);
+    let end_clear = shared::world::zipline::ZIPLINE_END_CLEAR;
+    assert!((from_bottom - end_clear).abs() < 0.1, "{zip:?}");
+    assert!(fastest > 8.0, "{fastest}");
+
+    // Let go, it drops onto the gold block of the station
+    let dropped = ride(&mut alex, &[NetworkAction::SneakOrFlyDown], 1);
+    assert_eq!(dropped.footwork.zip, None);
+    let landed = ride(&mut alex, &[], 20);
+    assert!(landed.on_ground);
+    let feet = landed.position - Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
+    let under = (feet - Vec3::Y * 0.5).floor().as_ivec3();
+    assert_eq!(under, LOBBY_ZIP_GOLD, "{feet}");
 }
 
 #[test]

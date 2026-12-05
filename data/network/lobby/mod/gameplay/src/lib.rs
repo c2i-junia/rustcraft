@@ -440,34 +440,17 @@ impl Lobby {
 
     /// The lines of the side panel of `player`.
     fn sidebar(&self, player: PlayerId, visitor: &Visitor) -> Vec<String> {
-        let mut lines = match visitor.profile {
-            None => vec!["Shards: ...".to_string(), "Wins: ...".to_string()],
-            Some(Err(())) => vec!["Profile unavailable".to_string()],
-            Some(Ok(profile)) => vec![
-                format!("Shards: {}", profile.coins),
-                format!("Wins: {}", profile.wins),
-                format!("Rounds: {}", profile.played),
-            ],
-        };
-        let found = self.found(player).count_ones();
-        lines.push(format!("Embers: {{ember}}{found}/{EMBERS}{{/}}"));
-        lines.push(String::new());
-        lines.push("Games (/play <game>):".to_string());
-        let games = ISLETS.iter().map(|islet| (islet.game, islet.name));
-        for (game, name) in games.chain(GATES.iter().map(|gate| (gate.game, gate.name))) {
-            let playing = self.players.get(game).copied().unwrap_or(0);
-            lines.push(format!("{game:<10}{name:<16}{playing:>3}"));
-        }
-        if let Some(game) = &visitor.queued {
-            let name = common::game_name(game).unwrap_or(game.as_str());
-            lines.push(String::new());
-            lines.push(if visitor.starting {
-                format!("Starting {name}...")
-            } else {
-                format!("Looking for {name}...")
-            });
-        }
-        lines
+        let record = visitor
+            .profile
+            .map(|profile| profile.map(|p| (p.coins, p.wins, p.played)));
+        let queued = visitor
+            .queued
+            .as_deref()
+            .map(|game| (game, visitor.starting));
+        let embers = self.found(player).count_ones();
+        common::sidebar(record, embers, queued, |game| {
+            self.players.get(game).copied().unwrap_or(0)
+        })
     }
 
     /// Sends `player` its side panel, if it changed.

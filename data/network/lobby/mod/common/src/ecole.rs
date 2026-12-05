@@ -180,7 +180,7 @@ pub enum Station {
     Grapple,
     /// A bounce mushroom up onto the belvedere.
     Bounce,
-    /// A zipline down from the belvedere.
+    /// A zipline from the belvedere down over the terrace, by a path back.
     Zipline,
     /// A glide off a small tower, with the wings it hands.
     Glide,
@@ -235,7 +235,7 @@ impl Station {
             Station::IceWall => (9.0, 33.0, 8.5),
             Station::Grapple => (-4.0, 35.0, 3.5),
             Station::Bounce => (12.0, 24.0, 3.5),
-            Station::Zipline => (11.0, 16.0, 4.0),
+            Station::Zipline => (12.0, 14.0, 3.0),
             Station::Glide => (5.5, 36.5, 10.0),
         }
     }
@@ -250,7 +250,7 @@ impl Station {
             Station::IceWall => (11, 34, 6),
             Station::Grapple => (-4, 28, 0),
             Station::Bounce => (11, 20, 5),
-            Station::Zipline => (11, 16, 0),
+            Station::Zipline => (12, 7, 0),
             Station::Glide => (6, 23, 0),
         }
     }
@@ -314,10 +314,13 @@ pub fn ecole_sign_at() -> [f32; 3] {
     ISLETS[ECOLE_SLOT].point(5.0, 12.0, 8.5)
 }
 
-/// The posts of the zipline of the École, the top one (on the belvedere) first: the gameplay
-/// strings it.
+/// The posts of the zipline of the École, the top one first: the gameplay strings it. Each tops
+/// a mast of posts. The top one stands on the corner of the belvedere, its cable just over the
+/// head of a player at its edge beside it, who catches it; the cable runs down over the terrace,
+/// 13 blocks at about 17 degrees, past the tree and under the flight of the pads, to the bottom
+/// one, which stops the rider a block or two over the station's gold.
 pub fn zipline_posts() -> [[i32; 3]; 2] {
-    [to_world(11, 19, 6), to_world(11, 15, 1)]
+    [to_world(12, 19, 8), to_world(12, 6, 4)]
 }
 
 /// A box of the École's cells, `(along, across, h)` both ends included, and what fills it;
@@ -351,7 +354,7 @@ const PARTS: [Part; 32] = [
     part((11, 11), (34, 34), (6, 6), Cell::Gold),
     part((-4, -4), (28, 28), (0, 0), Cell::Gold),
     part((11, 11), (20, 20), (5, 5), Cell::Gold),
-    part((11, 11), (16, 16), (0, 0), Cell::Gold),
+    part((12, 12), (7, 7), (0, 0), Cell::Gold),
     part((6, 6), (23, 23), (0, 0), Cell::Gold),
     // the ring of the glide's landing
     part((5, 7), (22, 24), (0, 0), TRIM),
@@ -367,9 +370,10 @@ const PARTS: [Part; 32] = [
     part((3, 8), (35, 38), (6, 6), TRIM),
     part((3, 8), (35, 38), (1, 5), Cell::PolishedLimestone),
     part((3, 4), (29, 34), (1, 1), Cell::PolishedLimestone),
-    // the belvedere, the bounce's mushroom beside it, the zipline's posts and the roll's drop
-    part((11, 11), (19, 19), (6, 6), Cell::ZiplinePost),
-    part((11, 11), (15, 15), (1, 1), Cell::ZiplinePost),
+    // the belvedere, the bounce's mushroom beside it, the masts of the zipline's posts and the
+    // roll's drop
+    part((12, 12), (19, 19), (6, 8), Cell::ZiplinePost),
+    part((12, 12), (6, 6), (1, 4), Cell::ZiplinePost),
     part((10, 12), (19, 21), (5, 5), TRIM),
     part((10, 12), (19, 21), (1, 4), Cell::PolishedLimestone),
     part((10, 12), (23, 25), (0, 0), Cell::BounceCap),
@@ -416,10 +420,12 @@ pub(crate) fn ecole_cell(along: i32, across: i32, h: i32) -> Option<Cell> {
 }
 
 /// The path of the École: from its door along the slide, the mantle and the glide's landing to
-/// the tower, and back by the ice wall, the chimney and the belvedere.
+/// the tower, and back by the ice wall, the chimney and the belvedere, with a branch under the
+/// zipline to its gold.
 fn path_cell(along: i32, across: i32, h: i32) -> Option<Cell> {
     let on = (along == 6 && (9..=34).contains(&across))
         || (along == 9 && (15..=32).contains(&across))
-        || (across == 15 && (6..=9).contains(&along));
+        || (across == 15 && (6..=12).contains(&along))
+        || (along == 12 && (8..=14).contains(&across));
     (h == 0 && on).then_some(Cell::PolishedLimestone)
 }

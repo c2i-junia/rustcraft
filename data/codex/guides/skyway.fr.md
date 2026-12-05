@@ -56,7 +56,7 @@ Derrière le portail de la Haute Voie, sur une terrasse de l’île du Dédale, 
 | Piolets | Grimpe un mur de glace de six de haut |
 | Grappin à chaîne | Balance-toi depuis une ancre au-dessus d’une tranchée de cinq |
 | Champignon rebondissant | Rebondis jusqu’en haut du belvédère |
-| Tyrolienne | Descends du belvédère le long du câble |
+| Tyrolienne | Au bord du belvédère, près du poteau, clic droit sur le câble, et descends au-dessus de la terrasse |
 | Vol plané | Plane depuis une petite tour, au-dessus du chemin, jusqu’à l’anneau d’or |
 
 - Les ateliers des piolets, du grappin et des ailes te les donnent. L’École les reprend quand tu en sors.

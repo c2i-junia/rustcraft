@@ -265,6 +265,44 @@ pub fn game_name(game: &str) -> Option<&'static str> {
         .or_else(|| gate(game).map(|gate| gate.name))
 }
 
+/// The side panel of a player: its shards, wins and rounds (`record`, `None` until the hub told
+/// them, `Err` when it could not), its embers found, then where it is queued (`queued`: the game,
+/// and whether its instance starts) or a blank line, and every game, with the players `playing`
+/// it now. With all the games, it fits the lines the host shows of a panel (15).
+pub fn sidebar(
+    record: Option<Result<(u64, u32, u32), ()>>,
+    embers: u32,
+    queued: Option<(&str, bool)>,
+    playing: impl Fn(&str) -> u32,
+) -> Vec<String> {
+    let mut lines = match record {
+        None => vec!["Shards: ...".to_string(), "Wins: ...".to_string()],
+        Some(Err(())) => vec!["Profile unavailable".to_string()],
+        Some(Ok((coins, wins, played))) => vec![
+            format!("Shards: {coins}"),
+            format!("Wins: {wins}  Rounds: {played}"),
+        ],
+    };
+    lines.push(format!("Embers: {{ember}}{embers}/{EMBERS}{{/}}"));
+    lines.push(match queued {
+        None => String::new(),
+        Some((game, starting)) => {
+            let name = game_name(game).unwrap_or(game);
+            if starting {
+                format!("Starting {name}...")
+            } else {
+                format!("Looking for {name}...")
+            }
+        }
+    });
+    lines.push("Games (/play <game>):".to_string());
+    let games = ISLETS.iter().map(|islet| (islet.game, islet.name));
+    for (game, name) in games.chain(GATES.iter().map(|gate| (gate.game, gate.name))) {
+        lines.push(format!("{game:<10}{name:<16}{:>3}", playing(game)));
+    }
+    lines
+}
+
 /// The angle of the slot `slot` of the ring, in radians, from +x towards +z.
 fn slot_angle(slot: usize) -> f32 {
     (270.0 - 40.0 * slot as f32).to_radians()
@@ -3697,5 +3735,185 @@ mod tests {
         let islet = &ISLETS[ECOLE_SLOT];
         let (x, z) = islet.world(along, across);
         standable(x, islet.top() + h, z)
+    }
+
+    #[test]
+    fn the_side_panel_of_a_queued_player_names_every_game_within_the_lines_shown() {
+        // the lines of a side panel the host shows, and the characters of each
+        // (`SIDEBAR_LINES` and `SIDEBAR_CHARS` of `server/src/mods/host.rs`)
+        const SIDEBAR_LINES: usize = 15;
+        const SIDEBAR_CHARS: usize = 40;
+        let games: Vec<&str> = ISLETS
+            .iter()
+            .map(|islet| islet.game)
+            .chain(GATES.iter().map(|gate| gate.game))
+            .collect();
+        for record in [
+            None,
+            Some(Err(())),
+            Some(Ok((u64::MAX, u32::MAX, u32::MAX))),
+        ] {
+            for queued in [None, Some(("skyway", false)), Some(("course", true))] {
+                let lines = sidebar(record, 12, queued, |_| 999);
+                assert!(lines.len() <= SIDEBAR_LINES, "{lines:#?}");
+                for line in &lines {
+                    assert!(line.chars().count() <= SIDEBAR_CHARS, "{line}");
+                }
+                for game in &games {
+                    let named = lines
+                        .iter()
+                        .any(|line| line.starts_with(&format!("{game} ")));
+                    assert!(named, "{game}: {lines:#?}");
+                }
+                let status = match queued {
+                    None => None,
+                    Some(("skyway", false)) => Some("Looking for The Skyway..."),
+                    Some(_) => Some("Starting The Maze..."),
+                };
+                if let Some(status) = status {
+                    assert!(lines.iter().any(|line| line == status), "{lines:#?}");
+                }
+            }
+        }
+        let lines = sidebar(Some(Ok((12, 3, 5))), 2, Some(("skyway", false)), |game| {
+            u32::from(game == "skyway") * 4
+        });
+        assert_eq!(
+            lines[..5],
+            [
+                "Shards: 12",
+                "Wins: 3  Rounds: 5",
+                "Embers: {ember}2/12{/}",
+                "Looking for The Skyway...",
+                "Games (/play <game>):",
+            ]
+        );
+        assert_eq!(lines.last().unwrap(), "skyway    The Skyway        4");
+    }
+
+    /// The rules of a zipline, as the game's: a body `BODY_HEIGHT` tall (`PLAYER_HEIGHT`) and
+    /// `2 * BODY_HALF` wide, its hands `HANDS_ABOVE_HEAD` over its head (`ZIP_HANDS_ABOVE_HEAD`),
+    /// catching a cable within `ZIP_GRAB` of them (`ZIP_GRAB`); a cable tied `ZIP_TIE` up its
+    /// posts (`ZIPLINE_TIE_HEIGHT`), hung from `ZIP_END_CLEAR` away from them
+    /// (`ZIPLINE_END_CLEAR`); a post `2 * POST_HALF` wide (`zipline_post` in `ziplines.ron`).
+    const BODY_HEIGHT: f32 = 1.8;
+    const BODY_HALF: f32 = 0.3;
+    const HANDS_ABOVE_HEAD: f32 = 0.3;
+    const ZIP_GRAB: f32 = 1.6;
+    const ZIP_TIE: f32 = 0.9;
+    const ZIP_END_CLEAR: f32 = 0.8;
+    const POST_HALF: f32 = 0.1875;
+
+    /// Whether a body with its feet at `feet` overlaps a block: a post by its thin box.
+    fn body_blocked(feet: [f32; 3]) -> bool {
+        const EPS: f32 = 1e-3;
+        let min = [feet[0] - BODY_HALF, feet[1], feet[2] - BODY_HALF];
+        let max = [
+            feet[0] + BODY_HALF,
+            feet[1] + BODY_HEIGHT,
+            feet[2] + BODY_HALF,
+        ];
+        let cells = |i: usize| (min[i] + EPS).floor() as i32..=(max[i] - EPS).floor() as i32;
+        for x in cells(0) {
+            for y in cells(1) {
+                for z in cells(2) {
+                    let found = cell(x, y, z);
+                    let clear = BODY_HALF + POST_HALF - EPS;
+                    let beside_post = found == Cell::ZiplinePost
+                        && ((feet[0] - x as f32 - 0.5).abs() >= clear
+                            || (feet[2] - z as f32 - 0.5).abs() >= clear);
+                    if blocks_body(found) && !beside_post {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn the_zipline_of_the_ecole_is_caught_from_the_belvedere_and_ridden_down_to_its_gold() {
+        let [top, bottom] = zipline_posts();
+        // each post tops a mast of posts, standing on a block
+        let mut feet_of_mast = [0; 2];
+        for (index, [x, y, z]) in [top, bottom].into_iter().enumerate() {
+            let mut foot = y;
+            while cell(x, foot, z) == Cell::ZiplinePost {
+                foot -= 1;
+            }
+            assert!(foot < y && supports(cell(x, foot, z)), "{index}");
+            feet_of_mast[index] = foot + 1;
+        }
+        let tie = |[x, y, z]: [i32; 3]| [x as f32 + 0.5, y as f32 + ZIP_TIE, z as f32 + 0.5];
+        let (a, b) = (tie(top), tie(bottom));
+        let way = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let length = way.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let at = |along: f32| [0, 1, 2].map(|i| a[i] + way[i] * along / length);
+        let hanging = |along: f32| {
+            let hands = at(along);
+            [
+                hands[0],
+                hands[1] - HANDS_ABOVE_HEAD - BODY_HEIGHT,
+                hands[2],
+            ]
+        };
+        let (first, last) = (ZIP_END_CLEAR, length - ZIP_END_CLEAR);
+
+        // a player standing on the belvedere beside the top post, its feet at the foot of the
+        // mast, catches the cable with a press of use: the cable is just over its head, within
+        // reach of its hands, and its body hangs free there
+        let [x, _, z] = top;
+        // (how far the cable is from the hands, how far over the head, whether the body hangs
+        // free) for each place beside the post
+        let catches: Vec<(f32, f32, bool)> = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .filter(|(dx, dz)| standable(x + dx, feet_of_mast[0], z + dz))
+            .map(|(dx, dz)| {
+                let feet = [
+                    (x + dx) as f32 + 0.5,
+                    feet_of_mast[0] as f32,
+                    (z + dz) as f32 + 0.5,
+                ];
+                let hands = [feet[0], feet[1] + BODY_HEIGHT + HANDS_ABOVE_HEAD, feet[2]];
+                let along = ([0, 1, 2]
+                    .map(|i| (hands[i] - a[i]) * way[i])
+                    .iter()
+                    .sum::<f32>()
+                    / length)
+                    .clamp(first, last);
+                let cable = at(along);
+                let reach = [0, 1, 2].map(|i| (cable[i] - hands[i]).powi(2));
+                let reach = reach.iter().sum::<f32>().sqrt();
+                let over_head = cable[1] - (feet[1] + BODY_HEIGHT);
+                (reach, over_head, !body_blocked(hanging(along)))
+            })
+            .collect();
+        let caught = catches
+            .iter()
+            .any(|&(reach, over_head, free)| reach <= ZIP_GRAB - 0.2 && over_head > 0.0 && free);
+        assert!(caught, "not caught from the belvedere: {catches:?}");
+
+        // a real slide, gentle
+        let slope = (-way[1] / length).asin().to_degrees();
+        assert!((10.0..=20.0).contains(&length), "{length}");
+        assert!((10.0..=20.0).contains(&slope), "{slope}°");
+        // nothing in the way of the body, from the top post to the bottom one
+        let steps = ((last - first) / 0.05).ceil() as u32;
+        for step in 0..=steps {
+            let along = first + (last - first) * step as f32 / steps as f32;
+            assert!(!body_blocked(hanging(along)), "blocked at {along}");
+        }
+        // stopped by the bottom post, it lets go and drops a block or two onto the station's
+        // gold, on the path
+        let feet = hanging(last);
+        let [gx, gy, gz] = Station::Zipline.target_cell();
+        let (fx, _, fz) = cell_of(feet);
+        assert_eq!((fx, fz), (gx, gz));
+        let drop = feet[1] - (gy + 1) as f32;
+        assert!((0.5..=2.5).contains(&drop), "{drop}");
+        let path = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .any(|(dx, dz)| cell(gx + dx, gy, gz + dz) == Cell::PolishedLimestone);
+        assert!(path, "the gold by the path");
     }
 }

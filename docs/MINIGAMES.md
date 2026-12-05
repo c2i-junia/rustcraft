@@ -935,7 +935,7 @@ frames stand:
 | `NIGHT_HOST`, `BOARD_HOST`, `WORKSHOP_HOST`, `HALL_HOST` | where the hosts of the Heart stand, and their kinds (`*_KIND`) |
 | `maze_steps()` | the steps of the parkour of The Maze's islet, checked jump by jump; over them, platforms floating up into the sky |
 | `GATES`, `Gate`, `gate_at(feet)`, `gate(game)`, `game_name(game)` | a portal of the islets' make standing beside an islet's own: the Skyway's (`skyway`, magenta, an ember film), beside The Maze's frame on a terrace its islet grows to its right, a walk of six between the two frames; its zone, film and title as an islet's |
-| `Station`, `gear_at(feet)`, `in_ecole(feet)`, `ecole_door()`, `zipline_posts()` | the École de l'Élan, behind the Skyway's gate: a path with no clock and nine stations, each with its sign (`lobby.ecole.<station>` and `_hint`) and a gold block to reach: a trench of four for the slide-jump, a wall of two to mantle, a drop of five off the belvedere to roll, a chimney of four to kick up, a wall of ice six high, an anchor over a trench of five, a bounce mushroom up onto the belvedere, a zipline down from it, and a small tower to glide off; the stations of the ice axes, the grapple and the wings hand them |
+| `Station`, `gear_at(feet)`, `in_ecole(feet)`, `ecole_door()`, `zipline_posts()` | the École de l'Élan, behind the Skyway's gate: a path with no clock and nine stations, each with its sign (`lobby.ecole.<station>` and `_hint`) and a gold block to reach: a trench of four for the slide-jump, a wall of two to mantle, a drop of five off the belvedere to roll, a chimney of four to kick up, a wall of ice six high, an anchor over a trench of five, a bounce mushroom up onto the belvedere, a zipline from it down over the terrace (13 blocks at about 17 degrees, between two masts of posts, its cable just over the head of a player at the belvedere's edge beside the top one, so that a press of use there catches it, and the ride stopping a block or two over its gold, at the end of a branch of the path), and a small tower to glide off; the stations of the ice axes, the grapple and the wings hand them |
 | `MOTES` | the 20 motes of land floating between and round the islands, each with a tree, a crystal spire, an arch or a waterfall on it |
 | `Column::at(x, z).cell(y)`, `cell(x, y, z)`, `Cell::name`, `region()` | the whole map, which the worldgen lays a column at a time (each `Cell` is a block by its name) and the native tests check; whatever would stand in a pad's flight is left out of it |
 
@@ -994,8 +994,9 @@ the season when it is this one; one on the host of Game Night starts one for the
 (`network::start_night`, as `/night`); one on the Herald opens the profile on the daily challenges
 (`network::open_screen`, `profile`). An ember is found by passing by it, once per account
 (`#<player>` for one with none), kept in the mod's state: since the lobby is ephemeral, the embers
-last until it stops. The side panel shows the player's shards (the hub's coins), wins, rounds and
-embers (`network::profile`, asked at the join) and the players of each game (`network::games`,
+last until it stops. The side panel (`common::sidebar`) shows the player's shards (the hub's
+coins), its wins and rounds on one line, its embers (`network::profile`, asked at the join), the
+game it is queued for in place of a blank line, and the players of each game (`network::games`,
 every 10 s, whose `rounds_week` also sets the crystal and its label; `/crystal <0-4|auto>`, for an
 operator, holds a stage). In the École de l'Élan, a station of `gear_at` hands its gear once (the
 axes in slot 0 and the off hand, the grapple in slot 1, the wings worn, `lobby.ecole.given.*`);
