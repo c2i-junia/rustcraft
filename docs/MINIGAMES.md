@@ -893,26 +893,12 @@ the slowest bronze 89.5 s.
 
 **The hub's catalogue.** The game is `skyway` in `hub/network.example.toml` (1 to 16 players,
 `participation` 2, `finish` 5, `best_time` 10). The live hub reads that file only for its first
-version of the catalogue, so its admin adds the game to the database:
+version of the catalogue; for a hub deployed before The Skyway, the migration
+`hub/migrations/0031_skyway.sql` publishes the version in use again with the game after the
+others (and adds it to the draft), as `0030_bedwars.sql` did for Bed Wars. Nothing is left for
+an admin to do; one who took it out in the web admin keeps it out, since the migration runs once.
 
-- In the web admin: **Official**, tab **Configuration**, **Edit the TOML**, add the block below
-  after the last `[[games]]`, **Save to draft**, check the diff, then publish the draft with a
-  note.
-- Or with the API, as an admin (`$s` a session, as in `hub/README.md`): `curl -fsS
-  "$hub/v1/admin/network/config" -H "Authorization: Bearer $s"` gives the version in use as
-  `toml`; add the block to it, `PUT $hub/v1/admin/network/config/draft {"toml": "<the whole
-  catalogue>"}`, then `POST $hub/v1/admin/network/config/publish {"note": "The Skyway"}`.
-
-```toml
-[[games]]
-id = "skyway"
-name = "The Skyway"
-min_players = 1
-max_players = 16
-rewards = { participation = 2, finish = 5, best_time = 10 }
-```
-
-The servers of the network that start after the publication queue it (its image must hold the
+The servers of the network that start after that queue it (its image must hold the
 pack, built by `just build-mods skyway` as the Dockerfile does); a game added at the end of the
 list moves the featured weeks of the seasons after it.
 
