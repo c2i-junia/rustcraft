@@ -1347,6 +1347,10 @@ mod tests {
                         // a needle's, an island's or a terrace's (`needles::lianas`)
                         continue;
                     }
+                    if held == Some(Put(Travertine)) {
+                        // a basin's, under its lip (`basins`)
+                        continue;
+                    }
                     assert!(
                         !(VEIL_BOTTOM..=VEIL_TOP).contains(&y),
                         "{what}: in the Veil, held by {held:?} at {run:?} above"

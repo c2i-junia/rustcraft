@@ -19,9 +19,11 @@
 //! (max(v, 0) / b)²`:
 //!
 //! - the shell, of `abyss_travertine`, where `e <= 1`, from the bowl's bottom
-//!   `y_i - depth (1 - e)^0.35 - 2` (drips of `1 + 8 h²` under one column in 5 where `e <
-//!   0.95`, `h` a hash of the column, stopping over what is under them) up to the lip's row
-//!   `y_i + 1`, moss on the lip in patches;
+//!   `y_i - depth (1 - e)^0.35 - 2` (drips in a few clusters of a value noise, none
+//!   elsewhere: of `1 + 9 h²` under one column of a cluster in 2 where `e < 0.95`, `h` a hash
+//!   of the column, shorter toward the cluster's edge, stopping over what is under them) up to
+//!   the lip's row `y_i + 1`, moss on the lip in patches, and lianas under the mossy rim out
+//!   of the clusters (one column in 3 where `e > 0.7`, 3 to 12 long);
 //! - the water where `e_in <= 1` (radii `a - 2.5`, `b - 2.5`), from 3 rows over the bowl's
 //!   bottom up to `y_i`: a pool `depth` deep in the middle, shallower toward its rim, 3 deep at
 //!   the least (the bowl is held 5 under the top near the water), so that it breaks a fall from
@@ -111,12 +113,22 @@ const FLOOR_ROWS: i32 = 3;
 const SHALLOWEST: i32 = 3;
 /// How near the water (in from the ring's outer edge) the bowl is held under the shallowest.
 const NEAR_WATER: f32 = 1.0;
-/// The drips: under one column in `DRIP_ONE_IN`, 1 to `DRIP` long, the power of the hash (most
-/// short, a few long), inside which `e`; how far over what is under them they stop.
-const DRIP_ONE_IN: u64 = 5;
-const DRIP: f32 = 9.0;
+/// The drips: in a few clusters, where the noise of `DRIP_CLUSTER` (its salt and spacing) is over
+/// its threshold, and none elsewhere; under one column of a cluster in `DRIP_ONE_IN`, 1 to
+/// `DRIP` long, the power of the hash (most short, a few long), the longest at the cluster's
+/// heart (`DRIP_HEART` over the threshold); inside which `e`.
+const DRIP_CLUSTER: (u64, f32, f32) = (73, 9.0, 0.3);
+const DRIP_HEART: f32 = 0.35;
+const DRIP_ONE_IN: u64 = 2;
+const DRIP: f32 = 10.0;
 const DRIP_POWER: i32 = 2;
 const DRIP_INSIDE: f32 = 0.95;
+/// The lianas under the lips: under one mossy column in `LIANA_ONE_IN` out of `LIANA_FROM` of the
+/// shell (`e`), out of the drips' clusters, `LIANA.0` to `LIANA.1` long (a power of the hash), a
+/// block over what is under them.
+const LIANA_ONE_IN: u64 = 3;
+const LIANA_FROM: f32 = 0.7;
+const LIANA: (f32, f32) = (3.0, 12.0);
 /// The blocks of arc either side the wall line is the farthest of, and how much it may come out
 /// a block of arc.
 const LINE_WINDOW: i32 = 2;
@@ -186,7 +198,7 @@ const STEP_MARGIN: f32 = 1.5;
 /// The lip's moss, in patches where the noise of `LIP_MOSS` (its salt and spacing) is over its
 /// threshold; tall grass on one cell of it in `GRASS_ONE_IN`; a tree on one tier in so many, its
 /// trunk and crown, the shares of `a` it may stand at on the lip.
-const LIP_MOSS: (u64, f32, f32) = (72, 6.0, 0.0);
+const LIP_MOSS: (u64, f32, f32) = (72, 6.0, -0.35);
 const GRASS_ONE_IN: u64 = 5;
 const TREE_ONE_IN: u64 = 3;
 const TREE_TRUNK: (u64, u64) = (8, 12);
@@ -851,7 +863,7 @@ impl Basins {
             .iter()
             .map(|p| {
                 let sheet = p.sheet_rows().map_or(i32::MAX, |s| s.0);
-                (p.shell_rows.0 - DRIP as i32).min(sheet)
+                (p.shell_rows.0 - DRIP.max(LIANA.1) as i32).min(sheet)
             })
             .min()
             .unwrap_or(0);
@@ -1160,6 +1172,8 @@ pub(crate) struct BasinHit {
     /// Over its water: the lowest row of it.
     water: Option<i32>,
     sheet: Option<SheetHit>,
+    /// The rows of a liana under its shell, if one hangs there.
+    liana: Option<(i32, i32)>,
 }
 
 /// A column near a sheet: how far along the rim from the notch, whether it falls there (out of
@@ -1187,6 +1201,16 @@ fn hits(column: &Column) -> Vec<BasinHit> {
     let all = &shape.basins;
     let mut hits = Vec::new();
     let mut drips = Vec::new();
+    let mut lianas = Vec::new();
+    // how far into a cluster of drips the column is, and whether its lips are moss
+    let mut heart_of = None;
+    let mut cluster = || {
+        *heart_of.get_or_insert_with(|| {
+            let (salt, spacing, over) = DRIP_CLUSTER;
+            let (dx, dz) = ((column.x - site.x) as f32, (column.z - site.z) as f32);
+            (plane(site, salt, spacing, dx, dz) - over) / DRIP_HEART
+        })
+    };
     for stair in &all.stairs {
         if column.r < stair.r.0
             || column.r > stair.r.1
@@ -1207,7 +1231,7 @@ fn hits(column: &Column) -> Vec<BasinHit> {
             let e = p.e(uv, 0.0);
             let inside = p.in_shell(uv);
             let water = p.over_water(uv);
-            let (mut shell, mut lowest_water, mut drip) = (None, None, 0);
+            let (mut shell, mut lowest_water, mut drip, mut liana) = (None, None, 0, 0);
             if inside {
                 let bowl = top as f32 - p.basin.depth * (1.0 - e).max(0.0).powf(BOWL) - UNDER_BOWL;
                 let mut bottom = bowl.floor() as i32;
@@ -1219,9 +1243,15 @@ fn hits(column: &Column) -> Vec<BasinHit> {
                     lowest_water = Some(bottom + FLOOR_ROWS);
                 }
                 let k = hash(site, DRIP_SALT ^ n as u64, column.x, column.z);
-                if e < DRIP_INSIDE && k.is_multiple_of(DRIP_ONE_IN) {
-                    let h = (k >> 40) as f32 / (1u64 << 24) as f32;
-                    drip = 1 + ((DRIP - 1.0) * h.powi(DRIP_POWER)) as i32;
+                let h = (k >> 40) as f32 / (1u64 << 24) as f32;
+                let heart = cluster();
+                if heart > 0.0 {
+                    if e < DRIP_INSIDE && k.is_multiple_of(DRIP_ONE_IN) {
+                        let long = (DRIP - 1.0) * h.powi(DRIP_POWER) * heart.min(1.0);
+                        drip = 1 + long as i32;
+                    }
+                } else if e > LIANA_FROM && (k >> 8).is_multiple_of(LIANA_ONE_IN) && mossy(column) {
+                    liana = (LIANA.0 + (LIANA.1 - LIANA.0) * h.powi(DRIP_POWER)) as i32;
                 }
             }
             let ring = inside && !water;
@@ -1256,6 +1286,7 @@ fn hits(column: &Column) -> Vec<BasinHit> {
                     along.abs() <= NOTCH_HALF && out >= -NOTCH_IN
                 });
             drips.push(drip);
+            lianas.push(liana);
             hits.push(BasinHit {
                 n,
                 top,
@@ -1264,18 +1295,20 @@ fn hits(column: &Column) -> Vec<BasinHit> {
                 notch,
                 water: lowest_water,
                 sheet,
+                liana: None,
             });
         }
     }
-    // the drips stop 2 over what is under them: another basin, or the Lagoon's ground or water
-    if drips.iter().any(|&d| d > 0) {
+    // the drips and the lianas stop 2 over what is under them: another basin, or the Lagoon's
+    // ground or water
+    if drips.iter().chain(&lianas).any(|&d| d > 0) {
         let ground = column.floor().ground.max(WATER_TOP);
         let tops: Vec<i32> = hits.iter().map(|h| h.top).collect();
-        for (h, drip) in hits.iter_mut().zip(drips) {
+        for ((h, drip), liana) in hits.iter_mut().zip(drips).zip(lianas) {
             let Some(bottom) = h.shell.as_mut() else {
                 continue;
             };
-            if drip == 0 {
+            if drip == 0 && liana == 0 {
                 continue;
             }
             let floor = tops
@@ -1283,7 +1316,11 @@ fn hits(column: &Column) -> Vec<BasinHit> {
                 .filter(|&&t| t < h.top)
                 .map(|&t| t + 3)
                 .fold(ground + 1, i32::max);
-            *bottom = (*bottom - drip).max(floor + 1).min(*bottom);
+            if drip > 0 {
+                *bottom = (*bottom - drip).max(floor + 1).min(*bottom);
+            } else if *bottom - 1 > floor + 1 {
+                h.liana = Some(((*bottom - liana).max(floor + 2), *bottom - 1));
+            }
         }
     }
     hits
@@ -1356,6 +1393,9 @@ pub(crate) fn basin_cell(column: &Column, y: i32) -> Option<Cell> {
         }
     }
     for h in hits {
+        if h.liana.is_some_and(|(lo, hi)| (lo..=hi).contains(&y)) {
+            return Some(Cell::Put(Material::Liana));
+        }
         if y == h.top + 2 && h.ring && !h.notch && mossy(column) {
             let site = &column.shape.site;
             let grass = hash(site, GRASS_SALT, column.x, column.z).is_multiple_of(GRASS_ONE_IN);
@@ -1696,6 +1736,43 @@ pub(crate) mod tests {
                  travertine, {cascade} of cascade, {notches} notches"
             );
             assert!(water > 20_000 && travertine > 20_000 && cascade > 2_000);
+        }
+    }
+
+    #[test]
+    fn lianas_hang_under_the_mossy_lips_out_of_the_drips() {
+        // under the rim of every stair's shells, lianas by the hundred, each straight under its
+        // shell's travertine (or the rock it meets), and none where the drips gather
+        for shape in shapes() {
+            let site = shape.site;
+            let (cells, ..) = basin_cells(&shape);
+            let (mut lianas, mut columns) = (0, 0);
+            for &(x, z) in cells.keys() {
+                let c = column(&shape, x, z, TEST_GROUND);
+                for h in c.basin_hits() {
+                    let Some((lo, hi)) = h.liana else { continue };
+                    columns += 1;
+                    let what = format!("{site:?}: the liana of ({x}, {z}) from {hi} to {lo}");
+                    assert!(lo <= hi && hi < h.top, "{what}");
+                    // (behind the wall line, the shell meets the rock)
+                    let above = c.cell(hi + 1);
+                    assert!(
+                        matches!(above, Put(Travertine) | Dam | Keep | Face(_) | Fill(_)),
+                        "{what}: under {above:?}"
+                    );
+                    assert!(mossy(&c), "{what}");
+                    let (salt, spacing, over) = DRIP_CLUSTER;
+                    let (dx, dz) = ((x - site.x) as f32, (z - site.z) as f32);
+                    assert!(plane(&site, salt, spacing, dx, dz) <= over, "{what}");
+                    for y in lo..=hi {
+                        if basin_cell(&c, y) == Some(Put(Liana)) {
+                            lianas += 1;
+                        }
+                    }
+                }
+            }
+            println!("{site:?}: {lianas} cells of lianas under the lips, {columns} columns");
+            assert!(columns > 100, "{site:?}: {columns}");
         }
     }
 
