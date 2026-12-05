@@ -83,13 +83,15 @@ the site (`draw`, `mix`), never of a clock. `Rw(θ, y)` is the wall's radius (`w
 - Ground cover on dry grass: tall grass (1 in 4), fern (1 in 7), glowcap (1 in 90, only within 6
   of water), reeds on the grass cells next to water (1 in 3).
 - Floor trees, planned in `Shape::new` as planted spans (`leaning::Planted`): candidates on a
-  jittered grid of spacing 20 over dry ground (`G >= WATER_TOP + 1`), out of the plunge pool,
-  `r < Rw - 10`, 6 from any needle's skin and island. About 120 per site. Three kinds by hash:
-  jungle (jungle log, jungle leaves; trunk 14 to 24, crown radius 6 to 9, 40 %), broad oak (oak
-  log, oak leaves; trunk 10 to 16, crown 5 to 7, flattened 0.6, 45 %), flowering (oak log, apple
-  leaves; trunk 8 to 12, crown 4 to 6, 15 %). Crowns are 6 to 12 lumps (ellipsoids) jittered
-  around the trunk's top, each cell kept by a hash 1 in 7 missing at the rim (ragged). A trunk
-  over 16 is 2 by 2. Lianas hang under crowns (1 in 9 cells, 2 to 8 long).
+  jittered grid of spacing 8 over dry ground (`G >= WATER_TOP + 1`), out of the plunge pool,
+  `r < Rw - 10`, 6 from any needle's skin and island, trunks 4 apart. 300 to 500 per site, their
+  crowns meeting in a canopy. Three kinds by hash: jungle (jungle log, jungle leaves; trunk 14
+  to 24, crown radius 7 to 10, 40 %; one in four an emergent, 10 taller and 2.5 wider), broad
+  oak (oak log, oak leaves; trunk 9 to 15, crown 6 to 8.5, flattened 0.6, 50 %), flowering (oak
+  log, `abyss_blossom`; trunk 7 to 11, crown 4.5 to 6.5, 10 %). Crowns are 9 to 14 lumps
+  (ellipsoids) jittered around the trunk's top, each cell kept by a hash 1 in 7 missing at the
+  rim (ragged). A trunk over 16 is 2 by 2. Lianas hang under crowns (1 in 6 cells, 3 to 12
+  long).
 
 ### 2. Cradles at the galleries' mouths
 
@@ -108,9 +110,16 @@ The needles already stand from the floor up through the Veil. Under `VEIL_BOTTOM
   either end), is 4 thick at the skin tapering to 1 at its edge, of the needle's bed stone, with
   grass and 2 of dirt on top. Analytic: a column already holding the needle's hit checks its
   terraces. On each terrace, small trees (needles' `SmallTree`, and broad oaks of half the floor's
-  size) 1 per ~60 top cells, ferns, lianas under the edge.
+  size) 1 per ~25 top cells, ferns, lianas under the edge.
 - The skin of every needle under the Veil is mossed more: moss patches where `V > -0.1` (instead
   of the cap's `MOSS_PATCH`), lianas under its undersides 1 in 4.
+- The wall under the Veil is green: its skin is moss where `V > -0.35`, the beds' stone showing
+  through the rest, and lianas hang from 1 in 3 of its undersides, up to 30 long.
+- Cliff trees: up to 90 trees grow out of the wall at heights in `[-232, -100]`, drawn by
+  rejection: a trunk of oak logs 3 to 6 out of the face, rising a block over its second half,
+  then 3 to 7 up to a crown of the floor's kinds (broad oak, or jungle 1 in 3), radius 3.5 to
+  5.5, its top 3 under the Veil; 12 apart, clear of the needles and their terraces, the
+  curtains, the basins, the roots and the cradles.
 - Islands: 5 stumps rising from the floor and stopping under the Veil, tops drawn in `[-205,
   -125]`, base radius 9 to 14 (+ the needles' skirt at the foot), same radius law and beds as a
   needle with a rounded top of 5 rows, crowned with grass, 3 of dirt, and 2 to 4 trees. Placed
@@ -131,7 +140,8 @@ Under each river's curtain, a stair of 8 travertine basins from y -98 down to th
   the wall, `e = (u / a)² + (max(v, 0) / b)²`:
   - shell of `abyss_travertine` where `e <= 1` and
     `y_i - depth sqrt(1 - e)^0.7 - 2 - drip <= y <= y_i + 1`, `depth = max(6, 0.55 b)`,
-    `drip = 7 h^6` (h a hash of the column in [0, 1)), drips only where `e < 0.95`;
+    `drip = 1 + 8 h²` under one column in 5 (h a hash of the column in [0, 1)), drips only
+    where `e < 0.95`, stopping over the ground or the Lagoon's water;
   - water where `e_in <= 1` (radii `a - 2.5`, `b - 2.5`) and `y_i - depth + 3 < y <= y_i`;
   - the lip is the shell's row `y_i + 1`; a notch 5 wide in it at `u = ±0.3 a` (the side the
     next tier lies), whose cells are cascade, not water.
@@ -140,16 +150,20 @@ Under each river's curtain, a stair of 8 travertine basins from y -98 down to th
   last tier spills into the Lagoon (its sheet ends on the ground or the water).
 - From tier 2, a side basin on either side (each by hash, 3 in 4): 3 rows higher, radii 0.5 to
   0.75 of the tier's, 1.3 to 1.7 `a` sideways, its own notch and sheet down into the tier under.
-- Lips grow ferns (1 in 3 top cells) and flowering trees (1 per 3 tiers, planted spans).
+- Lips are moss in patches (`V(x, z; 6) > 0`), with tall grass on 1 in 5 of the mossy cells,
+  and flowering trees (1 per 3 tiers, planted spans).
 - Analytic per basin (a column finds the basins whose box holds it), sheets included; trees
   planted.
 
 ### 5. The Roots
 
 All planted in `Shape::new` as spans of `abyss_root`, by stamping balls along paths (cubic
-Béziers sampled every `max(0.5, 0.35 radius)` blocks); spans of a column merged. Their top cells
-under air become moss; amber nodules (`abyss_amber`, balls of radius 1.2 to 2.2) sit on their
-skin, 1 per 10 blocks of path; glowcaps on their top cells 1 in 120.
+Béziers sampled every `max(0.5, 0.35 radius)` blocks); spans of a column merged. Balls thicker
+than 1.8 hold a heartwood of jungle log 1.2 in from their bark, so that the root's lattice
+shows wood, not the void behind it. Their top cells under air become moss in patches (where
+`V(x + 0.6 y, z; 7) > 0.05`); amber nodules (`abyss_amber`, balls of radius 0.8 to 1.3) sit in
+seams of their bark (their centre 0.9 under the skin, on the sides of the wrapping roots), 1 per
+45 blocks of path; glowcaps on their top cells 1 in 120. They go on through the trees' crowns.
 
 - Wrapping roots: on each needle whose top is above the Veil, 2 to 3 roots spiral down its skin
   from `VEIL_BOTTOM` to the Lagoon, 1.5 to 3 turns, at the needle's radius + 1.5, thickness 3.5
@@ -159,7 +173,9 @@ skin, 1 per 10 blocks of path; glowcaps on their top cells 1 in 120.
   more than 2). Ends on the needles' skins at heights drawn in `[-115, -95]`; the path sags 20 to
   60 (deeper for longer chords). Main strand radius 7 at the ends to 5.5 in the middle, 3 braided
   strands of 0.25 to 0.35 its radius at 2 to 5 turns. A bridge sagging over 30 holds a cradle (as
-  in 2, 13 to 17 by 11 to 15) at its lowest point, with a tree.
+  in 2, 13 to 17 by 11 to 15) at its lowest point, with a tree. Under a bridge, a hanging root
+  under 1 in 6 of its bottom cells (3 to 12 long) and a liana under 1 in 5 of the others (6 to
+  28 long).
 - Aerial roots: 2 hanging from the Veil's underside (y -91) straight to the Lagoon, radius 2 to
   3, at `r` in `[100, 170]`, 20 from any needle, island or basin.
 
@@ -169,8 +185,11 @@ skin, 1 per 10 blocks of path; glowcaps on their top cells 1 in 120.
   Perfection (`AbyssTravertine.png`).
 - `abyss_glowcap` (Glowcap / Luisette): like `mushroom` (cross sprite, no collision), light 7, a
   cyan recolour of `Mushroom.png` (`AbyssGlowcap.png`).
+- `abyss_blossom` (Deep Blossom / Fleurs des profondeurs, lot 8): like `oak_leaves`, dropping
+  nothing, texture `cherry_leaves.png` of Pixel Perfection (`AbyssBlossom.png`). The travertine
+  is warmed to a cream (lot 8).
 
-New `Material` variants `Travertine`, `Glowcap`, `Reed`, `TallGrass`, `Fern`, `AppleLeaves`
+New `Material` variants `Travertine`, `Glowcap`, `Reed`, `TallGrass`, `Fern`, `Blossom`
 mapped in the worldgen's palette; `Column::surface` treats the plants and leaves as not hiding
 the sky.
 
@@ -214,4 +233,13 @@ the sky.
    straight down, a basin stair, a root bridge, the Lagoon from a terrace, at noon and in the
    evening), each compared with the artifact's renders and fixed (shapes, densities, colours,
    light) until the game looks as good as the vision. The final captures go beside the concept
-   art.
+   art. Status: done; three rounds. The Lagoon's trees on a grid of 8 make a canopy, with
+   emergents and a pink `abyss_blossom`; the wall under the Veil mossed, hung with long lianas
+   and grown with cliff trees; the roots' heartwood under their bark, their moss in patches,
+   their amber small and rare in seams; the travertine cream, its lips mossed, its drips sparse;
+   the terraces' trees doubled; `places.txt` gains the views from over the forest, the bridge's
+   side, the synthesis and the canopy (noon and evening), its world kept clear. `Shape::new` 234
+   ms natively (was 190), the worldgen's load 680 to 800 ms (was 580 to 700). The light is
+   unchanged. Short of the vision for want of an engine feature: the water's colour (bright
+   blue, not the vision's dark teal) and the cool tint of the light under the Veil, which greys
+   the travertine and turns the blossom lilac.

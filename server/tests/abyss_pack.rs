@@ -278,8 +278,8 @@ fn the_gameplay_init_takes_under_400_ms() {
 fn the_worldgen_load_takes_under_its_budget() {
     // the engine's budget, 1000 ms (`ModLimits::load_ms`), for the instance, the init that plans
     // the whole shape, and the sky well (`surface` every 8 blocks over the region); in this test
-    // build, the load takes 580 to 700 ms on seeds 0, 1, 4, 7 and 42 (about 480 of the init and
-    // 110 of the well), and up to half as long again with the rest of the suite running beside
+    // build, the load takes 680 to 800 ms on seeds 0, 1, 4, 7 and 42 (about 110 of it the well's),
+    // and up to half as long again with the rest of the suite running beside
     // it: the other tests leave the mods untimed (`untimed_limits`)
     let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
     let packs = paths.assets_folder_path.join("content");
