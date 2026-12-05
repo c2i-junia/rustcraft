@@ -5,12 +5,17 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use shared::world::{SkyWell, Veil, SKY_WELL_STEP};
 
-use super::game::enter_world;
+use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
+
+use super::game::{enter_world, enter_world_with};
+use super::harness::Options;
 use super::seed::GameFolder;
 use super::shaders::looking;
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::world::rendering::climate::WorldSkyWells;
+use crate::world::time::ClientTime;
+use crate::world::ShaderQuality;
 
 /// A sea laid over the ground around the player is drawn with the shaders off, whose camera
 /// smooths the edges with four samples a pixel: the pass copies a multisampled depth then
@@ -65,5 +70,117 @@ fn a_sea_is_drawn_over_a_multisampled_view() {
     assert!(
         r.min(g).min(b) > 150 && r.max(g).max(b) - r.min(g).min(b) < 50,
         "the middle of the view is the white of the clouds, not {r},{g},{b}"
+    );
+}
+
+/// A client in a world of its player, at noon, drawn with `quality`, its camera held by the
+/// test; with the player's place.
+fn at_noon(quality: ShaderQuality) -> (super::harness::Harness, Vec3) {
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 6)")
+        .with_world("Veil");
+    let options = Options {
+        shaders: Some(quality),
+        ..Options::default()
+    };
+    let mut h = enter_world_with(folder, "Veil", options);
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<CameraController>>()
+        .single(world)
+        .unwrap();
+    world.entity_mut(camera).remove::<CameraController>();
+    let player = world
+        .query_filtered::<&Transform, With<CurrentPlayerMarker>>()
+        .single(world)
+        .unwrap()
+        .translation;
+    let noon = 10 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
+    world.insert_resource(ClientTime(noon));
+    h.frames(10);
+    (h, player)
+}
+
+/// A well of 32 by 32 cells around `player`, all lowered under a veil from 40 to 200 blocks over
+/// the ground: its sea is thick everywhere, whatever its masses and valleys.
+fn veiled_wells(player: Vec3) -> WorldSkyWells {
+    let cells = 32;
+    let ground = player.y as i16;
+    WorldSkyWells(Arc::from(vec![SkyWell {
+        min: player.xz().as_ivec2() - IVec2::splat(cells / 2 * SKY_WELL_STEP),
+        size: IVec2::splat(cells),
+        surfaces: vec![-200; (cells * cells) as usize],
+        veil: Some(Veil {
+            top: ground + 200,
+            bottom: ground + 40,
+            flock: 0,
+        }),
+    }]))
+}
+
+/// Points the camera of `h` from `eye` at `at`, and draws a few frames.
+fn look(h: &mut super::harness::Harness, eye: Vec3, at: Vec3) {
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<Camera3d>>()
+        .iter(world)
+        .next()
+        .unwrap();
+    *world.get_mut::<Transform>(camera).unwrap() =
+        Transform::from_translation(eye).with_rotation(looking(eye, at));
+    h.frames(20);
+}
+
+/// The mean brightness of `shot`, from 0 to 255.
+fn mean_luma(shot: &image::RgbImage) -> f32 {
+    let sum: f64 = shot
+        .pixels()
+        .map(|p| f64::from(p.0[0]) * 0.3 + f64::from(p.0[1]) * 0.59 + f64::from(p.0[2]) * 0.11)
+        .sum();
+    (sum / f64::from(shot.width() * shot.height())) as f32
+}
+
+/// Under a thick sea at noon with the shaders at High, the ground is lit by a dimmer light than
+/// without it, but never black: the sky and the clouds still light it. Looking up, the player sees the underside of the clouds, grey, not the blue sky through
+/// them (it was the colour of the sky's light on the deck, which reads as the sky).
+#[test]
+fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
+    let (mut h, player) = at_noon(ShaderQuality::High);
+    let eye = player + Vec3::Y * 30.;
+    let ground = player + Vec3::new(0., 0., 40.);
+    look(&mut h, eye, ground);
+    let open = mean_luma(&h.screenshot());
+    h.world_mut().insert_resource(veiled_wells(player));
+    look(&mut h, eye, ground);
+    let veiled = mean_luma(&h.screenshot());
+    assert!(!h.has_exited(), "the game stopped while drawing the sea");
+    assert!(
+        veiled < open * 0.9 && veiled > open * 0.3,
+        "the ground under the sea is dimmer, not black: {veiled} against {open}"
+    );
+    look(&mut h, eye, eye + Vec3::new(0., 40., 1.));
+    let shot = h.screenshot();
+    let (w, height) = shot.dimensions();
+    let [r, g, b] = shot.get_pixel(w / 2, height / 2).0.map(i32::from);
+    assert!(
+        r.min(g).min(b) > 60 && b - r < 30,
+        "the underside of the clouds is grey, not the sky: {r},{g},{b}"
+    );
+}
+
+/// With the shaders off, a sea does not shade the ground under it.
+#[test]
+fn a_sea_shades_nothing_with_the_shaders_off() {
+    let (mut h, player) = at_noon(ShaderQuality::Off);
+    let eye = player + Vec3::Y * 30.;
+    let ground = player + Vec3::new(0., 0., 40.);
+    look(&mut h, eye, ground);
+    let open = mean_luma(&h.screenshot());
+    h.world_mut().insert_resource(veiled_wells(player));
+    look(&mut h, eye, ground);
+    let veiled = mean_luma(&h.screenshot());
+    assert!(
+        (veiled - open).abs() < open * 0.02,
+        "the ground is as lit: {veiled} against {open}"
     );
 }

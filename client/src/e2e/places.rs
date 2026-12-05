@@ -202,7 +202,8 @@ fn snapshot_the_places_of_a_file() {
 
 /// What the passes cost the GPU at each shot of the file `RUSTCRAFT_PLACES` names, at 1920 by
 /// 1080, on the GPU (`BENCH_GPU=1`): the mean over 120 frames of the pass of the seas of the
-/// veils (`veil_render.rs`), of the opaque pass and of the whole frame, printed.
+/// veils (`veil_render.rs`), of their shade map, of the opaque pass and of the whole frame,
+/// printed.
 #[test]
 #[ignore = "benchmark: BENCH_GPU=1 RUSTCRAFT_PLACES=<file> cargo test --release -p client e2e::places::bench -- --ignored --nocapture"]
 fn bench_the_passes_at_the_places_of_a_file() {
@@ -266,9 +267,11 @@ fn bench_the_passes_at_the_places_of_a_file() {
             let mut frames = frames_ms.lock().unwrap().clone();
             frames.sort_by(f64::total_cmp);
             println!(
-                "{}: veil {:.2} ms, opaque {:.2} ms, frame {:.2} ms on the GPU (median)",
+                "{}: veil {:.2} ms, shade map {:.2} ms, opaque {:.2} ms, frame {:.2} ms on the \
+                 GPU (median)",
                 shot.name,
                 mean("render/veil"),
+                mean("render/veil_shade"),
                 mean("render/main_opaque_pass_3d"),
                 frames.get(frames.len() / 2).copied().unwrap_or(f64::NAN),
             );
