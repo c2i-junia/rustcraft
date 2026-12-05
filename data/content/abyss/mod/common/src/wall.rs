@@ -58,8 +58,10 @@ const MOSS_PATCH: f32 = 0.55;
 const MOSS_NEAR_LIP: f32 = 0.15;
 const MOSS_LIP: i32 = 14;
 /// Under the Veil, the Green Deep's wall is buried in moss: moss where the noise is over
-/// `DEEP_MOSS`, the beds' stone showing through the rest.
-const DEEP_MOSS: f32 = -0.35;
+/// `DEEP_MOSS`, the beds' stone showing through the rest; in the Veil's lowest `DEEP_MOSS_UP`
+/// rows, which show under its clouds, less of it the higher, up to the patches over it.
+const DEEP_MOSS: f32 = -0.6;
+const DEEP_MOSS_UP: i32 = 25;
 /// The steepest the noises of `R0` and `W` together change with the angle, in blocks a radian:
 /// a noise of `k` values changes by at most `1.5 * 2 / (TAU / k)` a radian times its amplitude,
 /// `(16 * 9 + 6 * 31 + 2.5 * 47) * 3 / TAU` = 213.7.
@@ -99,7 +101,7 @@ pub(crate) const WALL_MOST: f32 = 272.0;
 const LIANA_ONE_IN: u64 = 10;
 const LIANA_SHORTEST: i32 = 3;
 const LIANA_LONGEST: i32 = 20;
-const DEEP_LIANA_ONE_IN: u64 = 3;
+const DEEP_LIANA_ONE_IN: u64 = 2;
 const DEEP_LIANA_LONGEST: i32 = 30;
 /// A shrub sits on `SHRUB_PER_MILLE` in 1000 of the moss ledges over the Veil, its radius 1 or 2.
 const SHRUB_PER_MILLE: u64 = 12;
@@ -795,13 +797,20 @@ fn skin(column: &Column, y: i32) -> Material {
     if column.in_air(y + 1)
         || v > MOSS_PATCH
         || y >= column.ground - MOSS_LIP && v > MOSS_NEAR_LIP
-        || y < VEIL_BOTTOM && v > DEEP_MOSS
+        || y < VEIL_BOTTOM + DEEP_MOSS_UP && v > deep_moss(y)
     {
         Material::Moss
     } else {
         let dipped = (y as f32 + column.wall.at.dip).floor() as i32;
         Material::Stone(column.shape.wall.bed(dipped).stone)
     }
+}
+
+/// The threshold of the moss under the Veil at `y` (`DEEP_MOSS`), rising through the Veil's
+/// lowest rows to that of the patches.
+fn deep_moss(y: i32) -> f32 {
+    let up = ((y - VEIL_BOTTOM + 1) as f32 / DEEP_MOSS_UP as f32).clamp(0.0, 1.0);
+    DEEP_MOSS + (MOSS_PATCH - DEEP_MOSS) * up
 }
 
 /// Whether the cell is the rock of the wall, which a liana hangs from.
@@ -891,7 +900,7 @@ pub(crate) fn lip_plume(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
 
 /// The lianas of the column in the 16 blocks from `lo`, a bit a block: from one in ten of the
 /// undersides of its rock over the air (under the ground, out of the Veil), 3 to 20 long (one in
-/// three under the Veil, up to 30 long),
+/// two under the Veil, up to 30 long),
 /// straight down while in the air, and a block short of what is under them (a staircase's cells
 /// too); one from over the Veil stops over it.
 fn lianas(column: &Column, lo: i32) -> u16 {

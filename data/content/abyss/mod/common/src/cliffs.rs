@@ -20,15 +20,16 @@ use crate::site::{draw, mix};
 use crate::{floor_ground, wall_radius, Material, Shape, Site, VEIL_BOTTOM, WATER_TOP};
 
 /// How many cliff trees a site draws at most, out of how many tries.
-const CLIFF_TREES: usize = 90;
-const TRIES: u64 = 900;
+const CLIFF_TREES: usize = 150;
+const TRIES: u64 = 1500;
 /// The rows of their roots in the wall.
 const HEIGHTS: (f32, f32) = (-232.0, -100.0);
 /// How far their trunk goes out of the face, then up, and their crown's radius.
 const OUT: (f32, f32) = (3.0, 6.0);
 const UP: (f32, f32) = (3.0, 7.0);
 const CROWN: (f32, f32) = (3.5, 5.5);
-/// How far apart two of them stand at least, and how far their crown keeps from the needles,
+/// How far apart two of their elbows are at least (across and up), and how far their crown
+/// keeps from the needles,
 /// the curtains, the basins and the roots.
 const APART: f32 = 12.0;
 const CLEAR: f32 = 2.0;
@@ -47,7 +48,7 @@ fn between(site: &Site, n: u64, (lo, hi): (f32, f32)) -> f32 {
 /// and roots are planned, in `planter`.
 pub(crate) fn plant(shape: &Shape, planter: &mut Planter) {
     let site = &shape.site;
-    let mut placed: Vec<(f32, f32, f32)> = Vec::new();
+    let mut placed: Vec<(f32, f32, i32)> = Vec::new();
     for t in 0..TRIES {
         if placed.len() >= CLIFF_TREES {
             break;
@@ -76,7 +77,7 @@ pub(crate) fn plant(shape: &Shape, planter: &mut Planter) {
             || y <= floor_ground(shape, elbow.0 as i32, elbow.1 as i32).max(WATER_TOP) + 4
             || placed
                 .iter()
-                .any(|&(x, z, _)| (x - elbow.0).hypot(z - elbow.1) < APART)
+                .any(|&(x, z, py)| (x - elbow.0).hypot(z - elbow.1).hypot((py - y) as f32) < APART)
         {
             continue;
         }
@@ -153,7 +154,7 @@ pub(crate) fn plant(shape: &Shape, planter: &mut Planter) {
             &under,
             planter,
         );
-        placed.push((elbow.0, elbow.1, crown));
+        placed.push((elbow.0, elbow.1, y));
     }
 }
 

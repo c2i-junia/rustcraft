@@ -102,7 +102,7 @@ const DIRT: i32 = 3;
 const MOSS_DEPTH: i32 = 18;
 const MOSS_PATCH: f32 = -0.3;
 /// Under the Veil, moss on the skin where the moss's noise is over `DEEP_MOSS_PATCH`.
-pub(crate) const DEEP_MOSS_PATCH: f32 = -0.1;
+pub(crate) const DEEP_MOSS_PATCH: f32 = -0.45;
 /// How far in from its radius a cell of rock may still be on the skin, for the moss.
 const SKIN_DEPTH: f32 = 2.0;
 /// A liana under one in `LIANA_ONE_IN` of the undersides of a needle (one in
