@@ -273,6 +273,32 @@ fn the_gameplay_init_takes_under_400_ms() {
     }
 }
 
+#[test]
+#[ignore = "a timing, for a quiet machine: cargo test -p server --test abyss_pack -- --ignored worldgen_load"]
+fn the_worldgen_load_takes_under_its_budget() {
+    // the engine's budget, 1000 ms (`ModLimits::load_ms`), for the instance, the init that plans
+    // the whole shape, and the sky well (`surface` every 8 blocks over the region); in this test
+    // build, the load takes 580 to 700 ms on seeds 0, 1, 4, 7 and 42 (about 480 of the init and
+    // 110 of the well), and up to half as long again with the rest of the suite running beside
+    // it: the other tests leave the mods untimed (`untimed_limits`)
+    let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+    let packs = paths.assets_folder_path.join("content");
+    for seed in [0, 1, 4, 7, 42] {
+        let generator = WorldGenerator::new(seed);
+        let settings = shared::world::WorldGenSettings::default();
+        let mut mods = Mods::start_with(Some(&packs), ModLimits::default(), seed, &settings);
+        let worldgen = mods.worldgen(
+            generator.terrain().clone(),
+            seed,
+            generator.underground().bottom(),
+            server::mods::reserved_of(&generator),
+        );
+        assert!(worldgen.is_some(), "seed {seed}: the Abyss's worldgen");
+        let notices = mods.take_notices();
+        assert!(notices.is_empty(), "seed {seed}: {notices:?}");
+    }
+}
+
 /// Whether any of the cells within `reach` blocks of `at` (a cube) is `block`.
 fn near(chunks: &mut Chunks, at: IVec3, reach: i32, block: BlockId) -> bool {
     (-reach..=reach).any(|dx| {
