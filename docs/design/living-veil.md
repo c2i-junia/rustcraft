@@ -54,10 +54,19 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   bottom up (12 steps of the same envelope and deck, without the erosion), and the shade of the
   rock at its top (`rock_shadow`). The chunks under the veil (`chunk.wgsl`, `veil_sun`) follow
   the light up to the veil's bottom, read the map there, and keep that much of Bevy's direct
-  sun: all of it under the valleys, a part under the masses, an even part at night, plus a cool
-  light the clouds throw down. The pass of the sea marches the eye's rays under the veil through
-  the same map (`shafts`, High and Ultra): the haze scatters only the light above the even part,
-  rays of light under the gaps. From under the veil its clouds are the underside of a deck
+  sun: all of it under the valleys, a part under the masses, an even part at night, plus a
+  light the clouds throw down. Under the veil, the light of the sky Bevy gives (the
+  atmosphere's blue, from its environment map) keeps its luminance but takes the colour of the
+  light under the clouds (`VeilShading::tint`, `under_tint`: the sun's colour softened by half
+  toward white and warmed, golden in the evening, grey under the overcast), more on the tops
+  than on the sides; the sun's patches take it too. The water under the veil is a deep teal
+  (`VEIL_WATER`), darkens what lies under it to teal, reflects the underside of the
+  clouds in place of the sky, and its glint is as dim as under the thickest clouds
+  (`SHADE_LEAST`). Under the veil Bevy reads no shadow map (`shaded_by_the_veil` clears the
+  mesh's shadow receiver flag): the chunk reads it once itself, so the veil's light costs no
+  second read. The pass of the sea marches the eye's rays under the veil through the same map
+  (`shafts`, High and Ultra): the haze scatters only the light above the even part, rays of
+  light under the gaps. From under the veil its clouds are the underside of a deck
   (`underside`): grey, brighter where the map says they are thin. Off with the shaders off or the
   shadows off: no map, no shade, no rays.
 
