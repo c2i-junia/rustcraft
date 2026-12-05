@@ -15,7 +15,7 @@ use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FigureHolds, FullChatMessage,
     GameNightStage, JoinProof, LangText, NetworkAction, PartyPanelMember, PartyPanelPlace,
-    PlayerFrameInput, RecordView, RivalView, ServerToClientMessage,
+    PlayerFrameInput, RecordView, RivalView, SceneryChange, ServerToClientMessage,
 };
 use shared::players::armour::{ArmourPiece, WornArmour};
 use shared::players::blocks::HIT_MS;
@@ -4666,6 +4666,16 @@ const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 12.5);
 const LOBBY_FLOOR_PORTAL: &str = "-56.5 74 -66.5";
 const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-48.5, 74.0, -57.5);
 const LOBBY_FIRST_EMBER: &str = "-11.5 61 -36.5";
+/// On The Maze's islet (`common::ecole`): the feet of a player in the zone of the Skyway's gate,
+/// on the plaza before it, at the École's stations of the ice axes, the grapple and the wings,
+/// at the École's door, and under the École, fallen into the clouds.
+const LOBBY_SKYWAY_GATE: &str = "-86.5 81 -35.5";
+const LOBBY_SKYWAY_PLAZA: Vec3 = Vec3::new(-84.5, 81.0, -35.5);
+const LOBBY_ECOLE_AXES: Vec3 = Vec3::new(-97.5, 81.0, -45.5);
+const LOBBY_ECOLE_GRAPPLE: Vec3 = Vec3::new(-82.5, 81.0, -49.5);
+const LOBBY_ECOLE_WINGS: Vec3 = Vec3::new(-92.5, 87.0, -50.5);
+const LOBBY_ECOLE_DOOR: Vec3 = Vec3::new(-92.5, 81.0, -28.5);
+const LOBBY_ECOLE_UNDER: &str = "-92.5 30 -50.5";
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
@@ -4756,7 +4766,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     alex.send(chat_message("/play"));
     command_answer(
         &mut alex,
-        "Usage: /play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars>",
+        "Usage: /play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars|skyway>",
     );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of The Maze...");
@@ -4811,6 +4821,149 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     assert!(queued[2].contains(r#""floor""#), "{}", queued[2]);
     assert!(queued[2].contains(&BOB.to_string()), "{}", queued[2]);
     received_chat(&mut bob, "Off to Collapse!");
+}
+
+/// The items in the inventory of `client`'s own player, at its next update for which `pick`
+/// holds.
+fn items_when(
+    client: &mut TestClient,
+    what: &str,
+    pick: impl Fn(&[ItemId]) -> bool,
+) -> Vec<ItemId> {
+    let id = client.id;
+    client.wait_for(what, |m| match m {
+        ServerToClientMessage::PlayerUpdate(u) if u.id == id => {
+            let inventory = u.inventory.as_ref()?;
+            let mut items: Vec<ItemId> = inventory.inner.values().map(|s| s.item_id).collect();
+            items.sort_by_key(|item| format!("{item:?}"));
+            pick(&items).then_some(items)
+        }
+        _ => None,
+    })
+}
+
+/// Waits for the line `key` of the lobby over `client`'s hotbar.
+fn action_bar(client: &mut TestClient, key: &str) {
+    client.wait_for(key, |m| match m {
+        ServerToClientMessage::ModActionBar { text } if text == key => Some(()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
+    let token = rustcraft_protocol::netcode::encode_token(&[4, 5, 6]);
+    let hub_api = server::mods::testing::FakeHub::start(move |route| {
+        if route == "POST /v1/network/queue" {
+            return (
+                200,
+                format!(r#"{{"host":"203.0.113.5","port":25004,"connect_token":"{token}"}}"#),
+            );
+        }
+        (404, r#"{"error":"not_found","message":"No."}"#.into())
+    });
+    let hub = TestHub::new();
+    let lobby = RealmConfig {
+        members: vec![RealmMember {
+            id: ALEX,
+            username: "Alex".into(),
+            role: MemberRole::Operator,
+        }],
+        ..lobby_config(false)
+    };
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby, &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+
+    // The gate's film and title, and the signs of the École, in English and in French
+    let mut wanted = vec![
+        "portal.skyway",
+        "title.skyway",
+        "ecole",
+        "ecole.slide",
+        "ecole.mantle",
+        "ecole.roll",
+        "ecole.kick",
+        "ecole.ice_wall",
+        "ecole.grapple",
+        "ecole.bounce",
+        "ecole.zipline",
+        "ecole.glide",
+    ];
+    let start = Instant::now();
+    while !wanted.is_empty() {
+        assert!(start.elapsed() < WAIT_TIMEOUT, "never set: {wanted:?}");
+        let changes = alex.wait_for("the scenery of the lobby", |m| match m {
+            ServerToClientMessage::Scenery(changes) => Some(changes.clone()),
+            _ => None,
+        });
+        for change in changes {
+            // the ids of a pack's scenery are under its name
+            let id = match change {
+                SceneryChange::Label {
+                    id,
+                    label: Some(label),
+                } => {
+                    if let Some(station) = id.strip_prefix("lobby/ecole.") {
+                        assert_eq!(label.text.key, format!("lobby.ecole.{station}"));
+                        let hint = label.subtitle.expect("a hint under the sign");
+                        assert_eq!(hint.key, format!("lobby.ecole.{station}_hint"));
+                    }
+                    id
+                }
+                SceneryChange::Film { id, film: Some(_) } => id,
+                _ => continue,
+            };
+            wanted.retain(|wanted| id.strip_prefix("lobby/") != Some(*wanted));
+        }
+    }
+
+    // The station of the ice axes hands one in each hand, the grapple's the grapple, the tower
+    // the wings, each once
+    let tp = |client: &mut TestClient, at: Vec3| {
+        client.send(chat_message(&format!("/tp {} {} {}", at.x, at.y, at.z)));
+        in_adventure_at(client, at);
+    };
+    tp(&mut alex, LOBBY_ECOLE_AXES);
+    action_bar(&mut alex, "lobby.ecole.given.ice_axes");
+    let items = items_when(&mut alex, "the ice axes", |items| {
+        items.contains(&ItemId::IceAxe)
+    });
+    assert_eq!(items, [ItemId::IceAxe, ItemId::IceAxe]);
+    tp(&mut alex, LOBBY_ECOLE_GRAPPLE);
+    action_bar(&mut alex, "lobby.ecole.given.grapple");
+    items_when(&mut alex, "the grapple", |items| {
+        items.contains(&ItemId::ChainGrapple) && items.contains(&ItemId::IceAxe)
+    });
+    tp(&mut alex, LOBBY_ECOLE_WINGS);
+    action_bar(&mut alex, "lobby.ecole.given.wings");
+    items_when(&mut alex, "the wings", |items| {
+        items.contains(&ItemId::Elytra)
+    });
+
+    // A fall off the École puts back at its door, the gear kept
+    alex.send(chat_message(&format!("/tp {LOBBY_ECOLE_UNDER}")));
+    action_bar(&mut alex, "lobby.ecole.fell");
+    in_adventure_at(&mut alex, LOBBY_ECOLE_DOOR);
+
+    // Out of the École, on the plaza before the gate, the École takes its gear back
+    tp(&mut alex, LOBBY_SKYWAY_PLAZA);
+    action_bar(&mut alex, "lobby.ecole.taken");
+    alex.inbox.clear();
+    items_when(&mut alex, "the gear taken back", <[ItemId]>::is_empty);
+
+    // The Skyway's gate asks the hub a place in the Skyway
+    alex.send(chat_message(&format!("/tp {LOBBY_SKYWAY_GATE}")));
+    let address = alex.wait_for("Transfer", |m| match m {
+        ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
+        _ => None,
+    });
+    assert_eq!(address, "203.0.113.5:25004");
+    let queued = hub_api.requests("POST /v1/network/queue");
+    assert_eq!(queued.len(), 1, "{queued:?}");
+    assert!(queued[0].contains(r#""skyway""#), "{}", queued[0]);
+    received_chat(&mut alex, "Off to The Skyway!");
 }
 
 #[test]

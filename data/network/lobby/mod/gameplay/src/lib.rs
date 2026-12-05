@@ -33,7 +33,7 @@
 
 use std::collections::BTreeMap;
 
-use common::{Film, Isle, Islet, Pad, Place, EMBERS, ISLETS};
+use common::{Film, Gear, Isle, Islet, Pad, Place, Station, EMBERS, GATES, ISLETS};
 use rustcraft_modapi::client::{lang, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
@@ -56,6 +56,8 @@ const CARE_TICKS: u64 = 40;
 /// The ticks a card of a mode stays, and how far from its host a player may walk before it goes.
 const CARD_TICKS: u64 = 240;
 const CARD_REACH: f32 = 7.0;
+/// The ticks of a second.
+const TICKS_PER_SECOND: u64 = 20;
 /// The ticks before a jump pad launches the same player again.
 const PAD_TICKS: u64 = 15;
 /// How far from where a host stands it may wander before it is brought back.
@@ -63,7 +65,8 @@ const HOST_REACH: f32 = 6.0;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`, and of `/crystal`.
-const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars>";
+const PLAY_USAGE: &str =
+    "/play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars|skyway>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
 /// The gold of Le Brasier, for the marks and the labels of the places.
 const GOLD: u32 = 0xFFC14D;
@@ -151,6 +154,10 @@ struct Visitor {
     bests: BTreeMap<String, Best>,
     /// The side panel it was last given.
     shown: Vec<String>,
+    /// The gear the stations of the École handed it, a bit each (`Gear::bit`).
+    gear: u8,
+    /// Whether its feet were in the École at the last tick: a fall puts it back at its door.
+    in_ecole: bool,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -185,10 +192,15 @@ pub struct Lobby {
     /// Whether the time of day was set, at the first tick.
     #[serde(skip)]
     timed: bool,
+    /// Whether the zipline of the École is strung (the world keeps it).
+    strung: bool,
     /// Whether the labels, the films and the marks were set since the mod started: a reload
     /// takes them away.
     #[serde(skip)]
     dressed: bool,
+    /// Whether the signs of the École were set since the mod started (`dress_ecole`).
+    #[serde(skip)]
+    ecole_dressed: bool,
     /// The subtitles of the labels set, by their id, to set again only those that change.
     #[serde(skip)]
     subtitles: BTreeMap<String, Option<rustcraft_modapi::LangText>>,
@@ -217,6 +229,49 @@ fn mob_id((hi, lo): (u64, u64)) -> MobId {
 /// Sends `player` to the spawn, facing the crystal.
 fn to_spawn(player: PlayerId) {
     players::teleport_facing(player, vec3(common::SPAWN), common::SPAWN_YAW, 0.0);
+}
+
+/// The colour of the signs of the École de l'Élan: the Skyway's.
+const ECOLE_RGB: u32 = 0xF26BDC;
+/// The hotbar slots of the École's ice axe in the main hand and of its grapple, and the off hand.
+const AXE_SLOT: u8 = 0;
+const GRAPPLE_SLOT: u8 = 1;
+const OFF_HAND_SLOT: u8 = 36;
+
+/// The id of `gear` in the keys of its lines, `lobby.ecole.given.<id>`.
+fn gear_id(gear: Gear) -> &'static str {
+    match gear {
+        Gear::IceAxes => "ice_axes",
+        Gear::Grapple => "grapple",
+        Gear::Wings => "wings",
+    }
+}
+
+/// Hands `player` the piece of gear `gear`: the axes in both hands, the grapple beside them, the
+/// wings worn.
+fn hand(player: PlayerId, gear: Gear) {
+    let piece = item(gear.item());
+    match gear {
+        Gear::IceAxes => {
+            players::set_slot(player, AXE_SLOT, piece, 1);
+            players::set_slot(player, OFF_HAND_SLOT, piece, 1);
+            players::select_slot(player, AXE_SLOT);
+        }
+        Gear::Grapple => {
+            players::set_slot(player, GRAPPLE_SLOT, piece, 1);
+            players::select_slot(player, GRAPPLE_SLOT);
+        }
+        Gear::Wings => {
+            players::equip(player, piece);
+        }
+    }
+}
+
+/// Takes back from `player`, of `visitor`, the gear the École handed it: the lobby gives nothing
+/// else, so its inventory is emptied.
+fn take_back(player: PlayerId, visitor: &mut Visitor) {
+    players::clear_inventory(player);
+    visitor.gear = 0;
 }
 
 /// The key the embers of `player` are kept under.
@@ -326,18 +381,56 @@ fn pad_id(pad: &Pad) -> String {
 
 impl Lobby {
     /// Asks the hub a place in `game` for `player`; the error is said to it.
-    fn queue(&mut self, player: PlayerId, islet: &Islet) -> Result<(), String> {
+    fn queue(&mut self, player: PlayerId, game: &str, name: &str) -> Result<(), String> {
         let visitor = self.visitors.entry(player).or_default();
         if visitor.queued.is_some() {
             client::action_bar(player, "lobby.queue.waiting");
             return Err("You are already looking for a game: wait for the answer".into());
         }
-        network::queue(player, islet.game)
-            .map_err(|why| format!("No game of {} could be asked for: {why}", islet.name))?;
-        visitor.queued = Some(islet.game.to_string());
+        network::queue(player, game)
+            .map_err(|why| format!("No game of {name} could be asked for: {why}"))?;
+        visitor.queued = Some(game.to_string());
         visitor.starting = false;
-        client::action_bar(player, &format!("lobby.queue.{}", islet.game));
+        client::action_bar(player, &format!("lobby.queue.{game}"));
         Ok(())
+    }
+
+    /// Hands `player`, at `feet`, the gear of the station of the École it stands at, and takes
+    /// back what the École handed once it left it, back on the ground; a piece thrown and picked
+    /// up by another is taken back from it too, once a second.
+    fn train(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
+        let visitor = self.visitors.entry(player).or_default();
+        visitor.in_ecole = common::in_ecole(feet);
+        if let Some(gear) = common::gear_at(feet) {
+            if visitor.gear & gear.bit() == 0 {
+                visitor.gear |= gear.bit();
+                hand(player, gear);
+                client::action_bar(player, &format!("lobby.ecole.given.{}", gear_id(gear)));
+                client::play_sound_for(player, "ui/trade_open", 0.6, 1.2);
+            }
+        }
+        let grounded = feet[1] <= (ISLETS[common::ECOLE_SLOT].top() + 2) as f32;
+        let picked = || {
+            now.is_multiple_of(TICKS_PER_SECOND)
+                && Gear::ALL
+                    .iter()
+                    .any(|gear| players::count_item(player, item(gear.item())) > 0)
+        };
+        if !visitor.in_ecole && grounded && (visitor.gear != 0 || picked()) {
+            take_back(player, visitor);
+            client::action_bar(player, "lobby.ecole.taken");
+        }
+    }
+
+    /// Strings the zipline of the École, once its posts are loaded.
+    fn string_zipline(&mut self, now: u64) {
+        if self.strung || !now.is_multiple_of(CARE_TICKS) {
+            return;
+        }
+        let [top, bottom] = common::zipline_posts().map(|[x, y, z]| BlockPos { x, y, z });
+        if world::is_loaded(top) && world::is_loaded(bottom) {
+            self.strung = world::string_zipline(top, bottom);
+        }
     }
 
     /// The embers `player` found, a bit each.
@@ -360,12 +453,13 @@ impl Lobby {
         lines.push(format!("Embers: {{ember}}{found}/{EMBERS}{{/}}"));
         lines.push(String::new());
         lines.push("Games (/play <game>):".to_string());
-        for islet in &ISLETS {
-            let playing = self.players.get(islet.game).copied().unwrap_or(0);
-            lines.push(format!("{:<10}{:<16}{playing:>3}", islet.game, islet.name));
+        let games = ISLETS.iter().map(|islet| (islet.game, islet.name));
+        for (game, name) in games.chain(GATES.iter().map(|gate| (gate.game, gate.name))) {
+            let playing = self.players.get(game).copied().unwrap_or(0);
+            lines.push(format!("{game:<10}{name:<16}{playing:>3}"));
         }
         if let Some(game) = &visitor.queued {
-            let name = common::portal(game).map_or(game.as_str(), |islet| islet.name);
+            let name = common::game_name(game).unwrap_or(game.as_str());
             lines.push(String::new());
             lines.push(if visitor.starting {
                 format!("Starting {name}...")
@@ -394,22 +488,32 @@ impl Lobby {
     /// ember, a place neared, a card walked away from.
     fn watch(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         if common::fallen(feet) {
-            to_spawn(player);
-            client::action_bar(player, "lobby.fell");
-            if let Some(visitor) = self.visitors.get_mut(&player) {
-                visitor.inside = None;
+            let visitor = self.visitors.entry(player).or_default();
+            visitor.inside = None;
+            // a fall off the École puts back at its door, with its gear
+            if visitor.in_ecole {
+                players::teleport(player, vec3(common::ecole_door()));
+                client::action_bar(player, "lobby.ecole.fell");
+            } else {
+                to_spawn(player);
+                client::action_bar(player, "lobby.fell");
             }
             return;
         }
-        let portal = common::portal_at(feet);
+        let portal = common::portal_at(feet)
+            .map(|islet| (islet.game, islet.name))
+            .or_else(|| common::gate_at(feet).map(|gate| (gate.game, gate.name)));
         let visitor = self.visitors.entry(player).or_default();
         let entered = match portal {
-            Some(islet) if visitor.inside.as_deref() != Some(islet.game) => Some(islet),
+            Some((game, name)) if visitor.inside.as_deref() != Some(game) => Some((game, name)),
             _ => None,
         };
-        visitor.inside = portal.map(|islet| islet.game.to_string());
-        if let Some(islet) = entered {
-            if let Err(why) = self.queue(player, islet) {
+        visitor.inside = portal.map(|(game, _)| game.to_string());
+        if let Some((game, name)) = entered {
+            if visitor.gear != 0 {
+                take_back(player, visitor);
+            }
+            if let Err(why) = self.queue(player, game, name) {
                 players::tell(player, &why);
             }
             self.refresh(player);
@@ -425,6 +529,7 @@ impl Lobby {
         if let Some(number) = common::ember_at(feet) {
             self.take_ember(player, number, feet);
         }
+        self.train(player, feet, now);
         self.hint(player, feet, now);
         let visitor = self.visitors.entry(player).or_default();
         if let Some((game, at)) = &visitor.card {
@@ -447,8 +552,11 @@ impl Lobby {
     fn hint(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         let visitor = self.visitors.entry(player).or_default();
         let board = board_line(whim().as_ref(), network::season().as_ref());
-        let key = match (common::islet_near(feet), common::place_near(feet)) {
-            (Some(islet), _) => format!("lobby.portal.{}", islet.game),
+        let near = common::islet_near(feet)
+            .map(|islet| islet.game)
+            .or_else(|| common::gate_near(feet).map(|gate| gate.game));
+        let key = match (near, common::place_near(feet)) {
+            (Some(game), _) => format!("lobby.portal.{game}"),
             // the board announces the featured mode and the whim of the week (its key marks
             // the board's line, whichever of them it shows)
             (None, Some(Place::Board)) if board.is_some() => BOARD_WHIM.to_string(),
@@ -531,6 +639,16 @@ impl Lobby {
             };
             scenery::set_portal_film(&format!("portal.{}", islet.game), Some(film));
         }
+        for gate in &GATES {
+            let (min, max) = gate.film_box();
+            let film = PortalFilm {
+                min: vec3(min),
+                max: vec3(max),
+                color: gate.rgb,
+                style: film_style(gate.film),
+            };
+            scenery::set_portal_film(&format!("portal.{}", gate.game), Some(film));
+        }
         for pad in common::pads() {
             let id = pad_id(pad);
             let (min, max) = pad.film_box();
@@ -573,6 +691,38 @@ impl Lobby {
         self.label_counts();
     }
 
+    /// Sets the signs of the École de l'Élan, over its door and its stations: the tick after
+    /// `dress`, whose messages fill a tick's quota.
+    fn dress_ecole(&mut self) {
+        self.ecole_dressed = true;
+        let signs = Station::ALL.into_iter().map(|station| {
+            let key = format!("lobby.ecole.{}", station.id());
+            (
+                format!("ecole.{}", station.id()),
+                key,
+                station.sign_at(),
+                0.6,
+            )
+        });
+        let door = (
+            "ecole".to_string(),
+            "lobby.ecole".to_string(),
+            common::ecole_sign_at(),
+            1.2,
+        );
+        for (id, key, at, size) in std::iter::once(door).chain(signs) {
+            let label = Label {
+                pos: vec3(at),
+                text: lang(&key, &[]),
+                color: ECOLE_RGB,
+                size,
+                max_distance: 32.0,
+                subtitle: Some(lang(&format!("{key}_hint"), &[])),
+            };
+            scenery::set_label(&id, Some(&label));
+        }
+    }
+
     /// Sets the titles of the islets with their players, and the label of the crystal with the
     /// rounds of the week, where they changed.
     fn label_counts(&mut self) {
@@ -594,6 +744,21 @@ impl Lobby {
                 (format!("title.{}", islet.game), label)
             })
             .collect();
+        for gate in &GATES {
+            let subtitle = self
+                .players
+                .get(gate.game)
+                .map(|playing| lang("lobby.label.players", &[&playing.to_string()]));
+            let label = Label {
+                pos: vec3(gate.title_at()),
+                text: lang(&format!("{}.name", gate.game), &[]),
+                color: gate.rgb,
+                size: 3.0,
+                max_distance: 192.0,
+                subtitle,
+            };
+            labels.push((format!("title.{}", gate.game), label));
+        }
         let stage = self.laid.unwrap_or(0);
         let rounds = self
             .rounds_week
@@ -814,6 +979,8 @@ impl Gameplay for Lobby {
         }
         if !self.dressed {
             self.dress();
+        } else if !self.ecole_dressed {
+            self.dress_ecole();
         }
         if now.is_multiple_of(GAMES_TICKS) {
             let _ = network::games();
@@ -822,6 +989,7 @@ impl Gameplay for Lobby {
             self.care_for_hosts();
             self.lay_crystal();
         }
+        self.string_zipline(now);
         for player in players::all() {
             // one there before a reload that lost the state is known from now on
             self.visitors.entry(player).or_default();
@@ -882,12 +1050,12 @@ impl Gameplay for Lobby {
         let Some(game) = args.first() else {
             return Err(format!("Usage: {PLAY_USAGE}"));
         };
-        let Some(islet) = common::portal(game) else {
+        let Some(name) = common::game_name(game) else {
             return Err(format!("There is no game {game}. Usage: {PLAY_USAGE}"));
         };
-        self.queue(player, islet)?;
+        self.queue(player, game, name)?;
         self.refresh(player);
-        Ok(format!("Looking for a game of {}...", islet.name))
+        Ok(format!("Looking for a game of {name}..."))
     }
 
     fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
@@ -897,8 +1065,8 @@ impl Gameplay for Lobby {
         let name = visitor
             .queued
             .as_deref()
-            .and_then(common::portal)
-            .map_or("the game", |islet| islet.name);
+            .and_then(common::game_name)
+            .unwrap_or("the game");
         match outcome {
             QueueOutcome::Sent => {
                 visitor.queued = None;

@@ -17,7 +17,9 @@
 //! enough to be read from the spawn: a half-built giant for Replica, crumbling floors floating one
 //! over the other for Collapse, a parkour winding up into the air for The Maze, a great wall with
 //! shaped holes, a pitch under a giant ball, a domed cage, a trapped corridor under its tower, a
-//! shaft glowing under rings of light, islets with beds. Jump pads (`pads`) link the Heart
+//! shaft glowing under rings of light, islets with beds. Beside The Maze's frame stands the gate
+//! of The Skyway, on a terrace of its islet that holds the École de l'Élan (`ecole`). Jump pads
+//! (`pads`) link the Heart
 //! and each islet, and each islet and its two neighbours, both ways; their flights are clear of
 //! every block. `worldgen` lays the map into the chunks (`Column`), `gameplay` tests the players
 //! against its zones and tells the clients where its floating titles and portal films go: both
@@ -28,6 +30,13 @@
 //! natively.
 
 use std::sync::OnceLock;
+
+mod ecole;
+
+pub use ecole::{
+    ecole_door, ecole_sign_at, gate, gate_at, gate_near, gear_at, in_ecole, zipline_posts, Gate,
+    Gear, Station, ECOLE_SLOT, GATES,
+};
 
 /// The height of the top of the Heart; the islets stand `Islet::rise` higher.
 pub const SURFACE_Y: i32 = 64;
@@ -249,6 +258,13 @@ pub fn portal(game: &str) -> Option<&'static Islet> {
     ISLETS.iter().find(|islet| islet.game == game)
 }
 
+/// The English name of `game`, if the lobby has a portal or a gate to it.
+pub fn game_name(game: &str) -> Option<&'static str> {
+    portal(game)
+        .map(|islet| islet.name)
+        .or_else(|| gate(game).map(|gate| gate.name))
+}
+
 /// The angle of the slot `slot` of the ring, in radians, from +x towards +z.
 fn slot_angle(slot: usize) -> f32 {
     (270.0 - 40.0 * slot as f32).to_radians()
@@ -309,7 +325,7 @@ impl Islet {
     }
 
     /// The point `along` and `across` from its centre, in blocks, `h` over its top.
-    fn point(&self, along: f32, across: f32, h: f32) -> [f32; 3] {
+    pub(crate) fn point(&self, along: f32, across: f32, h: f32) -> [f32; 3] {
         let ((cx, cz), (dx, dz)) = (self.centre(), self.dir());
         let (dx, dz) = (dx as f32, dz as f32);
         [
@@ -328,10 +344,15 @@ impl Islet {
     /// The box of the opening of its frame, which the film of its portal fills: thin along its
     /// way, at the middle of the frame.
     pub fn film_box(&self) -> ([f32; 3], [f32; 3]) {
-        let along = FRAME_ALONG as f32;
+        self.frame_film_box(0)
+    }
+
+    /// The box of the opening of a frame on it whose middle is `across` its centre.
+    pub(crate) fn frame_film_box(&self, across: i32) -> ([f32; 3], [f32; 3]) {
+        let (along, across) = (FRAME_ALONG as f32, across as f32);
         let half = OPENING_HALF as f32 + 0.5;
-        let a = self.point(along - 0.1, -half, 0.0);
-        let b = self.point(along + 0.1, half, OPENING_HEIGHT as f32);
+        let a = self.point(along - 0.1, across - half, 0.0);
+        let b = self.point(along + 0.1, across + half, OPENING_HEIGHT as f32);
         (
             [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])],
             [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])],
@@ -346,18 +367,30 @@ impl Islet {
     /// Whether the cell `(x, y, z)` is in the zone of this islet's portal: the opening of its
     /// frame and the cells just past it, from the floor up.
     pub fn zone_holds(&self, x: i32, y: i32, z: i32) -> bool {
+        self.frame_zone_holds(0, x, y, z)
+    }
+
+    /// Whether the cell `(x, y, z)` is in the zone of a frame on it whose middle is `middle`
+    /// across its centre.
+    pub(crate) fn frame_zone_holds(&self, middle: i32, x: i32, y: i32, z: i32) -> bool {
         let (along, across) = self.local(x, z);
         (FRAME_ALONG..=FRAME_ALONG + 1).contains(&along)
-            && across.abs() <= OPENING_HALF
+            && (across - middle).abs() <= OPENING_HALF
             && (self.top() + 1..=self.top() + OPENING_HEIGHT).contains(&y)
     }
 
     /// Whether the cell `(x, y, z)` is near enough the frame for the name of its mode to be
     /// shown.
     pub fn near(&self, x: i32, y: i32, z: i32) -> bool {
+        self.frame_near(0, x, y, z)
+    }
+
+    /// Whether the cell `(x, y, z)` is near a frame on it whose middle is `middle` across its
+    /// centre.
+    pub(crate) fn frame_near(&self, middle: i32, x: i32, y: i32, z: i32) -> bool {
         let (along, across) = self.local(x, z);
         (FRAME_ALONG - 9..=FRAME_ALONG + 2).contains(&along)
-            && across.abs() <= 7
+            && (across - middle).abs() <= 7
             && (self.top() - 2..=self.top() + 12).contains(&y)
     }
 
@@ -996,6 +1029,9 @@ pub enum Cell {
     CaveVine,
     /// A lantern of a colour of `COLOURS` hanging from the block over it.
     HangingColouredLantern(u8),
+    ZiplinePost,
+    /// The cap of a bounce mushroom, which throws who lands on it high up.
+    BounceCap,
 }
 
 impl Cell {
@@ -1042,6 +1078,8 @@ impl Cell {
             Cell::HangingColouredLantern(colour) => {
                 format!("hanging_{}_lantern", COLOURS[usize::from(colour)])
             }
+            Cell::ZiplinePost => "zipline_post".into(),
+            Cell::BounceCap => "bounce_mushroom_cap".into(),
         })
     }
 }
@@ -1242,6 +1280,8 @@ pub struct Column {
     islet: &'static Islet,
     from_islet: f32,
     islet_edge: f32,
+    /// How far within the edge of the terrace of The Maze's islet the column is (`ecole`).
+    terrace: f32,
     local: (i32, i32),
     area: Area,
     /// The block at the top of its island, `Keep` off the islands.
@@ -1264,6 +1304,10 @@ impl Column {
         let angle = fz.atan2(fx);
         let degrees = angle.to_degrees().rem_euclid(360.0);
         let slot = ((270.0 - degrees) / 40.0).round().rem_euclid(9.0) as usize;
+        // the terrace of The Maze's islet reaches past the angle of its slot
+        let (along, across) = ISLETS[ECOLE_SLOT].local(x, z);
+        let terrace = ecole::terrace_rim(along, across);
+        let slot = if terrace >= 0.0 { ECOLE_SLOT } else { slot };
         let islet = &ISLETS[slot % ISLETS.len()];
         let (cx, cz) = islet.centre();
         let (ix, iz) = (fx - cx as f32 - 0.5, fz - cz as f32 - 0.5);
@@ -1272,7 +1316,7 @@ impl Column {
         let edge = heart_edge(angle);
         let area = if distance <= edge {
             Area::Heart
-        } else if from_islet <= islet_edge {
+        } else if from_islet <= islet_edge || terrace >= 0.0 {
             Area::Islet
         } else {
             Area::Void
@@ -1310,6 +1354,7 @@ impl Column {
             islet,
             from_islet,
             islet_edge,
+            terrace,
             local: islet.local(x, z),
             area,
             top: Cell::Keep,
@@ -1684,8 +1729,14 @@ impl Column {
         let top = islet.top();
         let h = y - top;
         let (along, across) = self.local;
-        if let Some(cell) = frame(islet, along, across, h) {
+        if let Some(cell) = frame(islet.colour, along, across, h) {
             return cell;
+        }
+        if islet.slot() == ECOLE_SLOT {
+            let gate = ecole::gate_cell(along, across, h);
+            if let Some(cell) = gate.or_else(|| ecole::ecole_cell(along, across, h)) {
+                return cell;
+            }
         }
         if let Some(cell) = signature_below(islet, along, across, h) {
             return cell;
@@ -1710,7 +1761,7 @@ impl Column {
         if h == -1 && self.top == Cell::Water {
             return Cell::Limestone;
         }
-        let rim = self.islet_edge - self.from_islet;
+        let rim = (self.islet_edge - self.from_islet).max(self.terrace);
         let depth = 4.0 + 26.0 * (rim / self.islet_edge).max(0.0).powf(0.7);
         let bottom = top - depth as i32 - (hash(self.x, self.z, 4) % 2) as i32;
         if y < bottom {
@@ -2021,17 +2072,16 @@ fn trial_forge(x: i32, h: i32, z: i32) -> Option<Cell> {
     }
 }
 
-/// The frame of an islet's portal, `h` over its top and `d` along its way from its front plane:
-/// a great round arch of white stone three deep on a band of gold, the trim of the mode's colour
+/// The frame of a portal of `colour`, `h` over the top of its islet, `along` its way and `across`
+/// from its middle: a great round arch of white stone three deep on a band of gold, the trim of the mode's colour
 /// round its opening and round the sunburst over it, a keystone of gold, a gem of the mode's
 /// colour floating over it, and on each side a beacon of the mode's colour with its lantern.
-fn frame(islet: &Islet, along: i32, across: i32, h: i32) -> Option<Cell> {
+fn frame(colour: u8, along: i32, across: i32, h: i32) -> Option<Cell> {
     let d = along - FRAME_ALONG;
     let c = across.abs();
     if d.abs() > 1 || c > FRAME_HALF + 1 || !(1..=19).contains(&h) {
         return None;
     }
-    let colour = islet.colour;
     // the beacons on its sides
     if c == FRAME_HALF + 1 {
         return (d == 0)
@@ -2917,7 +2967,8 @@ mod tests {
         for x in -REACH..=REACH {
             for z in -REACH..=REACH {
                 for y in SURFACE_Y - 2..=SURFACE_Y + 16 {
-                    let held = ISLETS.iter().filter(|i| i.zone_holds(x, y, z)).count();
+                    let held = ISLETS.iter().filter(|i| i.zone_holds(x, y, z)).count()
+                        + GATES.iter().filter(|g| g.zone_holds(x, y, z)).count();
                     assert!(held <= 1);
                     if x * x + z * z < 50 * 50 {
                         assert_eq!(held, 0);
@@ -3007,6 +3058,16 @@ mod tests {
             assert_eq!(pad_at(landed), None, "{:?} -> {:?}", pad.on, pad.to);
             assert_eq!(portal_at(landed), None, "{:?} -> {:?}", pad.on, pad.to);
         }
+        for gate in GATES {
+            let [x, y, z] = gate.sill();
+            assert!(
+                reached.contains(&(x, y + 1, z)),
+                "the gate of {}",
+                gate.game
+            );
+        }
+        let (x, y, z) = feet_cell(ecole_door());
+        assert!(reached.contains(&(x, y, z)), "the door of the École");
         for [hx, hy, hz] in [NIGHT_HOST, WORKSHOP_HOST, HALL_HOST, BOARD_HOST] {
             let at = (hx.floor() as i32, hy as i32, hz.floor() as i32);
             assert!(reached.contains(&at), "{at:?}");
@@ -3399,5 +3460,242 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_skyway_gate_stands_beside_the_maze_portal() {
+        let gate = gate("skyway").unwrap();
+        assert_eq!(gate.islet().game, "course");
+        assert_eq!(game_name("skyway"), Some("The Skyway"));
+        assert_eq!(game_name("course"), Some("The Maze"));
+        assert_eq!(game_name("nope"), None);
+        let islet = gate.islet();
+        let [x, y, z] = gate.sill();
+        assert_eq!(cell(x, y, z), Cell::Gold);
+        for height in 1..=OPENING_HEIGHT {
+            for across in -OPENING_HALF..=OPENING_HALF {
+                let (ox, oz) = islet.world(FRAME_ALONG, gate.across + across);
+                assert_eq!(cell(ox, y + height, oz), Cell::Keep);
+            }
+        }
+        // the trim of its colour round its opening, the gem over its keystone
+        let (tx, tz) = islet.world(FRAME_ALONG, gate.across + OPENING_HALF + 1);
+        assert_eq!(cell(tx, y + 1, tz), Cell::Concrete(gate.colour));
+        let (gx, gz) = islet.world(FRAME_ALONG, gate.across);
+        assert_eq!(cell(gx, y + 18, gz), Cell::Glowcrystal);
+        // walked into from its plaza, it is the Skyway's, no islet's
+        let (bx, bz) = islet.world(FRAME_ALONG - 1, gate.across);
+        assert!(standable(bx, y + 1, bz));
+        let feet = [x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5];
+        assert_eq!(gate_at(feet), Some(gate));
+        assert_eq!(portal_at(feet), None);
+        assert_eq!(gate_near(feet), Some(gate));
+        assert_eq!(islet_near(feet), None);
+        assert!(!in_ecole(feet));
+        // beside The Maze's frame, a walk of six between them
+        for across in 8..=13 {
+            let (wx, wz) = islet.world(FRAME_ALONG, across);
+            assert!(standable(wx, y + 1, wz), "the walk at {across}");
+            assert!(reached().contains(&(wx, y + 1, wz)), "the walk at {across}");
+        }
+        let maze = [islet.sill()[0], y + 1, islet.sill()[2]];
+        assert_eq!(gate_near(maze.map(|v| v as f32 + 0.5)), None);
+        // its film fills its opening
+        let (min, max) = gate.film_box();
+        assert!(min[0] <= x as f32 + 0.5 && x as f32 + 0.5 <= max[0]);
+        assert!(min[2] <= z as f32 + 0.5 && z as f32 + 0.5 <= max[2]);
+        assert_eq!(min[1], (y + 1) as f32);
+        assert!((max[0] - min[0]).min(max[2] - min[2]) < 0.5);
+        assert!(gate.title_at()[1] > (y + 19) as f32);
+    }
+
+    /// The lines of a language file, `data/lang/<language>.ron`.
+    fn lang(language: &str) -> String {
+        std::fs::read_to_string(format!("../../../../lang/{language}.ron")).unwrap()
+    }
+
+    #[test]
+    fn the_ecole_has_a_station_per_move_with_its_sign_and_its_gold_target() {
+        let ids: HashSet<&str> = Station::ALL.iter().map(|station| station.id()).collect();
+        assert_eq!(ids.len(), 9);
+        let (en, fr) = (lang("en"), lang("fr"));
+        for key in [
+            "lobby.ecole",
+            "lobby.ecole_hint",
+            "lobby.portal.skyway",
+            "lobby.queue.skyway",
+        ] {
+            assert!(
+                en.contains(&format!("\"{key}\":")) && fr.contains(&format!("\"{key}\":")),
+                "{key}"
+            );
+        }
+        let door = ecole_door();
+        assert!(in_ecole(door));
+        assert!(!in_ecole(SPAWN));
+        for station in Station::ALL {
+            // its sign and its hint, in English and in French
+            for key in [
+                format!("lobby.ecole.{}", station.id()),
+                format!("lobby.ecole.{}_hint", station.id()),
+            ] {
+                assert!(en.contains(&format!("\"{key}\":")), "{key}");
+                assert!(fr.contains(&format!("\"{key}\":")), "{key}");
+            }
+            // its target, gold, stood on, in the École and well within the terrace
+            let [x, y, z] = station.target_cell();
+            assert_eq!(cell(x, y, z), Cell::Gold, "{station:?}");
+            assert!(standable(x, y + 1, z), "{station:?}");
+            let feet = [x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5];
+            assert!(in_ecole(feet), "{station:?}");
+            let (along, across) = ISLETS[ECOLE_SLOT].local(x, z);
+            assert!(ecole::terrace_rim(along, across) >= 2.0, "{station:?}");
+            // its sign floats over open air near it, or for the glide over its tower
+            let [sx, sy, sz] = station.sign_at();
+            let far = ((sx - x as f32).powi(2) + (sz - z as f32).powi(2)).sqrt();
+            assert!(far < 8.0 || station == Station::Glide, "{station:?}: {far}");
+            let at = (sx.floor() as i32, sy.floor() as i32, sz.floor() as i32);
+            assert!(!blocks_body(cell(at.0, at.1, at.2)), "{station:?}");
+            // its gear, handed in its box, in the École
+            if let Some((gear, [a, c, h])) = station.hands() {
+                for along in a.0..=a.1 {
+                    for across in c.0..=c.1 {
+                        let feet =
+                            ISLETS[ECOLE_SLOT].point(along as f32, across as f32, (h.0 - 1) as f32);
+                        assert_eq!(gear_at(feet), Some(gear), "{station:?}");
+                        assert!(in_ecole(feet), "{station:?}");
+                    }
+                }
+            }
+        }
+        // no gear but at its stations
+        assert_eq!(gear_at(door), None);
+        let handed: Vec<Gear> = Station::ALL
+            .iter()
+            .filter_map(|station| station.hands().map(|(gear, _)| gear))
+            .collect();
+        assert_eq!(handed, [Gear::IceAxes, Gear::Grapple, Gear::Wings]);
+        // the door is reached from the spawn, and the stations walked to from it
+        let reached = reached();
+        let (dx, dy, dz) = feet_cell(door);
+        assert!(reached.contains(&(dx, dy, dz)));
+        for station in [
+            Station::Slide,
+            Station::Roll,
+            Station::Grapple,
+            Station::Zipline,
+            Station::Glide,
+        ] {
+            let [x, y, z] = station.target_cell();
+            assert!(reached.contains(&(x, y + 1, z)), "{station:?}");
+        }
+    }
+
+    /// The cell `(along, across)` of The Maze's islet, `h` over its top.
+    fn ecole(along: i32, across: i32, h: i32) -> Cell {
+        let islet = &ISLETS[ECOLE_SLOT];
+        let (x, z) = islet.world(along, across);
+        cell(x, islet.top() + h, z)
+    }
+
+    #[test]
+    fn the_stations_of_the_ecole_ask_their_move_and_drop_nobody_into_the_void() {
+        // the slide: a trench of four, two deep, floored
+        for across in 17..=20 {
+            assert!(!blocks_body(ecole(6, across, 0)) && !blocks_body(ecole(6, across, -1)));
+            assert!(supports(ecole(6, across, -2)));
+        }
+        assert!(supports(ecole(6, 16, 0)) && supports(ecole(6, 21, 0)));
+        // the mantle: a wall of two
+        assert!(supports(ecole(6, 25, 1)) && supports(ecole(6, 25, 2)));
+        assert!(!blocks_body(ecole(6, 25, 3)) && !blocks_body(ecole(6, 24, 1)));
+        // the roll: a drop of five off the belvedere, onto its gold
+        assert!(supports(ecole(10, 20, 5)) && !blocks_body(ecole(9, 20, 1)));
+        // the kick: a chimney two wide between walls of four, open on the path
+        for h in 1..=4 {
+            assert!(supports(ecole(11, 26, h)) && supports(ecole(11, 29, h)));
+            assert!(supports(ecole(13, 27, h)));
+            for across in 27..=28 {
+                assert!(!blocks_body(ecole(11, across, h)) && !blocks_body(ecole(9, across, h)));
+            }
+        }
+        assert!(!blocks_body(ecole(13, 27, 5)));
+        // the ice wall: six of ice, open before it
+        for h in 1..=6 {
+            assert_eq!(ecole(11, 33, h), Cell::Ice);
+            assert!(!blocks_body(ecole(11, 32, h)));
+        }
+        // the grapple: an anchor over the middle of a trench of five, floored
+        assert_eq!(ecole(-4, 31, 6), Cell::IronBlock);
+        for across in 29..=33 {
+            assert!(!blocks_body(ecole(-4, across, 0)) && supports(ecole(-4, across, -2)));
+            for h in 1..=5 {
+                assert!(!blocks_body(ecole(-4, across, h)));
+            }
+        }
+        // the bounce: a cap beside the belvedere
+        assert_eq!(ecole(11, 24, 0), Cell::BounceCap);
+        assert!(!blocks_body(ecole(11, 24, 1)));
+        // the zipline: from the belvedere down to its post by the path, nothing in the way
+        let [top, bottom] = zipline_posts();
+        for [x, y, z] in [top, bottom] {
+            assert_eq!(cell(x, y, z), Cell::ZiplinePost);
+            assert!(supports(cell(x, y - 1, z)));
+        }
+        let length = ((0..3).map(|i| (top[i] - bottom[i]).pow(2)).sum::<i32>() as f32).sqrt();
+        assert!((3.0..=48.0).contains(&length), "{length}");
+        for step in 1..20 {
+            let t = step as f32 / 20.0;
+            let at = (0..3).map(|i| top[i] as f32 + 0.5 + (bottom[i] - top[i]) as f32 * t);
+            let at: Vec<i32> = at.map(|v| v.floor() as i32).collect();
+            let found = cell(at[0], at[1], at[2]);
+            assert!(
+                !blocks_body(found) || found == Cell::ZiplinePost,
+                "{at:?}: {found:?}"
+            );
+        }
+        // the glide: a tower of six, a stair of one a step up it, a parapet over the void, and
+        // its lane down to the landing open over the path
+        assert!(supports(ecole(6, 36, 6)));
+        assert_eq!(ecole(6, 38, 7), Cell::Fence);
+        for across in 29..=34 {
+            assert!(standable_at(3, across, across - 28 + 1));
+        }
+        for across in 15..=34 {
+            for h in 3..=8 {
+                assert!(!blocks_body(ecole(6, across, h)), "{across} {h}");
+            }
+        }
+        // nothing of the École stands off its terrace, and the terrace ends before the void on
+        // the sides of its stations
+        let islet = &ISLETS[ECOLE_SLOT];
+        for along in -12..=20 {
+            for across in 14..=44 {
+                let (x, z) = islet.world(along, across);
+                let rim = ecole::terrace_rim(along, across);
+                let ground = cell(x, islet.top(), z) != Cell::Keep;
+                let main = Column::at(x, z).from_islet <= Column::at(x, z).islet_edge;
+                if rim < 0.0 && !main {
+                    for h in 1..=8 {
+                        assert_eq!(
+                            cell(x, islet.top() + h, z),
+                            Cell::Keep,
+                            "({along}, {across})"
+                        );
+                    }
+                }
+                if rim >= 0.0 {
+                    assert!(ground || ecole::ecole_cell(along, across, 0) == Some(Cell::Keep));
+                }
+            }
+        }
+    }
+
+    /// Whether a player may stand at `(along, across)` of The Maze's islet, its feet `h` over its
+    /// top.
+    fn standable_at(along: i32, across: i32, h: i32) -> bool {
+        let islet = &ISLETS[ECOLE_SLOT];
+        let (x, z) = islet.world(along, across);
+        standable(x, islet.top() + h, z)
     }
 }
