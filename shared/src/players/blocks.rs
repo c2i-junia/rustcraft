@@ -419,10 +419,9 @@ pub fn simulate_player_block_interactions(
                     light_fire(player, world_map, action)
                         .map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
                 ),
-                _ if !player.game_mode.may_build() => {
-                    player.place_wait_ms = UNTIL_RELEASED_MS;
-                    continue;
-                }
+                // Nothing to place: the press is not spent, as a refused placement's, and may
+                // still catch a cable (`zipline`) or raise a shield
+                _ if !player.game_mode.may_build() => continue,
                 // Done or not, the press is spent: it catches no cable (`zipline`)
                 Some(ItemId::ZiplineCable) => {
                     player.place_wait_ms = UNTIL_RELEASED_MS;

@@ -294,6 +294,25 @@ mod tests {
     }
 
     #[test]
+    fn an_adventurer_with_an_empty_hand_catches_a_cable_as_the_server_runs_the_press() {
+        use crate::players::{blocks::CallerType, game_mode::GameMode, simulation};
+        let line = downhill();
+        let mut world = world_with(line);
+        let mut player = Player::new(
+            1,
+            "adventurer".into(),
+            line.point(10.0) - Vec3::Y * 1.4,
+            default(),
+        );
+        player.game_mode = GameMode::Adventure;
+        player.on_ground = false;
+        let press = input(&[NetworkAction::RightClick], Vec3::X);
+        simulation::simulate_player_actions(&mut player, &mut world, &press, CallerType::Server);
+        let zip = player.footwork.zip.expect("caught the cable");
+        assert_eq!(zip.line, line);
+    }
+
+    #[test]
     fn a_rider_speeds_up_downhill_and_stops_at_the_end_post() {
         let line = downhill();
         let world = world_with(line);
