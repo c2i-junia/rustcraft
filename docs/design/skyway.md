@@ -100,3 +100,61 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
 4. **The lobby and the docs.**
    - The Skyway's portal on The Maze's islet, and the École de l'Élan.
    - A Codex guide, the wiki, `docs/MINIGAMES.md`, the CHANGELOG, and the lang (en/fr).
+
+## As built
+
+### Lot 1
+
+- **The shared race.** The Maze's race bookkeeping moved into the kit, as
+  `rustcraft_minigame_kit::race`. It holds the runs, gates, medals, ghosts, ranking, clock,
+  action bar and side panel. A course gives it its geometry through the `Track` trait:
+  checkpoint zones, falls, respawns, starts, medals and its ghost course. `Race::tick` returns the
+  `Moment`s of the tick (`Reached`, `Fell`), and the game adds its own reaction. The Maze shows
+  its checkpoint title on them; the Skyway gives the kit and the section title. The Maze plays
+  as before: `course_pack.rs` and The Maze's common tests are unchanged and green. The medal and
+  result lang keys stay `course.*`, and both games share them.
+- **Modules as saved maps.** `common` builds each module as a saved map (`maps/<section>-<variant>.ron`,
+  e.g. `piste-0`), checked against its file by a test (`UPDATE_MAPS=1` rewrites them).
+  - Each module is 9 blocks wide, centred on z = 4.
+  - Each has two marks: `start`, where the runner arrives, and `checkpoint`, the centre of the pad
+    at its end.
+  - `Course::new(variants)` lines the modules up east of the gold start: each `start` mark goes
+    against the east edge of the pad before it.
+  - `Course::layout()` is the mixed-radix index of the variants (`VARIANTS`, all `[1, 1, 1, 1]`
+    for now). It names the ghosts and records (`skyway-00`, ...).
+  - Lot 2 adds variants by adding builders, bumping `VARIANTS`, and picking `variants` from the
+    month's seed in `gameplay`.
+  - The gameplay lays the modules with the kit's `Arena` at setup and again on `reset`.
+- **Where things are.** These are the default course's positions, checked by `skyway_pack.rs`.
+  - The gold start's feet are at (10.5, 65, 0.5).
+  - The checkpoints' feet are at (48.5, 67), (65.5, 103) and (136.5, 103).
+  - The finish's feet are at (182.5, 109).
+  - The fall line under a section is 4 blocks below the lower of its module and its pad. It is
+    y 60 at the start, then 62, 88, 98 and 98.
+- **The kit.**
+  - `common::kit(checkpoint)` lists the pieces; `gameplay` gives them after clearing the
+    inventory.
+  - The ice axes go to slot 0 and the off hand, the grapple to slot 1, and the wings are worn.
+  - The tool of the section is selected.
+  - A fall or a respawn gives the kit of the checkpoint again.
+  - The teleport back resets the whole `MovementState`, so the flaps are recharged and the
+    climbing stamina is full with no API of its own.
+  - `item_drops` off does not stop a throw. So each tick the gameplay takes back, with
+    `count_item`/`take_item`, any piece of a checkpoint the runner has not reached.
+- **API additions.**
+  - `players::set_slot` takes slot 36, `players::OFF_HAND_SLOT`, for the off hand.
+  - `world::string_zipline(a, b)` strings a cable between two posts. It returns true once the
+    cable is there, now or already, and needs both chunks loaded. The gameplay tries it once a
+    second until it holds, and the world keeps it after.
+  - The kit's `Host` gained `count_item`, `take_item` and `string_zipline`.
+  - None of these change the network protocol.
+- **Provisional numbers.** The medals are 75 / 100 / 140 / 200 s and the time limit is 8 min,
+  until lot 3's reference runs.
+- **Open points.**
+  - The slide keeps the standing collision box. A bar 2 blocks above the floor cannot force a
+    slide, and a walker passes under it too. The Piste's bars only reward the slide's speed.
+  - The Grand Vol's glide and the bounce up to the high islet are built with margin from the
+    physics numbers. They are not proven by a run until lot 3.
+  - The live hub's catalogue is in its database, so an admin must add `skyway` there. A tenth
+    game also shifts the featured week of the example catalogue's seasons after the first.
+  - The lobby has no portal for the Skyway yet (lot 4), and the Skyway has no whims.

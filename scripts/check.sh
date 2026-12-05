@@ -106,6 +106,9 @@ CARGO_TARGET_DIR=target/mods/network-pass cargo test --manifest-path data/networ
 # likewise
 CARGO_TARGET_DIR=target/mods/network-trapline cargo test --manifest-path data/network/trapline/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
+# The course of The Skyway, its modules and their saved files, the kit of each checkpoint, likewise
+CARGO_TARGET_DIR=target/mods/network-skyway cargo test --manifest-path data/network/skyway/mod/Cargo.toml \
+    -p common --target x86_64-unknown-linux-gnu --release
 # The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
 # the revives, likewise
 CARGO_TARGET_DIR=target/mods/network-descent cargo test --manifest-path data/network/descent/mod/Cargo.toml \
