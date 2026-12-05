@@ -6,6 +6,11 @@
 // It runs again only when HEAD, the branch HEAD points to or the index change, so that builds
 // stay incremental: an edit not staged yet leaves the dirty flag as it was until then.
 //
+// A dev build (the `dev` and `test` profiles) does not watch git at all and its commit is `dev`:
+// otherwise each commit, `git add` or checkout would rerun this, change the value and rebuild
+// `server`, `client` and every test binary for a hash nobody reads in dev. `play`, release, CI
+// and Docker builds still embed the hash.
+//
 // The client's `build.rs` includes this file.
 
 use std::path::{Path, PathBuf};
@@ -14,6 +19,13 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_COMMIT");
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_DIRTY");
+    if std::env::var("PROFILE").as_deref() == Ok("debug") && from_env("RUSTCRAFT_COMMIT").is_none()
+    {
+        println!("cargo:rerun-if-changed=build.rs");
+        println!("cargo:rustc-env=RUSTCRAFT_COMMIT=dev");
+        println!("cargo:rustc-env=RUSTCRAFT_DIRTY=0");
+        return;
+    }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
     match git_dir(&manifest) {
         Some(git_dir) => watch(&git_dir),

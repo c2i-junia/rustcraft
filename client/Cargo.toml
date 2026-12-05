@@ -79,7 +79,6 @@ brp = ["bevy/bevy_remote"]
 workspace = true
 
 [dev-dependencies]
-shared = { path = "../shared", features = ["test-helpers"] }
 tempfile = "3"
 # The version Bevy uses, to time whole frames on the GPU in the benchmark of the shaders
 wgpu = { version = "29", default-features = false }

@@ -40,7 +40,8 @@ pub mod signal;
 pub mod sky_wells;
 pub mod structure_loot;
 pub mod terrain;
-#[cfg(any(test, feature = "test-helpers"))]
+// Fixtures for the tests, compiled in every build: a feature turned on only by the
+// dev-dependencies would make a second variant of `shared` and `server` for the tests.
 mod test_helpers;
 pub mod ticks;
 pub mod trade;

@@ -1,5 +1,5 @@
-//! Fixtures for tests that need a world: compiled for the tests of this crate and, through the
-//! `test-helpers` feature, for the dev-dependencies of the crates that use it.
+//! Fixtures for tests that need a world, for the tests of this crate and of the crates that use
+//! it. Compiled in every build (`world/mod.rs` says why).
 
 use bevy::math::IVec3;
 

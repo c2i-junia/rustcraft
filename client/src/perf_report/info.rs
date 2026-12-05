@@ -256,11 +256,12 @@ mod tests {
     fn the_build_names_its_commit() {
         let build = build_info();
         assert_eq!(build.version, env!("CARGO_PKG_VERSION"));
-        // built from a git checkout, unless the environment named the commit
+        // built from a git checkout, unless the environment named the commit; a dev build
+        // (tests included) does not read git and says `dev` (`server/build.rs`)
         let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../.git")
             .exists();
-        if checkout && std::env::var_os("RUSTCRAFT_COMMIT").is_none() {
+        if checkout && std::env::var_os("RUSTCRAFT_COMMIT").is_none() && build.commit != "dev" {
             assert!(build.commit.len() >= 7, "{}", build.commit);
             assert!(
                 build.commit.chars().all(|c| c.is_ascii_hexdigit()),

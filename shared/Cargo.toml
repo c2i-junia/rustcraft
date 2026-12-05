@@ -26,9 +26,5 @@ uuid = { version = "1", default-features = false }
 serde_json = "1"
 tempfile = "3"
 
-[features]
-# Fixtures to build worlds in the tests of the crates that depend on this one.
-test-helpers = []
-
 [lints]
 workspace = true
