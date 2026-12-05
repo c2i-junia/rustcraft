@@ -299,13 +299,15 @@ mod tests {
     }
 
     /// Frames stop for three times the timeout of netcode, as those of a minimized window:
-    /// the server keeps the player, and the client its connection once frames come back.
+    /// the server keeps the player, and the client its connection once frames come back. A
+    /// timeout of 3 s, not 1: the client counts the real time, and a thread of a machine loaded
+    /// with other tests was once kept off its core long enough for the client to drop the server.
     #[test]
     fn the_connection_outlives_a_long_time_without_frames() {
-        let (mut app, mut server, mut server_transport, client_id) = connected(1);
+        let (mut app, mut server, mut server_transport, client_id) = connected(3);
 
         let stalled = Instant::now();
-        while stalled.elapsed() < Duration::from_secs(3) {
+        while stalled.elapsed() < Duration::from_secs(9) {
             serve(&mut server, &mut server_transport);
             std::thread::sleep(Duration::from_millis(5));
         }
