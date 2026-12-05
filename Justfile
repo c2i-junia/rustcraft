@@ -190,7 +190,8 @@ test:
         local status=0
         cargo test --workspace --exclude client --exclude server || status=1
         cargo test -p server --lib --bins || status=1
-        scripts/test-server-it.sh || status=1
+        # beside the client's suite: fewer at once (test-server-it.sh)
+        NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-8}" scripts/test-server-it.sh || status=1
         return $status
     }
     others & others=$!
