@@ -204,6 +204,10 @@ fn a_stumpling_hatched_at_night_next_to_a_survival_player_hits_it() {
         slot(w, 0) == Some((ItemId::StumplingSpawnEgg, 1))
     });
     assert_eq!(local_player(h.world()).game_mode, GameMode::Survival);
+    // No health comes back by itself: a client under load, which draws several ticks a frame,
+    // once saw a blow of 3 and a point regained as one loss of 2
+    h.command("/gamerule natural_regen false");
+    h.wait_for(&L::text_containing("natural_regen set to false"), SERVER);
     let player = look_at_the_ground_ahead(&mut h);
 
     right_click(&mut h);
