@@ -364,8 +364,12 @@ mod tests {
                                 Put(Glowcap) => glowcaps += 1,
                                 Put(Liana) => {
                                     lianas += 1;
+                                    // (or into the crown of a floor tree under it)
                                     assert!(
-                                        matches!(col.cell(y - 1), Air | Put(Liana)),
+                                        matches!(
+                                            col.cell(y - 1),
+                                            Air | Put(Liana | OakLeaves | JungleLeaves | Blossom)
+                                        ),
                                         "{what}: a liana at ({x}, {y}, {z}) on {:?}",
                                         col.cell(y - 1)
                                     );

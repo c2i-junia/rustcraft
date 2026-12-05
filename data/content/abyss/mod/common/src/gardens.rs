@@ -27,7 +27,7 @@
 //!
 //! On the terraces' grass and the islands' tops, the trees and the plants are planted in
 //! `Shape::new` (`plant`): small oaks and broad oaks of half the floor's size on the terraces,
-//! one per ~60 cells of grass; 2 to 4 of the floor's kinds at 0.85 of its size on each island;
+//! one per ~25 cells of grass; 2 to 4 of the floor's kinds at 0.85 of its size on each island;
 //! ferns and tall grass.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -132,8 +132,8 @@ const LIANA_UNDER: i32 = 13;
 /// The trees: one on a terrace per `TERRACE_CELLS` cells of its grass, their trunks
 /// `TREE_APART` apart at least; 2 to 4 on an island, at `ISLAND_SCALE` of the floor's; the small
 /// oaks' trunk and leaves; the half broad oaks' trunk and crown.
-const TERRACE_CELLS: usize = 60;
-const TREE_APART: i32 = 6;
+const TERRACE_CELLS: usize = 25;
+const TREE_APART: i32 = 5;
 const ISLAND_TREES: (u64, u64) = (2, 4);
 const ISLAND_SCALE: f32 = 0.85;
 const SMALL_TRUNK: (u64, u64) = (3, 5);

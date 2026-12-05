@@ -3,6 +3,7 @@
 mod basins;
 mod brackets;
 mod chunk;
+mod cliffs;
 mod cradles;
 mod galleries;
 mod gardens;
@@ -231,7 +232,7 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
 
 impl Column<'_> {
     /// The cell at `y`: the wall's and the rivers', with the Hanging Woods under y 0, the
-    /// needles and the traces, the floor's trees and the cradles, the roots, the leaning trees,
+    /// needles and the traces, the roots, the floor's trees and the cradles, the leaning trees,
     /// the nests, the plumes on the lip's ground, and what hangs or grows in the air, out of the
     /// rivers' gorges and the Vire's headroom: the bracket staircases first, then the chains
     /// under the arch.
@@ -246,13 +247,14 @@ impl Column<'_> {
             return Cell::Keep;
         }
         let bare = woods::bare_cell(self, y);
-        if !self.garden.is_empty() {
-            if let Some(cell) = lagoon::garden_cell(self, y, bare) {
+        // the roots go on through the trees' crowns
+        if !self.roots.is_empty() {
+            if let Some(cell) = roots::root_cell(self, y, bare) {
                 return cell;
             }
         }
-        if !self.roots.is_empty() {
-            if let Some(cell) = roots::root_cell(self, y, bare) {
+        if !self.garden.is_empty() {
+            if let Some(cell) = lagoon::garden_cell(self, y, bare) {
                 return cell;
             }
         }

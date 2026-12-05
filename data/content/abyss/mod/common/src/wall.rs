@@ -8,6 +8,7 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::brackets::taken;
+use crate::leaning::span_at;
 use crate::noise::{ring, Circle, RingAt};
 use crate::site::{draw, mix};
 use crate::woods::bare_cell;
@@ -56,6 +57,9 @@ const MOSS: (u64, i64, f32) = (8, 140, 9.0);
 const MOSS_PATCH: f32 = 0.55;
 const MOSS_NEAR_LIP: f32 = 0.15;
 const MOSS_LIP: i32 = 14;
+/// Under the Veil, the Green Deep's wall is buried in moss: moss where the noise is over
+/// `DEEP_MOSS`, the beds' stone showing through the rest.
+const DEEP_MOSS: f32 = -0.35;
 /// The steepest the noises of `R0` and `W` together change with the angle, in blocks a radian:
 /// a noise of `k` values changes by at most `1.5 * 2 / (TAU / k)` a radian times its amplitude,
 /// `(16 * 9 + 6 * 31 + 2.5 * 47) * 3 / TAU` = 213.7.
@@ -90,10 +94,13 @@ const SPUR_RISE: f32 = 50.0;
 /// roughness.
 pub(crate) const WALL_MOST: f32 = 272.0;
 
-/// A liana hangs from one underside in `LIANA_ONE_IN`, 3 to 20 long, out of the Veil.
+/// A liana hangs from one underside in `LIANA_ONE_IN`, 3 to 20 long, out of the Veil; under it
+/// (the Green Deep), from one in `DEEP_LIANA_ONE_IN`, up to `DEEP_LIANA_LONGEST` long.
 const LIANA_ONE_IN: u64 = 10;
 const LIANA_SHORTEST: i32 = 3;
 const LIANA_LONGEST: i32 = 20;
+const DEEP_LIANA_ONE_IN: u64 = 3;
+const DEEP_LIANA_LONGEST: i32 = 30;
 /// A shrub sits on `SHRUB_PER_MILLE` in 1000 of the moss ledges over the Veil, its radius 1 or 2.
 const SHRUB_PER_MILLE: u64 = 12;
 const SHRUB_MOST: i32 = 2;
@@ -782,10 +789,13 @@ pub(crate) fn in_skin(column: &Column, y: i32) -> bool {
 }
 
 /// A cell of the skin: moss on top of it under the air (each ledge of the beds), in patches,
-/// and in more of them near the ground; else the bed's stone.
+/// in more of them near the ground and over most of it under the Veil; else the bed's stone.
 fn skin(column: &Column, y: i32) -> Material {
     let v = column.wall.moss.at(&column.shape.site, y as f32);
-    if column.in_air(y + 1) || v > MOSS_PATCH || y >= column.ground - MOSS_LIP && v > MOSS_NEAR_LIP
+    if column.in_air(y + 1)
+        || v > MOSS_PATCH
+        || y >= column.ground - MOSS_LIP && v > MOSS_NEAR_LIP
+        || y < VEIL_BOTTOM && v > DEEP_MOSS
     {
         Material::Moss
     } else {
@@ -880,26 +890,45 @@ pub(crate) fn lip_plume(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
 }
 
 /// The lianas of the column in the 16 blocks from `lo`, a bit a block: from one in ten of the
-/// undersides of its rock over the air (under the ground, out of the Veil), 3 to 20 long,
+/// undersides of its rock over the air (under the ground, out of the Veil), 3 to 20 long (one in
+/// three under the Veil, up to 30 long),
 /// straight down while in the air, and a block short of what is under them (a staircase's cells
 /// too); one from over the Veil stops over it.
 fn lianas(column: &Column, lo: i32) -> u16 {
     let hi = lo + 15;
-    let air = |y| bare_cell(column, y) == Cell::Air && !taken(column, y);
+    // (the cells the garden and the roots put in the air too: a cradle's soil, a tree)
+    let air = |y| {
+        bare_cell(column, y) == Cell::Air
+            && !taken(column, y)
+            && span_at(column.garden, y).is_none()
+            && span_at(column.roots, y).is_none()
+    };
     let hashes = column_hash(column.shape, LIANA_SALT, column.x, column.z);
     let mut cells = 0;
-    let highest = (hi + LIANA_LONGEST - 1).min(column.ground - 1);
+    let longest = |top: i32| {
+        if top < VEIL_BOTTOM {
+            DEEP_LIANA_LONGEST
+        } else {
+            LIANA_LONGEST
+        }
+    };
+    let highest = (hi + longest(hi) - 1).min(column.ground - 1);
     for top in (lo..=highest).rev() {
         // the hash first: it rules out most tops for less than a look at the cells
         let h = cell_hash(hashes, top);
-        if !h.is_multiple_of(LIANA_ONE_IN)
+        let one_in = if top < VEIL_BOTTOM {
+            DEEP_LIANA_ONE_IN
+        } else {
+            LIANA_ONE_IN
+        };
+        if !h.is_multiple_of(one_in)
             || (VEIL_BOTTOM..=VEIL_TOP).contains(&top)
             || !air(top)
             || !rock(bare_cell(column, top + 1))
         {
             continue;
         }
-        let span = (LIANA_LONGEST - LIANA_SHORTEST + 1) as u64;
+        let span = (longest(top) - LIANA_SHORTEST + 1) as u64;
         let long = LIANA_SHORTEST + ((h >> 8) % span) as i32;
         let free = (0..=long).take_while(|&k| air(top - k)).count() as i32;
         let long = long.min(free - 1);
@@ -1331,7 +1360,8 @@ mod tests {
                         at(y - 1)
                     );
                     assert!(
-                        held.is_some_and(rock) && run.is_some_and(|d| d <= 20),
+                        held.is_some_and(rock)
+                            && run.is_some_and(|d| d <= if y < VEIL_BOTTOM { 30 } else { 20 }),
                         "{what}: hangs from {held:?} at {run:?} above"
                     );
                     if y > VEIL_TOP {

@@ -111,6 +111,8 @@ impl Shape {
         shape.basins.trees = crate::basins::plant(&shape, &mut planter);
         shape.lagoon.trees = crate::lagoon::plan_trees(&shape, &shape.cradles, &mut planter);
         crate::gardens::plant(&shape, &mut planter);
+        // the cliff trees out of the wall, clear of them all
+        crate::cliffs::plant(&shape, &mut planter);
         shape.garden = planter.planted();
         shape
     }

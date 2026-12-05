@@ -11,12 +11,14 @@
 //! grass grow tall grass, ferns, glowcaps near the water and reeds at its edge (`cover`).
 //!
 //! Its trees, of three kinds, are planned in `Shape::new` (`plan_trees`): one at most in each
-//! cell of a grid of 20, jittered, on dry ground, their crowns out of `VOID_RADIUS` and their
-//! trunks 10 in from the wall, clear of the needles, the rivers' curtains, the cradles, the
-//! basins and the aerial roots. Their cells and the cradles' are the garden: a column finds its
-//! runs of them (`garden_hits`), put in the shaft's air (`garden_cell`).
+//! cell of a grid of 8, jittered (their trunks 4 apart), on dry ground, their crowns out of
+//! `VOID_RADIUS` and their trunks 10 in from the wall, clear of the needles, the rivers'
+//! curtains, the cradles, the basins and the aerial roots' trunks. Their round crowns meet in a
+//! canopy, a jungle tree in four rising over it, a flowering one in ten pink with blossom. Their
+//! cells and the cradles' are the garden: a column finds its runs of them (`garden_hits`), put
+//! in the shaft's air (`garden_cell`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use crate::cradles::Cradle;
@@ -60,21 +62,32 @@ const GLOWCAP_ONE_IN: u64 = 90;
 const GLOWCAP_NEAR: i32 = 6;
 const FERN_ONE_IN: u64 = 7;
 const TALL_GRASS_ONE_IN: u64 = 4;
-/// The trees: the grid's spacing; how far their trunk keeps in from the wall and from a needle's
-/// skin; the longest trunk of one log across (longer ones are 2 by 2).
-const SPACING: i32 = 20;
+/// The trees: the grid's spacing (their crowns meet: a canopy); how far their trunk keeps in from
+/// the wall and from a needle's skin; the longest trunk of one log across (longer ones are 2 by
+/// 2); one jungle tree in `EMERGENT_ONE_IN` an emergent, `EMERGENT` taller and its crown
+/// `EMERGENT_CROWN` wider.
+const SPACING: i32 = 8;
 const FROM_WALL: f32 = 10.0;
+/// How far apart two trunks' middles stand at least.
+const TRUNKS_APART: f32 = 4.0;
 const FROM_NEEDLE: f32 = 6.0;
 const THIN_MOST: i32 = 16;
-/// A crown's lumps, at least and at most; a cell of a lump out of `RIM` of it (`e`, 1 at its
-/// edge) missing one in `RAGGED_ONE_IN`.
-const LUMPS: (u64, u64) = (6, 12);
+const EMERGENT_ONE_IN: u64 = 4;
+const EMERGENT: i32 = 10;
+const EMERGENT_CROWN: f32 = 2.5;
+/// A crown's lumps, at least and at most, how far out of the trunk's top their centres go and
+/// their radius, in shares of the crown's (within its radius and a block, together); a cell of a
+/// lump out of `RIM` of it (`e`, 1 at its edge) missing one in `RAGGED_ONE_IN`.
+const LUMPS: (u64, u64) = (9, 14);
+const LUMP_OUT: f32 = 0.5;
+const LUMP_RADIUS: (f32, f32) = (0.45, 0.58);
 const RIM: f32 = 0.55;
 const RAGGED_ONE_IN: u64 = 7;
-/// A liana under one column of a crown in `LIANA_ONE_IN`, 2 to 8 long, a block over the ground
+/// A liana under one column of a crown in `LIANA_ONE_IN`, 3 to 12 long, a block over the ground
 /// or the water at least.
-const LIANA_ONE_IN: u64 = 9;
-const LIANA: (u64, u64) = (2, 8);
+const LIANA_ONE_IN: u64 = 6;
+const LIANA: (u64, u64) = (3, 12);
+const LIANA_OFF_WALL: f32 = 2.0;
 /// The ranks of the garden's cells, where two meet (`Planter`).
 pub(crate) const SOIL: u8 = 4;
 pub(crate) const LOG: u8 = 3;
@@ -105,9 +118,9 @@ pub struct FloorTree {
 pub enum TreeKind {
     /// Jungle logs and leaves, the tallest: 40 %.
     Jungle,
-    /// Oak logs and leaves, a flattened crown: 45 %.
+    /// Oak logs and leaves, a flattened crown: 50 %.
     BroadOak,
-    /// Oak logs and apple leaves, the smallest: 15 %.
+    /// Oak logs and pink blossom, the smallest: 10 %.
     Flowering,
 }
 
@@ -116,7 +129,7 @@ impl TreeKind {
     fn drawn(u: f32) -> Self {
         if u < 0.4 {
             Self::Jungle
-        } else if u < 0.85 {
+        } else if u < 0.9 {
             Self::BroadOak
         } else {
             Self::Flowering
@@ -127,9 +140,9 @@ impl TreeKind {
     /// height over its width.
     pub(crate) fn sizes(self) -> ((i32, i32), (f32, f32), f32) {
         match self {
-            Self::Jungle => ((14, 24), (6.0, 9.0), 0.75),
-            Self::BroadOak => ((10, 16), (5.0, 7.0), 0.6),
-            Self::Flowering => ((8, 12), (4.0, 6.0), 0.8),
+            Self::Jungle => ((14, 24), (7.0, 10.0), 0.75),
+            Self::BroadOak => ((9, 15), (6.0, 8.5), 0.6),
+            Self::Flowering => ((7, 11), (4.5, 6.5), 0.8),
         }
     }
 
@@ -347,8 +360,12 @@ pub(crate) fn plan_trees(
             let h = hash(site, TREE_SALT, i, 0, j);
             let kind = TreeKind::drawn(unit(mix(h ^ 1), 0));
             let ((short, tall), (small, big), flat) = kind.sizes();
-            let trunk = short + (unit(mix(h ^ 2), 0) * (tall - short + 1) as f32) as i32;
-            let crown = small + unit(mix(h ^ 3), 0) * (big - small);
+            let mut trunk = short + (unit(mix(h ^ 2), 0) * (tall - short + 1) as f32) as i32;
+            let mut crown = small + unit(mix(h ^ 3), 0) * (big - small);
+            if kind == TreeKind::Jungle && mix(h ^ 5).is_multiple_of(EMERGENT_ONE_IN) {
+                trunk += EMERGENT;
+                crown += EMERGENT_CROWN;
+            }
             let x = site.x + i * SPACING + (unit(h, 0) * SPACING as f32) as i32;
             let z = site.z + j * SPACING + (unit(h, 24) * SPACING as f32) as i32;
             let side = if trunk > THIN_MOST { 2 } else { 1 };
@@ -392,8 +409,13 @@ pub(crate) fn plan_trees(
                     && (wx - c.x as f32).hypot(wz - c.z as f32) < reach + c.along + 3.0
             });
             let near_basin = crate::basins::near(shape, (wx, wz), (lowest, highest), reach + 2.0);
-            let near_root = crate::roots::near_aerial(shape, (wx, wz), reach + 2.0);
-            if near_needle || near_curtain || near_cradle || near_basin || near_root {
+            // (its crown may meet an aerial root's props, which go on through its leaves)
+            let near_root = crate::roots::near_aerial(shape, (wx, wz), side as f32 + 2.0);
+            let near_trunk = trees.iter().any(|t: &FloorTree| {
+                let half = if t.trunk > THIN_MOST { 1.0 } else { 0.5 };
+                (t.x as f32 + half - wx).hypot(t.z as f32 + half - wz) < TRUNKS_APART
+            });
+            if near_needle || near_curtain || near_cradle || near_basin || near_root || near_trunk {
                 continue;
             }
             let tree = FloorTree {
@@ -439,44 +461,95 @@ pub(crate) fn plant(
         tree.z as f32 + side / 2.0,
         top as f32 + 0.5,
     );
-    // the lumps: the first on the trunk's top, the others around it
-    let mut leaves = BTreeSet::new();
-    let lumps = LUMPS.0 + h % (LUMPS.1 - LUMPS.0 + 1);
-    for l in 0..lumps {
-        let k = mix(h ^ (0x100 + l));
-        let (out, around, radius) = if l == 0 {
-            (0.0, 0.0, 0.55 * crown)
-        } else {
+    // the lumps: the first on the trunk's top, the others around it, each `(x, y, z, radius,
+    // half height)`
+    let count = LUMPS.0 + h % (LUMPS.1 - LUMPS.0 + 1);
+    let lumps: Vec<(f32, f32, f32, f32, f32)> = (0..count)
+        .map(|l| {
+            let k = mix(h ^ (0x100 + l));
+            let (out, around, radius) = if l == 0 {
+                (0.0, 0.0, 0.6 * crown)
+            } else {
+                let (least, most) = LUMP_RADIUS;
+                (
+                    LUMP_OUT * crown * unit(k, 0).sqrt(),
+                    TAU * unit(k, 24),
+                    crown * (least + (most - least) * unit(mix(k), 0)),
+                )
+            };
+            let high = (radius * flat).max(1.5);
+            let ly = fy + crown * flat * (unit(mix(k), 24) * 0.45 - 0.15);
             (
-                0.5 * crown * unit(k, 0),
-                TAU * unit(k, 24),
-                crown * (0.42 + 0.16 * unit(mix(k), 0)),
+                fx + out * around.cos(),
+                ly,
+                fz + out * around.sin(),
+                radius,
+                high,
             )
-        };
-        let high = (radius * flat).max(1.5);
-        let (lx, lz) = (fx + out * around.cos(), fz + out * around.sin());
-        let ly = fy + crown * flat * (unit(mix(k), 24) * 0.45 - 0.15);
+        })
+        .collect();
+    // their cells in a box around them, then the runs of each column of it
+    let (mut x0, mut x1, mut y0, mut y1, mut z0, mut z1) =
+        (i32::MAX, i32::MIN, i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    for &(lx, ly, lz, radius, high) in &lumps {
+        x0 = x0.min((lx - radius).floor() as i32);
+        x1 = x1.max((lx + radius).ceil() as i32);
+        y0 = y0.min((ly - high).floor() as i32);
+        y1 = y1.max((ly + high).ceil() as i32);
+        z0 = z0.min((lz - radius).floor() as i32);
+        z1 = z1.max((lz + radius).ceil() as i32);
+    }
+    let (wide, deep, tall) = (
+        (x1 - x0 + 1) as usize,
+        (z1 - z0 + 1) as usize,
+        (y1 - y0 + 1) as usize,
+    );
+    let mut leaves = vec![false; wide * deep * tall];
+    let at = |x: i32, y: i32, z: i32| {
+        ((x - x0) as usize * deep + (z - z0) as usize) * tall + (y - y0) as usize
+    };
+    for &(lx, ly, lz, radius, high) in &lumps {
         for x in (lx - radius).floor() as i32..=(lx + radius).ceil() as i32 {
+            let ex = x as f32 + 0.5 - lx;
             for z in (lz - radius).floor() as i32..=(lz + radius).ceil() as i32 {
+                let ez = z as f32 + 0.5 - lz;
+                let across = (ex * ex + ez * ez) / (radius * radius);
+                if across > 1.0 {
+                    continue;
+                }
                 for y in (ly - high).floor() as i32..=(ly + high).ceil() as i32 {
-                    let (ex, ez) = (x as f32 + 0.5 - lx, z as f32 + 0.5 - lz);
                     let ey = y as f32 + 0.5 - ly;
-                    let e = (ex * ex + ez * ez) / (radius * radius) + (ey / high).powi(2);
-                    if e > 1.0
+                    let e = across + (ey / high).powi(2);
+                    let cell = at(x, y, z);
+                    if leaves[cell]
+                        || e > 1.0
                         || e > RIM && hash(site, LEAF_SALT, x, y, z).is_multiple_of(RAGGED_ONE_IN)
                     {
                         continue;
                     }
-                    leaves.insert((x, z, y));
+                    leaves[cell] = true;
                 }
             }
         }
     }
     let mut lowest: BTreeMap<(i32, i32), i32> = BTreeMap::new();
-    for &(x, z, y) in &leaves {
-        planter.put(x, y, z, LEAF, kind.leaves());
-        let low = lowest.entry((x, z)).or_insert(y);
-        *low = (*low).min(y);
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            let mut run: Option<(i32, i32)> = None;
+            for y in y0..=y1 + 1 {
+                let leaf = y <= y1 && leaves[at(x, y, z)];
+                match (&mut run, leaf) {
+                    (Some(r), true) => r.1 = y,
+                    (None, true) => run = Some((y, y)),
+                    (Some(r), false) => {
+                        planter.put_run(x, z, *r, LEAF, kind.leaves());
+                        lowest.entry((x, z)).or_insert(r.0);
+                        run = None;
+                    }
+                    (None, false) => {}
+                }
+            }
+        }
     }
     // the lianas, from the lowest leaf of some columns, in the shaft's air
     for (&(x, z), &low) in &lowest {
@@ -492,7 +565,8 @@ pub(crate) fn plant(
             continue;
         }
         for y in (low - long..low).rev() {
-            if y <= under + 1 || r >= wall.radius(shape, y) {
+            // (off the wall's rough skin by a margin)
+            if y <= under + 1 || r >= wall.radius(shape, y) - LIANA_OFF_WALL {
                 break;
             }
             planter.put(x, y, z, HANGER, Material::Liana);
@@ -791,9 +865,9 @@ mod tests {
                 count(TreeKind::BroadOak),
                 count(TreeKind::Flowering)
             );
-            // (fewer where the basins' stairs take the floor under the wall)
+            // a canopy (fewer where the basins' stairs take the floor under the wall)
             assert!(
-                (40..=200).contains(&trees.len()),
+                (150..=600).contains(&trees.len()),
                 "{site:?}: {}",
                 trees.len()
             );
@@ -813,9 +887,16 @@ mod tests {
                         assert_eq!(c.cell(y), Put(t.kind.log()), "{what}: ({x}, {y}, {z})");
                     }
                 }
-                // its crown over the shaft's air: leaves over the trunk's top
+                // its crown over the shaft's air: leaves over the trunk's top, its own or those
+                // of a crown it meets
                 let c = column(&shape, t.x, t.z, TEST_GROUND);
-                assert_eq!(c.cell(t.base + t.trunk), Put(t.kind.leaves()), "{what}");
+                assert!(
+                    matches!(
+                        c.cell(t.base + t.trunk),
+                        Put(JungleLeaves | OakLeaves | Blossom)
+                    ),
+                    "{what}"
+                );
                 // its trunk 6 from every needle's skin
                 for p in &shape.needles.plans {
                     for y in (t.base..t.base + t.trunk).filter(|&y| y <= p.top()) {
