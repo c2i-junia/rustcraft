@@ -10,7 +10,7 @@ use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::spawn_floor_server;
+use super::waiting_room::{spawn_floor_server_with_clock, step_until};
 use crate::state::GameState;
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::round_intro::RoundIntro;
@@ -21,7 +21,7 @@ use crate::ui::menus::round_results::RoundResults;
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
-    let addr = spawn_floor_server();
+    let (addr, clock) = spawn_floor_server_with_clock();
     let folder =
         GameFolder::new().with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
@@ -37,14 +37,18 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.press(KeyCode::KeyG);
     h.wait_for(&L::text("[G] Not ready"), SERVER);
     friend.run_command("/start", SERVER);
-    h.wait_until("the intro card", SERVER, |w| {
+    // The card, its countdown and the results last seconds of the clock of the server, which a
+    // client drawing slowly on a loaded machine falls behind: held from here, the clock is let
+    // through a tick at a time until the client shows what is looked at
+    clock.hold();
+    step_until(&mut h, &clock, "the intro card", |w| {
         w.resource::<RoundIntro>().0.is_some()
     });
     h.wait_for(&L::text("COLLAPSE"), SERVER);
     assert!(h.is_visible(&L::text(
         "Stay up: a point a second, 30 to the last one standing"
     )));
-    h.wait_until("the countdown", SERVER, |w| {
+    step_until(&mut h, &clock, "the countdown", |w| {
         w.resource::<RoundIntro>()
             .0
             .as_ref()
@@ -53,20 +57,20 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.snapshot("round_intro");
 
     // The round runs: the card goes, the bar shows both players
-    h.wait_until("the bar", SERVER, |w| {
+    step_until(&mut h, &clock, "the bar", |w| {
         w.resource::<RoundHud>()
             .0
             .as_ref()
             .is_some_and(|hud| hud.entries.len() == 2)
     });
-    h.wait_until("the card gone", SERVER, |w| {
+    step_until(&mut h, &clock, "the card gone", |w| {
         w.resource::<RoundIntro>().0.is_none()
     });
     h.snapshot("round_hud");
 
     // The friend leaves: the player wins, the results show with the cursor free
     friend.leave();
-    h.wait_until("the results", SERVER, |w| {
+    step_until(&mut h, &clock, "the results", |w| {
         w.resource::<RoundResults>().0.is_some()
     });
     h.wait_for(&L::text("Victory! · Collapse"), SERVER);
@@ -88,7 +92,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
 
     // Play again: everyone chose, the results close at once, the player waits ready
     h.click(&L::text("Play again (0/1)"));
-    h.wait_until("the waiting room again", SERVER, |w| {
+    step_until(&mut h, &clock, "the waiting room again", |w| {
         w.resource::<RoundResults>().0.is_none()
             && w.resource::<WaitingRoom>()
                 .0
@@ -96,7 +100,8 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
                 .is_some_and(|room| room.ready)
     });
     assert!(h.is_visible(&L::text("[G] Not ready")));
-    h.wait_until("the cursor taken back", SERVER, |w| {
+    step_until(&mut h, &clock, "the cursor taken back", |w| {
         *w.resource::<UIMode>() != UIMode::Opened
     });
+    clock.release();
 }

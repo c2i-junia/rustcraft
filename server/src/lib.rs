@@ -1,3 +1,4 @@
+mod clock;
 mod content;
 pub mod ghosts;
 pub mod hub;
@@ -11,6 +12,7 @@ mod shutdown;
 pub mod testing;
 mod world;
 
+pub use clock::ServerClock;
 pub use init::{
     acquire_local_ephemeral_udp_socket, acquire_local_socket_pair, acquire_socket_by_port, init,
     init_hosted, init_with_options, init_with_status, network_folder, ServerOptions, ServerTime,

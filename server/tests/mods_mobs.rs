@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime};
 use bevy::math::Vec3;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{testing, ModLimits, Mods, THINK_INTERVAL};
+use server::mods::{is_time_warning, testing, ModLimits, Mods, THINK_INTERVAL};
 use server::ServerWorldMap;
 use shared::content::{install, Content};
 use shared::messages::{
@@ -25,7 +25,8 @@ use shared::{
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct TestClient {
     client: RenetClient,
@@ -129,7 +130,9 @@ impl TestClient {
             content: line.to_string(),
         }));
         self.wait_for("the answer", |m| match m {
-            ServerToClientMessage::ChatMessage(message) if message.author == "Server" => {
+            ServerToClientMessage::ChatMessage(message)
+                if message.author == "Server" && !is_time_warning(&message.content) =>
+            {
                 Some(message.content.clone())
             }
             _ => None,
@@ -197,26 +200,38 @@ impl TestClient {
         Vec3::new(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5)
     }
 
-    /// Lets the player fall to the ground, its chunk loaded.
+    /// Lets the player fall to the ground, its chunk loaded. The server holds a player still
+    /// while the chunks under it are not there yet (`is_terrain_loaded`), which a loaded machine
+    /// generates late: the inputs go again until the player stands.
     fn land(&mut self) {
-        let inputs: Vec<PlayerFrameInput> = (0..40)
-            .map(|_| {
-                self.time_ms += 1;
-                PlayerFrameInput {
-                    time_ms: self.time_ms,
-                    delta_ms: 100,
-                    ..Default::default()
+        let start = Instant::now();
+        loop {
+            let inputs: Vec<PlayerFrameInput> = (0..40)
+                .map(|_| {
+                    self.time_ms += 1;
+                    PlayerFrameInput {
+                        time_ms: self.time_ms,
+                        delta_ms: 100,
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            self.send(ClientToServerMessage::PlayerInputs(inputs));
+            let landed = self.time_ms;
+            let on_ground = self.wait_for("the player on the ground", |m| match m {
+                ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
+                    Some(update.movement.on_ground)
                 }
-            })
-            .collect();
-        self.send(ClientToServerMessage::PlayerInputs(inputs));
-        let landed = self.time_ms;
-        self.wait_for("the player on the ground", |m| match m {
-            ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
-                Some(())
+                _ => None,
+            });
+            if on_ground {
+                return;
             }
-            _ => None,
-        });
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "the player never stood on the ground"
+            );
+        }
     }
 
     /// Leaves, which stops the solo server.
@@ -256,6 +271,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: "moths".to_string(),
         is_solo: true,
@@ -349,7 +365,7 @@ fn the_mod_thinks_five_times_a_second_and_the_engine_moves_the_mob() {
     let mut nearest = f32::MAX;
     while nearest > 1.5 {
         assert!(
-            start.elapsed() < Duration::from_secs(10),
+            start.elapsed() < WAIT_TIMEOUT,
             "the moth came no nearer than {nearest} to {block}"
         );
         client.pump();

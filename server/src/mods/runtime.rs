@@ -971,6 +971,13 @@ pub(super) fn reason_of(err: &wasmtime::Error, panic: Option<String>) -> String 
 
 /// The warning to the operators of a call of `what` of the mod of `pack` that took `took`, if
 /// that is over its budget of `budget_ms`.
+/// Whether `line` of the chat is the warning of a mod over one of its time budgets (a tick, its
+/// average, a load, a chunk of its worldgen), which a server on a loaded machine sends its
+/// operators at any time: tests that wait for an answer leave these aside.
+pub fn is_time_warning(line: &str) -> bool {
+    line.starts_with("Mod ") && (line.contains(", over its ") || line.contains(" is slow: "))
+}
+
 pub(super) fn over_budget(
     pack: &str,
     what: &str,
@@ -1100,6 +1107,10 @@ mod tests {
         assert!(!pack.disabled);
         let texts: Vec<&str> = pack.notices.iter().map(|n| n.text.as_str()).collect();
         assert_eq!(texts, ["Mod probe took 25 ms in a tick, over its 20 ms"]);
+        assert!(is_time_warning(texts[0]));
+        let load = over_budget("probe", "init", Duration::from_millis(300), 200).unwrap();
+        assert!(is_time_warning(&load), "{load}");
+        assert!(!is_time_warning("Mod probe disabled: it panicked"));
 
         // not again within a minute, then again
         pack.used = over;

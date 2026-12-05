@@ -18,7 +18,7 @@ use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::{spawn_floor_server, spawn_pack_server_with_ops};
+use super::waiting_room::{spawn_floor_server_with_clock, spawn_pack_server_with_ops, step_until};
 use crate::camera::shot::{Shot, ShotSent};
 use crate::camera::staging::{CameraAway, Spectating, SpectatorCamera, WatchMode, FOLLOW_DISTANCE};
 use crate::camera::CameraController;
@@ -168,7 +168,10 @@ fn shot_plays(world: &World) -> bool {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the_results() {
-    let addr = spawn_floor_server();
+    // The shots of the camera and the round run on the clock of the server, which a client
+    // drawing slowly on a loaded machine falls behind: from the start of the round, the clock is
+    // held, and let through a tick at a time until the client shows what is looked at
+    let (addr, clock) = spawn_floor_server_with_clock();
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 6)")
         .with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
@@ -182,17 +185,23 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.wait_for(&L::text("[G] Ready"), SERVER);
     h.press(KeyCode::KeyG);
     friend.run_command("/start", SERVER);
+    clock.hold();
+    // the frames looked at between the steps on a clock of 16 ms a frame, however slowly they are
+    // drawn: on the clock of the machine, a loaded client could play a shot to its end meanwhile
+    h.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(16),
+        ));
 
     // the intro: half a turn about the arena, in bands, the body in the waiting box
-    h.wait_until("the flyover", SERVER, shot_plays);
+    step_until(&mut h, &clock, "the flyover", shot_plays);
     let view = h.world().resource::<Shot>().view.clone().unwrap();
     assert!(
         matches!(view.subject, CameraSubjectView::Orbit { .. }),
         "{view:?}"
     );
     assert_eq!(view.seconds, 5.0);
-    // the camera flies out and the hint shows, looked at while the shot plays: the server ends
-    // it with the intro, where a loaded client once drew 30 frames in more than its 5 s
+    // the camera flies out and the hint shows, looked at while the shot plays
     loop {
         let away = camera(&mut h).distance(centre(&mut h));
         if away > 10.0 && h.is_visible(&L::text("Space: skip")) {
@@ -207,8 +216,9 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     assert!(h.world().resource::<CameraAway>().0);
     h.snapshot("shot_intro");
 
-    // the round: the eyes back
-    h.wait_until("the round", SERVER, |w| {
+    // the round: the eyes back. Still held: free, the floor would crumble under the player, who
+    // could fall out and lose before the friend leaves
+    step_until(&mut h, &clock, "the round", |w| {
         w.resource::<RoundHud>().0.is_some()
     });
     h.wait_until("the flyover over", SERVER, |w| !shot_plays(w));
@@ -219,13 +229,13 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
 
     // the friend leaves: the end plays again, the winner drawn as itself, not as a ghost
     friend.leave();
-    h.wait_until("the replay", SERVER, |w| {
+    step_until(&mut h, &clock, "the replay", |w| {
         w.resource::<Shot>()
             .view
             .as_ref()
             .is_some_and(|view| matches!(view.subject, CameraSubjectView::Ghosts(_)))
     });
-    h.wait_until("the replay's body", SERVER, |w| {
+    step_until(&mut h, &clock, "the replay's body", |w| {
         let mut ghosts = w.try_query::<&crate::player::ghost::Ghost>().unwrap();
         ghosts
             .iter(w)
@@ -234,7 +244,7 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.frames(30);
     h.snapshot("shot_replay");
     // then the camera turns about the winner, the results wait for it
-    h.wait_until("the turn about the winner", SERVER, |w| {
+    step_until(&mut h, &clock, "the turn about the winner", |w| {
         w.resource::<Shot>()
             .view
             .as_ref()
@@ -246,9 +256,8 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
         "{view:?}"
     );
     assert_eq!(view.seconds, 3.0);
-    // Its clock all but stopped, 1 ms a frame: the results come from the server, late on a
-    // loaded machine, when the 3 s of the shot on the clock of the client could be over; the
-    // shot now plays on until the jump key skips it
+    // The clock of the client all but stopped too, 1 ms a frame, so that its 3 s of the shot
+    // last: the shot now plays on until the jump key skips it
     h.world_mut()
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             Duration::from_millis(1),
@@ -278,6 +287,7 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     });
     assert!(h.is_visible(&back()));
     assert!(!shot_plays(h.world()));
+    clock.release();
 }
 
 #[test]
@@ -370,6 +380,12 @@ fn a_replay_turns_about_the_players_it_plays_drawn_whole_their_bodies_hidden() {
     h.world_mut()
         .write_message(GhostUpdate::Frames(vec![frame]));
     h.frames(5);
+    // the 6 s of the shot on a clock of 100 ms a frame, so that the frames it is looked at in
+    // stay within it however slowly they are drawn
+    h.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(100),
+        ));
     h.world_mut().insert_resource(ShotSent(Some(CameraShotView {
         subject: CameraSubjectView::Ghosts(vec![7]),
         seconds: 6.0,

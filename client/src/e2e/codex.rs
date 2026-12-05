@@ -37,8 +37,23 @@ fn f1_opens_the_codex_whose_links_lead_from_page_to_page() {
     h.snapshot("plains");
 
     // the ground of the plains is a link to its item
-    // its cell is wider than the word, which starts at its left
-    let grass = h.rect_of(&L::text("Grass").within(L::marker::<CodexPageBody>()));
+    // its cell is wider than the word, which starts at its left. Clicked once the page holds
+    // still: on a loaded machine, its pictures come in frames after its texts, and move them
+    let link = || L::text("Grass").within(L::marker::<CodexPageBody>());
+    let start = std::time::Instant::now();
+    let mut grass = h.rect_of(&link());
+    loop {
+        h.frames(5);
+        let now = h.rect_of(&link());
+        if now == grass {
+            break;
+        }
+        assert!(
+            start.elapsed() < super::harness::scaled(super::harness::SERVER),
+            "the page never held still"
+        );
+        grass = now;
+    }
     h.click_at(Vec2::new(grass.min.x + 8.0, grass.center().y));
     h.wait_until("the page of grass", SCREEN, |w| {
         page(w) == Some(CodexPage::Item(ItemId::Grass))

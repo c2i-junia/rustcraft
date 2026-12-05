@@ -38,8 +38,9 @@ pub const SCREEN: Duration = Duration::from_secs(2);
 /// How long the first screen may take to appear: a client starting while the machine is busy,
 /// with other tests or a build, is slow to load its first assets.
 pub const STARTUP: Duration = Duration::from_secs(10);
-/// How long a journey through a server may take.
-pub const SERVER: Duration = Duration::from_secs(90);
+/// How long a journey through a server may take: only a hang takes that long. A world entered
+/// while sixteen tests and the server's suite share the machine was seen to take more than 90 s.
+pub const SERVER: Duration = Duration::from_secs(180);
 /// The frames a wait runs before it may time out, however long they take. What a click or a key
 /// leads to comes a few frames later, which a client slowed by a loaded machine draws in more
 /// than the 2 s of a screen; on a machine at rest, the time of the wait is reached first.
@@ -236,6 +237,9 @@ impl Harness {
     /// clients. The watchdog starts next, so that it also covers the start of the renderer.
     pub fn start(folder: GameFolder, options: Options) -> Self {
         ClientPlace::take();
+        // the chunks of its solo worlds made at the normal priority: a test has no player to
+        // give way to, and a loaded machine left the threads at the lower one without a turn
+        server::testing::generation_at_full_priority();
         let watchdog = Watchdog::start();
         let Options {
             width,

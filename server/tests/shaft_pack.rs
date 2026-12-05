@@ -359,7 +359,7 @@ fn a_moth_flies_to_the_nearest_lamp_dims_it_and_remembers_across_a_reload() {
     let mut nearest = f32::MAX;
     while nearest > 1.5 {
         assert!(
-            start.elapsed() < Duration::from_secs(15),
+            start.elapsed() < WAIT_TIMEOUT,
             "the moth came no nearer than {nearest} to {centre}"
         );
         client.pump();

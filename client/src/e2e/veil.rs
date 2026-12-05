@@ -131,6 +131,27 @@ fn look(h: &mut super::harness::Harness, eye: Vec3, at: Vec3) {
     h.frames(20);
 }
 
+/// The mean brightness of the view once it holds still: two pictures 10 frames apart within 0.2 %
+/// of each other. On a loaded machine, chunks still come in 20 frames after a look, and a picture
+/// taken then is darker or brighter than the next.
+fn steady_luma(h: &mut super::harness::Harness) -> f32 {
+    let timeout = super::harness::scaled(super::harness::SERVER);
+    let start = std::time::Instant::now();
+    let mut last = mean_luma(&h.screenshot());
+    loop {
+        h.frames(10);
+        let luma = mean_luma(&h.screenshot());
+        if (luma - last).abs() <= last * 0.002 {
+            return luma;
+        }
+        assert!(
+            start.elapsed() < timeout,
+            "the view never held still: {last} then {luma}"
+        );
+        last = luma;
+    }
+}
+
 /// The mean brightness of `shot`, from 0 to 255.
 fn mean_luma(shot: &image::RgbImage) -> f32 {
     let sum: f64 = shot
@@ -152,10 +173,10 @@ fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
     let eye = player + Vec3::Y * 30.;
     let ground = player + Vec3::new(0., 0., 40.);
     look(&mut h, eye, ground);
-    let open = mean_luma(&h.screenshot());
+    let open = steady_luma(&mut h);
     h.world_mut().insert_resource(veiled_wells(player));
     look(&mut h, eye, ground);
-    let veiled = mean_luma(&h.screenshot());
+    let veiled = steady_luma(&mut h);
     assert!(!h.has_exited(), "the game stopped while drawing the sea");
     assert!(
         veiled < open * 0.97 && veiled > open * 0.3,
@@ -178,10 +199,10 @@ fn a_sea_shades_nothing_with_the_shaders_off() {
     let eye = player + Vec3::Y * 30.;
     let ground = player + Vec3::new(0., 0., 40.);
     look(&mut h, eye, ground);
-    let open = mean_luma(&h.screenshot());
+    let open = steady_luma(&mut h);
     h.world_mut().insert_resource(veiled_wells(player));
     look(&mut h, eye, ground);
-    let veiled = mean_luma(&h.screenshot());
+    let veiled = steady_luma(&mut h);
     assert!(
         (veiled - open).abs() < open * 0.02,
         "the ground is as lit: {veiled} against {open}"

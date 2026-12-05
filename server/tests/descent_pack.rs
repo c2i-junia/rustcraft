@@ -20,7 +20,8 @@ use shared::world::{
     Biomes, BlockId, ChunkMap, ItemId, MobKind, WorldGenSettings, WorldPreset, WorldRules,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const SEED: u32 = 17;
 
 /// The map of `common`, as the test reads it: the camp's spawn, the lowest corner of each

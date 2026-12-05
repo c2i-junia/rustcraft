@@ -43,7 +43,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 use uuid::Uuid;
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const PUMP_INTERVAL: Duration = Duration::from_millis(5);
 const PLAYER_ID: u64 = 42;
 const WORLD_NAME: &str = "session-test";
@@ -986,6 +987,7 @@ fn corrupt_world_file_stops_the_server_without_touching_it() {
     };
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: WORLD_NAME.to_string(),
         is_solo: true,
@@ -4644,6 +4646,7 @@ impl TestServer {
             network_packs: vec![(pack.to_string(), folder)],
             ephemeral: true,
             telemetry: false,
+            clock: Default::default(),
         };
         let handle = thread::spawn(move || {
             server::init_with_options(socket, None, config, paths, Some(realm), options).unwrap()

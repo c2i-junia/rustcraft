@@ -191,16 +191,27 @@ fn a_marked_villager_aimed_at_glows_and_says_what_a_right_click_does() {
             .find(|(mob, _)| mob.id == id)
             .map(|(_, at)| at.translation)
     };
+    // until the hint of the aim shows: the farmer walks on the clock of the server, off the
+    // crosshair between two frames of a loaded client, which aims at it again
     let start = std::time::Instant::now();
-    while h.world().resource::<AimedMark>().0.is_none() {
+    loop {
+        let aimed = h.world().resource::<AimedMark>().0.clone();
+        let hint = {
+            let world = h.world_mut();
+            world
+                .query_filtered::<(), With<HintKey>>()
+                .iter(world)
+                .count()
+                == 1
+        };
+        if aimed.is_some_and(|(target, _)| target == MarkTarget::Mob(id)) && hint {
+            break;
+        }
         assert!(start.elapsed() < SERVER, "the farmer never aimed at");
         let at = farmer(&mut h).unwrap_or(at);
         look_at(&mut h, at);
         h.frames(2);
     }
-    let aimed = h.world().resource::<AimedMark>().0.clone();
-    assert_eq!(aimed.map(|(target, _)| target), Some(MarkTarget::Mob(id)));
-    h.frames(10);
     let world = h.world_mut();
     let key = world
         .query_filtered::<&Text, With<HintKey>>()

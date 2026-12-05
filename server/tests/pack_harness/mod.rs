@@ -12,7 +12,7 @@ use bevy::math::{IVec3, Vec3};
 use bevy::transform::components::Transform;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{reserved_of, ModLimits, Mods};
+use server::mods::{is_time_warning, reserved_of, ModLimits, Mods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::messages::{
@@ -29,7 +29,8 @@ use shared::{
     STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-pub const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+pub const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// The id the server gives the client of the tests, and so the stem of its player's file.
 pub const CLIENT_ID: u64 = 7;
 /// The name of the world of the tests.
@@ -48,13 +49,6 @@ pub fn untimed_limits() -> ModLimits {
         generate_ms: u64::MAX,
         ..ModLimits::default()
     }
-}
-
-/// Whether `line` of the chat is the warning of a mod over one of its time budgets, which a
-/// server loaded with other tests sends its operators at any time, between a command and its
-/// answer.
-pub fn is_time_warning(line: &str) -> bool {
-    line.starts_with("Mod ") && (line.contains(", over its ") || line.contains(" is slow: "))
 }
 
 /// The folder of the content files of the source tree.
@@ -302,6 +296,7 @@ pub fn start_server(
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: WORLD.to_string(),
         is_solo: true,

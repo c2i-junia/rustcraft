@@ -21,6 +21,15 @@ use crate::world::writer::WorldWriter;
 pub use crate::mob::spawning::SPAWN_INTERVAL_TICKS;
 pub use crate::world::weather::ServerWeather;
 
+/// Keeps the threads that generate chunks at the normal priority, which those of a server
+/// integrated in a client give up so that its frames come first (`world::pool`). Called by the
+/// tests before they start a solo server: a test has no player to give way to, and on a machine
+/// loaded at the normal priority, those threads were left without a turn for minutes. On a
+/// quiet machine, as for the benchmarks, the priority changes nothing.
+pub fn generation_at_full_priority() {
+    crate::world::pool::keep_full_priority();
+}
+
 /// The duration of a tick.
 pub const TICK: Duration = Duration::from_millis(1000 / TICKS_PER_SECOND);
 

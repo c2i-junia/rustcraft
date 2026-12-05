@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::testing;
+use server::mods::{is_time_warning, testing};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, ServerToClientMessage,
 };
@@ -21,11 +21,12 @@ use shared::{
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long a saved `.wasm` may take to be running: the watcher, its 200 ms of settling, a
 /// compile and the tick.
-const RELOAD_TIMEOUT: Duration = Duration::from_secs(5);
+const RELOAD_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct TestClient {
     client: RenetClient,
@@ -141,7 +142,7 @@ impl TestClient {
         self.send(ClientToServerMessage::ChatMessage(ChatMessageRequest {
             content: line.to_string(),
         }));
-        self.wait_for_chat(WAIT_TIMEOUT, |_| true)
+        self.wait_for_chat(WAIT_TIMEOUT, |line| !is_time_warning(line))
     }
 
     /// Leaves, which saves the world and stops the solo server.
@@ -182,6 +183,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: "reloaded".to_string(),
         is_solo: true,

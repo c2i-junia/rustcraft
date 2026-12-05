@@ -23,7 +23,8 @@ use shared::{
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct TestClient {
     client: RenetClient,
@@ -177,6 +178,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: "moss".to_string(),
         is_solo: true,

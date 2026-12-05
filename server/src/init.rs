@@ -1,4 +1,5 @@
 use crate::{
+    clock::{add_clock, ServerClock},
     content::{content_folder, ContentFiles},
     hub::RealmWatch,
     mods::{ModLimits, Mods, NetworkHandle, NetworkInstance, PLACE_RETRY_EVERY},
@@ -210,6 +211,8 @@ pub struct ServerOptions {
     /// With a realm, the server sends its measures to the hub each minute (`perf::telemetry`):
     /// the `server` binary turns it on unless `RUSTCRAFT_TELEMETRY=0`.
     pub telemetry: bool,
+    /// The clock the server ticks on: the time of the machine, unless a test holds it.
+    pub clock: ServerClock,
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
@@ -328,6 +331,7 @@ fn run_with(
     let mut app = App::new();
     app.add_plugins(MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(LOOP_PERIOD)));
     set_fixed_timestep(&mut app);
+    add_clock(&mut app, options.clock.clone());
 
     app.add_plugins(RenetServerPlugin);
 

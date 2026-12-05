@@ -9,6 +9,15 @@ use bevy::tasks::{TaskPool, TaskPoolBuilder};
 /// (`set_integrated`).
 static INTEGRATED: AtomicBool = AtomicBool::new(false);
 
+/// Whether the generation threads of an integrated server keep the normal priority: in the tests
+/// (`testing::generation_at_full_priority`), which have no player to give way to.
+static FULL_PRIORITY: AtomicBool = AtomicBool::new(false);
+
+/// The generation threads made from now on keep the normal priority, integrated or not.
+pub(crate) fn keep_full_priority() {
+    FULL_PRIORITY.store(true, Ordering::Relaxed);
+}
+
 /// How much the threads of the generation pool of an integrated server give way to the others
 /// (their nice value on Linux): the client's main thread and render thread, which make each
 /// frame, run first, and the generation takes the rest of the processor.
@@ -71,8 +80,12 @@ pub(crate) fn generation_pool() -> &'static TaskPool {
         let builder = TaskPoolBuilder::new()
             .num_threads(pool_threads())
             .thread_name("Server Generation Pool".to_string());
+        // Not in the tests, which have no player to give way to: on a machine loaded at the
+        // normal priority, threads at 10 were left without a turn for minutes
         #[cfg(target_os = "linux")]
-        let builder = if integrated() {
+        let full_priority = cfg!(test) || FULL_PRIORITY.load(Ordering::Relaxed);
+        #[cfg(target_os = "linux")]
+        let builder = if integrated() && !full_priority {
             builder.on_thread_spawn(|| {
                 // this thread only: on Linux, a thread is a process of its own to setpriority
                 let thread = rustix::thread::gettid();

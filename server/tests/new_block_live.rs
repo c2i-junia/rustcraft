@@ -23,7 +23,8 @@ use shared::{
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct TestClient {
     client: RenetClient,
@@ -193,6 +194,7 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: "amber".to_string(),
         is_solo: true,
@@ -210,6 +212,40 @@ fn start_server(paths: &GameFolderPaths) -> (std::net::SocketAddr, thread::JoinH
         addr,
         thread::spawn(move || server::init(socket, config, paths).unwrap()),
     )
+}
+
+/// Lets the player fall to the ground: returns where it stands, and the time of its last input.
+/// The server holds a player still while the chunks under it are not there yet
+/// (`is_terrain_loaded`), which a loaded machine generates late: the inputs go again until the
+/// player stands.
+fn land(client: &mut TestClient) -> (Vec3, u64) {
+    let start = Instant::now();
+    let mut last_time_ms = 0;
+    loop {
+        let first = last_time_ms + 1;
+        last_time_ms += 40;
+        let landing = (first..=last_time_ms)
+            .map(|time_ms| PlayerFrameInput {
+                time_ms,
+                delta_ms: 100,
+                ..Default::default()
+            })
+            .collect();
+        client.send(ClientToServerMessage::PlayerInputs(landing));
+        let movement = client.wait_for("the player on the ground", |m| match m {
+            ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == last_time_ms => {
+                Some(update.movement)
+            }
+            _ => None,
+        });
+        if movement.on_ground {
+            return (movement.position, last_time_ms);
+        }
+        assert!(
+            start.elapsed() < WAIT_TIMEOUT,
+            "the player never stood on the ground"
+        );
+    }
 }
 
 #[test]
@@ -252,21 +288,7 @@ fn a_block_added_to_the_files_of_a_running_server_is_given_and_placed_after_a_re
     // 2. Given, then placed two blocks ahead on the ground
     client.chat("/give amber 3");
     assert_eq!(client.wait_for_chat(), "Gave 3 Amber");
-    let last_time_ms = 40;
-    let landing = (1..=last_time_ms)
-        .map(|time_ms| PlayerFrameInput {
-            time_ms,
-            delta_ms: 100,
-            ..Default::default()
-        })
-        .collect();
-    client.send(ClientToServerMessage::PlayerInputs(landing));
-    let position = client.wait_for("the player on the ground", |m| match m {
-        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == last_time_ms => {
-            Some(update.movement.position)
-        }
-        _ => None,
-    });
+    let (position, last_time_ms) = land(&mut client);
     let camera = Transform::from_translation(position)
         .looking_at(position + Vec3::new(0., -1.6, -2.), Vec3::Y);
     let start = Instant::now();

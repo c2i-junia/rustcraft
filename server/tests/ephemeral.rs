@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const PUMP_INTERVAL: Duration = Duration::from_millis(5);
 
 /// Every file and folder under `dir`, sorted.
@@ -77,6 +78,7 @@ fn start_server(ops: &str) -> (tempfile::TempDir, SocketAddr) {
         network_packs: Vec::new(),
         ephemeral: true,
         telemetry: false,
+        clock: Default::default(),
     };
     thread::spawn(move || {
         server::init_with_options(socket, None, config, paths, None, options).unwrap()

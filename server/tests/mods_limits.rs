@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
-use server::mods::{testing, ModLimits, Mods};
+use server::mods::{is_time_warning, testing, ModLimits, Mods};
 use server::ServerWorldMap;
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, ServerToClientMessage,
@@ -20,7 +20,8 @@ use shared::{
     STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct TestClient {
     client: RenetClient,
@@ -138,7 +139,12 @@ impl TestClient {
     /// Sends `line`, and returns the answer.
     fn ask(&mut self, line: &str) -> String {
         self.chat(line);
-        self.wait_for_chat(WAIT_TIMEOUT)
+        loop {
+            let answer = self.wait_for_chat(WAIT_TIMEOUT);
+            if !is_time_warning(&answer) {
+                return answer;
+            }
+        }
     }
 
     /// Leaves, which stops the solo server.
@@ -183,6 +189,7 @@ fn a_mod_over_its_budget_goes_on_and_the_operators_are_warned() {
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: "slow".to_string(),
         is_solo: true,
@@ -202,17 +209,23 @@ fn a_mod_over_its_budget_goes_on_and_the_operators_are_warned() {
 
     // a hundred million turns: a tenth of a second or more
     client.chat("/probe spin 100000000");
-    let mut lines = [
-        client.wait_for_chat(WAIT_TIMEOUT),
-        client.wait_for_chat(WAIT_TIMEOUT),
-    ];
-    lines.sort();
+    // the warning of the tick and the answer, in either order, with maybe other warnings of a
+    // loaded machine (its load) between them
+    let (mut warning, mut answer) = (None, None);
+    while warning.is_none() || answer.is_none() {
+        let line = client.wait_for_chat(WAIT_TIMEOUT);
+        if line.starts_with("Mod probe took ") {
+            warning = Some(line);
+        } else if !is_time_warning(&line) {
+            answer = Some(line);
+        }
+    }
+    let warning = warning.unwrap();
     assert!(
-        lines[0].starts_with("Mod probe took ")
-            && lines[0].ends_with(" ms in a tick, over its 20 ms"),
-        "{lines:?}"
+        warning.ends_with(" ms in a tick, over its 20 ms"),
+        "{warning}"
     );
-    assert_eq!(lines[1], "ok", "its answer");
+    assert_eq!(answer.unwrap(), "ok", "its answer");
     assert_eq!(client.ask("/probe count"), "3", "it still runs");
     client.exit(server);
 }

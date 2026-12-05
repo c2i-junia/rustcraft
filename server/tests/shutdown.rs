@@ -7,7 +7,8 @@ use std::net::UdpSocket;
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const TIMEOUT: Duration = Duration::from_secs(60);
 const WORLD_NAME: &str = "shutdown-test";
 
 /// Kills the child at the end of the test, whatever happened.

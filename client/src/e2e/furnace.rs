@@ -112,16 +112,8 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
     h.wait_until("the sand and the coal in the furnace", SERVER, |w| {
         furnace(w, position).is_some_and(|furnace| furnace.input.is_some() && furnace.is_lit())
     });
-    assert_eq!(slot(h.world(), 9), None);
-    assert_eq!(slot(h.world(), 10), None);
-    h.wait_for(&lit("Fuel"), SCREEN);
-    h.wait_until("the block lit", SERVER, |w| {
-        w.resource::<ClientWorldMap>()
-            .blocks
-            .get_block(position)
-            .is_some_and(|block| block.id == BlockId::LitFurnace)
-    });
-    // The arrow fills as the sand cooks
+    // The arrow fills as the sand cooks: looked at from the start, as the 10 s of the cooking run
+    // on the clock of the server, which a client drawing slowly falls behind
     let start = Instant::now();
     let mut widths = Vec::new();
     while widths.len() < 2 {
@@ -137,6 +129,15 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
     }
     assert!(widths[0] < widths[1], "the arrow went from {widths:?}");
     h.snapshot("furnace_smelting");
+    assert_eq!(slot(h.world(), 9), None);
+    assert_eq!(slot(h.world(), 10), None);
+    h.wait_for(&lit("Fuel"), SCREEN);
+    h.wait_until("the block lit", SERVER, |w| {
+        w.resource::<ClientWorldMap>()
+            .blocks
+            .get_block(position)
+            .is_some_and(|block| block.id == BlockId::LitFurnace)
+    });
 
     // Ten seconds later the glass is out, and the arrow empty again
     h.wait_until("the glass", SERVER, |w| {

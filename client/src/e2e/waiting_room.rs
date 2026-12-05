@@ -19,9 +19,12 @@ use super::seed::GameFolder;
 use crate::state::GameState;
 use crate::ui::hud::waiting_room::WaitingRoom;
 
-/// A server of Collapse in a void world, writing nothing, as the hub starts one.
-pub(super) fn spawn_floor_server() -> SocketAddr {
-    spawn_pack_server("floor")
+/// A server of Collapse in a void world, writing nothing, as the hub starts one, with its clock,
+/// which the test may hold.
+pub(super) fn spawn_floor_server_with_clock() -> (SocketAddr, server::ServerClock) {
+    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/floor");
+    let clock = server::ServerClock::default();
+    (spawn("floor", pack, &[], clock.clone()), clock)
 }
 
 /// A server of the network pack `name` (`data/network/<name>/`) in a void world, writing
@@ -41,6 +44,10 @@ pub(super) fn spawn_pack_server_with_ops(name: &str, ops: &[&str]) -> SocketAddr
 /// `spawn_pack_server_with_ops` of the network pack `name` in the folder `pack`, such as a pack
 /// of the server's tests.
 pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf, ops: &[&str]) -> SocketAddr {
+    spawn(name, pack, ops, server::ServerClock::default())
+}
+
+fn spawn(name: &str, pack: PathBuf, ops: &[&str], clock: server::ServerClock) -> SocketAddr {
     assert!(
         pack.join("gameplay.wasm").is_file(),
         "{} is not built: run just build-mods {name}",
@@ -82,12 +89,52 @@ pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf, ops: &[&str]) -> S
         network_packs: vec![(name.to_string(), pack)],
         ephemeral: true,
         telemetry: false,
+        clock,
     };
     std::thread::spawn(move || {
         let _folder = folder;
         server::init_with_options(socket, Some(status), config, paths, None, options)
     });
     addr
+}
+
+/// Lets the held `clock` of the server through one tick at a time, a frame of the client after
+/// each, until `condition` holds on the client: what the client is to be seen doing then is not
+/// over on the server before the client gets to it, however slow it is. The clock of the client
+/// all but stands meanwhile (1 ms a frame): its frames come faster than the ticks, and a shot it
+/// plays would end before the server sends the next one.
+#[track_caller]
+pub(super) fn step_until(
+    h: &mut Harness,
+    clock: &server::ServerClock,
+    what: &str,
+    condition: impl Fn(&bevy::prelude::World) -> bool,
+) {
+    use bevy::time::TimeUpdateStrategy;
+    use std::time::{Duration, Instant};
+
+    let before = std::mem::replace(
+        &mut *h.world_mut().resource_mut::<TimeUpdateStrategy>(),
+        TimeUpdateStrategy::ManualDuration(Duration::from_millis(1)),
+    );
+    let timeout = super::harness::scaled(SERVER);
+    let start = Instant::now();
+    while !condition(h.world()) {
+        clock.step();
+        while !clock.stepped() {
+            assert!(
+                start.elapsed() < timeout,
+                "timed out after {timeout:?} stepping the server to {what}"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        h.frames(1);
+        assert!(
+            start.elapsed() < timeout,
+            "timed out after {timeout:?} stepping the server to {what}"
+        );
+    }
+    h.world_mut().insert_resource(before);
 }
 
 fn room(h: &Harness) -> Option<shared::messages::WaitingRoomView> {
@@ -97,7 +144,7 @@ fn room(h: &Harness) -> Option<shared::messages::WaitingRoomView> {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
-    let addr = spawn_floor_server();
+    let (addr, clock) = spawn_floor_server_with_clock();
     let folder =
         GameFolder::new().with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
@@ -159,17 +206,20 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     );
     h.snapshot("waiting_room");
 
-    // The friend is ready too: the round starts 3 s later, and the room goes
+    // The friend is ready too: the round starts 3 s later, and the room goes. Those 3 s are of the
+    // clock of the server, held so that a slow client sees them
     friend.run_command("/start", SERVER);
-    h.wait_until("the vote's countdown", SERVER, |w| {
+    clock.hold();
+    step_until(&mut h, &clock, "the vote's countdown", |w| {
         w.resource::<WaitingRoom>()
             .0
             .as_ref()
             .is_some_and(|room| room.countdown.is_some_and(|left| left <= 3))
     });
-    h.wait_until("the round", SERVER, |w| {
+    step_until(&mut h, &clock, "the round", |w| {
         w.resource::<WaitingRoom>().0.is_none()
     });
     assert!(!h.is_visible(&L::text("[G] Not ready")));
+    clock.release();
     friend.leave();
 }

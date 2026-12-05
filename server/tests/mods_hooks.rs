@@ -15,7 +15,9 @@ use bevy::transform::components::Transform;
 use bevy_renet::netcode::{ClientAuthentication, NetcodeClientTransport};
 use bevy_renet::RenetClient;
 use server::hub::RealmLink;
-use server::mods::{reserved_of, testing, ModEvent, Mods, NetworkHandle, NetworkInstance};
+use server::mods::{
+    is_time_warning, reserved_of, testing, ModEvent, Mods, NetworkHandle, NetworkInstance,
+};
 use server::PendingTransfers;
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
@@ -40,7 +42,8 @@ use shared::{
     STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 
-const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
+/// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
+const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 struct TestClient {
     client: RenetClient,
@@ -181,7 +184,9 @@ impl TestClient {
     /// The next chat message of the server: the answers to the commands, and the notices.
     fn wait_for_chat(&mut self) -> String {
         self.wait_for("a chat message of the server", |m| match m {
-            ServerToClientMessage::ChatMessage(message) if message.author == "Server" => {
+            ServerToClientMessage::ChatMessage(message)
+                if message.author == "Server" && !is_time_warning(&message.content) =>
+            {
                 Some(message.content.clone())
             }
             _ => None,
@@ -212,6 +217,29 @@ impl TestClient {
         self.time_ms
     }
 
+    /// Lets the player fall to the ground, and returns where it stands. The server holds a player
+    /// still while the chunks under it are not there yet (`is_terrain_loaded`), which a loaded
+    /// machine generates late: the inputs go again until the player stands.
+    fn land(&mut self, what: &str) -> Vec3 {
+        let start = Instant::now();
+        loop {
+            let landed = self.input((0..40).map(|_| PlayerFrameInput {
+                delta_ms: 100,
+                ..Default::default()
+            }));
+            let movement = self.wait_for(what, |m| match m {
+                ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
+                    Some(update.movement)
+                }
+                _ => None,
+            });
+            if movement.on_ground {
+                return movement.position;
+            }
+            assert!(start.elapsed() < WAIT_TIMEOUT, "never {what}");
+        }
+    }
+
     /// How many stones the inventory holds, as the server tells the player once it applied its
     /// input of `time_ms`.
     fn stones_after(&mut self, time_ms: u64) -> u32 {
@@ -235,16 +263,7 @@ impl TestClient {
     /// it. Returns the seal, as the camera that looks at it aims at it.
     fn seal_ahead(&mut self) -> (RaycastResponse, Transform) {
         assert_eq!(self.ask("/give stone 2"), "Gave 2 Stone");
-        let landed = self.input((0..40).map(|_| PlayerFrameInput {
-            delta_ms: 100,
-            ..Default::default()
-        }));
-        let position = self.wait_for("the player on the ground", |m| match m {
-            ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
-                Some(update.movement.position)
-            }
-            _ => None,
-        });
+        let position = self.land("the player on the ground");
         let camera = Transform::from_translation(position)
             .looking_at(position + Vec3::new(0., -1.6, -2.), Vec3::Y);
         let start = Instant::now();
@@ -329,6 +348,7 @@ fn start_server_with(
     let socket =
         server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
     let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
     let config = GameServerConfig {
         world_name: "hooked".to_string(),
         is_solo: true,
@@ -511,16 +531,7 @@ fn probe_show_sends_a_title_to_the_player_and_a_sound_where_it_is() {
     let (_tmp, paths) = game_folder();
     let (addr, server) = start_server(&paths);
     let mut client = TestClient::join(addr, "prober");
-    let landed = client.input((0..40).map(|_| PlayerFrameInput {
-        delta_ms: 100,
-        ..Default::default()
-    }));
-    let position = client.wait_for("the player on the ground", |m| match m {
-        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
-            Some(update.movement.position)
-        }
-        _ => None,
-    });
+    let position = client.land("the player on the ground");
 
     assert_eq!(client.ask("/probe show"), "ok");
 
@@ -1666,16 +1677,7 @@ fn a_server_tells_the_mods_what_its_players_do() {
 
     // a stone placed against the ground ahead, then broken
     assert_eq!(client.ask("/give stone 2"), "Gave 2 Stone");
-    let landed = client.input((0..40).map(|_| PlayerFrameInput {
-        delta_ms: 100,
-        ..Default::default()
-    }));
-    let position = client.wait_for("the player on the ground", |m| match m {
-        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
-            Some(update.movement.position)
-        }
-        _ => None,
-    });
+    let position = client.land("the player on the ground");
     let camera = Transform::from_translation(position)
         .looking_at(position + Vec3::new(0., -1.6, -2.), Vec3::Y);
     let start = Instant::now();
@@ -2048,16 +2050,7 @@ fn a_ghost_recorded_by_a_mod_plays_to_its_viewer_alone() {
     let (addr, server) = start_server(&paths);
     let mut runner = TestClient::join(addr, "Runner");
     let mut viewer = TestClient::join_as(addr, "Viewer", 8);
-    let landed = runner.input((0..40).map(|_| PlayerFrameInput {
-        delta_ms: 100,
-        ..Default::default()
-    }));
-    let start = runner.wait_for("the runner on the ground", |m| match m {
-        ServerToClientMessage::PlayerUpdate(update) if update.last_ack_time == landed => {
-            Some(update.movement.position)
-        }
-        _ => None,
-    });
+    let start = runner.land("the runner on the ground");
 
     // A walk forward (toward -z), a few inputs at a time, so that the ticks see it go, down a
     // corridor: the spawn of each new world differs, and a tree or a slope ahead stopped it
