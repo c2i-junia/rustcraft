@@ -2,10 +2,10 @@
 //! and the points the server's tests look at: its rivers' curtains and the basins under them,
 //! the Vire's start and its floor at y 43, the Belvédère's tip, the south lip, le Doigt and the
 //! other needles, the wyverns' nests, the arch, the bracket staircases, the leaning trees, the
-//! swifts' colonies, the cradles under the galleries' mouths with their chambers, the Lagoon's
-//! trees and water, and which columns near the centre are open from the sky to the plunge pool.
-//! The engine's ground comes from a file the server's ignored test `the_ground_around_the_abyss`
-//! writes:
+//! swifts' colonies, the Green Deep's basins, terraces, islands and root bridges, the cradles
+//! under the galleries' mouths with their chambers, the Lagoon's trees and water, and which
+//! columns near the centre are open from the sky to the plunge pool. The engine's ground comes
+//! from a file the server's ignored test `the_ground_around_the_abyss` writes:
 //!
 //! ```text
 //! just build-mods abyss
@@ -236,7 +236,66 @@ fn main() {
         );
     }
 
-    // the Hanging Woods: each cradle on the wall, where a ledge stood, the mouth of its
+    // the Green Deep: the basins of the stairs, the terraces on the needles and the islands,
+    // the root bridges between the needles
+    for b in basins(&shape) {
+        let (x, z) = point(b.angle, b.radius);
+        println!(
+            "basin: river {}, tier {}, side {}, {:.1} deg, centre ({x}, {}, {z}), {:.0} along and \
+             {:.0} out, {:.0} deep{}",
+            b.river,
+            b.tier,
+            b.side,
+            b.angle.to_degrees().rem_euclid(360.0),
+            b.top,
+            b.along,
+            b.out,
+            b.depth,
+            if b.tree { ", a tree" } else { "" },
+        );
+    }
+    for t in common::terraces(&shape) {
+        println!(
+            "terrace of {} {}: y {}, axis ({:.0}, {:.0}), facing {:.0} deg over {:.0} deg, {:.1} \
+             out of the skin",
+            if t.island { "island" } else { "needle" },
+            t.of,
+            t.y,
+            t.x - cx as f32,
+            t.z - cz as f32,
+            (t.from + t.span / 2.0).to_degrees().rem_euclid(360.0),
+            t.span.to_degrees(),
+            t.reach,
+        );
+    }
+    for n in common::islands(&shape) {
+        println!(
+            "island: ({:.0}, {:.0}), r {:.0}, top {}, base {:.1}",
+            n.x - cx as f32,
+            n.z - cz as f32,
+            (n.x - cx as f32).hypot(n.z - cz as f32),
+            n.top,
+            n.base,
+        );
+    }
+    for (i, b) in common::root_bridges(&shape).iter().enumerate() {
+        let [[ax, ay, az], [bx, by, bz]] = b.ends;
+        println!(
+            "root bridge {i}: needles {:?}, from ({:.0}, {ay:.0}, {:.0}) to ({:.0}, {by:.0}, \
+             {:.0}), span {:.0}, sag {:.1}, cradle {:?}",
+            b.needles,
+            ax - cx as f32,
+            az - cz as f32,
+            bx - cx as f32,
+            bz - cz as f32,
+            b.span,
+            b.sag,
+            b.cradle
+                .map(|c| format!("({:.0}, {}, {:.0})", c.x - cx as f32, c.y, c.z - cz as f32)),
+        );
+    }
+
+    // each cradle on the wall, where a ledge of the old Hanging Woods stood, the mouth of its
     // gallery over it and its chamber
     let galleries = galleries(&shape);
     for (c, g) in cradles(&shape).iter().zip(&galleries) {
