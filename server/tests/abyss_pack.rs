@@ -16,7 +16,7 @@ use shared::players::game_mode::GameMode;
 use shared::players::Player;
 use shared::world::{well_surface, BlockHitbox, BlockId, Chunk, ChunkMap, MobIntent, Veil};
 
-mod pack_harness;
+use crate::pack_harness;
 use pack_harness::*;
 
 const SEED: u32 = 7;
@@ -250,7 +250,7 @@ fn the_pack_is_not_disabled_after_300_chunks() {
 }
 
 #[test]
-#[ignore = "a timing, for a quiet machine: cargo test -p server --test abyss_pack -- --ignored init"]
+#[ignore = "a timing, for a quiet machine: cargo test -p server --test it -- --ignored abyss_pack::init"]
 fn the_gameplay_init_takes_under_400_ms() {
     // the engine's budget is 1000 ms (`ModLimits::load_ms`), which a loaded server can take
     // several times as long to reach; in this test build, the init takes 40 to 85 ms on seeds 0
@@ -274,7 +274,7 @@ fn the_gameplay_init_takes_under_400_ms() {
 }
 
 #[test]
-#[ignore = "a timing, for a quiet machine: cargo test -p server --test abyss_pack -- --ignored worldgen_load"]
+#[ignore = "a timing, for a quiet machine: cargo test -p server --test it -- --ignored abyss_pack::worldgen_load"]
 fn the_worldgen_load_takes_under_its_budget() {
     // the engine's budget, 1000 ms (`ModLimits::load_ms`), for the instance, the init that plans
     // the whole shape, and the sky well (`surface` every 8 blocks over the region); in this test

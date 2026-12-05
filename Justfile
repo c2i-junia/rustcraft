@@ -179,13 +179,21 @@ check *args:
 # Every test. The client's, end-to-end for the most part, take the longest: the other crates' run
 # beside them rather than after. Each client draws with lavapipe, whose threads default to one
 # per core: with 16 clients at once, 8 each spend less CPU on keeping them busy (the suite took
-# 255 s instead of 330), and 4 slow the tests of the shaders past their waits.
+# 255 s instead of 330), and 4 slow the tests of the shaders past their waits. The server's
+# integration tests run through scripts/test-server-it.sh (cargo-nextest when installed).
 test:
     #!/usr/bin/env bash
     set -u
     scripts/build-mods.sh || exit 1
     cargo test --workspace --no-run --quiet || exit 1
-    cargo test --workspace --exclude client & others=$!
+    others() {
+        local status=0
+        cargo test --workspace --exclude client --exclude server || status=1
+        cargo test -p server --lib --bins || status=1
+        scripts/test-server-it.sh || status=1
+        return $status
+    }
+    others & others=$!
     LP_NUM_THREADS="${LP_NUM_THREADS:-8}" cargo test -p client; client=$?
     wait $others; others=$?
     exit $(( client || others ))

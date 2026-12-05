@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! just build-mods abyss
-//! ABYSS_SEED=42 ABYSS_GROUND=/tmp/ground cargo test -p server --test abyss_pack -- --ignored the_ground_around_the_abyss
+//! ABYSS_SEED=42 ABYSS_GROUND=/tmp/ground cargo test -p server --test it -- --ignored abyss_pack::the_ground_around_the_abyss
 //! CARGO_TARGET_DIR=target/mods/abyss cargo run --manifest-path data/content/abyss/mod/Cargo.toml -p common --target x86_64-unknown-linux-gnu --release --example plan -- /tmp/ground
 //! ```
 //!

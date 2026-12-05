@@ -3383,7 +3383,7 @@ fn known_mobs(client: &TestClient) -> HashMap<MobId, ServerMob> {
 /// From a new world to the credits, through the network, the moves from a place to the next made
 /// in the save: craft, dress, trade, enchant, beat the Ember Mother, reload.
 #[test]
-#[ignore = "a minute: cargo test -p server --test session -- --ignored"]
+#[ignore = "a minute: cargo test -p server --test it -- --ignored session::"]
 fn a_world_is_played_from_its_first_tool_to_the_credits_and_reloaded() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("saves").join(WORLD_NAME);

@@ -32,7 +32,12 @@ run_tests() {
 
 if [ "${1:-}" = "test-fast" ]; then
     scripts/build-mods.sh
-    run_tests cargo test --workspace -- --skip e2e::
+    # the server's integration tests through their own runner (`test-server-it.sh`)
+    run_tests bash -c 'status=0
+        cargo test --workspace --exclude server -- --skip e2e:: || status=1
+        cargo test -p server --lib --bins || status=1
+        scripts/test-server-it.sh || status=1
+        exit $status'
     exit 0
 fi
 

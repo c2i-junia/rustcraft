@@ -420,7 +420,7 @@ fn the_mobs_of_a_disabled_pack_stand() {
 
 /// What `think` costs, the call into the mod and back, for 1, 100 and 1000 moths of one kind:
 /// the probe told to keep what each does (`/probe quiet`), so that nothing else is measured.
-/// `cargo test --release -p server --test mods_mobs -- --ignored --nocapture think_costs`.
+/// `cargo test --release -p server --test it -- --ignored --nocapture mods_mobs::think_costs`.
 #[test]
 #[ignore]
 fn think_costs() {

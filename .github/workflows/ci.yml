@@ -82,9 +82,9 @@ jobs:
       if: success() || failure()
       run: cargo clippy --workspace --all-targets -- -D warnings
 
-    - name: Run the tests of shared
+    - name: Run the tests of shared and the Codex
       if: success() || failure()
-      run: cargo test -p shared --no-fail-fast
+      run: cargo test -p shared -p codex --no-fail-fast
       env:
         RUST_BACKTRACE: 1
 

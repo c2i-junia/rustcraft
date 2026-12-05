@@ -2,6 +2,8 @@
 name = "server"
 version = "0.26.0"
 edition = "2021"
+# The integration tests are one binary (`tests/it.rs`), not one per file of `tests/`
+autotests = false
 
 [dependencies]
 shared = { path = "../shared" }
@@ -44,6 +46,11 @@ path = "src/lib.rs"
 [[bin]]
 name = "server"
 path = "src/main.rs"
+
+# Every file of `tests/` is a module of it: one link after an edit instead of one per file
+[[test]]
+name = "it"
+path = "tests/it.rs"
 
 [features]
 default = ["dev"]

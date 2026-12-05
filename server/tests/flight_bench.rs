@@ -6,7 +6,7 @@
 //!
 //! ```sh
 //! scripts/build-mods.sh abyss
-//! cargo test -p server --release --no-default-features --test flight_bench -- --ignored --nocapture
+//! cargo test -p server --release --no-default-features --test it -- --ignored --nocapture flight_bench::
 //! ```
 //!
 //! `BENCH_RD` sets the render distance (31), `BENCH_JOIN` and `BENCH_FLY` the seconds of the two
@@ -30,7 +30,7 @@ use shared::{
     STC_STANDARD_CHANNEL,
 };
 
-mod pack_harness;
+use crate::pack_harness;
 use pack_harness::*;
 
 const SEED: u32 = 7;
@@ -380,7 +380,7 @@ fn bench_flight() {
 
 /// The chunks a player flying through the Abyss at height 100 has generated, from the lip to
 /// the centre, on one thread: the time of the engine and of the Abyss's worldgen for each, the
-/// generator made as the server makes it. Run it as `bench_flight`, `--exact bench_abyss_chunks`.
+/// generator made as the server makes it. Run it as `bench_flight`, `--exact flight_bench::bench_abyss_chunks`.
 #[test]
 #[ignore = "benchmark: run it in release with --ignored"]
 fn bench_abyss_chunks() {

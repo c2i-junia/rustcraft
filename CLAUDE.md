@@ -80,7 +80,9 @@ Worktrees:
   Run `just test-fast` before a commit, and `just check` (fmt, clippy, the whole suite) once per
   lot, after the last edit. Do not rerun a check without a code change in between.
 - Filters that build only what they need: `cargo test -p server --lib <filter>` (without `--lib`,
-  every integration test of `server/tests/` is built too, minutes for nothing);
+  the integration tests are built too); `cargo test -p server --test it <file>::` for those of
+  one file of `server/tests/`, which are modules of one binary (`server/tests/it.rs`; a new file
+  needs its `mod` there; all of them: `scripts/test-server-it.sh`);
   `cargo test -p client --bins -- <filter>` for the client's unit and end-to-end tests (the
   client has no library: `--lib` fails); `cargo test -p shared --lib <filter>`.
 - Goldens: rewrite only those of the tests you changed, `UPDATE_GOLDEN=1 cargo test -p client

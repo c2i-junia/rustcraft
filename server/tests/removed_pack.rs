@@ -252,7 +252,13 @@ fn a_world_opened_without_the_file_of_its_block_and_item_reads_and_keeps_them() 
 
     // 1. With the file, in another process: the player is given moss
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "with_the_file", "--ignored", "--quiet"])
+        // its name in the binary of the server's tests (`tests/it.rs`)
+        .args([
+            "--exact",
+            "removed_pack::with_the_file",
+            "--ignored",
+            "--quiet",
+        ])
         .env(FOLDER_VAR, tmp.path())
         .status()
         .unwrap();

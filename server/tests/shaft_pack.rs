@@ -19,7 +19,7 @@ use shared::world::{
     raycast, BlockData, BlockDirection, BlockId, ChunkMap, FaceDirectionExt, ItemId, MobIntent,
 };
 
-mod pack_harness;
+use crate::pack_harness;
 use pack_harness::*;
 
 const SEED: u32 = 7;
