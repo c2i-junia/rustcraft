@@ -193,13 +193,16 @@ the sky.
 ## Lots
 
 1. Blocks: the two new blocks, their textures, the `Material` variants and palette entries.
+   Status: done (1de01353).
 2. The Lagoon: the floor, plunge pool, ground cover, floor trees; the ledges, bridges and hanging
-   forest go; the cradles at the galleries' mouths.
-3. The needles' gardens: terraces, more moss, islands.
-4. The Basins, and the curtains ending at them.
+   forest go; the cradles at the galleries' mouths. Status: done (c379be05).
+3. The needles' gardens: terraces, more moss, islands. Status: done (1f921b94).
+4. The Basins, and the curtains ending at them. Status: done (0ad2aff2).
 5. The Roots: wrapping roots, root bridges with cradles, aerial roots, amber, glowcaps.
+   Status: done (01ab3217).
 6. Views and finish: `places.txt`, the `preview` and `plan` examples, `abyss_pack.rs`, the pack's
-   header comment, `CHANGELOG.txt`, `just check`.
+   header comment, `CHANGELOG.txt`, `just check`. Status: done; `Shape::new` planned a third
+   faster, the same cells.
 7. Light under the Veil (engine, client): the Veil's coverage shades what lies under it. Chunks
    under a Veil sample its coverage along the sun's direction to the Veil's bottom: lit patches
    under its gaps, a cool, dimmer light elsewhere (never black: the sky still lights the depths
