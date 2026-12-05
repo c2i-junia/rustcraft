@@ -1,12 +1,14 @@
 //! The Skyway (`data/network/skyway/`), the network pack as a server of the official network runs
 //! it (`--network-pack skyway --ephemeral --world-type void`): its worldgen lays the waiting box
-//! and the start in a void world, its gameplay places the four modules of the course (saved maps)
-//! and plays a round with two players and a hub of the tests. One runs the course checkpoint by
-//! checkpoint (teleported from zone to zone, no move replayed), gets the kit of each checkpoint,
-//! falls and comes back to its last checkpoint with that kit, its flaps and stamina whole, and
-//! finishes; the other stops at the start, and the round ends at its time limit; the finisher's
-//! run goes to the hub as a ghost of the Skyway's own course. Its mods are built by
-//! `just build-mods skyway`.
+//! and the start in a void world, its gameplay places the four modules of the month's course
+//! (saved maps) and plays a round with two players and a hub of the tests. An operator's
+//! `/skyway <course>` lays another course while the players wait, so that the tests know theirs.
+//! One runs the course checkpoint by checkpoint (teleported from zone to zone, no move replayed),
+//! gets the kit of each checkpoint, falls and comes back to its last checkpoint with that kit, its
+//! flaps and stamina whole, and finishes; the other stops at the start, and the round ends at its
+//! time limit; the finisher's run goes to the hub as a ghost of the Skyway's own course. A second
+//! round lays two courses in turn, the second with another module in every section, the first
+//! taken out of the world, and its zipline strung. Its mods are built by `just build-mods skyway`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -27,27 +29,80 @@ use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPr
 const WAIT_TIMEOUT: Duration = Duration::from_secs(20);
 const SEED: u32 = 11;
 
-/// The course of `common` as the test reads it: the feet on the start, the three checkpoints and
-/// the finish, each module laid against the checkpoint before it.
-const POINTS: [Vec3; 5] = [
-    Vec3::new(10.5, 65.0, 0.5),
-    Vec3::new(48.5, 67.0, 0.5),
-    Vec3::new(65.5, 103.0, 0.5),
-    Vec3::new(136.5, 103.0, 0.5),
-    Vec3::new(182.5, 109.0, 0.5),
-];
-/// A cell of each module's key feature: a bar of La Piste, the chimney's wall and the ice of La
-/// Cheminée, the anchor and the bounce mushroom of the islets, the brazier of Le Grand Vol.
-const FEATURES: [(i32, i32, i32, &str); 6] = [
-    (18, 67, 0, "lime_concrete"),
-    (55, 71, 0, "basalt"),
-    (63, 79, 0, "ice"),
-    (80, 109, 0, "iron_block"),
-    (93, 94, 0, "bounce_mushroom_cap"),
-    (163, 105, 0, "campfire"),
-];
-/// The posts of the islets' zipline, top first.
-const ZIPLINE: [IVec3; 2] = [IVec3::new(101, 111, 0), IVec3::new(133, 105, 0)];
+/// A course of `common` as the test reads it (`Course::of_layout`).
+struct Course {
+    /// Its number, which names its ghosts.
+    layout: usize,
+    /// The feet on the start, the three checkpoints and the finish, each module laid against the
+    /// checkpoint before it.
+    points: [Vec3; 5],
+    /// The height under which a runner whose last checkpoint is each one fell.
+    falls: [f32; 5],
+    /// A cell of the key features of its modules, and their block.
+    features: &'static [(i32, i32, i32, &'static str)],
+    /// The posts of the islets' zipline, top first.
+    zipline: [IVec3; 2],
+}
+
+/// The first course: piste-hurdles, cheminee-flue, iles-swings, vol-spire.
+const COURSE_00: Course = Course {
+    layout: 0,
+    points: [
+        Vec3::new(10.5, 65.0, 0.5),
+        Vec3::new(61.5, 65.0, 0.5),
+        Vec3::new(82.5, 95.0, 0.5),
+        Vec3::new(152.5, 95.0, 0.5),
+        Vec3::new(198.5, 99.0, 0.5),
+    ],
+    falls: [60.0, 60.0, 80.0, 90.0, 90.0],
+    features: &[
+        // a wall to mantle, and the expert line's
+        (33, 65, 0, "lime_wool"),
+        (16, 65, 4, "purple_concrete"),
+        // the chimney and the ice
+        (71, 68, 0, "basalt"),
+        (77, 77, 0, "ice"),
+        // an anchor, lit, and a mushroom
+        (97, 101, 0, "iron_block"),
+        (97, 101, -1, "hanging_lantern"),
+        (97, 101, 1, "hanging_lantern"),
+        (110, 86, 0, "bounce_mushroom_cap"),
+        // the brazier and a ring
+        (177, 96, 2, "campfire"),
+        (168, 107, 0, "ember_heart"),
+    ],
+    zipline: [IVec3::new(118, 103, 0), IVec3::new(150, 97, 0)],
+};
+
+/// The last course, another module in every section: piste-chute, cheminee-steps,
+/// iles-archipelago, vol-canyon.
+const COURSE_80: Course = Course {
+    layout: 80,
+    points: [
+        Vec3::new(10.5, 65.0, 0.5),
+        Vec3::new(61.5, 67.0, 0.5),
+        Vec3::new(87.5, 97.0, 0.5),
+        Vec3::new(176.5, 97.0, 0.5),
+        Vec3::new(236.5, 99.0, 0.5),
+    ],
+    falls: [60.0, 62.0, 82.0, 92.0, 92.0],
+    features: &[
+        // the chute's slabs, the chimney and the ice
+        (32, 70, 4, "hewn_stone_slab"),
+        (71, 70, 0, "basalt"),
+        (74, 75, 0, "ice"),
+        // the anchors of both lines, and the mushroom
+        (100, 102, 0, "iron_block"),
+        (124, 102, 4, "iron_block"),
+        (124, 102, 5, "hanging_lantern"),
+        (134, 88, 0, "bounce_mushroom_cap"),
+        // the brazier and a ring
+        (208, 98, 1, "campfire"),
+        (200, 109, 0, "ember_heart"),
+    ],
+    zipline: [IVec3::new(142, 105, 0), IVec3::new(174, 99, 0)],
+};
+
 /// The feet of a player in the box at the spawn, where the players wait and those out watch.
 const BOX: Vec3 = Vec3::new(0.5, 65.0, 0.5);
 /// The longest a round lasts (`common::TIME_LIMIT_SECS`).
@@ -146,10 +201,15 @@ struct Game {
 }
 
 impl Game {
-    /// A server of The Skyway reporting to `hub`, the chunks of the box and of the course loaded
-    /// (the modules laid in them by the first call of the mod), with `players` come into the box
-    /// at the spawn and its round started after the countdown of 20 s and the intro of 5.
-    fn start(content: &Path, hub: &testing::FakeHub, players: &[(u64, &str)]) -> Self {
+    /// A server of The Skyway reporting to `hub`, the chunks of the box and of the courses loaded
+    /// (the modules of the month's laid in them by the first call of the mod), with `players`
+    /// come into the box at the spawn and waiting, and `course` laid by an operator's `/skyway`.
+    fn start(
+        content: &Path,
+        hub: &testing::FakeHub,
+        players: &[(u64, &str)],
+        course: &Course,
+    ) -> Self {
         let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
         let handle = NetworkHandle::new(
             link,
@@ -186,7 +246,7 @@ impl Game {
             .worldgen(generator.terrain().clone(), SEED, bottom, Vec::new())
             .expect("the worldgen of the pack");
         let generator = Arc::new(generator.with_mods(worldgen));
-        for x in -1..=12 {
+        for x in -1..=15 {
             for y in 3..=7 {
                 for z in -1..=0 {
                     let at = IVec3::new(x, y, z);
@@ -221,10 +281,35 @@ impl Game {
             now: 0,
             elapsed: 0,
         };
-        // the countdown of 20 s and the intro of 5: the round starts
-        game.tick(25 * 20, 1);
-        game.elapsed = 0;
+        game.lay(course);
         game
+    }
+
+    /// An operator's `/skyway <course>`, while the players wait: the course laid.
+    fn lay(&mut self, course: &Course) {
+        let answer = self.command(&format!("skyway {}", course.layout));
+        let name = format!("skyway-{:02}", course.layout);
+        assert!(
+            answer.starts_with(&format!("The course is now {name}")),
+            "{answer}"
+        );
+        assert_eq!(self.command("skyway"), answer.replace(" now", ""));
+    }
+
+    /// The answer of the mod's command `line`, run by an operator.
+    fn command(&mut self, line: &str) -> String {
+        let answer = self
+            .mods
+            .run_command(line, 1, &mut self.world_map)
+            .expect("the pack's command");
+        assert!(self.mods.take_notices().is_empty(), "the pack still runs");
+        answer
+    }
+
+    /// The countdown of 20 s and the intro of 5: the round starts.
+    fn begin(&mut self) {
+        self.tick(25 * 20, 1);
+        self.elapsed = 0;
     }
 
     /// `ticks` ticks of the server, each `step` ticks of its clock after the last.
@@ -278,31 +363,48 @@ fn feet(world_map: &ServerWorldMap, player: u64) -> Vec3 {
     world_map.players[&player].position - Vec3::Y * PLAYER_HEIGHT / 2.0
 }
 
-#[test]
-fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
-    let content = content();
-    let hub = hub();
-    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+/// Checks the map of `course` in the world: the glass box, the gold start, the light blue
+/// checkpoints and the gold finish, the key features of its modules, and its zipline's posts.
+fn check_map(game: &Game, course: &Course) {
     let id = |name: &str| BlockId::from_name(name).unwrap();
-
-    // The map: the glass box, the gold start, the light blue checkpoints and the gold finish,
-    // and the key feature of each module
+    let points = &course.points;
     assert_eq!(game.block(IVec3::new(0, 64, 0)), Some(id("glass")));
-    assert_eq!(game.block(under(POINTS[0])), Some(id("gold_block")));
-    for feet in &POINTS[1..4] {
+    assert_eq!(game.block(under(points[0])), Some(id("gold_block")));
+    for feet in &points[1..4] {
         assert_eq!(
             game.block(under(*feet)),
             Some(id("light_blue_wool")),
             "{feet}"
         );
     }
-    assert_eq!(game.block(under(POINTS[4])), Some(id("gold_block")));
-    for (x, y, z, name) in FEATURES {
+    assert_eq!(game.block(under(points[4])), Some(id("gold_block")));
+    for &(x, y, z, name) in course.features {
         assert_eq!(game.block(IVec3::new(x, y, z)), Some(id(name)), "{name}");
     }
-    for post in ZIPLINE {
+    for post in course.zipline {
         assert_eq!(game.block(post), Some(id("zipline_post")));
     }
+}
+
+/// A point under the fall line of the section after the checkpoint `index` of `course`, along
+/// the way.
+fn fallen(course: &Course, index: usize) -> Vec3 {
+    let [from, to] = [course.points[index], course.points[(index + 1).min(4)]];
+    Vec3::new((from.x + to.x) / 2.0, course.falls[index] - 5.0, 0.5)
+}
+
+#[test]
+fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
+    let content = content();
+    let hub = hub();
+    let course = &COURSE_00;
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")], course);
+    game.begin();
+    let id = |name: &str| BlockId::from_name(name).unwrap();
+    let points = &course.points;
+
+    // The map of the course, with the key feature of each module
+    check_map(&game, course);
 
     // The rules: The Maze's, every move on but the ether runes
     let mut rules = WorldRules::default();
@@ -340,23 +442,23 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
         );
         let at = game.feet(player);
         assert_eq!(game.block(under(at)), Some(id("gold_block")), "{at}");
-        assert_eq!(game.world_map.mod_spawns.get(&player), Some(&POINTS[0]));
+        assert_eq!(game.world_map.mod_spawns.get(&player), Some(&points[0]));
         assert_eq!(game.kit(player), (vec![], None, None));
     }
 
     // the islets' zipline is strung once its posts are loaded
     game.tick(20, 1);
-    let zipline = Zipline::new(ZIPLINE[0], ZIPLINE[1]);
+    let zipline = Zipline::new(course.zipline[0], course.zipline[1]);
     assert!(game.world_map.chunks.ziplines().contains(&zipline));
 
     // Ann falls off before the first checkpoint: back on the start, still with nothing
-    game.put(1, Vec3::new(30.5, 50.0, 0.5));
-    assert_eq!(game.feet(1), POINTS[0], "back on the start");
+    game.put(1, fallen(course, 0));
+    assert_eq!(game.feet(1), points[0], "back on the start");
     assert_eq!(game.kit(1), (vec![], None, None));
 
     // The first checkpoint: two ice axes, the main hand's in hand
-    game.put(1, POINTS[1]);
-    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&POINTS[1]));
+    game.put(1, points[1]);
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[1]));
     assert_eq!(game.kit(1), (vec![axe], Some(axe), None));
     assert_eq!(game.slot(1, 0), Some(axe));
     assert_eq!(game.world_map.players[&1].hotbar_slot, 0);
@@ -369,8 +471,8 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
         ann.footwork.climb_spent_ms = 9000;
         ann.footwork.flaps = 2;
     }
-    game.put(1, Vec3::new(56.5, 40.0, 0.5));
-    assert_eq!(game.feet(1), POINTS[1], "back on the first checkpoint");
+    game.put(1, fallen(course, 1));
+    assert_eq!(game.feet(1), points[1], "back on the first checkpoint");
     assert_eq!(game.kit(1), (vec![axe], Some(axe), None));
     let footwork = &game.world_map.players[&1].footwork;
     assert_eq!((footwork.climb_spent_ms, footwork.flaps), (0, 0));
@@ -391,26 +493,26 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
 
     // The second checkpoint: the grapple, in hand, beside the axes
     game.tick(20, 1);
-    game.put(1, POINTS[2]);
-    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&POINTS[2]));
+    game.put(1, points[2]);
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[2]));
     assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), None));
     assert_eq!(game.slot(1, 1), Some(grapple));
     assert_eq!(game.world_map.players[&1].hotbar_slot, 1);
 
     // The third: the Ember Wings, worn, the axe in hand for the spire
     game.tick(20, 1);
-    game.put(1, POINTS[3]);
+    game.put(1, points[3]);
     assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), Some(wings)));
     assert_eq!(game.world_map.players[&1].hotbar_slot, 0);
     // a fall from Le Grand Vol takes her back there, with the wings
-    game.put(1, Vec3::new(160.5, 90.0, 0.5));
-    assert_eq!(game.feet(1), POINTS[3], "back on the third checkpoint");
+    game.put(1, fallen(course, 3));
+    assert_eq!(game.feet(1), points[3], "back on the third checkpoint");
     assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), Some(wings)));
 
     // The finish: she keeps her kit
     game.tick(20, 1);
-    game.put(1, POINTS[4]);
-    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&POINTS[4]));
+    game.put(1, points[4]);
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[4]));
     assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), Some(wings)));
     let finish_ms = game.elapsed * 50;
     // her run goes to the hub as a ghost of the Skyway's course, never The Maze's
@@ -499,4 +601,86 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
     sent.sort();
     assert_eq!(sent, [1, 2]);
     assert_eq!(hub.requests("POST /v1/network/results").len(), 1, "once");
+}
+
+#[test]
+fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann")], &COURSE_00);
+    // A first round on the first course, its zipline strung, which Ann runs to the finish
+    game.begin();
+    game.tick(20, 1);
+    let first = Zipline::new(COURSE_00.zipline[0], COURSE_00.zipline[1]);
+    assert!(game.world_map.chunks.ziplines().contains(&first));
+    assert_eq!(
+        game.command("skyway 80"),
+        "The course changes between two rounds only"
+    );
+    for feet in &COURSE_00.points[1..] {
+        game.tick(20, 1);
+        game.put(1, *feet);
+    }
+    // she plays again: the players wait for the next round
+    game.tick(20, 1);
+    assert_eq!(game.command("again"), "");
+    game.tick(20, 1);
+
+    // The operator lays the last course, another module in every section: the first one goes
+    // (the server cuts its cable with its posts) and the new one is laid
+    let course = &COURSE_80;
+    game.lay(course);
+    assert!(game.command("skyway 81").starts_with("Usage: /skyway"));
+    check_map(&game, course);
+    // the features of the first course the last one leaves empty
+    for &(x, y, z, name) in &COURSE_00.features[3..] {
+        let at = IVec3::new(x, y, z);
+        assert_eq!(game.block(at), None, "the first course's {name} at {at}");
+    }
+    for post in COURSE_00.zipline {
+        assert_eq!(game.block(post), None, "the first course's post at {post}");
+    }
+
+    // The second round: the new course's zipline strung, the course kept until the next one
+    game.begin();
+    game.tick(20, 1);
+    let second = Zipline::new(course.zipline[0], course.zipline[1]);
+    assert!(game.world_map.chunks.ziplines().contains(&second));
+    assert!(game
+        .command("skyway")
+        .starts_with("The course is skyway-80"));
+    let points = &course.points;
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[0]));
+
+    // the kit of each checkpoint, given again by a fall into each section
+    let (axe, grapple, wings) = (ItemId::IceAxe, ItemId::ChainGrapple, ItemId::Elytra);
+    let kits = [
+        (vec![], None, None),
+        (vec![axe], Some(axe), None),
+        (vec![axe, grapple], Some(axe), None),
+        (vec![axe, grapple], Some(axe), Some(wings)),
+    ];
+    for (index, kit) in kits.into_iter().enumerate() {
+        if index > 0 {
+            game.tick(20, 1);
+            game.put(1, points[index]);
+            assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[index]));
+        }
+        assert_eq!(game.kit(1), kit, "{index}");
+        game.put(1, fallen(course, index));
+        assert_eq!(game.feet(1), points[index], "back on {index}");
+        assert_eq!(game.kit(1), kit, "{index}");
+    }
+    // the finish: a ghost of this course
+    game.tick(20, 1);
+    game.put(1, points[4]);
+    let mut transfers = PendingTransfers::with_tokens();
+    let saved = format!("PUT /v1/network/ghosts/skyway-80/{}", account(1));
+    let start = Instant::now();
+    while hub.requests(&saved).is_empty() {
+        game.mods
+            .network_answers(&mut game.world_map, &mut transfers);
+        assert!(start.elapsed() < WAIT_TIMEOUT, "never sent the ghost");
+        thread::sleep(Duration::from_millis(10));
+    }
 }

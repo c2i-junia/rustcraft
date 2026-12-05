@@ -2,10 +2,13 @@
 //! (`docs/MINIGAMES.md`) as The Maze's, on a course of four modules, one a section, each asking
 //! for a move of the mobility overhaul (`common`, `docs/design/skyway.md`).
 //!
-//! The modules are saved maps of the pack, placed when the server starts and put back before
-//! each round (the kit's `Arena`); the worldgen lays the waiting box and the start. The race
-//! itself (checkpoints, falls, gates, medals, ghosts, ranking, side panel) is the kit's
-//! `race`, shared with The Maze; its ghosts and records are the Skyway's own (`skyway-00`, ...).
+//! The modules are saved maps of the pack, three a section: the month's seed picks one of each
+//! (`common::layout_of_month`), placed when the server starts and put back before each round (the
+//! kit's `Arena`); the worldgen lays the waiting box and the start. The race itself
+//! (checkpoints, falls, gates, medals, ghosts, ranking, side panel) is the kit's `race`, shared
+//! with The Maze; its ghosts and records are the Skyway's own, one course each of the 81
+//! (`skyway-00` to `skyway-80`). An operator's `/skyway <course>` lays another course between
+//! two rounds, `/skyway month` the month's again.
 //!
 //! Every move is allowed but the ether runes (`blinking`), and the rest of the rules are The
 //! Maze's: no fight, hunger, mobs, drops or fall damage, the time and the weather still, and
@@ -16,10 +19,11 @@
 //! movement state, so the flaps are recharged and the stamina full. Nobody keeps a piece before
 //! its checkpoint: one picked up, thrown by another runner, is taken back at once.
 
-use common::{Course, Gear, FINISH, TIME_LIMIT_SECS};
-use rustcraft_minigame_kit::race::{self, Moment, Race};
+use common::{Course, Gear, FINISH, LAYOUTS, TIME_LIMIT_SECS};
+use rustcraft_minigame_kit::race::{self, Moment, Race, Track};
 use rustcraft_minigame_kit::{
-    rule, Arena, Ctx, Game, MiniGame, ModHost, ResultLine, Settings, Standing, TICKS_PER_SECOND,
+    rule, Arena, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
+    TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{CameraKey, CameraSubject, RoundHud};
 use rustcraft_modapi::network::LoadedGhost;
@@ -67,6 +71,31 @@ fn lang(key: &str) -> LangText {
     }
 }
 
+/// The operators' command that lays another course between two rounds.
+const SKYWAY_USAGE: &str = "/skyway [<course 0-80>|month]";
+
+/// The course of this month, by the clock of the server.
+fn layout_now() -> usize {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    common::layout_of_month(common::month_of(secs))
+}
+
+/// A course kept across a reload as its number, and built again from it.
+mod layout {
+    use common::Course;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(course: &Course, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u64(course.layout() as u64)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Course, D::Error> {
+        Ok(Course::of_layout(u64::deserialize(from)? as usize))
+    }
+}
+
 /// The modules of the course, laid as saved maps.
 fn arenas(course: &Course) -> Vec<Arena> {
     course
@@ -76,11 +105,31 @@ fn arenas(course: &Course) -> Vec<Arena> {
         .collect()
 }
 
-/// The state of the round: the race on the course, the modules laid, and whether the zipline of
-/// the islets is strung. The course itself is built again from `common` after a reload.
+/// Lays the modules of `modules`, saying why one could not be.
+fn lay(modules: &mut [Arena], host: &mut dyn Host) {
+    for module in modules {
+        if let Err(err) = module.lay(host) {
+            host.log(&format!("a module of the Skyway: {err}"));
+        }
+    }
+}
+
+/// The course and its modules, for the operators: `skyway-07: piste-hurdles, ...`.
+fn describe(course: &Course) -> String {
+    let titles: Vec<&str> = course
+        .variants
+        .iter()
+        .enumerate()
+        .map(|(section, &variant)| common::modules::TITLES[section][variant])
+        .collect();
+    format!("{}: {}", course.ghost_course(), titles.join(", "))
+}
+
+/// The state of the round: the race on the course (kept as its number), the modules laid, and
+/// whether the zipline of the islets is strung.
 #[derive(Serialize, Deserialize)]
 struct Skyway {
-    #[serde(skip)]
+    #[serde(with = "layout")]
     course: Course,
     race: Race,
     modules: Vec<Arena>,
@@ -148,17 +197,14 @@ impl Skyway {
 }
 
 impl Game for Skyway {
-    fn setup(_: &mut Registry) -> Self {
+    fn setup(reg: &mut Registry) -> Self {
+        reg.command("skyway", SKYWAY_USAGE);
         for (rule, value) in RULES {
             rules::set(rule, value);
         }
-        let course = Course::default();
+        let course = Course::of_layout(layout_now());
         let mut modules = arenas(&course);
-        for module in &mut modules {
-            if let Err(err) = module.lay(&mut ModHost) {
-                log::error(&format!("a module of the Skyway: {err}"));
-            }
-        }
+        lay(&mut modules, &mut ModHost);
         Skyway {
             course,
             race: Race::new(TIME_LIMIT_SECS),
@@ -273,11 +319,48 @@ impl Game for Skyway {
     /// the modules are put back as they were saved.
     fn reset(&mut self, ctx: &mut Ctx) {
         self.race.reset(ctx);
-        for module in &mut self.modules {
-            if let Err(err) = module.lay(ctx.host) {
-                ctx.host.log(&format!("a module of the Skyway: {err}"));
-            }
+        lay(&mut self.modules, ctx.host);
+    }
+
+    /// `/skyway`: the course laid; `/skyway <course>` lays another one while the players wait,
+    /// `/skyway month` the month's. The modules of the course before are taken out of the world
+    /// (their placements forgotten, their loaded cells emptied), those of the new one placed,
+    /// its zipline strung again, and the bests of the course before let go.
+    fn command(
+        &mut self,
+        ctx: &mut Ctx,
+        name: &str,
+        args: &[String],
+        _: PlayerId,
+    ) -> Result<String, String> {
+        if name != "skyway" {
+            return Err(format!("/{name} does nothing"));
         }
+        let Some(wanted) = args.first() else {
+            return Ok(format!("The course is {}", describe(&self.course)));
+        };
+        let layout = match wanted.as_str() {
+            "month" => layout_now(),
+            number => number
+                .parse::<usize>()
+                .ok()
+                .filter(|&layout| layout < LAYOUTS)
+                .ok_or_else(|| format!("Usage: {SKYWAY_USAGE}"))?,
+        };
+        if !matches!(ctx.phase(), Phase::Waiting { .. }) {
+            return Err("The course changes between two rounds only".to_string());
+        }
+        if layout != self.course.layout() {
+            for module in &mut self.modules {
+                module.clear(ctx.host);
+            }
+            self.race.forget_bests(ctx);
+            self.course = Course::of_layout(layout);
+            self.modules = arenas(&self.course);
+            lay(&mut self.modules, ctx.host);
+            self.strung = false;
+        }
+        Ok(format!("The course is now {}", describe(&self.course)))
     }
 
     fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
