@@ -36,6 +36,7 @@
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
     mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT,
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     shadows::fetch_directional_shadow,
     view_transformations::{
         position_world_to_ndc, position_world_to_view, position_ndc_to_world, ndc_to_uv,
@@ -106,6 +107,7 @@ struct VeilShading {
     light: vec4<f32>,
     shade: vec4<f32>,
     under: vec4<f32>,
+    tint: vec4<f32>,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(110) var<storage, read> veil_shading: VeilShading;
 @group(#{MATERIAL_BIND_GROUP}) @binding(111) var veil_shade_map: texture_2d<f32>;
@@ -131,6 +133,13 @@ const BLOCK_LIGHT_COLOR: vec3<f32> = vec3(1.0, 0.82, 0.6);
 const SKY_COLOR: vec3<f32> = vec3(0.178, 0.346, 0.474);
 // How much of its blue the water loses under a full overcast
 const WATER_GREYING: f32 = 0.6;
+// Under a veil, what is left of each channel of the water's colour, a deep teal, and how
+// bright the underside of its clouds is in the water, over the sky they hide
+const VEIL_WATER: vec3<f32> = vec3(0.45, 0.6, 0.12);
+const VEIL_WATER_SKY: f32 = 0.45;
+// How much of the light of the clouds a side under a veil gets, as a share of a top's (an
+// underside gets as much less again)
+const VEIL_SKY_SIDE: f32 = 0.7;
 // The brightness of the ambient light at noon, `DAY_AMBIENT` in `graphics.rs`: when the water
 // reflects the sky as bright as it is drawn
 const DAY_AMBIENT: f32 = 400.0;
@@ -828,34 +837,66 @@ fn sun_lobe(in: VertexOutput, N: vec3<f32>, V: vec3<f32>, shininess: f32) -> vec
     return light.color.rgb * view.exposure * lobe * shadow * veil_sun(in.world_position.xyz);
 }
 
-// The face of colour `color` and normal `N` at `in`, lit as `lit` by Bevy, under the veil
-// around the camera: the direct light of the sun or the moon comes through its clouds as
-// `veil_sun` says, the rest of it is lost, and the clouds throw down an even, cool light. As
-// it is over the veil.
+// How far under the veil around the camera `p` is: 0 over its bottom, or without one, 1 under
+// its whole depth, the share of its clouds over `p`.
+fn veil_depth(p: vec3<f32>) -> f32 {
+    if veil_shading.shade.y <= 0.0 || p.y > veil_shading.heights.z {
+        return 0.0;
+    }
+    return clamp((veil_shading.heights.x - p.y)
+        / max(veil_shading.heights.x - veil_shading.heights.y, 1.0), 0.0, 1.0);
+}
+
+// The colour `light` of the same luminance in the light under the veil (`VeilShading::tint`):
+// warm daylight, not the blue of the sky over the clouds.
+fn veil_tinted(light: vec3<f32>) -> vec3<f32> {
+    return vec3(dot(light, vec3(0.2126, 0.7152, 0.0722))) * veil_shading.tint.rgb;
+}
+
+// Whether the veil around the camera shades the light at `p` (`under_the_veil`): Bevy then
+// lights it as if nothing shadowed it from the sun, and `under_the_veil` reads the shadow map.
+fn shaded_by_the_veil(p: vec3<f32>) -> bool {
+    return veil_shading.shade.y > 0.0 && p.y <= veil_shading.heights.z
+        && lights.n_directional_lights > 0u;
+}
+
+// The face of colour `color` and normal `N` at `in`, lit as `lit` by Bevy with no shadow (where
+// `shaded_by_the_veil`), under the veil around the camera: the direct light of the sun or the
+// moon comes through its clouds as `veil_sun` says and is shadowed, the rest of it is lost, and
+// the clouds throw down an even light. The light of the sky reaches it through the clouds, as
+// bright but of their warm colour, not the blue of the sky over them, and so do the sun's
+// patches. As it is over the veil.
 fn under_the_veil(in: VertexOutput, N: vec3<f32>, color: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
     let p = in.world_position.xyz;
-    if veil_shading.shade.y <= 0.0 || p.y > veil_shading.heights.z
-        || lights.n_directional_lights == 0u {
+    if !shaded_by_the_veil(p) {
         return lit;
     }
+    let veil = veil_shading;
+    let over = clamp((veil.heights.x - p.y) / max(veil.heights.x - veil.heights.y, 1.0), 0.0, 1.0);
     let through = veil_sun(p);
     let light = lights.directional_lights[0];
     let facing = max(dot(N, light.direction_to_light.xyz), 0.0);
-    // the shadow only on the faces the sun would light, as it is dear
+    // the shadow only on the faces the sun lights: Bevy read none
     var shadow = 1.0;
-    if (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u && through < 1.0
-        && facing > 0.0 {
+    if (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u && facing > 0.0 {
         let view_z = position_world_to_view(p).z;
-        shadow = fetch_directional_shadow(0u, in.world_position, N, view_z, in.position.xy);
+        shadow = fetch_directional_shadow(0u, in.world_position, in.world_normal, view_z, in.position.xy);
     }
-    // Bevy's Lambertian term, about: what the sun gives the face
+    // Bevy's Lambertian term, about: what the sun gave the face, unshadowed
     let sun = color * light.color.rgb * view.exposure * (1.0 / 3.14159265);
-    let direct = sun * facing * shadow;
+    let direct = sun * facing;
     // the clouds' light, as much as they are under the veil's bottom
-    let over = clamp((veil_shading.heights.x - p.y)
-        / max(veil_shading.heights.x - veil_shading.heights.y, 1.0), 0.0, 1.0);
-    let under = sun * veil_shading.under.rgb * (0.6 + 0.4 * N.y) * over;
-    return max(lit - direct * (1.0 - through), vec3(0.0)) + under;
+    let under = sun * veil.under.rgb * (0.6 + 0.4 * N.y) * over;
+    // the light of the sky, which Bevy gives as the atmosphere's blue: its luminance over the
+    // face's, in the colour of the light under the clouds
+    let sky = max(lit - direct, vec3(0.0));
+    let luma = vec3(0.2126, 0.7152, 0.0722);
+    let reaching = dot(sky, luma) / max(dot(color, luma), 1e-4);
+    // from the clouds over it: more on the tops than on the sides, least on the undersides
+    let from_above = mix(1.0, VEIL_SKY_SIDE + (1.0 - VEIL_SKY_SIDE) * N.y, over);
+    let tint = veil.tint.rgb;
+    let warm_sky = mix(sky, color * (reaching * tint), over) * from_above;
+    return warm_sky + direct * (shadow * through * mix(vec3(1.0), tint, over)) + under;
 }
 
 // How bright the light of a flash of lightning is on screen: from the flash in the clouds, on
@@ -1006,13 +1047,18 @@ fn water_surface(in: VertexOutput, N: vec3<f32>, V: vec3<f32>, body: vec3<f32>, 
         let floor = position_ndc_to_world(vec3(uv_to_ndc(under_uv), floor_depth));
         thickness = distance(floor, in.world_position.xyz);
     }
-    let absorbed = exp(-thickness * vec3(0.42, 0.11, 0.07));
+    // under a veil, the water is a deep teal (`VEIL_WATER`): it drinks the green as much as the
+    // blue, and more of both, so that what lies under it darkens to teal, not to jade
+    let veiled = veil_depth(in.world_position.xyz);
+    let absorbed = exp(-thickness * mix(vec3(0.42, 0.11, 0.07), vec3(0.5, 0.22, 0.2), veiled));
     let scattered = 1.0 - exp(-thickness * 0.35);
     let under = opaque_color(under_uv) * absorbed + body * scattered;
 
     // The waves bend the reflection less than they would a mirror: too bent, it breaks up
     let R = reflect(-V, normalize(mix(vec3(0.0, 1.0, 0.0), N, 0.35)));
     var reflected = sky_radiance(R, 0.0) * sky;
+    // under a veil, the sky it reflects is the underside of its clouds
+    reflected = mix(reflected, veil_tinted(reflected) * VEIL_WATER_SKY, veiled);
     let screen = screen_reflection(in.world_position.xyz, R);
     reflected = mix(reflected, screen.rgb, screen.a);
     let facing = max(dot(N, V), 0.0);
@@ -1030,7 +1076,9 @@ fn water_surface(in: VertexOutput, N: vec3<f32>, V: vec3<f32>, body: vec3<f32>, 
         let tint = select(vec3(1.0), halo / max(max(halo.r, max(halo.g, halo.b)), 1e-4), has_sky());
         let view_z = position_world_to_view(in.world_position.xyz).z;
         let shadow = fetch_directional_shadow(0u, in.world_position, N, view_z, in.position.xy);
-        color += light.color.rgb * view.exposure * tint * lobe * fresnel * shadow * sky;
+        // under a veil, the sun is as dim as under its thick clouds (`VeilShading::shade`)
+        let through = mix(1.0, veil_shading.shade.z, veiled);
+        color += light.color.rgb * view.exposure * tint * lobe * fresnel * shadow * sky * through;
     }
     return color;
 }
@@ -1098,8 +1146,10 @@ fn fragment(
         // Under the overcast, the water loses some of its blue to the grey of the sky
         let water_color = pbr_input.material.base_color.rgb;
         let grey = vec3(dot(water_color, vec3(0.3, 0.59, 0.11)));
+        let veiled = veil_depth(in.world_position.xyz);
         pbr_input.material.base_color = vec4(
-            mix(water_color, grey, WATER_GREYING * weather.overcast),
+            mix(water_color, grey, WATER_GREYING * weather.overcast)
+                * mix(vec3(1.0), VEIL_WATER, veiled),
             pbr_input.material.base_color.a,
         );
     }
@@ -1107,6 +1157,11 @@ fn fragment(
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
+        // under a veil, its light is shadowed by `under_the_veil` alone: the shadow map is read
+        // once
+        if shaded_by_the_veil(in.world_position.xyz) {
+            pbr_input.flags &= ~MESH_FLAGS_SHADOW_RECEIVER_BIT;
+        }
         out.color = apply_pbr_lighting(pbr_input);
         out.color = vec4(
             under_the_veil(in, pbr_input.N, pbr_input.material.base_color.rgb, out.color.rgb),
@@ -1162,6 +1217,7 @@ fn fragment(
         if has_sky() {
             reflected = sky_radiance(R, 0.0) * sky;
         }
+        reflected = mix(reflected, veil_tinted(reflected) * VEIL_WATER_SKY, veil_depth(in.world_position.xyz));
         out.color = vec4(mix(out.color.rgb, reflected, fresnel), out.color.a);
     }
 #ifdef DEPTH_PREPASS

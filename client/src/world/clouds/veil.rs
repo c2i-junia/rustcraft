@@ -129,16 +129,22 @@ pub const SHADE_MAP_SIZE: u32 = 128;
 /// The thickness of the clouds along the light (their optical depth, `shade_map` in
 /// `veil.wgsl`) under which the sun comes through whole, and over which it is dimmest: the
 /// valleys of the sea let it through, the masses and their heads hold it back.
-const SHADE_THIN: f32 = 8.;
-const SHADE_THICK: f32 = 16.;
+const SHADE_THIN: f32 = 12.;
+const SHADE_THICK: f32 = 24.;
 
 /// How much of the sun's direct light comes through the thickest clouds: never none, so that
-/// what lies under them stays lit by a dimmer light.
-const SHADE_LEAST: f32 = 0.12;
+/// what lies under them stays lit by a dimmer light, and the crowns and the rock keep a lit side
+/// and a shaded one.
+const SHADE_LEAST: f32 = 0.3;
 
 /// The even light the clouds over them throw down on what lies under a veil, as a part of the
-/// sun's direct light on each channel: cool, the light of a grey sky.
-const UNDER_LIGHT: Vec3 = Vec3::new(0.09, 0.12, 0.16);
+/// sun's direct light, of the colour of `under_tint`.
+const UNDER_LIGHT: f32 = 0.1;
+
+/// How warm the light under a veil is, over the colour of the sun it comes from: the clouds
+/// soften the sun's colour by half toward white, then warm it, so that the depths are lit by a
+/// warm daylight, golden in the evening, and never by the blue of the sky over the veil.
+const UNDER_WARMTH: Vec3 = Vec3::new(1.03, 1.0, 0.92);
 
 /// How bright the rays of light under a veil are: how much of the sun's light a block of the
 /// haze scatters (`shafts` in `veil.wgsl`).
@@ -446,6 +452,9 @@ pub struct VeilShading {
     /// The even light the clouds throw down under them, as a part of the sun's direct light on
     /// each channel, and nothing.
     pub under: Vec4,
+    /// The colour of the light under the veil, of a luminance of 1 (`under_tint`): what the
+    /// light of the sky and the sun's patches take there, and nothing.
+    pub tint: Vec4,
 }
 
 /// The buffer of `VeilShading`, with no veil.
@@ -668,6 +677,22 @@ fn sun_patches(tick: u64, overcast: Overcast) -> f32 {
     smoothstep(0., 8., height) * (1. - overcast.level)
 }
 
+/// The colour of the light under a sea whose sun (or moon) is `sun`, under `overcast`, of a
+/// luminance of 1: the sun's colour softened by the clouds and warmed (`UNDER_WARMTH`), grey
+/// under the overcast.
+fn under_tint(sun: Vec3, overcast: Overcast) -> Vec3 {
+    const LUMA: Vec3 = Vec3::new(0.2126, 0.7152, 0.0722);
+    let luma = |c: Vec3| c.dot(LUMA);
+    let sun = if luma(sun) > 1e-4 {
+        sun / luma(sun)
+    } else {
+        Vec3::ONE
+    };
+    let tint = Vec3::ONE.lerp(sun, 0.5) * UNDER_WARMTH;
+    let tint = tint.lerp(Vec3::ONE, overcast.level);
+    tint / luma(tint)
+}
+
 /// The colours of the seas at the world clock `tick` under `overcast`, in linear RGB: the tint
 /// of their tops, that of the sky clouds brightened as theirs is (`cloud_brightness`), and the
 /// grey of the overcast, which takes over from it with the overcast level.
@@ -823,6 +848,7 @@ pub(crate) fn veil_uniforms_system(
         sun_patches(time.0, overcast),
     );
     let shaded = draw.shaded;
+    let tint = under_tint(sun.truncate(), overcast);
     for (i, (_, params)) in draw.seas.iter_mut().enumerate() {
         params.flow = flow;
         params.gyre.w = gyre as f32;
@@ -839,7 +865,8 @@ pub(crate) fn veil_uniforms_system(
                 heights: params.heights.with_w(0.),
                 light: light.with_w(0.),
                 shade,
-                under: (UNDER_LIGHT * (1. - overcast.level)).extend(0.),
+                under: (tint * UNDER_LIGHT * (1. - overcast.level)).extend(0.),
+                tint: tint.extend(0.),
             };
             (shade, Vec4::new(rays as f32, RAYS, 0., 0.))
         } else {
@@ -1207,6 +1234,30 @@ mod tests {
         assert!(shaded && rays > 0);
         assert!(veil_light_steps(ShaderQuality::Ultra, true).1 >= rays);
         assert_eq!(veil_light_steps(ShaderQuality::Ultra, false), (false, 0));
+    }
+
+    #[test]
+    fn the_light_under_a_sea_is_warm_by_day_and_grey_under_the_overcast() {
+        use shared::{DAY_DURATION_IN_TICKS, NOON_IN_DAY};
+        let luma = |c: Vec3| c.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        let clear = Overcast::default();
+        let tint = |tick: u64, overcast: Overcast| {
+            under_tint(sea_light(tick, overcast, None).1.truncate(), overcast)
+        };
+        let noon = tint(NOON_IN_DAY, clear);
+        assert!((luma(noon) - 1.).abs() < 1e-4, "{noon}");
+        // warm, never the blue of the sky
+        assert!(noon.x > noon.y && noon.y > noon.z, "{noon}");
+        // warmer in the evening
+        let evening = tint(NOON_IN_DAY + DAY_DURATION_IN_TICKS * 5 / 24, clear);
+        assert!(evening.x / evening.z > noon.x / noon.z, "{evening} {noon}");
+        let overcast = Overcast {
+            level: 1.,
+            ..Overcast::default()
+        };
+        assert!(tint(NOON_IN_DAY, overcast).abs_diff_eq(Vec3::ONE, 1e-4));
+        // no sun nor moon: the warm light, still of a luminance of 1
+        assert!((luma(under_tint(Vec3::ZERO, clear)) - 1.).abs() < 1e-4);
     }
 
     #[test]
