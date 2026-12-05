@@ -30,7 +30,7 @@
 //! one per ~60 cells of grass; 2 to 4 of the floor's kinds at 0.85 of its size on each island;
 //! ferns and tall grass.
 
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::lagoon::{self, FloorTree, TreeKind, HANGER, LEAF, LOG};
 use crate::leaning::Planter;
@@ -471,6 +471,17 @@ fn arc(
     let (cx, cz) = (site.x as f32, site.z as f32);
     let (ax, az) = p.axis(y);
     let samples = (span / SKIN_STEP).ceil() as usize + 1;
+    // the curtains' points on the wall at `y`, and how far to keep from each
+    let curtains: Vec<(f32, f32, f32)> = shape
+        .rivers
+        .plans
+        .iter()
+        .map(|rp| {
+            let a = rp.river.angle;
+            let at = wall_radius(shape, y, a);
+            (at * a.cos(), at * a.sin(), rp.half + SPILL + OFF_CURTAIN)
+        })
+        .collect();
     let mut skin = Vec::with_capacity(samples);
     let mut out: f32 = 0.0;
     for i in 0..samples {
@@ -493,22 +504,29 @@ fn arc(
         let (qx, qz) = (ax + (radius + most) * c, az + (radius + most) * s);
         let (rx, rz) = (qx - cx, qz - cz);
         let r = rx.hypot(rz);
-        let wall = wall_radius(shape, y, rz.atan2(rx));
+        // (well in from the least the wall can be, it is not looked at)
+        let off_wall = || {
+            r <= shape.needles.safe - OFF_WALL
+                || r <= wall_radius(shape, y, rz.atan2(rx)) - OFF_WALL
+        };
         // the nearest the segment comes to the centre's axis
         let (bx, bz) = (ax - cx, az - cz);
         let along = (-(bx * c + bz * s)).clamp(radius, radius + most);
         let nearest = (bx + along * c).hypot(bz + along * s);
         let ground = |x: f32, z: f32| floor_ground(shape, x.round() as i32, z.round() as i32);
         let (sx, sz) = (ax + radius * c, az + radius * s);
+        // (over the highest the Lagoon's ground can be, it is not looked at)
+        let over_floor = || {
+            y + 1 - THICK >= lagoon::HIGHEST + OVER_FLOOR
+                || ground(qx, qz).max(ground(sx, sz)) + OVER_FLOOR <= y + 1 - THICK
+        };
         let clear = nearest >= VOID_RADIUS as f32 + OFF_VOID
-            && r <= wall - OFF_WALL
+            && off_wall()
             && off_cradles(shape, (qx, qz), y, 0.0)
-            && ground(qx, qz).max(ground(sx, sz)) + OVER_FLOOR <= y + 1 - THICK
-            && shape.rivers.plans.iter().all(|rp| {
-                let a = rp.river.angle;
-                let at = wall_radius(shape, y, a);
-                (rx - at * a.cos()).hypot(rz - at * a.sin()) >= rp.half + SPILL + OFF_CURTAIN
-            })
+            && over_floor()
+            && curtains
+                .iter()
+                .all(|&(wx, wz, off)| (rx - wx).hypot(rz - wz) >= off)
             && shape.needles.plans.iter().all(|q| {
                 let pts = [(qx, qz), ((qx + sx) / 2.0, (qz + sz) / 2.0)];
                 pts.iter()
@@ -545,8 +563,8 @@ fn arc(
 pub(crate) fn plant(shape: &Shape, planter: &mut Planter) {
     let needles = &shape.needles;
     for (k, p) in needles.plans.iter().enumerate() {
-        for (j, t) in p.terraces.iter().enumerate() {
-            let mut grass = terrace_grass(needles, shape, p, t);
+        for j in 0..p.terraces.len() {
+            let mut grass = terrace_grass(needles, shape, p, j);
             // none under a root lying over the terrace
             grass.retain(|&(x, y, z)| !crate::roots::holds(shape, x, y + 1, z));
             let trees = grass.len().div_ceil(TERRACE_CELLS) as u64;
@@ -595,21 +613,43 @@ fn span((lo, hi): (u64, u64), h: u64) -> u64 {
     lo + h % (hi - lo + 1)
 }
 
-/// The cells of grass of the terrace `t` of `p`, each `(x, y, z)`.
+/// The cells of grass of the terrace `j` of `p`, each `(x, y, z)`.
 fn terrace_grass(
     needles: &Needles,
     shape: &Shape,
     p: &NeedlePlan,
-    t: &TerracePlan,
+    j: usize,
 ) -> Vec<(i32, i32, i32)> {
+    let t = &p.terraces[j];
     let (x0, z0, out) = (t.terrace.x, t.terrace.z, t.out.ceil() as i32 + 1);
+    // the columns of the box of its arc (its axis, its ends and the quarters it passes, at its
+    // farthest), a block wider: no other column holds it (`rows`)
+    let tr = &t.terrace;
+    let mut quarter = (tr.from / FRAC_PI_2).ceil() * FRAC_PI_2;
+    let mut ends = vec![(0.0f32, 0.0f32)];
+    for a in [tr.from, tr.from + tr.span] {
+        ends.push((t.out * a.cos(), t.out * a.sin()));
+    }
+    while quarter < tr.from + tr.span {
+        ends.push((t.out * quarter.cos(), t.out * quarter.sin()));
+        quarter += FRAC_PI_2;
+    }
+    let (mut bx0, mut bx1, mut bz0, mut bz1) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    for (ex, ez) in ends {
+        (bx0, bx1, bz0, bz1) = (bx0.min(ex), bx1.max(ex), bz0.min(ez), bz1.max(ez));
+    }
+    let xs = ((x0 + bx0 - 1.0).floor() as i32).max(x0 as i32 - out)
+        ..=((x0 + bx1 + 1.0).ceil() as i32).min(x0 as i32 + out);
+    let zs = ((z0 + bz0 - 1.0).floor() as i32).max(z0 as i32 - out)
+        ..=((z0 + bz1 + 1.0).ceil() as i32).min(z0 as i32 + out);
     let mut grass = Vec::new();
-    for x in x0 as i32 - out..=x0 as i32 + out {
-        for z in z0 as i32 - out..=z0 as i32 + out {
-            let Some((_, hi)) = t.rows(shape, x, z) else {
+    for x in xs {
+        for z in zs.clone() {
+            let Some(rows) = t.rows(shape, x, z) else {
                 continue;
             };
-            if needles::terrace_grass(needles, shape, p, x, hi, z) {
+            let hi = rows.1;
+            if needles::terrace_grass(needles, shape, p, [x, hi, z], (j, rows)) {
                 grass.push((x, hi, z));
             }
         }
@@ -695,13 +735,14 @@ fn floor_kind(
     };
     let needles = &shape.needles;
     let under = |x: i32, z: i32, from: i32| {
+        let at = std::cell::OnceCell::new();
         (from - 12..from)
             .rev()
             .find(|&y| {
                 needles
                     .plans
                     .iter()
-                    .any(|p| needles::solid(needles, shape, p, x, y, z))
+                    .any(|p| needles::solid_in(needles, shape, p, [x, y, z], &at))
             })
             .unwrap_or(from - 13)
             .max(floor_ground(shape, x, z).max(WATER_TOP))

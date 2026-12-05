@@ -47,6 +47,7 @@
 //! the cradles at the galleries' mouths, the rivers' curtains and the pools' cascades: a root
 //! that would meet one is drawn again, or left out.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::hash::{BuildHasherDefault, Hasher};
@@ -347,32 +348,45 @@ fn ball_runs(site: &Site, [x, y, z]: P3, r: f32, run: &mut dyn FnMut(i32, i32, (
 /// Plants the balls of `line` as roots, the runs of the balls one after the other in a column
 /// joined where they overlap.
 fn stamp(planter: &mut Planter, site: &Site, line: &[[f32; 4]]) {
-    let mut open: HashMap<(i32, i32), (i32, i32), BuildHasherDefault<Cheap>> = HashMap::default();
-    for &[x, y, z, r] in line {
-        ball_runs(
-            site,
-            [x, y, z],
-            r,
-            &mut |cx, cz, (lo, hi)| match open.get_mut(&(cx, cz)) {
-                Some(o) if lo <= o.1 + 1 && hi >= o.0 - 1 => *o = (o.0.min(lo), o.1.max(hi)),
-                Some(o) => {
-                    planter.put_run(cx, cz, *o, WOOD, Material::Root);
-                    *o = (lo, hi);
-                }
-                None => {
-                    open.insert((cx, cz), (lo, hi));
-                }
-            },
+    // the run still open in each column of the line's box, by its place in the box
+    let (mut x0, mut x1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    for &[x, _, z, r] in line {
+        (x0, x1) = (
+            x0.min((x - r).floor() as i32),
+            x1.max((x + r).floor() as i32),
+        );
+        (z0, z1) = (
+            z0.min((z - r).floor() as i32),
+            z1.max((z + r).floor() as i32),
         );
     }
-    let mut open: Vec<_> = open.into_iter().collect();
-    open.sort_unstable();
-    for ((cx, cz), run) in open {
-        planter.put_run(cx, cz, run, WOOD, Material::Root);
+    if x0 > x1 || z0 > z1 {
+        return;
+    }
+    let depth = (z1 - z0 + 1) as usize;
+    let mut open: Vec<Option<(i32, i32)>> = vec![None; (x1 - x0 + 1) as usize * depth];
+    for &[x, y, z, r] in line {
+        ball_runs(site, [x, y, z], r, &mut |cx, cz, (lo, hi)| match &mut open
+            [(cx - x0) as usize * depth + (cz - z0) as usize]
+        {
+            Some(o) if lo <= o.1 + 1 && hi >= o.0 - 1 => *o = (o.0.min(lo), o.1.max(hi)),
+            Some(o) => {
+                planter.put_run(cx, cz, *o, WOOD, Material::Root);
+                *o = (lo, hi);
+            }
+            empty => *empty = Some((lo, hi)),
+        });
+    }
+    // the open runs, column by column in order
+    for (i, run) in open.into_iter().enumerate() {
+        if let Some(run) = run {
+            let (cx, cz) = (x0 + (i / depth) as i32, z0 + (i % depth) as i32);
+            planter.put_run(cx, cz, run, WOOD, Material::Root);
+        }
     }
 }
 
-/// A hasher for the columns of a line's runs (`stamp`): the multiply-rotate of FxHash.
+/// A hasher for the columns of a bridge's bottoms (`build_bridge`): the multiply-rotate of FxHash.
 #[derive(Default)]
 struct Cheap(u64);
 
@@ -465,7 +479,10 @@ fn clear_but_void(shape: &Shape, [x, y, z, r]: [f32; 4]) -> bool {
     let (dx, dz) = (x - site.x as f32, z - site.z as f32);
     let from = dx.hypot(dz);
     let yi = y.round() as i32;
-    if from + r + OFF_WALL > wall_radius(shape, yi, dz.atan2(dx)) {
+    // (well in from the least the wall can be, it is not looked at)
+    if from + r + OFF_WALL > shape.needles.safe
+        && from + r + OFF_WALL > wall_radius(shape, yi, dz.atan2(dx))
+    {
         return false;
     }
     let rows = ((y - r).floor() as i32, (y + r).ceil() as i32);
@@ -590,7 +607,9 @@ fn on_skin(shape: &Shape, p: &NeedlePlan, angle: f32, y: f32, out: f32) -> P3 {
     };
     let lo = y.floor() as i32;
     let f = y - lo as f32;
-    let (a, b) = (row(lo), row(lo + 1));
+    // (on a row, the row over it counts for nothing)
+    let a = row(lo);
+    let b = if f == 0.0 { a } else { row(lo + 1) };
     let (ax, az, radius) = (
         a.0 + (b.0 - a.0) * f,
         a.1 + (b.1 - a.1) * f,
@@ -752,33 +771,37 @@ fn wrap_line(
     let rough = rough.windows(2).map(|w| distance(w[0], w[1])).sum::<f32>();
     let count = (rough / WRAP_POINTS).ceil() as usize + 2;
     let s_of = |i: usize| i as f32 / count as f32;
-    let straight: Vec<f32> = (0..=count).map(|i| top + (foot - top) * s_of(i)).collect();
-    let mut ys = straight.clone();
-    let place = |ys: &[f32]| -> Vec<P3> {
-        (0..=count)
-            .map(|i| on_skin(shape, p, angle(s_of(i)), ys[i], WRAP_OUT))
-            .collect()
-    };
-    let mut points = place(&ys);
+    let mut ys: Vec<f32> = (0..=count).map(|i| top + (foot - top) * s_of(i)).collect();
+    let at = |i: usize, y: f32| on_skin(shape, p, angle(s_of(i)), y, WRAP_OUT);
+    let mut points: Vec<P3> = (0..=count).map(|i| at(i, ys[i])).collect();
+    // (the points straight down, kept)
+    let first = points.clone();
     let r = WRAP_THICK.0 * (1.0 + WAVER);
+    // the heights the terrace `j` keeps the point `k` over or under (`around_terrace`), worked
+    // out once for each place of the point
+    let around = RefCell::new(vec![vec![None; count + 1]; p.terraces.len()]);
+    let target = |points: &[P3], j: usize, k: usize| -> (f32, f32) {
+        *around.borrow_mut()[j][k]
+            .get_or_insert_with(|| around_terrace(shape, &p.terraces[j], points[k], r))
+    };
     // over or under each terrace whose height it meets over its arc, the detours ramped in and
     // out, until none is met (the terraces' rows under the root's new places looked at again)
-    let meets = |points: &[P3], ys: &[f32], k: usize, t: &crate::gardens::TerracePlan| {
-        over_arc(t, points[k], r) && {
-            let (o, u) = around_terrace(shape, t, points[k], r);
+    let meets = |points: &[P3], ys: &[f32], k: usize, j: usize| {
+        over_arc(&p.terraces[j], points[k], r) && {
+            let (o, u) = target(points, j, k);
             ys[k] < o - 0.01 && ys[k] > u + 0.01
         }
     };
+    let terraces = 0..p.terraces.len();
     for _ in 0..DETOURS {
-        if !p
-            .terraces
-            .iter()
-            .any(|t| (0..=count).any(|k| meets(&points, &ys, k, t)))
+        if !terraces
+            .clone()
+            .any(|j| (0..=count).any(|k| meets(&points, &ys, k, j)))
         {
             break;
         }
         let (mut up, mut down) = (vec![0.0f32; count + 1], vec![0.0f32; count + 1]);
-        for t in &p.terraces {
+        for (j, t) in p.terraces.iter().enumerate() {
             let mut i = 0;
             while i <= count {
                 if !over_arc(t, points[i], r) {
@@ -789,12 +812,10 @@ fn wrap_line(
                 while i <= count && over_arc(t, points[i], r) {
                     i += 1;
                 }
-                if !(a..i).any(|k| meets(&points, &ys, k, t)) {
+                if !(a..i).any(|k| meets(&points, &ys, k, j)) {
                     continue;
                 }
-                let targets: Vec<(f32, f32)> = (a..i)
-                    .map(|k| around_terrace(shape, t, points[k], r))
-                    .collect();
+                let targets: Vec<(f32, f32)> = (a..i).map(|k| target(&points, j, k)).collect();
                 let over: f32 = (a..i)
                     .zip(&targets)
                     .map(|(k, t)| (t.0 - ys[k]).max(0.0))
@@ -826,21 +847,26 @@ fn wrap_line(
             up[i] = up[i].max(up[i + 1] - RAMP * step[i + 1]);
             down[i] = down[i].min(down[i + 1] + RAMP * step[i + 1]);
         }
+        // the points whose height changed placed again, the others where they were
         for (i, y) in ys.iter_mut().enumerate() {
-            *y = (*y + up[i] + down[i]).clamp(foot, top);
+            let moved = (*y + up[i] + down[i]).clamp(foot, top);
+            if moved.to_bits() != y.to_bits() {
+                *y = moved;
+                points[i] = at(i, moved);
+                around.borrow_mut().iter_mut().for_each(|t| t[i] = None);
+            }
         }
-        points = place(&ys);
     }
     // where a terrace stands across the whole of its way down (going round it would take it off
     // the Veil or short of the Lagoon), straight down: it dives into the terrace's soil and comes
     // out under its wedge, no cell of the terrace taken (`root_cell`)
     if ys[0] < top - 0.5
         || ys[count] > foot + 0.5
-        || p.terraces
-            .iter()
-            .any(|t| (0..=count).any(|k| meets(&points, &ys, k, t)))
+        || terraces
+            .clone()
+            .any(|j| (0..=count).any(|k| meets(&points, &ys, k, j)))
     {
-        points = place(&straight);
+        points = first;
     }
     let offset = (n % 4096) as f32 * 7.0;
     let thick = |t: f32, s: f32| {
@@ -903,13 +929,20 @@ fn steepest(site: &Site, points: &[P3], ends: f32) -> f32 {
     let length: f32 = points.windows(2).map(|w| distance(w[0], w[1])).sum();
     let mut s = 0.0;
     let mut worst: f32 = 0.0;
-    for w in points.windows(2) {
+    let crest = |p: P3, s: f32| p[1] + main_radius(site, s / length, s, length, 0.0);
+    // (the crest at the end of a segment, kept for the start of the next)
+    let mut last: Option<(usize, f32)> = None;
+    for (i, w) in points.windows(2).enumerate() {
         let d = distance(w[0], w[1]);
         let across = (w[1][0] - w[0][0]).hypot(w[1][2] - w[0][2]);
         if s > ends && s + d < length - ends && across > 1e-4 {
-            let crest = |p: P3, s: f32| p[1] + main_radius(site, s / length, s, length, 0.0);
-            let rise = crest(w[1], s + d) - crest(w[0], s);
-            worst = worst.max(rise.abs() / across);
+            let start = match last {
+                Some((j, c)) if j == i => c,
+                _ => crest(w[0], s),
+            };
+            let end = crest(w[1], s + d);
+            last = Some((i + 1, end));
+            worst = worst.max((end - start).abs() / across);
         }
         s += d;
     }
@@ -940,13 +973,19 @@ fn candidate(shape: &Shape, i: usize, j: usize, chosen: &[Candidate]) -> Option<
         }
         let toward = (aj.1 - ai.1).atan2(aj.0 - ai.0);
         let mut ends: Vec<(f32, P3, P3)> = Vec::new();
+        // the ends on the other needle, and whether each is near its terraces, worked out once
+        let others: Vec<(P3, bool)> = (0..END_ANGLES)
+            .map(|b| {
+                let ej = on_skin(shape, q, toward + PI - swing(b), yj as f32, 0.0);
+                (ej, near_terraces(shape, q, ej))
+            })
+            .collect();
         for a in 0..END_ANGLES {
             let ei = on_skin(shape, p, toward + swing(a), yi as f32, 0.0);
             if from_centre(ei) < VOID_RADIUS as f32 + END_OUT || near_terraces(shape, p, ei) {
                 continue;
             }
-            for b in 0..END_ANGLES {
-                let ej = on_skin(shape, q, toward + PI - swing(b), yj as f32, 0.0);
+            for &(ej, near) in &others {
                 let span = (ej[0] - ei[0]).hypot(ej[2] - ei[2]);
                 // leaving either skin at 75 degrees of it at the most, not along it
                 let facing = |e: P3, (ax, az): (f32, f32), to: P3| {
@@ -958,7 +997,7 @@ fn candidate(shape: &Shape, i: usize, j: usize, chosen: &[Candidate]) -> Option<
                     && (SPAN_LEAST..=APART.1).contains(&span)
                     && facing(ei, ai, ej)
                     && facing(ej, aj, ei)
-                    && !near_terraces(shape, q, ej)
+                    && !near
                 {
                     ends.push((span, ei, ej));
                 }

@@ -17,7 +17,7 @@ use crate::nests::{POOL_CLEAR, SEAT};
 use crate::noise::plane;
 use crate::site::{draw, mix};
 use crate::trees::{self, Giant, SmallTree};
-use crate::wall::{bed, least_radius, BED_OFFSET};
+use crate::wall::{bed, least_radius, WallAngle, BED_OFFSET};
 use crate::woods::bare_cell;
 use crate::{
     wall_radius, Cell, Column, Material, Shape, Site, FLOOR_Y, VEIL_BOTTOM, VEIL_TOP, WATER_TOP,
@@ -594,6 +594,27 @@ pub(crate) fn solid(
     solid_by(needles, shape, p, [x, y, z], wall, rows).is_some()
 }
 
+/// `solid`, the terms of the wall at the column's angle kept in `at` for the other cells of the
+/// column.
+pub(crate) fn solid_in(
+    needles: &Needles,
+    shape: &Shape,
+    p: &NeedlePlan,
+    [x, y, z]: [i32; 3],
+    at: &OnceCell<WallAngle>,
+) -> bool {
+    let rows = |k: usize| p.terraces[k].rows(shape, x, z);
+    solid_by(
+        needles,
+        shape,
+        p,
+        [x, y, z],
+        column_wall(shape, at, y),
+        rows,
+    )
+    .is_some()
+}
+
 /// What of a needle's plan a cell is.
 #[derive(Clone, Copy, PartialEq)]
 enum Solid {
@@ -666,26 +687,50 @@ fn carved(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i
 }
 
 /// Whether the cell is a terrace's top cell of the needle's plan, out of its rock, under no
-/// cell of the plan: its grass.
+/// cell of the plan: its grass. The rows of its terrace `j` in the column are `known`.
 pub(crate) fn terrace_grass(
     needles: &Needles,
     shape: &Shape,
     p: &NeedlePlan,
-    x: i32,
-    y: i32,
-    z: i32,
+    [x, y, z]: [i32; 3],
+    (j, known): (usize, (i32, i32)),
 ) -> bool {
-    let wall = |angle| wall_radius(shape, y, angle);
-    let rows = |k: usize| p.terraces[k].rows(shape, x, z);
+    // out of the needle's rows, or deep in its rock (whatever the wall), it is none
+    if y > p.top() || y <= FLOOR_Y || p.off_axis(x, y, z).0 < p.least(y) - SKIN_DEPTH {
+        return false;
+    }
+    let at = OnceCell::new();
+    let rows = |k: usize| {
+        if k == j {
+            Some(known)
+        } else {
+            p.terraces[k].rows(shape, x, z)
+        }
+    };
     matches!(
-        solid_by(needles, shape, p, [x, y, z], wall, rows),
+        solid_by(needles, shape, p, [x, y, z], column_wall(shape, &at, y), rows),
         Some(Solid::Terrace(_, hi)) if hi == y
-    ) && !solid(needles, shape, p, x, y + 1, z)
+    ) && solid_by(
+        needles,
+        shape,
+        p,
+        [x, y + 1, z],
+        column_wall(shape, &at, y + 1),
+        rows,
+    )
+    .is_none()
 }
 
-/// Whether the cell is of the needle's rock and stands: not carved.
-fn standing(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i32) -> bool {
-    solid(needles, shape, p, x, y, z) && !carved(needles, shape, p, x, y, z)
+/// `wall_radius` at `y` of a column, the terms of its angle worked out once in `at`.
+fn column_wall<'a>(
+    shape: &'a Shape,
+    at: &'a OnceCell<WallAngle>,
+    y: i32,
+) -> impl FnOnce(f32) -> f32 + 'a {
+    move |angle| {
+        at.get_or_init(|| WallAngle::new(shape, angle))
+            .radius(shape, y)
+    }
 }
 
 /// Whether the cell is of a pool's water: 2 deep under the top, within `rad - 3` of the axis
@@ -782,9 +827,20 @@ pub(crate) struct Cap {
 /// The cap of the column `(x, z)` on the needle, if it has one.
 pub(crate) fn cap(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, z: i32) -> Option<Cap> {
     let top = p.top();
-    let surface = (top - CAP_DEPTH..=top)
-        .rev()
-        .find(|&y| standing(needles, shape, p, x, y, z))?;
+    let at = OnceCell::new();
+    let rows = |k: usize| p.terraces[k].rows(shape, x, z);
+    let surface = (top - CAP_DEPTH..=top).rev().find(|&y| {
+        solid_by(
+            needles,
+            shape,
+            p,
+            [x, y, z],
+            column_wall(shape, &at, y),
+            rows,
+        )
+        .is_some()
+            && !carved(needles, shape, p, x, y, z)
+    })?;
     let wet = |y| water(needles, shape, p, x, y, z);
     let floor = (surface - POOL_DEPTH + 1..=surface)
         .find(|&y| (y..=surface).all(wet))

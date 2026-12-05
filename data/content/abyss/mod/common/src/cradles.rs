@@ -109,21 +109,23 @@ pub(crate) fn plan(
         let span = (a + b) as i32 + SKIN + 12;
         for x in x - span..=x + span {
             for z in z - span..=z + span {
-                let (r, column_angle) = centre_polar(site, x, z);
                 let (dx, dz) = ((x - site.x) as f32, (z - site.z) as f32);
                 let (along, u) = (dx * c + dz * s, dz * c - dx * s);
+                // behind the centre or wider than the bowl, whatever the wall
+                if along <= 0.0 || (u / a).powi(2) > 1.0 {
+                    continue;
+                }
+                let (r, column_angle) = centre_polar(site, x, z);
                 // in from the wall at its top; and out of its skin at every row of the bowl,
                 // where the beds step back under the top (the bowl fills the step)
                 let at = WallAngle::new(shape, column_angle);
                 let v = at.radius(shape, top) - r;
-                let deepest = (top + 1 - DEEPEST as i32..=top)
-                    .map(|y| at.radius(shape, y))
-                    .fold(f32::NEG_INFINITY, f32::max);
-                if along <= 0.0 || deepest - r < -SKIN as f32 {
-                    continue;
-                }
                 let e = (u / a).powi(2) + (v.max(0.0) / b).powi(2);
                 if e > 1.0 {
+                    continue;
+                }
+                let deepest = at.most(shape, (top + 1 - DEEPEST as i32, top));
+                if deepest - r < -SKIN as f32 {
                     continue;
                 }
                 let depth = (SHALLOWEST + (DEEPEST - SHALLOWEST) * (1.0 - e).sqrt()).round() as i32;

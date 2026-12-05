@@ -233,6 +233,17 @@ pub(crate) struct BasinPlan {
     disc: (f32, f32, f32),
 }
 
+/// The wall along a basin's line (`BasinPlan::walled`): what it is drawn for (the basin's
+/// angle, the arc between two samples, how many samples either side, the highest row), the
+/// lowest row it is drawn from, and at each sample the wall's terms and its most `Rw` over the
+/// rows.
+struct Line {
+    key: (f32, f32, i32, i32),
+    from: i32,
+    angles: Vec<WallAngle>,
+    most: Vec<f32>,
+}
+
 /// A sheet: the notch's point on the rim, the rim's outward normal and its tangent there (in
 /// `u`, `v`), its half-width at the notch, and where it lands.
 #[derive(Clone, Copy, Debug)]
@@ -292,6 +303,12 @@ impl Sheet {
 impl BasinPlan {
     /// A basin, its wall line drawn over its rows along its arc and 16 blocks of it either side.
     fn new(shape: &Shape, basin: Basin) -> Self {
+        Self::walled(shape, basin, None).0
+    }
+
+    /// `new`, and the wall along its line, from the wall `known` along the same line over rows
+    /// from as high (that of a shallower basin at its place) where there is one.
+    fn walled(shape: &Shape, basin: Basin, known: Option<Line>) -> (Self, Line) {
         let Basin {
             angle,
             radius,
@@ -305,14 +322,32 @@ impl BasinPlan {
         let reach = along + 16.0;
         let step = 1.0 / radius;
         let n = reach.ceil() as i32 + LINE_WINDOW;
-        let raw: Vec<f32> = (-n..=n)
-            .map(|k| {
-                let at = WallAngle::new(shape, angle + k as f32 * step);
-                (rows.0..=rows.1)
-                    .map(|y| at.radius(shape, y))
-                    .fold(f32::NEG_INFINITY, f32::max)
-            })
-            .collect();
+        let key = (angle, step, n, rows.1);
+        let wall = match known {
+            Some(mut line) if line.key == key && line.from >= rows.0 => {
+                // the rows under the known ones only: the most of all is the most of both
+                if rows.0 < line.from {
+                    for (at, most) in line.angles.iter().zip(&mut line.most) {
+                        *most = most.max(at.most(shape, (rows.0, line.from - 1)));
+                    }
+                    line.from = rows.0;
+                }
+                line
+            }
+            _ => {
+                let angles: Vec<WallAngle> = (-n..=n)
+                    .map(|k| WallAngle::new(shape, angle + k as f32 * step))
+                    .collect();
+                let most = angles.iter().map(|at| at.most(shape, rows)).collect();
+                Line {
+                    key,
+                    from: rows.0,
+                    angles,
+                    most,
+                }
+            }
+        };
+        let raw = &wall.most;
         let w = LINE_WINDOW as usize;
         let mut farthest: Vec<f32> = (w..raw.len() - w)
             .map(|i| {
@@ -346,7 +381,7 @@ impl BasinPlan {
             disc: (0.0, 0.0, 0.0),
         };
         plan.boxes(&shape.site);
-        plan
+        (plan, wall)
     }
 
     /// Works out the boxes of its cells, its sheet's included.
@@ -495,15 +530,34 @@ impl BasinPlan {
         self.sheet.map(|s| (s.stop, self.basin.top + 1))
     }
 
-    /// Whether its cells (its shell's from `shell_rows.0` to its lip's ferns; its sheet's) come
-    /// within `margin` of the world point `(x, z)` in the rows `lo` to `hi`.
-    fn covers(&self, site: &Site, (x, z): (f32, f32), (lo, hi): (i32, i32), margin: f32) -> bool {
+    /// Whether `covers` may hold for a point of the box `(x0, x1, z0, z1)` in the rows `lo` to
+    /// `hi`: false where its rows or its disc keep clear of them all.
+    fn may_cover(&self, (x0, x1, z0, z1): Bounds, (lo, hi): (i32, i32), margin: f32) -> bool {
+        if !self.in_rows((lo, hi)) {
+            return false;
+        }
+        let (cx, cz, far) = self.disc;
+        let dx = (x0 - cx).max(cx - x1).max(0.0);
+        let dz = (z0 - cz).max(cz - z1).max(0.0);
+        dx.powi(2) + dz.powi(2) <= (far + margin).powi(2)
+    }
+
+    /// Whether its shell or its sheet meets the rows `lo` to `hi`.
+    fn in_rows(&self, (lo, hi): (i32, i32)) -> bool {
         let top = self.basin.top + 2;
         let shell = lo <= top && hi >= self.shell_rows.0;
         let sheet = self
             .sheet_rows()
             .is_some_and(|(s0, s1)| lo <= s1 && hi >= s0);
-        if !shell && !sheet {
+        shell || sheet
+    }
+
+    /// Whether its cells (its shell's from `shell_rows.0` to its lip's ferns; its sheet's) come
+    /// within `margin` of the world point `(x, z)` in the rows `lo` to `hi`.
+    fn covers(&self, site: &Site, (x, z): (f32, f32), (lo, hi): (i32, i32), margin: f32) -> bool {
+        let top = self.basin.top + 2;
+        let shell = lo <= top && hi >= self.shell_rows.0;
+        if !self.in_rows((lo, hi)) {
             return false;
         }
         let (cx, cz, far) = self.disc;
@@ -534,6 +588,18 @@ impl BasinPlan {
     }
 }
 
+/// A box of world points: its least and most x, its least and most z.
+type Bounds = (f32, f32, f32, f32);
+
+/// The box of `points`.
+fn bounds(points: &[(f32, f32)]) -> Bounds {
+    let (mut x0, mut x1, mut z0, mut z1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    for &(x, z) in points {
+        (x0, x1, z0, z1) = (x0.min(x), x1.max(x), z0.min(z), z1.max(z));
+    }
+    (x0, x1, z0, z1)
+}
+
 /// Whether the world points `points`, in the rows `lo` to `hi`, keep clear of the needles and
 /// the islands (their rock, terraces and lianas, their pools' cascades, the islands' trees), of
 /// the cradles at the galleries' mouths, and of the basins `basins` but `skip`.
@@ -548,10 +614,8 @@ fn clear(
         return true;
     }
     let site = &shape.site;
-    let (mut x0, mut x1, mut z0, mut z1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-    for &(x, z) in points {
-        (x0, x1, z0, z1) = (x0.min(x), x1.max(x), z0.min(z), z1.max(z));
-    }
+    let bounds = bounds(points);
+    let (x0, x1, z0, z1) = bounds;
     let (cx, cz) = ((x0 + x1) / 2.0, (z0 + z1) / 2.0);
     let spread = (x1 - x0).hypot(z1 - z0) / 2.0;
     let rows: Vec<i32> = (lo..=hi).step_by(2).chain([hi]).collect();
@@ -584,11 +648,11 @@ fn clear(
     if !clear_of_cradles(shape, points, (lo, hi), STEP_MARGIN) {
         return false;
     }
+    let rows = (lo - 1, hi + 1);
     basins.iter().enumerate().all(|(n, b)| {
         skip.contains(&n)
-            || points
-                .iter()
-                .all(|&p| !b.covers(site, p, (lo - 1, hi + 1), OFF_BASIN))
+            || !b.may_cover(bounds, rows, OFF_BASIN)
+            || points.iter().all(|&p| !b.covers(site, p, rows, OFF_BASIN))
     })
 }
 
@@ -651,13 +715,21 @@ fn notch(
         }
         // where it lands, every point of it over the target's water and out of every other
         // basin's cells there
+        // (each point looked at as it is found: the first out of the target's water ends it)
         let half = sheet.half_at(top + 1, sheet.stop);
         let mut landing = Vec::new();
         let mut along = -half;
         while along <= half + 1e-3 {
             let mut out = -1.0;
             while out <= SHEET_THICK + 1e-3 {
-                landing.push(source.world(site, sheet.point(along, out)));
+                let q = source.world(site, sheet.point(along, out));
+                if let Some((t, _)) = target {
+                    let uv = t.local_of(site, q);
+                    if !(uv.1 >= -t.back && t.e(uv, RING) <= LANDS_IN) {
+                        return None;
+                    }
+                }
+                landing.push(q);
                 out += 0.5;
             }
             along += 0.5;
@@ -667,23 +739,13 @@ fn notch(
             let lowest = landing.iter().step_by(4).map(|&q| ground(q)).min();
             sheet.stop = lowest.unwrap_or(WATER_TOP);
         }
-        let lands_well = match target {
-            Some((t, _)) => landing.iter().all(|&q| {
-                let uv = t.local_of(site, q);
-                uv.1 >= -t.back && t.e(uv, RING) <= LANDS_IN
-            }),
-            None => true,
-        };
-        if !lands_well {
-            return None;
-        }
-        let row = sheet.stop;
+        let rows = (sheet.stop - 1, sheet.stop + 1);
+        let landing_bounds = bounds(&landing);
         let others_clear = basins.iter().enumerate().all(|(n, o)| {
             Some(n) == at
                 || target.is_some_and(|t| t.1 == n)
-                || landing
-                    .iter()
-                    .all(|&q| !o.covers(site, q, (row - 1, row + 1), 0.5))
+                || !o.may_cover(landing_bounds, rows, 0.5)
+                || landing.iter().all(|&q| !o.covers(site, q, rows, 0.5))
         });
         if !others_clear {
             return None;
@@ -999,7 +1061,7 @@ fn side_attempt(
     let standoff = wall_radius(shape, tier.top, tier.angle) - 1.0 - tier.radius;
     let radius = wall_radius(shape, top, angle) - 1.0 - standoff;
     // its bowl stops 6 over the top of any basin under it but its tier
-    let probe = BasinPlan::new(
+    let (probe, wall) = BasinPlan::walled(
         shape,
         Basin {
             river: k,
@@ -1013,16 +1075,20 @@ fn side_attempt(
             depth: DEPTH_LEAST,
             tree: false,
         },
+        None,
     );
     let points = probe.points(site, 2.0);
+    let probe_bounds = bounds(&points);
+    let all_rows = (i32::MIN / 2, i32::MAX / 2);
     let under = plans
         .iter()
         .enumerate()
         .filter(|&(m, p)| m != n && p.basin.top < top)
         .filter(|(_, p)| {
-            points
-                .iter()
-                .any(|&q| p.covers(site, q, (i32::MIN / 2, i32::MAX / 2), OFF_BASIN))
+            p.may_cover(probe_bounds, all_rows, OFF_BASIN)
+                && points
+                    .iter()
+                    .any(|&q| p.covers(site, q, all_rows, OFF_BASIN))
         })
         .map(|(_, p)| p.basin.top)
         .max();
@@ -1034,16 +1100,17 @@ fn side_attempt(
         depth: (DEPTH_SHARE * b).clamp(DEPTH_LEAST, room),
         ..probe.basin
     };
-    let cand = BasinPlan::new(shape, basin);
+    let (cand, _) = BasinPlan::walled(shape, basin, Some(wall));
     // clear of all but its tier, and of every sheet (its tier's too)
     if !plan_clear(shape, plans, &[n], &cand) {
         return None;
     }
     if let Some(rows) = plans[n].sheet_rows() {
         let points = plans[n].sheet_points(site, 1.5);
-        if points
-            .iter()
-            .any(|&q| cand.covers(site, q, rows, OFF_BASIN))
+        if cand.may_cover(bounds(&points), rows, OFF_BASIN)
+            && points
+                .iter()
+                .any(|&q| cand.covers(site, q, rows, OFF_BASIN))
         {
             return None;
         }

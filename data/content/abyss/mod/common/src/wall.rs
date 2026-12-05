@@ -492,6 +492,15 @@ impl WallAngle {
         self.rough_radius(shape, y, rough)
     }
 
+    /// The most of `Rw` over the rows `lo` to `hi` (`radius` at each, the same to the bit).
+    pub(crate) fn most(&self, shape: &Shape, (lo, hi): (i32, i32)) -> f32 {
+        let (salt, cells, spacing, _) = ROUGH;
+        let rough = RingAt::new(salt, cells, self.angle, spacing);
+        (lo..=hi)
+            .map(|y| self.rough_radius(shape, y, rough.at(&shape.site, y as f32)))
+            .fold(f32::NEG_INFINITY, f32::max)
+    }
+
     /// `Rw` at `y` with the spurs left out: the wall a spur stands out of.
     pub(crate) fn unspurred(&self, shape: &Shape, y: i32) -> f32 {
         self.radius(shape, y) + self.spur(y)
