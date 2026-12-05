@@ -5,6 +5,12 @@ playable prototypes): https://claude.ai/artifact/Vq75jcxPXrZeF3hqVn15gU. The pro
 sources (`playground.js`, `playground3d.js`) hold the tuning that felt right; the numbers below
 are starting points, to tune by hand.
 
+Status: all eight lots are built on `feat/mobility`, each with its "As built" note below:
+momentum (1), the body's moves (2), the Ember Wings with their flaps and thermals (3), the chain
+grapple (4), the bounce mushrooms and the ziplines (5), the wind rivers, the Storm and Veil
+Wings and the per-kit move rules (6), the ether runes and the light tether (7), and the ice axes
+and the tamed wyvern (8). What is left is tuning by hand in play.
+
 ## Why
 
 `shared/src/players/movement.rs` moves a walker by its wished direction times its speed, with no
@@ -395,10 +401,10 @@ Wings, and a bolt, lit on a full charge, beside them for the Storm Wings. Sounds
 `player/storm_dash`, `storm_charged`, `veil_hover` (looped while hovering) and `wind_river` are
 synthesised by `generate_feature_sounds.py`.
 
-The rules of the moves are nine `WorldRules`, one per family, each a name of `/gamerule` and of
+The rules of the moves are ten `WorldRules`, one per family, each a name of `/gamerule` and of
 the mods' `rules::set`: `sliding` (slide, long jump, roll), `mantling`, `wall_kicking`, `gliding`,
-`flapping` (the flaps, the dash, the hover), `grappling`, `ziplining`, `bouncing` and `blinking`
-(lot 7). The older names are kept. `WorldRules::forbidden_moves` turns them into
+`flapping` (the flaps, the dash, the hover), `grappling`, `ziplining`, `bouncing`, `blinking`
+(lot 7) and `climbing` (lot 8). The older names are kept. `WorldRules::forbidden_moves` turns them into
 `ForbiddenMoves`, which the server sets on each player before each input
 (`Player::forbidden_moves`, replacing `gliding_forbidden`, `grappling_forbidden` and
 `ziplining_forbidden`) and which is in the `MovementState`, so the client's prediction forbids
@@ -408,13 +414,13 @@ dash nor hover (the wings still glide, and the thermals still lift); `bouncing` 
 cap, as a sneak would. The mod API has the names in `rules::MOVES` (`crates/modapi`) and in its
 WIT doc. The kits of Le Brasier (`data/network/*/mod/gameplay`, `Game::setup`) set theirs:
 
-| Kit | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking |
-|---|---|---|---|---|---|---|---|---|---|
-| The Cage (`arena`), The Pass (`pass`), Bed Wars | on | off | off | off | off | off | off | off | off |
-| The Maze (`course`) | off | off | off | off | off | off | off | on | off |
-| The Wall, Collapse (`floor`) | on | off | off | off | off | off | off | on | off |
-| Trapline | on | on | on | off | off | off | off | on | off |
-| The Descent, Replica, the lobby | on | on | on | on | on | on | on | on | on |
+| Kit | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking | climbing |
+|---|---|---|---|---|---|---|---|---|---|---|
+| The Cage (`arena`), The Pass (`pass`), Bed Wars | on | off | off | off | off | off | off | off | off | off |
+| The Maze (`course`) | off | off | off | off | off | off | off | on | off | off |
+| The Wall, Collapse (`floor`) | on | off | off | off | off | off | off | on | off | off |
+| Trapline | on | on | on | off | off | off | off | on | off | off |
+| The Descent, Replica, the lobby | on | on | on | on | on | on | on | on | on | on |
 
 The PvP games over the void decide by knocking a player off: a ledge caught, a wall kicked,
 wings or a hook would save it, and a bounce would fling it; the slide is the same for all. The
@@ -501,3 +507,72 @@ turns all three runes off; a column or a bridge already cast runs its course.
 - **Tamed wyvern** (Abyss pack): the pack's wyverns can be tamed and ridden. `riding` gains a
   flying mount: endless flaps, a passenger seat, climbing. The mod exposes the taming through the
   mod API.
+
+As built, the ice axes (`shared::players::ice_axes`): the ice axe is a tool of data
+(`data/content/rustcraft/tools.ron`, 250 uses, engine id `ItemId::IceAxe`, appended), two iron
+ingots over a stick over leather (the pick and the adze on a shaft, a wrist loop), its texture
+drawn by `scripts/generate_ice_axe.py` (Pixel Perfection has none). One item, needed in both
+hands: the main hand and the off hand (`holds_ice_axes`). `climb_wall` runs in `move_in_frame`
+after the mantle and before the wall-kick, in the frame of the gravity (`Turned`), so it works
+under a crystal's pull; `Player::set_gravity` lets go. A player on foot, not flying, gliding,
+in a liquid, on a rope or a ladder, not mantling, with `ForbiddenMoves::climbing` off, catches
+the wall its keys press into (the horizontal axis they lead along most, touched within
+`WALL_REACH`, the wall-kick's test, never a portal's cells), on the ground or in the air, when it
+has stamina and did not just kick (`kick_ms` 0). The state is `Footwork::cling` (`Cling`: the
+wall's axis, the slip and bite timers), `Footwork::climb_spent_ms` and `Footwork::bites`
+(wrapping), all in the `MovementState`, so the client predicts the climb. On the wall: forward
+`CLIMB_UP_SPEED` 2, back `CLIMB_DOWN_SPEED` 3, the strafe keys `CLIMB_SIDE_SPEED` 1.5 along it
+(to the right of a player facing it), sneak or no key still; the fall is forgotten, the slide,
+the coyote time and the kicks reset. Jump (`NetworkAction::Glide`, the press) kicks off with
+`wall_kick` away from it, whatever the kicks spent, and the next wall, behind in a chimney, is
+caught once `kick_ms` runs out. Moving up into the top of the wall starts a mantle onto it (if
+`mantling` is on). Stamina: `CLIMB_STAMINA_MS` 10 000 of moving (20 blocks up), holding still
+spends `1/CLIMB_HOLD_SHARE` 1/4 as much (40 s), and only the ground gives it back,
+`CLIMB_REFILL` 5 times as fast (2 s). Empty, the axes slip down at `CLIMB_SLIP_SPEED` 1 for
+`CLIMB_SLIP_MS` 1500, then let go, and catch nothing until the ground. Standing on the ground
+without climbing lets go too. A bite is one on the catch and one every `CLIMB_BITE_MS` 500 of
+moving; the server wears both axes a point per bite (`ActionsOutcome::bites`). The numbers keep
+a climb shorter than the Abyss's walls (a ledge to rest on every 20 blocks, the brackets) and
+slower than a ladder (3 up), and give a hang long enough to look around or wait.
+
+The client poses the climber (`model.rs`): facing the wall, leaning into it, both arms up, the
+arm of the last bite higher and its knee lower (`Motion::climbing`). Each bite chocks
+(`player/axe_bite`) and throws chips off the wall (`dust.rs`), for every player drawn. The
+stamina gauge (`ui/hud/stamina.rs`) sits over the right of the hotbar above the wings' feathers,
+amber, red under a quarter, shown while clinging and until full. `/gamerule climbing false`
+lets go and catches nothing; every kit of the official network but the Descent, Replica and the
+lobby turns it off.
+
+As built, the tamed wyvern: a pack kind may be a flying mount, `mount: true` on a `Flyer`
+(`MobDef::mount`, `MobProps::mount`, `MobKind::is_flying_mount`); the Abyss's `abyss_wyvern` is.
+The mod API gains `mobs::tame(mob, Option<player>)` and `mobs::owner(mob)` (the owner is the
+engine's `ServerMob::owner`, a name, saved with the mob and sent to the clients, which burst
+hearts over a pack kind tamed as over an animal) and `players::held(player)`; adding functions
+keeps the older mods loading. Untaming gets the riders off. The Abyss's gameplay
+(`data/content/abyss/mod/gameplay`) registers its wyvern with `on_use_mob`: a wild one held a
+lantern fruit eats it (taken, a cry, "n/3" on the action bar), the third tames it for the feeder
+(`TAME_FEEDS` 3, the pack's own fruit, from the giants' crowns). The counts are in memory only:
+the mod's saved state is postcard, which a new field would break, so a restart starts them
+again; the owner is the engine's and is saved. A tamed wyvern is out of the life of the
+precipice: `think` tells it `Stand`, so it hovers where it was left. A right click on it calls
+`mobs::ride`: its owner takes seat 0, the reins, anyone else seat 1; a wild one seats no one.
+
+Riding (`shared::players::riding`, `Riding::flyer`, `flier`): the driver's input moves the
+mount's box in the shared simulation, as a horse's (client-predicted, the server repeating it and
+putting the mob where its rider's input left it, `server/src/mob/riding.rs`), so a flight feels
+as a walk does, with no latency of its own; the passenger is carried by the server and sees its
+seat with the usual interpolation. In the air: the heading follows the look; with forward held
+the wished velocity is the look times `FLIGHT_SPEED` 12 across, and up the look's pitch times it
+held to `FLIGHT_CLIMB` 4 up and `FLIGHT_DIVE` 20 down; sneak wishes `FLIGHT_DESCEND` 8 down;
+otherwise it sinks at `FLIGHT_SINK` 2 and slows; the velocity eases to the wish at `FLIGHT_GRIP`
+1.5/s across and 3/s up and down, a heavy beast that banks wide. Jump held beats the wings every
+`WINGBEAT_MS` 400: `WINGBEAT_LIFT` 7 up added to the climb (endless: no stamina, a ride is a
+journey, and the wingbeat's cooldown already keeps it from being a lift). On the ground it walks
+like a horse at `FLIGHT_WALK` 4 and a beat takes off. Landing hurts neither (the mount carries).
+Sneak dismounts only on the ground, or a passenger; the driver comes down first. The seats sit on
+its back, the driver over the shoulders and the passenger behind. The move rule for mounts is
+`flapping`: off, no wingbeat, so a wyvern glides down and walks, which keeps it out of the games
+that forbid flight without a rule of its own. The client hears each beat of the local rider's
+mount (`Riding::beats`, `player/mount_wingbeat`), plays the wyvern's Walk clip while ridden in
+the air and Idle when it stands, and the mount line tells the driver how to fly. No saddle is
+drawn: the wyvern's model has none and a mod cannot add one cheaply.
