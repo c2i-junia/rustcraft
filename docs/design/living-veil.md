@@ -48,6 +48,18 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
 - **The fog of distance** of the chunks (`DistanceFog`) is applied to the clouds too, so that
   rock and clouds fade into the same air.
 - The quality of the shaders sets the number of steps (Off and Low fewer, Ultra the most).
+- **The light under it** (`docs/design/abyss-depths.md`, lot 7): once a frame, before the
+  views, the sea whose field holds the camera draws its shade map (128², `shade_map` in
+  `veil.wgsl`): over each column, how thick its clouds are along the light from the veil's
+  bottom up (12 steps of the same envelope and deck, without the erosion), and the shade of the
+  rock at its top (`rock_shadow`). The chunks under the veil (`chunk.wgsl`, `veil_sun`) follow
+  the light up to the veil's bottom, read the map there, and keep that much of Bevy's direct
+  sun: all of it under the valleys, a part under the masses, an even part at night, plus a cool
+  light the clouds throw down. The pass of the sea marches the eye's rays under the veil through
+  the same map (`shafts`, High and Ultra): the haze scatters only the light above the even part,
+  rays of light under the gaps. From under the veil its clouds are the underside of a deck
+  (`underside`): grey, brighter where the map says they are thin. Off with the shaders off or the
+  shadows off: no map, no shade, no rays.
 
 ## Lots
 

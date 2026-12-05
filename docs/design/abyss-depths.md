@@ -209,7 +209,7 @@ the sky.
    through the cloud). The fog under the Veil scatters light in the gaps' shafts (rays) when the
    sun is up. Generic: it reads the veils a worldgen declares, names no Abyss. Driven by the
    world clock, cheap (budget measured on the real GPU with the e2e bench), off with the shaders
-   preset Off.
+   preset Off. Status: done; how it is drawn in `docs/design/living-veil.md`.
 8. Polish: rounds of real captures (`e2e::places` at the vision's views: across from y -110,
    straight down, a basin stair, a root bridge, the Lagoon from a terrace, at noon and in the
    evening), each compared with the artifact's renders and fixed (shapes, densities, colours,
