@@ -3,11 +3,14 @@
 //!
 //! Every root is a line of balls of `abyss_root` stamped along a path, a ball every `max(0.5,
 //! 0.35 r)` blocks of it, each ball a run of cells in each column it covers, planted in
-//! `Shape::new` (`Planter`, the runs of a column merged). A column finds its runs (`hits`); its
-//! cells are put in the shaft's air and over the Lagoon's plants, the top cell of a run under
-//! air is moss, and a glowcap stands on one top cell in 120 (`root_cell`). Amber nodules
-//! (balls of 1.2 to 2.2) sit on the skin of every root, one per 10 blocks of path. Nothing is
-//! put at or over the Veil's underside (`VEIL_BOTTOM`), where the roots come out of the cloud.
+//! `Shape::new` (`Planter`, the runs of a column merged), a heartwood of jungle log 1.2 in from
+//! the bark of the balls thicker than 1.8 (`stamp`: the bark's lattice shows wood, not the void
+//! behind the root). A column finds its runs (`hits`); its cells are put in the shaft's air, over
+//! the Lagoon's plants and through the trees' crowns, the top cell of a run under air is moss in
+//! patches, the bark showing between them, and a glowcap stands on one top cell in 120
+//! (`root_cell`). Amber nodules (balls of 0.8 to 1.3, sunk 0.9 into the skin: seams in the bark)
+//! sit on the sides of every root, one per 45 blocks of path. Nothing is put at or over the
+//! Veil's underside (`VEIL_BOTTOM`), where the roots come out of the cloud.
 //!
 //! - Wrapping roots: 2 or 3 on each needle whose top is over the Veil, from the Veil's underside
 //!   down to the Lagoon, 3.5 thick tapering to 2.5 (the thickness wavering by 15 %), their
@@ -201,12 +204,12 @@ const CRADLE_SAG: f32 = 30.0;
 const HERO_APART: f32 = 150.0;
 const CRADLE_ALONG: (f32, f32) = (6.5, 8.5);
 const CRADLE_ACROSS: (f32, f32) = (5.5, 7.5);
-/// Under a bridge: a hanging root under one bottom cell in `HANGING_ONE_IN`, 2 to 7 long; a
-/// liana under one in `LIANA_ONE_IN`, 3 to 12 long.
-const HANGING_ONE_IN: u64 = 12;
-const HANGING: (u64, u64) = (2, 7);
-const LIANA_ONE_IN: u64 = 40;
-const LIANA: (u64, u64) = (3, 12);
+/// Under a bridge: a hanging root under one bottom cell in `HANGING_ONE_IN`, 3 to 12 long; a
+/// liana under one in `LIANA_ONE_IN` of the others, 6 to 28 long.
+const HANGING_ONE_IN: u64 = 6;
+const HANGING: (u64, u64) = (3, 12);
+const LIANA_ONE_IN: u64 = 5;
+const LIANA: (u64, u64) = (6, 28);
 /// The aerial roots: how many, from how far out to how far, their radius, how far from the
 /// needles, islands, basins, curtains and bridges, from each other, how far their foot drifts,
 /// their flare under the Veil and swell at the foot, how much their thickness wavers and its
@@ -227,16 +230,27 @@ const PROP_OUT: (f32, f32) = (6.0, 11.0);
 const PROP_HIGH: (f32, f32) = (10.0, 22.0);
 const PROP_THICK: (f32, f32) = (1.8, 1.1);
 const AERIAL_ATTEMPTS: u64 = 2_000;
-/// The amber nodules: one per `AMBER_EVERY` blocks of path, of radius 1.2 to 2.2; and a glowcap
+/// The moss on the roots' top cells: in patches, where the noise of `ROOT_MOSS` (its salt and
+/// spacing) is over its threshold.
+const ROOT_MOSS: (u64, f32, f32) = (71, 7.0, 0.05);
+/// The amber nodules: one per `AMBER_EVERY` blocks of path, of radius 0.8 to 1.3; and a glowcap
 /// on one top cell in `GLOWCAP_ONE_IN`.
-const AMBER_EVERY: f32 = 10.0;
-const AMBER: (f32, f32) = (1.2, 2.2);
+const AMBER_EVERY: f32 = 45.0;
+const AMBER: (f32, f32) = (0.8, 1.3);
+/// How deep a nodule's centre sits under the root's skin: a seam in its bark.
+const AMBER_SUNK: f32 = 0.9;
 const GLOWCAP_ONE_IN: u64 = 120;
 /// The ranks of the roots' cells, where two meet (`Planter`), over those of the trees
-/// (`lagoon::LOG` and under): a bridge's cradle's soil, then the amber, then the roots.
-const SOIL: u8 = 6;
-const AMBER_RANK: u8 = 5;
+/// (`lagoon::LOG` and under): a bridge's cradle's soil, then the amber, then the roots'
+/// heartwood, then their bark.
+const SOIL: u8 = 7;
+const AMBER_RANK: u8 = 6;
+const CORE: u8 = 5;
 const WOOD: u8 = 4;
+/// The heartwood of a root: how far in from its bark, in balls of a radius over `CORE_LEAST`
+/// once that is taken off.
+const CORE_IN: f32 = 1.2;
+const CORE_LEAST: f32 = 0.6;
 /// The first numbers drawn for the roots, far from all the others; the noises (`plane`), clear
 /// of the gardens' 60 and 61; the key of the hashes of their cells.
 const WRAP_DRAWS: u64 = 4 << 32;
@@ -345,9 +359,26 @@ fn ball_runs(site: &Site, [x, y, z]: P3, r: f32, run: &mut dyn FnMut(i32, i32, (
     }
 }
 
-/// Plants the balls of `line` as roots, the runs of the balls one after the other in a column
-/// joined where they overlap.
+/// Plants the balls of `line` as roots: their bark, and their heartwood `CORE_IN` in from it
+/// where they are thick enough (the bark's lattice shows it, not the void behind the root).
 fn stamp(planter: &mut Planter, site: &Site, line: &[[f32; 4]]) {
+    stamp_as(planter, site, line, (WOOD, Material::Root));
+    let core: Vec<[f32; 4]> = line
+        .iter()
+        .filter(|b| b[3] > CORE_IN + CORE_LEAST)
+        .map(|&[x, y, z, r]| [x, y, z, r - CORE_IN])
+        .collect();
+    stamp_as(planter, site, &core, (CORE, Material::JungleLog));
+}
+
+/// Plants the balls of `line` as `material` of `rank`, the runs of the balls one after the other
+/// in a column joined where they overlap.
+fn stamp_as(
+    planter: &mut Planter,
+    site: &Site,
+    line: &[[f32; 4]],
+    (rank, material): (u8, Material),
+) {
     // the run still open in each column of the line's box, by its place in the box
     let (mut x0, mut x1, mut z0, mut z1) = (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
     for &[x, _, z, r] in line {
@@ -371,7 +402,7 @@ fn stamp(planter: &mut Planter, site: &Site, line: &[[f32; 4]]) {
         {
             Some(o) if lo <= o.1 + 1 && hi >= o.0 - 1 => *o = (o.0.min(lo), o.1.max(hi)),
             Some(o) => {
-                planter.put_run(cx, cz, *o, WOOD, Material::Root);
+                planter.put_run(cx, cz, *o, rank, material);
                 *o = (lo, hi);
             }
             empty => *empty = Some((lo, hi)),
@@ -381,7 +412,7 @@ fn stamp(planter: &mut Planter, site: &Site, line: &[[f32; 4]]) {
     for (i, run) in open.into_iter().enumerate() {
         if let Some(run) = run {
             let (cx, cz) = (x0 + (i / depth) as i32, z0 + (i % depth) as i32);
-            planter.put_run(cx, cz, run, WOOD, Material::Root);
+            planter.put_run(cx, cz, run, rank, material);
         }
     }
 }
@@ -429,7 +460,7 @@ fn nodules(
         };
         let d = side(n + 2 * k + 1, i);
         let radius = between(site, n + 2 * k + 1, AMBER);
-        let c = [0, 1, 2].map(|j| [x, y, z][j] + d[j] * (r - 0.3));
+        let c = [0, 1, 2].map(|j| [x, y, z][j] + d[j] * (r - AMBER_SUNK));
         ball(planter, site, c, radius, AMBER_RANK, Material::Amber);
     }
 }
@@ -542,8 +573,8 @@ pub(crate) fn holds(shape: &Shape, x: i32, y: i32, z: i32) -> bool {
 }
 
 /// The roots' cell at `y` of the column, whose bare cell is `bare`: put in the shaft's air and
-/// over the Lagoon's plants; moss on the top cell of a root under the air, and a glowcap over
-/// one in `GLOWCAP_ONE_IN`; none elsewhere.
+/// over the Lagoon's plants; moss on the top cell of a root under the air, in patches, and a
+/// glowcap over one in `GLOWCAP_ONE_IN`; none elsewhere.
 pub(crate) fn root_cell(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
     use Material::*;
     if !matches!(
@@ -564,8 +595,14 @@ pub(crate) fn root_cell(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
         return glows.then_some(Cell::Put(Glowcap));
     };
     let material = span.what?;
+    let (dx, dz) = (
+        (column.x - column.shape.site.x) as f32,
+        (column.z - column.shape.site.z) as f32,
+    );
+    let (salt, spacing, over) = ROOT_MOSS;
     if material == Root
         && y == span.hi
+        && plane(&column.shape.site, salt, spacing, dx + 0.6 * y as f32, dz) > over
         && span_at(spans, y + 1).is_none()
         && matches!(
             column.cell(y + 1),
@@ -708,12 +745,13 @@ fn plan_wrapping(shape: &Shape, roots: &mut Roots, planter: &mut Planter) {
                 if let Some((line, length)) = wrap_line(shape, p, &angle, m) {
                     stamp(planter, site, &line);
                     let side = |d: u64, i: usize| {
-                        // out of the skin, turned up to 60 degrees either way about the root
+                        // out of the skin, turned up to 60 degrees down or 15 up about the root:
+                        // on its sides, never on its moss
                         let [x, _, z, _] = line[i];
                         let (ax, az) = p.axis(line[i][1].round() as i32);
                         let (ox, oz) = (x - ax, z - az);
                         let len = ox.hypot(oz).max(1e-3);
-                        let tilt = (unit(site, d) - 0.5) * 2.0 * PI / 3.0;
+                        let tilt = -PI / 3.0 + unit(site, d) * (PI / 3.0 + PI / 12.0);
                         [ox / len * tilt.cos(), tilt.sin(), oz / len * tilt.cos()]
                     };
                     nodules(shape, planter, &line, length, m + 1_000, &side);
@@ -1955,7 +1993,12 @@ mod tests {
         // along each bridge's main strand, from where it leaves a needle's skin to where it
         // meets the other's: the highest cell of the bridge in each column steps by a block at
         // most
-        let solid = |c: Cell| matches!(c, Put(Material::Root | Moss | Amber | Grass | Dirt));
+        let solid = |c: Cell| {
+            matches!(
+                c,
+                Put(Material::Root | Material::JungleLog | Moss | Amber | Grass | Dirt)
+            )
+        };
         for shape in shapes() {
             let site = shape.site;
             for (b, bridge) in root_bridges(&shape).iter().enumerate() {
