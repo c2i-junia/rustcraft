@@ -470,6 +470,11 @@ pub(crate) fn hits(shape: &Shape, x: i32, z: i32) -> &[Span] {
     &[]
 }
 
+/// The rows of the column the staircases put cells in.
+pub(crate) fn rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, i32)> + 'a {
+    column.brackets.iter().map(|s| (s.lo, s.hi))
+}
+
 /// Whether the cell at `y` of the column is a staircase's.
 pub(crate) fn taken(column: &Column, y: i32) -> bool {
     column.brackets.iter().any(|s| (s.lo..=s.hi).contains(&y))

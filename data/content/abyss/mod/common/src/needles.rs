@@ -958,10 +958,43 @@ pub(crate) fn needle_cell(column: &Column, y: i32) -> Option<Cell> {
     falls.then_some(Cell::Put(Material::Cascade))
 }
 
-/// What grows or hangs on the needles at `y` of the column, in the air: their trees and the
-/// lantern fruits under the giants' crowns, the plumes on their tops' grass, and the lianas
-/// under their lumps.
-pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
+/// The rows of the column where the needles may put a cell that hides the sky, out of their rock
+/// and their cascades (`may_be_solid`): their terraces' in the column (`needle_cell`), and the
+/// rows of the trees on their tops (`needle_tree`).
+pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, i32)> + 'a {
+    let (shape, x, z) = (column.shape, column.x, column.z);
+    let plans = &shape.needles.plans;
+    column.needles.iter().flat_map(move |hit| {
+        let p = &plans[hit.n];
+        let terraces = hit
+            .terraces
+            .get_or_init(|| p.terraces.iter().map(|t| t.rows(shape, x, z)).collect());
+        terraces.iter().flatten().copied().chain([trees::rows(p)])
+    })
+}
+
+/// Whether a needle's rock or a pool's cascade may be at `y` of the column: within the reach of
+/// its widest from its axis there, as `solid_by` and `cascade` first rule out.
+pub(crate) fn may_be_solid(column: &Column, y: i32) -> bool {
+    let (x, z) = (column.x, column.z);
+    let plans = &column.shape.needles.plans;
+    column.needles.iter().any(|hit| {
+        let p = &plans[hit.n];
+        if y > p.top() || y <= FLOOR_Y {
+            return false;
+        }
+        let d = p.off_axis(x, y, z).0;
+        d < p.most(y)
+            || p.needle.pool && y > WATER_TOP && y < p.top() && d < p.widest(y) && {
+                let (along, across) = p.notch_at(x, y, z);
+                along > 0.0 && across.abs() <= NOTCH_HALF
+            }
+    })
+}
+
+/// What grows on the needles at `y` of the column, in the air: their trees and the lantern
+/// fruits under the giants' crowns.
+pub(crate) fn needle_tree(column: &Column, y: i32) -> Option<Material> {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let needles = &shape.needles;
     for hit in &column.needles {
@@ -984,6 +1017,14 @@ pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
             }
         }
     }
+    None
+}
+
+/// What hangs on the needles at `y` of the column, in the air, out of their trees
+/// (`needle_tree`): the plumes on their tops' grass, and the lianas under their lumps.
+pub(crate) fn needle_hanger(column: &Column, y: i32) -> Option<Material> {
+    let (shape, x, z) = (column.shape, column.x, column.z);
+    let needles = &shape.needles;
     for hit in &column.needles {
         let p = &needles.plans[hit.n];
         if p.island

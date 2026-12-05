@@ -255,6 +255,12 @@ pub(crate) fn gallery_air(hits: &[GalleryHit], y: i32) -> bool {
     })
 }
 
+/// The rows where the galleries may put a cell that hides the sky over the shaft's air: the
+/// amber of their chambers' domes. Their air is the shaft's, their skin only in the rock.
+pub(crate) fn hiding_rows(hits: &[GalleryHit]) -> impl Iterator<Item = (i32, i32)> + '_ {
+    hits.iter().filter_map(|g| g.amber.map(|y| (y, y)))
+}
+
 /// Whether the cell at `y` is amber in the dome of a gallery's chamber.
 pub(crate) fn gallery_amber(hits: &[GalleryHit], y: i32) -> bool {
     hits.iter().any(|g| g.amber == Some(y))

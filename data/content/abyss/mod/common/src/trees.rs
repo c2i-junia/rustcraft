@@ -150,6 +150,23 @@ pub(crate) fn pod(column: &Column, giant: &Giant, own: Option<Cap>) -> Option<i3
     (clear && air(y) && air(y - 1)).then_some(y)
 }
 
+/// The lowest and the highest row the trees on the needle's top may put a cell in: its giant's
+/// (`Giant::cell`) and its small trees' (`near_top`).
+pub(crate) fn rows(plan: &NeedlePlan) -> (i32, i32) {
+    let top = plan.top();
+    let small = (
+        top - CAP_DEPTH + 1,
+        top + SMALL_TRUNK.1 + SMALL_LEAVES.1 + 1,
+    );
+    plan.giant.as_ref().map_or(small, |giant| {
+        let tall = (CROWN_FLAT * giant.crown).ceil() as i32 + 1;
+        (
+            small.0.min(giant.base - CAP_DEPTH),
+            small.1.max(giant.base + giant.height + tall),
+        )
+    })
+}
+
 /// How far from the axis of the top the small trees of a needle reach.
 pub(crate) fn small_reach(plan: &NeedlePlan) -> f32 {
     plan.most(plan.top() - CAP_DEPTH) + SMALL_LEAVES.1 as f32 + 1.0

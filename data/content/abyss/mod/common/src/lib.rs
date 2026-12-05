@@ -236,6 +236,12 @@ impl Column<'_> {
     /// rivers' gorges and the Vire's headroom: the bracket staircases first, then the chains
     /// under the arch.
     pub fn cell(&self, y: i32) -> Cell {
+        self.cell_with(y, true)
+    }
+
+    /// `cell`, with or without the last of what hangs in the air (`hangers`): the needles'
+    /// plumes and lianas, and the wall's lianas, shrubs and plumes, none of which hides the sky.
+    fn cell_with(&self, y: i32, hangers: bool) -> Cell {
         if !(FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
         }
@@ -272,6 +278,12 @@ impl Column<'_> {
             if let Some(material) = traces::chain_cell(self, y) {
                 return Cell::Put(material);
             }
+            if let Some(material) = needles::needle_tree(self, y) {
+                return Cell::Put(material);
+            }
+            if !hangers {
+                return bare;
+            }
             if let Some(material) = needles::needle_hanger(self, y) {
                 return Cell::Put(material);
             }
@@ -282,42 +294,86 @@ impl Column<'_> {
         bare
     }
 
-    /// The highest cell at or under `engine_surface` that hides the sky (not `Air`, and no
-    /// `Water`, `Cascade`, `Leaves`, `OakLeaves`, `JungleLeaves`, `Liana`, `HangingRoots`,
-    /// `Chain`, `CliffBeard`, `Plume`, `LeaningLeaves`, `LanternFruit` or `WyvernEgg`, faced or
-    /// put), when it is lower than `engine_surface`.
+    /// The highest cell at or under `engine_surface` that hides the sky (`hides`), when it is
+    /// lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
-        use Material::*;
-        let hides = |cell: Cell| match cell {
-            Cell::Air => false,
-            Cell::Face(m) | Cell::Put(m) | Cell::Fill(m) => !matches!(
-                m,
-                Water
-                    | Cascade
-                    | Leaves
-                    | OakLeaves
-                    | JungleLeaves
-                    | Liana
-                    | HangingRoots
-                    | Chain
-                    | CliffBeard
-                    | Plume
-                    | LeaningLeaves
-                    | LanternFruit
-                    | WyvernEgg
-                    | Glowcap
-                    | Reed
-                    | TallGrass
-                    | Fern
-                    | AppleLeaves
-            ),
-            Cell::Keep | Cell::Dam | Cell::Pruned => true,
-        };
-        // under the floor every cell is `Keep`, so the search ends there at the latest
+        let hiding: Vec<(i32, i32)> = self.hiding_rows().collect();
+        // under the floor every cell is `Keep`, so the search ends there at the latest; the
+        // open cells, most of those of the shaft, are passed over for a look at their bounds
+        let y = (FLOOR_Y - 1..=engine_surface)
+            .rev()
+            .find(|&y| !self.open(y, &hiding) && hides(self.cell_with(y, false)))?;
+        (y < engine_surface).then_some(y)
+    }
+
+    /// The rows of the column where what the shape plans in it may put a cell that hides the
+    /// sky, over the wall's air: the spans of the gardens, the roots, the leaning trees, the
+    /// nests and the staircases, and the rows of the traces, the galleries, the basins and the
+    /// needles that do (`hiding_rows` of each).
+    fn hiding_rows(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+        [self.garden, self.roots, self.leaning, self.nests]
+            .into_iter()
+            .flatten()
+            .map(|s| (s.lo, s.hi))
+            .chain(brackets::rows(self))
+            .chain(traces::hiding_rows(self))
+            .chain(galleries::hiding_rows(&self.galleries))
+            .chain(basins::hiding_rows(self))
+            .chain(needles::hiding_rows(self))
+    }
+
+    /// Whether the cell at `y` lets the sky through for sure, told from bounds, for much less
+    /// than `cell`: the wall's air, over the Lagoon's ground, out of the rows of the column
+    /// `hiding` (`hiding_rows`), and out of the needles' reach. What `cell` may still put there
+    /// (a river's or a pool's cascade, a basin's water, a chain, a liana, a shrub's leaves, a
+    /// plume, a lantern fruit, a plant) is none of what hides the sky.
+    fn open(&self, y: i32, hiding: &[(i32, i32)]) -> bool {
+        wall::wall_air(self, y)
+            && (y > lagoon::HIGHEST || y > self.floor().ground)
+            && !hiding.iter().any(|&(lo, hi)| (lo..=hi).contains(&y))
+            && !needles::may_be_solid(self, y)
+    }
+}
+
+#[cfg(test)]
+impl Column<'_> {
+    /// `surface` the long way, every cell looked at: what it is checked against.
+    pub(crate) fn scanned_surface(&self, engine_surface: i32) -> Option<i32> {
         let y = (FLOOR_Y - 1..=engine_surface)
             .rev()
             .find(|&y| hides(self.cell(y)))?;
         (y < engine_surface).then_some(y)
+    }
+}
+
+/// Whether a cell hides the sky: not `Air`, and no `Water`, `Cascade`, leaves, liana, hanging
+/// roots, chain, beard, plume, lantern fruit, egg, glowcap or plant, faced or put.
+fn hides(cell: Cell) -> bool {
+    use Material::*;
+    match cell {
+        Cell::Air => false,
+        Cell::Face(m) | Cell::Put(m) | Cell::Fill(m) => !matches!(
+            m,
+            Water
+                | Cascade
+                | Leaves
+                | OakLeaves
+                | JungleLeaves
+                | Liana
+                | HangingRoots
+                | Chain
+                | CliffBeard
+                | Plume
+                | LeaningLeaves
+                | LanternFruit
+                | WyvernEgg
+                | Glowcap
+                | Reed
+                | TallGrass
+                | Fern
+                | AppleLeaves
+        ),
+        Cell::Keep | Cell::Dam | Cell::Pruned => true,
     }
 }
 
@@ -467,6 +523,40 @@ mod tests {
             let surface = s(x, z).expect("a surface");
             assert!(surface < TEST_GROUND - 3, "({x}, {z}): {surface}");
         }
+    }
+
+    #[test]
+    fn the_surface_is_the_one_the_scan_of_every_cell_finds() {
+        // `surface` passes over the rows it tells open from bounds, and leaves the hangers out:
+        // over every third column within reach of the 6 sites on flat ground and of a site on
+        // the sloped one, at the engine's surface and over it, it finds what the scan of every
+        // cell from the top does
+        let mut jobs: Vec<(Site, fn(i32, i32) -> i32)> = SITES
+            .iter()
+            .map(|&site| (site, (|_, _| TEST_GROUND) as fn(i32, i32) -> i32))
+            .collect();
+        jobs.push((SITES[3], sloped_ground));
+        std::thread::scope(|scope| {
+            for (site, ground) in jobs {
+                scope.spawn(move || {
+                    let shape = Shape::new(site, &ground);
+                    let mut open = 0;
+                    for x in (site.x - REACH..=site.x + REACH).step_by(3) {
+                        for z in (site.z - REACH..=site.z + REACH).step_by(3) {
+                            let g = ground(x, z);
+                            for top in [g, g + 6] {
+                                let found = column(&shape, x, z, g).surface(top);
+                                let scanned = column(&shape, x, z, g).scanned_surface(top);
+                                assert_eq!(found, scanned, "{site:?} ({x}, {z}) from {top}");
+                                open += usize::from(found.is_some());
+                            }
+                        }
+                    }
+                    // the sky reaches under the engine's surface in the shaft
+                    assert!(open > 20_000, "{site:?}: {open}");
+                });
+            }
+        });
     }
 
     #[test]

@@ -750,6 +750,15 @@ pub(crate) fn wall_cell(column: &Column, y: i32) -> Cell {
     }
 }
 
+/// Whether the wall's cell at `y` of the column is the shaft's air (`wall_cell` is `Air`), for
+/// none of the rest of its work.
+pub(crate) fn wall_air(column: &Column, y: i32) -> bool {
+    let wall = &column.wall;
+    (FLOOR_Y..=REGION_TOP).contains(&y)
+        && column.r < wall.dam_most
+        && (column.r < wall.least || column.in_air(y))
+}
+
 /// Whether the cell at `y` of the column (out of the shaft's air, at or under its ground) is
 /// within `SKIN` of the air a block above, below or at `y`: the skin.
 fn near_air(column: &Column, y: i32) -> bool {

@@ -1283,6 +1283,16 @@ fn hits(column: &Column) -> Vec<BasinHit> {
     hits
 }
 
+/// The rows of the column where the basins may put a cell that hides the sky (`basin_cell`):
+/// those of the shells that hold it, whose travertine does. Their water, cascades and ferns let
+/// the sky through.
+pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, i32)> + 'a {
+    column
+        .basin_hits()
+        .iter()
+        .filter_map(|h| Some((h.shell?, h.top + 1)))
+}
+
 /// The basins' cell at `y` of the column, in the shaft's air: a shell's travertine (where any
 /// basin holds it dry), else a pool's water; else a notch's, a sheet's or a foam's cascade; else
 /// a fern on a lip; none elsewhere.

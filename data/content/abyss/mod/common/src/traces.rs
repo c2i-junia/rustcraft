@@ -856,6 +856,26 @@ fn vire_hit(plan: &VirePlan, x: i32, z: i32, r: f32, angle: f32) -> Option<VireH
     (claim.is_some() || dam.0 <= dam.1).then_some(VireHit { claim, skin, dam })
 }
 
+/// The rows of the column where the traces may put a cell that hides the sky over the wall's air:
+/// the Vire's floor and what stands on it (`vire_cell`), a Borne, and the arch's
+/// (`trace_cell`). Their chains let the sky through.
+pub(crate) fn hiding_rows(column: &Column) -> impl Iterator<Item = (i32, i32)> {
+    let traces = &column.traces;
+    let vire = traces
+        .vire
+        .as_ref()
+        .and_then(|v| v.claim)
+        .map(|(floor, _)| (floor, floor + HEADROOM));
+    let borne = traces
+        .borne
+        .map(|i| (column.ground + 1, column.shape.traces.borne_plans[i].top));
+    let arch = traces
+        .arch
+        .as_ref()
+        .map(|_| (ARCH_LOW, DECK + PARAPET_HIGH));
+    [vire, borne, arch].into_iter().flatten()
+}
+
 /// Whether the cell at `y` of the column is in the Vire's headroom: nothing hangs or grows there.
 pub(crate) fn in_headroom(column: &Column, y: i32) -> bool {
     column
