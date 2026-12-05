@@ -1457,7 +1457,7 @@ pub(crate) mod tests {
                     | Leaves
                     | OakLeaves
                     | JungleLeaves
-                    | AppleLeaves
+                    | Blossom
                     | LeaningLeaves
                     | TallGrass
                     | Fern

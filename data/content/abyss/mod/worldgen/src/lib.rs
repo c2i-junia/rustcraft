@@ -221,7 +221,7 @@ impl Worldgen for Abyss {
             reed: block("reed"),
             tall_grass: block("tall_grass"),
             fern: block("fern"),
-            apple_leaves: block("apple_leaves"),
+            blossom: block("abyss_blossom"),
             soft: common::BlockSet::of(SOFT.map(block)),
             submerged: common::BlockSet::of(["kelp", "seagrass"].map(block)),
             canopy: common::BlockSet::of(CANOPY.map(block)),

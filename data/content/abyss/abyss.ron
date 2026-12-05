@@ -32,6 +32,15 @@
             light: 7,
             drops: [(1, "abyss_glowcap", 1)],
         ),
+        // the pink blossom of the Green Deep's flowering trees
+        "abyss_blossom": (
+            name: (en: "Deep Blossom", fr: "Fleurs des profondeurs"),
+            like: "oak_leaves",
+            drops: [],
+            // leaves for the engine, but holding no oak sapling
+            sapling: "abyss_blossom",
+            tint: None,
+        ),
         "abyss_root": (
             name: (en: "Abyss Root", fr: "Racine de l’abîme"),
             hardness: 2.0,
@@ -163,6 +172,7 @@
         "abyss_leaning_log": (category: Wood),
         "abyss_leaning_planks": (category: Wood),
         "abyss_leaning_leaves": (category: Nature),
+        "abyss_blossom": (category: Nature),
         "abyss_lantern_fruit": (
             name: (en: "Lantern Fruit", fr: "Lampe-fruit"),
             food_value: (4, 6.0),

@@ -144,7 +144,7 @@ impl TreeKind {
         match self {
             Self::Jungle => Material::JungleLeaves,
             Self::BroadOak => Material::OakLeaves,
-            Self::Flowering => Material::AppleLeaves,
+            Self::Flowering => Material::Blossom,
         }
     }
 }
@@ -521,7 +521,7 @@ mod tests {
                     | Leaves
                     | OakLeaves
                     | JungleLeaves
-                    | AppleLeaves
+                    | Blossom
                     | LeaningLeaves
                     | TallGrass
                     | Fern

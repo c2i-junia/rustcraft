@@ -105,13 +105,13 @@ pub enum Material {
     Nest,
     WyvernEgg,
     /// The Green Deep's pale stone (travertine), the glowcaps' cyan light, the engine's reeds,
-    /// tall grass and ferns, and the apple trees' leaves.
+    /// tall grass and ferns, and the flowering trees' pink blossom.
     Travertine,
     Glowcap,
     Reed,
     TallGrass,
     Fern,
-    AppleLeaves,
+    Blossom,
 }
 
 /// What becomes of a cell the engine generated.
@@ -371,7 +371,7 @@ fn hides(cell: Cell) -> bool {
                 | Reed
                 | TallGrass
                 | Fern
-                | AppleLeaves
+                | Blossom
         ),
         Cell::Keep | Cell::Dam | Cell::Pruned => true,
     }
@@ -482,7 +482,7 @@ pub const PALETTE: Palette = Palette {
     reed: 41,
     tall_grass: 42,
     fern: 43,
-    apple_leaves: 44,
+    blossom: 44,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
     canopy: BlockSet::EMPTY,

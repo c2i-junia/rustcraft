@@ -104,7 +104,7 @@ fn material(material: Material) -> [u8; 3] {
         Material::Glowcap => [95, 224, 214],
         Material::Reed => [120, 150, 70],
         Material::TallGrass | Material::Fern => [70, 130, 60],
-        Material::AppleLeaves => [80, 140, 50],
+        Material::Blossom => [236, 170, 196],
     }
 }
 

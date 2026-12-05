@@ -72,7 +72,7 @@ pub struct Palette {
     pub reed: u16,
     pub tall_grass: u16,
     pub fern: u16,
-    pub apple_leaves: u16,
+    pub blossom: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -122,7 +122,7 @@ impl Palette {
             Material::Reed => self.reed,
             Material::TallGrass => self.tall_grass,
             Material::Fern => self.fern,
-            Material::AppleLeaves => self.apple_leaves,
+            Material::Blossom => self.blossom,
         }
     }
 }
