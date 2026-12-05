@@ -40,6 +40,10 @@ pub const SCREEN: Duration = Duration::from_secs(2);
 pub const STARTUP: Duration = Duration::from_secs(10);
 /// How long a journey through a server may take.
 pub const SERVER: Duration = Duration::from_secs(90);
+/// The frames a wait runs before it may time out, however long they take. What a click or a key
+/// leads to comes a few frames later, which a client slowed by a loaded machine draws in more
+/// than the 2 s of a screen; on a machine at rest, the time of the wait is reached first.
+pub const LEAST_FRAMES: usize = 30;
 
 /// Whether the app ever asked to exit. A message of `AppExit` lives for two frames only.
 #[derive(Resource, Default)]
@@ -422,7 +426,7 @@ impl Harness {
     }
 
     /// Runs frames until `condition` holds, and panics, saying what it waited for, if it takes
-    /// longer than `timeout`, scaled by `E2E_TIMEOUT_SCALE`.
+    /// longer than `timeout`, scaled by `E2E_TIMEOUT_SCALE`, and `LEAST_FRAMES` frames.
     #[track_caller]
     pub fn wait_until(
         &mut self,
@@ -432,12 +436,14 @@ impl Harness {
     ) {
         let timeout = scaled(timeout);
         let start = Instant::now();
+        let mut frames = 0;
         while !condition(self.world()) {
             assert!(
-                start.elapsed() < timeout,
+                start.elapsed() < timeout || frames < LEAST_FRAMES,
                 "timed out after {timeout:?} waiting for {what}"
             );
             self.frames(1);
+            frames += 1;
         }
     }
 

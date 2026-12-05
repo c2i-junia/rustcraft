@@ -7,7 +7,7 @@ use bevy::{
     a11y::AccessibilityNode, prelude::*, ui::UiGlobalTransform, ui_widgets::Button as UiButton,
 };
 
-use super::harness::Harness;
+use super::harness::{Harness, LEAST_FRAMES};
 use crate::ui::hud::InventoryCell;
 
 /// What a locator looks for.
@@ -274,19 +274,22 @@ impl Harness {
     }
 
     /// Runs frames until the locator finds something, and panics, naming the locator and listing
-    /// the texts on screen, if it takes longer than `timeout`, scaled by `E2E_TIMEOUT_SCALE`.
+    /// the texts on screen, if it takes longer than `timeout`, scaled by `E2E_TIMEOUT_SCALE`, and
+    /// `LEAST_FRAMES` frames.
     #[track_caller]
     pub fn wait_for(&mut self, locator: &Locator, timeout: Duration) {
         let timeout = crate::ui::golden::scaled(timeout);
         let start = Instant::now();
+        let mut frames = 0;
         while !self.is_visible(locator) {
-            if start.elapsed() >= timeout {
+            if start.elapsed() >= timeout && frames >= LEAST_FRAMES {
                 let texts = self.visible_texts();
                 panic!(
                     "timed out after {timeout:?} waiting for {locator:?}; the visible texts are {texts:?}"
                 );
             }
             self.frames(1);
+            frames += 1;
         }
     }
 
