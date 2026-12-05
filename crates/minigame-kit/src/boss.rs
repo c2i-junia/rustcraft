@@ -18,7 +18,7 @@
 
 use rustcraft_modapi::client::{BossBar, BossColour};
 use rustcraft_modapi::maps::PlacementId;
-use rustcraft_modapi::{BlockPos, LangText, MobId, MobKind, PlayerId, Region, Vec3};
+use rustcraft_modapi::{BlockPos, LangText, MobId, MobKind, PlayerId, Region, Vec3, AIR};
 use serde::{Deserialize, Serialize};
 
 use crate::host::Host;
@@ -79,6 +79,35 @@ impl Arena {
             y: at.y as f32,
             z: at.z as f32 + 0.5,
         })
+    }
+
+    /// Takes the arena out of the world: forgets its placement, so that the chunks that load
+    /// stay without it, and fills its box with air where it is loaded. Laid again, it is placed
+    /// anew. Returns the cells filled; a box of more than 32 768 cells is cleared a slab of x at
+    /// a time, within `world::fill`'s limit of a call.
+    pub fn clear(&mut self, host: &mut dyn Host) -> u32 {
+        let Some(placement) = self.placement.take() else {
+            return 0;
+        };
+        let bounds = host.map_bounds(placement);
+        host.forget_map(placement);
+        let Some(Region { min, max }) = bounds else {
+            return 0;
+        };
+        let slab = (max.y - min.y + 1) * (max.z - min.z + 1);
+        let step = (32_768 / slab.max(1)).max(1);
+        let mut cleared = 0;
+        let mut x = min.x;
+        while x <= max.x {
+            let to = (x + step - 1).min(max.x);
+            let area = Region {
+                min: BlockPos { x, ..min },
+                max: BlockPos { x: to, ..max },
+            };
+            cleared += host.fill(area, AIR);
+            x = to + 1;
+        }
+        cleared
     }
 
     /// The box the arena fills in the world, once laid.
@@ -257,6 +286,8 @@ mod tests {
         mobs: HashMap<(u64, u64), MobHealth>,
         removed: Vec<MobId>,
         bars: HashMap<PlayerId, Option<BossBar>>,
+        forgotten: Vec<PlacementId>,
+        filled: Vec<(Region, u16)>,
     }
 
     impl Host for Fake {
@@ -358,6 +389,37 @@ mod tests {
         fn map_pending(&self, placement: PlacementId) -> Option<u32> {
             self.placed.get(&placement).map(|_| self.pending)
         }
+        fn forget_map(&mut self, placement: PlacementId) {
+            self.placed.remove(&placement);
+            self.forgotten.push(placement);
+        }
+        fn fill(&mut self, area: Region, block: u16) -> u32 {
+            self.filled.push((area, block));
+            let side = |a: i32, b: i32| (b - a + 1) as u32;
+            side(area.min.x, area.max.x)
+                * side(area.min.y, area.max.y)
+                * side(area.min.z, area.max.z)
+        }
+    }
+
+    #[test]
+    fn an_arena_cleared_is_forgotten_and_filled_with_air_then_placed_anew() {
+        let mut host = Fake::default();
+        let mut arena = Arena::new("room", AT, 0);
+        assert_eq!(arena.clear(&mut host), 0, "nothing laid, nothing cleared");
+        arena.lay(&mut host).unwrap();
+        assert_eq!(arena.clear(&mut host), 9 * 5 * 9);
+        assert_eq!(host.forgotten, [1]);
+        let [(area, block)] = host.filled[..] else {
+            panic!("one fill: {:?}", host.filled);
+        };
+        assert_eq!((area.min, block), (AT, AIR));
+        assert_eq!(area.max.x, AT.x + 8);
+        assert!(arena.bounds(&host).is_none());
+        // laid again, it is placed anew
+        arena.lay(&mut host).unwrap();
+        assert_eq!(host.placed.len(), 1);
+        assert_eq!(host.resets, 0);
     }
 
     const AT: BlockPos = BlockPos {

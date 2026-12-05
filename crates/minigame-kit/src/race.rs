@@ -699,6 +699,18 @@ impl Race {
         self.progress.clear();
     }
 
+    /// The track changes between two rounds: the bests held, runs of the other track, are let
+    /// go, and those asked of the hub are no longer waited for. The next round asks the hub for
+    /// the new track's.
+    pub fn forget_bests(&mut self, ctx: &mut Ctx) {
+        for best in std::mem::take(&mut self.bests) {
+            if !self.chases.iter().any(|chase| chase.ghost == best.ghost) {
+                ctx.host.forget_ghost(best.ghost);
+            }
+        }
+        self.loads.clear();
+    }
+
     /// The bar at the top: the time left, and the leaders, each one's time once it finished,
     /// else its checkpoint. `objective` is the key of the objective, `gated` its key in a race
     /// with gates.

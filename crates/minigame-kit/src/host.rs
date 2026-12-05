@@ -400,6 +400,11 @@ pub trait Host {
         let _ = placement;
         None
     }
+    /// Forgets the placement `placement` (`maps::forget`): its cells stay, and the chunks that
+    /// load are left alone. Nothing by default.
+    fn forget_map(&mut self, placement: PlacementId) {
+        let _ = placement;
+    }
 }
 
 /// The server itself, through the imports of the mod API.
@@ -753,5 +758,9 @@ impl Host for ModHost {
 
     fn map_pending(&self, placement: PlacementId) -> Option<u32> {
         rustcraft_modapi::maps::pending(placement)
+    }
+
+    fn forget_map(&mut self, placement: PlacementId) {
+        rustcraft_modapi::maps::forget(placement);
     }
 }
