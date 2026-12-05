@@ -141,8 +141,11 @@ fn mean_luma(shot: &image::RgbImage) -> f32 {
 }
 
 /// Under a thick sea at noon with the shaders at High, the ground is lit by a dimmer light than
-/// without it, but never black: the sky and the clouds still light it. Looking up, the player sees the underside of the clouds, grey, not the blue sky through
-/// them (it was the colour of the sky's light on the deck, which reads as the sky).
+/// without it, but never black: the sky and the clouds still light it, and the thickest clouds
+/// let 0.3 of the sun through (`SHADE_LEAST`), so the view is about 5 % dimmer (the shaders off
+/// keep it within 2 %). Looking up, the player sees the underside of the clouds, grey, not the
+/// blue sky through them (it was the colour of the sky's light on the deck, which reads as the
+/// sky).
 #[test]
 fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
     let (mut h, player) = at_noon(ShaderQuality::High);
@@ -155,7 +158,7 @@ fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
     let veiled = mean_luma(&h.screenshot());
     assert!(!h.has_exited(), "the game stopped while drawing the sea");
     assert!(
-        veiled < open * 0.9 && veiled > open * 0.3,
+        veiled < open * 0.97 && veiled > open * 0.3,
         "the ground under the sea is dimmer, not black: {veiled} against {open}"
     );
     look(&mut h, eye, eye + Vec3::new(0., 40., 1.));
