@@ -76,6 +76,10 @@ mod session;
 mod shaft_pack;
 #[path = "shutdown.rs"]
 mod shutdown;
+#[path = "skyway_pack.rs"]
+mod skyway_pack;
+#[path = "skyway_runs.rs"]
+mod skyway_runs;
 #[path = "transfer.rs"]
 mod transfer;
 #[path = "trapline_pack.rs"]

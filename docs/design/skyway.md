@@ -297,7 +297,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - **To re-record** after a module or the physics changed:
     1. Mend the run with `SKYWAY_TRACE=<module>` (each input's feet, speed and state) and
        `SKYWAY_ONLY=<module>` (that module alone, nothing written).
-    2. Run `UPDATE_RUNS=1 cargo test -p server --test skyway_runs`. It writes
+    2. Run `UPDATE_RUNS=1 cargo test -p server --test it skyway_runs::`. It writes
        `data/network/skyway/mod/common/src/runs.rs`: each module's times and the FNV-1a
        fingerprint of its map.
     - Without `UPDATE_RUNS`, the test fails when the file it would write differs.

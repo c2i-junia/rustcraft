@@ -872,7 +872,7 @@ To add or change a module:
    test -p common --target x86_64-unknown-linux-gnu --release`.
 2. Write its two runs in `runs/<module>.ron`. `SKYWAY_ONLY=<module>` replays that module alone,
    `SKYWAY_TRACE=<module>` prints each input's feet, speed and state.
-3. `UPDATE_RUNS=1 cargo test -p server --test skyway_runs` writes `common/src/runs.rs`, each
+3. `UPDATE_RUNS=1 cargo test -p server --test it skyway_runs::` writes `common/src/runs.rs`, each
    module's times and the fingerprint of its map; `each_module_keeps_the_map_its_runs_were_recorded_on`
    fails until a changed module has new runs. Then `just build-mods skyway` and
    `server/tests/skyway_pack.rs`, whose courses name a few cells of their modules.
