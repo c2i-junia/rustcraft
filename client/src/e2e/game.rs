@@ -503,9 +503,12 @@ fn a_broken_block_drops_an_item_that_the_player_picks_up() {
     // Settled on the ground
     h.frames(30);
 
-    // Place the dirt, whatever the ground is, and aim at it
+    // Place the dirt, whatever the ground is, and aim at it. A click, not a hold: a loaded
+    // client draws a few frames in more than the time a held button takes to place again, and
+    // predicts a second dirt over the first while the server has not yet told it the dirt is
+    // spent; the server refuses that one and takes it back, but the aim meanwhile is on it
     let (_, target) = aimed_cells(h.world(), camera, player).unwrap();
-    hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 6);
+    hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
     h.wait_until("the placed dirt", SERVER, |w| {
         is_block(w, target) && slot(w, 0).is_none()
     });
