@@ -8,7 +8,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Button | What it does |
 |---|---|
 | Left button | Break the block you aim at (hold it down), or hit a creature. Held, it swings again as soon as the weapon has recharged. |
-| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]], hang from a zipline, mount a horse or a boat, sit on a chair. |
+| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]] or a [[LightTether]], cast a rune (see [[guide:runes|the runes]]), hang from a zipline, mount a horse or a boat, sit on a chair. |
 | Left Shift + right button | Place a block against a chest, furnace or other block you could open, instead of opening it. On your own [[mob:Donkey]] or [[mob:Mule]], open the chest on its back. |
 | Wheel | Choose the next or previous hotbar slot. It goes round from the last slot to the first. |
 
@@ -85,7 +85,12 @@ but Esc can be changed in the settings, and each action can have two keys.
   your look; it catches on the first solid block within 18 blocks, and the four corners lit
   around the cross tell you it would. Hold the button to hang from it and swing; Move forward
   reels you in, Move left and right push the swing. Let go and you fly on with the speed of the
-  swing, and can open your wings from there.
+  swing, and can open your wings from there. The [[LightTether]], its later tier, reaches 28
+  blocks and reels you in nearly twice as fast.
+- **Runes**: an ether rune in hand, the right button casts it: the [[EtherStepRune]] steps you 5
+  blocks along your look, the [[RisingColumnRune]] raises a column of light that lifts you, the
+  [[EtherBridgeRune]] lays slabs of light under your feet over the void. See
+  [[guide:runes|the runes]].
 - **Zipline**: a [[ZiplineCable]] used on a [[ZiplinePost]], then on another post up to 48
   blocks away and in sight of its top, strings a cable between them. Under a cable, the right
   button hangs you from it: you slide by your weight, faster downhill, slower uphill, until you

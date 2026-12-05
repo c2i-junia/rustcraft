@@ -26,6 +26,13 @@ fn block_sound(
     after: Option<BlockData>,
     by_local_player: bool,
 ) -> Option<Sound> {
+    // The slabs of the ether bridges come and go without a sound of their own
+    if [before, after]
+        .iter()
+        .any(|block| block.is_some_and(|b| b.id == BlockId::EtherSlab))
+    {
+        return None;
+    }
     // The flow never makes nor takes a source: one that comes or goes amid water or air is a
     // bucket's
     if let Some(sound) = signal_sound(before, after) {

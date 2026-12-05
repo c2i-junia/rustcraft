@@ -12,6 +12,7 @@ pub(crate) mod data;
 pub mod decor;
 pub mod depths;
 pub mod dropped_items;
+pub mod ether;
 pub mod flow;
 pub mod format;
 pub mod furnaces;

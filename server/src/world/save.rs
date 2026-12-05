@@ -140,7 +140,8 @@ fn queue_save(
     let chunks = dirty
         .into_iter()
         .filter_map(|pos| {
-            let chunk = world_map.chunks.chunk(pos)?.clone();
+            // The slabs of the ether bridges, which last seconds, are never saved
+            let chunk = super::ether::without_ether_slabs(world_map.chunks.chunk(pos)?);
             let contents = ChunkContents {
                 chests: by_local_pos(world_map.chunks.containers_of_chunk(pos)),
                 furnaces: by_local_pos(world_map.chunks.furnaces_of_chunk(pos)),

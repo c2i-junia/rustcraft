@@ -77,10 +77,10 @@ Une règle par famille de mouvements, que les jeux du réseau officiel règlent 
 - *wall_kicking* : Sauter en l’air contre un mur rebondit dessus.
 - *gliding* : les ailes s’ouvrent. Coupée, elles ne s’ouvrent pas, et un vol plané les replie.
 - *flapping* : les pouvoirs des ailes : les battements, l’élan des [[StormWings]], le surplace des [[VeilWings]]. Coupée, les ailes ne font que planer.
-- *grappling* : le crochet d’un grappin à chaîne s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche.
+- *grappling* : le crochet d’un grappin à chaîne ou d’un lien de lumière s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche.
 - *ziplining* : les joueurs se suspendent aux tyroliennes. Coupée, un câble ne s’attrape pas, et qui y pend le lâche.
 - *bouncing* : les champignons rebondissants te renvoient en l’air. Coupée, leurs chapeaux ne font qu’amortir la chute.
-- *blinking* : le pas d’éther des runes, à venir.
+- *blinking* : les runes d’éther (le pas d’éther, la colonne ascendante et le pont d’éther). Coupée, aucune rune n’est lancée ; une colonne ou un pont déjà lancé va jusqu’au bout.
 
 ## /difficulty
 

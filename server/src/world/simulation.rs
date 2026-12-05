@@ -712,6 +712,13 @@ pub fn handle_player_inputs_system(
         if outcome.hooked {
             player.wear_tool(input.hotbar_slot, 1);
         }
+        // An ether rune wears a point a cast, and its column stands for everyone
+        if let Some(cast) = outcome.cast {
+            player.wear_tool(input.hotbar_slot, 1);
+            if let Some(column) = cast.raised {
+                chunks.ether_columns_mut().raise(column);
+            }
+        }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }

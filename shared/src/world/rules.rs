@@ -47,8 +47,8 @@ pub struct WorldRules {
     /// The wings' powers: the flaps, the Storm Wings' dash and the Veil Wings' hover
     /// (`players::wings`). Off, the wings only glide.
     pub flapping: bool,
-    /// The players may throw the hook of a chain grapple (`players::grapple`): off, it is not
-    /// thrown and a chain is let go.
+    /// The players may throw the hook of a chain grapple or a light tether (`players::grapple`):
+    /// off, it is not thrown and a chain is let go.
     pub grappling: bool,
     /// The players may hang from the ziplines (`players::zipline`): off, a cable is not caught
     /// and a rider lets go.
@@ -56,8 +56,9 @@ pub struct WorldRules {
     /// The bounce mushrooms throw the players back up (`movement::bounce`): off, their caps
     /// only take the fall.
     pub bouncing: bool,
-    /// The players may blink, the ether step of the runes (mobility lot 7): off, it is not
-    /// cast.
+    /// The players may cast the passage spells of the ether runes (`players::ether`): the ether
+    /// step, the rising column and the ether bridge. Off, no rune is cast; a column or a bridge
+    /// already cast runs its course.
     pub blinking: bool,
 }
 
@@ -77,6 +78,7 @@ pub struct ForbiddenMoves {
     pub grappling: bool,
     pub ziplining: bool,
     pub bouncing: bool,
+    /// The ether runes (`WorldRules::blinking` off).
     pub blinking: bool,
 }
 

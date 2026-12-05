@@ -325,6 +325,10 @@ pub enum ServerToClientMessage {
     /// Every zipline of the world (`world::zipline`): sent to everyone when one changed, and to
     /// a player when it joins. The client's ziplines become these.
     Ziplines(Vec<crate::world::Zipline>),
+    /// Every rising column of the ether runes standing (`world::ether`): sent to everyone when
+    /// one was raised or ran out, and to a player when it joins. The client's columns become
+    /// these, and run out by its frames meanwhile.
+    EtherColumns(Vec<crate::world::EtherColumn>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1284,6 +1288,7 @@ mod tests {
             (ServerToClientMessage::RoundSeries(None), 68),
             (ServerToClientMessage::Shop(None), 69),
             (ServerToClientMessage::Ziplines(vec![]), 70),
+            (ServerToClientMessage::EtherColumns(vec![]), 71),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

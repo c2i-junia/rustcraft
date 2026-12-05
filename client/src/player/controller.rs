@@ -8,9 +8,10 @@ use crate::network::buffered_client::{
 use crate::state::KeyMap;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::UIMode;
-use crate::world::ClientWorldMap;
+use crate::world::{BlockChanged, ClientWorldMap};
 use bevy::prelude::*;
 use shared::messages::{NetworkAction, PlayerFrameInput};
+use shared::players::ether::lay_bridge;
 use shared::players::movement::{is_terrain_loaded_toward, simulate_player_movement};
 use shared::players::{MovementState, Player, ViewMode};
 
@@ -144,8 +145,8 @@ pub fn player_movement_system(
     ),
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
-    world_map: Res<ClientWorldMap>,
-    mut moves: MessageWriter<LocalPlayerMoved>,
+    mut world_map: ResMut<ClientWorldMap>,
+    (mut moves, mut block_changes): (MessageWriter<LocalPlayerMoved>, MessageWriter<BlockChanged>),
     (mut sprinting, mut taps, mut jumps): (Local<bool>, Local<ForwardTaps>, Local<ForwardTaps>),
     mut cameras: Query<&mut CameraController>,
 ) {
@@ -198,7 +199,19 @@ pub fn player_movement_system(
     }
 
     let from = player.movement_state();
+    // The slabs of an open ether bridge are laid under the feet before the move, as the server
+    // lays them, and the rising column of a rune cast stands at once
+    let laid = lay_bridge(&player, &mut world_map.blocks, &frame_inputs.0);
+    block_changes.write_batch(laid.into_iter().map(|position| BlockChanged {
+        position,
+        before: None,
+        after: world_map.blocks.get_block(position).copied(),
+        by_local_player: true,
+    }));
     let outcome = simulate_player_movement(&mut player, &world_map.blocks, &frame_inputs.0);
+    if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
+        world_map.blocks.ether_columns_mut().raise(column);
+    }
     if let Some(look) = outcome.turned {
         // `camera_control_system` places the camera from its yaw and pitch later in the frame
         for mut camera in &mut cameras {

@@ -426,6 +426,10 @@ pub(super) fn auth_register_request(
         client_id,
         crate::world::ziplines::all_ziplines(&world_map.chunks),
     );
+    server.send_game_message(
+        client_id,
+        crate::world::ether::all_columns(&world_map.chunks),
+    );
     let scenery = mods.scenery();
     if !scenery.is_empty() {
         server.send_game_message(client_id, ServerToClientMessage::Scenery(scenery));

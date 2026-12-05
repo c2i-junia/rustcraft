@@ -16,7 +16,8 @@ and the rush and the sparks of an ember dive; and the chain grapple: a throw, th
 the chain reeled in a click at a time, and let go; and the world that carries: the boing of a
 bounce mushroom and the whirr of a zipline's pulley, a seamless loop; and the Storm Wings and
 the Veil Wings: an electric dash and the zap of a full charge, the soft hum of a hover, and the
-roaring wind of a wind river, both seamless loops.
+roaring wind of a wind river, both seamless loops; and the ether runes: a blink, a rising column
+raised, an ether bridge opened and one of its slabs fading.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -862,6 +863,49 @@ def build_wind_river(rng):
     return y * 10 ** ((-23 - loudness(y)) / 20)
 
 
+# --- the ether runes ---------------------------------------------------------
+
+
+def build_ether_step(rng):
+    """A blink of the Rune of the Ether Step: air sucked in and snapped shut, a glassy chirp
+    falling through it, and a shimmer of fine sparkle after."""
+    d = 0.5
+    t = t_axis(d)
+    suck = band(colored(rng, d, 1), 900, 7000, order=2) * curve(d, (0, 0), (0.06, 1), (0.09, 0.1), (0.3, 0), (d, 0))
+    chirp = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, 0.08, 0.3], [3400, 1500, 1100])) / 44100)
+    chirp *= curve(d, (0, 0), (0.07, 0), (0.08, 0.6), (0.3, 0.1), (d, 0))
+    shimmer = notes(rng, d, [(0.08, 2093, 0.4), (0.13, 3136, 0.3), (0.19, 4186, 0.2)], 0.18, bright=0.35)
+    return finish(outdoors(rng, suck * 0.6 + chirp * 0.25 + shimmer * 0.4), -20)
+
+
+def build_rising_column(rng):
+    """A rising column raised: a breath of air swelling up from below for a second and a
+    half, a hum climbing a fifth under it, and a shimmer of bells at its top."""
+    d = 1.6
+    t = t_axis(d)
+    air = band(colored(rng, d, 1), 300, 3500, order=2) * curve(d, (0, 0), (0.6, 1), (1.2, 0.6), (d, 0))
+    hum = np.sin(2 * np.pi * np.cumsum(np.interp(t, [0, 1.2], [220, 330])) / 44100)
+    hum *= curve(d, (0, 0), (0.3, 0.5), (1.2, 0.4), (d, 0))
+    bells = notes(rng, d, [(0.55, 1319, 0.35), (0.75, 1760, 0.3), (0.95, 2637, 0.25)], 0.4, bright=0.4)
+    return finish(outdoors(rng, air * 0.7 + hum * 0.35 + bells * 0.35), -21)
+
+
+def build_ether_bridge(rng):
+    """An ether bridge opened: a soft chord of glass struck and left to ring, with a breath
+    of air under it."""
+    d = 1.0
+    chord = notes(rng, d, [(0.0, 988, 0.5), (0.03, 1480, 0.4), (0.06, 1976, 0.3)], 0.45, bright=0.3)
+    air = whoosh(rng, d, 600, 4000, 0.05, 0.25) * 0.3
+    return finish(outdoors(rng, chord + air), -22)
+
+
+def build_ether_slab_fade(rng):
+    """A slab of an ether bridge fading: a faint tinkle, two small high bells."""
+    d = 0.4
+    tinkle = notes(rng, d, [(0.0, 3520, 0.5), (0.05, 4699, 0.35)], 0.12, bright=0.3)
+    return finish(outdoors(rng, tinkle), -30)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1181,6 +1225,10 @@ def main():
     write_ogg("player/storm_charged", build_storm_charged)
     write_ogg("player/veil_hover", build_veil_hover)
     write_ogg("player/wind_river", build_wind_river)
+    write_ogg("player/ether_step", build_ether_step)
+    write_ogg("player/rising_column", build_rising_column)
+    write_ogg("player/ether_bridge", build_ether_bridge)
+    write_ogg("player/ether_slab_fade", build_ether_slab_fade)
 
 
 if __name__ == "__main__":

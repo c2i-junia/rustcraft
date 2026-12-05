@@ -543,6 +543,9 @@ engine_blocks! {
     BounceMushroomStem,
     /// A post a zipline's cable runs from (`zipline::Zipline`).
     ZiplinePost,
+    /// A slab of light an ether bridge lays under its caster's feet, which fades a few seconds
+    /// later (`world::ether`): never mined, dropped, picked or saved.
+    EtherSlab,
 }
 
 impl BlockId {
@@ -1184,10 +1187,15 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 427] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 428] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
-    const UNBREAKABLE_BLOCKS: [BlockId; 3] = [BlockId::Bedrock, BlockId::Water, BlockId::Lava];
+    const UNBREAKABLE_BLOCKS: [BlockId; 4] = [
+        BlockId::Bedrock,
+        BlockId::Water,
+        BlockId::Lava,
+        BlockId::EtherSlab,
+    ];
 
     fn regular_blocks() -> impl Iterator<Item = BlockId> {
         ALL_BLOCKS

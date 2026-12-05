@@ -8,6 +8,7 @@ pub mod constants;
 mod data;
 pub mod effects;
 pub mod enchanting;
+pub mod ether;
 pub mod experience;
 pub mod fire;
 pub mod game_mode;

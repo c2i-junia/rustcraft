@@ -1,0 +1,27 @@
+// The ether runes and the light tether of the mobility (`docs/design/mobility.md`, lot 7). Their
+// behaviour is the engine's (`shared/src/players/ether.rs`, `shared/src/players/grapple.rs`):
+// a rune used casts its passage spell, then rests for its cooldown, and wears a point.
+//
+// The ether shard is ground from the crystal shards of the crystal caves (their clusters and
+// glowcrystal) bound with a feather. The ether slab is what an ether bridge lays under its
+// caster's feet: unbreakable, dropping nothing, its item placing nothing, never saved.
+(
+    blocks: {
+        "ether_slab": (look: Transparent, light: 10, drops: [], collision: Aabb((min: (0, 0.8125, 0), max: (1, 1, 1))), shape: Box, faces: (all: "EtherSlab")),
+    },
+    items: {
+        "ether_slab": (category: Blocks, default_type: Generic),
+        "ether_shard": (category: Materials),
+        "ether_step_rune": (stack: 1, durability: 160, category: Tools, default_type: Tool(wear: 0)),
+        "rising_column_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0)),
+        "ether_bridge_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0)),
+        "light_tether": (stack: 1, durability: 400, category: Tools, default_type: Tool(wear: 0)),
+    },
+    recipes: [
+        (out: "ether_shard", count: 2, pattern: [" C ", "CFC", " C "], key: {'C': "crystal_shard", 'F': "feather"}),
+        (out: "ether_step_rune", pattern: [" E ", "EFE", " S "], key: {'E': "ether_shard", 'F': "feather", 'S': "stone"}),
+        (out: "rising_column_rune", pattern: [" E ", "ECE", " S "], key: {'E': "ether_shard", 'C': "campfire", 'S': "stone"}),
+        (out: "ether_bridge_rune", pattern: [" E ", "EGE", " S "], key: {'E': "ether_shard", 'G': "glass", 'S': "stone"}),
+        (out: "light_tether", pattern: [" E ", "EGE", " E "], key: {'E': "ether_shard", 'G': "chain_grapple"}),
+    ],
+)

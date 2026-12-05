@@ -16,7 +16,7 @@ use crate::{
     },
     state::GameState,
     ui::assets::MONO_FONT_PATH,
-    world::ClientWorldMap,
+    world::{BlockChanged, ClientWorldMap},
 };
 use bevy::camera::visibility::RenderLayers;
 use bevy::color::palettes::css::ORANGE;
@@ -24,7 +24,7 @@ use bevy::prelude::*;
 use shared::{
     messages::{PlayerFrameInput, PlayerId, PlayerSpawnEvent, PlayerUpdateEvent},
     players::{
-        blocks::CallerType, inventory::simulate_inventory_actions,
+        blocks::CallerType, ether::lay_bridge, inventory::simulate_inventory_actions,
         movement::simulate_player_movement, Inventory, Player,
     },
     world::ChunkMap,
@@ -193,6 +193,7 @@ pub fn update_players_system(
     client: Res<TargetServer>,
     mut world_map: ResMut<ClientWorldMap>,
     mut inventory: ResMut<Inventory>,
+    mut block_changes: MessageWriter<BlockChanged>,
 ) {
     // No update can concern us before the server gave us our id
     let Some(my_id) = client.session_token else {
@@ -252,13 +253,19 @@ pub fn update_players_system(
             continue;
         }
 
-        reconcile_prediction(
+        let laid = reconcile_prediction(
             &mut player,
             event,
             &mut unacknowledged_inputs.0,
             &mut tick_buffer.buffer,
-            &world_map.blocks,
+            &mut world_map.blocks,
         );
+        block_changes.write_batch(laid.into_iter().map(|position| BlockChanged {
+            position,
+            before: None,
+            after: world_map.blocks.get_block(position).copied(),
+            by_local_player: true,
+        }));
         transform.translation = player.position;
         // The inventory and the open chest or furnace resume from the server's, with the actions
         // it has not applied yet
@@ -304,14 +311,15 @@ pub fn update_players_system(
 
 /// Compares what the client predicted after the input `update` acknowledges with what the
 /// server computed. When they differ, the prediction resumes from the server's state: every
-/// input the server has not simulated yet is replayed on top of it.
+/// input the server has not simulated yet is replayed on top of it, after the slabs of an open
+/// ether bridge it lays (`ether::lay_bridge`), as live. Returns the slabs it laid anew.
 fn reconcile_prediction(
     player: &mut Player,
     update: &PlayerUpdateEvent,
     unacknowledged_inputs: &mut Vec<PlayerFrameInput>,
     not_uploaded_inputs: &mut [PlayerFrameInput],
-    blocks: &ChunkMap,
-) {
+    blocks: &mut ChunkMap,
+) -> Vec<IVec3> {
     let acknowledged = update.last_ack_time;
     let predicted = unacknowledged_inputs
         .iter()
@@ -333,7 +341,7 @@ fn reconcile_prediction(
     unacknowledged_inputs.retain(|input| input.time_ms >= acknowledged);
 
     if predicted == Some(update.movement) {
-        return;
+        return Vec::new();
     }
     // A passenger is carried by the server, which no prediction foresees, nor that the server
     // lies the player down in a bed or wakes it
@@ -359,13 +367,16 @@ fn reconcile_prediction(
         .iter_mut()
         .chain(not_uploaded_inputs.iter_mut())
         .filter(|input| input.time_ms >= acknowledged);
+    let mut laid = Vec::new();
     for input in remaining_inputs {
         // The acknowledged input is only given the state the server sent
         if input.time_ms > acknowledged {
+            laid.extend(lay_bridge(player, blocks, input));
             simulate_player_movement(player, blocks, input);
         }
         input.predicted = player.movement_state();
     }
+    laid
 }
 
 #[cfg(test)]
@@ -437,6 +448,7 @@ mod tests {
                 state: TargetServerState::FullyReady,
                 connect_token: None,
             })
+            .add_message::<crate::world::BlockChanged>()
             .add_systems(Update, update_players_system);
         let player = app
             .world_mut()
@@ -567,7 +579,7 @@ mod tests {
             &update(&server, 10),
             &mut sent,
             &mut [],
-            &blocks,
+            &mut blocks,
         );
 
         // The client resumed from the push and replayed its two other inputs on it
@@ -590,7 +602,7 @@ mod tests {
             &update(&server, 20),
             &mut sent,
             &mut [],
-            &blocks,
+            &mut blocks,
         );
         assert_eq!(
             client.position.y,
@@ -659,7 +671,7 @@ mod tests {
             parries: 0,
             hand_uses: Default::default(),
         };
-        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &blocks);
+        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &mut blocks);
 
         // The client replayed the drag: it sinks for 40 inputs of 50 ms, then swims up, as the
         // server does
@@ -1029,6 +1041,7 @@ mod tests {
 
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
+            .add_message::<crate::world::BlockChanged>()
             .init_resource::<ClientWorldMap>()
             .init_resource::<PlayerTickInputsBuffer>()
             .init_resource::<CurrentFrameInputs>()
@@ -1149,6 +1162,7 @@ mod tests {
     fn a_predicted_crossing_turns_the_camera() {
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
+            .add_message::<crate::world::BlockChanged>()
             .insert_resource(ClientWorldMap {
                 blocks: portal_world(),
                 ..default()
@@ -1223,6 +1237,7 @@ mod tests {
         });
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
+            .add_message::<crate::world::BlockChanged>()
             .insert_resource(ClientWorldMap {
                 blocks: world,
                 ..default()
@@ -1346,6 +1361,7 @@ mod tests {
             let mut app = App::new();
             app.add_message::<PlayerUpdateEvent>()
                 .add_message::<LocalPlayerMoved>()
+                .add_message::<crate::world::BlockChanged>()
                 .insert_resource(ClientWorldMap {
                     blocks: flat_world(),
                     ..default()

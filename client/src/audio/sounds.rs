@@ -289,6 +289,14 @@ pub enum Sound {
     Bounce,
     /// The pulley of a zipline running along its cable: a loop, faster and louder with speed.
     ZiplineWhirr,
+    /// A blink of the Rune of the Ether Step: a glassy snap of air.
+    EtherStep,
+    /// A rising column raised: a breath of air swelling up, and a shimmer.
+    RisingColumn,
+    /// An ether bridge opened: a soft chord of glass.
+    EtherBridge,
+    /// A slab of an ether bridge fading: a faint high tinkle.
+    EtherSlabFade,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -473,6 +481,10 @@ impl Sound {
                 Sound::GrappleRelease,
                 Sound::Bounce,
                 Sound::ZiplineWhirr,
+                Sound::EtherStep,
+                Sound::RisingColumn,
+                Sound::EtherBridge,
+                Sound::EtherSlabFade,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -643,6 +655,10 @@ impl Sound {
             Sound::GrappleRelease => one("player/grapple_release"),
             Sound::Bounce => one("player/bounce"),
             Sound::ZiplineWhirr => one("player/zipline_whirr"),
+            Sound::EtherStep => one("player/ether_step"),
+            Sound::RisingColumn => one("player/rising_column"),
+            Sound::EtherBridge => one("player/ether_bridge"),
+            Sound::EtherSlabFade => one("player/ether_slab_fade"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

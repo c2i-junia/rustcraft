@@ -3,9 +3,8 @@
 //! chain is not already out. Shown and hidden with the reticle.
 
 use bevy::prelude::*;
-use shared::players::grapple::aimed_anchor;
+use shared::players::grapple::{aimed_anchor, GrappleTier};
 use shared::players::{Player, ViewMode};
-use shared::world::ItemId;
 
 use super::reticle::Reticle;
 use crate::camera::CameraController;
@@ -78,15 +77,12 @@ pub fn show_grapple_hint(
     let shown = (|| {
         let (player, held) = player.single().ok()?;
         let reticle_shown = reticle.iter().all(|v| *v != Visibility::Hidden);
-        if !reticle_shown
-            || player.is_dead()
-            || held.item() != Some(ItemId::ChainGrapple)
-            || player.footwork.rope.is_some()
-        {
+        let tier = held.item().and_then(GrappleTier::of)?;
+        if !reticle_shown || player.is_dead() || player.footwork.rope.is_some() {
             return None;
         }
         let look = view_mode.look(camera.single().ok()?);
-        aimed_anchor(player, &world_map.blocks, &look, *view_mode)
+        aimed_anchor(player, &world_map.blocks, &look, *view_mode, tier)
     })()
     .is_some();
     for mut visibility in &mut hint {

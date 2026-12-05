@@ -207,8 +207,12 @@ pub fn register_systems(app: &mut App) {
                 world::weather::weather_system,
                 world::rules::daylight_system,
             ),
-            // The blocks no longer hit, once the hits of the tick are in
-            world::cracks::mend_cracks_system,
+            // The blocks no longer hit, once the hits of the tick are in, and the columns and
+            // the slabs of the ether runes run out
+            (
+                world::cracks::mend_cracks_system,
+                world::ether::fade_ether_system,
+            ),
             (
                 // After every block change of the tick
                 world::portals::remove_unfit_portals_system,
@@ -241,6 +245,7 @@ pub fn register_systems(app: &mut App) {
                 broadcast_world_state,
                 world::portals::broadcast_portals_system,
                 world::ziplines::broadcast_ziplines_system,
+                world::ether::broadcast_columns_system,
                 world::chest_lids::broadcast_chest_lids_system,
             ),
             // after every system of the tick that may send a player away

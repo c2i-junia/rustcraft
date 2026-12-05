@@ -898,10 +898,11 @@ mod tests {
         // the glass vials; + 13: the signal; + 5: the rails and the minecarts; + 9: the
         // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
         // harvester; + 1: the gravity crystal grown from one; + 1: the chain grapple; + 2: the zipline
-        // post and cable. The recipes of the base game come first, those of the packs after.
+        // post and cable; + 5: the ether shard, the three ether runes and the light tether. The
+        // recipes of the base game come first, those of the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);

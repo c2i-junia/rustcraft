@@ -21,6 +21,7 @@ use crate::{
             WATER_EXIT_VELOCITY, WATER_GRAVITY, WATER_SPEED_MULTIPLIER,
         },
         effects::JUMP_BOOST_PER_LEVEL,
+        ether::{cast_rune, column_lift, levitate},
         game_mode::{impact_height, landing_damage, SAFE_FALL_DISTANCE},
         grapple::{hold_rope, pump, reel, tighten_rope, update_grapple},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
@@ -98,6 +99,9 @@ pub struct MovementOutcome {
     pub regravitated: Option<Gravity>,
     /// Whether the hook of the grapple caught in this input: for the server to wear it.
     pub hooked: bool,
+    /// The ether rune cast in this input, and the column it raised (`ether::cast_rune`): for the
+    /// server to wear the rune and raise the column, and for the client to raise it at once.
+    pub cast: Option<super::ether::Cast>,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -158,6 +162,8 @@ pub struct Footwork {
     pub hover_ms: u32,
     /// Whether the glider hovers on the Veil Wings in this input: the client shows it.
     pub hovering: bool,
+    /// The ether runes: their rests, the bridge open, the last blink (`ether`).
+    pub ether: super::ether::Ether,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -336,6 +342,8 @@ fn move_in_frame(
 
     let world_map = &Turned::new(world_map, player.gravity);
     world_map.enter(player);
+    // A rune is cast in the frame: a blink goes along the look turned into it
+    let cast = cast_rune(player, world_map, action);
     let start = player.position;
     player.portal_rest = world_map
         .portals()
@@ -359,6 +367,7 @@ fn move_in_frame(
             world_map.leave(player);
             return MovementOutcome {
                 hooked,
+                cast,
                 ..default()
             };
         }
@@ -401,6 +410,9 @@ fn move_in_frame(
     }
     let mut jumped = false;
     let gliding = player.is_gliding;
+    // The rising columns lift gliders as thermals do, and carry walkers up
+    let column = column_lift(player, world_map.map, action);
+    let mut levitating = false;
     if in_liquid {
         swim(player, world_map, action, direction, delta);
         if player.dragged_ms > 0 {
@@ -415,7 +427,7 @@ fn move_in_frame(
             glide(player, look, kind.glide(), delta);
             let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
             hover(player, held, delta, delta_ms as u32);
-            rise_in_thermal(player, world_map.map, delta, delta_ms as u32);
+            rise_in_thermal(player, world_map.map, column, delta, delta_ms as u32);
             if kind.flaps() {
                 ember_dive(player, look, delta_ms as u32);
             }
@@ -424,6 +436,9 @@ fn move_in_frame(
     } else {
         jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
+        if !on_ladder(player, world_map) {
+            levitating = levitate(player, column, sneak_held, delta);
+        }
     }
     reel(player, action, delta);
     hold_rope(player, delta);
@@ -434,7 +449,7 @@ fn move_in_frame(
         // A glider lands as hard as it goes into the ground, not as high as it came from
         landed = landed.map(|_| impact_height(impact.min(0.0)));
         player.is_gliding = !player.on_ground;
-    } else if !in_liquid {
+    } else if !in_liquid && !levitating {
         finish_gravity(player, delta);
     }
     if roped {
@@ -544,6 +559,7 @@ fn move_in_frame(
         glided_ms: if gliding { delta_ms as u32 } else { 0 },
         regravitated: None,
         hooked,
+        cast,
     }
 }
 
@@ -653,16 +669,26 @@ fn flap(player: &mut Player, look: Vec3) {
     footwork.jump_buffer_ms = 0;
 }
 
-/// The lift of the thermal under a glider (`thermal::thermal_under`), by `delta` seconds: up to
+/// The lift of the thermal under a glider (`thermal::thermal_under`), or of the rising column
+/// it is in, of strength `column` (`ether::column_lift`), the stronger, by `delta` seconds: up to
 /// `THERMAL_LIFT` times its strength, easing off as the glider rises near `THERMAL_RISE` times
 /// it. A glider that rides one gets a flap back every `THERMAL_RECHARGE_MS`.
-fn rise_in_thermal(player: &mut Player, world_map: &ChunkMap, delta: f32, delta_ms: u32) {
+fn rise_in_thermal(
+    player: &mut Player,
+    world_map: &ChunkMap,
+    column: f32,
+    delta: f32,
+    delta_ms: u32,
+) {
     let feet = player.position - Vec3::Y * (player.height / 2.0);
-    let Some(thermal) = thermal_under(world_map, feet) else {
+    // A rising column is a thermal of its own strength
+    let strength = thermal_under(world_map, feet)
+        .map_or(0.0, |thermal| thermal.strength())
+        .max(column);
+    if strength <= 0.0 {
         player.footwork.thermal_ms = 0;
         return;
-    };
-    let strength = thermal.strength();
+    }
     let ease = ((THERMAL_RISE * strength - player.velocity.y) / THERMAL_EASE).clamp(0.0, 1.0);
     player.velocity.y += THERMAL_LIFT * strength * ease * delta;
     let footwork = &mut player.footwork;
@@ -5586,7 +5612,7 @@ mod tests {
         let world = lava_lake();
         let lift = |y: f32| {
             let mut player = gliding_at(Vec3::new(0.5, y, 0.5), Vec3::new(0.0, -3.0, -6.0));
-            rise_in_thermal(&mut player, &world, 0.1, 100);
+            rise_in_thermal(&mut player, &world, 0.0, 0.1, 100);
             player.velocity.y + 3.0
         };
         let (low, mid, high, out) = (lift(76.0), lift(88.0), lift(94.0), lift(100.0));

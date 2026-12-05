@@ -10549,6 +10549,18 @@
       "usable": false
     },
     {
+      "breakTime": null,
+      "container": false,
+      "drops": [],
+      "fasterWith": [],
+      "hardness": null,
+      "id": "EtherSlab",
+      "light": 10,
+      "requiredTool": null,
+      "texture": "blocks/EtherSlab.png",
+      "usable": false
+    },
+    {
       "breakTime": 150,
       "container": false,
       "drops": [
@@ -11601,6 +11613,10 @@
         "ChainGrapple",
         "StormWings",
         "VeilWings",
+        "EtherStepRune",
+        "RisingColumnRune",
+        "EtherBridgeRune",
+        "LightTether",
         "GravediggerMattock",
         "Sunreaver",
         "Thornblade"
@@ -13496,7 +13512,26 @@
                   }
                 },
                 {
-                  "text": ", hang from a zipline, mount a horse or a boat, sit on a chair."
+                  "text": " or a "
+                },
+                {
+                  "link": {
+                    "id": "LightTether",
+                    "kind": "item"
+                  }
+                },
+                {
+                  "text": ", cast a rune (see "
+                },
+                {
+                  "link": {
+                    "id": "runes",
+                    "kind": "guide"
+                  },
+                  "text": "the runes"
+                },
+                {
+                  "text": "), hang from a zipline, mount a horse or a boat, sit on a chair."
                 }
               ]
             ],
@@ -14152,7 +14187,62 @@
                 }
               },
               {
-                "text": " in hand, the right button throws its hook along your look; it catches on the first solid block within 18 blocks, and the four corners lit around the cross tell you it would. Hold the button to hang from it and swing; Move forward reels you in, Move left and right push the swing. Let go and you fly on with the speed of the swing, and can open your wings from there."
+                "text": " in hand, the right button throws its hook along your look; it catches on the first solid block within 18 blocks, and the four corners lit around the cross tell you it would. Hold the button to hang from it and swing; Move forward reels you in, Move left and right push the swing. Let go and you fly on with the speed of the swing, and can open your wings from there. The "
+              },
+              {
+                "link": {
+                  "id": "LightTether",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", its later tier, reaches 28 blocks and reels you in nearly twice as fast."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Runes"
+              },
+              {
+                "text": ": an ether rune in hand, the right button casts it: the "
+              },
+              {
+                "link": {
+                  "id": "EtherStepRune",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " steps you 5 blocks along your look, the "
+              },
+              {
+                "link": {
+                  "id": "RisingColumnRune",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " raises a column of light that lifts you, the "
+              },
+              {
+                "link": {
+                  "id": "EtherBridgeRune",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " lays slabs of light under your feet over the void. See "
+              },
+              {
+                "link": {
+                  "id": "runes",
+                  "kind": "guide"
+                },
+                "text": "the runes"
+              },
+              {
+                "text": "."
               }
             ],
             [
@@ -14752,7 +14842,27 @@
                   "text": "grappin à chaîne"
                 },
                 {
-                  "text": ", te suspendre à une tyrolienne, monter sur un cheval ou un bateau, s’asseoir sur une chaise."
+                  "text": " ou un "
+                },
+                {
+                  "link": {
+                    "id": "LightTether",
+                    "kind": "item"
+                  },
+                  "text": "lien de lumière"
+                },
+                {
+                  "text": ", lancer une rune (voir "
+                },
+                {
+                  "link": {
+                    "id": "runes",
+                    "kind": "guide"
+                  },
+                  "text": "les runes"
+                },
+                {
+                  "text": "), te suspendre à une tyrolienne, monter sur un cheval ou un bateau, s’asseoir sur une chaise."
                 }
               ]
             ],
@@ -15411,7 +15521,66 @@
                 "text": "grappin à chaîne"
               },
               {
-                "text": " en main, le bouton droit lance son crochet là où tu regardes ; il s’accroche au premier bloc solide à 18 blocs ou moins, et les quatre coins allumés autour de la croix te disent qu’il prendrait. Garde le bouton enfoncé pour te balancer pendu à la chaîne ; Avancer te hisse vers le crochet, Gauche et Droite relancent le balancement. Lâche et tu files avec la vitesse du balancement, et peux ouvrir tes ailes en l’air."
+                "text": " en main, le bouton droit lance son crochet là où tu regardes ; il s’accroche au premier bloc solide à 18 blocs ou moins, et les quatre coins allumés autour de la croix te disent qu’il prendrait. Garde le bouton enfoncé pour te balancer pendu à la chaîne ; Avancer te hisse vers le crochet, Gauche et Droite relancent le balancement. Lâche et tu files avec la vitesse du balancement, et peux ouvrir tes ailes en l’air. Le "
+              },
+              {
+                "link": {
+                  "id": "LightTether",
+                  "kind": "item"
+                },
+                "text": "lien de lumière"
+              },
+              {
+                "text": ", son rang suivant, s’accroche à 28 blocs et te hisse presque deux fois plus vite."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Runes"
+              },
+              {
+                "text": " : une rune d’éther en main, le bouton droit la lance : la "
+              },
+              {
+                "link": {
+                  "id": "EtherStepRune",
+                  "kind": "item"
+                },
+                "text": "rune du Pas d’éther"
+              },
+              {
+                "text": " te fait faire un pas de 5 blocs là où tu regardes, la "
+              },
+              {
+                "link": {
+                  "id": "RisingColumnRune",
+                  "kind": "item"
+                },
+                "text": "rune de la Colonne ascendante"
+              },
+              {
+                "text": " dresse une colonne de lumière qui te soulève, la "
+              },
+              {
+                "link": {
+                  "id": "EtherBridgeRune",
+                  "kind": "item"
+                },
+                "text": "rune du Pont d’éther"
+              },
+              {
+                "text": " pose des dalles de lumière sous tes pieds au-dessus du vide. Voir "
+              },
+              {
+                "link": {
+                  "id": "runes",
+                  "kind": "guide"
+                },
+                "text": "les runes"
+              },
+              {
+                "text": "."
               }
             ],
             [
@@ -57398,6 +57567,881 @@
           "level": 1,
           "text": [
             {
+              "text": "Runes"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Ether runes are stone tablets carved with a glowing glyph. Hold one and press the use button to cast its passage spell: a step through the air, a column of light that lifts you, or a bridge of light over the void. A rune is a tool: each cast wears it a point, and it rests a moment before it can be cast again."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Ether shards"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Every rune, and the "
+            },
+            {
+              "link": {
+                "id": "LightTether",
+                "kind": "item"
+              }
+            },
+            {
+              "text": ", is made from "
+            },
+            {
+              "link": {
+                "id": "EtherShard",
+                "kind": "item"
+              },
+              "text": "ether shards"
+            },
+            {
+              "text": ": four "
+            },
+            {
+              "link": {
+                "id": "CrystalShard",
+                "kind": "item"
+              },
+              "text": "crystal shards"
+            },
+            {
+              "text": " around a "
+            },
+            {
+              "link": {
+                "id": "Feather",
+                "kind": "item"
+              }
+            },
+            {
+              "text": " make two. Crystal shards come from "
+            },
+            {
+              "link": {
+                "id": "Glowcrystal",
+                "kind": "item"
+              }
+            },
+            {
+              "text": ", in the crystal caves."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "item": "EtherShard",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The three runes"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Rune"
+              }
+            ],
+            [
+              {
+                "text": "What it does"
+              }
+            ],
+            [
+              {
+                "text": "Rest"
+              }
+            ],
+            [
+              {
+                "text": "Casts"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherStepRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Steps you 5 blocks along your look, in a blink"
+                }
+              ],
+              [
+                {
+                  "text": "1.2 s"
+                }
+              ],
+              [
+                {
+                  "text": "160"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RisingColumnRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Raises a column of light at your feet for 6 seconds"
+                }
+              ],
+              [
+                {
+                  "text": "10 s"
+                }
+              ],
+              [
+                {
+                  "text": "48"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherBridgeRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Lays slabs of light under your feet over the void for 5 seconds"
+                }
+              ],
+              [
+                {
+                  "text": "8 s"
+                }
+              ],
+              [
+                {
+                  "text": "48"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "level": 3,
+          "text": [
+            {
+              "text": "Rune of the Ether Step"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "EtherStepRune",
+          "type": "recipe"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "You step 5 blocks where you look, up and down too, and keep the speed you had: a step out of a fall falls on, a step out of a run runs on."
+              }
+            ],
+            [
+              {
+                "text": "It stops short of a wall, and never goes through a portal. Against a wall, it is not cast and does not rest."
+              }
+            ],
+            [
+              {
+                "text": "Hold the button and it is cast once: press it again for the next step."
+              }
+            ],
+            [
+              {
+                "text": "A step down counts in the height of your fall; a step up does not take any of it back."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 3,
+          "text": [
+            {
+              "text": "Rune of the Rising Column"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "RisingColumnRune",
+          "type": "recipe"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "The column stands where you cast it, 2 blocks around and 20 high, for 6 seconds, and fades out toward its top."
+              }
+            ],
+            [
+              {
+                "text": "Walking in it lifts you at about 6 blocks a second. Sneak to let yourself down slowly. A fall in it never hurts."
+              }
+            ],
+            [
+              {
+                "text": "Gliding into it, it lifts you as a thermal does and gives your wings back their flaps."
+              }
+            ],
+            [
+              {
+                "text": "Anyone can ride your column, not only you."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 3,
+          "text": [
+            {
+              "text": "Rune of the Ether Bridge"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "EtherBridgeRune",
+          "type": "recipe"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "For 5 seconds, wherever you walk over the void, a slab of light is laid under your feet, at the height you cast the bridge from: walk out over a ravine and it holds you up."
+              }
+            ],
+            [
+              {
+                "text": "Each slab fades 3 seconds after you leave it. Stay on it and it stays."
+              }
+            ],
+            [
+              {
+                "text": "A jump lands back on the bridge; a slab is never laid in a block, only in the air."
+              }
+            ],
+            [
+              {
+                "text": "Slabs cannot be mined or picked up, and no save keeps them."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The light tether"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "LightTether",
+          "type": "recipe"
+        },
+        {
+          "text": [
+            {
+              "text": "The "
+            },
+            {
+              "link": {
+                "id": "ChainGrapple",
+                "kind": "item"
+              },
+              "text": "chain grapple"
+            },
+            {
+              "text": " remade in light. It is thrown and held the same way (see "
+            },
+            {
+              "link": {
+                "id": "controls",
+                "kind": "guide"
+              },
+              "text": "the controls"
+            },
+            {
+              "text": "), but its beam catches up to "
+            },
+            {
+              "strong": true,
+              "text": "28 blocks"
+            },
+            {
+              "text": " away, against 18 for the chain, and Move forward reels you in at 14 blocks a second, against 8."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Good to know"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "The column and the bridge stand along the world's up: under the pull of a "
+              },
+              {
+                "link": {
+                  "id": "GravityCrystal",
+                  "kind": "item"
+                },
+                "text": "gravity crystal"
+              },
+              {
+                "text": " they are not cast, and do not rest. The ether step works whatever the pull."
+              }
+            ],
+            [
+              {
+                "text": "No rune is cast while you fly in Creative."
+              }
+            ],
+            [
+              {
+                "text": "Servers and the games of the official network can turn the runes off: the "
+              },
+              {
+                "em": true,
+                "text": "blinking"
+              },
+              {
+                "text": " rule of "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": ", in the "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commands"
+              },
+              {
+                "text": ". A column or a bridge already cast runs its course."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "fr": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "Runes"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Les runes d’éther sont des tablettes de pierre gravées d’un glyphe lumineux. Tiens-en une et appuie sur le bouton d’utilisation pour lancer son sort de passage : un pas à travers l’air, une colonne de lumière qui te soulève, ou un pont de lumière au-dessus du vide. Une rune est un outil : chaque sort l’use d’un point, et elle se repose un moment avant de resservir."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Éclats d’éther"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Chaque rune, et le "
+            },
+            {
+              "link": {
+                "id": "LightTether",
+                "kind": "item"
+              },
+              "text": "lien de lumière"
+            },
+            {
+              "text": ", se fabrique avec des "
+            },
+            {
+              "link": {
+                "id": "EtherShard",
+                "kind": "item"
+              },
+              "text": "éclats d’éther"
+            },
+            {
+              "text": " : quatre "
+            },
+            {
+              "link": {
+                "id": "CrystalShard",
+                "kind": "item"
+              },
+              "text": "éclats de cristal"
+            },
+            {
+              "text": " autour d’une "
+            },
+            {
+              "link": {
+                "id": "Feather",
+                "kind": "item"
+              },
+              "text": "plume"
+            },
+            {
+              "text": " en donnent deux. Les éclats de cristal viennent du "
+            },
+            {
+              "link": {
+                "id": "Glowcrystal",
+                "kind": "item"
+              },
+              "text": "cristal lumineux"
+            },
+            {
+              "text": ", dans les grottes de cristal."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "item": "EtherShard",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Les trois runes"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Rune"
+              }
+            ],
+            [
+              {
+                "text": "Ce qu’elle fait"
+              }
+            ],
+            [
+              {
+                "text": "Repos"
+              }
+            ],
+            [
+              {
+                "text": "Sorts"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherStepRune",
+                    "kind": "item"
+                  },
+                  "text": "Pas d’éther"
+                }
+              ],
+              [
+                {
+                  "text": "Te fait faire un pas de 5 blocs là où tu regardes, en un éclair"
+                }
+              ],
+              [
+                {
+                  "text": "1,2 s"
+                }
+              ],
+              [
+                {
+                  "text": "160"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RisingColumnRune",
+                    "kind": "item"
+                  },
+                  "text": "Colonne ascendante"
+                }
+              ],
+              [
+                {
+                  "text": "Dresse une colonne de lumière à tes pieds pendant 6 secondes"
+                }
+              ],
+              [
+                {
+                  "text": "10 s"
+                }
+              ],
+              [
+                {
+                  "text": "48"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherBridgeRune",
+                    "kind": "item"
+                  },
+                  "text": "Pont d’éther"
+                }
+              ],
+              [
+                {
+                  "text": "Pose des dalles de lumière sous tes pieds au-dessus du vide pendant 5 secondes"
+                }
+              ],
+              [
+                {
+                  "text": "8 s"
+                }
+              ],
+              [
+                {
+                  "text": "48"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "level": 3,
+          "text": [
+            {
+              "text": "Rune du Pas d’éther"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "EtherStepRune",
+          "type": "recipe"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Tu fais un pas de 5 blocs là où tu regardes, vers le haut et le bas aussi, et gardes ta vitesse : un pas en pleine chute continue de tomber, un pas en pleine course continue de courir."
+              }
+            ],
+            [
+              {
+                "text": "Il s’arrête avant un mur, et ne traverse jamais un portail. Contre un mur, il n’est pas lancé et la rune ne se repose pas."
+              }
+            ],
+            [
+              {
+                "text": "Garde le bouton enfoncé et il n’est lancé qu’une fois : appuie de nouveau pour le pas suivant."
+              }
+            ],
+            [
+              {
+                "text": "Un pas vers le bas compte dans la hauteur de ta chute ; un pas vers le haut n’en retire rien."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 3,
+          "text": [
+            {
+              "text": "Rune de la Colonne ascendante"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "RisingColumnRune",
+          "type": "recipe"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "La colonne se dresse là où tu l’as lancée, de 2 blocs de rayon et 20 de haut, pendant 6 secondes, et s’efface vers son sommet."
+              }
+            ],
+            [
+              {
+                "text": "En marchant dedans, elle te soulève à 6 blocs par seconde environ. Accroupis-toi pour redescendre doucement. Une chute n’y fait jamais mal."
+              }
+            ],
+            [
+              {
+                "text": "En vol plané, elle te porte comme un courant chaud et rend leurs battements à tes ailes."
+              }
+            ],
+            [
+              {
+                "text": "Tout le monde peut monter dans ta colonne, pas seulement toi."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 3,
+          "text": [
+            {
+              "text": "Rune du Pont d’éther"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "EtherBridgeRune",
+          "type": "recipe"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Pendant 5 secondes, partout où tu marches au-dessus du vide, une dalle de lumière se pose sous tes pieds, à la hauteur d’où tu as lancé le pont : avance au-dessus d’un ravin et il te porte."
+              }
+            ],
+            [
+              {
+                "text": "Chaque dalle s’efface 3 secondes après que tu l’as quittée. Reste dessus et elle reste."
+              }
+            ],
+            [
+              {
+                "text": "Un saut retombe sur le pont ; une dalle ne se pose jamais dans un bloc, seulement dans l’air."
+              }
+            ],
+            [
+              {
+                "text": "Les dalles ne se minent ni ne se ramassent, et aucune sauvegarde ne les garde."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Le lien de lumière"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "item": "LightTether",
+          "type": "recipe"
+        },
+        {
+          "text": [
+            {
+              "text": "Le "
+            },
+            {
+              "link": {
+                "id": "ChainGrapple",
+                "kind": "item"
+              },
+              "text": "grappin à chaîne"
+            },
+            {
+              "text": " refait en lumière. Il se lance et se tient de même (voir "
+            },
+            {
+              "link": {
+                "id": "controls",
+                "kind": "guide"
+              },
+              "text": "les commandes"
+            },
+            {
+              "text": "), mais son rayon s’accroche jusqu’à "
+            },
+            {
+              "strong": true,
+              "text": "28 blocs"
+            },
+            {
+              "text": ", contre 18 pour la chaîne, et Avancer te hisse à 14 blocs par seconde, contre 8."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Bon à savoir"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "La colonne et le pont se dressent selon le haut du monde : sous l’attraction d’un "
+              },
+              {
+                "link": {
+                  "id": "GravityCrystal",
+                  "kind": "item"
+                },
+                "text": "cristal de gravité"
+              },
+              {
+                "text": ", ils ne sont pas lancés, et la rune ne se repose pas. Le pas d’éther marche quelle que soit l’attraction."
+              }
+            ],
+            [
+              {
+                "text": "Aucune rune n’est lancée pendant que tu voles en créatif."
+              }
+            ],
+            [
+              {
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les runes : la règle "
+              },
+              {
+                "em": true,
+                "text": "blinking"
+              },
+              {
+                "text": " de "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": ", dans les "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commandes"
+              },
+              {
+                "text": ". Une colonne ou un pont déjà lancé va jusqu’au bout."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "slug": "runes"
+    },
+    {
+      "en": [
+        {
+          "level": 1,
+          "text": [
+            {
               "text": "Multiplayer"
             }
           ],
@@ -61080,6 +62124,51 @@
               [
                 {
                   "link": {
+                    "id": "EtherStepRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "ether_step_rune"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RisingColumnRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "rising_column_rune"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherBridgeRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "ether_bridge_rune"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
                     "id": "CastellanSignet",
                     "kind": "item"
                   }
@@ -61467,7 +62556,7 @@
                 "text": "grappling"
               },
               {
-                "text": ": the hook of a chain grapple catches. Off, it is not thrown, and a chain out is let go."
+                "text": ": the hook of a chain grapple or a light tether catches. Off, it is not thrown, and a chain out is let go."
               }
             ],
             [
@@ -63305,6 +64394,51 @@
               [
                 {
                   "link": {
+                    "id": "EtherStepRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "ether_step_rune"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RisingColumnRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "rising_column_rune"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherBridgeRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "ether_bridge_rune"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
                     "id": "CastellanSignet",
                     "kind": "item"
                   }
@@ -63692,7 +64826,7 @@
                 "text": "grappling"
               },
               {
-                "text": " : le crochet d’un grappin à chaîne s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche."
+                "text": " : le crochet d’un grappin à chaîne ou d’un lien de lumière s’accroche. Coupée, il n’est pas lancé, et une chaîne tendue se lâche."
               }
             ],
             [
@@ -63719,7 +64853,7 @@
                 "text": "blinking"
               },
               {
-                "text": " : le pas d’éther des runes, à venir."
+                "text": " : les runes d’éther (le pas d’éther, la colonne ascendante et le pont d’éther). Coupée, aucune rune n’est lancée ; une colonne ou un pont déjà lancé va jusqu’au bout."
               }
             ]
           ],
@@ -82351,6 +83485,216 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 160,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/EtherStepRune.png",
+      "iconTop": null,
+      "id": "EtherStepRune",
+      "maxStack": 1,
+      "name": {
+        "en": "Rune of the Ether Step",
+        "fr": "Rune du Pas d’éther"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A stone tablet that carries you. Use it and you step 5 blocks along your look in a blink, keeping your speed: it stops short of a wall and never goes through a portal. It rests 1.2 seconds before it can be cast again, and each cast wears it a point. See "
+            },
+            {
+              "link": {
+                "id": "runes",
+                "kind": "guide"
+              },
+              "text": "the runes"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "ether_step_rune",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 48,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/RisingColumnRune.png",
+      "iconTop": null,
+      "id": "RisingColumnRune",
+      "maxStack": 1,
+      "name": {
+        "en": "Rune of the Rising Column",
+        "fr": "Rune de la Colonne ascendante"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A stone tablet that raises a pale column of light at your feet for 6 seconds, 2 blocks around and 20 high. Walking in it lifts you, sneaking lets you down slowly, and a fall in it never hurts; gliding into it, it lifts you as a thermal does and gives your wings back their flaps. It rests 10 seconds. See "
+            },
+            {
+              "link": {
+                "id": "runes",
+                "kind": "guide"
+              },
+              "text": "the runes"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "rising_column_rune",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 48,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/EtherBridgeRune.png",
+      "iconTop": null,
+      "id": "EtherBridgeRune",
+      "maxStack": 1,
+      "name": {
+        "en": "Rune of the Ether Bridge",
+        "fr": "Rune du Pont d’éther"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A stone tablet that opens a bridge of light for 5 seconds: wherever you walk over the void, slabs of light are laid under your feet, at the height you cast it from, and each fades 3 seconds after you leave it. It rests 8 seconds. See "
+            },
+            {
+              "link": {
+                "id": "runes",
+                "kind": "guide"
+              },
+              "text": "the runes"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "ether_bridge_rune",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 400,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/LightTether.png",
+      "iconTop": null,
+      "id": "LightTether",
+      "maxStack": 1,
+      "name": {
+        "en": "Light Tether",
+        "fr": "Lien de lumière"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "The "
+            },
+            {
+              "link": {
+                "id": "ChainGrapple",
+                "kind": "item"
+              },
+              "text": "chain grapple"
+            },
+            {
+              "text": " remade in light with ether shards: thrown the same way, its beam catches up to 28 blocks away, against 18 for the chain, and reels you in nearly twice as fast. See "
+            },
+            {
+              "link": {
+                "id": "controls",
+                "kind": "guide"
+              },
+              "text": "the controls"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "light_tether",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssAmber",
       "category": "Blocks",
       "durability": null,
@@ -83309,6 +84653,131 @@
       "potionColor": null,
       "repair": null,
       "slug": "ember_charm",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Materials",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/EtherShard.png",
+      "iconTop": null,
+      "id": "EtherShard",
+      "maxStack": 64,
+      "name": {
+        "en": "Ether Shard",
+        "fr": "Éclat d’éther"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Crystal shards bound with a "
+            },
+            {
+              "link": {
+                "id": "Feather",
+                "kind": "item"
+              }
+            },
+            {
+              "text": " into a sliver of pale light: four "
+            },
+            {
+              "link": {
+                "id": "CrystalShard",
+                "kind": "item"
+              },
+              "text": "crystal shards"
+            },
+            {
+              "text": " around a feather make two. The stuff of the ether runes and of the "
+            },
+            {
+              "link": {
+                "id": "LightTether",
+                "kind": "item"
+              },
+              "text": "light tether"
+            },
+            {
+              "text": ". See "
+            },
+            {
+              "link": {
+                "id": "runes",
+                "kind": "guide"
+              },
+              "text": "the runes"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "ether_shard",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Blocks",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "blocks/EtherSlab.png",
+      "iconTop": null,
+      "id": "EtherSlab",
+      "maxStack": 64,
+      "name": {
+        "en": "Ether Slab",
+        "fr": "Dalle d’éther"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A slab of light an "
+            },
+            {
+              "link": {
+                "id": "EtherBridgeRune",
+                "kind": "item"
+              },
+              "text": "ether bridge"
+            },
+            {
+              "text": " lays under its caster's feet. It holds you up for a few seconds, then fades; it cannot be mined, dropped or kept."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "ether_slab",
       "smeltsInto": null,
       "spawns": null,
       "tool": null
@@ -94037,6 +95506,96 @@
       "count": 2,
       "height": 3,
       "output": "GravityCrystal",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        null,
+        "CrystalShard",
+        null,
+        "CrystalShard",
+        "Feather",
+        "CrystalShard",
+        null,
+        "CrystalShard",
+        null
+      ],
+      "count": 2,
+      "height": 3,
+      "output": "EtherShard",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        null,
+        "EtherShard",
+        null,
+        "EtherShard",
+        "Feather",
+        "EtherShard",
+        null,
+        "Stone",
+        null
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "EtherStepRune",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        null,
+        "EtherShard",
+        null,
+        "EtherShard",
+        "Campfire",
+        "EtherShard",
+        null,
+        "Stone",
+        null
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "RisingColumnRune",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        null,
+        "EtherShard",
+        null,
+        "EtherShard",
+        "Glass",
+        "EtherShard",
+        null,
+        "Stone",
+        null
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "EtherBridgeRune",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        null,
+        "EtherShard",
+        null,
+        "EtherShard",
+        "ChainGrapple",
+        "EtherShard",
+        null,
+        "EtherShard",
+        null
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "LightTether",
       "table": true,
       "width": 3
     },

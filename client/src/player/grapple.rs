@@ -3,6 +3,9 @@
 //! hanging slack when the player is nearer than the chain is long. A throw shows the hook fly out
 //! to where it caught, or out along the look and back when it missed. The throw, the hook
 //! catching, each click of the reel and the chain let go are heard where they happen.
+//!
+//! The light tether, the grapple's later tier (`Rope::light`), draws a straight beam of light
+//! with a glowing tip instead of the links and the hook.
 
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -10,7 +13,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use shared::messages::PlayerId;
-use shared::players::constants::GRAPPLE_REACH;
+use shared::players::grapple::GrappleTier;
 use shared::players::{Player, ViewMode};
 
 use super::model::PlayerAnimation;
@@ -28,9 +31,20 @@ pub struct ChainLink;
 #[derive(Component)]
 pub struct GrappleHook;
 
-/// The meshes and the material of the chains and the hooks, made once.
+/// A piece of the beam of a light tether: the beam, or its tip, drawn by `draw_chains`.
+#[derive(Component)]
+pub struct TetherBeam;
+
+/// The meshes and the materials of the chains, the hooks and the beams, made once.
 #[derive(Resource, Default)]
-pub struct ChainAssets(Option<(Handle<Mesh>, Handle<Mesh>, Handle<StandardMaterial>)>);
+pub struct ChainAssets(
+    Option<(
+        Handle<Mesh>,
+        Handle<Mesh>,
+        Handle<StandardMaterial>,
+        Handle<StandardMaterial>,
+    )>,
+);
 
 /// How far apart the links of a chain are, along it, and how long each is: they overlap.
 const LINK_STEP: f32 = 0.12;
@@ -43,6 +57,10 @@ const MISS_SECONDS: f32 = 0.16;
 const MOST_SAG: f32 = 3.0;
 /// How many blocks of chain reeled in make a click of the reel.
 const CLICK_EVERY: f32 = 0.6;
+/// How thick the beam of a light tether is, and how large its tip, in blocks; and its light.
+const BEAM_WIDTH: f32 = 0.05;
+const TIP_SIZE: f32 = 0.16;
+const BEAM: Color = Color::srgb(0.62, 1.0, 0.93);
 
 /// Where a chain starts from the eye of a camera in first person: along where the head of the
 /// grapple the view model holds shows on the screen, up the chain while it holds one
@@ -63,8 +81,9 @@ pub struct Seen {
     roped: bool,
     /// The length of the chain at the last click of the reel.
     clicked: f32,
-    /// When the last throw was seen, in seconds of `Time::elapsed`, and along what.
-    thrown: Option<(f32, Vec3)>,
+    /// When the last throw was seen, in seconds of `Time::elapsed`, along what, and with which
+    /// grapple.
+    thrown: Option<(f32, Vec3, GrappleTier)>,
 }
 
 /// Where the right shoulder of the model of `player` drawn at `body` is, turned by `body_yaw`
@@ -82,7 +101,12 @@ fn assets(
     chains: &mut ChainAssets,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-) -> (Handle<Mesh>, Handle<Mesh>, Handle<StandardMaterial>) {
+) -> (
+    Handle<Mesh>,
+    Handle<Mesh>,
+    Handle<StandardMaterial>,
+    Handle<StandardMaterial>,
+) {
     chains
         .0
         .get_or_insert_with(|| {
@@ -95,18 +119,25 @@ fn assets(
                     perceptual_roughness: 0.55,
                     ..default()
                 }),
+                materials.add(StandardMaterial {
+                    base_color: Color::from(LinearRgba::from(BEAM) * 2.5),
+                    unlit: true,
+                    fog_enabled: false,
+                    ..default()
+                }),
             )
         })
         .clone()
 }
 
 /// A chain to draw, from a hand to a hook, hanging `sag` in its middle toward `down`, where the
-/// gravity of its player pulls.
+/// gravity of its player pulls; or the beam of a light tether (`light`), straight.
 struct Chain {
     hand: Vec3,
     hook: Vec3,
     sag: f32,
     down: Vec3,
+    light: bool,
 }
 
 impl Chain {
@@ -130,6 +161,24 @@ impl Chain {
                 Quat::from_rotation_arc(Vec3::Z, along) * Quat::from_rotation_z(turn),
             )
         })
+    }
+
+    /// The beam of a light tether: from the hand to the hook, and its tip, turned along it.
+    fn beam(&self) -> [Transform; 2] {
+        let along = (self.hook - self.hand).normalize_or(Vec3::NEG_Z);
+        let turned = Quat::from_rotation_arc(Vec3::Z, along);
+        [
+            Transform::from_translation((self.hand + self.hook) / 2.0)
+                .with_rotation(turned)
+                .with_scale(Vec3::new(
+                    BEAM_WIDTH,
+                    BEAM_WIDTH,
+                    self.hand.distance(self.hook),
+                )),
+            Transform::from_translation(self.hook)
+                .with_rotation(turned * Quat::from_rotation_z(FRAC_PI_2 / 2.0))
+                .with_scale(Vec3::splat(TIP_SIZE)),
+        ]
     }
 }
 
@@ -198,6 +247,16 @@ pub fn draw_chains(
             Without<CameraController>,
         ),
     >,
+    mut beams: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<TetherBeam>,
+            Without<GrappleHook>,
+            Without<ChainLink>,
+            Without<Player>,
+            Without<CameraController>,
+        ),
+    >,
     mut seen: Local<HashMap<PlayerId, Seen>>,
     mut chain_assets: ResMut<ChainAssets>,
     (meshes, materials, mut sounds): (
@@ -230,7 +289,13 @@ pub fn draw_chains(
         let body = drawn.translation;
         if before.is_some() {
             if footwork.throw_ms > now_seen.throw_ms {
-                now_seen.thrown = Some((now, look));
+                let held = player
+                    .inventory
+                    .inner
+                    .get(&player.hotbar_slot)
+                    .map(|stack| stack.item_id);
+                let tier = held.and_then(GrappleTier::of).unwrap_or(GrappleTier::CHAIN);
+                now_seen.thrown = Some((now, look, tier));
                 sounds.write(PlaySound::at(Sound::GrappleThrow, body));
             }
             match (now_seen.roped, rope) {
@@ -259,17 +324,18 @@ pub fn draw_chains(
             (true, Some(camera)) => camera.transform_point(held),
             _ => shoulder(player, body, animation.body_yaw) + toward * ARM,
         };
-        let since = now_seen.thrown.map(|(at, aim)| (now - at, aim));
+        let since = now_seen.thrown.map(|(at, aim, tier)| (now - at, aim, tier));
         if let Some(rope) = rope {
             let from = shoulder(player, body, animation.body_yaw);
             let hand = hand((rope.anchor - from).normalize_or_zero(), FIRST_PERSON_HAND);
-            let flown = since.map_or(1.0, |(since, _)| (since / FLIGHT_SECONDS).min(1.0));
+            let flown = since.map_or(1.0, |(since, ..)| (since / FLIGHT_SECONDS).min(1.0));
             let hook = hand.lerp(rope.anchor, flown);
             // The chain is as long as from the hook to the middle of the body: what it lacks
             // of that hangs, as a parabola of its length over the span
             let span = hand.distance(rope.anchor);
             let slack = (rope.length - rope.anchor.distance(player.position)).max(0.0);
-            let sag = if flown < 1.0 {
+            // Light hangs not
+            let sag = if flown < 1.0 || rope.light {
                 0.0
             } else {
                 (3.0 * span * slack / 8.0).sqrt().min(MOST_SAG)
@@ -280,22 +346,51 @@ pub fn draw_chains(
                 hook,
                 sag,
                 down,
+                light: rope.light,
             });
-        } else if let Some((since, aim)) = since.filter(|(since, _)| *since < 2.0 * MISS_SECONDS) {
+        } else if let Some((since, aim, tier)) =
+            since.filter(|(since, ..)| *since < 2.0 * MISS_SECONDS)
+        {
             // Out along the look and back
             let out = 1.0 - (since / MISS_SECONDS - 1.0).abs();
             let hand = hand(aim, FIRST_PERSON_REST);
-            let hook = hand + aim * GRAPPLE_REACH * out;
+            let hook = hand + aim * tier.reach * out;
             chains.push(Chain {
                 hand,
                 hook,
                 sag: 0.0,
                 down: Vec3::NEG_Y,
+                light: tier.light,
             });
         }
     }
 
-    let (link_mesh, hook_mesh, material) = assets(&mut chain_assets, &mut meshes, &mut materials);
+    let (link_mesh, hook_mesh, material, light) =
+        assets(&mut chain_assets, &mut meshes, &mut materials);
+    let (beamed, chains): (Vec<Chain>, Vec<Chain>) =
+        chains.into_iter().partition(|chain| chain.light);
+    let mut wanted = beamed.iter().flat_map(Chain::beam);
+    for (mut transform, mut visibility) in &mut beams {
+        match wanted.next() {
+            Some(piece) => {
+                *transform = piece;
+                visibility.set_if_neq(Visibility::Inherited);
+            }
+            None => {
+                visibility.set_if_neq(Visibility::Hidden);
+            }
+        }
+    }
+    for piece in wanted {
+        commands.spawn((
+            TetherBeam,
+            Mesh3d(hook_mesh.clone()),
+            MeshMaterial3d(light.clone()),
+            piece,
+            NotShadowCaster,
+            DespawnOnExit(GameState::Game),
+        ));
+    }
     let mut wanted = chains.iter().flat_map(Chain::links);
     for (mut transform, mut visibility) in &mut links {
         match wanted.next() {
@@ -348,6 +443,7 @@ mod tests {
             hook: Vec3::new(0.0, 6.0, -8.0),
             sag: 0.0,
             down: Vec3::NEG_Y,
+            light: false,
         };
         let links: Vec<Transform> = taut.links().collect();
         assert_eq!(links.len(), (10.0 / LINK_STEP).ceil() as usize);
@@ -367,5 +463,22 @@ mod tests {
             (middle - Vec3::new(0.0, 2.0, -4.0)).length() < 1e-4,
             "{middle}"
         );
+    }
+
+    #[test]
+    fn the_beam_of_a_light_tether_runs_straight_from_the_hand_to_its_glowing_tip() {
+        let beam = Chain {
+            hand: Vec3::ZERO,
+            hook: Vec3::new(0.0, 12.0, -16.0),
+            sag: 0.0,
+            down: Vec3::NEG_Y,
+            light: true,
+        };
+        let [ray, tip] = beam.beam();
+        assert!((ray.translation - Vec3::new(0.0, 6.0, -8.0)).length() < 1e-4);
+        assert!((ray.scale.z - 20.0).abs() < 1e-4);
+        assert!((ray.rotation * Vec3::Z).dot(Vec3::new(0.0, 0.6, -0.8)) > 0.999);
+        assert_eq!(tip.translation, beam.hook);
+        assert_eq!(tip.scale, Vec3::splat(TIP_SIZE));
     }
 }

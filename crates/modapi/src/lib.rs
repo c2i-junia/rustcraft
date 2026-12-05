@@ -165,7 +165,7 @@ pub mod rules {
     /// jump and the roll), `mantling` (a ledge climbed), `wall_kicking`, `gliding` (the wings
     /// open), `flapping` (the wings' flaps, the Storm Wings' dash, the Veil Wings' hover),
     /// `grappling` (the chain grapple hooks), `ziplining` (the ziplines are ridden), `bouncing`
-    /// (the bounce mushrooms throw back up) and `blinking` (the ether step). Off, the shared
+    /// (the bounce mushrooms throw back up) and `blinking` (the ether runes). Off, the shared
     /// simulation never does the move, for the client nor the server.
     pub const MOVES: [&str; 9] = [
         "sliding",

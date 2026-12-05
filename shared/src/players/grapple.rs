@@ -3,6 +3,10 @@
 //! within its length of the hook, and it swings under it; let go, it flies on with the speed of
 //! the swing. The hook catches at once, so that the client and the server agree on where.
 //!
+//! The light tether is the grapple's later tier (`GrappleTier`): the same hook and swing, a
+//! reach of `TETHER_REACH` and a reel of `TETHER_REEL`, its chain a beam of light
+//! (`Rope::light`).
+//!
 //! The rope is part of the movement (`Footwork::rope`), which the client predicts and replays:
 //! everything here is arithmetic and square roots, over ms of input.
 //!
@@ -17,6 +21,7 @@ use super::{
     blocks::held_item,
     constants::{
         GRAPPLE_PUMP, GRAPPLE_REACH, GRAPPLE_THROW_MS, ROPE_MAX_PULL, ROPE_MIN_LENGTH, ROPE_REEL,
+        TETHER_REACH, TETHER_REEL,
     },
     turned::Turned,
     Player,
@@ -37,14 +42,65 @@ pub struct Rope {
     pub block: IVec3,
     /// The length of the chain, at least `ROPE_MIN_LENGTH`.
     pub length: f32,
+    /// Whether it is the beam of a light tether (`GrappleTier::TETHER`), which reels faster and
+    /// is drawn as light.
+    #[serde(default)]
+    pub light: bool,
+}
+
+/// What a grapple reaches and how fast it reels: the chain grapple's, and the light tether's,
+/// its later tier.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GrappleTier {
+    /// How far the hook reaches from the eyes, in blocks.
+    pub reach: f32,
+    /// How fast forward reels in, in blocks/s.
+    pub reel: f32,
+    pub light: bool,
+}
+
+impl GrappleTier {
+    pub const CHAIN: Self = Self {
+        reach: GRAPPLE_REACH,
+        reel: ROPE_REEL,
+        light: false,
+    };
+    pub const TETHER: Self = Self {
+        reach: TETHER_REACH,
+        reel: TETHER_REEL,
+        light: true,
+    };
+
+    /// The tier of the grapple `item` is, if it is one.
+    pub fn of(item: ItemId) -> Option<Self> {
+        match item {
+            ItemId::ChainGrapple => Some(Self::CHAIN),
+            ItemId::LightTether => Some(Self::TETHER),
+            _ => None,
+        }
+    }
+
+    /// The tier of the chain `rope`.
+    pub fn of_rope(rope: &Rope) -> Self {
+        if rope.light {
+            Self::TETHER
+        } else {
+            Self::CHAIN
+        }
+    }
 }
 
 /// Where a hook thrown from `origin` along `direction` catches: the first block a player cannot
-/// walk through (a vine, a flower or water let it through) within `GRAPPLE_REACH` of `origin`,
-/// and the point of its box hit.
-pub fn hook_ray(world_map: &ChunkMap, origin: Vec3, direction: Vec3) -> Option<(IVec3, Vec3)> {
-    let (block, point) = raycast_colliding(world_map, origin, direction, GRAPPLE_REACH)?;
-    (point.distance(origin) <= GRAPPLE_REACH).then_some((block, point))
+/// walk through (a vine, a flower or water let it through) within `reach` of `origin` (the
+/// tier's, `GrappleTier::reach`), and the point of its box hit.
+pub fn hook_ray(
+    world_map: &ChunkMap,
+    origin: Vec3,
+    direction: Vec3,
+    reach: f32,
+) -> Option<(IVec3, Vec3)> {
+    let (block, point) = raycast_colliding(world_map, origin, direction, reach)?;
+    (point.distance(origin) <= reach).then_some((block, point))
 }
 
 /// Where the hook of `player` is thrown from, and along what, looking as `look` (the player's
@@ -60,16 +116,17 @@ pub fn throw_ray(player: &Player, look: &Transform, view_mode: ViewMode) -> (Vec
     (origin, direction)
 }
 
-/// Where the hook of the grapple `player` holds would catch if thrown now, looking as `look` in
-/// `view_mode`: the client's hint on the reticle.
+/// Where the hook of the grapple of `tier` that `player` holds would catch if thrown now,
+/// looking as `look` in `view_mode`: the client's hint on the reticle.
 pub fn aimed_anchor(
     player: &Player,
     world_map: &ChunkMap,
     look: &Transform,
     view_mode: ViewMode,
+    tier: GrappleTier,
 ) -> Option<Vec3> {
     let (origin, direction) = throw_ray(player, look, view_mode);
-    hook_ray(world_map, origin, direction).map(|(_, anchor)| anchor)
+    hook_ray(world_map, origin, direction, tier.reach).map(|(_, anchor)| anchor)
 }
 
 /// Whether the hook of `rope` still holds: its block is loaded, and a player still cannot walk
@@ -96,9 +153,9 @@ pub fn update_grapple(
     footwork.throw_ms = footwork.throw_ms.saturating_sub(delta_ms);
     let pressed =
         action.is_pressed(NetworkAction::RightClick) && !action.is_pressed(NetworkAction::LowerBow);
-    let in_hand = held_item(player, action) == Some(ItemId::ChainGrapple);
+    let tier = held_item(player, action).and_then(GrappleTier::of);
     let may = pressed
-        && in_hand
+        && tier.is_some()
         && !player.is_flying
         && !player.forbidden_moves.grappling
         && player.riding.is_none()
@@ -107,24 +164,30 @@ pub fn update_grapple(
     let footwork = &mut player.footwork;
     footwork.grapple_spent &= pressed;
     if let Some(rope) = footwork.rope {
-        if !may || !holds(&rope, world_map) {
+        // A grapple of another tier taken in hand lets the chain go
+        let same = tier.is_some_and(|tier| tier.light == rope.light);
+        if !may || !same || !holds(&rope, world_map) {
             footwork.rope = None;
         }
         return false;
     }
-    if !may || footwork.grapple_spent || player.place_wait_ms > 0 {
+    let Some(tier) = tier.filter(|_| may) else {
+        return false;
+    };
+    if footwork.grapple_spent || player.place_wait_ms > 0 {
         return false;
     }
     footwork.grapple_spent = true;
     footwork.throw_ms = GRAPPLE_THROW_MS;
     let (origin, direction) = throw_ray(player, &action.camera, action.view_mode);
-    let Some((block, anchor)) = hook_ray(world_map, origin, direction) else {
+    let Some((block, anchor)) = hook_ray(world_map, origin, direction, tier.reach) else {
         return false;
     };
     player.footwork.rope = Some(Rope {
         anchor,
         block,
         length: anchor.distance(player.position).max(ROPE_MIN_LENGTH),
+        light: tier.light,
     });
     // The chain takes the player out of its glide: it opens again with a press of jump
     player.is_gliding = false;
@@ -132,8 +195,9 @@ pub fn update_grapple(
     true
 }
 
-/// Reels the chain in by `delta` seconds of forward held, toward `ROPE_MIN_LENGTH`: from where
-/// the player is if it hangs nearer than the chain is long.
+/// Reels the chain in by `delta` seconds of forward held, toward `ROPE_MIN_LENGTH`, at the
+/// speed of its tier (`GrappleTier::reel`): from where the player is if it hangs nearer than the
+/// chain is long.
 pub fn reel(player: &mut Player, action: &PlayerFrameInput, delta: f32) {
     let position = player.position;
     let Some(rope) = &mut player.footwork.rope else {
@@ -143,7 +207,8 @@ pub fn reel(player: &mut Player, action: &PlayerFrameInput, delta: f32) {
         && !action.is_pressed(NetworkAction::MoveBackward);
     if reels {
         let slack = rope.length.min(rope.anchor.distance(position));
-        rope.length = (slack - ROPE_REEL * delta).max(ROPE_MIN_LENGTH);
+        let speed = GrappleTier::of_rope(rope).reel;
+        rope.length = (slack - speed * delta).max(ROPE_MIN_LENGTH);
     }
 }
 
@@ -294,7 +359,7 @@ mod tests {
             BlockId::Stone,
         );
         let eye = Vec3::new(0.5, 70.5, 0.5);
-        let (block, point) = hook_ray(&world, eye, Vec3::NEG_Z).expect("a hit");
+        let (block, point) = hook_ray(&world, eye, Vec3::NEG_Z, GRAPPLE_REACH).expect("a hit");
         assert_eq!(block, IVec3::new(0, 70, -10));
         assert!(
             (point - Vec3::new(0.5, 70.5, -9.0)).length() < 1e-4,
@@ -302,10 +367,10 @@ mod tests {
         );
         // Moved back, the wall is 20 blocks away: out of reach
         let far = eye + Vec3::Z * 10.0;
-        assert_eq!(hook_ray(&world, far, Vec3::NEG_Z), None);
+        assert_eq!(hook_ray(&world, far, Vec3::NEG_Z, GRAPPLE_REACH), None);
         // Just within it
         let near = Vec3::new(0.5, 70.5, -9.0 + GRAPPLE_REACH - 0.01);
-        assert!(hook_ray(&world, near, Vec3::NEG_Z).is_some());
+        assert!(hook_ray(&world, near, Vec3::NEG_Z, GRAPPLE_REACH).is_some());
     }
 
     #[test]

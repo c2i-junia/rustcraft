@@ -678,6 +678,17 @@ StormWings,
 /// Wings worn in the chest slot, found in the Abyss: a slow, floating glide that hovers
 /// (`players::wings`).
 VeilWings,
+// The ether runes: see `players::ether`. Used, each casts its passage spell, then rests for its
+// cooldown; each cast wears it a point.
+/// Blinks its holder 5 blocks along the look.
+EtherStepRune,
+/// Raises a rising column, a thermal that lifts everyone in it, at its holder's feet.
+RisingColumnRune,
+/// Opens an ether bridge: slabs of light under its holder's feet over the void.
+EtherBridgeRune,
+/// The chain grapple's later tier: a hook of light on a beam, longer and reeled faster
+/// (`players::grapple::GrappleTier`).
+LightTether,
 }
 
 impl ItemId {
@@ -1366,6 +1377,10 @@ mod tests {
             ItemId::StormWings,
             ItemId::VeilWings,
             ItemId::ChainGrapple,
+            ItemId::EtherStepRune,
+            ItemId::RisingColumnRune,
+            ItemId::EtherBridgeRune,
+            ItemId::LightTether,
             ItemId::MushroomSoup,
             ItemId::Stew,
             ItemId::BerrySalad,
@@ -1593,6 +1608,10 @@ mod tests {
                     | ItemId::StormWings
                     | ItemId::VeilWings
                     | ItemId::ChainGrapple
+                    | ItemId::EtherStepRune
+                    | ItemId::RisingColumnRune
+                    | ItemId::EtherBridgeRune
+                    | ItemId::LightTether
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

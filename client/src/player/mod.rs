@@ -11,6 +11,7 @@ pub mod cosmetics;
 mod dust;
 pub mod eating;
 pub mod embers;
+pub mod ether;
 pub mod figures;
 pub mod ghost;
 pub mod grapple;
@@ -47,6 +48,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<dust::Dust>()
         .init_resource::<embers::Embers>()
         .init_resource::<grapple::ChainAssets>()
+        .init_resource::<ether::EtherLooks>()
         .init_resource::<zipline::CarryAssets>()
         .init_resource::<cosmetics::PlayerLooks>()
         .init_resource::<cosmetics::MoteAssets>()
@@ -229,6 +231,18 @@ pub fn player_plugin(app: &mut App) {
                 zipline::draw_cables,
                 zipline::show_bounces,
             )
+                .after(GameSet::Camera)
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Update,
+            (
+                ether::fade_ether,
+                ether::show_fading_slabs,
+                ether::show_blinks,
+                ether::draw_columns,
+            )
+                .chain()
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),
         )

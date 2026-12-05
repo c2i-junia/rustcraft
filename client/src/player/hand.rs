@@ -706,7 +706,9 @@ pub fn move_the_hand(
         };
         let holds_the_chain = player.footwork.rope.is_some();
         let offset = match motion.shown {
-            Some(ItemId::ChainGrapple) if holds_the_chain => offset.then(hold_the_chain()),
+            Some(ItemId::ChainGrapple | ItemId::LightTether) if holds_the_chain => {
+                offset.then(hold_the_chain())
+            }
             _ => offset,
         };
         let draw = match motion.shown {

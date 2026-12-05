@@ -609,7 +609,8 @@ interface client {
 /// `gliding` (the wings open: off, as in an arena, they do not), `flapping` (the wings' flaps,
 /// the Storm Wings' dash, the Veil Wings' hover), `grappling` (the chain grapple hooks),
 /// `ziplining` (the ziplines are ridden), `bouncing` (the bounce mushrooms throw back up) and
-/// `blinking` (the ether step). Every rule is on when the server starts; they are not saved.
+/// `blinking` (the ether runes: the ether step, the rising column, the ether bridge). Every rule
+/// is on when the server starts; they are not saved.
 interface rules {
   /// The value of the rule `name`; none for a name of no rule.
   get: func(name: string) -> option<bool>;

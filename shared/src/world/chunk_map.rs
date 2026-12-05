@@ -33,6 +33,10 @@ pub struct ChunkMap {
     portals: Portals,
     /// The cables strung between zipline posts, whose chunks need not be loaded.
     ziplines: Ziplines,
+    /// The rising columns of the ether runes (`world::ether`), whose chunks need not be loaded.
+    pub(crate) ether_columns: crate::world::ether::EtherColumns,
+    /// The slabs of ether bridges this map laid, which it takes away (`fade_ether_slabs`).
+    pub(crate) ether_slabs: Vec<crate::world::ether::EtherSlab>,
     /// The gravity crystals of each loaded chunk that holds any, by chunk, ordered by cell.
     crystals: HashMap<IVec3, Vec<Crystal>>,
     /// How deep the world goes, which sets its depth tiers (`depths::DepthTier::of`).

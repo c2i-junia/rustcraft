@@ -539,6 +539,10 @@ pub fn update_world_from_network(
                 // The server's ziplines win over those the client predicted
                 world.blocks.ziplines_mut().replace(lines);
             }
+            ServerToClientMessage::EtherColumns(columns) => {
+                // The server's rising columns win over the one the client predicted
+                world.blocks.ether_columns_mut().replace(columns);
+            }
             ServerToClientMessage::PortalUpdates(portals) => {
                 // The server's portals win over those the client predicted; the portals drawn
                 // and the walls under them follow

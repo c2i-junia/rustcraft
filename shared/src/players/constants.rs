@@ -240,3 +240,43 @@ pub const WIND_SPEED: f32 = 18.0;
 pub const WIND_GRIP: f32 = 1.6;
 /// How fast a river pulls a glider toward its axis, per second, by the blocks it is off it.
 pub const WIND_CENTRING: f32 = 1.2;
+
+// The ether runes (`ether`, `world::ether`): the passage spells of the spells study, cast from
+// runes until the glyphs are decided. The study's prototype: a blink of 5 blocks, swept by
+// quarters, every 1.2 s.
+/// How far the ether step blinks along the look, at most, in blocks, how finely the way is
+/// swept for the body's box, and the shortest way that is a blink: shorter, the rune rests not.
+pub const BLINK_RANGE: f32 = 5.0;
+pub const BLINK_SWEEP_STEP: f32 = 0.25;
+pub const BLINK_MIN: f32 = 0.5;
+/// How long the Rune of the Ether Step rests after a blink, in ms of input.
+pub const BLINK_COOLDOWN_MS: u32 = 1200;
+/// How long a blink shows, in ms: its afterimages (the client's).
+pub const BLINK_SHOW_MS: u32 = 400;
+/// How long a rising column stands, in ms, how wide it is from its axis and how high over its
+/// base, in blocks, and over how many blocks under its top its lift fades.
+pub const COLUMN_MS: u32 = 6000;
+pub const COLUMN_RADIUS: f32 = 2.0;
+pub const COLUMN_HEIGHT: f32 = 20.0;
+pub const COLUMN_FADE: f32 = 4.0;
+/// How long the Rune of the Rising Column rests after a cast, in ms of input: longer than the
+/// column stands, so that two never stack.
+pub const COLUMN_COOLDOWN_MS: u32 = 10_000;
+/// The speed a rising column carries a walker up at, in blocks/s by its strength (about 3.5 s
+/// to its top), the speed it lets one that sneaks down at, and how fast it brings either there,
+/// per second.
+pub const COLUMN_RISE: f32 = 6.0;
+pub const COLUMN_SINK: f32 = 2.0;
+pub const COLUMN_GRIP: f32 = 5.0;
+/// How long an ether bridge stays open, in ms of input, how long its rune rests from the cast,
+/// and how long each slab it lays lasts once its caster is off it.
+pub const BRIDGE_MS: u32 = 5000;
+pub const BRIDGE_COOLDOWN_MS: u32 = 8000;
+pub const BRIDGE_SLAB_MS: u32 = 3000;
+/// How far above the top of its level a caster's feet may be for its bridge to lay a slab under
+/// them, in blocks, beyond the fall of the input: a jump lands back on the bridge.
+pub const BRIDGE_CATCH: f32 = 0.1;
+/// The light tether (`grapple::GrappleTier`): the chain grapple's later tier, reaching further
+/// and reeling faster.
+pub const TETHER_REACH: f32 = 28.0;
+pub const TETHER_REEL: f32 = 14.0;

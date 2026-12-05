@@ -77,7 +77,7 @@ One rule per family of moves, which the games of the official network set for th
 - *wall_kicking*: Jump in the air against a wall kicks off it.
 - *gliding*: the wings open. Off, they do not, and a glide folds them.
 - *flapping*: the wings' powers: the flaps, the dash of the [[StormWings]], the hover of the [[VeilWings]]. Off, the wings only glide.
-- *grappling*: the hook of a chain grapple catches. Off, it is not thrown, and a chain out is let go.
+- *grappling*: the hook of a chain grapple or a light tether catches. Off, it is not thrown, and a chain out is let go.
 - *ziplining*: the players hang from the ziplines. Off, a cable is not caught, and a rider lets go.
 - *bouncing*: the bounce mushrooms throw you back up. Off, their caps only take the fall.
 - *blinking*: the ether step of the runes, to come.

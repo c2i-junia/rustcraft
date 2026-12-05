@@ -8,6 +8,7 @@ use crate::{
             UsedBlock, UsedItem,
         },
         bow::{shoot_bow, BowShot},
+        ether::lay_bridge,
         hunger::BREAK_EXHAUSTION,
         inventory::simulate_inventory_actions,
         movement::simulate_player_movement,
@@ -53,6 +54,8 @@ pub struct ActionsOutcome {
     pub glided_ms: u32,
     /// Whether the hook of the grapple caught (`MovementOutcome::hooked`), which wears it.
     pub hooked: bool,
+    /// The ether rune cast, which wears it, and the column it raised (`MovementOutcome::cast`).
+    pub cast: Option<super::ether::Cast>,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked (`BlockInteractions::used`).
@@ -83,6 +86,9 @@ pub fn simulate_player_actions(
     let interactions = simulate_player_block_interactions(player, world_map, action, caller_type);
     let arrow = shoot_bow(player, action);
     let inventory = simulate_inventory_actions(player, world_map, action, caller_type);
+    // The slabs of an open ether bridge are under the feet before the move, as in the client's
+    // prediction
+    lay_bridge(player, world_map, action);
     let movement = simulate_player_movement(player, world_map, action);
     let exhaustion = movement.exhaustion + interactions.broken.len() as f32 * BREAK_EXHAUSTION;
     ActionsOutcome {
@@ -111,6 +117,7 @@ pub fn simulate_player_actions(
         crashed: movement.crashed,
         glided_ms: movement.glided_ms,
         hooked: movement.hooked,
+        cast: movement.cast,
         shots: interactions.shots,
         used: interactions.used,
         used_items: interactions.used_items,
