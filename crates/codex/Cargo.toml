@@ -1,0 +1,20 @@
+[package]
+name = "codex"
+version = "0.26.0"
+edition = "2021"
+
+# The Codex, the game's own wiki: the markup of its texts, its guides and its tables, and the
+# texts they embed (`data/lang`, `data/codex/guides`). Only the client reads them: in `shared`, a
+# saved text rebuilt the server and its tests as well.
+[dependencies]
+shared = { path = "../../shared" }
+# The language files, read by the tables of the guides
+ron = "0.6"
+serde = { version = "1.0.210", features = ["derive"] }
+
+[dev-dependencies]
+# The wiki's export (`examples/wiki_export.rs`)
+serde_json = "1"
+
+[lints]
+workspace = true

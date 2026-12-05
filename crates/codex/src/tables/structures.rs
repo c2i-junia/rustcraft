@@ -1,9 +1,9 @@
 //! The tables of the guide `structures`.
 
 use super::{item, table as grid, words, Table};
-use crate::codex::markup::{inline, Block, Line, Span, Target};
-use crate::world::structure_loot::{self, LootEntry};
-use crate::world::{Biomes, VillageStyle};
+use crate::markup::{inline, Block, Line, Span, Target};
+use shared::world::structure_loot::{self, LootEntry};
+use shared::world::{Biomes, VillageStyle};
 
 /// The styles of the villages, in the order of the guide.
 const STYLES: [VillageStyle; 4] = [

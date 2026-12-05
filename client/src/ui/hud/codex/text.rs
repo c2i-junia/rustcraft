@@ -1,9 +1,9 @@
 //! The texts of the Codex drawn in the UI: the blocks and the lines of their markup
-//! (`shared::codex::markup`). A link is a run of its line, underlined, that a click follows.
+//! (`codex::markup`). A link is a run of its line, underlined, that a click follows.
 
 use bevy::prelude::*;
 use bevy::text::Underline;
-use shared::codex::markup::{self, Block, Line, Target};
+use codex::markup::{self, Block, Line, Target};
 
 use super::{biome_name, CodexPage, CodexState, OpenCodex, WIKI_URL};
 use crate::i18n::{effect_kind_name, item_name, mob_name, tr};

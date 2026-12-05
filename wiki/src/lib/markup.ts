@@ -1,4 +1,4 @@
-// The markup of the texts of the Codex (`shared/src/codex/markup.rs`), as the export writes it:
+// The markup of the texts of the Codex (`crates/codex/src/markup.rs`), as the export writes it:
 // blocks of lines, lines of runs. Text written once for the game and for the wiki.
 
 export type Target =

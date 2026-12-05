@@ -1,8 +1,8 @@
 //! The tables of the guide `commands`.
 
 use super::{item, words, Table};
-use crate::codex::markup::{Block, Span, Target};
-use crate::world::{Biomes, ItemId, BASE_NAMESPACE};
+use crate::markup::{Block, Span, Target};
+use shared::world::{Biomes, ItemId, BASE_NAMESPACE};
 
 /// The English name of `id`, as the players see it, if it has one.
 fn english_name(id: ItemId) -> Option<&'static str> {

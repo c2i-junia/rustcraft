@@ -45,8 +45,8 @@ What a change rebuilds:
 - `data/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
 - A crate of ours: itself and the crates that depend on it. `shared` or `crates/protocol`
   rebuilds `server` and `client`; `server` rebuilds `client`; `client` rebuilds itself only.
-  `data/lang/*.ron` and `data/codex/guides/*.md` are embedded in `shared` and count as an edit
-  of it.
+  `data/lang/*.ron` and `data/codex/guides/*.md` are embedded in `crates/codex` and count as an
+  edit of it: they rebuild `codex` and `client` only.
 - The dependencies (Bevy and the rest) are built once per `target/` and per profile, and never
   again unless `Cargo.lock`, the features, the rustflags or the toolchain change.
 

@@ -1,9 +1,9 @@
 //! The tables of the guide `ember-mother`.
 
 use super::{words, Table};
-use crate::codex::markup::{inline, Block};
-use crate::world::lair::{HEALTH_PER_PLAYER, MOST_CALLED};
-use crate::world::MobKind;
+use crate::markup::{inline, Block};
+use shared::world::lair::{HEALTH_PER_PLAYER, MOST_CALLED};
+use shared::world::MobKind;
 
 /// The players the table of her health goes up to: the last row stands for as many or more.
 const MOST_PLAYERS: u32 = 5;

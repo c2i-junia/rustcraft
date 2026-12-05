@@ -13,18 +13,18 @@ bun run data       # reads the game's tables again into src/lib/data/game.json (
 
 ## Where the facts come from
 
-- `src/lib/data/game.json` is written by `shared/examples/wiki_export.rs` from the game's own code:
+- `src/lib/data/game.json` is written by `crates/codex/examples/wiki_export.rs` from the game's own code:
   items, blocks, recipes, smelting, alchemy, creatures, biomes, enchantments, effects, trades,
   achievements, and the English and French names. Run `bun run data` after changing the game.
 - The textures are copied from `data/graphics/base_textures` into `static/textures` by
   `scripts/textures.ts`, before `dev` and `build`. They are not committed twice.
 - The words of the item, creature and biome pages are the game's own, those its Codex shows:
   the `codex.*` keys of `data/lang/en.ron`, written in the Codex's markup
-  (`shared/src/codex/markup.rs`), exported as blocks and lines that `src/lib/components/markup/`
+  (`crates/codex/src/markup.rs`), exported as blocks and lines that `src/lib/components/markup/`
   draws. Edit them there, in English and in French, and run `bun run data`.
 - The guides are the Codex's too: `data/codex/guides/<slug>.{en,fr}.md`, in the same markup,
-  listed in `shared/src/codex/guides.rs`. Their tables of numbers are worked out from the game
-  (`{{table <guide>.<name> | headings...}}`, in `shared/src/codex/tables/`), and exported
+  listed in `crates/codex/src/guides.rs`. Their tables of numbers are worked out from the game
+  (`{{table <guide>.<name> | headings...}}`, in `crates/codex/src/tables/`), and exported
   worked out; `src/routes/guides/[slug]` draws them. Numbers written in their prose are kept
   with the game by hand.
 

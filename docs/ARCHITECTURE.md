@@ -16,8 +16,9 @@ behind them and the names the code gives them (`realm`, `network`, `hosting`) ar
 | `hub` (a separate Cargo project, not a member of the workspace) | The hub: accounts, device certificates and hosted worlds, served by `rustcraft-hub serve` over axum and Postgres; see `hub/README.md`. | `rustcraft-protocol` |
 | `hub/realm-agent`, `hub/agent-protocol` (members of the hub's workspace) | The realm agent, `rustcraft-realm-agent`: the only part of the hub with Docker's socket, which runs the hosted worlds in containers on the hub's requests over a Unix socket; `rustcraft-agent-protocol` holds those requests and their responses. | `rustcraft-protocol`, `bollard` |
 | `shared` | What both sides must agree on: the network messages and their encoding, the block containers, the player simulation. | `rustcraft-protocol` |
+| `crates/codex` | The Codex, the game's own wiki: the markup of its texts, its guides and their tables, and the texts they embed (`data/lang`, `data/codex/guides`). Only the client reads it, so that saving a text does not rebuild the server. Its example `wiki_export` writes the data of wiki.rustcraft.dev. | `shared` |
 | `server` | The authority on the world: it simulates the inputs of the players, generates and saves the world, and sends the changes. A library, plus the `server` binary for a dedicated server. | `shared` |
-| `client` | The game window: menus, rendering, inputs, and the prediction of the local player. In solo mode it starts the server library in a thread of its own process. | `shared`, `server` |
+| `client` | The game window: menus, rendering, inputs, and the prediction of the local player. In solo mode it starts the server library in a thread of its own process. | `shared`, `codex`, `server` |
 
 Solo and multiplayer use the same code path: the client always talks to a server over UDP, on
 the loopback interface in solo. The only difference is `GameServerConfig::is_solo`: a solo

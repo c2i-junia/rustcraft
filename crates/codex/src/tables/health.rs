@@ -1,8 +1,8 @@
 //! The tables of the guide `health`.
 
 use super::{table as grid, words, Table};
-use crate::codex::markup::Block;
-use crate::players::game_mode::{fall_damage, MAX_HEALTH};
+use crate::markup::Block;
+use shared::players::game_mode::{fall_damage, MAX_HEALTH};
 
 /// The heights of the falls the guide shows, from harmless to deadly.
 const FALLS: [u32; 10] = [3, 4, 5, 8, 10, 13, 15, 18, 20, 23];

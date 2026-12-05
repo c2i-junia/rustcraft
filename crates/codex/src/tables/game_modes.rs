@@ -1,9 +1,9 @@
 //! The tables of the guide `game-modes`.
 
 use super::{mob, words, Table};
-use crate::codex::markup::Block;
-use crate::world::hostiles::Difficulty;
-use crate::world::MobKind;
+use crate::markup::Block;
+use shared::world::hostiles::Difficulty;
+use shared::world::MobKind;
 
 /// The hostiles whose blows show what each difficulty makes of them: a weak one to the boss.
 const SHOWN: [MobKind; 4] = [

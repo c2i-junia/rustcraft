@@ -2438,6 +2438,7 @@ dependencies = [
  "bincode",
  "chrono",
  "clap",
+ "codex",
  "ed25519-dalek",
  "egui",
  "fontique",
@@ -2500,6 +2501,16 @@ dependencies = [
  "serde",
  "termcolor",
  "unicode-width",
+]
+
+[[package]]
+name = "codex"
+version = "0.26.0"
+dependencies = [
+ "ron 0.6.6",
+ "serde",
+ "serde_json",
+ "shared",
 ]
 
 [[package]]
@@ -6462,7 +6473,6 @@ dependencies = [
  "ron 0.6.6",
  "rustcraft-protocol",
  "serde",
- "serde_json",
  "socket2",
  "tempfile",
  "uuid",

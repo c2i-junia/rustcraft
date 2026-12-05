@@ -2,8 +2,8 @@
 //! from the tables of the game (`shared`) or from the `codex.*` texts of the languages.
 
 use bevy::prelude::*;
-use shared::codex::facts::{block_sources, mob_sources, trades_with};
-use shared::codex::markup::{Block, Line, Span, Target};
+use codex::facts::{block_sources, mob_sources, trades_with};
+use codex::markup::{Block, Line, Span, Target};
 use shared::players::effects::EffectKind;
 use shared::world::trade::Goods;
 use shared::world::{
@@ -18,7 +18,7 @@ use crate::i18n::{category_name, enchantment_name, folded, tag_name, tr, trf};
 use crate::ui::theme;
 use crate::world::AtlasWrapper;
 
-pub use shared::codex::guides::GUIDES;
+pub use codex::guides::GUIDES;
 
 /// The code of the language of the game, for the guides and their tables.
 fn language_code() -> &'static str {
@@ -30,13 +30,13 @@ fn language_code() -> &'static str {
 
 /// The text of a guide in the language of the game, English when it lacks one.
 pub fn guide_source(slug: &str) -> Option<&'static str> {
-    shared::codex::guides::source(slug, language_code())
+    codex::guides::source(slug, language_code())
 }
 
 /// The blocks of a guide.
 pub fn guide_blocks(slug: &str) -> Vec<Block> {
     guide_source(slug)
-        .and_then(|source| shared::codex::markup::parse(source).ok())
+        .and_then(|source| codex::markup::parse(source).ok())
         .unwrap_or_default()
 }
 
@@ -390,7 +390,7 @@ fn spawn_guide_blocks(
         &mut |commands, parent, block| match block {
             Block::Recipe { item } => lines(commands, parent, &recipe_lines(*item), ctx),
             Block::Computed { name, args } => {
-                match shared::codex::tables::expand(name, args, language_code()) {
+                match codex::tables::expand(name, args, language_code()) {
                     Ok(blocks) => spawn_guide_blocks(commands, parent, &blocks, ctx),
                     Err(e) => warn!("the table {name} of a guide: {e}"),
                 }

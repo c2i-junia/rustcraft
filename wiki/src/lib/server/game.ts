@@ -1,4 +1,4 @@
-// The game's data, as `shared/examples/wiki_export.rs` writes it, and the relations between its
+// The game's data, as `crates/codex/examples/wiki_export.rs` writes it, and the relations between its
 // tables that the pages show: what makes an item, what it goes into, where it drops. Server-only:
 // a page receives what it shows from its load, never the whole file.
 import raw from '#lib/data/game.json';

@@ -1082,7 +1082,7 @@ mod tests {
             }
         }
         // and the guides of the Codex
-        for &(slug, en, fr) in shared::codex::guides::GUIDES {
+        for &(slug, en, fr) in codex::guides::GUIDES {
             for (language, text) in [("en", en), ("fr", fr)] {
                 let missing: String = text
                     .chars()

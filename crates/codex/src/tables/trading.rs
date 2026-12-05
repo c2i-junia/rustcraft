@@ -1,9 +1,9 @@
 //! The tables of the guide `trading`.
 
 use super::{item, mob, words, Table};
-use crate::codex::markup::{Block, Line};
-use crate::world::trade::{offers, Goods};
-use crate::world::MobKind;
+use crate::markup::{Block, Line};
+use shared::world::trade::{offers, Goods};
+use shared::world::MobKind;
 
 pub fn table(t: &Table) -> Result<Vec<Block>, String> {
     match t.name {

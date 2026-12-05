@@ -326,9 +326,9 @@ files the server reads: those of the base game, then those of every pack beside 
 mods of the packs are then loaded too, and their `init` run (`docs/MODS.md`).
 
 Speed: the check itself takes about 0.5 s, but `just check-content` is `cargo run -p server`,
-so it first rebuilds the server when `shared/` or `server/` changed, or `data/lang/*.ron` or
-`data/codex/guides/*.md` (which `shared` embeds with `include_str!`); on a cold `target/` that
-is a full server build. Editing `data/content/*.ron` alone rebuilds nothing.
+so it first rebuilds the server when `shared/` or `server/` changed (not for `data/lang/*.ron` or
+`data/codex/guides/*.md`, which only the client embeds); on a cold `target/` that is a full
+server build. Editing `data/content/*.ron` alone rebuilds nothing.
 
 In a running server (solo included), the files are watched: a moment (0.2 s) after one is
 saved, all of them are read again. `/reload` does it at once, for the files edited somewhere

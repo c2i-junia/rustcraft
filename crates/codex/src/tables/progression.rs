@@ -1,10 +1,10 @@
 //! The tables of the guide `progression`.
 
 use super::{item, words, Table};
-use crate::codex::markup::{Block, Line, Target};
-use crate::players::armour::{Armour, ArmourMaterial, ArmourPiece, ABSORBED_PER_POINT};
-use crate::players::progress::Achievement;
-use crate::world::{recipes_for, Ingredient, ItemId, ItemTag, ToolKind, ToolTier};
+use crate::markup::{Block, Line, Target};
+use shared::players::armour::{Armour, ArmourMaterial, ArmourPiece, ABSORBED_PER_POINT};
+use shared::players::progress::Achievement;
+use shared::world::{recipes_for, Ingredient, ItemId, ItemTag, ToolKind, ToolTier};
 
 /// The tool tiers from the first to the last one reached, gold, the odd one, at the end.
 const TIERS: [ToolTier; 6] = [

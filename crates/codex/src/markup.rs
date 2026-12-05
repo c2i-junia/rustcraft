@@ -15,8 +15,8 @@
 
 use serde::Serialize;
 
-use crate::players::effects::EffectKind;
-use crate::world::{ItemId, MobKind};
+use shared::players::effects::EffectKind;
+use shared::world::{ItemId, MobKind};
 
 /// What a link opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

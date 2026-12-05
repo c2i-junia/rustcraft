@@ -24,6 +24,8 @@ sys-locale = "0.3"
 # The fallback of the pixel font, glyph by glyph (`ui/fonts.rs`)
 fontique = "=0.9.0"
 shared = { path = "../shared" }
+# The Codex's guides and tables, and the texts they embed
+codex = { path = "../crates/codex" }
 # The certificates and the JSON types of the hub API
 rustcraft-protocol = { path = "../crates/protocol" }
 # Its default features link Bevy dynamically: a release would not start without its library

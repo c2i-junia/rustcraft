@@ -1,11 +1,11 @@
 //! The tables of the guide `farming`.
 
 use super::{item, words, Table};
-use crate::codex::markup::Block;
-use crate::constants::{CHUNK_SIZE, TICKS_PER_SECOND};
-use crate::world::growth::{next_stage, CROP_ODDS};
-use crate::world::ticks::RANDOM_TICKS_PER_SECTION;
-use crate::world::{BlockId, ItemId, ItemType};
+use crate::markup::Block;
+use shared::constants::{CHUNK_SIZE, TICKS_PER_SECOND};
+use shared::world::growth::{next_stage, CROP_ODDS};
+use shared::world::ticks::RANDOM_TICKS_PER_SECTION;
+use shared::world::{BlockId, ItemId, ItemType};
 
 /// The crops, by their seed.
 const CROPS: [ItemId; 3] = [ItemId::Rye, ItemId::Carrot, ItemId::Potato];

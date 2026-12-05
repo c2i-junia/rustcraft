@@ -13,7 +13,7 @@
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
 		"textures": "bun scripts/textures.ts",
-		"data": "cd .. && cargo run -q -p shared --example wiki_export -- wiki/src/lib/data/game.json",
+		"data": "cd .. && cargo run -q -p codex --example wiki_export -- wiki/src/lib/data/game.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
 	},
 	"devDependencies": {

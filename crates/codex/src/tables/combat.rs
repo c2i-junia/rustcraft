@@ -1,12 +1,12 @@
 //! The tables of the guide `combat`.
 
 use super::{item, mob, table as grid, words, Table};
-use crate::codex::markup::{Block, Line, Span, Target};
-use crate::players::armour::{Armour, ArmourMaterial, ArmourPiece, ABSORBED_PER_POINT};
-use crate::players::bow::BowShot;
-use crate::players::melee::WeaponClass;
-use crate::world::hostiles::Difficulty;
-use crate::world::{ItemId, ItemStack, ItemType, MobKind};
+use crate::markup::{Block, Line, Span, Target};
+use shared::players::armour::{Armour, ArmourMaterial, ArmourPiece, ABSORBED_PER_POINT};
+use shared::players::bow::BowShot;
+use shared::players::melee::WeaponClass;
+use shared::world::hostiles::Difficulty;
+use shared::world::{ItemId, ItemStack, ItemType, MobKind};
 
 /// The weapons the guide compares: every sword and axe, a pickaxe for the other tools, and the
 /// weapons of their own.

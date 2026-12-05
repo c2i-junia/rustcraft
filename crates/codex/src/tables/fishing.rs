@@ -1,8 +1,8 @@
 //! The tables of the guide `fishing`.
 
 use super::{item, table as grid, words, Table};
-use crate::codex::markup::Block;
-use crate::world::fishing::CatchKind;
+use crate::markup::Block;
+use shared::world::fishing::CatchKind;
 
 pub fn table(t: &Table) -> Result<Vec<Block>, String> {
     match t.name {

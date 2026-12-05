@@ -1,9 +1,9 @@
 //! The tables of the guide `depths`.
 
 use super::{mob, table as grid, Table};
-use crate::codex::markup::Block;
-use crate::world::depths::{strengthened, DepthTier};
-use crate::world::MobKind;
+use crate::markup::Block;
+use shared::world::depths::{strengthened, DepthTier};
+use shared::world::MobKind;
 
 /// The hostiles that appear in the caves, in the order of the guide.
 const CAVE_HOSTILES: [MobKind; 7] = [

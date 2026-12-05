@@ -51,8 +51,8 @@ pub fn source(slug: &str, language: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::codex::markup::{parse, Block};
-    use crate::codex::tables::expand;
+    use crate::markup::{parse, Block};
+    use crate::tables::expand;
 
     /// Every guide reads in each of its languages, starts with its title, and its tables are
     /// worked out; every file of the folder is a guide.
@@ -78,7 +78,7 @@ mod tests {
                 }
             }
         }
-        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/codex/guides");
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/codex/guides");
         for file in std::fs::read_dir(folder).unwrap() {
             let name = file.unwrap().file_name().into_string().unwrap();
             let slug = name.split('.').next().unwrap();

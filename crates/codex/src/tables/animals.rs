@@ -1,9 +1,9 @@
 //! The tables of the guide `animals`.
 
 use super::{item, mob, words, Table};
-use crate::codex::markup::{Block, Span};
-use crate::players::armour::ABSORBED_PER_POINT;
-use crate::world::{Coat, ItemId, MobKind};
+use crate::markup::{Block, Span};
+use shared::players::armour::ABSORBED_PER_POINT;
+use shared::world::{Coat, ItemId, MobKind};
 
 pub fn table(t: &Table) -> Result<Vec<Block>, String> {
     match t.name {

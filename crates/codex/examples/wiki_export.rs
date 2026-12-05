@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use codex::markup;
 use serde_json::{json, Value};
-use shared::codex::markup;
 use shared::players::effects::EffectKind;
 use shared::world::alchemy;
 use shared::world::fishing::CatchKind;
@@ -33,7 +33,7 @@ fn main() {
     let out = std::env::args()
         .nth(1)
         .expect("usage: wiki_export <out.json>");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let en = lang(&root.join("data/lang/en.ron"));
     let fr = lang(&root.join("data/lang/fr.ron"));
     let textures = root.join("data/graphics/base_textures");
@@ -304,13 +304,13 @@ fn main() {
 
     // The guides, their tables worked out: the wiki only draws them
     let guide = |slug: &str, language: &str| -> Value {
-        let source = shared::codex::guides::source(slug, language).unwrap();
+        let source = codex::guides::source(slug, language).unwrap();
         let blocks = markup::parse(source).unwrap_or_else(|e| panic!("{slug}.{language}: {e}"));
         let expanded: Vec<markup::Block> = blocks
             .into_iter()
             .flat_map(|block| match block {
                 markup::Block::Computed { name, args } => {
-                    shared::codex::tables::expand(&name, &args, language)
+                    codex::tables::expand(&name, &args, language)
                         .unwrap_or_else(|e| panic!("{slug}.{language}: {name}: {e}"))
                 }
                 block => vec![block],
@@ -318,7 +318,7 @@ fn main() {
             .collect();
         json!(expanded)
     };
-    let guides: Vec<Value> = shared::codex::guides::GUIDES
+    let guides: Vec<Value> = codex::guides::GUIDES
         .iter()
         .map(|&(slug, _, fr)| {
             json!({
@@ -382,11 +382,9 @@ fn name_links(value: &mut Value, language: &str) {
 fn link_name(link: &Value, language: &str) -> Option<String> {
     let id = link.get("id")?.as_str()?;
     match link.get("kind")?.as_str()? {
-        "biome" => {
-            shared::codex::tables::lang_text(language, &format!("biome.{id}")).map(str::to_string)
-        }
+        "biome" => codex::tables::lang_text(language, &format!("biome.{id}")).map(str::to_string),
         "guide" => {
-            let source = shared::codex::guides::source(id, language)?;
+            let source = codex::guides::source(id, language)?;
             let title = source.lines().next()?.strip_prefix("# ")?;
             let line = markup::inline(title).ok()?;
             Some(markup::plain(&line, |target| format!("{target:?}")))

@@ -22,7 +22,7 @@ mod trading;
 mod weather;
 
 use super::markup::{inline, Block, Line, Span, Target};
-use crate::world::{ItemId, MobKind};
+use shared::world::{ItemId, MobKind};
 
 /// The blocks of the table `name` (`<guide>.<table>`) with the words `args`, its numbers
 /// written the way of `language` (`en`, `fr`).

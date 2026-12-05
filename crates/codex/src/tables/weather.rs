@@ -1,8 +1,8 @@
 //! The tables of the guide `weather`.
 
 use super::Table;
-use crate::codex::markup::Block;
-use crate::world::{Biomes, Precipitation};
+use crate::markup::Block;
+use shared::world::{Biomes, Precipitation};
 
 pub fn table(t: &Table) -> Result<Vec<Block>, String> {
     match t.name {

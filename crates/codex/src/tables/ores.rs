@@ -1,10 +1,10 @@
 //! The tables of the guide `ores`.
 
 use super::{item, table as grid, words, Table};
-use crate::codex::markup::{Block, Line};
-use crate::world::depths::Underground;
-use crate::world::ores::{ores, Ore};
-use crate::world::{smelting_result, BlockId, ItemId, ItemType};
+use crate::markup::{Block, Line};
+use shared::world::depths::Underground;
+use shared::world::ores::{ores, Ore};
+use shared::world::{smelting_result, BlockId, ItemId, ItemType};
 
 /// The ores, in the order of the guide: the commonest first.
 const ORES: [ItemId; 6] = [

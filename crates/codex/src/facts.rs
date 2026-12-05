@@ -1,8 +1,8 @@
 //! Where an item comes from, read across the tables of the game: the blocks whose breaking
 //! gives it, the creatures that drop it, the villagers that trade it.
 
-use crate::world::trade::{offers, Goods, Offer};
-use crate::world::{BlockId, ItemId, Loot, MobKind};
+use shared::world::trade::{offers, Goods, Offer};
+use shared::world::{BlockId, ItemId, Loot, MobKind};
 
 /// A block whose breaking may give an item: the share of its breakings that do, and how many.
 #[derive(Debug, Clone, Copy, PartialEq)]
