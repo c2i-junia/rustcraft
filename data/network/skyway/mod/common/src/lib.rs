@@ -56,11 +56,8 @@ const CHECKPOINT_HALF: i32 = 1;
 const FINISH_HALF: i32 = 2;
 
 /// The longest a round lasts, in seconds: then the players still on the course are ranked by
-/// how far they went. Provisional, until the reference runs of lot 3.
-pub const TIME_LIMIT_SECS: u64 = 8 * 60;
-/// The medals' times, in milliseconds: ember, gold, silver, bronze. Provisional: lot 3 derives
-/// them from the reference runs of the modules.
-pub const PROVISIONAL_MEDALS: Medals = Medals([75_000, 100_000, 140_000, 200_000]);
+/// how far they went. Over twice the bronze time of every course (the tests check it).
+pub const TIME_LIMIT_SECS: u64 = 4 * 60;
 /// How far under the lowest block of its section a player's feet go before it is taken back to
 /// its last checkpoint.
 pub const FALL_MARGIN: i32 = 4;
@@ -298,6 +295,69 @@ pub fn module(section: usize, variant: usize) -> Map {
     modules::build(section, variant).map
 }
 
+/// A module's reference runs (`data/network/skyway/runs/`, replayed by
+/// `server/tests/skyway_runs.rs`): the [`fingerprint`] of the map they were recorded on, and the
+/// inputs of [`RUN_TICK_MS`] its normal and its expert line took from the `start` mark to the
+/// checkpoint's zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reference {
+    pub map: u64,
+    pub normal: u32,
+    pub expert: u32,
+}
+
+mod runs;
+pub use runs::{REFERENCES, RUN_TICK_MS};
+
+/// FNV-1a, 64 bits: what tells a module's map changed since its runs were recorded.
+pub fn fingerprint(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The inputs a sprint takes over `blocks`.
+fn sprint_inputs(blocks: f32) -> u32 {
+    (blocks / (physics::SPRINT * RUN_TICK_MS as f32 / 1000.0)).ceil() as u32
+}
+
+/// The inputs between the runs of a course, at a sprint: from the centre of the start to the
+/// first module's `start` mark (3 blocks), and at each checkpoint from the edge of its zone to the
+/// next `start` mark (3.8 blocks).
+pub fn transition_inputs() -> u32 {
+    let start = (START_HALF + 1) as f32;
+    let reach = CHECKPOINT_HALF as f32 + 0.5 + PLAYER_WIDTH / 2.0 - 0.1;
+    let checkpoint = reach + CHECKPOINT_HALF as f32 + 1.0;
+    sprint_inputs(start) + (SECTIONS as u32 - 1) * sprint_inputs(checkpoint)
+}
+
+/// The reference times of the course of `variants`, in ms: along the normal lines, and along the
+/// faster of the two lines of each module (some expert lines are not the faster one).
+pub fn reference_ms(variants: &[usize; SECTIONS]) -> [u64; 2] {
+    let mut inputs = [transition_inputs(); 2];
+    for (section, &variant) in variants.iter().enumerate() {
+        let run = REFERENCES[section][variant];
+        inputs[0] += run.normal;
+        inputs[1] += run.normal.min(run.expert);
+    }
+    inputs.map(|n| u64::from(n) * RUN_TICK_MS)
+}
+
+/// The medals of the course of `variants`, as The Maze's: ember at the best reference time, gold
+/// a little slower, silver and bronze for those who keep to the normal lines. The Maze's ideal
+/// times are computed, ember 1.15 of them; the Skyway's are runs, ember itself: the other
+/// factors are The Maze's over 1.15.
+pub fn medals(variants: &[usize; SECTIONS]) -> Medals {
+    let round = |ms: f32| (ms / 500.0).ceil() as u64 * 500;
+    let [normal, best] = reference_ms(variants).map(|ms| ms as f32);
+    Medals([
+        round(best),
+        round(best * 1.45 / 1.15),
+        round(normal * 1.4 / 1.15),
+        round(normal * 2.0 / 1.15),
+    ])
+}
+
 /// A platform a runner stands on to reach a checkpoint: a square of blocks one thick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pad {
@@ -417,7 +477,7 @@ impl Course {
             variants,
             modules,
             pads,
-            medals: PROVISIONAL_MEDALS,
+            medals: medals(&variants),
         }
     }
 
@@ -562,6 +622,16 @@ pub fn layout_of_month(month: u64) -> usize {
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     ((z ^ (z >> 31)) % LAYOUTS as u64) as usize
+}
+
+/// The course a round starts on, `current` the one laid: the one an operator forced, else the
+/// month's, `month`.
+pub fn round_layout(current: usize, forced: bool, month: usize) -> usize {
+    if forced {
+        current
+    } else {
+        month
+    }
 }
 
 /// The variants of the course of the month `month`, one a section.

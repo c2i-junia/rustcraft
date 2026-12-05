@@ -4,11 +4,12 @@
 //!
 //! The modules are saved maps of the pack, three a section: the month's seed picks one of each
 //! (`common::layout_of_month`), placed when the server starts and put back before each round (the
-//! kit's `Arena`); the worldgen lays the waiting box and the start. The race itself
-//! (checkpoints, falls, gates, medals, ghosts, ranking, side panel) is the kit's `race`, shared
-//! with The Maze; its ghosts and records are the Skyway's own, one course each of the 81
-//! (`skyway-00` to `skyway-80`). An operator's `/skyway <course>` lays another course between
-//! two rounds, `/skyway month` the month's again.
+//! kit's `Arena`), and a new month's course is laid when the next round starts; the worldgen lays
+//! the waiting box and the start. The race itself (checkpoints, falls, gates, medals, ghosts,
+//! ranking, side panel) is the kit's `race`, shared with The Maze; its ghosts and records are the
+//! Skyway's own, one course each of the 81 (`skyway-00` to `skyway-80`). An operator's
+//! `/skyway <course>` lays another course between two rounds, kept until `/skyway month` lays the
+//! month's again or the server restarts.
 //!
 //! Every move is allowed but the ether runes (`blinking`), and the rest of the rules are The
 //! Maze's: no fight, hunger, mobs, drops or fall damage, the time and the weather still, and
@@ -125,18 +126,38 @@ fn describe(course: &Course) -> String {
     format!("{}: {}", course.ghost_course(), titles.join(", "))
 }
 
-/// The state of the round: the race on the course (kept as its number), the modules laid, and
-/// whether the zipline of the islets is strung.
+/// The state of the round: the race on the course (kept as its number), whether an operator
+/// forced that course, the modules laid, and whether the zipline of the islets is strung.
 #[derive(Serialize, Deserialize)]
 struct Skyway {
     #[serde(with = "layout")]
     course: Course,
+    #[serde(default)]
+    forced: bool,
     race: Race,
     modules: Vec<Arena>,
     strung: bool,
 }
 
 impl Skyway {
+    /// Lays the course `layout` in place of the one laid, when it is another: the modules of the
+    /// one before taken out of the world (their placements forgotten, their loaded cells
+    /// emptied), those of the new one placed, its zipline strung again, and the bests of the
+    /// course before let go.
+    fn switch(&mut self, ctx: &mut Ctx, layout: usize) {
+        if layout == self.course.layout() {
+            return;
+        }
+        for module in &mut self.modules {
+            module.clear(ctx.host);
+        }
+        self.race.forget_bests(ctx);
+        self.course = Course::of_layout(layout);
+        self.modules = arenas(&self.course);
+        lay(&mut self.modules, ctx.host);
+        self.strung = false;
+    }
+
     /// Gives `player` the kit of `checkpoint`, and nothing else: its inventory emptied, the ice
     /// axes in both hands, the grapple beside them, the wings worn, and the tool of the section
     /// in hand.
@@ -207,6 +228,7 @@ impl Game for Skyway {
         lay(&mut modules, &mut ModHost);
         Skyway {
             course,
+            forced: false,
             race: Race::new(TIME_LIMIT_SECS),
             modules,
             strung: false,
@@ -250,7 +272,10 @@ impl Game for Skyway {
         Some(CameraSubject::Path(keys))
     }
 
+    /// The round starts on the month's course, unless an operator forced another.
     fn on_start(&mut self, ctx: &mut Ctx) {
+        let layout = common::round_layout(self.course.layout(), self.forced, layout_now());
+        self.switch(ctx, layout);
         self.race.start(
             ctx,
             &self.course,
@@ -323,9 +348,7 @@ impl Game for Skyway {
     }
 
     /// `/skyway`: the course laid; `/skyway <course>` lays another one while the players wait,
-    /// `/skyway month` the month's. The modules of the course before are taken out of the world
-    /// (their placements forgotten, their loaded cells emptied), those of the new one placed,
-    /// its zipline strung again, and the bests of the course before let go.
+    /// kept round after round, `/skyway month` the month's, which the next months' follow.
     fn command(
         &mut self,
         ctx: &mut Ctx,
@@ -339,27 +362,20 @@ impl Game for Skyway {
         let Some(wanted) = args.first() else {
             return Ok(format!("The course is {}", describe(&self.course)));
         };
-        let layout = match wanted.as_str() {
-            "month" => layout_now(),
+        let (layout, forced) = match wanted.as_str() {
+            "month" => (layout_now(), false),
             number => number
                 .parse::<usize>()
                 .ok()
                 .filter(|&layout| layout < LAYOUTS)
+                .map(|layout| (layout, true))
                 .ok_or_else(|| format!("Usage: {SKYWAY_USAGE}"))?,
         };
         if !matches!(ctx.phase(), Phase::Waiting { .. }) {
             return Err("The course changes between two rounds only".to_string());
         }
-        if layout != self.course.layout() {
-            for module in &mut self.modules {
-                module.clear(ctx.host);
-            }
-            self.race.forget_bests(ctx);
-            self.course = Course::of_layout(layout);
-            self.modules = arenas(&self.course);
-            lay(&mut self.modules, ctx.host);
-            self.strung = false;
-        }
+        self.forced = forced;
+        self.switch(ctx, layout);
         Ok(format!("The course is now {}", describe(&self.course)))
     }
 

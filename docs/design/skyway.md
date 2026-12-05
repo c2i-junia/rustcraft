@@ -274,3 +274,108 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - A ghost loading when the course changes is dropped and not let go of.
   - The grapple's reel is never asked for: every anchor is reached by a swing.
   - `common::physics` is a copy of the game's numbers: when the game's change, these follow.
+
+### Lot 3
+
+- **The reference runs.** `data/network/skyway/runs/<module>.ron` holds two scripted runs per
+  module, `normal` and `expert`: 24 runs. `server/tests/skyway_runs.rs` replays them.
+  - A run is a list of steps, `(ticks: N, keys: "W R", look: (yaw, pitch), slot: S, on: "block")`.
+    Each step holds its keys for N inputs of 16 ms: `W`/`S`/`A`/`D` move, `R` sprints, `J` jumps
+    (its press opens the wings in the air, or flaps), `C` sneaks (a slide out of a sprint), `U`
+    uses (the grapple, or a catch of the zipline). `look` (yaw 0 east along the course, 90
+    toward the expert rows, pitch up) and `slot` hold from that step on. `on` is a block the
+    runner must touch at the step's end.
+  - The test lays the module alone in an empty world, strings its zipline, and gives the runner
+    its section's kit (the axes in hand and off hand, the grapple in slot 1, the wings worn).
+    The runner starts standing on the `start` mark, looking east. Each input goes through
+    `simulate_player_actions`, as the server plays a client's. The run's time is the number of
+    inputs until the feet are in the checkpoint's zone (`Pad::zone_holds`). A fall under the
+    section's fall line, or running out of inputs first, fails the run.
+  - Every expert run touches `purple_concrete` at two steps at least, checked by the test.
+  - **To re-record** after a module or the physics changed:
+    1. Mend the run with `SKYWAY_TRACE=<module>` (each input's feet, speed and state) and
+       `SKYWAY_ONLY=<module>` (that module alone, nothing written).
+    2. Run `UPDATE_RUNS=1 cargo test -p server --test skyway_runs`. It writes
+       `data/network/skyway/mod/common/src/runs.rs`: each module's times and the FNV-1a
+       fingerprint of its map.
+    - Without `UPDATE_RUNS`, the test fails when the file it would write differs.
+    - The native test `each_module_keeps_the_map_its_runs_were_recorded_on` of `common` fails
+      when a builder changes a module without new runs.
+- **Module changes: none.** All 24 runs reach their checkpoint on the lot 2 maps as they are.
+  - A few lines are tight. Lots of later changes to a module may need its runs re-recorded:
+    - The chimney jumps must leave from 1.41 blocks past the chimney's wall to clear its lintel.
+    - The zipline catches must strafe past the post's collision box.
+    - `vol-2`'s normal glide passes beside its first ring, along the canyon wall: through the
+      ring, the ring's bars stop the glider.
+- **The times**, in inputs of 16 ms and seconds, from the `start` mark to the checkpoint's zone.
+
+  | Module | Normal | Expert | Faster |
+  |---|---|---|---|
+  | `piste-0` | 440 (7.04 s) | 434 (6.94 s) | expert |
+  | `piste-1` | 471 (7.54 s) | 525 (8.40 s) | normal |
+  | `piste-2` | 442 (7.07 s) | 445 (7.12 s) | normal |
+  | `cheminee-0` | 897 (14.35 s) | 975 (15.60 s) | normal |
+  | `cheminee-1` | 860 (13.76 s) | 973 (15.57 s) | normal |
+  | `cheminee-2` | 830 (13.28 s) | 980 (15.68 s) | normal |
+  | `iles-0` | 618 (9.89 s) | 576 (9.22 s) | expert |
+  | `iles-1` | 788 (12.61 s) | 493 (7.89 s) | expert |
+  | `iles-2` | 821 (13.14 s) | 744 (11.90 s) | expert |
+  | `vol-0` | 757 (12.11 s) | 620 (9.92 s) | expert |
+  | `vol-1` | 798 (12.77 s) | 661 (10.58 s) | expert |
+  | `vol-2` | 908 (14.53 s) | 503 (8.05 s) | expert |
+
+  - The Cheminée's expert lines are slower than its normal ones: the axes climb at 2 blocks/s
+    on both lines, and the expert's single long face is no faster than kicks between ledges.
+    The same holds for `piste-1` and, by a hair, `piste-2`.
+  - The wall kicks stay at 2 per touch of the ground, with the axes too, so no kick chain
+    shortens a chimney.
+- **The medals** (`common::medals`), per course, as The Maze derives them.
+  - **N** is the course's normal time: the sum of its modules' normal runs, plus the
+    transitions. **E** is its best time: the faster of the two runs of each module, plus the
+    transitions.
+  - The transitions are sprints. 3 blocks (29 inputs) go from the centre of the start to the
+    first `start` mark. 3.8 blocks (37 inputs) go at each checkpoint, from its zone's edge to
+    the next `start` mark. That makes 140 inputs, 2.24 s.
+  - The Maze's ideal times are computed, and its ember is 1.15 of them. The Skyway's are
+    played runs, so the ember is E itself, and the other factors are The Maze's over 1.15. Each
+    time is rounded up to 500 ms:
+
+    | Medal | Time |
+    |---|---|
+    | Ember | E |
+    | Gold | E × 1.45 / 1.15 |
+    | Silver | N × 1.4 / 1.15 |
+    | Bronze | N × 2 / 1.15 |
+
+  - Over the 81 courses, N is 44.6 to 51.8 s, E 38.4 to 46.6 s, and the ember 38.5 to 47 s.
+    A native test checks every course: its medals strictly in order, multiples of 500, the
+    ember right at E, silver over N, and twice the bronze within the time limit.
+  - **The time limit** is 4 minutes for every course (`TIME_LIMIT_SECS`; The Maze has 5).
+    The slowest bronze is 90.5 s.
+  - Examples:
+
+    | Course | Modules | N | E | Ember | Gold | Silver | Bronze |
+    |---|---|---|---|---|---|---|---|
+    | `skyway-53` (December 2026) | piste-2, cheminee-2, iles-2, vol-1 | 48.50 s | 45.07 s | 45.5 s | 57 s | 59.5 s | 84.5 s |
+    | `skyway-12` (January 2027) | piste-0, cheminee-1, iles-1, vol-0 | 47.76 s | 40.75 s | 41 s | 51.5 s | 58.5 s | 83.5 s |
+    | `skyway-00` | piste-0, cheminee-0, iles-0, vol-0 | 45.63 s | 42.67 s | 43 s | 54 s | 56 s | 79.5 s |
+    | `skyway-40` | all variant 1 | 48.91 s | 42.00 s | 42 s | 53 s | 60 s | 85.5 s |
+    | `skyway-80` | all variant 2 | 50.26 s | 42.54 s | 43 s | 54 s | 61.5 s | 87.5 s |
+
+- **The course of the month at each round.**
+  - Each round starts on the month's course (`common::round_layout`), laid in `on_start`
+    before the race starts if the month changed. A server that runs into a new month changes
+    its course at its next round.
+  - `/skyway N` forces a course. It stays round after round until `/skyway month` or a
+    restart. The flag (`forced`) is kept across a reload.
+  - A native test checks the choice. `skyway_pack.rs` checks that a forced course stays for the
+    next round and that `/skyway month` lays the month's, which the next round keeps. The
+    server tests cannot move the WASI clock to a new month.
+- **Open points.**
+  - Ember asks for the faster line of each module, which is the normal one in the Cheminée and
+    in the Piste's `piste-1` and `piste-2`. Should the expert chimneys get faster (shorter
+    faces, a kick ledge), so that purple always pays?
+  - `vol-2`'s rings sit on the natural glide line, and their bars stop a glider. The normal run
+    goes around the first ring. Should the rings be moved aside or made bar-free?
+  - The intro of the first round of a new month flies over the old course: the new one is laid
+    as the round starts, after the intro.

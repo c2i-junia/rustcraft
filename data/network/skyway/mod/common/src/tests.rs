@@ -727,6 +727,13 @@ fn the_month_picks_the_course() {
 }
 
 #[test]
+fn a_round_starts_on_the_months_course_unless_one_was_forced() {
+    assert_eq!(round_layout(7, false, 7), 7);
+    assert_eq!(round_layout(7, false, 42), 42, "a new month");
+    assert_eq!(round_layout(7, true, 42), 7, "forced");
+}
+
+#[test]
 fn the_checkpoints_their_zones_and_the_falls() {
     let course = Course::default();
     for index in 0..CHECKPOINTS {
@@ -790,8 +797,49 @@ fn the_kit_grows_at_each_checkpoint() {
     assert_eq!(held_slot(3), AXE_SLOT, "the spire is climbed");
     assert_eq!(section_key(1), "skyway.section.cheminee");
     assert_eq!(section_key(FINISH), "skyway.section.vol");
-    // the medals ask more and more
-    let times = PROVISIONAL_MEDALS.0;
-    assert!(times.windows(2).all(|t| t[0] < t[1]));
-    assert!(times[3] < TIME_LIMIT_SECS * 1000);
+}
+
+#[test]
+fn each_module_keeps_the_map_its_runs_were_recorded_on() {
+    for (section, name, module) in all_modules() {
+        let variant = name.rsplit('-').next().unwrap().parse::<usize>().unwrap();
+        assert_eq!(
+            fingerprint(&module.map.to_ron()),
+            REFERENCES[section][variant].map,
+            "{name} changed since its reference runs: record them again \
+             (data/network/skyway/runs/{name}.ron, then UPDATE_RUNS=1 on server/tests/skyway_runs.rs)"
+        );
+    }
+}
+
+#[test]
+fn the_medals_of_every_course_come_from_its_runs() {
+    // 3 blocks to the first module, 3.8 at each checkpoint, at 6.5 blocks/s
+    assert_eq!(transition_inputs(), 29 + 3 * 37);
+    for layout in 0..LAYOUTS {
+        let course = Course::of_layout(layout);
+        let [normal, best] = reference_ms(&course.variants);
+        let times = course.medals.0;
+        assert!(best <= normal, "{layout}");
+        assert!(times.windows(2).all(|t| t[0] < t[1]), "{layout}: {times:?}");
+        assert!(times.iter().all(|t| t % 500 == 0), "{layout}: {times:?}");
+        assert!(
+            times[0] >= best && times[0] < best + 500,
+            "{layout}: {times:?}"
+        );
+        assert!(
+            times[2] > normal,
+            "silver is for the normal lines: {times:?}"
+        );
+        assert!((30_000..60_000).contains(&times[0]), "{layout}: {times:?}");
+        assert!(2 * times[3] < TIME_LIMIT_SECS * 1000, "{layout}: {times:?}");
+        assert_eq!(course.medals, medals(&course.variants));
+    }
+    let first = Course::default();
+    let [normal, best] = reference_ms(&first.variants);
+    let inputs = |line: fn(&Reference) -> u32| -> u32 {
+        (0..SECTIONS).map(|s| line(&REFERENCES[s][0])).sum::<u32>() + transition_inputs()
+    };
+    assert_eq!(normal, u64::from(inputs(|r| r.normal)) * RUN_TICK_MS);
+    assert!(best <= u64::from(inputs(|r| r.expert)) * RUN_TICK_MS);
 }

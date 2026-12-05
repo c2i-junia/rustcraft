@@ -8,7 +8,8 @@
 //! flaps and stamina whole, and finishes; the other stops at the start, and the round ends at its
 //! time limit; the finisher's run goes to the hub as a ghost of the Skyway's own course. A second
 //! round lays two courses in turn, the second with another module in every section, the first
-//! taken out of the world, and its zipline strung. Its mods are built by `just build-mods skyway`.
+//! taken out of the world, and its zipline strung; the course forced stays the next round, until
+//! `/skyway month`. Its mods are built by `just build-mods skyway`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -106,7 +107,7 @@ const COURSE_80: Course = Course {
 /// The feet of a player in the box at the spawn, where the players wait and those out watch.
 const BOX: Vec3 = Vec3::new(0.5, 65.0, 0.5);
 /// The longest a round lasts (`common::TIME_LIMIT_SECS`).
-const TIME_LIMIT_SECS: u64 = 8 * 60;
+const TIME_LIMIT_SECS: u64 = 4 * 60;
 
 /// The folder of the pack, its mods built.
 fn skyway_pack() -> PathBuf {
@@ -539,7 +540,7 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
         "Bob still runs"
     );
 
-    // The time is up after 8 minutes: the round ends, its results sent once
+    // The time is up after 4 minutes: the round ends, its results sent once
     game.tick(TIME_LIMIT_SECS * 20 / 200, 200);
     let start = Instant::now();
     while hub.requests("POST /v1/network/results").is_empty() {
@@ -683,4 +684,24 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
         assert!(start.elapsed() < WAIT_TIMEOUT, "never sent the ghost");
         thread::sleep(Duration::from_millis(10));
     }
+
+    // A course an operator forced stays round after round, the month's not laid in its place
+    game.tick(20, 1);
+    assert_eq!(game.command("again"), "");
+    game.tick(20, 1);
+    game.begin();
+    game.tick(20, 1);
+    assert!(game
+        .command("skyway")
+        .starts_with("The course is skyway-80"));
+    game.put(1, points[4]);
+    game.tick(20, 1);
+    assert_eq!(game.command("again"), "");
+    game.tick(20, 1);
+    // `/skyway month` lays the month's again, which the next rounds keep to
+    let month = game.command("skyway month");
+    assert!(month.starts_with("The course is now skyway-"), "{month}");
+    game.begin();
+    game.tick(20, 1);
+    assert_eq!(game.command("skyway"), month.replace(" now", ""));
 }

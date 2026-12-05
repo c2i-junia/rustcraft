@@ -1,0 +1,23 @@
+(
+    normal: [
+        (ticks: 478, keys: "W R"),
+        (ticks: 1, keys: "W R J"),
+        (ticks: 15, keys: "W R"),
+        (ticks: 1, keys: "W R J"),
+        (ticks: 140, keys: "W", look: (0, 0)),
+        (ticks: 80, keys: "W", look: (0, -30)),
+        (ticks: 300, keys: "W", look: (0, -3)),
+    ],
+    expert: [
+        (ticks: 38, keys: "W R", look: (90, 0)),
+        (ticks: 274, keys: "W R", look: (0, 0), on: "purple_concrete"),
+        (ticks: 18, keys: "W R", on: "purple_concrete"),
+        (ticks: 1, keys: "W R J"),
+        (ticks: 15, keys: "W R"),
+        (ticks: 1, keys: "W R J"),
+        (ticks: 170, keys: "W", look: (0, 0)),
+        (ticks: 40, keys: "W", look: (-8, 0)),
+        (ticks: 1, keys: "W J"),
+        (ticks: 300, keys: "W"),
+    ],
+)
