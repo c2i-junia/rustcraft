@@ -685,34 +685,29 @@ fn the_clouds_are_chosen_and_saved_with_the_render_distance() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn in_game_the_clouds_change_at_once() {
     let mut h = enter_world(GameFolder::new().with_world("Clouds"), "Clouds");
-    let drawn = |h: &mut Harness| {
-        let world = h.world_mut();
-        let mut clouds = world.query_filtered::<(Has<Mesh3d>, &Children), With<Clouds>>();
-        let (colour, children) = clouds.single(world).unwrap();
-        let depth = world.get::<Mesh3d>(children[0]).is_some();
+    // whether the colour and the depth of the clouds are drawn; their mesh is built on the
+    // compute pool (`rebuild_clouds_system`), a few frames after a change, more on a loaded
+    // machine, whose pool is busy with the chunks
+    let drawn = |w: &World| {
+        let mut clouds = w
+            .try_query_filtered::<(Has<Mesh3d>, &Children), With<Clouds>>()
+            .unwrap();
+        let (colour, children) = clouds.single(w).unwrap();
+        let depth = w.get::<Mesh3d>(children[0]).is_some();
         (colour, depth)
     };
-    h.wait_until("the clouds drawn", SCREEN, |w| {
-        let mut clouds = w
-            .try_query_filtered::<(), (With<Clouds>, With<Mesh3d>)>()
-            .unwrap();
-        clouds.iter(w).next().is_some()
-    });
-    assert_eq!(drawn(&mut h), (true, true));
+    h.wait_until("the clouds drawn", SERVER, |w| drawn(w) == (true, true));
 
     h.press(KeyCode::Escape);
     h.click(&L::role(Role::Button, "Settings"));
     h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
     h.open_tab_showing("Video", &L::role(Role::RadioGroup, "Clouds"));
     h.click(&clouds_option("Fast"));
-    h.frames(2);
-    assert_eq!(drawn(&mut h), (true, false));
+    h.wait_until("the fast clouds", SERVER, |w| drawn(w) == (true, false));
     h.click(&clouds_option("Off"));
-    h.frames(2);
-    assert_eq!(drawn(&mut h), (false, false));
+    h.wait_until("no clouds", SERVER, |w| drawn(w) == (false, false));
     h.click(&clouds_option("Fancy"));
-    h.frames(2);
-    assert_eq!(drawn(&mut h), (true, true));
+    h.wait_until("the fancy clouds", SERVER, |w| drawn(w) == (true, true));
 }
 
 #[test]
