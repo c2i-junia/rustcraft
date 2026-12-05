@@ -126,7 +126,22 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.wait_for(&L::text("[G] Not ready"), SERVER);
     assert!(room(&h).is_some_and(|room| room.ready));
 
-    // A second player: the room, still in place of the panel, has both, the first still ready
+    // The rules: Match, which every game has, and Collapse's Hazards. A click gives Match its
+    // next value, and takes back the vote, the rules having changed under it. Still alone: with
+    // two players, the 20 s countdown of Collapse runs, which a slow machine once spent on these
+    // clicks, the round starting by itself
+    for text in ["Rules", "Match", "Single game", "Hazards", "One of each"] {
+        assert!(h.is_visible(&L::text(text)), "{text}");
+    }
+    h.click(&L::text("Single game"));
+    h.wait_for(&L::text("Best of 3"), SERVER);
+    h.wait_for(&L::text("0/1 ready"), SERVER);
+    assert!(room(&h).is_some_and(|room| !room.ready));
+    h.click(&L::text("[G] Ready"));
+    h.wait_for(&L::text("[G] Not ready"), SERVER);
+
+    // A second player: the room, still in place of the panel, has both, the first still ready,
+    // and the rules as they were changed
     let friend = RawClient::join(addr, 77, Some("Friend"));
     friend.wait_ready(SERVER);
     h.wait_until("the friend in the room", SERVER, |w| {
@@ -137,22 +152,11 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     });
     h.wait_for(&L::text("1/2 ready"), SERVER);
     assert!(h.is_visible(&L::text("[G] Not ready")));
+    assert!(h.is_visible(&L::text("Best of 3")));
     assert!(
         !h.is_visible(&L::text("Players: 2/12")),
         "the side panel gives way to the room"
     );
-
-    // The rules: Match, which every game has, and Collapse's Hazards. A click gives Match its
-    // next value for both, and takes back the votes, the rules having changed under them
-    for text in ["Rules", "Match", "Single game", "Hazards", "One of each"] {
-        assert!(h.is_visible(&L::text(text)), "{text}");
-    }
-    h.click(&L::text("Single game"));
-    h.wait_for(&L::text("Best of 3"), SERVER);
-    h.wait_for(&L::text("0/2 ready"), SERVER);
-    assert!(room(&h).is_some_and(|room| !room.ready));
-    h.click(&L::text("[G] Ready"));
-    h.wait_for(&L::text("[G] Not ready"), SERVER);
     h.snapshot("waiting_room");
 
     // The friend is ready too: the round starts 3 s later, and the room goes
