@@ -55,8 +55,17 @@ What a change rebuilds:
 
 So, to rebuild as little as possible:
 
-- While iterating, `cargo check -p <crate>` on the crate you edit, not the workspace.
-- Group the edits of `shared` and `crates/protocol`: each one rebuilds `server` and `client`.
+- While iterating, `cargo check -p <crate>` on the crate you edit, not the workspace: 3 to 4
+  times cheaper than a build (about 4 s after an edit of the client, 2 s after one of the
+  server).
+- Do not build before testing out of habit: `cargo test` compiles a crate again with its tests
+  (`cfg(test)`) and reuses nothing of `cargo build` for that crate (the client's tests are a
+  second compile of the client). Run the tests you need straight away.
+- Group the edits of `shared` and `crates/protocol`: each one rebuilds `server`, `codex` and
+  `client`.
+- Commit when it suits you: a dev build embeds the commit `dev` and reads nothing of git, so a
+  commit, a `git add` or a checkout rebuilds nothing (`play` and release builds embed the
+  hash).
 - Leave `.cargo/config.toml` and the profiles of `Cargo.toml` alone, and do not change features
   or rustflags along the way: Cranelift for our crates, LLVM for the dependencies, mold, and
   features unified over the workspace so that `-p client`, `-p server` and the tests share one
