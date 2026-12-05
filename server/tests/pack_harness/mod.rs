@@ -35,6 +35,28 @@ pub const CLIENT_ID: u64 = 7;
 /// The name of the world of the tests.
 pub const WORLD: &str = "abyss";
 
+/// The limits of the mods these tests start themselves: the engine's, without its time budgets.
+/// Past those, the operators are only warned, the mod never cut nor disabled; and a machine
+/// loaded with other tests passes them (an init of 1013 ms for 1000, a tick of 20 ms), which the
+/// tests that expect no notice failed on. The time of the Abyss's init is timed by
+/// `the_gameplay_init_takes_under_400_ms`, on a quiet machine.
+pub fn untimed_limits() -> ModLimits {
+    ModLimits {
+        tick_ms: u64::MAX,
+        average_ms: f64::MAX,
+        load_ms: u64::MAX,
+        generate_ms: u64::MAX,
+        ..ModLimits::default()
+    }
+}
+
+/// Whether `line` of the chat is the warning of a mod over one of its time budgets, which a
+/// server loaded with other tests sends its operators at any time, between a command and its
+/// answer.
+pub fn is_time_warning(line: &str) -> bool {
+    line.starts_with("Mod ") && (line.contains(", over its ") || line.contains(" is slow: "))
+}
+
 /// The folder of the content files of the source tree.
 pub fn source_content() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content")
@@ -198,10 +220,12 @@ impl TestClient {
     }
 
     /// The next chat message of the server: the answers to the commands, the lines of the
-    /// mods and the notices.
+    /// mods and the notices, but the warnings of a mod over its time (`is_time_warning`).
     pub fn wait_for_chat(&mut self) -> String {
         self.wait_for("a chat message of the server", |m| match m {
-            ServerToClientMessage::ChatMessage(message) if message.author == "Server" => {
+            ServerToClientMessage::ChatMessage(message)
+                if message.author == "Server" && !is_time_warning(&message.content) =>
+            {
                 Some(message.content.clone())
             }
             _ => None,
@@ -328,7 +352,7 @@ pub fn generator_and_mods(paths: &GameFolderPaths, seed: u32) -> (WorldGenerator
     let generator = WorldGenerator::new(seed);
     let packs = paths.assets_folder_path.join("content");
     let settings = shared::world::WorldGenSettings::default();
-    let mut mods = Mods::start_with(Some(&packs), ModLimits::default(), seed, &settings);
+    let mut mods = Mods::start_with(Some(&packs), untimed_limits(), seed, &settings);
     let terrain = generator.terrain().clone();
     let bottom = generator.underground().bottom();
     let worldgen = mods
@@ -420,7 +444,7 @@ pub fn pack_and_world(paths: &GameFolderPaths, min: IVec3, max: IVec3) -> (Mods,
     let content = paths.assets_folder_path.join("content");
     let (loaded, ..) = Content::load_packs(&content.join("rustcraft"), None).unwrap();
     install(loaded);
-    let mods = Mods::start(Some(&content), ModLimits::default());
+    let mods = Mods::start(Some(&content), untimed_limits());
     let world_map = ServerWorldMap {
         chunks: ChunkMap::with_loaded_region(min, max),
         ..Default::default()
