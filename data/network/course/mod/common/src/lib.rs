@@ -10,6 +10,12 @@
 //! A plain library with no import of the game, tested natively: its tests check that every jump
 //! of every layout can be made with the player's physics (`shared::players::constants`).
 
+use rustcraft_minigame_kit::race::Track;
+pub use rustcraft_minigame_kit::race::{
+    action_bar, clock, gate_places, ranking, sidebar, Gate, Medal, Medals, Run, CHECKPOINTS,
+    FINISH, SECTIONS,
+};
+
 /// The layouts, one a month: the worldgen lays them all, side by side along z.
 pub const LAYOUTS: usize = 12;
 /// How far apart along z the layouts are, from the centre of one to the next.
@@ -56,13 +62,6 @@ const START_Y: i32 = 64;
 const SECTION_LEN: i32 = 40;
 /// The half side of the checkpoints between the start and the finish.
 const CHECKPOINT_HALF: i32 = 1;
-
-/// The sections of a course, between its checkpoints.
-pub const SECTIONS: usize = 4;
-/// The checkpoints of the course, the start (0) and the finish ([`FINISH`]) included.
-pub const CHECKPOINTS: usize = SECTIONS + 1;
-/// The index of the finish among the checkpoints.
-pub const FINISH: usize = SECTIONS;
 
 /// How far aside the normal line goes at least: its platforms keep clear of the expert line.
 const DETOUR_MIN: i32 = 4;
@@ -164,70 +163,6 @@ impl Platform {
             && (at[2] - cz).abs() <= reach
             && at[1] >= top - 0.25
             && at[1] <= top + 3.0
-    }
-}
-
-/// The medals of a time, the best first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Medal {
-    /// The time of the course's maker: the expert line all the way, hardly a step wasted.
-    Ember,
-    Gold,
-    Silver,
-    Bronze,
-}
-
-impl Medal {
-    pub const ALL: [Medal; 4] = [Medal::Ember, Medal::Gold, Medal::Silver, Medal::Bronze];
-
-    /// Its name in the side panel.
-    pub fn name(self) -> &'static str {
-        match self {
-            Medal::Ember => "Ember",
-            Medal::Gold => "Gold",
-            Medal::Silver => "Silver",
-            Medal::Bronze => "Bronze",
-        }
-    }
-
-    /// The key of its title in the lang files (`course.medal.<name>`).
-    pub fn key(self) -> &'static str {
-        match self {
-            Medal::Ember => "course.medal.ember",
-            Medal::Gold => "course.medal.gold",
-            Medal::Silver => "course.medal.silver",
-            Medal::Bronze => "course.medal.bronze",
-        }
-    }
-
-    /// The key of the line of a time with it in the results (`course.results.<name>`).
-    pub fn result_key(self) -> &'static str {
-        match self {
-            Medal::Ember => "course.results.ember",
-            Medal::Gold => "course.results.gold",
-            Medal::Silver => "course.results.silver",
-            Medal::Bronze => "course.results.bronze",
-        }
-    }
-}
-
-/// The time each medal asks at most, in milliseconds, in the order of [`Medal::ALL`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Medals(pub [u64; 4]);
-
-impl Medals {
-    /// The best medal `time_ms` earns, if any.
-    pub fn of(&self, time_ms: u64) -> Option<Medal> {
-        Medal::ALL
-            .into_iter()
-            .zip(self.0)
-            .find(|&(_, limit)| time_ms <= limit)
-            .map(|(medal, _)| medal)
-    }
-
-    /// The time `medal` asks at most.
-    pub fn time(&self, medal: Medal) -> u64 {
-        self.0[medal as usize]
     }
 }
 
@@ -598,6 +533,35 @@ impl Course {
     }
 }
 
+/// The course as the race of the kit reads it.
+impl Track for Course {
+    /// The course of its layout, as the hub keeps its ghosts: a run of one layout is no ghost on
+    /// another.
+    fn ghost_course(&self) -> String {
+        format!("maze1-{:02}", self.layout)
+    }
+
+    fn checkpoint_at(&self, at: [f32; 3]) -> Option<usize> {
+        Course::checkpoint_at(self, at)
+    }
+
+    fn fallen(&self, at: [f32; 3], checkpoint: usize) -> bool {
+        Course::fallen(self, at, checkpoint)
+    }
+
+    fn respawn(&self, checkpoint: usize) -> [f32; 3] {
+        Course::respawn(self, checkpoint)
+    }
+
+    fn start_positions(&self, count: usize) -> Vec<[f32; 3]> {
+        Course::start_positions(self, count)
+    }
+
+    fn medals(&self) -> Medals {
+        self.medals
+    }
+}
+
 /// The box and the layouts, side by side: what the worldgen lays.
 pub struct Maze {
     pub courses: Vec<Course>,
@@ -714,140 +678,6 @@ pub fn distance(from: &Platform, to: &Platform) -> f32 {
 pub fn can_jump(from: &Platform, to: &Platform) -> bool {
     let needed = distance(from, to) - (PLAYER_WIDTH - 0.2);
     jump_reach(to.y - from.y).is_some_and(|reach| needed <= reach * JUMP_SLACK)
-}
-
-/// The places of each gate, the checkpoints between the start and the finish, in a race of
-/// `players`: once that many players passed a gate, those still behind it are out. The last
-/// gate leaves two for the end; a race of fewer than three has no gate.
-pub fn gate_places(players: usize) -> Option<[usize; SECTIONS - 1]> {
-    if players < 3 {
-        return None;
-    }
-    let out = players - 2;
-    Some(std::array::from_fn(|gate| {
-        let gate = gate + 1;
-        players - (gate * out).div_ceil(SECTIONS - 1)
-    }))
-}
-
-/// How far a player went: its last checkpoint, when it reached it (milliseconds since the
-/// start), and its time if it finished.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Run {
-    pub checkpoint: usize,
-    pub reached_ms: u64,
-    pub finished_ms: Option<u64>,
-}
-
-impl Run {
-    /// The key a player ranks by, the smallest first: the farthest checkpoint, then the soonest
-    /// reached. A finisher ranks by its time.
-    fn key(&self) -> (std::cmp::Reverse<usize>, u64) {
-        (std::cmp::Reverse(self.checkpoint), self.reached_ms)
-    }
-}
-
-/// The players by rank, with their placement (1 for the first; equal runs share it).
-pub fn ranking<T: Copy>(runs: &[(T, Run)]) -> Vec<(T, Run, u32)> {
-    let mut sorted: Vec<(T, Run)> = runs.to_vec();
-    sorted.sort_by_key(|(_, run)| run.key());
-    let mut ranked: Vec<(T, Run, u32)> = Vec::with_capacity(sorted.len());
-    for (index, (player, run)) in sorted.into_iter().enumerate() {
-        let placement = match ranked.last() {
-            Some((_, previous, placement)) if previous.key() == run.key() => *placement,
-            _ => index as u32 + 1,
-        };
-        ranked.push((player, run, placement));
-    }
-    ranked
-}
-
-/// `ms` as `m:ss.d`.
-pub fn clock(ms: u64) -> String {
-    let tenths = ms / 100;
-    format!("{}:{:02}.{}", tenths / 600, tenths / 10 % 60, tenths % 10)
-}
-
-/// The text over the hotbar of a player of the round, `elapsed_ms` since the start: its time
-/// and its checkpoint, or its final time and its medal.
-pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> String {
-    match run.finished_ms {
-        Some(time) => match medals.of(time) {
-            Some(medal) => format!("Finished in {}: {} medal", clock(time), medal.name()),
-            None => format!("Finished in {}", clock(time)),
-        },
-        None => format!(
-            "{}  |  Checkpoint {}/{}",
-            clock(elapsed_ms),
-            run.checkpoint,
-            FINISH - 1
-        ),
-    }
-}
-
-/// How a run shows in the side panel: its time if it finished, else its checkpoint.
-fn progress(run: &Run) -> String {
-    match run.finished_ms {
-        Some(time) => clock(time),
-        None => format!("CP {}/{}", run.checkpoint, FINISH - 1),
-    }
-}
-
-/// The next gate still open: its checkpoint, and how many of its places are left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gate {
-    pub checkpoint: usize,
-    pub left: usize,
-}
-
-/// The side panel of the round: the time left, the medals, the next gate, the players ranked
-/// (live), and the viewer's place, or that it watches. `ranked` is [`ranking`]'s, by name;
-/// `viewer` its index there.
-pub fn sidebar(
-    seconds_left: u64,
-    medals: &Medals,
-    gate: Option<Gate>,
-    ranked: &[(String, Run, u32)],
-    viewer: Option<usize>,
-) -> Vec<String> {
-    let time = |medal| clock(medals.time(medal));
-    let mut lines = vec![
-        format!("Time left: {}:{:02}", seconds_left / 60, seconds_left % 60),
-        format!("Ember {}  Gold {}", time(Medal::Ember), time(Medal::Gold)),
-        format!(
-            "Silver {}  Bronze {}",
-            time(Medal::Silver),
-            time(Medal::Bronze)
-        ),
-    ];
-    if let Some(gate) = gate {
-        let places = if gate.left == 1 { "place" } else { "places" };
-        lines.push(format!(
-            "Gate {}: {} {places} left",
-            gate.checkpoint, gate.left
-        ));
-    }
-    lines.push(String::new());
-    // 15 lines at most: the first ones, then how many more
-    let rows = 15 - lines.len() - 3;
-    let shown = if ranked.len() <= rows + 1 {
-        ranked.len()
-    } else {
-        rows
-    };
-    for (name, run, placement) in &ranked[..shown] {
-        let name: String = name.chars().take(16).collect();
-        lines.push(format!("{placement}. {name} {}", progress(run)));
-    }
-    if shown < ranked.len() {
-        lines.push(format!("and {} more", ranked.len() - shown));
-    }
-    lines.push(String::new());
-    lines.push(match viewer.and_then(|index| ranked.get(index)) {
-        Some((_, run, placement)) => format!("You: #{placement}, {}", progress(run)),
-        None => "Spectating".to_string(),
-    });
-    lines
 }
 
 #[cfg(test)]
@@ -1132,115 +962,5 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn the_gates_let_fewer_and_fewer_through() {
-        assert_eq!(gate_places(1), None);
-        assert_eq!(gate_places(2), None);
-        assert_eq!(gate_places(3), Some([2, 2, 2]));
-        assert_eq!(gate_places(4), Some([3, 2, 2]));
-        assert_eq!(gate_places(5), Some([4, 3, 2]));
-        assert_eq!(gate_places(16), Some([11, 6, 2]));
-        for players in 3..=16 {
-            let places = gate_places(players).unwrap();
-            assert!(places[0] < players, "one out at least: {players}");
-            assert!(places.windows(2).all(|p| p[0] >= p[1]));
-            assert_eq!(places[SECTIONS - 2], 2, "two for the end");
-        }
-    }
-
-    #[test]
-    fn the_players_rank_by_their_time_then_how_far_they_went() {
-        let run = |checkpoint, reached_ms, finished: bool| Run {
-            checkpoint,
-            reached_ms,
-            finished_ms: finished.then_some(reached_ms),
-        };
-        let runs = [
-            ('a', run(2, 30_000, false)),
-            ('b', run(FINISH, 90_000, true)),
-            ('c', run(2, 20_000, false)),
-            ('d', run(FINISH, 70_000, true)),
-            ('e', run(0, 0, false)),
-            ('f', run(0, 0, false)),
-        ];
-        let ranked: Vec<(char, u32)> = ranking(&runs)
-            .into_iter()
-            .map(|(player, _, placement)| (player, placement))
-            .collect();
-        assert_eq!(
-            ranked,
-            [('d', 1), ('b', 2), ('c', 3), ('a', 4), ('e', 5), ('f', 5)]
-        );
-        let tie = [
-            ('x', run(FINISH, 5000, true)),
-            ('y', run(FINISH, 5000, true)),
-        ];
-        let placements: Vec<u32> = ranking(&tie).iter().map(|(_, _, p)| *p).collect();
-        assert_eq!(placements, [1, 1]);
-    }
-
-    #[test]
-    fn the_clock_the_action_bar_and_the_side_panel() {
-        assert_eq!(clock(0), "0:00.0");
-        assert_eq!(clock(83_450), "1:23.4");
-        assert_eq!(clock(600_000), "10:00.0");
-        let medals = Medals([30_000, 40_000, 55_000, 80_000]);
-        let going = Run {
-            checkpoint: 2,
-            reached_ms: 40_000,
-            finished_ms: None,
-        };
-        assert_eq!(
-            action_bar(61_250, &going, &medals),
-            "1:01.2  |  Checkpoint 2/3"
-        );
-        let done = Run {
-            checkpoint: FINISH,
-            reached_ms: 38_450,
-            finished_ms: Some(38_450),
-        };
-        assert_eq!(
-            action_bar(90_000, &done, &medals),
-            "Finished in 0:38.4: Gold medal"
-        );
-        let slow = Run {
-            finished_ms: Some(83_450),
-            ..done
-        };
-        assert_eq!(action_bar(90_000, &slow, &medals), "Finished in 1:23.4");
-
-        let ranked = vec![("ann".to_string(), done, 1), ("bob".to_string(), going, 2)];
-        assert_eq!(
-            sidebar(185, &medals, None, &ranked, Some(1)),
-            [
-                "Time left: 3:05",
-                "Ember 0:30.0  Gold 0:40.0",
-                "Silver 0:55.0  Bronze 1:20.0",
-                "",
-                "1. ann 0:38.4",
-                "2. bob CP 2/3",
-                "",
-                "You: #2, CP 2/3"
-            ]
-        );
-        let gate = Gate {
-            checkpoint: 2,
-            left: 1,
-        };
-        let lines = sidebar(185, &medals, Some(gate), &ranked, Some(0));
-        assert_eq!(lines[3], "Gate 2: 1 place left");
-        let many: Vec<(String, Run, u32)> = (0..16)
-            .map(|i| (format!("a_rather_long_player_name_{i}"), going, i + 1))
-            .collect();
-        let lines = sidebar(0, &medals, Some(gate), &many, None);
-        assert!(lines.len() <= 15, "{lines:?}");
-        assert!(
-            lines.iter().all(|line| line.chars().count() <= 40),
-            "{lines:?}"
-        );
-        assert!(lines.contains(&"and 9 more".to_string()), "{lines:?}");
-        assert_eq!(lines.last().unwrap(), "Spectating");
     }
 }

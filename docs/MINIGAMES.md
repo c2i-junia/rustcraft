@@ -256,8 +256,9 @@ or when it respawns if it is dead. `tell_all` and `title_all` reach every connec
 `Host` has the second batch of the mod API too (`docs/MODS.md`), each a method that does nothing
 (or returns false or 0) on a host that does not have it: `launch`, `add_effect`,
 `clear_effects`, `set_cooldown`, `set_build_zones`, `teleport_facing`, `set_slot`,
-`select_slot`, `look`, `play_sound_for`, `fill`, `copy`, and the texts of the language files
-`tell_lang`, `show_title_lang`, `action_bar_lang`. A game that hands out items of its own
+`select_slot`, `count_item`, `take_item`, `look`, `play_sound_for`, `fill`, `copy`,
+`string_zipline`, and the texts of the language files `tell_lang`, `show_title_lang`,
+`action_bar_lang`. A game that hands out items of its own
 registers them in its `Gameplay::init` (`reg.on_use_item`) and gets their clicks in `use_item`:
 the kit does not pass them to `Game`.
 
@@ -348,6 +349,16 @@ itself, and nobody is out but at the gates of a race of three or more.
 | `checkpoint_at(feet)`, `Platform::zone_holds` | the zone of a checkpoint: over its blocks (and the body over their edge), up to 3 blocks high |
 | `fall_y(checkpoint)`, `fallen` | 4 blocks under the lowest platform of either line from the last checkpoint to the next: the player goes back to `respawn(checkpoint)` |
 | `ranking`, `sidebar`, `action_bar` | the live ranking (the farthest checkpoint, then the soonest reached; a finisher by its time), the side panel (the time left, the medals' times, the next gate's places left, the players) and the clock over the hotbar, with the medal at the finish |
+
+The race itself is the kit's, `rustcraft_minigame_kit::race`, shared with The Skyway
+(`data/network/skyway/`): `Medal`, `Medals`, `gate_places`, `Run`, `ranking`, `clock`,
+`action_bar` and `sidebar` (which `common` re-exports), and `Race`, the state of a round on a
+`Track` (the game's course: its checkpoints' zones, its falls, where a fall takes back to, the
+starts, the medals, and the course its ghosts are kept under). `Race::start` and `Race::tick` do
+what this section says of a round, and the tick returns its `Moment`s, a checkpoint reached or a
+fall, for the game's own: The Maze shows its "Checkpoint!" title (`course.checkpoint`); the
+hooks `on_leave`, `on_ghost_loaded`, `is_over`, `in_play`, `results`, `reset`, `hud`, `sidebar`
+and `race::result_line` are one call each.
 
 The rules are off (no fight, hunger, mob, drops, fall damage), everyone plays in adventure, and a
 death eliminates no one (`on_death` does nothing: the player respawns at its last checkpoint, its

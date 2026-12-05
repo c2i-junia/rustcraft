@@ -54,6 +54,7 @@ mod host;
 pub mod hud;
 mod kit;
 pub mod options;
+pub mod race;
 pub mod sidebar;
 pub mod whim;
 
