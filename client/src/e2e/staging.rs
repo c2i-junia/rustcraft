@@ -26,7 +26,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::UIMode;
-use crate::ui::menus::round_results::RoundResults;
+use crate::ui::menus::round_results::{RoundResults, RoundResultsRoot};
 use shared::messages::{CameraShotView, CameraSubjectView, GhostFrame, GhostView, LangText};
 
 /// The local player's centre.
@@ -191,11 +191,20 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
         "{view:?}"
     );
     assert_eq!(view.seconds, 5.0);
-    h.frames(30);
-    let away = camera(&mut h).distance(centre(&mut h));
-    assert!(away > 10.0, "the camera is {away} from the body");
+    // the camera flies out and the hint shows, looked at while the shot plays: the server ends
+    // it with the intro, where a loaded client once drew 30 frames in more than its 5 s
+    loop {
+        let away = camera(&mut h).distance(centre(&mut h));
+        if away > 10.0 && h.is_visible(&L::text("Space: skip")) {
+            break;
+        }
+        assert!(
+            shot_plays(h.world()),
+            "the flyover is over, the camera {away} from the body"
+        );
+        h.frames(1);
+    }
     assert!(h.world().resource::<CameraAway>().0);
-    assert!(h.is_visible(&L::text("Space: skip")));
     h.snapshot("shot_intro");
 
     // the round: the eyes back
@@ -236,16 +245,24 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
         matches!(&view.subject, CameraSubjectView::Players(ids) if ids.len() == 1),
         "{view:?}"
     );
+    assert_eq!(view.seconds, 3.0);
+    // Its clock all but stopped, 1 ms a frame: the results come from the server, late on a
+    // loaded machine, when the 3 s of the shot on the clock of the client could be over; the
+    // shot now plays on until the jump key skips it
+    h.world_mut()
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(1),
+        ));
     h.wait_until("the results", SERVER, |w| {
         w.resource::<RoundResults>().0.is_some()
     });
     h.wait_for(&L::text("Winner: Tester"), SERVER);
     h.frames(20);
-    assert!(shot_plays(h.world()), "the shot lasts 3 seconds");
-    assert!(
-        !h.is_visible(&L::text("[L] Back to lobby")),
-        "the results wait"
-    );
+    assert!(shot_plays(h.world()), "the shot plays on");
+    // the button of the results, not the one of the waiting room, which the server may have sent
+    // again meanwhile
+    let back = || L::text("[L] Back to lobby").within(L::marker::<RoundResultsRoot>());
+    assert!(!h.is_visible(&back()), "the results wait");
     assert!(*h.world().resource::<UIMode>() != UIMode::Opened);
     let near = camera(&mut h).distance(centre(&mut h));
     assert!(
@@ -259,7 +276,7 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.wait_until("the cursor free", SERVER, |w| {
         *w.resource::<UIMode>() == UIMode::Opened
     });
-    assert!(h.is_visible(&L::text("[L] Back to lobby")));
+    assert!(h.is_visible(&back()));
     assert!(!shot_plays(h.world()));
 }
 
