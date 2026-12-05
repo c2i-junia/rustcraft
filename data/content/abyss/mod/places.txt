@@ -1,11 +1,12 @@
 # The Abyss of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs):
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
 # The shots are the vision's (docs/design/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
-# five of the Green Deep under the Veil, and those of the life of the precipice
+# those of the Green Deep under the Veil, and those of the life of the precipice
 # (docs/design/abyss-life.md), placed on the plan of seed 42 that the pack's example `plan`
 # prints (data/content/abyss/mod/common/examples/plan.rs says how). The shots are at noon, but
 # for the vision's `soir` and `matin` and the Green Deep's `deep_across_soir`, which set the
-# clock (`time`), and the life's dusk and night, whose stands start at their hour.
+# clock (`time`), and the life's dusk and night, whose stands start at their hour. The world
+# stays clear: a long load must not end its clear spell and darken the shots with rain.
 seed 42
 pack abyss
 # `/locate abyss` of seed 42
@@ -56,8 +57,8 @@ time 7
 shot matin -178 96 -81 -60 50 0
 
 # under the Veil, the Green Deep (docs/design/abyss-depths.md), placed on the plan's needles,
-# terraces, root bridges and basins. Each stand is 30 under the shots or more: the chunks under
-# it reach the Lagoon. Across the shaft from y -108 near the west wall, looking south-east: the
+# terraces, root bridges and basins. Each stand is under its shots: the chunks under it reach the
+# Lagoon. Across the shaft from y -108 near the west wall, looking south-east: the
 # stair of river 1 (253 degrees) on the left, the needles 2 (-86, -7) and 9 (-77, -56) with
 # their terraces, wrapping roots and amber on the right, a root bridge between them; the same
 # at the end of the day
@@ -66,11 +67,15 @@ stand -180 -130 -25
 shot deep_across -185 -108 -20 -35 -150 -125
 time 16.8
 shot deep_across_soir -185 -108 -20 -35 -150 -125
-# straight down from y -100 over the Lagoon, between le Doigt and needle 2: the plunge pool, the
-# channels and the islands
+# up from there to the Veil's underside and the wall's slopes under it, at noon
 time 12
+shot deep_up -185 -120 -20 -60 -60 -60
+# straight down from y -100 over the Lagoon, between le Doigt and needle 2: the plunge pool, the
+# channels and the islands; then over the forest by the west wall, its canopy and blossom
 stand -40 -140 -20
 shot deep_down -40 -100 -20 -39 -256 -19
+stand -170 -150 40
+shot deep_forest_down -170 -110 40 -169 -256 41
 # stair 0 seen from the void at y -160, out in front of its middle tiers
 stand -140 -140 -10
 shot deep_stair -130 -160 -10 -228 -168 -5
@@ -80,6 +85,23 @@ shot deep_stair -130 -160 -10 -228 -168 -5
 stand 105 -135 25
 shot deep_bridge 100 -102 38 40 -125 85
 shot deep_terrace 140 -168 22 200 -240 -40
+# root bridge 4 from its side, its arc against le Doigt and its cradle in the middle
+stand 110 -130 100
+shot deep_bridge_side 110 -110 118 57 -130 61
+# the vision's synthesis: from over the canopy near the west wall at y -205, across the forest
+# to the needles by le Doigt, their terraces and wrapping roots; then from the east at y -190,
+# across the needles' terraces and their curtains of lianas
+stand -160 -215 90
+shot deep_synth -160 -205 110 0 -228 30
+stand 150 -200 -80
+shot deep_synth2 170 -190 -90 -60 -215 40
+# the Lagoon's canopy from just over it by the west wall, toward le Doigt's foot, at noon and in
+# the evening
+stand -175 -215 30
+shot deep_canopy -175 -190 30 0 -228 120
+time 16.8
+shot deep_canopy_soir -175 -190 30 0 -228 120
+time 12
 
 # The life of the precipice. Its creatures appear only around a player: the wyverns over the
 # nests within 160 of one (the nests of seed 42: le Doigt's, la Vieille's, (11, 103, 36); the

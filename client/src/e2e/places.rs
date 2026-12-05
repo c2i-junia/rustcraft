@@ -409,8 +409,10 @@ fn enter_at(
             player.game_mode = GameMode::Creative;
             player.is_flying = true;
         });
+    // clear for good: a long load must not end the clear spell and darken the shots with rain
     let meta = format!(
         "(format_version: 5, name: {name:?}, seed: ({seed}), time: {start}, mobs: {{}}, \
+         weather: Some((kind: Clear, ticks_left: 4000000000)), \
          generation: (preset: Default, villages: true, dungeons: true, deep: true))"
     );
     let world = folder.path().join(SAVE_PATH).join(name);
