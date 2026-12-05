@@ -10,6 +10,12 @@
 //! the server carries. A minecart rolls on its rails (`crate::world::rails`), which the server
 //! moves it along: its rider is carried as a passenger, and only pushes it the way it looks
 //! with the forward key (`Riding::pushing`).
+//!
+//! A flying mount (`MobKind::is_flying_mount`, a pack kind such as the Abyss's tamed wyvern)
+//! flies where its rider looks while forward is held, climbing and diving with the pitch;
+//! jump beats its wings (`WINGBEAT_LIFT`, once every `WINGBEAT_MS` while held, for ever), sneak
+//! descends, and with no key it brakes and sinks slowly. On the ground it walks, and sneak gets
+//! its rider off. Its second seat, behind, is a passenger's, whom the server carries.
 
 use bevy::math::{bounding::Aabb3d, Vec3};
 use serde::{Deserialize, Serialize};
@@ -54,6 +60,24 @@ const HORSE_FALL_CUSHION: f32 = 3.0;
 const CONTACT_GAP: f32 = 1e-3;
 /// Longest move tested at once, in blocks.
 const MAX_STEP: f32 = 0.5;
+/// How fast a flying mount flies with forward held, in blocks/s, along the look.
+pub const FLIGHT_SPEED: f32 = 12.0;
+/// How fast its flight climbs at most by the pitch alone, and dives at most, in blocks/s.
+pub const FLIGHT_CLIMB: f32 = 4.0;
+pub const FLIGHT_DIVE: f32 = 20.0;
+/// How fast it sinks with no key held, and descends with sneak held, in blocks/s.
+pub const FLIGHT_SINK: f32 = 2.0;
+pub const FLIGHT_DESCEND: f32 = 8.0;
+/// How fast its velocity goes to the one wished, across and up, per second (linear, without
+/// `exp`: the client and the server compute the same).
+const FLIGHT_GRIP: f32 = 1.5;
+const FLIGHT_LIFT_GRIP: f32 = 3.0;
+/// What a beat of its wings adds up, in blocks/s, and how long it waits for the next, in ms:
+/// held, jump climbs about 4 blocks/s.
+pub const WINGBEAT_LIFT: f32 = 7.0;
+pub const WINGBEAT_MS: u32 = 400;
+/// How fast it walks on the ground, in blocks/s.
+pub const FLIGHT_WALK: f32 = 4.0;
 
 /// What a rider knows of its mount. Part of the `MovementState`, which the server sends: the
 /// client predicts the ride as it predicts a walk, and the others see the rider seated.
@@ -79,6 +103,12 @@ pub struct Riding {
     /// Whether the rider of a minecart holds the forward key: the server pushes the minecart
     /// the way it looks.
     pub pushing: bool,
+    /// Whether the mount flies (`MobKind::is_flying_mount`): its rider steers its flight.
+    pub flier: bool,
+    /// Left before a flying mount beats its wings again (`WINGBEAT_MS`), in ms.
+    pub flap_ms: u32,
+    /// The beats of its wings, wrapping: the client hears each.
+    pub beats: u8,
 }
 
 impl Riding {
@@ -103,6 +133,9 @@ impl Riding {
             winded: false,
             charge_ms: 0,
             pushing: false,
+            flier: false,
+            flap_ms: 0,
+            beats: 0,
         }
     }
 
@@ -130,6 +163,18 @@ impl Riding {
             winded: false,
             charge_ms: 0,
             pushing: false,
+            flier: false,
+            flap_ms: 0,
+            beats: 0,
+        }
+    }
+
+    /// The ride of the flying mount `mob` of `kind`, on `seat` (0 drives, 1 rides behind),
+    /// facing `heading`.
+    pub fn flyer(mob: MobId, kind: MobKind, seat: u8, heading: f32) -> Self {
+        Self {
+            flier: true,
+            ..Self::vehicle(mob, kind, seat, heading)
         }
     }
 
@@ -154,7 +199,11 @@ impl Riding {
 
     /// Where the rider's centre is against the mount's.
     pub fn seat_offset(&self) -> Vec3 {
-        seat_offset(self.kind, self.seat, self.heading)
+        if self.flier {
+            flier_seat_offset(self.kind.size(), self.seat, self.heading)
+        } else {
+            seat_offset(self.kind, self.seat, self.heading)
+        }
     }
 }
 
@@ -185,10 +234,20 @@ pub fn seat_offset(kind: MobKind, seat: u8, heading: f32) -> Vec3 {
     Vec3::Y * up + forward(heading) * along
 }
 
-/// How many riders a mount of `kind` carries.
+/// Where the centre of the rider on `seat` of a flying mount whose box is `size` is against the
+/// centre of the mount, facing `heading`: its hips on the top of the box, the driver a little
+/// ahead of the middle, the passenger behind it.
+pub fn flier_seat_offset(size: Vec3, seat: u8, heading: f32) -> Vec3 {
+    let up = size.y / 2.0 - 0.75 + PLAYER_HEIGHT / 2.0;
+    let along = if seat == 0 { 0.15 } else { -0.3 } * size.z;
+    Vec3::Y * up + forward(heading) * along
+}
+
+/// How many riders a mount of `kind` carries: two on a boat and on a flying mount.
 pub fn seats(kind: MobKind) -> u8 {
     match kind {
         MobKind::Boat => 2,
+        kind if kind.is_flying_mount() => 2,
         _ => 1,
     }
 }
@@ -242,13 +301,15 @@ pub fn simulate_riding(
     player.is_sneaking = false;
     player.is_swimming = false;
     player.is_gliding = false;
-    if action.is_pressed(NetworkAction::SneakOrFlyDown) {
-        dismount(player, world);
-        return MovementOutcome::default();
-    }
     let Some(mut riding) = player.riding else {
         return MovementOutcome::default();
     };
+    // Sneak gets off, but descends on a flying mount in the air
+    let descends = riding.flier && riding.seat == 0 && !player.on_ground;
+    if action.is_pressed(NetworkAction::SneakOrFlyDown) && !descends {
+        dismount(player, world);
+        return MovementOutcome::default();
+    }
     if riding.kind.is_cart() {
         riding.pushing = action.is_pressed(NetworkAction::MoveForward);
         player.riding = Some(riding);
@@ -256,6 +317,9 @@ pub fn simulate_riding(
     }
     if riding.seat != 0 {
         return MovementOutcome::default();
+    }
+    if riding.flier {
+        return fly(player, world, action, delta_ms, riding);
     }
     let delta = delta_ms as f32 / 1000.0;
     let half = riding.kind.size() / 2.0;
@@ -363,17 +427,56 @@ pub fn simulate_riding(
     }
     velocity.y = velocity.y.clamp(-TERMINAL_VELOCITY, TERMINAL_VELOCITY);
 
-    // The vertical move, stopped by the blocks
     let was_on_ground = player.on_ground;
+    let (on_ground, landed) = move_mount(
+        player,
+        world,
+        (&mut centre, &mut velocity),
+        half,
+        horse,
+        (in_water || afloat, was_on_ground),
+        delta,
+    );
+
+    player.riding = Some(riding);
+    player.on_ground = on_ground;
+    player.velocity = velocity;
+    player.position = centre + riding.seat_offset();
+    let fallen = landed
+        .filter(|_| horse)
+        .map(|fallen| (fallen - HORSE_FALL_CUSHION).max(0.0));
+    MovementOutcome {
+        fallen,
+        turned: None,
+        exhaustion: 0.0,
+        ..Default::default()
+    }
+}
+
+/// Moves the box of half size `half` of a mount centred on `at.0` by its velocity `at.1` over
+/// `delta` seconds, the blocks stopping it, up then across, axis by axis; a mount that
+/// `steps_up` (a steed, a flying mount) steps a block up on the ground. `ground.0` says that
+/// water carries it (no fall counts), `ground.1` that it stood on the ground before the move.
+/// Returns whether it stands on the ground after it, and the blocks fallen when it landed.
+fn move_mount(
+    player: &mut Player,
+    world: &ChunkMap,
+    (centre, velocity): (&mut Vec3, &mut Vec3),
+    half: Vec3,
+    steps_up: bool,
+    (carried, was_on_ground): (bool, bool),
+    delta: f32,
+) -> (bool, Option<f32>) {
+    // The vertical move, stopped by the blocks
     let mut on_ground = false;
     let mut landed = None;
     let distance = velocity.y * delta;
     let steps = (distance.abs() / MAX_STEP).ceil().max(1.0);
     for _ in 0..steps as u32 {
-        let moved = centre + Vec3::Y * (distance / steps);
+        let moved = *centre + Vec3::Y * (distance / steps);
         if !blocked(world, moved, half) {
             player.fall_distance += (centre.y - moved.y).max(0.0);
-            centre = moved;
+            *centre = moved;
             continue;
         }
         let falling = distance < 0.0;
@@ -398,11 +501,11 @@ pub fn simulate_riding(
         }
         break;
     }
-    if on_ground || in_water || afloat {
+    if on_ground || carried {
         player.fall_distance = 0.0;
     }
 
-    // The horizontal move, axis by axis; a horse steps up a block
+    // The horizontal move, axis by axis; a steed steps up a block
     let step = velocity.with_y(0.0) * delta;
     for axis in [Vec3::X, Vec3::Z] {
         let along = step.dot(axis);
@@ -411,38 +514,110 @@ pub fn simulate_riding(
         }
         let steps = (along.abs() / MAX_STEP).ceil();
         for _ in 0..steps as u32 {
-            let moved = centre + axis * (along / steps);
+            let moved = *centre + axis * (along / steps);
             if !blocked(world, moved, half) {
-                centre = moved;
+                *centre = moved;
                 continue;
             }
             let up = Vec3::Y * HORSE_STEP;
-            if horse
+            if steps_up
                 && (on_ground || was_on_ground)
-                && !blocked(world, centre + up, half)
+                && !blocked(world, *centre + up, half)
                 && !blocked(world, moved + up, half)
             {
-                centre = moved + up;
+                *centre = moved + up;
                 continue;
             }
-            velocity *= Vec3::ONE - axis;
+            *velocity *= Vec3::ONE - axis;
             break;
         }
     }
+    (on_ground, landed)
+}
 
+/// One input of the driver of a flying mount (`Riding::flier`). In the air, forward flies along
+/// the look at `FLIGHT_SPEED`, climbing (at most `FLIGHT_CLIMB`) and diving (at most
+/// `FLIGHT_DIVE`) with the pitch, and the mount faces where the rider looks; with no key it
+/// brakes and sinks at `FLIGHT_SINK`, with sneak it descends at `FLIGHT_DESCEND`. Jump held beats
+/// the wings every `WINGBEAT_MS`, each adding `WINGBEAT_LIFT` up, from the ground too, where the
+/// rules let the wings beat (`ForbiddenMoves::flapping`). On the ground it walks as a horse
+/// does, at `FLIGHT_WALK`. Its landings never hurt.
+fn fly(
+    player: &mut Player,
+    world: &ChunkMap,
+    action: &PlayerFrameInput,
+    delta_ms: u64,
+    mut riding: Riding,
+) -> MovementOutcome {
+    let delta = delta_ms as f32 / 1000.0;
+    let half = riding.kind.size() / 2.0;
+    let mut centre = player.position - riding.seat_offset();
+    let mut velocity = player.velocity;
+    let look = action.camera.forward().as_vec3();
+    let horizontal = |v: Vec3| v.with_y(0.0).normalize_or_zero();
+    let (look_across, right) = (
+        horizontal(look),
+        horizontal(action.camera.right().as_vec3()),
+    );
+    let pressed = |a| action.is_pressed(a) as i32 as f32;
+    let ahead = pressed(NetworkAction::MoveForward) - pressed(NetworkAction::MoveBackward);
+    let aside = pressed(NetworkAction::MoveRight) - pressed(NetworkAction::MoveLeft);
+
+    riding.flap_ms = riding.flap_ms.saturating_sub(delta_ms as u32);
+    let beats = action.is_pressed(NetworkAction::JumpOrFlyUp)
+        && riding.flap_ms == 0
+        && !player.forbidden_moves.flapping;
+    if beats {
+        velocity.y = velocity.y.max(0.0) + WINGBEAT_LIFT;
+        riding.flap_ms = WINGBEAT_MS;
+        riding.beats = riding.beats.wrapping_add(1);
+    }
+    if !player.on_ground || beats {
+        if look_across != Vec3::ZERO {
+            riding.heading = look_across.x.atan2(look_across.z);
+        }
+        let cruise = FLIGHT_SPEED * ahead.max(0.0);
+        let wished_across = look.with_y(0.0) * cruise;
+        let wished_up = if action.is_pressed(NetworkAction::SneakOrFlyDown) {
+            -FLIGHT_DESCEND
+        } else if ahead > 0.0 {
+            (look.y * cruise).clamp(-FLIGHT_DIVE, FLIGHT_CLIMB)
+        } else {
+            -FLIGHT_SINK
+        };
+        let grip = (FLIGHT_GRIP * delta).min(1.0);
+        velocity.x += (wished_across.x - velocity.x) * grip;
+        velocity.z += (wished_across.z - velocity.z) * grip;
+        if !beats {
+            velocity.y += (wished_up - velocity.y) * (FLIGHT_LIFT_GRIP * delta).min(1.0);
+        }
+    } else {
+        if ahead != 0.0 || aside != 0.0 {
+            riding.heading = look_across.x.atan2(look_across.z);
+        }
+        let backwards = if ahead < 0.0 { BACKWARDS } else { 1.0 };
+        let wished = (look_across * ahead * backwards + right * aside * SIDEWAYS) * FLIGHT_WALK;
+        velocity.x = wished.x;
+        velocity.z = wished.z;
+        velocity.y += GRAVITY * delta;
+    }
+    velocity.y = velocity.y.clamp(-TERMINAL_VELOCITY, TERMINAL_VELOCITY);
+
+    let was_on_ground = player.on_ground && !beats;
+    let (on_ground, _) = move_mount(
+        player,
+        world,
+        (&mut centre, &mut velocity),
+        half,
+        true,
+        (true, was_on_ground),
+        delta,
+    );
     player.riding = Some(riding);
     player.on_ground = on_ground;
     player.velocity = velocity;
     player.position = centre + riding.seat_offset();
-    let fallen = landed
-        .filter(|_| horse)
-        .map(|fallen| (fallen - HORSE_FALL_CUSHION).max(0.0));
-    MovementOutcome {
-        fallen,
-        turned: None,
-        exhaustion: 0.0,
-        ..Default::default()
-    }
+    MovementOutcome::default()
 }
 
 #[cfg(test)]
@@ -596,5 +771,241 @@ mod tests {
             crawler.position,
             Vec3::new(crawler.width, crawler.height, crawler.width) / 2.0
         ));
+    }
+
+    /// A wyvern's ride: a box of 2.4 by 1.4, flying (an engine kind stands for the pack's, as no
+    /// pack kind is installed in the tests' process; the ride takes its box from the kind).
+    fn wyvern(seat: u8) -> Riding {
+        Riding::flyer(1, MobKind::Horse, seat, 0.0)
+    }
+
+    /// An input of `actions`, looking along `look`.
+    fn looking(actions: &[NetworkAction], look: Vec3) -> PlayerFrameInput {
+        PlayerFrameInput {
+            camera: Transform::default().looking_to(look, Vec3::Y),
+            ..input(actions)
+        }
+    }
+
+    fn fly_for(player: &mut Player, world: &ChunkMap, input: &PlayerFrameInput, inputs: u32) {
+        for _ in 0..inputs {
+            simulate_riding(player, world, input, 50);
+        }
+    }
+
+    /// A rider on a flying mount 20 blocks over the stone, in the air.
+    fn aloft(world: &ChunkMap) -> Player {
+        let mut player = rider(wyvern(0), Vec3::new(0.0, 20.0, 0.0));
+        player.on_ground = false;
+        assert!(!blocked(
+            world,
+            mount_centre(&player),
+            MobKind::Horse.size() / 2.0
+        ));
+        player
+    }
+
+    #[test]
+    fn a_flying_mount_flies_along_the_look_and_climbs_or_dives_with_the_pitch() {
+        let world = world(None);
+        let level = Vec3::new(0.0, 0.0, -1.0);
+        let mut player = aloft(&world);
+        fly_for(
+            &mut player,
+            &world,
+            &looking(&[NetworkAction::MoveForward], level),
+            60,
+        );
+        let speed = player.velocity.with_y(0.0).length();
+        assert!((speed - FLIGHT_SPEED).abs() < 0.5, "{}", player.velocity);
+        // Facing north, -Z, where the rider looks
+        assert!((forward(player.riding.unwrap().heading) - Vec3::NEG_Z).length() < 1e-3);
+        // Level, it holds its height
+        assert!(player.velocity.y.abs() < 0.1, "{}", player.velocity);
+
+        let mut climber = aloft(&world);
+        let up = Vec3::new(0.0, 0.5, -1.0).normalize();
+        let start = mount_centre(&climber).y;
+        fly_for(
+            &mut climber,
+            &world,
+            &looking(&[NetworkAction::MoveForward], up),
+            40,
+        );
+        let climbed = mount_centre(&climber).y - start;
+        assert!(climbed > 4.0, "{climbed}");
+        assert!(
+            climber.velocity.y <= FLIGHT_CLIMB + 1e-3,
+            "{}",
+            climber.velocity
+        );
+
+        let mut diver = aloft(&world);
+        let down = Vec3::new(0.0, -1.0, -1.0).normalize();
+        fly_for(
+            &mut diver,
+            &world,
+            &looking(&[NetworkAction::MoveForward], down),
+            10,
+        );
+        assert!(diver.velocity.y < -4.0, "{}", diver.velocity);
+    }
+
+    #[test]
+    fn its_wings_beat_while_jump_is_held_and_lift_it_where_the_rules_let_them() {
+        let world = world(None);
+        let level = Vec3::NEG_Z;
+        let mut player = aloft(&world);
+        let start = mount_centre(&player).y;
+        fly_for(
+            &mut player,
+            &world,
+            &looking(&[NetworkAction::JumpOrFlyUp], level),
+            40,
+        );
+        let risen = mount_centre(&player).y - start;
+        // Every 400 ms for 2 s: five beats, about 4 blocks/s
+        assert_eq!(player.riding.unwrap().beats, 5);
+        assert!(risen > 5.0, "{risen}");
+
+        // No key: it sinks slowly; sneak: it goes down fast
+        let mut sinker = aloft(&world);
+        fly_for(&mut sinker, &world, &looking(&[], level), 40);
+        let sunk = 20.0 - mount_centre(&sinker).y;
+        assert!(sunk > 1.0 && sunk < FLIGHT_SINK * 2.0 + 0.1, "{sunk}");
+        assert!(sinker.riding.is_some(), "sneak does not get off in the air");
+        let mut descender = aloft(&world);
+        fly_for(
+            &mut descender,
+            &world,
+            &looking(&[NetworkAction::SneakOrFlyDown], level),
+            20,
+        );
+        assert!(descender.riding.is_some());
+        assert!(
+            20.0 - mount_centre(&descender).y > sunk,
+            "{}",
+            descender.position
+        );
+
+        // Where the wings may not flap, it only glides down
+        let mut grounded = aloft(&world);
+        grounded.forbidden_moves.flapping = true;
+        fly_for(
+            &mut grounded,
+            &world,
+            &looking(&[NetworkAction::JumpOrFlyUp], level),
+            40,
+        );
+        assert_eq!(grounded.riding.unwrap().beats, 0);
+        assert!(mount_centre(&grounded).y < 20.0);
+    }
+
+    #[test]
+    fn landed_it_walks_unhurt_takes_off_with_a_beat_and_sneak_gets_off() {
+        let world = world(None);
+        let mut player = aloft(&world);
+        let mut fallen = None;
+        for _ in 0..200 {
+            let outcome = simulate_riding(
+                &mut player,
+                &world,
+                &looking(&[NetworkAction::SneakOrFlyDown], Vec3::NEG_Z),
+                50,
+            );
+            fallen = fallen.or(outcome.fallen);
+            if player.on_ground {
+                break;
+            }
+        }
+        assert!(player.on_ground && player.riding.is_some());
+        assert_eq!(fallen, None, "a flying mount's landing never hurts");
+        // The box on the stone
+        let half = MobKind::Horse.size().y / 2.0;
+        assert!(
+            (mount_centre(&player).y - half).abs() < 0.01,
+            "{}",
+            player.position
+        );
+        let start = mount_centre(&player);
+        fly_for(
+            &mut player,
+            &world,
+            &looking(&[NetworkAction::MoveForward], Vec3::NEG_Z),
+            20,
+        );
+        let walked = start.z - mount_centre(&player).z;
+        assert!((walked - FLIGHT_WALK).abs() < 0.3, "{walked}");
+        assert!(player.on_ground);
+        // A beat takes off
+        fly_for(
+            &mut player,
+            &world,
+            &looking(&[NetworkAction::JumpOrFlyUp], Vec3::NEG_Z),
+            2,
+        );
+        assert!(!player.on_ground && mount_centre(&player).y > half + 0.1);
+        // Down again, sneak gets off
+        while !player.on_ground {
+            simulate_riding(&mut player, &world, &looking(&[], Vec3::NEG_Z), 50);
+        }
+        simulate_riding(
+            &mut player,
+            &world,
+            &looking(&[NetworkAction::SneakOrFlyDown], Vec3::NEG_Z),
+            50,
+        );
+        assert!(player.riding.is_none());
+    }
+
+    #[test]
+    fn the_passenger_sits_behind_the_driver_and_is_not_moved_by_its_keys() {
+        let driver = wyvern(0);
+        let passenger = wyvern(1);
+        let (front, back) = (driver.seat_offset(), passenger.seat_offset());
+        assert_eq!(front.y, back.y);
+        // Facing +Z (heading 0): the driver ahead of the middle, the passenger behind
+        assert!(front.z > 0.0 && back.z < 0.0, "{front} {back}");
+        assert!(passenger.is_carried() && !driver.is_carried());
+        let world = world(None);
+        let mut player = rider(passenger, Vec3::new(0.0, 20.0, 0.0));
+        let before = player.position;
+        fly_for(
+            &mut player,
+            &world,
+            &looking(
+                &[NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp],
+                Vec3::NEG_Z,
+            ),
+            10,
+        );
+        assert_eq!(player.position, before);
+    }
+
+    #[test]
+    fn a_rider_rebuilt_from_its_movement_state_flies_the_same() {
+        use crate::players::movement::simulate_player_movement;
+        let world = world(None);
+        let actions = |i: u32| match i {
+            0..=20 => vec![NetworkAction::JumpOrFlyUp, NetworkAction::MoveForward],
+            21..=50 => vec![NetworkAction::MoveForward],
+            _ => vec![NetworkAction::SneakOrFlyDown],
+        };
+        let look = Vec3::new(0.3, 0.2, -1.0).normalize();
+        let mut player = aloft(&world);
+        let mut copy: Option<Player> = None;
+        for i in 0..80 {
+            if i == 30 {
+                let mut rebuilt = Player::new(1, "rider".into(), Vec3::ZERO, Transform::default());
+                rebuilt.set_movement_state(player.movement_state());
+                copy = Some(rebuilt);
+            }
+            let input = looking(&actions(i), look);
+            simulate_player_movement(&mut player, &world, &input);
+            if let Some(copy) = &mut copy {
+                simulate_player_movement(copy, &world, &input);
+                assert_eq!(copy.movement_state(), player.movement_state(), "input {i}");
+            }
+        }
     }
 }

@@ -516,4 +516,19 @@ mod tests {
         assert_eq!(read.mobs[&7].depth, 1.5);
         assert_eq!(read.mobs[&7].action_ticks, 0);
     }
+
+    #[test]
+    fn a_tamed_mob_of_a_pack_keeps_its_owner_through_a_save() {
+        use shared::world::MobKind;
+        // a wyvern a mod tamed (`mobs::tame`): its owner rides it after a restart
+        let wyvern = ServerMob {
+            owner: Some("Ann".into()),
+            ..ServerMob::new(MobKind::Pack(0), Default::default())
+        };
+        let meta = WorldMeta::new("w".into(), WorldSeed(1), 0, HashMap::from([(7, wyvern)]));
+        let saved = ron::ser::to_string(&meta).unwrap();
+        let read: WorldMeta = ron::de::from_str(&saved).unwrap();
+        assert_eq!(read.mobs[&7].kind, MobKind::Pack(0));
+        assert_eq!(read.mobs[&7].owner.as_deref(), Some("Ann"));
+    }
 }

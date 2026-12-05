@@ -555,7 +555,7 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
     let stick = h.first_card_slot("Stick");
     h.click_entity(stick, MouseButton::Left);
     h.wait_for(&button("<- Wooden Pickaxe"), SCREEN);
-    assert!(h.is_visible(&button("Uses 87")));
+    assert!(h.is_visible(&button("Uses 88")));
     // the cell of a family shows its members in turn, a second each, and acts on the one shown:
     // a click on the oak planks, the whole turn taking longer than SCREEN
     let planks = h.first_card_slot("Any Planks");
@@ -668,7 +668,7 @@ fn r_and_u_work_over_any_slot_in_both_modes_and_open_the_drawer() {
     let stick = h.first_card_slot("Stick");
     h.hover_entity(stick);
     h.press(KeyCode::KeyR);
-    h.wait_for(&button("Uses 87"), SCREEN);
+    h.wait_for(&button("Uses 88"), SCREEN);
     h.press(KeyCode::Escape);
     h.press(KeyCode::Escape);
     h.press(KeyCode::Escape);

@@ -267,6 +267,10 @@ pub enum Sound {
     Roll,
     /// A flap of the Ember Wings: a beat of feathers.
     WingFlap,
+    /// A bite of the local player's ice axes into a wall: a chock of steel into stone.
+    AxeBite,
+    /// A wingbeat of the flying mount the local player rides: a heavy leathery stroke.
+    MountWingbeat,
     /// The burst of an ember dive: a rush of air and a crackle of sparks.
     EmberDive,
     /// The dash of the Storm Wings: an electric whoosh.
@@ -470,6 +474,8 @@ impl Sound {
                 Sound::Extinguish,
                 Sound::Roll,
                 Sound::WingFlap,
+                Sound::AxeBite,
+                Sound::MountWingbeat,
                 Sound::EmberDive,
                 Sound::StormDash,
                 Sound::StormCharged,
@@ -644,6 +650,8 @@ impl Sound {
             Sound::Extinguish => one("combat/sweep"),
             Sound::Roll => one("combat/sweep"),
             Sound::WingFlap => one("player/wing_flap"),
+            Sound::AxeBite => one("player/axe_bite"),
+            Sound::MountWingbeat => one("player/mount_wingbeat"),
             Sound::EmberDive => one("player/ember_dive"),
             Sound::StormDash => one("player/storm_dash"),
             Sound::StormCharged => one("player/storm_charged"),

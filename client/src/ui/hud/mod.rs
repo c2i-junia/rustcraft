@@ -57,6 +57,7 @@ pub mod sidebar;
 pub mod sign;
 pub mod sleep;
 pub mod spectator;
+pub mod stamina;
 pub mod title;
 mod ui_mode;
 pub mod waiting_room;
@@ -140,6 +141,7 @@ pub fn hud_plugin(app: &mut App) {
                 food::spawn_food_bar,
                 air::spawn_air_bar,
                 wings::spawn_flaps_bar,
+                stamina::spawn_stamina_gauge,
             )
                 .chain(),
         )
@@ -302,6 +304,7 @@ pub fn hud_plugin(app: &mut App) {
             food::update_food_bar,
             air::update_air_bar,
             wings::update_flaps_bar,
+            stamina::update_stamina_gauge,
             grapple_hint::show_grapple_hint,
             burning::update_burning_flames,
             sleep::update_sleep_veil,

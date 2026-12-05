@@ -2,7 +2,9 @@
 //! player who enters a band of it is shown its title, once, and the life of the precipice lives
 //! there: the swifts along the wall, the parasols out of the Veil at night, and the wyverns
 //! and la Vieille on their nests, after whoever breaks one of their eggs (`common::life`, whose
-//! orders this carries out).
+//! orders this carries out). A wyvern fed `TAME_FEEDS` lantern fruits by a player is tamed for
+//! them (`mobs::tame`): it then waits where it is, out of the life of the precipice, and carries
+//! its owner, and anyone behind, as a flying mount of the engine (`mount: true`).
 
 use common::life::parasols::{self, Parasol};
 use common::life::swifts::{self, Swift};
@@ -19,6 +21,8 @@ const LOOK_TICKS: u32 = 20;
 const LOCATE_Y: i32 = 80;
 /// The height around which the wyverns of the shaft are counted, within `REACH`.
 const SHAFT_Y: f32 = 50.0;
+/// The lantern fruits a wyvern eats before it is tamed for the player who fed it the last.
+const TAME_FEEDS: u8 = 3;
 
 /// The Abyss's state: the bands each player was shown the title of, and what each creature
 /// remembers.
@@ -45,6 +49,11 @@ pub struct Abyss {
     /// (`wyverns::spawns`).
     wyvern_days: Vec<Option<u64>>,
     matriarch_days: Vec<Option<u64>>,
+    /// The lantern fruit, which tames a wyvern.
+    fruit: ItemId,
+    /// The fruits each wild wyvern was fed, by id. Not saved: a restart starts the count again,
+    /// while a tamed wyvern keeps its owner with the engine's mob.
+    fed: Vec<(u128, u8)>,
 }
 
 /// The state as it is saved: `Abyss`'s memories, the contract's records as plain numbers.
@@ -258,11 +267,13 @@ impl Gameplay for Abyss {
         reg.locate_place("abyss");
         reg.every(LOOK_TICKS);
         reg.on_blocks();
+        // its right clicks are the pack's: feeding it, riding it once tamed
         let (swift, parasol) = (mob("abyss_swift"), mob("abyss_parasol"));
         let (wyvern, matriarch) = (mob("abyss_wyvern"), mob("abyss_matriarch"));
         for kind in [swift, parasol, wyvern, matriarch] {
             reg.think(kind);
         }
+        reg.on_use_mob(wyvern);
         let site = common::site(
             terrain::seed(),
             terrain::surface_height,
@@ -283,6 +294,8 @@ impl Gameplay for Abyss {
             matriarchs: Vec::new(),
             wyvern_days: Vec::new(),
             matriarch_days: Vec::new(),
+            fruit: item("abyss_lantern_fruit"),
+            fed: Vec::new(),
         }
     }
 
@@ -296,6 +309,10 @@ impl Gameplay for Abyss {
     /// creature told `Remove` leaves the world.
     fn think(&mut self, kind: MobKind, awake: &[MobView]) -> Vec<(MobId, Intent)> {
         let now = world::now();
+        // a tamed wyvern is out of the life of the precipice: it waits for its owner
+        let (tamed, awake): (Vec<&MobView>, Vec<&MobView>) = awake
+            .iter()
+            .partition(|mob| kind == self.wyvern && mobs::owner(mob.id).is_some());
         let views: Vec<View> = awake
             .iter()
             .map(|mob| View {
@@ -320,6 +337,7 @@ impl Gameplay for Abyss {
         } else {
             return Vec::new();
         };
+        let waiting = tamed.iter().map(|mob| (mob.id, Intent::Stand));
         orders
             .into_iter()
             .filter_map(|(id, order)| {
@@ -335,7 +353,50 @@ impl Gameplay for Abyss {
                 };
                 Some((mob_id(id), intent))
             })
+            .chain(waiting)
             .collect()
+    }
+
+    /// A right click on a wyvern: tamed, it seats the player (its owner ahead, anyone behind);
+    /// wild, a lantern fruit in hand feeds it, and the `TAME_FEEDS`th tames it for the player.
+    fn use_mob(&mut self, event: MobUseEvent) {
+        if event.kind != self.wyvern {
+            return;
+        }
+        let (player, mob) = (event.player, event.mob);
+        if mobs::owner(mob).is_some() {
+            mobs::ride(mob, player);
+            return;
+        }
+        if players::held(player) != Some(self.fruit)
+            || players::take_item(player, self.fruit, 1) == 0
+        {
+            return;
+        }
+        let id = id_of(mob);
+        let fed = match self.fed.iter_mut().find(|(fed, _)| *fed == id) {
+            Some((_, count)) => count,
+            None => {
+                self.fed.push((id, 0));
+                &mut self.fed.last_mut().expect("pushed above").1
+            }
+        };
+        *fed += 1;
+        let count = *fed;
+        let at = mobs::position(mob);
+        if count < TAME_FEEDS {
+            if let Some(at) = at {
+                client::play_sound("mob/abyss_wyvern/cry1", at, 0.6);
+            }
+            let (count, needed) = (count.to_string(), TAME_FEEDS.to_string());
+            let text = client::lang("abyss.wyvern.fed", &[&count, &needed]);
+            client::action_bar_lang(player, &text);
+            return;
+        }
+        self.fed.retain(|(fed, _)| *fed != id);
+        if mobs::tame(mob, Some(player)) {
+            client::action_bar_lang(player, &client::lang("abyss.wyvern.tamed", &[]));
+        }
     }
 
     /// An egg a player broke sends la Vieille, and the wyverns of the nests around, after it.

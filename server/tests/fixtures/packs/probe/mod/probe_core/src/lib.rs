@@ -100,6 +100,9 @@ pub struct Probe<const VERSION: u32> {
     /// The events of the players and of the blocks, as `/probe events` lists them.
     #[serde(skip)]
     events: Vec<String>,
+    /// The last moth `/probe spawn` made, the halves of its id: `/probe tame` tames it.
+    #[serde(skip)]
+    moth: Option<(u64, u64)>,
 }
 
 impl<const VERSION: u32> Probe<VERSION> {
@@ -528,8 +531,23 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     y: at.y.floor(),
                     ..at
                 };
-                mobs::spawn(mob("probe_moth"), feet).ok_or("not spawned")?;
+                let moth = mobs::spawn(mob("probe_moth"), feet).ok_or("not spawned")?;
+                self.moth = Some((moth.hi, moth.lo));
                 Ok("ok".to_owned())
+            }
+            // The taming of the last moth spawned, a flying mount (`mount: true`)
+            ["tame"] | ["untame"] | ["owner"] | ["ride"] => {
+                let (hi, lo) = self.moth.ok_or("no moth")?;
+                let moth = MobId { hi, lo };
+                Ok(match args[..] {
+                    ["tame"] => mobs::tame(moth, Some(player)).to_string(),
+                    ["untame"] => mobs::tame(moth, None).to_string(),
+                    ["ride"] => mobs::ride(moth, player).to_string(),
+                    _ => mobs::owner(moth).unwrap_or_else(|| "none".to_owned()),
+                })
+            }
+            ["held"] => {
+                Ok(players::held(player).map_or("none".to_owned(), |item| item.to_string()))
             }
             // The calls of `think`, and the server's tick
             ["thinks"] => Ok(format!("{} {}", self.thinks, world::now())),

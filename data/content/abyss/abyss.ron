@@ -5,7 +5,8 @@
 // cliff beard under them, plumes on its ledges, leaning trees at the lip, lantern fruits under
 // the giants' crowns and the wyverns' nests on the needles; the gameplay (`mod/gameplay`) brings
 // its creatures around the players: wyverns over their nests and la Vieille over le Doigt by
-// day, ringing le Doigt at dusk; swifts along the wall; parasols out of the Veil at night. It
+// day, ringing le Doigt at dusk; swifts along the wall; parasols out of the Veil at night; a
+// wyvern fed three lantern fruits is tamed, and ridden. It
 // also finds the shaft for `/locate abyss` and shows the titles of its bands. A block's texture
 // is the one of its name.
 (
@@ -168,6 +169,9 @@
         "abyss_wyvern": (
             name: (en: "Strata Wyvern", fr: "Vouivre des strates"),
             health: 30, size: (2.4, 1.4, 2.4), walk_speed: 8.0, body: Flyer,
+            // fed three lantern fruits by a player, the gameplay tames it for them: a flying
+            // mount of the engine, its owner ahead and anyone behind
+            mount: true,
             model: "models/animated/AbyssWyvern.glb", clips: [Attack, Idle, Walk],
             sounds: "abyss_wyvern",
             strike: (damage: 2, reach: 2.5, cooldown: 40, knock_back: 1.6),

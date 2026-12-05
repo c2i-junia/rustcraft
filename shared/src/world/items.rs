@@ -689,6 +689,9 @@ EtherBridgeRune,
 /// The chain grapple's later tier: a hook of light on a beam, longer and reeled faster
 /// (`players::grapple::GrappleTier`).
 LightTether,
+/// One in each hand, a player pressing into a wall climbs it (`players::ice_axes`); each bite
+/// wears both a point.
+IceAxe,
 }
 
 impl ItemId {
@@ -1381,6 +1384,7 @@ mod tests {
             ItemId::RisingColumnRune,
             ItemId::EtherBridgeRune,
             ItemId::LightTether,
+            ItemId::IceAxe,
             ItemId::MushroomSoup,
             ItemId::Stew,
             ItemId::BerrySalad,
@@ -1612,6 +1616,7 @@ mod tests {
                     | ItemId::RisingColumnRune
                     | ItemId::EtherBridgeRune
                     | ItemId::LightTether
+                    | ItemId::IceAxe
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

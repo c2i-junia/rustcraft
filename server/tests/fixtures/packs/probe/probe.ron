@@ -7,10 +7,11 @@
         "probe_seal": (like: "stone", behaviour: Scripted),
     },
     mobs: {
-        // `/probe spawn` makes one appear where the caller stands
+        // `/probe spawn` makes one appear where the caller stands; `/probe tame` tames it, a
+        // flying mount
         "probe_moth": (
             name: (en: "Probe Moth", fr: "Phalène sonde"),
-            health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer,
+            health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6, body: Flyer, mount: true,
             model: "models/animated/Fox.glb", clips: [Idle, Walk], sounds: "fox",
         ),
     },

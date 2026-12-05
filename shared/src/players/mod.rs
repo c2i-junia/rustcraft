@@ -15,6 +15,7 @@ pub mod game_mode;
 pub mod grapple;
 pub mod hands;
 pub mod hunger;
+pub mod ice_axes;
 pub mod inventory;
 pub mod melee;
 pub mod movement;

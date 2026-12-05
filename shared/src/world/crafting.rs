@@ -898,11 +898,11 @@ mod tests {
         // the glass vials; + 13: the signal; + 5: the rails and the minecarts; + 9: the
         // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
         // harvester; + 1: the gravity crystal grown from one; + 1: the chain grapple; + 2: the zipline
-        // post and cable; + 5: the ether shard, the three ether runes and the light tether. The
-        // recipes of the base game come first, those of the packs after.
+        // post and cable; + 5: the ether shard, the three ether runes and the light tether; + 1:
+        // the ice axe. The recipes of the base game come first, those of the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5 + 1
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
@@ -932,8 +932,8 @@ mod tests {
         };
         assert_eq!(counts(ItemId::WoodenPickaxe), (1, 0));
         // + 28: the banners, the tables, the chairs, the item frame and the painting
-        // + 1: the lever; + 2: the rail and the powered rail
-        assert_eq!(counts(ItemId::Stick), (1, 55 + 28 + 1 + 2));
+        // + 1: the lever; + 2: the rail and the powered rail; + 1: the ice axe
+        assert_eq!(counts(ItemId::Stick), (1, 55 + 28 + 1 + 2 + 1));
         // the recipes of any planks (the shield and the bowl among them), then the slab, stairs, door, trapdoor and gate of the species, its table and its chair, and the bookshelf of any planks
         // + 2: the wooden button and the ram; + 7: the workstations of planks and the order board
         assert_eq!(counts(ItemId::OakPlanks), (1, 14 + 5 + 3 + 2 + 7));
@@ -956,8 +956,9 @@ mod tests {
         // ram and the ejector; + 1: the harvester
         assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3 + 3 + 1));
         // + 1: the ram; + 6: the rail, the minecart, the smithing bench, the stone saw, the funnel
-        // and the conveyor; + 1: the chain grapple; + 2: the zipline post and cable
-        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1 + 6 + 1 + 2));
+        // and the conveyor; + 1: the chain grapple; + 2: the zipline post and cable; + 1: the ice
+        // axe
+        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1 + 6 + 1 + 2 + 1));
         // the lantern and the inverter
         assert_eq!(counts(ItemId::Torch), (2, 1 + 1));
         assert_eq!(counts(ItemId::Bedrock), (0, 0));

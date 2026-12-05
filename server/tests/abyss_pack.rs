@@ -990,6 +990,70 @@ fn breaking_an_egg_sends_la_vieille_at_the_breaker() {
     assert!(mods.take_notices().is_empty());
 }
 
+/// A wyvern is tamed by the third lantern fruit a player feeds it, its hand empty of fruit
+/// a right click does nothing; tamed, it is the player's, hovers where it was left, seats its
+/// owner at the reins and another player behind.
+#[test]
+fn a_wyvern_fed_three_lantern_fruits_is_tamed_and_ridden() {
+    use shared::world::{ItemStack, ServerMob};
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_world();
+    let at = centre.as_vec3() + Vec3::new(0.5, 40.0, 0.5);
+    put_creative(&mut world_map, 1, at);
+    put_creative(&mut world_map, 2, at + Vec3::X * 3.0);
+    let fruit = content()
+        .item_named("abyss_lantern_fruit")
+        .expect("the fruit");
+    let stack = ItemStack {
+        item_id: fruit,
+        item_type: fruit.get_default_type(),
+        nb: 4,
+    };
+    let feeder = world_map.players.get_mut(&1).unwrap();
+    assert_eq!(feeder.inventory.add_item_to_inventory(stack), 0);
+    let kind = content().mob_named("abyss_wyvern").unwrap();
+    assert!(content().mob(kind).mount);
+    let wyvern = 9_000;
+    world_map
+        .mobs
+        .insert(wyvern, ServerMob::new(kind, at + Vec3::Z * 3.0));
+    let fruits = |world_map: &ServerWorldMap| {
+        let inventory = &world_map.players[&1].inventory;
+        inventory
+            .inner
+            .values()
+            .filter(|stack| stack.item_id == fruit)
+            .map(|stack| stack.nb)
+            .sum::<u32>()
+    };
+    let owner = |world_map: &ServerWorldMap| world_map.mobs[&wyvern].owner.clone();
+
+    // no fruit in hand: nothing
+    mods.use_mob(2, wyvern, &mut world_map);
+    assert_eq!(owner(&world_map), None);
+    assert!(world_map.players[&2].riding.is_none());
+    for fed in 1..=2 {
+        mods.use_mob(1, wyvern, &mut world_map);
+        assert_eq!(fruits(&world_map), 4 - fed);
+        assert_eq!(owner(&world_map), None, "{fed} fruits");
+    }
+    mods.use_mob(1, wyvern, &mut world_map);
+    assert_eq!(fruits(&world_map), 1);
+    assert_eq!(owner(&world_map).as_deref(), Some("delver1"));
+
+    run(&mut mods, &mut world_map, DAY..DAY + 5);
+    assert_eq!(world_map.mobs[&wyvern].intent, MobIntent::Stand);
+
+    mods.use_mob(1, wyvern, &mut world_map);
+    let riding = world_map.players[&1].riding.expect("the owner rides");
+    assert_eq!((riding.mob, riding.seat), (wyvern, 0));
+    assert!(riding.flier);
+    mods.use_mob(2, wyvern, &mut world_map);
+    let riding = world_map.players[&2].riding.expect("the passenger rides");
+    assert_eq!((riding.mob, riding.seat), (wyvern, 1));
+    assert_eq!(fruits(&world_map), 1, "a tamed wyvern eats no more");
+    assert!(mods.take_notices().is_empty());
+}
+
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
 /// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).

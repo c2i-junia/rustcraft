@@ -1,5 +1,6 @@
 //! What the local player knows of the mount it rides, over the hotbar: a horse's coat, its
-//! health, the gallop it has left and the charge of its jump; and how to get off.
+//! health, the gallop it has left and the charge of its jump; and how to get off, or for a
+//! flying mount's driver, how to fly it.
 
 use bevy::prelude::*;
 use shared::players::{riding::Riding, Player};
@@ -78,7 +79,13 @@ pub fn mount_text(riding: &Riding, mob: Option<&Mob>) -> String {
             parts.push(trf("hud.mount.jump", &[("percent", &percent)]));
         }
     }
-    parts.push(tr("hud.mount.dismount").to_string());
+    // Sneak brings a flying mount down before it lets its driver off
+    let key = if riding.flier && riding.seat == 0 {
+        "hud.mount.flier"
+    } else {
+        "hud.mount.dismount"
+    };
+    parts.push(tr(key).to_string());
     parts.join("  ·  ")
 }
 
@@ -125,5 +132,13 @@ mod tests {
         let horse = mount_text(&riding, None);
         assert!(horse.contains("Breath 100%"), "{horse}");
         assert!(horse.contains("Jump 50%"), "{horse}");
+    }
+
+    #[test]
+    fn a_flying_mount_tells_its_driver_how_to_fly_and_its_passenger_how_to_get_off() {
+        let driver = mount_text(&Riding::flyer(1, MobKind::Horse, 0, 0.0), None);
+        assert!(driver.contains("Jump to beat its wings"), "{driver}");
+        let passenger = mount_text(&Riding::flyer(1, MobKind::Horse, 1, 0.0), None);
+        assert!(passenger.ends_with("Sneak to get off"), "{passenger}");
     }
 }

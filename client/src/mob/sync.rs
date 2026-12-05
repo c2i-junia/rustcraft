@@ -143,7 +143,8 @@ pub struct Mob {
     pub scale: f32,
     /// Whether the mob wants a mate: hearts rise over it (`hearts::show_hearts`).
     pub in_love: bool,
-    /// Whether the mob was tamed: hearts burst over it when it is.
+    /// Whether the mob was tamed, an animal or a pack's mob a mod tamed (`mobs::tame`): hearts
+    /// burst over it when it is.
     pub tamed: bool,
     /// Whether the mob was first seen just born (`audio::cues`): young, its growth hardly begun.
     pub born: bool,
@@ -223,7 +224,7 @@ impl Mob {
             hurt_seconds: None,
             scale: scale_of(server),
             in_love: server.in_love > 0,
-            tamed: server.owner.is_some() && server.kind.is_animal(),
+            tamed: server.owner.is_some() && (server.kind.is_animal() || server.kind.is_scripted()),
             born: server.is_young() && server.growing + BORN_TICKS >= GROW_TICKS,
             coat: server.horse.map(|traits| traits.coat),
             saddled: server.saddled,
@@ -380,7 +381,7 @@ fn take_update(mob: &mut Mob, transform: &mut Transform, tick: u64, server: &Ser
     mob.action = server.action;
     mob.scale = scale_of(server);
     mob.in_love = server.in_love > 0;
-    mob.tamed = server.owner.is_some() && server.kind.is_animal();
+    mob.tamed = server.owner.is_some() && (server.kind.is_animal() || server.kind.is_scripted());
     mob.saddled = server.saddled;
     mob.owner.clone_from(&server.owner);
     mob.sitting = server.sitting;

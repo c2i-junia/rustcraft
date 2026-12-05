@@ -1,6 +1,7 @@
 //! The dust the moves of the body kick up (`movement::Footwork`): a puff as a slide starts and a
 //! trail while it rubs the ground, a puff off the ledge of a mantle and off the wall of a
-//! wall-kick. Drawn for every player, from the state each shows.
+//! wall-kick, and chips off the wall at each bite of the ice axes. Drawn for every player, from
+//! the state each shows.
 
 use std::collections::HashMap;
 
@@ -29,6 +30,7 @@ pub struct Seen {
     sliding: bool,
     mantling: bool,
     kicks: u8,
+    bites: u8,
 }
 
 /// Throws the dust of the moves each player starts, and the trail of its slide.
@@ -68,6 +70,7 @@ pub fn kick_up_dust(
             sliding: footwork.sliding,
             mantling: footwork.mantle.is_some(),
             kicks: footwork.kicks,
+            bites: footwork.bites,
         };
         // A player first seen starts nothing
         let before = seen.insert(player.id, now).unwrap_or(now);
@@ -105,6 +108,12 @@ pub fn kick_up_dust(
         if now.kicks > before.kicks {
             // Off the wall, behind the kick
             puff(drawn.translation - heading * 0.4, heading * 0.5, 10);
+        }
+        if let (true, Some(cling)) = (now.bites != before.bites, footwork.cling) {
+            // Off the wall, where the axes bite over the head
+            let wall = player.gravity.to_world(cling.wall);
+            let axes = drawn.translation + wall * 0.4 + up * player.height * 0.4;
+            puff(axes, -wall * 0.6 - up * 0.5, 4);
         }
     }
 }

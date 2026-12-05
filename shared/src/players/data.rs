@@ -625,10 +625,12 @@ impl Player {
         self.on_ground = false;
         self.fall_distance = 0.0;
         // An edge walked off in the old frame is no ground to jump from in the new one, and a
-        // ledge climbed in it is no ledge in the new one, nor a cable hung from along the old up
+        // ledge climbed in it is no ledge in the new one, nor a cable hung from along the old up,
+        // nor a wall bitten into across it
         self.footwork.coyote_ms = 0;
         self.footwork.mantle = None;
         self.footwork.zip = None;
+        self.footwork.cling = None;
     }
 
     /// What the portals know of the player going through them: its box, and the floor portal it

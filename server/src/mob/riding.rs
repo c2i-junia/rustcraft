@@ -1,6 +1,7 @@
 //! The mounts the players ride (`shared::players::riding`): a player gets on with the right
-//! button, and its moves carry the mount, which the server puts where the rider's simulation
-//! says; the passenger of a boat is carried along with it.
+//! button (on a mount of a pack, its mod seats it, `mobs::ride`), and its moves carry the
+//! mount, which the server puts where the rider's simulation says; the passenger of a boat or
+//! of a flying mount is carried along with it.
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -12,8 +13,24 @@ use shared::{
 use crate::world::data::ServerWorldMap;
 
 /// The seat of `mob` a player named `name` may take, if any: a boat's first free one, a
-/// minecart's if free; the only one of a steed grown up, saddled and tamed by that player.
+/// minecart's if free; the only one of a steed grown up, saddled and tamed by that player; of a
+/// tamed flying mount, the first for its owner, or else the one behind.
 pub fn free_seat(mob: &ServerMob, name: &str) -> Option<u8> {
+    free_seat_of(mob, name, mob.kind.is_flying_mount())
+}
+
+/// `free_seat`, of a mob that is a flying mount if `flier`, whatever its kind: the tests make a
+/// mob of an engine kind one, as no pack kind can be installed in their process.
+fn free_seat_of(mob: &ServerMob, name: &str, flier: bool) -> Option<u8> {
+    if flier {
+        let owner = mob.owner.as_deref()?;
+        let free = |seat: u8| mob.riders[seat as usize].is_none().then_some(seat);
+        return if owner == name {
+            free(0).or_else(|| free(1))
+        } else {
+            free(1)
+        };
+    }
     match mob.kind {
         kind if kind.is_steed() => (!mob.is_young()
             && mob.saddled
@@ -49,6 +66,7 @@ pub fn mount(
     };
     let heading = heading_of(mob);
     let riding = match mob.kind {
+        kind if kind.is_flying_mount() => Riding::flyer(id, kind, seat, heading),
         kind if kind.is_steed() => {
             let traits = *mob
                 .horse
@@ -69,8 +87,15 @@ pub fn mount(
 }
 
 /// What a ridden mob looks like it does, going at `speed` blocks/s: a horse walks, or runs when
-/// it gallops; a boat stays still.
-fn ridden_action(riding: &Riding, speed: f32) -> MobAction {
+/// it gallops; a boat stays still; a flying mount flies (its `Walk`) in the air or walking.
+fn ridden_action(riding: &Riding, speed: f32, on_ground: bool) -> MobAction {
+    if riding.flier {
+        return if on_ground && speed < 0.2 {
+            MobAction::Idle
+        } else {
+            MobAction::Walk
+        };
+    }
     if !riding.kind.is_steed() || speed < 0.2 {
         MobAction::Idle
     } else if speed > riding.speed * 1.2 {
@@ -118,7 +143,8 @@ pub fn riding_system(mut world_map: ResMut<ServerWorldMap>) {
             mob.rotation = Quat::from_rotation_y(riding.heading);
             mob.velocity = player.velocity;
             mob.on_ground = player.on_ground;
-            mob.action = ridden_action(&riding, player.velocity.with_y(0.0).length());
+            let speed = player.velocity.with_y(0.0).length();
+            mob.action = ridden_action(&riding, speed, player.on_ground);
             mob.target = shared::world::MobTarget::None;
             if before != (mob.position, mob.rotation, mob.action) {
                 changed_mobs.insert(riding.mob);
@@ -162,6 +188,35 @@ mod tests {
         assert_eq!(free_seat(&boat, "Bob"), Some(1));
         boat.riders[1] = Some(2);
         assert_eq!(free_seat(&boat, "Bob"), None);
+    }
+
+    #[test]
+    fn a_tamed_flying_mount_takes_its_owner_ahead_and_anyone_behind() {
+        let mut wyvern = ServerMob::new(MobKind::Horse, Vec3::ZERO);
+        assert_eq!(
+            free_seat_of(&wyvern, "Ann", true),
+            None,
+            "a wild one carries no one"
+        );
+        wyvern.owner = Some("Ann".into());
+        assert_eq!(free_seat_of(&wyvern, "Ann", true), Some(0));
+        assert_eq!(free_seat_of(&wyvern, "Bob", true), Some(1));
+        wyvern.riders[0] = Some(1);
+        assert_eq!(free_seat_of(&wyvern, "Bob", true), Some(1));
+        wyvern.riders[1] = Some(2);
+        assert_eq!(free_seat_of(&wyvern, "Cid", true), None);
+        assert_eq!(free_seat_of(&wyvern, "Ann", true), None);
+        // The owner takes the seat behind when another sits ahead (a mod seated it)
+        wyvern.riders[1] = None;
+        assert_eq!(free_seat_of(&wyvern, "Ann", true), Some(1));
+    }
+
+    #[test]
+    fn a_flying_mount_looks_as_if_it_flies_but_standing_on_the_ground() {
+        let riding = shared::players::riding::Riding::flyer(1, MobKind::Horse, 0, 0.0);
+        assert_eq!(ridden_action(&riding, 0.0, true), MobAction::Idle);
+        assert_eq!(ridden_action(&riding, 0.0, false), MobAction::Walk);
+        assert_eq!(ridden_action(&riding, 3.0, true), MobAction::Walk);
     }
 
     #[test]

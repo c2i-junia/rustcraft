@@ -148,7 +148,7 @@ pub mod world {
 pub mod players {
     pub use crate::api::players::{
         account, add_effect, all, clear_effects, clear_inventory, count_item, enchant, equip,
-        give_item, health, launch, look, mode, name, nearest, open_trade, position, respawn,
+        give_item, health, held, launch, look, mode, name, nearest, open_trade, position, respawn,
         select_slot, set_build_zones, set_cooldown, set_game_mode, set_health, set_hunger,
         set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing, tell, tell_lang,
         Effect, Enchantment, TradeOffer,
@@ -165,9 +165,10 @@ pub mod rules {
     /// jump and the roll), `mantling` (a ledge climbed), `wall_kicking`, `gliding` (the wings
     /// open), `flapping` (the wings' flaps, the Storm Wings' dash, the Veil Wings' hover),
     /// `grappling` (the chain grapple hooks), `ziplining` (the ziplines are ridden), `bouncing`
-    /// (the bounce mushrooms throw back up) and `blinking` (the ether runes). Off, the shared
-    /// simulation never does the move, for the client nor the server.
-    pub const MOVES: [&str; 9] = [
+    /// (the bounce mushrooms throw back up), `blinking` (the ether runes) and `climbing` (the ice
+    /// axes). Off, the shared simulation never does the move, for the client nor the server.
+    /// `flapping` holds the wingbeats of the flying mounts too.
+    pub const MOVES: [&str; 10] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -177,13 +178,14 @@ pub mod rules {
         "ziplining",
         "bouncing",
         "blinking",
+        "climbing",
     ];
 }
 
 /// The mobs of the world.
 pub mod mobs {
     pub use crate::api::mobs::{
-        count, health, position, remove, ride, spawn, summon_boss, MobHealth,
+        count, health, owner, position, remove, ride, spawn, summon_boss, tame, MobHealth,
     };
 }
 

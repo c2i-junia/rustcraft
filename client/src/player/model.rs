@@ -10,8 +10,9 @@
 //! swings, the arm of the hand used by a right click strikes once (`hands::HandUses`), the torso
 //! leans while it sneaks, a swimmer lies flat, a player rolling out of a hard landing tucks and
 //! turns once over forward, a slider leans back with a leg ahead, a player mantling a ledge
-//! reaches over it with a knee up, one kicking off a wall spreads out, and a sleeper lies on
-//! its back in its bed. The left arm moves as the
+//! reaches over it with a knee up, one kicking off a wall spreads out, a climber faces its wall
+//! with its ice axes up, one arm over the other at each bite, and a sleeper lies on its back in
+//! its bed. The left arm moves as the
 //! mirror of the right one (`mirrored_angles`).
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -279,6 +280,8 @@ pub struct PlayerAnimation {
     pub mantle: f32,
     /// From 0, standing, to 1, spread out to kick off a wall.
     pub kick: f32,
+    /// From 0, standing, to 1, facing a wall with the arms up, to climb it with ice axes.
+    pub climb: f32,
     /// Where the body is in its roll, from 0 to 1, while it rolls.
     pub roll: Option<f32>,
     /// Whether the player was seen rolling the frame before: a roll starts once.
@@ -340,6 +343,10 @@ pub struct Motion {
     pub is_mantling: bool,
     /// Whether the player just kicked off a wall (`Footwork::kick_ms`).
     pub is_kicking: bool,
+    /// The wall a player climbs with its ice axes, if it does (`Cling::wall`, in the frame of its
+    /// gravity), and the bites of its axes so far (`Footwork::bites`): it faces the wall, and
+    /// each bite puts the other arm up.
+    pub climbing: Option<(Vec3, u8)>,
     pub is_flying: bool,
     pub is_swinging: bool,
     /// Whether the player draws a bow.
@@ -413,6 +420,10 @@ const POSE_EASING: f32 = 10.0;
 /// How fast the poses of the short moves ease, a mantle and a wall-kick, as an exponential
 /// rate: they last a fifth of a second.
 const QUICK_POSE_EASING: f32 = 25.0;
+/// How far up the arms of a climber hold its ice axes, in radians: the arm of the last bite
+/// higher, over the head, the other at the height of the head.
+const CLIMB_HIGH_ARM: f32 = -2.9;
+const CLIMB_LOW_ARM: f32 = -2.2;
 /// How far back a sliding body leans, in radians.
 const SLIDE_LEAN: f32 = 0.9;
 /// Seconds of a roll out of a hard landing.
@@ -516,6 +527,7 @@ impl PlayerAnimation {
         let quick = 1.0 - (-delta * QUICK_POSE_EASING).exp();
         self.mantle += (f32::from(motion.is_mantling) - self.mantle) * quick;
         self.kick += (f32::from(motion.is_kicking) - self.kick) * quick;
+        self.climb += (f32::from(motion.climbing.is_some()) - self.climb) * quick;
         // A roll runs its course at the frame rate, whatever the updates of the server
         if motion.is_rolling && !self.rolling_seen {
             self.roll = Some(0.0);
@@ -535,6 +547,10 @@ impl PlayerAnimation {
         if speed > 0.1 {
             let follow = 1.0 - (-delta * BODY_FOLLOW).exp();
             self.body_yaw += angle_between(self.body_yaw, motion.look.yaw) * follow;
+        }
+        // A climber faces its wall
+        if let Some((wall, _)) = motion.climbing {
+            self.body_yaw = f32::atan2(-wall.x, -wall.z);
         }
         // A rider faces where its mount goes, whose heading turns +Z where a look turns -Z
         if let Some(heading) = motion.mount_heading {
@@ -638,6 +654,27 @@ impl PlayerAnimation {
             pose.left_arm = pose.left_arm.lerp(Vec3::new(-0.6, 0.0, -1.3), k);
             pose.right_leg = pose.right_leg.lerp(Vec3::new(-1.0, 0.0, 0.2), k);
             pose.left_leg = pose.left_leg.lerp(Vec3::new(0.5, 0.0, -0.1), k);
+        }
+
+        if self.climb > 0.0 {
+            // Facing the wall, leaning into it, both axes up and biting, one arm higher and its
+            // knee lower, the other way round at each bite
+            let c = self.climb;
+            let bites = motion.climbing.map_or(0, |(_, bites)| bites);
+            let side = if bites.is_multiple_of(2) { 1.0 } else { -1.0 };
+            let (high, low) = (CLIMB_HIGH_ARM, CLIMB_LOW_ARM);
+            let (right, left) = if side > 0.0 { (high, low) } else { (low, high) };
+            pose.body_pitch = pose.body_pitch.lerp(-0.15, c);
+            pose.head.x = pose.head.x.lerp(-0.4, c);
+            pose.head.y = pose.head.y.lerp(0.0, c);
+            pose.right_arm = pose.right_arm.lerp(Vec3::new(right, 0.0, 0.25), c);
+            pose.left_arm = pose.left_arm.lerp(Vec3::new(left, 0.0, -0.25), c);
+            pose.right_leg = pose
+                .right_leg
+                .lerp(Vec3::new(-0.2 - 0.5 * (1.0 - side), 0.0, 0.1), c);
+            pose.left_leg = pose
+                .left_leg
+                .lerp(Vec3::new(-0.2 - 0.5 * (1.0 + side), 0.0, -0.1), c);
         }
 
         if let Some(t) = self.roll {
@@ -885,6 +922,11 @@ pub fn animate_players_system(
             is_sliding: player.footwork.sliding,
             is_mantling: player.footwork.mantle.is_some(),
             is_kicking: player.footwork.kick_ms > 0,
+            climbing: player
+                .footwork
+                .cling
+                .filter(|_| !player.is_dead())
+                .map(|cling| (cling.wall, player.footwork.bites)),
             is_flying: player.is_flying,
             is_swinging,
             is_drawing: player.bow_draw_ms > 0 && !player.is_dead(),
@@ -1433,5 +1475,34 @@ mod tests {
         assert!(pose.right_arm.z > 1.2 && pose.left_arm.z < -1.2, "{pose:?}");
         let pose = walk(&mut animation, Motion::default(), 0.3);
         assert!(pose.right_arm.z < 0.2, "{pose:?}");
+    }
+
+    #[test]
+    fn a_climber_faces_its_wall_axes_up_and_bites_with_one_arm_then_the_other() {
+        let mut animation = PlayerAnimation::default();
+        // Looking away from the wall, at +X
+        let look = Look {
+            yaw: -FRAC_PI_2,
+            pitch: 0.0,
+        };
+        let climbing = |bites| Motion {
+            climbing: Some((Vec3::NEG_Z, bites)),
+            look,
+            ..default()
+        };
+        let pose = walk(&mut animation, climbing(4), 0.3);
+        assert!(pose.body_yaw.abs() < 1e-4, "faces the wall at -Z: {pose:?}");
+        assert!(
+            pose.right_arm.x < -2.8 && pose.left_arm.x < -2.1,
+            "{pose:?}"
+        );
+        assert!(pose.right_arm.x < pose.left_arm.x, "{pose:?}");
+        let pose = walk(&mut animation, climbing(5), 0.3);
+        assert!(
+            pose.left_arm.x < pose.right_arm.x,
+            "the other arm: {pose:?}"
+        );
+        let pose = walk(&mut animation, Motion::default(), 0.3);
+        assert!(pose.right_arm.x > -0.5, "{pose:?}");
     }
 }

@@ -271,6 +271,9 @@ interface players {
   /// The way `player` looks, a vector of length 1 from its eyes (`position` and 0.8 up), if it
   /// is connected: where a thing it throws goes.
   look: func(player: player-id) -> option<vec3>;
+  /// The item `player` holds in its main hand, the selected slot of its hotbar; none for an
+  /// empty hand or a player not connected.
+  held: func(player: player-id) -> option<item-id>;
   /// An offer of a merchant: `cost-count` of `cost` for `goods-count` of `goods`.
   record trade-offer { cost: item-id, cost-count: u32, goods: item-id, goods-count: u32 }
   /// Opens the trade screen of `player` with the mob `mob`, of any kind, showing `offers` (the
@@ -313,6 +316,14 @@ interface mobs {
   /// or the mob's removal. True once it sits there, already or now; false for a player not
   /// connected or dead, or a mob not there or with no seat for it.
   ride: func(mob: mob-id, player: player-id) -> bool;
+  /// Tames `mob` for `owner`, as feeding tames a wolf: hearts burst over it, it is the
+  /// owner's (saved with the mob), and a flying mount of the packs (`mount: true`) takes its owner
+  /// on its first seat and anyone behind. None untames it: its riders get off. False for a mob
+  /// not there, of a kind that is neither of a pack nor tamed by feeding, or an owner not
+  /// connected.
+  tame: func(mob: mob-id, owner: option<player-id>) -> bool;
+  /// The name of the player who tamed `mob`; none for a wild one, or a mob not there.
+  owner: func(mob: mob-id) -> option<string>;
   /// Summons the Ember Mother, the boss `spawn` does not make, standing at `at`: she sleeps there
   /// until a player she may hurt comes within 36 blocks, then fights around that spot as in her
   /// lair, throwing embers, calling Cinderlings and, under half her health, going at the
@@ -608,9 +619,11 @@ interface client {
 /// `sliding` (the slide, its long jump and the roll), `mantling` (a ledge climbed), `wall_kicking`,
 /// `gliding` (the wings open: off, as in an arena, they do not), `flapping` (the wings' flaps,
 /// the Storm Wings' dash, the Veil Wings' hover), `grappling` (the chain grapple hooks),
-/// `ziplining` (the ziplines are ridden), `bouncing` (the bounce mushrooms throw back up) and
-/// `blinking` (the ether runes: the ether step, the rising column, the ether bridge). Every rule
-/// is on when the server starts; they are not saved.
+/// `ziplining` (the ziplines are ridden), `bouncing` (the bounce mushrooms throw back up),
+/// `blinking` (the ether runes: the ether step, the rising column, the ether bridge) and
+/// `climbing` (the ice axes bite the walls). `flapping` also holds the wingbeats of the flying
+/// mounts, which then only glide down. Every rule is on when the server starts; they are not
+/// saved.
 interface rules {
   /// The value of the rule `name`; none for a name of no rule.
   get: func(name: string) -> option<bool>;

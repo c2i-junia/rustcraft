@@ -1,6 +1,7 @@
 //! Footsteps on the block under the feet, the thud of a landing, the swish of a roll and of a
-//! wall-kick, the scrape of a slide, the step up of a mantle, and the beat of a flap of the
-//! wings and the rush of an ember dive.
+//! wall-kick, the scrape of a slide, the step up of a mantle, the beat of a flap of the wings
+//! and the rush of an ember dive, the bites of the ice axes, and the wingbeats of a flying
+//! mount.
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -76,6 +77,15 @@ fn local_movement_sound(
     }
     if to.footwork.flaps > from.footwork.flaps {
         return Some(Sound::WingFlap);
+    }
+    let beats = |state: &MovementState| state.riding.map(|riding| (riding.mob, riding.beats));
+    if let (Some(to), Some(from)) = (beats(&to), beats(&from)) {
+        if to != from && to.0 == from.0 {
+            return Some(Sound::MountWingbeat);
+        }
+    }
+    if to.footwork.bites != from.footwork.bites {
+        return Some(Sound::AxeBite);
     }
     if to.footwork.roll_ms > from.footwork.roll_ms || to.footwork.kicks > from.footwork.kicks {
         return Some(Sound::Roll);
@@ -384,6 +394,43 @@ mod tests {
             ..default()
         });
         assert_eq!(heard(standing, kicked), Some(Sound::Roll));
+    }
+
+    #[test]
+    fn an_ice_axe_bites_and_a_flying_mount_beats_its_wings() {
+        use shared::players::movement::Footwork;
+        use shared::players::riding::Riding;
+        use shared::world::MobKind;
+        let world = floor(BlockId::Stone);
+        let hanging = MovementState::default();
+        let mut stride = Stride::default();
+        let mut heard = |from, to| local_movement_sound(&mut stride, from, to, false, &world);
+        let bitten = MovementState {
+            footwork: Footwork {
+                bites: 1,
+                ..default()
+            },
+            ..hanging
+        };
+        assert_eq!(heard(hanging, bitten), Some(Sound::AxeBite));
+        assert_eq!(heard(bitten, bitten), None);
+        let riding = Riding::flyer(1, MobKind::Horse, 0, 0.0);
+        let flying = MovementState {
+            riding: Some(riding),
+            ..hanging
+        };
+        let beaten = MovementState {
+            riding: Some(Riding { beats: 1, ..riding }),
+            ..hanging
+        };
+        assert_eq!(heard(flying, beaten), Some(Sound::MountWingbeat));
+        assert_eq!(heard(beaten, beaten), None);
+        // Mounted on another, its count is not a beat
+        let other = MovementState {
+            riding: Some(Riding { mob: 2, ..riding }),
+            ..hanging
+        };
+        assert_eq!(heard(other, beaten), None);
     }
 
     #[test]

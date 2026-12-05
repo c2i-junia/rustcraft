@@ -1044,6 +1044,7 @@ impl Game for BedWars {
             ("ziplining", false),
             ("bouncing", false),
             ("blinking", false),
+            ("climbing", false),
         ] {
             rules::set(rule, value);
         }

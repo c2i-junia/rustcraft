@@ -79,6 +79,9 @@ pub struct MobProps {
     pub sounds: String,
     /// `MobKind::flies`: a pack kind of `body: Flyer`, which has no gravity.
     pub flies: bool,
+    /// `MobKind::is_flying_mount`: a flying pack kind of `mount: true`, which its owner rides
+    /// once a mod tamed it.
+    pub mount: bool,
     /// The name a pack kind is shown under, by language; its name when it has none.
     pub display: Option<DisplayName>,
 }
@@ -119,6 +122,10 @@ pub(super) struct MobDef {
     /// A pack kind's only: `Walker` by default.
     #[serde(default, deserialize_with = "present")]
     pub body: Option<Body>,
+    /// A flying pack kind's only: tamed by a mod (`mobs::tame`), it is a flying mount, which
+    /// its owner rides and a passenger behind it (`players::riding`).
+    #[serde(default)]
+    pub mount: bool,
     /// A pack kind's only: the name it is shown under, by language.
     #[serde(default, deserialize_with = "present")]
     pub name: Option<NameDef>,
@@ -326,6 +333,10 @@ fn build_mob(
             }
         }
     }
+    // a mount of a pack flies: the walking mounts are the engine's steeds
+    if def.mount && def.body != Some(Body::Flyer) {
+        return Err("mount: only a kind of a pack of body Flyer is one".to_owned());
+    }
     if !is_content_name(&def.sounds) {
         return Err(format!(
             "sounds \"{}\": a folder is words in lowercase joined by _",
@@ -366,6 +377,7 @@ fn build_mob(
         lift: def.lift,
         sounds: def.sounds,
         flies: def.body == Some(Body::Flyer),
+        mount: def.mount,
         display: def.name.map(DisplayName::from),
     })
 }
@@ -594,6 +606,7 @@ mod tests {
         );
         assert!(kind.is_scripted());
         assert!(!kind.is_animal() && !kind.is_hostile() && !kind.is_leashable());
+        assert!(!props.mount);
         assert!(MobKind::ALL.iter().all(|engine| !engine.is_scripted()));
         assert_eq!(content.flaw(), None);
         // a walker, by default
@@ -601,6 +614,25 @@ mod tests {
         let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &walker)]);
         let (content, ..) = Content::load_packs(&base, None).unwrap();
         assert!(!content.mob(MobKind::Pack(0)).flies);
+    }
+
+    #[test]
+    fn a_flying_pack_kind_may_be_a_mount_but_not_a_walking_one() {
+        let mount = moth("probe_moth", "Flyer")
+            .replace("walk_speed: 1.6,", "walk_speed: 1.6, mount: true,");
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &mount)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        assert!(content.mob(MobKind::Pack(0)).mount);
+
+        let walker = moth("probe_moth", "Walker")
+            .replace("walk_speed: 1.6,", "walk_speed: 1.6, mount: true,");
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &walker)]);
+        let err = Content::load_packs(&base, None).unwrap_err();
+        assert!(
+            err.reason
+                .contains("mob \"probe_moth\": mount: only a kind of a pack of body Flyer is one"),
+            "{err}"
+        );
     }
 
     #[test]

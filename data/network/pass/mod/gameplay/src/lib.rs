@@ -326,6 +326,7 @@ impl Game for Passes {
             ("ziplining", false),
             ("bouncing", false),
             ("blinking", false),
+            ("climbing", false),
         ] {
             rules::set(rule, value);
         }

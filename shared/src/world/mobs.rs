@@ -270,6 +270,13 @@ impl MobKind {
         self.props().flies
     }
 
+    /// Whether mobs of this kind are flying mounts (`crate::players::riding`): a flying pack
+    /// kind of `mount: true`, which its owner rides once a mod tamed it, a passenger behind.
+    pub fn is_flying_mount(self) -> bool {
+        let props = self.props();
+        props.flies && props.mount
+    }
+
     /// The numbers of this kind, as the content files define them (`mobs.ron`).
     #[inline]
     pub fn props(self) -> &'static MobProps {
@@ -392,9 +399,11 @@ impl MobKind {
     }
 
     /// Whether players ride mobs of this kind (`crate::players::riding`): the horse, saddled and
-    /// tamed, the boat and the minecart.
+    /// tamed, the boat, the minecart and the flying mounts of the packs, tamed.
     pub fn is_mount(self) -> bool {
-        self.is_steed() || matches!(self, MobKind::Boat | MobKind::Minecart)
+        self.is_steed()
+            || matches!(self, MobKind::Boat | MobKind::Minecart)
+            || self.is_flying_mount()
     }
 
     /// Whether mobs of this kind are steeds, ridden saddled once tamed (`crate::players::riding`):

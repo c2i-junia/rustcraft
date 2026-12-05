@@ -280,3 +280,24 @@ pub const BRIDGE_CATCH: f32 = 0.1;
 /// and reeling faster.
 pub const TETHER_REACH: f32 = 28.0;
 pub const TETHER_REEL: f32 = 14.0;
+
+// The ice axes (`ice_axes`): any wall climbed with an axe in each hand, on a stamina that only
+// the ground gives back. A ladder is climbed at 3 blocks/s; a wall bitten into is slower up and
+// a little faster down.
+/// How fast a climber goes up, down and along its wall, in blocks/s.
+pub const CLIMB_UP_SPEED: f32 = 2.0;
+pub const CLIMB_DOWN_SPEED: f32 = 3.0;
+pub const CLIMB_SIDE_SPEED: f32 = 1.5;
+/// The stamina of a climb, in ms of moving on the wall: 20 blocks up from the ground.
+pub const CLIMB_STAMINA_MS: u32 = 10_000;
+/// Holding still on the wall spends the stamina this many times slower: 40 s hanging.
+pub const CLIMB_HOLD_SHARE: u32 = 4;
+/// How many ms of stamina each ms on the ground gives back: full in 2 s.
+pub const CLIMB_REFILL: u32 = 5;
+/// Out of stamina, the axes slip down the wall at this speed, in blocks/s, for this long, in
+/// ms, then let go.
+pub const CLIMB_SLIP_SPEED: f32 = 1.0;
+pub const CLIMB_SLIP_MS: u32 = 1500;
+/// A climber moving bites the wall anew every this many ms (and once as it catches it): the
+/// client hears and shows each bite, and each wears both axes a point.
+pub const CLIMB_BITE_MS: u32 = 500;

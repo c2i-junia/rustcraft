@@ -17,7 +17,8 @@ the chain reeled in a click at a time, and let go; and the world that carries: t
 bounce mushroom and the whirr of a zipline's pulley, a seamless loop; and the Storm Wings and
 the Veil Wings: an electric dash and the zap of a full charge, the soft hum of a hover, and the
 roaring wind of a wind river, both seamless loops; and the ether runes: a blink, a rising column
-raised, an ether bridge opened and one of its slabs fading.
+raised, an ether bridge opened and one of its slabs fading; and the ice axes biting into a
+wall, and the wingbeat of a ridden wyvern.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -906,6 +907,27 @@ def build_ether_slab_fade(rng):
     return finish(outdoors(rng, tinkle), -30)
 
 
+
+def build_axe_bite(rng):
+    """An ice axe biting into a wall: the pick's sharp chock into stone or ice, a ring of its
+    steel, and a few chips trickling off."""
+    d = 0.35
+    chock = thump(rng, d, 420, 220, 0.015) * 0.8
+    ring = modes(rng, d, [(2300, 0.03, 1.0), (3900, 0.02, 0.5), (6100, 0.012, 0.3)], 0.002)
+    chips = clinks(rng, d, [0.04, 0.07, 0.11], 3200, 5200, 0.01)
+    return finish(outdoors(rng, chock + ring * 0.35 + chips * 0.2), -20)
+
+
+def build_mount_wingbeat(rng):
+    """A wingbeat of a ridden wyvern: a broad leathery stroke, lower and heavier than a flap of
+    the Ember Wings, the membrane snapping taut at its end."""
+    d = 0.7
+    beat = whoosh(rng, d, 90, 900, 0.1, 0.16)
+    snap = rustle(rng, d, [(0.12, 0.05)], 500, 2500) * 0.4
+    thump_ = thump(rng, d, 60, 35, 0.09) * 0.7
+    return finish(outdoors(rng, beat + snap + thump_), -17)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1229,6 +1251,8 @@ def main():
     write_ogg("player/rising_column", build_rising_column)
     write_ogg("player/ether_bridge", build_ether_bridge)
     write_ogg("player/ether_slab_fade", build_ether_slab_fade)
+    write_ogg("player/axe_bite", build_axe_bite)
+    write_ogg("player/mount_wingbeat", build_mount_wingbeat)
 
 
 if __name__ == "__main__":

@@ -280,6 +280,7 @@ field it uses written out:
             clips: [Attack, Idle, Walk],     // in the order of the model's animations; needs Idle and Walk
             sounds: "glass_moth",            // folder in sounds/mob/
             body: Flyer,                     // a pack kind's only: Walker (the default) or Flyer, which has no gravity
+            mount: false,                    // a Flyer pack kind's only: a flying mount its owner steers (the Abyss's wyvern)
             strike: (damage: 1, reach: 1.0, cooldown: 20, knock_back: 0.0),   // none; what it strikes with when told to attack
             experience: 0,                   // 0
             drops: [(item: "glass", count: Odds(1, 4), when: Always)],
@@ -300,7 +301,8 @@ an item with `spawned_mob: Fox`.
 
 A pack kind is always scripted: its pack's mod tells it what to do five times a second (stand,
 wander, walk or fly to a point, attack a player; `docs/MODS.md`), and the engine moves it; the
-engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it a hunt. It strikes
+engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it a hunt (a mod may tame
+it, `mobs::tame`: with `mount: true` its owner then rides it as a flying mount). It strikes
 with its `strike`, if it has one, when its mod tells it to attack. It has health, takes blows,
 drops its `drops` and is saved with the world, which lists the names of the pack kinds; a mob
 whose kind no pack defines any more is left out of a load. A spawn egg cannot name it, nor does

@@ -34,6 +34,7 @@ mod helpers;
 mod hosted;
 mod hub;
 mod hud;
+mod ice_axes;
 mod input;
 mod inventory;
 mod item_browser;

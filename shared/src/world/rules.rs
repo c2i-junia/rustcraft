@@ -45,7 +45,8 @@ pub struct WorldRules {
     /// and a glide folds them, as in the arena of a minigame.
     pub gliding: bool,
     /// The wings' powers: the flaps, the Storm Wings' dash and the Veil Wings' hover
-    /// (`players::wings`). Off, the wings only glide.
+    /// (`players::wings`), and the wingbeats of a flying mount (`players::riding`). Off, the
+    /// wings only glide, and a flying mount glides down.
     pub flapping: bool,
     /// The players may throw the hook of a chain grapple or a light tether (`players::grapple`):
     /// off, it is not thrown and a chain is let go.
@@ -60,6 +61,9 @@ pub struct WorldRules {
     /// step, the rising column and the ether bridge. Off, no rune is cast; a column or a bridge
     /// already cast runs its course.
     pub blinking: bool,
+    /// The players may climb any wall with an ice axe in each hand (`players::ice_axes`): off,
+    /// the axes do not bite and a climber lets go.
+    pub climbing: bool,
 }
 
 /// The moves a world forbids its players, from its rules (`WorldRules::forbidden_moves`): the
@@ -73,13 +77,16 @@ pub struct ForbiddenMoves {
     pub mantling: bool,
     pub wall_kicking: bool,
     pub gliding: bool,
-    /// The flaps, the dash and the hover (`WorldRules::flapping` off).
+    /// The flaps, the dash, the hover and a flying mount's wingbeats (`WorldRules::flapping`
+    /// off).
     pub flapping: bool,
     pub grappling: bool,
     pub ziplining: bool,
     pub bouncing: bool,
     /// The ether runes (`WorldRules::blinking` off).
     pub blinking: bool,
+    /// The ice axes (`WorldRules::climbing` off).
+    pub climbing: bool,
 }
 
 impl Default for WorldRules {
@@ -102,13 +109,14 @@ impl Default for WorldRules {
             ziplining: true,
             bouncing: true,
             blinking: true,
+            climbing: true,
         }
     }
 }
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 17] = [
+    pub const NAMES: [&'static str; 18] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -126,11 +134,12 @@ impl WorldRules {
         "ziplining",
         "bouncing",
         "blinking",
+        "climbing",
     ];
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
-    pub const MOVE_NAMES: [&'static str; 9] = [
+    pub const MOVE_NAMES: [&'static str; 10] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -140,6 +149,7 @@ impl WorldRules {
         "ziplining",
         "bouncing",
         "blinking",
+        "climbing",
     ];
 
     /// The moves these rules forbid.
@@ -154,6 +164,7 @@ impl WorldRules {
             ziplining: !self.ziplining,
             bouncing: !self.bouncing,
             blinking: !self.blinking,
+            climbing: !self.climbing,
         }
     }
 
@@ -177,6 +188,7 @@ impl WorldRules {
             "ziplining" => &mut self.ziplining,
             "bouncing" => &mut self.bouncing,
             "blinking" => &mut self.blinking,
+            "climbing" => &mut self.climbing,
             _ => return None,
         })
     }
@@ -231,6 +243,7 @@ mod tests {
                 ziplining: false,
                 bouncing: false,
                 blinking: false,
+                climbing: false,
             }
         );
         assert!(!rules.set("keep_inventory", true));
@@ -254,6 +267,7 @@ mod tests {
                 forbidden.ziplining,
                 forbidden.bouncing,
                 forbidden.blinking,
+                forbidden.climbing,
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }

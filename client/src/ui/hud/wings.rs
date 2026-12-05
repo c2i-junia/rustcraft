@@ -24,7 +24,7 @@ pub const FLAP_PATH: &str = "./graphics/hud/flap.png";
 pub const STORM_CHARGE_PATH: &str = "./graphics/hud/storm_charge.png";
 
 /// The side of a feather on screen, in logical px: twice its texture, like the bubbles.
-const FEATHER_SIZE: f32 = 18.0;
+pub const FEATHER_SIZE: f32 = 18.0;
 /// The tint of a feather whose flap is spent.
 const SPENT: Color = Color::srgba(0.3, 0.3, 0.3, 0.55);
 

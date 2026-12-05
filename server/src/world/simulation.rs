@@ -712,6 +712,12 @@ pub fn handle_player_inputs_system(
         if outcome.hooked {
             player.wear_tool(input.hotbar_slot, 1);
         }
+        // Each bite of the ice axes wears both a point
+        if outcome.bites > 0 {
+            let bites = u32::from(outcome.bites);
+            player.wear_tool(input.hotbar_slot, bites);
+            player.wear_tool(shared::players::inventory::OFFHAND_SLOT, bites);
+        }
         // An ether rune wears a point a cast, and its column stands for everyone
         if let Some(cast) = outcome.cast {
             player.wear_tool(input.hotbar_slot, 1);

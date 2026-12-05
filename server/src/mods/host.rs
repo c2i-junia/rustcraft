@@ -1215,6 +1215,12 @@ impl players::Host for HostState {
         }
     }
 
+    fn held(&mut self, player: PlayerId) -> Option<u16> {
+        let player = self.world.players.get(&player)?;
+        let held = player.inventory.in_hand(player.hotbar_slot)?;
+        Some(held.item.index() as u16)
+    }
+
     fn look(&mut self, player: PlayerId) -> Option<WitVec3> {
         let forward = self.world.players.get(&player)?.camera_transform.forward();
         Some(WitVec3 {
@@ -1464,6 +1470,46 @@ impl mobs::Host for HostState {
         crate::mob::riding::mount(rider, id, mount, &mut rand::thread_rng());
         changed_mobs.insert(id);
         rider.riding.is_some_and(|riding| riding.mob == id)
+    }
+
+    fn tame(&mut self, mob: types::MobId, owner: Option<PlayerId>) -> bool {
+        let id = mob_id(mob);
+        let ServerWorldMap {
+            players,
+            mobs,
+            changed_mobs,
+            chunks,
+            ..
+        } = &mut self.world;
+        let Some(found) = mobs.get_mut(&id) else {
+            return false;
+        };
+        if !found.kind.is_scripted() && !found.kind.is_tameable() {
+            return false;
+        }
+        let name = match owner {
+            Some(owner) => match players.get(&owner) {
+                Some(owner) => Some(owner.name.clone()),
+                None => return false,
+            },
+            None => None,
+        };
+        if name.is_none() {
+            // Untamed, it carries no one
+            for player in players.values_mut() {
+                if player.riding.is_some_and(|riding| riding.mob == id) {
+                    shared::players::riding::dismount(player, chunks);
+                }
+            }
+            found.riders = [None; 2];
+        }
+        found.owner = name;
+        changed_mobs.insert(id);
+        true
+    }
+
+    fn owner(&mut self, mob: types::MobId) -> Option<String> {
+        self.world.mobs.get(&mob_id(mob))?.owner.clone()
     }
 }
 

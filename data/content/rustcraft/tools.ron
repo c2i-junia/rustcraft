@@ -73,6 +73,8 @@
         "compass": (stack: 1, category: Tools),
         "fishing_rod": (stack: 1, durability: 64, category: Tools, default_type: Tool(wear: 0)),
         "chain_grapple": (stack: 1, durability: 250, category: Tools, default_type: Tool(wear: 0)),
+        // one in each hand climbs a wall (shared/src/players/ice_axes.rs), each bite wearing both
+        "ice_axe": (stack: 1, durability: 250, category: Tools, default_type: Tool(wear: 0)),
         "treasure_map": (stack: 1, category: Tools, default_type: Treasure(at: (0, 0, 0))),
         "leather_horse_armour": (stack: 1, horse_armour: 3, category: Tools),
         "iron_horse_armour": (stack: 1, horse_armour: 5, category: Tools),

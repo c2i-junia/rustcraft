@@ -5,13 +5,13 @@ use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         constants::{
-            BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, COYOTE_MS, DIVE_BONUS,
-            DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP, DRAG_SPEED,
-            FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER, FLY_SPRINT_SPEED_MULTIPLIER,
-            GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE, GROUND_STEER, JUMP_BUFFER_MS,
-            JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST, LONG_JUMP_TOP_SPEED,
-            MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE, MANTLE_MS,
-            MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
+            BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
+            DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP,
+            DRAG_SPEED, FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER,
+            FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE,
+            GROUND_STEER, JUMP_BUFFER_MS, JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST,
+            LONG_JUMP_TOP_SPEED, MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE,
+            MANTLE_MS, MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
             ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL,
             SLIDE_FRICTION, SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST,
             SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED,
@@ -25,6 +25,7 @@ use crate::{
         game_mode::{impact_height, landing_damage, SAFE_FALL_DISTANCE},
         grapple::{hold_rope, pump, reel, tighten_rope, update_grapple},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
+        ice_axes::Climb,
         thermal::thermal_under,
         wings::{charge_in_storm, dashing, hover, ride_wind, storm_dash, Glide, WingKind},
     },
@@ -102,6 +103,9 @@ pub struct MovementOutcome {
     /// The ether rune cast in this input, and the column it raised (`ether::cast_rune`): for the
     /// server to wear the rune and raise the column, and for the client to raise it at once.
     pub cast: Option<super::ether::Cast>,
+    /// How many times the ice axes bit a wall in this input (`ice_axes`): for the server to wear
+    /// them.
+    pub bites: u8,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -164,6 +168,13 @@ pub struct Footwork {
     pub hovering: bool,
     /// The ether runes: their rests, the bridge open, the last blink (`ether`).
     pub ether: super::ether::Ether,
+    /// The wall the player climbs with its ice axes (`ice_axes`), while it clings to it.
+    pub cling: Option<super::ice_axes::Cling>,
+    /// The stamina of the climb spent, in ms (`CLIMB_STAMINA_MS` in all): 0 is full. Only the
+    /// ground gives it back.
+    pub climb_spent_ms: u32,
+    /// How many times the axes bit a wall, wrapping: the client hears and shows each bite.
+    pub bites: u8,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -260,6 +271,7 @@ pub fn simulate_player_movement(
     if player.is_dead() {
         player.footwork.rope = None;
         player.footwork.zip = None;
+        player.footwork.cling = None;
         return MovementOutcome::default();
     }
     draw_bow(player, action);
@@ -293,6 +305,7 @@ pub fn simulate_player_movement(
         player.footwork.mantle = None;
         player.footwork.rope = None;
         player.footwork.zip = None;
+        player.footwork.cling = None;
         let held_back = player.footwork.landing.take().map(|landing| landing.fallen);
         outcome.fallen = outcome.fallen.or(held_back);
         return outcome;
@@ -309,6 +322,7 @@ pub fn simulate_player_movement(
     }
     // A player hanging from a zipline slides along it, until it lets go
     if let Some(outcome) = super::zipline::ride_zipline(player, world_map, action) {
+        player.footwork.cling = None;
         return MovementOutcome {
             regravitated,
             ..outcome
@@ -321,7 +335,7 @@ pub fn simulate_player_movement(
 }
 
 /// Moves `player` by one input in the frame of its gravity, which the crystals do not change.
-fn move_in_frame(
+pub(super) fn move_in_frame(
     player: &mut Player,
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
@@ -373,9 +387,32 @@ fn move_in_frame(
         }
         player.footwork.mantle = None;
     }
+    // With an ice axe in each hand, a player pressing into a wall climbs it: the climb is the
+    // whole input, but a kick off the wall, which moves on as any other
+    let axes = super::ice_axes::climb_wall(
+        player,
+        world_map,
+        action,
+        in_liquid || roped,
+        delta_ms as u32,
+    );
+    if let Climb::Climbed { bites } = axes {
+        count_footwork(player, action, false, delta_ms as u32);
+        world_map.leave(player);
+        return MovementOutcome {
+            hooked,
+            cast,
+            bites,
+            ..default()
+        };
+    }
     // A press of jump against a wall kicks off it rather than open the wings; a player on its
     // chain does neither
-    let kick = wall_kick_away(player, world_map, action, in_liquid || roped);
+    let kick = if axes == Climb::Kicked {
+        None
+    } else {
+        wall_kick_away(player, world_map, action, in_liquid || roped)
+    };
     if let Some(away) = kick {
         wall_kick(player, away);
     }
@@ -478,6 +515,8 @@ fn move_in_frame(
     if player.on_ground {
         player.footwork.flaps = 0;
         player.footwork.hover_ms = 0;
+        let refill = delta_ms as u32 * CLIMB_REFILL;
+        player.footwork.climb_spent_ms = player.footwork.climb_spent_ms.saturating_sub(refill);
     }
     if !player.is_gliding {
         player.footwork.thermal_ms = 0;
@@ -560,6 +599,7 @@ fn move_in_frame(
         regravitated: None,
         hooked,
         cast,
+        bites: 0,
     }
 }
 
@@ -930,7 +970,7 @@ fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bo
 /// the keys pressed in it: jump, held or not, keeps a jump for `JUMP_BUFFER_MS` (but a press
 /// spent on the wings or a wall-kick, as long as it is held), and a press of sneak opens a roll
 /// for `ROLL_WINDOW_MS`.
-fn count_footwork(
+pub(super) fn count_footwork(
     player: &mut Player,
     action: &PlayerFrameInput,
     sneak_pressed: bool,
@@ -1171,7 +1211,12 @@ fn ground_top(world_map: &Turned, point: Vec2, from: f32, depth: f32) -> Option<
 /// it, and none of its moves into a portal. A player rising high enough to land on it goes on, as one falling
 /// faster than `MANTLE_MAX_FALL_SPEED`, on a ladder or resting in a portal. It comes out at
 /// `MANTLE_KEPT_SPEED` of its approach toward the ledge.
-fn start_mantle(player: &mut Player, world_map: &Turned, direction: Vec3, approach: Vec3) {
+pub(super) fn start_mantle(
+    player: &mut Player,
+    world_map: &Turned,
+    direction: Vec3,
+    approach: Vec3,
+) {
     let portals = world_map.portals();
     let passer = player.passer();
     if player.velocity.y < -MANTLE_MAX_FALL_SPEED
@@ -1335,13 +1380,14 @@ fn wall_kick_away(
 
 /// Kicks `player` off a wall, `away` from it: up at `WALL_KICK_UP` and away at
 /// `WALL_KICK_AWAY`, keeping its speed along the wall. The press is spent.
-fn wall_kick(player: &mut Player, away: Vec2) {
+pub(super) fn wall_kick(player: &mut Player, away: Vec2) {
     let velocity = player.velocity.xz();
     let kicked = velocity - away * velocity.dot(away) + away * WALL_KICK_AWAY;
     player.velocity = Vec3::new(kicked.x, WALL_KICK_UP, kicked.y);
     player.fall_distance = 0.0;
     let footwork = &mut player.footwork;
-    footwork.kicks += 1;
+    // A climber's kicks off its wall are not counted out: they may go on for ever
+    footwork.kicks = footwork.kicks.saturating_add(1);
     footwork.kick_ms = WALL_KICK_MS;
     footwork.jump_buffer_ms = 0;
     footwork.jump_spent = true;
@@ -1375,7 +1421,7 @@ fn climb(player: &mut Player, world_map: &Turned, action: &PlayerFrameInput, dir
 }
 
 /// Whether the feet or the middle of the player are in a block that `climb`s.
-fn on_ladder(player: &Player, world_map: &Turned) -> bool {
+pub(super) fn on_ladder(player: &Player, world_map: &Turned) -> bool {
     let feet = player.position - Vec3::Y * (player.height / 2.0 - 0.1);
     [feet, player.position].into_iter().any(|point| {
         world_map
@@ -1428,7 +1474,7 @@ fn swim(
 /// top of it when falling, which lands the player, right under it when rising, from where it
 /// falls back. Returns the blocks fallen when the player lands. It rises no faster than
 /// `MAX_UPWARD_VELOCITY` and falls no faster than `TERMINAL_VELOCITY`.
-fn move_vertically(player: &mut Player, world_map: &Turned, delta: f32) -> Option<f32> {
+pub(super) fn move_vertically(player: &mut Player, world_map: &Turned, delta: f32) -> Option<f32> {
     player.velocity.y = player
         .velocity
         .y
@@ -1538,7 +1584,7 @@ fn bounce(player: &mut Player, fallen: f32) {
 
 /// Whether the centre of `player` goes, moving to `candidate`, into an open portal that lets it
 /// through (`Portals::goes_into`).
-fn goes_into_portal(player: &Player, world_map: &Turned, candidate: Vec3) -> bool {
+pub(super) fn goes_into_portal(player: &Player, world_map: &Turned, candidate: Vec3) -> bool {
     world_map
         .portals()
         .goes_into(player.position, candidate, player.passer())
@@ -1590,7 +1636,7 @@ fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
 /// along walls, and a player sneaking on the ground does not step off it; a step into an open
 /// portal that lets the player through is made whatever lies behind its wall cells, and ends
 /// the move (`goes_into_portal`). A flying player goes through blocks.
-fn apply_wished_direction(
+pub(super) fn apply_wished_direction(
     player: &mut Player,
     world_map: &Turned,
     direction: Vec3,

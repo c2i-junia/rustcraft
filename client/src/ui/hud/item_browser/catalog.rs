@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn a_hash_word_matches_the_category() {
-        assert_eq!(found("#tools", None).len(), 96);
+        assert_eq!(found("#tools", None).len(), 97);
         assert!(found("#tools", None)
             .iter()
             .all(|item| item.category() == Tools));

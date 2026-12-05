@@ -54,6 +54,8 @@ pub struct ActionsOutcome {
     pub glided_ms: u32,
     /// Whether the hook of the grapple caught (`MovementOutcome::hooked`), which wears it.
     pub hooked: bool,
+    /// How many times the ice axes bit a wall (`MovementOutcome::bites`), which wears them.
+    pub bites: u8,
     /// The ether rune cast, which wears it, and the column it raised (`MovementOutcome::cast`).
     pub cast: Option<super::ether::Cast>,
     /// The shots of the portal gun.
@@ -117,6 +119,7 @@ pub fn simulate_player_actions(
         crashed: movement.crashed,
         glided_ms: movement.glided_ms,
         hooked: movement.hooked,
+        bites: movement.bites,
         cast: movement.cast,
         shots: interactions.shots,
         used: interactions.used,

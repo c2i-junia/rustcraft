@@ -300,6 +300,41 @@ fn a_mob_a_mod_spawns_reaches_the_client_as_of_its_pack_kind() {
     client.exit(server);
 }
 
+/// A mod tames a mob of its pack for a player (`mobs::tame`), which then is its owner
+/// (`mobs::owner`), sent to the client; the probe moth, a flying mount (`mount: true`), then
+/// seats its owner (`mobs::ride`). Untamed, it has no owner and seats no one; a wild mob seats
+/// no one either. `players::held` reads the main hand.
+#[test]
+fn a_mod_tames_a_mob_of_its_pack_which_its_owner_then_rides() {
+    let (_tmp, paths) = game_folder();
+    let (addr, server) = start_server(&paths);
+    let (mut client, _content) = TestClient::join(addr, "tamer");
+    client.land();
+    assert_eq!(client.ask("/probe tame"), "no moth");
+    assert_eq!(client.ask("/probe held"), "none");
+    assert_eq!(client.ask("/probe spawn"), "ok");
+    assert_eq!(client.ask("/probe owner"), "none");
+    assert_eq!(
+        client.ask("/probe ride"),
+        "false",
+        "a wild moth seats no one"
+    );
+    assert_eq!(client.ask("/probe tame"), "true");
+    assert_eq!(client.ask("/probe owner"), "tamer");
+    client.wait_for("the tamed moth", |m| match m {
+        ServerToClientMessage::MobUpdate(update)
+            if update.mob.kind.is_scripted() && update.mob.owner.as_deref() == Some("tamer") =>
+        {
+            Some(())
+        }
+        _ => None,
+    });
+    assert_eq!(client.ask("/probe ride"), "true");
+    assert_eq!(client.ask("/probe untame"), "true");
+    assert_eq!(client.ask("/probe owner"), "none");
+    client.exit(server);
+}
+
 #[test]
 fn the_mod_thinks_five_times_a_second_and_the_engine_moves_the_mob() {
     let (_tmp, paths) = game_folder();
