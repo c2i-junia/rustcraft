@@ -332,13 +332,13 @@ pub fn transition_inputs() -> u32 {
 }
 
 /// The reference times of the course of `variants`, in ms: along the normal lines, and along the
-/// faster of the two lines of each module (some expert lines are not the faster one).
+/// expert lines, each faster than its module's normal line (`server/tests/skyway_runs.rs`).
 pub fn reference_ms(variants: &[usize; SECTIONS]) -> [u64; 2] {
     let mut inputs = [transition_inputs(); 2];
     for (section, &variant) in variants.iter().enumerate() {
         let run = REFERENCES[section][variant];
         inputs[0] += run.normal;
-        inputs[1] += run.normal.min(run.expert);
+        inputs[1] += run.expert;
     }
     inputs.map(|n| u64::from(n) * RUN_TICK_MS)
 }

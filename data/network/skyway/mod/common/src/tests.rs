@@ -295,6 +295,30 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
                 assert!(step <= chimney_step(), "{name}: {levels:?}");
             }
         }
+        Feat::Flue { floor, top } => {
+            let [x, y, z] = floor;
+            assert!(map.get(floor).is_some(), "{name}: its floor");
+            // two wide between its walls, walled on its sides, empty inside up to its exit
+            for cy in y + 3..top {
+                for (cx, cz) in [(x - 1, z), (x + 2, z), (x, z - 2), (x, z + 2)] {
+                    assert_eq!(map.get([cx, cy, cz]), Some(modules::CHIMNEY_WALL), "{name}");
+                }
+            }
+            for cy in y + 1..top + 2 {
+                for cx in [x, x + 1] {
+                    for cz in z - 1..=z + 1 {
+                        assert_eq!(map.get([cx, cy, cz]), None, "{name}: {feat:?} at {cy}");
+                    }
+                }
+            }
+            assert_eq!(map.get([x - 1, y + 1, z]), None, "{name}: its door");
+            assert!(map.get([x + 2, top, z]).is_some(), "{name}: its exit");
+            assert_eq!(map.get([x + 2, top + 1, z]), None, "{name}: its exit");
+            // too tall for the kicks of a jump, within what the axes climb on a whole stamina
+            assert!((top - y) as f32 > chimney_step(), "{name}: {feat:?}");
+            assert!(top - y <= EXPERT_CLIMB, "{name}: {feat:?}");
+            assert_eq!(line, Line::Expert, "{name}: a flue is for the axes' kicks");
+        }
         Feat::Climb { foot, height } => {
             let [x, y, z] = foot;
             assert_eq!(map.get(foot), None, "{name}: {feat:?} room");
@@ -441,7 +465,7 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
             }
             let reach = GLIDE_RATIO * (height + FLAP_HEIGHT * flaps as f32);
             assert!(length <= reach, "{name}: {feat:?} {length} > {reach}");
-            // nothing in the way of the straight line but the holes of the rings
+            // nothing in the way of the straight line
             for at in segment(a, b) {
                 assert!(!solid(map, at), "{name}: {feat:?} hits {at:?}");
             }
@@ -473,26 +497,43 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
         }
         Feat::Ring { centre: ring } => {
             let [x, y, z] = ring;
-            assert_eq!(map.get(ring), None, "{name}");
-            for d in -2..=2 {
-                for at in [[x, y + d, z - 2], [x, y + d, z + 2], [x, y - 2, z + d]] {
-                    assert_eq!(map.get(at), Some(RING), "{name}: {at:?}");
+            // a halo lying flat: ember blocks on the edges of a square of five, open inside
+            for dx in -2..=2 {
+                for dz in -2..=2 {
+                    let edge = dx == -2 || dx == 2 || dz == -2 || dz == 2;
+                    let at = [x + dx, y, z + dz];
+                    assert_eq!(map.get(at), edge.then_some(RING), "{name}: {at:?}");
                 }
             }
-            // on the best line: the normal glide through its hole
-            let through = module.feats.iter().any(|(on, glide)| {
-                let Feat::Glide { from, to, .. } = *glide else {
-                    return false;
-                };
-                let (a, b) = glide_line(module, from, to);
-                let (body, gz) = line_at(a, b, x as f32 + 0.5);
-                *on == Line::Normal
-                    && (body - (y as f32 + 0.5)).abs() <= 1.0
-                    && (gz - (z as f32 + 0.5)).abs() <= 1.0
+            let glides = module.feats.iter().filter_map(|(on, glide)| match *glide {
+                Feat::Glide { from, to, .. } => Some((*on, glide_line(module, from, to))),
+                _ => None,
             });
-            assert!(through, "{name}: {feat:?} on the line");
+            let mut marked = false;
+            for (on, (a, b)) in glides {
+                // under the line of every glide over it, its feet a block over the halo at least
+                // anywhere over it: the planned line is a glider's lowest, a real glide's higher
+                for step in 0..=12 {
+                    let sx = x as f32 - 2.0 + step as f32 * 0.5;
+                    let (body, gz) = line_at(a, b, sx);
+                    if (gz - (z as f32 + 0.5)).abs() <= 2.5 + BODY_WIDTH / 2.0 {
+                        let clear = body - 0.9 - (y + 1) as f32;
+                        assert!(
+                            clear >= 1.0,
+                            "{name}: {feat:?} {clear} under a glide at {sx}"
+                        );
+                    }
+                }
+                // on the best line: the normal glide over its middle, near enough to be seen
+                let (body, gz) = line_at(a, b, x as f32 + 0.5);
+                let over = body - 0.9 - (y + 1) as f32;
+                marked |= on == Line::Normal
+                    && (gz - (z as f32 + 0.5)).abs() <= 1.0
+                    && (1.0..=8.0).contains(&over);
+            }
+            assert!(marked, "{name}: {feat:?} under the normal line");
             // over no brazier, whose thermal it would stop
-            for dx in -1..=1 {
+            for dx in -2..=2 {
                 for cy in 0..y {
                     for dz in -2..=2 {
                         assert_ne!(map.get([x + dx, cy, z + dz]), Some(BRAZIER), "{name}");
@@ -559,17 +600,20 @@ fn each_section_asks_for_its_moves() {
                     "{name}"
                 );
                 assert!(any(&normal, &|f| matches!(f, Feat::Climb { .. })), "{name}");
+                // the expert line kicks up a flue instead of part of the ice
+                assert!(any(&expert, &|f| matches!(f, Feat::Flue { .. })), "{name}");
+                assert!(any(&expert, &|f| matches!(f, Feat::Climb { .. })), "{name}");
+                let ice = |line: &[&Feat]| -> i32 {
+                    line.iter()
+                        .map(|f| match f {
+                            Feat::Climb { height, .. } => *height,
+                            _ => 0,
+                        })
+                        .sum()
+                };
                 assert!(
-                    any(&expert, &|f| matches!(f, Feat::Chimney { .. })),
-                    "{name}"
-                );
-                // the expert line skips the ledges: a face longer than the normal line's
-                assert!(
-                    any(
-                        &expert,
-                        &|f| matches!(f, Feat::Climb { height, .. } if *height > SAFE_CLIMB)
-                    ),
-                    "{name}"
+                    ice(&expert) < ice(&normal),
+                    "{name}: less ice on the expert line"
                 );
                 let rise = module.map.at("checkpoint")[1] - module.map.at("start")[1];
                 assert!((28..=40).contains(&rise), "{name}: {rise}");
@@ -809,6 +853,15 @@ fn each_module_keeps_the_map_its_runs_were_recorded_on() {
             "{name} changed since its reference runs: record them again \
              (data/network/skyway/runs/{name}.ron, then UPDATE_RUNS=1 on server/tests/skyway_runs.rs)"
         );
+        // purple pays: the expert line is faster, by a second at least in the Cheminée
+        let run = REFERENCES[section][variant];
+        assert!(run.expert < run.normal, "{name}: {run:?}");
+        if section == 1 {
+            assert!(
+                run.normal - run.expert >= 1000 / RUN_TICK_MS as u32,
+                "{name}: {run:?}"
+            );
+        }
     }
 }
 

@@ -4,7 +4,8 @@
 //!
 //! The modules are saved maps of the pack, three a section: the month's seed picks one of each
 //! (`common::layout_of_month`), placed when the server starts and put back before each round (the
-//! kit's `Arena`), and a new month's course is laid when the next round starts; the worldgen lays
+//! kit's `Arena`), and a new month's course is laid as the next round's intro begins, before its
+//! camera flies over it; the worldgen lays
 //! the waiting box and the start. The race itself (checkpoints, falls, gates, medals, ghosts,
 //! ranking, side panel) is the kit's `race`, shared with The Maze; its ghosts and records are the
 //! Skyway's own, one course each of the 81 (`skyway-00` to `skyway-80`). An operator's
@@ -272,7 +273,15 @@ impl Game for Skyway {
         Some(CameraSubject::Path(keys))
     }
 
-    /// The round starts on the month's course, unless an operator forced another.
+    /// The round's course is laid before its intro, whose camera flies over it: the month's,
+    /// unless an operator forced another.
+    fn on_intro(&mut self, ctx: &mut Ctx) {
+        let layout = common::round_layout(self.course.layout(), self.forced, layout_now());
+        self.switch(ctx, layout);
+    }
+
+    /// The round starts on the month's course (laid by `on_intro`, or here for a round with no
+    /// intro), unless an operator forced another.
     fn on_start(&mut self, ctx: &mut Ctx) {
         let layout = common::round_layout(self.course.layout(), self.forced, layout_now());
         self.switch(ctx, layout);

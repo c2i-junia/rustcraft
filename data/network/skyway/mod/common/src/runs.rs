@@ -16,31 +16,31 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
             expert: 434,
         },
         Reference {
-            map: 0x091c8e22fdbd47e6,
+            map: 0x5d41e17994e7f690,
             normal: 471,
-            expert: 525,
+            expert: 395,
         },
         Reference {
-            map: 0x8d7f0bd69b4e5271,
+            map: 0x47952c41968f17c2,
             normal: 442,
-            expert: 445,
+            expert: 383,
         },
     ],
     [
         Reference {
-            map: 0x05f2eab5346ae6e1,
+            map: 0x0d4816ddc3b11913,
             normal: 897,
-            expert: 975,
+            expert: 749,
         },
         Reference {
-            map: 0x5fc9797d2f3e80b7,
+            map: 0xdae99285531e72b1,
             normal: 860,
-            expert: 973,
+            expert: 727,
         },
         Reference {
-            map: 0x40ceca53cac43f12,
+            map: 0x2ccf7ae45cfc4846,
             normal: 830,
-            expert: 980,
+            expert: 729,
         },
     ],
     [
@@ -62,18 +62,18 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
     ],
     [
         Reference {
-            map: 0x49b37aa7fa7609cf,
+            map: 0x3fee91e5f420881d,
             normal: 757,
             expert: 620,
         },
         Reference {
-            map: 0x658e85e22a837553,
+            map: 0x90bc9394a54ccb9b,
             normal: 798,
             expert: 661,
         },
         Reference {
-            map: 0x97b4f0e505b621f4,
-            normal: 908,
+            map: 0x572401232d4cb44e,
+            normal: 884,
             expert: 503,
         },
     ],

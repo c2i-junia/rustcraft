@@ -68,9 +68,9 @@ const COURSE_00: Course = Course {
         (97, 101, -1, "hanging_lantern"),
         (97, 101, 1, "hanging_lantern"),
         (110, 86, 0, "bounce_mushroom_cap"),
-        // the brazier and a ring
+        // the brazier, and the edge of a ring lying under the glide
         (177, 96, 2, "campfire"),
-        (168, 107, 0, "ember_heart"),
+        (166, 105, 0, "ember_heart"),
     ],
     zipline: [IVec3::new(118, 103, 0), IVec3::new(150, 97, 0)],
 };
@@ -89,7 +89,7 @@ const COURSE_80: Course = Course {
     falls: [60.0, 62.0, 82.0, 92.0, 92.0],
     features: &[
         // the chute's slabs, the chimney and the ice
-        (32, 70, 4, "hewn_stone_slab"),
+        (38, 70, 4, "hewn_stone_slab"),
         (71, 70, 0, "basalt"),
         (74, 75, 0, "ice"),
         // the anchors of both lines, and the mushroom
@@ -97,9 +97,9 @@ const COURSE_80: Course = Course {
         (124, 102, 4, "iron_block"),
         (124, 102, 5, "hanging_lantern"),
         (134, 88, 0, "bounce_mushroom_cap"),
-        // the brazier and a ring
+        // the brazier, and the edge of a ring lying under the glide
         (208, 98, 1, "campfire"),
-        (200, 109, 0, "ember_heart"),
+        (198, 106, 0, "ember_heart"),
     ],
     zipline: [IVec3::new(142, 105, 0), IVec3::new(174, 99, 0)],
 };

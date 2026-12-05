@@ -444,6 +444,14 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
         Vec::new()
     }
 
+    /// The intro of a round begins ([`Settings::intro_secs`]): the teams are made and the
+    /// participants held at the waiting spawn, before the first shot of the intro's camera
+    /// ([`Game::intro_shot`]). Lay what that camera shows, when the round changes it (the
+    /// Skyway's course of a new month). Nothing by default; without an intro, `on_start` alone.
+    fn on_intro(&mut self, ctx: &mut Ctx) {
+        let _ = ctx;
+    }
+
     /// The round starts: the teams are made, every participant is healed, fed, emptied and
     /// still in the idle mode at the waiting spawn. Put them in place and give them their
     /// tools.

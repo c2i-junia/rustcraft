@@ -647,6 +647,8 @@ impl<G: Game> MiniGame<G> {
             }
             self.start(host);
         } else {
+            let (game, mut ctx) = self.parts(host);
+            game.on_intro(&mut ctx);
             self.state.phase = Phase::Intro { left: intro };
             self.tell_phase(host);
         }

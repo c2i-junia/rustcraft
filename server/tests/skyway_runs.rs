@@ -8,7 +8,8 @@
 //! runner's feet are in the zone of the module's checkpoint: the run's time is the number of
 //! inputs it took. A run that falls under the fall line of its section, or runs out of inputs
 //! first, fails. A step may name a block the runner must touch at its end (`on`): the expert
-//! runs touch purple at their key points.
+//! runs touch purple at their key points. Each module's expert run must be faster than its normal
+//! run.
 //!
 //! The times go to `common`, which derives the medals from them: the test writes
 //! `data/network/skyway/mod/common/src/runs.rs` under `UPDATE_RUNS=1`, and otherwise checks that
@@ -427,6 +428,13 @@ fn every_module_is_run_through_on_both_lines_in_its_reference_time() {
                     }
                     Err(err) => failures.push(format!("{} {line:?}: {err}", laid.name)),
                 }
+            }
+            // the expert line is the faster: purple always pays
+            if ticks.iter().all(|&took| took > 0) && ticks[1] >= ticks[0] {
+                failures.push(format!(
+                    "{}: the expert run ({} inputs) is not faster than the normal run ({})",
+                    laid.name, ticks[1], ticks[0]
+                ));
             }
             times.insert((section, variant), (laid.hash, ticks[0], ticks[1]));
         }

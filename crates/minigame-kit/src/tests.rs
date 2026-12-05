@@ -369,6 +369,8 @@ impl Host for FakeHost {
 #[derive(Default, Serialize, Deserialize)]
 struct Last {
     started: u32,
+    /// The intros begun (`Game::on_intro`), and the rounds started before each.
+    intros: Vec<u32>,
     ticks: u64,
     teams: bool,
     min_players: Option<u32>,
@@ -436,6 +438,10 @@ impl Game for Last {
 
     fn reset(&mut self, ctx: &mut Ctx) {
         self.resets.push(ctx.participants());
+    }
+
+    fn on_intro(&mut self, _: &mut Ctx) {
+        self.intros.push(self.started);
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
@@ -1265,6 +1271,8 @@ fn the_intro_card_shows_then_counts_down_the_players_held_at_the_waiting_spawn()
     assert_eq!(round.host.at(1), WAITING);
     assert_eq!(round.host.modes[&1], GameMode::Adventure);
     assert_eq!(round.kit.game().started, 0);
+    // the game was told of the intro as it began, before its start
+    assert_eq!(round.kit.game().intros, [0]);
     // the beats of the last three seconds, each once
     let mut beats = Vec::new();
     for _ in 0..INTRO {
@@ -1326,6 +1334,10 @@ fn without_an_intro_the_round_starts_at_once_with_its_titles() {
     round.join(2);
     round.ticks(20 * 20);
     assert_eq!(round.kit.phase(), Phase::Playing);
+    assert!(
+        round.kit.game().intros.is_empty(),
+        "no intro, on_start alone"
+    );
     let titles = round.host.titles_of(1);
     for second in ["10", "5", "4", "3", "2", "1", "minigame.go"] {
         assert!(titles.contains(&second), "{second} in {titles:?}");

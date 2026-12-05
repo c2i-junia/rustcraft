@@ -85,6 +85,11 @@ pub enum Feat {
         ledges: Vec<i32>,
         top: i32,
     },
+    /// A flue: a chimney two blocks wide with no ledge, its floor `floor` and its exit on its east
+    /// wall at `top`, too tall for the kicks of a jump. The axes climb it, and faster than any face:
+    /// a press of jump while clinging kicks off the wall, up and across to the other one, where
+    /// the axes catch again, and those kicks are never spent.
+    Flue { floor: [i32; 3], top: i32 },
     /// A face climbed with the ice axes, east of the cell `foot` where the climber stands,
     /// `height` blocks up to the floor on top of it.
     Climb { foot: [i32; 3], height: i32 },
@@ -118,8 +123,9 @@ pub enum Feat {
     /// A brazier of campfires, its centre `at`, `half` rows to each side, whose thermal gives
     /// the flaps back to a glider over it.
     Thermal { at: [i32; 3], half: i32 },
-    /// A ring of ember blocks around the cell `centre`, on the best line of a glide: only for
-    /// show.
+    /// A ring of ember blocks lying flat around the cell `centre`, a halo under the best line of
+    /// a glide that marks it from above: only for show, and under every glide's line, so that it
+    /// never stops a glider.
     Ring { centre: [i32; 3] },
 }
 
@@ -305,6 +311,20 @@ impl Build {
     /// its east wall: four columns, the west wall with a door at the floor, two inside, the east
     /// wall, walled on both sides of the line's rows.
     fn chimney(&mut self, walk: &mut Walk, steps: &[i32]) {
+        let (floor, ledges, top) = self.shaft(walk, steps);
+        self.note(walk, Feat::Chimney { floor, ledges, top });
+    }
+
+    /// A flue `height` high: a chimney with no ledge, climbed with the axes kicking from wall to
+    /// wall.
+    fn flue(&mut self, walk: &mut Walk, height: i32) {
+        let (floor, _, top) = self.shaft(walk, &[height]);
+        self.note(walk, Feat::Flue { floor, top });
+    }
+
+    /// The walls and ledges of a chimney of `steps` (`chimney`): its floor's cell in its west
+    /// column, its ledges and its top.
+    fn shaft(&mut self, walk: &mut Walk, steps: &[i32]) -> ([i32; 3], Vec<i32>, i32) {
         let x = walk.x;
         let floor = walk.level;
         let top = floor + steps.iter().sum::<i32>();
@@ -334,16 +354,9 @@ impl Build {
             ledges.push(level);
         }
         let at = walk.at(x + 1, floor);
-        self.note(
-            walk,
-            Feat::Chimney {
-                floor: at,
-                ledges,
-                top,
-            },
-        );
         walk.x = x + 4;
         walk.level = top;
+        (at, ledges, top)
     }
 
     /// Faces of `face` climbed with the ice axes, `heights` high, each set back a column from the
@@ -416,13 +429,14 @@ impl Build {
         self.note(walk, Feat::Thermal { at, half });
     }
 
-    /// A ring of ember blocks across the course, two blocks out from `centre` on every side.
+    /// A ring of ember blocks lying flat, two blocks out from `centre` on every side: a halo
+    /// under the line of a glide, which no glider flies into.
     fn ring(&mut self, walk: &Walk, centre: [i32; 3]) {
         let [x, y, z] = centre;
-        for dy in -2i32..=2 {
+        for dx in -2i32..=2 {
             for dz in -2i32..=2 {
-                if dy.abs() == 2 || dz.abs() == 2 {
-                    self.map.set([x, y + dy, z + dz], Some(RING));
+                if dx.abs() == 2 || dz.abs() == 2 {
+                    self.map.set([x + dx, y, z + dz], Some(RING));
                 }
             }
         }
@@ -510,8 +524,8 @@ fn piste_hurdles() -> Module {
 }
 
 /// The terraces: a climb of three walls with long jumps between, then a high step down; the
-/// expert line climbs at once, jumping into each wall and mantling in the air, and long jumps on
-/// along the top.
+/// expert line climbs at once, jumping into each wall and mantling in the air, takes the high
+/// step down at the top of the climb, and rolls its speed into slides and long jumps.
 fn piste_terraces() -> Module {
     let mut build = Build::new(0, 0, true);
     let mut normal = build.walk(Line::Normal, 0);
@@ -533,17 +547,19 @@ fn piste_terraces() -> Module {
         build.gap(&mut expert, 2, 2, Jump::Sprint);
         build.run(&mut expert, 3);
     }
+    build.down(&mut expert, 4);
+    build.run(&mut expert, 6);
+    build.gap(&mut expert, 4, 0, Jump::Long);
+    build.run(&mut expert, 6);
     build.gap(&mut expert, 4, 0, Jump::Long);
     build.run(&mut expert, 4);
-    build.gap(&mut expert, 4, 0, Jump::Long);
-    build.run(&mut expert, 14);
-    build.down(&mut expert, 4);
     build.end(TITLES[0][1], [normal, expert])
 }
 
 /// The chute: three walls up, then the normal line takes a high step down and two long jumps,
-/// while the expert line slides down a chute of slabs into a gap only a slide's long jump at the
-/// speed of the slope clears.
+/// while the expert line climbs a fourth wall and slides down a chute of slabs into a gap only a
+/// slide's long jump at the speed of the slope clears, to a landing lower still where a roll
+/// adds to that speed.
 fn piste_chute() -> Module {
     let mut build = Build::new(0, 0, true);
     let mut lines = [Line::Normal, Line::Expert].map(|line| build.walk(line, 0));
@@ -561,19 +577,22 @@ fn piste_chute() -> Module {
     build.run(&mut normal, 6);
     build.gap(&mut normal, 4, 0, Jump::Long);
     build.run(&mut normal, 6);
+    build.up(&mut expert);
+    build.run(&mut expert, 2);
     let jump = build.chute(&mut expert, 8);
-    build.gap(&mut expert, 5, 0, jump);
-    build.run(&mut expert, 13);
+    build.gap(&mut expert, 6, -2, jump);
+    build.run(&mut expert, 10);
     build.end(TITLES[0][2], [normal, expert])
 }
 
 // La Cheminée (yellow): about 30 blocks up. Chimneys climbed by wall kicks, two a touch of the
-// ground, and ice walls for the ice axes: the normal line's faces at most 12 high, with a ledge
-// on each to rest on, well within the axes' stamina (20 blocks); the expert line's face longer,
-// up to 18, with no ledge.
+// ground, and ice walls for the ice axes, which climb at 2 blocks/s: the normal line's faces at
+// most 12 high, with a ledge on each to rest on, well within the axes' stamina (20 blocks). The
+// expert line takes a tall flue instead of part of the ice, kicked up from wall to wall with the
+// axes, more than twice as fast as they climb a face.
 
-/// The flue: a chimney of three steps, then an ice wall of two faces; the expert line's chimney
-/// asks both kicks at each step, and its ice is a single face.
+/// The flue: a chimney of three steps, then an ice wall of two faces; the expert line kicks up a
+/// tall flue from wall to wall, and its ice is a single face.
 fn cheminee_flue() -> Module {
     let mut build = Build::new(1, 0, false);
     let mut normal = build.walk(Line::Normal, 0);
@@ -583,14 +602,14 @@ fn cheminee_flue() -> Module {
     build.faces(&mut normal, ICE, &[9, 9]);
     let mut expert = build.walk(Line::Expert, 0);
     build.run(&mut expert, 2);
-    build.chimney(&mut expert, &[5, 5, 5]);
+    build.flue(&mut expert, 18);
     build.run(&mut expert, 5);
-    build.faces(&mut expert, ICE, &[15]);
+    build.faces(&mut expert, ICE, &[12]);
     build.end(TITLES[1][0], [normal, expert])
 }
 
 /// The icefall: the ice first, two faces with a ledge between, then a chimney to the top; the
-/// expert line climbs a single face and kicks up a taller chimney.
+/// expert line climbs a single face and kicks up a taller flue.
 fn cheminee_icefall() -> Module {
     let mut build = Build::new(1, 0, false);
     let mut normal = build.walk(Line::Normal, 0);
@@ -600,14 +619,14 @@ fn cheminee_icefall() -> Module {
     build.chimney(&mut normal, &[4, 3, 3]);
     let mut expert = build.walk(Line::Expert, 0);
     build.run(&mut expert, 2);
-    build.faces(&mut expert, ICE, &[16]);
+    build.faces(&mut expert, ICE, &[12]);
     build.run(&mut expert, 4);
-    build.chimney(&mut expert, &[5, 5, 4]);
+    build.flue(&mut expert, 18);
     build.end(TITLES[1][1], [normal, expert])
 }
 
 /// The steps: kicks and axes in turn, a chimney, a face, a chimney, a face; the expert line
-/// kicks up one chimney, climbs one long face and mantles onto the top.
+/// kicks up one tall flue, climbs one face and mantles onto the top.
 fn cheminee_steps() -> Module {
     let mut build = Build::new(1, 0, false);
     let mut normal = build.walk(Line::Normal, 0);
@@ -621,9 +640,9 @@ fn cheminee_steps() -> Module {
     build.faces(&mut normal, ICE, &[6]);
     let mut expert = build.walk(Line::Expert, 0);
     build.run(&mut expert, 2);
-    build.chimney(&mut expert, &[5, 5]);
+    build.flue(&mut expert, 18);
     build.run(&mut expert, 2);
-    build.faces(&mut expert, ICE, &[18]);
+    build.faces(&mut expert, ICE, &[10]);
     build.run(&mut expert, 2);
     build.up(&mut expert);
     build.end(TITLES[1][2], [normal, expert])
@@ -841,7 +860,7 @@ fn iles_archipelago() -> Module {
 }
 
 // Le Grand Vol (red): a launch, a glide with the Ember Wings, braziers whose thermals give the
-// flaps back, rings of ember blocks on the best line, and the gold finish.
+// flaps back, halos of ember blocks lying under the best line, and the gold finish.
 
 /// The red of the section, for its spires.
 fn red() -> &'static str {
@@ -853,7 +872,7 @@ fn vol_end(build: Build, title: &'static str, x: i32, level: i32) -> Module {
     build.pad(title, x, level)
 }
 
-/// The spire: climbed with the ice axes, a ledge half way, a glide over a brazier through two
+/// The spire: climbed with the ice axes, a ledge half way, a glide over a brazier and two
 /// rings; the expert line climbs a lower purple spire and keeps up with two flaps.
 fn vol_spire() -> Module {
     let mut build = Build::new(3, 0, false);
@@ -883,8 +902,8 @@ fn vol_spire() -> Module {
         },
     );
     build.brazier(&normal, [23, 2, MID + 2], 4);
-    build.ring(&normal, [14, 15, MID]);
-    build.ring(&normal, [32, 9, MID]);
+    build.ring(&normal, [14, 11, MID]);
+    build.ring(&normal, [30, 4, MID]);
     vol_end(build, TITLES[3][0], 42, 4)
 }
 
@@ -920,13 +939,13 @@ fn vol_thermals() -> Module {
     for x in [26, 42, 58] {
         build.brazier(&normal, [x, 1, MID + 2], 4);
     }
-    build.ring(&normal, [34, 14, MID]);
-    build.ring(&normal, [50, 11, MID]);
+    build.ring(&normal, [34, 11, MID]);
+    build.ring(&normal, [50, 6, MID]);
     vol_end(build, TITLES[3][1], finish, 6)
 }
 
-/// The canyon: a spire climbed with the ice axes, a glide down a canyon of red walls through a
-/// ring, over a brazier; the expert line jumps onto a mushroom by the start and opens its wings
+/// The canyon: a spire climbed with the ice axes, a glide down a canyon of red walls over two
+/// rings and a brazier; the expert line jumps onto a mushroom by the start and opens its wings
 /// at the top of the bounce.
 fn vol_canyon() -> Module {
     let mut build = Build::new(3, 0, false);
@@ -964,7 +983,7 @@ fn vol_canyon() -> Module {
         build.map.fill([12, 0, z], [finish - 4, 16, z], red());
     }
     build.brazier(&normal, [30, 2, MID + 1], 4);
-    build.ring(&normal, [22, 15, MID]);
-    build.ring(&normal, [42, 8, MID]);
+    build.ring(&normal, [22, 10, MID]);
+    build.ring(&normal, [42, 2, MID]);
     vol_end(build, TITLES[3][2], finish, 2)
 }
