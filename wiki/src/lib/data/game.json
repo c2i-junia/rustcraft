@@ -10584,6 +10584,20 @@
       "usable": false
     },
     {
+      "breakTime": 6,
+      "container": false,
+      "drops": [],
+      "fasterWith": [
+        "Hoe"
+      ],
+      "hardness": 0.20000000298023224,
+      "id": "AbyssBlossom",
+      "light": 0,
+      "requiredTool": null,
+      "texture": "blocks/AbyssBlossom.png",
+      "usable": false
+    },
+    {
       "breakTime": 15,
       "container": false,
       "drops": [
@@ -10653,6 +10667,24 @@
       "light": 0,
       "requiredTool": null,
       "texture": "blocks/AbyssCliffBeard.png",
+      "usable": false
+    },
+    {
+      "breakTime": 1,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "AbyssGlowcap"
+        }
+      ],
+      "fasterWith": [],
+      "hardness": 0.0,
+      "id": "AbyssGlowcap",
+      "light": 7,
+      "requiredTool": null,
+      "texture": "blocks/AbyssGlowcap.png",
       "usable": false
     },
     {
@@ -10885,6 +10917,29 @@
         "level": 0
       },
       "texture": "blocks/AbyssRootstone.png",
+      "usable": false
+    },
+    {
+      "breakTime": 150,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "AbyssTravertine"
+        }
+      ],
+      "fasterWith": [
+        "Pickaxe"
+      ],
+      "hardness": 1.5,
+      "id": "AbyssTravertine",
+      "light": 0,
+      "requiredTool": {
+        "kind": "Pickaxe",
+        "level": 0
+      },
+      "texture": "blocks/AbyssTravertine.png",
       "usable": false
     },
     {
@@ -38493,6 +38548,33 @@
             }
           ],
           "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Wyverns"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "In the Abyss, a wyvern fed three lantern fruits is yours, and flies you over the void with a passenger behind: see "
+            },
+            {
+              "link": {
+                "id": "wyverns",
+                "kind": "guide"
+              },
+              "text": "the wyverns"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
         }
       ],
       "fr": [
@@ -40110,6 +40192,33 @@
             },
             {
               "text": " sur l’eau pour le poser, puis utilise-le pour monter. Il a deux places : le conducteur à l’arrière et un passager à l’avant. Il avance à 8 blocs par seconde sur l’eau et à 1 sur terre. Casse-le pour le récupérer."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Vouivres"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Dans l’Abysse, une vouivre nourrie de trois lampes-fruits est à toi, et te fait voler au-dessus du vide avec un passager derrière : voir "
+            },
+            {
+              "link": {
+                "id": "wyverns",
+                "kind": "guide"
+              },
+              "text": "les vouivres"
+            },
+            {
+              "text": "."
             }
           ],
           "type": "paragraph"
@@ -58836,7 +58945,7 @@
               "text": "piolet"
             },
             {
-              "text": " dans chaque main, la main principale et la main secondaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tiens-en un dans la barre d’objets et l’autre dans la main secondaire (Changer de main, X, y met ce que tu tiens)."
+              "text": " dans chaque main, la main principale et la main secondaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tiens-en un dans la barre d’objets et l’autre dans la main secondaire (Changer de main, X, y met ce que tu tiens)."
             }
           ],
           "type": "paragraph"
@@ -58857,7 +58966,7 @@
         {
           "text": [
             {
-              "text": "Avance contre un mur, au sol ou en l’air, et les piolets y mordent : tu y restes accroché."
+              "text": "Avance contre un mur, au sol ou en l’air, et les piolets y mordent : tu y restes accroché."
             }
           ],
           "type": "paragraph"
@@ -58957,12 +59066,12 @@
             ],
             [
               {
-                "text": "Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : avance contre lui et tes piolets y mordent à nouveau."
+                "text": "Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : avance contre lui et tes piolets y mordent à nouveau."
               }
             ],
             [
               {
-                "text": "Aucune chute ne compte tant que tu es accroché : lâche en hauteur et elle compte depuis là."
+                "text": "Aucune chute ne compte tant que tu es accroché : lâche en hauteur et elle compte depuis là."
               }
             ]
           ],
@@ -58990,12 +59099,12 @@
           "items": [
             [
               {
-                "text": "Bouger sur le mur l’use : 10 secondes d’escalade, environ 20 blocs tout droit."
+                "text": "Bouger sur le mur l’use : 10 secondes d’escalade, environ 20 blocs tout droit."
               }
             ],
             [
               {
-                "text": "Rester immobile l’use quatre fois moins vite : 40 secondes."
+                "text": "Rester immobile l’use quatre fois moins vite : 40 secondes."
               }
             ],
             [
@@ -59024,7 +59133,7 @@
         {
           "text": [
             {
-              "text": "Chaque coup de piolet use les deux d’un point : environ deux coups par seconde quand tu bouges sur le mur, un quand tu l’attrapes, aucun quand tu restes immobile. Un piolet dure 250 coups."
+              "text": "Chaque coup de piolet use les deux d’un point : environ deux coups par seconde quand tu bouges sur le mur, un quand tu l’attrapes, aucun quand tu restes immobile. Un piolet dure 250 coups."
             }
           ],
           "type": "paragraph"
@@ -59052,7 +59161,7 @@
                 "text": "cristal de gravité"
               },
               {
-                "text": ", tu grimpes les murs de ton propre haut ; un changement d’attraction te fait lâcher."
+                "text": ", tu grimpes les murs de ton propre haut ; un changement d’attraction te fait lâcher."
               }
             ],
             [
@@ -59062,7 +59171,7 @@
             ],
             [
               {
-                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les piolets : la règle "
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les piolets : la règle "
               },
               {
                 "em": true,
@@ -59325,7 +59434,7 @@
         {
           "text": [
             {
-              "text": "Les vouivres de l’Abysse nichent sur les piliers de sa couche supérieure et planent au-dessus du vide le jour. Elles sont sauvages : approche trop d’un nid de jour et ses vouivres piquent sur toi, casse un œuf et elles te pourchassent. Mais une vouivre qu’on nourrit est une amie, et une amie qu’on peut piloter."
+              "text": "Les vouivres de l’Abysse nichent sur les piliers de sa couche supérieure et planent au-dessus du vide le jour. Elles sont sauvages : approche trop d’un nid de jour et ses vouivres piquent sur toi, casse un œuf et elles te pourchassent. Mais une vouivre qu’on nourrit est une amie, et une amie qu’on peut piloter."
             }
           ],
           "type": "paragraph"
@@ -59348,22 +59457,22 @@
             ],
             [
               {
-                "text": "Tiens-en un et fais un clic droit sur une vouivre : elle le mange. Au troisième fruit, elle est à toi. Un cœur jaillit au-dessus d’elle."
+                "text": "Tiens-en un et fais un clic droit sur une vouivre : elle le mange. Au troisième fruit, elle est à toi. Un cœur jaillit au-dessus d’elle."
               }
             ],
             [
               {
-                "text": "La nuit, les vouivres dorment sur leurs nids : le moment le plus simple pour en approcher une."
+                "text": "La nuit, les vouivres dorment sur leurs nids : le moment le plus simple pour en approcher une."
               }
             ],
             [
               {
-                "text": "Les fruits que chaque vouivre a mangés ne sont pas gardés quand le monde ou le serveur redémarre : recommence au premier. Une vouivre apprivoisée reste à toi."
+                "text": "Les fruits que chaque vouivre a mangés ne sont pas gardés quand le monde ou le serveur redémarre : recommence au premier. Une vouivre apprivoisée reste à toi."
               }
             ],
             [
               {
-                "text": "Une vouivre apprivoisée ne vagabonde plus et ne pique plus sur personne : elle plane sur place là où tu l’as laissée, et t’attend."
+                "text": "Une vouivre apprivoisée ne vagabonde plus et ne pique plus sur personne : elle plane sur place là où tu l’as laissée, et t’attend."
               }
             ]
           ],
@@ -59382,7 +59491,7 @@
         {
           "text": [
             {
-              "text": "Fais un clic droit sur ta vouivre pour la monter. Son maître tient les rênes ; tout autre joueur qui fait un clic droit sur elle monte derrière, en passager."
+              "text": "Fais un clic droit sur ta vouivre pour la monter. Son maître tient les rênes ; tout autre joueur qui fait un clic droit sur elle monte derrière, en passager."
             }
           ],
           "type": "paragraph"
@@ -59413,7 +59522,7 @@
               ],
               [
                 {
-                  "text": "Voler là où tu regardes, 12 blocs par seconde : regarde en haut pour monter, lentement, en bas pour piquer, vite"
+                  "text": "Voler là où tu regardes, 12 blocs par seconde : regarde en haut pour monter, lentement, en bas pour piquer, vite"
                 }
               ]
             ],
@@ -59425,7 +59534,7 @@
               ],
               [
                 {
-                  "text": "Battre des ailes, vers le haut : maintenu, un coup toutes les 0,4 seconde"
+                  "text": "Battre des ailes, vers le haut : maintenu, un coup toutes les 0,4 seconde"
                 }
               ]
             ],
@@ -59437,7 +59546,7 @@
               ],
               [
                 {
-                  "text": "Descendre ; au sol, descendre de selle"
+                  "text": "Descendre ; au sol, descendre de selle"
                 }
               ]
             ],
@@ -59470,7 +59579,7 @@
             ],
             [
               {
-                "text": "Un passager ne fait que s’asseoir : S’accroupir le fait descendre, même en l’air. Qui tient les rênes ne descend qu’au sol."
+                "text": "Un passager ne fait que s’asseoir : S’accroupir le fait descendre, même en l’air. Qui tient les rênes ne descend qu’au sol."
               }
             ]
           ],
@@ -59490,12 +59599,12 @@
           "items": [
             [
               {
-                "text": "Une vouivre se monte comme un cheval : ce que tu vois est ce que fait le serveur, sans attente."
+                "text": "Une vouivre se monte comme un cheval : ce que tu vois est ce que fait le serveur, sans attente."
               }
             ],
             [
               {
-                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les coups d’ailes : la règle "
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les coups d’ailes : la règle "
               },
               {
                 "em": true,
@@ -62310,6 +62419,1197 @@
         }
       ],
       "slug": "multiplayer"
+    },
+    {
+      "en": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "The Skyway"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "The Skyway ("
+            },
+            {
+              "em": true,
+              "text": "La Haute Voie"
+            },
+            {
+              "text": ") is a race of the official network for 1 to 16 players: a course that climbs from a meadow into the sky in four sections, each asking for one of your moves, with more gear at each checkpoint. Walk through its gate beside The Maze's on The Maze's islet in the lobby, or type "
+            },
+            {
+              "em": true,
+              "text": "/play skyway"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The race"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Run from the gold start to the gold finish. The light blue pads are the checkpoints: a fall takes you back to the last one you reached, with its gear."
+              }
+            ],
+            [
+              {
+                "text": "Each section has two lines from its start to its checkpoint: the normal line, in the section's colour, and the expert line, in purple, harder and faster."
+              }
+            ],
+            [
+              {
+                "text": "A round lasts 4 minutes at most. There is no fight, no hunger and no fall damage, and nothing to build or break."
+              }
+            ],
+            [
+              {
+                "text": "A round gives 2 shards to each player, 5 more for a finish, and 10 more for the round's best time."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The sections and the gear"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Section"
+              }
+            ],
+            [
+              {
+                "text": "Its moves"
+              }
+            ],
+            [
+              {
+                "text": "Your gear"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "1. La Piste"
+                }
+              ],
+              [
+                {
+                  "text": "Long jumps out of a slide over gaps a sprint does not clear, walls of two to pull yourself over, drops to roll"
+                }
+              ],
+              [
+                {
+                  "text": "None: your body is your gear"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "2. La Cheminée"
+                }
+              ],
+              [
+                {
+                  "text": "Chimneys to climb with kicks off their walls, walls of ice"
+                }
+              ],
+              [
+                {
+                  "text": "The "
+                },
+                {
+                  "link": {
+                    "id": "IceAxe",
+                    "kind": "item"
+                  },
+                  "text": "ice axes"
+                },
+                {
+                  "text": ", one in each hand"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "3. Les Îles crochets"
+                }
+              ],
+              [
+                {
+                  "text": "Swings from iron anchors under the islets, bounce mushrooms, a zipline"
+                }
+              ],
+              [
+                {
+                  "text": "The "
+                },
+                {
+                  "link": {
+                    "id": "ChainGrapple",
+                    "kind": "item"
+                  }
+                },
+                {
+                  "text": " too"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "4. Le Grand Vol"
+                }
+              ],
+              [
+                {
+                  "text": "A long glide over braziers whose heat lifts you, over rings of embers"
+                }
+              ],
+              [
+                {
+                  "text": "The "
+                },
+                {
+                  "link": {
+                    "id": "Elytra",
+                    "kind": "item"
+                  },
+                  "text": "wings"
+                },
+                {
+                  "text": " too"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Each checkpoint gives its gear, and you keep it to the finish: the axes from the first checkpoint on, the grapple from the second, the wings from the third."
+              }
+            ],
+            [
+              {
+                "text": "A fall gives the gear of your checkpoint again, the climbing stamina and the flaps of the wings full."
+              }
+            ],
+            [
+              {
+                "text": "The moves are those of every world: see the "
+              },
+              {
+                "link": {
+                  "id": "controls",
+                  "kind": "guide"
+                },
+                "text": "controls"
+              },
+              {
+                "text": " for the slide, the long jump, the kick and the roll, the "
+              },
+              {
+                "link": {
+                  "id": "ice-axes",
+                  "kind": "guide"
+                },
+                "text": "ice axes"
+              },
+              {
+                "text": " for the climb."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The course of the month"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Each section has three modules made by hand. The month picks one of each: 81 courses, the same on every server for the whole month, named "
+              },
+              {
+                "em": true,
+                "text": "skyway-00"
+              },
+              {
+                "text": " to "
+              },
+              {
+                "em": true,
+                "text": "skyway-80"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "text": "December 2026 runs "
+              },
+              {
+                "em": true,
+                "text": "skyway-53"
+              },
+              {
+                "text": ", January 2027 "
+              },
+              {
+                "em": true,
+                "text": "skyway-12"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "text": "Each course has its own records and ghosts. A server running into a new month lays the new course at its next round, before the intro."
+              }
+            ],
+            [
+              {
+                "text": "An operator types "
+              },
+              {
+                "em": true,
+                "text": "/skyway"
+              },
+              {
+                "text": " to see the course and its modules, "
+              },
+              {
+                "em": true,
+                "text": "/skyway <0-80>"
+              },
+              {
+                "text": " to lay another between two rounds, and "
+              },
+              {
+                "em": true,
+                "text": "/skyway month"
+              },
+              {
+                "text": " to come back to the month's."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The medals"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Each course has its own medal times, from reference runs: every module is run once along its normal line and once along its expert line, by inputs the game replays through its own movement."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Medal"
+              }
+            ],
+            [
+              {
+                "text": "Time"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Ember"
+                }
+              ],
+              [
+                {
+                  "text": "Every expert line, run end to end"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Gold"
+                }
+              ],
+              [
+                {
+                  "text": "About a quarter slower than the ember"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Silver"
+                }
+              ],
+              [
+                {
+                  "text": "The normal lines, two fifths slower"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Bronze"
+                }
+              ],
+              [
+                {
+                  "text": "Twice the normal lines"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "em": true,
+                "text": "skyway-53"
+              },
+              {
+                "text": ", December 2026's course, asks 43 s for the ember, 54 s for gold, 59.5 s for silver and 84.5 s for bronze."
+              }
+            ],
+            [
+              {
+                "text": "Over the 81 courses, the ember asks 36 to 44 s, and no bronze more than 89.5 s."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "The École de l'Élan"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Behind the Skyway's gate, on a terrace of The Maze's islet, the École de l'Élan trains every move of the Skyway with no clock. Each station has its sign, in your language, and a gold block to reach:"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Station"
+              }
+            ],
+            [
+              {
+                "text": "What to do"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Slide-jump"
+                }
+              ],
+              [
+                {
+                  "text": "Sprint, sneak to slide, and jump out of the slide over a trench of four"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Mantle"
+                }
+              ],
+              [
+                {
+                  "text": "Run into a wall of two: you climb onto it"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Roll"
+                }
+              ],
+              [
+                {
+                  "text": "Drop off the belvedere, five blocks, and sneak as you land"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Wall kick"
+                }
+              ],
+              [
+                {
+                  "text": "Climb a chimney of four with a kick off its walls"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Ice axes"
+                }
+              ],
+              [
+                {
+                  "text": "Climb a wall of ice six high"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Chain grapple"
+                }
+              ],
+              [
+                {
+                  "text": "Swing from an anchor over a trench of five"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Bounce mushroom"
+                }
+              ],
+              [
+                {
+                  "text": "Bounce up onto the belvedere"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Zipline"
+                }
+              ],
+              [
+                {
+                  "text": "Ride the cable down from the belvedere"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Glide"
+                }
+              ],
+              [
+                {
+                  "text": "Glide off a small tower, over the path, to the gold ring"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "The stations of the ice axes, the grapple and the wings hand them to you. The École takes them back when you leave it."
+              }
+            ],
+            [
+              {
+                "text": "A fall off the École puts you back at its door."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "fr": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "La Haute Voie"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "La Haute Voie ("
+            },
+            {
+              "em": true,
+              "text": "The Skyway"
+            },
+            {
+              "text": ") est une course du réseau officiel pour 1 à 16 joueurs : un parcours qui monte d’une prairie jusqu’au ciel en quatre sections, chacune demandant un de tes gestes, avec plus d’équipement à chaque point de passage. Passe son portail, à côté de celui du Dédale sur l’île du Dédale du lobby, ou tape "
+            },
+            {
+              "em": true,
+              "text": "/play skyway"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "La course"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Cours du départ doré jusqu’à l’arrivée dorée. Les plateformes bleu clair sont les points de passage : une chute te ramène au dernier atteint, avec son équipement."
+              }
+            ],
+            [
+              {
+                "text": "Chaque section a deux lignes de son départ à son point de passage : la ligne normale, de la couleur de la section, et la ligne experte, en violet, plus dure et plus rapide."
+              }
+            ],
+            [
+              {
+                "text": "Une manche dure 4 minutes au plus. Pas de combat, pas de faim, pas de dégâts de chute, et rien à construire ni à casser."
+              }
+            ],
+            [
+              {
+                "text": "Une manche donne 2 éclats à chaque joueur, 5 de plus pour une arrivée, et 10 de plus pour le meilleur temps de la manche."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Les sections et l’équipement"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Section"
+              }
+            ],
+            [
+              {
+                "text": "Ses gestes"
+              }
+            ],
+            [
+              {
+                "text": "Ton équipement"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "1. La Piste"
+                }
+              ],
+              [
+                {
+                  "text": "Sauts longs depuis une glissade par-dessus des trous qu’un sprint ne franchit pas, murs de deux à escalader, chutes à amortir d’une roulade"
+                }
+              ],
+              [
+                {
+                  "text": "Aucun : ton corps est ton équipement"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "2. La Cheminée"
+                }
+              ],
+              [
+                {
+                  "text": "Cheminées à gravir en rebondissant sur leurs murs, murs de glace"
+                }
+              ],
+              [
+                {
+                  "text": "Les "
+                },
+                {
+                  "link": {
+                    "id": "IceAxe",
+                    "kind": "item"
+                  },
+                  "text": "piolets"
+                },
+                {
+                  "text": ", un dans chaque main"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "3. Les Îles crochets"
+                }
+              ],
+              [
+                {
+                  "text": "Balancements depuis des ancres de fer sous les îles, champignons rebondissants, une tyrolienne"
+                }
+              ],
+              [
+                {
+                  "text": "Le "
+                },
+                {
+                  "link": {
+                    "id": "ChainGrapple",
+                    "kind": "item"
+                  }
+                },
+                {
+                  "text": " en plus"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "4. Le Grand Vol"
+                }
+              ],
+              [
+                {
+                  "text": "Un long vol plané au-dessus de braseros dont la chaleur te soulève, par-dessus des anneaux de braise"
+                }
+              ],
+              [
+                {
+                  "text": "Les "
+                },
+                {
+                  "link": {
+                    "id": "Elytra",
+                    "kind": "item"
+                  },
+                  "text": "ailes"
+                },
+                {
+                  "text": " en plus"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Chaque point de passage donne son équipement, que tu gardes jusqu’à l’arrivée : les piolets dès le premier, le grappin dès le deuxième, les ailes dès le troisième."
+              }
+            ],
+            [
+              {
+                "text": "Une chute te redonne l’équipement de ton point de passage, avec l’endurance d’escalade et les battements d’ailes au complet."
+              }
+            ],
+            [
+              {
+                "text": "Les gestes sont ceux de tous les mondes : voir les "
+              },
+              {
+                "link": {
+                  "id": "controls",
+                  "kind": "guide"
+                },
+                "text": "commandes"
+              },
+              {
+                "text": " pour la glissade, le saut long, le rebond et la roulade, et les "
+              },
+              {
+                "link": {
+                  "id": "ice-axes",
+                  "kind": "guide"
+                },
+                "text": "piolets"
+              },
+              {
+                "text": " pour l’escalade."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Le parcours du mois"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Chaque section a trois modules faits à la main. Le mois en choisit un de chaque : 81 parcours, le même sur tous les serveurs tout le mois, nommés "
+              },
+              {
+                "em": true,
+                "text": "skyway-00"
+              },
+              {
+                "text": " à "
+              },
+              {
+                "em": true,
+                "text": "skyway-80"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "text": "Décembre 2026 court "
+              },
+              {
+                "em": true,
+                "text": "skyway-53"
+              },
+              {
+                "text": ", janvier 2027 "
+              },
+              {
+                "em": true,
+                "text": "skyway-12"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "text": "Chaque parcours a ses records et ses fantômes. Un serveur qui passe à un nouveau mois pose le nouveau parcours à sa manche suivante, avant l’intro."
+              }
+            ],
+            [
+              {
+                "text": "Un opérateur tape "
+              },
+              {
+                "em": true,
+                "text": "/skyway"
+              },
+              {
+                "text": " pour voir le parcours et ses modules, "
+              },
+              {
+                "em": true,
+                "text": "/skyway <0-80>"
+              },
+              {
+                "text": " pour en poser un autre entre deux manches, et "
+              },
+              {
+                "em": true,
+                "text": "/skyway month"
+              },
+              {
+                "text": " pour revenir à celui du mois."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Les médailles"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Chaque parcours a ses propres temps de médailles, tirés de courses de référence : chaque module est couru une fois par sa ligne normale et une fois par sa ligne experte, par des commandes que le jeu rejoue avec ses propres mouvements."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Médaille"
+              }
+            ],
+            [
+              {
+                "text": "Temps"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Braise"
+                }
+              ],
+              [
+                {
+                  "text": "Toutes les lignes expertes, courues d’un bout à l’autre"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Or"
+                }
+              ],
+              [
+                {
+                  "text": "Environ un quart plus lent que la braise"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Argent"
+                }
+              ],
+              [
+                {
+                  "text": "Les lignes normales, deux cinquièmes plus lent"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Bronze"
+                }
+              ],
+              [
+                {
+                  "text": "Deux fois les lignes normales"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "em": true,
+                "text": "skyway-53"
+              },
+              {
+                "text": ", le parcours de décembre 2026, demande 43 s pour la braise, 54 s pour l’or, 59,5 s pour l’argent et 84,5 s pour le bronze."
+              }
+            ],
+            [
+              {
+                "text": "Sur les 81 parcours, la braise demande de 36 à 44 s, et aucun bronze plus de 89,5 s."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "L’École de l’Élan"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Derrière le portail de la Haute Voie, sur une terrasse de l’île du Dédale, l’École de l’Élan entraîne chaque geste de la Haute Voie, sans chrono. Chaque atelier a son panneau, dans ta langue, et un bloc d’or à atteindre :"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Atelier"
+              }
+            ],
+            [
+              {
+                "text": "Quoi faire"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Glissade sautée"
+                }
+              ],
+              [
+                {
+                  "text": "Sprinte, accroupis-toi pour glisser, et saute de la glissade par-dessus une tranchée de quatre"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Rétablissement"
+                }
+              ],
+              [
+                {
+                  "text": "Cours contre un mur de deux : tu grimpes dessus"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Roulade"
+                }
+              ],
+              [
+                {
+                  "text": "Saute du belvédère, cinq blocs, et accroupis-toi en touchant le sol"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Rebond mural"
+                }
+              ],
+              [
+                {
+                  "text": "Gravis une cheminée de quatre en rebondissant sur ses murs"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Piolets"
+                }
+              ],
+              [
+                {
+                  "text": "Grimpe un mur de glace de six de haut"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Grappin à chaîne"
+                }
+              ],
+              [
+                {
+                  "text": "Balance-toi depuis une ancre au-dessus d’une tranchée de cinq"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Champignon rebondissant"
+                }
+              ],
+              [
+                {
+                  "text": "Rebondis jusqu’en haut du belvédère"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Tyrolienne"
+                }
+              ],
+              [
+                {
+                  "text": "Descends du belvédère le long du câble"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Vol plané"
+                }
+              ],
+              [
+                {
+                  "text": "Plane depuis une petite tour, au-dessus du chemin, jusqu’à l’anneau d’or"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Les ateliers des piolets, du grappin et des ailes te les donnent. L’École les reprend quand tu en sors."
+              }
+            ],
+            [
+              {
+                "text": "Une chute depuis l’École te ramène à sa porte."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "slug": "skyway"
     },
     {
       "en": [
@@ -65911,7 +67211,7 @@
                 "text": "flapping"
               },
               {
-                "text": " : les pouvoirs des ailes : les battements, l’élan des "
+                "text": " : les pouvoirs des ailes : les battements, l’élan des "
               },
               {
                 "link": {
@@ -84905,6 +86205,35 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": "AbyssBlossom",
+      "category": "Nature",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "blocks/AbyssBlossom.png",
+      "iconTop": null,
+      "id": "AbyssBlossom",
+      "maxStack": 64,
+      "name": {
+        "en": null,
+        "fr": null
+      },
+      "note": null,
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "abyss_blossom",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssBracket",
       "category": "Blocks",
       "durability": null,
@@ -85014,6 +86343,35 @@
       "potionColor": null,
       "repair": null,
       "slug": "abyss_cliff_beard",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": "AbyssGlowcap",
+      "category": "Blocks",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "blocks/AbyssGlowcap.png",
+      "iconTop": null,
+      "id": "AbyssGlowcap",
+      "maxStack": 64,
+      "name": {
+        "en": null,
+        "fr": null
+      },
+      "note": null,
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "abyss_glowcap",
       "smeltsInto": null,
       "spawns": null,
       "tool": null
@@ -85423,6 +86781,35 @@
       "potionColor": null,
       "repair": null,
       "slug": "abyss_rootstone",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": "AbyssTravertine",
+      "category": "Blocks",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "blocks/AbyssTravertine.png",
+      "iconTop": null,
+      "id": "AbyssTravertine",
+      "maxStack": 64,
+      "name": {
+        "en": null,
+        "fr": null
+      },
+      "note": null,
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "abyss_travertine",
       "smeltsInto": null,
       "spawns": null,
       "tool": null

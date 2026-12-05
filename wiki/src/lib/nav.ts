@@ -68,6 +68,7 @@ export const NAV: NavSection[] = [
 		title: 'Playing together',
 		links: [
 			{ href: '/guides/multiplayer', title: 'Multiplayer', icon: 'Bedroll', blurb: 'Join or run a server.' },
+			{ href: '/guides/skyway', title: 'The Skyway', icon: 'Elytra', blurb: 'The race into the sky, its medals, and its École.' },
 			{ href: '/guides/commands', title: 'Commands', icon: 'Book', blurb: 'Every chat command.' }
 		]
 	}

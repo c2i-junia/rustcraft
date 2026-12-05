@@ -837,12 +837,98 @@ killer, the bed broken, the final kill, the results and stats, played again) and
 against two (an upgrade, a trap sprung, a fireball, a bridge egg, a fall into the void, the
 results).
 
+## The Skyway
+
+The Skyway (`data/network/skyway/`, La Haute Voie in French, 1 to 16 players) is a race like The
+Maze, on the kit's race (`rustcraft_minigame_kit::race`, above): a course from a meadow into the
+sky in four sections, each asking for one move of the mobility, with more gear at each checkpoint.
+Its design is `docs/design/skyway.md`. The rules are The Maze's: no fight, hunger, mobs, drops or
+fall damage, adventure, a death eliminates no one, gates for a race of three or more, a round of
+4 minutes at most (`TIME_LIMIT_SECS`), and the same standings and rewards.
+
+**The pack.** `mod/common` (plain, tested natively), `mod/gameplay` and `mod/worldgen`, with
+`maps/` (a saved map per module) and `runs/` (the reference runs).
+
+| Item of `common` | What it is |
+|---|---|
+| `modules::build(section, variant)`, `TITLES`, `VARIANTS` | the twelve modules, three per section: La Piste (slides, long jumps, mantles, rolls), La Cheminée (chimneys climbed by kicks, ice), Les Îles crochets (swings from anchors, bounce mushrooms, a zipline), Le Grand Vol (a glide over braziers and ember rings). Each is 13 blocks wide, its **normal** line on rows 5 to 7 in the section's colour, its **expert** line on rows 9 to 11 in `purple_concrete`, both from its `start` mark to its `checkpoint` mark; `Module::feats` lists each move of each line with its cells |
+| `Course::new(variants)`, `Course::of_layout(n)`, `layout()` | a course: the four modules lined up east of the gold start, each `start` against the pad before it; `layout = piste + 3·cheminee + 9·iles + 27·vol` (0 to 80) names it, its records and ghosts (`skyway-00` to `skyway-80`) |
+| `kit(checkpoint)`, `Gear`, `given_at` | the gear of each checkpoint: nothing at the start, the ice axes (slot 0 and the off hand) from the first, the chain grapple (slot 1) from the second, the wings (worn) from the third; a fall gives it again |
+| `layout_of_month(month)`, `month_of`, `round_layout` | the course of the month, the same on every server (December 2026 `skyway-53`, January 2027 `skyway-12`), and the course of a round: the month's unless an operator forced one |
+| `medals(variants)`, `runs::RUNS`, `reference_ms` | the medals of a course from its reference runs (below) |
+
+**The modules and the runs.** Each module is built by its function of `modules.rs` and saved as
+`maps/<section>-<variant>.ron`; the native tests check every move of `feats` against the physics
+(`common::physics`, a copy of the game's numbers) and the map against its file. Each module has
+two reference runs, `runs/<module>.ron`: steps of `(ticks, keys, look, slot, on)` (keys `W A S D`,
+`R` sprint, `J` jump, `C` sneak, `U` use), which `server/tests/skyway_runs.rs` replays through
+`simulate_player_actions` in an empty world, from the `start` mark to the checkpoint's zone; an
+expert run touches `purple_concrete` at two steps at least, and is faster than the normal run.
+To add or change a module:
+
+1. Write its builder in `modules.rs` (a new variant: a new name in `TITLES`, and `VARIANTS` and
+   `build` one higher), then `UPDATE_MAPS=1` on the native tests of `common` writes its map:
+   `cd data/network/skyway/mod && CARGO_TARGET_DIR=../../../../target/mods/network-skyway cargo
+   test -p common --target x86_64-unknown-linux-gnu --release`.
+2. Write its two runs in `runs/<module>.ron`. `SKYWAY_ONLY=<module>` replays that module alone,
+   `SKYWAY_TRACE=<module>` prints each input's feet, speed and state.
+3. `UPDATE_RUNS=1 cargo test -p server --test skyway_runs` writes `common/src/runs.rs`, each
+   module's times and the fingerprint of its map; `each_module_keeps_the_map_its_runs_were_recorded_on`
+   fails until a changed module has new runs. Then `just build-mods skyway` and
+   `server/tests/skyway_pack.rs`, whose courses name a few cells of their modules.
+
+**The month and `/skyway`.** The course is the month's (`layout_of_month`, a splitmix64 of the
+month): the gameplay lays it at setup, and again as the intro of a round of a new month begins
+(`Game::on_intro`, before the camera flies over it; `on_start` lays it for a round with no
+intro). `/skyway` (operators) shows the course and its modules, `/skyway <0-80>` lays another
+between two rounds and keeps it round after round, `/skyway month` lays the month's again. A
+change clears the old modules (`Arena::clear`), places the new ones, strings their zipline again
+and lets go of the race's bests of the old course.
+
+**The medals.** N is the course's normal time (its modules' normal runs) and E its expert time
+(their expert runs), each plus the 140 inputs (2.24 s) of the sprints between them. The ember is
+E, gold E × 1.45 / 1.15, silver N × 1.4 / 1.15, bronze N × 2 / 1.15, each rounded up to half a
+second: `skyway-53` asks 43, 54, 59.5 and 84.5 s; over the 81 courses the ember is 36 to 44 s and
+the slowest bronze 89.5 s.
+
+**The hub's catalogue.** The game is `skyway` in `hub/network.example.toml` (1 to 16 players,
+`participation` 2, `finish` 5, `best_time` 10). The live hub reads that file only for its first
+version of the catalogue, so its admin adds the game to the database:
+
+- In the web admin: **Official**, tab **Configuration**, **Edit the TOML**, add the block below
+  after the last `[[games]]`, **Save to draft**, check the diff, then publish the draft with a
+  note.
+- Or with the API, as an admin (`$s` a session, as in `hub/README.md`): `curl -fsS
+  "$hub/v1/admin/network/config" -H "Authorization: Bearer $s"` gives the version in use as
+  `toml`; add the block to it, `PUT $hub/v1/admin/network/config/draft {"toml": "<the whole
+  catalogue>"}`, then `POST $hub/v1/admin/network/config/publish {"note": "The Skyway"}`.
+
+```toml
+[[games]]
+id = "skyway"
+name = "The Skyway"
+min_players = 1
+max_players = 16
+rewards = { participation = 2, finish = 5, best_time = 10 }
+```
+
+The servers of the network that start after the publication queue it (its image must hold the
+pack, built by `just build-mods skyway` as the Dockerfile does); a game added at the end of the
+list moves the featured weeks of the seasons after it.
+
+**The lobby.** Its gate stands beside The Maze's on The Maze's islet, and behind it the École de
+l'Élan (see "The hub: Le Brasier"). `server/tests/skyway_pack.rs` plays rounds on two courses
+(the kit per checkpoint, the falls, the zipline, the ghosts, `/skyway`), `skyway_runs.rs`
+replays the 24 runs, and the native tests of `common` check the modules, the 81 courses and their
+medals.
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
 and not a game: its gameplay is a plain `Gameplay`, without the kit. Its map is a green island
 floating in a golden late morning over a sea of clouds, the Heart, and a ring of nine islets, one
-per mode, each a district of its mode, all laid by its worldgen over the void. Jump pads link the
+per mode, each a district of its mode, all laid by its worldgen over the void; The Maze's
+islet also holds the Skyway's gate and the École de l'Élan. Jump pads link the
 Heart and each islet, and each islet and its two neighbours, both ways: no bridge, the pads are
 the way. `mod/common` holds the map, and both mods read its constants, so the zones are where the
 frames stand:
@@ -862,6 +948,8 @@ frames stand:
 | `place_near(feet)`, `Place`, `Place::label_at` | the board of the daily challenges and its Herald, the stand of the host of Game Night, the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge: their line shown near them (`lobby.place.*`) and their label over them (`lobby.label.*`); the pontoon and the forge are to come |
 | `NIGHT_HOST`, `BOARD_HOST`, `WORKSHOP_HOST`, `HALL_HOST` | where the hosts of the Heart stand, and their kinds (`*_KIND`) |
 | `maze_steps()` | the steps of the parkour of The Maze's islet, checked jump by jump; over them, platforms floating up into the sky |
+| `GATES`, `Gate`, `gate_at(feet)`, `gate(game)`, `game_name(game)` | a portal of the islets' make standing beside an islet's own: the Skyway's (`skyway`, magenta, an ember film), beside The Maze's frame on a terrace its islet grows to its right, a walk of six between the two frames; its zone, film and title as an islet's |
+| `Station`, `gear_at(feet)`, `in_ecole(feet)`, `ecole_door()`, `zipline_posts()` | the École de l'Élan, behind the Skyway's gate: a path with no clock and nine stations, each with its sign (`lobby.ecole.<station>` and `_hint`) and a gold block to reach: a trench of four for the slide-jump, a wall of two to mantle, a drop of five off the belvedere to roll, a chimney of four to kick up, a wall of ice six high, an anchor over a trench of five, a bounce mushroom up onto the belvedere, a zipline down from it, and a small tower to glide off; the stations of the ice axes, the grapple and the wings hand them |
 | `MOTES` | the 20 motes of land floating between and round the islands, each with a tree, a crystal spire, an arch or a waterfall on it |
 | `Column::at(x, z).cell(y)`, `cell(x, y, z)`, `Cell::name`, `region()` | the whole map, which the worldgen lays a column at a time (each `Cell` is a block by its name) and the native tests check; whatever would stand in a pad's flight is left out of it |
 
@@ -923,7 +1011,12 @@ the season when it is this one; one on the host of Game Night starts one for the
 last until it stops. The side panel shows the player's shards (the hub's coins), wins, rounds and
 embers (`network::profile`, asked at the join) and the players of each game (`network::games`,
 every 10 s, whose `rounds_week` also sets the crystal and its label; `/crystal <0-4|auto>`, for an
-operator, holds a stage). The lobby calls no `set_phase`, which the hub refuses for a lobby: it
+operator, holds a stage). In the École de l'Élan, a station of `gear_at` hands its gear once (the
+axes in slot 0 and the off hand, the grapple in slot 1, the wings worn, `lobby.ecole.given.*`);
+the lobby gives nothing else, so a player who leaves the École, back on the ground, or walks
+into a portal, is emptied (`lobby.ecole.taken`), and one who falls off the École is put back at
+its door (`lobby.ecole.fell`) rather than at the spawn. Its signs are set the tick after the other
+labels, which fill a tick's quota of messages. The lobby calls no `set_phase`, which the hub refuses for a lobby: it
 counts the players of a lobby itself. A new game gets an islet in `ISLETS` (its slot, colour, film,
 host, height and signature), a plinth in `HALL_GAMES`, and its lang keys.
 
@@ -934,8 +1027,9 @@ the spawn by walking and by the pads, the 36 flights both ways clear of every bl
 The Maze and the stair of The Descent, the jumps of La Voie du Vertige, the waterfalls of the
 Heart and of each islet, the Star over the crystal, the motes and their crests, every block
 of the content, the region); the pack in a real server by `server/tests/session.rs`
-(`the_lobby_pack_...`, `each_host_of_the_lobby_...`, after `just build-mods lobby`: an ember, a pad,
-a portal, the card of each host); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1
+(`the_lobby_pack_...`, `each_host_of_the_lobby_...`, `the_skyway_gate_...`, after `just
+build-mods lobby`: an ember, a pad, a portal, the card of each host, the Skyway's gate and the
+signs of the École, its gear handed and taken back); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1
 cargo test -p client e2e::hub -- --ignored`: the panorama from the spawn and up at the monument,
 the whole map from above, each islet, a portal, a pad's flight, the Hall; it prints the frame
 time from the spawn and from a portal with the 45 films shown and hidden).

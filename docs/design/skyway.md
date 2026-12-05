@@ -1,5 +1,7 @@
 # The Skyway ("La Haute Voie")
 
+**Status:** all four lots are built (2026-12-05), on `feat/skyway`; see "As built".
+
 A race of the official network that strings together every move of the mobility overhaul
 (`docs/design/mobility.md`). It is a variant of The Maze, which climbs into the sky.
 
@@ -379,3 +381,100 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
     goes around the first ring. Should the rings be moved aside or made bar-free?
   - The intro of the first round of a new month flies over the old course: the new one is laid
     as the round starts, after the intro.
+
+### Lot 4
+
+- **Lot 3's open points.**
+  - **Faster expert lines.** The modules changed, not the physics.
+    - La Cheminée's expert lines climb a *flue*, `Feat::Flue`: a chimney with no ledge, 18
+      high, climbed by kicks off its walls with the ice axes. The axes cling to any wall, and a
+      jump while clinging kicks 9 up and 7.5 away. In a 2-wide chimney, `J`, back 16 inputs,
+      `J`, forward 16 inputs climbs about 5 blocks/s. Each expert line has less ice than its
+      normal line, and its face is shorter (12, 12, 10).
+    - `piste-1`'s expert line takes three sprint jumps up its terraces, then two long jumps of 4.
+      `piste-2`'s slides down its chute into a gap of 6 two lower.
+    - Each module's expert run is now faster than its normal run: `skyway_runs.rs` fails
+      otherwise. The native test asks La Piste's and La Cheminée's to be at least a second faster.
+      `piste-2` misses that by a hair (0.94 s), because turning to its pad at speed is slow.
+    - The medals take the expert runs (`reference_ms`), not the faster line of each module.
+  - **Rings.** The ember rings are flat halos of 5 by 5 lying under the glide's line, not
+    vertical rings round it. The native test checks that every glide over a halo keeps its feet
+    a block above it. `vol-2`'s normal run now glides straight down the canyon (884 inputs, was
+    908).
+  - **The intro.** The kit calls `Game::on_intro` as a round's intro begins, before its first
+    shot; the Skyway lays the month's course there. `on_start` still lays it, for a round with no
+    intro, and does nothing when it is already laid. The kit's test checks the call and its
+    order; the server tests cannot move the WASI clock to a new month.
+- **The times**, in inputs of 16 ms, normal / expert: `piste-0` 440 / 434, `piste-1` 471 / 395
+  (−1.22 s), `piste-2` 442 / 383 (−0.94 s), `cheminee-0` 897 / 749 (−2.37 s), `cheminee-1`
+  860 / 727 (−2.13 s), `cheminee-2` 830 / 729 (−1.62 s), `iles-0` 618 / 576, `iles-1` 788 / 493,
+  `iles-2` 821 / 744, `vol-0` 757 / 620, `vol-1` 798 / 661, `vol-2` 884 / 503.
+- **The medals.** Over the 81 courses, N is 44.6 to 51.4 s, E 35.9 to 43.7 s, the ember 36 to
+  44 s, and the slowest bronze 89.5 s.
+
+  | Course | N | E | Ember | Gold | Silver | Bronze |
+  |---|---|---|---|---|---|---|
+  | `skyway-53` (December 2026) | 48.50 s | 42.51 s | 43 s | 54 s | 59.5 s | 84.5 s |
+  | `skyway-12` (January 2027) | 47.76 s | 38.62 s | 39 s | 49 s | 58.5 s | 83.5 s |
+  | `skyway-00` | 45.63 s | 40.30 s | 40.5 s | 51 s | 56 s | 79.5 s |
+  | `skyway-40` | 48.91 s | 38.66 s | 39 s | 49 s | 60 s | 85.5 s |
+  | `skyway-80` | 49.87 s | 39.98 s | 40 s | 50.5 s | 61 s | 87 s |
+
+- **The lobby** (`data/network/lobby/mod/common/src/ecole.rs`).
+  - **The gate.** The Skyway has no islet of its own, so its portal is a `Gate`. It is a frame
+    of the islets' make (`frame`, now by colour), magenta with an ember film, on The Maze's islet
+    beside The Maze's frame. There is a walk of six blocks between the two frames. It has its own
+    small plaza and title. Its zone, film and "near" line work as an islet's. `/play skyway`, the
+    side panel and the queue's lines know it (`game_name`).
+  - **The terrace.** The Maze's islet grows a terrace to its right: a capsule of radius 13 round
+    across 14 to 28, cut straight at along −6, clear of the flights of its pads. `Column::at`
+    gives its cells to The Maze's islet even past the angle of its slot.
+  - **The École de l'Élan** is behind the gate, along a path with no clock. It has nine
+    stations, each with its sign (`lobby.ecole.<station>`, a hint under it, en/fr) and a gold
+    block to reach:
+    - slide-jump: a trench of four, two deep;
+    - mantle: a wall of two;
+    - roll: a drop of five off the belvedere;
+    - wall kick: a chimney of four, two wide;
+    - ice axes: a wall of ice six high;
+    - grapple: an iron anchor over a trench of five;
+    - bounce: a mushroom up onto the belvedere;
+    - zipline: from the belvedere down to the path, strung by the gameplay;
+    - glide: a small tower of six, its lane down the path kept open to a gold ring.
+  - **The gear.** The stations of the ice axes, the grapple and the wings hand them, each once.
+    The lobby gives nothing else. So a player who leaves the École (back on the ground), or walks
+    into a portal, has its inventory emptied. A fall off the École puts the player back at its
+    door, not at the spawn. The trenches have floors. The tower's back and the ice wall's back
+    have parapets over the void. Every target stands two blocks or more within the terrace.
+  - **The quota.** `dress` already filled most of a tick's quota of 128 messages, so the
+    École's ten signs are set the next tick (`dress_ecole`).
+  - **Tests.** The native tests of the lobby check:
+    - the gate, its walk, its zone apart from every other;
+    - each station's structure, its target, sign and lang keys;
+    - the gear boxes;
+    - the zipline's line;
+    - the glide's lane;
+    - reachability from the spawn;
+    - that nothing of the École stands off the terrace.
+
+    `session.rs`'s `the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back` checks
+    in a real server:
+    - the gate's film and title, and the ten signs with their keys;
+    - the axes, the grapple and the wings handed;
+    - a fall back to the door;
+    - the gear taken back on the plaza;
+    - the gate queuing `skyway`.
+- **Docs.**
+  - The Codex guide `data/codex/guides/skyway.{en,fr}.md`, listed in `shared/src/codex/guides.rs`
+    and in the wiki's nav (`/guides/skyway`, rendered from the export like every guide; the wiki
+    has no page per mini-game).
+  - The Skyway's section in `docs/MINIGAMES.md`: the pack, the modules and the runs, the month,
+    the medals, and how an admin adds `skyway` to the live hub's catalogue.
+- **Open points.**
+  - `piste-2`'s expert line is 0.94 s faster, just under the second asked.
+  - The École's moves are checked by their structure against the physics' numbers, not by
+    replayed runs as the Skyway's modules are.
+  - A glide or a bounce steered off the terrace falls into the clouds. The École puts the
+    player back at its door, but the fall is not prevented.
+  - The live hub still needs its admin to publish `skyway` in its catalogue (`docs/MINIGAMES.md`).
+  - The Hall of Records has no plinth for the Skyway (`HALL_GAMES`).
