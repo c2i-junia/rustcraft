@@ -223,6 +223,8 @@ impl TestServer {
         };
         let addr = socket.local_addr().unwrap();
         let status_addr = status.as_ref().map(|status| status.local_addr().unwrap());
+        // The first server of the process makes the generation pool, solo or not
+        server::testing::generation_at_full_priority();
         let config = GameServerConfig {
             world_name: world_name.to_string(),
             is_solo,
@@ -1285,6 +1287,26 @@ fn land_and_aim_down(client: &mut TestClient) -> (Transform, IVec3) {
     }
 }
 
+/// What `camera`, at `position`, aims at, once it is there: the block may be in a chunk next to
+/// the player's, which comes later.
+fn aim_at_ground(
+    client: &mut TestClient,
+    camera: &Transform,
+    position: Vec3,
+) -> raycast::RaycastResponse {
+    let start = Instant::now();
+    loop {
+        if let Some(hit) = raycast::raycast(&client.world, camera, &position, Default::default()) {
+            return hit;
+        }
+        assert!(
+            start.elapsed() < WAIT_TIMEOUT,
+            "the player never aimed at the ground"
+        );
+        client.pump();
+    }
+}
+
 fn left_click_frame(time_ms: u64, camera: Transform) -> ClientToServerMessage {
     ClientToServerMessage::PlayerInputs(vec![PlayerFrameInput {
         time_ms,
@@ -2166,8 +2188,7 @@ fn a_furnace_is_crafted_at_a_table() {
     let position = down.translation;
     let camera = Transform::from_translation(position)
         .looking_at(position + Vec3::new(0., -1.6, 2.), Vec3::Y);
-    let ground = raycast::raycast(&client.world, &camera, &position, Default::default())
-        .expect("the player aims at the ground");
+    let ground = aim_at_ground(&mut client, &camera, position);
     let table = ground.position + ground.face.to_ivec3();
     let place = PlayerFrameInput {
         time_ms: 100,
@@ -2237,8 +2258,7 @@ fn a_furnace_fed_through_its_slots_lights_for_every_client_and_its_player_sees_i
     let position = down.translation;
     let camera = Transform::from_translation(position)
         .looking_at(position + Vec3::new(0., -1.6, -2.), Vec3::Y);
-    let ground = raycast::raycast(&client.world, &camera, &position, Default::default())
-        .expect("the player aims at the ground");
+    let ground = aim_at_ground(&mut client, &camera, position);
     let furnace = ground.position + ground.face.to_ivec3();
     let place = PlayerFrameInput {
         time_ms: 100,
@@ -2306,8 +2326,7 @@ fn a_bucket_pours_water_that_spreads_and_takes_it_back_dropping_what_does_not_fi
     let position = down.translation;
     let camera = Transform::from_translation(position)
         .looking_at(position + Vec3::new(0., -1.6, -2.), Vec3::Y);
-    let ground = raycast::raycast(&client.world, &camera, &position, Default::default())
-        .expect("the player aims at the ground");
+    let ground = aim_at_ground(&mut client, &camera, position);
     let water = ground.position + ground.face.to_ivec3();
     let right_click = |time_ms, hotbar_slot| PlayerFrameInput {
         time_ms,
