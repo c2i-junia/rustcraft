@@ -42,8 +42,8 @@ pub struct Recording {
     pub debug_build: bool,
     pub frames: Vec<Frame>,
     pub(super) render_traces: Vec<super::render_trace::RenderTrace>,
-    pub pending_ticks: Vec<server::perf::SlowTick>,
-    pub pending_loops: Vec<server::perf::SlowLoop>,
+    pub pending_ticks: Vec<shared::perf::server::SlowTick>,
+    pub pending_loops: Vec<shared::perf::server::SlowLoop>,
     pub seconds: Vec<Second>,
     pub events: Vec<Event>,
     pub names: Vec<String>,
@@ -61,7 +61,7 @@ impl Recording {
         at >= self.origin && self.t(at) >= (self.now - WINDOW_SECS).max(0.)
     }
 
-    fn slow_ticks(&self) -> impl Iterator<Item = &server::perf::SlowTick> {
+    fn slow_ticks(&self) -> impl Iterator<Item = &shared::perf::server::SlowTick> {
         self.seconds
             .iter()
             .flat_map(|s| &s.slow_ticks)
@@ -69,7 +69,7 @@ impl Recording {
             .filter(|s| self.includes(s.start))
     }
 
-    fn slow_loops(&self) -> impl Iterator<Item = &server::perf::SlowLoop> {
+    fn slow_loops(&self) -> impl Iterator<Item = &shared::perf::server::SlowLoop> {
         self.seconds
             .iter()
             .flat_map(|s| &s.slow_loops)
@@ -929,7 +929,7 @@ fn server_diagnostics(out: &mut String, rec: &Recording, game: &[&Second]) {
         "{slow} of {measured} fixed ticks exceeded 50 ms in sampled play intervals."
     );
     for s in ticks.into_iter().take(10) {
-        let work = server::perf::TICK_WORK_NAMES
+        let work = shared::perf::server::WORK_NAMES
             .iter()
             .zip(s.work_ms)
             .map(|(name, ms)| format!("{name} {ms:.2}"))
@@ -2253,7 +2253,7 @@ mod tests {
                 cpu_calls_ms: [55., 0., 1., 0., 50., 0., 0.],
                 gpu_ms: Some(4.),
             });
-        rec.pending_ticks.push(server::perf::SlowTick {
+        rec.pending_ticks.push(shared::perf::server::SlowTick {
             start,
             total_ms: 61.,
             receive_ms: 1.,

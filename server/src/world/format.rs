@@ -9,132 +9,21 @@ use serde::{Deserialize, Serialize};
 use shared::players::game_mode::GameMode;
 use shared::world::hostiles::Difficulty;
 use shared::world::{
-    Chunk, Container, DroppedItem, MobId, ServerMob, WeatherKind, WorldGenSettings, WorldSeed,
-    Zipline,
+    Chunk, Container, DroppedItem, MobId, ServerMob, WorldGenSettings, WorldSeed, Zipline,
 };
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::mob::guardians::GuardianPlace;
 
-/// Name of the file of a world that holds its metadata.
-pub const WORLD_FILE: &str = "world.ron";
-
-/// Version of the layout written by this code: `world.ron` is the metadata only and the chunks
-/// are in the files of `chunks/`. The single-file formats that preceded it have no version.
-/// Version 1 had the same layout, but its blocks had no level. Version 2 had no `containers/`:
-/// it reads as a version 3 world without chests. Version 3 wrote the chunks cell by cell, where
-/// version 4 writes the runs of equal cells: the reader of a chunk takes both. Version 4 wrote a
-/// file per chunk, where version 5 writes a file per region of chunks: the chunks a region does
-/// not hold are read from their own files.
-///
-/// Bump it when the files written to a world's folder change in a way an older reader would
-/// misread (the layout, `WorldMeta`, the chunk encoding), and add a conversion from the
-/// previous version on load. Version 6 lists the names of the blocks of the world in
-/// `world.ron` (`WorldMeta::block_names`), by the numbers its chunk files hold them as: an older
-/// game would misread a world holding blocks only the content files define. A world without
-/// the list reads as one of `LEGACY_BLOCK_NAMES`. Version 7 lists the names of its items as
-/// well (`WorldMeta::item_names`), by the numbers its chest and furnace files hold them as, for
-/// the same reason; a world without that list reads as one of `LEGACY_ITEM_NAMES`. Adding a
-/// block or an item needs no bump. Version 8 lists the names of the kinds of mobs the packs
-/// define (`WorldMeta::mob_names`), by the numbers its mobs hold them as (`MobKind::Pack`): a
-/// load maps them to those of the process, and leaves out a mob of a kind no pack defines any
-/// more. A world without the list reads as one without pack mobs. Version 9 lists the chunks
-/// generated whose animals are not born yet (`WorldMeta::unborn`, `mob::birth`): an older game
-/// would never bear them. A world without the list has the animals of every chunk it saved.
-pub const FORMAT_VERSION: u32 = 9;
-
-/// The weather of a world as `world.ron` holds it: its kind and the ticks it has left.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
-pub struct SavedWeather {
-    pub kind: WeatherKind,
-    pub ticks_left: u32,
-}
-
-/// What `world.ron` holds: everything about a world but its chunks and players.
-#[derive(Serialize, Deserialize)]
-pub struct WorldMeta {
-    pub format_version: u32,
-    pub name: String,
-    pub seed: WorldSeed,
-    pub time: u64,
-    pub mobs: HashMap<MobId, ServerMob>,
-    /// Missing from the worlds saved before items could lie on the ground. The former feature
-    /// of the same kind wrote `item_stacks`, which is ignored.
-    #[serde(default)]
-    pub dropped_items: Vec<DroppedItem>,
-    /// Missing from the worlds saved before the weather, which start clear.
-    #[serde(default)]
-    pub weather: Option<SavedWeather>,
-    /// Missing from the worlds saved before the world types, which are of the default one,
-    /// without villages.
-    #[serde(default = "WorldGenSettings::legacy")]
-    pub generation: WorldGenSettings,
-    /// Missing from the worlds saved before the hostile mobs, which are normal.
-    #[serde(default)]
-    pub difficulty: Difficulty,
-    /// The game mode a new player starts in. Missing from the worlds saved before it could be
-    /// chosen, which are in survival.
-    #[serde(default)]
-    pub game_mode: GameMode,
-    /// Whether the Ember Mother was beaten: she never comes back (`mob::boss`).
-    #[serde(default)]
-    pub boss_defeated: bool,
-    /// The places whose guardian was beaten: it never comes back (`mob::guardians`). Missing
-    /// from the worlds saved before the guardians.
-    #[serde(default)]
-    pub guardians_defeated: Vec<GuardianPlace>,
-    /// The name of each block of the world, by the number its chunk files hold it as
-    /// (`block_numbers`). Missing from the worlds saved before version 6, and from those
-    /// converted from an older format, which read as `LEGACY_BLOCK_NAMES`.
-    #[serde(default)]
-    pub block_names: Option<Vec<String>>,
-    /// The name of each item of the world, by the number its chest and furnace files hold it
-    /// as (`block_numbers`). Missing from the worlds saved before version 7, and from those
-    /// converted from an older format, which read as `LEGACY_ITEM_NAMES`.
-    #[serde(default)]
-    pub item_names: Option<Vec<String>>,
-    /// The name of each kind of mob of the packs, by the number `n` its mobs hold it as
-    /// (`MobKind::Pack(n)`). Missing from the worlds saved before version 8, which hold no
-    /// such mob.
-    #[serde(default)]
-    pub mob_names: Option<Vec<String>>,
-    /// The chunks generated whose animals are not born yet, until a player comes near
-    /// (`mob::birth`). Missing from the worlds saved before version 9, whose saved chunks all
-    /// have their animals in `mobs`.
-    #[serde(default)]
-    pub unborn: Vec<IVec3>,
-    /// The cables strung between zipline posts (`shared::world::zipline`). Missing from the
-    /// worlds saved before the ziplines, which have none; an older game leaves them out.
-    #[serde(default)]
-    pub ziplines: Vec<Zipline>,
-}
-
-impl WorldMeta {
-    pub fn new(name: String, seed: WorldSeed, time: u64, mobs: HashMap<MobId, ServerMob>) -> Self {
-        Self {
-            format_version: FORMAT_VERSION,
-            name,
-            seed,
-            time,
-            mobs,
-            dropped_items: Vec::new(),
-            weather: None,
-            generation: WorldGenSettings::default(),
-            difficulty: Difficulty::default(),
-            game_mode: GameMode::default(),
-            boss_defeated: false,
-            guardians_defeated: Vec::new(),
-            block_names: None,
-            item_names: None,
-            mob_names: None,
-            unborn: Vec::new(),
-            ziplines: Vec::new(),
-        }
-    }
-}
+// What the client reads and writes of a world's folder too (its list of worlds), in `shared` so
+// that the client does not depend on the server.
+pub use shared::world::meta::{
+    write_atomically, write_meta, SavedWeather, WorldMeta, FORMAT_VERSION, TEMPORARY_SUFFIX,
+    WORLD_FILE,
+};
 
 /// A whole world as it is loaded: the metadata and every chunk. It is also the `world.ron` of
 /// the single-file format that stored the chunks as sequences of cells.
@@ -233,13 +122,6 @@ impl From<WorldMeta> for WorldData {
     }
 }
 
-/// Writes `world.ron` of the world stored in `world_dir`.
-pub fn write_meta(world_dir: &Path, meta: &WorldMeta) -> Result<(), Box<dyn std::error::Error>> {
-    let serialized = ron::ser::to_string_pretty(meta, PrettyConfig::new())?;
-    write_atomically(&world_dir.join(WORLD_FILE), serialized.as_bytes())?;
-    Ok(())
-}
-
 /// Writes `world.ron` of the world stored in `world_dir` as a file to commit.
 pub fn write_meta_pending(
     world_dir: &Path,
@@ -250,22 +132,6 @@ pub fn write_meta_pending(
         &world_dir.join(WORLD_FILE),
         serialized.as_bytes(),
     )?)
-}
-
-/// Suffix of the temporary file an atomic write goes through.
-pub const TEMPORARY_SUFFIX: &str = ".tmp";
-
-/// Writes `contents` to `<path>.tmp`, syncs it, then renames it over `path`, so a crash
-/// leaves either the old file or the new one, never a truncated one.
-pub fn write_atomically(path: &Path, contents: &[u8]) -> std::io::Result<()> {
-    let mut tmp_name = path.as_os_str().to_owned();
-    tmp_name.push(TEMPORARY_SUFFIX);
-    let tmp_path = Path::new(&tmp_name);
-
-    let mut file = File::create(tmp_path)?;
-    file.write_all(contents)?;
-    file.sync_all()?;
-    std::fs::rename(tmp_path, path)
 }
 
 /// A file written to `<path>.tmp`, neither synced nor in place yet: `commit` makes a batch of
@@ -358,6 +224,7 @@ fn sync_file_system(_: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use shared::world::WeatherKind;
 
     #[test]
     fn write_atomically_creates_then_replaces_the_file() {

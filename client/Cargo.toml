@@ -28,8 +28,6 @@ shared = { path = "../shared" }
 codex = { path = "../crates/codex" }
 # The certificates and the JSON types of the hub API
 rustcraft-protocol = { path = "../crates/protocol" }
-# Its default features link Bevy dynamically: a release would not start without its library
-server = { path = "../server", default-features = false }
 log = { version = "0.4", features = ["max_level_debug", "release_max_level_warn"] }
 clap = { version = "4.5.19", features = ["derive"] }
 bevy-inspector-egui = "0.37"
@@ -64,6 +62,10 @@ notify = { version = "8", optional = true }
 profiling = { version = "1.0", features = ["profile-with-tracing"] }
 wgpu = { version = "29", default-features = false }
 
+# No doc tests: `cargo test` would build the library once more for them, and it has none
+[lib]
+doctest = false
+
 [features]
 default = ["dev"]
 # Links Bevy dynamically to speed up debug builds, and reloads the assets, the shaders and the
@@ -81,6 +83,10 @@ brp = ["bevy/bevy_remote"]
 workspace = true
 
 [dev-dependencies]
+# The local server of the end-to-end tests (`local_server`), and the worlds the benchmarks
+# generate. Not a dependency of the library: the game's binary (`crates/game`) hands it over.
+# Its default features link Bevy dynamically: a release would not start without its library.
+server = { path = "../server", default-features = false }
 tempfile = "3"
 # The version Bevy uses, to time whole frames on the GPU in the benchmark of the shaders
 wgpu = { version = "29", default-features = false }

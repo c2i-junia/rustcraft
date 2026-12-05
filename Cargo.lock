@@ -2505,7 +2505,7 @@ dependencies = [
 
 [[package]]
 name = "codex"
-version = "0.26.0"
+version = "0.0.0"
 dependencies = [
  "ron 0.6.6",
  "serde",
@@ -6185,6 +6185,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "rustcraft-game"
+version = "0.0.0"
+dependencies = [
+ "client",
+ "server",
 ]
 
 [[package]]

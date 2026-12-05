@@ -1,6 +1,6 @@
 [package]
 name = "codex"
-version = "0.26.0"
+version = "0.0.0"
 edition = "2021"
 
 # The Codex, the game's own wiki: the markup of its texts, its guides and its tables, and the

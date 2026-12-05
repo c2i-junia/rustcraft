@@ -1,0 +1,29 @@
+[package]
+name = "rustcraft-game"
+version = "0.0.0"
+edition = "2021"
+
+# The game's binary: the client (a library), and the server it embeds for solo worlds, which it
+# hands to the client (`client::local_server`). The client does not depend on the server, so the
+# two build side by side and an edit of the server does not rebuild the client.
+[[bin]]
+name = "client"
+path = "src/main.rs"
+# its tests are the client's
+test = false
+doctest = false
+
+[dependencies]
+client = { path = "../../client", default-features = false }
+# Its default features link Bevy dynamically: a release would not start without its library
+server = { path = "../../server", default-features = false }
+
+[features]
+# The client's features, under the same names: `cargo run -p rustcraft-game --features brp`
+default = ["dev"]
+dev = ["client/dev"]
+hot = ["client/hot"]
+brp = ["client/brp"]
+
+[lints]
+workspace = true

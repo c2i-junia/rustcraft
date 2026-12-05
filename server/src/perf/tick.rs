@@ -4,90 +4,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use bevy::prelude::*;
-use serde::Serialize;
+
+pub use shared::perf::server::{SlowLoop, SlowTick, WorkSum, PART_NAMES, WORK_NAMES};
 
 use super::{enabled, CHUNKS_GENERATED, CHUNKS_READ, CHUNKS_SENT, GENERATION_IN_FLIGHT, STATS};
 use crate::network::dispatcher::ServerSet;
 
 const SLOW_MS: f32 = 50.;
 const MAX_SLOW_TICKS: usize = 64;
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct SlowTick {
-    #[serde(skip)]
-    pub start: Instant,
-    pub total_ms: f32,
-    pub receive_ms: f32,
-    pub simulate_ms: f32,
-    pub broadcast_ms: f32,
-    pub save_ms: f32,
-    pub work_ms: [f32; WORK_NAMES.len()],
-    pub generation_before: u64,
-    pub generation_after: u64,
-    pub generated_in_background: u64,
-    pub read_in_background: u64,
-    pub chunks_queued_for_send: u64,
-    pub peak_chunk_channel_bytes: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct SlowLoop {
-    #[serde(skip)]
-    pub start: Instant,
-    pub total_ms: f32,
-    pub ticks: u32,
-    pub fixed_ms: f32,
-    pub transport_send_ms: f32,
-}
-
-pub const WORK_NAMES: [&str; 6] = [
-    "collect_ready",
-    "request_generation",
-    "sync_read",
-    "sync_generate",
-    "encode",
-    "enqueue",
-];
-
-/// The parts of a tick that telemetry sums over a minute (`ServerPerf::tick_work`): its steps,
-/// then the work timed in them (`WORK_NAMES`).
-pub const PART_NAMES: [&str; 10] = [
-    "receive",
-    "simulate",
-    "broadcast",
-    "save",
-    "collect_ready",
-    "request_generation",
-    "sync_read",
-    "sync_generate",
-    "encode",
-    "enqueue",
-];
-
-/// A part of the ticks summed since the last `take`: its time, the ticks it took time in, and
-/// its longest.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct WorkSum {
-    pub total_ms: f32,
-    pub runs: u32,
-    pub max_ms: f32,
-}
-
-impl WorkSum {
-    pub(super) const ZERO: Self = Self {
-        total_ms: 0.,
-        runs: 0,
-        max_ms: 0.,
-    };
-
-    pub(crate) fn add(&mut self, ms: f32) {
-        if ms > 0. {
-            self.total_ms += ms;
-            self.runs += 1;
-            self.max_ms = self.max_ms.max(ms);
-        }
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(crate) enum Work {

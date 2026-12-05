@@ -12,4 +12,4 @@
 set -eu
 cd "$(dirname "$0")/.."
 if [ -n "${BENCH_GPU-1}" ]; then gpu=(BENCH_GPU=1); else gpu=(-u BENCH_GPU); fi
-exec env "${gpu[@]}" cargo test -p client --bins -- e2e::panorama::render_the_panorama --ignored "$@"
+exec env "${gpu[@]}" cargo test -p client --lib -- e2e::panorama::render_the_panorama --ignored "$@"

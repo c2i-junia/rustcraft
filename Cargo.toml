@@ -7,6 +7,7 @@ members = [
     "server",
     "crates/protocol",
     "crates/codex",
+    "crates/game",
 ]
 
 # Enable a small amount of optimization in the dev profile.

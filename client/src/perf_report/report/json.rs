@@ -225,7 +225,7 @@ pub fn json(rec: &Recording) -> Value {
             "t": since(trace.at),
             "sample": trace,
         })).collect::<Value>(),
-        "server_tick_work_columns": server::perf::TICK_WORK_NAMES,
+        "server_tick_work_columns": shared::perf::server::WORK_NAMES,
         "slow_server_ticks": rec.slow_ticks().map(|s| json!({
             "t": since(s.start),
             "sample": s,

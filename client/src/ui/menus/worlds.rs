@@ -9,9 +9,9 @@ use std::path::{self, Path};
 use std::time::{Duration, SystemTime};
 
 use bevy::prelude::*;
-use server::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 use shared::players::game_mode::GameMode;
 use shared::world::hostiles::Difficulty;
+use shared::world::meta::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 use shared::world::{WorldGenSettings, WorldSeed};
 
 use super::solo::SelectedWorld;

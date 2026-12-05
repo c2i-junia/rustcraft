@@ -575,7 +575,7 @@ fn sample_second(
         }
     });
 
-    let mut server = server::perf::take();
+    let mut server = crate::local_server::take_perf();
     let slow_ticks = std::mem::take(&mut server.slow_ticks);
     let slow_loops = std::mem::take(&mut server.slow_loops);
     let fixed_ticks = Stats::of(&mut server.fixed_ticks_ms);
@@ -716,7 +716,7 @@ fn threads_words(integrated: bool) -> String {
         count(IoTaskPool::try_get().map(|p| p.thread_num())),
     );
     if integrated {
-        let server = server::perf::threads();
+        let server = crate::local_server::threads();
         words += &format!(
             "; integrated server: generation {} (nice 10 on Linux), encode {}, save writer {}",
             server.generation, server.encode, server.save_writer
@@ -878,7 +878,7 @@ fn snapshot(
     let from = now
         .checked_sub(std::time::Duration::from_secs_f32(recorder::WINDOW_SECS))
         .unwrap_or(recorder.origin);
-    let (pending_ticks, pending_loops) = server::perf::pending_slow_samples();
+    let (pending_ticks, pending_loops) = crate::local_server::pending_slow_samples();
     report::Recording {
         written_at: chrono::Local::now(),
         started_at: recorder.started_at,

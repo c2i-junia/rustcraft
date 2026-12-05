@@ -332,7 +332,7 @@ pub fn launch_local_server_system(
     };
     info!("Launching local server with world: {}", world_name);
 
-    let socket = server::acquire_local_ephemeral_udp_socket(Ipv4Addr::LOCALHOST.into())
+    let socket = std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
         .and_then(|socket| Ok((socket.local_addr()?, socket)));
     let (addr, socket) = match socket {
         Ok(socket) => socket,
@@ -384,7 +384,7 @@ pub fn launch_local_server_system(
                 shared::ModSource::Packs
             },
         };
-        let result = server::init(socket, config, paths);
+        let result = crate::local_server::run(socket, config, paths);
         if let Err(err) = &result {
             error!("Local server did not start: {err}");
         }

@@ -28,7 +28,7 @@ use bevy::math::{IVec2, IVec3, Vec3};
 use bevy_ecs::system::{Res, ResMut};
 use bevy_renet::RenetServer;
 use rand::Rng;
-use serde::{Deserialize, Serialize};
+
 use shared::messages::{BossBar, PlayerId, ServerToClientMessage};
 use shared::players::{effects::EffectKind, movement::is_terrain_loaded, Player};
 use shared::world::hostiles::{is_prey, line_of_sight, Hunt, Strike};
@@ -87,13 +87,7 @@ pub fn guardian_of(structure: &str) -> Option<MobKind> {
         .map(|guardian| guardian.kind)
 }
 
-/// The place of a guardian: its structure and the cell of its feet as it appears, which no two
-/// structures share. What `Guardians::defeated` remembers, saved in `world.ron`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct GuardianPlace {
-    pub structure: String,
-    pub feet: IVec3,
-}
+pub use shared::world::meta::GuardianPlace;
 
 /// A guardian that may appear: its place, its kind, and the corners of its structure.
 #[derive(Debug, Clone, PartialEq)]

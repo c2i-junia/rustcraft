@@ -28,7 +28,7 @@ release: create-game-folders build-mods
 # Runs the client at release speed with a fast rebuild (the `play` profile). Extra arguments go
 # to the client.
 play *args: create-game-folders build-mods
-    cargo run --profile play --package client --bin client -- \
+    cargo run --profile play --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
 
@@ -42,7 +42,7 @@ profile := "dev"
 client n="1" *args="": create-game-folders build-mods
     mkdir -p {{justfile_directory()}}/appdata/client-{{n}}/saves
     RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,warn}" \
-    cargo run --profile {{profile}} --package client --bin client -- \
+    cargo run --profile {{profile}} --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-{{n}} \
         --assets-folder-path {{justfile_directory()}}/data \
         --player-name {{ if n == "1" { "PlayerOne" } else if n == "2" { "PlayerTwo" } else { "Player" + n } }} {{args}}
@@ -119,7 +119,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.
 # Run it in the background; docs/BRP.md lists the calls. Extra arguments go to the client.
 brp seconds="240" *args="": create-game-folders build-mods
-    scripts/headless.sh {{seconds}} cargo run --package client --bin client --features brp -- \
+    scripts/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne {{args}}
 
@@ -144,7 +144,7 @@ mod-dev PACK:
 # with the abyss pack built, copied to OUT. The probe in it is off unless RUSTCRAFT_PERF is set.
 bench-build OUT:
     scripts/build-mods.sh abyss
-    cargo build --release --no-default-features -p client
+    cargo build --release --no-default-features -p rustcraft-game
     mkdir -p "$(dirname {{OUT}})" && cp target/release/client {{OUT}}
 
 # The rim bench: `just bench-rim [-n RUNS] [-s "M64r J64 N64"] NAME A=BIN B=BIN`, with
@@ -231,9 +231,9 @@ install-hooks:
 hot *dx_args: create-game-folders
     # dx needs the linker arguments of a fresh build of the client: without this, a client left
     # unchanged since the last `just hot` fails to start ("Missing linker args for fat link")
-    touch client/src/main.rs
+    touch crates/game/src/main.rs
     BEVY_ASSET_ROOT="{{justfile_directory()}}/client" \
     RUST_LOG="${RUST_LOG:-info,bevy_ecs::system=debug,wgpu=error,naga=warn}" \
     dx serve --hot-patch {{dx_args}} \
-        -p client --bin client --no-default-features --features hot \
+        -p rustcraft-game --bin client --no-default-features --features hot \
         "--args=--game-folder-path {{justfile_directory()}}/appdata/client-1 --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne"

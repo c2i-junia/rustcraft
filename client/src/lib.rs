@@ -1,3 +1,7 @@
+//! The game's client: menus, rendering, inputs, and the prediction of the local player. A library,
+//! which the game's binary (`crates/game`) runs with the server it embeds for solo worlds
+//! (`local_server`), so that the client does not depend on the `server` crate.
+
 // Reading the `RenderDevice` resource overflows the default limit of the trait solver (benches)
 #![recursion_limit = "256"]
 mod account;
@@ -18,6 +22,7 @@ mod game;
 mod hot;
 mod i18n;
 mod input;
+pub mod local_server;
 mod mob;
 mod network;
 mod perf_probe;
@@ -91,7 +96,18 @@ struct Args {
     hub: String,
 }
 
-fn main() {
+/// Runs the game, with the arguments of the command line. The game's binary installs the local
+/// server first (`local_server::install`).
+pub fn run() {
+    // Under `cargo run`, Bevy's base path is the folder of the package run (`CARGO_MANIFEST_DIR`,
+    // read when the game starts): that of the game's binary, where it was the client's. The
+    // client's, for the watcher of its shaders (`shader_assets::watched_path`).
+    if std::env::var_os("CARGO_MANIFEST_DIR").is_some()
+        && std::env::var_os("BEVY_ASSET_ROOT").is_none()
+    {
+        // at the start, before any other thread of the game
+        std::env::set_var("BEVY_ASSET_ROOT", env!("CARGO_MANIFEST_DIR"));
+    }
     let args = Args::parse();
     let texture_path = if args.use_custom_textures {
         TEXTURE_PATH_CUSTOM

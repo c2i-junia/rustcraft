@@ -6,7 +6,7 @@
 # time ran out.
 #
 #   scripts/headless.sh SECONDS command [args...]
-#   scripts/headless.sh 120 cargo run -p client -- --game-folder-path /tmp/game
+#   scripts/headless.sh 120 cargo run -p rustcraft-game -- --game-folder-path /tmp/game
 set -u
 
 seconds="$1"

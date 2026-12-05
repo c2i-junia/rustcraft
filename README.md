@@ -371,7 +371,7 @@ The player's name is saved in `player.ron`, in the game folder. On the first lau
 
 # Command-line options
 
-Both executables print their options with `--help` and their version with `--version`. Under `cargo run`, the options go after `--`, as in the `client` recipe of the `Justfile`: `cargo run -p client --bin client -- --player-name PlayerOne`.
+Both executables print their options with `--help` and their version with `--version`. Under `cargo run`, the options go after `--`, as in the `client` recipe of the `Justfile`: `cargo run -p rustcraft-game --bin client -- --player-name PlayerOne`.
 
 The game folder holds the saves and the settings. By default it is `$XDG_DATA_HOME/rustcraft` (`~/.local/share/rustcraft`) on Linux, `%APPDATA%\rustcraft` on Windows and `~/Library/Application Support/rustcraft` on macOS.
 

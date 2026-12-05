@@ -27,6 +27,7 @@ pub mod lava;
 pub mod liquid;
 pub mod logistics;
 pub mod loot;
+pub mod meta;
 pub mod mobs;
 pub mod orders;
 pub mod ores;

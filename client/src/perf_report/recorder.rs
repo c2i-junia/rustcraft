@@ -195,8 +195,8 @@ pub struct Second {
     pub weather: Option<&'static str>,
     pub render_distance: u32,
     pub server: Option<ServerSecond>,
-    pub slow_ticks: Vec<server::perf::SlowTick>,
-    pub slow_loops: Vec<server::perf::SlowLoop>,
+    pub slow_ticks: Vec<shared::perf::server::SlowTick>,
+    pub slow_loops: Vec<shared::perf::server::SlowLoop>,
     pub net: Option<NetSecond>,
     /// The messages received from the server, by kind.
     pub messages: Vec<(u16, u32)>,

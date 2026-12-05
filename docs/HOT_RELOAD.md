@@ -26,7 +26,7 @@ back as they were, so that the lock differs only by the crates hot patching need
 
 dx starts the game from `target/dx/`, not from the repository: the recipe passes the absolute
 paths of `data/` and `appdata/client-1`, and `BEVY_ASSET_ROOT` for the fonts and sounds. It
-touches `client/src/main.rs` first: dx fails to start an unchanged client ("Missing linker args
+touches `crates/game/src/main.rs` (the game's binary) first: dx fails to start an unchanged client ("Missing linker args
 for fat link").
 
 Extra arguments go to dx: `just hot --interactive=false` prints a plain log instead of the TUI.
@@ -46,7 +46,7 @@ the client again (about 20 s):
 
 ```
 BEVY_ASSET_ROOT=$PWD/client timeout -k 10 1500 dx build --fat-binary \
-    -p client --bin client --no-default-features --features hot
+    -p rustcraft-game --bin client --no-default-features --features hot
 ```
 
 To patch a running headless game, save a change to a `.rs` file while it runs: dx sees it as it

@@ -7,8 +7,10 @@ When rules differ, a `CLAUDE.md` above the checkout wins over this file, and thi
 
 ## Where things are
 
-- The root cargo workspace: `shared` (the game's logic and worldgen), `server`, `client` (Bevy,
-  which embeds the server for Singleplayer) and `crates/protocol`.
+- The root cargo workspace: `shared` (the game's logic and worldgen), `server`, `client` (Bevy, a
+  library that does not depend on `server`), `crates/game` (the game's binary, `client`, which
+  hands the client the server it embeds for Singleplayer), `crates/codex` (the Codex and the
+  texts it embeds) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
 - Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
   and the mods of the packs (`data/content/*/mod`, `data/network/*/mod`).
 - Assets are in `data/`, generators in `scripts/`, recipes in `Justfile`, and the architecture
@@ -44,7 +46,8 @@ What a change rebuilds:
 
 - `data/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
 - A crate of ours: itself and the crates that depend on it. `shared` or `crates/protocol`
-  rebuilds `server` and `client`; `server` rebuilds `client`; `client` rebuilds itself only.
+  rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
+  the game's binary (`crates/game`), not each other.
   `data/lang/*.ron` and `data/codex/guides/*.md` are embedded in `crates/codex` and count as an
   edit of it: they rebuild `codex` and `client` only.
 - The dependencies (Bevy and the rest) are built once per `target/` and per profile, and never
@@ -83,11 +86,11 @@ Worktrees:
   the integration tests are built too); `cargo test -p server --test it <file>::` for those of
   one file of `server/tests/`, which are modules of one binary (`server/tests/it.rs`; a new file
   needs its `mod` there; all of them: `scripts/test-server-it.sh`);
-  `cargo test -p client --bins -- <filter>` for the client's unit and end-to-end tests (the
-  client has no library: `--lib` fails); `cargo test -p shared --lib <filter>`.
+  `cargo test -p client --lib -- <filter>` for the client's unit and end-to-end tests;
+  `cargo test -p shared --lib <filter>`.
 - Goldens: rewrite only those of the tests you changed, `UPDATE_GOLDEN=1 cargo test -p client
-  --bins -- --exact <full test name>`, and look at each image. A new item or texture moves goldens
-  far from it (the item browser's count, the item atlas): run `cargo test -p client --bins --
+  --lib -- --exact <full test name>`, and look at each image. A new item or texture moves goldens
+  far from it (the item browser's count, the item atlas): run `cargo test -p client --lib --
   golden` (about a minute) after adding one. See `docs/TESTING.md`.
 - `just prepush` checks what the CI refuses first in a minute or two: the formatting of the root
   and of `hub/`, and clippy on what changed since `origin/main`. `just install-hooks` runs it
