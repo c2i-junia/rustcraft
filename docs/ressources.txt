@@ -127,9 +127,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    (items/AbyssWyvernScale) are our own, drawn by the same script.
 -> The Green Deep's blocks (data/content/abyss): the travertine (blocks/AbyssTravertine) is the
    block/calcite of XSSheep's and Nova_Wostra's Pixel Perfection,
-   https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is; the blossom
-   (blocks/AbyssBlossom) is its block/cherry_leaves, as it is; the glowcap (blocks/AbyssGlowcap)
-   is our Mushroom with its cap recoloured cyan.
+   https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, warmed to a cream (its red, green
+   and blue times 0.98, 0.90 and 0.72); the blossom (blocks/AbyssBlossom) is its
+   block/cherry_leaves, as it is; the glowcap (blocks/AbyssGlowcap) is our Mushroom with its cap
+   recoloured cyan.
 -> The fishing, the cooking and the farm, from Pixel Perfection CE (CC BY-SA 4.0), made by
    scripts/generate_farm_items.py: the fishing rod, the egg, the apple, the bowl and the soups
    (items/FishingRod.png, Egg.png, Apple.png, Bowl.png, MushroomSoup.png, Stew.png, BerrySalad.png,

@@ -19,8 +19,9 @@
 //! (max(v, 0) / b)²`:
 //!
 //! - the shell, of `abyss_travertine`, where `e <= 1`, from the bowl's bottom
-//!   `y_i - depth (1 - e)^0.35 - 2` (drips of `7 h^6` under it where `e < 0.95`, `h` a hash of
-//!   the column, stopping over what is under them) up to the lip's row `y_i + 1`;
+//!   `y_i - depth (1 - e)^0.35 - 2` (drips of `1 + 8 h²` under one column in 5 where `e <
+//!   0.95`, `h` a hash of the column, stopping over what is under them) up to the lip's row
+//!   `y_i + 1`, moss on the lip in patches;
 //! - the water where `e_in <= 1` (radii `a - 2.5`, `b - 2.5`), from 3 rows over the bowl's
 //!   bottom up to `y_i`: a pool `depth` deep in the middle, shallower toward its rim, 3 deep at
 //!   the least (the bowl is held 5 under the top near the water), so that it breaks a fall from
@@ -49,8 +50,9 @@
 //! pools' cascades), of the islands' trees, of the cradles at the galleries' mouths and of the
 //! other stairs: a tier that would meet one is shifted along the wall or shrunk (the first of a
 //! fixed list of both that fits, at its place, then as far from the tier over it as it would
-//! be); a tier that never fits is left out, the tier over it falling to the next one. Ferns grow on the lips (1 in 3 cells) and a flowering tree on one
-//! tier in 3, on the lip away from the sheets, planted in `Shape::new` (`plant`). The rest is
+//! be); a tier that never fits is left out, the tier over it falling to the next one. Moss
+//! covers the lips in patches, tall grass on one cell of it in 5, and a flowering tree grows on
+//! one tier in 3, on the lip away from the sheets, planted in `Shape::new` (`plant`). The rest is
 //! worked out per column: a column finds the basins whose box holds it (`hits`).
 
 use std::f32::consts::{PI, TAU};
@@ -58,6 +60,7 @@ use std::f32::consts::{PI, TAU};
 use crate::gardens::clear_of_cradles;
 use crate::lagoon::{self, FloorTree, TreeKind};
 use crate::leaning::Planter;
+use crate::noise::plane;
 use crate::rivers::{RiverPlan, SPILL};
 use crate::site::{draw, mix};
 use crate::wall::{apart, WallAngle};
@@ -108,10 +111,11 @@ const FLOOR_ROWS: i32 = 3;
 const SHALLOWEST: i32 = 3;
 /// How near the water (in from the ring's outer edge) the bowl is held under the shallowest.
 const NEAR_WATER: f32 = 1.0;
-/// The drips: the longest, the power of the hash, inside which `e`; how far over what is under
-/// them they stop.
-const DRIP: f32 = 7.0;
-const DRIP_POWER: i32 = 6;
+/// The drips: under one column in `DRIP_ONE_IN`, 1 to `DRIP` long, the power of the hash (most
+/// short, a few long), inside which `e`; how far over what is under them they stop.
+const DRIP_ONE_IN: u64 = 5;
+const DRIP: f32 = 9.0;
+const DRIP_POWER: i32 = 2;
 const DRIP_INSIDE: f32 = 0.95;
 /// The blocks of arc either side the wall line is the farthest of, and how much it may come out
 /// a block of arc.
@@ -179,9 +183,11 @@ const ISLAND_CROWNS: f32 = 8.0;
 const OFF_BASIN: f32 = 2.0;
 /// How far from the points it is given (2 apart at most) a basin's box keeps clear of a cradle.
 const STEP_MARGIN: f32 = 1.5;
-/// The plants: a fern on one lip cell in so many; a tree on one tier in so many, its trunk and
-/// crown, the shares of `a` it may stand at on the lip.
-const FERN_ONE_IN: u64 = 3;
+/// The lip's moss, in patches where the noise of `LIP_MOSS` (its salt and spacing) is over its
+/// threshold; tall grass on one cell of it in `GRASS_ONE_IN`; a tree on one tier in so many, its
+/// trunk and crown, the shares of `a` it may stand at on the lip.
+const LIP_MOSS: (u64, f32, f32) = (72, 6.0, 0.0);
+const GRASS_ONE_IN: u64 = 5;
 const TREE_ONE_IN: u64 = 3;
 const TREE_TRUNK: (u64, u64) = (8, 12);
 const TREE_CROWN: (f32, f32) = (4.0, 6.0);
@@ -191,7 +197,7 @@ const TREE_AT: [f32; 3] = [0.35, 0.55, 0.2];
 const DRAWS: u64 = 3 << 32;
 const KEY: u64 = 0x5641_5351_5545_5321;
 const DRIP_SALT: u64 = 1;
-const FERN_SALT: u64 = 2;
+const GRASS_SALT: u64 = 2;
 const FOAM_SALT: u64 = 3;
 
 /// The basins of a shape, the stairs they stand in, and the rows all of them cover.
@@ -552,7 +558,7 @@ impl BasinPlan {
         shell || sheet
     }
 
-    /// Whether its cells (its shell's from `shell_rows.0` to its lip's ferns; its sheet's) come
+    /// Whether its cells (its shell's from `shell_rows.0` to its lip's grass; its sheet's) come
     /// within `margin` of the world point `(x, z)` in the rows `lo` to `hi`.
     fn covers(&self, site: &Site, (x, z): (f32, f32), (lo, hi): (i32, i32), margin: f32) -> bool {
         let top = self.basin.top + 2;
@@ -1212,10 +1218,10 @@ fn hits(column: &Column) -> Vec<BasinHit> {
                 if water {
                     lowest_water = Some(bottom + FLOOR_ROWS);
                 }
-                if e < DRIP_INSIDE {
-                    let h = (hash(site, DRIP_SALT ^ n as u64, column.x, column.z) >> 40) as f32
-                        / (1u64 << 24) as f32;
-                    drip = (DRIP * h.powi(DRIP_POWER)) as i32;
+                let k = hash(site, DRIP_SALT ^ n as u64, column.x, column.z);
+                if e < DRIP_INSIDE && k.is_multiple_of(DRIP_ONE_IN) {
+                    let h = (k >> 40) as f32 / (1u64 << 24) as f32;
+                    drip = 1 + ((DRIP - 1.0) * h.powi(DRIP_POWER)) as i32;
                 }
             }
             let ring = inside && !water;
@@ -1261,9 +1267,9 @@ fn hits(column: &Column) -> Vec<BasinHit> {
             });
         }
     }
-    // the drips stop 2 over what is under them: another basin, or the Lagoon's ground
+    // the drips stop 2 over what is under them: another basin, or the Lagoon's ground or water
     if drips.iter().any(|&d| d > 0) {
-        let ground = column.floor().ground;
+        let ground = column.floor().ground.max(WATER_TOP);
         let tops: Vec<i32> = hits.iter().map(|h| h.top).collect();
         for (h, drip) in hits.iter_mut().zip(drips) {
             let Some(bottom) = h.shell.as_mut() else {
@@ -1284,7 +1290,7 @@ fn hits(column: &Column) -> Vec<BasinHit> {
 }
 
 /// The rows of the column where the basins may put a cell that hides the sky (`basin_cell`):
-/// those of the shells that hold it, whose travertine does. Their water, cascades and ferns let
+/// those of the shells that hold it, whose travertine does. Their water, cascades and grass let
 /// the sky through.
 pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, i32)> + 'a {
     column
@@ -1295,7 +1301,7 @@ pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, 
 
 /// The basins' cell at `y` of the column, in the shaft's air: a shell's travertine (where any
 /// basin holds it dry), else a pool's water; else a notch's, a sheet's or a foam's cascade; else
-/// a fern on a lip; none elsewhere.
+/// tall grass on a lip's moss; none elsewhere.
 pub(crate) fn basin_cell(column: &Column, y: i32) -> Option<Cell> {
     let all = &column.shape.basins;
     if y < all.lowest || y > all.highest {
@@ -1315,7 +1321,12 @@ pub(crate) fn basin_cell(column: &Column, y: i32) -> Option<Cell> {
         }
         if y == h.top + 1 {
             if h.ring && !h.notch {
-                return Some(Cell::Put(Material::Travertine));
+                let lip = if mossy(column) {
+                    Material::Moss
+                } else {
+                    Material::Travertine
+                };
+                return Some(Cell::Put(lip));
             }
             continue;
         }
@@ -1345,13 +1356,21 @@ pub(crate) fn basin_cell(column: &Column, y: i32) -> Option<Cell> {
         }
     }
     for h in hits {
-        if y == h.top + 2 && h.ring && !h.notch {
+        if y == h.top + 2 && h.ring && !h.notch && mossy(column) {
             let site = &column.shape.site;
-            let fern = hash(site, FERN_SALT, column.x, column.z).is_multiple_of(FERN_ONE_IN);
-            return fern.then_some(Cell::Put(Material::Fern));
+            let grass = hash(site, GRASS_SALT, column.x, column.z).is_multiple_of(GRASS_ONE_IN);
+            return grass.then_some(Cell::Put(Material::TallGrass));
         }
     }
     None
+}
+
+/// Whether the lips are moss in the column (`LIP_MOSS`).
+fn mossy(column: &Column) -> bool {
+    let site = &column.shape.site;
+    let (salt, spacing, over) = LIP_MOSS;
+    let (dx, dz) = ((column.x - site.x) as f32, (column.z - site.z) as f32);
+    plane(site, salt, spacing, dx, dz) > over
 }
 
 /// Whether a disc of `margin` around the world point `(x, z)`, from `lo` to `hi`, comes near a
@@ -1576,7 +1595,10 @@ pub(crate) mod tests {
             let trees = &shape.basins.trees;
             for t in trees {
                 let c = column(&shape, t.x, t.z, TEST_GROUND);
-                assert_eq!(c.cell(t.base - 1), Put(Travertine), "{site:?}: {t:?}");
+                assert!(
+                    matches!(c.cell(t.base - 1), Put(Travertine | Moss)),
+                    "{site:?}: {t:?}"
+                );
                 assert_eq!(c.cell(t.base), Put(OakLog), "{site:?}: {t:?}");
             }
             assert!(trees.len() >= 2, "{site:?}: {} trees", trees.len());
