@@ -76,13 +76,19 @@ const EMERGENT_ONE_IN: u64 = 4;
 const EMERGENT: i32 = 10;
 const EMERGENT_CROWN: f32 = 2.5;
 /// A crown's lumps, at least and at most, how far out of the trunk's top their centres go and
-/// their radius, in shares of the crown's (within its radius and a block, together); a cell of a
-/// lump out of `RIM` of it (`e`, 1 at its edge) missing one in `RAGGED_ONE_IN`.
+/// their radius, in shares of the crown's (within its radius and a block, together), the first
+/// one's, on the trunk, and how much lower the farthest out sit (in shares of the crown's
+/// height): a dome; a cell of a lump out of `RIM` of it (`e`, 1 at its edge) missing one in
+/// `RAGGED_ONE_IN`.
 const LUMPS: (u64, u64) = (9, 14);
-const LUMP_OUT: f32 = 0.5;
+const LUMP_OUT: f32 = 0.42;
 const LUMP_RADIUS: (f32, f32) = (0.45, 0.58);
+const FIRST_LUMP: f32 = 0.7;
+const DOME: f32 = 0.35;
 const RIM: f32 = 0.55;
 const RAGGED_ONE_IN: u64 = 7;
+/// One broad oak in `OLIVE_ONE_IN` has the olive leaves of the hanging woods.
+const OLIVE_ONE_IN: u64 = 2;
 /// A liana under one column of a crown in `LIANA_ONE_IN`, 3 to 12 long, a block over the ground
 /// or the water at least.
 const LIANA_ONE_IN: u64 = 6;
@@ -140,9 +146,9 @@ impl TreeKind {
     /// height over its width.
     pub(crate) fn sizes(self) -> ((i32, i32), (f32, f32), f32) {
         match self {
-            Self::Jungle => ((14, 24), (7.0, 10.0), 0.75),
-            Self::BroadOak => ((9, 15), (6.0, 8.5), 0.6),
-            Self::Flowering => ((7, 11), (4.5, 6.5), 0.8),
+            Self::Jungle => ((13, 26), (6.0, 8.5), 0.85),
+            Self::BroadOak => ((6, 15), (5.0, 7.0), 0.7),
+            Self::Flowering => ((6, 11), (4.0, 6.0), 0.85),
         }
     }
 
@@ -153,9 +159,12 @@ impl TreeKind {
         }
     }
 
-    fn leaves(self) -> Material {
+    /// Its leaves: a broad oak's of one shade or the other (`h`), so that two crowns side by
+    /// side part.
+    fn leaves(self, h: u64) -> Material {
         match self {
             Self::Jungle => Material::JungleLeaves,
+            Self::BroadOak if h.is_multiple_of(OLIVE_ONE_IN) => Material::Leaves,
             Self::BroadOak => Material::OakLeaves,
             Self::Flowering => Material::Blossom,
         }
@@ -464,11 +473,12 @@ pub(crate) fn plant(
     // the lumps: the first on the trunk's top, the others around it, each `(x, y, z, radius,
     // half height)`
     let count = LUMPS.0 + h % (LUMPS.1 - LUMPS.0 + 1);
+    let foliage = kind.leaves(mix(h ^ 0x01E5));
     let lumps: Vec<(f32, f32, f32, f32, f32)> = (0..count)
         .map(|l| {
             let k = mix(h ^ (0x100 + l));
             let (out, around, radius) = if l == 0 {
-                (0.0, 0.0, 0.6 * crown)
+                (0.0, 0.0, FIRST_LUMP * crown)
             } else {
                 let (least, most) = LUMP_RADIUS;
                 (
@@ -478,7 +488,8 @@ pub(crate) fn plant(
                 )
             };
             let high = (radius * flat).max(1.5);
-            let ly = fy + crown * flat * (unit(mix(k), 24) * 0.45 - 0.15);
+            let ly = fy
+                + crown * flat * (unit(mix(k), 24) * 0.4 - 0.1 - DOME * out / (LUMP_OUT * crown));
             (
                 fx + out * around.cos(),
                 ly,
@@ -542,7 +553,7 @@ pub(crate) fn plant(
                     (Some(r), true) => r.1 = y,
                     (None, true) => run = Some((y, y)),
                     (Some(r), false) => {
-                        planter.put_run(x, z, *r, LEAF, kind.leaves());
+                        planter.put_run(x, z, *r, LEAF, foliage);
                         lowest.entry((x, z)).or_insert(r.0);
                         run = None;
                     }
@@ -893,7 +904,7 @@ mod tests {
                 assert!(
                     matches!(
                         c.cell(t.base + t.trunk),
-                        Put(JungleLeaves | OakLeaves | Blossom)
+                        Put(JungleLeaves | OakLeaves | Leaves | Blossom)
                     ),
                     "{what}"
                 );

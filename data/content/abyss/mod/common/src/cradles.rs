@@ -368,7 +368,11 @@ mod tests {
                                     assert!(
                                         matches!(
                                             col.cell(y - 1),
-                                            Air | Put(Liana | OakLeaves | JungleLeaves | Blossom)
+                                            Air | Put(Liana
+                                                | OakLeaves
+                                                | JungleLeaves
+                                                | Leaves
+                                                | Blossom)
                                         ),
                                         "{what}: a liana at ({x}, {y}, {z}) on {:?}",
                                         col.cell(y - 1)
