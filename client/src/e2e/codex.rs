@@ -6,7 +6,7 @@ use accesskit::Role;
 use bevy::prelude::*;
 
 use super::game::enter_world;
-use super::harness::SCREEN;
+use super::harness::{SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::ui::hud::codex::{CodexList, CodexPage, CodexPageBody, CodexRoot, CodexState};
@@ -21,6 +21,11 @@ fn page(w: &World) -> Option<CodexPage> {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn f1_opens_the_codex_whose_links_lead_from_page_to_page() {
     let mut h = enter_world(GameFolder::new().with_world("Codex"), "Codex");
+    // No creature comes: the first one met builds the list and the page again, and a client
+    // under load, on which the server's time runs on, once lost the click on a link that went
+    // with it, and the Backspace taken by the search, given the focus of the card gone
+    h.command("/gamerule mob_spawning false");
+    h.wait_for(&L::text_containing("mob_spawning set to false"), SERVER);
     h.press(KeyCode::F1);
     h.wait_for(&L::marker::<CodexRoot>(), SCREEN);
     h.snapshot("items");
