@@ -8,6 +8,7 @@ use shared::content::content;
 use shared::world::enchantments::Enchantment;
 use shared::world::rails::RailShape;
 use shared::world::trade::OwnOffer;
+use shared::world::zipline::{self, LinkRefusal};
 use shared::world::{
     global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, ChunkMap, DroppedItem, ItemId,
     ItemStack, ItemType, MobId, ServerMob, SEA_LEVEL,
@@ -34,6 +35,7 @@ use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::hunger::MAX_FOOD;
+use shared::players::inventory::OFFHAND_SLOT;
 use shared::players::skin::PlayerSkin;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
 use shared::world::WorldRules;
@@ -821,6 +823,21 @@ impl world::Host for HostState {
         );
         true
     }
+
+    fn string_zipline(&mut self, a: BlockPos, b: BlockPos) -> bool {
+        let (Some(a), Some(b)) = (in_world(a), in_world(b)) else {
+            return false;
+        };
+        let chunks = &mut self.world.chunks;
+        let loaded = |pos: IVec3| chunks.chunk(global_block_to_chunk_pos(&pos)).is_some();
+        if !loaded(a) || !loaded(b) {
+            return false;
+        }
+        match zipline::may_link(chunks, a, b) {
+            Ok(line) => chunks.ziplines_mut().insert(line),
+            Err(refusal) => refusal == LinkRefusal::Linked,
+        }
+    }
 }
 
 /// The engine's shape of a rail that `shape` names.
@@ -1185,10 +1202,12 @@ impl players::Host for HostState {
         else {
             return false;
         };
-        let slot = u32::from(slot);
-        if slot >= MAX_INVENTORY_SLOTS {
-            return false;
-        }
+        let slot = match u32::from(slot) {
+            slot if slot < MAX_INVENTORY_SLOTS => slot,
+            // the slot after the inventory's is the off hand
+            MAX_INVENTORY_SLOTS => OFFHAND_SLOT,
+            _ => return false,
+        };
         if count == 0 {
             player.inventory.inner.remove(&slot);
         } else {
@@ -2473,6 +2492,44 @@ mod tests {
     }
 
     #[test]
+    fn a_zipline_is_strung_between_two_posts_in_sight_once() {
+        let mut state = state();
+        let post = BlockData::new(BlockId::ZiplinePost, BlockDirection::Front);
+        let (a, b) = (IVec3::new(0, 10, 0), IVec3::new(20, 6, 0));
+        for cell in [a, b] {
+            state.world.chunks.set_block(cell, post);
+        }
+        let pos = |cell: IVec3| at(cell.x, cell.y, cell.z);
+        assert!(world::Host::string_zipline(&mut state, pos(a), pos(b)));
+        assert!(state
+            .world
+            .chunks
+            .ziplines()
+            .contains(&zipline::Zipline::new(a, b)));
+        // strung already: still there, once
+        assert!(world::Host::string_zipline(&mut state, pos(b), pos(a)));
+        assert_eq!(state.world.chunks.ziplines().iter().count(), 1);
+        // no post, a block in the way, or a chunk not loaded
+        assert!(!world::Host::string_zipline(
+            &mut state,
+            pos(a),
+            at(20, 6, 5)
+        ));
+        let c = IVec3::new(0, 10, 20);
+        state.world.chunks.set_block(c, post);
+        state.world.chunks.set_block(
+            IVec3::new(0, 10, 10),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        assert!(!world::Host::string_zipline(&mut state, pos(a), pos(c)));
+        assert!(!world::Host::string_zipline(
+            &mut state,
+            pos(a),
+            at(1000, 10, 0)
+        ));
+    }
+
+    #[test]
     fn a_player_rides_a_minecart_once_and_not_a_sheep() {
         let mut state = state();
         let kind = |name| content().mob_named(name).expect("a mob").index() as u16;
@@ -2717,6 +2774,14 @@ mod tests {
         );
         assert!(players::Host::set_slot(&mut state, 1, 3, stone, 0));
         assert!(!state.world.players[&1].inventory.inner.contains_key(&3));
+        // the slot after the inventory's is the off hand
+        assert!(players::Host::set_slot(&mut state, 1, 36, stone, 1));
+        let held = state.world.players[&1]
+            .inventory
+            .off_hand()
+            .map(|held| held.item);
+        assert_eq!(held, Some(ItemId::Stone));
+        assert!(!players::Host::set_slot(&mut state, 1, 37, stone, 1));
         assert!(
             !players::Host::set_slot(&mut state, 1, 200, stone, 1),
             "no such slot"

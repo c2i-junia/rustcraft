@@ -188,6 +188,24 @@ pub trait Host {
     fn select_slot(&mut self, player: PlayerId, slot: u8) {
         let _ = (player, slot);
     }
+    /// How many of `item` `player` carries in the 36 slots of its inventory, not in the off hand
+    /// nor worn (`players::count_item`); 0 by default.
+    fn count_item(&self, player: PlayerId, item: ItemId) -> u32 {
+        let _ = (player, item);
+        0
+    }
+    /// Takes `count` of `item` from `player`'s inventory (`players::take_item`): how many it
+    /// took, 0 by default.
+    fn take_item(&mut self, player: PlayerId, item: ItemId, count: u32) -> u32 {
+        let _ = (player, item, count);
+        0
+    }
+    /// Strings a zipline between the posts at `a` and `b` (`world::string_zipline`): whether
+    /// the cable is there; false by default.
+    fn string_zipline(&mut self, a: BlockPos, b: BlockPos) -> bool {
+        let _ = (a, b);
+        false
+    }
     /// The way `player` looks, a vector of length 1 from its eyes (`players::look`), if it is
     /// connected. None by default.
     fn look(&self, player: PlayerId) -> Option<Vec3> {
@@ -577,6 +595,18 @@ impl Host for ModHost {
 
     fn select_slot(&mut self, player: PlayerId, slot: u8) {
         rustcraft_modapi::players::select_slot(player, slot);
+    }
+
+    fn count_item(&self, player: PlayerId, item: ItemId) -> u32 {
+        rustcraft_modapi::players::count_item(player, item)
+    }
+
+    fn take_item(&mut self, player: PlayerId, item: ItemId, count: u32) -> u32 {
+        rustcraft_modapi::players::take_item(player, item, count)
+    }
+
+    fn string_zipline(&mut self, a: BlockPos, b: BlockPos) -> bool {
+        rustcraft_modapi::world::string_zipline(a, b)
     }
 
     fn look(&self, player: PlayerId) -> Option<Vec3> {

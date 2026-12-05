@@ -166,6 +166,11 @@ interface %world {
   /// speeds a minecart up while it receives the signal and brakes it without; it is never
   /// curved. False where the world is not loaded, or for a curved powered rail.
   set-rail: func(pos: block-pos, shape: rail-shape, powered: bool) -> bool;
+  /// Strings a zipline cable between the zipline posts at `a` and `b`, as a player's cable does:
+  /// 3 to 48 blocks apart from tie to tie, nothing in the way. True once the cable is there,
+  /// strung now or already; false where either chunk is not loaded, either cell holds no post,
+  /// they are too near or too far, or a block stands between them.
+  string-zipline: func(a: block-pos, b: block-pos) -> bool;
 }
 
 /// The players of the server. What a mod changes of a player is sent to its client with the
@@ -263,8 +268,8 @@ interface players {
   /// straight down, -90 straight up (kept within 89 of level).
   teleport-facing: func(player: player-id, to: vec3, yaw: f32, pitch: f32) -> bool;
   /// Puts `count` of `item` in the inventory slot `slot` of `player` (0 to 8 the hotbar, 9 to
-  /// 35 the backpack), in place of what it held, at most a stack; a count of 0 empties it.
-  /// False when it is not connected, or for a slot or an item that is not one.
+  /// 35 the backpack, 36 the off hand), in place of what it held, at most a stack; a count of 0
+  /// empties it. False when it is not connected, or for a slot or an item that is not one.
   set-slot: func(player: player-id, slot: u8, item: item-id, count: u32) -> bool;
   /// Selects the hotbar slot `slot` (0 to 8) of `player`, as its keys do.
   select-slot: func(player: player-id, slot: u8);

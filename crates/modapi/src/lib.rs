@@ -140,7 +140,7 @@ pub mod content {
 pub mod world {
     pub use crate::api::world::{
         copy, drop_item, fill, find_in_box, find_nearest, flood_remove, get_block, is_loaded, now,
-        set_block, set_rail, set_time_of_day, RailShape,
+        set_block, set_rail, set_time_of_day, string_zipline, RailShape,
     };
 }
 
@@ -153,6 +153,9 @@ pub mod players {
         set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing, tell, tell_lang,
         Effect, Enchantment, TradeOffer,
     };
+
+    /// The slot of the off hand, the left one, for [`set_slot`]: after the 36 of the inventory.
+    pub const OFF_HAND_SLOT: u8 = 36;
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
