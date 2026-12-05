@@ -434,6 +434,66 @@ their body, but wings or a hook would fly over the corridor. The Descent is made
   slab that fades behind the player. The server places and removes them.
 - **Light tether**: the grapple's later tier, with longer reach and faster reel.
 
+As built: the runes are tools of data (`data/content/rustcraft/runes.ron`) with engine ids
+(`ItemId::EtherStepRune`, `RisingColumnRune`, `EtherBridgeRune`, `LightTether`, appended), each a
+stone tablet with a glyph drawn by `scripts/generate_ether.py`. The resource is the ether shard
+(`ether_shard`), two from four crystal shards (the crystal caves' glowcrystal) round a feather;
+a rune is three shards over a feather (step), a campfire (column) or glass (bridge) on stone,
+the tether four shards round a chain grapple. A cast wears the rune a point: 160 steps, 48
+columns, 48 bridges. Each effect is its own function of `shared::players::ether` that a glyph of
+the spells study can call (`blink`, `rising_column`, `open_bridge`); `cast_rune` is the item's
+path to them: a press of the right button (not held: `Ether::spent`), the rune in hand, no
+place wait, not flying, `ForbiddenMoves::blinking` off, not mantling. A rune rests
+(`Ether::cooldown_ms`, one per rune) only when its effect happened. All of it is in
+`Footwork::ether`, so the `MovementState` carries it and the client predicts it.
+
+- **Ether step** (`blink`): sweeps the body's box along the look in steps of `BLINK_SWEEP_STEP`
+  0.25 up to `BLINK_RANGE` 5, stopping at the last free step before a block, an unloaded chunk or
+  a portal's plane (`Turned::portals`, `crossed_by`); less than `BLINK_MIN` 0.5 is no cast. The
+  velocity is kept, the rope let go, a step down counts in the fall. It runs in the turned frame
+  (`Turned`), so it works under any gravity. `BLINK_COOLDOWN_MS` 1200. `Ether::blink` keeps the
+  path (world points) for `BLINK_SHOW_MS` 400, which the client draws as afterimages.
+- **Rising column** (`rising_column`): an `EtherColumn` at the feet for `COLUMN_MS` 6000,
+  `COLUMN_RADIUS` 2 across and `COLUMN_HEIGHT` 20 high, fading over its top `COLUMN_FADE` 4; rest
+  `COLUMN_COOLDOWN_MS` 10 000. The columns are in the `ChunkMap` (`EtherColumns`), so the
+  movement reads them like the blocks: a glider takes the strongest of a thermal and a column
+  (`rise_in_thermal`, which gives flaps back as a thermal does); a walker is carried
+  (`levitate`): half the gravity taken back, the vertical speed eased toward `COLUMN_RISE` 6
+  times the strength, or down at `COLUMN_SINK` 2 while sneaking, at `COLUMN_GRIP` 5/s, the fall
+  forgotten. The server raises the column the input cast (`ActionsOutcome::cast`), counts it down
+  by its ticks (`server/src/world/ether.rs`) and sends every column when one is raised or runs
+  out (`ServerToClientMessage::EtherColumns`, and at a join). The client raises its own at once
+  in its prediction, counts them down by its frames, and takes the server's when they come. A
+  column lifts its caster only from the input after the cast (`EtherColumn::cast_ms`), so a
+  replay of the casting input is not lifted by the column it raises.
+- **Ether bridge** (`open_bridge`, `lay_bridge`): opens `Ether::bridge` for `BRIDGE_MS` 5000 at
+  the level under the feet; rest `BRIDGE_COOLDOWN_MS` 8000. Before each input of a player whose
+  bridge is open, `lay_bridge` lays an `EtherSlab` block in every empty cell at that level under
+  the columns its box stands over, when its feet are at the top of that level or have just fallen
+  through it in this input (`BRIDGE_CATCH` 0.1 plus the fall of the input), or refreshes the
+  slab already there. Each slab lasts `BRIDGE_SLAB_MS` 3000 after it was last stood on
+  (`ChunkMap::ether_slabs`). The slab is a block of its own (`ether_slab`, the top 3/16 of a
+  cell, light 10), without hardness (never mined, even in Creative), dropping nothing, its item
+  placing nothing and given by no pick block; the saves strip it (`without_ether_slabs`).
+  Prediction: the server lays them in `simulate_player_actions` before the move; the client lays
+  them before its predicted move and before each input it replays, and takes them away by its
+  own count, so it never stands on air the server has a slab in. A slab the client laid and the
+  server did not (a misprediction) goes when its count runs out, or when the server's block
+  update says the cell is empty. Under a turned gravity, neither the column nor the bridge is
+  cast (they stand along the world's up), and the rune does not rest.
+- **Light tether**: `GrappleTier` (`shared::players::grapple`) gives each grapple its reach and
+  reel: the chain `GRAPPLE_REACH` 18 and `ROPE_REEL` 8, the tether `TETHER_REACH` 28 and
+  `TETHER_REEL` 14 blocks/s, 400 uses. `Rope::light` says which tier holds the rope (a grapple of
+  the other tier taken in hand lets it go). The client draws a light rope as a straight emissive
+  beam with a glowing tip instead of the links and the hook.
+
+The client (`client/src/player/ether.rs`) leaves five afterimages, teal body boxes along the
+path of a blink that thin away (the furthest last longest), draws each column as an open pale
+cylinder, its vertices' colours fading toward its top, with motes rising in it, and puffs sparks
+from a slab that fades. Sounds `player/ether_step`, `rising_column`, `ether_bridge` and
+`ether_slab_fade` are synthesised by `generate_feature_sounds.py`. `/gamerule blinking false`
+turns all three runes off; a column or a bridge already cast runs its course.
+
 ### 8. Ice axes and the tamed wyvern
 
 - **Ice axes**: held in both hands, any solid wall can be climbed, at the cost of a stamina gauge
