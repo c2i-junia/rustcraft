@@ -28,7 +28,9 @@ use crate::constants::{SAVE_PATH, SERVER_LIST_SAVE_NAME};
 use crate::input::keyboard::default_bindings;
 use crate::network::address::{AddressResolver, ServerAddress};
 use crate::network::leave::Leaving;
-use crate::network::session::{ConnectStep, ConnectWatch, SessionOrigin};
+use crate::network::session::{
+    ConnectStep, ConnectTimeout, ConnectWatch, SessionOrigin, CONNECT_TIMEOUT,
+};
 use crate::network::status::{ServerStatus, StatusProbe};
 use crate::network::{CurrentPlayerProfile, LocalServerHandle, TargetServer};
 use crate::state::{GameState, KeyMap};
@@ -389,6 +391,8 @@ fn every_screen_at_three_resolutions() {
         .with_servers(&[("Nowhere", "127.0.0.1:9"), (LONG_NAME, LONG_ADDRESS)])
         .with_broken_world(LONG_NAME);
     let mut h = Harness::start(folder, Options::default());
+    h.world_mut()
+        .insert_resource(ConnectTimeout(CONNECT_TIMEOUT));
     h.world_mut().insert_resource(StatusProbe(offline));
     h.world_mut().insert_resource(AddressResolver(to_discard));
     h.wait_for(&L::text("Multiplayer"), STARTUP);

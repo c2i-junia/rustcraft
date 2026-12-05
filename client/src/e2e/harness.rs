@@ -27,6 +27,7 @@ use super::helpers::is_in;
 use super::seed::GameFolder;
 use crate::app::{add_client, ClientSettings};
 use crate::constants::TEXTURE_PATH_BASE;
+use crate::network::session::ConnectTimeout;
 use crate::network::LocalServerHandle;
 use crate::state::GameState;
 pub use crate::ui::golden::scaled;
@@ -414,6 +415,10 @@ impl Harness {
             );
         }
         app.cleanup();
+        // A session gives up on a server that sends nothing new while it connects or loads for
+        // 10 s (`CONNECT_TIMEOUT`), which a solo world on a loaded machine was seen to do: the
+        // waits of the test bound the session instead. The tests of that give-up set it back.
+        app.insert_resource(ConnectTimeout(scaled(SERVER)));
         Self {
             app,
             folder,

@@ -329,6 +329,8 @@ fn a_world_cancelled_while_loading_chunks_opens_again_from_nothing() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_server_that_never_answers_times_out_then_says_it_runs_another_version() {
     let mut h = Harness::start(nowhere(), Options::default());
+    h.world_mut()
+        .insert_resource(ConnectTimeout(CONNECT_TIMEOUT));
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     // offline, as an old server without a status port reads: it may still be joined

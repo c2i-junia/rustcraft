@@ -5,7 +5,6 @@
 use bevy::prelude::*;
 use shared::players::armour::ArmourPiece;
 use shared::players::constants::FLAPS;
-use shared::players::game_mode::GameMode;
 use shared::players::Player;
 use shared::world::{ItemId, ItemStack};
 
@@ -85,18 +84,11 @@ fn the_wings_show_their_flaps_spread_to_glide_and_beat_on_a_flap() {
         h.snapshot(view);
     }
 
-    // Up in the air, a jump spreads them
-    h.set_game_mode(GameMode::Creative);
-    let ground = player(h.world()).position.y;
-    h.double_jump();
-    h.wait_until("the flight", SCREEN, |w| player(w).is_flying);
-    h.key_down(KeyCode::Space);
-    h.wait_until("30 blocks up", SERVER, |w| {
-        player(w).position.y > ground + 30.0
-    });
-    h.key_up(KeyCode::Space);
-    // In survival, out of the flight: a second press of jump soon after would toggle it again
-    h.set_game_mode(GameMode::Survival);
+    // Up in the air, a jump spreads them. Taken up by a command, not by a flight: the taps of a
+    // loaded client may come too slowly for a double tap, and a slow second tap in the air
+    // would open the wings, a third flap them
+    let at = player(h.world()).position;
+    h.command(&format!("/tp {} {} {}", at.x, at.y + 30.0, at.z));
     h.wait_until("falling", SERVER, |w| player(w).velocity.y < -2.0);
     h.press(KeyCode::Space);
     h.wait_until("the glide", SERVER, |w| player(w).is_gliding);
