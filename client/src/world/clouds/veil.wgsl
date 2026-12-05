@@ -8,6 +8,10 @@
 // clouds hide what is behind; the depth written is that of where they hide most of it, so that
 // what the transmissive and transparent passes draw behind stays under them.
 // `docs/design/living-veil.md` says what it is for.
+//
+// With `SHADE_MAP`, the same clouds make the shade map of the sea instead (`shade_map`): how
+// thick they are along the light over each column, which the chunks under the veil are lit by
+// (`chunk.wgsl`) and the rays of light under it are marched through (`shafts`).
 
 #import bevy_render::view::View
 #import bevy_render::globals::Globals
@@ -25,21 +29,31 @@ struct VeilParams {
     fog_color: vec4<f32>,
     fog: vec4<f32>,
     steps: vec4<u32>,
+    shade: vec4<f32>,
+    rays: vec4<f32>,
 }
 
+#ifndef SHADE_MAP
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<uniform> globals: Globals;
+#endif
 @group(0) @binding(2) var<uniform> veil: VeilParams;
 @group(0) @binding(3) var noise_texture: texture_2d<f32>;
 @group(0) @binding(4) var noise_sampler: sampler;
+#ifndef SHADE_MAP
 @group(0) @binding(5) var cube_texture: texture_3d<f32>;
 @group(0) @binding(6) var cube_sampler: sampler;
+#endif
 @group(0) @binding(7) var field_texture: texture_2d<f32>;
 @group(0) @binding(8) var field_sampler: sampler;
+#ifndef SHADE_MAP
 #ifdef MULTISAMPLED
 @group(0) @binding(9) var depth_texture: texture_depth_multisampled_2d;
 #else
 @group(0) @binding(9) var depth_texture: texture_depth_2d;
+#endif
+// The shade map of the sea, if it has one (`veil.shade.x`)
+@group(0) @binding(10) var shade_texture: texture_2d<f32>;
 #endif
 
 // How dense the clouds are, per block
@@ -221,6 +235,106 @@ fn rock_shadow(p: vec3<f32>) -> f32 {
     return 1.0 - smoothstep(0.0, 1.0, shade);
 }
 
+#ifdef SHADE_MAP
+// The side of the shade map, in texels: `SHADE_MAP_SIZE`
+const SHADE_MAP_SIZE: f32 = 128.0;
+// How many steps the light is marched through the clouds over a column, from the veil's bottom
+// up to this far over its top, where the heads end
+const SHADE_STEPS: i32 = 12;
+const SHADE_OVER: f32 = 36.0;
+
+// The shade map, a texel per column of the field: in red, how thick the clouds are along the
+// light from the veil's bottom up through the sea (their optical depth, without the erosion
+// near the eye); in green, how much of the light the rock lets reach the sea's top there
+// (`rock_shadow`).
+@fragment
+fn shade_map(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let xz = veil.area.xy + position.xy / SHADE_MAP_SIZE * veil.area.zw;
+    let l = veil.light.xyz;
+    let rise = max(l.y, 0.05);
+    let bottom = veil.heights.y;
+    let dy = (veil.heights.x + SHADE_OVER - bottom) / f32(SHADE_STEPS);
+    var tau = 0.0;
+    for (var i = 0; i < SHADE_STEPS; i++) {
+        let y = bottom + (f32(i) + 0.5) * dy;
+        let p = vec3(xz.x + l.x * (y - bottom) / rise, y, xz.y + l.z * (y - bottom) / rise);
+        let env = envelope(p.xz);
+        var density = smoothstep(0.0, 3.5, env.top - p.y)
+            * mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y)) * DENSITY;
+        density += (1.0 - smoothstep(bottom + DECK_FULL, bottom + DECK_TOP, p.y)) * env.sea
+            * DECK_DENSITY;
+        tau += density * dy / rise;
+    }
+    let up = (veil.heights.x - bottom) / rise;
+    let top = vec3(xz.x + l.x * up, veil.heights.x, xz.y + l.z * up);
+    return vec4(tau, rock_shadow(top), 0.0, 1.0);
+}
+#else
+// How far under the veil the rays of light are marched, in blocks
+const RAYS_REACH: f32 = 160.0;
+
+// How much of the light of the sun reaches `p` through the sea, from its shade map: from the
+// thickness of the clouds over it, all where they are thin, down to `veil.shade.z` where they
+// are thick, as much as the patches show (none at night: the even light), times the shade of
+// the rock. Under the veil, all the clouds are over `p`; in them, the part over it. 1 over the
+// sea, and without a shade map. `veil_sun` in `chunk.wgsl` is the same.
+fn sun_through(p: vec3<f32>) -> f32 {
+    if veil.shade.y <= 0.0 || p.y > veil.heights.z {
+        return 1.0;
+    }
+    let l = veil.light.xyz;
+    let q = p.xz + l.xz * (max(veil.heights.y - p.y, 0.0) / max(l.y, 0.05));
+    let uv = (q - veil.area.xy) / veil.area.zw;
+    // past the field, the light comes through the rock around the well
+    var map = vec2(1e3, 0.0);
+    if all(uv >= vec2(0.0)) && all(uv <= vec2(1.0)) {
+        map = textureSampleLevel(shade_texture, field_sampler, uv, 0.0).rg;
+    }
+    let over = clamp((veil.heights.x - p.y) / max(veil.heights.x - veil.heights.y, 1.0), 0.0, 1.0);
+    let thin = 1.0 - smoothstep(veil.shade.x, veil.shade.y, map.x * over);
+    return mix(veil.shade.z, 1.0, thin * veil.shade.w) * mix(1.0, map.y, over);
+}
+
+// The colour of the underside of the clouds at `p`, seen from under the veil: the grey of the
+// sky's light on them, and the light of the sun or the moon that comes through them, from
+// `UNDERSIDE_DIM` where they are thick to `UNDERSIDE_LIT` where they are thin (`sun_through`,
+// half of it without a shade map).
+const UNDERSIDE_DIM: f32 = 0.07;
+const UNDERSIDE_LIT: f32 = 0.45;
+fn underside(p: vec3<f32>) -> vec3<f32> {
+    var through = 0.5;
+    if veil.shade.y > 0.0 {
+        through = clamp((sun_through(p) - veil.shade.z) / max(1.0 - veil.shade.z, 1e-3), 0.0, 1.0);
+    }
+    let grey = dot(veil.sky_under.rgb, vec3(0.3, 0.59, 0.11)) * 1.3;
+    return vec3(grey) + veil.sun.rgb * veil.light.w * mix(UNDERSIDE_DIM, UNDERSIDE_LIT, through);
+}
+
+// The light of the sun the haze under the sea scatters toward the eye along `ray`, up to the
+// world `scene` blocks away, the veil's bottom or `RAYS_REACH`: rays of light where it comes
+// through the thin parts of the clouds, the even light left under the thick ones scattering
+// none, so that the haze is not milky. None over the veil, nor without the sun.
+fn shafts(ray: Ray, scene: f32, jitter: f32) -> vec3<f32> {
+    let steps = u32(veil.rays.x);
+    let l = veil.light.xyz;
+    if steps == 0u || veil.shade.y <= 0.0 || veil.shade.w <= 0.0 || l.y < 0.05
+        || ray.origin.y >= veil.heights.y {
+        return vec3(0.0);
+    }
+    var far = min(scene, RAYS_REACH);
+    if ray.dir.y > 1e-4 {
+        far = min(far, (veil.heights.y - ray.origin.y) / ray.dir.y);
+    }
+    let ds = far / f32(steps);
+    var lit = 0.0;
+    for (var i = 0u; i < steps; i++) {
+        let p = ray.origin + ray.dir * ((f32(i) + jitter) * ds);
+        lit += max(sun_through(p) - veil.shade.z, 0.0);
+    }
+    // the forward lobe alone: shafts toward the sun, not a milk looking down
+    return veil.sun.rgb * veil.light.w * veil.rays.y * hg(dot(ray.dir, l), 0.6) * lit * ds;
+}
+
 // A number in [0, 1) for the pixel, the same each frame without TAA, scattered over the
 // frames with it.
 fn dither(pixel: vec2<f32>) -> f32 {
@@ -292,10 +406,15 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
     let hi = vec3(veil.area.x + veil.area.z, veil.heights.z, veil.area.y + veil.area.w);
     let span = box_span(ray, lo, hi);
     let end = select(min(span.y, scene), span.y, through > 0.001);
+    let jitter = dither(position.xy);
+    // The rays of light under the sea, in front of it
+    let rays = shafts(ray, scene, jitter);
     if span.x >= end {
+        if any(rays > vec3(0.0)) {
+            return Drawn(vec4(rays, 0.0), depth);
+        }
         discard;
     }
-    let jitter = dither(position.xy);
 
     // The envelope, by large steps over the ceiling of the heads
     var t = span.x + jitter * 2.0;
@@ -319,6 +438,9 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
         found = true;
     }
     if !found {
+        if any(rays > vec3(0.0)) {
+            return Drawn(vec4(rays, 0.0), depth);
+        }
         discard;
     }
 
@@ -347,6 +469,8 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
     let erode = (veil.steps.w & 1u) != 0u;
     let taps = veil.steps.z;
 
+    // seen from under the veil's bottom
+    let below = ray.origin.y < veil.heights.y;
     var transmittance = 1.0;
     var light = vec3(0.0);
     var last = vec3(0.0);
@@ -419,13 +543,19 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
             let sky = mix(veil.sky_under.rgb, veil.sky_top.rgb, 0.5 + 0.5 * normal.y) * (0.35 + 0.65 * high);
             var c = veil.sun.rgb * shadow * scattered * powder * 0.8 * shaping + sky * 0.85
                 + bounce * (0.4 + 0.6 * high);
-            c = mix(c, veil.sky_under.rgb * 1.1 + sky * 0.3, deck);
-            // the depths glow faintly through the windows at night
-            c += NIGHT_GLOW * 0.035 * night * deck
-                * (0.5 + 0.5 * sin(globals.time * 0.25 + noise(p.xz / 600.0).r * 12.0));
-            // a warmer light at the edge of the shadows
-            let edge = shadow * (1.0 - shadow) * 4.0;
-            c = mix(c, c * vec3(1.15, 0.95, 0.8), edge * 0.5 * shaping);
+            if below {
+                // From under the veil, the underside of a deck of clouds: grey, lit through
+                // them, the brighter the thinner they are over it
+                c = underside(p);
+            } else {
+                c = mix(c, veil.sky_under.rgb * 1.1 + sky * 0.3, deck);
+                // the depths glow faintly through the windows at night
+                c += NIGHT_GLOW * 0.035 * night * deck
+                    * (0.5 + 0.5 * sin(globals.time * 0.25 + noise(p.xz / 600.0).r * 12.0));
+                // a warmer light at the edge of the shadows
+                let edge = shadow * (1.0 - shadow) * 4.0;
+                c = mix(c, c * vec3(1.15, 0.95, 0.8), edge * 0.5 * shaping);
+            }
             let alpha = 1.0 - exp(-density * ds);
             light += transmittance * alpha * c;
             transmittance *= 1.0 - alpha;
@@ -450,7 +580,8 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
             covered = t;
         }
     }
-    if fogged {
+    // (under the veil, its underside is not in the haze of the sky)
+    if fogged && !below {
         var fog = 0.0;
         var color = veil.fog_color.rgb;
         if veil.fog.y <= SHORT_FOG {
@@ -472,5 +603,6 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
     if covered >= 0.0 {
         written = max(depth, depth_at(ray, covered));
     }
-    return Drawn(vec4(light, 1.0 - transmittance), written);
+    return Drawn(vec4(light + rays, 1.0 - transmittance), written);
 }
+#endif

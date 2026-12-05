@@ -14,6 +14,7 @@ use bevy::{
     render::{
         extract_resource::ExtractResource,
         render_resource::{Extent3d, ShaderType, TextureDimension, TextureFormat},
+        storage::ShaderBuffer,
     },
 };
 use std::sync::Arc;
@@ -30,7 +31,7 @@ use crate::world::overcast::Overcast;
 use crate::world::shaders::{cloud_brightness, Antialiasing, ShaderFeatures};
 use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
-use crate::world::{GraphicsSettings, ShaderQuality, WorldSkyWells};
+use crate::world::{GraphicsSettings, MaterialResource, ShaderQuality, WorldSkyWells};
 
 /// The side of a cell of the sea, in blocks: a cell of a well holds 2 by 2 of them. The white
 /// inside the sea is found by these cells (`in_veil`).
@@ -120,6 +121,28 @@ const LIGHT_SCALE: f32 = 0.62;
 
 /// How much brighter the night is drawn, as the eye adapts.
 const NIGHT_BOOST: f32 = 2.2;
+
+/// The side of the shade map of a sea, in texels (`SHADE_MAP_SIZE` in `veil.wgsl`): over the
+/// field of a well hundreds of blocks across, a few blocks a texel, finer than the clouds.
+pub const SHADE_MAP_SIZE: u32 = 128;
+
+/// The thickness of the clouds along the light (their optical depth, `shade_map` in
+/// `veil.wgsl`) under which the sun comes through whole, and over which it is dimmest: the
+/// valleys of the sea let it through, the masses and their heads hold it back.
+const SHADE_THIN: f32 = 8.;
+const SHADE_THICK: f32 = 16.;
+
+/// How much of the sun's direct light comes through the thickest clouds: never none, so that
+/// what lies under them stays lit by a dimmer light.
+const SHADE_LEAST: f32 = 0.12;
+
+/// The even light the clouds over them throw down on what lies under a veil, as a part of the
+/// sun's direct light on each channel: cool, the light of a grey sky.
+const UNDER_LIGHT: Vec3 = Vec3::new(0.09, 0.12, 0.16);
+
+/// How bright the rays of light under a veil are: how much of the sun's light a block of the
+/// haze scatters (`shafts` in `veil.wgsl`).
+const RAYS: f32 = 0.001;
 
 /// The seas of the veils, drawn while in game.
 pub fn veil_sea_plugin(app: &mut App) {
@@ -397,6 +420,51 @@ pub struct VeilParams {
     /// toward the light, and the flags: 1 the erosion near the eye, 2 the steps scattered from
     /// frame to frame (smoothed by TAA).
     pub steps: UVec4,
+    /// How the sea shades what lies under it, from its shade map (`sun_through` in
+    /// `veil.wgsl`): the thickness of the clouds the sun comes through whole, the one it is
+    /// dimmest from (none without a shade map), how much of it is left then, and how much the
+    /// patches of light show, 0 at night: an even light.
+    pub shade: Vec4,
+    /// The steps of the rays of light under the sea (none without), how bright they are, and
+    /// nothing.
+    pub rays: Vec4,
+}
+
+/// How a veil shades the chunks under it, `VeilShading` in `chunk.wgsl`, bound at 110 in the
+/// chunk materials with its shade map at 111: the sea's whose field holds the camera, if the
+/// shaders draw its light.
+#[derive(ShaderType, Clone, Copy, Debug, Default, PartialEq)]
+pub struct VeilShading {
+    /// The first column of the shade map and its size, in blocks: the field's.
+    pub area: Vec4,
+    /// The veil's top and bottom, the ceiling of its sea, and nothing.
+    pub heights: Vec4,
+    /// The direction toward the light, and nothing.
+    pub light: Vec4,
+    /// `VeilParams::shade`: no shade while `y` is 0.
+    pub shade: Vec4,
+    /// The even light the clouds throw down under them, as a part of the sun's direct light on
+    /// each channel, and nothing.
+    pub under: Vec4,
+}
+
+/// The buffer of `VeilShading`, with no veil.
+pub fn new_veil_shading_buffer() -> ShaderBuffer {
+    ShaderBuffer::from(VeilShading::default())
+}
+
+/// The shade map the pass of the seas draws for the sea around the camera (`veil_render.rs`),
+/// which the chunk materials read: made once, drawn into on the GPU only.
+pub fn new_shade_map() -> Image {
+    let mut image = Image::new_target_texture(
+        SHADE_MAP_SIZE,
+        SHADE_MAP_SIZE,
+        TextureFormat::Rgba16Float,
+        None,
+    );
+    image.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
+    image
 }
 
 /// How finely the quality `quality` draws the sea: the steps through the clouds, the steps of
@@ -410,13 +478,29 @@ pub fn veil_steps(quality: ShaderQuality) -> (u32, u32, u32, bool) {
     }
 }
 
+/// How the quality `quality` draws the light of the sea under it, with the shadows on if
+/// `shadows`: whether the sea shades what lies under it, and the steps of the rays of light
+/// there, if any. Nothing with the shaders off or without the shadows.
+pub fn veil_light_steps(quality: ShaderQuality, shadows: bool) -> (bool, u32) {
+    match quality {
+        _ if !shadows => (false, 0),
+        ShaderQuality::Off => (false, 0),
+        ShaderQuality::Low | ShaderQuality::Medium => (true, 0),
+        ShaderQuality::High => (true, 12),
+        ShaderQuality::Ultra => (true, 16),
+    }
+}
+
 /// What the pass draws: the noises, and the field and the uniforms of each sea, in the main
-/// world and handed to the render world. No sea while the world has no veil.
+/// world and handed to the render world. No sea while the world has no veil. The shade map, and
+/// which sea it is drawn for, if any.
 #[derive(Resource, Clone, Default, ExtractResource)]
 pub struct VeilDraw {
     pub noise: Handle<Image>,
     pub cube: Handle<Image>,
     pub seas: Vec<(Handle<Image>, VeilParams)>,
+    pub shade_map: Handle<Image>,
+    pub shaded: Option<usize>,
 }
 
 /// The seas of a world: its wells, and the field and the place of each sea.
@@ -561,12 +645,27 @@ fn veil_sea_system(
         .iter()
         .map(|(field, place)| (field.clone(), placed_params(place)))
         .collect();
-    *draw = VeilDraw { noise, cube, seas };
+    *draw = VeilDraw {
+        noise,
+        cube,
+        seas,
+        shade_map: draw.shade_map.clone(),
+        shaded: None,
+    };
 }
 
 /// No sea out of the game.
 fn forget_the_seas(mut draw: ResMut<VeilDraw>) {
     draw.seas.clear();
+    draw.shaded = None;
+}
+
+/// How much the patches of light under a sea show at the world clock `tick` under
+/// `overcast`: all while the sun is well up, none at night, when the light under it is even,
+/// nor under the overcast, which dims the sun.
+fn sun_patches(tick: u64, overcast: Overcast) -> f32 {
+    let height = sun_height(tick).clamp(-1., 1.).asin().to_degrees();
+    smoothstep(0., 8., height) * (1. - overcast.level)
 }
 
 /// The colours of the seas at the world clock `tick` under `overcast`, in linear RGB: the tint
@@ -642,23 +741,43 @@ fn sea_light(
 }
 
 /// Gives each sea the uniforms of the frame: the time of the world clock, the light of the hour
-/// and the weather, the fog of the player's camera, and the steps of the quality.
+/// and the weather, the fog of the player's camera, and the steps of the quality. The sea whose
+/// field holds the camera gets the shade map, if the quality draws its light, and the chunks
+/// are told how it shades them (`VeilShading`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn veil_uniforms_system(
     time: Res<ClientTime>,
     fixed: Option<Res<Time<Fixed>>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
-    cameras: Query<&DistanceFog, (With<Camera3d>, Without<PortalCamera>)>,
+    cameras: Query<(&DistanceFog, &GlobalTransform), (With<Camera3d>, Without<PortalCamera>)>,
+    materials: Option<Res<MaterialResource>>,
+    mut buffers: Option<ResMut<Assets<ShaderBuffer>>>,
     mut draw: ResMut<VeilDraw>,
+    mut written: Local<Option<VeilShading>>,
 ) {
+    if let Some(materials) = materials.as_deref() {
+        if draw.shade_map != materials.veil_shade_map {
+            draw.shade_map = materials.veil_shade_map.clone();
+        }
+    }
+    let mut shading = VeilShading::default();
     if draw.seas.is_empty() {
+        draw.shaded = None;
+        write_veil_shading(
+            shading,
+            materials.as_deref(),
+            buffers.as_deref_mut(),
+            &mut written,
+        );
         return;
     }
     let overcast = Overcast::current(weather.as_deref());
     let fraction = fixed.map_or(0., |fixed| fixed.overstep_fraction()) as f64;
     let seconds = (time.0 as f64 + fraction) / TICKS_PER_SECOND as f64;
     let (light, sun, sky_top, sky_under) = sea_light(time.0, overcast, graphics.as_deref());
-    let (fog_color, fog) = match cameras.iter().next() {
+    let camera = cameras.iter().next();
+    let (fog_color, fog) = match camera.map(|(fog, _)| fog) {
         Some(fog) => match fog.falloff {
             // With the physical sky the fog is clear and the chunks fade into the sky instead,
             // over a smoothstep (`sky_fog`, `chunk.wgsl`): 2 in `w` says so
@@ -686,7 +805,25 @@ pub(crate) fn veil_uniforms_system(
         0.,
         (seconds * EROSION_SPEED).fract() as f32,
     );
-    for (_, params) in &mut draw.seas {
+    let shadows = graphics.as_deref().is_none_or(|graphics| graphics.shadows);
+    let (shaded, rays) = veil_light_steps(quality, shadows);
+    // the sea whose field holds the camera, if a shade map can be drawn for it
+    let eye = camera.map(|(_, transform)| transform.translation().xz());
+    let has_map = materials.is_some();
+    draw.shaded = eye.filter(|_| shaded && has_map).and_then(|eye| {
+        draw.seas.iter().position(|(_, params)| {
+            let (min, size) = (params.area.xy(), params.area.zw());
+            eye.cmpge(min).all() && eye.cmplt(min + size).all()
+        })
+    });
+    let shade = Vec4::new(
+        SHADE_THIN,
+        SHADE_THICK,
+        SHADE_LEAST,
+        sun_patches(time.0, overcast),
+    );
+    let shaded = draw.shaded;
+    for (i, (_, params)) in draw.seas.iter_mut().enumerate() {
         params.flow = flow;
         params.gyre.w = gyre as f32;
         params.light = light;
@@ -696,6 +833,44 @@ pub(crate) fn veil_uniforms_system(
         params.fog_color = fog_color;
         params.fog = fog;
         params.steps = UVec4::new(march, search, taps, flags);
+        (params.shade, params.rays) = if shaded == Some(i) {
+            shading = VeilShading {
+                area: params.area,
+                heights: params.heights.with_w(0.),
+                light: light.with_w(0.),
+                shade,
+                under: (UNDER_LIGHT * (1. - overcast.level)).extend(0.),
+            };
+            (shade, Vec4::new(rays as f32, RAYS, 0., 0.))
+        } else {
+            (Vec4::ZERO, Vec4::ZERO)
+        };
+    }
+    write_veil_shading(
+        shading,
+        materials.as_deref(),
+        buffers.as_deref_mut(),
+        &mut written,
+    );
+}
+
+/// Writes `shading` in the buffer of the chunk materials, when it changes.
+fn write_veil_shading(
+    shading: VeilShading,
+    materials: Option<&MaterialResource>,
+    buffers: Option<&mut Assets<ShaderBuffer>>,
+    written: &mut Option<VeilShading>,
+) {
+    if *written == Some(shading) {
+        return;
+    }
+    let buffer = materials
+        .zip(buffers)
+        .and_then(|(materials, buffers)| buffers.get_mut(&materials.veil_shading));
+    if let Some(mut buffer) = buffer {
+        // The same size: the buffer on the GPU is written in place, and stays bound
+        buffer.set_data(shading);
+        *written = Some(shading);
     }
 }
 
@@ -1022,5 +1197,80 @@ mod tests {
         assert!(brightness > 1.);
         let sun = seas(&app)[0].1.sun.truncate();
         assert!(sun.abs_diff_eq(plain * brightness, 1e-4), "{sun} {plain}");
+    }
+
+    #[test]
+    fn the_light_under_a_sea_follows_the_quality_and_the_shadows() {
+        assert_eq!(veil_light_steps(ShaderQuality::Off, true), (false, 0));
+        assert_eq!(veil_light_steps(ShaderQuality::Low, true), (true, 0));
+        let (shaded, rays) = veil_light_steps(ShaderQuality::High, true);
+        assert!(shaded && rays > 0);
+        assert!(veil_light_steps(ShaderQuality::Ultra, true).1 >= rays);
+        assert_eq!(veil_light_steps(ShaderQuality::Ultra, false), (false, 0));
+    }
+
+    #[test]
+    fn the_patches_of_light_show_by_day_only() {
+        use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
+        let clear = Overcast::default();
+        assert!(sun_patches(NOON_IN_DAY, clear) > 0.99);
+        assert_eq!(
+            sun_patches(DAY_DURATION_IN_TICKS + MIDNIGHT_IN_DAY, clear),
+            0.
+        );
+        let overcast = Overcast {
+            level: 1.,
+            ..Overcast::default()
+        };
+        assert_eq!(sun_patches(NOON_IN_DAY, overcast), 0.);
+    }
+
+    /// The sea whose field holds the camera gets the shade map with the shaders on, and the
+    /// chunks are told how it shades them; with the shaders off, nothing is shaded.
+    #[test]
+    fn the_sea_around_the_camera_shades_the_chunks_with_the_shaders_on() {
+        let mut app = app();
+        app.init_asset::<ShaderBuffer>();
+        let world = app.world_mut();
+        let veil_shading = world
+            .resource_mut::<Assets<ShaderBuffer>>()
+            .add(new_veil_shading_buffer());
+        let veil_shade_map = world.resource_mut::<Assets<Image>>().add(new_shade_map());
+        world.insert_resource(MaterialResource {
+            veil_shading: veil_shading.clone(),
+            veil_shade_map: veil_shade_map.clone(),
+            ..default()
+        });
+        world.insert_resource(GraphicsSettings {
+            shaders: ShaderQuality::High,
+            ..default()
+        });
+        world.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        world.spawn((
+            Camera3d::default(),
+            DistanceFog::default(),
+            GlobalTransform::from_translation(Vec3::new(0., -120., 24.)),
+        ));
+        app.update();
+        let shading = |app: &App| {
+            let buffers = app.world().resource::<Assets<ShaderBuffer>>();
+            let data = buffers.get(&veil_shading).unwrap().data.clone().unwrap();
+            data.iter().any(|&byte| byte != 0)
+        };
+        let draw = app.world().resource::<VeilDraw>().clone();
+        assert_eq!(draw.shaded, Some(0));
+        assert_eq!(draw.shade_map, veil_shade_map);
+        let params = draw.seas[0].1;
+        assert!(params.shade.y > params.shade.x && params.rays.x > 0.);
+        assert!(shading(&app), "the chunks are told");
+        app.insert_resource(GraphicsSettings {
+            shaders: ShaderQuality::Off,
+            ..default()
+        });
+        app.update();
+        let draw = app.world().resource::<VeilDraw>().clone();
+        assert_eq!(draw.shaded, None);
+        assert_eq!(draw.seas[0].1.shade, Vec4::ZERO);
+        assert!(!shading(&app), "nothing is shaded");
     }
 }

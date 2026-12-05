@@ -97,6 +97,19 @@ struct HeldLights {
     count: u32,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(109) var<storage, read> held_lights: HeldLights;
+// How the veil around the camera shades what lies under it, `VeilShading` in `clouds/veil.rs`,
+// and its shade map: how thick its clouds are along the light over each column, and the shade
+// of the rock (`shade_map` in `veil.wgsl`)
+struct VeilShading {
+    area: vec4<f32>,
+    heights: vec4<f32>,
+    light: vec4<f32>,
+    shade: vec4<f32>,
+    under: vec4<f32>,
+}
+@group(#{MATERIAL_BIND_GROUP}) @binding(110) var<storage, read> veil_shading: VeilShading;
+@group(#{MATERIAL_BIND_GROUP}) @binding(111) var veil_shade_map: texture_2d<f32>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(112) var veil_shade_sampler: sampler;
 
 // The values of `BiomeTint::index`
 const BIOME_TINT_GRASS: u32 = 1u;
@@ -776,6 +789,27 @@ fn wet_surface(in: VertexOutput, normal: vec3<f32>, sky_level: f32, surface: u32
     return wet;
 }
 
+// How much of the direct light of the sun, or of the moon, reaches `p` through the clouds of
+// the veil around the camera: all where they are thin, little where they are thick, an even
+// light at night; 1 over the veil, or without one. `sun_through` in `veil.wgsl`.
+fn veil_sun(p: vec3<f32>) -> f32 {
+    let veil = veil_shading;
+    if veil.shade.y <= 0.0 || p.y > veil.heights.z {
+        return 1.0;
+    }
+    let l = veil.light.xyz;
+    let q = p.xz + l.xz * (max(veil.heights.y - p.y, 0.0) / max(l.y, 0.05));
+    let uv = (q - veil.area.xy) / veil.area.zw;
+    // past the field, the light comes through the rock around the well
+    var map = vec2(1e3, 0.0);
+    if all(uv >= vec2(0.0)) && all(uv <= vec2(1.0)) {
+        map = textureSampleLevel(veil_shade_map, veil_shade_sampler, uv, 0.0).rg;
+    }
+    let over = clamp((veil.heights.x - p.y) / max(veil.heights.x - veil.heights.y, 1.0), 0.0, 1.0);
+    let thin = 1.0 - smoothstep(veil.shade.x, veil.shade.y, map.x * over);
+    return mix(veil.shade.z, 1.0, thin * veil.shade.w) * mix(1.0, map.y, over);
+}
+
 // The light of the sun, or of the moon, that a surface of normal `N` at `in` reflects toward
 // the eye along `V`, as a lobe of `shininess`, shadowed, on screen.
 fn sun_lobe(in: VertexOutput, N: vec3<f32>, V: vec3<f32>, shininess: f32) -> vec3<f32> {
@@ -791,7 +825,37 @@ fn sun_lobe(in: VertexOutput, N: vec3<f32>, V: vec3<f32>, shininess: f32) -> vec
         let view_z = position_world_to_view(in.world_position.xyz).z;
         shadow = fetch_directional_shadow(0u, in.world_position, N, view_z, in.position.xy);
     }
-    return light.color.rgb * view.exposure * lobe * shadow;
+    return light.color.rgb * view.exposure * lobe * shadow * veil_sun(in.world_position.xyz);
+}
+
+// The face of colour `color` and normal `N` at `in`, lit as `lit` by Bevy, under the veil
+// around the camera: the direct light of the sun or the moon comes through its clouds as
+// `veil_sun` says, the rest of it is lost, and the clouds throw down an even, cool light. As
+// it is over the veil.
+fn under_the_veil(in: VertexOutput, N: vec3<f32>, color: vec3<f32>, lit: vec3<f32>) -> vec3<f32> {
+    let p = in.world_position.xyz;
+    if veil_shading.shade.y <= 0.0 || p.y > veil_shading.heights.z
+        || lights.n_directional_lights == 0u {
+        return lit;
+    }
+    let through = veil_sun(p);
+    let light = lights.directional_lights[0];
+    let facing = max(dot(N, light.direction_to_light.xyz), 0.0);
+    // the shadow only on the faces the sun would light, as it is dear
+    var shadow = 1.0;
+    if (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u && through < 1.0
+        && facing > 0.0 {
+        let view_z = position_world_to_view(p).z;
+        shadow = fetch_directional_shadow(0u, in.world_position, N, view_z, in.position.xy);
+    }
+    // Bevy's Lambertian term, about: what the sun gives the face
+    let sun = color * light.color.rgb * view.exposure * (1.0 / 3.14159265);
+    let direct = sun * facing * shadow;
+    // the clouds' light, as much as they are under the veil's bottom
+    let over = clamp((veil_shading.heights.x - p.y)
+        / max(veil_shading.heights.x - veil_shading.heights.y, 1.0), 0.0, 1.0);
+    let under = sun * veil_shading.under.rgb * (0.6 + 0.4 * N.y) * over;
+    return max(lit - direct * (1.0 - through), vec3(0.0)) + under;
 }
 
 // How bright the light of a flash of lightning is on screen: from the flash in the clouds, on
@@ -1044,6 +1108,10 @@ fn fragment(
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
         out.color = apply_pbr_lighting(pbr_input);
+        out.color = vec4(
+            under_the_veil(in, pbr_input.N, pbr_input.material.base_color.rgb, out.color.rgb),
+            out.color.a,
+        );
     } else {
         out.color = pbr_input.material.base_color;
     }

@@ -15,7 +15,7 @@ use bevy::asset::load_embedded_asset;
 use bevy::core_pipeline::core_3d::{
     main_opaque_pass_3d, main_transparent_pass_3d, CORE_3D_DEPTH_FORMAT,
 };
-use bevy::core_pipeline::schedule::Core3d;
+use bevy::core_pipeline::schedule::{camera_driver, Core3d};
 use bevy::ecs::schedule::{InternedSystemSet, Schedules};
 use bevy::pbr::main_transmissive_pass_3d;
 use bevy::prelude::*;
@@ -33,13 +33,15 @@ use bevy::render::{
         },
         BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState,
         CachedRenderPipelineId, ColorTargetState, ColorWrites, CompareFunction, DepthStencilState,
-        Extent3d, FragmentState, MultisampleState, PipelineCache, PrimitiveState,
-        RenderPassDescriptor, RenderPipelineDescriptor, SamplerBindingType, ShaderStages,
-        SpecializedRenderPipeline, SpecializedRenderPipelines, StoreOp, TextureDescriptor,
-        TextureDimension, TextureFormat, TextureSampleType, TextureUsages, UniformBuffer,
-        VertexState,
+        Extent3d, FragmentState, LoadOp, MultisampleState, Operations, PipelineCache,
+        PrimitiveState, RenderPassColorAttachment, RenderPassDescriptor, RenderPipelineDescriptor,
+        SamplerBindingType, ShaderStages, SpecializedRenderPipeline, SpecializedRenderPipelines,
+        StoreOp, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
+        TextureUsages, TextureView, UniformBuffer, VertexState,
     },
-    renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery},
+    renderer::{
+        RenderContext, RenderDevice, RenderGraph, RenderGraphSystems, RenderQueue, ViewQuery,
+    },
     texture::{CachedTexture, GpuImage, TextureCache},
     view::{ExtractedView, Msaa, ViewDepthTexture, ViewTarget, ViewUniformOffset, ViewUniforms},
     GpuResourceAppExt, Render, RenderApp, RenderSystems,
@@ -70,7 +72,9 @@ impl Plugin for VeilRenderPlugin {
         render_app
             .init_gpu_resource::<SpecializedRenderPipelines<VeilPipeline>>()
             .init_gpu_resource::<VeilPipeline>()
+            .init_gpu_resource::<VeilShadePipeline>()
             .init_resource::<VeilUniforms>()
+            .init_resource::<VeilShadeBindGroup>()
             .add_systems(
                 Render,
                 (
@@ -78,6 +82,13 @@ impl Plugin for VeilRenderPlugin {
                     prepare_veil_bind_groups.in_set(RenderSystems::PrepareBindGroups),
                     forget_views_no_longer_veiled.in_set(RenderSystems::PrepareBindGroups),
                 ),
+            )
+            // once a frame, before the cameras draw the chunks that read it
+            .add_systems(
+                RenderGraph,
+                draw_shade_map
+                    .in_set(RenderGraphSystems::Render)
+                    .before(camera_driver),
             );
     }
 
@@ -152,6 +163,7 @@ impl FromWorld for VeilPipeline {
                         texture_2d(filtered),
                         sampler(SamplerBindingType::Filtering),
                         depth,
+                        texture_2d(filtered),
                     ),
                 ),
             )
@@ -224,6 +236,103 @@ impl SpecializedRenderPipeline for VeilPipeline {
 #[derive(Component)]
 pub struct VeilPipelineId(CachedRenderPipelineId);
 
+/// The pipeline of the shade map of the sea around the camera (`shade_map` in `veil.wgsl`):
+/// the uniforms, the noise and the field of the sea, no view.
+#[derive(Resource)]
+pub struct VeilShadePipeline {
+    layout: BindGroupLayoutDescriptor,
+    id: CachedRenderPipelineId,
+}
+
+impl FromWorld for VeilShadePipeline {
+    fn from_world(world: &mut World) -> Self {
+        let filtered = TextureSampleType::Float { filterable: true };
+        let layout = BindGroupLayoutDescriptor::new(
+            "veil_shade_bind_group_layout",
+            &BindGroupLayoutEntries::with_indices(
+                ShaderStages::FRAGMENT,
+                (
+                    (2, uniform_buffer::<VeilParams>(false)),
+                    (3, texture_2d(filtered)),
+                    (4, sampler(SamplerBindingType::Filtering)),
+                    (7, texture_2d(filtered)),
+                    (8, sampler(SamplerBindingType::Filtering)),
+                ),
+            ),
+        );
+        let shader = load_embedded_asset!(world, "veil.wgsl");
+        let shader_defs = vec!["SHADE_MAP".into()];
+        let id =
+            world
+                .resource::<PipelineCache>()
+                .queue_render_pipeline(RenderPipelineDescriptor {
+                    label: Some("veil_shade_pipeline".into()),
+                    layout: vec![layout.clone()],
+                    vertex: VertexState {
+                        shader: shader.clone(),
+                        shader_defs: shader_defs.clone(),
+                        entry_point: Some("vertex".into()),
+                        buffers: vec![],
+                    },
+                    fragment: Some(FragmentState {
+                        shader,
+                        shader_defs,
+                        entry_point: Some("shade_map".into()),
+                        targets: vec![Some(ColorTargetState {
+                            format: TextureFormat::Rgba16Float,
+                            blend: None,
+                            write_mask: ColorWrites::ALL,
+                        })],
+                    }),
+                    ..default()
+                });
+        Self { layout, id }
+    }
+}
+
+/// The bind group the shade map is drawn with this frame, and the map, if a sea has one.
+#[derive(Resource, Default)]
+pub struct VeilShadeBindGroup(Option<(BindGroup, TextureView)>);
+
+/// Draws the shade map of the sea around the camera, once a frame, before any view.
+fn draw_shade_map(
+    shade: Res<VeilShadeBindGroup>,
+    pipeline: Res<VeilShadePipeline>,
+    pipeline_cache: Res<PipelineCache>,
+    mut ctx: RenderContext,
+) {
+    let Some((group, map)) = shade.0.as_ref() else {
+        return;
+    };
+    let Some(pipeline) = pipeline_cache.get_render_pipeline(pipeline.id) else {
+        return;
+    };
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
+        label: Some("veil_shade"),
+        color_attachments: &[Some(RenderPassColorAttachment {
+            view: map,
+            depth_slice: None,
+            resolve_target: None,
+            ops: Operations {
+                load: LoadOp::Clear(default()),
+                store: StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    // timed on the GPU with `RUSTCRAFT_GPU_TIMINGS`, as `render/veil_shade/elapsed_gpu`
+    let span = diagnostics.pass_span(&mut pass, "veil_shade");
+    pass.set_render_pipeline(pipeline);
+    pass.set_bind_group(0, group, &[]);
+    pass.draw(0..3, 0..1);
+    span.end(&mut pass);
+}
+
 fn prepare_veil_pipelines(
     mut commands: Commands,
     pipeline_cache: Res<PipelineCache>,
@@ -269,8 +378,19 @@ fn prepare_veil_bind_groups(
     render_queue: Res<RenderQueue>,
     mut textures_cache: ResMut<TextureCache>,
     views: Query<(Entity, &ViewDepthTexture, &Msaa), With<VeilView>>,
+    shade_pipeline: Res<VeilShadePipeline>,
+    mut shade: ResMut<VeilShadeBindGroup>,
 ) {
     let seas = draw.as_ref().map_or(&[][..], |draw| &draw.seas[..]);
+    // (never Bevy's white image, the handle's default, which no pass can draw into)
+    let shade_map = draw
+        .as_ref()
+        .and_then(|draw| images.get(&draw.shade_map))
+        .filter(|map| {
+            map.texture
+                .usage()
+                .contains(TextureUsages::RENDER_ATTACHMENT)
+        });
     let textures = draw.as_ref().and_then(|draw| {
         Some((
             images.get(&draw.noise)?,
@@ -283,6 +403,7 @@ fn prepare_veil_bind_groups(
         for (entity, ..) in &views {
             commands.entity(entity).remove::<VeilBindGroups>();
         }
+        shade.0 = None;
         return;
     };
     uniforms.0.resize_with(seas.len(), UniformBuffer::default);
@@ -290,6 +411,26 @@ fn prepare_veil_bind_groups(
         buffer.set(*params);
         buffer.write_buffer(&render_device, &render_queue);
     }
+    // The shade map of the sea around the camera, drawn before the views
+    shade.0 = draw
+        .as_ref()
+        .and_then(|draw| draw.shaded)
+        .zip(shade_map)
+        .and_then(|(sea, map)| {
+            let field = images.get(&seas.get(sea)?.0)?;
+            let group = render_device.create_bind_group(
+                "veil_shade_bind_group",
+                &pipeline_cache.get_bind_group_layout(&shade_pipeline.layout),
+                &BindGroupEntries::with_indices((
+                    (2, uniforms.0[sea].binding()?),
+                    (3, &noise.texture_view),
+                    (4, &noise.sampler),
+                    (7, &field.texture_view),
+                    (8, &field.sampler),
+                )),
+            );
+            Some((group, map.texture_view.clone()))
+        });
     for (entity, depth, msaa) in &views {
         let layout = if msaa.samples() > 1 {
             &pipeline.multisampled_layout
@@ -332,6 +473,8 @@ fn prepare_veil_bind_groups(
                         &field.texture_view,
                         &field.sampler,
                         &copy.default_view,
+                        // (read only by the sea it is drawn for)
+                        shade_map.map_or(&field.texture_view, |map| &map.texture_view),
                     )),
                 ))
             })

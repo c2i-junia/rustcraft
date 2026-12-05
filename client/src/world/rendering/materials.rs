@@ -3,6 +3,7 @@ use crate::constants::{BASE_ROUGHNESS, BASE_SPECULAR_HIGHLIGHT, GRASS_COLOR};
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::PreLoadingCompletion;
 use crate::state::TexturePath;
+use crate::world::clouds::veil::{new_shade_map, new_veil_shading_buffer, SHADE_MAP_SIZE};
 use crate::world::held_lights::new_held_lights_buffer;
 use crate::world::meshing::{BlockLooks, PACKED};
 use crate::world::overcast::new_weather_buffer;
@@ -187,6 +188,13 @@ pub struct BlockLayers {
     /// move.
     #[storage(109, read_only)]
     pub held_lights: Handle<ShaderBuffer>,
+    /// How the veil around the camera shades what lies under it (`VeilShading`), written in
+    /// place each tick, and its shade map, drawn on the GPU (`clouds/veil_render.rs`).
+    #[storage(110, read_only)]
+    pub veil_shading: Handle<ShaderBuffer>,
+    #[texture(111)]
+    #[sampler(112)]
+    pub veil_shade_map: Handle<Image>,
 }
 
 /// The bits of `ChunkShading::effects`: the plants sway in the wind, and the water ripples and
@@ -321,6 +329,9 @@ pub struct MaterialResource {
     pub weather: Handle<ShaderBuffer>,
     /// Where the players holding a light are (`HeldLightsShading`).
     pub held_lights: Handle<ShaderBuffer>,
+    /// How the veil around the camera shades the chunks (`VeilShading`), and its shade map.
+    pub veil_shading: Handle<ShaderBuffer>,
+    pub veil_shade_map: Handle<Image>,
 }
 
 #[derive(Resource)]
@@ -376,6 +387,14 @@ pub fn setup_materials(
     }
     if !buffers.contains(&material_resource.held_lights) {
         material_resource.held_lights = buffers.add(new_held_lights_buffer());
+    }
+    if !buffers.contains(&material_resource.veil_shading) {
+        material_resource.veil_shading = buffers.add(new_veil_shading_buffer());
+    }
+    // (the handle starts as Bevy's white image, which is no shade map)
+    let shade_map = images.get(&material_resource.veil_shade_map);
+    if shade_map.is_none_or(|map| map.size() != UVec2::splat(SHADE_MAP_SIZE)) {
+        material_resource.veil_shade_map = images.add(new_shade_map());
     }
     let colormaps = textures_path.join("colormap");
     material_resource.grass_colors =
@@ -601,6 +620,8 @@ pub fn create_all_atlases(
                 shading: ChunkShading::new(&graphics, false),
                 weather: material_resource.weather.clone(),
                 held_lights: material_resource.held_lights.clone(),
+                veil_shading: material_resource.veil_shading.clone(),
+                veil_shade_map: material_resource.veil_shade_map.clone(),
                 occlusion: occlusion
                     .as_ref()
                     .map(|occlusion| occlusion.image.clone())
