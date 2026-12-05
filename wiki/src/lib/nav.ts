@@ -30,6 +30,7 @@ export const NAV: NavSection[] = [
 			{ href: '/weapons', title: 'Weapons', icon: 'IronSword', blurb: 'Swords, axes, the bow and the spear.' },
 			{ href: '/armour', title: 'Armour', icon: 'IronChestplate', blurb: 'Points, absorption and durability.' },
 			{ href: '/guides/runes', title: 'Runes', icon: 'EtherStepRune', blurb: 'The ether runes and the light tether.' },
+			{ href: '/guides/ice-axes', title: 'Ice axes', icon: 'IceAxe', blurb: 'Climb any wall, and the stamina it takes.' },
 			{ href: '/food', title: 'Food', icon: 'Apple', blurb: 'What each food restores.' }
 		]
 	},
@@ -48,6 +49,7 @@ export const NAV: NavSection[] = [
 			{ href: '/creatures', title: 'All creatures', icon: 'SheepSpawnEgg', blurb: 'Animals, monsters, villagers.' },
 			{ href: '/guides/animals', title: 'Taming, breeding and riding', icon: 'Saddle', blurb: 'Make friends, raise herds, ride.' },
 			{ href: '/guides/trading', title: 'Villagers and trade', icon: 'Coin', blurb: 'What villagers buy and sell.' },
+			{ href: '/guides/wyverns', title: 'Wyverns', icon: 'Saddle', blurb: 'Tame a wyvern of the Abyss, and fly it.' },
 			{ href: '/guides/ember-mother', title: 'The Ember Mother', icon: 'EmberHeart', blurb: 'The boss in the deepest lair.' }
 		]
 	},

@@ -102,3 +102,7 @@ Utilise un [[Chest|coffre]] sur un [[mob:Donkey|âne]] ou un [[mob:Mule|mulet]] 
 {{recipe Boat}}
 
 Utilise un [[Boat|bateau]] sur l’eau pour le poser, puis utilise-le pour monter. Il a deux places : le conducteur à l’arrière et un passager à l’avant. Il avance à 8 blocs par seconde sur l’eau et à 1 sur terre. Casse-le pour le récupérer.
+
+## Vouivres
+
+Dans l’Abysse, une vouivre nourrie de trois lampes-fruits est à toi, et te fait voler au-dessus du vide avec un passager derrière : voir [[guide:wyverns|les vouivres]].

@@ -102,3 +102,7 @@ Use a [[Chest]] on an adult [[mob:Donkey]] or [[mob:Mule]] you own to strap a 27
 {{recipe Boat}}
 
 Use a [[Boat]] on water to put it down, then use it to get in. It has two seats: the driver at the back and a passenger at the front. It goes 8 blocks a second on water and 1 on land. Break it to get it back.
+
+## Wyverns
+
+In the Abyss, a wyvern fed three lantern fruits is yours, and flies you over the void with a passenger behind: see [[guide:wyverns|the wyverns]].

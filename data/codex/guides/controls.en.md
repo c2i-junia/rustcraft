@@ -8,7 +8,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Button | What it does |
 |---|---|
 | Left button | Break the block you aim at (hold it down), or hit a creature. Held, it swings again as soon as the weapon has recharged. |
-| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]] or a [[LightTether]], cast a rune (see [[guide:runes|the runes]]), hang from a zipline, mount a horse or a boat, sit on a chair. |
+| Right button | Use: place a block, open a chest, furnace or [[CraftingTable]], eat, talk to a villager, draw a [[Bow]], raise a [[Shield]], throw a [[ChainGrapple]] or a [[LightTether]], cast a rune (see [[guide:runes|the runes]]), hang from a zipline, mount a horse, a boat or a tamed wyvern, feed a wyvern, sit on a chair. |
 | Left Shift + right button | Place a block against a chest, furnace or other block you could open, instead of opening it. On your own [[mob:Donkey]] or [[mob:Mule]], open the chest on its back. |
 | Wheel | Choose the next or previous hotbar slot. It goes round from the last slot to the first. |
 
@@ -91,6 +91,14 @@ but Esc can be changed in the settings, and each action can have two keys.
   blocks along your look, the [[RisingColumnRune]] raises a column of light that lifts you, the
   [[EtherBridgeRune]] lays slabs of light under your feet over the void. See
   [[guide:runes|the runes]].
+- **Ice axes**: an [[IceAxe]] in each hand, walk into any wall and you bite into it and climb:
+  Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no
+  key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the
+  right of the hotbar, which only the ground gives back; out of it, you slip down, then let go.
+  See [[guide:ice-axes|the ice axes]].
+- **Wyverns**: in the Abyss, feed a wyvern three lantern fruits and it is yours; the right button
+  then mounts it. Move forward flies it where you look, up or down, Jump beats its wings, Sneak
+  flies it down, and on the ground gets you off. See [[guide:wyverns|the wyverns]].
 - **Zipline**: a [[ZiplineCable]] used on a [[ZiplinePost]], then on another post up to 48
   blocks away and in sight of its top, strings a cable between them. Under a cable, the right
   button hangs you from it: you slide by your weight, faster downhill, slower uphill, until you

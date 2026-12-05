@@ -11617,6 +11617,7 @@
         "RisingColumnRune",
         "EtherBridgeRune",
         "LightTether",
+        "IceAxe",
         "GravediggerMattock",
         "Sunreaver",
         "Thornblade"
@@ -13531,7 +13532,7 @@
                   "text": "the runes"
                 },
                 {
-                  "text": "), hang from a zipline, mount a horse or a boat, sit on a chair."
+                  "text": "), hang from a zipline, mount a horse, a boat or a tamed wyvern, feed a wyvern, sit on a chair."
                 }
               ]
             ],
@@ -14248,6 +14249,53 @@
             [
               {
                 "strong": true,
+                "text": "Ice axes"
+              },
+              {
+                "text": ": an "
+              },
+              {
+                "link": {
+                  "id": "IceAxe",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " in each hand, walk into any wall and you bite into it and climb: Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the right of the hotbar, which only the ground gives back; out of it, you slip down, then let go. See "
+              },
+              {
+                "link": {
+                  "id": "ice-axes",
+                  "kind": "guide"
+                },
+                "text": "the ice axes"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Wyverns"
+              },
+              {
+                "text": ": in the Abyss, feed a wyvern three lantern fruits and it is yours; the right button then mounts it. Move forward flies it where you look, up or down, Jump beats its wings, Sneak flies it down, and on the ground gets you off. See "
+              },
+              {
+                "link": {
+                  "id": "wyverns",
+                  "kind": "guide"
+                },
+                "text": "the wyverns"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Zipline"
               },
               {
@@ -14862,7 +14910,7 @@
                   "text": "les runes"
                 },
                 {
-                  "text": "), te suspendre à une tyrolienne, monter sur un cheval ou un bateau, s’asseoir sur une chaise."
+                  "text": "), te suspendre à une tyrolienne, monter sur un cheval, un bateau ou une vouivre apprivoisée, nourrir une vouivre, s’asseoir sur une chaise."
                 }
               ]
             ],
@@ -15578,6 +15626,54 @@
                   "kind": "guide"
                 },
                 "text": "les runes"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Piolets"
+              },
+              {
+                "text": " : un "
+              },
+              {
+                "link": {
+                  "id": "IceAxe",
+                  "kind": "item"
+                },
+                "text": "piolet"
+              },
+              {
+                "text": " dans chaque main, avance contre n’importe quel mur et tu y plantes tes piolets pour grimper : Avancer monte, Reculer descend, Gauche et Droite le longent, S’accroupir (ou aucune touche) te tient immobile, et Sauter te repousse du mur. Grimper use ton endurance, la jauge au-dessus de la droite de la barre d’objets, que seul le sol te rend ; à bout, tu glisses, puis tu lâches. Voir "
+              },
+              {
+                "link": {
+                  "id": "ice-axes",
+                  "kind": "guide"
+                },
+                "text": "les piolets"
+              },
+              {
+                "text": "."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Vouivres"
+              },
+              {
+                "text": " : dans l’Abysse, donne trois lampes-fruits à une vouivre et elle est à toi ; le bouton droit la monte alors. Avancer la fait voler là où tu regardes, vers le haut ou le bas, Sauter lui fait battre des ailes, S’accroupir la fait descendre, et au sol te fait descendre de selle. Voir "
+              },
+              {
+                "link": {
+                  "id": "wyverns",
+                  "kind": "guide"
+                },
+                "text": "les vouivres"
               },
               {
                 "text": "."
@@ -58442,6 +58538,1003 @@
           "level": 1,
           "text": [
             {
+              "text": "Ice axes"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "An "
+            },
+            {
+              "link": {
+                "id": "IceAxe",
+                "kind": "item"
+              }
+            },
+            {
+              "text": " in each hand, the main hand and the off hand, and any wall is a ladder: stone, wood, ice, the side of a cliff or of a house. Hold one in the hotbar and the other in the off hand (Swap hands, X, puts what you hold there)."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "item": "IceAxe",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Climbing"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Walk into a wall, on the ground or in the air, and the axes bite into it: you hang on it."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Key"
+              }
+            ],
+            [
+              {
+                "text": "On the wall"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Move forward"
+                }
+              ],
+              [
+                {
+                  "text": "Climb, 2 blocks a second"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Move backward"
+                }
+              ],
+              [
+                {
+                  "text": "Go down, 3 blocks a second"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Move left, Move right"
+                }
+              ],
+              [
+                {
+                  "text": "Go along the wall, 1.5 blocks a second"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Sneak, or no key"
+                }
+              ],
+              [
+                {
+                  "text": "Hang still"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Jump"
+                }
+              ],
+              [
+                {
+                  "text": "Kick off the wall, up and away from it"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Near the top, you pull yourself over the edge on your own."
+              }
+            ],
+            [
+              {
+                "text": "Going down to the ground lets go."
+              }
+            ],
+            [
+              {
+                "text": "A kick off the wall can land you on the wall behind you, in a chimney: walk into it and you bite again."
+              }
+            ],
+            [
+              {
+                "text": "No fall is counted while you hang: let go high up and it is counted from there."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Stamina"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Climbing tires you. The gauge over the right of the hotbar shows the stamina you have left while you climb, and until it is full again."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Moving on the wall spends it: 10 seconds of climbing, about 20 blocks straight up."
+              }
+            ],
+            [
+              {
+                "text": "Hanging still spends it four times slower: 40 seconds."
+              }
+            ],
+            [
+              {
+                "text": "Only the ground gives it back, full in 2 seconds."
+              }
+            ],
+            [
+              {
+                "text": "Out of it, the axes slip down the wall for a second and a half, then let go. They do not bite again before you have touched the ground."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Wear"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Each bite of the axes wears both of them a point: about two bites a second while you move on the wall, one when you catch it, none while you hang still. An axe lasts 250 bites."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Good to know"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Under the pull of a "
+              },
+              {
+                "link": {
+                  "id": "GravityCrystal",
+                  "kind": "item"
+                },
+                "text": "gravity crystal"
+              },
+              {
+                "text": " you climb the walls of your own up; a turn of the pull lets go."
+              }
+            ],
+            [
+              {
+                "text": "You cannot climb while flying in Creative, gliding, swimming, hanging from a chain or a zipline, or on a ladder, which you climb as always."
+              }
+            ],
+            [
+              {
+                "text": "Servers and the games of the official network can turn the axes off: the "
+              },
+              {
+                "em": true,
+                "text": "climbing"
+              },
+              {
+                "text": " rule of "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": ", in the "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commands"
+              },
+              {
+                "text": "."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "fr": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "Piolets"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Un "
+            },
+            {
+              "link": {
+                "id": "IceAxe",
+                "kind": "item"
+              },
+              "text": "piolet"
+            },
+            {
+              "text": " dans chaque main, la main principale et la main secondaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tiens-en un dans la barre d’objets et l’autre dans la main secondaire (Changer de main, X, y met ce que tu tiens)."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "item": "IceAxe",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Grimper"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Avance contre un mur, au sol ou en l’air, et les piolets y mordent : tu y restes accroché."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Touche"
+              }
+            ],
+            [
+              {
+                "text": "Sur le mur"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Avancer"
+                }
+              ],
+              [
+                {
+                  "text": "Monter, 2 blocs par seconde"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Reculer"
+                }
+              ],
+              [
+                {
+                  "text": "Descendre, 3 blocs par seconde"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Gauche, Droite"
+                }
+              ],
+              [
+                {
+                  "text": "Longer le mur, 1,5 bloc par seconde"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "S’accroupir, ou aucune touche"
+                }
+              ],
+              [
+                {
+                  "text": "Rester immobile"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Sauter"
+                }
+              ],
+              [
+                {
+                  "text": "Te repousser du mur, vers le haut et loin de lui"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Près du sommet, tu te hisses seul par-dessus le bord."
+              }
+            ],
+            [
+              {
+                "text": "Descendre jusqu’au sol te fait lâcher."
+              }
+            ],
+            [
+              {
+                "text": "Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : avance contre lui et tes piolets y mordent à nouveau."
+              }
+            ],
+            [
+              {
+                "text": "Aucune chute ne compte tant que tu es accroché : lâche en hauteur et elle compte depuis là."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Endurance"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Grimper fatigue. La jauge au-dessus de la droite de la barre d’objets montre l’endurance qu’il te reste tant que tu grimpes, et jusqu’à ce qu’elle soit pleine à nouveau."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Bouger sur le mur l’use : 10 secondes d’escalade, environ 20 blocs tout droit."
+              }
+            ],
+            [
+              {
+                "text": "Rester immobile l’use quatre fois moins vite : 40 secondes."
+              }
+            ],
+            [
+              {
+                "text": "Seul le sol te la rend, pleine en 2 secondes."
+              }
+            ],
+            [
+              {
+                "text": "À bout, les piolets glissent le long du mur une seconde et demie, puis lâchent. Ils ne mordent plus avant que tu aies touché le sol."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Usure"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Chaque coup de piolet use les deux d’un point : environ deux coups par seconde quand tu bouges sur le mur, un quand tu l’attrapes, aucun quand tu restes immobile. Un piolet dure 250 coups."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Bon à savoir"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Sous l’attraction d’un "
+              },
+              {
+                "link": {
+                  "id": "GravityCrystal",
+                  "kind": "item"
+                },
+                "text": "cristal de gravité"
+              },
+              {
+                "text": ", tu grimpes les murs de ton propre haut ; un changement d’attraction te fait lâcher."
+              }
+            ],
+            [
+              {
+                "text": "Tu ne peux pas grimper en volant en créatif, en planant, en nageant, pendu à une chaîne ou une tyrolienne, ni sur une échelle, qui se grimpe comme toujours."
+              }
+            ],
+            [
+              {
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les piolets : la règle "
+              },
+              {
+                "em": true,
+                "text": "climbing"
+              },
+              {
+                "text": " de "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": ", dans les "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commandes"
+              },
+              {
+                "text": "."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "slug": "ice-axes"
+    },
+    {
+      "en": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "Wyverns"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "The wyverns of the Abyss nest on the pillars of its upper layer and soar over the void by day. They are wild: come too near a nest by day and its wyverns dive at you, and break an egg and they come after you. But a wyvern that is fed is a friend, and a friend you can fly."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Taming"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Pick lantern fruits, the glowing pods that hang under the crowns of the giant trees of the Abyss."
+              }
+            ],
+            [
+              {
+                "text": "Hold one and right-click a wyvern: it eats it. At the third fruit, it is yours. A heart bursts over it."
+              }
+            ],
+            [
+              {
+                "text": "By night the wyverns roost on their nests: the easiest time to come near one."
+              }
+            ],
+            [
+              {
+                "text": "The fruits each wyvern ate are not kept when the world or the server restarts: start again from the first. A tamed wyvern stays yours."
+              }
+            ],
+            [
+              {
+                "text": "A tamed wyvern no longer roams, nor dives at anyone: it hovers where you left it, and waits for you."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Riding"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Right-click your wyvern to mount it. Its owner sits at the reins; anyone else who right-clicks it rides behind, as a passenger."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Key"
+              }
+            ],
+            [
+              {
+                "text": "In the air"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Move forward"
+                }
+              ],
+              [
+                {
+                  "text": "Fly where you look, 12 blocks a second: look up to climb, slowly, look down to dive, fast"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Jump"
+                }
+              ],
+              [
+                {
+                  "text": "Beat the wings, up: hold it for a beat every 0.4 second"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Sneak"
+                }
+              ],
+              [
+                {
+                  "text": "Fly down; on the ground, get off"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "No key"
+                }
+              ],
+              [
+                {
+                  "text": "Slow down and glide down slowly"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "On the ground it walks with the movement keys, where you look, and Jump beats it off again."
+              }
+            ],
+            [
+              {
+                "text": "No landing hurts it or you."
+              }
+            ],
+            [
+              {
+                "text": "A passenger only sits: Sneak gets them off, even in the air. The rider at the reins can only get off on the ground."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Good to know"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "A wyvern is ridden as a horse is: what you see is what the server does, with no wait."
+              }
+            ],
+            [
+              {
+                "text": "Servers and the games of the official network can turn the wingbeats off: the "
+              },
+              {
+                "em": true,
+                "text": "flapping"
+              },
+              {
+                "text": " rule of "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": ", in the "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commands"
+              },
+              {
+                "text": ". A wyvern then only glides down, and walks."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "fr": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "Vouivres"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Les vouivres de l’Abysse nichent sur les piliers de sa couche supérieure et planent au-dessus du vide le jour. Elles sont sauvages : approche trop d’un nid de jour et ses vouivres piquent sur toi, casse un œuf et elles te pourchassent. Mais une vouivre qu’on nourrit est une amie, et une amie qu’on peut piloter."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Apprivoiser"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Cueille des lampes-fruits, les gousses lumineuses qui pendent sous les couronnes des arbres géants de l’Abysse."
+              }
+            ],
+            [
+              {
+                "text": "Tiens-en un et fais un clic droit sur une vouivre : elle le mange. Au troisième fruit, elle est à toi. Un cœur jaillit au-dessus d’elle."
+              }
+            ],
+            [
+              {
+                "text": "La nuit, les vouivres dorment sur leurs nids : le moment le plus simple pour en approcher une."
+              }
+            ],
+            [
+              {
+                "text": "Les fruits que chaque vouivre a mangés ne sont pas gardés quand le monde ou le serveur redémarre : recommence au premier. Une vouivre apprivoisée reste à toi."
+              }
+            ],
+            [
+              {
+                "text": "Une vouivre apprivoisée ne vagabonde plus et ne pique plus sur personne : elle plane sur place là où tu l’as laissée, et t’attend."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Monter"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Fais un clic droit sur ta vouivre pour la monter. Son maître tient les rênes ; tout autre joueur qui fait un clic droit sur elle monte derrière, en passager."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Touche"
+              }
+            ],
+            [
+              {
+                "text": "En l’air"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Avancer"
+                }
+              ],
+              [
+                {
+                  "text": "Voler là où tu regardes, 12 blocs par seconde : regarde en haut pour monter, lentement, en bas pour piquer, vite"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Sauter"
+                }
+              ],
+              [
+                {
+                  "text": "Battre des ailes, vers le haut : maintenu, un coup toutes les 0,4 seconde"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "S’accroupir"
+                }
+              ],
+              [
+                {
+                  "text": "Descendre ; au sol, descendre de selle"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Aucune touche"
+                }
+              ],
+              [
+                {
+                  "text": "Ralentir et descendre en planant lentement"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Au sol, elle marche avec les touches de déplacement, là où tu regardes, et Sauter la fait redécoller."
+              }
+            ],
+            [
+              {
+                "text": "Aucun atterrissage ne vous blesse, ni elle ni toi."
+              }
+            ],
+            [
+              {
+                "text": "Un passager ne fait que s’asseoir : S’accroupir le fait descendre, même en l’air. Qui tient les rênes ne descend qu’au sol."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Bon à savoir"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Une vouivre se monte comme un cheval : ce que tu vois est ce que fait le serveur, sans attente."
+              }
+            ],
+            [
+              {
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper les coups d’ailes : la règle "
+              },
+              {
+                "em": true,
+                "text": "flapping"
+              },
+              {
+                "text": " de "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": ", dans les "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commandes"
+              },
+              {
+                "text": ". Une vouivre ne fait alors que descendre en planant, et marcher."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "slug": "wyverns"
+    },
+    {
+      "en": [
+        {
+          "level": 1,
+          "text": [
+            {
               "text": "Multiplayer"
             }
           ],
@@ -62547,7 +63640,7 @@
                 }
               },
               {
-                "text": ". Off, the wings only glide."
+                "text": ", and the wingbeats of a ridden wyvern. Off, the wings only glide, and a wyvern glides down."
               }
             ],
             [
@@ -62583,7 +63676,26 @@
                 "text": "blinking"
               },
               {
-                "text": ": the ether step of the runes, to come."
+                "text": ": the ether runes (the ether step, the rising column and the ether bridge). Off, no rune is cast; a column or a bridge already cast runs its course."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "climbing"
+              },
+              {
+                "text": ": the "
+              },
+              {
+                "link": {
+                  "id": "IceAxe",
+                  "kind": "item"
+                },
+                "text": "ice axes"
+              },
+              {
+                "text": " bite into walls. Off, they do not, and a climber lets go."
               }
             ]
           ],
@@ -64817,7 +65929,7 @@
                 }
               },
               {
-                "text": ". Coupée, les ailes ne font que planer."
+                "text": ", et les coups d’ailes d’une vouivre montée. Coupée, les ailes ne font que planer, et une vouivre descend en planant."
               }
             ],
             [
@@ -64854,6 +65966,25 @@
               },
               {
                 "text": " : les runes d’éther (le pas d’éther, la colonne ascendante et le pont d’éther). Coupée, aucune rune n’est lancée ; une colonne ou un pont déjà lancé va jusqu’au bout."
+              }
+            ],
+            [
+              {
+                "em": true,
+                "text": "climbing"
+              },
+              {
+                "text": " : les "
+              },
+              {
+                "link": {
+                  "id": "IceAxe",
+                  "kind": "item"
+                },
+                "text": "piolets"
+              },
+              {
+                "text": " mordent dans les murs. Coupée, ils ne mordent pas, et qui grimpe lâche prise."
               }
             ]
           ],
@@ -83695,6 +84826,56 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": 250,
+      "eatenRemains": null,
+      "enchantments": [
+        "Durability"
+      ],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/IceAxe.png",
+      "iconTop": null,
+      "id": "IceAxe",
+      "maxStack": 1,
+      "name": {
+        "en": "Ice Axe",
+        "fr": "Piolet"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Two of them, one in each hand (the main hand and the off hand), and any wall is a ladder: press into it to bite it and climb, forward up, back down, left and right along it; sneak, or let go of the keys, to hang. Climbing spends your stamina, the gauge over the hotbar, and hanging spends it four times slower; only the ground gives it back. Out of it, the axes slip down the wall, then let go. Jump kicks you off the wall, near its top you pull yourself over, and every bite wears both axes a point. See "
+            },
+            {
+              "link": {
+                "id": "ice-axes",
+                "kind": "guide"
+              },
+              "text": "the ice axes"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "ice_axe",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssAmber",
       "category": "Blocks",
       "durability": null,
@@ -91797,6 +92978,21 @@
       "output": "ChainGrapple",
       "table": true,
       "width": 3
+    },
+    {
+      "cells": [
+        "IronIngot",
+        "IronIngot",
+        null,
+        "Stick",
+        null,
+        "Leather"
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "IceAxe",
+      "table": true,
+      "width": 2
     },
     {
       "cells": [
