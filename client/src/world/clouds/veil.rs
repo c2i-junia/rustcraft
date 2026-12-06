@@ -145,14 +145,23 @@ const RAYS: f32 = 0.001;
 pub fn veil_sea_plugin(app: &mut App) {
     app.init_resource::<VeilDraw>()
         .add_plugins(super::veil_render::VeilRenderPlugin)
+        // Under the loading card too: the seas of a world are built as soon as its wells are
+        // known, a frame of up to 60 ms that the card hides
         .add_systems(
             Update,
             (veil_sea_system, veil_uniforms_system)
                 .chain()
                 .after(GameSet::Camera)
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
         )
-        .add_systems(OnExit(GameState::Game), forget_the_seas);
+        .add_systems(OnExit(GameState::Game), forget_the_seas)
+        .add_systems(
+            OnTransition {
+                exited: GameState::PreGameLoading,
+                entered: GameState::Menu,
+            },
+            forget_the_seas,
+        );
 }
 
 /// The surface of the cell `cell` of `well` (from its first), if the pack set it.

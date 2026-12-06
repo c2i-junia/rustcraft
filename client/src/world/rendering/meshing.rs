@@ -1544,18 +1544,32 @@ impl LiquidFaces {
         LiquidFaces(MeshCreator::default())
     }
 
-    /// One square, of a block, lying flat: for the tests, and to warm up the pipeline of the
-    /// liquids under the loading card (`arrival::warm_up_liquids`).
+    /// One square, of a block, lying flat: for the tests, and to make the pipelines of the
+    /// liquids in the menus (`warm_up`).
     pub fn square() -> Self {
-        LiquidFaces(MeshCreator {
+        LiquidFaces(MeshCreator::square())
+    }
+}
+
+impl MeshCreator {
+    /// One square face, of a block, lying flat.
+    fn square() -> Self {
+        MeshCreator {
             vertices: vec![[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]],
             indices: vec![0, 1, 2, 0, 2, 3],
             normals: vec![[0, 127, 0, 0]; 4],
             uvs: vec![[0.; 2]; 4],
             tiles: vec![[0; 2]; 4],
             lights: vec![[255; 4]; 4],
-        })
+        }
     }
+}
+
+/// A square face of a block lying flat, packed as the solid faces of the groups are
+/// (`build_packed`), with its box: to make the pipelines of the terrain in the menus
+/// (`warm_up`).
+pub(crate) fn packed_square() -> Option<(Mesh, Aabb)> {
+    MeshCreator::square().build_packed()
 }
 
 /// The mesh of the liquid faces of each of `parts`, moved by its offset. `None` for no face.

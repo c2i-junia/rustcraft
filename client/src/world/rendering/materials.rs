@@ -354,6 +354,9 @@ impl<T> Default for AtlasHandles<T> {
     }
 }
 
+/// Starts loading the textures of the pack, the block textures and the item atlas being built
+/// once they are loaded (`create_all_atlases`), and makes what the materials of the chunks are
+/// drawn with: in the menus at launch, once.
 pub fn setup_materials(
     asset_server: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
@@ -364,6 +367,11 @@ pub fn setup_materials(
     texture_path: Res<TexturePath>,
     paths: Res<GameFolderPaths>,
 ) {
+    // Once: the textures of a pack the game had not loaded come with the content
+    // (`load_new_textures_system`)
+    if !block_atlas_handles.handles.is_empty() {
+        return;
+    }
     shared::perf_scope!("client.materials.setup");
     let textures_path = textures_folder(&paths, &texture_path);
     let blocks = textures_path.join("blocks/");
@@ -445,7 +453,7 @@ pub fn load_new_textures_system(
     mut items: ResMut<AtlasHandles<ItemId>>,
 ) {
     if blocks.handles.is_empty() {
-        // Out of a game: `setup_materials` loads them all when one starts
+        // Before `setup_materials` loaded them all
         return;
     }
     let textures_path = textures_folder(&paths, &texture_path);
