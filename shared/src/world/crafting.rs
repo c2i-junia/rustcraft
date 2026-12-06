@@ -899,10 +899,11 @@ mod tests {
         // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
         // harvester; + 1: the gravity crystal grown from one; + 1: the chain grapple; + 2: the zipline
         // post and cable; + 5: the ether shard, the three ether runes and the light tether; + 1:
-        // the ice axe. The recipes of the base game come first, those of the packs after.
+        // the ice axe; + 4: the accessories of the body. The recipes of the base game come first,
+        // those of the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5 + 1
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5 + 1 + 4
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
@@ -957,8 +958,8 @@ mod tests {
         assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3 + 3 + 1));
         // + 1: the ram; + 6: the rail, the minecart, the smithing bench, the stone saw, the funnel
         // and the conveyor; + 1: the chain grapple; + 2: the zipline post and cable; + 1: the ice
-        // axe
-        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1 + 6 + 1 + 2 + 1));
+        // axe; + 2: the slide greaves and the crampon soles
+        assert_eq!(counts(ItemId::IronIngot), (1, 23 + 1 + 6 + 1 + 2 + 1 + 2));
         // the lantern and the inverter
         assert_eq!(counts(ItemId::Torch), (2, 1 + 1));
         assert_eq!(counts(ItemId::Bedrock), (0, 0));
