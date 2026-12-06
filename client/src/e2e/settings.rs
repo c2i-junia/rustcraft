@@ -631,9 +631,10 @@ fn in_game_the_render_distance_says_when_the_server_grants_less() {
 fn the_video_screen_matches_its_golden() {
     // the default render distance depends on the build: the golden shows a saved one
     let folder = GameFolder::new().with_file(VIDEO_SETTINGS_PATH, "(render_distance: 12)");
-    // the shaders that the players have at first
+    // the shaders and the preloading that the players have at first
     let options = Options {
         shaders: None,
+        preload: true,
         ..Options::default()
     };
     let mut h = settings_with(folder, options);
@@ -1485,4 +1486,28 @@ fn the_wheel_scrolls_the_controls_list_under_the_cursor() {
     h.scroll(-3.);
     h.frames(2);
     assert_eq!(h.center_of(&first), scrolled);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn preloading_is_turned_off_and_saved() {
+    let options = Options {
+        preload: true,
+        ..Options::default()
+    };
+    let mut h = settings_with(GameFolder::new(), options);
+    let preload = |label: &str| {
+        L::role(Role::RadioButton, label)
+            .within(L::role(Role::RadioGroup, "Preload in the background"))
+    };
+    h.open_tab("Video");
+    let on = h.get(&preload("On"));
+    assert!(h.world().get::<Checked>(on).is_some());
+
+    h.click_shown(&preload("Off"));
+    h.wait_until("the preloading off", SCREEN, |w| {
+        !w.resource::<GraphicsSettings>().preload
+    });
+    let saved: VideoSettings = h.saved(VIDEO_SETTINGS_PATH);
+    assert!(!saved.preload);
 }
