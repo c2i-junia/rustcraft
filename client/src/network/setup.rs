@@ -276,7 +276,10 @@ pub fn launch_local_server_system(
     hosted: Option<Res<HostedStart>>,
     profile: Option<Res<CurrentPlayerProfile>>,
     bench: Option<Res<crate::bench::BenchSession>>,
-    prepared: Option<ResMut<super::prepare::PreparedWorld>>,
+    (prepared, backstage): (
+        Option<ResMut<super::prepare::PreparedWorld>>,
+        Option<Res<super::prepare::Backstage>>,
+    ),
     mut game_state: ResMut<NextState<GameState>>,
 ) {
     // a hosted world has no address until the hub started it, and no local server
@@ -334,11 +337,14 @@ pub fn launch_local_server_system(
                 .is_some_and(|handle| !handle.is_finished());
         commands.remove_resource::<super::prepare::PreparedWorld>();
         if let Some(handle) = prepared.handle.take().filter(|_| usable) {
-            info!(
-                "Playing the world {} prepared in the background",
-                prepared.name
-            );
-            prepared.park.claim();
+            // a session loaded behind the menus runs its world once played
+            if backstage.is_none_or(|backstage| backstage.park != prepared.park) {
+                info!(
+                    "Playing the world {} prepared in the background",
+                    prepared.name
+                );
+                prepared.park.claim();
+            }
             commands.insert_resource(LocalSaves(prepared.saves.clone()));
             match &prepared.solo_host {
                 Some(solo_host) => commands.insert_resource(LocalSoloHost(solo_host.clone())),

@@ -1,5 +1,5 @@
 use crate::content::ContentFiles;
-use crate::init::{ServerLobby, ServerTime};
+use crate::init::{ServerLobby, ServerOptions, ServerTime};
 use crate::mob::behavior::mob_behavior_system;
 use crate::mods::Mods;
 use crate::network::broadcast_chat::*;
@@ -24,8 +24,8 @@ use bevy_renet::{RenetReceive, RenetServer, RenetServerEvent};
 use shared::messages::{ChatConversation, ClientToServerMessage};
 use shared::world::{WorldRules, WorldSeed};
 use shared::{
-    GameFolderPaths, GameServerConfig, CTS_AUTH_CHANNEL, CTS_STANDARD_CHANNEL, MAX_INPUTS_PER_TICK,
-    TICKS_PER_SECOND,
+    GameFolderPaths, GameServerConfig, ServerPark, CTS_AUTH_CHANNEL, CTS_STANDARD_CHANNEL,
+    MAX_INPUTS_PER_TICK, TICKS_PER_SECOND,
 };
 use std::collections::HashMap;
 
@@ -130,6 +130,11 @@ pub fn register_systems(app: &mut App) {
         )
             .chain(),
     )
+    // a solo world loaded behind the menus answers its player and sends the world around it,
+    // but runs and saves nothing of it until it is played (`shared::ServerPark`): of the
+    // simulation, only the loading of the chunks around the players runs, which comes with the
+    // inputs, none until then
+    .configure_sets(FixedUpdate, ServerSet::Save.run_if(world_runs))
     .add_systems(
         FixedUpdate,
         (
@@ -147,83 +152,89 @@ pub fn register_systems(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
-            tick_damage_timers_system,
+            tick_damage_timers_system.run_if(world_runs),
             // The clicks on the `Scripted` blocks go to the mods at once
             // but those on the order boards, which the game answers
             (
                 handle_player_inputs_system,
-                world::orders::order_board_system,
-                crate::mods::use_system,
+                (world::orders::order_board_system, crate::mods::use_system)
+                    .chain()
+                    .run_if(world_runs),
             )
                 .chain(),
-            // The minecarts roll, pushed by their riders, then the mounts go where their
-            // riders took them, and the minecarts carry theirs
+            // the rest of the tick, frozen behind the menus
             (
-                crate::mob::minecart::minecart_system,
-                crate::mob::riding::riding_system,
+                // The minecarts roll, pushed by their riders, then the mounts go where their
+                // riders took them, and the minecarts carry theirs
+                (
+                    crate::mob::minecart::minecart_system,
+                    crate::mob::riding::riding_system,
+                )
+                    .chain(),
+                // Once the blows and the arrows of the tick landed
+                (
+                    crate::mob::boss::boss_system,
+                    crate::mob::guardians::guardians_system,
+                ),
+                breathe_system,
+                burn_system,
+                status_effects_system,
+                world::furnaces::tick_furnaces_system,
+                metabolism_system,
+                (
+                    crate::mob::villager::trade_system,
+                    crate::mob::village::village_growth_system,
+                    world::orders::order_progress_system,
+                )
+                    .chain(),
+                // After every source of damage of the tick, the mobs' included
+                drop_on_death_system,
+                pickup_dropped_items_system,
+                world::depths::announce_depths_system,
+                world::progress::progress_system,
+                (
+                    world::home::home_system,
+                    world::treasure::treasure_maps_system,
+                    world::cartography::cartography_system,
+                    crate::mob::combat::send_teams_system,
+                    world::decor::decor_system,
+                )
+                    .chain(),
+                // Fires, lava, plants, cisterns and campfires; before the flow, which washes the
+                // fires away and fills what they burnt
+                // and the mods get the random ticks of their blocks, and their timers
+                (world::ticks::block_ticks_system, crate::mods::tick_system).chain(),
+                // the signal after every other change of the blocks of the tick, which wakes it, then
+                // the funnels and the conveyors
+                (
+                    world::flow::liquid_flow_system,
+                    world::signal::signal_system,
+                    world::logistics::logistics_system,
+                )
+                    .chain(),
+                (
+                    world::weather::weather_system,
+                    world::rules::daylight_system,
+                ),
+                // The blocks no longer hit, once the hits of the tick are in, and the columns and
+                // the slabs of the ether runes run out
+                (
+                    world::cracks::mend_cracks_system,
+                    world::ether::fade_ether_system,
+                ),
+                (
+                    // After every block change of the tick
+                    world::portals::remove_unfit_portals_system,
+                    world::ziplines::cut_ziplines_system,
+                    // after every source of damage and every block broken or placed of the tick
+                    crate::mods::events_system,
+                    // the answers of the hub to the mods, whose transfers are sent this tick
+                    crate::mods::network_system,
+                )
+                    .chain(),
             )
-                .chain(),
-            // Once the blows and the arrows of the tick landed
-            (
-                crate::mob::boss::boss_system,
-                crate::mob::guardians::guardians_system,
-            ),
-            breathe_system,
-            burn_system,
-            status_effects_system,
-            world::furnaces::tick_furnaces_system,
-            metabolism_system,
-            (
-                crate::mob::villager::trade_system,
-                crate::mob::village::village_growth_system,
-                world::orders::order_progress_system,
-            )
-                .chain(),
-            // After every source of damage of the tick, the mobs' included
-            drop_on_death_system,
-            pickup_dropped_items_system,
-            world::depths::announce_depths_system,
-            world::progress::progress_system,
-            (
-                world::home::home_system,
-                world::treasure::treasure_maps_system,
-                world::cartography::cartography_system,
-                crate::mob::combat::send_teams_system,
-                world::decor::decor_system,
-            )
-                .chain(),
-            // Fires, lava, plants, cisterns and campfires; before the flow, which washes the
-            // fires away and fills what they burnt
-            // and the mods get the random ticks of their blocks, and their timers
-            (world::ticks::block_ticks_system, crate::mods::tick_system).chain(),
-            // the signal after every other change of the blocks of the tick, which wakes it, then
-            // the funnels and the conveyors
-            (
-                world::flow::liquid_flow_system,
-                world::signal::signal_system,
-                world::logistics::logistics_system,
-            )
-                .chain(),
-            (
-                world::weather::weather_system,
-                world::rules::daylight_system,
-            ),
-            // The blocks no longer hit, once the hits of the tick are in, and the columns and
-            // the slabs of the ether runes run out
-            (
-                world::cracks::mend_cracks_system,
-                world::ether::fade_ether_system,
-            ),
-            (
-                // After every block change of the tick
-                world::portals::remove_unfit_portals_system,
-                world::ziplines::cut_ziplines_system,
-                // after every source of damage and every block broken or placed of the tick
-                crate::mods::events_system,
-                // the answers of the hub to the mods, whose transfers are sent this tick
-                crate::mods::network_system,
-            )
-                .chain(),
+                .chain()
+                .run_if(world_runs),
         )
             .chain()
             .in_set(ServerSet::Simulate),
@@ -270,8 +281,9 @@ pub fn register_systems(app: &mut App) {
             .in_set(ServerSet::Save),
     );
 
-    app.add_systems(FixedPostUpdate, update_server_time)
+    app.add_systems(FixedPostUpdate, update_server_time.run_if(world_runs))
         .add_systems(Update, world::locate::answer_locates_system)
+        .add_systems(Update, stop_when_discarded)
         .add_systems(
             Update,
             (
@@ -312,8 +324,27 @@ pub fn register_systems(app: &mut App) {
                 .chain(),
             dropped_items_physics_system,
         )
-            .before(ServerSet::Receive),
+            .before(ServerSet::Receive)
+            .run_if(world_runs),
     );
+}
+
+/// Whether the world runs: always, but for a solo world loaded behind the menus and not played
+/// yet (`shared::ServerPark`).
+pub fn world_runs(options: Option<Res<ServerOptions>>) -> bool {
+    options.is_none_or(|options| options.park.as_ref().is_none_or(ServerPark::is_claimed))
+}
+
+/// A solo world loaded behind the menus and discarded stops at once, having saved nothing: its
+/// saves only run once it is played.
+fn stop_when_discarded(options: Option<Res<ServerOptions>>, mut exit: MessageWriter<AppExit>) {
+    let discarded = options
+        .and_then(|options| options.park.clone())
+        .is_some_and(|park| park.is_discarded() && !park.is_claimed());
+    if discarded {
+        info!("The world loaded behind the menus was not played: stopping without saving");
+        exit.write(AppExit::Success);
+    }
 }
 
 fn handle_connection_events_system(

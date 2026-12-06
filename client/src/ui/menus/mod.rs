@@ -98,7 +98,11 @@ pub fn menu_plugin(app: &mut App) {
         .add_systems(
             Update,
             escape_button
-                .run_if(in_state(GameState::Menu))
+                // and over a session loaded behind the Singleplayer screen
+                .run_if(
+                    in_state(GameState::Menu)
+                        .or_else(resource_exists::<crate::network::prepare::Backstage>),
+                )
                 .run_if(not(modal_open))
                 .run_if(not(text_field_focused)),
         );
@@ -129,6 +133,7 @@ fn menu_setup(
     end: Option<Res<SessionEnd>>,
     transfer: Option<Res<crate::network::transfer::PendingTransfer>>,
     bench: Option<Res<crate::bench::BenchSession>>,
+    backstage: Option<Res<crate::network::prepare::Backstage>>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut commands: Commands,
 ) {
@@ -138,6 +143,10 @@ fn menu_setup(
         PrimaryEguiContext,
         DespawnOnExit(GameState::Menu),
     ));
+    // the session loaded behind the Singleplayer screen left: the screen stays as it is
+    if crate::network::prepare::back_from_backstage(backstage.as_deref(), &mut commands) {
+        return;
+    }
     // the menus are only passed through on the way to another server
     if transfer.is_some() {
         return;

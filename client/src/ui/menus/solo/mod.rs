@@ -25,13 +25,14 @@ use shared::GameFolderPaths;
 
 use super::background::menu_background;
 use super::worlds::{
-    elapsed_since, format_size, list_worlds, played_ago, start_world, thumbnail_color, WorldSummary,
+    elapsed_since, format_size, list_worlds, played_ago, thumbnail_color, WorldSummary,
 };
 use super::{
     follow_focus_with_hints, list_hint_bar, neighbour, returning_card, text, ListFocus, ListHints,
     MenuState,
 };
 use crate::constants::SAVE_PATH;
+use crate::network::prepare::{play_world, Backstage};
 use crate::network::session::SessionEnd;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
@@ -60,6 +61,10 @@ pub const WORLDS_TITLE: &str = "worlds.title";
 /// A world card, and what it shows of its world.
 #[derive(Component)]
 pub struct WorldCard(pub WorldSummary);
+
+/// The root of the Singleplayer screen.
+#[derive(Component)]
+pub struct SoloScreen;
 
 /// The list of the world cards: the scroll area they sit in.
 #[derive(Component)]
@@ -165,6 +170,7 @@ fn solo_setup(end: Option<Res<SessionEnd>>, mut commands: Commands, assets: Res<
     let font: Handle<Font> = assets.load(FONT_PATH);
     let root = commands
         .spawn((
+            SoloScreen,
             menu_background(&assets),
             DespawnOnExit(MenuState::Solo),
             TabGroup::new(0),
@@ -637,6 +643,7 @@ fn play_or_delete_on_key(
     keys: Res<ButtonInput<KeyCode>>,
     focus: Res<InputFocus>,
     assets: Res<AssetServer>,
+    (backstage, state): (Option<Res<Backstage>>, Res<State<GameState>>),
     mut selected: ResMut<SelectedWorld>,
     mut game: ResMut<NextState<GameState>>,
     mut menu: ResMut<NextState<MenuState>>,
@@ -653,8 +660,10 @@ fn play_or_delete_on_key(
     let control = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     match input.key_code {
         KeyCode::Enter if !control => {
-            start_world(
+            play_world(
                 &card.0.name,
+                backstage.as_deref(),
+                state.get(),
                 &mut selected,
                 &mut commands,
                 &mut game,
@@ -681,6 +690,7 @@ fn act_on_selected_world(
     cards: Query<&WorldCard>,
     focus: Res<InputFocus>,
     assets: Res<AssetServer>,
+    (backstage, state): (Option<Res<Backstage>>, Res<State<GameState>>),
     mut selected: ResMut<SelectedWorld>,
     mut game: ResMut<NextState<GameState>>,
     mut menu: ResMut<NextState<MenuState>>,
@@ -690,8 +700,10 @@ fn act_on_selected_world(
         return;
     };
     match action {
-        WorldAction::Play => start_world(
+        WorldAction::Play => play_world(
             &card.0.name,
+            backstage.as_deref(),
+            state.get(),
             &mut selected,
             &mut commands,
             &mut game,

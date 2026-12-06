@@ -9,6 +9,7 @@ use crate::dropped_items::dropped_items_plugin;
 use crate::input::input_plugin;
 use crate::mob::mob_plugin;
 use crate::network::hosted::{wait_for_hosted_world, HostedStart};
+use crate::network::prepare::Backstage;
 use crate::network::session::{
     player_name_accepted, refuse_an_invalid_name, track_connection, ConnectStep, ConnectWatch,
 };
@@ -66,7 +67,8 @@ pub fn game_plugin(app: &mut App) {
             launch_local_server_system.run_if(player_name_accepted),
             init_server_connection.run_if(player_name_accepted),
             setup_materials,
-            setup_connecting_card,
+            // a session loaded behind the menus has the Singleplayer screen over it
+            setup_connecting_card.run_if(not(resource_exists::<Backstage>)),
         )
             .chain(),
     )
@@ -99,9 +101,11 @@ pub fn game_plugin(app: &mut App) {
         Update,
         // the game is entered from a step tracked in an earlier frame, which a cancel can still
         // end
+        // a session loaded behind the menus stays loading until it is played
         check_pre_loading_complete
             .before(track_connection)
-            .run_if(in_state(GameState::PreGameLoading)),
+            .run_if(in_state(GameState::PreGameLoading))
+            .run_if(not(resource_exists::<Backstage>)),
     );
     add_session_exits(app);
 }

@@ -134,7 +134,10 @@ pub fn connecting_plugin(app: &mut App) {
                 .after(track_connection)
                 .run_if(resource_exists_and_changed::<ConnectWatch>),
             blink_current_step,
-            cancel_on_escape.run_if(not(modal_open)),
+            // behind the Singleplayer screen, Escape is the screen's
+            cancel_on_escape
+                .run_if(not(modal_open))
+                .run_if(not(resource_exists::<crate::network::prepare::Backstage>)),
         )
             .run_if(in_state(GameState::PreGameLoading)),
     )
