@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::accessories::BACK_SLOT;
 use super::game_mode::DamageSource;
 use super::inventory::ARMOUR_SLOT_START;
 use super::wings::WingKind;
@@ -140,12 +141,9 @@ impl ItemId {
 }
 
 impl ItemId {
-    /// The piece of the suit the item is worn as, in that piece's slot: a piece of armour's
-    /// own, the chestplate for the wings, which take its place and guard nothing.
+    /// The piece of the suit the item is worn as, in that piece's slot. The wings are worn on
+    /// the back (`accessories::BACK_SLOT`), not in the chest slot.
     pub fn worn_piece(&self) -> Option<ArmourPiece> {
-        if WingKind::of(*self).is_some() {
-            return Some(ArmourPiece::Chestplate);
-        }
         self.armour().map(|armour| armour.piece)
     }
 }
@@ -215,56 +213,19 @@ impl Inventory {
         damage * (100 - percent.min(75)) / 100
     }
 
-    /// Adds `wear` to every piece worn: those worn out break. The wings guard nothing, and the
-    /// hits do not wear them.
+    /// Adds `wear` to every piece worn: those worn out break.
     fn wear_armour(&mut self, wear: u32) {
         for piece in ArmourPiece::ALL {
-            let slot = piece.slot();
-            if self
-                .inner
-                .get(&slot)
-                .is_some_and(|stack| WingKind::of(stack.item_id).is_some())
-            {
-                continue;
-            }
-            self.wear_tool(slot, wear);
+            self.wear_tool(piece.slot(), wear);
         }
     }
 
-    /// The species of the wings worn in the chest slot, whether they open or not.
+    /// The species of the wings worn on the back (`BACK_SLOT`). They neither wear nor guard:
+    /// worn, they open, where a rule does not forbid it (`Player::may`).
     pub fn wings(&self) -> Option<WingKind> {
         self.inner
-            .get(&ArmourPiece::Chestplate.slot())
+            .get(&BACK_SLOT)
             .and_then(|stack| WingKind::of(stack.item_id))
-    }
-
-    /// The species of the wings worn, if they open: worn in the chest slot, with more than their
-    /// last point of durability left.
-    pub fn glides_on(&self) -> Option<WingKind> {
-        let stack = self.inner.get(&ArmourPiece::Chestplate.slot())?;
-        let kind = WingKind::of(stack.item_id)?;
-        let (durability, wear) = (stack.durability()?, stack.item_type.wear()?);
-        (wear + 1 < durability).then_some(kind)
-    }
-
-    /// Whether the wings worn open (`glides_on`).
-    pub fn can_glide(&self) -> bool {
-        self.glides_on().is_some()
-    }
-
-    /// Adds `wear` to the wings worn: they wear down to their last point of durability, where
-    /// they no longer open but do not break, and are repaired at an anvil.
-    pub fn wear_elytra(&mut self, wear: u32) {
-        let Some(stack) = self.inner.get_mut(&ArmourPiece::Chestplate.slot()) else {
-            return;
-        };
-        if WingKind::of(stack.item_id).is_none() {
-            return;
-        }
-        if let (Some(durability), Some(worn)) = (stack.durability(), stack.item_type.wear()) {
-            let worn = worn.saturating_add(wear).min(durability.saturating_sub(1));
-            stack.item_type = stack.item_type.with_wear(worn);
-        }
     }
 }
 
@@ -383,44 +344,30 @@ mod tests {
         const { assert!(MAX_ARMOUR_POINTS * ABSORBED_PER_POINT < 100) };
     }
 
-    fn wearing_elytra(wear: u32) -> Player {
-        let mut player = Player {
-            health: MAX_HEALTH,
-            ..Default::default()
-        };
-        let stack = ItemStack {
+    #[test]
+    fn the_wings_are_worn_on_the_back_guard_nothing_and_do_not_wear() {
+        assert_eq!(ItemId::Elytra.worn_piece(), None);
+        assert_eq!(ItemId::Elytra.armour(), None);
+        assert_eq!(ItemId::Elytra.durability(), None);
+        let mut player = wearing(IRON);
+        let wings = ItemStack {
             item_id: ItemId::Elytra,
-            item_type: ItemType::Tool { wear },
+            item_type: ItemId::Elytra.get_default_type(),
             nb: 1,
         };
+        player.inventory.inner.insert(BACK_SLOT, wings);
+        assert_eq!(player.inventory.wings(), Some(WingKind::Ember));
+        assert_eq!(player.inventory.armour_points(), 15);
+        // A hit wears the armour, not the wings
+        player.hurt(3, DamageSource::Mob(MobKind::Stumpling));
+        assert_eq!(player.inventory.inner[&BACK_SLOT], wings);
+        // In the chest slot they are nothing
+        player.inventory.inner.remove(&BACK_SLOT);
         player
             .inventory
             .inner
-            .insert(ArmourPiece::Chestplate.slot(), stack);
-        player
-    }
-
-    #[test]
-    fn the_elytra_is_worn_in_the_chest_slot_guards_nothing_and_wears_to_its_last_point() {
-        assert_eq!(ItemId::Elytra.worn_piece(), Some(ArmourPiece::Chestplate));
-        assert_eq!(ItemId::Elytra.armour(), None);
-        let durability = ItemId::Elytra.durability().unwrap();
-        let mut player = wearing_elytra(0);
-        assert!(player.inventory.can_glide());
-        assert_eq!(player.inventory.armour_points(), 0);
-        // A hit does not wear it
-        player.hurt(3, DamageSource::Mob(MobKind::Stumpling));
-        let slot = ArmourPiece::Chestplate.slot();
-        assert_eq!(player.inventory.inner[&slot].item_type.wear(), Some(0));
-        // A glide wears it down to its last point, where it stops opening but stays
-        player.inventory.wear_elytra(durability - 2);
-        assert!(player.inventory.can_glide());
-        player.inventory.wear_elytra(5);
-        assert_eq!(
-            player.inventory.inner[&slot].item_type.wear(),
-            Some(durability - 1)
-        );
-        assert!(!player.inventory.can_glide());
+            .insert(ArmourPiece::Chestplate.slot(), wings);
+        assert_eq!(player.inventory.wings(), None);
     }
 
     #[test]

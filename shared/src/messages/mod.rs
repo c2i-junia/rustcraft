@@ -701,12 +701,13 @@ pub struct GhostFrame {
 }
 
 /// What the player of a ghost holds in each hand and wears, as the others saw it
-/// (`PlayerUpdateEvent::held`, `off_hand`, `worn`).
+/// (`PlayerUpdateEvent::held`, `off_hand`, `worn`, `wings`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GhostGear {
     pub held: Option<crate::players::Held>,
     pub off_hand: Option<crate::players::Held>,
     pub worn: crate::players::armour::WornArmour,
+    pub wings: Option<crate::players::wings::WingKind>,
 }
 
 impl GhostFrame {
@@ -1096,6 +1097,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,

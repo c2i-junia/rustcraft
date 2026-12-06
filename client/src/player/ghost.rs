@@ -332,7 +332,10 @@ pub fn move_ghosts(
             }
         }
         if let Some(mut worn) = worn {
-            worn.set_if_neq(Worn(gear.worn));
+            worn.set_if_neq(Worn {
+                armour: gear.worn,
+                wings: gear.wings,
+            });
         }
         if let Some(mut flash) = flash.filter(|_| acts & GhostFrame::HURT != 0) {
             flash.seconds = Some(0.0);
@@ -506,7 +509,7 @@ mod tests {
             world.get::<Visibility>(entity),
             Some(&Visibility::Inherited)
         );
-        assert_eq!(world.get::<Worn>(entity).unwrap().0, gear.worn);
+        assert_eq!(world.get::<Worn>(entity).unwrap().armour, gear.worn);
         let animation = world.get::<PlayerAnimation>(entity).unwrap();
         assert!(animation.swing.is_some(), "the arm strikes");
         assert!(animation.use_swings[0].is_some(), "the use of the sword");

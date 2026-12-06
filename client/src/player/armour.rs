@@ -1,8 +1,8 @@
 //! The armour on the models of the players: boxes around the parts of the body, larger than the
 //! layers of the skin and cut from the texture of their material, laid out as a skin
 //! (`scripts/generate_armour.py`). The armour of the local player is read from its inventory,
-//! the others' is sent by the server (`PlayerUpdateEvent::worn`). The wings in the chest slot
-//! are a pair of feathered wings on the back, folded along it, spread wide while the player
+//! the others' is sent by the server (`PlayerUpdateEvent::worn`, `wings`). The wings worn in the
+//! back slot are a pair of feathered wings on the back, folded along it, spread wide while the player
 //! glides and beating on each flap (`spread_wings`): the Ember Wings glowing at their tips, the
 //! Storm Wings dark and veined with lightning, the Veil Wings pale and translucent
 //! (`wing_look`).
@@ -19,9 +19,13 @@ use shared::world::ItemId;
 use super::model::{box_mesh, skin_material, BodyPart, MODEL_PIXELS};
 use super::CurrentPlayerMarker;
 
-/// The armour a player wears, which its model shows.
+/// The armour and the wings a player wears, which its model shows.
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
-pub struct Worn(pub WornArmour);
+pub struct Worn {
+    pub armour: WornArmour,
+    /// The species of the wings on its back.
+    pub wings: Option<WingKind>,
+}
 
 /// A box of armour on a part of a model.
 #[derive(Component, Debug)]
@@ -145,13 +149,17 @@ fn boxes(piece: ArmourPiece) -> Vec<(BodyPart, UVec2, f32)> {
         .collect()
 }
 
-/// Reads the armour of the local player from its inventory: it is predicted, as the rest of it.
+/// Reads the armour and the wings of the local player from its inventory: they are predicted,
+/// as the rest of it.
 pub fn track_the_local_armour(
     inventory: Res<Inventory>,
     mut player: Query<&mut Worn, With<CurrentPlayerMarker>>,
 ) {
     for mut worn in &mut player {
-        worn.set_if_neq(Worn(inventory.worn()));
+        worn.set_if_neq(Worn {
+            armour: inventory.worn(),
+            wings: inventory.wings(),
+        });
     }
 }
 
@@ -170,8 +178,7 @@ pub fn dress_models(
     for (player, worn, player_children) in &players {
         let height = player.map_or(shared::players::PLAYER_HEIGHT, |player| player.height);
         let scale = height / MODEL_PIXELS;
-        let chest = worn.0 .0[ArmourPiece::Chestplate as usize];
-        let wings = chest.and_then(WingKind::of).map(|kind| {
+        let wings = worn.wings.map(|kind| {
             let look = wing_look(kind);
             let mut material = skin_material(assets.load(look.texture));
             material.cull_mode = None;
@@ -192,8 +199,8 @@ pub fn dress_models(
             (feathers, materials.add(material))
         });
         let worn: Vec<(ItemId, Armour)> = worn
+            .armour
             .0
-             .0
             .iter()
             .filter_map(|item| Some(((*item)?, item.as_ref()?.armour()?)))
             .collect();
@@ -352,11 +359,13 @@ mod tests {
                 .init_asset::<StandardMaterial>()
                 .init_asset::<Image>()
                 .add_systems(Update, dress_models);
-            let mut worn = WornArmour::default();
-            worn.0[ArmourPiece::Chestplate as usize] = Some(kind.item());
+            let worn = Worn {
+                wings: Some(kind),
+                ..default()
+            };
             let torso = app.world_mut().spawn(BodyPart::Torso).id();
             let body = app.world_mut().spawn_empty().add_child(torso).id();
-            app.world_mut().spawn(Worn(worn)).add_child(body);
+            app.world_mut().spawn(worn).add_child(body);
             app.update();
             let wings: Vec<Entity> = app
                 .world_mut()

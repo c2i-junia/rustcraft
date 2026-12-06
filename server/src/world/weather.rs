@@ -9,7 +9,7 @@ use bevy_renet::RenetServer;
 use rand::seq::SliceRandom;
 use rand::Rng;
 use shared::messages::{PlayerId, ServerToClientMessage};
-use shared::players::armour::ArmourPiece;
+use shared::players::accessories::BACK_SLOT;
 use shared::players::constants::STORM_CHARGE_MS;
 use shared::players::game_mode::DamageSource;
 use shared::players::wings::WingKind;
@@ -140,10 +140,10 @@ pub const GLIDER_STRIKE_CHANCE: f64 = 0.25;
 /// The health a strike takes from the player it hits, as a burn: two hearts.
 pub const STRIKE_DAMAGE: u32 = 4;
 
-/// Whether lightning may strike `player`: it glides on the Ember Wings, with nothing over its
-/// head up to the top of the loaded world.
+/// Whether lightning may strike `player`: it glides on the Ember Wings worn on its back, with
+/// nothing over its head up to the top of the loaded world.
 pub fn may_be_struck(player: &Player, chunks: &ChunkMap) -> bool {
-    if !player.is_gliding || player.inventory.glides_on() != Some(WingKind::Ember) {
+    if !player.is_gliding || player.inventory.wings() != Some(WingKind::Ember) {
         return false;
     }
     let column = player.position.floor().as_ivec3();
@@ -152,15 +152,14 @@ pub fn may_be_struck(player: &Player, chunks: &ChunkMap) -> bool {
 }
 
 /// Lightning strikes `player`, which glides on the Ember Wings: it burns
-/// (`STRIKE_DAMAGE`), and if it lives on, the wings turn into the Storm Wings, their wear and
+/// (`STRIKE_DAMAGE`), and if it lives on, the wings on its back turn into the Storm Wings, their
 /// enchantments kept, their charge full. Returns whether they turned.
 pub fn strike_glider(player: &mut Player) -> bool {
     player.hurt(STRIKE_DAMAGE, DamageSource::Fire);
     if player.is_dead() {
         return false;
     }
-    let slot = ArmourPiece::Chestplate.slot();
-    let Some(stack) = player.inventory.inner.get_mut(&slot) else {
+    let Some(stack) = player.inventory.inner.get_mut(&BACK_SLOT) else {
         return false;
     };
     if stack.item_id != ItemId::Elytra {
@@ -260,7 +259,8 @@ mod tests {
         BlockData, BlockDirection, BlockId, ItemStack, ItemType, CLEAR_TICKS, STORM_TICKS,
     };
 
-    /// A player gliding at `at` on the wings `item`, worn `wear`.
+    /// A player gliding at `at` on the wings `item` worn on its back, with the wear of an old
+    /// save.
     fn glider_on(item: ItemId, at: Vec3) -> Player {
         let mut player = Player::new(7, "p".into(), at, Transform::default());
         player.on_ground = false;
@@ -270,10 +270,7 @@ mod tests {
             item_type: ItemType::Tool { wear: 30 },
             nb: 1,
         };
-        player
-            .inventory
-            .inner
-            .insert(ArmourPiece::Chestplate.slot(), wings);
+        player.inventory.inner.insert(BACK_SLOT, wings);
         player
     }
 
@@ -288,6 +285,12 @@ mod tests {
         let mut walker = glider_on(ItemId::Elytra, up);
         walker.is_gliding = false;
         assert!(!may_be_struck(&walker, &chunks));
+        // Nor wings in the chest slot, as an old save wore them
+        let mut chest = glider_on(ItemId::Elytra, up);
+        let wings = chest.inventory.inner.remove(&BACK_SLOT).unwrap();
+        let chest_slot = shared::players::armour::ArmourPiece::Chestplate.slot();
+        chest.inventory.inner.insert(chest_slot, wings);
+        assert!(!may_be_struck(&chest, &chunks));
         let mut roofed = chunks.clone();
         roofed.set_block(IVec3::new(0, 14, 0), stone());
         assert!(!may_be_struck(&glider_on(ItemId::Elytra, up), &roofed));
@@ -299,15 +302,19 @@ mod tests {
         let health = player.health;
         assert!(strike_glider(&mut player));
         assert_eq!(player.health, health - STRIKE_DAMAGE);
-        let wings = &player.inventory.inner[&ArmourPiece::Chestplate.slot()];
+        let wings = &player.inventory.inner[&BACK_SLOT];
         assert_eq!(wings.item_id, ItemId::StormWings);
-        assert_eq!(wings.item_type.wear(), Some(30));
+        assert_eq!(
+            wings.item_type,
+            ItemType::Tool { wear: 30 },
+            "kept as it was"
+        );
         assert_eq!(player.footwork.storm_charge_ms, STORM_CHARGE_MS);
         // One that dies of it keeps the Ember Wings
         let mut dying = glider_on(ItemId::Elytra, Vec3::new(0.5, 12.0, 0.5));
         dying.health = 1;
         assert!(!strike_glider(&mut dying));
-        let wings = &dying.inventory.inner[&ArmourPiece::Chestplate.slot()];
+        let wings = &dying.inventory.inner[&BACK_SLOT];
         assert_eq!(wings.item_id, ItemId::Elytra);
     }
 
@@ -347,8 +354,7 @@ mod tests {
             app.update();
             let messages = received(&mut app, 7, &mut client);
             let player = &app.world().resource::<ServerWorldMap>().players[&7];
-            if player.inventory.inner[&ArmourPiece::Chestplate.slot()].item_id == ItemId::StormWings
-            {
+            if player.inventory.inner[&BACK_SLOT].item_id == ItemId::StormWings {
                 let [ServerToClientMessage::LightningStrike { at, .. }] = messages[..] else {
                     panic!("{messages:?}");
                 };

@@ -98,10 +98,10 @@ L’armure retire sa part des deux. Voir [[guide:combat|le combat]].
 
 - Elle laisse le [[EmberHeart]], un bloc qui émet une lumière de 12, et une orbe de **500 points d’expérience**.
 - Elle laisse de dix à douze [[MotherEmber|Braises mères]] : à une [[Anvil|enclume]], chacune trempe un outil ou une pièce d’armure en diamant en équipement forgebraise, qui dure deux fois plus et ne brûle jamais. Portée entière, l’armure forgebraise épargne la moitié de ce que le feu et la lave laissent. Voir [[guide:progression]].
-- Elle laisse ses ailes, les [[Elytra|Ailes de Braise]] : portées à la place du plastron, elles
-  permettent de planer. Appuie sur Saut en tombant pour les ouvrir, puis en planant pour battre
-  des ailes, trois fois ; l’air chaud au-dessus de la lave, du feu et du magma te soulève et rend
-  les battements. Ses braises les réparent à une enclume.
+- Elle laisse ses ailes, les [[Elytra|Ailes de Braise]] : portées dans l’emplacement du dos,
+  elles permettent de planer, et ne s’usent jamais. Appuie sur Saut en tombant pour les ouvrir,
+  puis en planant pour battre des ailes, trois fois ; l’air chaud au-dessus de la lave, du feu
+  et du magma te soulève et rend les battements.
 - Toute la lave de l’antre se change en [[Obsidian]].
 - Ses Escarbilles, ses braises et ses feux disparaissent.
 - Chaque joueur dans l’antre voit un message de victoire et obtient [[page:achievements|La dernière braise]].

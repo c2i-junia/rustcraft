@@ -21,7 +21,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::players::armour::ArmourPiece;
+use shared::players::accessories::BACK_SLOT;
 use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::zipline::Zipline;
@@ -347,7 +347,7 @@ impl Game {
         inventory.inner.get(&slot).map(|stack| stack.item_id)
     }
 
-    /// What `player` carries: its inventory's items, its off hand and its chestplate.
+    /// What `player` carries: its inventory's items, its off hand and its back.
     fn kit(&self, player: u64) -> (Vec<ItemId>, Option<ItemId>, Option<ItemId>) {
         let found = &self.world_map.players[&player];
         let carried = (0..36)
@@ -355,7 +355,7 @@ impl Game {
             .map(|stack| stack.item_id)
             .collect();
         let off_hand = found.inventory.off_hand().map(|held| held.item);
-        let worn = self.slot(player, ArmourPiece::Chestplate.slot());
+        let worn = self.slot(player, BACK_SLOT);
         (carried, off_hand, worn)
     }
 }

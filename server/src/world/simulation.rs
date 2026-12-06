@@ -723,7 +723,6 @@ pub fn handle_player_inputs_system(
         if let Some(speed) = outcome.crashed.filter(|_| rules.fall_damage) {
             player.hurt(impact_damage(speed), DamageSource::Crash);
         }
-        player.wear_elytra(outcome.glided_ms);
         if outcome.hooked {
             player.wear_tool(input.hotbar_slot, 1);
         }
@@ -955,6 +954,7 @@ pub fn broadcast_player_updates_system(
                 passives: player
                     .inventory
                     .worn_passives(player.game_mode.is_creative()),
+                wings: player.inventory.wings(),
                 off_hand: player.inventory.off_hand(),
                 effects: player.effects.clone(),
                 parries: player.parries,

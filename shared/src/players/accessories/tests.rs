@@ -213,7 +213,7 @@ fn a_shift_click_puts_an_accessory_in_a_free_slot_that_takes_it() {
     assert!(!inventory.inner.contains_key(&(PASSIVE_SLOT_START + 1)));
     assert_eq!(inventory.inner[&9], stack(ItemId::IceAxe));
     assert_eq!(inventory.inner[&ACTIVE_SLOT], stack(ItemId::ChainGrapple));
-    // The chest slot taken, the wings go on the back
+    // The wings go on the back, never in the chest slot
     assert_eq!(inventory.inner[&BACK_SLOT], stack(ItemId::StormWings));
 
     // and back into the inventory
@@ -438,4 +438,103 @@ fn the_others_see_the_accessories_of_the_open_passive_slots() {
             Some(ItemId::CramponSoles)
         ]
     );
+}
+
+#[test]
+fn the_chest_slot_takes_no_wings_and_a_shift_click_puts_them_on_the_back() {
+    let chest = ArmourPiece::Chestplate.slot();
+    for wings in BACK {
+        let mut inventory = Inventory::new();
+        assert_eq!(
+            put(&mut inventory, wings, chest),
+            Err(InventoryRefusal::NotTaken(chest)),
+            "{wings:?}"
+        );
+        // The chest slot free, a shift-click still puts them on the back
+        let mut inventory = Inventory::new();
+        inventory.inner.insert(0, stack(wings));
+        apply(&mut inventory, InventoryAction::QuickMoveSlot(0), false).unwrap();
+        assert_eq!(inventory.inner.get(&BACK_SLOT), Some(&stack(wings)));
+        assert!(!inventory.inner.contains_key(&chest));
+    }
+    assert_eq!(
+        put(&mut Inventory::new(), ItemId::IronChestplate, chest),
+        Ok(())
+    );
+}
+
+#[test]
+fn the_wings_a_save_wore_in_the_chest_slot_go_on_the_back() {
+    let chest = ArmourPiece::Chestplate.slot();
+    // Worn, with the wear and the enchantments of an old save
+    let old = ItemStack {
+        item_type: ItemType::Tool { wear: 120 },
+        ..stack(ItemId::StormWings)
+    };
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(chest, old);
+    inventory.wings_to_the_back();
+    assert_eq!(inventory.inner.get(&BACK_SLOT), Some(&old));
+    assert!(!inventory.inner.contains_key(&chest));
+    assert_eq!(
+        inventory.wings(),
+        Some(crate::players::wings::WingKind::Storm)
+    );
+    // Done twice, nothing moves
+    let before = inventory.clone();
+    inventory.wings_to_the_back();
+    assert_eq!(inventory, before);
+
+    // A chestplate stays where it is
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(chest, stack(ItemId::IronChestplate));
+    let before = inventory.clone();
+    inventory.wings_to_the_back();
+    assert_eq!(inventory, before);
+
+    // The back already taken: into the inventory
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(chest, stack(ItemId::Elytra));
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::VeilWings));
+    inventory.inner.insert(0, stack(ItemId::Dirt));
+    inventory.wings_to_the_back();
+    assert_eq!(inventory.inner[&BACK_SLOT], stack(ItemId::VeilWings));
+    assert_eq!(inventory.inner[&1], stack(ItemId::Elytra));
+    assert!(!inventory.inner.contains_key(&chest));
+
+    // and no room there either: they stay in the chest slot, to be taken out
+    let mut inventory = Inventory::new();
+    for slot in 0..crate::MAX_INVENTORY_SLOTS {
+        inventory.inner.insert(slot, stack(ItemId::Dirt));
+    }
+    inventory.inner.insert(chest, stack(ItemId::Elytra));
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::VeilWings));
+    let before = inventory.clone();
+    inventory.wings_to_the_back();
+    assert_eq!(inventory, before);
+}
+
+#[test]
+fn the_wings_glide_from_the_back_slot_where_gliding_is_allowed() {
+    use crate::players::Player;
+    let mut player = Player::default();
+    assert!(!player.may(AccessoryMove::Glide));
+    player
+        .inventory
+        .inner
+        .insert(ArmourPiece::Chestplate.slot(), stack(ItemId::Elytra));
+    assert!(!player.may(AccessoryMove::Glide), "not from the chest slot");
+    player.inventory.inner.clear();
+    for wings in BACK {
+        player.inventory.inner.insert(BACK_SLOT, stack(wings));
+        assert!(player.may(AccessoryMove::Glide), "{wings:?}");
+    }
+    player.forbidden_moves.gliding = true;
+    assert!(!player.may(AccessoryMove::Glide));
+    // `flapping` forbids the flaps, the dash and the hover, not the glide
+    player.forbidden_moves = ForbiddenMoves {
+        flapping: true,
+        ..ForbiddenMoves::default()
+    };
+    assert!(player.may(AccessoryMove::Glide));
 }

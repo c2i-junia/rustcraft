@@ -116,7 +116,7 @@ pub fn player_cues(
         let held = held.and_then(|held| held.item());
         let worn = match (local, worn) {
             (true, _) => player.inventory.worn(),
-            (false, Some(worn)) => worn.0,
+            (false, Some(worn)) => worn.armour,
             (false, None) => WornArmour::default(),
         };
         let Some(last) = seen.get_mut(&player.id) else {

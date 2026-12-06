@@ -360,8 +360,9 @@ the wind (`uv_transform`), so no vertex changes after the spawn; the rivers are 
 each 32 blocks the camera goes. The roar (`player/wind_river`, a loop) plays while the local
 player is in one, by its strength (`client/src/audio/glide.rs`).
 
-The species of wings are `players::wings::WingKind`, from the item worn in the chest slot
-(`Inventory::glides_on`, the species if they open): `Elytra` (Ember), `StormWings` and
+The species of wings are `players::wings::WingKind`, from the item worn in the back slot since
+the accessories (`Inventory::wings`, [`accessories.md`](accessories.md); they were worn in the
+chest slot, and wore out): `Elytra` (Ember), `StormWings` and
 `VeilWings`, two engine items appended (`emberforged.ron`). Each has a `Glide`, the constants of
 the glide that were `GLIDE_*` in `movement.rs`: Ember and Storm share `EMBER_GLIDE`, Minecraft's;
 `VEIL_GLIDE` has `lift` 0.9 (0.75), `drag` 0.3 (0.2), `steer` 3 (2), `top_speed` 14 blocks/s
@@ -383,7 +384,7 @@ speed along the look, if more), held as it is, without gravity nor glide, for `S
 hurts as any glider's crash.
 
 The Storm Wings are obtained by surviving a lightning strike while gliding on the Ember Wings:
-the wings transform (no drop), which keeps their wear and enchantments and leaves nothing on the
+the wings transform (no drop), which keeps their enchantments and leaves nothing on the
 ground to lose in mid-air. Lightning hurt no one before; now `server/src/world/weather.rs`, when
 a strike is due, picks a player that `may_be_struck` (gliding on the Ember Wings with nothing
 over its head) one time in four (`GLIDER_STRIKE_CHANCE`): with a strike every 3 to 15 s, about one
@@ -392,9 +393,9 @@ which a fire-proof suit wards off), and if it lives, `strike_glider` turns the i
 `StormWings` with its charge full; the client hears the charge's zap. The Veil Wings are found in
 the Abyss: the Abyss pack has no chest, so the Old One (`abyss_matriarch`, its precipice's great
 flyer) drops them one time in three (`Chance(0.35)` in `abyss.ron`); without the pack they are
-in the creative catalog only. Repair: the Storm Wings with a Mother's Ember, the Veil Wings with
-parasol silk (`ItemId::from_name`, while the pack is loaded). The models (`armour::wing_look`)
-keep the feathers of the Ember Wings, with their own textures from `generate_ember_wings.py`:
+in the creative catalog only. They are not repaired: no wings wear since the accessories. The
+models (`armour::wing_look`) keep the feathers of the Ember Wings, with their own textures from
+`generate_ember_wings.py`:
 dark slate veined with cyan lightning that glows (emissive 3.5), and a pale lavender membrane of
 alpha 140 to 215 drawn blended. The HUD's feathers show the hover left in thirds for the Veil
 Wings, and a bolt, lit on a full charge, beside them for the Storm Wings. Sounds

@@ -50,8 +50,6 @@ pub struct ActionsOutcome {
     pub fallen: Option<f32>,
     /// The speed at which the player gliding hit a wall (`MovementOutcome::crashed`).
     pub crashed: Option<f32>,
-    /// How long the player glided, in ms, which wears its elytra (`Player::wear_elytra`).
-    pub glided_ms: u32,
     /// Whether the hook of the grapple caught (`MovementOutcome::hooked`), which wears it.
     pub hooked: bool,
     /// How many times the ice axes bit a wall (`MovementOutcome::bites`), which wears them.
@@ -117,7 +115,6 @@ pub fn simulate_player_actions(
         smelted: inventory.iter().filter_map(|o| o.smelted).collect(),
         fallen: movement.fallen,
         crashed: movement.crashed,
-        glided_ms: movement.glided_ms,
         hooked: movement.hooked,
         bites: movement.bites,
         cast: movement.cast,

@@ -203,7 +203,10 @@ pub fn update_players_system(
                 held.set_if_neq(HeldItem(event.held));
             }
             if let Some(mut worn) = worn {
-                worn.set_if_neq(Worn(event.worn));
+                worn.set_if_neq(Worn {
+                    armour: event.worn,
+                    wings: event.wings,
+                });
             }
             if let Some(mut passives) = passives {
                 passives.set_if_neq(WornAccessories(event.passives));
@@ -514,6 +517,7 @@ mod tests {
                 held,
                 worn: Default::default(),
                 passives: Default::default(),
+                wings: None,
                 off_hand: held.map(|_| torch),
                 effects: Default::default(),
                 parries: 0,
@@ -577,6 +581,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -675,6 +680,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -753,6 +759,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -795,6 +802,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -848,6 +856,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -897,6 +906,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -956,6 +966,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -1026,6 +1037,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -1337,6 +1349,7 @@ mod tests {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -1502,6 +1515,7 @@ mod tests {
                 held: None,
                 worn: Default::default(),
                 passives: Default::default(),
+                wings: None,
                 off_hand: None,
                 effects: Default::default(),
                 parries: 0,

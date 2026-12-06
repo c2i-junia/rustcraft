@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     messages::PlayerId,
     players::{
-        armour::ArmourPiece,
         blocks::CallerType,
         constants::{BRIDGE_MS, COLUMN_HEIGHT, COLUMN_MS, TETHER_REACH},
         grapple::GrappleTier,
@@ -369,7 +368,7 @@ fn a_rising_column_lifts_a_glider_as_a_thermal() {
         player
             .inventory
             .inner
-            .insert(ArmourPiece::Chestplate.slot(), elytra);
+            .insert(crate::players::accessories::BACK_SLOT, elytra);
         player.footwork.flaps = 2;
         player
     };

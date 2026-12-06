@@ -9,7 +9,9 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
+use super::armour::ArmourPiece;
 use super::inventory::OFFHAND_SLOT;
+use super::wings::WingKind;
 use super::{Inventory, Player};
 use crate::world::{ForbiddenMoves, ItemId};
 
@@ -148,6 +150,29 @@ impl Inventory {
                 })
             })
         })
+    }
+
+    /// Moves the wings a save wore in the chest slot, before they went on the back, to the back
+    /// slot; if it already holds wings, into the inventory; with no room there, they stay where
+    /// they are, never lost, for the player to take out. Called on each player loaded.
+    pub fn wings_to_the_back(&mut self) {
+        let chest = ArmourPiece::Chestplate.slot();
+        let Some(&wings) = self
+            .inner
+            .get(&chest)
+            .filter(|stack| WingKind::of(stack.item_id).is_some())
+        else {
+            return;
+        };
+        if self.inner.contains_key(&BACK_SLOT) {
+            if self.add_item_to_inventory(wings) > 0 {
+                // No room: the inventory is as it was, the wings stay in the chest slot
+                return;
+            }
+        } else {
+            self.inner.insert(BACK_SLOT, wings);
+        }
+        self.inner.remove(&chest);
     }
 
     /// The items worn in the open passive slots, in their order, as the others see them on the

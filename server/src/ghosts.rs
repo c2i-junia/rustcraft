@@ -30,6 +30,7 @@ use shared::messages::{
 };
 use shared::players::hands::HandUses;
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
+use shared::players::wings::WingKind;
 use shared::players::{Held, Player};
 use shared::world::{BlockData, ChunkMap, ItemId};
 
@@ -73,9 +74,10 @@ const TICK_MS: u32 = 50;
 const POSITION_STEPS: f32 = 32.0;
 /// The steps of a quarter turn the pitch is kept to, either way of level.
 const PITCH_STEPS: f32 = 127.0;
-/// What an encoding starts with, and its version: 1 had no acts and no gears.
+/// What an encoding starts with, and its version: 1 had no acts and no gears, 2 no wings on
+/// the back.
 const MAGIC: &[u8; 2] = b"GH";
-const VERSION: u8 = 2;
+const VERSION: u8 = 3;
 /// The bit of the encoded acts of a sample that says the index of its gear follows.
 const GEAR_FOLLOWS: u8 = 1 << 7;
 /// The acts that happen once, at the sample they came in, unlike the states that last.
@@ -155,6 +157,7 @@ pub fn gear_of(player: &Player) -> GhostGear {
         held: player.inventory.in_hand(player.hotbar_slot),
         off_hand: player.inventory.off_hand(),
         worn: player.inventory.worn(),
+        wings: player.inventory.wings(),
     }
 }
 
@@ -240,9 +243,14 @@ fn put_item(out: &mut Vec<u8>, item: Option<ItemId>) {
 /// The bytes of `ghost`, as the hub keeps them. A custom skin is not kept: it is too large, and
 /// the ghost of one wears the default skin once read back.
 pub fn encode(ghost: &Ghost) -> Vec<u8> {
+    encode_as(ghost, VERSION)
+}
+
+/// The bytes of `ghost` in `version`, 2 or later.
+fn encode_as(ghost: &Ghost, version: u8) -> Vec<u8> {
     let mut out = Vec::with_capacity(32 + ghost.samples.len() * 7);
     out.extend_from_slice(MAGIC);
-    out.push(VERSION);
+    out.push(version);
     put_text(&mut out, cut(&ghost.name, NAME_BYTES));
     let skin = match &ghost.skin {
         PlayerSkin::BuiltIn(name) => cut(name, NAME_BYTES),
@@ -258,6 +266,9 @@ pub fn encode(ghost: &Ghost) -> Vec<u8> {
         put_item(&mut out, gear.off_hand.map(|held| held.item));
         for piece in gear.worn.0 {
             put_item(&mut out, piece);
+        }
+        if version >= 3 {
+            put_item(&mut out, gear.wings.map(WingKind::item));
         }
     }
     put_varint(&mut out, ghost.samples.len() as u64);
@@ -340,7 +351,7 @@ impl Reader<'_> {
             .flatten())
     }
 
-    fn gear(&mut self) -> Result<GhostGear, String> {
+    fn gear(&mut self, version: u8) -> Result<GhostGear, String> {
         let enchanted = self.byte()?;
         let held = |item: Option<ItemId>, bit: u8| {
             item.map(|item| Held {
@@ -358,6 +369,9 @@ impl Reader<'_> {
         for piece in &mut gear.worn.0 {
             *piece = self.item()?;
         }
+        if version >= 3 {
+            gear.wings = self.item()?.and_then(WingKind::of);
+        }
         Ok(gear)
     }
 }
@@ -372,7 +386,7 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
         return Err("these bytes are not a ghost".to_string());
     }
     let version = reader.byte()?;
-    if version != 1 && version != VERSION {
+    if !(1..=VERSION).contains(&version) {
         return Err("the ghost is of another version".to_string());
     }
     let name = reader.text()?;
@@ -389,7 +403,7 @@ pub fn decode(bytes: &[u8]) -> Result<Ghost, String> {
             return Err(format!("a ghost has at most {MAX_GEARS} gears"));
         }
         for _ in 0..count {
-            gears.push(reader.gear()?);
+            gears.push(reader.gear(version)?);
         }
     }
     let count = reader.varint()?;
@@ -1094,6 +1108,7 @@ mod tests {
         };
         let mut armoured = GhostGear::default();
         armoured.worn.0[1] = Some(ItemId::IronChestplate);
+        armoured.wings = Some(WingKind::Storm);
         armoured.off_hand = Some(Held {
             item: ItemId::Shield,
             enchanted: false,
@@ -1404,6 +1419,22 @@ mod tests {
             last = *sample;
         }
         out
+    }
+
+    #[test]
+    fn a_ghost_of_the_second_version_still_reads_with_no_wings() {
+        let ghost = run(50);
+        let old = decode(&encode_as(&ghost, 2)).unwrap();
+        assert_eq!(old.samples, ghost.samples);
+        let wingless: Vec<_> = ghost
+            .gears
+            .iter()
+            .map(|gear| GhostGear {
+                wings: None,
+                ..*gear
+            })
+            .collect();
+        assert_eq!(old.gears, wingless);
     }
 
     #[test]

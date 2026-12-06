@@ -101,10 +101,9 @@ Armour takes its share off both. See [[guide:combat|combat]].
   piece of diamond armour into emberforged gear, which lasts twice as long and never burns. A
   whole suit of it wards off half of what fire and lava leave. See
   [[guide:progression|Progression]].
-- She drops her wings, the [[Elytra]]: worn in the chest slot, they let you glide. Press Jump
-  while falling to open them, and again while gliding to flap them, three times; the hot air
-  over lava, fire and magma lifts you and gives the flaps back. Her embers mend them at an
-  anvil.
+- She drops her wings, the [[Elytra]]: worn in the back slot, they let you glide, and never
+  wear out. Press Jump while falling to open them, and again while gliding to flap them, three
+  times; the hot air over lava, fire and magma lifts you and gives the flaps back.
 - All the lava of the lair turns to [[Obsidian]].
 - Her Cinderlings, embers and fires vanish.
 - Every player inside the lair sees a victory message and earns [[page:achievements|The Last Ember]].

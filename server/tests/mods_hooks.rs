@@ -1437,6 +1437,15 @@ fn a_mod_reads_and_changes_the_players() {
         1
     );
     assert_eq!(probe("equip stone", &mut world_map), "false", "no armour");
+    // the wings go on the back, not in the chest slot
+    assert_eq!(probe("equip elytra", &mut world_map), "true");
+    let inventory = &world_map.players[&1].inventory;
+    assert_eq!(
+        inventory.wings(),
+        Some(shared::players::wings::WingKind::Ember)
+    );
+    let chest = shared::players::armour::ArmourPiece::Chestplate.slot();
+    assert!(!inventory.inner.contains_key(&chest));
     assert_eq!(probe("respawn", &mut world_map), "false", "alive");
 
     // 0 kills, as the void does; a dead player is left dead

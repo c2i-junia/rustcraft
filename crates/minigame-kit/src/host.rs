@@ -44,8 +44,8 @@ pub trait Host {
     }
     /// Gives `count` of `item` to `player`.
     fn give_item(&mut self, player: PlayerId, item: ItemId, count: u32);
-    /// Puts `item`, a piece of armour, on `player` (`players::equip`); false when it could not,
-    /// and by default.
+    /// Puts `item`, a piece of armour or wings, on `player` (`players::equip`); false when it
+    /// could not, and by default.
     fn equip(&mut self, player: PlayerId, item: ItemId) -> bool {
         let _ = (player, item);
         false

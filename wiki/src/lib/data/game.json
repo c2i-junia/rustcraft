@@ -10618,18 +10618,6 @@
       "usable": false
     },
     {
-      "breakTime": null,
-      "container": false,
-      "drops": [],
-      "fasterWith": [],
-      "hardness": null,
-      "id": "AbyssCascade",
-      "light": 0,
-      "requiredTool": null,
-      "texture": "blocks/AbyssCascade.png",
-      "usable": false
-    },
-    {
       "breakTime": 1,
       "container": false,
       "drops": [
@@ -11664,10 +11652,7 @@
         "EmberforgedChestplate",
         "EmberforgedLeggings",
         "EmberforgedBoots",
-        "Elytra",
         "ChainGrapple",
-        "StormWings",
-        "VeilWings",
         "EtherStepRune",
         "RisingColumnRune",
         "EtherBridgeRune",
@@ -14115,14 +14100,32 @@
                 "text": "Jump"
               },
               {
-                "text": " (Space) still works a tenth of a second after you walked off an edge, and a jump pressed just before you land jumps as soon as you touch the ground. Pressed in the air against a wall, it "
+                "text": " (Space) still works a tenth of a second after you walked off an edge, and a jump pressed just before you land jumps as soon as you touch the ground. Wearing the "
+              },
+              {
+                "link": {
+                  "id": "CramponSoles",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", pressed in the air against a wall, it "
               },
               {
                 "strong": true,
                 "text": "kicks"
               },
               {
-                "text": " you up and away from it, twice before you touch the ground again. Run or jump into a ledge one or two blocks high with room on top, and you "
+                "text": " you up and away from it, twice before you touch the ground again. Wearing the "
+              },
+              {
+                "link": {
+                  "id": "GripGloves",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", run or jump into a ledge one or two blocks high with room on top, and you "
               },
               {
                 "strong": true,
@@ -14138,7 +14141,7 @@
                 }
               },
               {
-                "text": ", pressed while falling it opens them, and pressed while gliding it "
+                "text": " on your back, pressed while falling it opens them, and pressed while gliding it "
               },
               {
                 "strong": true,
@@ -14188,14 +14191,32 @@
                 "text": "Sneak"
               },
               {
-                "text": " (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a chair. Pressed just as you land from a fall that hurts, it "
+                "text": " (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a chair. Wearing the "
+              },
+              {
+                "link": {
+                  "id": "KneePads",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", pressed just as you land from a fall that hurts, it "
               },
               {
                 "strong": true,
                 "text": "rolls"
               },
               {
-                "text": " you forward: the fall hurts half as much, and you run on faster than a sprint. Pressed while you sprint, it "
+                "text": " you forward: the fall hurts half as much, and you run on faster than a sprint. Wearing the "
+              },
+              {
+                "link": {
+                  "id": "SlideGreaves",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", pressed while you sprint, it "
               },
               {
                 "strong": true,
@@ -15495,14 +15516,34 @@
                 "text": "Sauter"
               },
               {
-                "text": " (Espace) marche encore un dixième de seconde après avoir quitté un bord, et un saut appuyé juste avant d’atterrir ressaute dès que tu touches le sol. Appuyé en l’air contre un mur, il te fait "
+                "text": " (Espace) marche encore un dixième de seconde après avoir quitté un bord, et un saut appuyé juste avant d’atterrir ressaute dès que tu touches le sol. Avec les "
+              },
+              {
+                "link": {
+                  "id": "CramponSoles",
+                  "kind": "item"
+                },
+                "text": "semelles à crampons"
+              },
+              {
+                "text": ", appuyé en l’air contre un mur, il te fait "
               },
               {
                 "strong": true,
                 "text": "rebondir"
               },
               {
-                "text": " vers le haut en t’en éloignant, deux fois avant de retoucher le sol. Cours ou saute contre un rebord haut d’un ou deux blocs, avec de la place dessus, et tu t’y "
+                "text": " vers le haut en t’en éloignant, deux fois avant de retoucher le sol. Avec les "
+              },
+              {
+                "link": {
+                  "id": "GripGloves",
+                  "kind": "item"
+                },
+                "text": "gants d’agrippe"
+              },
+              {
+                "text": ", cours ou saute contre un rebord haut d’un ou deux blocs, avec de la place dessus, et tu t’y "
               },
               {
                 "strong": true,
@@ -15568,14 +15609,34 @@
                 "text": "S’accroupir"
               },
               {
-                "text": " (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise. Appuyée juste au moment où tu atterris d’une chute qui fait mal, elle te fait "
+                "text": " (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise. Avec les "
+              },
+              {
+                "link": {
+                  "id": "KneePads",
+                  "kind": "item"
+                },
+                "text": "genouillères"
+              },
+              {
+                "text": ", appuyée juste au moment où tu atterris d’une chute qui fait mal, elle te fait "
               },
               {
                 "strong": true,
                 "text": "rouler"
               },
               {
-                "text": " en avant : la chute fait moitié moins mal, et tu repars plus vite qu’en courant. Appuyée en courant, elle te fait "
+                "text": " en avant : la chute fait moitié moins mal, et tu repars plus vite qu’en courant. Avec les "
+              },
+              {
+                "link": {
+                  "id": "SlideGreaves",
+                  "kind": "item"
+                },
+                "text": "jambières de glisse"
+              },
+              {
+                "text": ", appuyée en courant, elle te fait "
               },
               {
                 "strong": true,
@@ -45232,7 +45293,7 @@
                 }
               },
               {
-                "text": ": worn in the chest slot, they let you glide. Press Jump while falling to open them, and again while gliding to flap them, three times; the hot air over lava, fire and magma lifts you and gives the flaps back. Her embers mend them at an anvil."
+                "text": ": worn in the back slot, they let you glide, and never wear out. Press Jump while falling to open them, and again while gliding to flap them, three times; the hot air over lava, fire and magma lifts you and gives the flaps back."
               }
             ],
             [
@@ -46366,7 +46427,7 @@
                 "text": "Ailes de Braise"
               },
               {
-                "text": " : portées à la place du plastron, elles permettent de planer. Appuie sur Saut en tombant pour les ouvrir, puis en planant pour battre des ailes, trois fois ; l’air chaud au-dessus de la lave, du feu et du magma te soulève et rend les battements. Ses braises les réparent à une enclume."
+                "text": " : portées dans l’emplacement du dos, elles permettent de planer, et ne s’usent jamais. Appuie sur Saut en tombant pour les ouvrir, puis en planant pour battre des ailes, trois fois ; l’air chaud au-dessus de la lave, du feu et du magma te soulève et rend les battements."
               }
             ],
             [
@@ -84939,16 +85000,7 @@
         {
           "text": [
             {
-              "text": "What the Ember Mother leaves when she falls, ten to twelve of them, once per world: enough for a whole set. Put a diamond tool or a piece of diamond armour in an anvil and an ember beside it to temper it into emberforged gear, for 5 levels. It never burns, and mends her "
-            },
-            {
-              "link": {
-                "id": "Elytra",
-                "kind": "item"
-              }
-            },
-            {
-              "text": " at an anvil. See "
+              "text": "What the Ember Mother leaves when she falls, ten to twelve of them, once per world: enough for a whole set. Put a diamond tool or a piece of diamond armour in an anvil and an ember beside it to temper it into emberforged gear, for 5 levels. It never burns. See "
             },
             {
               "link": {
@@ -85597,11 +85649,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 432,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -85618,16 +85668,7 @@
         {
           "text": [
             {
-              "text": "The wings the Ember Mother leaves when she falls, once per world. Worn in the chest slot in place of a chestplate, they guard nothing; press Jump while falling to open them and glide. Look down to dive and gain speed, up to trade it for height, at the horizon to sink a block for ten gone forward. Press Jump while gliding to flap them, up and forward: three flaps, shown as feathers over the hotbar, which come back on landing, or one every second or so in a thermal, the hot air that rises above lava, fire, campfires and magma and lifts you. Look steeply down for half a second, then pull out, for an ember dive: a burst of sparks and of speed. They fold on landing or in water. Landing softly does not hurt, but hitting the ground or a wall fast does. A second of flight wears them a point; at their last one they no longer open, until mended at an anvil with a "
-            },
-            {
-              "link": {
-                "id": "MotherEmber",
-                "kind": "item"
-              }
-            },
-            {
-              "text": ". Struck by lightning while you glide, and you living through it, they become the "
+              "text": "The wings the Ember Mother leaves when she falls, once per world. Worn in the back slot, beside the armour, they guard nothing and never wear out; press Jump while falling to open them and glide. Look down to dive and gain speed, up to trade it for height, at the horizon to sink a block for ten gone forward. Press Jump while gliding to flap them, up and forward: three flaps, shown as feathers over the hotbar, which come back on landing, or one every second or so in a thermal, the hot air that rises above lava, fire, campfires and magma and lifts you. Look steeply down for half a second, then pull out, for an ember dive: a burst of sparks and of speed. They fold on landing or in water. Landing softly does not hurt, but hitting the ground or a wall fast does. Struck by lightning while you glide, and you living through it, they become the "
             },
             {
               "link": {
@@ -85644,7 +85685,7 @@
       ],
       "potion": null,
       "potionColor": null,
-      "repair": "MotherEmber",
+      "repair": null,
       "slug": "elytra",
       "smeltsInto": null,
       "spawns": null,
@@ -85810,11 +85851,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 432,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -85840,16 +85879,7 @@
               }
             },
             {
-              "text": " struck by lightning in flight: glide through a thunderstorm on them under the open sky, and one strike in four seeks you; live through its burn and they come out changed, dark and veined with lightning. They glide and flap as the Ember Wings and dive the same. A thunderstorm charges them while you wear them, gliding or not, full in eight seconds, which a bolt over the hotbar shows; then press Sneak while gliding to dash straight where you look, about eleven blocks in a third of a second, with no fall. The dash spends the whole charge. They wear and mend as the Ember Wings, with a "
-            },
-            {
-              "link": {
-                "id": "MotherEmber",
-                "kind": "item"
-              }
-            },
-            {
-              "text": ". See "
+              "text": " struck by lightning in flight: glide through a thunderstorm on them under the open sky, and one strike in four seeks you; live through its burn and they come out changed, dark and veined with lightning. They glide and flap as the Ember Wings and dive the same. A thunderstorm charges them while you wear them, gliding or not, full in eight seconds, which a bolt over the hotbar shows; then press Sneak while gliding to dash straight where you look, about eleven blocks in a third of a second, with no fall. The dash spends the whole charge. Worn on the back, they never wear out either. See "
             },
             {
               "link": {
@@ -85867,7 +85897,7 @@
       ],
       "potion": null,
       "potionColor": null,
-      "repair": "MotherEmber",
+      "repair": null,
       "slug": "storm_wings",
       "smeltsInto": null,
       "spawns": null,
@@ -85878,11 +85908,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 600,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -85899,7 +85927,7 @@
         {
           "text": [
             {
-              "text": "The pale wings of the Abyss, which the Old One of its precipice sometimes leaves. Worn in place of a chestplate, they glide slowly: more lift and more drag, no faster than 14 blocks a second, and looking straight down they sink no faster than 6, so that circling they spiral gently down a shaft. They do not flap: hold Jump while gliding to hover, the fall nearly stopped and the speed braked, three seconds in all before you land, given back in a thermal. They wear a point a second of flight, and are mended at an anvil with parasol silk."
+              "text": "The pale wings of the Abyss, which the Old One of its precipice sometimes leaves. Worn in the back slot, they glide slowly: more lift and more drag, no faster than 14 blocks a second, and looking straight down they sink no faster than 6, so that circling they spiral gently down a shaft. They do not flap: hold Jump while gliding to hover, the fall nearly stopped and the speed braked, three seconds in all before you land, given back in a thermal. They never wear out."
             }
           ],
           "type": "paragraph"
@@ -85907,7 +85935,7 @@
       ],
       "potion": null,
       "potionColor": null,
-      "repair": "AbyssParasolSilk",
+      "repair": null,
       "slug": "veil_wings",
       "smeltsInto": null,
       "spawns": null,
@@ -86176,6 +86204,158 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/KneePads.png",
+      "iconTop": null,
+      "id": "KneePads",
+      "maxStack": 1,
+      "name": {
+        "en": "Knee Pads",
+        "fr": "Genouillères"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Leather shells padded with wool, worn in a passive accessory slot of the inventory. They give the roll: press Sneak just before or just as you land from a fall that hurts, and you roll forward; the fall hurts half as much and you run on faster than a sprint. Without them, a hard landing hurts at once. They never wear out."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "knee_pads",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/GripGloves.png",
+      "iconTop": null,
+      "id": "GripGloves",
+      "maxStack": 1,
+      "name": {
+        "en": "Grip Gloves",
+        "fr": "Gants d’agrippe"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Leather gloves laced with rope, worn in a passive accessory slot of the inventory. They give the mantle: run or jump into a ledge one or two blocks high with room on top, and you pull yourself onto it on your own, keeping some of your speed. They never wear out."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "grip_gloves",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/SlideGreaves.png",
+      "iconTop": null,
+      "id": "SlideGreaves",
+      "maxStack": 1,
+      "name": {
+        "en": "Slide Greaves",
+        "fr": "Jambières de glisse"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Iron plates over leather, worn on the shins in a passive accessory slot of the inventory. They give the slide: press Sneak while you sprint and you slide low, keeping your speed for about a second, longer down a slope; Jump out of a slide for a long jump. They never wear out."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "slide_greaves",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/CramponSoles.png",
+      "iconTop": null,
+      "id": "CramponSoles",
+      "maxStack": 1,
+      "name": {
+        "en": "Crampon Soles",
+        "fr": "Semelles à crampons"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "Leather soles with iron spikes, worn in a passive accessory slot of the inventory. They give the wall-kick: press Jump in the air against a wall and you kick up and away from it, twice before you touch the ground again. They never wear out."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "crampon_soles",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssAmber",
       "category": "Blocks",
       "durability": null,
@@ -86256,35 +86436,6 @@
       "potionColor": null,
       "repair": null,
       "slug": "abyss_bracket",
-      "smeltsInto": null,
-      "spawns": null,
-      "tool": null
-    },
-    {
-      "armour": null,
-      "attackDamage": 1,
-      "block": "AbyssCascade",
-      "category": "Blocks",
-      "durability": null,
-      "eatenRemains": null,
-      "enchantments": [],
-      "food": null,
-      "foodEffect": null,
-      "fuelSeconds": null,
-      "horseArmour": null,
-      "icon": "blocks/AbyssCascade.png",
-      "iconTop": null,
-      "id": "AbyssCascade",
-      "maxStack": 64,
-      "name": {
-        "en": null,
-        "fr": null
-      },
-      "note": null,
-      "potion": null,
-      "potionColor": null,
-      "repair": null,
-      "slug": "abyss_cascade",
       "smeltsInto": null,
       "spawns": null,
       "tool": null
@@ -94380,6 +94531,66 @@
       "output": "IceAxe",
       "table": true,
       "width": 2
+    },
+    {
+      "cells": [
+        "Leather",
+        null,
+        "Leather",
+        "#Wool",
+        null,
+        "#Wool"
+      ],
+      "count": 1,
+      "height": 2,
+      "output": "KneePads",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "Leather",
+        null,
+        "Leather",
+        "Rope",
+        null,
+        "Rope"
+      ],
+      "count": 1,
+      "height": 2,
+      "output": "GripGloves",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "IronIngot",
+        null,
+        "IronIngot",
+        "Leather",
+        null,
+        "Leather"
+      ],
+      "count": 1,
+      "height": 2,
+      "output": "SlideGreaves",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "Leather",
+        null,
+        "Leather",
+        "IronIngot",
+        null,
+        "IronIngot"
+      ],
+      "count": 1,
+      "height": 2,
+      "output": "CramponSoles",
+      "table": true,
+      "width": 3
     },
     {
       "cells": [

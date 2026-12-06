@@ -94,8 +94,6 @@ pub struct MovementOutcome {
     /// server to hurt it (`game_mode::impact_damage`). A glider's landing is in `fallen`, as the
     /// height of the fall that ends at its speed.
     pub crashed: Option<f32>,
-    /// How long the player glided in this input, in ms: for the server to wear its elytra.
-    pub glided_ms: u32,
     /// The gravity the player had, when the crystals turned it to another in this input: for
     /// the client to turn its view, and to play the turn.
     pub regravitated: Option<Gravity>,
@@ -459,7 +457,7 @@ pub(super) fn move_in_frame(
     } else if gliding {
         // Only under `Gravity::Down` (`update_glide`): the frame is the world's
         let look = world_map.to_local(action.camera.forward().as_vec3());
-        let kind = player.inventory.glides_on().unwrap_or(WingKind::Ember);
+        let kind = player.inventory.wings().unwrap_or(WingKind::Ember);
         storm_dash(player, look, sneak_tapped);
         if !dashing(player, delta_ms as u32) {
             glide(player, look, kind.glide(), delta);
@@ -596,7 +594,6 @@ pub(super) fn move_in_frame(
         turned,
         exhaustion,
         crashed,
-        glided_ms: if gliding { delta_ms as u32 } else { 0 },
         regravitated: None,
         hooked,
         cast,
@@ -650,10 +647,10 @@ fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
     Some(from)
 }
 
-/// Opens or folds the elytra the player wears. A player in the air opens them with the jump
-/// key (`NetworkAction::Glide`), unless it flies, is in a liquid or on a ladder; they fold as
-/// soon as one of these holds, on the ground (`simulate_player_movement`), or once they are
-/// worn to their last point, taken off or forbidden by a mod. An opened glide forgets the fall
+/// Opens or folds the wings the player wears on its back. A player in the air opens them with
+/// the jump key (`NetworkAction::Glide`), unless it flies, is in a liquid or on a ladder; they
+/// fold as soon as one of these holds, on the ground (`simulate_player_movement`), or once they
+/// are taken off or forbidden by a rule (`Player::may`). An opened glide forgets the fall
 /// so far: it lands by its speed. A press that `kicked` off a wall does not open them, and the
 /// press that opens them is spent (`Footwork::jump_spent`). A press while they are open flaps
 /// them (`flap`).
@@ -671,9 +668,8 @@ fn update_glide(
         && !player.on_ground
         && !player.is_flying
         && !in_liquid
-        && !player.forbidden_moves.gliding
         && player.gravity == Gravity::Down
-        && player.inventory.can_glide()
+        && player.may(AccessoryMove::Glide)
         && !on_ladder(player, world_map);
     if player.is_gliding {
         player.fall_distance = 0.0;
@@ -685,7 +681,7 @@ fn update_glide(
     } else if player.is_gliding
         && action.is_pressed(NetworkAction::Glide)
         && !player.forbidden_moves.flapping
-        && player.inventory.glides_on().is_some_and(WingKind::flaps)
+        && player.inventory.wings().is_some_and(WingKind::flaps)
     {
         flap(
             player,
@@ -1731,6 +1727,7 @@ mod tests {
     use crate::{
         messages::PlayerId,
         players::{
+            accessories::BACK_SLOT,
             armour::ArmourPiece,
             constants::{WATER_DRAG, WATER_GRAVITY, WATER_SPEED_MULTIPLIER},
             game_mode::{fall_damage, impact_damage, GameMode, MAX_HEALTH},
@@ -3983,7 +3980,8 @@ mod tests {
         );
     }
 
-    /// A player falling in the open air at y = 100, the elytra worn `wear`.
+    /// A player falling in the open air at y = 100, the Ember Wings on its back, with the old
+    /// `wear` of a save, which no longer counts.
     fn glider(wear: u32) -> Player {
         let mut player = standing_player();
         player.on_ground = false;
@@ -3993,10 +3991,7 @@ mod tests {
             item_type: ItemType::Tool { wear },
             nb: 1,
         };
-        player
-            .inventory
-            .inner
-            .insert(ArmourPiece::Chestplate.slot(), elytra);
+        player.inventory.inner.insert(BACK_SLOT, elytra);
         player
     }
 
@@ -4016,25 +4011,20 @@ mod tests {
         let outcome =
             simulate_player_movement(&mut player, &world, &frame(&[NetworkAction::Glide]));
         assert!(player.is_gliding);
-        assert_eq!(outcome.glided_ms, 16);
+        assert!(outcome.fallen.is_none());
         // A glide forgets the fall before it: only this frame's sink is counted
         assert!(player.fall_distance < 0.2, "{}", player.fall_distance);
         // The keys no longer steer: the glider goes where it looks
         let input = looking(0.0, &[NetworkAction::MoveRight, NetworkAction::Sprint]);
-        let mut glided_ms = 0;
+        let worn = player.inventory.inner[&BACK_SLOT];
         for _ in 0..60 {
-            glided_ms += simulate_player_movement(&mut player, &world, &input).glided_ms;
+            simulate_player_movement(&mut player, &world, &input);
         }
         assert!(player.is_gliding && !player.is_sprinting);
         assert!(player.velocity.x.abs() < 1e-3 && player.velocity.z < -1.0);
         assert!(player.velocity.y > -10.0, "{}", player.velocity);
-        // A second of glide wears the elytra a point, and keeps the rest for the next
-        assert_eq!(glided_ms + 16, 976);
-        player.wear_elytra(glided_ms);
-        let slot = ArmourPiece::Chestplate.slot();
-        assert_eq!(player.inventory.inner[&slot].item_type.wear(), Some(0));
-        player.wear_elytra(40);
-        assert_eq!(player.inventory.inner[&slot].item_type.wear(), Some(1));
+        // A second of glide wears nothing
+        assert_eq!(player.inventory.inner[&BACK_SLOT], worn);
 
         // Without an elytra, on the ground, the same key only jumps
         let mut wingless = glider(0);
@@ -4050,13 +4040,22 @@ mod tests {
     }
 
     #[test]
-    fn the_elytra_does_not_open_in_a_liquid_in_flight_worn_out_or_where_a_mod_forbids_it() {
+    fn the_wings_do_not_open_in_a_liquid_in_flight_from_the_chest_slot_or_where_forbidden() {
         let world = open_air();
         let glide = [NetworkAction::Glide];
-        let durability = ItemId::Elytra.durability().unwrap();
-        let mut worn_out = glider(durability - 1);
+        // An old save's wear, at their last point, no longer folds them
+        let mut worn_out = glider(431);
         simulate(&mut worn_out, &world, &glide, 1);
-        assert!(!worn_out.is_gliding);
+        assert!(worn_out.is_gliding);
+        // In the chest slot they open nothing
+        let mut chest = glider(0);
+        let wings = chest.inventory.inner.remove(&BACK_SLOT).unwrap();
+        chest
+            .inventory
+            .inner
+            .insert(ArmourPiece::Chestplate.slot(), wings);
+        simulate(&mut chest, &world, &glide, 1);
+        assert!(!chest.is_gliding);
         let mut forbidden = glider(0);
         forbidden.forbidden_moves.gliding = true;
         simulate(&mut forbidden, &world, &glide, 1);
@@ -4072,7 +4071,7 @@ mod tests {
         simulate(&mut swimmer, &pool(), &glide, 1);
         assert!(!swimmer.is_gliding);
 
-        // A glide folds once forbidden, or once the elytra is worn to its last point
+        // A glide folds once forbidden, or once the wings are taken off the back
         let mut player = glider(0);
         simulate(&mut player, &world, &glide, 1);
         assert!(player.is_gliding);
@@ -4081,7 +4080,7 @@ mod tests {
         assert!(!player.is_gliding);
         let mut player = glider(0);
         simulate(&mut player, &world, &glide, 1);
-        player.inventory.wear_elytra(durability);
+        player.inventory.inner.remove(&BACK_SLOT);
         simulate(&mut player, &world, &[], 1);
         assert!(!player.is_gliding);
     }
@@ -6258,8 +6257,7 @@ mod tests {
     /// A player gliding at `velocity` from `position` on the wings `kind`.
     fn gliding_on(kind: WingKind, position: Vec3, velocity: Vec3) -> Player {
         let mut player = gliding_at(position, velocity);
-        let slot = ArmourPiece::Chestplate.slot();
-        player.inventory.inner.get_mut(&slot).unwrap().item_id = kind.item();
+        player.inventory.inner.get_mut(&BACK_SLOT).unwrap().item_id = kind.item();
         player
     }
 

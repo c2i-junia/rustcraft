@@ -3,7 +3,7 @@
 //! flap.
 
 use bevy::prelude::*;
-use shared::players::armour::ArmourPiece;
+use shared::players::accessories::BACK_SLOT;
 use shared::players::constants::FLAPS;
 use shared::players::Player;
 use shared::world::{ItemId, ItemStack};
@@ -56,7 +56,7 @@ fn the_wings_show_their_flaps_spread_to_glide_and_beat_on_a_flap() {
         .with_world("Wings")
         .with_player("Wings", "Tester", |player| {
             player.inventory.inner.insert(
-                ArmourPiece::Chestplate.slot(),
+                BACK_SLOT,
                 ItemStack {
                     item_id: ItemId::Elytra,
                     item_type: ItemId::Elytra.get_default_type(),

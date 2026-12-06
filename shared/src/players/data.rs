@@ -302,10 +302,6 @@ pub struct Player {
     /// on is strung to (`players::blocks`). Not saved.
     #[serde(skip)]
     pub cable_from: Option<IVec3>,
-    /// The ms of glide that did not add up to a second, which wears the elytra a point
-    /// (`Player::wear_elytra`). The server's only, not saved.
-    #[serde(skip)]
-    pub glide_carry_ms: u32,
     /// Blocks fallen since the player last stood on the ground, swam or flew.
     #[serde(default)]
     pub fall_distance: f32,
@@ -565,17 +561,6 @@ impl Player {
         !self.game_mode.is_creative() && self.inventory.wear_tool(slot, wear)
     }
 
-    /// Counts `glided_ms` more of glide, and wears the elytra a point a whole second
-    /// (`Inventory::wear_elytra`); in creative it does not wear.
-    pub fn wear_elytra(&mut self, glided_ms: u32) {
-        self.glide_carry_ms += glided_ms;
-        let seconds = self.glide_carry_ms / 1000;
-        self.glide_carry_ms %= 1000;
-        if seconds > 0 && !self.game_mode.is_creative() {
-            self.inventory.wear_elytra(seconds);
-        }
-    }
-
     pub fn movement_state(&self) -> MovementState {
         MovementState {
             position: self.position,
@@ -810,7 +795,6 @@ impl Player {
             forbidden_moves: ForbiddenMoves::default(),
             in_storm: false,
             cable_from: None,
-            glide_carry_ms: 0,
             fall_distance: 0.0,
             gravity: Gravity::Down,
             game_mode: GameMode::default(),

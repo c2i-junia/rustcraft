@@ -11,7 +11,6 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 use rand::Rng;
 use shared::messages::PlayerId;
-use shared::players::armour::ArmourPiece;
 use shared::players::wings::WingKind;
 use shared::players::Player;
 use shared::world::BlockId;
@@ -121,9 +120,7 @@ pub fn throw_wing_embers(
             burst: player.footwork.burst_ms > 0,
             dash: player.footwork.dash_ms > 0,
         };
-        let kind = worn
-            .and_then(|worn| worn.0 .0[ArmourPiece::Chestplate as usize])
-            .and_then(WingKind::of);
+        let kind = worn.and_then(|worn| worn.wings);
         let sparks = match kind {
             Some(WingKind::Storm) => &storm,
             Some(WingKind::Veil) => &veil,

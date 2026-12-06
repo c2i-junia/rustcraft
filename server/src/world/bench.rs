@@ -434,6 +434,7 @@ fn bench_player_updates() {
             held: None,
             worn: Default::default(),
             passives: Default::default(),
+            wings: None,
             off_hand: None,
             effects: Default::default(),
             parries: 0,

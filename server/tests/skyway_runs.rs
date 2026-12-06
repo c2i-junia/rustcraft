@@ -27,8 +27,7 @@ use serde::Deserialize;
 use server::SavedMap;
 use shared::content::{content, install, Content};
 use shared::messages::{NetworkAction, PlayerFrameInput};
-use shared::players::accessories::passive_slots;
-use shared::players::armour::ArmourPiece;
+use shared::players::accessories::{passive_slots, BACK_SLOT};
 use shared::players::blocks::CallerType;
 use shared::players::game_mode::GameMode;
 use shared::players::inventory::OFFHAND_SLOT;
@@ -201,7 +200,7 @@ fn runner(laid: &Laid) -> (Player, u32) {
         inventory.insert(GRAPPLE_SLOT, stack(ItemId::ChainGrapple));
     }
     if laid.section >= 3 {
-        inventory.insert(ArmourPiece::Chestplate.slot(), stack(ItemId::Elytra));
+        inventory.insert(BACK_SLOT, stack(ItemId::Elytra));
     }
     let slot = if laid.section == 2 {
         GRAPPLE_SLOT

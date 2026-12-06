@@ -97,6 +97,9 @@ pub struct PlayerUpdateEvent {
     /// The accessories the player wears in its open passive slots (`Inventory::worn_passives`):
     /// the others see them on its model.
     pub passives: WornPassives,
+    /// The species of the wings the player wears on its back (`Inventory::wings`): the others
+    /// see them on its model.
+    pub wings: Option<crate::players::wings::WingKind>,
     /// The item in the player's off hand (`Inventory::off_hand`): the others see it held in the
     /// left hand, and a torch there lights around it.
     pub off_hand: Option<Held>,

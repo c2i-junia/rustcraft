@@ -70,7 +70,7 @@ but Esc can be changed in the settings, and each action can have two keys.
   [[CramponSoles]], pressed in the air against a wall, it **kicks** you up and away from it,
   twice before you touch the ground again. Wearing the [[GripGloves]], run or jump into a ledge
   one or two blocks high with room on top, and you **climb** onto it on your own, keeping some
-  of your speed. Wearing the [[Elytra]], pressed while falling it opens them, and pressed while
+  of your speed. Wearing the [[Elytra]] on your back, pressed while falling it opens them, and pressed while
   gliding it **flaps** them, up and forward, three times before you land or ride a thermal (see
   the [[Elytra]]). The [[StormWings]] flap the same; the [[VeilWings]] do not flap: hold Jump
   while gliding on them to **hover**, three seconds before you land.

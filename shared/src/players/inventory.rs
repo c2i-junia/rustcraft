@@ -1223,9 +1223,9 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
             Lent::Nothing if inventory.open_anvil.is_some() => {
                 anvil_slot_for(inventory, &stack).map(|range| vec![range])
             }
-            // A piece of armour or the elytra is put on, if none is worn in its slot, a shield
-            // taken in the off hand, if it is free, and an accessory put in a free slot that
-            // takes it
+            // A piece of armour is put on, if none is worn in its slot, a shield taken in the
+            // off hand, if it is free, and an accessory (the wings among them) put in a free
+            // slot that takes it
             Lent::Nothing => stack
                 .item_id
                 .worn_piece()

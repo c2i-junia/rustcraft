@@ -407,6 +407,8 @@ pub fn load_player_data(
             player.inventory = saved.inventory;
             // A block is used only while the player is there
             player.inventory.close_blocks();
+            // The wings were worn in the chest slot before they went on the back
+            player.inventory.wings_to_the_back();
         }
         Err(err) => {
             let mut corrupt_path = path.as_os_str().to_owned();
@@ -499,6 +501,32 @@ mod tests {
         assert_eq!(loaded.camera_transform, saved.camera_transform);
         assert!(loaded.is_flying);
         assert_eq!(loaded.inventory, saved.inventory);
+    }
+
+    #[test]
+    fn the_wings_a_player_saved_in_the_chest_slot_load_on_its_back() {
+        use shared::players::accessories::BACK_SLOT;
+        use shared::players::armour::ArmourPiece;
+        use shared::world::ItemType;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = paths(&tmp);
+        let mut saved = Player::new(7, "glider".into(), Vec3::ZERO, Transform::default());
+        // As a save of before the back slot wore them, worn down
+        let wings = ItemStack {
+            item_id: ItemId::Elytra,
+            item_type: ItemType::Tool { wear: 431 },
+            nb: 1,
+        };
+        let chest = ArmourPiece::Chestplate.slot();
+        saved.inventory.inner.insert(chest, wings);
+        save_player_data(&saved, &player_file(&tmp, 7)).unwrap();
+
+        let loaded =
+            load_player_data(WORLD, &7, "glider", None, SPAWN, GameMode::Survival, &paths).unwrap();
+        assert_eq!(loaded.inventory.inner.get(&BACK_SLOT), Some(&wings));
+        assert!(!loaded.inventory.inner.contains_key(&chest));
+        assert!(loaded.inventory.wings().is_some());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The three species of wings (`WingKind`), worn in the chest slot, and what each adds to the
+//! The three species of wings (`WingKind`), worn in the back slot, and what each adds to the
 //! glide of `movement`: the Ember Wings flap and dive, the Storm Wings glide as those and dash
 //! on a charge a thunderstorm fills, the Veil Wings float slowly and hover. And the wind rivers
 //! (`world::wind`), which carry every glider along them. All of it is in the shared simulation,
@@ -132,7 +132,7 @@ pub fn storm_dash(player: &mut Player, look: Vec3, tapped: bool) -> bool {
         || player.forbidden_moves.flapping
         || footwork.storm_charge_ms < STORM_CHARGE_MS
         || footwork.dash_ms > 0
-        || player.inventory.glides_on() != Some(WingKind::Storm)
+        || player.inventory.wings() != Some(WingKind::Storm)
     {
         return false;
     }
@@ -170,7 +170,7 @@ pub fn hover(player: &mut Player, held: bool, delta: f32, delta_ms: u32) -> bool
         && player.is_gliding
         && !player.forbidden_moves.flapping
         && footwork.hover_ms < VEIL_HOVER_MS
-        && player.inventory.glides_on() == Some(WingKind::Veil);
+        && player.inventory.wings() == Some(WingKind::Veil);
     player.footwork.hovering = hovers;
     if !hovers {
         return false;

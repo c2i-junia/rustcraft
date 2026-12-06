@@ -564,7 +564,7 @@ mod tests {
         let mut player = grappler(Vec3::new(0.5, 78.0, 0.5));
         let elytra = ItemId::Elytra;
         player.inventory.inner.insert(
-            crate::players::armour::ArmourPiece::Chestplate.slot(),
+            crate::players::accessories::BACK_SLOT,
             ItemStack {
                 item_id: elytra,
                 item_type: elytra.get_default_type(),

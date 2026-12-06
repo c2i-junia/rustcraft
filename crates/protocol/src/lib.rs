@@ -94,7 +94,9 @@ pub mod telemetry;
 /// flaps, thermal and dive of the Ember Wings, and the chain of the grapple, whose item takes a
 /// new id.
 /// 129: the accessories, six slots after the off hand (`players::accessories`), the harness
-/// buckles of the inventory (`Inventory::buckles`) and the accessory of an item in the content.
+/// buckles of the inventory (`Inventory::buckles`) and the accessory of an item in the content;
+/// the passives and the wings the others see (`PlayerUpdateEvent::passives`, `wings`), the
+/// wings of a ghost (`GhostGear::wings`).
 pub const PROTOCOL_ID: u64 = 129;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.

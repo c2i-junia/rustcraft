@@ -31,6 +31,7 @@ use shared::messages::{
     RoundVerdict, SeriesSideView, ShopOfferView, ShopTabView, ShopView, WaitingOptionView,
     WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
 };
+use shared::players::accessories::{AccessorySlot, BACK_SLOT};
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
@@ -1080,14 +1081,19 @@ impl players::Host for HostState {
         else {
             return false;
         };
-        let Some(piece) = item.worn_piece() else {
+        // The wings go on the back
+        let back = item
+            .accessory()
+            .is_some_and(|accessory| accessory.slot == AccessorySlot::Back)
+            .then_some(BACK_SLOT);
+        let Some(slot) = item.worn_piece().map(|piece| piece.slot()).or(back) else {
             return false;
         };
         if player.is_dead() {
             return false;
         }
         let worn = player.inventory.inner.insert(
-            piece.slot(),
+            slot,
             ItemStack {
                 item_id: item,
                 item_type: item.get_default_type(),

@@ -661,9 +661,8 @@ EmberforgedBoots,
 Funnel,
 Conveyor,
 Harvester,
-/// Wings worn in the chest slot, which the Ember Mother leaves when she falls: a player falling
-/// glides with them (`players::movement`), wearing them a point a second; repaired with her
-/// embers (`anvil::repair_material`).
+/// Wings worn in the back slot, which the Ember Mother leaves when she falls: a player falling
+/// glides with them (`players::movement`). They do not wear.
 Elytra,
 // The gravity: see `crystals`
 GravityCrystal,
@@ -672,10 +671,10 @@ GravityCrystal,
 ChainGrapple,
 /// Used on a zipline post, then on another, strings a cable between them (`zipline`).
 ZiplineCable,
-/// Wings worn in the chest slot, the Ember Wings struck by lightning in flight: they glide as
+/// Wings worn in the back slot, the Ember Wings struck by lightning in flight: they glide as
 /// those, and a thunderstorm charges their dash (`players::wings`).
 StormWings,
-/// Wings worn in the chest slot, found in the Abyss: a slow, floating glide that hovers
+/// Wings worn in the back slot, found in the Abyss: a slow, floating glide that hovers
 /// (`players::wings`).
 VeilWings,
 // The ether runes: see `players::ether`. Used, each casts its passage spell, then rests for its
