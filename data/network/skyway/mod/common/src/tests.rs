@@ -883,6 +883,26 @@ fn the_kit_grows_at_each_checkpoint() {
     assert_eq!(given_at(0), None);
     assert_eq!(given_at(2), Some(Gear::Grapple));
     assert_eq!(given_at(FINISH), None);
+    // The body beside the kit, four passive accessories at most: the axes take the knee pads'
+    assert_eq!(
+        loadout(0),
+        ["grip_gloves", "slide_greaves", "crampon_soles", "knee_pads"]
+    );
+    assert_eq!(
+        loadout(1),
+        ["ice_axe", "grip_gloves", "slide_greaves", "crampon_soles"]
+    );
+    assert_eq!(
+        loadout(FINISH),
+        [
+            "ice_axe",
+            "chain_grapple",
+            "elytra",
+            "grip_gloves",
+            "slide_greaves",
+            "crampon_soles"
+        ]
+    );
     assert_eq!(section_key(1), "skyway.section.cheminee");
     assert_eq!(section_key(FINISH), "skyway.section.vol");
 }

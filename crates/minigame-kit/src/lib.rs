@@ -68,6 +68,17 @@ pub use kit::{
 };
 pub use options::{GameOption, Series};
 
+/// The loadouts of accessories the games of the network lend (`Settings::loadout`), by the names
+/// of their items in the content: `Some(loadouts::RUNNER.map(item).to_vec())`.
+pub mod loadouts {
+    /// The knee pads and the slide greaves: the roll, the slide and its long jump. The Cage,
+    /// The Pass, Bed Wars, The Wall and Collapse.
+    pub const RUNNER: [&str; 2] = ["knee_pads", "slide_greaves"];
+    /// The four accessories of the body: the roll, the slide, the mantle and the wall-kick.
+    /// Trapline, and the courses of the École and of The Skyway.
+    pub const BODY: [&str; 4] = ["knee_pads", "slide_greaves", "grip_gloves", "crampon_soles"];
+}
+
 use rustcraft_modapi::network::{
     Credit, GameInfo, LoadedGhost, NetworkProfile, QueueOutcome, SavedGhost,
 };

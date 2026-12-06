@@ -4991,18 +4991,28 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
         }
     }
 
-    // The station of the ice axes hands them, worn at the belt, the grapple's the grapple, worn
-    // in the active slot, the tower the wings, each once
+    // Walking into the École lends the accessories of the body, locked; the station of the ice
+    // axes hands them, worn at the belt in place of the knee pads, the grapple's the grapple,
+    // worn in the active slot, the tower the wings, each once
     let tp = |client: &mut TestClient, at: Vec3| {
         client.send(chat_message(&format!("/tp {} {} {}", at.x, at.y, at.z)));
         in_adventure_at(client, at);
     };
     tp(&mut alex, LOBBY_ECOLE_AXES);
+    action_bar(&mut alex, "lobby.ecole.lent");
     action_bar(&mut alex, "lobby.ecole.given.ice_axes");
     let items = items_when(&mut alex, "the ice axes", |items| {
         items.contains(&ItemId::IceAxe)
     });
-    assert_eq!(items, [ItemId::IceAxe]);
+    assert_eq!(
+        items,
+        [
+            ItemId::CramponSoles,
+            ItemId::GripGloves,
+            ItemId::IceAxe,
+            ItemId::SlideGreaves
+        ]
+    );
     tp(&mut alex, LOBBY_ECOLE_GRAPPLE);
     action_bar(&mut alex, "lobby.ecole.given.grapple");
     items_when(&mut alex, "the grapple", |items| {
@@ -5019,11 +5029,21 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     action_bar(&mut alex, "lobby.ecole.fell");
     in_adventure_at(&mut alex, LOBBY_ECOLE_DOOR);
 
-    // Out of the École, on the plaza before the gate, the École takes its gear back
+    // Out of the École, on the plaza before the gate, the École takes its gear back, the slots
+    // unlocked
     tp(&mut alex, LOBBY_SKYWAY_PLAZA);
     action_bar(&mut alex, "lobby.ecole.taken");
     alex.inbox.clear();
     items_when(&mut alex, "the gear taken back", <[ItemId]>::is_empty);
+    let id = alex.id;
+    alex.wait_for("the accessories unlocked", |m| match m {
+        ServerToClientMessage::PlayerUpdate(u) if u.id == id => u
+            .inventory
+            .as_ref()
+            .filter(|inventory| !inventory.accessories_locked())
+            .map(|_| ()),
+        _ => None,
+    });
 
     // The Skyway's gate asks the hub a place in the Skyway
     alex.send(chat_message(&format!("/tp {LOBBY_SKYWAY_GATE}")));

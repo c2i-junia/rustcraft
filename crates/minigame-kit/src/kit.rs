@@ -1770,12 +1770,16 @@ fn changed<T: Clone + PartialEq>(
     }
 }
 
-/// Heals, feeds and empties `player`, in the idle mode.
+/// Heals, feeds and empties `player`, in the idle mode, lending it the game's loadout of
+/// accessories, if it has one (`Settings::loadout`).
 fn reset(host: &mut dyn Host, settings: &Settings, player: PlayerId) {
     host.set_game_mode(player, settings.idle_mode);
     host.set_health(player, 20);
     host.set_hunger(player, 20);
     host.clear_inventory(player);
+    if let Some(loadout) = &settings.loadout {
+        host.lock_accessories(player, loadout);
+    }
 }
 
 /// Makes `player` a spectator: emptied, healed, in the idle mode, at the spectators' spawn,

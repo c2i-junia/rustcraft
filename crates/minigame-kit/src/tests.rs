@@ -58,6 +58,8 @@ struct FakeHost {
     /// What of the ceremony was sent, in order: `shot` and `results`.
     sent: Vec<&'static str>,
     cleared: Vec<PlayerId>,
+    /// The loadout each player was last lent (`lock_accessories`), and how many times.
+    lent: HashMap<PlayerId, (Vec<ItemId>, u32)>,
     /// What `bench` answers.
     bench: bool,
     teams: HashMap<PlayerId, Option<String>>,
@@ -183,6 +185,12 @@ impl Host for FakeHost {
 
     fn clear_inventory(&mut self, player: PlayerId) {
         self.cleared.push(player);
+    }
+
+    fn lock_accessories(&mut self, player: PlayerId, loadout: &[ItemId]) -> bool {
+        let lent = self.lent.entry(player).or_default();
+        *lent = (loadout.to_vec(), lent.1 + 1);
+        true
     }
 
     fn set_game_mode(&mut self, player: PlayerId, mode: GameMode) {
@@ -387,6 +395,8 @@ struct Last {
     /// Whether it has an option of its own, Pace, and the Pace of each round it started.
     paced: bool,
     paces: Vec<String>,
+    /// The accessories it lends, when set (`Settings::loadout`).
+    loadout: Option<Vec<ItemId>>,
 }
 
 impl Game for Last {
@@ -415,6 +425,7 @@ impl Game for Last {
         if let Some(secs) = self.replay_secs {
             settings.replay_secs = secs;
         }
+        settings.loadout.clone_from(&self.loadout);
         settings
     }
 
@@ -659,6 +670,36 @@ fn the_round_ticks_the_game() {
     round.ticks(40);
     assert_eq!(round.kit.game().ticks, 40);
     assert_eq!(round.kit.state().roster.elapsed, 40);
+}
+
+#[test]
+fn a_game_with_a_loadout_lends_it_at_each_arrival_and_start_and_one_without_none() {
+    const KNEE_PADS: ItemId = 301;
+    const SLIDE_GREAVES: ItemId = 302;
+    let loadout = vec![KNEE_PADS, SLIDE_GREAVES];
+    let game = Last {
+        loadout: Some(loadout.clone()),
+        ..Last::default()
+    };
+    let mut round = Round::new(game);
+    round.join(1);
+    assert_eq!(round.host.lent[&1], (loadout.clone(), 1), "lent at once");
+    round.join(2);
+    let mut round = Round::playing(
+        &[1, 2],
+        Last {
+            loadout: Some(loadout.clone()),
+            ..Last::default()
+        },
+    );
+    assert_eq!(round.host.lent[&1].0, loadout);
+    assert!(round.host.lent[&1].1 >= 2, "lent again at the start");
+    // a spectator keeps it locked too
+    round.join(3);
+    assert_eq!(round.host.lent[&3].0, loadout);
+
+    let round = Round::playing(&[1, 2], Last::default());
+    assert!(round.host.lent.is_empty(), "their own, unlocked");
 }
 
 #[test]

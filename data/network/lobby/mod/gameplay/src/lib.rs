@@ -123,6 +123,9 @@ struct Visitor {
     gear: u8,
     /// Whether its feet were in the École at the last tick: a fall puts it back at its door.
     in_ecole: bool,
+    /// Whether the École lent it its accessories (`common::loadout`), its slots locked.
+    #[serde(default)]
+    lent: bool,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -208,17 +211,35 @@ fn gear_id(gear: Gear) -> &'static str {
     }
 }
 
-/// Hands `player` the piece of gear `gear`, worn in its accessory slot (`players::equip`): the
-/// ice axes in a passive slot, the grapple in the active slot, the wings on the back.
-fn hand(player: PlayerId, gear: Gear) {
-    players::equip(player, item(gear.item()));
+/// Lends `player`, of `visitor`, what the École lends for the gear its stations handed
+/// (`common::loadout`): that gear and the accessories of the body, its accessory slots locked,
+/// its own set aside until it leaves the École.
+fn lend(player: PlayerId, visitor: &mut Visitor) {
+    let loadout: Vec<ItemId> = common::loadout(visitor.gear)
+        .into_iter()
+        .map(item)
+        .collect();
+    visitor.lent = players::lock_accessories(player, &loadout);
 }
 
-/// Takes back from `player`, of `visitor`, the gear the École handed it: the lobby gives nothing
-/// else, so its inventory is emptied.
+/// Takes back from `player`, of `visitor`, what the École lent it, its own accessories given
+/// back, and empties its inventory of a piece another threw: the lobby gives nothing else.
 fn take_back(player: PlayerId, visitor: &mut Visitor) {
+    players::unlock_accessories(player);
     players::clear_inventory(player);
     visitor.gear = 0;
+    visitor.lent = false;
+}
+
+/// How many of `gear` `player` carries beside what it wears: a piece another threw.
+fn carried(player: PlayerId, gear: Gear) -> u32 {
+    let piece = item(gear.item());
+    let worn = players::accessories(player).map_or(0, |worn| {
+        let passives = worn.passives.into_iter();
+        let all = [worn.back, worn.active].into_iter().chain(passives);
+        all.filter(|&slot| slot == Some(piece)).count() as u32
+    });
+    players::count_item(player, piece).saturating_sub(worn)
 }
 
 /// The key the embers of `player` are kept under.
@@ -342,16 +363,21 @@ impl Lobby {
         Ok(())
     }
 
-    /// Hands `player`, at `feet`, the gear of the station of the École it stands at, and takes
-    /// back what the École handed once it left it, back on the ground; a piece thrown and picked
-    /// up by another is taken back from it too, once a second.
+    /// Lends `player`, at `feet`, the accessories of the body as it walks into the École, and the
+    /// gear of the station it stands at, its accessory slots locked; takes back what the École
+    /// lent once it left it, back on the ground, its own accessories given back; a piece thrown
+    /// and picked up by another is taken back from it too, once a second.
     fn train(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         let visitor = self.visitors.entry(player).or_default();
         visitor.in_ecole = common::in_ecole(feet);
+        if visitor.in_ecole && !visitor.lent {
+            lend(player, visitor);
+            client::action_bar(player, "lobby.ecole.lent");
+        }
         if let Some(gear) = common::gear_at(feet) {
             if visitor.gear & gear.bit() == 0 {
                 visitor.gear |= gear.bit();
-                hand(player, gear);
+                lend(player, visitor);
                 client::action_bar(player, &format!("lobby.ecole.given.{}", gear_id(gear)));
                 client::play_sound_for(player, "ui/trade_open", 0.6, 1.2);
             }
@@ -359,11 +385,9 @@ impl Lobby {
         let grounded = feet[1] <= (ISLETS[common::ECOLE_SLOT].top() + 2) as f32;
         let picked = || {
             now.is_multiple_of(TICKS_PER_SECOND)
-                && Gear::ALL
-                    .iter()
-                    .any(|gear| players::count_item(player, item(gear.item())) > 0)
+                && Gear::ALL.iter().any(|&gear| carried(player, gear) > 0)
         };
-        if !visitor.in_ecole && grounded && (visitor.gear != 0 || picked()) {
+        if !visitor.in_ecole && grounded && (visitor.lent || visitor.gear != 0 || picked()) {
             take_back(player, visitor);
             client::action_bar(player, "lobby.ecole.taken");
         }

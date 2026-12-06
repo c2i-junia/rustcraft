@@ -27,7 +27,7 @@ use serde::Deserialize;
 use server::SavedMap;
 use shared::content::{content, install, Content};
 use shared::messages::{NetworkAction, PlayerFrameInput};
-use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT, BUCKLES};
+
 use shared::players::blocks::CallerType;
 use shared::players::game_mode::GameMode;
 use shared::players::simulation::simulate_player_actions;
@@ -167,35 +167,39 @@ fn stack(item_id: ItemId) -> ItemStack {
     }
 }
 
-/// A runner on the start of `laid` with the kit of its section (`common::kit`) worn: the ice
-/// axes in a passive slot, the grapple in the active slot, the wings on the back; in adventure,
-/// the ether runes forbidden, its hand empty. It wears the accessories of the body
-/// (`docs/design/accessories.md`), whose moves the lines take, in the passive slots the axes
-/// leave: the two harness buckles open the last two.
+/// A runner on the start of `laid` lent the loadout of its section, as the Skyway's
+/// `common::loadout` lends it, its accessory slots locked: its kit (`common::kit`), the ice axes
+/// in a passive slot, the grapple in the active slot, the wings on the back, then the
+/// accessories of the body (`common::body`), whose moves the lines take, in the passive slots
+/// the axes leave; in adventure, the ether runes forbidden, its hand empty, no harness buckle.
 fn runner(laid: &Laid) -> (Player, u32) {
     let centre = laid.start + Vec3::Y * (PLAYER_HEIGHT / 2.0 + 1e-3);
     let mut player = Player::new(1, "runner".into(), centre, Transform::default());
     player.game_mode = GameMode::Adventure;
     player.forbidden_moves.blinking = true;
     player.on_ground = true;
-    player.inventory.buckles = BUCKLES.to_vec();
-    let inventory = &mut player.inventory.inner;
-    let axes = (laid.section >= 1).then_some(ItemId::IceAxe);
+    let section = laid.section;
+    let kit = [
+        (1, ItemId::IceAxe),
+        (2, ItemId::ChainGrapple),
+        (3, ItemId::Elytra),
+    ];
+    let kit = kit.into_iter().filter(|&(from, _)| section >= from);
     let body = [
         ItemId::GripGloves,
         ItemId::SlideGreaves,
         ItemId::CramponSoles,
         ItemId::KneePads,
     ];
-    for (slot, item) in passive_slots().zip(axes.into_iter().chain(body)) {
-        inventory.insert(slot, stack(item));
-    }
-    if laid.section >= 2 {
-        inventory.insert(ACTIVE_SLOT, stack(ItemId::ChainGrapple));
-    }
-    if laid.section >= 3 {
-        inventory.insert(BACK_SLOT, stack(ItemId::Elytra));
-    }
+    let body = &body[..if section >= 1 { 3 } else { 4 }];
+    let loadout: Vec<ItemId> = kit
+        .map(|(_, item)| item)
+        .chain(body.iter().copied())
+        .collect();
+    player
+        .inventory
+        .lock_accessories(&loadout)
+        .expect("the loadout of the section");
     (player, 0)
 }
 

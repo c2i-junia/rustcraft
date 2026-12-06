@@ -18,8 +18,8 @@
 use common::{Capture, Kit, Mode, Outcome, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
-    COLOURS, TICKS_PER_SECOND,
+    loadouts, rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
+    Standing, COLOURS, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::network::{Credit, QueueOutcome};
@@ -575,6 +575,8 @@ impl Game for Cages {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("arena.name", 2, 8, vec3(common::WAITING_SPAWN));
+        // The roll and the slide, lent and locked (`docs/design/accessories.md`)
+        settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = MIDDLE;
         settings.stage_radius = (common::HALF + 4) as f32;
         settings.replay_secs = 3;

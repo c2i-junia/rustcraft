@@ -388,7 +388,14 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
     assert_eq!(feet(&game.world_map, 1), ANN_START);
     assert_eq!(feet(&game.world_map, 2), BOB_START);
     assert_eq!(game.world_map.players[&1].game_mode, GameMode::Adventure);
-    assert!(game.world_map.players[&1].inventory.inner.is_empty());
+    // nothing but the knee pads and the slide greaves the game lends, locked
+    let inventory = &game.world_map.players[&1].inventory;
+    let mut items: Vec<ItemId> = inventory.inner.values().map(|s| s.item_id).collect();
+    items.sort_by_key(|item| item.index());
+    let mut lent = vec![ItemId::KneePads, ItemId::SlideGreaves];
+    lent.sort_by_key(|item| item.index());
+    assert_eq!(items, lent);
+    assert!(inventory.accessories_locked());
     stand(&mut game.world_map, 1, ON_FROST);
     stand(&mut game.world_map, 2, CENTRE);
     game.tick(1);

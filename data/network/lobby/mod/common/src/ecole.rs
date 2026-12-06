@@ -4,8 +4,9 @@
 //! beside The Maze's, on a terrace the islet grows towards its right (`terrace_rim`). Behind the
 //! gate, the terrace holds the École de l'Élan, a free training path with no clock: one station
 //! per move of the Skyway (`Station`), each with its sign and an easy target, a gold block. The
-//! stations of the ice axes, the grapple and the wings hand their gear (`gear_at`), which the
-//! gameplay takes back when the player leaves the École (`in_ecole`). Everything is in the frame
+//! stations of the ice axes, the grapple and the wings hand their gear (`gear_at`), lent with
+//! the accessories of the body the other stations need (`loadout`), the accessory slots locked
+//! until the player leaves the École (`in_ecole`). Everything is in the frame
 //! of The Maze's islet, `(along, across)` from its centre and `h` over its top.
 
 use super::{Cell, Film, Islet, FRAME_ALONG, ISLETS, MAGENTA, OPENING_HALF};
@@ -162,6 +163,26 @@ impl Gear {
             Gear::Wings => 4,
         }
     }
+}
+
+/// The accessories of the body the École lends every visitor, for the moves its first stations
+/// teach (`Station::Slide`, `Mantle`, `Roll`, `Kick`), by their names in the content: the
+/// knee pads last, whose passive slot the ice axes take.
+pub const BODY: [&str; 4] = ["slide_greaves", "grip_gloves", "crampon_soles", "knee_pads"];
+
+/// What the École lends a visitor whose stations handed the gear of `gear` (a bit each,
+/// `Gear::bit`), its accessory slots locked until it leaves: that gear, then the accessories of
+/// the body (`BODY`), the ice axes in place of the knee pads, four passive ones at most.
+pub fn loadout(gear: u8) -> Vec<&'static str> {
+    let handed = Gear::ALL
+        .into_iter()
+        .filter(|piece| gear & piece.bit() != 0);
+    let body = if gear & Gear::IceAxes.bit() != 0 {
+        &BODY[..3]
+    } else {
+        &BODY
+    };
+    handed.map(Gear::item).chain(body.iter().copied()).collect()
 }
 
 /// A station of the École: a move of the Skyway, its sign and its target.

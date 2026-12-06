@@ -23,7 +23,7 @@
 //!
 //! The runner's kit grows at each checkpoint ([`kit`]): nothing at the start, the ice axes at the
 //! first, the chain grapple at the second, the Ember Wings at the third, kept to the finish. Each
-//! is an accessory, worn in its slot.
+//! is an accessory, lent with those of the body ([`body`]) as one locked loadout ([`loadout`]).
 //!
 //! A plain library with no import of the game, tested natively.
 
@@ -135,6 +135,29 @@ pub fn kit(checkpoint: usize) -> Vec<Gear> {
     Gear::ALL
         .into_iter()
         .filter(|gear| gear.checkpoint() <= checkpoint)
+        .collect()
+}
+
+/// The accessories of the body a runner wears from `checkpoint` (`docs/design/accessories.md`),
+/// beside its kit: the mantle, the slide and the wall-kick all the way, the roll until the ice
+/// axes take its passive slot. The reference runs (`runs/`) are run with them.
+pub fn body(checkpoint: usize) -> &'static [&'static str] {
+    const BODY: [&str; 4] = ["grip_gloves", "slide_greaves", "crampon_soles", "knee_pads"];
+    if checkpoint >= Gear::IceAxes.checkpoint() {
+        &BODY[..3]
+    } else {
+        &BODY
+    }
+}
+
+/// What a runner whose last checkpoint is `checkpoint` is lent, its accessory slots locked: its
+/// kit, then the accessories of its body, by their names in the content. Four passive ones at
+/// most.
+pub fn loadout(checkpoint: usize) -> Vec<&'static str> {
+    kit(checkpoint)
+        .into_iter()
+        .map(Gear::item)
+        .chain(body(checkpoint).iter().copied())
         .collect()
 }
 

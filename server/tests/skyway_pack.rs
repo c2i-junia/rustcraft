@@ -348,15 +348,18 @@ impl Game {
         inventory.inner.get(&slot).map(|stack| stack.item_id)
     }
 
-    /// What `player` carries: its inventory's items, its off hand and its passive slots, its
-    /// active slot and its back.
+    /// What `player` carries beside the accessories of the body (`body`): its inventory's
+    /// items, its off hand and its passive slots, its active slot and its back. Its accessory
+    /// slots are locked, lent by the game.
     fn kit(&self, player: u64) -> (Vec<ItemId>, Option<ItemId>, Option<ItemId>) {
         let found = &self.world_map.players[&player];
+        assert!(found.inventory.accessories_locked(), "lent, locked");
         let carried = (0..36)
             .chain([OFFHAND_SLOT])
             .chain(passive_slots())
             .filter_map(|slot| found.inventory.inner.get(&slot))
             .map(|stack| stack.item_id)
+            .filter(|item| !BODY.contains(item))
             .collect();
         (
             carried,
@@ -364,7 +367,25 @@ impl Game {
             self.slot(player, BACK_SLOT),
         )
     }
+
+    /// The accessories of the body `player` wears in its passive slots, in their order.
+    fn body(&self, player: u64) -> Vec<ItemId> {
+        let inventory = &self.world_map.players[&player].inventory;
+        passive_slots()
+            .filter_map(|slot| inventory.inner.get(&slot))
+            .map(|stack| stack.item_id)
+            .filter(|item| BODY.contains(item))
+            .collect()
+    }
 }
+
+/// The accessories of the body the Skyway lends (`common::body`), in their order.
+const BODY: [ItemId; 4] = [
+    ItemId::GripGloves,
+    ItemId::SlideGreaves,
+    ItemId::CramponSoles,
+    ItemId::KneePads,
+];
 
 /// The feet of `player`.
 fn feet(world_map: &ServerWorldMap, player: u64) -> Vec3 {
@@ -452,6 +473,7 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
         assert_eq!(game.block(under(at)), Some(id("gold_block")), "{at}");
         assert_eq!(game.world_map.mod_spawns.get(&player), Some(&points[0]));
         assert_eq!(game.kit(player), (vec![], None, None));
+        assert_eq!(game.body(player), BODY, "the four of the body, lent");
     }
 
     // the islets' zipline is strung once its posts are loaded
@@ -464,10 +486,11 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
     assert_eq!(game.feet(1), points[0], "back on the start");
     assert_eq!(game.kit(1), (vec![], None, None));
 
-    // The first checkpoint: the ice axes, worn in a passive slot
+    // The first checkpoint: the ice axes, worn in a passive slot, in place of the knee pads
     game.put(1, points[1]);
     assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[1]));
     assert_eq!(game.kit(1), (vec![axe], None, None));
+    assert_eq!(game.body(1), BODY[..3]);
     assert_eq!(game.slot(1, PASSIVE_SLOT_START), Some(axe));
 
     // She loses her axes, spends her stamina and her flaps, and falls: back on the first

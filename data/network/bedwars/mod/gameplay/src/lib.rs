@@ -20,7 +20,8 @@ use common::{
 };
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Arena, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
+    loadouts, rule, Arena, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
+    Standing,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud, Shop, ShopOffer, ShopTab};
 use rustcraft_modapi::network::QueueOutcome;
@@ -1084,6 +1085,8 @@ impl Game for BedWars {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("bedwars.name", 2, 8, vec3(common::WAITING_SPAWN));
+        // The roll and the slide, lent and locked (`docs/design/accessories.md`)
+        settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = vec3([0.5, common::FEET_Y, 0.5]);
         settings.stage_radius = common::BASE_DISTANCE as f32 + 4.0;
         settings.replay_secs = 3;

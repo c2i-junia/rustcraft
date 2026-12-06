@@ -13,7 +13,7 @@
 use common::{Check, Mode, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
+    loadouts, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{CameraShot, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
@@ -350,6 +350,8 @@ impl Game for Passes {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("pass.name", 2, 8, vec3(common::WAITING_SPAWN));
+        // The roll and the slide, lent and locked (`docs/design/accessories.md`)
+        settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = MIDDLE;
         settings.stage_radius = (common::BASE_FAR + 2) as f32;
         settings.teams = common::SIDE_NAMES.map(String::from).to_vec();

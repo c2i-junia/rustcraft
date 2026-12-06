@@ -16,7 +16,8 @@
 //! Maze's: no fight, hunger, mobs, drops or fall damage, the time and the weather still, and
 //! adventure. The moves the items give come with the kit of each checkpoint (`common::kit`),
 //! worn as accessories: nothing at the start, the ice axes at the first, the chain grapple at the
-//! second, the Ember Wings at the third, each with the title of its section. A fall back
+//! second, the Ember Wings at the third, each with the title of its section. The kit is lent with
+//! the accessories of the body (`common::body`), the accessory slots locked (`common::loadout`). A fall back
 //! to a checkpoint gives that checkpoint's kit again; the teleport back resets the whole
 //! movement state, so the flaps are recharged and the stamina full. Nobody keeps a piece before
 //! its checkpoint: one picked up, thrown by another runner, is taken back at once.
@@ -158,14 +159,14 @@ impl Skyway {
         self.strung = false;
     }
 
-    /// Gives `player` the kit of `checkpoint`, and nothing else: its inventory emptied, then each
-    /// piece worn in its accessory slot (`players::equip`): the ice axes in a passive slot, the
-    /// grapple in the active slot, the wings on the back.
+    /// Gives `player` the kit of `checkpoint`, and nothing else: its inventory emptied, then the
+    /// kit and the accessories of the body lent, its accessory slots locked
+    /// (`common::loadout`): the ice axes in a passive slot, the grapple in the active slot, the
+    /// wings on the back.
     fn give_kit(&self, ctx: &mut Ctx, player: PlayerId, checkpoint: usize) {
         ctx.host.clear_inventory(player);
-        for gear in common::kit(checkpoint) {
-            ctx.host.equip(player, item(gear.item()));
-        }
+        let loadout: Vec<ItemId> = common::loadout(checkpoint).into_iter().map(item).collect();
+        ctx.host.lock_accessories(player, &loadout);
     }
 
     /// The title of the section after `checkpoint`, with what was given there.
@@ -225,6 +226,8 @@ impl Game for Skyway {
     fn settings(&self) -> Settings {
         // everyone waits in the box at the spawn; the start of the round takes them to the start
         let mut settings = Settings::new("skyway.name", 1, 16, vec3(common::WAITING_SPAWN));
+        // The accessories of the body, lent and locked from the box on
+        settings.loadout = Some(common::loadout(0).into_iter().map(item).collect());
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.intro_goal = "skyway.intro.goal".to_string();
         settings.intro_rules = vec![

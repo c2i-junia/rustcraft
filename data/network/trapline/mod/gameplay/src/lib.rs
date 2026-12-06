@@ -18,8 +18,8 @@
 use common::{Deck, Kind, Mode, Phase, Plate, Row, DECK, PLATES, SHARDS, TICKS_PER_SECOND};
 use rustcraft_minigame_kit::hud::clock_ms;
 use rustcraft_minigame_kit::{
-    ghost, rule, Ctx, Game, Host, MiniGame, ModHost, Phase as KitPhase, ResultLine, Settings,
-    Standing,
+    ghost, loadouts, rule, Ctx, Game, Host, MiniGame, ModHost, Phase as KitPhase, ResultLine,
+    Settings, Standing,
 };
 use rustcraft_modapi::client::{CameraKey, CameraSubject, HudEntry, RoundHud};
 use rustcraft_modapi::network::{Credit, QueueOutcome};
@@ -1047,6 +1047,8 @@ impl Game for Trapline {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("trapline.name", 2, 8, vec3(common::WAITING_SPAWN));
+        // The four of the body, lent and locked: the runners' corridor takes every move
+        settings.loadout = Some(loadouts::BODY.map(item).to_vec());
         settings.intro_goal = "trapline.intro.goal".to_string();
         settings.intro_rules = vec![
             rule(Kind::Flames.item(), "trapline.intro.button"),

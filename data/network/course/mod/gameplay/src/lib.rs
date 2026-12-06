@@ -101,6 +101,8 @@ impl Game for Maze {
         // everyone waits in the box at the spawn, whatever the layout: the start of the round
         // takes them to the month's
         let mut settings = Settings::new("course.name", 1, 16, vec3(common::WAITING_SPAWN));
+        // No accessory: the slots locked empty, every player on the same feet
+        settings.loadout = Some(Vec::new());
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.intro_goal = "course.intro.goal".to_string();
         settings.intro_rules = vec![

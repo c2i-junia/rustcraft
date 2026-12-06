@@ -34,8 +34,8 @@ use std::sync::OnceLock;
 mod ecole;
 
 pub use ecole::{
-    ecole_door, ecole_sign_at, gate, gate_at, gate_near, gear_at, in_ecole, zipline_posts, Gate,
-    Gear, Station, ECOLE_SLOT, GATES,
+    ecole_door, ecole_sign_at, gate, gate_at, gate_near, gear_at, in_ecole, loadout, zipline_posts,
+    Gate, Gear, Station, BODY, ECOLE_SLOT, GATES,
 };
 
 /// The height of the top of the Heart; the islets stand `Islet::rise` higher.
@@ -3613,6 +3613,31 @@ mod tests {
             .filter_map(|station| station.hands().map(|(gear, _)| gear))
             .collect();
         assert_eq!(handed, [Gear::IceAxes, Gear::Grapple, Gear::Wings]);
+        // the body lent from the door, each station's gear beside it, the axes in place of the
+        // knee pads: four passive accessories at most
+        assert_eq!(loadout(0), BODY);
+        assert_eq!(
+            loadout(Gear::Grapple.bit()),
+            [
+                "chain_grapple",
+                "slide_greaves",
+                "grip_gloves",
+                "crampon_soles",
+                "knee_pads"
+            ]
+        );
+        let all = Gear::ALL.iter().fold(0, |bits, gear| bits | gear.bit());
+        assert_eq!(
+            loadout(all),
+            [
+                "ice_axe",
+                "chain_grapple",
+                "elytra",
+                "slide_greaves",
+                "grip_gloves",
+                "crampon_soles"
+            ]
+        );
         // the door is reached from the spawn, and the stations walked to from it
         let reached = reached();
         let (dx, dy, dz) = feet_cell(door);

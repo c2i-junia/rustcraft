@@ -3,7 +3,7 @@
 
 use rustcraft_modapi::client::{CameraOrbit, CameraSubject, IntroRule, RoundHud, Verdict};
 use rustcraft_modapi::network::{LoadedGhost, SavedGhost};
-use rustcraft_modapi::{BlockEvent, GameMode, PlayerId, Registry, Vec3};
+use rustcraft_modapi::{BlockEvent, GameMode, ItemId, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::host::Host;
@@ -73,6 +73,11 @@ pub struct Settings {
     /// came within 2 seconds of the end, else the end itself. 0, by default, plays none; a game
     /// that records its players' ways itself (`Host::record_start`) keeps it 0.
     pub replay_secs: u32,
+    /// The accessories the game lends every player for as long as it is there, its accessory
+    /// slots locked (`Host::lock_accessories`): lent at each arrival and each start, its own
+    /// given back when it leaves the server. None, by default, leaves each player its own,
+    /// unlocked; an empty loadout locks the slots empty.
+    pub loadout: Option<Vec<ItemId>>,
 }
 
 impl Settings {
@@ -100,6 +105,7 @@ impl Settings {
             stage_radius: 16.0,
             winners_secs: 3,
             replay_secs: 0,
+            loadout: None,
         }
     }
 }
