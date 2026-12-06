@@ -96,8 +96,22 @@ pub fn hud_plugin(app: &mut App) {
         .add_message::<TradeUpdated>()
         .add_message::<accessory_feedback::BuckleUsed>()
         .add_systems(OnEnter(GameState::Game), reset_trade)
-        // The chat keeps its lines when the HUD is spawned again: it stays out of `SpawnHud`
-        .add_systems(OnEnter(GameState::Game), (spawn_hud, setup_chat).chain())
+        // The chat keeps its lines when the HUD is spawned again: it stays out of `SpawnHud`.
+        // Both are spawned under the loading card, hidden, and shown with the game
+        .add_systems(
+            Update,
+            spawn_hud_under_the_card
+                .run_if(in_state(GameState::PreGameLoading))
+                .run_if(not(resource_exists::<HudUnderTheCard>)),
+        )
+        .add_systems(OnEnter(GameState::Game), show_the_hud)
+        .add_systems(
+            OnTransition {
+                exited: GameState::PreGameLoading,
+                entered: GameState::Menu,
+            },
+            forget_the_hud_under_the_card,
+        )
         .add_systems(
             SpawnHud,
             (
@@ -508,6 +522,78 @@ pub(crate) fn texts_under<T: Component>(world: &mut World) -> Vec<String> {
         }
     }
     texts
+}
+
+/// The HUD and the chat spawned while the game loads, hidden until it is entered
+/// (`show_the_hud`): their roots, each with its visibility.
+#[derive(Resource)]
+pub struct HudUnderTheCard(Vec<(Entity, Visibility)>);
+
+/// Spawns the HUD and the chat under the loading card once the textures they show are made and
+/// the local player is there, hidden: entering the game took a frame of about 200 ms to spawn
+/// them and lay them out, the world kept hidden under the card meanwhile.
+fn spawn_hud_under_the_card(world: &mut World) {
+    let ready = world
+        .get_resource::<crate::state::PreLoadingCompletion>()
+        .is_some_and(|loading| loading.textures_loaded);
+    let player = world
+        .query_filtered::<(), With<crate::player::CurrentPlayerMarker>>()
+        .iter(world)
+        .next()
+        .is_some();
+    if !ready || !player {
+        return;
+    }
+    let roots = spawn_hud_and_chat(world);
+    let hidden = roots
+        .into_iter()
+        .map(|root| {
+            let mut root = world.entity_mut(root);
+            let visibility = root.get::<Visibility>().copied().unwrap_or_default();
+            root.insert(Visibility::Hidden);
+            (root.id(), visibility)
+        })
+        .collect();
+    world.insert_resource(HudUnderTheCard(hidden));
+}
+
+/// Spawns the HUD (`spawn_hud`) and the chat, and returns their roots.
+fn spawn_hud_and_chat(world: &mut World) -> Vec<Entity> {
+    spawn_hud(world);
+    if let Err(err) = world.run_system_cached(setup_chat) {
+        error!("Could not spawn the chat: {err}");
+    }
+    let mut roots = world.resource::<SpawnedHud>().0.clone();
+    roots.extend(world.query_filtered::<Entity, With<ChatRoot>>().iter(world));
+    roots
+}
+
+/// Shows the HUD and the chat spawned under the loading card as they were spawned, or spawns
+/// them when the game was entered before.
+fn show_the_hud(world: &mut World) {
+    let Some(HudUnderTheCard(hidden)) = world.remove_resource::<HudUnderTheCard>() else {
+        spawn_hud_and_chat(world);
+        return;
+    };
+    for (root, visibility) in hidden {
+        if let Ok(mut root) = world.get_entity_mut(root) {
+            root.insert(visibility);
+        }
+    }
+}
+
+/// Takes away the HUD and the chat spawned under the loading card when it is cancelled: they
+/// would leave with the game.
+fn forget_the_hud_under_the_card(world: &mut World) {
+    let Some(HudUnderTheCard(hidden)) = world.remove_resource::<HudUnderTheCard>() else {
+        return;
+    };
+    for (root, _) in hidden {
+        if let Ok(root) = world.get_entity_mut(root) {
+            root.despawn();
+        }
+    }
+    world.resource_mut::<SpawnedHud>().0.clear();
 }
 
 /// Spawns the HUD again, without leaving the world: despawns the roots it was spawned with and
