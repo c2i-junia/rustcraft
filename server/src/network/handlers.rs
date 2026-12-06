@@ -313,7 +313,12 @@ pub(super) fn auth_register_request(
         }
     };
     let username = username.as_str();
-    let account = certificate.as_ref().map(|certificate| certificate.account);
+    // on the bench, whose hub has no accounts, a player is the account of its name
+    let account = match &certificate {
+        Some(certificate) => Some(certificate.account),
+        None if mods.bench() => Some(crate::bench::bench_account(username)),
+        None => None,
+    };
     // Whatever the case, as the operators and the bans are known; by account in hub mode
     if lobby.players.values().any(|player| match account {
         Some(account) => player.account == Some(account),

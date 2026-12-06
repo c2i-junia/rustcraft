@@ -359,6 +359,11 @@ impl Mods {
         Ok(mods)
     }
 
+    /// Whether this server plays a game of the bench (`crate::bench`).
+    pub fn bench(&self) -> bool {
+        self.hub.as_ref().is_some_and(NetworkHandle::bench)
+    }
+
     /// The folder of each pack, of the content and of the network, in the order of their names.
     fn folders(&self) -> Vec<(String, PathBuf)> {
         let mut folders = self

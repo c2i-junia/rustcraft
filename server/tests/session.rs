@@ -4671,6 +4671,7 @@ impl TestServer {
             ephemeral: true,
             telemetry: false,
             clock: Default::default(),
+            bench: false,
         };
         let handle = thread::spawn(move || {
             server::init_with_options(socket, None, config, paths, Some(realm), options).unwrap()

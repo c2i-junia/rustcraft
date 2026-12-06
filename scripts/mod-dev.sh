@@ -5,7 +5,10 @@
 #   scripts/mod-dev.sh PACK
 #
 # Builds `PACK` once with `scripts/build-mods.sh --dev`, then again at each change under the
-# pack's `mod/` or under `crates/modapi/`. Changes saved during a build make one more build.
+# pack's `mod/`, `crates/modapi/` or `crates/minigame-kit/`. Changes saved during a build make one
+# more build. Each build writes how it went to `<pack folder>/build-status.txt`: `ok`, or
+# `failed` and the first error of the compiler, which a game on the bench shows
+# (`docs/MINIGAMES.md`, "The bench").
 set -u
 
 cd "$(git rev-parse --show-toplevel)"
@@ -30,10 +33,25 @@ if [ -z "$sources" ]; then
     exit 1
 fi
 
+folder="${sources%/mod}"
+status="$folder/build-status.txt"
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+
+# Writes `status` whole at once, through a temporary name, as the `.wasm` are.
+write_status() {
+    printf '%s\n' "$@" >"$status.tmp" && mv "$status.tmp" "$status"
+}
+
 build() {
-    if scripts/build-mods.sh --dev "$pack"; then
-        echo "mod-dev: $pack built, waiting for a change under $sources or crates/modapi"
+    started=$(date +%s%N)
+    if scripts/build-mods.sh --dev "$pack" 2>&1 | tee "$log"; [ "${PIPESTATUS[0]}" -eq 0 ]; then
+        took=$((($(date +%s%N) - started) / 1000000))
+        write_status ok "$took ms"
+        echo "mod-dev: $pack built in $took ms, waiting for a change under $sources, crates/modapi or crates/minigame-kit"
     else
+        # the first error of the compiler, and the place it names
+        write_status failed "$(grep -m1 -A4 -E '^error(\[|:)' "$log" | grep -v '^ *|$' | head -4)"
         echo "mod-dev: the build of $pack failed, waiting for a change"
     fi
 }
@@ -42,7 +60,7 @@ build
 # One line per change; those that come while a build runs wait in the pipe, and are taken
 # together after it.
 inotifywait -m -r -q -e close_write,move,create,delete --exclude '/target/' \
-    "$sources" crates/modapi |
+    "$sources" crates/modapi crates/minigame-kit |
     while read -r _; do
         while read -r -t 0.2 _; do :; done
         build

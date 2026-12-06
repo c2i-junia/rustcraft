@@ -1,0 +1,418 @@
+//! The bench (`docs/MINIGAMES.md`, "The bench"): a game of the official network played on this
+//! computer, for its author to try. The solo server of the game runs the game's network pack
+//! with a hub of its own (`server::bench`), and swaps in each `gameplay.wasm` built again
+//! (`just mod-dev <game>`) with the round's state. The client opens it from its menu
+//! (`ui::menus::bench`) or from the command line (`--bench <game>`), tells in a toast each mod
+//! swapped in and each build that failed, and takes the places the bench hub gives (back to the
+//! menu, or another game) instead of following them.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use bevy::prelude::*;
+
+use crate::i18n::{tr, trf};
+use crate::network::session::{end_session, SessionOrigin};
+use crate::network::CachedChatConversation;
+use crate::network::TargetServer;
+use crate::state::GameState;
+use crate::ui::assets::FONT_PATH;
+use crate::ui::menus::multi::join_server;
+use crate::ui::menus::servers::ServerItem;
+use crate::ui::menus::solo::SelectedWorld;
+use crate::ui::menus::worlds::start_world;
+use crate::ui::menus::MenuState;
+use crate::ui::widgets::toast::{show_toast, ToastKind};
+use shared::messages::FullChatMessage;
+use shared::GameFolderPaths;
+
+/// The start of the host of the places the bench hub gives (`server::bench::BENCH_HOST_PREFIX`),
+/// which no server has: [`BENCH_LOBBY`] after it for the way back, a game's id for another game.
+pub const BENCH_HOST_PREFIX: &str = "bench-";
+/// The place of the way back from a game of the bench: its menu.
+pub const BENCH_LOBBY: &str = "lobby";
+/// The file `just mod-dev` writes beside a pack's mods after each build (`scripts/mod-dev.sh`):
+/// `ok`, or `failed` and the first error of the compiler.
+pub const BUILD_STATUS_FILE: &str = "build-status.txt";
+/// How often a game of the bench looks at its pack's build status.
+const STATUS_EVERY: Duration = Duration::from_millis(500);
+/// The longest error of a build a toast shows, in characters.
+const MAX_BUILD_ERROR: usize = 300;
+
+/// The session of the bench the game is in, and its menu: the game it plays. Taken away when the
+/// menus go back to the main menu.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct BenchSession {
+    pub game: String,
+}
+
+/// A game of the bench to open as soon as the menus open: given on the command line
+/// (`--bench`), or by a restart or another game asked in the game.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct BenchAutostart(pub String);
+
+/// Where the bench hub sends a player.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BenchPlace {
+    /// Back to the menu of the bench: the way back to the lobby.
+    Back,
+    /// Into another game of the bench, by its id.
+    Game(String),
+}
+
+/// The place of the bench `address` names (`host:port`), none for an address of a server.
+pub fn bench_place(address: &str) -> Option<BenchPlace> {
+    let host = address.rsplit_once(':').map_or(address, |(host, _)| host);
+    let rest = host.strip_prefix(BENCH_HOST_PREFIX)?;
+    Some(match rest {
+        BENCH_LOBBY => BenchPlace::Back,
+        game => BenchPlace::Game(game.to_string()),
+    })
+}
+
+/// A game the bench can play: a network pack of the data folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchGame {
+    /// The pack's name, the game's id on the network.
+    pub id: String,
+    /// When its `gameplay.wasm` was built, none when it is not.
+    pub built: Option<SystemTime>,
+    /// Whether its sources are there (`mod/Cargo.toml`), so that it can be built.
+    pub sources: bool,
+}
+
+/// The folder of the network packs of the data folder `assets`.
+pub fn network_folder(assets: &Path) -> PathBuf {
+    assets.join("network")
+}
+
+/// The games of the bench of the data folder `assets`, by id: every network pack built or with
+/// its sources, but the lobby, which is no game.
+pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
+    let Ok(entries) = std::fs::read_dir(network_folder(assets)) else {
+        return Vec::new();
+    };
+    let mut games: Vec<BenchGame> = entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let id = path.file_name()?.to_str()?.to_string();
+            let built = std::fs::metadata(path.join("gameplay.wasm"))
+                .and_then(|meta| meta.modified())
+                .ok();
+            let sources = path.join("mod/Cargo.toml").is_file();
+            (id != "lobby" && (built.is_some() || sources)).then_some(BenchGame {
+                id,
+                built,
+                sources,
+            })
+        })
+        .collect();
+    games.sort_by(|a, b| a.id.cmp(&b.id));
+    games
+}
+
+/// Whether the bench is offered: the data folder is a checkout's, with the sources of a game.
+/// A release folder has none.
+pub fn bench_available(assets: &Path) -> bool {
+    bench_games(assets).iter().any(|game| game.sources)
+}
+
+/// The name of the game `id` in the language of the game (`<id>.name`), else its id.
+pub fn game_name(id: &str) -> String {
+    let key = format!("{id}.name");
+    let name = tr(&key);
+    if name == key {
+        id.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Opens the game `game` of the bench: a session of a world, whose server is the bench's.
+pub fn start_bench(
+    game: &str,
+    selected: &mut SelectedWorld,
+    commands: &mut Commands,
+    state: &mut NextState<GameState>,
+    menu: &mut NextState<MenuState>,
+) {
+    if !matches!(state, NextState::Unchanged) {
+        return;
+    }
+    commands.insert_resource(BenchSession {
+        game: game.to_string(),
+    });
+    start_world(&game_name(game), selected, commands, state, menu);
+}
+
+/// Leaves the game for the bench's menu, or for `again`, a game the menus open at once.
+pub fn leave_for(
+    again: Option<String>,
+    origin: &SessionOrigin,
+    commands: &mut Commands,
+    state: &mut NextState<GameState>,
+) {
+    if !matches!(state, NextState::Unchanged) {
+        return;
+    }
+    if let Some(game) = again {
+        commands.insert_resource(BenchAutostart(game));
+    }
+    end_session(commands, state, origin, None);
+}
+
+/// Takes the place the bench hub gave a player of the bench: its menu, or another game.
+pub fn follow_bench_place(
+    place: BenchPlace,
+    origin: &SessionOrigin,
+    commands: &mut Commands,
+    state: &mut NextState<GameState>,
+) {
+    info!("The bench sends the player to {place:?}");
+    let again = match place {
+        BenchPlace::Back => None,
+        BenchPlace::Game(game) => Some(game),
+    };
+    leave_for(again, origin, commands, state);
+}
+
+/// A server to join as soon as the menus first open, given on the command line (`--join`): the
+/// bench's dedicated server, for each client of `just bench GAME N`.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JoinAtStart(pub std::net::SocketAddr);
+
+/// Opens the game of the bench asked for (`BenchAutostart`), or joins the server asked for
+/// (`JoinAtStart`), as the menus open, after their first screen was chosen.
+#[allow(clippy::too_many_arguments)]
+pub fn autostart(
+    autostart: Option<Res<BenchAutostart>>,
+    join: Option<Res<JoinAtStart>>,
+    mut target: ResMut<TargetServer>,
+    mut selected: ResMut<SelectedWorld>,
+    mut state: ResMut<NextState<GameState>>,
+    mut menu: ResMut<NextState<MenuState>>,
+    mut commands: Commands,
+) {
+    if let Some(join) = join {
+        commands.remove_resource::<JoinAtStart>();
+        let server = ServerItem {
+            name: tr("bench.title").to_string(),
+            ip: join.0.to_string(),
+        };
+        join_server(
+            &server,
+            join.0,
+            &mut target,
+            &mut commands,
+            &mut state,
+            &mut menu,
+        );
+        return;
+    }
+    let Some(autostart) = autostart else {
+        return;
+    };
+    commands.remove_resource::<BenchAutostart>();
+    let game = autostart.0.clone();
+    start_bench(&game, &mut selected, &mut commands, &mut state, &mut menu);
+}
+
+/// What a line of the server tells of the mod of `game`: a toast and its kind, for the lines
+/// of the reload (`Mod <game> reloaded`, `Mod <game> not reloaded: …`, `Mod <game>: …`).
+pub fn reload_toast(game: &str, line: &FullChatMessage) -> Option<(String, ToastKind)> {
+    if line.author != "Server" {
+        return None;
+    }
+    let rest = line.content.strip_prefix(&format!("Mod {game}"))?;
+    let name = game_name(game);
+    if rest == " reloaded" {
+        return Some((trf("bench.reloaded", &[("game", &name)]), ToastKind::Info));
+    }
+    let why = rest
+        .strip_prefix(" not reloaded: ")
+        .or_else(|| rest.strip_prefix(": "))?;
+    let why: String = why.chars().take(MAX_BUILD_ERROR).collect();
+    Some((
+        trf("bench.not_reloaded", &[("game", &name), ("why", &why)]),
+        ToastKind::Error,
+    ))
+}
+
+/// Shows a toast for each line of the server about the mod of the game of the bench, before the
+/// chat takes them.
+pub fn toast_reloads(
+    bench: Res<BenchSession>,
+    conversation: Res<CachedChatConversation>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    for entry in &conversation.unread {
+        let crate::network::ChatEntry::Said(line) = entry else {
+            continue;
+        };
+        if let Some((text, kind)) = reload_toast(&bench.game, line) {
+            show_toast(&mut commands, &text, kind, assets.load(FONT_PATH));
+        }
+    }
+}
+
+/// The error of a build status (`BUILD_STATUS_FILE`), none for a build that went through.
+pub fn build_error(status: &str) -> Option<String> {
+    let mut lines = status.lines();
+    if lines.next()? != "failed" {
+        return None;
+    }
+    let error = lines
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(error.chars().take(MAX_BUILD_ERROR).collect())
+}
+
+/// When the build status of the game was last read, and when it was written then.
+#[derive(Default)]
+pub struct StatusSeen {
+    next: Option<std::time::Instant>,
+    written: Option<SystemTime>,
+}
+
+/// Shows a toast when a build of the game's mod fails (`just mod-dev`): the mod that runs stays.
+/// The status written before the game opened is not told.
+pub fn toast_failed_builds(
+    bench: Res<BenchSession>,
+    paths: Res<GameFolderPaths>,
+    assets: Res<AssetServer>,
+    mut seen: Local<StatusSeen>,
+    mut commands: Commands,
+) {
+    let now = std::time::Instant::now();
+    let first = seen.next.is_none();
+    if seen.next.is_some_and(|next| now < next) {
+        return;
+    }
+    seen.next = Some(now + STATUS_EVERY);
+    let file = network_folder(&paths.assets_folder_path)
+        .join(&bench.game)
+        .join(BUILD_STATUS_FILE);
+    let written = std::fs::metadata(&file)
+        .and_then(|meta| meta.modified())
+        .ok();
+    if written == seen.written {
+        return;
+    }
+    seen.written = written;
+    if first {
+        return;
+    }
+    let Some(error) = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|status| build_error(&status))
+    else {
+        return;
+    };
+    let text = trf(
+        "bench.build_failed",
+        &[("game", &game_name(&bench.game)), ("error", &error)],
+    );
+    show_toast(
+        &mut commands,
+        &text,
+        ToastKind::Error,
+        assets.load(FONT_PATH),
+    );
+}
+
+/// Forgets the session of the bench once the menus are back at the main menu.
+fn forget_the_bench(mut commands: Commands) {
+    commands.remove_resource::<BenchSession>();
+}
+
+pub fn bench_plugin(app: &mut App) {
+    app.add_systems(OnEnter(MenuState::Main), forget_the_bench)
+        .add_systems(
+            Update,
+            (
+                toast_reloads.before(crate::ui::hud::chat::display_chat_messages_system),
+                toast_failed_builds,
+            )
+                .run_if(in_state(GameState::Game))
+                .run_if(resource_exists::<BenchSession>),
+        );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server_line(content: &str) -> FullChatMessage {
+        FullChatMessage {
+            content: content.to_string(),
+            author: "Server".to_string(),
+            timestamp: 0,
+        }
+    }
+
+    #[test]
+    fn the_places_of_the_bench_hub_are_told_from_servers() {
+        assert_eq!(bench_place("bench-lobby:0"), Some(BenchPlace::Back));
+        assert_eq!(
+            bench_place("bench-wall:0"),
+            Some(BenchPlace::Game("wall".into()))
+        );
+        assert_eq!(bench_place("play.rustcraft.dev:25001"), None);
+        assert_eq!(bench_place("127.0.0.1:8000"), None);
+    }
+
+    #[test]
+    fn the_lines_of_a_reload_of_the_game_make_toasts() {
+        let (_, kind) = reload_toast("replica", &server_line("Mod replica reloaded")).unwrap();
+        assert!(matches!(kind, ToastKind::Info));
+        let (text, kind) = reload_toast(
+            "replica",
+            &server_line("Mod replica not reloaded: init failed"),
+        )
+        .unwrap();
+        assert!(matches!(kind, ToastKind::Error));
+        assert!(text.contains("init failed"), "{text}");
+        assert!(reload_toast("replica", &server_line("Mod wall reloaded")).is_none());
+        assert!(reload_toast("replica", &server_line("Mod replicas reloaded")).is_none());
+        let mut said = server_line("Mod replica reloaded");
+        said.author = "Someone".into();
+        assert!(reload_toast("replica", &said).is_none());
+    }
+
+    #[test]
+    fn a_failed_build_tells_the_first_error() {
+        assert_eq!(build_error("ok\n812 ms\n"), None);
+        assert_eq!(
+            build_error(
+                "failed\nerror[E0308]: mismatched types\n  --> gameplay/src/lib.rs:142:18\n"
+            )
+            .as_deref(),
+            Some("error[E0308]: mismatched types --> gameplay/src/lib.rs:142:18")
+        );
+    }
+
+    #[test]
+    fn the_games_of_the_bench_are_the_network_packs_but_the_lobby() {
+        let assets = tempfile::tempdir().unwrap();
+        let network = network_folder(assets.path());
+        for (pack, file) in [
+            ("replica", "gameplay.wasm"),
+            ("wall", "mod/Cargo.toml"),
+            ("lobby", "gameplay.wasm"),
+            ("empty", "README"),
+        ] {
+            let path = network.join(pack).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let games = bench_games(assets.path());
+        let ids: Vec<&str> = games.iter().map(|game| game.id.as_str()).collect();
+        assert_eq!(ids, ["replica", "wall"]);
+        assert!(games[0].built.is_some() && !games[0].sources);
+        assert!(games[1].built.is_none() && games[1].sources);
+        assert!(bench_available(assets.path()));
+    }
+}

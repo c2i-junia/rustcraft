@@ -281,9 +281,11 @@ fn the_keyboard_alone_opens_a_screen() {
     assert_eq!(h.focus_label().as_deref(), Some("Singleplayer"));
     assert_eq!(ring(&mut h, "Singleplayer"), Color::NONE);
 
-    // the arrows walk the column, then go across to the skin
+    // the arrows walk the column, then go across to the skin; the data folder of the tests has
+    // the sources of the network's games, so the bench shows
     for (key, label) in [
         (KeyCode::ArrowDown, "Multiplayer"),
+        (KeyCode::ArrowDown, crate::i18n::tr("home.bench")),
         (KeyCode::ArrowDown, crate::i18n::tr(CREDITS_LABEL)),
         (KeyCode::ArrowDown, "Settings"),
         (KeyCode::ArrowRight, "Quit game"),

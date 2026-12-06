@@ -8,6 +8,7 @@ mod account;
 mod app;
 mod atomic_write;
 mod audio;
+mod bench;
 #[cfg(feature = "brp")]
 mod brp;
 mod camera;
@@ -94,6 +95,21 @@ struct Args {
         help = "The hub that accounts are made on and logged in to: https://, or http:// on this computer only"
     )]
     hub: String,
+
+    #[arg(
+        long,
+        value_name = "GAME",
+        help = "Opens a game of the official network on the bench, without the hub: the network pack data/network/GAME, whose mod is swapped in at each build (docs/MINIGAMES.md, \"The bench\")"
+    )]
+    bench: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "ADDRESS",
+        conflicts_with = "bench",
+        help = "Joins the server at ADDRESS (ip:port) at once, as `just bench GAME N` does for each of its clients"
+    )]
+    join: Option<std::net::SocketAddr>,
 }
 
 /// Runs the game, with the arguments of the command line. The game's binary installs the local
@@ -183,6 +199,12 @@ pub fn run() {
             hub: args.hub,
         },
     );
+    if let Some(game) = args.bench {
+        app.insert_resource(bench::BenchAutostart(game));
+    }
+    if let Some(address) = args.join {
+        app.insert_resource(bench::JoinAtStart(address));
+    }
     #[cfg(feature = "dev")]
     app.add_plugins((i18n::watch::watch_plugin, ui::theme::watch::watch_plugin));
     #[cfg(feature = "hot")]

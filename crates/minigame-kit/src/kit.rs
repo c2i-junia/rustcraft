@@ -504,11 +504,16 @@ impl<G: Game> MiniGame<G> {
 
     /// Whether every participant connected said it is ready, and there are enough of them to
     /// play: one per team, and two when the game asks for two or more (one for a game that can be
-    /// played alone).
-    fn unanimous(&self) -> bool {
+    /// played alone). On the bench one is enough, whatever the game: its author tries it alone.
+    fn unanimous(&self, bench: bool) -> bool {
         let gathered = self.gathered();
-        let least = (self.settings.min_players as usize).clamp(1, 2);
-        gathered.len() >= self.settings.teams.len().max(least)
+        let least = if bench {
+            1
+        } else {
+            let least = (self.settings.min_players as usize).clamp(1, 2);
+            self.settings.teams.len().max(least)
+        };
+        gathered.len() >= least
             && gathered
                 .iter()
                 .all(|player| self.state.ready.contains(player))
@@ -522,7 +527,7 @@ impl<G: Game> MiniGame<G> {
         let Phase::Waiting { countdown } = self.state.phase else {
             return;
         };
-        if self.unanimous() {
+        if self.unanimous(host.bench()) {
             let ready = u64::from(READY_COUNTDOWN_SECS) * TICKS_PER_SECOND;
             if !self.state.voted {
                 for player in self.gathered() {
@@ -592,7 +597,7 @@ impl<G: Game> MiniGame<G> {
         let players = self.gathered();
         let next_in_series = self.state.series.is_some();
         if players.len() < self.settings.min_players as usize
-            && !self.unanimous()
+            && !self.unanimous(host.bench())
             && !next_in_series
         {
             self.state.phase = Phase::Waiting { countdown: None };

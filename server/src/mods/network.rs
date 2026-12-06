@@ -134,6 +134,8 @@ struct Inner {
     retry_every: Duration,
     /// The week of the season running, as the hub last told it in the realm's config.
     season: Mutex<Option<SeasonWeek>>,
+    /// Whether the hub is the bench's (`crate::bench`).
+    bench: std::sync::atomic::AtomicBool,
 }
 
 /// The link of the mods to the hub of their server, shared by every instance of every pack, so
@@ -184,6 +186,7 @@ impl NetworkHandle {
             requests: Mutex::new(Requests::default()),
             retry_every,
             season: Mutex::new(None),
+            bench: std::sync::atomic::AtomicBool::new(false),
         });
         let worker = Arc::downgrade(&inner);
         std::thread::Builder::new()
@@ -195,6 +198,16 @@ impl NetworkHandle {
 
     pub fn instance(&self) -> &NetworkInstance {
         &self.0.instance
+    }
+
+    /// Whether the hub of this server is the bench's (`crate::bench`).
+    pub fn bench(&self) -> bool {
+        self.0.bench.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Says whether the hub of this server is the bench's.
+    pub fn set_bench(&self, bench: bool) {
+        (self.0.bench).store(bench, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The week of the season running, as the hub last told it (`RealmConfig::season`).

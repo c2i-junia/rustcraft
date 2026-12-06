@@ -828,6 +828,9 @@ interface network {
 
   /// What this server is on the network; none elsewhere.
   instance: func() -> option<instance-kind>;
+  /// Whether the hub of this server is the bench's: a game of the network played on one
+  /// computer, for its author to try (`docs/MINIGAMES.md`, "The bench"). False elsewhere.
+  bench: func() -> bool;
   /// Asks the hub for a place for `player` in an instance of `game`. On `ok`, the answer comes
   /// to `queue-result`; once placed, the host sends the player there itself. An error when the
   /// player is not connected, has no account, or was already asked for.

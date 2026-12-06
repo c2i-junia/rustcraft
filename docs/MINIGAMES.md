@@ -1314,6 +1314,33 @@ tiers, the cosmetics, the config, a season over, none), the client's goldens (`p
 `round_results_season`) and `server/tests/session.rs` (`..._season_...`: the mods read the week,
 the lobby tells the featured mode).
 
+## The bench
+
+A game is tried on this computer, without the hub or the official server, on the bench: Home →
+**Mini-game bench** (shown when the data folder holds the sources of a game, `<game>/mod/`, as a checkout does), or
+`just bench <game>` (the client's `--bench <game>`). The game runs in the solo server, on an
+ephemeral void world of its own, with the network pack `<game>` and a hub of its own on this
+computer (`server/src/bench.rs`): the profiles, the queue, the results, the shards and the
+ghosts answer as the hub's would, without accounts (a player is the account of its name), the
+ghosts kept in `bench/ghosts/` of the game folder. `network.bench()` is true there, and the kit
+then lets a single player start any round, a game of teams included.
+
+```
+just mod-dev <game>     # in a terminal: builds the pack at each save, profile mod-dev
+just bench <game>       # in another: the game, its gameplay.wasm swapped in at each build
+just bench <game> 3     # a dedicated bench server on port 8000 and 3 clients that join it
+```
+
+At each build the server swaps the new `gameplay.wasm` in at a tick boundary, with the round's
+state (State, below), and the game tells it in a toast; a build that fails is told too, with
+the first error of the compiler (`just mod-dev` writes it to `<game>/build-status.txt`). A
+change of `worldgen.wasm` shows in the chunks generated from then on: **Restart the game** in
+the pause menu opens the game again on a new world. **Back to lobby** comes back to the bench's
+menu; a game the lobby's queue would send to opens at once. A game whose `gameplay.wasm` is not
+built is built when it is opened (`scripts/build-mods.sh --dev`).
+
+Before a push, `just build-mods <game>` builds it in release, as the official network runs it.
+
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the

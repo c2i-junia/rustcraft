@@ -392,3 +392,40 @@ fn a_disabled_mod_starts_again_on_a_save_of_its_own_wasm_alone() {
     mods.reload_all(&mut world_map);
     assert!(!mods.is_disabled("probe"), "/reload starts it again");
 }
+
+#[test]
+fn a_network_pack_on_the_bench_is_swapped_when_saved() {
+    let (_tmp, paths, probe) = game_folder();
+    // the probe as the game of the bench: a network pack, beside the content
+    std::fs::remove_dir_all(&probe).unwrap();
+    let network = paths.assets_folder_path.join("network");
+    testing::copy_mod("probe", &network);
+    let socket =
+        server::acquire_local_ephemeral_udp_socket(IpAddr::V4(Ipv4Addr::LOCALHOST)).unwrap();
+    let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
+    let config = GameServerConfig {
+        world_name: "solo".to_string(),
+        is_solo: true,
+        solo_host: None,
+        saves: None,
+        max_render_distance: 2,
+        max_players: shared::MAX_PLAYERS,
+        new_world: Default::default(),
+        auth: Default::default(),
+        content: ContentSource::WatchedFiles,
+        mods: ModSource::Packs,
+    };
+    let server = thread::spawn(move || server::bench::run(socket, config, paths, "probe").unwrap());
+    let mut client = TestClient::join(addr, "prober");
+    for count in 1..=2 {
+        assert_eq!(client.ask("/probe count"), count.to_string());
+    }
+
+    replace_wasm(&network.join("probe"), &build("gameplay_v2.wasm"));
+
+    client.wait_for_chat(RELOAD_TIMEOUT, reloaded);
+    assert_eq!(client.ask("/probe version"), "2");
+    assert_eq!(client.ask("/probe count"), "3");
+    client.exit(server);
+}

@@ -148,6 +148,12 @@ struct Args {
     /// under this name is not read, and every player joins with an empty inventory
     #[arg(long)]
     ephemeral: bool,
+
+    /// Plays the game of the one `--network-pack` on the bench, with a hub of its own on this
+    /// computer: an ephemeral void world, each player the account of its name, and a round that
+    /// one player may start alone (docs/MINIGAMES.md, "The bench")
+    #[arg(long, requires = "network_packs", conflicts_with_all = ["realm", "ephemeral"])]
+    bench: bool,
 }
 
 /// A name of a network pack: one plain folder name.
@@ -417,6 +423,25 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    if args.bench {
+        let [game] = args.network_packs.as_slice() else {
+            error!("--bench plays one game: give one --network-pack");
+            return ExitCode::FAILURE;
+        };
+        if !matches!(config.auth, ServerAuth::Offline) {
+            error!("--bench needs --auth offline: its hub has no accounts");
+            return ExitCode::FAILURE;
+        }
+        let result =
+            server::bench::run_with_status(socket, status, config, game_folder_paths, game);
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                error!("{err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let options =
         match server::ServerOptions::network_packs(&game_folder_paths, &args.network_packs) {
             Ok(network_packs) => server::ServerOptions {
@@ -424,6 +449,7 @@ fn main() -> ExitCode {
                 ephemeral: args.ephemeral,
                 telemetry: server::perf::telemetry::wanted(),
                 clock: Default::default(),
+                bench: false,
             },
             Err(err) => {
                 error!("{err}");

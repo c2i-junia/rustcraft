@@ -136,9 +136,35 @@ build-mods *args:
     scripts/build-mods.sh {{args}}
 
 # Builds the mods of PACK at each save of their sources (`scripts/mod-dev.sh`), quick to
-# rebuild: a server watching its content folder loads each new `.wasm` with the mod's state.
+# rebuild: a server watching its content folder, or a game of the bench, loads each new `.wasm`
+# with the mod's state. PACK may be a network pack (`data/network/<game>`).
 mod-dev PACK:
     scripts/mod-dev.sh {{PACK}}
+
+# Plays GAME, a game of the official network (`data/network/GAME`), on the bench: no hub, no
+# official server, its mod swapped in at each build of `just mod-dev GAME` (docs/MINIGAMES.md,
+# "The bench"). With N above 1, a dedicated bench server on port 8000 and N clients that join it
+# (appdata/client-1 to N), killed together on Ctrl+C.
+bench GAME N="1": create-game-folders
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scripts/build-mods.sh --dev {{GAME}}
+    if [ "{{N}}" = 1 ]; then
+        exec cargo run --profile play --package rustcraft-game --bin client -- \
+            --game-folder-path {{justfile_directory()}}/appdata/client-1 \
+            --assets-folder-path {{justfile_directory()}}/data --bench {{GAME}}
+    fi
+    cargo build --profile play --package server --bin server --package rustcraft-game --bin client
+    trap 'kill 0' EXIT
+    target/play/server --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server \
+        --assets-folder-path {{justfile_directory()}}/data --network-pack {{GAME}} --bench &
+    for i in $(seq 1 {{N}}); do
+        mkdir -p {{justfile_directory()}}/appdata/client-$i
+        target/play/client --game-folder-path {{justfile_directory()}}/appdata/client-$i \
+            --assets-folder-path {{justfile_directory()}}/data --player-name Bench$i \
+            --join 127.0.0.1:8000 &
+    done
+    wait -n
 
 # The client the rim bench plays (scripts/bench-rim/): release, without the default features,
 # with the abyss pack built, copied to OUT. The probe in it is off unless RUSTCRAFT_PERF is set.

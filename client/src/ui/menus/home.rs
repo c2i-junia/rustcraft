@@ -34,6 +34,8 @@ use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 pub enum MainMenuButton {
     Singleplayer,
     Multiplayer,
+    /// The bench (`crate::bench`), shown when the data folder holds the sources of a game.
+    Bench,
     Skin,
     Settings,
     Credits,
@@ -127,6 +129,7 @@ pub fn home_setup(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     profile: Res<CurrentPlayerProfile>,
+    paths: Res<shared::GameFolderPaths>,
     mut preview: HomePreview,
 ) {
     let font = load_font(&asset_server);
@@ -236,6 +239,9 @@ pub fn home_setup(
         tr("home.multiplayer"),
         MainMenuButton::Multiplayer,
     );
+    if crate::bench::bench_available(&paths.assets_folder_path) {
+        wide(&mut commands, tr("home.bench"), MainMenuButton::Bench);
+    }
     wide(
         &mut commands,
         crate::i18n::tr(CREDITS_LABEL),
@@ -342,6 +348,7 @@ pub fn activate_main_menu_button(
     match action {
         MainMenuButton::Singleplayer => menu_state.set(MenuState::Solo),
         MainMenuButton::Multiplayer => menu_state.set(MenuState::Multi),
+        MainMenuButton::Bench => menu_state.set(MenuState::Bench),
         MainMenuButton::Skin => menu_state.set(MenuState::Skins),
         MainMenuButton::Settings => menu_state.set(MenuState::Settings),
         MainMenuButton::Credits => {

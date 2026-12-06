@@ -110,6 +110,7 @@ fn respawn_pause_menu(
     recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
     graphics: Option<Res<crate::world::GraphicsSettings>>,
     room: Option<Res<crate::ui::hud::waiting_room::WaitingRoom>>,
+    bench: Option<Res<crate::bench::BenchSession>>,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -119,7 +120,7 @@ fn respawn_pause_menu(
         spawn_pause_menu(
             &mut commands,
             &assets,
-            origin.as_deref(),
+            (origin.as_deref(), bench.is_some()),
             recorder.is_some() && graphics.as_deref().is_some_and(crate::perf_report::reports),
             room.as_ref().and_then(|room| room.0.as_ref()),
         );

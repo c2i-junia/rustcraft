@@ -11,6 +11,7 @@ client/tests/golden/*.diff.png
 # The mods of the packs, built by `just build-mods`
 data/content/*/*.wasm
 data/network/*/*.wasm
+data/network/*/build-status.txt
 server/tests/fixtures/packs/*/*.wasm
 
 

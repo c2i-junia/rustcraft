@@ -275,6 +275,7 @@ pub fn launch_local_server_system(
     closing: Option<Res<LastWorldClosing>>,
     hosted: Option<Res<HostedStart>>,
     profile: Option<Res<CurrentPlayerProfile>>,
+    bench: Option<Res<crate::bench::BenchSession>>,
     mut game_state: ResMut<NextState<GameState>>,
 ) {
     // a hosted world has no address until the hub started it, and no local server
@@ -353,6 +354,8 @@ pub fn launch_local_server_system(
         Some(solo_host) => commands.insert_resource(LocalSoloHost(solo_host.clone())),
         None => commands.remove_resource::<LocalSoloHost>(),
     }
+    // the game of the bench, whose server runs its network pack (`crate::bench`)
+    let bench = bench.map(|bench| bench.game.clone());
     let handle = thread::spawn(move || {
         let config = GameServerConfig {
             world_name,
@@ -384,7 +387,10 @@ pub fn launch_local_server_system(
                 shared::ModSource::Packs
             },
         };
-        let result = crate::local_server::run(socket, config, paths);
+        let result = match bench {
+            Some(game) => crate::local_server::run_bench(socket, config, paths, &game),
+            None => crate::local_server::run(socket, config, paths),
+        };
         if let Err(err) = &result {
             error!("Local server did not start: {err}");
         }

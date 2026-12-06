@@ -116,6 +116,10 @@ pub enum PauseButton {
     SaveNow,
     SaveAndQuit,
     Disconnect,
+    /// Opens the game of the bench again, on a new world (`crate::bench`).
+    BenchRestart,
+    /// Goes back to the menu of the bench.
+    BenchLeave,
 }
 
 impl PauseButton {
@@ -133,12 +137,17 @@ impl PauseButton {
             PauseButton::SaveNow => tr("pause.save_now"),
             PauseButton::SaveAndQuit => tr("pause.save_quit"),
             PauseButton::Disconnect => tr("pause.disconnect"),
+            PauseButton::BenchRestart => tr("bench.restart"),
+            PauseButton::BenchLeave => tr("bench.leave"),
         }
     }
 
     /// Whether the button leaves the game: it sits apart from the others.
     pub fn leaves(self) -> bool {
-        matches!(self, PauseButton::SaveAndQuit | PauseButton::Disconnect)
+        matches!(
+            self,
+            PauseButton::SaveAndQuit | PauseButton::Disconnect | PauseButton::BenchLeave
+        )
     }
 }
 
@@ -195,6 +204,16 @@ pub fn pause_buttons(origin: Option<&SessionOrigin>) -> &'static [PauseButton] {
         ],
     }
 }
+
+/// The buttons of the pause menu of a game of the bench (`crate::bench`): nothing to save, a
+/// new world at will.
+pub const BENCH_PAUSE_BUTTONS: [PauseButton; 5] = [
+    PauseButton::BackToGame,
+    PauseButton::BenchRestart,
+    PauseButton::Codex,
+    PauseButton::Settings,
+    PauseButton::BenchLeave,
+];
 
 pub fn pause_plugin(app: &mut App) {
     app.add_systems(
@@ -308,6 +327,7 @@ pub(crate) fn toggle_pause_menu(
     >,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
+    bench: Option<Res<crate::bench::BenchSession>>,
     (recorder, graphics): (
         Option<Res<crate::perf_report::recorder::Recorder>>,
         Option<Res<crate::world::GraphicsSettings>>,
@@ -329,7 +349,7 @@ pub(crate) fn toggle_pause_menu(
         spawn_pause_menu(
             &mut commands,
             &assets,
-            origin.as_deref(),
+            (origin.as_deref(), bench.is_some()),
             recorder.is_some() && graphics.is_some_and(|g| crate::perf_report::reports(&g)),
             room.as_ref().and_then(|room| room.0.as_ref()),
         );
@@ -346,7 +366,7 @@ pub(crate) fn toggle_pause_menu(
 pub(crate) fn spawn_pause_menu(
     commands: &mut Commands,
     assets: &AssetServer,
-    origin: Option<&SessionOrigin>,
+    (origin, bench): (Option<&SessionOrigin>, bool),
     recording: bool,
     room: Option<&WaitingRoomView>,
 ) {
@@ -443,7 +463,12 @@ pub(crate) fn spawn_pause_menu(
     let mut first = None;
     // the performance report's button after Settings, while it records; those of the waiting
     // room after Back to game
-    let buttons = pause_buttons(origin).iter().flat_map(|&action| {
+    let list = if bench {
+        &BENCH_PAUSE_BUTTONS[..]
+    } else {
+        pause_buttons(origin)
+    };
+    let buttons = list.iter().flat_map(|&action| {
         let report =
             (recording && action == PauseButton::Settings).then_some(PauseButton::PerfReport);
         let waiting = (room.is_some() && action == PauseButton::BackToGame)
@@ -634,7 +659,10 @@ pub(crate) fn act_on_pause_button(
     settings: Query<(), With<SettingsRoot>>,
     screens: Query<(), With<ProgressRoot>>,
     codex: Query<(), With<CodexRoot>>,
-    origin: Option<Res<SessionOrigin>>,
+    (origin, bench): (
+        Option<Res<SessionOrigin>>,
+        Option<Res<crate::bench::BenchSession>>,
+    ),
     saves: Option<Res<LocalSaves>>,
     mut client: ResMut<RenetClient>,
     mut game: ResMut<NextState<GameState>>,
@@ -698,7 +726,13 @@ pub(crate) fn act_on_pause_button(
         PauseButton::PerfReport => {
             commands.trigger(crate::perf_report::WriteReport("asked from the game menu"));
         }
-        PauseButton::SaveAndQuit => commands.trigger(LeaveGame),
+        PauseButton::SaveAndQuit | PauseButton::BenchLeave => commands.trigger(LeaveGame),
+        PauseButton::BenchRestart => {
+            if let Some(bench) = bench {
+                commands.insert_resource(crate::bench::BenchAutostart(bench.game.clone()));
+            }
+            commands.trigger(LeaveGame);
+        }
         PauseButton::Disconnect => {
             if let Some(origin) = origin {
                 end_session(&mut commands, &mut game, &origin, None);

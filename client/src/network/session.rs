@@ -452,6 +452,7 @@ fn end_dismissed_session(
     dismissal: Option<Res<Dismissal>>,
     origin: Option<Res<SessionOrigin>>,
     leaving: Option<Res<Leaving>>,
+    bench: Option<Res<crate::bench::BenchSession>>,
     mut game: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
@@ -474,7 +475,19 @@ fn end_dismissed_session(
     };
     let Some(reason) = reason else {
         if let Some((address, token)) = transfer.filter(|_| leaving.is_none()) {
-            super::transfer::follow_transfer((&address, token), &origin, &mut commands, &mut game);
+            // the bench hub sends a player back to the bench's menu, or to another game
+            let place = bench.and(crate::bench::bench_place(&address));
+            match place {
+                Some(place) => {
+                    crate::bench::follow_bench_place(place, &origin, &mut commands, &mut game)
+                }
+                None => super::transfer::follow_transfer(
+                    (&address, token),
+                    &origin,
+                    &mut commands,
+                    &mut game,
+                ),
+            }
         }
         return;
     };

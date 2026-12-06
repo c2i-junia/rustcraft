@@ -17,6 +17,8 @@ use shared::{GameFolderPaths, GameServerConfig};
 pub struct LocalServer {
     /// Runs a server on `socket` until it stops (`server::init`).
     pub run: fn(UdpSocket, GameServerConfig, GameFolderPaths) -> Result<(), String>,
+    /// Runs a server of the bench on `socket` for a game until it stops (`server::bench::run`).
+    pub run_bench: fn(UdpSocket, GameServerConfig, GameFolderPaths, &str) -> Result<(), String>,
     /// What it measured since the last call (`server::perf::take`).
     pub take_perf: fn() -> ServerPerf,
     /// Its slow ticks and loops not taken yet (`server::perf::pending_slow_samples`).
@@ -38,6 +40,7 @@ fn get() -> &'static LocalServer {
     #[cfg(test)]
     return LOCAL_SERVER.get_or_init(|| LocalServer {
         run: server::init,
+        run_bench: server::bench::run,
         take_perf: server::perf::take,
         pending_slow_samples: server::perf::pending_slow_samples,
         threads: server::perf::threads,
@@ -55,6 +58,17 @@ pub fn run(
     paths: GameFolderPaths,
 ) -> Result<(), String> {
     (get().run)(socket, config, paths)
+}
+
+/// Runs a server of the bench on `socket` for the network pack `game` until it stops, on the
+/// calling thread.
+pub fn run_bench(
+    socket: UdpSocket,
+    config: GameServerConfig,
+    paths: GameFolderPaths,
+    game: &str,
+) -> Result<(), String> {
+    (get().run_bench)(socket, config, paths, game)
 }
 
 /// What the server measured since the last call.

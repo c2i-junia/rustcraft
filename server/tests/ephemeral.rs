@@ -79,6 +79,7 @@ fn start_server(ops: &str) -> (tempfile::TempDir, SocketAddr) {
         ephemeral: true,
         telemetry: false,
         clock: Default::default(),
+        bench: false,
     };
     thread::spawn(move || {
         server::init_with_options(socket, None, config, paths, None, options).unwrap()

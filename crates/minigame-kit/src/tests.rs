@@ -58,6 +58,8 @@ struct FakeHost {
     /// What of the ceremony was sent, in order: `shot` and `results`.
     sent: Vec<&'static str>,
     cleared: Vec<PlayerId>,
+    /// What `bench` answers.
+    bench: bool,
     teams: HashMap<PlayerId, Option<String>>,
     /// The time of each ghost near any point, in milliseconds.
     ghost_times: HashMap<u64, u32>,
@@ -327,6 +329,10 @@ impl Host for FakeHost {
     fn report_stats(&mut self, results: &[GameResult], stats: &[RoundStat]) -> Result<(), String> {
         self.stats.push(stats.to_vec());
         self.report(results)
+    }
+
+    fn bench(&self) -> bool {
+        self.bench
     }
 
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {
@@ -1063,6 +1069,19 @@ fn a_round_of_teams_takes_one_player_per_team_even_by_vote() {
     assert_eq!(round.countdown(), Some(READY_TICKS));
     round.ticks(READY_TICKS + INTRO);
     assert_eq!(round.kit.game().started, 1);
+}
+
+#[test]
+fn on_the_bench_one_player_starts_any_game_alone() {
+    for game in [Last::default(), teams_of_four()] {
+        let mut round = Round::new(game);
+        round.host.bench = true;
+        round.join(1);
+        round.vote(1).unwrap();
+        assert_eq!(round.countdown(), Some(READY_TICKS));
+        round.ticks(READY_TICKS + INTRO);
+        assert_eq!(round.kit.game().started, 1);
+    }
 }
 
 #[test]

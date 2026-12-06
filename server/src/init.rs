@@ -213,6 +213,9 @@ pub struct ServerOptions {
     pub telemetry: bool,
     /// The clock the server ticks on: the time of the machine, unless a test holds it.
     pub clock: ServerClock,
+    /// A game of the bench (`crate::bench`), whose hub is the bench's: a player joining offline
+    /// is given the account of its name, and the kit of the mini-games lets one start alone.
+    pub bench: bool,
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
@@ -373,6 +376,7 @@ fn run_with(
         NetworkInstance::of(&realm.initial).map(|instance| {
             let handle = NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY);
             handle.set_season(realm.initial.season.clone());
+            handle.set_bench(options.bench);
             handle
         })
     });

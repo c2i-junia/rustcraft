@@ -1,5 +1,6 @@
 pub mod account;
 pub mod background;
+pub mod bench;
 pub mod connect_error;
 pub mod connecting;
 pub mod death;
@@ -54,6 +55,8 @@ pub enum MenuState {
     HubUpdate,
     /// The skins, and the preview of the chosen one.
     Skins,
+    /// The games of the official network this computer can play (`crate::bench`).
+    Bench,
     #[default]
     Disabled,
 }
@@ -63,7 +66,13 @@ pub fn menu_plugin(app: &mut App) {
         // a session that failed after a transfer goes back to its lobby before a screen opens
         .add_systems(
             OnEnter(GameState::Menu),
-            (crate::network::transfer::retry_the_lobby, menu_setup).chain(),
+            (
+                crate::network::transfer::retry_the_lobby,
+                menu_setup,
+                // after the first screen was chosen, which it takes the place of
+                crate::bench::autostart,
+            )
+                .chain(),
         )
         // Systems to handle the main menu screen
         .add_systems(
@@ -100,6 +109,8 @@ pub fn menu_plugin(app: &mut App) {
     solo::solo_plugin(app);
     multi::multi_plugin(app);
     skins::skins_plugin(app);
+    bench::bench_menu_plugin(app);
+    crate::bench::bench_plugin(app);
     panorama::panorama_plugin(app);
     account::account_screen_plugin(app);
 }
@@ -117,6 +128,7 @@ pub fn modal_open(
 fn menu_setup(
     end: Option<Res<SessionEnd>>,
     transfer: Option<Res<crate::network::transfer::PendingTransfer>>,
+    bench: Option<Res<crate::bench::BenchSession>>,
     mut menu_state: ResMut<NextState<MenuState>>,
     mut commands: Commands,
 ) {
@@ -130,7 +142,10 @@ fn menu_setup(
     if transfer.is_some() {
         return;
     }
-    menu_state.set(first_menu(end.as_deref()));
+    menu_state.set(bench::bench_menu_instead(
+        first_menu(end.as_deref()),
+        bench.as_deref(),
+    ));
 }
 
 /// The first screen of the menus: the error card of a session that failed, the list a cancelled
@@ -178,9 +193,11 @@ fn escape_button(
     }
     if keys.just_pressed(KeyCode::Escape) {
         match menu_state.get() {
-            MenuState::Solo | MenuState::Multi | MenuState::Hosted | MenuState::Skins => {
-                next_menu_state.set(MenuState::Main)
-            }
+            MenuState::Solo
+            | MenuState::Multi
+            | MenuState::Hosted
+            | MenuState::Skins
+            | MenuState::Bench => next_menu_state.set(MenuState::Main),
             // The settings close themselves
             _ => (),
         }

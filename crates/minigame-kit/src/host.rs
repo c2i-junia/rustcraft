@@ -121,6 +121,11 @@ pub trait Host {
     }
     /// Asks the hub for a lobby for `player`, which it is then sent to.
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String>;
+    /// Whether the server plays the game on the bench (`network::bench`): one player may start
+    /// a round alone, whatever `min_players` says. False by default.
+    fn bench(&self) -> bool {
+        false
+    }
     /// Writes `message` to the server's log, as information.
     fn log(&mut self, message: &str);
     /// Writes a text of the language files in the chat of `player` (`players::tell_lang`).
@@ -526,6 +531,10 @@ impl Host for ModHost {
 
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {
         rustcraft_modapi::network::to_lobby(player)
+    }
+
+    fn bench(&self) -> bool {
+        rustcraft_modapi::network::bench()
     }
 
     fn log(&mut self, message: &str) {

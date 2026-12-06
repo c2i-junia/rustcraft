@@ -97,7 +97,8 @@ impl ContentFiles {
         }
     }
 
-    /// Watches the folder of every namespace, the parent of `folder`, if it exists.
+    /// Watches the folder of every namespace, the parent of `folder`, if it exists, and for their
+    /// mods the network packs of `network/` beside it (`crate::init::network_folder`).
     fn watch(&mut self) {
         let Some(watched) = self.folder.parent().filter(|dir| dir.is_dir()) else {
             info!(
@@ -106,6 +107,11 @@ impl ContentFiles {
             );
             return;
         };
+        let network = watched
+            .parent()
+            .map(|data| data.join("network"))
+            .filter(|dir| dir.is_dir());
+        let packs_of_network = network.clone();
         let (files, files_changed) = mpsc::channel();
         let (mods, mods_changed) = mpsc::channel();
         let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -119,8 +125,14 @@ impl ContentFiles {
             if matches!(event.kind, EventKind::Access(_)) {
                 return;
             }
-            // the receivers are gone only with the server
-            if event.paths.iter().any(|path| has_extension(path, "ron")) {
+            // the receivers are gone only with the server; the files of the network packs are
+            // their maps, not content
+            let content = |path: &Path| {
+                !packs_of_network
+                    .as_deref()
+                    .is_some_and(|network| path.starts_with(network))
+            };
+            if (event.paths.iter()).any(|path| content(path) && has_extension(path, "ron")) {
                 let _ = files.send(());
             }
             // not `gameplay.wasm.tmp`, written aside before it is renamed
@@ -130,6 +142,9 @@ impl ContentFiles {
         })
         .and_then(|mut watcher| {
             watcher.watch(watched, RecursiveMode::Recursive)?;
+            if let Some(network) = &network {
+                watcher.watch(network, RecursiveMode::Recursive)?;
+            }
             Ok(watcher)
         });
         match watcher {

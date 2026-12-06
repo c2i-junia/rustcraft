@@ -1828,6 +1828,10 @@ impl network::Host for HostState {
         })
     }
 
+    fn bench(&mut self) -> bool {
+        self.network.as_ref().is_some_and(NetworkHandle::bench)
+    }
+
     fn queue(&mut self, player: PlayerId, game: String) -> Result<(), String> {
         let handle = self.network()?.clone();
         if !is_game_id(&game) {
