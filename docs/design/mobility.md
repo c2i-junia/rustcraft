@@ -420,13 +420,18 @@ dash nor hover (the wings still glide, and the thermals still lift); `bouncing` 
 cap, as a sneak would. The mod API has the names in `rules::MOVES` (`crates/modapi`) and in its
 WIT doc. The kits of Le Brasier (`data/network/*/mod/gameplay`, `Game::setup`) set theirs:
 
-| Kit | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking | climbing |
-|---|---|---|---|---|---|---|---|---|---|---|
-| The Cage (`arena`), The Pass (`pass`), Bed Wars | on | off | off | off | off | off | off | off | off | off |
-| The Maze (`course`) | off | off | off | off | off | off | off | on | off | off |
-| The Wall, Collapse (`floor`) | on | off | off | off | off | off | off | on | off | off |
-| Trapline | on | on | on | off | off | off | off | on | off | off |
-| The Descent, Replica, the lobby | on | on | on | on | on | on | on | on | on | on |
+| Kit | Loadout lent, locked | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking | climbing |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| The Cage (`arena`), The Pass (`pass`), Bed Wars | knee pads, slide greaves | on | off | off | off | off | off | off | off | off | off |
+| The Maze (`course`) | none | off | off | off | off | off | off | off | on | off | off |
+| The Wall, Collapse (`floor`) | knee pads, slide greaves | on | off | off | off | off | off | off | on | off | off |
+| Trapline | knee pads, slide greaves, grip gloves, crampon soles | on | on | on | off | off | off | off | on | off | off |
+| The Descent, Replica, the lobby | the player's own, unlocked (the lobby's École lends its own) | on | on | on | on | on | on | on | on | on | on |
+
+Since the accessories (`accessories.md`, lot A6) a move needs both an accessory that grants it
+and a rule that allows it: each kit lends a fixed loadout, its accessory slots locked until the
+player leaves (`Settings::loadout`, `docs/MINIGAMES.md`), and keeps its rules as the lock
+behind it. The Skyway lends the accessories of the body with the kit of each checkpoint.
 
 The PvP games over the void decide by knocking a player off: a ledge caught, a wall kicked,
 wings or a hook would save it, and a bounce would fling it; the slide is the same for all. The

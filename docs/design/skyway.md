@@ -139,7 +139,8 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - The ice axes go to slot 0 and the off hand, the grapple to slot 1, and the wings are worn.
     Since the accessories (`accessories.md`, lot A4), all of it is worn (`players::equip`): the
     ice axes in a passive slot, the grapple in the active slot, the wings on the back; no tool is
-    selected.
+    selected. Since lot A6, the kit and the accessories of the body (`common::body`) are lent as
+    one loadout, the accessory slots locked (`common::loadout`, `players::lock_accessories`).
   - The tool of the section is selected.
   - A fall or a respawn gives the kit of the checkpoint again.
   - The teleport back resets the whole `MovementState`, so the flaps are recharged and the
