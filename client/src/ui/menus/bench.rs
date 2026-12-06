@@ -323,7 +323,6 @@ mod tests {
         let game = BenchGame {
             id: "replica".into(),
             built: Some(now - Duration::from_secs(150)),
-            sources: true,
         };
         let label = game_label(&game, now);
         assert!(label.contains('2'), "{label}");
@@ -343,7 +342,7 @@ mod tests {
         assert!(categories(assets.path()).is_empty());
         for file in [
             "content/abyss/mod/Cargo.toml",
-            "network/lobby/gameplay.wasm",
+            "network/lobby/mod/Cargo.toml",
         ] {
             let path = assets.path().join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

@@ -92,8 +92,6 @@ pub struct BenchGame {
     pub id: String,
     /// When its `gameplay.wasm` was built, none when it is not.
     pub built: Option<SystemTime>,
-    /// Whether its sources are there (`mod/Cargo.toml`), so that it can be built.
-    pub sources: bool,
 }
 
 /// The folder of the network packs of the data folder `assets`.
@@ -150,8 +148,8 @@ pub fn built_at(assets: &Path, id: &str) -> Option<SystemTime> {
         .max()
 }
 
-/// The games of the bench of the data folder `assets`: every network pack built or with its
-/// sources, the lobby first, then the games by id.
+/// The games of the bench of the data folder `assets`: every network pack with its sources, the
+/// lobby first, then the games by id.
 pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
     let Ok(entries) = std::fs::read_dir(network_folder(assets)) else {
         return Vec::new();
@@ -164,7 +162,7 @@ pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
 }
 
 /// The worlds of the bench of the data folder `assets`: one per pack of the content but the base
-/// game's, built or with its sources, by pack.
+/// game's, with its sources, by pack.
 pub fn bench_worlds(assets: &Path) -> Vec<BenchGame> {
     let Ok(entries) = std::fs::read_dir(assets.join("content")) else {
         return Vec::new();
@@ -183,24 +181,20 @@ pub fn bench_worlds(assets: &Path) -> Vec<BenchGame> {
     worlds
 }
 
-/// The entry `id` of the bench, if its pack is built or has its sources.
+/// The entry `id` of the bench, if its pack has its sources (`mod/Cargo.toml`): the build of a
+/// game whose sources are gone, left in the folder (ignored by git), is no game of the bench.
 fn bench_entry(assets: &Path, id: &str) -> Option<BenchGame> {
-    let built = built_at(assets, id);
     let sources = pack_folder(assets, id).join("mod/Cargo.toml").is_file();
-    (built.is_some() || sources).then(|| BenchGame {
+    sources.then(|| BenchGame {
         id: id.to_string(),
-        built,
-        sources,
+        built: built_at(assets, id),
     })
 }
 
 /// Whether the bench is offered: the data folder is a checkout's, with the sources of a game or
 /// of a pack of the content. A release folder has none.
 pub fn bench_available(assets: &Path) -> bool {
-    bench_games(assets)
-        .iter()
-        .chain(&bench_worlds(assets))
-        .any(|game| game.sources)
+    !bench_games(assets).is_empty() || !bench_worlds(assets).is_empty()
 }
 
 /// The name of the game `id` in the language of the game (`<id>.name`, `bench.world.<pack>` for
@@ -507,9 +501,12 @@ mod tests {
         let network = network_folder(assets.path());
         for (pack, file) in [
             ("replica", "gameplay.wasm"),
+            ("replica", "mod/Cargo.toml"),
             ("wall", "mod/Cargo.toml"),
-            ("lobby", "gameplay.wasm"),
+            ("lobby", "mod/Cargo.toml"),
             ("empty", "README"),
+            // the build of a game whose sources are gone
+            ("rail", "gameplay.wasm"),
         ] {
             let path = network.join(pack).join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -518,8 +515,8 @@ mod tests {
         let games = bench_games(assets.path());
         let ids: Vec<&str> = games.iter().map(|game| game.id.as_str()).collect();
         assert_eq!(ids, ["lobby", "replica", "wall"]);
-        assert!(games[1].built.is_some() && !games[1].sources);
-        assert!(games[2].built.is_none() && games[2].sources);
+        assert!(games[1].built.is_some());
+        assert!(games[2].built.is_none());
         assert!(bench_available(assets.path()));
     }
 
@@ -530,7 +527,9 @@ mod tests {
             ("rustcraft", "blocks.ron"),
             ("abyss", "mod/Cargo.toml"),
             ("shaft", "worldgen.wasm"),
+            ("shaft", "mod/Cargo.toml"),
             ("plain", "plain.ron"),
+            ("gone", "worldgen.wasm"),
         ] {
             let path = assets.path().join("content").join(pack).join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -539,8 +538,8 @@ mod tests {
         let worlds = bench_worlds(assets.path());
         let ids: Vec<&str> = worlds.iter().map(|world| world.id.as_str()).collect();
         assert_eq!(ids, ["world:abyss", "world:shaft"]);
-        assert!(worlds[0].built.is_none() && worlds[0].sources);
-        assert!(worlds[1].built.is_some() && !worlds[1].sources);
+        assert!(worlds[0].built.is_none());
+        assert!(worlds[1].built.is_some());
         // a pack of the content alone offers the bench
         assert!(bench_available(assets.path()));
         assert_eq!(world_pack("world:abyss"), Some("abyss"));

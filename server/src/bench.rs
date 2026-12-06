@@ -840,8 +840,9 @@ fn warm_the_other_games(paths: &GameFolderPaths, game: &str) {
     }
 }
 
-/// The games of the bench: the network packs of the data folder of `paths`, by id, each with
-/// whether its `gameplay.wasm` is built.
+/// The games of the bench: the network packs of the data folder of `paths` with their sources
+/// (`mod/Cargo.toml`, as the client's bench lists them), by id, each with whether its
+/// `gameplay.wasm` is built.
 pub fn bench_games(paths: &GameFolderPaths) -> BTreeMap<String, bool> {
     let Some(folder) = crate::init::network_folder(paths) else {
         return BTreeMap::new();
@@ -852,7 +853,8 @@ pub fn bench_games(paths: &GameFolderPaths) -> BTreeMap<String, bool> {
         .filter_map(|entry| {
             let path = entry.ok()?.path();
             let name = path.file_name()?.to_str()?.to_string();
-            path.is_dir()
+            path.join("mod/Cargo.toml")
+                .is_file()
                 .then(|| (name, path.join("gameplay.wasm").is_file()))
         })
         .collect()
