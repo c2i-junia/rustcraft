@@ -15,7 +15,9 @@ use super::harness::SCREEN;
 use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::player::cosmetics::PlayerLooks;
-use crate::player::{CurrentPlayerMarker, PlateLook, PlayerLabel, PlayerTeams, Side, Tier};
+use crate::player::{
+    CurrentPlayerMarker, PlateLook, PlayerLabel, PlayerTeams, Side, Tier, AIMED_LIFT,
+};
 use crate::ui::menus::profile::PlayerLevels;
 use crate::world::rendering::render_scale::to_window;
 use crate::world::ClientWorldMap;
@@ -62,6 +64,23 @@ fn tip_on_screen(w: &mut World, id: u64) -> Vec2 {
         .unwrap();
     let size = Vec2::new(window.width(), window.height());
     to_window(on_viewport, viewport, size) * window.scale_factor()
+}
+
+/// Each plate of `ids` is centred over its head, the tip of its tick just above it, in the frame
+/// drawn.
+fn assert_centred(w: &mut World, ids: &[u64]) {
+    for &id in ids {
+        let (plate, look, _) = plate_of(w, id).unwrap();
+        let node = *w.get::<ComputedNode>(plate).unwrap();
+        let centre = w.get::<UiGlobalTransform>(plate).unwrap().translation;
+        let lift = if look.aimed { AIMED_LIFT } else { 0.0 } * node.inverse_scale_factor().recip();
+        let bottom = centre.y + node.size().y / 2.0 + lift;
+        let tip = tip_on_screen(w, id);
+        assert!(
+            (centre.x - tip.x).abs() <= 2.0 && (bottom - tip.y).abs() <= 2.0,
+            "the plate of {id} at {centre} (bottom {bottom}), its tip at {tip}"
+        );
+    }
 }
 
 const NEAR: u64 = 9001;
@@ -174,17 +193,16 @@ fn the_other_players_wear_plates_that_say_less_the_farther_they_are() {
     assert!(behind.faded, "the plate behind the wall: {behind:?}");
 
     // Each is centred over the head, the tip of its tick just above it
-    for id in [NEAR, MID, FAR] {
-        let (plate, ..) = plate_of(w, id).unwrap();
-        let node = *w.get::<ComputedNode>(plate).unwrap();
-        let centre = w.get::<UiGlobalTransform>(plate).unwrap().translation;
-        let bottom = centre.y + node.size().y / 2.0;
-        let tip = tip_on_screen(w, id);
-        assert!(
-            (centre.x - tip.x).abs() <= 2.0 && (bottom - tip.y).abs() <= 2.0,
-            "the plate of {id} at {centre} (bottom {bottom}), its tip at {tip}"
-        );
+    assert_centred(w, &[NEAR, MID, FAR]);
+
+    // and stays there as the camera turns: in the frame drawn, not one frame late
+    for turn in [0.04, -0.08, 0.04] {
+        let mut cameras = h.world_mut().query::<&mut CameraController>();
+        cameras.single_mut(h.world_mut()).unwrap().angle_x += turn;
+        h.frames(1);
+        assert_centred(h.world_mut(), &[NEAR, MID, FAR]);
     }
+    let w = h.world_mut();
 
     // The near one says its level and its title, the one in the middle its level alone
     let texts_of = |w: &mut World, plate: Entity| {

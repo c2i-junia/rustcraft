@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
+use bevy::transform::helper::TransformHelper;
 use bevy::window::PrimaryWindow;
 use shared::messages::PlayerId;
 use shared::players::{Player, PLAYER_HEIGHT};
@@ -46,7 +47,7 @@ const AIM_RADIUS: f32 = 0.6;
 const PLATE_ALPHA: f32 = 0.94;
 const FADED: f32 = 0.4;
 /// How much higher a plate aimed at stands, in pixels.
-const AIMED_LIFT: f32 = 4.0;
+pub const AIMED_LIFT: f32 = 4.0;
 /// The rows of the tick, from the plate down, in pixels: a triangle drawn as pixels.
 const TICK_ROWS: [f32; 3] = [10.0, 6.0, 2.0];
 const TICK_ROW_HEIGHT: f32 = 2.0;
@@ -269,6 +270,9 @@ pub fn spawn_plate(
                 align_items: AlignItems::Center,
                 ..default()
             },
+            // `left` and `top` say where the tip of the tick is: the layout centres the plate on
+            // its width and puts it above, at the size it has in the frame drawn
+            UiTransform::from_translation(Val2::new(percent(-50), percent(-100))),
             label,
             PlateParts {
                 plate,
@@ -290,11 +294,15 @@ pub fn spawn_plate(
         .id()
 }
 
-/// The plates the camera sees, and how: each is placed, centred on its width, the tip of its
-/// tick above the head, and takes the look of its tier.
+/// The plates the camera sees, and how: each is placed, the tip of its tick above the head, and
+/// takes the look of its tier.
+///
+/// It runs after the camera and the bodies moved and before the layout, and reads where they
+/// are from their `Transform`: their `GlobalTransform` is still the one of the frame before,
+/// and with it the plates would trail one frame behind as the camera turns.
 #[allow(clippy::type_complexity)]
 pub fn player_labels_system(
-    camera: Single<(&Camera, &GlobalTransform), With<CameraController>>,
+    camera: Single<(Entity, &Camera), With<CameraController>>,
     mut labels: Query<(
         &mut Node,
         &mut Visibility,
@@ -302,16 +310,20 @@ pub fn player_labels_system(
         &PlayerLabel,
         Has<GhostLabel>,
         Option<&NearLabel>,
-        Option<&ComputedNode>,
     )>,
-    labeled: Query<(&GlobalTransform, Option<&Player>)>,
-    me: Query<(&GlobalTransform, &Player), With<CurrentPlayerMarker>>,
+    players: Query<&Player>,
+    me: Query<(Entity, &Player), With<CurrentPlayerMarker>>,
+    now: TransformHelper,
     teams: Res<PlayerTeams>,
     world_map: Option<Res<ClientWorldMap>>,
     ui_scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
-    let (camera, camera_global_transform) = camera.into_inner();
+    let (camera_entity, camera) = camera.into_inner();
+    let Ok(camera_global_transform) = now.compute_global_transform(camera_entity) else {
+        return;
+    };
+    let camera_global_transform = &camera_global_transform;
     // The camera may draw into the smaller picture of the render scale
     let viewport = camera.logical_viewport_size().unwrap_or_default();
     let window = windows.single().map_or(viewport, |window| {
@@ -321,7 +333,11 @@ pub fn player_labels_system(
     let forward = camera_global_transform.forward();
     // How far a plate is counts from the local player, so that it shows the same in first and in
     // third person; what it is aimed at and what stands in the way, from the camera
-    let here = me.single().map_or(eye, |(at, _)| at.translation());
+    let here = me
+        .single()
+        .ok()
+        .and_then(|(entity, _)| now.compute_global_transform(entity).ok())
+        .map_or(eye, |at| at.translation());
     let my_team = me.single().ok().and_then(|(_, me)| teams.0.get(&me.id));
     let side = |player: Option<&Player>| {
         let theirs = teams.0.get(&player?.id)?;
@@ -333,18 +349,30 @@ pub fn player_labels_system(
     };
 
     // Where each labeled body is: its middle, and the tip of its plate's tick
+    let bodies: HashMap<Entity, (Vec3, Vec3)> = labels
+        .iter()
+        .filter_map(|(.., label, _, _)| {
+            let transform = now.compute_global_transform(label.entity).ok()?;
+            let height = players
+                .get(label.entity)
+                .map_or(PLAYER_HEIGHT, |player| player.height);
+            let up = transform.rotation() * Vec3::Y;
+            let middle = transform.translation();
+            Some((
+                label.entity,
+                (middle, middle + up * (height / 2.0 + ABOVE_HEAD)),
+            ))
+        })
+        .collect();
     let at = |label: &PlayerLabel| {
-        let (transform, player) = labeled.get(label.entity).ok()?;
-        let height = player.map_or(PLAYER_HEIGHT, |player| player.height);
-        let up = transform.rotation() * Vec3::Y;
-        let middle = transform.translation();
-        Some((middle, middle + up * (height / 2.0 + ABOVE_HEAD), player))
+        let (middle, tip) = *bodies.get(&label.entity)?;
+        Some((middle, tip, players.get(label.entity).ok()))
     };
 
     // Of the statues', the one whose body is looked at most nearly reads, alone
     let read = labels
         .iter()
-        .filter_map(|(_, _, _, label, _, near, _)| {
+        .filter_map(|(_, _, _, label, _, near)| {
             let (middle, _, _) = at(label)?;
             Some((label.entity, near?.looked(camera_global_transform, middle)?))
         })
@@ -353,8 +381,8 @@ pub fn player_labels_system(
     // Of the others', the one whose body the camera aims at most nearly
     let aimed = labels
         .iter()
-        .filter(|(_, _, _, _, _, near, _)| near.is_none())
-        .filter_map(|(_, _, _, label, _, _, _)| {
+        .filter(|(_, _, _, _, _, near)| near.is_none())
+        .filter_map(|(_, _, _, label, _, _)| {
             let (middle, _, _) = at(label)?;
             let to = middle - eye;
             let distance = to.length();
@@ -365,7 +393,7 @@ pub fn player_labels_system(
         .map(|(player, _)| player);
 
     // The plates are written only when they change, as a write marks them changed for the frame
-    for (mut node, mut vis, mut look, label, ghost, near, computed) in &mut labels {
+    for (mut node, mut vis, mut look, label, ghost, near) in &mut labels {
         let Some((middle, tip, player)) = at(label) else {
             warn!("The body of the plate of {} is gone", label.name);
             continue;
@@ -407,19 +435,12 @@ pub fn player_labels_system(
             vis.set_if_neq(Visibility::Hidden);
             continue;
         };
-        // Laid out at least once, so that its size is known
-        let Some(size) = computed
-            .map(|computed| computed.size() * computed.inverse_scale_factor())
-            .filter(|size| size.x > 0.0)
-        else {
-            continue;
-        };
         vis.set_if_neq(Visibility::Visible);
         let viewport_position = to_window(viewport_position, viewport, window);
         // `Val::Px` is multiplied by the UI scale: the viewport position is divided by it
         let lift = if seen.aimed { AIMED_LIFT } else { 0.0 };
-        let left = Val::Px(viewport_position.x / ui_scale.0 - size.x / 2.0);
-        let top = Val::Px(viewport_position.y / ui_scale.0 - size.y - lift);
+        let left = Val::Px(viewport_position.x / ui_scale.0);
+        let top = Val::Px(viewport_position.y / ui_scale.0 - lift);
         if node.top != top || node.left != left {
             node.top = top;
             node.left = left;

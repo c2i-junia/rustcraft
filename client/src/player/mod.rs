@@ -82,10 +82,18 @@ pub fn player_plugin(app: &mut App) {
                 spawn_players_system,
                 labels::label_levels_system,
                 labels::label_titles_system,
-                player_labels_system,
-                labels::paint_plates_system,
             )
                 .chain()
+                .run_if(in_state(GameState::Game)),
+        )
+        // Once the camera and the bodies moved, and before the layout: a plate stands over its
+        // head in the frame drawn, not one frame behind
+        .add_systems(
+            PostUpdate,
+            (player_labels_system, labels::paint_plates_system)
+                .chain()
+                .before(bevy::ui::UiSystems::Prepare)
+                .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(
