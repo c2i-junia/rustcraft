@@ -196,8 +196,39 @@ fn shop_keys(
     }
 }
 
-/// Opens the screen when a shop comes, fills it again when it or the inventory change, and
-/// closes it when it goes.
+/// What the open screen shows of the shop: the shop and its tab, how many of each resource the
+/// player carries (the header), and which offers it can have (the cards).
+#[derive(PartialEq)]
+struct Shown {
+    view: ShopView,
+    tab: usize,
+    carried: Vec<u32>,
+    affordable: Vec<bool>,
+}
+
+impl Shown {
+    fn of(view: &ShopView, tab: usize, inventory: &Inventory) -> Self {
+        Self {
+            view: view.clone(),
+            tab,
+            carried: resources(view)
+                .into_iter()
+                .map(|item| carried(inventory, item))
+                .collect(),
+            affordable: view
+                .tabs
+                .iter()
+                .flat_map(|tab| &tab.offers)
+                .map(|offer| affordable(offer, inventory))
+                .collect(),
+        }
+    }
+}
+
+/// Opens the screen when a shop comes, fills its header or its cards again when what they show
+/// changes, and closes it when it goes. A change of the inventory that changes nothing of them
+/// leaves them as they are: the cards are rebuilt when filled again, and a card rebuilt between
+/// the press and the release of a click is never clicked.
 #[allow(clippy::too_many_arguments)]
 fn show_shop(
     shop: Res<ModShop>,
@@ -208,6 +239,7 @@ fn show_shop(
     grids: Query<Entity, With<ShopGrid>>,
     assets: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
+    mut filled: Local<Option<Shown>>,
     mut commands: Commands,
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
@@ -216,28 +248,43 @@ fn show_shop(
             commands.entity(root).despawn();
             focus.clear();
         }
+        *filled = None;
         return;
     };
     let Ok((_, mut root)) = roots.single_mut() else {
         spawn_shop(&mut commands, &assets, view, &inventory, &materials);
+        *filled = Some(Shown::of(view, 0, &inventory));
         return;
     };
     if root.tab >= view.tabs.len() {
         root.tab = 0;
     }
-    for header in &headers {
-        fill_header(&mut commands, header, view, &inventory, &materials, &font);
+    let now = Shown::of(view, root.tab, &inventory);
+    let (same_header, same_cards) = filled.as_ref().map_or((false, false), |before| {
+        let same_view = before.view == now.view;
+        (
+            same_view && before.carried == now.carried,
+            same_view && before.tab == now.tab && before.affordable == now.affordable,
+        )
+    });
+    *filled = Some(now);
+    if !same_header {
+        for header in &headers {
+            fill_header(&mut commands, header, view, &inventory, &materials, &font);
+        }
     }
-    for grid in &grids {
-        fill_grid(
-            &mut commands,
-            grid,
-            view,
-            root.tab,
-            &inventory,
-            &materials,
-            &font,
-        );
+    if !same_cards {
+        for grid in &grids {
+            fill_grid(
+                &mut commands,
+                grid,
+                view,
+                root.tab,
+                &inventory,
+                &materials,
+                &font,
+            );
+        }
     }
 }
 
@@ -737,5 +784,50 @@ mod tests {
         golden.wait_for_fonts();
         golden.frames(1);
         golden.assert_matches("shop");
+    }
+
+    /// The cards of an open shop, in their order.
+    fn cards(golden: &mut crate::ui::golden::UiGolden) -> Vec<Entity> {
+        let world = golden.world_mut();
+        let mut grids = world.query_filtered::<&Children, With<ShopGrid>>();
+        grids.single(world).unwrap().iter().collect()
+    }
+
+    /// The server sends the inventory every tick, and a pickup changes it: the cards are made
+    /// again only when an offer can be had or no longer, so that a click lands on the card it
+    /// pressed (a card made again between the press and the release is never clicked).
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_cards_stay_while_the_inventory_changes_nothing_they_show() {
+        let mut golden = crate::ui::golden::UiGolden::new();
+        let world = golden.world_mut();
+        world.init_resource::<InputFocus>();
+        world.insert_resource(MaterialResource::default());
+        world.insert_resource(iron(5));
+        world.insert_resource(ModShop(Some(shop(true))));
+        // one system, whose memory of what it filled lasts from a run to the next
+        let show = world.register_system(show_shop);
+        let run = |golden: &mut crate::ui::golden::UiGolden| {
+            golden.world_mut().run_system(show).unwrap();
+        };
+        run(&mut golden);
+        let first = cards(&mut golden);
+        assert_eq!(first.len(), 4);
+        // the same inventory sent again, then one more ingot that pays for nothing more
+        for nb in [5, 6] {
+            golden.world_mut().insert_resource(iron(nb));
+            run(&mut golden);
+            assert_eq!(cards(&mut golden), first, "{nb} ingots");
+        }
+        // ten ingots pay for the stone sword: the cards are made again, its own enabled
+        golden.world_mut().insert_resource(iron(10));
+        run(&mut golden);
+        let again = cards(&mut golden);
+        assert_eq!(again.len(), 4);
+        assert!(again.iter().all(|card| !first.contains(card)));
+        assert!(golden
+            .world_mut()
+            .get::<InteractionDisabled>(again[1])
+            .is_none());
     }
 }

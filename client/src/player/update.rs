@@ -278,7 +278,11 @@ pub fn update_players_system(
                 CallerType::Client,
             );
         }
-        inventory.clone_from(&player.inventory);
+        // only a real change marks the inventory changed: the server sends it every tick, and
+        // the screens that show it (the shop of a mod) rebuild on each change
+        if *inventory != player.inventory {
+            inventory.clone_from(&player.inventory);
+        }
     }
 }
 
