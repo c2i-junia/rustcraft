@@ -2523,6 +2523,8 @@
     "video.msaa.note": "Lisse les bords sans shaders. Auto le coupe sur une carte graphique intégrée, où il coûte cher",
     "video.perf_report": "Rapport de performance",
     "video.perf_report.note": "Garde les 5 dernières minutes de mesures. F9 marque un lag. Le rapport est écrit dans perf-reports/ quand vous quittez le monde ou le jeu, ou depuis le menu du jeu.",
+    "video.preload": "Préchargement en arrière-plan",
+    "video.preload.note": "Pendant que vous êtes dans les menus, prépare le monde sélectionné et le lobby du serveur officiel, pour que Jouer et Rejoindre les ouvrent aussitôt. Utilise un peu de mémoire et de processeur pendant que vous choisissez.",
     "video.render_distance": "Distance d’affichage",
     "video.render_distance.limited": "Limitée à {limit} par ce serveur",
     "video.render_distance.note": "Chunks chargés dans chaque direction autour de vous",

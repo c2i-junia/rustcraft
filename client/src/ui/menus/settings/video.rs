@@ -526,6 +526,21 @@ pub fn spawn_video_tab(
         ChildOf(graphics_column),
     ));
 
+    // Whether the game prepares the world or the server likely to be entered, in the menus
+    spawn_choice(
+        commands,
+        (graphics_column, &font),
+        (tr("video.preload"), &on_off(), !graphics.preload),
+    )
+    .observe(choose_preload);
+    commands.spawn((
+        Text::new(tr("video.preload.note")),
+        note_font(&font),
+        TextColor(theme::muted()),
+        note_node(),
+        ChildOf(graphics_column),
+    ));
+
     // What the game sends of its performance to the hub, and the way to erase it there
     spawn_choice(
         commands,
@@ -763,6 +778,23 @@ fn choose_telemetry(
     ),
 ) {
     graphics.telemetry = change.index == 0;
+    let (render_distance, clouds, biome_blend, paths) = video;
+    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+}
+
+/// Applies and saves whether the game prepares in the background the world or the server likely
+/// to be entered (`preload`): what it prepared is dropped at once when it is turned off.
+fn choose_preload(
+    change: On<SegmentChange>,
+    mut graphics: ResMut<GraphicsSettings>,
+    video: (
+        Res<RenderDistance>,
+        Res<CloudStyle>,
+        Res<BiomeBlend>,
+        Res<GameFolderPaths>,
+    ),
+) {
+    graphics.preload = change.index == 0;
     let (render_distance, clouds, biome_blend, paths) = video;
     write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
 }

@@ -37,6 +37,9 @@ pub struct GraphicsSettings {
     pub perf_report: bool,
     /// Whether the game sends its measures to the hub each minute (`perf_report::telemetry`).
     pub telemetry: bool,
+    /// Whether the game prepares in the background, while the player is in the menus, the world
+    /// or the server they are likely to enter (`preload`).
+    pub preload: bool,
     /// Whether the edges are smoothed with four samples a pixel where the shaders smooth them so
     /// (`Antialiasing::Msaa`: with the shaders off).
     pub msaa: Multisampling,
@@ -57,6 +60,7 @@ impl Default for GraphicsSettings {
             vsync: VerticalSync::default(),
             perf_report: false,
             telemetry: false,
+            preload: true,
             msaa: Multisampling::default(),
             render_scale: 100,
         }

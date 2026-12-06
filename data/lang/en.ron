@@ -2523,6 +2523,8 @@
     "video.msaa.note": "Smooths the edges with shaders off. Auto turns it off on integrated graphics, where it costs much",
     "video.perf_report": "Performance report",
     "video.perf_report.note": "Keeps the last 5 minutes of measures. F9 marks a lag. The report is written in perf-reports/ when you leave the world or quit, or from the game menu.",
+    "video.preload": "Preload in the background",
+    "video.preload.note": "While you are in the menus, prepares the world you selected and the official server's lobby, so that Play and Join open them at once. Uses some memory and processor time while you choose.",
     "video.render_distance": "Render distance",
     "video.render_distance.limited": "Limited to {limit} by this server",
     "video.render_distance.note": "Chunks loaded in every direction around you",
