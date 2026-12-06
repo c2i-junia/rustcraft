@@ -88,11 +88,26 @@ jobs:
       env:
         RUST_BACKTRACE: 1
 
-    - name: Run the tests of the server
+    - name: Run the unit tests of the server
       if: success() || failure()
-      run: cargo test -p server --no-fail-fast
+      run: cargo test -p server --lib --bins --no-fail-fast
       env:
         RUST_BACKTRACE: 1
+
+    # One process per test, as many at once as the runner has cores; a plain `cargo test` would
+    # run the binary once per file, one after the other
+    - name: Install cargo-nextest
+      if: success() || failure()
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest
+
+    - name: Run the integration tests of the server
+      if: success() || failure()
+      run: scripts/test-server-it.sh
+      env:
+        RUST_BACKTRACE: 1
+        NEXTEST_TEST_THREADS: num-cpus
 
     - name: Run the tests of the client
       if: success() || failure()
