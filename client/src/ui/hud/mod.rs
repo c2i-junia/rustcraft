@@ -23,6 +23,7 @@ use crate::ui::menus::pause::pause_plugin;
 use crate::ui::theme;
 use bevy::ui::UiSystems;
 
+pub mod accessory_feedback;
 pub mod action_bar;
 pub mod active_accessory;
 pub mod air;
@@ -93,6 +94,7 @@ pub fn hud_plugin(app: &mut App) {
         .init_resource::<GridGhost>()
         .init_resource::<OpenTrade>()
         .add_message::<TradeUpdated>()
+        .add_message::<accessory_feedback::BuckleUsed>()
         .add_systems(OnEnter(GameState::Game), reset_trade)
         // The chat keeps its lines when the HUD is spawned again: it stays out of `SpawnHud`
         .add_systems(OnEnter(GameState::Game), (spawn_hud, setup_chat).chain())
@@ -308,6 +310,8 @@ pub fn hud_plugin(app: &mut App) {
             wings::update_flaps_bar,
             stamina::update_stamina_gauge,
             active_accessory::update_active_accessory,
+            accessory_feedback::tell_new_moves,
+            accessory_feedback::tell_buckles,
             grapple_hint::show_grapple_hint,
             burning::update_burning_flames,
             sleep::update_sleep_veil,

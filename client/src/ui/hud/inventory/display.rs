@@ -344,7 +344,7 @@ pub fn display_inventory_system(
     window: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
     (focus, focus_visible): (Res<InputFocus>, Res<InputFocusVisible>),
-    gestures: Res<CellGestures>,
+    (gestures, key_map): (Res<CellGestures>, Option<Res<KeyMap>>),
     player: Query<&Player, With<CurrentPlayerMarker>>,
     slots: Query<(&UiGlobalTransform, &ComputedNode), With<Slot>>,
     mut floating_stack: Query<(&mut Node, &Children), With<FloatingStack>>,
@@ -377,6 +377,7 @@ pub fn display_inventory_system(
         Some(plan) => plan.held,
         None => inventory.floating,
     };
+    let key = super::use_accessory_key(key_map.as_deref());
 
     if let Ok((mut node, children)) = floating_stack.single_mut() {
         let focused_slot = focus
@@ -450,7 +451,14 @@ pub fn display_inventory_system(
         } else {
             crate::i18n::tr(HINT_GRID)
         };
-        tooltip.set_if_neq(tooltip_of(stack, hint, is_open, &inventory));
+        let closed = stack
+            .is_none()
+            .then(|| super::accessories::closed_slot_tooltip(cell.id, &inventory, creative))
+            .flatten()
+            .filter(|_| is_open && inventory.floating.is_none());
+        tooltip.set_if_neq(
+            closed.unwrap_or_else(|| tooltip_of(stack, hint, is_open, &inventory, &key)),
+        );
         // The cells of a closed inventory are not shown: no need to update them
         if cell.id >= MAX_HOTBAR_SLOTS && !is_open {
             continue;
@@ -629,6 +637,7 @@ pub fn display_crafting_system(
     trade: Option<Res<OpenTrade>>,
     world_map: Option<Res<ClientWorldMap>>,
     pictures: SlotPictures,
+    key_map: Option<Res<KeyMap>>,
     inventory_root: Query<&Visibility, With<InventoryRoot>>,
     mut grid_cells: Query<(&CraftingGridCell, &mut Node)>,
     mut rows: Query<
@@ -755,6 +764,7 @@ pub fn display_crafting_system(
             crate::i18n::tr(HINT_RESULT),
             is_open,
             &inventory,
+            &super::use_accessory_key(key_map.as_deref()),
         ));
         show_stack(
             made,
@@ -769,12 +779,13 @@ pub fn display_crafting_system(
 }
 
 /// The tooltip of a slot holding `stack`: nothing while the inventory is closed, while the cursor
-/// holds a stack, or on an empty slot.
+/// holds a stack, or on an empty slot. `key` is the one of the accessory (`use_accessory_key`).
 fn tooltip_of(
     stack: Option<ItemStack>,
     hint: &str,
     is_open: bool,
     inventory: &Inventory,
+    key: &str,
 ) -> Tooltip {
     match stack {
         Some(stack) if is_open && inventory.floating.is_none() => Tooltip {
@@ -783,7 +794,7 @@ fn tooltip_of(
                 Some((wear, durability)) => durability_detail(wear, durability),
                 None => count_detail(stack.nb),
             },
-            note: notes(&stack),
+            note: notes(&stack, inventory, key),
             hint: hint.to_string(),
         },
         _ => Tooltip::default(),
@@ -808,8 +819,9 @@ fn can_wear(stack: &ItemStack, inventory: &Inventory, creative: bool) -> bool {
     as_applied.free_accessory_slot(item).is_some()
 }
 
-/// What a weapon or a piece of armour does, then a line per enchantment of the stack.
-fn notes(stack: &ItemStack) -> String {
+/// What a weapon, a piece of armour, an accessory or a harness buckle does, then a line per
+/// enchantment of the stack. `key` is the one of the accessory.
+fn notes(stack: &ItemStack, inventory: &Inventory, key: &str) -> String {
     let weapon = weapon_notes(stack.item_id);
     let armour = stack.item_id.armour();
     let armour = armour.map(|armour| armour_note(armour.points()));
@@ -823,20 +835,41 @@ fn notes(stack: &ItemStack) -> String {
     let lines: Vec<String> = weapon
         .into_iter()
         .chain(armour)
-        .chain(accessory_note(stack.item_id))
+        .chain(accessory_note(stack.item_id, key))
+        .chain(buckle_note(stack.item_id, inventory))
         .chain(enchantments)
         .chain(potion_note(stack))
         .collect();
     lines.join("\n")
 }
 
-/// The slot an accessory is worn in. The moves it grants come in lot A5 of the accessories.
-fn accessory_note(item: shared::world::ItemId) -> Option<String> {
+/// The slot an accessory is worn in, then a line per move it grants and its input: `key` is the
+/// one of the accessory, which the active ones use.
+fn accessory_note(item: shared::world::ItemId, key: &str) -> Option<String> {
     use shared::players::accessories::AccessorySlot;
-    let key = match item.accessory()?.slot {
+    let accessory = item.accessory()?;
+    let slot = match accessory.slot {
         AccessorySlot::Back => "inventory.accessory.back",
         AccessorySlot::Active => "inventory.accessory.active",
         AccessorySlot::Passive => "inventory.accessory.passive",
+    };
+    let moves = accessory
+        .grants
+        .iter()
+        .map(|&granted| crate::i18n::accessory_move(granted, key));
+    let lines: Vec<String> = std::iter::once(tr(slot).to_string()).chain(moves).collect();
+    Some(lines.join("\n"))
+}
+
+/// What a harness buckle does, or that the player used one of its kind already.
+fn buckle_note(item: shared::world::ItemId, inventory: &Inventory) -> Option<String> {
+    if !item.is_buckle() {
+        return None;
+    }
+    let key = if inventory.buckles.contains(&item) {
+        "inventory.buckle.used"
+    } else {
+        "inventory.buckle"
     };
     Some(tr(key).to_string())
 }

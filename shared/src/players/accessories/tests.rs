@@ -183,14 +183,13 @@ fn two_passive_slots_are_open_four_in_creative_and_one_more_per_buckle() {
     assert!(drag_plan(&inventory, 1 << third, false, |_, _| false, None, true).is_ok());
 
     // A buckle opens the next one, for good
-    inventory.buckles.push(ItemId::IronIngot);
+    inventory.buckles.push(ItemId::IronBuckle);
     assert_eq!(inventory.open_passives(false), 3);
     assert_eq!(
         apply(&mut inventory, InventoryAction::LeftClickSlot(third), false),
         Ok(())
     );
-    inventory.buckles.push(ItemId::GoldIngot);
-    inventory.buckles.push(ItemId::Diamond);
+    inventory.buckles.push(ItemId::EmberBuckle);
     assert_eq!(inventory.open_passives(false), PASSIVE_SLOTS);
 }
 
@@ -243,7 +242,7 @@ fn the_accessories_are_kept_at_death_and_the_rest_drops() {
         .inner
         .insert(ArmourPiece::Helmet.slot(), stack(ItemId::IronHelmet));
     inventory.inner.insert(OFFHAND_SLOT, stack(ItemId::Shield));
-    inventory.buckles.push(ItemId::IronIngot);
+    inventory.buckles.push(ItemId::IronBuckle);
 
     let dropped: Vec<_> = inventory
         .take_dropped_at_death()
@@ -259,7 +258,7 @@ fn the_accessories_are_kept_at_death_and_the_rest_drops() {
         .collect();
     kept.sort_unstable();
     assert_eq!(kept, worn);
-    assert_eq!(inventory.buckles, [ItemId::IronIngot]);
+    assert_eq!(inventory.buckles, [ItemId::IronBuckle]);
 }
 
 #[test]
@@ -273,7 +272,7 @@ fn the_accessories_and_the_buckles_are_saved_and_an_old_save_loads() {
             ..stack(ItemId::IceAxe)
         },
     );
-    inventory.buckles.push(ItemId::IronIngot);
+    inventory.buckles.push(ItemId::IronBuckle);
     inventory.in_creative = true;
 
     let saved = ron::to_string(&inventory).unwrap();
@@ -301,7 +300,7 @@ fn the_accessories_are_sent_with_the_inventory() {
     inventory
         .inner
         .insert(ACTIVE_SLOT, stack(ItemId::EtherStepRune));
-    inventory.buckles.push(ItemId::IronIngot);
+    inventory.buckles.push(ItemId::IronBuckle);
     let options = bincode::options();
     let sent = options.serialize(&inventory).unwrap();
     let received: Inventory = options.deserialize(&sent).unwrap();
@@ -346,7 +345,7 @@ fn an_accessory_grants_its_moves_from_an_open_slot_of_its_kind_only() {
     inventory.inner.insert(third, stack(ItemId::SlideGreaves));
     assert!(!inventory.grants(Slide, false));
     assert!(inventory.grants(Slide, true));
-    inventory.buckles.push(ItemId::IronIngot);
+    inventory.buckles.push(ItemId::IronBuckle);
     assert!(inventory.grants(Slide, false));
     // In a slot of another kind, as a save or a command could leave it, nothing
     inventory
@@ -617,4 +616,77 @@ fn the_active_accessories_and_the_ice_axes_do_not_wear_and_an_old_wear_loads() {
         assert!(player.may(granted), "{item:?}");
         assert_eq!(old.durability(), None, "{item:?}");
     }
+}
+
+#[test]
+fn a_buckle_used_in_the_hand_opens_a_passive_slot_once_per_kind() {
+    use crate::messages::{NetworkAction, PlayerFrameInput};
+    use crate::players::blocks::{simulate_player_block_interactions, BuckleUse, CallerType};
+    use crate::world::ChunkMap;
+    let mut player = Player::default();
+    player.inventory.inner.insert(
+        0,
+        ItemStack {
+            nb: 2,
+            ..stack(ItemId::IronBuckle)
+        },
+    );
+    player.inventory.inner.insert(1, stack(ItemId::EmberBuckle));
+    let mut world = ChunkMap::default();
+    let mut used = |player: &mut Player, slot: u32, pressed: bool| {
+        let input = PlayerFrameInput {
+            delta_ms: 50,
+            inputs: if pressed {
+                [NetworkAction::RightClick].into()
+            } else {
+                Default::default()
+            },
+            hotbar_slot: slot,
+            ..Default::default()
+        };
+        simulate_player_block_interactions(player, &mut world, &input, CallerType::Server).buckles
+    };
+
+    // The iron buckle opens the third slot, and one is used up
+    assert_eq!(
+        used(&mut player, 0, true),
+        [BuckleUse::Opened(ItemId::IronBuckle)]
+    );
+    assert_eq!(player.inventory.buckles, [ItemId::IronBuckle]);
+    assert_eq!(player.inventory.open_passives(false), OPEN_PASSIVES + 1);
+    assert_eq!(player.inventory.inner[&0].nb, 1);
+    // Held, the button uses nothing more
+    assert!(used(&mut player, 0, true).is_empty());
+    used(&mut player, 0, false);
+    // A second iron buckle is refused, and kept
+    assert_eq!(
+        used(&mut player, 0, true),
+        [BuckleUse::AlreadyUsed(ItemId::IronBuckle)]
+    );
+    assert_eq!(player.inventory.inner[&0].nb, 1);
+    assert_eq!(player.inventory.open_passives(false), OPEN_PASSIVES + 1);
+    used(&mut player, 0, false);
+    // The ember buckle opens the fourth
+    assert_eq!(
+        used(&mut player, 1, true),
+        [BuckleUse::Opened(ItemId::EmberBuckle)]
+    );
+    assert!(!player.inventory.inner.contains_key(&1));
+    assert_eq!(player.inventory.open_passives(false), PASSIVE_SLOTS);
+    assert_eq!(player.inventory.unused_buckles().count(), 0);
+}
+
+#[test]
+fn the_buckles_are_used_in_any_order_and_nothing_else_is_one() {
+    let mut inventory = Inventory::new();
+    assert!(!inventory.use_buckle(ItemId::IronIngot));
+    assert!(inventory.use_buckle(ItemId::EmberBuckle));
+    assert_eq!(inventory.open_passives(false), OPEN_PASSIVES + 1);
+    assert_eq!(
+        inventory.unused_buckles().collect::<Vec<_>>(),
+        [ItemId::IronBuckle]
+    );
+    assert!(!inventory.use_buckle(ItemId::EmberBuckle));
+    assert!(inventory.use_buckle(ItemId::IronBuckle));
+    assert_eq!(inventory.open_passives(false), PASSIVE_SLOTS);
 }

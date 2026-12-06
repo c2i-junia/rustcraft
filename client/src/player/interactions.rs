@@ -5,6 +5,7 @@ use crate::mob::Mob;
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::portal::shot::ShotFired;
 use crate::state::KeyMap;
+use crate::ui::hud::accessory_feedback::BuckleUsed;
 use crate::ui::hud::{InventoryRoot, UIMode};
 use crate::world::{BlockChanged, ClientWorldMap};
 use bevy::color::palettes::css::WHITE;
@@ -46,7 +47,7 @@ pub fn handle_block_interactions(
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     mut gizmos: Gizmos,
     mut block_changes: MessageWriter<BlockChanged>,
-    mut shots: MessageWriter<ShotFired>,
+    (mut shots, mut buckles): (MessageWriter<ShotFired>, MessageWriter<BuckleUsed>),
 ) {
     // A button pressed over a UI, to close it for instance, is not for the world: it is ignored
     // until released
@@ -119,13 +120,14 @@ pub fn handle_block_interactions(
         }
         // The server simulates every input, and so does the prediction: the buttons the
         // simulation remembers, which the portal gun shoots on the press of, stay the same
-        let fired = simulate_player_block_interactions(
+        let interactions = simulate_player_block_interactions(
             &mut player,
             &mut world_map.blocks,
             &frame_inputs.0,
             CallerType::Client,
-        )
-        .shots;
+        );
+        buckles.write_batch(interactions.buckles.into_iter().map(BuckleUsed));
+        let fired = interactions.shots;
         let shooter = player.id;
         shots.write_batch(
             fired
@@ -215,13 +217,14 @@ pub fn handle_block_interactions(
     } else {
         &frame_inputs.0
     };
-    let fired = simulate_player_block_interactions(
+    let interactions = simulate_player_block_interactions(
         &mut player,
         &mut world_map.blocks,
         input,
         CallerType::Client,
-    )
-    .shots;
+    );
+    buckles.write_batch(interactions.buckles.into_iter().map(BuckleUsed));
+    let fired = interactions.shots;
     let shooter = player.id;
     shots.write_batch(
         fired

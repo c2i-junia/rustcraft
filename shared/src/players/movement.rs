@@ -6528,7 +6528,7 @@ mod tests {
             // Nor does it in a closed slot, but for a buckle or in Creative
             let mut closed = wearing(bare_player(), &[others[0], others[1], item]);
             assert!(!makes(closed.clone()), "{item:?}");
-            closed.inventory.buckles.push(ItemId::IronIngot);
+            closed.inventory.buckles.push(ItemId::IronBuckle);
             assert!(makes(closed), "{item:?}");
             // Worn, but forbidden by the rules
             let mut forbidden = wearing(bare_player(), &[item]);

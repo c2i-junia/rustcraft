@@ -156,6 +156,7 @@ Not run again to compare their output.
   hud/slot_passive
 - `scripts/generate_body_accessories.py` (4): items/CramponSoles, items/GripGloves,
   items/KneePads, items/SlideGreaves
+- `scripts/generate_buckles.py` (2): items/EmberBuckle, items/IronBuckle
 - `scripts/generate_spawn_eggs.py` (22): items/BrambleSpawnEgg, items/CartographerSpawnEgg,
   items/CatSpawnEgg, items/ChickenSpawnEgg, items/CinderlingSpawnEgg, items/CowSpawnEgg,
   items/DonkeySpawnEgg, items/DrownerSpawnEgg, items/FarmerSpawnEgg, items/FoxSpawnEgg, items/GnawerSpawnEgg,

@@ -701,6 +701,12 @@ GripGloves,
 SlideGreaves,
 /// Grants the wall-kick.
 CramponSoles,
+// The harness buckles (`players::accessories::BUCKLES`): used, each opens one more passive slot
+// for good.
+/// Opens a passive slot, of iron ingots and leather.
+IronBuckle,
+/// Opens a passive slot, of a Mother's Ember and leather.
+EmberBuckle,
 }
 
 impl ItemId {
@@ -1421,7 +1427,12 @@ mod tests {
         for scroll in &scrolls {
             assert_eq!(scroll.get_max_stack(), 16, "{scroll:?}");
         }
-        let buckets = [buckets.as_slice(), &vials, &scrolls].concat();
+        // The harness buckles stack to 16
+        let buckles = crate::players::accessories::BUCKLES;
+        for buckle in &buckles {
+            assert_eq!(buckle.get_max_stack(), 16, "{buckle:?}");
+        }
+        let buckets = [buckets.as_slice(), &vials, &scrolls, &buckles].concat();
         let others = ItemId::ENGINE
             .iter()
             .filter(|item| !tools.iter().any(|(t, ..)| t == *item) && !buckets.contains(item))
@@ -1634,6 +1645,8 @@ mod tests {
                     | ItemId::GripGloves
                     | ItemId::SlideGreaves
                     | ItemId::CramponSoles
+                    | ItemId::IronBuckle
+                    | ItemId::EmberBuckle
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

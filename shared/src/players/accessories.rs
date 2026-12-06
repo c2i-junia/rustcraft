@@ -25,6 +25,9 @@ pub const PASSIVE_SLOT_START: u32 = ACTIVE_SLOT + 1;
 pub const PASSIVE_SLOTS: u32 = 4;
 /// How many passive slots are open before any harness buckle.
 pub const OPEN_PASSIVES: u32 = 2;
+/// The harness buckles: used, each opens one more passive slot for good, once per kind
+/// (`Inventory::use_buckle`), in any order.
+pub const BUCKLES: [ItemId; 2] = [ItemId::IronBuckle, ItemId::EmberBuckle];
 
 // A drag names its slots in the bits of a u128
 const _: () = assert!(PASSIVE_SLOT_START + PASSIVE_SLOTS <= u128::BITS);
@@ -84,6 +87,22 @@ pub enum AccessoryMove {
     EtherBridge,
 }
 
+impl AccessoryMove {
+    /// Every move, in their order.
+    pub const ALL: [Self; 10] = [
+        Self::Roll,
+        Self::Slide,
+        Self::Mantle,
+        Self::WallKick,
+        Self::Climb,
+        Self::Glide,
+        Self::Grapple,
+        Self::Blink,
+        Self::RisingColumn,
+        Self::EtherBridge,
+    ];
+}
+
 /// What an item is as an accessory, as the content files write it: `accessory: (slot: Passive,
 /// grants: [Climb])`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +118,11 @@ impl ItemId {
     pub fn accessory(self) -> Option<&'static Accessory> {
         self.props().accessory.as_ref()
     }
+
+    /// Whether the item is a harness buckle (`BUCKLES`).
+    pub fn is_buckle(self) -> bool {
+        BUCKLES.contains(&self)
+    }
 }
 
 impl Inventory {
@@ -109,6 +133,24 @@ impl Inventory {
             return PASSIVE_SLOTS;
         }
         (OPEN_PASSIVES + self.buckles.len() as u32).min(PASSIVE_SLOTS)
+    }
+
+    /// Uses the harness buckle `buckle`: it opens one more passive slot for good, kept in
+    /// `buckles`. False, and nothing changes, for what is no buckle or a kind already used.
+    /// Taking it from the hand is the caller's.
+    pub fn use_buckle(&mut self, buckle: ItemId) -> bool {
+        if !buckle.is_buckle() || self.buckles.contains(&buckle) {
+            return false;
+        }
+        self.buckles.push(buckle);
+        true
+    }
+
+    /// The harness buckles not used yet, which would open the closed passive slots.
+    pub fn unused_buckles(&self) -> impl Iterator<Item = ItemId> + '_ {
+        BUCKLES
+            .into_iter()
+            .filter(|buckle| !self.buckles.contains(buckle))
     }
 
     /// Whether the accessory slot `slot` takes `item`: an accessory of its kind, in an open slot,
@@ -237,12 +279,12 @@ pub(crate) const BODY: [ItemId; 4] = [
 ];
 
 /// Wears the four accessories of the body in the passive slots of `player`, which grant the
-/// roll, the mantle, the slide and the wall-kick; two buckles, stand-ins for those of lot A5,
-/// open the last two slots. For the tests of the moves.
+/// roll, the mantle, the slide and the wall-kick; the two buckles open the last two slots. For
+/// the tests of the moves.
 #[cfg(test)]
 pub(crate) fn wear_the_body(player: &mut Player) {
     let inventory = &mut player.inventory;
-    inventory.buckles = vec![ItemId::IronIngot, ItemId::GoldIngot];
+    inventory.buckles = BUCKLES.to_vec();
     for (slot, item) in passive_slots().zip(BODY) {
         inventory.inner.insert(
             slot,

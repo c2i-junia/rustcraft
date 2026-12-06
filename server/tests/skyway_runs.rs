@@ -27,7 +27,7 @@ use serde::Deserialize;
 use server::SavedMap;
 use shared::content::{content, install, Content};
 use shared::messages::{NetworkAction, PlayerFrameInput};
-use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT};
+use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT, BUCKLES};
 use shared::players::blocks::CallerType;
 use shared::players::game_mode::GameMode;
 use shared::players::simulation::simulate_player_actions;
@@ -171,14 +171,14 @@ fn stack(item_id: ItemId) -> ItemStack {
 /// axes in a passive slot, the grapple in the active slot, the wings on the back; in adventure,
 /// the ether runes forbidden, its hand empty. It wears the accessories of the body
 /// (`docs/design/accessories.md`), whose moves the lines take, in the passive slots the axes
-/// leave: two stand-ins for the harness buckles open the last two.
+/// leave: the two harness buckles open the last two.
 fn runner(laid: &Laid) -> (Player, u32) {
     let centre = laid.start + Vec3::Y * (PLAYER_HEIGHT / 2.0 + 1e-3);
     let mut player = Player::new(1, "runner".into(), centre, Transform::default());
     player.game_mode = GameMode::Adventure;
     player.forbidden_moves.blinking = true;
     player.on_ground = true;
-    player.inventory.buckles = vec![ItemId::IronIngot, ItemId::GoldIngot];
+    player.inventory.buckles = BUCKLES.to_vec();
     let inventory = &mut player.inventory.inner;
     let axes = (laid.section >= 1).then_some(ItemId::IceAxe);
     let body = [

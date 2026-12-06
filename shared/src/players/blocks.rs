@@ -110,6 +110,8 @@ enum Refusal {
     Zipline(LinkRefusal),
     /// No free accessory slot takes the accessory held (`Inventory::free_accessory_slot`).
     NoFreeSlot,
+    /// The player already used a harness buckle of this kind (`Inventory::use_buckle`).
+    BuckleUsed(ItemId),
 }
 
 /// A refused interaction, and the block a client may have predicted a change at.
@@ -184,6 +186,15 @@ pub struct UsedItem {
     pub against: Option<IVec3>,
 }
 
+/// A harness buckle a player used (`accessories::BUCKLES`), which the client tells it of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuckleUse {
+    /// It opened one more passive slot, and was taken from the hand.
+    Opened(ItemId),
+    /// A buckle of its kind was used before: it is kept.
+    AlreadyUsed(ItemId),
+}
+
 /// What the block interactions of one input did that the server acts upon.
 #[derive(Debug, Default, PartialEq)]
 pub struct BlockInteractions {
@@ -216,6 +227,8 @@ pub struct BlockInteractions {
     pub used: Vec<UsedBlock>,
     /// The right clicks with the items of the mods, which the server hands to them.
     pub used_items: Vec<UsedItem>,
+    /// The harness buckles the player used, or tried to.
+    pub buckles: Vec<BuckleUse>,
 }
 
 /// Breaks and places the blocks `action` asks for, or uses a spawn egg or a bucket, and returns
@@ -266,6 +279,7 @@ pub fn simulate_player_block_interactions(
     let (mut displays, mut banners) = (Vec::new(), Vec::new());
     let mut used = Vec::new();
     let mut used_items = Vec::new();
+    let mut buckles = Vec::new();
     // Both count the time the button is held, so that a block takes as long to break, and
     // blocks are placed as often, at any frame rate.
     let hits = mining_hits(player, action);
@@ -392,6 +406,14 @@ pub fn simulate_player_block_interactions(
                     wear_accessory(player, action)
                         .map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
                 ),
+                // A harness buckle opens a passive slot, once per kind
+                Some(item) if item.is_buckle() => {
+                    player.place_wait_ms = UNTIL_RELEASED_MS;
+                    (
+                        "use a harness buckle",
+                        use_buckle(player, action, &mut buckles),
+                    )
+                }
                 Some(ItemId::MilkBucket) => (
                     "drink milk",
                     drink_milk(player, action).map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
@@ -505,7 +527,35 @@ pub fn simulate_player_block_interactions(
         shots: Vec::new(),
         used,
         used_items,
+        buckles,
     }
+}
+
+/// Uses the harness buckle in the hand (`Inventory::use_buckle`): it opens one more passive slot
+/// for good, and one is taken from the hand. One of a kind already used is refused, and kept.
+fn use_buckle(
+    player: &mut Player,
+    action: &PlayerFrameInput,
+    buckles: &mut Vec<BuckleUse>,
+) -> Result<(), Refused> {
+    let slot = action.hotbar_slot;
+    let Some(&stack) = player.inventory.inner.get(&slot) else {
+        return Err(Refused {
+            reason: Refusal::EmptySlot(slot),
+            predicted_at: None,
+        });
+    };
+    let buckle = stack.item_id;
+    if !player.inventory.use_buckle(buckle) {
+        buckles.push(BuckleUse::AlreadyUsed(buckle));
+        return Err(Refused {
+            reason: Refusal::BuckleUsed(buckle),
+            predicted_at: None,
+        });
+    }
+    player.inventory.remove_item_from_stack(slot, 1);
+    buckles.push(BuckleUse::Opened(buckle));
+    Ok(())
 }
 
 /// Puts the accessory in the hand in the first free slot that takes it

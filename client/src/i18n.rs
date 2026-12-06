@@ -425,6 +425,15 @@ pub fn tag_name(tag: ItemTag) -> &'static str {
     tr_built(format!("tag.{tag:?}"))
 }
 
+/// A move an accessory grants and its input, `key` the one of the accessory: "Roll — sneak just
+/// before a hard landing".
+pub fn accessory_move(granted: shared::players::accessories::AccessoryMove, key: &str) -> String {
+    fill(
+        tr_built(format!("accessory.move.{granted:?}")),
+        &[("key", &key)],
+    )
+}
+
 /// The line of the death screen, naming the player who shot or struck when it is known.
 pub fn death_message(cause: DeathCause, shooter: Option<&str>) -> String {
     match (cause, shooter) {

@@ -1,14 +1,17 @@
 //! The accessory slots of the inventory (`shared::players::accessories`), in a column at the
 //! right of the panel, beside the armour: the back, the active slot with the key that uses it,
-//! then the four passive slots, a padlock in those that are closed. Each empty slot shows the
-//! outline of what it takes. The column shows with the player's own inventory and the crafting
+//! then the four passive slots, a padlock in those that are closed, whose tooltip names the
+//! harness buckles that open them. Each empty slot shows the outline of what it takes. The column shows with the player's own inventory and the crafting
 //! table, as the armour.
 
 use bevy::prelude::*;
 use bevy::ui::prelude::AccessibleLabel;
-use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START};
+use shared::players::accessories::{
+    passive_slots, ACTIVE_SLOT, BACK_SLOT, BUCKLES, PASSIVE_SLOT_START,
+};
 use shared::players::{Inventory, Player};
 
+use super::item_name;
 use super::setup::icon;
 use super::{CraftingRow, InventoryCell, InventoryDialog, InventoryRoot};
 use crate::i18n::{tr, trf};
@@ -39,20 +42,58 @@ pub struct AccessoryOutline {
 #[derive(Component)]
 pub struct UseAccessoryKey;
 
-/// The label of the accessory slot `slot`, as the tooltips and the screen readers name it.
-fn slot_label(slot: u32, open: bool) -> String {
+/// The label of the accessory slot `slot`, as the screen readers name it: a closed passive slot
+/// (`opens` the buckles that would open it, `closed_detail`) says what opens it.
+fn slot_label(slot: u32, opens: Option<&str>) -> String {
     match slot {
         BACK_SLOT => tr("inventory.slot.back").to_string(),
         ACTIVE_SLOT => tr("inventory.slot.active").to_string(),
         _ => {
-            let key = if open {
-                "inventory.slot.passive"
-            } else {
-                "inventory.slot.passive.closed"
-            };
-            trf(key, &[("n", &(slot - PASSIVE_SLOT_START + 1))])
+            let n = slot - PASSIVE_SLOT_START + 1;
+            match opens {
+                None => trf("inventory.slot.passive", &[("n", &n)]),
+                Some(opens) => format!(
+                    "{}. {opens}",
+                    trf("inventory.slot.passive.closed", &[("n", &n)])
+                ),
+            }
         }
     }
+}
+
+/// What opens the closed passive slots of `inventory`: the harness buckles it has not used yet,
+/// by name.
+fn closed_detail(inventory: &Inventory) -> String {
+    let mut names: Vec<String> = inventory.unused_buckles().map(item_name).collect();
+    if names.is_empty() {
+        // Only buckles of old saves or of the tests: any
+        names = BUCKLES.map(item_name).to_vec();
+    }
+    let buckles = names
+        .into_iter()
+        .reduce(|a, b| trf("inventory.slot.passive.or", &[("a", &a), ("b", &b)]))
+        .unwrap_or_default();
+    trf("inventory.slot.passive.opens", &[("buckles", &buckles)])
+}
+
+/// The tooltip of the empty accessory slot `slot` while it is a closed passive slot: its name,
+/// and the buckles that open it. None for any other slot.
+pub(super) fn closed_slot_tooltip(
+    slot: u32,
+    inventory: &Inventory,
+    creative: bool,
+) -> Option<Tooltip> {
+    let closed = passive_slots().contains(&slot)
+        && slot >= PASSIVE_SLOT_START + inventory.open_passives(creative)
+        && !inventory.inner.contains_key(&slot);
+    closed.then(|| Tooltip {
+        title: trf(
+            "inventory.slot.passive.closed",
+            &[("n", &(slot - PASSIVE_SLOT_START + 1))],
+        ),
+        detail: closed_detail(inventory),
+        ..default()
+    })
 }
 
 /// Where the outline of the empty accessory slot `slot` is.
@@ -85,7 +126,7 @@ pub(super) fn spawn_accessory_column(
             .spawn((
                 InventoryCell { id },
                 Tooltip::default(),
-                slot(&slot_label(id, true), None, icon(atlas), font.clone()),
+                slot(&slot_label(id, None), None, icon(atlas), font.clone()),
             ))
             .with_child((
                 outline,
@@ -215,6 +256,7 @@ pub fn show_accessory_slots(
         .single()
         .is_ok_and(|player| player.game_mode.is_creative());
     let open_end = PASSIVE_SLOT_START + inventory.open_passives(creative);
+    let opens = closed_detail(&inventory);
     for (outline, child_of, mut image, mut visibility) in &mut outlines {
         let open = outline.slot < open_end;
         let shown = if open {
@@ -231,7 +273,7 @@ pub fn show_accessory_slots(
             Visibility::Inherited
         });
         let cell = child_of.parent();
-        let name = slot_label(outline.slot, open);
+        let name = slot_label(outline.slot, (!open).then_some(opens.as_str()));
         if labels.get(cell).is_ok_and(|label| label.0 != name) {
             commands.entity(cell).insert(AccessibleLabel::new(name));
         }

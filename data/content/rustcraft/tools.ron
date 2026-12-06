@@ -82,6 +82,10 @@
         "grip_gloves": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Mantle])),
         "slide_greaves": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Slide])),
         "crampon_soles": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [WallKick])),
+        // The harness buckles (shared/src/players/accessories.rs): used, each opens one more
+        // passive accessory slot for good, once per kind
+        "iron_buckle": (stack: 16, category: Tools),
+        "ember_buckle": (stack: 16, category: Tools),
         "treasure_map": (stack: 1, category: Tools, default_type: Treasure(at: (0, 0, 0))),
         "leather_horse_armour": (stack: 1, horse_armour: 3, category: Tools),
         "iron_horse_armour": (stack: 1, horse_armour: 5, category: Tools),

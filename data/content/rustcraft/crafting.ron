@@ -130,6 +130,10 @@
         (out: "grip_gloves", pattern: ["L L", "R R"], key: {'L': "leather", 'R': "rope"}),
         (out: "slide_greaves", pattern: ["I I", "L L"], key: {'I': "iron_ingot", 'L': "leather"}),
         (out: "crampon_soles", pattern: ["L L", "I I"], key: {'L': "leather", 'I': "iron_ingot"}),
+        // The harness buckles, each opening a passive accessory slot once used: an iron frame around
+        // a leather strap, and a Mother's Ember set in one
+        (out: "iron_buckle", pattern: [" I ", "ILI", " I "], key: {'I': "iron_ingot", 'L': "leather"}),
+        (out: "ember_buckle", pattern: ["LEL"], key: {'L': "leather", 'E': "mother_ember"}),
         (out: "bowl", count: 4, pattern: ["P P", " P "], key: {'P': "#planks"}),
         (out: "mushroom_soup", shapeless: ["bowl", "mushroom", "mushroom"]),
         (out: "stew", shapeless: ["bowl", "carrot", "potato", "mushroom", "#roast_meat"]),
