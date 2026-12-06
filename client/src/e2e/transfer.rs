@@ -56,7 +56,7 @@ fn a_transfer_outside_of_the_official_network_is_ignored() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Local test");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 
     let line = format!("/transfer Tester {}", typed(other));
     assert_eq!(

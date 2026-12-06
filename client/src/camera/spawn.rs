@@ -131,6 +131,12 @@ pub fn camera_plugin(app: &mut App) {
                 .in_set(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),
         )
+        // Under the loading card the camera already looks out of the player's eyes: the
+        // renderer makes the pipelines of the terrain around them before the card goes
+        .add_systems(
+            Update,
+            camera_control_system.run_if(in_state(GameState::PreGameLoading)),
+        )
         .add_systems(
             OnTransition {
                 exited: GameState::PreGameLoading,
@@ -153,6 +159,10 @@ fn spawn_camera(mut commands: Commands, settings: Res<ViewSettings>) {
         },
         PrecipitationView,
         VeilView,
+        // Set in the game (`underwater_fog_system`), there from the start so that the pipelines
+        // the terrain is drawn with under the loading card are those of the game: the fog is
+        // part of them, and making them again took a second at Ultra, the terrain black
+        DistanceFog::default(),
         Camera {
             clear_color: ClearColorConfig::Custom(SKY_COLOR),
             ..default()

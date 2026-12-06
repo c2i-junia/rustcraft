@@ -3,14 +3,24 @@
 //! (`check_pre_loading_complete`), the chunks being meshed under it, and a far teleport in the
 //! game covers the screen likewise until the terrain around the player's new place is shown.
 //! Meanwhile (`Arriving`) the meshes are shown as fast as they are made, whatever the frame.
+//! The world shows once the renderer has also made the pipelines those meshes and the shaders
+//! draw with (`RenderReadiness`): until then, it drew the terrain black for about a second with
+//! the shaders at Ultra.
 
+use std::f32::consts::FRAC_PI_2;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{Render, RenderApp, RenderSystems};
 use shared::world::{vertical_render_distance, world_position_to_chunk_position};
 use shared::SPAWN_CHUNK_RADIUS;
 
+use crate::camera::CameraController;
 use crate::i18n::tr;
 use crate::player::CurrentPlayerMarker;
 use crate::portal::approach::Approach;
@@ -19,8 +29,10 @@ use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::background::menu_background;
 use crate::ui::theme;
+use crate::world::meshing::{liquid_mesh, LiquidFaces};
 use crate::world::{
-    granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
+    granted_render_distance, ClientWorldMap, GlobalMaterial, MaterialResource, RenderDistance,
+    ServerRenderDistanceLimit,
 };
 
 /// How far around the player, in chunks, the terrain is shown before the player sees it, within
@@ -31,6 +43,11 @@ pub const ARRIVAL_RADIUS: i32 = 2;
 /// from a teleport): a world whose meshes never come is entered all the same.
 pub const ARRIVAL_WAIT: Duration = Duration::from_secs(3);
 
+/// How many frames the renderer must have drawn after the terrain around the player was shown,
+/// each with no pipeline still being made, before the world shows: the meshes shown in a frame
+/// ask for their pipelines a frame or two later, as they reach the renderer.
+const QUIET_FRAMES: u64 = 6;
+
 /// A move of the local player across more than this many chunks between two frames is a far
 /// teleport (a respawn, `/tp`, a round's start), which may land where nothing is shown yet.
 const FAR_JUMP: i32 = 2;
@@ -40,19 +57,72 @@ const FAR_JUMP: i32 = 2;
 #[derive(Resource)]
 pub struct Arriving {
     since: Instant,
+    /// The frame of the renderer (`RenderReadiness::frame`) when the terrain around the player
+    /// was found shown, if it still is.
+    shown_at: Option<u64>,
 }
 
 impl Arriving {
     fn now() -> Self {
         Self {
             since: Instant::now(),
+            shown_at: None,
         }
     }
 }
 
-/// The cover over the world after a far teleport, until the terrain around the player is shown.
+/// What the renderer tells the main world of its pipelines, shared by both: the frames it drew,
+/// and how many of the last of them it made no pipeline in. Bevy makes a pipeline in the
+/// background the first time something is drawn with it, and draws nothing with it meanwhile.
+#[derive(Resource, Clone, Default)]
+pub struct RenderReadiness(Arc<Readiness>);
+
+#[derive(Default)]
+struct Readiness {
+    /// Whether a renderer counts: without one (in tests), nothing waits for it.
+    running: AtomicBool,
+    frame: AtomicU64,
+    quiet: AtomicU64,
+}
+
+impl RenderReadiness {
+    /// Whether the renderer drew `QUIET_FRAMES` frames with no pipeline being made, all of them
+    /// after its frame `since`.
+    fn settled_since(&self, since: u64) -> bool {
+        let readiness = &self.0;
+        if !readiness.running.load(Ordering::Relaxed) {
+            return true;
+        }
+        let frame = readiness.frame.load(Ordering::Relaxed);
+        let quiet = readiness.quiet.load(Ordering::Relaxed);
+        quiet >= QUIET_FRAMES && frame >= since + QUIET_FRAMES
+    }
+
+    fn frame(&self) -> u64 {
+        self.0.frame.load(Ordering::Relaxed)
+    }
+}
+
+/// Counts, in the renderer, the frames it drew and those of the last in a row it made no
+/// pipeline in.
+fn count_pipelines_made(cache: Res<PipelineCache>, readiness: Res<RenderReadiness>) {
+    let readiness = &readiness.0;
+    readiness.running.store(true, Ordering::Relaxed);
+    if cache.waiting_pipelines().next().is_some() {
+        readiness.quiet.store(0, Ordering::Relaxed);
+    } else {
+        readiness.quiet.fetch_add(1, Ordering::Relaxed);
+    }
+    readiness.frame.fetch_add(1, Ordering::Relaxed);
+}
+
+/// What hides the world until it is drawn (`lift_the_cover`): the loading card, kept over the
+/// first frames of the game, or the cover of a far teleport.
 #[derive(Component)]
-struct ArrivalCover;
+pub struct ArrivalCover;
+
+/// Where the covers stand: over the HUD, under the menus and the results of a round.
+pub const ARRIVAL_COVER_Z: i32 = 2;
 
 /// The terrain around the local player, and whether it is shown.
 #[derive(SystemParam)]
@@ -61,6 +131,7 @@ pub struct ArrivalArea<'w, 's> {
     player: Query<'w, 's, &'static Transform, With<CurrentPlayerMarker>>,
     render_distance: Res<'w, RenderDistance>,
     server_limit: Option<Res<'w, ServerRenderDistanceLimit>>,
+    readiness: Option<Res<'w, RenderReadiness>>,
 }
 
 impl ArrivalArea<'_, '_> {
@@ -83,6 +154,22 @@ impl ArrivalArea<'_, '_> {
         self.player_chunk()
             .is_some_and(|chunk| area_shown(&self.world, chunk, self.radius()))
     }
+
+    /// Whether the world may be shown to the player arriving (`arriving`): the terrain around
+    /// them is shown, and the renderer has made what it draws it with since.
+    pub fn ready(&self, arriving: Option<&mut Arriving>) -> bool {
+        if !self.shown() {
+            if let Some(arriving) = arriving {
+                arriving.shown_at = None;
+            }
+            return false;
+        }
+        let (Some(readiness), Some(arriving)) = (self.readiness.as_deref(), arriving) else {
+            return true;
+        };
+        let since = *arriving.shown_at.get_or_insert(readiness.frame());
+        readiness.settled_since(since)
+    }
 }
 
 /// Whether every chunk within `radius` of the chunk `center`, the render distance's shape, is
@@ -96,10 +183,30 @@ pub fn area_shown(world: &ClientWorldMap, center: IVec3, radius: i32) -> bool {
 }
 
 pub fn arrival_plugin(app: &mut App) {
+    let readiness = RenderReadiness::default();
+    if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+        render_app
+            .insert_resource(readiness.clone())
+            .add_systems(Render, count_pipelines_made.in_set(RenderSystems::Cleanup));
+    }
+    app.insert_resource(readiness);
     app.add_systems(
+        Update,
+        warm_up_liquids.run_if(in_state(GameState::PreGameLoading)),
+    )
+    .add_systems(
         OnEnter(GameState::PreGameLoading),
         |mut commands: Commands| {
             commands.insert_resource(Arriving::now());
+        },
+    )
+    // The world is drawn for the first time: what it draws with is waited for from now
+    .add_systems(
+        OnEnter(GameState::Game),
+        |arriving: Option<ResMut<Arriving>>| {
+            if let Some(mut arriving) = arriving {
+                *arriving = Arriving::now();
+            }
         },
     )
     .add_systems(OnExit(GameState::Game), |mut commands: Commands| {
@@ -112,6 +219,42 @@ pub fn arrival_plugin(app: &mut App) {
             .after(crate::state::GameSet::Camera)
             .run_if(in_state(GameState::Game)),
     );
+}
+
+/// A square of liquid before the camera, under the loading card.
+#[derive(Component)]
+struct LiquidWarmUp;
+
+/// Draws a square of liquid before the camera under the loading card, so that the renderer makes
+/// the pipeline of the liquids from the card's first frames: the terrain under the card may show
+/// no liquid, and with the water of the shaders (reflections, transmission) that pipeline is the
+/// slowest to make, about two seconds, then started only once the first water came in sight.
+fn warm_up_liquids(
+    camera: Query<Entity, With<CameraController>>,
+    warm_up: Query<(), With<LiquidWarmUp>>,
+    materials: Res<MaterialResource>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut commands: Commands,
+) {
+    let (Ok(camera), true) = (camera.single(), warm_up.is_empty()) else {
+        return;
+    };
+    let (Some(material), Some(mesh)) = (
+        materials.chunk_materials.get(&GlobalMaterial::Liquids),
+        liquid_mesh([(&LiquidFaces::square(), Vec3::new(-0.5, 0.0, -0.5))]),
+    ) else {
+        return;
+    };
+    commands.spawn((
+        LiquidWarmUp,
+        Mesh3d(meshes.add(mesh)),
+        MeshMaterial3d(material.clone()),
+        NotShadowCaster,
+        // Flat, turned up to face the camera, two blocks before it
+        Transform::from_xyz(0.0, 0.0, -2.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)),
+        ChildOf(camera),
+        DespawnOnExit(GameState::PreGameLoading),
+    ));
 }
 
 /// Covers the world when the local player lands far from where they were, on chunks not shown
@@ -148,8 +291,7 @@ fn cover_far_teleports(
         .spawn((
             ArrivalCover,
             menu_background(&assets),
-            // over the HUD, under the menus and the results of a round
-            GlobalZIndex(2),
+            GlobalZIndex(ARRIVAL_COVER_Z),
             DespawnOnExit(GameState::Game),
         ))
         .id();
@@ -175,26 +317,27 @@ fn cover_far_teleports(
     ));
 }
 
-/// Shows the world again once the terrain around the player is shown, or after `ARRIVAL_WAIT`.
+/// Shows the world again once the terrain around the player is shown (`ArrivalArea::ready`), or
+/// after `ARRIVAL_WAIT`.
 fn lift_the_cover(
     area: ArrivalArea,
-    arriving: Option<Res<Arriving>>,
+    arriving: Option<ResMut<Arriving>>,
     covers: Query<Entity, With<ArrivalCover>>,
     mut commands: Commands,
 ) {
-    let Some(arriving) = arriving else {
+    let Some(mut arriving) = arriving else {
         return;
     };
     let waited = arriving.since.elapsed();
-    let shown = area.shown();
+    let shown = area.ready(Some(&mut arriving));
     if !shown && waited < ARRIVAL_WAIT {
         return;
     }
     if !covers.is_empty() {
         info!(
-            "Teleport covered for {} ms{}",
+            "The world drawn {} ms after it was covered or entered{}",
             waited.as_millis(),
-            if shown { "" } else { ", the terrain not shown" }
+            if shown { "" } else { ", not ready" }
         );
     }
     commands.remove_resource::<Arriving>();

@@ -7,7 +7,6 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use super::shaders::looking;
@@ -34,7 +33,7 @@ fn snapshot_the_hub() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Lobby");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
     h.snapshot("hub_arrival");
 
@@ -249,7 +248,7 @@ fn snapshot_a_pad_flight() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Lobby");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
     h.frames(240);
     // the pad of the Heart to Replica (`common::pads`), north of the crystal, facing north
@@ -295,7 +294,7 @@ fn snapshot_the_workshop() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Lobby");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
     h.frames(120);
 
@@ -386,7 +385,7 @@ fn snapshot_the_hall() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Lobby");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
 
     // at the entrance of the Hall (centre -21, -11), looking down its aisle to the west

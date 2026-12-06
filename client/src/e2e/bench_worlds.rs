@@ -7,7 +7,7 @@ use accesskit::Role;
 use bevy::prelude::*;
 
 use super::harness::{Harness, SCREEN, SERVER};
-use super::helpers::{is_in, main_menu};
+use super::helpers::main_menu;
 use super::locator::Locator as L;
 use crate::camera::CameraController;
 use crate::i18n::tr;
@@ -56,7 +56,7 @@ fn the_abyss_opens_from_the_bench_in_creative_looking_into_the_shaft() {
     );
     let mut h = bench_menu();
     h.click(&L::text_containing("The Abyss · "));
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     // turned to the shaft at its first input: the pitch of the rim, down
     h.wait_until("the look into the shaft", SERVER, |w| {
         let mut cameras = w.try_query::<&CameraController>();

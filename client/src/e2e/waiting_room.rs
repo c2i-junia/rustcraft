@@ -12,7 +12,6 @@ use shared::world::{WorldGenSettings, WorldPreset};
 use shared::{GameFolderPaths, GameServerConfig, NewWorldSettings};
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
@@ -153,7 +152,7 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Floor");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 
     // Alone, short of the 2 players of Collapse, no countdown runs: a slow machine has all the
     // time it needs to say ready, where the 20 s of two players once started the round

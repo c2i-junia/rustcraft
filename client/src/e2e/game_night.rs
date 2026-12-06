@@ -10,7 +10,6 @@ use shared::messages::{
 };
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use super::waiting_room::spawn_pack_server;
@@ -64,7 +63,7 @@ fn the_standings_of_a_game_night_show_its_vote_then_its_podium() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Lobby");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
 
     // The vote after the second game

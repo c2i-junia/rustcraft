@@ -326,7 +326,7 @@ fn bench_render_distance() {
 
     let start = Instant::now();
     ctrl(&mut h, KeyCode::Enter);
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     let in_game = start.elapsed().as_secs_f64();
 
     // Drawn once neither the chunks held nor the meshes shown changed for two seconds
@@ -451,7 +451,7 @@ fn snapshot_the_horizon() {
     h.wait_for(&L::text("Singleplayer"), STARTUP);
     h.frames(10);
     ctrl(&mut h, KeyCode::Enter);
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 
     h.key_down(KeyCode::KeyF);
     h.frames(2);

@@ -6,7 +6,6 @@
 use shared::messages::{PartyPanelMember, PartyPanelPlace, PartyPanelView};
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use super::waiting_room::spawn_pack_server;
@@ -34,7 +33,7 @@ fn the_group_panel_shows_at_the_top_left_of_the_lobby() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Lobby");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     // the lobby's side panel, its profile unavailable off the network
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
 

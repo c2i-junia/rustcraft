@@ -15,7 +15,6 @@ use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, WindowEvent};
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
@@ -52,7 +51,7 @@ fn play_on(addr: std::net::SocketAddr, friend_first: bool, entries: usize) -> (H
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Game");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     let friend = friend.unwrap_or_else(|| {
         let friend = RawClient::join(addr, 77, Some("Friend"));
         friend.wait_ready(SERVER);
@@ -234,7 +233,7 @@ fn snapshot_the_descent() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Descent");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);
     settle(&mut h);
     h.snapshot("descent_camp");

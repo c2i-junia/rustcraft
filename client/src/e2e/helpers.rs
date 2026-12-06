@@ -98,12 +98,18 @@ impl Harness {
         self.click(locator);
     }
 
-    /// Runs frames until the game is in the state `state`.
+    /// Runs frames until the game is in the state `state`, and, in the game, until the world is
+    /// shown: the loading card stays over its first frames (`arrival`).
     #[track_caller]
     pub fn wait_for_game_state(&mut self, state: GameState, timeout: std::time::Duration) {
         self.wait_until(&format!("the game state {state:?}"), timeout, |w| {
             is_in(w, state)
         });
+        if state == GameState::Game {
+            self.wait_until("the world shown", timeout, |w| {
+                !w.contains_resource::<crate::world::arrival::Arriving>()
+            });
+        }
     }
 
     /// What the text field marked with `M` holds.

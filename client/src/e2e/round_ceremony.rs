@@ -6,7 +6,6 @@
 use bevy::input::keyboard::KeyCode;
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
@@ -28,7 +27,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Floor");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 
     // Both players ready: the intro card shows, its countdown beats
     let friend = RawClient::join(addr, 77, Some("Friend"));

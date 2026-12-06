@@ -14,7 +14,6 @@ use bevy::prelude::*;
 use shared::players::Player;
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
@@ -78,7 +77,7 @@ fn out_of_the_round_the_player_follows_those_in_play_or_flies_free() {
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Cage");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     let friends: Vec<RawClient> = [(77, "Friend"), (78, "Mate")]
         .into_iter()
         .map(|(id, name)| {
@@ -179,7 +178,7 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.wait_for(&L::text("Multiplayer"), STARTUP);
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Floor");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     let friend = RawClient::join(addr, 77, Some("Friend"));
     friend.wait_ready(SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);

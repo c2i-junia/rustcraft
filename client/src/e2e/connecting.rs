@@ -19,7 +19,6 @@ use shared::world::world_position_to_chunk_position;
 use shared::{GameFolderPaths, GameServerConfig};
 
 use super::harness::{scaled, Harness, Options, SCREEN, SERVER, STARTUP};
-use super::helpers::is_in;
 use super::locator::{is_inside, Locator as L};
 use super::multi::selected_server;
 use super::pause::hold_the_local_server;
@@ -38,6 +37,7 @@ use crate::ui::menus::connect_error::TRY_AGAIN;
 use crate::ui::menus::connecting::{ConnectingCard, CLOSING_LAST_WORLD};
 use crate::ui::menus::MenuState;
 use crate::ui::widgets::dialog::DialogPanel;
+use crate::world::arrival::ArrivalCover;
 use crate::world::ClientWorldMap;
 
 /// A server of the world `world` on this computer, on its own thread, in a folder of its own
@@ -159,11 +159,14 @@ fn the_connecting_card_is_drawn_on_its_first_frame() {
     // laid out once: no font still loading would move its text later, on the card or in the
     // hint bar
     let world = h.world_mut();
+    // the card, kept over the first frames of the game, and the hint bar
     let screens: Vec<Entity> = world
-        .query::<(Entity, &DespawnOnExit<GameState>)>()
+        .query::<(Entity, Option<&DespawnOnExit<GameState>>, Has<ArrivalCover>)>()
         .iter(world)
-        .filter(|(_, exit)| exit.0 == GameState::PreGameLoading)
-        .map(|(entity, _)| entity)
+        .filter(|(_, exit, card)| {
+            *card || exit.is_some_and(|exit| exit.0 == GameState::PreGameLoading)
+        })
+        .map(|(entity, _, _)| entity)
         .collect();
     let fonts: Vec<Handle<Font>> = world
         .query::<(Entity, &TextFont)>()
@@ -257,7 +260,7 @@ fn a_world_opens_once_the_chunks_around_the_player_are_loaded() {
     assert!(h.is_visible(&L::text("Starting the world").within(L::marker::<ConnectingCard>())));
 
     // the first frame of the game: the terrain around the player is already shown
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     let center = player_chunk(&mut h);
     let map = h.world().resource::<ClientWorldMap>();
     assert_eq!(chunks_around(&map.blocks, center, 1), (27, 27));
@@ -317,7 +320,7 @@ fn a_world_cancelled_while_loading_chunks_opens_again_from_nothing() {
     h.play_world("Survie");
     h.wait_for(&closing, SCREEN);
     release.send(()).unwrap();
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
     let center = player_chunk(&mut h);
     let blocks = &h.world().resource::<ClientWorldMap>().blocks;
     assert_eq!(chunks_around(blocks, center, 1), (27, 27));
@@ -544,7 +547,7 @@ fn a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_car
     }
     h.press(KeyCode::Enter);
     h.wait_for(&card_title("Joining \"Local test\""), SCREEN);
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 
     RawClient::join(addr, 78, None).exit();
     h.wait_for(&error_card("\"Local test\" stopped"), SERVER);
@@ -576,7 +579,7 @@ fn a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_car
     h.wait_for(&L::text("Singleplayer"), SCREEN);
     h.click(&L::text("Singleplayer"));
     h.play_world("Survie");
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 }
 
 #[test]
@@ -613,7 +616,7 @@ fn a_player_off_the_whitelist_or_kicked_is_told_why_on_the_error_card() {
         "Added Tester to the whitelist"
     );
     h.press(KeyCode::Enter);
-    h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
+    h.wait_for_game_state(GameState::Game, SERVER);
 
     assert_eq!(
         admin.run_command("/kick tester see you", SERVER),

@@ -27,6 +27,7 @@ use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::hints::{hint_bar, Hint};
 use crate::ui::widgets::progress::{progress_bar, ProgressBar};
 use crate::ui::widgets::raised_bevel;
+use crate::world::arrival::{ArrivalCover, ARRIVAL_COVER_Z};
 
 /// The card: its title, its steps, its progress bar and Cancel.
 #[derive(Component)]
@@ -137,6 +138,17 @@ pub fn connecting_plugin(app: &mut App) {
         )
             .run_if(in_state(GameState::PreGameLoading)),
     )
+    .add_systems(
+        OnTransition {
+            exited: GameState::PreGameLoading,
+            entered: GameState::Menu,
+        },
+        |cards: Query<Entity, With<ArrivalCover>>, mut commands: Commands| {
+            for card in &cards {
+                commands.entity(card).despawn();
+            }
+        },
+    )
     .add_observer(cancel_on_activate);
 }
 
@@ -148,18 +160,26 @@ pub fn setup_connecting_card(
     closing: Option<Res<LastWorldClosing>>,
     hosted: Option<Res<HostedStart>>,
     assets: Res<AssetServer>,
+    cards: Query<Entity, With<ArrivalCover>>,
     mut commands: Commands,
 ) {
     let Some(origin) = origin else {
         error!("No session to show the connection of");
         return;
     };
+    // The card of a session opened while another one was loading
+    for card in &cards {
+        commands.entity(card).despawn();
+    }
     let font: Handle<Font> = assets.load(FONT_PATH);
     let title = connecting_title(&origin);
+    // Kept over the first frames of the game, until the world is drawn (`arrival`)
     let root = commands
         .spawn((
             menu_background(&assets),
-            DespawnOnExit(GameState::PreGameLoading),
+            ArrivalCover,
+            GlobalZIndex(ARRIVAL_COVER_Z),
+            DespawnOnExit(GameState::Game),
             TabGroup::new(0),
         ))
         .id();
@@ -363,9 +383,11 @@ fn cancel_on_activate(
     cancels: Query<(), With<CancelConnect>>,
     origin: Option<Res<SessionOrigin>>,
     mut game: ResMut<NextState<GameState>>,
+    state: Res<State<GameState>>,
     mut commands: Commands,
 ) {
-    if !cancels.contains(activate.entity) {
+    // the card kept over the first frames of the game cancels nothing
+    if !cancels.contains(activate.entity) || *state.get() != GameState::PreGameLoading {
         return;
     }
     if let Some(origin) = origin {

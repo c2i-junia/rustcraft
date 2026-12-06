@@ -1544,8 +1544,8 @@ impl LiquidFaces {
         LiquidFaces(MeshCreator::default())
     }
 
-    /// One square, for the tests.
-    #[cfg(test)]
+    /// One square, of a block, lying flat: for the tests, and to warm up the pipeline of the
+    /// liquids under the loading card (`arrival::warm_up_liquids`).
     pub fn square() -> Self {
         LiquidFaces(MeshCreator {
             vertices: vec![[0., 0., 0.], [1., 0., 0.], [1., 0., 1.], [0., 0., 1.]],
