@@ -283,7 +283,7 @@ impl Harness {
 /// Anything else is unidentified.
 fn logical_key_of(key: KeyCode) -> Key {
     match key {
-        KeyCode::Enter => Key::Enter,
+        KeyCode::Enter | KeyCode::NumpadEnter => Key::Enter,
         KeyCode::Escape => Key::Escape,
         KeyCode::Backspace => Key::Backspace,
         KeyCode::Delete => Key::Delete,
@@ -420,6 +420,7 @@ mod tests {
     fn logical_keys_are_the_named_keys() {
         let cases = [
             (KeyCode::Enter, Key::Enter),
+            (KeyCode::NumpadEnter, Key::Enter),
             (KeyCode::Escape, Key::Escape),
             (KeyCode::Backspace, Key::Backspace),
             (KeyCode::Tab, Key::Tab),

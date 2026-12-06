@@ -659,7 +659,7 @@ fn play_or_delete_on_key(
     }
     let control = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     match input.key_code {
-        KeyCode::Enter if !control => {
+        KeyCode::Enter | KeyCode::NumpadEnter if !control => {
             play_world(
                 &card.0.name,
                 backstage.as_deref(),

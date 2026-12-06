@@ -204,7 +204,7 @@ fn the_keyboard_alone_walks_the_worlds_and_plays_one() {
     assert_eq!(h.focus_label().as_deref(), Some("Creative build"));
 
     step(&mut h, KeyCode::ArrowDown, "Survie");
-    h.press(KeyCode::Enter);
+    h.press(KeyCode::NumpadEnter);
     let selected = h.world().resource::<SelectedWorld>().name.clone();
     assert_eq!(selected.as_deref(), Some("Survie"));
     h.wait_for_game_state(GameState::Game, SERVER);

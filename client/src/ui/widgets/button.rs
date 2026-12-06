@@ -4,7 +4,8 @@
 
 use bevy::{
     ecs::entity::EntityHashSet,
-    input_focus::tab_navigation::TabIndex,
+    input::{keyboard::KeyboardInput, ButtonState},
+    input_focus::{tab_navigation::TabIndex, FocusedInput},
     picking::hover::Hovered,
     prelude::*,
     ui::{InteractionDisabled, Pressed},
@@ -83,7 +84,28 @@ pub fn set_label(label: &str) -> impl EntityCommand {
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, (style_buttons, style_released_buttons));
+    app.add_systems(Update, (style_buttons, style_released_buttons))
+        .add_observer(forward_keypad_enter);
+}
+
+/// Bevy's button matches the physical Enter key. Forward keypad Enter through its
+/// activation path while preserving the original key in the input state.
+fn forward_keypad_enter(
+    mut event: On<FocusedInput<KeyboardInput>>,
+    buttons: Query<(), With<UiButton>>,
+    mut commands: Commands,
+) {
+    let input = &event.input;
+    if input.key_code == KeyCode::NumpadEnter
+        && input.state == ButtonState::Pressed
+        && !input.repeat
+        && buttons.contains(event.focused_entity)
+    {
+        event.propagate(false);
+        let mut enter = event.event().clone();
+        enter.input.key_code = KeyCode::Enter;
+        commands.trigger(enter);
+    }
 }
 
 /// The colours of a button in a given state.

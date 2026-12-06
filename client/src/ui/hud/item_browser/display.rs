@@ -611,7 +611,7 @@ pub fn catalog_actions(
         mouse.just_pressed(MouseButton::Right),
     );
     let (enter, space) = (
-        !typing && keys.just_pressed(KeyCode::Enter),
+        !typing && keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]),
         !typing && keys.just_pressed(KeyCode::Space),
     );
     let focused = focus.get().filter(|_| focus_visible.0);

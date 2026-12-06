@@ -215,10 +215,10 @@ fn escape_asks_before_quitting_with_cancel_focused() {
         h.text_of(&hints)
     );
 
-    // Enter on Cancel closes it
+    // The keypad Enter on Cancel closes it too
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(crate::i18n::tr(QUIT_TITLE)), SCREEN);
-    h.press(KeyCode::Enter);
+    h.press(KeyCode::NumpadEnter);
     h.frames(2);
     assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
     assert!(!h.has_exited());

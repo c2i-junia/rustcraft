@@ -1082,7 +1082,7 @@ pub fn click_items(
         mouse.just_pressed(MouseButton::Right),
     );
     let (enter, space) = (
-        !typing && keys.just_pressed(KeyCode::Enter),
+        !typing && keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]),
         !typing && keys.just_pressed(KeyCode::Space),
     );
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);

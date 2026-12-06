@@ -145,7 +145,7 @@ pub fn click_inventory_cells_system(
     let left = mouse_input.just_pressed(MouseButton::Left);
     let right = mouse_input.just_pressed(MouseButton::Right);
     let keys = *ui_mode != UIMode::Typing;
-    let enter = keys && keyboard_input.just_pressed(KeyCode::Enter);
+    let enter = keys && keyboard_input.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]);
     let space = keys && keyboard_input.just_pressed(KeyCode::Space);
     let shift = keyboard_input.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let hotbar = hotbar_key_index(&keyboard_input).filter(|_| keys);

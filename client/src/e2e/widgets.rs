@@ -297,6 +297,7 @@ fn a_disabled_button_does_not_activate() {
     spawn_button(&mut h, (AutoFocus, InteractionDisabled));
     h.click(&L::role(Role::Button, "Play"));
     h.press(KeyCode::Enter);
+    h.press(KeyCode::NumpadEnter);
     h.frames(2);
     assert_eq!(activations(&mut h), 0);
 }
@@ -976,7 +977,7 @@ fn a_form_dialog_focuses_its_first_field_and_submits_once_per_enter() {
     assert!(h.is_visible(&L::text("Probe form")));
     h.press(KeyCode::Tab);
     assert_eq!(h.focus_label().as_deref(), Some("Seed"));
-    h.press(KeyCode::Enter);
+    h.press(KeyCode::NumpadEnter);
     h.frames(3);
     assert_eq!(form_submits(&mut h), 2);
     h.click(&L::role(Role::Button, "Create"));

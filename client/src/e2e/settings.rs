@@ -990,7 +990,7 @@ fn the_keyboard_alone_rebinds_cancels_and_clears() {
     assert!(h.is_visible(&L::text("Change key")));
 
     // Escape cancels the capture, and only the capture
-    h.press(KeyCode::Enter);
+    h.press(KeyCode::NumpadEnter);
     h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
     h.wait_for(&L::text("Any key"), SCREEN);
     assert!(h.is_visible(&L::text("Cancel")));
@@ -1005,8 +1005,13 @@ fn the_keyboard_alone_rebinds_cancels_and_clears() {
 
     h.press(KeyCode::Enter);
     h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
-    h.press(KeyCode::KeyX);
-    h.wait_for(&L::text("X").within(backward()), SCREEN);
+    h.press(KeyCode::NumpadEnter);
+    h.wait_for(&L::text("Num Enter").within(backward()), SCREEN);
+    let saved: KeyMap = h.saved(BINDS_PATH);
+    assert_eq!(
+        saved.map[&GameAction::MoveBackward],
+        [KeyCode::NumpadEnter, KeyCode::ArrowDown]
+    );
 
     h.press(KeyCode::Delete);
     h.wait_until("Move backward cleared", SCREEN, |w| {

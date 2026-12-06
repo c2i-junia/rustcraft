@@ -1154,7 +1154,7 @@ fn join_on_enter(
     let input = &event.input;
     if input.state != ButtonState::Pressed
         || input.repeat
-        || input.key_code != KeyCode::Enter
+        || !matches!(input.key_code, KeyCode::Enter | KeyCode::NumpadEnter)
         || keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
     {
         return;

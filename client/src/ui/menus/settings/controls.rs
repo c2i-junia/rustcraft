@@ -1034,7 +1034,7 @@ fn slot_key(
         return;
     }
     match input.key_code {
-        KeyCode::Enter | KeyCode::Space if !input.repeat => {
+        KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::Space if !input.repeat => {
             event.propagate(false);
             *capture = KeyCapture::on(entity);
         }

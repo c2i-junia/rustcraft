@@ -1026,7 +1026,7 @@ fn join_or_remove_on_key(
     }
     let control = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     match input.key_code {
-        KeyCode::Enter if !control => {
+        KeyCode::Enter | KeyCode::NumpadEnter if !control => {
             if let Ok((root, board)) = roots.single() {
                 let status = board.status(&card.0.ip);
                 start_join(
