@@ -1,7 +1,7 @@
 # The games of the official network, for `--network-config` (HUB_NETWORK_CONFIG). Without it,
 # the hub uses this file as it is, built in. The hub reads it only to make the first version of
-# the network's configuration, which it keeps in its database: after that, the games, seasons and
-# whims are changed on the web admin's Official server page. Each game is a network pack of the
+# the network's configuration, which it keeps in its database: after that, the games and seasons
+# are changed on the web admin's Official server page. Each game is a network pack of the
 # server, `data/network/<id>/`, which an instance runs with `--network-pack <id>`.
 #
 # - `id`: the pack's name, a lowercase letter then up to 31 lowercase letters, digits, `-`, `_`.
@@ -18,9 +18,6 @@
 # and `start`, its first day, a Monday of UTC written "YYYY-MM-DD". A season lasts six weeks; the
 # next one may begin once it is over. The featured mode of each week takes the games above in
 # their order, six a season. Without any, there is no season.
-#
-# Last, `[[whims]]` force the whim of a week: `week`, its Monday, and `whim`, `night`, `swift`,
-# `leap` or `none`. A week not listed has the whim of its turn.
 
 [[games]]
 id = "floor"

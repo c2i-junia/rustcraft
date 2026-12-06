@@ -1009,13 +1009,6 @@ impl Mods {
         }
     }
 
-    /// Keeps the whim of the week of the last config of the realm (`network.whim`).
-    pub fn set_whim(&self, whim: Option<rustcraft_protocol::api::Whim>) {
-        if let Some(hub) = &self.hub {
-            hub.set_whim(whim);
-        }
-    }
-
     /// Keeps the week of the season of the last config of the realm (`network.season`).
     pub fn set_season(&self, season: Option<rustcraft_protocol::api::SeasonWeek>) {
         if let Some(hub) = &self.hub {

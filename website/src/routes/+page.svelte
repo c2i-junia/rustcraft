@@ -178,12 +178,6 @@
 					<p>{status.season.featured.name} is the game of the week, for double experience.</p>
 				</div>
 			{/if}
-			{#if status.whim}
-				<div>
-					<h2 class="kicker">This week's whim</h2>
-					<p><strong>{status.whim.name}</strong> · {status.whim.text}</p>
-				</div>
-			{/if}
 		</section>
 	{/if}
 
@@ -539,10 +533,6 @@ paru -S rustcraft-bin</code></pre>
 	.server p {
 		margin: 0;
 		color: var(--muted);
-	}
-	.server strong {
-		color: var(--fg);
-		font-weight: 600;
 	}
 	@media (max-width: 640px) {
 		.server {

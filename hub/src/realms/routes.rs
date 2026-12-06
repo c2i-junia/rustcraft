@@ -442,8 +442,8 @@ async fn players(
 
 /// The members of the world, for its server, which shows its realm token; for a realm of the
 /// official network, `public`, the hub's admins as its operators, the accounts muted, its
-/// netcode key (`network::netcode`), the whim of the week (`network::whims`), the week of the
-/// season (`network::seasons`), the announcements running (`network::announcements`) and the
+/// netcode key (`network::netcode`), the week of the season (`network::seasons`), the
+/// announcements running (`network::announcements`) and the
 /// warnings its players have not seen (`network::moderation`). A wrong token and a world that
 /// does not exist, or no longer runs, get the same 401.
 async fn config(
@@ -481,9 +481,6 @@ async fn config(
             // its private key, of this start only, and the addresses the tokens name
             netcode: slot
                 .and_then(|slot| crate::network::netcode::config(&state.realms, &hash, slot)),
-            // the whim of the week, which its mods apply or announce; none when an admin
-            // forced none
-            whim: crate::network::whims::this_week(&state.db, &state.realms.games.get()).await?,
             // the week of the season running, with its featured mode
             season: crate::network::seasons::this_week(
                 &mut *state.db.acquire().await?,

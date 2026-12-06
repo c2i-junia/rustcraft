@@ -172,7 +172,7 @@ pub fn announce_system(
 }
 
 /// Applies the last members the hub sent, and dismisses the connected players that are no
-/// longer let in; the mods get the whim of the week and the week of the season of the config,
+/// longer let in; the mods get the week of the season of the config,
 /// [`announce_system`] its announcements, and the players their warnings, which the hub is then
 /// told were shown. A hub that does not know the world any more stops the server: it saves, then
 /// exits, and the hub starts it again, with a new token, if it must.
@@ -227,7 +227,6 @@ pub fn realm_system(
     };
     permissions.follow(&config);
     if let Some(mods) = &mods {
-        mods.set_whim(config.whim.clone());
         mods.set_season(config.season.clone());
     }
     let warned = match notices {

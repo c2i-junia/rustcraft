@@ -154,15 +154,6 @@ pub trait Host {
     fn clear_effects(&mut self, player: PlayerId) {
         let _ = player;
     }
-    /// The id of the whim of the week when it plays in this instance's game (`network.whim`,
-    /// `crate::whim`). None by default.
-    fn whim(&self) -> Option<String> {
-        None
-    }
-    /// Sets the time of day (`world::set_time_of_day`). Nothing by default.
-    fn set_time_of_day(&mut self, tick: u32) {
-        let _ = tick;
-    }
     /// Recharges `item` for `player` for `ticks` (`players::set_cooldown`). Nothing by default.
     fn set_cooldown(&mut self, player: PlayerId, item: ItemId, ticks: u32) {
         let _ = (player, item, ticks);
@@ -567,19 +558,6 @@ impl Host for ModHost {
 
     fn clear_effects(&mut self, player: PlayerId) {
         rustcraft_modapi::players::clear_effects(player);
-    }
-
-    fn whim(&self) -> Option<String> {
-        use rustcraft_modapi::network::{instance, whim, InstanceKind};
-        let Some(InstanceKind::Game(game)) = instance() else {
-            return None;
-        };
-        let whim = whim()?;
-        whim.games.contains(&game).then_some(whim.id)
-    }
-
-    fn set_time_of_day(&mut self, tick: u32) {
-        rustcraft_modapi::world::set_time_of_day(tick);
     }
 
     fn set_cooldown(&mut self, player: PlayerId, item: ItemId, ticks: u32) {

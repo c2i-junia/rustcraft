@@ -1,7 +1,7 @@
 <!-- Official server: the public lobby and the mini-games it sends players to, in five tabs. Live:
      the lobby, the slots (one world in a container each), the queue, the games now, and cards that
      open the other tabs. Games: every game with its switch, coins and records. Season and events:
-     the season, the whim of the week, the announcements. Economy: the coins. Configuration: the
+     the season, the announcements. Economy: the coins. Configuration: the
      published version, its draft and history, and the lobby's sleep. A moderator reads Live,
      Games, Season and Configuration without their controls, which the hub refuses them. -->
 <script lang="ts">
@@ -288,7 +288,6 @@
 	const cards = $derived.by(() => {
 		if (!overview) return [];
 		const season = overview.season;
-		const whim = overview.whim;
 		const list: Card[] = [
 			{
 				id: 'season',
@@ -306,14 +305,6 @@
 						? `${plural(season.days, 'day')} left. The featured game of the week shows on the season board.`
 						: 'Featured games and the season board are hidden until the next one.',
 				action: season.phase === 'running' ? 'See the season' : 'Plan a season',
-				tab: 'season'
-			},
-			{
-				id: 'whim',
-				title: 'Whim of the week',
-				main: whim.current?.name ?? 'No whim this week',
-				detail: `${whim.current ? `${whim.current.text}. ` : ''}${whim.forced ? 'Forced by an admin. ' : ''}Applies to worlds that start from now on.`,
-				action: 'Change it',
 				tab: 'season'
 			}
 		];

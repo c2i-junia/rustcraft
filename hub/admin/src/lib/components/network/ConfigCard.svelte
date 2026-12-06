@@ -129,7 +129,7 @@
 		{#if draft}<Pill tone="info">draft</Pill>{/if}
 	{/snippet}
 	{#snippet footer()}
-		Games, seasons and whims live here. A draft shows its diff before it is published; the lobby's
+		Games and seasons live here. A draft shows its diff before it is published; the lobby's
 		sleep is set on its own, below.
 	{/snippet}
 	<p class="muted">

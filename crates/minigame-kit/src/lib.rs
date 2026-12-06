@@ -22,9 +22,6 @@
 //! after short results, with no vote), and the game's own options ([`Game::options`]), which it
 //! reads with [`Ctx::option`].
 //!
-//! The whim of the week of the network ([`whim`]), when it plays in the game, adds its rule to
-//! the intro card and is applied to the round by the kit itself.
-//!
 //! The side panel of each player shows the phase; while waiting, each participant also gets its
 //! waiting room ([`Host::set_waiting_room`]), which the client shows in its place. The server is
 //! reached through [`Host`], whose [`ModHost`] calls the mod API, so that a round is tested
@@ -56,7 +53,6 @@ mod kit;
 pub mod options;
 pub mod race;
 pub mod sidebar;
-pub mod whim;
 
 #[cfg(test)]
 mod tests;

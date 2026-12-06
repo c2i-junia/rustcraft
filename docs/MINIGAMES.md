@@ -13,7 +13,7 @@ lobby.
 | Phase | What the kit does | Hub phase |
 |---|---|---|
 | Waiting | Each arrival is healed, fed, emptied, put in the idle mode (Adventure) at `waiting_spawn`, which it respawns at. Once `min_players` are there a countdown of `countdown_secs` runs (titles at 10 and from 5 to 1); it stops (title "not enough players") when a departure leaves too few, and drops to `full_countdown_secs` once `max_players` are there. A participant's `/start` says it is ready, a second one takes it back; everyone is told. Once every participant connected is ready, and they are at least one per team, and two when `min_players` is two or more (one for a game that can be played alone), the countdown drops to 3 s (`READY_COUNTDOWN_SECS`), even with fewer than `min_players`. An arrival, never ready, puts back the usual rules from the start; a departure counts the votes again. An arrival past `max_players` is sent back to the lobby. | `waiting`, told again at each arrival and departure |
-| Intro | The votes are cleared. The teams are dealt in turn, in the order of arrival, and told to the server; the game is reset (`Game::reset`), told of the intro (`Game::on_intro`, to lay what its camera shows) and the participants are put back at `waiting_spawn`, still in the idle mode, for `intro_secs` (5 s): the intro card shows the game's name (`display_name`), its goal (`intro_goal`) and up to three rules (`intro_rules`), and the rule of the whim of the week when it plays in the game ("Whims of the week"), then over its last 3 s the countdown, 3, 2, 1. A participant who leaves now is gone; with none left, the instance waits again. `intro_secs: 0` skips it: the round starts at once. | `playing` |
+| Intro | The votes are cleared. The teams are dealt in turn, in the order of arrival, and told to the server; the game is reset (`Game::reset`), told of the intro (`Game::on_intro`, to lay what its camera shows) and the participants are put back at `waiting_spawn`, still in the idle mode, for `intro_secs` (5 s): the intro card shows the game's name (`display_name`), its goal (`intro_goal`) and up to three rules (`intro_rules`), then over its last 3 s the countdown, 3, 2, 1. A participant who leaves now is gone; with none left, the instance waits again. `intro_secs: 0` skips it: the round starts at once. | `playing` |
 | Playing | The votes are cleared. The teams are dealt in turn, in the order of arrival, and told to the server (`Host::set_team`, `players::set_team`), whose players of a team do not hurt each other; everyone is healed, fed and emptied, then `Game::on_start` places them. Each tick calls `Game::on_tick`. A death calls `Game::on_death` (by default the player is out). A player who is out, or who arrives now, is a spectator: emptied, in the idle mode, at `spectator_spawn`, which it respawns at. A participant who leaves is out. The round ends when `Game::is_over` says so (asked after each hook), or when no participant is left. | `playing` |
 | Ending | `Game::results` gives the standings (a participant it leaves out is put last); they go to the hub once per round (`network::report`, accounts kept for those who left; a player without an account is left out). The results show to each player for `ending_secs` (15 s), with the podium in the chat and in the side panel, and each player is told the shards the hub credited (`report_result`). `/again` chooses to play again, a second one takes it back; `/lobby` leaves. Once every player still there chose, the results close at once. | `ending` |
 | Closed | Those who chose to play again stay: the round's number grows, the instance waits again (phase Waiting, hub phase `waiting`), they are participants ready at `waiting_spawn`, and `Game::reset` is called. The others are sent back to the lobby (`network::to_lobby`), asked again every 5 s for a player the hub could not place. When no one chose, everyone goes, and whoever comes is sent back at once. | `ending`, or `waiting` when some stay |
@@ -988,9 +988,8 @@ action bar (`lobby.portal.<game>`). A right click on the host of an islet (`Regi
 for its kind; two islets may share a kind, so the host is the mob clicked, or else the one of its
 kind standing nearest) shows the card of the mode (the intro card, `client::set_round_intro`: its
 goal, one of its rules, and what it is at 2 and at 6, `lobby.card.<game>.two`/`.six`) until the
-player walks away, and its best in the chat (`lobby.card.best`, from the profile), with the rule of
-the whim of the week when it plays in the mode and the double experience of the featured mode of
-the season when it is this one; one on the host of Game Night starts one for the group
+player walks away, and its best in the chat (`lobby.card.best`, from the profile), with the
+double experience of the featured mode of the season when it is this one; one on the host of Game Night starts one for the group
 (`network::start_night`, as `/night`); one on the Herald opens the profile on the daily challenges
 (`network::open_screen`, `profile`). An ember is found by passing by it, once per account
 (`#<player>` for one with none), kept in the mod's state: since the lobby is ephemeral, the embers
@@ -1218,46 +1217,6 @@ same run); nothing more is stored.
 Replaying the ghosts of the records from the Hall is not built: the ghosts are runs of a course
 of a game instance (`ghosts` of the mod API), and the lobby has no course to play them on.
 
-## Whims of the week
-
-Each week of UTC, from its Monday, one whim (Caprice de la semaine) changes the rules of the games
-it plays in: new for almost nothing, and fun at two.
-
-| Whim | Id | What it does | Its games |
-|---|---|---|---|
-| Pitch-Black Night (Nuit Noire) | `night` | the round is played at midnight, from its intro; the next round without it is played in the morning again | Collapse, The Maze, The Cage, The Pass, Bed Wars |
-| Light Feet (Pieds Légers) | `swift` | every participant runs faster (Swiftness II) from the start, and again after each respawn | Collapse, The Cage, Replica, The Wall, The Pass, The Descent, Bed Wars |
-| Great Leaps (Grands Bonds) | `leap` | every participant jumps higher (Jump Boost II), likewise | Collapse, The Cage, Replica, The Pass, The Descent, Bed Wars |
-
-The Maze takes only the night: its records are times, which faster feet or higher jumps over its
-walls would spoil. Replica builds by its colours, which the night hides; The Wall's holes come too
-fast to see in the dark, and its walls would be jumped over. Trapline takes none: its runners
-race the clock and read it by the colours of its lights, which the night hides (great leaps would
-also clear its flames and pits). The Descent's rooms are closed under its camp, where the night does not reach.
-
-The hub names it (`hub/src/network/whims.rs`): the whims turn in the order of `WHIMS`, by the
-number of the week, so every player sees the same one in the same week, and a whim names only the
-games of the catalogue it plays in. An admin may force another whim on a week, or none, on the
-web admin's Official server page (`[[whims]]` of the network's configuration); a server reads it
-when it starts, so a whim changed mid-week reaches the instances started after it. It reaches the servers of the network in the config of their
-realm (`RealmConfig::whim`, asked again every minute), and their mods with `network::whim()`
-(`docs/MODS.md`).
-
-The kit plays it (`rustcraft_minigame_kit::whim`): when the round begins, it takes the whim if it
-plays in its game (`Host::whim`), adds its rule after the game's three on the intro card
-(`whim.<id>.rule`), makes the night fall, gives each participant its effect at the start and
-again at each respawn, and takes the effects away when the round ends. A game has nothing to do;
-a whim the kit does not know plays nowhere, and a mod reloaded in a round forgets it until the
-next. The lobby announces it: in the chat of every arrival (`lobby.whim`), by the board of the
-Heart (`lobby.place.board_whim`), and on the card of each mode it plays in.
-
-A new whim is an entry of `WHIMS`, its effect in `Whim` of the kit and its icon in `whim_rule` of
-the lobby, and its keys `whim.<id>.name` and `whim.<id>.rule`. Tested by the hub's unit tests (the
-turn of the weeks, the games of the catalogue) and its `network` tests (the config of the
-network's realms), the kit's (`a_whim_of_the_week_...`, `a_night_of_the_week_...`), and
-`server/tests/session.rs` (`..._whim_...`: the mods read the whim of the last config, the lobby
-tells it).
-
 ## Playing with a friend
 
 A short guide for two players, as the network plays at two.
@@ -1328,7 +1287,7 @@ The hub counts it (`hub/src/network/seasons.rs`): the experience of each account
 (`network_seasons`), added where `credit_round` adds the level's, which the round's progress
 tells (`RoundProgress::season`); the profile tells the season as it stands (`SeasonStanding`:
 the one running, else the last one over, else the next one). The week of the season running goes
-to the servers of the network with the whim, in the config of their realm
+to the servers of the network in the config of their realm
 (`RealmConfig::season`), and their mods read it with `network::season()` (`docs/MODS.md`). A
 Game Night's own experience (`credit_night`) does not climb the track; its rounds do.
 
@@ -1339,8 +1298,8 @@ the track, a pip by tier lit once reached, every fifth gold, and the cards of it
 of where it came from, then the tier of the season and its bar, filling with the level's, and a
 toast for each cosmetic of the track reached (`round_results.rs`); the shards of the tiers count
 up with the round's. The lobby says which mode is on the poster: a line in the chat of every
-arrival (`lobby.featured`), the board of the Heart (`lobby.place.board_featured` with the
-whim, `board_season` without), and a fifth rule on the card of its islet
+arrival (`lobby.featured`), the board of the Heart (`lobby.place.board_season`), and a fourth
+rule on the card of its islet
 (`lobby.card.featured`).
 
 **After the season.** The track freezes: the profile shows it over, as it ended, and the

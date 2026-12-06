@@ -12,10 +12,9 @@
 //! and buy (`network::open_screen`), and the Archivist of the Hall of Records the Carnet des
 //! rivalités of the profile; the statues of the Hall stand on its plinths (`network::set_hall`).
 //! The lobby knows its hosts by their mob, and marks each as something to use
-//! (`scenery::set_mob_interactable`). The whim of the week (`network::whim`) is told to every
-//! arrival, by the board, and on the cards of the modes it plays in; so is the featured mode of
-//! the week of the season running (`network::season`), whose rounds give double experience, on
-//! its own card.
+//! (`scenery::set_mob_interactable`). The featured mode of the week of the season running
+//! (`network::season`), whose rounds give double experience, is told to every arrival, by the
+//! board, and on its own card.
 //!
 //! The jump pads launch whoever steps on them to the island they show (`common::pads`). The
 //! twelve embers of La Voie du Vertige, the parkour round the cliffs of the Heart, are kept per
@@ -45,12 +44,8 @@ const GAMES_TICKS: u64 = 200;
 /// The ticks after which the name of the place a player is near is shown again (the action bar
 /// fades after 3 s).
 const HINT_TICKS: u64 = 50;
-/// The line of the board of the Heart while a whim of the week plays: its name, then the daily
-/// challenges still to come.
-const BOARD_WHIM: &str = "lobby.place.board_whim";
-/// The lines of the board while a season runs: its featured mode, and the whim when one plays.
+/// The line of the board of the Heart while a season runs: its featured mode.
 const BOARD_SEASON: &str = "lobby.place.board_season";
-const BOARD_FEATURED: &str = "lobby.place.board_featured";
 /// The ticks between two checks of the hosts, and of the crystal where it could not be laid.
 const CARE_TICKS: u64 = 40;
 /// The ticks a card of a mode stays, and how far from its host a player may walk before it goes.
@@ -89,26 +84,6 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
     }
 }
 
-/// The rule of the whim of the week on the card of a mode it plays in, with its icon: the line
-/// the intro of its rounds adds (`rustcraft_minigame_kit::whim`). None for a whim unknown.
-fn whim_rule(id: &str) -> Option<IntroRule> {
-    let icon = match id {
-        "night" => "black_wool",
-        "swift" => "feather",
-        "leap" => "leather_boots",
-        _ => return None,
-    };
-    Some(IntroRule {
-        icon: icon.to_string(),
-        text: format!("whim.{id}.rule"),
-    })
-}
-
-/// The whim of the week, when the hub named one.
-fn whim() -> Option<network::WeekWhim> {
-    network::whim()
-}
-
 /// The featured mode of the week on a card: its rounds give double experience.
 fn featured_rule() -> IntroRule {
     IntroRule {
@@ -117,20 +92,10 @@ fn featured_rule() -> IntroRule {
     }
 }
 
-/// The line of the board of the Heart: the featured mode of the season running, the whim of the
-/// week, or both; none when neither is.
-fn board_line(
-    whim: Option<&network::WeekWhim>,
-    season: Option<&network::SeasonWeek>,
-) -> Option<rustcraft_modapi::LangText> {
-    let whim_name = |whim: &network::WeekWhim| format!("whim.{}.name", whim.id);
-    let game_name = |season: &network::SeasonWeek| format!("{}.name", season.featured);
-    Some(match (season, whim) {
-        (Some(season), Some(whim)) => lang(BOARD_FEATURED, &[&game_name(season), &whim_name(whim)]),
-        (Some(season), None) => lang(BOARD_SEASON, &[&game_name(season)]),
-        (None, Some(whim)) => lang(BOARD_WHIM, &[&whim_name(whim)]),
-        (None, None) => return None,
-    })
+/// The line of the board of the Heart: the featured mode of the season running; none when no
+/// season runs.
+fn board_line(season: Option<&network::SeasonWeek>) -> Option<rustcraft_modapi::LangText> {
+    season.map(|season| lang(BOARD_SEASON, &[&format!("{}.name", season.featured)]))
 }
 
 /// What the lobby knows of a player.
@@ -534,15 +499,15 @@ impl Lobby {
     /// `HINT_TICKS`.
     fn hint(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         let visitor = self.visitors.entry(player).or_default();
-        let board = board_line(whim().as_ref(), network::season().as_ref());
+        let board = board_line(network::season().as_ref());
         let near = common::islet_near(feet)
             .map(|islet| islet.game)
             .or_else(|| common::gate_near(feet).map(|gate| gate.game));
         let key = match (near, common::place_near(feet)) {
             (Some(game), _) => format!("lobby.portal.{game}"),
-            // the board announces the featured mode and the whim of the week (its key marks
-            // the board's line, whichever of them it shows)
-            (None, Some(Place::Board)) if board.is_some() => BOARD_WHIM.to_string(),
+            // the board announces the featured mode of the week (its key marks the board's
+            // line)
+            (None, Some(Place::Board)) if board.is_some() => BOARD_SEASON.to_string(),
             (None, Some(place)) => place.key().to_string(),
             (None, None) => {
                 visitor.hint = None;
@@ -557,7 +522,7 @@ impl Lobby {
             None => true,
         };
         if stale {
-            match board.filter(|_| key == BOARD_WHIM) {
+            match board.filter(|_| key == BOARD_SEASON) {
                 Some(line) => client::action_bar_lang(player, &line),
                 None => client::action_bar(player, &key),
             }
@@ -826,12 +791,6 @@ impl Lobby {
                 },
             ]
             .into_iter()
-            // and the whim of the week, when it plays in the mode
-            .chain(
-                whim()
-                    .filter(|whim| whim.games.iter().any(|game| game == islet.game))
-                    .and_then(|whim| whim_rule(&whim.id)),
-            )
             // and the featured mode of the season, when it is this one
             .chain(
                 network::season()
@@ -911,12 +870,6 @@ impl Gameplay for Lobby {
         players::set_health(player, 20);
         players::set_hunger(player, 20);
         client::show_title(player, "lobby.welcome", "lobby.welcome_hint");
-        if let Some(whim) = whim() {
-            players::tell_lang(
-                player,
-                &lang("lobby.whim", &[&format!("whim.{}.name", whim.id)]),
-            );
-        }
         if let Some(season) = network::season() {
             players::tell_lang(
                 player,

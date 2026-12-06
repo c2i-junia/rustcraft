@@ -2005,14 +2005,6 @@ impl network::Host for HostState {
         Ok(())
     }
 
-    fn whim(&mut self) -> Option<network::WeekWhim> {
-        let whim = self.network.as_ref()?.whim()?;
-        Some(network::WeekWhim {
-            id: whim.id,
-            games: whim.games,
-        })
-    }
-
     fn season(&mut self) -> Option<network::SeasonWeek> {
         let season = self.network.as_ref()?.season()?;
         Some(network::SeasonWeek {

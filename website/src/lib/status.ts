@@ -15,7 +15,6 @@ export interface Status {
 		weeks: number;
 		featured: { id: string; name: string };
 	} | null;
-	whim: { id: string; name: string; text: string } | null;
 }
 
 export async function fetchStatus(url = STATUS_URL): Promise<Status | null> {
@@ -35,7 +34,7 @@ export async function fetchStatus(url = STATUS_URL): Promise<Status | null> {
 /** The answer if it follows the contract, `null` otherwise. */
 export function parseStatus(value: unknown): Status | null {
 	if (!isObject(value)) return null;
-	const { network, season, whim } = value;
+	const { network, season } = value;
 	if (!isObject(network)) return null;
 	const { lobby, players, games } = network;
 	if (lobby !== 'asleep' && lobby !== 'starting' && lobby !== 'open') return null;
@@ -50,15 +49,7 @@ export function parseStatus(value: unknown): Status | null {
 		parsedSeason = { number, week, weeks, featured: { id: featured.id, name: featured.name } };
 	}
 
-	let parsedWhim: Status['whim'] = null;
-	if (whim !== null) {
-		if (!isObject(whim) || !isText(whim.id) || !isText(whim.name) || !isText(whim.text)) {
-			return null;
-		}
-		parsedWhim = { id: whim.id, name: whim.name, text: whim.text };
-	}
-
-	return { network: { lobby, players, games }, season: parsedSeason, whim: parsedWhim };
+	return { network: { lobby, players, games }, season: parsedSeason };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

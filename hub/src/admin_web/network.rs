@@ -1,7 +1,7 @@
 //! The Official server page of the web admin, beside the instances, reports and mutes of
-//! `super`: the card of the lobby, waking it, when the network sleeps, the season and the whim of
-//! the week, the games with their kill switch, and the versioned configuration of the network
-//! (`network::versions`): its draft, diff, publication and history.
+//! `super`: the card of the lobby, waking it, when the network sleeps, the season, the games
+//! with their kill switch, and the versioned configuration of the network (`network::versions`):
+//! its draft, diff, publication and history.
 
 use axum::{
     extract::{Path, State},
@@ -28,7 +28,7 @@ use crate::{
         self, rounds_week, seasons,
         settings::{self, SleepView},
         versions::{self, Draft, Hunk, Refusal, Version, VersionSummary},
-        waits, whims, Catalogue, Problem, Rewards, Wake, WhimWeek, NO_WHIM,
+        waits, Catalogue, Problem, Rewards, Wake,
     },
     routes::ApiJson,
     sessions::{AdminSession, StaffSession},
@@ -42,7 +42,6 @@ pub fn routes() -> Router<AppState> {
         .route("/network/lobby/sleep", post(sleep_lobby))
         .route("/network/settings", put(set_sleep))
         .route("/network/games/{id}/enabled", put(set_enabled))
-        .route("/network/whim", put(set_whim))
         .route("/network/config", get(config))
         .route(
             "/network/config/draft",
@@ -191,7 +190,7 @@ async fn lobby(state: &AppState) -> Result<Lobby, sqlx::Error> {
     })
 }
 
-// The season and the whim
+// The season
 
 #[derive(Debug, Serialize)]
 struct GameRef {
@@ -312,56 +311,6 @@ fn season_view(catalogue: &Catalogue, today: Date) -> SeasonView {
     }
 }
 
-#[derive(Debug, Serialize)]
-struct WhimItem {
-    id: &'static str,
-    name: &'static str,
-    text: &'static str,
-    /// The games of the configuration it plays in.
-    games: Vec<String>,
-}
-
-fn whim_item(def: &'static whims::WhimDef, catalogue: &Catalogue) -> WhimItem {
-    WhimItem {
-        id: def.id,
-        name: def.name,
-        text: def.text,
-        games: catalogue
-            .games
-            .iter()
-            .filter(|game| def.games.contains(&game.id.as_str()))
-            .map(|game| game.id.clone())
-            .collect(),
-    }
-}
-
-#[derive(Debug, Serialize)]
-struct WhimView {
-    /// The Monday of this week of UTC.
-    week: String,
-    /// The whim playing this week; none when an admin forced none.
-    current: Option<WhimItem>,
-    /// The whim whose turn this week is.
-    turn: WhimItem,
-    /// Whether an admin forced this week's whim (or none).
-    forced: bool,
-    /// The whims an admin may force.
-    options: Vec<WhimItem>,
-}
-
-fn whim_view(catalogue: &Catalogue, monday: Date) -> WhimView {
-    WhimView {
-        week: monday.to_string(),
-        current: whims::def_of_week(monday, catalogue).map(|def| whim_item(def, catalogue)),
-        turn: whim_item(whims::turn_of_week(monday), catalogue),
-        forced: whims::forced(monday, catalogue).is_some(),
-        options: whims::WHIMS
-            .iter()
-            .map(|def| whim_item(def, catalogue))
-            .collect(),
-    }
-}
-
 // The overview
 
 #[derive(Debug, Serialize)]
@@ -406,7 +355,6 @@ struct Overview {
     slots: u16,
     sleep: SleepView,
     season: SeasonView,
-    whim: WhimView,
     games: Vec<GameItem>,
     config: ConfigSummary,
 }
@@ -452,7 +400,6 @@ async fn overview(
         })
         .collect();
     let today = seasons::today(&mut *state.db.acquire().await?).await?;
-    let monday = whims::this_monday(&state.db).await?;
     let draft = versions::draft(&state.db).await?.is_some();
     let peak_today = feed::peak_today(&state.db)
         .await?
@@ -466,7 +413,6 @@ async fn overview(
         slots: state.realms.network_max_running,
         sleep: settings::view(&state.db).await?,
         season: season_view(&catalogue, today),
-        whim: whim_view(&catalogue, monday),
         games,
         config: ConfigSummary {
             version: version.number,
@@ -626,52 +572,6 @@ async fn set_enabled(
     Ok(Json(version_view(version)))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WhimRequest {
-    /// A whim's id, `none`, or nothing for the whim of the week's turn.
-    whim: Option<String>,
-}
-
-/// `PUT /v1/admin/network/whim`: forces the whim of this week (or none), or gives it back its
-/// turn's, published at once as a new version. The servers of the network read it in their
-/// config when they start.
-async fn set_whim(
-    State(state): State<AppState>,
-    session: AdminSession,
-    ApiJson(request): ApiJson<WhimRequest>,
-) -> Result<Json<ConfigVersionView>, Refusal> {
-    let monday = whims::this_monday(&state.db).await?;
-    let wanted = request.whim.map(|whim| whim.trim().to_owned());
-    let note = match wanted.as_deref() {
-        None => format!("The whim of the week of {monday} back to its turn"),
-        Some(NO_WHIM) => format!("No whim the week of {monday}"),
-        Some(id) => format!(
-            "{} the week of {monday}",
-            whims::def(id).map_or(id, |def| def.name)
-        ),
-    };
-    let version = versions::change(
-        &state,
-        &actor(&session),
-        &note,
-        json!({"week": monday.to_string(), "whim": wanted}),
-        |catalogue| {
-            catalogue.whims.retain(|forced| forced.week != monday);
-            if let Some(whim) = &wanted {
-                catalogue.whims.push(WhimWeek {
-                    week: monday,
-                    whim: whim.clone(),
-                });
-                catalogue.whims.sort_by_key(|forced| forced.week);
-            }
-            Ok(())
-        },
-    )
-    .await?;
-    Ok(Json(version_view(version)))
-}
-
 // The configuration
 
 #[derive(Debug, Serialize)]
@@ -725,8 +625,6 @@ struct ConfigPage {
     current: ConfigVersionView,
     draft: Option<DraftView>,
     history: Vec<VersionSummary>,
-    /// The ids of the whims a week may be forced to, `none` aside.
-    whims: Vec<&'static str>,
 }
 
 /// `GET /v1/admin/network/config`: the version in use, the draft with its diff, the history.
@@ -740,7 +638,6 @@ async fn config(
         draft: draft.map(|draft| draft_view(draft, &current)),
         history: versions::history(&state.db).await?,
         current: version_view(current),
-        whims: whims::WHIMS.iter().map(|whim| whim.id).collect(),
     }))
 }
 

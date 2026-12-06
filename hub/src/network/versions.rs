@@ -1,5 +1,5 @@
-//! The configuration of the official network in the database, versioned: its games, seasons and
-//! forced whims ([`Catalogue`]), kept in TOML as `network.toml` writes them
+//! The configuration of the official network in the database, versioned: its games and seasons
+//! ([`Catalogue`]), kept in TOML as `network.toml` writes them
 //! (`network_config_versions`). The hub uses the last version, which it holds in
 //! `Hosting::games`: publishing one puts it in use at once, for the instances that start after
 //! it, the queue, the rewards of the rounds reported and the seasons, without a restart. The
@@ -7,8 +7,8 @@
 //! none; after that the file is not read again.
 //!
 //! The web admin edits one draft (`network_config_draft`), always valid, publishes it with a note,
-//! or goes back to an old version by publishing a copy of it. A quick change (a game turned off,
-//! the whim of the week forced) publishes at once, and is made to the draft too. Every
+//! or goes back to an old version by publishing a copy of it. A quick change (a game turned off)
+//! publishes at once, and is made to the draft too. Every
 //! publication is audited with its diff, and tells the admin's pages.
 
 use std::fmt::Write as _;
@@ -546,18 +546,16 @@ fn line(&(op, text): &(char, &str)) -> Line {
     }
 }
 
-/// The game, season or week a hunk is in: the last `id = "…"`, `number = …` or `week = …` of
-/// `before`, the lines up to its first change.
+/// The game or season a hunk is in: the last `id = "…"` or `number = …` of `before`, the lines
+/// up to its first change.
 fn place(before: &[(char, &str)]) -> Option<String> {
     before.iter().rev().find_map(|&(_, text)| {
         let text = text.trim();
         if let Some(id) = text.strip_prefix("id = ") {
             Some(format!("games: {}", id.trim_matches('"')))
-        } else if let Some(number) = text.strip_prefix("number = ") {
-            Some(format!("seasons: {number}"))
         } else {
-            text.strip_prefix("week = ")
-                .map(|week| format!("whims: {}", week.trim_matches('"')))
+            text.strip_prefix("number = ")
+                .map(|number| format!("seasons: {number}"))
         }
     })
 }

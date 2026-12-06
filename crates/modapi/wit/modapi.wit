@@ -406,8 +406,8 @@ interface client {
     title: string,
     /// What the round asks, in one line.
     goal: string,
-    /// At most 5 rules: a game's own three, the whim of the week (`network.whim`), and the
-    /// featured mode of the season (`network.season`) on the lobby's cards.
+    /// At most 5 rules: a game's own three, and the featured mode of the season
+    /// (`network.season`) on the lobby's cards.
     rules: list<intro-rule>,
     /// The beat of the countdown that ends it: none while the card shows alone, then 3, 2, 1,
     /// and 0 for the start.
@@ -808,15 +808,6 @@ interface network {
     yaw: f32,
     slot: hall-slot,
   }
-  /// The whim of the week of the network (`Caprices de la semaine`): a variant of the rules that
-  /// plays this week in the games of the ids `games`. `id` is `night` (the round is played at
-  /// midnight), `swift` (Swiftness II for every player) or `leap` (Jump Boost II); a mod skips
-  /// one it does not know. Its name and its rule are `whim.<id>.name` and `whim.<id>.rule` in
-  /// the language files.
-  record week-whim {
-    id: string,
-    games: list<string>,
-  }
   /// The week of the season of the network running: its number (from 1), the week (1 to 6),
   /// and the featured mode of the week, the id of the game whose rounds give twice the
   /// experience. The hub counts the experience; a mod only shows it.
@@ -887,11 +878,8 @@ interface network {
   /// An empty list takes the statues away. An error off the lobby of the network, for more than
   /// 16 plinths, or for a plinth not finite.
   set-hall: func(plinths: list<plinth>) -> result<_, string>;
-  /// The whim of this week, as the hub last told it (the server asks it again every minute):
-  /// the same on the lobby and on every instance. None off the network.
-  whim: func() -> option<week-whim>;
-  /// The week of the season running, as the hub last told it with the whim (asked again every
-  /// minute): the same on the lobby and on every instance. None off the network, and while no
+  /// The week of the season running, as the hub last told it (asked again every minute): the
+  /// same on the lobby and on every instance. None off the network, and while no
   /// season runs.
   season: func() -> option<season-week>;
 }

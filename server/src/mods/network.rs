@@ -20,7 +20,7 @@ use std::time::Duration;
 use bevy::log::{info, warn};
 use rustcraft_protocol::api::{
     ghost_data, Credit, GameResult, GhostRun, GhostSaved, GhostUpload, NetworkGameInfo,
-    NetworkPhase, NetworkProfile, RealmConfig, RealmKind, ResultsRequest, SeasonWeek, Whim,
+    NetworkPhase, NetworkProfile, RealmConfig, RealmKind, ResultsRequest, SeasonWeek,
 };
 use shared::messages::PlayerId;
 use uuid::Uuid;
@@ -132,9 +132,7 @@ struct Inner {
     jobs: Mutex<Sender<Job>>,
     requests: Mutex<Requests>,
     retry_every: Duration,
-    /// The whim of the week, as the hub last told it in the realm's config.
-    whim: Mutex<Option<Whim>>,
-    /// The week of the season running, likewise.
+    /// The week of the season running, as the hub last told it in the realm's config.
     season: Mutex<Option<SeasonWeek>>,
 }
 
@@ -185,7 +183,6 @@ impl NetworkHandle {
             jobs: Mutex::new(jobs),
             requests: Mutex::new(Requests::default()),
             retry_every,
-            whim: Mutex::new(None),
             season: Mutex::new(None),
         });
         let worker = Arc::downgrade(&inner);
@@ -198,20 +195,6 @@ impl NetworkHandle {
 
     pub fn instance(&self) -> &NetworkInstance {
         &self.0.instance
-    }
-
-    /// The whim of the week, as the hub last told it (`RealmConfig::whim`).
-    pub fn whim(&self) -> Option<Whim> {
-        self.0
-            .whim
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-
-    /// Keeps the whim of the week of the last config the hub sent.
-    pub fn set_whim(&self, whim: Option<Whim>) {
-        *self.0.whim.lock().unwrap_or_else(PoisonError::into_inner) = whim;
     }
 
     /// The week of the season running, as the hub last told it (`RealmConfig::season`).

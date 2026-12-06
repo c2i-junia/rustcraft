@@ -157,12 +157,9 @@ async fn the_status_wakes_nothing_and_only_the_site_reads_it_from_a_page() {
         status["network"],
         json!({"lobby": "asleep", "players": 0, "games": 0})
     );
-    // the test hub has no season; the whim of the week plays in games of the catalogue
+    // the test hub has no season, and the status says nothing else
     assert_eq!(status["season"], Value::Null);
-    let whim = &status["whim"];
-    assert!(["night", "swift", "leap"].contains(&whim["id"].as_str().unwrap()));
-    assert!(!whim["name"].as_str().unwrap().is_empty());
-    assert!(!whim["text"].as_str().unwrap().is_empty());
+    assert_eq!(status.as_object().unwrap().len(), 2);
 
     // nothing started: no lobby asked of the agent, no realm made
     assert!(hub.agent.requests().is_empty());

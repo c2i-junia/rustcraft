@@ -7,7 +7,7 @@
 //! stopped instance's row is started again rather than a new one made. An admin may wake the
 //! lobby ([`wake_lobby`]).
 //!
-//! Its games, seasons and forced whims are its configuration ([`Catalogue`]), kept in the
+//! Its games and seasons are its configuration ([`Catalogue`]), kept in the
 //! database in versions ([`versions`]) that the admins publish while the hub runs.
 //!
 //! The servers of the network ask the hub, with their realm token, for a place in a game
@@ -30,7 +30,6 @@ pub mod seasons;
 pub mod settings;
 pub mod versions;
 pub mod waits;
-pub mod whims;
 pub mod workshop;
 
 use rustcraft_protocol::api::{
@@ -48,7 +47,7 @@ use crate::{
     AppState,
 };
 
-pub use catalogue::{Catalogue, Game, LiveCatalogue, Problem, Rewards, Season, WhimWeek, NO_WHIM};
+pub use catalogue::{Catalogue, Game, LiveCatalogue, Problem, Rewards, Season};
 pub use routes::routes;
 
 /// The hub's admins, active ones only: the operators of every realm of the network.

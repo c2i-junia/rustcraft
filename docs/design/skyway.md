@@ -159,7 +159,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
     physics numbers. They are not proven by a run until lot 3.
   - The live hub's catalogue is in its database, so an admin must add `skyway` there. A tenth
     game also shifts the featured week of the example catalogue's seasons after the first.
-  - The lobby has no portal for the Skyway yet (lot 4), and the Skyway has no whims.
+  - The lobby has no portal for the Skyway yet (lot 4).
 
 ### Lot 2
 

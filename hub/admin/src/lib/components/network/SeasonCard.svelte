@@ -2,7 +2,6 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import { toast } from '@ui-sdk/svelte/toast';
 	import { ApiError, messageOf } from '#lib/api/index.ts';
-	import { ask } from '#lib/confirm.ts';
 	import type { Tone } from '#lib/ui/index.ts';
 	import {
 		draftBase,
@@ -21,7 +20,6 @@
 	}: { overview: NetworkOverview; config: ConfigPage; reload: () => unknown } = $props();
 
 	const season = $derived(overview.season);
-	const whim = $derived(overview.whim);
 
 	const phaseLabel: Record<SeasonPhase, string> = {
 		upcoming: 'to come',
@@ -41,35 +39,6 @@
 				return `Season ${season.number} is over; none is planned after it.`;
 		}
 	});
-
-	// The whim of the week
-
-	/** `turn` for the whim of the week's turn, `none`, or a whim's id. */
-	let wanted = $state('turn');
-	$effect(() => {
-		wanted = !whim.forced ? 'turn' : (whim.current?.id ?? 'none');
-	});
-
-	function whimLabel(choice: string): string {
-		if (choice === 'turn') return `Its turn's: ${whim.turn.name}`;
-		if (choice === 'none') return 'No whim';
-		return whim.options.find((option) => option.id === choice)?.name ?? choice;
-	}
-
-	async function forceWhim() {
-		const choice = wanted;
-		const ok = await ask({
-			title: choice === 'turn' ? 'Give the week its whim back?' : `Force “${whimLabel(choice)}” this week?`,
-			description:
-				'This publishes a new version of the configuration at once. Servers of the network that start from now on read it; those running keep the whim they started with.',
-			confirmLabel: 'Publish',
-			run: () => networkApi.setWhim(choice === 'turn' ? null : choice)
-		});
-		if (ok) {
-			toast.success('The whim of the week is set.');
-			await reload();
-		}
-	}
 
 	// Planning a season, in the draft
 
@@ -149,34 +118,6 @@
 		<p class="faint">A season lasts six weeks and begins on a Monday (UTC), once the one before is over.</p>
 	</div>
 </Panel>
-<Panel title="Whim of the week">
-	<div class="whim">
-		<p class="faint">The week from {shortDay(whim.week)}. A whim applies to the worlds that start after the change.</p>
-		<p>
-			{#if whim.current}
-				<b>{whim.current.name}</b> · {whim.current.text}
-				<span class="faint">({whim.current.games.length} games)</span>
-			{:else}
-				<b>No whim</b> this week.
-			{/if}
-			{#if whim.forced}<Pill tone="warn">forced</Pill>{/if}
-		</p>
-		<div class="row">
-			<label class="visually-hidden" for="whim-choice">Whim of this week</label>
-			<select id="whim-choice" bind:value={wanted}>
-				<option value="turn">{whimLabel('turn')}</option>
-				{#each whim.options as option (option.id)}
-					<option value={option.id}>{option.name} · {option.text}</option>
-				{/each}
-				<option value="none">No whim</option>
-			</select>
-			<Button onclick={forceWhim} disabled={wanted === (!whim.forced ? 'turn' : (whim.current?.id ?? 'none'))}
-				>Set for this week</Button
-			>
-		</div>
-	</div>
-
-</Panel>
 </div>
 
 <style>
@@ -197,8 +138,7 @@
 		font-size: 0.9375rem;
 		margin-bottom: 4px;
 	}
-	.headline,
-	.whim p {
+	.headline {
 		margin: 0;
 	}
 	.weeks {
@@ -221,7 +161,6 @@
 		border-color: var(--mode-official);
 		background: var(--mode-official-bg);
 	}
-	.whim,
 	.seasons {
 		display: flex;
 		flex-direction: column;
@@ -239,7 +178,6 @@
 	.plan label span {
 		color: var(--muted);
 	}
-	select,
 	input {
 		height: 32px;
 		padding: 0 8px;

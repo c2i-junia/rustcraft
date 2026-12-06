@@ -1,5 +1,5 @@
 // The Official server page's own calls: its instances (GET /v1/admin/network), the lobby, when
-// the network sleeps, the season and the whim, the games and the versioned configuration of the network (GET /v1/admin/network/*).
+// the network sleeps, the season, the games and the versioned configuration of the network (GET /v1/admin/network/*).
 
 import { request } from './client.ts';
 import type { RealmState } from './realms.ts';
@@ -58,16 +58,10 @@ export interface SeasonConfig {
 	start: string;
 }
 
-export interface WhimWeek {
-	week: string;
-	whim: string;
-}
-
 /** The configuration of the network, as `network.toml` writes it. */
 export interface NetworkConfig {
 	games: GameConfig[];
 	seasons: SeasonConfig[];
-	whims?: WhimWeek[];
 }
 
 export interface GameItem extends GameConfig {
@@ -94,13 +88,6 @@ export interface WaitingInstance {
 export interface QueueNow {
 	waiting: WaitingInstance[];
 	longest_today: { game: string; secs: number; at: number } | null;
-}
-
-export interface WhimItem {
-	id: string;
-	name: string;
-	text: string;
-	games: string[];
 }
 
 export interface SleepView {
@@ -147,13 +134,6 @@ export interface NetworkOverview {
 		seasons: { number: number; start: string; end: string; phase: SeasonPhase }[];
 		next_start: string;
 	};
-	whim: {
-		week: string;
-		current: WhimItem | null;
-		turn: WhimItem;
-		forced: boolean;
-		options: WhimItem[];
-	};
 	games: GameItem[];
 	config: { version: number; author: string; note: string; published_at: number; draft: boolean };
 }
@@ -192,7 +172,6 @@ export interface ConfigPage {
 	current: ConfigVersion;
 	draft: ConfigDraft | null;
 	history: { version: number; author: string; note: string; created_at: number }[];
-	whims: string[];
 }
 
 export type AnnouncementState = 'scheduled' | 'running' | 'over';
@@ -254,8 +233,6 @@ export const networkApi = {
 		request<SleepView>('PUT', '/network/settings', { idle_seconds, ending_grace_seconds }),
 	setEnabled: (game: string, enabled: boolean) =>
 		request<ConfigVersion>('PUT', `/network/games/${encodeURIComponent(game)}/enabled`, { enabled }),
-	/** A whim's id, `none`, or null for the whim of the week's turn. */
-	setWhim: (whim: string | null) => request<ConfigVersion>('PUT', '/network/whim', { whim }),
 	config: () => request<ConfigPage>('GET', '/network/config'),
 	saveDraft: (config: NetworkConfig) => request<ConfigDraft>('PUT', '/network/config/draft', { config }),
 	saveDraftToml: (toml: string) => request<ConfigDraft>('PUT', '/network/config/draft', { toml }),

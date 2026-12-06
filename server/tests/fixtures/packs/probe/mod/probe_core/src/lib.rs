@@ -731,11 +731,6 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 network::set_hall(&plinths).map(|()| "ok".to_owned())
             }
             ["hall", "none"] => network::set_hall(&[]).map(|()| "ok".to_owned()),
-            // the whim of the week, and the games it plays in
-            ["whim"] => Ok(match network::whim() {
-                Some(whim) => format!("{}: {}", whim.id, whim.games.join(",")),
-                None => "none".to_owned(),
-            }),
             // the week of the season, and its featured mode
             ["season"] => Ok(match network::season() {
                 Some(season) => format!(

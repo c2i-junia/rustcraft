@@ -61,13 +61,9 @@ struct FakeHost {
     teams: HashMap<PlayerId, Option<String>>,
     /// The time of each ghost near any point, in milliseconds.
     ghost_times: HashMap<u64, u32>,
-    /// The whim of the week that plays in the game, by id.
-    whim: Option<String>,
     /// The effects given, and the players whose effects were taken away.
     effects: Vec<(PlayerId, Effect, u8)>,
     effects_cleared: Vec<PlayerId>,
-    /// The times of day set.
-    times: Vec<u32>,
     /// The players recorded, with the ticks they keep; the ghosts made, by player, and the
     /// samples each holds; the ghosts let go; the playbacks, at their speed, and those stopped.
     recording: HashMap<PlayerId, u32>,
@@ -353,14 +349,6 @@ impl Host for FakeHost {
 
     fn clear_effects(&mut self, player: PlayerId) {
         self.effects_cleared.push(player);
-    }
-
-    fn whim(&self) -> Option<String> {
-        self.whim.clone()
-    }
-
-    fn set_time_of_day(&mut self, tick: u32) {
-        self.times.push(tick);
     }
 }
 
@@ -1627,98 +1615,6 @@ fn the_choices_survive_a_reload() {
     reloaded.load(&bytes);
     assert_eq!(reloaded.state(), round.kit.state());
     assert_eq!(reloaded.state().again, vec![1]);
-}
-
-/// Joins `players` with the whim `whim` of the week playing in the game, and runs the countdown
-/// out: the round is in its intro.
-fn intro_with_whim(players: &[PlayerId], whim: Option<&str>) -> Round {
-    let mut round = Round::new(Last::default());
-    round.host.whim = whim.map(str::to_string);
-    for &player in players {
-        round.join(player);
-    }
-    for _ in 0..20 * 20 {
-        if round.kit.phase() == (Phase::Intro { left: INTRO }) {
-            break;
-        }
-        round.ticks(1);
-    }
-    round.ticks(1);
-    round
-}
-
-#[test]
-fn a_whim_of_the_week_adds_its_rule_to_the_card_and_its_effect_to_the_round() {
-    let mut round = intro_with_whim(&[1, 2], Some("swift"));
-    let card = round.host.intro_of(1).0.unwrap().clone();
-    let rules: Vec<_> = card.rules.iter().map(|rule| rule.text.as_str()).collect();
-    assert_eq!(
-        rules,
-        ["last.rule.fight", "last.rule.last", "whim.swift.rule"]
-    );
-    assert_eq!(card.rules[2].icon, "feather");
-    // nothing before the start, then every participant runs faster
-    assert!(round.host.effects.is_empty());
-    round.ticks(INTRO);
-    assert_eq!(round.kit.phase(), Phase::Playing);
-    assert_eq!(
-        round.host.effects,
-        [(1, Effect::Swiftness, 2), (2, Effect::Swiftness, 2)]
-    );
-    // and again once respawned
-    round.kit.player_respawned(&mut round.host, 2);
-    assert_eq!(round.host.effects.len(), 3);
-    assert_eq!(round.host.effects[2], (2, Effect::Swiftness, 2));
-    // the day never changed, and the effects end with the round
-    assert!(round.host.times.is_empty());
-    round.kit.player_died(&mut round.host, 1, None);
-    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
-    assert!(round.host.effects_cleared.contains(&1));
-    assert!(round.host.effects_cleared.contains(&2));
-}
-
-#[test]
-fn a_night_of_the_week_falls_for_the_intro_and_lifts_for_a_round_without_it() {
-    let mut round = intro_with_whim(&[1, 2], Some("night"));
-    assert_eq!(round.host.times, [crate::whim::MIDNIGHT]);
-    let card = round.host.intro_of(1).0.unwrap().clone();
-    assert_eq!(card.rules.last().unwrap().text, "whim.night.rule");
-    round.ticks(INTRO);
-    assert!(round.host.effects.is_empty());
-    round.kit.player_died(&mut round.host, 1, None);
-    assert!(round.host.effects_cleared.is_empty());
-    // a new week, whose whim does not play in the game: the next round is in the morning
-    round.host.whim = None;
-    round.kit.command(&mut round.host, "again", &[], 1).unwrap();
-    round.kit.command(&mut round.host, "again", &[], 2).unwrap();
-    for _ in 0..60 * 20 {
-        if matches!(round.kit.phase(), Phase::Intro { .. }) {
-            break;
-        }
-        round.ticks(1);
-    }
-    assert!(matches!(round.kit.phase(), Phase::Intro { .. }));
-    assert_eq!(
-        round.host.times,
-        [crate::whim::MIDNIGHT, crate::whim::MORNING]
-    );
-    round.ticks(1);
-    let card = round.host.intro_of(1).0.unwrap().clone();
-    assert_eq!(card.rules.len(), 2);
-}
-
-#[test]
-fn without_a_whim_or_with_one_unknown_the_round_is_as_ever() {
-    for whim in [None, Some("giants")] {
-        let mut round = intro_with_whim(&[1, 2], whim);
-        let card = round.host.intro_of(1).0.unwrap().clone();
-        assert_eq!(card.rules.len(), 2, "{whim:?}");
-        round.ticks(INTRO);
-        round.kit.player_died(&mut round.host, 1, None);
-        assert!(round.host.effects.is_empty());
-        assert!(round.host.times.is_empty());
-        assert!(round.host.effects_cleared.is_empty());
-    }
 }
 
 #[test]

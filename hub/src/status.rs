@@ -19,11 +19,7 @@ use rustcraft_protocol::season::WEEKS;
 use serde::Serialize;
 use tokio::sync::Mutex;
 
-use crate::{
-    error::AppError,
-    network::{seasons, whims},
-    AppState,
-};
+use crate::{error::AppError, network::seasons, AppState};
 
 /// How long the status is kept.
 pub const CACHE_FOR: Duration = Duration::from_secs(30);
@@ -95,20 +91,10 @@ pub struct SeasonNow {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct WhimNow {
-    pub id: String,
-    pub name: String,
-    pub text: String,
-}
-
-#[derive(Clone, Debug, Serialize)]
 pub struct Status {
     pub network: NetworkNow,
     /// The season running, none between seasons.
     pub season: Option<SeasonNow>,
-    /// The whim of the week, none when it plays in no game of the catalogue or an admin forced
-    /// none.
-    pub whim: Option<WhimNow>,
 }
 
 pub fn routes() -> Router<AppState> {
@@ -156,20 +142,7 @@ async fn read(state: &AppState) -> Result<Status, sqlx::Error> {
                 },
             })
         });
-    let monday = whims::this_monday(&state.db).await?;
-    let whim = whims::of_week(monday, catalogue)
-        .filter(|whim| !whim.games.is_empty())
-        .and_then(|_| whims::def_of_week(monday, catalogue))
-        .map(|def| WhimNow {
-            id: def.id.to_owned(),
-            name: def.name.to_owned(),
-            text: def.text.to_owned(),
-        });
-    Ok(Status {
-        network,
-        season,
-        whim,
-    })
+    Ok(Status { network, season })
 }
 
 /// The status, read again once [`CACHE_FOR`] has passed.

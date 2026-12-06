@@ -363,7 +363,7 @@ fn snapshot_the_workshop() {
 
 /// The Hall of Records of the hub: the statues of the record holders on their plinths and the
 /// crowned at the end of the aisle, seen from its entrance, then the Carnet des rivalités its
-/// Archivist opens; then the cards of the whim and of the featured mode of the season, the
+/// Archivist opens; then the card of the featured mode of the season, the
 /// season's track in the profile and a round's results that climb it. The lobby runs off the network here: the statues and the profile are given
 /// to the client as the server would send them. Saved with `UI_SNAPSHOTS=1`, as `hall_*`.
 #[test]
@@ -466,8 +466,9 @@ fn snapshot_the_hall() {
     h.press(KeyCode::Escape);
     h.frames(10);
 
-    // the card of a mode the whim of the week plays in, as its host shows it, by the board of
-    // the Heart (a lobby off the network has no whim: the card is the one it would send)
+    // the card of the featured mode of the season, as its host shows it, by the board of the
+    // Heart (a lobby off the network has no season: the card is the one it would send); its
+    // rounds give double experience
     h.command("/tp 9.5 65 15.5");
     h.frames(60);
     let world = h.world_mut();
@@ -482,33 +483,12 @@ fn snapshot_the_hall() {
     h.world_mut()
         .insert_resource(crate::ui::hud::round_intro::RoundIntro(Some(
             shared::messages::RoundIntroView {
-                title: "floor.name".into(),
-                goal: "floor.intro.goal".into(),
-                rules: vec![
-                    rule("snow", "floor.intro.crumble"),
-                    rule("orange_wool", "lobby.card.floor.two"),
-                    rule("light_blue_wool", "lobby.card.floor.six"),
-                    rule("leather_boots", "whim.leap.rule"),
-                ],
-                countdown: None,
-            },
-        )));
-    h.wait_for(&L::text("Whim of the week: everyone jumps higher"), SERVER);
-    h.frames(30);
-    h.snapshot("whim_card");
-
-    // the card of the featured mode of the season, with the whim: its rounds give double
-    // experience
-    h.world_mut()
-        .insert_resource(crate::ui::hud::round_intro::RoundIntro(Some(
-            shared::messages::RoundIntroView {
                 title: "arena.name".into(),
                 goal: "arena.intro.goal".into(),
                 rules: vec![
                     rule("iron_sword", "arena.intro.knock"),
                     rule("orange_wool", "lobby.card.arena.two"),
                     rule("light_blue_wool", "lobby.card.arena.six"),
-                    rule("leather_boots", "whim.leap.rule"),
                     rule("gold_ingot", "lobby.card.featured"),
                 ],
                 countdown: None,

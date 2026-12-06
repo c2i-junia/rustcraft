@@ -331,9 +331,7 @@ commands still can.
   /v1/admin/network/lobby/wake`: a lobby starts with no player, under the slots' lock, unless
   one is starting or running; audited `network_lobby_woken`) and when the network sleeps (`PUT
   /v1/admin/network/settings {"idle_seconds", "ending_grace_seconds"}`, below); the season, its
-  six weeks with their featured mode, the whim of the week, which an admin forces for this week
-  or turns off (`PUT /v1/admin/network/whim {"whim": "night" | "swift" | "leap" | "none" |
-  null}`, null giving it back its turn's), and a season planned in the draft; the games, with
+  six weeks with their featured mode, and a season planned in the draft; the games, with
   their kill switch (`PUT /v1/admin/network/games/{id}/enabled {"enabled"}`), players, coins and
   rounds of the last 7 days, each edited in the draft; and the configuration below, its draft,
   diff and history. `GET /v1/admin/network/overview` reads all of it. The palette wakes the
@@ -343,7 +341,7 @@ commands still can.
   memory from the probe (`memory` of `GET /v1/admin/network`, by instance, admins only), Logs and
   Stop, the queue, the games now with their average wait, and cards that open the other tabs),
   **Games** (each game, its switch and Edit, and the Hall of Records), **Season and events** (the
-  season, the whim of the week, the announcements), **Economy** (admins only) and **Configuration
+  season, the announcements), **Economy** (admins only) and **Configuration
   · vN** (the version published, its draft, diff and history, and the lobby's sleep). A moderator
   reads Live, Games, Season and Configuration without their controls.
 - **Put the lobby to sleep** (`POST /v1/admin/network/lobby/sleep {"force"}`, admins only): every
@@ -452,13 +450,6 @@ made. Their code is in `src/network/`.
   and `muted` the accounts muted on the network (left out when none is). The server then keeps
   no whitelist: every account of the hub may join, but the suspended, whose certificates are
   revoked; it reads the config again every minute, and refuses the chat of a muted account.
-- That config also names the whim of the week (`src/network/whims.rs`, the design in
-  `docs/MINIGAMES.md`, "Whims of the week"): `"whim": {"id", "games"}`, `night`, `swift` or
-  `leap` by the number of the week of UTC, with the games of the catalogue it plays in, unless
-  the configuration forces another one on that week (`[[whims]] week = "2026-11-30", whim =
-  "night"`), or none (`whim = "none"`, and `"whim"` is left out); the server's mods read it with
-  `network.whim()`. A server reads it when it starts: a whim forced mid-week reaches the
-  instances started after it.
 - And, while a season runs (`[[seasons]]` of the catalogue, `src/network/seasons.rs`, the design
   in `docs/MINIGAMES.md`, "Seasons"), its week: `"season": {"number", "week", "featured"}`, the
   featured mode being the game of the catalogue whose rounds give twice their experience that
@@ -478,8 +469,7 @@ made. Their code is in `src/network/`.
 
 The games are a catalogue: each has an `id` (its network pack, `floor`, `course`, `arena`,
 `replica`, `wall`…), a `name`, `enabled` (true when left out), `min_players`, `max_players` and
-the coins of a round (`rewards`, 1000 at most each); its seasons follow the games (below), then
-the forced whims (`[[whims]]`). A game turned off (`enabled = false`) is left out of
+the coins of a round (`rewards`, 1000 at most each); its seasons follow the games (below). A game turned off (`enabled = false`) is left out of
 `GET /v1/network/games`, the queue refuses it (400 "… is closed for now"), and the Game Nights
 and the season's poster skip it (its week goes to the next game on); its instances running
 finish their rounds, and their results are credited as usual.
@@ -500,14 +490,13 @@ tells the admin's pages (`config` and `network`).
   its diff from the version in use (`stale` when a version was published since it was made), and
   the history.
 - `PUT /v1/admin/network/config/draft {"config"}` or `{"toml"}`: writes the one draft, checked
-  as the file is (ids, names, players, rewards, seasons on Mondays one after the other, whims);
+  as the file is (ids, names, players, rewards, seasons on Mondays one after the other);
   refused with 400 `{"error": "invalid_request", "message", "problems": [{"field", "message"}]}`,
   `field` naming it as `games[2].max_players`. `DELETE` throws it away.
 - `POST /v1/admin/network/config/publish {"note"}`: the draft becomes the next version.
 - `GET /v1/admin/network/config/versions/{n}`: a version, with what it changed;
   `POST …/versions/{n}/restore {"note"}` publishes a copy of it as the next version.
-- The kill switch of a game and the whim of the week are published at once, as a version of
-  their own, and made to the draft too when there is one.
+- The kill switch of a game is published at once, as a version of its own, and made to the draft too when there is one.
 
 When the network sleeps: the lobbies and games stop after `idle_seconds` without a player (600 by
 default, 1 minute to 4 hours) and a game whose round ended after `ending_grace_seconds` (30, 5 to

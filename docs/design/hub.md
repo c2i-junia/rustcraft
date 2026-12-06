@@ -168,14 +168,14 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `PUT /v1/realms/{id}/members/{username}` | owner | `{role: member|operator}` |
 | `DELETE /v1/realms/{id}/members/{username}` | owner | |
 | `DELETE /v1/realms/{id}` | owner | archive |
-| `GET /v1/realms/{id}/config` | the world's server (realm token) | `{members: [{id, username, role}], owner}`; for a realm of the network, also `muted`, `whim`, `season`, `netcode`, `announcements` and `warnings` (optional fields: older servers ignore them) |
-| `GET /v1/status` | public, no session | the official server as rustcraft.dev shows it: `{network: {lobby: asleep\|starting\|open, players, games}, season: {number, week, weeks, featured: {id, name}} \| null, whim: {id, name, text} \| null}`; reads the database only (never starts a lobby), kept 30 s (`Cache-Control: public, max-age=30`), `Access-Control-Allow-Origin` only for an origin of `HUB_STATUS_ORIGINS` |
+| `GET /v1/realms/{id}/config` | the world's server (realm token) | `{members: [{id, username, role}], owner}`; for a realm of the network, also `muted`, `season`, `netcode`, `announcements` and `warnings` (optional fields: older servers ignore them) |
+| `GET /v1/status` | public, no session | the official server as rustcraft.dev shows it: `{network: {lobby: asleep\|starting\|open, players, games}, season: {number, week, weeks, featured: {id, name}} \| null}`; reads the database only (never starts a lobby), kept 30 s (`Cache-Control: public, max-age=30`), `Access-Control-Allow-Origin` only for an origin of `HUB_STATUS_ORIGINS` |
 | `GET /v1/admin/pulse` | admin or moderator cookie | the bricks (hub and its commit, CI and lag on `main`; official server; hosted worlds), `attention` (gravest first, each with an `href`), the feed of the network (`admin_feed`) |
 | `GET /v1/admin/moderation/inbox` | admin or moderator cookie | the open reports by player reported (`cases`, gravest first: players reporting, reports of 7 days), and the players muted now |
 | `GET /v1/admin/accounts/{id}/file` | admin or moderator cookie | a player's file: network profile, mute, warnings, reports received and sent, timeline (audit and reports) |
 | `POST /v1/admin/moderation/players/{id}/warn`, `…/resolve`; `PUT /v1/admin/network/mutes/{account}` `{reason?, hours?: 1\|24\|168, resolve?}` | admin or moderator cookie | sanctions: a warning kept for the game to deliver (`delivered_at`), a mute that ends, dismissing the reports; a moderator does not sanction an admin or a moderator |
 | `GET /v1/admin/stream` | admin or moderator cookie | Server-Sent Events naming what changed: `pulse`, `network`, `realms`, `reports`, `accounts`, `update`, `config`, with `data: {}`; `: keepalive` every 25 s |
-| `GET /v1/admin/network/overview` | admin cookie | the Official server page: the lobby (`asleep\|starting\|open\|stopping\|failed`, since, players, why it sleeps), slots, sleep settings, season with its six weeks, whim of the week (`forced` or its turn's), the games with `enabled` and their rounds of 7 days, the version in use |
+| `GET /v1/admin/network/overview` | admin cookie | the Official server page: the lobby (`asleep\|starting\|open\|stopping\|failed`, since, players, why it sleeps), slots, sleep settings, season with its six weeks, the games with `enabled` and their rounds of 7 days, the version in use |
 | `POST /v1/admin/network/lobby/wake` | admin cookie | starts a lobby with no player, under the slots' lock, unless one is up → `{started, realm_id}` |
 | `PUT /v1/admin/network/settings` | admin cookie | `{idle_seconds, ending_grace_seconds}`: when the network's lobbies and games sleep (`hub_settings`, read by the monitor at each check) |
 | `GET /v1/admin/network/config` | admin cookie | the network's configuration in use (`network_config_versions`), its draft with its diff, its history |
@@ -183,7 +183,6 @@ JSON over HTTPS. Errors: `{"error": "<code>", "message": "<English sentence>"}` 
 | `POST /v1/admin/network/config/publish` | admin cookie | `{note}`: the draft becomes the next version, in use at once |
 | `POST /v1/admin/network/config/versions/{n}/restore` | admin cookie | publishes a copy of version `n` |
 | `PUT /v1/admin/network/games/{id}/enabled` | admin cookie | `{enabled}`: a game's kill switch, published at once |
-| `PUT /v1/admin/network/whim` | admin cookie | `{whim: id\|"none"\|null}`: forces the whim of this week, published at once |
 | `GET\|POST /v1/admin/network/announcements`, `POST …/{id}/stop` | admin cookie | the admins' announcements (`network_announcements`): `{text, starts_at?, ends_at?}`, told in the chat of the network's servers while they run, read in their config (`announcements`) every minute |
 | `GET /v1/admin/network/hall`, `POST /v1/admin/network/hall/remove` | admin cookie | the Hall of Records; `{game, account, kind: time\|score}` takes a suspect record out (and the account's ghosts of the game, for a time), the next best takes its place |
 | `GET /v1/admin/network/economy` | admin cookie | coins earned in rounds each day for 14 days, held, and spent in the Workshop (the 10 cosmetics bought most) |

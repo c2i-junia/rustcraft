@@ -1,4 +1,4 @@
-//! The games of the official network, its seasons and the whims forced on some weeks. The hub
+//! The games of the official network and its seasons. The hub
 //! keeps them in its database, versioned (`super::versions`); `network.toml`
 //! (`--network-config`), or the built-in `network.example.toml`, is only the first version. The
 //! one in use is a [`LiveCatalogue`], which a publication replaces without a restart.
@@ -90,17 +90,13 @@ impl Game {
     }
 }
 
-/// The games of the network, by id, its seasons, in their order, and the whims forced on some
-/// weeks.
+/// The games of the network, by id, and its seasons, in their order.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Catalogue {
     pub games: Vec<Game>,
     #[serde(default)]
     pub seasons: Vec<Season>,
-    /// The weeks whose whim is not the one of their turn (`super::whims`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub whims: Vec<WhimWeek>,
 }
 
 /// A season of the network (`super::seasons`): its number, from 1, and its first day, a Monday,
@@ -112,19 +108,6 @@ pub struct Season {
     #[serde(deserialize_with = "day", serialize_with = "write_day")]
     pub start: Date,
 }
-
-/// The whim of one week, instead of the one of its turn: `week` is its Monday, written
-/// `"2026-12-07"`, and `whim` the id of a whim of `super::whims::WHIMS`, or [`NO_WHIM`].
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct WhimWeek {
-    #[serde(deserialize_with = "day", serialize_with = "write_day")]
-    pub week: Date,
-    pub whim: String,
-}
-
-/// The `whim` of a [`WhimWeek`] without any whim.
-pub const NO_WHIM: &str = "none";
 
 /// A day written `YYYY-MM-DD`.
 fn day<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
@@ -157,7 +140,7 @@ fn write_day<S: Serializer>(date: &Date, serializer: S) -> Result<S::Ok, S::Erro
 }
 
 /// What is wrong with a field of a catalogue: `field` names it as the admin's forms do,
-/// `games[2].max_players`, `seasons[0].start`, `whims[1].whim`, or is empty for the whole.
+/// `games[2].max_players`, `seasons[0].start`, or is empty for the whole.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
     pub field: String,
@@ -201,7 +184,7 @@ impl Catalogue {
     }
 
     /// What is wrong with it, field by field: the ids, names and players of the games, their
-    /// rewards, the seasons (each on a Monday, after the one before) and the forced whims.
+    /// rewards and the seasons (each on a Monday, after the one before).
     pub fn problems(&self) -> Vec<Problem> {
         let mut problems = Vec::new();
         for (index, game) in self.games.iter().enumerate() {
@@ -318,39 +301,6 @@ impl Catalogue {
                         season.number,
                         before.number,
                         super::seasons::end(before)
-                    ),
-                ));
-            }
-        }
-        for (index, forced) in self.whims.iter().enumerate() {
-            let field = |name: &str| format!("whims[{index}].{name}");
-            if forced.week.weekday() != Weekday::Monday {
-                problems.push(Problem::new(
-                    field("week"),
-                    format!(
-                        "a week is named by its Monday, and {} is a {}",
-                        forced.week,
-                        forced.week.weekday()
-                    ),
-                ));
-            }
-            if self.whims[..index]
-                .iter()
-                .any(|other| other.week == forced.week)
-            {
-                problems.push(Problem::new(
-                    field("week"),
-                    format!("the week of {} has two whims", forced.week),
-                ));
-            }
-            if forced.whim != NO_WHIM && super::whims::def(&forced.whim).is_none() {
-                let ids: Vec<&str> = super::whims::WHIMS.iter().map(|whim| whim.id).collect();
-                problems.push(Problem::new(
-                    field("whim"),
-                    format!(
-                        "`{}` is not a whim: {} or `{NO_WHIM}`",
-                        forced.whim,
-                        ids.join(", ")
                     ),
                 ));
             }

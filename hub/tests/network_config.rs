@@ -552,41 +552,6 @@ async fn a_game_turned_off_leaves_the_queue_and_its_rounds_end() {
 }
 
 #[tokio::test]
-async fn an_admin_forces_the_whim_of_the_week() {
-    let hub = TestHub::start().await;
-    let cookie = admin_cookie(&hub, "Sam").await;
-    let (_, overview) = admin(&hub, &cookie, "GET", "/v1/admin/network/overview", None).await;
-    let whim = &overview["whim"];
-    assert_eq!(whim["forced"], false);
-    assert_eq!(whim["current"]["id"], whim["turn"]["id"]);
-    let other = ["night", "swift", "leap"]
-        .into_iter()
-        .find(|id| whim["turn"]["id"] != *id)
-        .unwrap();
-
-    let path = "/v1/admin/network/whim";
-    let (status, _) = admin(&hub, &cookie, "PUT", path, Some(json!({"whim": other}))).await;
-    assert_eq!(status, 200);
-    let (_, overview) = admin(&hub, &cookie, "GET", "/v1/admin/network/overview", None).await;
-    assert_eq!(overview["whim"]["forced"], true);
-    assert_eq!(overview["whim"]["current"]["id"], other);
-
-    let (status, _) = admin(&hub, &cookie, "PUT", path, Some(json!({"whim": "none"}))).await;
-    assert_eq!(status, 200);
-    let (_, overview) = admin(&hub, &cookie, "GET", "/v1/admin/network/overview", None).await;
-    assert_eq!(overview["whim"]["current"], Value::Null);
-    let (status, refusal) = admin(&hub, &cookie, "PUT", path, Some(json!({"whim": "fog"}))).await;
-    assert_eq!(status, 400);
-    assert_eq!(refusal["problems"][0]["field"], "whims[0].whim");
-
-    // back to the whim of its turn
-    let (status, version) = admin(&hub, &cookie, "PUT", path, Some(json!({"whim": null}))).await;
-    assert_eq!(status, 200);
-    assert_eq!(version["version"], 4);
-    assert_eq!(version["config"].get("whims"), None);
-}
-
-#[tokio::test]
 async fn an_announcement_reaches_the_config_of_the_network_while_it_runs() {
     let hub = TestHub::start().await;
     let cookie = admin_cookie(&hub, "Sam").await;

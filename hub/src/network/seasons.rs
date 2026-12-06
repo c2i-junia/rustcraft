@@ -9,8 +9,7 @@
 //!   twice their experience. The games take their turns in the order of the catalogue, six a
 //!   season: Season 1 puts its first six on the poster, Season 2 the next six, and so on round
 //!   the catalogue, so that a small public plays the same mode together that week. It goes to the
-//!   servers of the network with the whim of the week, in their realm's config
-//!   (`RealmConfig::season`).
+//!   servers of the network in their realm's config (`RealmConfig::season`).
 //!
 //! Once a season is over, its track is frozen: the profile shows it as it ended until the next
 //! one begins. With no season in the catalogue, nothing of it shows anywhere.
