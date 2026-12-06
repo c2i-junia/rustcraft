@@ -2215,6 +2215,7 @@
     "replica.model.snowman": "Snowman",
     "replica.model.tree": "Tree",
     "replica.model.well": "Well",
+    "lobby.name": "Lobby",
     "replica.name": "Replica",
     "replica.perfect": "Perfect copy!",
     "replica.results.points": "points",

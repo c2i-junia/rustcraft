@@ -154,13 +154,15 @@ bench GAME N="1": create-game-folders
             --game-folder-path {{justfile_directory()}}/appdata/client-1 \
             --assets-folder-path {{justfile_directory()}}/data --bench {{GAME}}
     fi
+    # built first, so that the runs below only start them (the `play` profile links Bevy
+    # dynamically: its binaries run through cargo)
     cargo build --profile play --package server --bin server --package rustcraft-game --bin client
     trap 'kill 0' EXIT
-    target/play/server --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server \
+    cargo run --profile play --package server --bin server -- --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server \
         --assets-folder-path {{justfile_directory()}}/data --network-pack {{GAME}} --bench &
     for i in $(seq 1 {{N}}); do
         mkdir -p {{justfile_directory()}}/appdata/client-$i
-        target/play/client --game-folder-path {{justfile_directory()}}/appdata/client-$i \
+        cargo run --profile play --package rustcraft-game --bin client -- --game-folder-path {{justfile_directory()}}/appdata/client-$i \
             --assets-folder-path {{justfile_directory()}}/data --player-name Bench$i \
             --join 127.0.0.1:8000 &
     done

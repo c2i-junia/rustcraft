@@ -19,7 +19,7 @@ use std::thread::JoinHandle;
 
 use bevy::log::{info, warn};
 use rustcraft_protocol::api::{
-    is_course_id, Credit, GameResult, GameStats, GhostRun, GhostSaved, GhostUpload,
+    is_course_id, Credit, GameResult, GameStats, GhostRun, GhostSaved, GhostUpload, HallView,
     NetworkGameInfo, NetworkPlace, NetworkProfile, PartyPresenceResponse, RealmAddress,
     RealmConfig, RealmKind, ResultsRequest, ResultsResponse,
 };
@@ -351,6 +351,8 @@ impl HubState {
             }
             ("GET", ["v1", "network", "games"]) => json(&self.games()),
             ("PUT", ["v1", "network", "parties"]) => json(&PartyPresenceResponse::default()),
+            // the bench has no accounts to crown: the lobby's Hall stands empty
+            ("GET", ["v1", "network", "hall"]) => json(&HallView::default()),
             ("PUT", ["v1", "network", "ghosts", course, account]) => {
                 let (Ok(account), true) = (account.parse::<Uuid>(), is_course_id(course)) else {
                     return bad_request("not a course and an account");
@@ -504,16 +506,24 @@ fn serve(mut stream: TcpStream, state: &Mutex<HubState>) {
     let _ = stream.write_all(response.as_bytes());
 }
 
-/// The realm of an instance of `game` linked to the bench hub at `url`: public, as the
-/// network's, so with no whitelist; nothing it says changes later.
+/// The network pack of the lobby, which the bench runs as the network's lobby rather than a game.
+pub const BENCH_LOBBY_PACK: &str = "lobby";
+
+/// The realm of an instance of `game` linked to the bench hub at `url`, or of the lobby for
+/// [`BENCH_LOBBY_PACK`]: public, as the network's, so with no whitelist; nothing it says changes
+/// later.
 pub fn bench_realm(url: &str, game: &str) -> RealmWatch {
     // nothing is ever sent: the realm keeps its first config
     let (_, receiver) = mpsc::channel();
     RealmWatch {
         initial: RealmConfig {
             public: true,
-            kind: RealmKind::Game,
-            game: Some(game.to_string()),
+            kind: if game == BENCH_LOBBY_PACK {
+                RealmKind::Lobby
+            } else {
+                RealmKind::Game
+            },
+            game: (game != BENCH_LOBBY_PACK).then(|| game.to_string()),
             ..RealmConfig::default()
         },
         events: receiver,
@@ -730,7 +740,8 @@ number = 1
         assert_eq!(status, 200);
         let run: GhostRun = serde_json::from_str(&body).unwrap();
         assert_eq!(run.time_ms, 41_000);
-        assert_eq!(hub.answer("GET", "/v1/network/hall", "").0, 404);
+        assert_eq!(hub.answer("GET", "/v1/network/hall", "").0, 200);
+        assert_eq!(hub.answer("GET", "/v1/network/nothing", "").0, 404);
     }
 
     #[test]

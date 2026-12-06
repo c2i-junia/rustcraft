@@ -726,7 +726,12 @@ pub(crate) fn act_on_pause_button(
         PauseButton::PerfReport => {
             commands.trigger(crate::perf_report::WriteReport("asked from the game menu"));
         }
-        PauseButton::SaveAndQuit | PauseButton::BenchLeave => commands.trigger(LeaveGame),
+        PauseButton::SaveAndQuit => commands.trigger(LeaveGame),
+        PauseButton::BenchLeave => {
+            // to the bench's menu, even from a game reached through the lobby
+            commands.remove_resource::<crate::bench::BenchLobby>();
+            commands.trigger(LeaveGame);
+        }
         PauseButton::BenchRestart => {
             if let Some(bench) = bench {
                 commands.insert_resource(crate::bench::BenchAutostart(bench.game.clone()));

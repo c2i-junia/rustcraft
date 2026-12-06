@@ -69,6 +69,7 @@ pub fn bench_menu_plugin(app: &mut App) {
 fn bench_setup(paths: Res<GameFolderPaths>, assets: Res<AssetServer>, mut commands: Commands) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     commands.remove_resource::<SessionEnd>();
+    commands.remove_resource::<crate::bench::BenchLobby>();
     let root = commands
         .spawn((
             menu_background(&assets),

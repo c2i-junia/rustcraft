@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use bevy::prelude::*;
 
 use crate::i18n::{tr, trf};
-use crate::network::session::{end_session, SessionOrigin};
+use crate::network::session::{end_session, SessionEnd, SessionOrigin};
 use crate::network::CachedChatConversation;
 use crate::network::TargetServer;
 use crate::state::GameState;
@@ -45,6 +45,11 @@ const MAX_BUILD_ERROR: usize = 300;
 pub struct BenchSession {
     pub game: String,
 }
+
+/// The bench was entered through its lobby (the network pack [`BENCH_LOBBY`]): the way back from
+/// a game leads to the lobby again, not to the bench's menu. Taken away by the menu.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BenchLobby;
 
 /// A game of the bench to open as soon as the menus open: given on the command line
 /// (`--bench`), or by a restart or another game asked in the game.
@@ -86,8 +91,8 @@ pub fn network_folder(assets: &Path) -> PathBuf {
     assets.join("network")
 }
 
-/// The games of the bench of the data folder `assets`, by id: every network pack built or with
-/// its sources, but the lobby, which is no game.
+/// The games of the bench of the data folder `assets`: every network pack built or with its
+/// sources, the lobby first, then the games by id.
 pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
     let Ok(entries) = std::fs::read_dir(network_folder(assets)) else {
         return Vec::new();
@@ -100,14 +105,10 @@ pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
                 .and_then(|meta| meta.modified())
                 .ok();
             let sources = path.join("mod/Cargo.toml").is_file();
-            (id != "lobby" && (built.is_some() || sources)).then_some(BenchGame {
-                id,
-                built,
-                sources,
-            })
+            (built.is_some() || sources).then_some(BenchGame { id, built, sources })
         })
         .collect();
-    games.sort_by(|a, b| a.id.cmp(&b.id));
+    games.sort_by_key(|game| (game.id != BENCH_LOBBY, game.id.clone()));
     games
 }
 
@@ -142,6 +143,9 @@ pub fn start_bench(
     commands.insert_resource(BenchSession {
         game: game.to_string(),
     });
+    if game == BENCH_LOBBY {
+        commands.insert_resource(BenchLobby);
+    }
     start_world(&game_name(game), selected, commands, state, menu);
 }
 
@@ -186,6 +190,11 @@ pub struct JoinAtStart(pub std::net::SocketAddr);
 #[allow(clippy::too_many_arguments)]
 pub fn autostart(
     autostart: Option<Res<BenchAutostart>>,
+    (lobby, session, end): (
+        Option<Res<BenchLobby>>,
+        Option<Res<BenchSession>>,
+        Option<Res<SessionEnd>>,
+    ),
     join: Option<Res<JoinAtStart>>,
     mut target: ResMut<TargetServer>,
     mut selected: ResMut<SelectedWorld>,
@@ -209,11 +218,18 @@ pub fn autostart(
         );
         return;
     }
-    let Some(autostart) = autostart else {
-        return;
+    // a game reached through the lobby goes back to it, unless it failed
+    let back_to_lobby = lobby.is_some()
+        && session.is_some_and(|session| session.game != BENCH_LOBBY)
+        && end.is_none_or(|end| end.error.is_none());
+    let game = match autostart {
+        Some(autostart) => {
+            commands.remove_resource::<BenchAutostart>();
+            autostart.0.clone()
+        }
+        None if back_to_lobby => BENCH_LOBBY.to_string(),
+        None => return,
     };
-    commands.remove_resource::<BenchAutostart>();
-    let game = autostart.0.clone();
     start_bench(&game, &mut selected, &mut commands, &mut state, &mut menu);
 }
 
@@ -326,6 +342,7 @@ pub fn toast_failed_builds(
 /// Forgets the session of the bench once the menus are back at the main menu.
 fn forget_the_bench(mut commands: Commands) {
     commands.remove_resource::<BenchSession>();
+    commands.remove_resource::<BenchLobby>();
 }
 
 pub fn bench_plugin(app: &mut App) {
@@ -395,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn the_games_of_the_bench_are_the_network_packs_but_the_lobby() {
+    fn the_games_of_the_bench_are_the_network_packs_the_lobby_first() {
         let assets = tempfile::tempdir().unwrap();
         let network = network_folder(assets.path());
         for (pack, file) in [
@@ -410,9 +427,9 @@ mod tests {
         }
         let games = bench_games(assets.path());
         let ids: Vec<&str> = games.iter().map(|game| game.id.as_str()).collect();
-        assert_eq!(ids, ["replica", "wall"]);
-        assert!(games[0].built.is_some() && !games[0].sources);
-        assert!(games[1].built.is_none() && games[1].sources);
+        assert_eq!(ids, ["lobby", "replica", "wall"]);
+        assert!(games[1].built.is_some() && !games[1].sources);
+        assert!(games[2].built.is_none() && games[2].sources);
         assert!(bench_available(assets.path()));
     }
 }

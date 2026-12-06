@@ -1336,7 +1336,14 @@ state (State, below), and the game tells it in a toast; a build that fails is to
 the first error of the compiler (`just mod-dev` writes it to `<game>/build-status.txt`). A
 change of `worldgen.wasm` shows in the chunks generated from then on: **Restart the game** in
 the pause menu opens the game again on a new world. **Back to lobby** comes back to the bench's
-menu; a game the lobby's queue would send to opens at once. A game whose `gameplay.wasm` is not
+menu; a game the lobby's queue would send to opens at once.
+
+The lobby (`data/network/lobby`) is on the bench too, first, run as the network's lobby: its
+portals and `/play <game>` open that game on a world of its own (a few seconds of loading, where
+the network moves a player to an instance already running), and Back to lobby from a game opened
+so goes back to a new lobby. **Leave the bench**, in the pause menu, goes back to the bench's
+menu. Its Hall of Records stands empty, and the Workshop, Game Night and groups, which need the
+hub's accounts, do nothing there. A game whose `gameplay.wasm` is not
 built is built when it is opened (`scripts/build-mods.sh --dev`).
 
 Before a push, `just build-mods <game>` builds it in release, as the official network runs it.
