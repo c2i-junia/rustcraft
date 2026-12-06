@@ -9,11 +9,14 @@ use bevy::prelude::*;
 
 use super::account::{client, logged_in_folder, logged_out_folder};
 use super::connecting::spawn_dedicated_server;
-use super::harness::{Harness, SCREEN, SERVER};
+use std::time::{Duration, Instant};
+
+use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
 use super::helpers::is_in;
 use super::locator::Locator as L;
 use crate::account::test_hub::{Canned, TestHub};
 use crate::i18n::tr;
+use crate::network::prefetch::{OfficialPrefetch, PREPARE_AFTER};
 use crate::network::session::{Hop, NetworkSession, SessionOrigin};
 use crate::network::status::{ServerStatus, StatusProbe};
 use crate::network::TargetServer;
@@ -22,6 +25,7 @@ use crate::ui::menus::account::ACCOUNT_TITLE;
 use crate::ui::menus::connect_error::TRY_AGAIN;
 use crate::ui::menus::connecting::JOINING_NETWORK;
 use crate::ui::menus::MenuState;
+use crate::world::GraphicsSettings;
 
 const ME: &str = r#"{"id":"00000000-0000-0000-0000-000000000001","username":"Steve","roles":[],"realm_quota":0,"created_at":1}"#;
 const STARTING: &str = r#"{"lobby":"starting","games":[]}"#;
@@ -208,4 +212,104 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_official_server_then_joins_it
         network_requests(&hub) == 2
     });
     assert!(h.world().resource::<SessionOrigin>().network().is_some());
+}
+
+/// A client with the game folder `folder`, logged in to `hub`, that prepares things in the
+/// background (`GraphicsSettings::preload`).
+fn preloading_client(folder: super::seed::GameFolder, hub: &str) -> Harness {
+    let options = Options {
+        player_name: None,
+        hub: Some(hub.to_string()),
+        preload: Some(true),
+        ..Options::default()
+    };
+    let mut h = Harness::start(folder, options);
+    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h
+}
+
+/// Runs frames for `duration`, at least.
+fn run_for(h: &mut Harness, duration: Duration) {
+    let start = Instant::now();
+    h.wait_until("time to pass", duration * 4, |_| {
+        start.elapsed() >= duration
+    });
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_join_prepared_behind_the_server_list_connects_without_asking_the_hub_again() {
+    let lobby = spawn_dedicated_server("lobby", &[]);
+    let ready = format!(
+        r#"{{"lobby":{{"host":"127.0.0.1","port":{}}},"games":[]}}"#,
+        lobby.port()
+    );
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ME)]),
+        ("GET", "/healthz".into(), vec![Canned::ok("\"ok\"")]),
+        ("GET", "/v1/network".into(), vec![Canned::ok(&ready)]),
+    ]);
+    let mut h = preloading_client(logged_in_folder(&hub.url), &hub.url);
+    // the launch opened the connection to the hub
+    h.wait_until("the hub warmed", SCREEN, |_| {
+        hub.requests()
+            .iter()
+            .any(|request| request.path == "/healthz")
+    });
+    h.click_when_ready(&L::text("Multiplayer"));
+    // the official server is selected, as it is by default
+    h.wait_until("the join prepared", SERVER, |world| {
+        world.resource::<OfficialPrefetch>().ready().is_some()
+    });
+    assert_eq!(network_requests(&hub), 1);
+
+    h.join_server_card(OFFICIAL);
+    h.wait_until("the lobby", SERVER, |world| {
+        is_in(world, GameState::Game)
+            && world.resource::<TargetServer>().address.map(|a| a.port()) == Some(lobby.port())
+    });
+    // the hub was not asked again
+    assert_eq!(network_requests(&hub), 1);
+    assert_eq!(
+        h.world().resource::<SessionOrigin>().network(),
+        Some(&NetworkSession {
+            host: "127.0.0.1".into(),
+            lobby: format!("127.0.0.1:{}", lobby.port()),
+            hop: Hop::Opened,
+        })
+    );
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn nothing_is_prepared_for_another_server_or_without_preload() {
+    let hub = TestHub::routes(vec![
+        ("GET", "/v1/me".into(), vec![Canned::ok(ME)]),
+        ("GET", "/healthz".into(), vec![Canned::ok("\"ok\"")]),
+        ("GET", "/v1/network".into(), vec![Canned::ok(STARTING)]),
+    ]);
+    // another server first, selected when the screen opens
+    let folder = logged_in_folder(&hub.url).with_servers(&[
+        ("Nearby", "127.0.0.1:1"),
+        (OFFICIAL, crate::ui::menus::servers::OFFICIAL_ADDRESS),
+    ]);
+    let mut h = preloading_client(folder, &hub.url);
+    h.click_when_ready(&L::text("Multiplayer"));
+    h.wait_for(&L::role(Role::ListItem, OFFICIAL), SCREEN);
+    run_for(&mut h, PREPARE_AFTER * 2);
+    assert_eq!(network_requests(&hub), 0, "prepared for another server");
+
+    // the official server selected, without preload
+    h.world_mut().resource_mut::<GraphicsSettings>().preload = false;
+    h.click(&L::role(Role::ListItem, OFFICIAL));
+    run_for(&mut h, PREPARE_AFTER * 2);
+    assert_eq!(network_requests(&hub), 0, "prepared without preload");
+
+    // preload on again: the join is prepared
+    h.world_mut().resource_mut::<GraphicsSettings>().preload = true;
+    h.wait_until("the hub asked", SERVER, |_| network_requests(&hub) == 1);
+    // and dropped once preload is off
+    h.world_mut().resource_mut::<GraphicsSettings>().preload = false;
+    h.frames(1);
+    assert!(h.world().resource::<OfficialPrefetch>().is_idle());
 }

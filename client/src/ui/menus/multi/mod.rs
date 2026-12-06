@@ -42,6 +42,7 @@ use crate::account::Account;
 use crate::constants::SERVER_LIST_SAVE_NAME;
 use crate::network::address::{parse_server_address, AddressResolver};
 use crate::network::official::join_official_network;
+use crate::network::prefetch::OfficialPrefetch;
 use crate::network::session::{SessionEnd, SessionOrigin};
 use crate::network::status::{InFlight, ServerStatus, StatusProbe};
 use crate::network::{TargetServer, TargetServerState};
@@ -57,6 +58,7 @@ use crate::ui::widgets::list::{
 };
 use crate::ui::widgets::raised_bevel;
 use crate::ui::widgets::toast::{show_toast, ToastKind};
+use crate::world::GraphicsSettings;
 use dialogs::{
     open_add_server_dialog, open_edit_server_dialog, open_remove_server_dialog, ServersChanged,
 };
@@ -233,7 +235,10 @@ pub fn multi_plugin(app: &mut App) {
     status::plugin(app);
     app.init_resource::<StatusProbe>()
         .init_resource::<AddressResolver>()
+        .init_resource::<OfficialPrefetch>()
         .add_systems(OnEnter(MenuState::Multi), multi_setup)
+        // in every state: what is prepared is kept, or dropped, out of the screen too
+        .add_systems(Update, prepare_official_join)
         .add_systems(
             Update,
             (
@@ -884,6 +889,33 @@ fn join_official(
             official.next_dialog.0 = Some(Screen::Account);
         }
     }
+}
+
+/// Prepares the join of the official server while its card is selected on this screen, with an
+/// account logged in (`OfficialPrefetch`), and drops what was prepared once the game may no
+/// longer prepare things in the background (`GraphicsSettings::preload`).
+fn prepare_official_join(
+    mut prefetch: ResMut<OfficialPrefetch>,
+    graphics: Option<Res<GraphicsSettings>>,
+    account: Option<Res<Account>>,
+    menu: Option<Res<State<MenuState>>>,
+    selected: Query<&ServerCard, With<Selected>>,
+    seams: (Res<StatusProbe>, Res<AddressResolver>),
+) {
+    if !graphics.is_some_and(|graphics| graphics.preload) {
+        if !prefetch.is_idle() {
+            info!("Dropping the join of the official server prepared in the background");
+            prefetch.clear();
+        }
+        return;
+    }
+    let on_official = menu.is_some_and(|menu| *menu.get() == MenuState::Multi)
+        && selected.iter().any(|card| card.0.is_official());
+    let wanted = match account.as_deref() {
+        Some(Account::LoggedIn(file)) if on_official => Some(file),
+        _ => None,
+    };
+    prefetch.drive(wanted, (*seams.0, *seams.1), std::time::Instant::now());
 }
 
 /// Drops the join still looking up its address, if there is one, and the line that says so:

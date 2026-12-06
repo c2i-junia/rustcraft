@@ -22,6 +22,7 @@ use crate::network::status::InFlight;
 use crate::network::{hash_string_to_u64, CurrentPlayerProfile};
 use crate::ui::menus::account::end_revoked_session;
 use crate::ui::menus::player_name::load_player_name;
+use crate::world::GraphicsSettings;
 
 use file::{unix_now, AccountFile};
 use hub::{HubClient, HubError};
@@ -121,6 +122,7 @@ pub fn account_plugin(app: &mut App) {
         timer,
         in_flight: None,
     })
+    .add_systems(Startup, warm_hub_connection)
     .add_systems(
         Update,
         (
@@ -130,6 +132,31 @@ pub fn account_plugin(app: &mut App) {
             ),
         ),
     );
+}
+
+/// Opens the connection to the hub of the account at launch, TLS and all, with a request that
+/// changes nothing (`GET /healthz`), for the first call that matters (joining the official
+/// server) to find it open. Only while the game may prepare things in the background (`preload`).
+fn warm_hub_connection(account: Res<Account>, graphics: Option<Res<GraphicsSettings>>) {
+    let Account::LoggedIn(file) = &*account else {
+        return;
+    };
+    if !graphics.is_some_and(|graphics| graphics.preload) {
+        return;
+    }
+    let client = HubClient::new(&file.hub);
+    let spawned = std::thread::Builder::new()
+        .name("hub warm-up".into())
+        .spawn(move || {
+            let began = Instant::now();
+            match client.healthz() {
+                Ok(()) => info!("The hub answered in {:?}", began.elapsed()),
+                Err(e) => info!("The hub did not answer the warm-up: {e}"),
+            }
+        });
+    if let Err(e) = spawned {
+        warn!("Cannot start a thread to warm the connection to the hub: {e}");
+    }
 }
 
 type RenewalAnswer = (Uuid, Result<CertificateResponse, HubError>);

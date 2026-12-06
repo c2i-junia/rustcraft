@@ -206,37 +206,15 @@ pub fn wait_for_hosted_world(
     if !matches!(*game, NextState::Unchanged) {
         return;
     }
-    let Some(result) = start.result.take() else {
+    let Some(result) = start.take_result() else {
         return;
     };
     commands.remove_resource::<HostedStart>();
     match result {
         Ok((typed, resolved)) => {
             info!("The hosted world answers at {typed}, joining it at {resolved}");
-            if let SessionOrigin::Server {
-                ip,
-                address,
-                network,
-                ..
-            } = &mut *origin
-            {
-                // a session of the official network learns its lobby, and the host its
-                // transfers may go to, from the hub
-                if let Some(network) = network.as_mut().filter(|n| n.lobby.is_empty()) {
-                    let lobby = normalize_address(&typed).unwrap_or_else(|| typed.clone());
-                    network.host = host_of(&lobby).to_string();
-                    network.lobby = lobby;
-                }
-                *ip = typed;
-                *address = resolved;
-            }
-            target.address = Some(resolved);
-            target.state = TargetServerState::Initial;
-            target.connect_token = start
-                .connect_token
-                .lock()
-                .ok()
-                .and_then(|mut token| token.take());
+            let token = start.take_token();
+            hand_over(&mut origin, &mut target, (typed, resolved), token);
         }
         Err(error) => {
             warn!("The hosted world did not start: {error:?}");
@@ -248,7 +226,51 @@ pub fn wait_for_hosted_world(
     }
 }
 
+/// Makes the server that answers at `typed` (`host:port`), resolved, the server of the session,
+/// joined with `connect_token`, from the hub, when it has one.
+pub(crate) fn hand_over(
+    origin: &mut SessionOrigin,
+    target: &mut TargetServer,
+    (typed, resolved): (String, SocketAddr),
+    connect_token: Option<Vec<u8>>,
+) {
+    if let SessionOrigin::Server {
+        ip,
+        address,
+        network,
+        ..
+    } = origin
+    {
+        // a session of the official network learns its lobby, and the host its transfers may
+        // go to, from the hub
+        if let Some(network) = network.as_mut().filter(|n| n.lobby.is_empty()) {
+            let lobby = normalize_address(&typed).unwrap_or_else(|| typed.clone());
+            network.host = host_of(&lobby).to_string();
+            network.lobby = lobby;
+        }
+        *ip = typed;
+        *address = resolved;
+    }
+    target.address = Some(resolved);
+    target.state = TargetServerState::Initial;
+    target.connect_token = connect_token;
+}
+
 impl HostedStart {
+    /// The server found, or why none was, once the thread is done: the first time it is asked
+    /// only.
+    pub(crate) fn take_result(&self) -> Option<Result<(String, SocketAddr), ConnectError>> {
+        self.result.take()
+    }
+
+    /// The connect token of the hub for the server, once known: the first time it is asked only.
+    pub(crate) fn take_token(&self) -> Option<Vec<u8>> {
+        self.connect_token
+            .lock()
+            .ok()
+            .and_then(|mut token| token.take())
+    }
+
     /// The start of a server found by `work` on a thread, which is told by its flag to give up
     /// once the session is cancelled. `account` is logged out if the hub refuses its session.
     pub(crate) fn on_thread(

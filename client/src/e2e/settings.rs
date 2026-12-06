@@ -472,6 +472,7 @@ fn the_lighting_brightness_shadows_and_effects_are_applied_and_kept() {
         folder.clone(),
         Options {
             shaders: None,
+            preload: None,
             ..Options::default()
         },
     );
@@ -517,6 +518,7 @@ fn the_lighting_brightness_shadows_and_effects_are_applied_and_kept() {
         folder,
         Options {
             shaders: None,
+            preload: None,
             ..Options::default()
         },
     );
@@ -534,6 +536,7 @@ fn shaders_option(label: &str) -> L {
 fn the_shaders_are_chosen_and_saved_with_the_render_distance() {
     let keep_saved = || Options {
         shaders: None,
+        preload: None,
         ..Options::default()
     };
     // a file saved before the shaders existed
@@ -631,10 +634,10 @@ fn in_game_the_render_distance_says_when_the_server_grants_less() {
 fn the_video_screen_matches_its_golden() {
     // the default render distance depends on the build: the golden shows a saved one
     let folder = GameFolder::new().with_file(VIDEO_SETTINGS_PATH, "(render_distance: 12)");
-    // the shaders and the preloading that the players have at first
+    // the shaders, and the preload, that the players have at first
     let options = Options {
         shaders: None,
-        preload: true,
+        preload: None,
         ..Options::default()
     };
     let mut h = settings_with(folder, options);
@@ -1492,7 +1495,7 @@ fn the_wheel_scrolls_the_controls_list_under_the_cursor() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn preloading_is_turned_off_and_saved() {
     let options = Options {
-        preload: true,
+        preload: Some(true),
         ..Options::default()
     };
     let mut h = settings_with(GameFolder::new(), options);

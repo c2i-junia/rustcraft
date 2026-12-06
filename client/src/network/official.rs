@@ -7,6 +7,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,7 +15,10 @@ use bevy::prelude::*;
 use rustcraft_protocol::api::{ErrorCode, NetworkLobby, RealmAddress};
 
 use super::address::AddressResolver;
-use super::hosted::{typed_address, wait_until_online, HostedStart, TokenSlot, START_TIMEOUT};
+use super::hosted::{
+    hand_over, typed_address, wait_until_online, HostedStart, TokenSlot, START_TIMEOUT,
+};
+use super::prefetch::{OfficialPrefetch, Prepared};
 use super::session::{ConnectError, Hop, NetworkFailure, NetworkSession, SessionOrigin};
 use super::status::StatusProbe;
 use super::{TargetServer, TargetServerState};
@@ -98,29 +102,45 @@ pub fn find_lobby(
     }
 }
 
+/// Where the time the hub gave the lobby is put once it did: its connect token lives 60 s from
+/// then.
+pub(crate) type FetchedAt = Arc<Mutex<Option<Instant>>>;
+
 /// Finds the lobby (`find_lobby`), then waits for its status port, for `timeout` in all. The
-/// connect token of the hub is put in `token`.
+/// connect token of the hub is put in `token`, and the time it came in `fetched`.
 fn find_and_wait(
     client: &HubClient,
     hub: &str,
     session: &str,
     seams: (StatusProbe, AddressResolver),
     timeout: Duration,
-    (cancel, token): (&AtomicBool, &TokenSlot),
+    (cancel, token, fetched): (&AtomicBool, &TokenSlot, &FetchedAt),
 ) -> Result<(String, SocketAddr), ConnectError> {
     let started = Instant::now();
     let (lobby, connect_token) = find_lobby(client, hub, session, (LOBBY_POLL, timeout), cancel)?;
-    info!("The hub sends the player to the lobby {lobby}");
+    info!(
+        "The hub sends the player to the lobby {lobby} after {:?}",
+        started.elapsed()
+    );
     if let Ok(mut slot) = token.lock() {
         *slot = connect_token;
     }
+    if let Ok(mut at) = fetched.lock() {
+        *at = Some(Instant::now());
+    }
     let left = timeout.saturating_sub(started.elapsed());
-    wait_until_online(&lobby, seams, left, cancel).map_err(|error| match error {
+    let answered = wait_until_online(&lobby, seams, left, cancel).map_err(|error| match error {
         ConnectError::HostedWorldFailed(_) => {
             ConnectError::NetworkFailed(NetworkFailure::NotStarted)
         }
         error => error,
-    })
+    });
+    info!(
+        "The lobby {lobby} answered ({}) {:?} after the hub was asked",
+        if answered.is_ok() { "online" } else { "failed" },
+        started.elapsed()
+    );
+    answered
 }
 
 /// The start of a session on a lobby of the official network with the account `file`: the hub
@@ -131,22 +151,41 @@ pub(crate) fn lobby_start(
     seams: (StatusProbe, AddressResolver),
     timeout: Duration,
 ) -> HostedStart {
+    lobby_start_timed(file, seams, timeout).0
+}
+
+/// `lobby_start`, with where the time the hub gave the lobby is put.
+pub(crate) fn lobby_start_timed(
+    file: &AccountFile,
+    seams: (StatusProbe, AddressResolver),
+    timeout: Duration,
+) -> (HostedStart, FetchedAt) {
     let (client, hub, session) = (
         HubClient::new(&file.hub),
         file.hub.clone(),
         file.session.clone(),
     );
-    let token = TokenSlot::default();
-    let slot = token.clone();
-    HostedStart::on_thread(Some(file.account), move |cancel| {
-        find_and_wait(&client, &hub, &session, seams, timeout, (cancel, &slot))
+    let (token, fetched) = (TokenSlot::default(), FetchedAt::default());
+    let (slot, at) = (token.clone(), fetched.clone());
+    let start = HostedStart::on_thread(Some(file.account), move |cancel| {
+        find_and_wait(
+            &client,
+            &hub,
+            &session,
+            seams,
+            timeout,
+            (cancel, &slot, &at),
+        )
     })
-    .with_token(token)
+    .with_token(token);
+    (start, fetched)
 }
 
 /// Opens a session of the official network with the account `file`: the connecting card shows
-/// while the hub finds the lobby and the lobby starts, then the session joins it. Stands down
-/// when the game already leaves the menus this frame.
+/// while the hub finds the lobby and the lobby starts, then the session joins it. A join
+/// prepared behind the Multiplayer screen (`OfficialPrefetch`) is used instead when it is fresh:
+/// the session connects at once; or adopted while it is under way. Stands down when the game
+/// already leaves the menus this frame.
 pub fn join_official_network(
     file: &AccountFile,
     seams: (StatusProbe, AddressResolver),
@@ -158,21 +197,50 @@ pub fn join_official_network(
         return;
     }
     info!("Joining the official network of {}", file.hub);
-    commands.insert_resource(lobby_start(file, seams, START_TIMEOUT));
-    commands.insert_resource(SessionOrigin::Server {
+    let mut origin = SessionOrigin::Server {
         name: crate::i18n::tr(OFFICIAL_SERVER).to_string(),
         ip: String::new(),
         address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
         realm: None,
-        // the lobby and its host come with the hub's answer (`wait_for_hosted_world`)
+        // the lobby and its host come with the hub's answer (`hand_over`)
         network: Some(NetworkSession {
             host: String::new(),
             lobby: String::new(),
             hop: Hop::Opened,
         }),
-    });
+    };
     target.address = None;
     target.state = TargetServerState::Initial;
+    let file = file.clone();
+    commands.queue(move |world: &mut World| {
+        let prepared = world
+            .get_resource_mut::<OfficialPrefetch>()
+            .map_or(Prepared::Nothing, |mut prefetch| {
+                prefetch.take_for(&file, Instant::now())
+            });
+        match prepared {
+            Prepared::Ready(join) => {
+                info!(
+                    "Joining the lobby {} prepared {:?} ago",
+                    join.typed,
+                    join.fetched.elapsed()
+                );
+                let mut target = world.resource_mut::<TargetServer>();
+                hand_over(
+                    &mut origin,
+                    &mut target,
+                    (join.typed, join.resolved),
+                    join.connect_token,
+                );
+            }
+            Prepared::InFlight(start) => {
+                info!("Joining with the lobby being found in the background");
+                world.insert_resource(start);
+            }
+            Prepared::Nothing => world.insert_resource(lobby_start(&file, seams, START_TIMEOUT)),
+        }
+        world.insert_resource(origin);
+    });
     game.set(GameState::PreGameLoading);
     menu.set(MenuState::Disabled);
 }
@@ -200,6 +268,100 @@ mod tests {
             (Duration::from_millis(50), timeout),
             &AtomicBool::new(false),
         )
+    }
+
+    mod prepared {
+        use std::time::Instant;
+
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::state::app::StatesPlugin;
+        use rustcraft_protocol::api::AccountSummary;
+        use uuid::Uuid;
+
+        use super::*;
+        use crate::network::address::ServerAddress;
+        use crate::network::prefetch::{PreparedJoin, FRESH_FOR};
+
+        fn account(hub: &str) -> AccountFile {
+            let summary = AccountSummary {
+                id: Uuid::from_u128(1),
+                username: "Steve".into(),
+            };
+            AccountFile::new(hub, &summary, "tok".into())
+        }
+
+        fn offline(_: &str) -> crate::network::status::ServerStatus {
+            crate::network::status::ServerStatus::Offline
+        }
+
+        fn local(address: &ServerAddress) -> std::io::Result<SocketAddr> {
+            Ok(SocketAddr::from(([127, 0, 0, 1], address.port)))
+        }
+
+        /// Joins the official network with a prefetch holding a join prepared `age` ago.
+        fn join_prepared(age: Duration) -> App {
+            let file = account("http://127.0.0.1:1");
+            let join = PreparedJoin {
+                typed: "play.example:25000".into(),
+                resolved: "127.0.0.1:25000".parse().unwrap(),
+                connect_token: Some(vec![1, 2, 3]),
+                fetched: Instant::now() - age,
+            };
+            let mut app = App::new();
+            app.add_plugins(StatesPlugin)
+                .init_state::<GameState>()
+                .insert_resource(NextState::<MenuState>::Unchanged)
+                .insert_resource(TargetServer {
+                    address: None,
+                    username: None,
+                    session_token: None,
+                    state: TargetServerState::Initial,
+                    connect_token: None,
+                })
+                .insert_resource(OfficialPrefetch::holding(&file, join));
+            app.world_mut()
+                .run_system_once(
+                    move |mut target: ResMut<TargetServer>,
+                          mut commands: Commands,
+                          mut game: ResMut<NextState<GameState>>,
+                          mut menu: ResMut<NextState<MenuState>>| {
+                        join_official_network(
+                            &file,
+                            (StatusProbe(offline), AddressResolver(local)),
+                            &mut target,
+                            &mut commands,
+                            (&mut game, &mut menu),
+                        );
+                    },
+                )
+                .unwrap();
+            app
+        }
+
+        #[test]
+        fn a_fresh_prepared_join_connects_at_once_without_the_hub() {
+            let app = join_prepared(Duration::from_secs(5));
+            let target = app.world().resource::<TargetServer>();
+            assert_eq!(target.address, Some("127.0.0.1:25000".parse().unwrap()));
+            assert_eq!(target.connect_token, Some(vec![1, 2, 3]));
+            assert!(!app.world().contains_resource::<HostedStart>());
+            assert_eq!(
+                app.world().resource::<SessionOrigin>().network(),
+                Some(&NetworkSession {
+                    host: "play.example".into(),
+                    lobby: "play.example:25000".into(),
+                    hop: Hop::Opened,
+                })
+            );
+        }
+
+        #[test]
+        fn a_stale_prepared_join_is_not_used() {
+            let app = join_prepared(FRESH_FOR + Duration::from_secs(1));
+            assert_eq!(app.world().resource::<TargetServer>().address, None);
+            // the hub is asked, as without one
+            assert!(app.world().contains_resource::<HostedStart>());
+        }
     }
 
     #[test]

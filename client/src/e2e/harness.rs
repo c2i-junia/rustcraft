@@ -72,10 +72,10 @@ pub struct Options {
     /// The hub of accounts, the `--hub` flag; `None` keeps the default one, which a test must
     /// not reach.
     pub hub: Option<String>,
-    /// Whether the client preloads in the background (Video → "Preload in the background"):
-    /// off by default, so that a test that stays on a screen of the menus runs the same
-    /// whatever the time it takes; the tests of the preloading turn it on.
-    pub preload: bool,
+    /// Whether the game prepares things in the background (`GraphicsSettings::preload`),
+    /// whatever its game folder says; `None` keeps the saved setting. Off by default, for the
+    /// requests and the work of a test to be only its own.
+    pub preload: Option<bool>,
 }
 
 impl Default for Options {
@@ -87,7 +87,7 @@ impl Default for Options {
             shaders: Some(ShaderQuality::Off),
             count_bolt_views: false,
             hub: None,
-            preload: false,
+            preload: Some(false),
         }
     }
 }
@@ -398,7 +398,9 @@ impl Harness {
         if let Some(shaders) = shaders {
             app.world_mut().resource_mut::<GraphicsSettings>().shaders = shaders;
         }
-        app.world_mut().resource_mut::<GraphicsSettings>().preload = preload;
+        if let Some(preload) = preload {
+            app.world_mut().resource_mut::<GraphicsSettings>().preload = preload;
+        }
         app.finish();
         // The texts of the game are spelt on the test's own thread, never by a thread of another
         // test in another language (`i18n::in_language`); the benchmarks, run in release, keep

@@ -34,7 +34,7 @@ fn two_worlds() -> GameFolder {
 
 fn world_list() -> Harness {
     let options = Options {
-        preload: true,
+        preload: Some(true),
         ..Options::default()
     };
     let mut h = Harness::start(two_worlds(), options);

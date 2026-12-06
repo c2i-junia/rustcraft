@@ -14,6 +14,7 @@ pub mod hosted;
 mod inputs;
 pub mod leave;
 pub mod official;
+pub mod prefetch;
 pub mod prepare;
 pub mod pump;
 pub mod save;

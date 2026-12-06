@@ -2,6 +2,7 @@
 //! and a server may reuse them.
 
 use std::fmt;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use rustcraft_protocol::api::{
@@ -74,7 +75,16 @@ pub fn hub_message(error: &HubError, hub: &str) -> String {
     }
 }
 
-/// A hub, by its base URL.
+/// How long a connection to a hub stays open, unused, for the next call: Caddy, in front of the
+/// hub, keeps one for 5 minutes. ureq's default, 15 s, would lose the connection warmed at
+/// launch (`warm_hub_connection`) before the player clicks anything.
+const KEEP_ALIVE: Duration = Duration::from_secs(120);
+
+/// The clients made so far, by base URL: one per hub for the whole process, whose connections
+/// every call reuses.
+static CLIENTS: Mutex<Vec<HubClient>> = Mutex::new(Vec::new());
+
+/// A hub, by its base URL. Its clones share their connections (keep-alive).
 #[derive(Clone)]
 pub struct HubClient {
     base: String,
@@ -92,11 +102,26 @@ pub fn game_version() -> String {
 }
 
 impl HubClient {
+    /// The client of the hub at `base`, the same for the whole process: a call reuses the
+    /// connection, TLS and all, of the one before it when it is still open.
     pub fn new(base: &str) -> Self {
+        let base = base.trim_end_matches('/');
+        let mut clients = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(client) = clients.iter().find(|client| client.base == base) {
+            return client.clone();
+        }
+        let client = Self::fresh(base);
+        clients.push(client.clone());
+        client
+    }
+
+    /// A client of its own, with connections of its own.
+    fn fresh(base: &str) -> Self {
         let version = ureq::http::HeaderValue::from_str(&game_version())
             .expect("a protocol and a commit make a header value");
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(TIMEOUT))
+            .max_idle_age(KEEP_ALIVE)
             // The error status codes carry an `ErrorBody` that is read like any answer
             .http_status_as_error(false)
             // Every call tells the game's version, which the hub keeps on the session it uses
@@ -110,9 +135,18 @@ impl HubClient {
             .build()
             .into();
         Self {
-            base: base.trim_end_matches('/').to_string(),
+            base: base.to_string(),
             agent,
         }
+    }
+
+    /// `GET /healthz`: asks nothing of an account and changes nothing; called to open the
+    /// connection to the hub before it is needed.
+    pub fn healthz(&self) -> Result<(), HubError> {
+        let mut response = self.check(self.agent.get(self.url("/healthz")).call())?;
+        // read to its end, the connection goes back to the pool
+        let _ = response.body_mut().read_to_vec();
+        Ok(())
     }
 
     /// `POST /v1/accounts`
