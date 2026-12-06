@@ -10,8 +10,9 @@ use bevy::{
 };
 use shared::{
     world::{
-        liquid::corner_heights, to_global_pos, BlockData, BlockDirection, BlockId,
-        BlockTransparency, Chunk, ChunkMap, MAX_BREAKING_LEVEL, SIX_OFFSETS,
+        liquid::{corner_heights, FALLING_LEVEL, WATER},
+        to_global_pos, BlockData, BlockDirection, BlockId, BlockTransparency, Chunk, ChunkMap,
+        MAX_BREAKING_LEVEL, SIX_OFFSETS,
     },
     CHUNK_SIZE,
 };
@@ -710,7 +711,7 @@ pub(crate) struct BlockLooks {
     /// By `BlockId::index`.
     looks: Vec<BlockLook>,
     /// The looks of the blocks of the signal in each state (`BlockData::level`) but the first,
-    /// of the halves of large chests and of the heads of beds.
+    /// of the halves of large chests, of the heads of beds and of falling water.
     states: HashMap<(BlockId, u8), BlockLook>,
     /// The block texture of the cracks of each breaking stage, `None` where the pack lacks it.
     cracks: [Option<u32>; MAX_BREAKING_LEVEL as usize + 1],
@@ -754,6 +755,15 @@ impl BlockLooks {
                 };
                 ((id, level), BlockLook::new(&block, tiles))
             })
+            // and falling water, which the shader streaks down (`FaceColor::Falling`)
+            .chain(std::iter::once_with(|| {
+                let block = WATER.at(FALLING_LEVEL);
+                let mut look = BlockLook::new(&block, tiles);
+                for face in &mut look.shape.faces {
+                    face.color = FaceColor::Falling;
+                }
+                ((block.id, FALLING_LEVEL), look)
+            }))
             .collect();
         let ambient = BlockId::all()
             .map(|id| id.props().ambience.is_some())
@@ -804,10 +814,12 @@ impl BlockLooks {
             .unwrap_or(&self.looks[BlockId::Debug.index()])
     }
 
-    /// The look of `block`, in its state for a block of the signal, a half of a large chest or the
-    /// head of a bed.
+    /// The look of `block`, in its state for a block of the signal, a half of a large chest, the
+    /// head of a bed or falling water.
     fn of(&self, block: &BlockData) -> &BlockLook {
-        if block.level != 0 && (block.id.signal().is_some() || block.id.is_bedroll()) {
+        if block.level != 0
+            && (block.id.signal().is_some() || block.id.is_bedroll() || is_falling_water(block))
+        {
             if let Some(look) = self.states.get(&(block.id, block.level)) {
                 return look;
             }
@@ -1610,6 +1622,11 @@ pub(crate) fn coarse_group_mesh(coarse: &CoarseGroup, k: i32, looks: &BlockLooks
     }
 }
 
+/// Whether `block` is falling water, drawn streaking down and heard as a waterfall.
+fn is_falling_water(block: &BlockData) -> bool {
+    block.id == WATER.block && block.level == FALLING_LEVEL
+}
+
 /// How many blocks wide a group is.
 const GROUP_SIZE: f32 = (GROUP_WIDTH * CHUNK_SIZE) as f32;
 
@@ -1688,8 +1705,10 @@ fn chunk_faces<O: FaceObserver>(
         merge => merge,
     };
     let blocks = Neighbourhood::new(world_map, chunk, *chunk_pos, unshown);
-    let mut lowered_shapes: bevy::platform::collections::HashMap<(BlockId, [u32; 4]), VoxelShape> =
-        default();
+    let mut lowered_shapes: bevy::platform::collections::HashMap<
+        (BlockId, bool, [u32; 4]),
+        VoxelShape,
+    > = default();
     let mut solid = MeshCreator::default();
     let mut liquid = MeshCreator::default();
     let mut layers = FaceLayers::new();
@@ -1712,7 +1731,11 @@ fn chunk_faces<O: FaceObserver>(
         {
             continue;
         }
-        if looks.is_ambient(kind.0) {
+        // a liquid is heard where it falls only
+        if looks.is_ambient(kind.0)
+            && (kind.1 != BlockTransparency::Liquid
+                || chunk.get(local_block_pos).is_some_and(is_falling_water))
+        {
             ambient.add(kind.0, local_block_pos);
         }
         // A plant of the sea is seen through the water around it
@@ -1743,7 +1766,7 @@ fn chunk_faces<O: FaceObserver>(
         // Most of the surface of a liquid is level: its blocks share a few shapes
         let shape = match corners {
             Some(corners) => &*lowered_shapes
-                .entry((block.id, corners.map(f32::to_bits)))
+                .entry((block.id, is_falling_water(block), corners.map(f32::to_bits)))
                 .or_insert_with(|| look.shape.clone().with_top_corners(corners)),
             None => &look.shape,
         };
@@ -2210,7 +2233,7 @@ mod tests {
     }
 
     /// The blocks heard by a loop are counted by kind with their centre, those hidden among
-    /// others too, and a chunk without any has none.
+    /// others too, a liquid where it falls only, and a chunk without any has none.
     #[test]
     fn a_chunk_counts_its_blocks_heard_by_a_loop_and_their_centre() {
         let tiles: HashMap<String, u32> = BlockId::ENGINE
@@ -2222,7 +2245,11 @@ mod tests {
         // the content of the process gives no block an ambience: the glass and the ice stand in
         looks.ambient[BlockId::Glass.index()] = true;
         looks.ambient[BlockId::Ice.index()] = true;
+        looks.ambient[BlockId::Water.index()] = true;
         let mut chunk = Chunk::new();
+        // falling water over a source: the falling one alone is heard
+        chunk.set(IVec3::new(14, 3, 14), WATER.at(FALLING_LEVEL));
+        chunk.set(IVec3::new(14, 2, 14), WATER.at(0));
         // a cube of 3 by 3 by 3 glass, its middle hidden, and one ice among stone
         for x in 2..5 {
             for y in 6..9 {
@@ -2268,6 +2295,12 @@ mod tests {
                 count: 1,
                 centre: origin + Vec3::splat(9.5),
             },
+            AmbientBlocks {
+                chunk: chunk_pos,
+                block: BlockId::Water,
+                count: 1,
+                centre: origin + Vec3::new(14.5, 3.5, 14.5),
+            },
         ];
         expected.sort_by_key(|blocks| blocks.block.index());
         assert_eq!(ambient, expected);
@@ -2283,7 +2316,32 @@ mod tests {
             chunk_pos * CHUNK_SIZE,
             &looks,
         );
-        assert_eq!(group.ambient.len(), 2);
+        assert_eq!(group.ambient.len(), 3);
+    }
+
+    /// Falling water has a look of its own, its faces of the colour `chunk.wgsl` streaks down;
+    /// the rest of the water has the water's.
+    #[test]
+    fn falling_water_is_coloured_to_be_streaked() {
+        let tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .zip(0..)
+            .collect();
+        let looks = BlockLooks::new(&tiles);
+        let colours = |level: u8| -> Vec<FaceColor> {
+            let look = looks.of(&WATER.at(level));
+            look.shape.faces.iter().map(|face| face.color).collect()
+        };
+        assert!(!colours(FALLING_LEVEL).is_empty());
+        assert!(colours(FALLING_LEVEL)
+            .iter()
+            .all(|&color| color == FaceColor::Falling));
+        for level in [0, 1, 7] {
+            assert!(colours(level)
+                .iter()
+                .all(|&color| color == FaceColor::Water));
+        }
     }
 
     /// A chest drawn open is cut where its lid meets its body: the body keeps the bottom and

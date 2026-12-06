@@ -7,7 +7,7 @@ use crate::{
         constants::{
             BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
             DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP,
-            DRAG_SPEED, FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER,
+            DRAG_SPEED, FALLS_CURRENT, FLAPS, FLAP_FORWARD, FLAP_UP, FLY_SPEED_MULTIPLIER,
             FLY_SPRINT_SPEED_MULTIPLIER, GRAVITY, GROUND_BLEED, GROUND_BLEED_FLOOR, GROUND_BRAKE,
             GROUND_STEER, JUMP_BUFFER_MS, JUMP_VELOCITY, LAVA_SPEED_MULTIPLIER, LONG_JUMP_BOOST,
             LONG_JUMP_TOP_SPEED, MANTLE_KEPT_SPEED, MANTLE_MAX_FALL_SPEED, MANTLE_MAX_RISE,
@@ -1449,11 +1449,19 @@ fn swim(
     direction: Vec3,
     delta: f32,
 ) {
+    // Falling water carries the body down: it sinks toward `FALLS_CURRENT`, and a swim or a
+    // jump up only slows it, with no push out of the water against a block
+    let falls = world_map.in_falling_water(player);
+    let (current, gravity) = if falls {
+        (FALLS_CURRENT, FALLS_CURRENT * WATER_DRAG)
+    } else {
+        (0.0, WATER_GRAVITY)
+    };
     if player.is_swimming {
-        player.velocity.y = direction.y * SWIM_SPEED;
+        player.velocity.y = direction.y * SWIM_SPEED + current;
     } else {
         // A linear drag, without `exp`: the client and the server must compute the same value
-        player.velocity.y += (WATER_GRAVITY - WATER_DRAG * player.velocity.y) * delta;
+        player.velocity.y += (gravity - WATER_DRAG * player.velocity.y) * delta;
         if action.is_pressed(NetworkAction::SneakOrFlyDown) {
             player.velocity.y = player.velocity.y.min(SWIM_DOWN_VELOCITY);
         }
@@ -1461,7 +1469,9 @@ fn swim(
     if action.is_pressed(NetworkAction::JumpOrFlyUp) {
         let ahead = player.position + direction.with_y(0.0) * 0.1;
         let against_a_block = world_map.collides(&ahead, player);
-        let up = if against_a_block {
+        let up = if falls {
+            SWIM_UP_VELOCITY + current
+        } else if against_a_block {
             WATER_EXIT_VELOCITY
         } else {
             SWIM_UP_VELOCITY
@@ -2153,6 +2163,50 @@ mod tests {
         assert!(player.position.y < 66.0);
         // Never faster than where the drag balances the gravity
         assert!(player.velocity.y > WATER_GRAVITY / WATER_DRAG - 0.01);
+    }
+
+    #[test]
+    fn falling_water_carries_a_swimmer_down() {
+        // a column of falling water over the pool, against a wall: a swimmer in it, jumping and
+        // swimming up as hard as it can, is carried down at least 1.5 blocks a second, and sinks
+        // toward 6 a second when it lets go
+        use crate::world::liquid::{FALLING_LEVEL, WATER};
+        let mut world = pool();
+        for y in 68..90 {
+            world.set_block(IVec3::new(0, y, 0), WATER.at(FALLING_LEVEL));
+            world.set_block(
+                IVec3::new(0, y, -1),
+                BlockData::new(BlockId::Stone, BlockDirection::Front),
+            );
+        }
+        let mut player = diver();
+        player.position = Vec3::new(0.5, 85.0, 0.5);
+        let mut up = frame(&[
+            NetworkAction::JumpOrFlyUp,
+            NetworkAction::MoveForward,
+            NetworkAction::Sprint,
+        ]);
+        up.camera = Transform::default().looking_to(Vec3::new(0.0, 1.0, -0.2), Vec3::Y);
+        let start = player.position.y;
+        for _ in 0..60 {
+            simulate_player_movement(&mut player, &world, &up);
+            player.position.x = 0.5;
+            player.position.z = 0.5;
+        }
+        assert!(
+            start - player.position.y > 1.4,
+            "{} to {}",
+            start,
+            player.position.y
+        );
+        let mut still = diver();
+        still.position = Vec3::new(0.5, 85.0, 0.5);
+        simulate(&mut still, &world, &[], 120);
+        assert!(
+            (still.velocity.y - FALLS_CURRENT).abs() < 0.3,
+            "{}",
+            still.velocity.y
+        );
     }
 
     #[test]

@@ -93,7 +93,7 @@ pub mod telemetry;
 /// (`MovementState::footwork`): coyote time, jump buffer, roll, slide, mantle, wall-kicks, the
 /// flaps, thermal and dive of the Ember Wings, and the chain of the grapple, whose item takes a
 /// new id.
-pub const PROTOCOL_ID: u64 = 126;
+pub const PROTOCOL_ID: u64 = 127;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

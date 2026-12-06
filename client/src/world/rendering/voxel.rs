@@ -64,11 +64,18 @@ pub enum FaceColor {
     White,
     Grass,
     Water,
+    /// The water's colour, on the faces of falling water, which `chunk.wgsl` streaks down.
+    Falling,
 }
 
 impl FaceColor {
     /// Every colour, in the order of their indices.
-    pub const ALL: [FaceColor; 3] = [FaceColor::White, FaceColor::Grass, FaceColor::Water];
+    pub const ALL: [FaceColor; 4] = [
+        FaceColor::White,
+        FaceColor::Grass,
+        FaceColor::Water,
+        FaceColor::Falling,
+    ];
 
     /// The number that names the colour in `UV_1.y` of a chunk mesh, as `chunk.wgsl` reads it.
     pub fn index(self) -> u16 {
@@ -79,7 +86,7 @@ impl FaceColor {
         match self {
             FaceColor::White => [1.0; 4],
             FaceColor::Grass => GRASS_COLOR,
-            FaceColor::Water => WATER_COLOR,
+            FaceColor::Water | FaceColor::Falling => WATER_COLOR,
         }
     }
 }

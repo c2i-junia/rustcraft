@@ -15,9 +15,10 @@
         "bedrock": (drops: []),
         "cobblestone": (hardness: 2.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), drops: []),
         "snow": (hardness: 0.2, tools: [Shovel], drops: [(1, "snowball", 4)]),
-        // the Abyss's cascade was a decorative stand-in for falling water: what worlds saved of
-        // it is read as falling water, which drains where nothing feeds it
-        "water": (look: Liquid, collision: None, replaceable: true, tint: Water, aliases: ["abyss_cascade"]),
+        // heard as a waterfall where it falls (level 8) only. The Abyss's cascade was a decorative
+        // stand-in for falling water: what worlds saved of it is read as falling water, which
+        // drains where nothing feeds it
+        "water": (look: Liquid, collision: None, replaceable: true, tint: Water, ambience: "waterfall", aliases: ["abyss_cascade"]),
         "gravel": (hardness: 0.6, tools: [Shovel], drops: [(9, "gravel", 1), (1, "flint", 1)]),
         "torch": (look: Decoration, light: 14, hardness: 0.0, collision: None, outline: Aabb((min: (0.35, 0, 0.35), max: (0.65, 0.6, 0.65))), shape: Torch),
         "wall_torch": (look: Decoration, light: 14, hardness: 0.0, drops: [(1, "torch", 1)], collision: None, outline: Aabb((min: (0.35, 0.2, 0), max: (0.65, 0.85, 0.4))), shape: WallTorch, faces: (all: "Torch")),

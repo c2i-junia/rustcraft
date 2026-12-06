@@ -44,6 +44,9 @@ pub const SWIM_DOWN_VELOCITY: f32 = -4.0;
 /// Speed of a swimming player, along where it looks, in blocks/s: faster than walking in the
 /// water, slower than sprinting on land.
 pub const SWIM_SPEED: f32 = 4.5;
+/// The current of falling water (`FALLING_LEVEL`), in blocks/s: a body in it sinks toward this
+/// speed, and swimming or jumping only slows that down, so that a waterfall is not climbed.
+pub const FALLS_CURRENT: f32 = -6.0;
 
 /// Height of a sneaking body, relative to a standing one: its eyes go down with it.
 pub const SNEAK_BODY_SCALE: f32 = 0.8;

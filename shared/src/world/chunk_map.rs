@@ -556,6 +556,15 @@ impl ChunkMap {
         })
     }
 
+    /// Whether `hitbox` overlaps a cell of falling water (`FALLING_LEVEL`).
+    pub fn touches_falling_water(&self, hitbox: &Aabb3d) -> bool {
+        use crate::world::liquid::{FALLING_LEVEL, WATER};
+        cells_overlapped(hitbox).any(|pos| {
+            self.get_block(pos)
+                .is_some_and(|block| block.id == WATER.block && block.level == FALLING_LEVEL)
+        })
+    }
+
     /// Whether `hitbox` overlaps a cell that holds a block of `id`.
     pub fn touches_block(&self, hitbox: &Aabb3d, id: BlockId) -> bool {
         cells_overlapped(hitbox).any(|pos| self.get_block(pos).is_some_and(|block| block.id == id))

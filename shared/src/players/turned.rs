@@ -121,6 +121,12 @@ impl<'a> Turned<'a> {
         is_player_in_liquid(&self.to_world(*position), player, self.map)
     }
 
+    /// Whether the box of `player`, whose position is in the frame, touches falling water.
+    pub fn in_falling_water(&self, player: &Player) -> bool {
+        let body = Aabb3d::new(self.to_world(player.position), player.half_size());
+        self.map.touches_falling_water(&body)
+    }
+
     /// Whether the box of `player`, whose position is in the frame, touches a block of `id`.
     pub fn touches_block(&self, player: &Player, id: BlockId) -> bool {
         let body = Aabb3d::new(self.to_world(player.position), player.half_size());

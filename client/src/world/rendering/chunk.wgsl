@@ -543,6 +543,35 @@ fn hash4(cell: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(v >> vec4(8u)) / 16777216.0;
 }
 
+// The colour of a face of falling water (`FaceColor::Falling`), the index of its colour in
+// `palette`.
+const FACE_FALLING: u32 = 3u;
+// How fast falling water slides down, in blocks a second.
+const FALL_SPEED: f32 = 2.2;
+
+// A face of falling water: on a side, its texture slides down, and streaks of foam run down it
+// in columns of a pixel, each at its own pace; the colour of the texture and how much foam
+// covers it there.
+fn falling_water(in: VertexOutput) -> vec4<f32> {
+    let index = index_of(in.uv_b.x);
+    let t = seconds();
+    if abs(in.world_normal.y) > 0.5 {
+        return vec4(texture_color(index, in.uv).rgb, 0.0);
+    }
+    // along the face: x or z, whichever runs across it
+    let across = select(in.world_position.x, in.world_position.z, abs(in.world_normal.x) > 0.5);
+    let y = in.world_position.y;
+    let color = texture_color(index, vec2(in.uv.x, -y - t * FALL_SPEED));
+    let column = floor(across * 16.0);
+    let h = hash4(vec2(column, 7.0));
+    // a streak a column in two, its foam fading over a block and a half behind its head
+    let pace = FALL_SPEED * (1.1 + 0.8 * h.x);
+    let run = fract((y + t * pace) / 3.0 + h.y);
+    let streak = smoothstep(0.5, 1.0, run) * step(0.5, h.z);
+    let foam = clamp(0.18 + 0.7 * streak * (0.6 + 0.4 * h.w), 0.0, 1.0);
+    return vec4(color.rgb, foam);
+}
+
 // The slope of the rings the drops of rain make on the water at `at`. In each cell of a grid
 // a ring grows from a point and fades, at a pace of its own, then starts again elsewhere;
 // `amount`, from 0 to 1, is the share of the cells that hold one. The rings fade out where a
@@ -1094,9 +1123,16 @@ fn fragment(
     var in = vertex_output;
     let colouring = colouring_of(in.uv_b);
     var texture = block_color(in);
+    // falling water slides down, white with foam where it streaks
+    var foam = 0.0;
+    if colouring.color == FACE_FALLING {
+        let falling = falling_water(in);
+        foam = falling.a;
+        texture = vec4(falling.rgb, texture.a);
+    }
     let color = biome_color(in, colouring.biome_tint, shading.palette[colouring.color].rgb);
     if colouring.overlay == 0u {
-        texture = vec4(texture.rgb * color, texture.a);
+        texture = vec4(mix(texture.rgb * color, vec3(0.92, 0.96, 1.0), foam), mix(texture.a, 0.95, foam));
     } else {
         // Only the overlay is coloured, drawn over the texture of the face
         let overlay = texture_color(colouring.overlay - 1u, in.uv);
@@ -1223,7 +1259,10 @@ fn fragment(
 #ifdef DEPTH_PREPASS
     if screen_water {
         if is_front {
-            out.color = vec4(water_surface(in, pbr_input.N, pbr_input.V, out.color.rgb * 0.5, sky), 1.0);
+            // (the foam of falling water stays white over what the surface shows)
+            let lit = out.color.rgb;
+            let surface = water_surface(in, pbr_input.N, pbr_input.V, lit * 0.5, sky);
+            out.color = vec4(mix(surface, lit, foam), 1.0);
         } else {
             // From under the water, the surface shows what is above it, dimmed
             let uv = (in.position.xy - view.viewport.xy) / view.viewport.zw;
