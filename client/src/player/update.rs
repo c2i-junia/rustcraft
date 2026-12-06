@@ -156,6 +156,8 @@ fn spawn_player_label(commands: &mut Commands, assets: &AssetServer, player: Ent
                 entity: player,
                 name: name.to_string(),
             },
+            // hidden until `player_labels_system` places it: unplaced, it sits in the top-left corner
+            Visibility::Hidden,
             Transform::from_translation(LABEL_START_POSITION),
             DespawnOnExit(GameState::Game),
         ))
@@ -418,6 +420,29 @@ mod tests {
         for kept in [me, other, other_label] {
             assert!(world.get_entity(kept).is_ok());
         }
+    }
+
+    /// A label waits hidden until `player_labels_system` places it: unplaced, it would show in
+    /// the top-left corner, as the local player's name did while the world loaded.
+    #[test]
+    fn a_new_label_is_hidden_until_placed() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::text::Font>();
+        let player = app.world_mut().spawn_empty().id();
+        app.add_systems(
+            Update,
+            move |mut commands: Commands, assets: Res<AssetServer>| {
+                spawn_player_label(&mut commands, &assets, player, "me");
+            },
+        );
+        app.update();
+
+        let world = app.world_mut();
+        let mut labels = world.query::<(&PlayerLabel, &Visibility)>();
+        let (label, shown) = labels.single(world).unwrap();
+        assert_eq!(label.entity, player);
+        assert_eq!(*shown, Visibility::Hidden);
     }
     use shared::messages::{NetworkAction, PlayerFrameInput};
     use shared::players::game_mode::GameMode;

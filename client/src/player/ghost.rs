@@ -248,6 +248,8 @@ fn spawn_label(commands: &mut Commands, assets: &AssetServer, ghost: Entity, vie
                 name: name.clone(),
             },
             GhostLabel,
+            // hidden until `player_labels_system` places it: unplaced, it sits in the top-left corner
+            Visibility::Hidden,
             Transform::from_translation(LABEL_START_POSITION),
             DespawnOnExit(GameState::Game),
         ))
