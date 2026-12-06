@@ -109,9 +109,8 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    the living amber (blocks/AbyssHangingRoots.png, AbyssAmber.png) are copies of the Ombilic's
    HangingRoots and LivingAmber (branch feat/ombilic), the pack's hanging_roots and shroomlight.
    The chain under the broken arch (blocks/AbyssChain.png), its block/iron_chain.png (Minecraft's
-   chain), its links centred on the tile. The falling water of the cascades (blocks/AbyssCascade.png
-   and its animation) is our own, and the glyph of the Bornes (blocks/AbyssGlyph.png) is our
-   chiseled slate with an amber sign, both drawn by scripts/abyss_textures.py.
+   chain), its links centred on the tile. The glyph of the Bornes (blocks/AbyssGlyph.png) is our
+   chiseled slate with an amber sign, drawn by scripts/abyss_textures.py.
 -> The life of the Abyss's precipice (data/content/abyss), from XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, put together or recoloured by
    scripts/abyss_textures.py: the bracket fungus (blocks/AbyssBracket, AbyssBracketTop,

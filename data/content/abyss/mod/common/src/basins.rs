@@ -35,12 +35,14 @@
 //!   ring);
 //! - the notch, toward the next tier: a point `P` of the rim at `u = ±f a` (`f` the first of a
 //!   few that lands its sheet in the next pool: the spec's 0.3 lands it on the next tier's rim,
-//!   the tiers being on the wall), the cells of the lip within 2.5 of `P` along the rim are
-//!   cascade, not water;
-//! - the sheet: falling from the notch's row outside the shell, `3` thick out of the rim, `2.5 +
-//!   0.5 i` half wide along it, widening 1.2 % a row, down to over the next pool's water, where a
-//!   foam of cascade 1 or 2 rows high spreads 1.5 wider over the water. The last tier's spills on
-//!   the Lagoon. The cascade is decorative: no flow.
+//!   the tiers being on the wall), the cells of the lip within `2.5 + 0.5 i` of `P` along the
+//!   rim are cut down to the water's top, which spills through them;
+//! - the sheet: real falling water (`Material::Falls`), a block thick, in the columns out of the
+//!   shell beside the notch's, from the water's top down to over the next pool's water, which it
+//!   plunges into. The last tier's falls on the Lagoon: into its water, or onto its ground, where
+//!   a rim of travertine holds the foot of the fall so that the water rests there. As the game's
+//!   flow leaves it (`falls`). Its plan is kept as it was, `3` thick, widening 1.2 % a row, with
+//!   a foam 1.5 wider: the room each basin keeps clear around it.
 //!
 //! From tier 2, a side basin on either side (3 in 4): 3 rows higher, 0.5 to 0.75 of the tier's
 //! size, 1.3 to 1.7 `a` sideways (farther or smaller where that does not fit), with its own
@@ -66,7 +68,9 @@ use crate::noise::plane;
 use crate::rivers::{RiverPlan, SPILL};
 use crate::site::{draw, mix};
 use crate::wall::{apart, WallAngle};
-use crate::{floor_ground, wall_radius, Cell, Column, Material, Shape, Site, WATER_TOP};
+use crate::{
+    centre_polar, floor_ground, wall_radius, Cell, Column, Material, Shape, Site, WATER_TOP,
+};
 
 /// A basin: the river whose stair it is in, its tier, the side it stands on of its tier (`-1` or
 /// `1`) for a side basin (`0` for a tier), the world angle and radius of its centre on the wall,
@@ -133,14 +137,13 @@ const LIANA: (f32, f32) = (3.0, 12.0);
 /// a block of arc.
 const LINE_WINDOW: i32 = 2;
 const LINE_SLOPE: f32 = 0.5;
-/// The notch: half its width along the rim; the shares of `a` it may stand at, in the order
-/// tried; how far into the ring from `P` its cells are.
-const NOTCH_HALF: f32 = 2.5;
+/// The notch: the shares of `a` it may stand at, in the order tried; how far into the ring from
+/// `P` its cells are. It is as wide as its sheet (`Sheet::half`).
 const NOTCH_AT: [f32; 8] = [0.85, 0.75, 0.92, 0.65, 0.97, 0.55, 0.45, 0.3];
 const NOTCH_IN: f32 = RING + 1.5;
-/// The sheet: how thick, how wide at the notch (and how much more a tier), how much wider a row;
-/// how much farther its foam spreads, and the most it may sink into the target's `e_in` where it
-/// lands.
+/// The sheet: how thick its plan, how wide at the notch (and how much more a tier), how much
+/// wider its plan a row and how much farther its foam's (the room kept clear about it), and the
+/// most it may sink into the target's `e_in` where it lands.
 const SHEET_THICK: f32 = 3.0;
 const SHEET_HALF: (f32, f32) = (2.5, 0.5);
 const SHEET_WIDEN: f32 = 0.012;
@@ -210,7 +213,6 @@ const DRAWS: u64 = 3 << 32;
 const KEY: u64 = 0x5641_5351_5545_5321;
 const DRIP_SALT: u64 = 1;
 const GRASS_SALT: u64 = 2;
-const FOAM_SALT: u64 = 3;
 
 /// The basins of a shape, the stairs they stand in, and the rows all of them cover.
 #[derive(Default)]
@@ -688,9 +690,9 @@ fn plan_clear(shape: &Shape, basins: &[BasinPlan], skip: &[usize], cand: &BasinP
 }
 
 /// The sheet from `source`'s notch on the `side` of it (`-1` or `1` along `u`) into `target`
-/// (its plan and index), or onto the Lagoon for none: the first notch along the rim whose sheet
-/// lands in the target's water (well in from its ring, clear of every other basin) or on the
-/// Lagoon (clear of every basin), and keeps clear of all else on its way.
+/// (its plan and index), or into the Lagoon for none: the first notch along the rim whose sheet
+/// lands in the target's water (well in from its ring, clear of every other basin) or in the
+/// Lagoon's water (clear of every basin), and keeps clear of all else on its way.
 fn notch(
     shape: &Shape,
     basins: &[BasinPlan],
@@ -724,13 +726,9 @@ fn notch(
             lands,
             stop,
         };
-        // onto the Lagoon: as low as its ground or water under the sheet's middle
         let ground = |(x, z): (f32, f32)| {
             floor_ground(shape, x.round() as i32, z.round() as i32).max(WATER_TOP)
         };
-        if target.is_none() {
-            sheet.stop = ground(source.world(site, sheet.point(0.0, SHEET_THICK / 2.0))) + 1;
-        }
         // where it lands, every point of it over the target's water and out of every other
         // basin's cells there
         // (each point looked at as it is found: the first out of the target's water ends it)
@@ -753,9 +751,9 @@ fn notch(
             along += 0.5;
         }
         if target.is_none() {
-            // (every 4th point is near enough: a row under the lowest of them)
-            let lowest = landing.iter().step_by(4).map(|&q| ground(q)).min();
-            sheet.stop = lowest.unwrap_or(WATER_TOP);
+            // onto the Lagoon: as low as its lowest ground or water under the landing (where it
+            // lands on the ground, a rim holds its foot, `SheetHit::rim`)
+            sheet.stop = landing.iter().map(|&q| ground(q)).min().expect("a point") + 1;
         }
         let rows = (sheet.stop - 1, sheet.stop + 1);
         let landing_bounds = bounds(&landing);
@@ -1162,7 +1160,6 @@ pub fn basins(shape: &Shape) -> &[Basin] {
 
 /// A basin whose box holds a column, and what the column worked out for it.
 pub(crate) struct BasinHit {
-    n: usize,
     top: i32,
     /// In the plan of its shell: its lowest row, drips included.
     shell: Option<i32>,
@@ -1176,15 +1173,14 @@ pub(crate) struct BasinHit {
     liana: Option<(i32, i32)>,
 }
 
-/// A column near a sheet: how far along the rim from the notch, whether it falls there (out of
-/// the shell, within the sheet's thickness), whether its foam spreads there, the lowest row and
-/// the foam's highest.
+/// A column near a sheet: whether it falls there (out of the shell, beside a column of the
+/// notch), the lowest row of the fall, and the rows of travertine that hold the foot of a fall
+/// beside it on the Lagoon's ground (from over the column's ground up to the highest such foot),
+/// so that the falling water rests there instead of spreading.
 struct SheetHit {
-    along: f32,
     falls: bool,
-    foam: bool,
     stop: i32,
-    foam_top: i32,
+    rim: Option<(i32, i32)>,
 }
 
 impl Column<'_> {
@@ -1255,40 +1251,47 @@ fn hits(column: &Column) -> Vec<BasinHit> {
                 }
             }
             let ring = inside && !water;
-            let sheet = p.sheet.map(|s| {
+            let in_notch = |uv: (f32, f32), s: &Sheet| {
                 let (along, out) = s.at(uv);
-                let (stop, wet) = match s.lands {
-                    Land::Basin(m) => {
-                        let t = &all.plans[m];
-                        let tuv = t.local(column.r, column.angle);
-                        (s.stop, t.over_water(tuv))
-                    }
-                    Land::Lagoon => {
-                        let g = column.floor().ground;
-                        (g.max(WATER_TOP) + 1, g <= WATER_TOP)
-                    }
+                p.in_shell(uv) && !p.over_water(uv) && along.abs() <= s.half && out >= -NOTCH_IN
+            };
+            let sheet = p.sheet.map(|s| {
+                const SIDES: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+                let local = |x: i32, z: i32| {
+                    let (r, angle) = centre_polar(site, x, z);
+                    p.local(r, angle)
                 };
-                let rows = 1 + (hash(site, FOAM_SALT, column.x, column.z) % 2) as i32;
-                let widest = s.half_at(top + 1, stop);
-                SheetHit {
-                    along: along.abs(),
-                    falls: !inside && (-1.0..SHEET_THICK).contains(&out),
-                    foam: wet
-                        && along.abs() <= widest + FOAM
-                        && (-1.0 - FOAM..SHEET_THICK + FOAM).contains(&out),
-                    stop,
-                    foam_top: stop + rows - 1,
-                }
-            });
-            let notch = ring
-                && p.sheet.is_some_and(|s| {
+                // out of the shell, beside a column of the notch along x or z
+                let falls_at = |x: i32, z: i32, uv: (f32, f32)| {
                     let (along, out) = s.at(uv);
-                    along.abs() <= NOTCH_HALF && out >= -NOTCH_IN
-                });
+                    let near = along.abs() <= s.half + 1.5 && (-1.5..2.0).contains(&out);
+                    !p.in_shell(uv)
+                        && near
+                        && SIDES
+                            .iter()
+                            .any(|&(dx, dz)| in_notch(local(x + dx, z + dz), &s))
+                };
+                let falls = falls_at(column.x, column.z, uv);
+                let (stop, mut rim) = match s.lands {
+                    Land::Basin(_) => (s.stop, None),
+                    Land::Lagoon => (column.floor().ground.max(WATER_TOP) + 1, None),
+                };
+                if s.lands == Land::Lagoon && !falls {
+                    let ground = column.floor().ground;
+                    let feet = SIDES.iter().filter_map(|&(dx, dz)| {
+                        let (x, z) = (column.x + dx, column.z + dz);
+                        let foot = floor_ground(shape, x, z);
+                        (foot >= WATER_TOP && foot + 1 > ground && falls_at(x, z, local(x, z)))
+                            .then_some(foot + 1)
+                    });
+                    rim = feet.max().map(|hi| (ground + 1, hi));
+                }
+                SheetHit { falls, stop, rim }
+            });
+            let notch = ring && p.sheet.is_some_and(|s| in_notch(uv, &s));
             drips.push(drip);
             lianas.push(liana);
             hits.push(BasinHit {
-                n,
                 top,
                 shell,
                 ring,
@@ -1327,18 +1330,17 @@ fn hits(column: &Column) -> Vec<BasinHit> {
 }
 
 /// The rows of the column where the basins may put a cell that hides the sky (`basin_cell`):
-/// those of the shells that hold it, whose travertine does. Their water, cascades and grass let
-/// the sky through.
+/// those of the shells that hold it and the rims at the feet of the falls, whose travertine
+/// does. Their water, falls and grass let the sky through.
 pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, i32)> + 'a {
-    column
-        .basin_hits()
-        .iter()
-        .filter_map(|h| Some((h.shell?, h.top + 1)))
+    let hits = column.basin_hits();
+    let shells = hits.iter().filter_map(|h| Some((h.shell?, h.top + 1)));
+    shells.chain(hits.iter().filter_map(|h| h.sheet.as_ref()?.rim))
 }
 
 /// The basins' cell at `y` of the column, in the shaft's air: a shell's travertine (where any
-/// basin holds it dry), else a pool's water; else a notch's, a sheet's or a foam's cascade; else
-/// tall grass on a lip's moss; none elsewhere.
+/// basin holds it dry), else a pool's water (a notch's included); else a sheet's fall, or the
+/// rim at its foot; else tall grass on a lip's moss; none elsewhere.
 pub(crate) fn basin_cell(column: &Column, y: i32) -> Option<Cell> {
     let all = &column.shape.basins;
     if y < all.lowest || y > all.highest {
@@ -1369,27 +1371,23 @@ pub(crate) fn basin_cell(column: &Column, y: i32) -> Option<Cell> {
         }
         match h.water {
             Some(low) if y >= low => water = true,
+            // the notch cut down to the water's top, which spills through it
+            _ if h.notch && y == h.top => water = true,
             _ => return Some(Cell::Put(Material::Travertine)),
         }
     }
     if water {
         return Some(Cell::Put(Material::Water));
     }
-    let plans = &all.plans;
     for h in hits {
-        if h.notch && y == h.top + 1 {
-            return Some(Cell::Put(Material::Cascade));
-        }
         let Some(s) = &h.sheet else {
             continue;
         };
-        if y < s.stop || y > h.top + 1 {
-            continue;
+        if s.falls && (s.stop..=h.top).contains(&y) {
+            return Some(Cell::Put(Material::Falls));
         }
-        let sheet = plans[h.n].sheet.as_ref().expect("a sheet");
-        let falls = s.falls && s.along <= sheet.half_at(h.top + 1, y);
-        if falls || s.foam && y <= s.foam_top {
-            return Some(Cell::Put(Material::Cascade));
+        if s.rim.is_some_and(|(lo, hi)| (lo..=hi).contains(&y)) {
+            return Some(Cell::Put(Material::Travertine));
         }
     }
     for h in hits {
@@ -1510,7 +1508,7 @@ pub(crate) mod tests {
             Air => true,
             Put(m) | Face(m) | Fill(m) => matches!(
                 m,
-                Cascade
+                Falls
                     | Liana
                     | HangingRoots
                     | Leaves
@@ -1532,12 +1530,10 @@ pub(crate) mod tests {
         }
     }
 
-    /// The cells of the columns of every basin's box of `shape`, from the lowest of them to the
-    /// highest, worked out on 16 threads: `[column][y - lowest]`.
-    pub(crate) fn basin_cells(shape: &Shape) -> (HashMap<(i32, i32), Vec<Cell>>, i32, i32) {
+    /// The columns of every basin's box of `shape`, and its rows, from the lowest to the highest.
+    pub(crate) fn basin_columns(shape: &Shape) -> Vec<(i32, i32)> {
         let site = &shape.site;
         let all = &shape.basins;
-        let (lo, hi) = (all.lowest - 2, all.highest + 2);
         let mut columns: Vec<(i32, i32)> = Vec::new();
         for p in &all.plans {
             let (u0, u1) = p.u_box;
@@ -1556,6 +1552,19 @@ pub(crate) mod tests {
         }
         columns.sort_unstable();
         columns.dedup();
+        columns
+    }
+
+    pub(crate) fn basin_rows(shape: &Shape) -> (i32, i32) {
+        (shape.basins.lowest - 2, shape.basins.highest + 2)
+    }
+
+    /// The cells of the columns of every basin's box of `shape`, from the lowest of them to the
+    /// highest, worked out on 16 threads: `[column][y - lowest]`.
+    pub(crate) fn basin_cells(shape: &Shape) -> (HashMap<(i32, i32), Vec<Cell>>, i32, i32) {
+        let all = &shape.basins;
+        let (lo, hi) = (all.lowest - 2, all.highest + 2);
+        let columns = basin_columns(shape);
         let cells = std::thread::scope(|scope| {
             let workers: Vec<_> = columns
                 .chunks(columns.len().div_ceil(16).max(1))
@@ -1579,7 +1588,7 @@ pub(crate) mod tests {
         (cells, lo, hi)
     }
 
-    fn shapes() -> Vec<Shape> {
+    pub(super) fn shapes() -> Vec<Shape> {
         SITES
             .iter()
             .map(|&site| Shape::new(site, &|_, _| TEST_GROUND))
@@ -1654,8 +1663,9 @@ pub(crate) mod tests {
     #[test]
     fn basins_hold_still_water() {
         // over every basin of every site: every cell of water has water or what holds it beside
-        // it and under it, never air, cascade or a plant; each pool is 3 deep at least under
-        // its open top over its travertine; each notch is cascade; nothing is within r 90
+        // it and under it, never air or a plant, and a fall beside it only where it spills;
+        // each pool is 3 deep at least under its open top over its travertine, but in its
+        // notch; each notch spills into a fall; nothing is within r 90
         for shape in shapes() {
             let site = shape.site;
             let (cells, lo, hi) = basin_cells(&shape);
@@ -1672,7 +1682,7 @@ pub(crate) mod tests {
                     let y = lo + i as i32;
                     match cell {
                         Put(Travertine) => travertine += 1,
-                        Put(Cascade) => cascade += 1,
+                        Put(Falls) => cascade += 1,
                         _ => {}
                     }
                     if cell != Put(Water) {
@@ -1686,8 +1696,9 @@ pub(crate) mod tests {
                     );
                     for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)] {
                         let next = at(x + dx, y + dy, z + dz);
+                        let spills = dy == 0 && next == Put(Falls);
                         assert!(
-                            next == Put(Water) || !open(next),
+                            next == Put(Water) || spills || !open(next),
                             "{site:?}: the water at ({x}, {y}, {z}) is open to {next:?} at \
                              ({}, {}, {})",
                             x + dx,
@@ -1704,10 +1715,15 @@ pub(crate) mod tests {
                         // and a side basin over its tier's lip, 3 higher, is 2 deep there)
                         let floor = y - deep as i32 - 1;
                         let sill = plans.iter().any(|p| p.basin.top + 1 == floor);
+                        let notch = || {
+                            let c = crate::column(&shape, x, z, TEST_GROUND);
+                            c.basin_hits().iter().any(|h| h.notch && h.top == y)
+                        };
                         if y > WATER_TOP
                             && open(at(x, y + 1, z))
                             && at(x, floor, z) == Put(Travertine)
                             && !sill
+                            && !notch()
                         {
                             assert!(
                                 deep >= 2,
@@ -1721,19 +1737,19 @@ pub(crate) mod tests {
                 let Some(s) = p.sheet else { continue };
                 let (x, z) = p.world(&site, s.point(0.0, -RING / 2.0));
                 let (x, z) = (x.round() as i32, z.round() as i32);
-                let notch = (-1..=1)
-                    .flat_map(|dx| (-1..=1).map(move |dz| (x + dx, z + dz)))
-                    .any(|(x, z)| at(x, p.basin.top + 1, z) == Put(Cascade));
+                let notch = (-2..=2)
+                    .flat_map(|dx| (-2..=2).map(move |dz| (x + dx, z + dz)))
+                    .any(|(x, z)| at(x, p.basin.top, z) == Put(Falls));
                 assert!(
                     notch,
-                    "{site:?}: basin {n} {:?}: no cascade in its notch",
+                    "{site:?}: basin {n} {:?}: no fall at its notch",
                     p.basin
                 );
                 notches += 1;
             }
             println!(
                 "{site:?}: {water} cells of water ({tops} at an open top), {travertine} of \
-                 travertine, {cascade} of cascade, {notches} notches"
+                 travertine, {cascade} of falls, {notches} notches"
             );
             assert!(water > 20_000 && travertine > 20_000 && cascade > 2_000);
         }
@@ -1778,20 +1794,24 @@ pub(crate) mod tests {
 
     #[test]
     fn each_sheet_lands_in_a_pool_under_its_notch() {
-        // under each sheet's middle, from its notch down: cascade, then water of the target
-        // pool (or the Lagoon's ground or water)
+        // at each sheet's middle, out of the notch: a fall from the water's top down, then
+        // water of the target pool (or the Lagoon's ground or water)
         for shape in shapes() {
             let site = shape.site;
             for (n, p) in shape.basins.plans.iter().enumerate() {
                 let s = p.sheet.expect("every basin spills");
                 let what = format!("{site:?}: basin {n} {:?}, {:?}", p.basin, s.lands);
-                let (x, z) = p.world(&site, s.point(0.0, SHEET_THICK / 2.0));
+                let top = p.basin.top;
+                let (x, z) = p.world(&site, s.point(0.0, 0.0));
                 let (x, z) = (x.round() as i32, z.round() as i32);
+                let (x, z) = (-2..=2)
+                    .flat_map(|dx| (-2..=2).map(move |dz| (x + dx, z + dz)))
+                    .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).cell(top) == Put(Falls))
+                    .unwrap_or_else(|| panic!("{what}: no fall at the notch"));
                 let c = column(&shape, x, z, TEST_GROUND);
-                let top = p.basin.top + 1;
                 let fall: Vec<i32> = (crate::FLOOR_Y..=top)
                     .rev()
-                    .take_while(|&y| c.cell(y) == Put(Cascade))
+                    .take_while(|&y| c.cell(y) == Put(Falls))
                     .collect();
                 assert!(fall.len() >= 3, "{what}: {} cells fall", fall.len());
                 let under = fall.last().expect("a fall") - 1;

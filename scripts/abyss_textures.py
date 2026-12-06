@@ -1,9 +1,7 @@
-"""Draws the textures of the Abyss pack that Pixel Perfection has none of: the falling water of
-its cascades (blocks/AbyssCascade.png, a strip of frames streaming down, with its
-AbyssCascade.anim.ron), and the glyph of its Bornes (blocks/AbyssGlyph.png, an amber sign cut in
-our chiseled slate), and the textures of the life of the precipice: the bracket's sides and cap,
-the cliff beard, the leaning tree (log, heart, planks, leaves), the plume, the wyvern egg, the
-wyvern scale and the parasol silk. Some are Pixel Perfection's (XSSheep's, kept up by
+"""Draws the textures of the Abyss pack that Pixel Perfection has none of: the glyph of its Bornes
+(blocks/AbyssGlyph.png, an amber sign cut in our chiseled slate), and the textures of the life
+of the precipice: the bracket's sides and cap, the cliff beard, the leaning tree (log, heart,
+planks, leaves), the plume, the wyvern egg, the wyvern scale and the parasol silk. Some are Pixel Perfection's (XSSheep's, kept up by
 Nova_Wostra, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit), recoloured or put
 together here: their sources are fetched from its `assets/minecraft/textures/` into
 `/tmp/abyss_pp` (or $ABYSS_PP). The same seeds draw them again.
@@ -26,9 +24,6 @@ PP_URL = ("https://raw.githubusercontent.com/NovaWostra/Pixel-Perfection-Chorus-
           "assets/minecraft/textures/")
 PP_CACHE = Path(os.environ.get("ABYSS_PP", "/tmp/abyss_pp"))
 SIZE = 16
-# The cascade streams down 2 pixels a frame: 8 frames make a loop of the 16-pixel tile.
-FRAMES = 8
-STEP = 2
 
 
 class Random:
@@ -55,53 +50,6 @@ def png(width, height, pixels):
     header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
-
-
-# The tones of the falling water, from foam to the deep of the sheet: colour and alpha. The
-# deepest lets a little of what is behind through.
-TONES = [
-    (236, 244, 250, 250),
-    (196, 218, 238, 240),
-    (150, 188, 224, 228),
-    (112, 156, 206, 210),
-    (84, 128, 186, 196),
-]
-
-
-def cascade_tile():
-    """A tile that repeats along y: each column a run of streaks of one tone, 2 to 7 long."""
-    random = Random(0xCA5C)
-    columns = []
-    base = 2
-    for _ in range(SIZE):
-        # neighbouring columns keep near tones, so the streaks read as sheets of water; foam
-        # only in drops
-        base = max(1, min(len(TONES) - 1, base + random.below(3) - 1))
-        column = []
-        while len(column) < SIZE:
-            tone = max(1, min(len(TONES) - 1, base + random.below(3) - 1))
-            column.extend([tone] * (2 + random.below(6)))
-        column = column[:SIZE]
-        columns.append(column)
-    # a few bright drops of foam
-    for _ in range(10):
-        x, y = random.below(SIZE), random.below(SIZE)
-        columns[x][y] = 0
-        columns[x][(y + 1) % SIZE] = 0
-    return [[TONES[columns[x][y]] for x in range(SIZE)] for y in range(SIZE)]
-
-
-def cascade():
-    tile = cascade_tile()
-    rows = []
-    for frame in range(FRAMES):
-        for y in range(SIZE):
-            rows.append(tile[(y - frame * STEP) % SIZE])
-    (BLOCKS / "AbyssCascade.png").write_bytes(png(SIZE, SIZE * FRAMES, rows))
-    (BLOCKS / "AbyssCascade.anim.ron").write_text(
-        "// Drawn by scripts/abyss_textures.py: the water streams down 2 pixels a tick, a loop of"
-        " the block in 8\n(frame_time: 1, interpolate: false)\n"
-    )
 
 
 # The glyph, in the slate's carved panel (x and y 3 to 12): an arrow down into a ring, the
@@ -382,7 +330,6 @@ def copies():
 
 
 if __name__ == "__main__":
-    cascade()
     glyph()
     bracket()
     cliff_beard()

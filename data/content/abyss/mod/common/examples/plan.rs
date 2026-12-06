@@ -62,10 +62,10 @@ fn main() {
         let (x, z) = point(river.angle, river.curtain);
         let at_0 = (-6..=6)
             .flat_map(|d| [(x + d, z), (x, z + d)])
-            .filter(|&(x, z)| cell(x, 0, z) == Cell::Put(Material::Cascade))
+            .filter(|&(x, z)| cell(x, 0, z) == Cell::Put(Material::Falls))
             .count();
         println!(
-            "river {i}: angle {:.1}, width {:.1}, length {:.0}, level {}, curtain {:.1} at ({x}, {z}), {at_0} cascade cells near it at y 0",
+            "river {i}: angle {:.1}, width {:.1}, length {:.0}, level {}, curtain {:.1} at ({x}, {z}), {at_0} cells of its fall near it at y 0",
             river.angle.to_degrees(),
             river.width,
             river.length,
@@ -83,8 +83,17 @@ fn main() {
             .map(|b| (b.tier, b.top))
             .collect();
         let sides = stair.len() - tiers.len();
-        let (x, z) = point(river.angle, river.curtain - 1.0);
         let top = tiers.first().map_or(WATER_TOP, |t| t.1);
+        // the column of the curtain's fall nearest its ray, a block thick inside its radius
+        let (x, z) = point(river.angle, river.curtain - 1.0);
+        let mut near: Vec<(i32, i32)> = (-3..=3)
+            .flat_map(|dx| (-3..=3).map(move |dz| (x + dx, z + dz)))
+            .collect();
+        near.sort_by_key(|&(a, b)| ((a - x).pow(2) + (b - z).pow(2), a, b));
+        let (x, z) = near
+            .into_iter()
+            .find(|&(x, z)| cell(x, top + 3, z) == Cell::Put(Material::Falls))
+            .unwrap_or((x, z));
         let lowest = (top - 30..=top)
             .rev()
             .take_while(|&y| cell(x, y, z) == Cell::Put(Material::Water))
@@ -96,7 +105,7 @@ fn main() {
         near.sort_by_key(|&(a, b)| ((a - x).pow(2) + (b - z).pow(2), a, b));
         let sheet = near
             .into_iter()
-            .find(|&(x, z)| cell(x, top - 4, z) == Cell::Put(Material::Cascade));
+            .find(|&(x, z)| cell(x, top - 4, z) == Cell::Put(Material::Falls));
         println!(
             "basins of river {i}: tiers (tier, top) {tiers:?}, {sides} side basins; the curtain \
              falls at ({x}, {z}): {:?} at {}, water from {top} down to {lowest:?}, {:?} under it; \

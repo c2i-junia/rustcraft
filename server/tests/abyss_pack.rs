@@ -14,7 +14,10 @@ use shared::content::content;
 use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
 use shared::players::game_mode::GameMode;
 use shared::players::Player;
-use shared::world::{well_surface, BlockHitbox, BlockId, Chunk, ChunkMap, MobIntent, Veil};
+use shared::world::liquid::{flow_step, FALLING_LEVEL, WATER};
+use shared::world::{
+    well_surface, BlockData, BlockHitbox, BlockId, Chunk, ChunkMap, MobIntent, Veil,
+};
 
 use crate::pack_harness;
 use pack_harness::*;
@@ -67,13 +70,18 @@ impl<'a> Chunks<'a> {
 
     /// The block at `at`, `None` for air.
     fn block(&mut self, at: IVec3) -> Option<BlockId> {
+        self.data(at).map(|b| b.id)
+    }
+
+    /// The block at `at` with its level and direction, `None` for air.
+    fn data(&mut self, at: IVec3) -> Option<BlockData> {
         let pos = at.div_euclid(IVec3::splat(16));
         let generator = self.generator;
         let chunk = self
             .chunks
             .entry(pos)
             .or_insert_with(|| generator.generate_chunk(pos));
-        chunk.get(at.rem_euclid(IVec3::splat(16))).map(|b| b.id)
+        chunk.get(at.rem_euclid(IVec3::splat(16))).copied()
     }
 }
 
@@ -311,7 +319,7 @@ fn near(chunks: &mut Chunks, at: IVec3, reach: i32, block: BlockId) -> bool {
 /// A staircase of bracket fungus goes down the wall: from under the lip to over the Veil, the
 /// first and the last shelf of the first one have their bracket within 3 blocks of their wall
 /// point. The shelves' places are as the pack's example `plan` prints them for seed 7 (first and
-/// last of staircase 0, from the centre), as `the_lip_has_a_cascade_and_the_vire_a_floor` takes
+/// last of staircase 0, from the centre), as `the_lip_has_its_falls_and_the_vire_a_floor` takes
 /// the Vire's.
 #[test]
 fn a_staircase_of_brackets_goes_down_the_wall() {
@@ -332,7 +340,7 @@ fn le_doigt_has_its_nest_its_eggs_and_its_fruits() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);
-    let floor = centre + IVec3::new(32, 103, 30);
+    let floor = centre + IVec3::new(27, 103, 28);
     assert!(near(&mut chunks, floor, 3, named("abyss_nest")), "the nest");
     assert!(
         near(&mut chunks, floor, 2, named("abyss_wyvern_egg")),
@@ -347,28 +355,31 @@ fn le_doigt_has_its_nest_its_eggs_and_its_fruits() {
     assert!(pods >= 8, "{pods} lantern fruit pods");
 }
 
-/// The three rivers fall from the lip as curtains of cascade, still falling at y 0, and the
+/// The three rivers fall from the lip as curtains of real water, still falling at y 0, and the
 /// Vire, the path cut in the wall, starts from the lip on a floor of hewn stone.
 #[test]
-fn the_lip_has_a_cascade_and_the_vire_a_floor() {
+fn the_lip_has_its_falls_and_the_vire_a_floor() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);
-    let cascade = Some(named("abyss_cascade"));
-    // the rays, a 1200th of a turn apart, with a cascade at y 0 from 170 to 280 out (the
-    // needles' pools spill nearer the centre): three runs of them, a river each
+    let falling = Some((BlockId::Water, FALLING_LEVEL));
+    // the rays, a 1200th of a turn apart, with falling water at y 0 from 170 to 280 out (the
+    // needles' pools spill nearer the centre), each looked at every quarter of a block, so that
+    // none passes through a fall a block thick: three runs of them, a river each (a run going on
+    // past a gap of 15 rays or less, where a cradle or a needle stands in the curtain)
     let rays = 1200;
     let falls: Vec<bool> = (0..rays)
         .map(|k| {
             let direction = Vec2::from_angle(k as f32 * std::f32::consts::TAU / rays as f32);
-            (170..=280).any(|r| {
-                let at = centre.xz() + (direction * r as f32).round().as_ivec2();
-                chunks.block(IVec3::new(at.x, 0, at.y)) == cascade
+            (170 * 4..=280 * 4).any(|r| {
+                let at = centre.xz() + (direction * r as f32 / 4.0).round().as_ivec2();
+                let cell = chunks.data(IVec3::new(at.x, 0, at.y));
+                cell.map(|b| (b.id, b.level)) == falling
             })
         })
         .collect();
     let runs = (0..rays)
-        .filter(|&k| falls[k] && !falls[(k + rays - 1) % rays])
+        .filter(|&k| falls[k] && (1..=16).all(|d| !falls[(k + rays - d) % rays]))
         .count();
     assert_eq!(runs, 3);
     // the Vire's first floor, as the pack's example `plan` prints it for seed 7: a change of the
@@ -386,27 +397,28 @@ fn the_lip_has_a_cascade_and_the_vire_a_floor() {
 }
 
 /// Each river's curtain falls into the first basin of its stair, which holds still water: under
-/// the curtain, cascade down to over the pool, 7 of water at y -98 to -104 and travertine under
-/// it, and a cascade sheet falling from the basin's notch beside it. The places are as the
-/// pack's example `plan` prints them for seed 7 (`basins of river`), as
-/// `the_lip_has_a_cascade_and_the_vire_a_floor` takes the Vire's.
+/// the curtain, falling water down to the pool, which it plunges into, 7 of water at y -98 to
+/// -104 and travertine under it, and a fall from the basin's notch beside it. The places are as
+/// the pack's example `plan` prints them for seed 7 (`basins of river`), as
+/// `the_lip_has_its_falls_and_the_vire_a_floor` takes the Vire's.
 #[test]
 fn each_curtain_falls_into_a_basin_of_still_water() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);
-    let (cascade, water) = (Some(named("abyss_cascade")), Some(named("water")));
+    let water = |level: u8| Some((BlockId::Water, level));
     for ((x, z), sheet) in [
-        ((-139, 167), (-149, 157)),
-        ((-10, -233), (-22, -229)),
-        ((107, 189), (117, 180)),
+        ((-140, 167), (-149, 157)),
+        ((-10, -234), (-22, -229)),
+        ((107, 189), (116, 179)),
     ] {
         let at = |y: i32| centre + IVec3::new(x, y, z);
-        for y in -97..=-90 {
-            assert_eq!(chunks.block(at(y)), cascade, "{}", at(y));
+        let mut cell = |at: IVec3| chunks.data(at).map(|b| (b.id, b.level));
+        for y in -98..=-90 {
+            assert_eq!(cell(at(y)), water(FALLING_LEVEL), "{}", at(y));
         }
-        for y in -104..=-98 {
-            assert_eq!(chunks.block(at(y)), water, "{}", at(y));
+        for y in -104..=-99 {
+            assert_eq!(cell(at(y)), water(0), "{}", at(y));
         }
         assert_eq!(
             chunks.block(at(-105)),
@@ -415,7 +427,66 @@ fn each_curtain_falls_into_a_basin_of_still_water() {
             at(-105)
         );
         let sheet = centre + IVec3::new(sheet.0, -102, sheet.1);
-        assert_eq!(chunks.block(sheet), cascade, "{sheet}");
+        assert_eq!(
+            chunks.data(sheet).map(|b| (b.id, b.level)),
+            water(FALLING_LEVEL),
+            "{sheet}"
+        );
+    }
+}
+
+/// The falls are water at rest, as the game's flow leaves it: around river 0's curtain and the
+/// first basin under it, and down le Doigt's chain of falls and vasques to under the Veil, a
+/// step of the flow (`flow_step`) changes no cell of the chunks the pack generates. What the
+/// pack's `falls::tests` checks of its shape, here against the game's own rules and content.
+#[test]
+fn the_falls_are_water_at_rest() {
+    let (_tmp, paths, centre) = abyss();
+    let generator = generator(&paths, SEED);
+    // the places as the pack's example `plan` prints them for seed 7: the curtain at (-140,
+    // 167), its first basin's water at y -98 to -104; le Doigt at (27, 35), its top 104, its
+    // notch toward the centre
+    for (lo, hi) in [
+        (IVec3::new(-152, -108, 152), IVec3::new(-128, 74, 180)),
+        (IVec3::new(-14, -60, -12), IVec3::new(36, 105, 44)),
+    ] {
+        let (lo, hi) = (centre + lo, centre + hi);
+        let mut map = ChunkMap::default();
+        let chunk = |at: IVec3| at.div_euclid(IVec3::splat(16));
+        let (c0, c1) = (chunk(lo) - IVec3::ONE, chunk(hi) + IVec3::ONE);
+        for x in c0.x..=c1.x {
+            for y in c0.y..=c1.y {
+                for z in c0.z..=c1.z {
+                    let pos = IVec3::new(x, y, z);
+                    map.insert_chunk(pos, generator.generate_chunk(pos));
+                }
+            }
+        }
+        let (mut falling, mut unrest) = (0, Vec::new());
+        for x in lo.x..=hi.x {
+            for y in lo.y..=hi.y {
+                for z in lo.z..=hi.z {
+                    let at = IVec3::new(x, y, z);
+                    let block = map.get_block(at);
+                    falling += usize::from(
+                        block.is_some_and(|b| b.id == BlockId::Water && b.level == FALLING_LEVEL),
+                    );
+                    if let Some(change) = flow_step(&map, at, WATER) {
+                        unrest.push((at - centre, block.map(|b| (b.id, b.level)), change));
+                    }
+                }
+            }
+        }
+        assert!(
+            unrest.is_empty(),
+            "{lo}..{hi}: {} cells not at rest, from the centre: {:?}",
+            unrest.len(),
+            &unrest[..unrest.len().min(8)]
+        );
+        assert!(
+            falling > 100,
+            "{lo}..{hi}: {falling} cells of falling water"
+        );
     }
 }
 

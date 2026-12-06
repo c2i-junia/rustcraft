@@ -19,7 +19,7 @@ pub(crate) fn bare_cell(column: &Column, y: i32) -> Cell {
     let cell = if column.needles.is_empty()
         || !matches!(
             cell,
-            Cell::Air | Cell::Put(Material::Water | Material::Cascade)
+            Cell::Air | Cell::Put(Material::Water | Material::Falls)
         )
         || in_headroom(column, y)
     {
@@ -54,7 +54,7 @@ fn woods_cell(column: &Column, y: i32) -> Cell {
         Cell::Air
     } else {
         match wall {
-            Cell::Air | Cell::Put(Material::Cascade) => basin_cell(column, y)
+            Cell::Air | Cell::Put(Material::Falls) => basin_cell(column, y)
                 .or_else(|| floor_cell(column, y))
                 .unwrap_or(wall),
             Cell::Dam | Cell::Keep if gallery_skin(&column.galleries, y) => {

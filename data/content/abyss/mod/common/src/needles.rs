@@ -1,5 +1,6 @@
 //! The needles: eleven leaning spires of the beds' stone, from the floor of the shaft up out of
-//! the Veil, crowned with grass and trees; three hold a pool that spills into a cascade.
+//! the Veil, crowned with grass and trees; three hold a pool that spills down their side in a
+//! chain of falls.
 //!
 //! Axis `c(y) = c0 + lean (top - y) / 100`. Radius `rb (0.34 + 0.66 f^0.55) + skirt`, `f =
 //! clamp((top - y) / (top + 80))`, `skirt = 0.9 rb clamp((VEIL_TOP + 10 - y) / 60)²`, times
@@ -8,8 +9,18 @@
 //! thin top still stands on its axis. Every cell is a pure function of the shape and `(x, y,
 //! z)`: a column finds the needles whose plan holds it (`needle_hits`) and keeps what it worked
 //! out for them (the cap of grass, the trees and lianas near it).
+//!
+//! A pool's water spills through a channel along its notch, at the row under the top, out of the
+//! rock (`outlet`), and falls straight down as real water (`Material::Falls`): a needle widens
+//! too fast under its top for a fall to clear it, and water that met its side would spread over
+//! it. So each fall lands in a vasque cut in the rock where it meets it, a channel of water a
+//! cell wide along the notch's ray, closed by travertine where the rock does not close it, which
+//! spills from its end into the next fall, a few cells out, where that one drops `CHAIN_DROP`
+//! rows at the least; and so on down to the Lagoon's water, or to a last vasque on its ground
+//! (`plan_chains`). The falls, the vasques and their rims are the pool's chain, planned once.
 
 use std::cell::OnceCell;
+use std::collections::BTreeMap;
 use std::f32::consts::TAU;
 
 use crate::gardens::TerracePlan;
@@ -86,15 +97,19 @@ const THINNEST_TOP: f32 = 1.5;
 const WALL_GAP: f32 = 6.0;
 const WOODS_GAP: f32 = 4.0;
 /// A pool: its depth under the top, how far in from the needle's side, its least radius, half
-/// the width of its notch and of the channel in it, and how far out of the needle a cascade's
-/// cell may be (and how far, with a cell's rounding, its sheet reaches).
+/// the width of its notch and of the channel in it, and how far out of the needle the strip its
+/// chain falls in is kept clear while the needles are drawn.
 const POOL_DEPTH: i32 = 2;
 const POOL_RIM: f32 = 3.0;
 const POOL_LEAST: f32 = 2.0;
 pub(crate) const NOTCH_HALF: f32 = 2.5;
 const CHANNEL_HALF: f32 = 1.5;
-const CASCADE_HUG: i32 = 2;
 const CASCADE_OUT: f32 = 3.0;
+/// A pool's chain: the fewest rows a fall drops before its vasque, the longest a vasque is (past
+/// it, the first cell out of the rock ends it), and the most falls.
+const CHAIN_DROP: i32 = 6;
+const VASQUE_LONGEST: usize = 6;
+const CHAIN_FALLS: usize = 80;
 /// The cap of a column: its top cell within `CAP_DEPTH` of the needle's top, grass, then
 /// `DIRT` of dirt; and moss on the needle's skin within `MOSS_DEPTH` of its top, in patches.
 pub(crate) const CAP_DEPTH: i32 = 8;
@@ -158,6 +173,16 @@ pub(crate) struct NeedlePlan {
     pub(crate) terraces: Vec<TerracePlan>,
     pub(crate) terrace_rows: (i32, i32),
     pub(crate) reach: f32,
+    /// Its pool's chain (`plan_chains`): the cells of each column, and the columns of each row.
+    chain: Chain,
+}
+
+/// A pool's chain of falls and vasques: each column's cells (row, what it holds), in order, and
+/// the columns of each row.
+#[derive(Default)]
+pub(crate) struct Chain {
+    columns: BTreeMap<(i32, i32), Vec<(i32, Material)>>,
+    rows: BTreeMap<i32, Vec<(i32, i32)>>,
 }
 
 /// A number in `[0, 1)` drawn from the site and `n`.
@@ -220,6 +245,7 @@ impl NeedlePlan {
             terraces: Vec::new(),
             terrace_rows: (i32::MAX, i32::MIN),
             reach: 0.0,
+            chain: Chain::default(),
         };
         plan.reach = plan.widest(FLOOR_Y + 1);
         plan
@@ -313,17 +339,17 @@ impl NeedlePlan {
         (dx * nx + dz * nz, dz * nx - dx * nz)
     }
 
-    /// How far the world point `(x, z)` is from the strip its pool's cascade falls in at `y`
-    /// (from its least radius out to its widest along the notch); infinite for no pool.
+    /// How far the world point `(x, z)` is from its pool's chain (`plan_chains`) at `y`: from
+    /// the nearest of its cells in the rows `y - 1` to `y + 1`, less half a block; infinite
+    /// where it has none there.
     pub(crate) fn off_cascade(&self, x: f32, z: f32, y: i32) -> f32 {
-        if !self.needle.pool || y >= self.top() || y <= FLOOR_Y {
-            return f32::INFINITY;
-        }
-        let (ax, az) = self.axis(y);
-        let (nx, nz) = self.notch;
-        let t = ((x - ax) * nx + (z - az) * nz).clamp(self.least(y), self.widest(y));
-        let apart = (x - ax - t * nx).hypot(z - az - t * nz);
-        (apart - NOTCH_HALF).max(0.0)
+        self.chain
+            .rows
+            .range(y - 1..=y + 1)
+            .flat_map(|(_, columns)| columns)
+            .map(|&(cx, cz)| (x - cx as f32).hypot(z - cz as f32) - 0.5)
+            .fold(f32::INFINITY, f32::min)
+            .max(0.0)
     }
 
     /// Whether the column is under the giant's trunk or beside it, where no water lies.
@@ -518,6 +544,8 @@ pub(crate) struct NeedleHit {
     lianas: std::cell::Cell<Option<(i32, u16)>>,
     /// The rows of each of its terraces in the column (`TerracePlan::rows`).
     terraces: OnceCell<Vec<Option<(i32, i32)>>>,
+    /// The cells of its pool's chain in the column.
+    chain: Vec<(i32, Material)>,
 }
 
 /// The needles whose plan holds the column `(x, z)`.
@@ -532,6 +560,12 @@ pub(crate) fn needle_hits(shape: &Shape, x: i32, z: i32) -> Vec<NeedleHit> {
             pod: OnceCell::new(),
             lianas: std::cell::Cell::new(None),
             terraces: OnceCell::new(),
+            chain: plans[n]
+                .chain
+                .columns
+                .get(&(x, z))
+                .cloned()
+                .unwrap_or_default(),
         })
         .collect()
 }
@@ -735,7 +769,7 @@ fn column_wall<'a>(
 
 /// Whether the cell is of a pool's water: 2 deep under the top, within `rad - 3` of the axis
 /// (2 at least), and along the channel of its notch, out of the giant's trunk and its nest; only
-/// where every cell beside it is the needle's rock or its cascade, and the cell under it the
+/// where every cell beside it is the needle's rock or of its chain, and the cell under it the
 /// rock.
 pub(crate) fn water(
     needles: &Needles,
@@ -762,9 +796,9 @@ pub(crate) fn water(
     let solid = |x, y, z| solid(needles, shape, p, x, y, z);
     solid(x, y, z)
         && solid(x, y - 1, z)
-        && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().all(|&(dx, dz)| {
-            solid(x + dx, y, z + dz) || cascade(needles, shape, p, x + dx, y, z + dz)
-        })
+        && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .iter()
+            .all(|&(dx, dz)| solid(x + dx, y, z + dz) || p.chained(x + dx, y, z + dz))
 }
 
 /// Whether the cell is of the rock of a needle: `p`, or one of those of `needles` (which may
@@ -777,28 +811,176 @@ fn any_solid(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z
             .any(|q| !std::ptr::eq(p, q) && solid(needles, shape, q, x, y, z))
 }
 
-/// Whether the cell is of a pool's cascade: in the air beside the needle, on the side of its
-/// notch (2.5 either side of its ray), the rock 2 or less back along the ray (its own, or a
-/// neighbour's its skirt meets), from under the pool's top down to over the lake; and within
-/// the needle's widest, kept clear of the woods: where a neighbour's skirt swallows the
-/// notch's side farther out, the cascade lands on it.
-fn cascade(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, y: i32, z: i32) -> bool {
-    if !p.needle.pool || y <= WATER_TOP || y >= p.top() {
-        return false;
+impl NeedlePlan {
+    /// Whether the cell is of its pool's chain.
+    fn chained(&self, x: i32, y: i32, z: i32) -> bool {
+        self.chain
+            .columns
+            .get(&(x, z))
+            .is_some_and(|cells| cells.iter().any(|&(cy, _)| cy == y))
     }
-    let (along, across) = p.notch_at(x, y, z);
-    if along <= 0.0
-        || across.abs() > NOTCH_HALF
-        || p.off_axis(x, y, z).0 >= p.widest(y)
-        || any_solid(needles, shape, p, x, y, z)
-    {
-        return false;
-    }
+}
+
+/// The cells of a walk out from `from` along the ray of the pool's notch through the axis at
+/// `y`: each beside the one before along x or z, the nearer to the ray of the two that go out.
+fn walk(p: &NeedlePlan, y: i32, from: (i32, i32)) -> impl Iterator<Item = (i32, i32)> {
+    let (ax, az) = p.axis(y);
     let (nx, nz) = p.notch;
-    (1..=2 * CASCADE_HUG).any(|k| {
-        let back = |c: i32, n: f32| (c as f32 - k as f32 * 0.5 * n).round() as i32;
-        any_solid(needles, shape, p, back(x, nx), y, back(z, nz))
+    let (sx, sz) = (nx.signum() as i32, nz.signum() as i32);
+    let off = move |(x, z): (i32, i32)| ((x as f32 - ax) * nz - (z as f32 - az) * nx).abs();
+    std::iter::successors(Some(from), move |&(x, z)| {
+        let (a, b) = ((x + sx, z), (x, z + sz));
+        Some(if nx.abs() < 1e-3 {
+            b
+        } else if nz.abs() < 1e-3 || off(a) <= off(b) {
+            a
+        } else {
+            b
+        })
     })
+}
+
+/// Where a pool spills, at the row under its top: the cells of the walk from its axis out along
+/// its notch (`walk`) to the first out of the needles' rock, that one last, where the first fall
+/// drops from. `None` for no pool, or no way out.
+pub(crate) fn outlet(needles: &Needles, shape: &Shape, p: &NeedlePlan) -> Option<Vec<(i32, i32)>> {
+    if !p.needle.pool {
+        return None;
+    }
+    let y = p.top() - 1;
+    let (ax, az) = p.axis(y);
+    let mut cells = Vec::new();
+    for (x, z) in walk(p, y, (ax.round() as i32, az.round() as i32)).take(64) {
+        cells.push((x, z));
+        if !any_solid(needles, shape, p, x, y, z) {
+            return Some(cells);
+        }
+    }
+    None
+}
+
+/// Plans the chain of each pool (see the module's notes), once the needles and their nests are:
+/// and the reach of its needle's plan grown to hold it.
+pub(crate) fn plan_chains(shape: &mut Shape) {
+    let chains: Vec<Option<Chain>> = shape
+        .needles
+        .plans
+        .iter()
+        .map(|p| p.needle.pool.then(|| chain(shape, p)))
+        .collect();
+    for (p, chain) in shape.needles.plans.iter_mut().zip(chains) {
+        let Some(chain) = chain else {
+            continue;
+        };
+        let (a, b) = (p.axis(p.top()), p.axis(FLOOR_Y + 1));
+        for &(x, z) in chain.columns.keys() {
+            let (abx, abz) = (b.0 - a.0, b.1 - a.1);
+            let (x, z) = (x as f32, z as f32);
+            let t = (((x - a.0) * abx + (z - a.1) * abz) / (abx * abx + abz * abz)).clamp(0.0, 1.0);
+            let t = if t.is_nan() { 0.0 } else { t };
+            p.reach = p
+                .reach
+                .max((x - a.0 - t * abx).hypot(z - a.1 - t * abz) + 1.0);
+        }
+        p.chain = chain;
+    }
+}
+
+/// The chain of the pool of `p`.
+fn chain(shape: &Shape, p: &NeedlePlan) -> Chain {
+    use Material::{Falls, Travertine, Water};
+    let needles = &shape.needles;
+    let Some(outlet) = outlet(needles, shape, p) else {
+        return Chain::default();
+    };
+    let mut cells: BTreeMap<(i32, i32, i32), Material> = BTreeMap::new();
+    let rock = |x: i32, y: i32, z: i32| any_solid(needles, shape, p, x, y, z);
+    // the Lagoon's top under a column: its water's, or its ground's
+    let floor = |x: i32, z: i32| {
+        let ground = crate::lagoon::floor_ground(shape, x, z);
+        (ground.max(WATER_TOP), ground < WATER_TOP)
+    };
+    // a cell neither rock nor of the chain: one the chain may take
+    let free = |cells: &BTreeMap<_, _>, (x, z): (i32, i32), y: i32| {
+        !rock(x, y, z) && !cells.contains_key(&(x, y, z)) && y > floor(x, z).0
+    };
+    // what closes a vasque with no travertine: rock, or the Lagoon's ground
+    let closed =
+        |x: i32, y: i32, z: i32| rock(x, y, z) || y <= crate::lagoon::floor_ground(shape, x, z);
+    // a vasque: water along `path` at `y`, travertine about it and under it where nothing
+    // else closes it but `exit`, where it spills
+    let vasque =
+        |cells: &mut BTreeMap<_, _>, path: &[(i32, i32)], y: i32, exit: Option<(i32, i32)>| {
+            for &(x, z) in path {
+                cells.insert((x, y, z), Water);
+            }
+            for &(x, z) in path {
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let n = (x + dx, z + dz);
+                    if !path.contains(&n) && Some(n) != exit && !closed(n.0, y, n.1) {
+                        cells.entry((n.0, y, n.1)).or_insert(Travertine);
+                    }
+                }
+                if !closed(x, y - 1, z) {
+                    cells.entry((x, y - 1, z)).or_insert(Travertine);
+                }
+            }
+        };
+    let y_top = p.top() - 1;
+    let (mut at, rest) = outlet
+        .split_last()
+        .map(|(&at, rest)| (at, rest))
+        .expect("a cell");
+    vasque(&mut cells, rest, y_top, Some(at));
+    let mut from = y_top;
+    for _ in 0..CHAIN_FALLS {
+        // the fall, down to what it lands on
+        let mut y = from;
+        while free(&cells, at, y - 1) {
+            y -= 1;
+        }
+        for k in y..=from {
+            cells.insert((at.0, k, at.1), Falls);
+        }
+        let (lagoon, wet) = floor(at.0, at.1);
+        if y - 1 <= lagoon {
+            if !wet || lagoon != WATER_TOP {
+                // on the Lagoon's ground: a last vasque on it, the fall's foot its first cell
+                let path: Vec<(i32, i32)> = walk(p, y, at).take(3).collect();
+                vasque(&mut cells, &path, y, None);
+            }
+            break;
+        }
+        // a vasque in what it lands on, out along the notch to where the next falls far enough
+        let land = y - 1;
+        let mut path = Vec::new();
+        let mut exit = None;
+        for c in walk(p, land, at).take(4 * VASQUE_LONGEST) {
+            if !path.is_empty() && free(&cells, c, land) {
+                let mut drop = 0;
+                while drop < CHAIN_DROP && free(&cells, c, land - 1 - drop) {
+                    drop += 1;
+                }
+                if drop >= CHAIN_DROP || path.len() >= VASQUE_LONGEST {
+                    exit = Some(c);
+                    break;
+                }
+            }
+            path.push(c);
+        }
+        vasque(&mut cells, &path, land, exit);
+        let Some(next) = exit else {
+            break;
+        };
+        at = next;
+        from = land;
+    }
+    let mut chain = Chain::default();
+    for ((x, y, z), material) in cells {
+        chain.columns.entry((x, z)).or_default().push((y, material));
+        chain.rows.entry(y).or_default().push((x, z));
+    }
+    chain
 }
 
 /// Whether a cell of the needle's rock has a face to what is not.
@@ -870,14 +1052,9 @@ pub(crate) fn dry_surface(
     })
 }
 
-/// Whether the column's cell under the pool's top is water that meets the cascade, where the
-/// pool spills.
+/// Whether the column is on the way out of the pool (`outlet`), where it spills.
 pub(crate) fn spills(needles: &Needles, shape: &Shape, p: &NeedlePlan, x: i32, z: i32) -> bool {
-    let y = p.top() - 1;
-    water(needles, shape, p, x, y, z)
-        && [(1, 0), (-1, 0), (0, 1), (0, -1)]
-            .iter()
-            .any(|&(dx, dz)| cascade(needles, shape, p, x + dx, y, z + dz))
+    outlet(needles, shape, p).is_some_and(|cells| cells.contains(&(x, z)))
 }
 
 /// The material of a cell of the needle's standing rock, `deep` in it or not.
@@ -926,12 +1103,17 @@ pub(crate) fn moss(site: &Site, x: i32, y: i32, z: i32) -> f32 {
     )
 }
 
-/// The needles' cell at `y` of the column, over the shaft's air or its lake: a needle's rock
-/// and its pool's water, else a cascade.
+/// The needles' cell at `y` of the column, over the shaft's air or its lake: a pool's chain,
+/// else a needle's rock and its pool's water.
 pub(crate) fn needle_cell(column: &Column, y: i32) -> Option<Cell> {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let needles = &shape.needles;
-    let mut falls = false;
+    // the pools' chains first, out of the rock or cut in it
+    for hit in &column.needles {
+        if let Some(&(_, material)) = hit.chain.iter().find(|&&(cy, _)| cy == y) {
+            return Some(Cell::Put(material));
+        }
+    }
     for hit in &column.needles {
         let p = &needles.plans[hit.n];
         if y > p.top() || y <= FLOOR_Y {
@@ -952,15 +1134,15 @@ pub(crate) fn needle_cell(column: &Column, y: i32) -> Option<Cell> {
                 let m = crate::gardens::terrace_material(column, y, (lo, hi), over);
                 return Some(Cell::Put(m));
             }
-            None => falls = falls || cascade(needles, shape, p, x, y, z),
+            None => {}
         }
     }
-    falls.then_some(Cell::Put(Material::Cascade))
+    None
 }
 
 /// The rows of the column where the needles may put a cell that hides the sky, out of their rock
-/// and their cascades (`may_be_solid`): their terraces' in the column (`needle_cell`), and the
-/// rows of the trees on their tops (`needle_tree`).
+/// (`may_be_solid`): their terraces' in the column (`needle_cell`), the travertine of their
+/// pools' vasques, and the rows of the trees on their tops (`needle_tree`).
 pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, i32)> + 'a {
     let (shape, x, z) = (column.shape, column.x, column.z);
     let plans = &shape.needles.plans;
@@ -969,26 +1151,28 @@ pub(crate) fn hiding_rows<'a>(column: &'a Column) -> impl Iterator<Item = (i32, 
         let terraces = hit
             .terraces
             .get_or_init(|| p.terraces.iter().map(|t| t.rows(shape, x, z)).collect());
-        terraces.iter().flatten().copied().chain([trees::rows(p)])
+        let vasques = hit
+            .chain
+            .iter()
+            .filter(|&&(_, m)| m == Material::Travertine)
+            .map(|&(y, _)| (y, y));
+        terraces
+            .iter()
+            .flatten()
+            .copied()
+            .chain([trees::rows(p)])
+            .chain(vasques)
     })
 }
 
-/// Whether a needle's rock or a pool's cascade may be at `y` of the column: within the reach of
-/// its widest from its axis there, as `solid_by` and `cascade` first rule out.
+/// Whether a needle's rock may be at `y` of the column: within its most from its axis there, as
+/// `solid_by` first rules out.
 pub(crate) fn may_be_solid(column: &Column, y: i32) -> bool {
     let (x, z) = (column.x, column.z);
     let plans = &column.shape.needles.plans;
     column.needles.iter().any(|hit| {
         let p = &plans[hit.n];
-        if y > p.top() || y <= FLOOR_Y {
-            return false;
-        }
-        let d = p.off_axis(x, y, z).0;
-        d < p.most(y)
-            || p.needle.pool && y > WATER_TOP && y < p.top() && d < p.widest(y) && {
-                let (along, across) = p.notch_at(x, y, z);
-                along > 0.0 && across.abs() <= NOTCH_HALF
-            }
+        y <= p.top() && y > FLOOR_Y && p.off_axis(x, y, z).0 < p.most(y)
     })
 }
 
@@ -1121,10 +1305,13 @@ pub(crate) mod tests {
     }
 
     /// Whether the cell of the column is a needle's, one standing there: its rock, its pool's
-    /// water and cascade, its trees, or a liana hanging from its rock.
+    /// water and chain of falls, its trees, or a liana hanging from its rock.
     pub(crate) fn of_a_needle(c: &Column, y: i32) -> bool {
         if c.needles.is_empty() {
             return false;
+        }
+        if chained(c, y) {
+            return true;
         }
         match c.cell(y) {
             Put(Liana) => {
@@ -1135,10 +1322,17 @@ pub(crate) mod tests {
                 rock(cell)
                     || matches!(
                         cell,
-                        Put(Cascade | OakLog | OakLeaves | JungleLog | JungleLeaves)
+                        Put(Falls | OakLog | OakLeaves | JungleLog | JungleLeaves)
                     )
             }
         }
+    }
+
+    /// Whether the cell at `y` of the column is of a pool's chain of falls.
+    pub(crate) fn chained(c: &Column, y: i32) -> bool {
+        c.needles
+            .iter()
+            .any(|h| h.chain.iter().any(|&(cy, _)| cy == y))
     }
 
     /// The axis of the needle at `y`.
@@ -1147,11 +1341,25 @@ pub(crate) mod tests {
         (n.x + n.lean[0] * h, n.z + n.lean[1] * h)
     }
 
-    /// The direction from the needle's top to the centre of the shaft: its pool's notch.
-    fn notch(shape: &Shape, n: &Needle) -> (f32, f32) {
-        let (dx, dz) = (shape.site.x as f32 - n.x, shape.site.z as f32 - n.z);
-        let d = dx.hypot(dz);
-        (dx / d, dz / d)
+    /// The columns about the strip a pool's cascade falls in: out to its widest and 4 more,
+    /// 5 either side of the notch's ray, at each row from the Lagoon to the top.
+    pub(crate) fn strip_columns(p: &super::NeedlePlan) -> Vec<(i32, i32)> {
+        let (nx, nz) = p.notch;
+        let mut columns = Vec::new();
+        for y in (WATER_TOP..=p.top()).step_by(2) {
+            let (ax, az) = p.axis(y);
+            let mut t = 0.0;
+            while t <= p.widest(y) + 4.0 {
+                for side in -5..=5 {
+                    let side = side as f32;
+                    columns.push(at(ax + t * nx - side * nz, az + t * nz + side * nx));
+                }
+                t += 0.5;
+            }
+        }
+        columns.sort_unstable();
+        columns.dedup();
+        columns
     }
 
     /// The column holding the point.
@@ -1307,12 +1515,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_pool_spills_into_a_cascade_to_the_lagoon() {
+    fn a_pool_spills_into_a_chain_of_falls_to_the_lagoon() {
+        // a pool's water, at its top under the notch, meets the first fall of its chain; each
+        // cell of the chain is laid as planned, and its lowest fall lands in the Lagoon's water
+        // or on its ground, in the last vasque
         for site in SITES {
             let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            let pools: Vec<&Needle> = needles(&shape).iter().filter(|n| n.pool).collect();
-            assert_eq!(pools.len(), 3, "{site:?}");
-            for n in pools {
+            let plans: Vec<&super::NeedlePlan> = shape
+                .needles
+                .plans
+                .iter()
+                .filter(|p| p.needle.pool)
+                .collect();
+            assert_eq!(plans.len(), 3, "{site:?}");
+            for p in plans {
+                let n = &p.needle;
                 let what = format!("{site:?}, the pool of {n:?}");
                 let (x, z) = at(n.x, n.z);
                 let c = column(&shape, x, z, TEST_GROUND);
@@ -1321,80 +1538,36 @@ pub(crate) mod tests {
                     [Put(Water); 2],
                     "{what}"
                 );
-                let (nx, nz) = notch(&shape, n);
-                // along the notch's ray: the cells of the ray at `y`, each once, outward; and
-                // of the band 0.7 either side of it, whose cells a diagonal step of the ray
-                // passes by
-                let ray = |y: i32, side: f32| -> Vec<(i32, i32, Cell)> {
-                    let (ax, az) = axis(n, y);
-                    let (ax, az) = (ax - side * nz, az + side * nx);
-                    let mut cells: Vec<(i32, i32, Cell)> = Vec::new();
-                    for t in 0..240 {
-                        let t = t as f32 * 0.5;
-                        let (x, z) = at(ax + t * nx, az + t * nz);
-                        if cells.iter().all(|&(px, pz, _)| (px, pz) != (x, z)) {
-                            cells.push((x, z, column(&shape, x, z, TEST_GROUND).cell(y)));
-                        }
-                    }
-                    cells
-                };
-                let band = |y: i32| -> Vec<(i32, i32, Cell)> {
-                    let mut cells = ray(y, 0.0);
-                    for side in [-0.7, 0.7] {
-                        for c in ray(y, side) {
-                            if cells.iter().all(|&(x, z, _)| (x, z) != (c.0, c.1)) {
-                                cells.push(c);
-                            }
-                        }
-                    }
-                    cells
-                };
-                // the water spills: some of its cells under the notch meet the cascade
                 let y = n.top - 1;
                 let spills = (x - 30..=x + 30).any(|x| {
                     (z - 30..=z + 30).any(|z| {
                         let meets = |(dx, dz): &(i32, i32)| {
-                            column(&shape, x + dx, z + dz, TEST_GROUND).cell(y) == Put(Cascade)
+                            column(&shape, x + dx, z + dz, TEST_GROUND).cell(y) == Put(Falls)
                         };
                         column(&shape, x, z, TEST_GROUND).cell(y) == Put(Water)
                             && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(meets)
                     })
                 });
-                assert!(spills, "{what}: no water meets the cascade");
-                // from the pool down to the Lagoon, the cascade on the notch's ray: unbroken
-                // through the Veil; under it, where a neighbour's skirt meets the needle's
-                // side out past its widest, the cascade lands on it, and where the Lagoon's
-                // ground rises to the needle's foot, on the ground
-                for y in WATER_TOP + 1..=n.top - 2 {
-                    let cells = band(y);
-                    let Some(&(x, z, _)) = cells.iter().find(|&&(_, _, cell)| cell == Put(Cascade))
-                    else {
-                        let landed = cells.iter().any(|&(x, z, cell)| {
-                            matches!(cell, Put(Grass | Moss | Dirt | Rootstone))
-                                && floor_ground(&shape, x, z) >= y
-                        });
-                        if landed {
-                            continue;
+                assert!(spills, "{what}: no water meets the chain");
+                let mut lowest: Option<(i32, i32, i32)> = None;
+                for (&(x, z), cells) in &p.chain.columns {
+                    let c = column(&shape, x, z, TEST_GROUND);
+                    for &(y, material) in cells {
+                        assert_eq!(c.cell(y), Put(material), "{what}: ({x}, {y}, {z})");
+                        if material == Falls && lowest.is_none_or(|l| y < l.1) {
+                            lowest = Some((x, y, z));
                         }
-                        let (ax, az) = axis(n, y);
-                        let edge = ray(y, 0.0)
-                            .iter()
-                            .position(|&(_, _, cell)| !rock(cell))
-                            .map(|i| (cells[i].0 as f32 - ax).hypot(cells[i].1 as f32 - az));
-                        assert!(
-                            y < VEIL_BOTTOM && edge.is_none_or(|e| e >= widest(n, y) - 3.0),
-                            "{what}: no cascade at y {y}, the rock ending at {edge:?}: {cells:?}"
-                        );
-                        continue;
-                    };
-                    let hugs = (-2..=2).any(|dx| {
-                        (-2..=2).any(|dz| rock(column(&shape, x + dx, z + dz, TEST_GROUND).cell(y)))
-                    });
-                    assert!(
-                        hugs,
-                        "{what}: the cascade at ({x}, {y}, {z}) is off the needle"
-                    );
+                    }
                 }
+                let (x, y, z) = lowest.expect("a fall");
+                let under = column(&shape, x, z, TEST_GROUND).cell(y - 1);
+                let ground = floor_ground(&shape, x, z);
+                assert!(
+                    y - 1 <= ground.max(WATER_TOP) + 1
+                        && matches!(under, Put(Water | Travertine | Grass | Moss | Dirt)),
+                    "{what}: the chain ends at ({x}, {y}, {z}) over {under:?}, the Lagoon at \
+                     {ground}"
+                );
             }
         }
     }
@@ -1479,7 +1652,7 @@ pub(crate) mod tests {
                                  {cell:?} at ({nx}, {}, {nz})",
                                 y + dy
                             );
-                            spills += usize::from(cell == Put(Cascade));
+                            spills += usize::from(cell == Put(Falls));
                         }
                     }
                 }
@@ -1494,8 +1667,8 @@ pub(crate) mod tests {
 
     #[test]
     fn the_veil_holds_only_what_crosses_it() {
-        // in the Veil, only the needles' stone and their pools' cascades are put: no moss,
-        // grass, liana, tree or water
+        // in the Veil, only the needles' stone and their pools' chains of falls are put: no
+        // moss, grass, liana, tree or water but a vasque's
         for site in &SITES[..3] {
             let shape = Shape::new(*site, &|_, _| TEST_GROUND);
             let (mut stone, mut falls) = (0, 0);
@@ -1508,7 +1681,8 @@ pub(crate) mod tests {
                     for y in VEIL_BOTTOM..=VEIL_TOP {
                         match c.cell(y) {
                             Put(Stone(_)) => stone += 1,
-                            Put(Cascade) => falls += 1,
+                            Put(Falls) => falls += 1,
+                            Put(Water | Travertine) if chained(&c, y) => {}
                             Put(m) => panic!("{site:?}: ({x}, {y}, {z}) is {m:?} in the Veil"),
                             _ => {}
                         }

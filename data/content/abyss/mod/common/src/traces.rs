@@ -1113,10 +1113,10 @@ pub(crate) mod tests {
                     assert_eq!(vire_floor(shape, c.angle), Some(floor));
                     let cells: Vec<Cell> = (floor..=floor + 4).map(|y| c.cell(y)).collect();
                     let what = format!("shape {s}, arc block {k}, ({x}, {z}): {cells:?}");
-                    assert!(matches!(cells[0], Put(HewnStone | Cascade)), "{what}");
+                    assert!(matches!(cells[0], Put(HewnStone | Falls)), "{what}");
                     for (i, &cell) in cells[1..].iter().enumerate() {
                         let fits = match cell {
-                            Air | Put(Cascade) => true,
+                            Air | Put(Falls) => true,
                             Put(PolishedBasalt) => i < 2,
                             Put(Lantern) => i == 2,
                             _ => false,
@@ -1190,7 +1190,7 @@ pub(crate) mod tests {
                     let here = c.cell(y);
                     let what = format!("shape {s}: ({x}, {y}, {z}) is {here:?}");
                     assert!(
-                        matches!(here, Air | Put(PolishedBasalt | Lantern | Cascade)),
+                        matches!(here, Air | Put(PolishedBasalt | Lantern | Falls)),
                         "{what}"
                     );
                     if here != Air {
@@ -1302,7 +1302,7 @@ pub(crate) mod tests {
                     let c = column(shape, x, z, ground(x, z));
                     for y in 18..=53 {
                         if let Some(Put(m)) = needle_cell(&c, y) {
-                            if m != Cascade {
+                            if m != Falls {
                                 assert_eq!(c.cell(y), Put(m), "shape {s}: ({x}, {y}, {z})");
                             }
                         }
@@ -1378,7 +1378,7 @@ pub(crate) mod tests {
                     }
                     let Some(last) = ray
                         .iter()
-                        .rposition(|(_, _, cells)| cells.contains(&Put(Cascade)))
+                        .rposition(|(_, _, cells)| cells.contains(&Put(Falls)))
                     else {
                         continue;
                     };
@@ -1467,7 +1467,7 @@ pub(crate) mod tests {
                     }
                     let c = column(&shape, dx, dz, TEST_GROUND);
                     for y in ARCH_LOW..=DECK + PARAPET_HIGH {
-                        assert_ne!(c.cell(y), Put(Cascade), "site {s}: ({dx}, {y}, {dz})");
+                        assert_ne!(c.cell(y), Put(Falls), "site {s}: ({dx}, {y}, {dz})");
                     }
                 }
             }

@@ -1,2 +1,0 @@
-// Drawn by scripts/abyss_textures.py: the water streams down 2 pixels a tick, a loop of the block in 8
-(frame_time: 1, interpolate: false)

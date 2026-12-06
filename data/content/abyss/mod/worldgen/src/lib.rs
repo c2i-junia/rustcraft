@@ -198,7 +198,6 @@ impl Worldgen for Abyss {
             liana: block("abyss_liana"),
             hanging_roots: block("abyss_hanging_roots"),
             amber: block("abyss_amber"),
-            cascade: block("abyss_cascade"),
             oak_log: block("oak_log"),
             jungle_log: block("jungle_log"),
             jungle_leaves: block("jungle_leaves"),
@@ -249,7 +248,12 @@ impl Worldgen for Abyss {
                 })
             })
         });
-        common::fill_chunk_from(columns, chunk.y, cells, &self.palette)
+        let mut levels = Vec::new();
+        let changed = common::fill_chunk_from(columns, chunk.y, cells, &mut levels, &self.palette);
+        for (index, level) in levels {
+            cells.set_level(index, level);
+        }
+        changed
     }
 
     /// The surface of the column once carved: none out of the region, where the pack lowers no

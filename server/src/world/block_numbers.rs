@@ -13,9 +13,10 @@ use std::sync::{PoisonError, RwLock};
 
 use bevy::log::{info, warn};
 use shared::content::{content, install_changed, Content};
+use shared::world::liquid::{Liquid, FALLING_LEVEL};
 use shared::world::{
-    BlockId, Chunk, Container, Furnace, ItemId, ItemStack, ItemType, MobId, MobKind, ServerMob,
-    LEGACY_BLOCK_NAMES, LEGACY_ITEM_NAMES,
+    BlockData, BlockId, Chunk, Container, Furnace, ItemId, ItemStack, ItemType, MobId, MobKind,
+    ServerMob, LEGACY_BLOCK_NAMES, LEGACY_ITEM_NAMES,
 };
 
 use super::container_files::{ChunkContainers, ChunkContents};
@@ -118,6 +119,8 @@ struct Numbering<Id> {
     to_process: Vec<Option<Id>>,
     /// The saved number of each one of the process the world knows.
     to_saved: HashMap<Id, u16>,
+    /// Whether each saved number was listed under a former name (an alias).
+    renamed: Vec<bool>,
 }
 
 impl<Id: Listed> Default for SavedNames<Id> {
@@ -162,11 +165,13 @@ impl<Id: Listed> SavedNames<Id> {
             .iter()
             .map(|name| Id::named(content, name).or_else(Id::unknown))
             .collect();
+        let mut renamed = vec![false; names.len()];
         for saved in 0..names.len() {
             let Some(now) = Id::named(content, &names[saved]).and_then(|id| id.name_in(content))
             else {
                 continue;
             };
+            renamed[saved] = now != names[saved];
             if now != names[saved] && !names.iter().any(|name| name == now) {
                 info!(
                     "The {} {} of this world is now named {now}",
@@ -188,6 +193,7 @@ impl<Id: Listed> SavedNames<Id> {
             names,
             to_process,
             to_saved,
+            renamed,
         }))
     }
 
@@ -253,6 +259,7 @@ impl<Id: Listed> SavedNames<Id> {
             numbering.names.push(name.to_string());
             numbering.to_process.push(Some(id));
             numbering.to_saved.insert(id, saved);
+            numbering.renamed.push(false);
         }
     }
 }
@@ -269,14 +276,38 @@ impl SavedBlocks {
         Self::to_saved(numbering, id).expect("numbered by number_new")
     }
 
-    /// `chunk`, read from a file of the world, in the numbers of the process.
+    /// `chunk`, read from a file of the world, in the numbers of the process. A block saved
+    /// under a former name of a liquid, a block that stood for it (the Abyss's `abyss_cascade`
+    /// for water), is read as the liquid falling (`FALLING_LEVEL`): where nothing feeds it, it
+    /// drains when the flow looks at it, instead of spreading as a source would.
     pub fn read(&self, chunk: Chunk) -> Chunk {
         let numbering = self.numbering();
         let to_process = |id: BlockId| Self::block_to_process(&numbering, id);
-        if !chunk.may_hold(|cell| cell.is_some_and(|block| to_process(block.id) != block.id)) {
+        let stood_for_a_liquid = |saved: BlockId| {
+            numbering
+                .renamed
+                .get(saved.index())
+                .copied()
+                .unwrap_or(false)
+                && Liquid::of(to_process(saved)).is_some()
+        };
+        let changes =
+            |block: &BlockData| to_process(block.id) != block.id || stood_for_a_liquid(block.id);
+        if !chunk.may_hold(|cell| cell.is_some_and(changes)) {
             return chunk;
         }
-        chunk.map_blocks(to_process)
+        chunk.map_data(|block| {
+            let level = if stood_for_a_liquid(block.id) {
+                FALLING_LEVEL
+            } else {
+                block.level
+            };
+            BlockData {
+                id: to_process(block.id),
+                level,
+                ..block
+            }
+        })
     }
 
     /// The block of the process the block `saved`, read from a file of the world, stands for.
@@ -692,6 +723,35 @@ mod tests {
         assert_eq!(both.names(), ["oak_slab", "wooden_slab"]);
         assert_eq!(both.read_block(BlockId::from_index(1)), BlockId::OakSlab);
         assert_eq!(both.write_block(BlockId::OakSlab), BlockId::from_index(0));
+    }
+
+    #[test]
+    fn a_block_that_stood_for_water_reads_as_falling_water() {
+        // the Abyss's cascade, gone for real water: what a world saved of it drains, and the
+        // world's water stays as it was
+        use shared::world::liquid::WATER;
+        let blocks = SavedBlocks::new(vec!["water".to_string(), "abyss_cascade".to_string()]);
+        let mut chunk = Chunk::new();
+        let (source, cascade) = (bevy::math::IVec3::ZERO, bevy::math::IVec3::X);
+        chunk.set(
+            source,
+            BlockData::new(BlockId::from_index(0), BlockDirection::Front),
+        );
+        chunk.set(
+            cascade,
+            BlockData::new(BlockId::from_index(1), BlockDirection::Front),
+        );
+        let read = blocks.read(chunk);
+        assert_eq!(
+            read.get(source).map(|b| (b.id, b.level)),
+            Some((WATER.block, 0))
+        );
+        assert_eq!(
+            read.get(cascade).map(|b| (b.id, b.level)),
+            Some((WATER.block, FALLING_LEVEL))
+        );
+        // written back as water
+        assert_eq!(blocks.write_block(WATER.block), BlockId::from_index(0));
     }
 
     /// The content of the process, with the pack kinds `names` after the engine's, of the props

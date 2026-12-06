@@ -221,7 +221,7 @@ pub(crate) mod tests {
         let column = column(tested(), x, z, TEST_GROUND);
         let plant = |m| matches!(m, Liana | TallGrass | Fern | Glowcap | Reed);
         let solid = match column.cell(y) {
-            Put(m) | Face(m) | Fill(m) => !(m == Water || m == Cascade || plant(m)),
+            Put(m) | Face(m) | Fill(m) => !(m == Water || m == Falls || plant(m)),
             Keep | Dam | Pruned => true,
             Air => false,
         };

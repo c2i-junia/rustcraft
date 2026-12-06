@@ -82,7 +82,7 @@ fn material(material: Material) -> [u8; 3] {
         Material::HangingRoots => [170, 140, 100],
         Material::Amber => [240, 170, 40],
         Material::Water => [50, 90, 210],
-        Material::Cascade => [150, 200, 255],
+        Material::Falls => [150, 200, 255],
         Material::OakLog => [100, 75, 45],
         Material::JungleLog => [70, 50, 25],
         Material::JungleLeaves => [20, 90, 30],
@@ -872,7 +872,7 @@ fn garden_views(shape: &Shape, folder: &Path) {
 fn basin_colour(cell: Cell, y: i32) -> [u8; 3] {
     match cell {
         Cell::Put(Material::Water) => [64, 196, 196],
-        Cell::Put(Material::Cascade) => [246, 250, 255],
+        Cell::Put(Material::Falls) => [246, 250, 255],
         _ => colour(cell, y),
     }
 }

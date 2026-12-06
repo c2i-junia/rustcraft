@@ -250,12 +250,16 @@ impl Chunk {
     /// The chunk with the id of each block turned into `to(id)`, its direction and its state
     /// kept: `to` is called once for each kind of cell a palette holds, not for each position.
     pub fn map_blocks(&self, mut to: impl FnMut(BlockId) -> BlockId) -> Chunk {
-        let mut map = |cell: &Option<BlockData>| {
-            cell.map(|block| BlockData {
-                id: to(block.id),
-                ..block
-            })
-        };
+        self.map_data(|block| BlockData {
+            id: to(block.id),
+            ..block
+        })
+    }
+
+    /// The chunk with each block turned into `to(block)`: `to` is called once for each kind of
+    /// cell a palette holds, not for each position.
+    pub fn map_data(&self, mut to: impl FnMut(BlockData) -> BlockData) -> Chunk {
+        let mut map = |cell: &Option<BlockData>| cell.map(&mut to);
         let cells = match &self.cells {
             Cells::Uniform(cell) => Cells::Uniform(map(cell)),
             Cells::Paletted(paletted) => Cells::Paletted(Arc::new(Paletted {

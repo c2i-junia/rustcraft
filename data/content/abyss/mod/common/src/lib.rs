@@ -5,6 +5,7 @@ mod brackets;
 mod chunk;
 mod cliffs;
 mod cradles;
+mod falls;
 mod galleries;
 mod gardens;
 mod lagoon;
@@ -79,9 +80,11 @@ pub enum Material {
     Liana,
     HangingRoots,
     Amber,
+    /// Water: a source, but under `Falls`, where a fall plunges into it (`water_level`).
     Water,
-    /// The decorative falling water of the cascades: no collision, no flow.
-    Cascade,
+    /// The water of the falls: falling, at the level of a liquid under a liquid, or at level 1
+    /// on top of a fall, beside the source it spills from (`water_level`).
+    Falls,
     OakLog,
     JungleLog,
     JungleLeaves,
@@ -310,14 +313,15 @@ impl Column<'_> {
 
     /// The rows of the column where what the shape plans in it may put a cell that hides the
     /// sky, over the wall's air: the spans of the gardens, the roots, the leaning trees, the
-    /// nests and the staircases, and the rows of the traces, the galleries, the basins and the
-    /// needles that do (`hiding_rows` of each).
+    /// nests and the staircases, and the rows of the rivers' spouts, the traces, the galleries,
+    /// the basins and the needles that do (`hiding_rows` of each).
     fn hiding_rows(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
         [self.garden, self.roots, self.leaning, self.nests]
             .into_iter()
             .flatten()
             .map(|s| (s.lo, s.hi))
             .chain(brackets::rows(self))
+            .chain(rivers::hiding_rows(self))
             .chain(traces::hiding_rows(self))
             .chain(galleries::hiding_rows(&self.galleries))
             .chain(basins::hiding_rows(self))
@@ -327,7 +331,7 @@ impl Column<'_> {
     /// Whether the cell at `y` lets the sky through for sure, told from bounds, for much less
     /// than `cell`: the wall's air, over the Lagoon's ground, out of the rows of the column
     /// `hiding` (`hiding_rows`), and out of the needles' reach. What `cell` may still put there
-    /// (a river's or a pool's cascade, a basin's water, a chain, a liana, a shrub's leaves, a
+    /// (a river's or a pool's falls, a basin's or a vasque's water, a chain, a liana, a shrub's leaves, a
     /// plume, a lantern fruit, a plant) is none of what hides the sky.
     fn open(&self, y: i32, hiding: &[(i32, i32)]) -> bool {
         wall::wall_air(self, y)
@@ -348,7 +352,22 @@ impl Column<'_> {
     }
 }
 
-/// Whether a cell hides the sky: not `Air`, and no `Water`, `Cascade`, leaves, liana, hanging
+/// The level the water of `cell` is laid at (`Cells::set_level` of the mod API), `None` for a
+/// source or no water: `Falls` is falling water (level 8) under water, else the top of a fall
+/// (level 1), which spills from a source beside it; `Water` under `Falls` is where the fall
+/// plunges, falling water too. As the game's flow (`shared/src/world/liquid.rs`) leaves them:
+/// what the shape lays is at rest (`falls::tests`).
+pub fn water_level(cell: Cell, above: impl FnOnce() -> Cell) -> Option<u8> {
+    const FALLING: u8 = 8;
+    let watery = |cell: Cell| matches!(cell, Cell::Put(Material::Water | Material::Falls));
+    match cell {
+        Cell::Put(Material::Falls) => Some(if watery(above()) { FALLING } else { 1 }),
+        Cell::Put(Material::Water) => (above() == Cell::Put(Material::Falls)).then_some(FALLING),
+        _ => None,
+    }
+}
+
+/// Whether a cell hides the sky: not `Air`, and no `Water`, `Falls`, leaves, liana, hanging
 /// roots, chain, beard, plume, lantern fruit, egg, glowcap or plant, faced or put.
 fn hides(cell: Cell) -> bool {
     use Material::*;
@@ -357,7 +376,7 @@ fn hides(cell: Cell) -> bool {
         Cell::Face(m) | Cell::Put(m) | Cell::Fill(m) => !matches!(
             m,
             Water
-                | Cascade
+                | Falls
                 | Leaves
                 | OakLeaves
                 | JungleLeaves
@@ -461,7 +480,6 @@ pub const PALETTE: Palette = Palette {
     liana: 8,
     hanging_roots: 9,
     amber: 10,
-    cascade: 21,
     oak_log: 22,
     jungle_log: 23,
     jungle_leaves: 24,

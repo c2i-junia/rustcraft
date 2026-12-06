@@ -347,7 +347,7 @@ pub(crate) fn garden_cell(column: &Column, y: i32, bare: Cell) -> Option<Cell> {
     let material = span_at(column.garden, y)?.what?;
     match bare {
         Cell::Air | Cell::Put(TallGrass | Fern | Glowcap | Reed) => Some(Cell::Put(material)),
-        Cell::Face(_) | Cell::Put(Cascade) if matches!(material, Root | Dirt | Grass) => {
+        Cell::Face(_) | Cell::Put(Falls) if matches!(material, Root | Dirt | Grass) => {
             Some(Cell::Put(material))
         }
         _ => None,
@@ -600,7 +600,7 @@ mod tests {
             Air => true,
             Put(m) | Face(m) | Fill(m) => matches!(
                 m,
-                Cascade
+                Falls
                     | Liana
                     | HangingRoots
                     | Leaves

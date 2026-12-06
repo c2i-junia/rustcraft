@@ -1,6 +1,6 @@
 //! The abyss written into a chunk of block numbers.
 
-use crate::{column, regions, Box3, Cell, Column, Material, Shape};
+use crate::{column, regions, water_level, Box3, Cell, Column, Material, Shape};
 
 /// A set of block numbers, one bit for each of the 65536.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,7 +49,6 @@ pub struct Palette {
     pub liana: u16,
     pub hanging_roots: u16,
     pub amber: u16,
-    pub cascade: u16,
     pub oak_log: u16,
     pub jungle_log: u16,
     pub jungle_leaves: u16,
@@ -99,7 +98,7 @@ impl Palette {
             Material::HangingRoots => self.hanging_roots,
             Material::Amber => self.amber,
             Material::Water => self.water,
-            Material::Cascade => self.cascade,
+            Material::Falls => self.water,
             Material::OakLog => self.oak_log,
             Material::JungleLog => self.jungle_log,
             Material::JungleLeaves => self.jungle_leaves,
@@ -128,7 +127,8 @@ impl Palette {
 }
 
 /// Changes the 4096 cells of the chunk `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z`,
-/// over the engine's ground `ground(x, z)`; returns whether any changed.
+/// over the engine's ground `ground(x, z)`; returns whether any changed. The levels of the
+/// water are left out (`fill_chunk_from`).
 pub fn fill_chunk(
     shape: &Shape,
     chunk: [i32; 3],
@@ -140,7 +140,7 @@ pub fn fill_chunk(
         return false;
     }
     let columns = chunk_columns(shape, chunk[0], chunk[2], ground);
-    fill_chunk_from(&columns, chunk[1], cells, palette)
+    fill_chunk_from(&columns, chunk[1], cells, &mut Vec::new(), palette)
 }
 
 /// Whether the chunk `chunk` (in chunks) meets the regions of the shape: those of no other
@@ -172,11 +172,13 @@ pub fn chunk_columns<'a>(
 }
 
 /// `fill_chunk` for the chunk at the height `cy` (in chunks) of the chunk column whose columns
-/// are `columns` (`chunk_columns`), which meets the regions (`chunk_in_regions`).
+/// are `columns` (`chunk_columns`), which meets the regions (`chunk_in_regions`). The levels of
+/// the water that is not a source (`water_level`) are pushed to `levels`, by index.
 pub fn fill_chunk_from(
     columns: &[Column],
     cy: i32,
     cells: &mut [u16; 4096],
+    levels: &mut Vec<(usize, u8)>,
     palette: &Palette,
 ) -> bool {
     assert_eq!(columns.len(), 256, "the columns of a chunk column");
@@ -192,10 +194,19 @@ pub fn fill_chunk_from(
     for x in 0..16 {
         for z in 0..16 {
             let column = &columns[x * 16 + z];
+            let shaped: [Cell; 16] = std::array::from_fn(|y| column.cell(min_y + y as i32));
             for y in 0..16 {
                 let index = (x * 16 + y) * 16 + z;
                 let engine = cells[index];
-                let new = match column.cell(min_y + y as i32) {
+                let cell = shaped[y];
+                let above = || match shaped.get(y + 1) {
+                    Some(&above) => above,
+                    None => column.cell(min_y + 16),
+                };
+                if let Some(level) = water_level(cell, above) {
+                    levels.push((index, level));
+                }
+                let new = match cell {
                     Cell::Keep => engine,
                     Cell::Dam
                         if engine == palette.water
@@ -598,7 +609,7 @@ mod tests {
             };
             let river = |i: usize| crate::rivers::tests::in_band(&of(i));
             let trace = |i: usize| crate::traces::tests::in_a_trace(&of(i));
-            let river_put = [PALETTE.water, PALETTE.cascade, PALETTE.limestone];
+            let river_put = [PALETTE.water, PALETTE.limestone];
             let trace_put = [
                 PALETTE.hewn_stone,
                 PALETTE.polished_basalt,

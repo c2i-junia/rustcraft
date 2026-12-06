@@ -119,11 +119,13 @@ a notch 5 wide where it spills into a cascade sheet that hugs the needle down to
 on the centre line, minus 1; water from `L - 2` to `L` on a `limestone` bed, banks faced in
 limestone, the gorge above carved to air.
 
-At the lip the river falls as a curtain of `abyss_cascade`: a decorative block, transparent,
-with no collision and no flow, its texture streaming down (pack data, below). The curtain is 2
-thick, as wide as the river, hanging straight at `rs = min over y of Rw(θ, y) - 1.5` along its
-ray, from `L` down to the lake (`LAKE_TOP`). Every cell between the river's water and the void
-at the lip is cascade, so no water touches air.
+At the lip the river falls as a curtain of real water. (It was first `abyss_cascade`, a
+decorative block with no collision and no flow; since `feat/abyss-falls` the worldgen lays the
+fall the game's flow would leave, falling water at level 8 under a level-1 top, and worlds read
+what they saved of `abyss_cascade` as falling water: see the pack's `rivers.rs` and `falls.rs`.)
+The river goes on as a spout of limestone over the shaft out to `rs = min over y of Rw(θ, y) -
+1.5` along its ray, and its water falls from the spout's edge, a block thick and as wide as the
+river, down to the basin under it.
 
 ### The traces
 
@@ -177,14 +179,15 @@ well cells, 20 to 110 blocks over the veil's top, never under it; despawned out 
 
 A block may declare `ambience: "<sound>"` (looping, `sounds/<sound>.ogg`). The client counts
 such blocks per meshed chunk and their centre; up to 4 loops play at the nearest centres within
-64 blocks, the volume by distance and by count. `abyss_cascade` declares `waterfall`; a new
-`waterfall.ogg` loop is made by `scripts/` (filtered noise), as the game's other sounds.
+64 blocks, the volume by distance and by count. `abyss_cascade` declared `waterfall` (falling
+water now plays it); a new `waterfall.ogg` loop is made by `scripts/` (filtered noise), as the
+game's other sounds.
 
 ## New pack content (`abyss.ron`)
 
 | Block | Like | Notes |
 |---|---|---|
-| `abyss_cascade` | — | `look: Transparent`, `collision: None`, `outline: None`, animated texture streaming down, `ambience: "waterfall"`, no drop |
+| `abyss_cascade` | — | gone: an alias of `water`, read as falling water |
 | `abyss_glyph` | `basalt` | light 10, amber glyph on chiseled slate |
 | `abyss_chain` | `cave_vine` | `shape: Flora`, Pixel Perfection's `chain` texture |
 

@@ -51,7 +51,7 @@ impl Shape {
     /// The shape around `site` as its creatures see it (`life`): its wall, ledges, needles,
     /// nests, rivers and arch, each planned as `new` plans it, so that the nests, the swifts'
     /// colonies, the thermals and the deck are the worldgen's. What only the cells of a column
-    /// look at is left out: the rivers' lips, the Vire, the Bornes, the bracket staircases and
+    /// look at is left out: the Vire, the Bornes, the bracket staircases and
     /// the leaning trees, which read the most of the ground, the cradles, the floor's trees, the
     /// islands, the terraces and the roots under the Veil; `column` is not the world's there.
     pub fn for_life(site: Site, ground: &dyn Fn(i32, i32) -> i32) -> Shape {
@@ -84,8 +84,10 @@ impl Shape {
         // the nests on the needles' tops, the pools keeping clear of them, before anything
         // looks at the tops
         crate::nests::plan(&mut shape);
+        // the pools' chains of falls down the needles, which what follows keeps clear of
+        crate::needles::plan_chains(&mut shape);
         // the rivers run out of the bays, at the height of the ground they cross
-        shape.rivers = Rivers::new(&shape, ground, whole);
+        shape.rivers = Rivers::new(&shape, ground);
         if !whole {
             shape.traces = Traces::arch(&shape);
             return shape;
