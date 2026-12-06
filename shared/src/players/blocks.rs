@@ -110,6 +110,9 @@ enum Refusal {
     Zipline(LinkRefusal),
     /// No free accessory slot takes the accessory held (`Inventory::free_accessory_slot`).
     NoFreeSlot,
+    /// A game lent the player its accessories, which locks their slots
+    /// (`Inventory::accessories_locked`).
+    AccessoriesLocked,
     /// The player already used a harness buckle of this kind (`Inventory::use_buckle`).
     BuckleUsed(ItemId),
 }
@@ -560,7 +563,8 @@ fn use_buckle(
 
 /// Puts the accessory in the hand in the first free slot that takes it
 /// (`Inventory::free_accessory_slot`), as a shift-click would: a grapple, a rune or the ice axes
-/// work only from there. Nothing happens when no such slot is free.
+/// work only from there. Nothing happens when no such slot is free, or while a game lent the
+/// accessories.
 fn wear_accessory(player: &mut Player, action: &PlayerFrameInput) -> Result<(), Refused> {
     let refused = |reason| Refused {
         reason,
@@ -570,6 +574,9 @@ fn wear_accessory(player: &mut Player, action: &PlayerFrameInput) -> Result<(), 
     let Some(&stack) = player.inventory.inner.get(&slot) else {
         return Err(refused(Refusal::EmptySlot(slot)));
     };
+    if player.inventory.accessories_locked() {
+        return Err(refused(Refusal::AccessoriesLocked));
+    }
     let Some(worn) = player.inventory.free_accessory_slot(stack.item_id) else {
         return Err(refused(Refusal::NoFreeSlot));
     };

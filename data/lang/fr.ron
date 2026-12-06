@@ -1136,6 +1136,7 @@
     "inventory.absorbs": "Absorbe {percent} % d’un coup",
     "inventory.accessory.active": "Accessoire : emplacement actif",
     "inventory.accessory.back": "Accessoire : emplacement du dos",
+    "inventory.accessory.locked": "Prêté par le jeu : verrouillé jusqu’à ton départ",
     "inventory.accessory.passive": "Accessoire : emplacement passif",
     "inventory.buckle": "Utilise-la pour ouvrir un emplacement d’accessoire passif de plus, pour de bon",
     "inventory.buckle.used": "Utilisée : l’emplacement qu’elle ouvre est ouvert",

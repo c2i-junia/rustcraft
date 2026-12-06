@@ -82,6 +82,21 @@ fn the_active_accessory_beside_the_hotbar() {
     golden.assert_matches("hotbar_active_accessory");
 }
 
+/// The accessory column while a game lent its loadout, the knee pads and the slide greaves: every
+/// slot locked, a small padlock in its corner, the player's own wings set aside.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_accessories_a_game_lent_are_locked() {
+    use shared::players::accessories::BACK_SLOT;
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::Elytra, 1));
+    inventory
+        .lock_accessories(&[ItemId::KneePads, ItemId::SlideGreaves])
+        .unwrap();
+    inventory.inner.insert(0, stack(ItemId::WoodenSword, 1));
+    assert_inventory_matches("inventory_accessories_locked", inventory, true);
+}
+
 /// The line of a mod over the hotbar, where the name of the selected item would be.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]

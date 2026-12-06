@@ -96,7 +96,8 @@ pub mod telemetry;
 /// 129: the accessories, six slots after the off hand (`players::accessories`), the harness
 /// buckles of the inventory (`Inventory::buckles`) and the accessory of an item in the content;
 /// the passives and the wings the others see (`PlayerUpdateEvent::passives`, `wings`), the
-/// wings of a ghost (`GhostGear::wings`).
+/// wings of a ghost (`GhostGear::wings`), and the accessories a game lent, which lock the slots
+/// (`Inventory::loan`).
 pub const PROTOCOL_ID: u64 = 129;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.

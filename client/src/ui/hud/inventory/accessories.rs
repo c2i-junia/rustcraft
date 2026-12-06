@@ -1,8 +1,9 @@
 //! The accessory slots of the inventory (`shared::players::accessories`), in a column at the
 //! right of the panel, beside the armour: the back, the active slot with the key that uses it,
 //! then the four passive slots, a padlock in those that are closed, whose tooltip names the
-//! harness buckles that open them. Each empty slot shows the outline of what it takes. The column shows with the player's own inventory and the crafting
-//! table, as the armour.
+//! harness buckles that open them. Each empty slot shows the outline of what it takes. The column
+//! shows with the player's own inventory and the crafting table, as the armour. While a game lent the accessories (`Inventory::accessories_locked`),
+//! each slot shows a small padlock in its corner, and its tooltip says why it is locked.
 
 use bevy::prelude::*;
 use bevy::ui::prelude::AccessibleLabel;
@@ -42,6 +43,14 @@ pub struct AccessoryOutline {
 #[derive(Component)]
 pub struct UseAccessoryKey;
 
+/// The small padlock in the corner of an accessory slot, shown while a game lent the
+/// accessories, which locks them.
+#[derive(Component)]
+pub struct AccessoryLock;
+
+/// What the label of an accessory slot says of the lock, while a game lent the accessories.
+const LOCKED: &str = "inventory.accessory.locked";
+
 /// The label of the accessory slot `slot`, as the screen readers name it: a closed passive slot
 /// (`opens` the buckles that would open it, `closed_detail`) says what opens it.
 fn slot_label(slot: u32, opens: Option<&str>) -> String {
@@ -76,13 +85,22 @@ fn closed_detail(inventory: &Inventory) -> String {
     trf("inventory.slot.passive.opens", &[("buckles", &buckles)])
 }
 
-/// The tooltip of the empty accessory slot `slot` while it is a closed passive slot: its name,
-/// and the buckles that open it. None for any other slot.
+/// The tooltip of the empty accessory slot `slot` while a game lent the accessories (its name,
+/// and why it is locked) or while it is a closed passive slot (its name, and the buckles that
+/// open it). None for any other slot.
 pub(super) fn closed_slot_tooltip(
     slot: u32,
     inventory: &Inventory,
     creative: bool,
 ) -> Option<Tooltip> {
+    let accessory = shared::players::accessories::AccessorySlot::of(slot).is_some();
+    if accessory && inventory.accessories_locked() && !inventory.inner.contains_key(&slot) {
+        return Some(Tooltip {
+            title: slot_label(slot, None),
+            detail: tr(LOCKED).to_string(),
+            ..default()
+        });
+    }
     let closed = passive_slots().contains(&slot)
         && slot >= PASSIVE_SLOT_START + inventory.open_passives(creative)
         && !inventory.inner.contains_key(&slot);
@@ -115,6 +133,7 @@ pub(super) fn spawn_accessory_column(
 ) {
     let inset = px((SLOT_SIZE - 2.0 * theme::bevel_width() - ICON_SIZE) / 2.0);
     let padlock: Handle<Image> = assets.load("./graphics/hud/slot_locked.png");
+    let lock = padlock.clone();
     let cell = |column: &mut ChildSpawnerCommands, id: u32| {
         let outline = AccessoryOutline {
             slot: id,
@@ -139,6 +158,20 @@ pub(super) fn spawn_accessory_column(
                     height: px(ICON_SIZE),
                     ..default()
                 },
+                Pickable::IGNORE,
+            ))
+            .with_child((
+                AccessoryLock,
+                ImageNode::new(lock.clone()),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(-theme::space_xs()),
+                    top: px(-theme::space_xs()),
+                    width: px(ICON_SIZE / 2.0),
+                    height: px(ICON_SIZE / 2.0),
+                    ..default()
+                },
+                Visibility::Hidden,
                 Pickable::IGNORE,
             ))
             .id()
@@ -221,6 +254,14 @@ pub fn show_accessory_slots(
     >,
     labels: Query<&AccessibleLabel, With<InventoryCell>>,
     mut badge: Query<&mut Text, With<UseAccessoryKey>>,
+    mut locks: Query<
+        &mut Visibility,
+        (
+            With<AccessoryLock>,
+            Without<AccessoryOutline>,
+            Without<InventoryRoot>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     let is_open = inventory_root
@@ -257,6 +298,14 @@ pub fn show_accessory_slots(
         .is_ok_and(|player| player.game_mode.is_creative());
     let open_end = PASSIVE_SLOT_START + inventory.open_passives(creative);
     let opens = closed_detail(&inventory);
+    let locked = inventory.accessories_locked();
+    for mut visibility in &mut locks {
+        visibility.set_if_neq(if locked {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
     for (outline, child_of, mut image, mut visibility) in &mut outlines {
         let open = outline.slot < open_end;
         let shown = if open {
@@ -273,7 +322,10 @@ pub fn show_accessory_slots(
             Visibility::Inherited
         });
         let cell = child_of.parent();
-        let name = slot_label(outline.slot, (!open).then_some(opens.as_str()));
+        let mut name = slot_label(outline.slot, (!open).then_some(opens.as_str()));
+        if locked {
+            name = format!("{name}. {}", tr(LOCKED));
+        }
         if labels.get(cell).is_ok_and(|label| label.0 != name) {
             commands.entity(cell).insert(AccessibleLabel::new(name));
         }

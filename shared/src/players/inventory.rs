@@ -267,6 +267,9 @@ pub enum InventoryRefusal {
     NoScroll,
     /// The engraving table needs this many bookshelves around it for the next level.
     TooFewShelves(u32),
+    /// The accessory slot is locked: a game lent the player its accessories
+    /// (`Inventory::accessories_locked`).
+    Locked(u32),
 }
 
 /// The slots of the cells of a grid of `size` by `size`, in its top left corner.
@@ -1378,6 +1381,7 @@ fn swap_with_hotbar(
     if floating.is_some() {
         return Err(InventoryRefusal::HoldingAStack);
     }
+    check_unlocked(inventory, slot)?;
     if slot >= MAX_INVENTORY_SLOTS
         && !armour_slots().contains(&slot)
         && slot != OFFHAND_SLOT
@@ -1686,7 +1690,8 @@ fn takes(inventory: &Inventory, slot: u32, item: ItemId) -> bool {
 }
 
 /// A click may reach the inventory, the armour, the accessories, the grid in use and the open
-/// chest or furnace. Cells beyond the grid may only be emptied, with nothing in the cursor.
+/// chest or furnace. Cells beyond the grid may only be emptied, with nothing in the cursor. The
+/// accessory slots are out of reach while a game lent them (`Inventory::accessories_locked`).
 fn check_slot(
     inventory: &Inventory,
     slot: u32,
@@ -1694,6 +1699,7 @@ fn check_slot(
     floating: Option<ItemStack>,
     lent: Lent,
 ) -> Result<(), InventoryRefusal> {
+    check_unlocked(inventory, slot)?;
     let may_be_left =
         is_beyond_the_grid(slot, size) || slot == ENGRAVING_SLOT || anvil_slots().contains(&slot);
     let takes_a_leftover = may_be_left && floating.is_none() && inventory.inner.contains_key(&slot);
@@ -1711,6 +1717,14 @@ fn check_slot(
     } else {
         Err(InventoryRefusal::InvalidSlot(slot))
     }
+}
+
+/// Refuses the accessory slot `slot` while a game lent the accessories, which locks them.
+fn check_unlocked(inventory: &Inventory, slot: u32) -> Result<(), InventoryRefusal> {
+    if inventory.accessories_locked() && accessory_slots().contains(&slot) {
+        return Err(InventoryRefusal::Locked(slot));
+    }
+    Ok(())
 }
 
 /// Removes `nb` items from the floating stack\

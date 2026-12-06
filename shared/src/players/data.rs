@@ -74,6 +74,11 @@ pub struct Inventory {
     /// kept at death. Saves from before them have none.
     #[serde(default)]
     pub buckles: Vec<ItemId>,
+    /// The accessories a game lent the player, which locks its accessory slots, and its own
+    /// set aside meanwhile (`accessories::AccessoryLoan`). Sent with the inventory; a save holds
+    /// the player's own instead (`Inventory::unlock_accessories`).
+    #[serde(default)]
+    pub loan: Option<super::accessories::AccessoryLoan>,
     /// Whether the player is in Creative while an action applies, where every passive slot is
     /// open (`accessories`). Never sent nor saved.
     #[serde(skip)]
@@ -99,6 +104,7 @@ impl Inventory {
             open_pack: None,
             alembic_lent: false,
             buckles: Vec::new(),
+            loan: None,
             in_creative: false,
         }
     }

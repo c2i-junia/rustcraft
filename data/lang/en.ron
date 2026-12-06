@@ -1136,6 +1136,7 @@
     "inventory.absorbs": "Absorbs {percent} % of a blow",
     "inventory.accessory.active": "Accessory: active slot",
     "inventory.accessory.back": "Accessory: back slot",
+    "inventory.accessory.locked": "Lent by the game: locked until you leave",
     "inventory.accessory.passive": "Accessory: passive slot",
     "inventory.buckle": "Use it to open one more passive accessory slot, for good",
     "inventory.buckle.used": "Used: the slot it opens is open",

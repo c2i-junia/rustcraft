@@ -690,3 +690,265 @@ fn the_buckles_are_used_in_any_order_and_nothing_else_is_one() {
     assert!(inventory.use_buckle(ItemId::IronBuckle));
     assert_eq!(inventory.open_passives(false), PASSIVE_SLOTS);
 }
+
+/// A player wearing its own wings, grapple and two passives, with an iron buckle used.
+fn owner() -> Inventory {
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::VeilWings));
+    inventory
+        .inner
+        .insert(ACTIVE_SLOT, stack(ItemId::EtherStepRune));
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START, stack(ItemId::IceAxe));
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START + 2, stack(ItemId::GripGloves));
+    inventory.buckles.push(ItemId::IronBuckle);
+    inventory
+}
+
+/// The items worn in the accessory slots of `inventory`, by slot.
+fn worn(inventory: &Inventory) -> Vec<(u32, ItemId)> {
+    accessory_slots()
+        .filter_map(|slot| Some((slot, inventory.inner.get(&slot)?.item_id)))
+        .collect()
+}
+
+#[test]
+fn a_loadout_sets_the_own_accessories_aside_and_gives_them_back() {
+    let mut inventory = owner();
+    let own = worn(&inventory);
+    let loadout = [
+        ItemId::KneePads,
+        ItemId::SlideGreaves,
+        ItemId::GripGloves,
+        ItemId::CramponSoles,
+    ];
+    assert_eq!(inventory.lock_accessories(&loadout), Ok(()));
+    assert!(inventory.accessories_locked());
+    let lent: Vec<_> = passive_slots().zip(loadout).collect();
+    assert_eq!(worn(&inventory), lent, "the back and the active slot empty");
+    // The loan opens the four passive slots, the buckles untouched
+    assert_eq!(inventory.open_passives(false), PASSIVE_SLOTS);
+    assert_eq!(inventory.buckles, [ItemId::IronBuckle]);
+    for granted in [
+        AccessoryMove::Roll,
+        AccessoryMove::Slide,
+        AccessoryMove::Mantle,
+        AccessoryMove::WallKick,
+    ] {
+        assert!(inventory.grants(granted, false), "{granted:?}");
+    }
+    assert!(
+        !inventory.grants(AccessoryMove::Climb, false),
+        "own axes aside"
+    );
+
+    // Another loadout replaces the game's, the player's own still aside
+    assert_eq!(inventory.lock_accessories(&[ItemId::ChainGrapple]), Ok(()));
+    assert_eq!(worn(&inventory), [(ACTIVE_SLOT, ItemId::ChainGrapple)]);
+    assert_eq!(inventory.open_passives(false), OPEN_PASSIVES + 1);
+
+    assert!(inventory.unlock_accessories());
+    assert!(!inventory.accessories_locked());
+    assert_eq!(worn(&inventory), own);
+    assert_eq!(inventory.open_passives(false), OPEN_PASSIVES + 1);
+    assert!(!inventory.unlock_accessories(), "no loan left");
+
+    // An empty loadout: nothing worn, locked
+    assert_eq!(inventory.lock_accessories(&[]), Ok(()));
+    assert!(worn(&inventory).is_empty());
+    assert!(inventory.accessories_locked());
+    assert!(inventory.unlock_accessories());
+    assert_eq!(worn(&inventory), own);
+}
+
+#[test]
+fn a_loadout_that_does_not_fit_is_refused_and_changes_nothing() {
+    let mut inventory = owner();
+    let before = inventory.clone();
+    for (loadout, refusal) in [
+        (
+            vec![ItemId::Stone],
+            LoadoutRefusal::NotAnAccessory(ItemId::Stone),
+        ),
+        (
+            vec![ItemId::Elytra, ItemId::StormWings],
+            LoadoutRefusal::NoSlotFor(ItemId::StormWings),
+        ),
+        (
+            vec![ItemId::KneePads, ItemId::KneePads],
+            LoadoutRefusal::Twice(ItemId::KneePads),
+        ),
+        (
+            vec![
+                ItemId::KneePads,
+                ItemId::SlideGreaves,
+                ItemId::GripGloves,
+                ItemId::CramponSoles,
+                ItemId::IceAxe,
+            ],
+            LoadoutRefusal::NoSlotFor(ItemId::IceAxe),
+        ),
+    ] {
+        assert_eq!(inventory.lock_accessories(&loadout), Err(refusal));
+        assert_eq!(inventory, before);
+    }
+}
+
+#[test]
+fn the_locked_slots_take_nothing_out_and_nothing_in() {
+    let mut inventory = Inventory::new();
+    let lent = [ItemId::KneePads, ItemId::SlideGreaves];
+    inventory.lock_accessories(&lent).unwrap();
+    inventory.inner.insert(0, stack(ItemId::GripGloves));
+    inventory.inner.insert(1, stack(ItemId::ChainGrapple));
+    let locked = inventory.clone();
+    let [knees, free] = [PASSIVE_SLOT_START, PASSIVE_SLOT_START + 2];
+    let refused = [
+        InventoryAction::LeftClickSlot(knees),
+        InventoryAction::RightClickSlot(knees),
+        InventoryAction::QuickMoveSlot(knees),
+        InventoryAction::QuickMoveOne(knees),
+        InventoryAction::DropSlot {
+            slot: knees,
+            all: true,
+        },
+        InventoryAction::SwapHands(knees),
+        InventoryAction::SwapWithHotbar {
+            slot: knees,
+            hotbar: 0,
+        },
+        InventoryAction::SwapWithHotbar {
+            slot: free,
+            hotbar: 0,
+        },
+        InventoryAction::MoveAllOfType {
+            slot: knees,
+            item: ItemId::KneePads,
+        },
+    ];
+    for action in refused {
+        assert!(
+            matches!(
+                apply(&mut inventory, action, false),
+                Err(InventoryRefusal::Locked(_))
+            ),
+            "{action:?}"
+        );
+        assert_eq!(inventory, locked, "{action:?}");
+    }
+    // A shift-click from the hotbar finds no slot to wear it in: it goes to the backpack
+    apply(&mut inventory, InventoryAction::QuickMoveSlot(1), false).unwrap();
+    assert_eq!(inventory.inner.get(&ACTIVE_SLOT), None);
+    assert_eq!(inventory.free_accessory_slot(ItemId::GripGloves), None);
+    // Nor by the cursor, a drag, or in Creative
+    assert_eq!(
+        put(&mut inventory, ItemId::GripGloves, free),
+        Err(InventoryRefusal::Locked(free))
+    );
+    assert_eq!(
+        drag_plan(
+            &inventory,
+            1 << free | 1 << ACTIVE_SLOT,
+            false,
+            |_, _| false,
+            None,
+            true
+        ),
+        Err(InventoryRefusal::NoRoom)
+    );
+    // Once given back, the slots take again
+    inventory.floating = None;
+    inventory.unlock_accessories();
+    assert_eq!(
+        put(&mut inventory, ItemId::GripGloves, PASSIVE_SLOT_START),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_locked_accessory_used_in_the_hand_stays_there_and_death_keeps_the_loan() {
+    use crate::players::Player;
+    let mut player = Player::default();
+    player
+        .inventory
+        .lock_accessories(&[ItemId::KneePads])
+        .unwrap();
+    player
+        .inventory
+        .inner
+        .insert(0, stack(ItemId::ChainGrapple));
+    use_in_hand(&mut player);
+    assert_eq!(
+        player.inventory.inner.get(&0),
+        Some(&stack(ItemId::ChainGrapple))
+    );
+    assert_eq!(player.inventory.active(), None);
+
+    let dropped = player.inventory.take_dropped_at_death();
+    assert_eq!(dropped, [stack(ItemId::ChainGrapple)]);
+    assert!(player.inventory.accessories_locked());
+    assert_eq!(
+        worn(&player.inventory),
+        [(PASSIVE_SLOT_START, ItemId::KneePads)]
+    );
+}
+
+#[test]
+fn a_mod_sets_an_accessory_slot_locked_or_not_where_it_fits() {
+    let mut inventory = owner();
+    // The wings of the player go, the others' come
+    assert_eq!(
+        inventory.set_accessory(BACK_SLOT, Some(ItemId::Elytra)),
+        Ok(Some(stack(ItemId::VeilWings)))
+    );
+    assert_eq!(
+        inventory.wings(),
+        Some(crate::players::wings::WingKind::Ember)
+    );
+    for (slot, item) in [
+        (BACK_SLOT, ItemId::ChainGrapple),
+        (OFFHAND_SLOT, ItemId::IceAxe),
+        // Worn already in another passive slot, and a closed one (3 open)
+        (PASSIVE_SLOT_START + 1, ItemId::IceAxe),
+        (PASSIVE_SLOT_START + 3, ItemId::KneePads),
+    ] {
+        let before = inventory.clone();
+        assert_eq!(
+            inventory.set_accessory(slot, Some(item)),
+            Err(DoesNotFit),
+            "{item:?}"
+        );
+        assert_eq!(inventory, before);
+    }
+    assert_eq!(
+        inventory.set_accessory(PASSIVE_SLOT_START + 1, Some(ItemId::KneePads)),
+        Ok(None)
+    );
+    // Locked: the mod still may, the player not
+    inventory.lock_accessories(&[]).unwrap();
+    assert_eq!(
+        inventory.set_accessory(ACTIVE_SLOT, Some(ItemId::LightTether)),
+        Ok(None)
+    );
+    assert!(!inventory.accessory_slot_takes(BACK_SLOT, ItemId::Elytra));
+    assert!(inventory.accessory_slot_fits(BACK_SLOT, ItemId::Elytra));
+    assert_eq!(
+        inventory.set_accessory(ACTIVE_SLOT, None),
+        Ok(Some(stack(ItemId::LightTether)))
+    );
+}
+
+#[test]
+fn a_loan_is_sent_with_the_inventory() {
+    use bincode::Options;
+    let mut inventory = owner();
+    inventory.lock_accessories(&[ItemId::KneePads]).unwrap();
+    let options = bincode::options();
+    let sent = options.serialize(&inventory).unwrap();
+    let received: Inventory = options.deserialize(&sent).unwrap();
+    assert_eq!(received, inventory);
+    assert!(received.accessories_locked());
+}

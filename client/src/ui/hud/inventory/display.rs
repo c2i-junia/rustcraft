@@ -417,7 +417,11 @@ pub fn display_inventory_system(
         });
         let stack = planned.or_else(|| stack_in(cell.id, &inventory, &world_map));
         let takes_enchantments = stack.is_some_and(|stack| stack.item_id.is_enchantable());
-        let hint = if inventory.open_engraver.is_some()
+        let hint = if inventory.accessories_locked()
+            && shared::players::accessories::AccessorySlot::of(cell.id).is_some()
+        {
+            crate::i18n::tr("inventory.accessory.locked")
+        } else if inventory.open_engraver.is_some()
             && cell.id < MAX_INVENTORY_SLOTS
             && takes_enchantments
         {

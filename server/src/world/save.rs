@@ -230,8 +230,18 @@ pub fn queue_player_save(
     }
 }
 
-/// What the file of `player` holds.
+/// What the file of `player` holds: its own accessories, never those a game lent it, which
+/// last while it is connected (`Inventory::lock_accessories`).
 fn player_file(player: &Player) -> Result<String, ron::Error> {
+    let owned;
+    let player = if player.inventory.accessories_locked() {
+        let mut own = player.clone();
+        own.inventory.unlock_accessories();
+        owned = own;
+        &owned
+    } else {
+        player
+    };
     // RON Serialization config
     let pretty_config = PrettyConfig::new()
         .with_depth_limit(3)
