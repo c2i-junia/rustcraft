@@ -952,6 +952,9 @@ pub fn broadcast_player_updates_system(
                 eat_ms: player.eat_ms,
                 held: player.inventory.in_hand(player.hotbar_slot),
                 worn: player.inventory.worn(),
+                passives: player
+                    .inventory
+                    .worn_passives(player.game_mode.is_creative()),
                 off_hand: player.inventory.off_hand(),
                 effects: player.effects.clone(),
                 parries: player.parries,

@@ -6,6 +6,7 @@ use crate::{
         TargetServer, TargetServerState, UnacknowledgedInputs,
     },
     player::{
+        accessories::WornAccessories,
         armour::Worn,
         hand::{HeldItem, SkinMaterial},
         interpolation::{RemoteClock, RemoteMotion, Snapshot},
@@ -92,6 +93,7 @@ pub fn spawn_players_system(
             HeldItem::default(),
             OffHandItem::default(),
             Worn::default(),
+            WornAccessories::default(),
             skin,
         ));
         entity.with_children(|parent| {
@@ -156,6 +158,7 @@ pub fn update_players_system(
         &mut Transform,
         Option<&mut HeldItem>,
         Option<&mut Worn>,
+        Option<&mut WornAccessories>,
         Option<&mut OffHandItem>,
         Option<&mut RemoteMotion>,
     )>,
@@ -174,7 +177,7 @@ pub fn update_players_system(
     };
 
     for event in ev_player_update.read() {
-        let Some((mut player, mut transform, held, worn, off_hand, remote)) = players
+        let Some((mut player, mut transform, held, worn, passives, off_hand, remote)) = players
             .iter_mut()
             .find(|(player, ..)| player.id == event.id)
         else {
@@ -201,6 +204,9 @@ pub fn update_players_system(
             }
             if let Some(mut worn) = worn {
                 worn.set_if_neq(Worn(event.worn));
+            }
+            if let Some(mut passives) = passives {
+                passives.set_if_neq(WornAccessories(event.passives));
             }
             if let Some(mut off_hand) = off_hand {
                 off_hand.set_if_neq(OffHandItem(event.off_hand));
@@ -507,6 +513,7 @@ mod tests {
                 eat_ms: 0,
                 held,
                 worn: Default::default(),
+                passives: Default::default(),
                 off_hand: held.map(|_| torch),
                 effects: Default::default(),
                 parries: 0,
@@ -569,6 +576,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -666,6 +674,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -743,6 +752,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -784,6 +794,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -836,6 +847,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -884,6 +896,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -942,6 +955,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -1011,6 +1025,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -1321,6 +1336,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,
@@ -1485,6 +1501,7 @@ mod tests {
                 eat_ms: 0,
                 held: None,
                 worn: Default::default(),
+                passives: Default::default(),
                 off_hand: None,
                 effects: Default::default(),
                 parries: 0,

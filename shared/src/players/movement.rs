@@ -4,6 +4,7 @@ use crate::{
     gravity::Gravity,
     messages::{NetworkAction, PlayerFrameInput},
     players::{
+        accessories::AccessoryMove,
         constants::{
             BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
             DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP,
@@ -574,7 +575,7 @@ pub(super) fn move_in_frame(
         && turned.is_none()
         && !player.on_ground
         && !player.is_gliding
-        && !player.forbidden_moves.mantling
+        && player.may(AccessoryMove::Mantle)
     {
         // Into the frame again, exactly: swaps and sign flips
         world_map.enter(player);
@@ -1020,8 +1021,9 @@ fn settle_landing(
         return landed;
     }
     let fallen = landed?;
-    // Where the roll is forbidden, a hard landing hurts at once
-    if landing_damage(fallen, player.jump_boost) == 0 || player.forbidden_moves.sliding {
+    // Where the roll is not granted (`AccessoryMove::Roll`, the knee pads) or forbidden, a hard
+    // landing hurts at once
+    if landing_damage(fallen, player.jump_boost) == 0 || !player.may(AccessoryMove::Roll) {
         return Some(fallen);
     }
     if player.footwork.sneak_buffer_ms > 0 {
@@ -1125,12 +1127,12 @@ fn update_slide(
             && !in_liquid
             && !player.is_flying
             && !player.is_gliding
-            && !player.forbidden_moves.sliding
+            && player.may(AccessoryMove::Slide)
             && speed >= walking_speed(player);
         return;
     }
     if !(sneak_pressed && was_sprinting && player.on_ground && !in_liquid && !player.is_flying)
-        || player.forbidden_moves.sliding
+        || !player.may(AccessoryMove::Slide)
     {
         return;
     }
@@ -1360,7 +1362,7 @@ fn wall_kick_away(
         || player.is_flying
         || player.is_gliding
         || in_liquid
-        || player.forbidden_moves.wall_kicking
+        || !player.may(AccessoryMove::WallKick)
         || player.footwork.kicks >= WALL_KICKS
         || on_ladder(player, world_map)
     {
@@ -1718,6 +1720,7 @@ pub(super) fn apply_wished_direction(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::players::accessories::wear_the_body;
     use crate::players::constants::{
         DRAG_MS, SNEAK_BODY_SCALE, STORM_CHARGE_MS, STORM_DASH_SPEED, VEIL_HOVER_MS,
         VEIL_HOVER_SINK,
@@ -1775,7 +1778,16 @@ mod tests {
         world
     }
 
+    /// A player standing on the floor, wearing the accessories of the body: every move it
+    /// makes is granted.
     fn standing_player() -> Player {
+        let mut player = bare_player();
+        wear_the_body(&mut player);
+        player
+    }
+
+    /// A player standing on the floor, wearing no accessory.
+    fn bare_player() -> Player {
         let id: PlayerId = 1;
         let mut player = Player::new(
             id,
@@ -4910,8 +4922,15 @@ mod tests {
     /// Returns the blocks fallen the landing hurts by, and the player a third of a second after
     /// the landing.
     fn drop_and_roll(height: f32, sneak_at: Option<i32>) -> (f32, Player) {
+        drop_and_roll_as(standing_player(), height, sneak_at)
+    }
+
+    /// Drops `player` from `height` blocks over the floor, pressing sneak `sneak_at` frames
+    /// after its landing (before it if negative). Returns the blocks fallen that hurt, and the
+    /// player 20 frames after the landing.
+    fn drop_and_roll_as(player: Player, height: f32, sneak_at: Option<i32>) -> (f32, Player) {
         let world = flat_world();
-        let mut probe = standing_player();
+        let mut probe = player;
         probe.position.y += height;
         probe.on_ground = false;
         let mut player = probe.clone();
@@ -5253,7 +5272,11 @@ mod tests {
     /// Runs north and jumps at the wall of `world`, for 2 seconds. Returns the player and
     /// whether it mantled on the way.
     fn run_and_jump_at(world: &ChunkMap) -> (Player, bool) {
-        let mut player = standing_player();
+        run_and_jump_as(standing_player(), world)
+    }
+
+    /// Runs `player` north and jumps it at the wall of `world`, as `run_and_jump_at`.
+    fn run_and_jump_as(mut player: Player, world: &ChunkMap) -> (Player, bool) {
         let mut mantled = false;
         let keys = [
             NetworkAction::MoveForward,
@@ -6455,6 +6478,94 @@ mod tests {
         }
         let along = player.velocity.dot(axis);
         assert!(along > 12.0, "{along}");
+    }
+
+    /// `player` wearing `items` in its passive slots, from the first, and nothing else there,
+    /// with no buckle: two slots open.
+    fn wearing(mut player: Player, items: &[ItemId]) -> Player {
+        let inventory = &mut player.inventory;
+        inventory.buckles.clear();
+        let slots = crate::players::accessories::passive_slots();
+        inventory.inner.retain(|slot, _| !slots.contains(slot));
+        for (slot, &item) in slots.zip(items) {
+            let stack = ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb: 1,
+            };
+            inventory.inner.insert(slot, stack);
+        }
+        player
+    }
+
+    #[test]
+    fn each_move_of_the_body_is_granted_by_its_accessory_alone() {
+        use crate::players::accessories::BODY;
+        let world = flat_world();
+        let slides = |player: Player| {
+            let mut player = player;
+            player.position.z = 30.5;
+            simulate(&mut player, &world, &RUN, 30);
+            simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+            player.footwork.sliding
+        };
+        // Sneak pressed just before landing: a roll, or a landing that hurts at once
+        let rolls = |player: Player| {
+            let (fallen, player) = drop_and_roll_as(player, 10.0, Some(-3));
+            let rolled = player.footwork.roll_ms > 0 || player.velocity.xz() != Vec2::ZERO;
+            assert_eq!(fall_damage(fallen) < 7, rolled, "{fallen}");
+            rolled
+        };
+        let two = ledge(2, false);
+        let mantles = |player: Player| run_and_jump_as(player, &two).1;
+        let wall = ledge(12, false);
+        let kicks = |player: Player| {
+            let mut player = player;
+            player.position = Vec3::new(0.5, 70.0, -1.7 + PLAYER_WIDTH / 2.0);
+            player.on_ground = false;
+            player.velocity.y = -3.0;
+            simulate(&mut player, &wall, &PRESS, 1);
+            player.footwork.kicks == 1
+        };
+        type Makes<'a> = &'a dyn Fn(Player) -> bool;
+        let moves: [(ItemId, Makes, fn(&mut ForbiddenMoves)); 4] = [
+            (ItemId::KneePads, &rolls, |f| f.sliding = true),
+            (ItemId::GripGloves, &mantles, |f| f.mantling = true),
+            (ItemId::SlideGreaves, &slides, |f| f.sliding = true),
+            (ItemId::CramponSoles, &kicks, |f| f.wall_kicking = true),
+        ];
+        for (item, makes, forbid) in moves {
+            assert!(makes(wearing(bare_player(), &[item])), "{item:?}");
+            assert!(!makes(bare_player()), "{item:?}");
+            // The other three do not grant it
+            let others: Vec<ItemId> = BODY.into_iter().filter(|&other| other != item).collect();
+            assert!(!makes(wearing(bare_player(), &others[..2])), "{item:?}");
+            // Nor does it in a closed slot, but for a buckle or in Creative
+            let mut closed = wearing(bare_player(), &[others[0], others[1], item]);
+            assert!(!makes(closed.clone()), "{item:?}");
+            closed.inventory.buckles.push(ItemId::IronIngot);
+            assert!(makes(closed), "{item:?}");
+            // Worn, but forbidden by the rules
+            let mut forbidden = wearing(bare_player(), &[item]);
+            forbid(&mut forbidden.forbidden_moves);
+            assert!(!makes(forbidden), "{item:?}");
+        }
+        // The long jump comes out of a slide: no greaves, a plain jump
+        let jump = |player: Player| {
+            let mut player = player;
+            player.position.z = 30.5;
+            simulate(&mut player, &world, &RUN, 30);
+            simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+            let keys = [NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp];
+            simulate(&mut player, &world, &keys, 1);
+            player.velocity.xz().length()
+        };
+        let long = jump(wearing(bare_player(), &[ItemId::SlideGreaves]));
+        let plain = jump(bare_player());
+        assert!(
+            long > walking_limit(&bare_player()) && plain < long,
+            "{plain} {long}"
+        );
     }
 
     #[test]

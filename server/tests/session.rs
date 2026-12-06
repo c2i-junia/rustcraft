@@ -1948,6 +1948,39 @@ fn a_piece_of_armour_is_put_on_saved_and_seen_by_the_others() {
 }
 
 #[test]
+fn the_others_see_the_accessories_worn_in_the_open_passive_slots() {
+    use shared::players::accessories::{WornPassives, PASSIVE_SLOT_START};
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(0, stack(ItemId::GripGloves, 1));
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START, stack(ItemId::KneePads, 1));
+    // In the third passive slot, closed without a buckle: not seen
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START + 2, stack(ItemId::CramponSoles, 1));
+    let server = start_with_inventory(inventory);
+    let mut wearer = TestClient::connect(server.addr, PLAYER_ID);
+    join(&mut wearer, "crafter");
+    let mut watcher = TestClient::connect(server.addr, PLAYER_ID + 1);
+    join(&mut watcher, "watcher");
+
+    // The gloves put on with a shift-click go to the second slot
+    let inventory = send_inventory_actions(&mut wearer, 1, vec![InventoryAction::QuickMoveSlot(0)]);
+    assert_eq!(
+        inventory.inner[&(PASSIVE_SLOT_START + 1)],
+        stack(ItemId::GripGloves, 1)
+    );
+    let expected = WornPassives([Some(ItemId::KneePads), Some(ItemId::GripGloves), None, None]);
+    watcher.wait_for("the wearer in its accessories", |m| match m {
+        ServerToClientMessage::PlayerUpdate(u) if u.id == PLAYER_ID && u.passives == expected => {
+            Some(())
+        }
+        _ => None,
+    });
+}
+
+#[test]
 fn a_player_who_joins_later_sees_the_armour_and_the_held_item_of_those_there() {
     let mut inventory = Inventory::new();
     inventory.inner.insert(2, stack(ItemId::IronSword, 1));

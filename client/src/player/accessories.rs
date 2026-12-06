@@ -1,0 +1,175 @@
+//! The accessories on the models of the players (`docs/design/accessories.md`): small boxes for
+//! the ones worn in the open passive slots, after the move each grants: pads on the knees,
+//! gloves on the hands, plates on the shins, soles under the feet. The local player's are read
+//! from its inventory, the others' are sent by the server (`PlayerUpdateEvent::passives`).
+
+use bevy::camera::visibility::RenderLayers;
+use bevy::prelude::*;
+use shared::players::accessories::{AccessoryMove, WornPassives};
+use shared::players::{Inventory, Player};
+
+use super::model::{BodyPart, MODEL_PIXELS};
+use super::CurrentPlayerMarker;
+
+/// The passive accessories a player wears, which its model shows.
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct WornAccessories(pub WornPassives);
+
+/// A box of an accessory on a part of a model.
+#[derive(Component, Debug)]
+pub struct AccessoryMesh;
+
+/// A box of an accessory: the part it is on, its centre from the part's joint and its size, in
+/// pixels of the skin, and its colour.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Piece {
+    part: BodyPart,
+    centre: Vec3,
+    size: Vec3,
+    colour: Srgba,
+}
+
+const LEATHER: Srgba = Srgba::rgb(0.54, 0.35, 0.2);
+const DARK_LEATHER: Srgba = Srgba::rgb(0.37, 0.23, 0.12);
+const IRON: Srgba = Srgba::rgb(0.6, 0.63, 0.67);
+
+/// The boxes of an accessory granting `granted`, on both sides, from the skin out past the
+/// armour (`armour::boxes`: the boots stand 0.8 pixel out of the legs, the chestplate 0.8 out
+/// of the arms), so that they neither float off a bare body nor sink into a dressed one. A leg
+/// hangs 12 pixels from the hips, its front at -2 in Z; an arm 12 from 2 above its joint. Nothing for the moves whose accessories show otherwise (the wings) or not yet.
+fn pieces(granted: AccessoryMove) -> Vec<Piece> {
+    let on_legs = |centre: Vec3, size: Vec3, colour: Srgba| {
+        [BodyPart::RightLeg, BodyPart::LeftLeg].map(|part| Piece {
+            part,
+            centre,
+            size,
+            colour,
+        })
+    };
+    match granted {
+        // On the front of the knees
+        AccessoryMove::Roll => on_legs(
+            Vec3::new(0.0, -6.0, -2.7),
+            Vec3::new(4.4, 2.6, 1.4),
+            LEATHER,
+        )
+        .into(),
+        // On the front of the shins, under the knees
+        AccessoryMove::Slide => {
+            on_legs(Vec3::new(0.0, -9.6, -2.7), Vec3::new(4.2, 3.6, 1.4), IRON).into()
+        }
+        // Under the feet
+        AccessoryMove::WallKick => on_legs(
+            Vec3::new(0.0, -12.3, -0.3),
+            Vec3::new(5.8, 1.4, 6.2),
+            DARK_LEATHER,
+        )
+        .into(),
+        // Around the hands
+        AccessoryMove::Mantle => [BodyPart::RightArm, BodyPart::LeftArm]
+            .map(|part| Piece {
+                part,
+                centre: Vec3::new(0.0, -8.5, 0.0),
+                size: Vec3::new(5.8, 3.0, 5.8),
+                colour: LEATHER,
+            })
+            .into(),
+        AccessoryMove::Climb
+        | AccessoryMove::Glide
+        | AccessoryMove::Grapple
+        | AccessoryMove::Blink
+        | AccessoryMove::RisingColumn
+        | AccessoryMove::EtherBridge => Vec::new(),
+    }
+}
+
+/// The boxes of the accessories `worn`.
+fn worn_pieces(worn: WornPassives) -> Vec<Piece> {
+    worn.0
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.accessory())
+        .flat_map(|accessory| accessory.grants.iter().copied().flat_map(pieces))
+        .collect()
+}
+
+/// Reads the passive accessories of the local player from its inventory: it is predicted, as
+/// the rest of it.
+pub fn track_the_local_accessories(
+    inventory: Res<Inventory>,
+    mut player: Query<(&Player, &mut WornAccessories), With<CurrentPlayerMarker>>,
+) {
+    for (player, mut worn) in &mut player {
+        let passives = inventory.worn_passives(player.game_mode.is_creative());
+        worn.set_if_neq(WornAccessories(passives));
+    }
+}
+
+/// Puts on the model of each player whose accessories changed the boxes of what it wears.
+pub fn dress_accessories(
+    mut commands: Commands,
+    players: Query<(&Player, &WornAccessories, &Children), Changed<WornAccessories>>,
+    children: Query<&Children>,
+    parts: Query<(&BodyPart, Option<&RenderLayers>)>,
+    dressed: Query<(), With<AccessoryMesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (player, worn, player_children) in &players {
+        let scale = player.height / MODEL_PIXELS;
+        let pieces = worn_pieces(worn.0);
+        for body in player_children {
+            for entity in children.iter_descendants(*body) {
+                if dressed.contains(entity) {
+                    commands.entity(entity).despawn();
+                }
+                let Ok((part, layers)) = parts.get(entity) else {
+                    continue;
+                };
+                let layers = layers.cloned().unwrap_or_default();
+                for piece in pieces.iter().filter(|piece| piece.part == *part) {
+                    let size = piece.size * scale;
+                    commands.spawn((
+                        AccessoryMesh,
+                        Mesh3d(meshes.add(Cuboid::new(size.x, size.y, size.z))),
+                        MeshMaterial3d(materials.add(StandardMaterial {
+                            base_color: piece.colour.into(),
+                            perceptual_roughness: 1.0,
+                            reflectance: 0.1,
+                            ..default()
+                        })),
+                        Transform::from_translation(piece.centre * scale),
+                        layers.clone(),
+                        ChildOf(entity),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shared::world::ItemId;
+
+    #[test]
+    fn each_body_accessory_dresses_both_sides_of_its_parts() {
+        let parts = |item: ItemId| {
+            let mut worn = WornPassives::default();
+            worn.0[0] = Some(item);
+            worn_pieces(worn)
+                .into_iter()
+                .map(|piece| piece.part)
+                .collect::<Vec<_>>()
+        };
+        use BodyPart::*;
+        assert_eq!(parts(ItemId::KneePads), [RightLeg, LeftLeg]);
+        assert_eq!(parts(ItemId::SlideGreaves), [RightLeg, LeftLeg]);
+        assert_eq!(parts(ItemId::CramponSoles), [RightLeg, LeftLeg]);
+        assert_eq!(parts(ItemId::GripGloves), [RightArm, LeftArm]);
+        // The ice axes are not on the model yet
+        assert!(parts(ItemId::IceAxe).is_empty());
+        assert!(worn_pieces(WornPassives::default()).is_empty());
+    }
+}

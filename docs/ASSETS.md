@@ -154,6 +154,8 @@ Not run again to compare their output.
   items/ThrowingAxe, hud/slot_shield
 - `scripts/generate_accessory_slots.py` (4): hud/slot_active, hud/slot_back, hud/slot_locked,
   hud/slot_passive
+- `scripts/generate_body_accessories.py` (4): items/CramponSoles, items/GripGloves,
+  items/KneePads, items/SlideGreaves
 - `scripts/generate_spawn_eggs.py` (22): items/BrambleSpawnEgg, items/CartographerSpawnEgg,
   items/CatSpawnEgg, items/ChickenSpawnEgg, items/CinderlingSpawnEgg, items/CowSpawnEgg,
   items/DonkeySpawnEgg, items/DrownerSpawnEgg, items/FarmerSpawnEgg, items/FoxSpawnEgg, items/GnawerSpawnEgg,

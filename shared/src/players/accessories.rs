@@ -10,8 +10,8 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 
 use super::inventory::OFFHAND_SLOT;
-use super::Inventory;
-use crate::world::ItemId;
+use super::{Inventory, Player};
+use crate::world::{ForbiddenMoves, ItemId};
 
 /// The slot of the wings, after the off hand.
 pub const BACK_SLOT: u32 = OFFHAND_SLOT + 1;
@@ -132,6 +132,95 @@ impl Inventory {
     pub fn free_accessory_slot(&self, item: ItemId) -> Option<u32> {
         accessory_slots()
             .find(|&slot| !self.inner.contains_key(&slot) && self.accessory_slot_takes(slot, item))
+    }
+
+    /// Whether an accessory worn in an open slot of its kind grants `granted`: a passive one
+    /// in a closed slot grants nothing. `creative` opens every passive slot. The moves ask it
+    /// through `Player::may`.
+    pub fn grants(&self, granted: AccessoryMove, creative: bool) -> bool {
+        // The back and the active slots come first, always open
+        let open = BACK_SLOT..PASSIVE_SLOT_START + self.open_passives(creative);
+        open.into_iter().any(|slot| {
+            self.inner.get(&slot).is_some_and(|stack| {
+                stack.item_id.accessory().is_some_and(|accessory| {
+                    AccessorySlot::of(slot) == Some(accessory.slot)
+                        && accessory.grants.contains(&granted)
+                })
+            })
+        })
+    }
+
+    /// The items worn in the open passive slots, in their order, as the others see them on the
+    /// model.
+    pub fn worn_passives(&self, creative: bool) -> WornPassives {
+        let open = PASSIVE_SLOT_START + self.open_passives(creative);
+        WornPassives(std::array::from_fn(|place| {
+            let slot = PASSIVE_SLOT_START + place as u32;
+            (slot < open)
+                .then(|| self.inner.get(&slot).map(|stack| stack.item_id))
+                .flatten()
+        }))
+    }
+}
+
+/// The accessories worn in the open passive slots, in their order: the others see them on the
+/// model of the player (`PlayerUpdateEvent::passives`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WornPassives(pub [Option<ItemId>; PASSIVE_SLOTS as usize]);
+
+impl ForbiddenMoves {
+    /// Whether the rule of the family of `granted` forbids it: the roll, the slide and the long
+    /// jump are `sliding`, the three runes `blinking`.
+    pub fn forbids(&self, granted: AccessoryMove) -> bool {
+        match granted {
+            AccessoryMove::Roll | AccessoryMove::Slide => self.sliding,
+            AccessoryMove::Mantle => self.mantling,
+            AccessoryMove::WallKick => self.wall_kicking,
+            AccessoryMove::Climb => self.climbing,
+            AccessoryMove::Glide => self.gliding,
+            AccessoryMove::Grapple => self.grappling,
+            AccessoryMove::Blink | AccessoryMove::RisingColumn | AccessoryMove::EtherBridge => {
+                self.blinking
+            }
+        }
+    }
+}
+
+impl Player {
+    /// Whether the player may make `granted`: an accessory it wears grants it
+    /// (`Inventory::grants`) and no rule forbids it (`forbidden_moves`). The shared simulation
+    /// asks it, so the client's prediction and the server agree.
+    pub fn may(&self, granted: AccessoryMove) -> bool {
+        !self.forbidden_moves.forbids(granted)
+            && self.inventory.grants(granted, self.game_mode.is_creative())
+    }
+}
+
+/// The four accessories of the body, worn by `wear_the_body`.
+#[cfg(test)]
+pub(crate) const BODY: [ItemId; 4] = [
+    ItemId::KneePads,
+    ItemId::GripGloves,
+    ItemId::SlideGreaves,
+    ItemId::CramponSoles,
+];
+
+/// Wears the four accessories of the body in the passive slots of `player`, which grant the
+/// roll, the mantle, the slide and the wall-kick; two buckles, stand-ins for those of lot A5,
+/// open the last two slots. For the tests of the moves.
+#[cfg(test)]
+pub(crate) fn wear_the_body(player: &mut Player) {
+    let inventory = &mut player.inventory;
+    inventory.buckles = vec![ItemId::IronIngot, ItemId::GoldIngot];
+    for (slot, item) in passive_slots().zip(BODY) {
+        inventory.inner.insert(
+            slot,
+            crate::world::ItemStack {
+                item_id: item,
+                item_type: item.get_default_type(),
+                nb: 1,
+            },
+        );
     }
 }
 

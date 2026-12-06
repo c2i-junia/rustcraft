@@ -123,6 +123,13 @@
         (out: "chain_grapple", pattern: [" II", " RI", "R  "], key: {'I': "iron_ingot", 'R': "rope"}),
         // an iron pick and adze on a stick, a leather loop for the wrist
         (out: "ice_axe", pattern: ["II", " S", " L"], key: {'I': "iron_ingot", 'S': "stick", 'L': "leather"}),
+        // The passive accessories of the body: the first two need no iron, so the first move comes
+        // in the first hour. Leather shells padded with wool, gloves laced with rope, iron plates
+        // over the shins, iron spikes under the soles
+        (out: "knee_pads", pattern: ["L L", "W W"], key: {'L': "leather", 'W': "#wool"}),
+        (out: "grip_gloves", pattern: ["L L", "R R"], key: {'L': "leather", 'R': "rope"}),
+        (out: "slide_greaves", pattern: ["I I", "L L"], key: {'I': "iron_ingot", 'L': "leather"}),
+        (out: "crampon_soles", pattern: ["L L", "I I"], key: {'L': "leather", 'I': "iron_ingot"}),
         (out: "bowl", count: 4, pattern: ["P P", " P "], key: {'P': "#planks"}),
         (out: "mushroom_soup", shapeless: ["bowl", "mushroom", "mushroom"]),
         (out: "stew", shapeless: ["bowl", "carrot", "potato", "mushroom", "#roast_meat"]),

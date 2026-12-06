@@ -66,20 +66,21 @@ but Esc can be changed in the settings, and each action can have two keys.
 - **Sprint**: press it while walking forward, or tap the forward key twice quickly; the sprint
   lasts while you keep moving forward. You cannot sprint with 6 food or less.
 - **Jump** (Space) still works a tenth of a second after you walked off an edge, and a jump
-  pressed just before you land jumps as soon as you touch the ground. Pressed in the air against
-  a wall, it **kicks** you up and away from it, twice before you touch the ground again. Run or
-  jump into a ledge one or two blocks high with room on top, and you **climb** onto it on your
-  own, keeping some of your speed. Wearing the [[Elytra]], pressed while falling it opens them,
-  and pressed while gliding it **flaps** them, up and forward, three times before you land or
-  ride a thermal (see the [[Elytra]]). The [[StormWings]] flap the same; the [[VeilWings]] do not
-  flap: hold Jump while gliding on them to **hover**, three seconds before you land.
+  pressed just before you land jumps as soon as you touch the ground. Wearing the
+  [[CramponSoles]], pressed in the air against a wall, it **kicks** you up and away from it,
+  twice before you touch the ground again. Wearing the [[GripGloves]], run or jump into a ledge
+  one or two blocks high with room on top, and you **climb** onto it on your own, keeping some
+  of your speed. Wearing the [[Elytra]], pressed while falling it opens them, and pressed while
+  gliding it **flaps** them, up and forward, three times before you land or ride a thermal (see
+  the [[Elytra]]). The [[StormWings]] flap the same; the [[VeilWings]] do not flap: hold Jump
+  while gliding on them to **hover**, three seconds before you land.
 - **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
   in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
-  chair. Pressed just as you land from a fall that hurts, it **rolls** you forward: the fall
-  hurts half as much, and you run on faster than a sprint. Pressed while you sprint, it
-  **slides**: low, you keep your speed for about a second, longer down a slope, until you let
-  go or slow to a walk; a slide can take you off an edge. Jump out of a slide for a **long
-  jump**, a tenth faster. Gliding on the [[StormWings]] with a full charge, it **dashes**
+  chair. Wearing the [[KneePads]], pressed just as you land from a fall that hurts, it **rolls**
+  you forward: the fall hurts half as much, and you run on faster than a sprint. Wearing the
+  [[SlideGreaves]], pressed while you sprint, it **slides**: low, you keep your speed for about
+  a second, longer down a slope, until you let go or slow to a walk; a slide can take you off an
+  edge. Jump out of a slide for a **long jump**, a tenth faster. Gliding on the [[StormWings]] with a full charge, it **dashes**
   straight where you look.
 - **Chain grapple**: with a [[ChainGrapple]] in hand, the right button throws its hook along
   your look; it catches on the first solid block within 18 blocks, and the four corners lit

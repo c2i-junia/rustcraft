@@ -3,6 +3,7 @@ use crate::players::armour::ArmourPiece;
 use crate::players::inventory::{
     apply_inventory_action, drag_plan, InventoryAction, InventoryRefusal,
 };
+use crate::world::ForbiddenMoves;
 use crate::world::{ItemStack, ItemType};
 
 fn stack(item_id: ItemId) -> ItemStack {
@@ -305,4 +306,136 @@ fn the_accessories_are_sent_with_the_inventory() {
     let sent = options.serialize(&inventory).unwrap();
     let received: Inventory = options.deserialize(&sent).unwrap();
     assert_eq!(received, inventory);
+}
+
+#[test]
+fn the_four_accessories_of_the_body_are_passive_and_grant_one_move_each() {
+    use AccessoryMove::*;
+    let grants = BODY.map(|item| {
+        let accessory = item.accessory().unwrap();
+        assert_eq!(accessory.slot, AccessorySlot::Passive, "{item:?}");
+        assert_eq!(item.get_max_stack(), 1, "{item:?}");
+        assert!(item.durability().is_none(), "{item:?}: never wears");
+        accessory.grants.clone()
+    });
+    assert_eq!(
+        grants,
+        [vec![Roll], vec![Mantle], vec![Slide], vec![WallKick]]
+    );
+}
+
+#[test]
+fn an_accessory_grants_its_moves_from_an_open_slot_of_its_kind_only() {
+    use AccessoryMove::*;
+    let mut inventory = Inventory::new();
+    assert!(!inventory.grants(Roll, false));
+    // In hand or in the backpack, nothing
+    inventory.inner.insert(0, stack(ItemId::KneePads));
+    inventory
+        .inner
+        .insert(OFFHAND_SLOT, stack(ItemId::KneePads));
+    assert!(!inventory.grants(Roll, false));
+    // In an open passive slot
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START + 1, stack(ItemId::KneePads));
+    assert!(inventory.grants(Roll, false));
+    assert!(!inventory.grants(Slide, false));
+    // In a closed one, nothing but in Creative or once a buckle opens it
+    let third = PASSIVE_SLOT_START + 2;
+    inventory.inner.insert(third, stack(ItemId::SlideGreaves));
+    assert!(!inventory.grants(Slide, false));
+    assert!(inventory.grants(Slide, true));
+    inventory.buckles.push(ItemId::IronIngot);
+    assert!(inventory.grants(Slide, false));
+    // In a slot of another kind, as a save or a command could leave it, nothing
+    inventory
+        .inner
+        .insert(ACTIVE_SLOT, stack(ItemId::CramponSoles));
+    assert!(!inventory.grants(WallKick, true));
+    // The back and the active slots grant theirs
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::Elytra));
+    inventory
+        .inner
+        .insert(ACTIVE_SLOT, stack(ItemId::ChainGrapple));
+    assert!(inventory.grants(Glide, false) && inventory.grants(Grapple, false));
+}
+
+#[test]
+fn a_move_needs_its_accessory_and_its_rule() {
+    use crate::players::game_mode::GameMode;
+    use crate::players::Player;
+    use AccessoryMove::*;
+    let mut player = Player::default();
+    assert!(!player.may(Mantle));
+    wear_the_body(&mut player);
+    for granted in [Roll, Slide, Mantle, WallKick] {
+        assert!(player.may(granted), "{granted:?}");
+    }
+    assert!(!player.may(Climb));
+    // Each rule forbids its family
+    let rules = |set: fn(&mut ForbiddenMoves)| {
+        let mut forbidden = ForbiddenMoves::default();
+        set(&mut forbidden);
+        [
+            Roll,
+            Slide,
+            Mantle,
+            WallKick,
+            Climb,
+            Glide,
+            Grapple,
+            Blink,
+            RisingColumn,
+            EtherBridge,
+        ]
+        .into_iter()
+        .filter(|&granted| forbidden.forbids(granted))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(rules(|f| f.sliding = true), [Roll, Slide]);
+    assert_eq!(rules(|f| f.mantling = true), [Mantle]);
+    assert_eq!(rules(|f| f.wall_kicking = true), [WallKick]);
+    assert_eq!(rules(|f| f.climbing = true), [Climb]);
+    assert_eq!(rules(|f| f.gliding = true), [Glide]);
+    assert_eq!(rules(|f| f.grappling = true), [Grapple]);
+    assert_eq!(rules(|f| f.flapping = true), []);
+    assert_eq!(
+        rules(|f| f.blinking = true),
+        [Blink, RisingColumn, EtherBridge]
+    );
+    player.forbidden_moves.mantling = true;
+    assert!(!player.may(Mantle) && player.may(WallKick));
+    // Out of Creative, the slots the buckles opened stay open; without them, the last two close
+    player.forbidden_moves = ForbiddenMoves::default();
+    player.inventory.buckles.clear();
+    assert!(player.may(Roll) && player.may(Mantle));
+    assert!(!player.may(Slide) && !player.may(WallKick));
+    player.game_mode = GameMode::Creative;
+    assert!(player.may(Slide) && player.may(WallKick));
+}
+
+#[test]
+fn the_others_see_the_accessories_of_the_open_passive_slots() {
+    let mut inventory = Inventory::new();
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START, stack(ItemId::KneePads));
+    inventory
+        .inner
+        .insert(PASSIVE_SLOT_START + 3, stack(ItemId::CramponSoles));
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::Elytra));
+    assert_eq!(
+        inventory.worn_passives(false).0,
+        [Some(ItemId::KneePads), None, None, None]
+    );
+    assert_eq!(
+        inventory.worn_passives(true).0,
+        [
+            Some(ItemId::KneePads),
+            None,
+            None,
+            Some(ItemId::CramponSoles)
+        ]
+    );
 }

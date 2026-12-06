@@ -27,6 +27,7 @@ use serde::Deserialize;
 use server::SavedMap;
 use shared::content::{content, install, Content};
 use shared::messages::{NetworkAction, PlayerFrameInput};
+use shared::players::accessories::passive_slots;
 use shared::players::armour::ArmourPiece;
 use shared::players::blocks::CallerType;
 use shared::players::game_mode::GameMode;
@@ -172,14 +173,26 @@ fn stack(item_id: ItemId) -> ItemStack {
 }
 
 /// A runner on the start of `laid` with the kit of its section (`common::kit`), the tool of the
-/// section in hand (`common::held_slot`), in adventure, the ether runes forbidden.
+/// section in hand (`common::held_slot`), in adventure, the ether runes forbidden. It wears the
+/// four accessories of the body (`docs/design/accessories.md`), whose moves the lines take: two
+/// stand-ins for the harness buckles open the last two passive slots.
 fn runner(laid: &Laid) -> (Player, u32) {
     let centre = laid.start + Vec3::Y * (PLAYER_HEIGHT / 2.0 + 1e-3);
     let mut player = Player::new(1, "runner".into(), centre, Transform::default());
     player.game_mode = GameMode::Adventure;
     player.forbidden_moves.blinking = true;
     player.on_ground = true;
+    player.inventory.buckles = vec![ItemId::IronIngot, ItemId::GoldIngot];
     let inventory = &mut player.inventory.inner;
+    let body = [
+        ItemId::KneePads,
+        ItemId::GripGloves,
+        ItemId::SlideGreaves,
+        ItemId::CramponSoles,
+    ];
+    for (slot, item) in passive_slots().zip(body) {
+        inventory.insert(slot, stack(item));
+    }
     if laid.section >= 1 {
         inventory.insert(AXE_SLOT, stack(ItemId::IceAxe));
         inventory.insert(OFFHAND_SLOT, stack(ItemId::IceAxe));

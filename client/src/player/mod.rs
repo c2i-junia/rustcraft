@@ -4,6 +4,7 @@ use shared::players::{Inventory, Player, ViewMode};
 
 use crate::state::{GameSet, GameState};
 
+pub mod accessories;
 pub mod armour;
 pub mod compass;
 mod controller;
@@ -223,6 +224,8 @@ pub fn player_plugin(app: &mut App) {
                 armour::track_the_local_armour,
                 armour::dress_models,
                 armour::spread_wings,
+                accessories::track_the_local_accessories,
+                accessories::dress_accessories,
             )
                 .chain()
                 .after(GameSet::Reconciliation)

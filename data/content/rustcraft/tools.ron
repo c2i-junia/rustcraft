@@ -75,6 +75,12 @@
         "chain_grapple": (stack: 1, durability: 250, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [Grapple])),
         // one in each hand climbs a wall (shared/src/players/ice_axes.rs), each bite wearing both
         "ice_axe": (stack: 1, durability: 250, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Passive, grants: [Climb])),
+        // The passive accessories of the body (shared/src/players/accessories.rs): each grants
+        // its move while worn in an open passive slot, and never wears
+        "knee_pads": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Roll])),
+        "grip_gloves": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Mantle])),
+        "slide_greaves": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Slide])),
+        "crampon_soles": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [WallKick])),
         "treasure_map": (stack: 1, category: Tools, default_type: Treasure(at: (0, 0, 0))),
         "leather_horse_armour": (stack: 1, horse_armour: 3, category: Tools),
         "iron_horse_armour": (stack: 1, horse_armour: 5, category: Tools),

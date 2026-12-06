@@ -1095,6 +1095,7 @@ mod tests {
             eat_ms: 0,
             held: None,
             worn: Default::default(),
+            passives: Default::default(),
             off_hand: None,
             effects: Default::default(),
             parries: 0,

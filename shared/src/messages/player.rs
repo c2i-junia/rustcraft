@@ -3,6 +3,7 @@ use bevy_platform::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::PlayerId;
+use crate::players::accessories::WornPassives;
 use crate::players::armour::WornArmour;
 use crate::players::effects::StatusEffects;
 use crate::players::experience::Experience;
@@ -93,6 +94,9 @@ pub struct PlayerUpdateEvent {
     pub held: Option<Held>,
     /// The armour the player wears (`Inventory::worn`): the others see it on its model.
     pub worn: WornArmour,
+    /// The accessories the player wears in its open passive slots (`Inventory::worn_passives`):
+    /// the others see them on its model.
+    pub passives: WornPassives,
     /// The item in the player's off hand (`Inventory::off_hand`): the others see it held in the
     /// left hand, and a torch there lights around it.
     pub off_hand: Option<Held>,

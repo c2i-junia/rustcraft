@@ -692,6 +692,16 @@ LightTether,
 /// One in each hand, a player pressing into a wall climbs it (`players::ice_axes`); each bite
 /// wears both a point.
 IceAxe,
+// The passive accessories of the body (`players::accessories`): each grants its move while worn
+// in an open passive slot.
+/// Grants the roll out of a hard landing.
+KneePads,
+/// Grants the mantle onto a ledge.
+GripGloves,
+/// Grants the slide, and the long jump out of it.
+SlideGreaves,
+/// Grants the wall-kick.
+CramponSoles,
 }
 
 impl ItemId {
@@ -1385,6 +1395,10 @@ mod tests {
             ItemId::EtherBridgeRune,
             ItemId::LightTether,
             ItemId::IceAxe,
+            ItemId::KneePads,
+            ItemId::GripGloves,
+            ItemId::SlideGreaves,
+            ItemId::CramponSoles,
             ItemId::MushroomSoup,
             ItemId::Stew,
             ItemId::BerrySalad,
@@ -1617,6 +1631,10 @@ mod tests {
                     | ItemId::EtherBridgeRune
                     | ItemId::LightTether
                     | ItemId::IceAxe
+                    | ItemId::KneePads
+                    | ItemId::GripGloves
+                    | ItemId::SlideGreaves
+                    | ItemId::CramponSoles
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,
