@@ -12,11 +12,11 @@ use shared::players::PLAYER_HEIGHT;
 use super::ghost::GhostLabel;
 use super::model::{skin_material, spawn_player_model};
 use super::skin::skin_texture;
-use super::{body_transform, PlayerLabel, LABEL_START_POSITION, PLAYER_LABEL_FONT_SIZE};
+use super::{body_transform, spawn_plate};
 use crate::i18n::tr;
 use crate::state::GameState;
-use crate::ui::assets::MONO_FONT_PATH;
 use crate::ui::menus::profile::{game_name, record_text};
+use crate::ui::theme;
 
 /// The statues the server last sent.
 #[derive(Resource, Default, Debug)]
@@ -143,49 +143,23 @@ fn spawn_crown(
 
 /// The name over a statue, and what it holds under it in gold.
 fn spawn_label(commands: &mut Commands, assets: &AssetServer, statue: Entity, figure: &FigureView) {
-    let font = TextFont {
-        font: assets.load(MONO_FONT_PATH).into(),
-        font_size: PLAYER_LABEL_FONT_SIZE.into(),
-        ..default()
-    };
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            PlayerLabel {
-                entity: statue,
-                name: figure.name.clone(),
-            },
-            // shown in first person too, as a ghost's: it is never the player's own
-            GhostLabel,
-            StatueLabel,
-            NearLabel {
-                reach: LABEL_REACH,
-                cone: LABEL_CONE,
-            },
-            Visibility::Hidden,
-            Transform::from_translation(LABEL_START_POSITION),
-            DespawnOnExit(GameState::Game),
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn((
-                    Text::new(figure.name.clone()),
-                    font.clone(),
-                    TextColor(Color::WHITE),
-                    TextLayout::justify(Justify::Center).with_no_wrap(),
-                ))
-                .with_child((
-                    TextSpan::new(format!("\n{}", caption(&figure.holds))),
-                    TextFont {
-                        font_size: (PLAYER_LABEL_FONT_SIZE * 0.8).into(),
-                        ..font
-                    },
-                    TextColor(GOLD),
-                ));
-        });
+    let label = spawn_plate(
+        commands,
+        assets,
+        statue,
+        &figure.name,
+        theme::text(),
+        Some((caption(&figure.holds), GOLD)),
+    );
+    commands.entity(label).insert((
+        // shown in first person too, as a ghost's: it is never the player's own
+        GhostLabel,
+        StatueLabel,
+        NearLabel {
+            reach: LABEL_REACH,
+            cone: LABEL_CONE,
+        },
+    ));
 }
 
 /// Forgets the statues of an earlier session.

@@ -188,6 +188,7 @@ pub fn register_systems(app: &mut App) {
                 world::home::home_system,
                 world::treasure::treasure_maps_system,
                 world::cartography::cartography_system,
+                crate::mob::combat::send_teams_system,
                 world::decor::decor_system,
             )
                 .chain(),

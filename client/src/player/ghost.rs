@@ -27,10 +27,9 @@ use super::model::{
 };
 use super::off_hand::OffHandHolder;
 use super::skin::skin_texture;
-use super::{body_transform, PlayerLabel, LABEL_START_POSITION, PLAYER_LABEL_FONT_SIZE};
+use super::{body_transform, spawn_plate, PlayerLabel};
 use crate::i18n::trf;
 use crate::state::GameState;
-use crate::ui::assets::MONO_FONT_PATH;
 
 /// What the server tells of the ghosts, as the network hands it over.
 #[derive(Message, Clone, Debug)]
@@ -237,34 +236,8 @@ fn spawn_label(commands: &mut Commands, assets: &AssetServer, ghost: Entity, vie
     };
     let [_, r, g, b] = view.color.to_be_bytes();
     let colour = Color::WHITE.mix(&Color::srgb_u8(r, g, b), 0.7);
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            PlayerLabel {
-                entity: ghost,
-                name: name.clone(),
-            },
-            GhostLabel,
-            // hidden until `player_labels_system` places it: unplaced, it sits in the top-left corner
-            Visibility::Hidden,
-            Transform::from_translation(LABEL_START_POSITION),
-            DespawnOnExit(GameState::Game),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Text::new(name),
-                TextFont {
-                    font: assets.load(MONO_FONT_PATH).into(),
-                    font_size: PLAYER_LABEL_FONT_SIZE.into(),
-                    ..default()
-                },
-                TextColor(colour),
-                TextLayout::default().with_no_wrap(),
-            ));
-        });
+    let label = spawn_plate(commands, assets, ghost, &name, colour, None);
+    commands.entity(label).insert(GhostLabel);
 }
 
 /// The parts of a ghost's body that `move_ghosts` changes beside its own.

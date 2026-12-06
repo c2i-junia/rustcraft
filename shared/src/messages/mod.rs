@@ -329,6 +329,9 @@ pub enum ServerToClientMessage {
     /// one was raised or ran out, and to a player when it joins. The client's columns become
     /// these, and run out by its frames meanwhile.
     EtherColumns(Vec<crate::world::EtherColumn>),
+    /// The team each player of the world is in (`players.set-team`), by id: to each player when
+    /// it changed, and when it joins while some are in one. A player not listed is in none.
+    PlayerTeams(Vec<(PlayerId, String)>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1289,6 +1292,7 @@ mod tests {
             (ServerToClientMessage::Shop(None), 69),
             (ServerToClientMessage::Ziplines(vec![]), 70),
             (ServerToClientMessage::EtherColumns(vec![]), 71),
+            (ServerToClientMessage::PlayerTeams(vec![]), 72),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

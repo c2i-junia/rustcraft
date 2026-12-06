@@ -52,6 +52,7 @@ mod pause;
 mod perf_report;
 mod pick_block;
 mod places;
+mod plates;
 mod player_model;
 mod portal_seam;
 mod portals;

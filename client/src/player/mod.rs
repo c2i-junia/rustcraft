@@ -51,6 +51,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<ether::EtherLooks>()
         .init_resource::<zipline::CarryAssets>()
         .init_resource::<cosmetics::PlayerLooks>()
+        .init_resource::<labels::PlayerTeams>()
         .init_resource::<cosmetics::MoteAssets>()
         .init_resource::<figures::Figures>()
         .insert_resource(ViewMode::FirstPerson)
@@ -82,6 +83,7 @@ pub fn player_plugin(app: &mut App) {
                 labels::label_levels_system,
                 labels::label_titles_system,
                 player_labels_system,
+                labels::paint_plates_system,
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),

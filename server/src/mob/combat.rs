@@ -22,6 +22,13 @@ use shared::{
 };
 use std::collections::{HashMap, HashSet};
 
+use bevy_renet::RenetServer;
+use shared::messages::ServerToClientMessage;
+
+use crate::init::ServerLobby;
+use crate::network::extensions::SendGameMessageExtension;
+use crate::world::data::ServerWorldMap;
+
 use bevy::math::bounding::Aabb3d;
 use shared::world::{roll_loot, ChunkMap, LootState};
 
@@ -107,6 +114,8 @@ pub fn foes<'a>(
 pub struct Duels {
     pub pvp: bool,
     teams: HashMap<PlayerId, String>,
+    /// The teams each player was last sent (`ServerToClientMessage::PlayerTeams`).
+    sent: HashMap<PlayerId, Vec<(PlayerId, String)>>,
 }
 
 impl Default for Duels {
@@ -115,6 +124,7 @@ impl Default for Duels {
         Self {
             pvp: true,
             teams: HashMap::new(),
+            sent: HashMap::new(),
         }
     }
 }
@@ -148,6 +158,46 @@ impl Duels {
     /// The team of `player`, if it is in one.
     pub fn team(&self, player: PlayerId) -> Option<&str> {
         self.teams.get(&player).map(String::as_str)
+    }
+
+    /// The teams to send to each of `players` whose plates do not show them as they are: every
+    /// team, by player id. A player who joins while none is in a team is sent nothing.
+    pub fn teams_to_send(
+        &mut self,
+        players: &[PlayerId],
+    ) -> Vec<(PlayerId, Vec<(PlayerId, String)>)> {
+        self.sent.retain(|id, _| players.contains(id));
+        let mut teams: Vec<(PlayerId, String)> = self
+            .teams
+            .iter()
+            .map(|(&id, team)| (id, team.clone()))
+            .collect();
+        teams.sort_unstable();
+        let mut out = Vec::new();
+        for &id in players {
+            let known = self
+                .sent
+                .get(&id)
+                .map_or(teams.is_empty(), |sent| *sent == teams);
+            if !known {
+                self.sent.insert(id, teams.clone());
+                out.push((id, teams.clone()));
+            }
+        }
+        out
+    }
+}
+
+/// Sends each player the teams of the players when they changed (`Duels::teams_to_send`), which
+/// its plates show.
+pub fn send_teams_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+    lobby: Res<ServerLobby>,
+) {
+    let players: Vec<PlayerId> = lobby.players.keys().copied().collect();
+    for (id, teams) in world_map.duels.teams_to_send(&players) {
+        server.send_game_message(id, ServerToClientMessage::PlayerTeams(teams));
     }
 }
 
@@ -1083,6 +1133,24 @@ mod tests {
         assert_eq!(duel.target.health, MAX_HEALTH);
         assert_eq!(duel.target.velocity, Vec3::ZERO);
         assert_eq!(duel.striker.exhaustion, 0.0);
+    }
+
+    /// The teams go to each player when they change, and to one who joins while some are in a
+    /// team; nothing goes while none ever was.
+    #[test]
+    fn the_teams_are_sent_to_each_player_when_they_change() {
+        let mut duels = Duels::default();
+        assert!(duels.teams_to_send(&[1, 2]).is_empty());
+        duels.set_team(1, Some("red".into()));
+        let red = vec![(1, "red".to_string())];
+        assert_eq!(
+            duels.teams_to_send(&[1, 2]),
+            [(1, red.clone()), (2, red.clone())]
+        );
+        assert!(duels.teams_to_send(&[1, 2]).is_empty());
+        assert_eq!(duels.teams_to_send(&[1, 2, 3]), [(3, red)]);
+        duels.set_team(1, None);
+        assert_eq!(duels.teams_to_send(&[1, 3]), [(1, vec![]), (3, vec![])]);
     }
 
     #[test]

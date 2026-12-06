@@ -539,6 +539,9 @@ pub fn update_world_from_network(
                 // The server's ziplines win over those the client predicted
                 world.blocks.ziplines_mut().replace(lines);
             }
+            ServerToClientMessage::PlayerTeams(teams) => {
+                commands.insert_resource(crate::player::PlayerTeams(teams.into_iter().collect()));
+            }
             ServerToClientMessage::EtherColumns(columns) => {
                 // The server's rising columns win over the one the client predicted
                 world.blocks.ether_columns_mut().replace(columns);

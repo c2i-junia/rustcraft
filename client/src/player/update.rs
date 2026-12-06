@@ -12,14 +12,13 @@ use crate::{
         model::{skin_material, spawn_player_model, PlayerAnimation},
         off_hand::OffHandItem,
         skin::skin_texture,
-        BodyTurn, PlayerLabel,
+        spawn_plate, BodyTurn, PlayerLabel,
     },
     state::GameState,
-    ui::assets::MONO_FONT_PATH,
+    ui::theme,
     world::{BlockChanged, ClientWorldMap},
 };
 use bevy::camera::visibility::RenderLayers;
-use bevy::color::palettes::css::ORANGE;
 use bevy::prelude::*;
 use shared::{
     messages::{PlayerFrameInput, PlayerId, PlayerSpawnEvent, PlayerUpdateEvent},
@@ -32,11 +31,6 @@ use shared::{
 
 #[derive(Component)]
 pub struct CurrentPlayerMarker {}
-
-pub const PLAYER_LABEL_FONT_SIZE: f32 = 24.0;
-
-/// Where a name label waits, above the origin, until `player_labels_system` places it.
-pub(crate) const LABEL_START_POSITION: Vec3 = Vec3::new(0.0, 5.0, 0.0);
 
 /// Spawns the players the server announces. The local player also gets the marker the other
 /// systems find it by, and the camera takes the orientation the server saved for it.
@@ -119,8 +113,11 @@ pub fn spawn_players_system(
             entity.insert(RemoteMotion::default());
         }
 
+        // the local player has no plate: in third person it would sit on the reticle
         let player_entity = entity.id();
-        spawn_player_label(&mut commands, &assets, player_entity, &event.name);
+        if !is_current_player {
+            spawn_player_label(&mut commands, &assets, player_entity, &event.name);
+        }
     }
 }
 
@@ -144,35 +141,9 @@ pub fn remove_player(world: &mut World, id: PlayerId) {
     }
 }
 
-/// The name floating above a player.
+/// The plate floating above a player.
 fn spawn_player_label(commands: &mut Commands, assets: &AssetServer, player: Entity, name: &str) {
-    commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            PlayerLabel {
-                entity: player,
-                name: name.to_string(),
-            },
-            // hidden until `player_labels_system` places it: unplaced, it sits in the top-left corner
-            Visibility::Hidden,
-            Transform::from_translation(LABEL_START_POSITION),
-            DespawnOnExit(GameState::Game),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                Text::new(name),
-                TextFont {
-                    font: assets.load(MONO_FONT_PATH).into(),
-                    font_size: PLAYER_LABEL_FONT_SIZE.into(),
-                    ..default()
-                },
-                TextColor(ORANGE.into()),
-                TextLayout::default().with_no_wrap(),
-            ));
-        });
+    spawn_plate(commands, assets, player, name, theme::text(), None);
 }
 
 /// Applies the states the server sends: the other players take them, and are drawn between
