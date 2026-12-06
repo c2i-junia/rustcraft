@@ -53,7 +53,7 @@ impl CallerType {
 /// How far from the centre of a block a player may break, place or use it.
 pub const INTERACTION_DISTANCE: f32 = 5.0;
 /// How far from the centre of the aimed block the portal gun shoots.
-pub const PORTAL_GUN_REACH: f32 = 32.0;
+pub const PORTAL_GUN_REACH: f32 = 128.0;
 /// Time the left button must be held on a block for one mining hit, a server tick.
 pub const HIT_MS: u64 = 50;
 /// The pause after a fire put out, or a block broken in creative, before the left button held
@@ -3647,7 +3647,10 @@ mod tests {
 
     /// A stone wall facing +Z, 8 wide and 4 high: x in 0..=7, y in 10..=13, z = 0.
     fn gun_range() -> ChunkMap {
-        let mut world = ChunkMap::with_loaded_region(IVec3::new(-8, 0, -8), IVec3::new(16, 40, 48));
+        // Deep enough along z for a gunner at the end of the gun's reach
+        let far = PORTAL_GUN_REACH as i32 + 16;
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-8, 0, -8), IVec3::new(16, 40, far));
         world.fill_box(IVec3::new(0, 10, 0), IVec3::new(7, 13, 0), BlockId::Stone);
         world.take_changed_blocks();
         world.portals_mut().take_changed();
@@ -3779,11 +3782,12 @@ mod tests {
     }
 
     #[test]
-    fn the_gun_reaches_32_blocks() {
+    fn the_gun_reaches_as_far_as_its_reach() {
         let left = [NetworkAction::LeftClick];
         // From the centre of the player to that of the aimed block, half a block deeper and a
-        // little aside: about 31.9 and 32.1 blocks
-        for (distance, placed) in [(31.4, true), (31.6, false)] {
+        // little aside: about 0.1 block within the reach and 0.1 beyond it
+        for (offset, placed) in [(-0.6, true), (-0.4, false)] {
+            let distance = PORTAL_GUN_REACH + offset;
             let mut world = gun_range();
             shoot(
                 &mut gunner(1.9, 11.9, distance),

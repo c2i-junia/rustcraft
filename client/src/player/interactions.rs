@@ -492,8 +492,9 @@ mod tests {
             assert!(!outlined(31, held), "{held:?}");
         }
         let gun = Some(ItemId::PortalGun);
-        assert!(outlined(31, gun));
-        assert!(!outlined(33, gun));
+        let reach = PORTAL_GUN_REACH as i32;
+        assert!(outlined(reach - 1, gun));
+        assert!(!outlined(reach + 1, gun));
     }
 
     #[test]

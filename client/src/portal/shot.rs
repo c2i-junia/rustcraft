@@ -15,7 +15,7 @@ use bevy::{
 };
 use rand::{thread_rng, Rng};
 use shared::messages::PlayerId;
-use shared::players::blocks::{PortalShot, PORTAL_GUN_REACH};
+use shared::players::blocks::PortalShot;
 use shared::world::{PortalColor, Portals};
 use std::collections::HashMap;
 
@@ -25,12 +25,11 @@ use crate::camera::CameraController;
 use crate::state::GameState;
 use crate::world::ClientWorldMap;
 
-/// How fast a bolt flies, in blocks per second: a third of a second at the gun's reach.
+/// How fast a bolt flies, in blocks per second.
 pub const BOLT_SPEED: f32 = 100.0;
-/// The longest a bolt flies, in seconds: a little more than from the eye to the end of the
-/// gun's reach. The shots of the other players come from the network: one from afar flies
-/// faster rather than for ever.
-pub const MAX_FLIGHT_TIME: f32 = (PORTAL_GUN_REACH + 8.0) / BOLT_SPEED;
+/// The longest a bolt flies, in seconds: the flight of 40 blocks. A farther shot flies faster,
+/// so that a portal shot to the end of the gun's reach is not drawn more than this after.
+pub const MAX_FLIGHT_TIME: f32 = 0.4;
 /// How far ahead of the eye of the local player its own bolts start, in blocks, so that a bolt
 /// does not fill the screen on its first frame.
 pub const SHOOTER_OFFSET: f32 = 0.6;

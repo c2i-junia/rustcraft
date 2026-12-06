@@ -4,7 +4,7 @@ use bevy::{
 };
 
 use crate::{
-    players::ViewMode,
+    players::{blocks::PORTAL_GUN_REACH, ViewMode},
     world::{liquid::is_source, BlockData, BlockHitbox, ChunkMap},
     HALF_BLOCK,
 };
@@ -156,9 +156,9 @@ pub fn aim_ray(
 }
 
 /// Maximum distance, in ray parameter units (blocks for a normalized direction), a ray travels:
-/// beyond the reach of the portal gun, 32 blocks from the centre of the player to the centre
-/// of the aimed block, from eyes above that centre.
-const MAX_RAY_DISTANCE: f32 = 36.0;
+/// beyond the reach of the portal gun, from the centre of the player to the centre of the
+/// aimed block, from eyes above that centre.
+const MAX_RAY_DISTANCE: f32 = PORTAL_GUN_REACH + 4.0;
 
 /// How far the rays of the player's aim go but the portal gun's: the hand, the tools and the
 /// bucket see no further, whatever their reach.
@@ -527,7 +527,8 @@ mod tests {
     #[test]
     fn ray_does_not_reach_beyond_the_maximum_distance() {
         let target = IVec3::new(MAX_RAY_DISTANCE as i32 + 2, 0, 0);
-        let world = world_with_block(target, BlockId::Stone);
+        let mut world = ChunkMap::with_loaded_region(IVec3::ZERO, target);
+        world.fill_box(target, target, BlockId::Stone);
         assert!(raycast_from_source_position_and_direction(&world, ORIGIN, Vec3::X).is_none());
     }
 
