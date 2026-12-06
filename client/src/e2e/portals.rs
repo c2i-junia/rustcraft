@@ -280,8 +280,21 @@ fn the_view_through_a_portal_is_the_other_side() {
 /// With `quality` of the shaders, the view through a portal looks as the world seen straight:
 /// the far pillar of sand through the blue portal is as bright and as warm as the near one, at
 /// the same depth, and the sky seen through the blue portal is the sky seen beside it. The
-/// picture is kept with `UI_SNAPSHOTS=1`. A test per quality, so that they run side by side.
-fn the_view_through_a_portal_looks_as_the_world_with(quality: ShaderQuality) {
+/// Pictures are kept with `UI_SNAPSHOTS=1`. The two groups each reuse one world and can render
+/// alongside each other. Each has one of the more expensive shader qualities.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_view_through_a_portal_looks_as_the_world_with_off_low_and_high_shaders() {
+    check_portal_shader_qualities([ShaderQuality::Off, ShaderQuality::Low, ShaderQuality::High]);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_view_through_a_portal_looks_as_the_world_with_medium_and_ultra_shaders() {
+    check_portal_shader_qualities([ShaderQuality::Medium, ShaderQuality::Ultra]);
+}
+
+fn check_portal_shader_qualities(qualities: impl IntoIterator<Item = ShaderQuality>) {
     let mut h = enter_world_with(
         GameFolder::new().with_peaceful_world("Portals"),
         "Portals",
@@ -292,6 +305,13 @@ fn the_view_through_a_portal_looks_as_the_world_with(quality: ShaderQuality) {
         },
     );
     let scene = build_scene(&mut h);
+    for quality in qualities {
+        h.set_time("day");
+        assert_portal_colours(&mut h, &scene, quality);
+    }
+}
+
+fn assert_portal_colours(h: &mut Harness, scene: &Scene, quality: ShaderQuality) {
     let feet = scene.feet.as_vec3();
     let far_sand = feet + Vec3::new(12.5, 3.4, -17.0);
     let near_sand = feet + Vec3::new(-6.0, 3.4, -12.0);
@@ -303,19 +323,13 @@ fn the_view_through_a_portal_looks_as_the_world_with(quality: ShaderQuality) {
         0.0,
     ));
     let wall_edge = feet + Vec3::new(-2.0, 2.0, -7.0);
-    // In the day, however long the scene took to build
-    h.set_time("day");
     h.world_mut().resource_mut::<GraphicsSettings>().shaders = quality;
-    // The effects inserted, the exposure settled and TAA's history filled. The pipelines of the
-    // new effects are built in the background, which a machine under load may take longer to:
-    // the picture is taken again until it holds, for as long as a server may take.
-    h.frames(40);
-    let (far_sand, near_sand) = (
-        on_screen(&mut h, far_sand - THROUGH),
-        on_screen(&mut h, near_sand),
-    );
-    let corner = on_screen(&mut h, corner);
-    let beside = Vec2::new(on_screen(&mut h, wall_edge).x - 8.0, corner.y);
+    // Give the new effects and TAA some frames to settle, then wait for the real pixels below.
+    // The camera is captured anew on each retry if the new pipelines take longer under load.
+    h.frames(12);
+    let (far_sand, near_sand) = (on_screen(h, far_sand - THROUGH), on_screen(h, near_sand));
+    let corner = on_screen(h, corner);
+    let beside = Vec2::new(on_screen(h, wall_edge).x - 8.0, corner.y);
     let start = std::time::Instant::now();
     let (shot, sand, sky) = loop {
         let shot = h.screenshot();
@@ -345,36 +359,6 @@ fn the_view_through_a_portal_looks_as_the_world_with(quality: ShaderQuality) {
         (through - straight).abs().max_element() < 4.0,
         "{quality:?}: sky through the portal {through}, seen straight {straight}"
     );
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_view_through_a_portal_looks_as_the_world_without_shaders() {
-    the_view_through_a_portal_looks_as_the_world_with(ShaderQuality::Off);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_view_through_a_portal_looks_as_the_world_with_low_shaders() {
-    the_view_through_a_portal_looks_as_the_world_with(ShaderQuality::Low);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_view_through_a_portal_looks_as_the_world_with_medium_shaders() {
-    the_view_through_a_portal_looks_as_the_world_with(ShaderQuality::Medium);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_view_through_a_portal_looks_as_the_world_with_high_shaders() {
-    the_view_through_a_portal_looks_as_the_world_with(ShaderQuality::High);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_view_through_a_portal_looks_as_the_world_with_ultra_shaders() {
-    the_view_through_a_portal_looks_as_the_world_with(ShaderQuality::Ultra);
 }
 
 const THROUGH_WALL: &str = "a_pair_through_a_thin_wall_shows_one_view";

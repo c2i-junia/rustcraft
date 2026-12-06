@@ -564,9 +564,10 @@ mod tests {
                     for x in (site.x - REACH..=site.x + REACH).step_by(3) {
                         for z in (site.z - REACH..=site.z + REACH).step_by(3) {
                             let g = ground(x, z);
+                            let column = column(&shape, x, z, g);
                             for top in [g, g + 6] {
-                                let found = column(&shape, x, z, g).surface(top);
-                                let scanned = column(&shape, x, z, g).scanned_surface(top);
+                                let found = column.surface(top);
+                                let scanned = column.scanned_surface(top);
                                 assert_eq!(found, scanned, "{site:?} ({x}, {z}) from {top}");
                                 open += usize::from(found.is_some());
                             }

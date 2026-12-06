@@ -9,10 +9,11 @@ pub mod seed;
 
 use std::{
     collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
     net::SocketAddr,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
 };
 
@@ -168,8 +169,8 @@ pub struct TestHub {
 }
 
 impl TestHub {
-    /// Creates a uniquely named database from `HUB_TEST_DATABASE_URL`, migrates it and builds
-    /// the router. The database is dropped when the `TestHub` is. The first one of a process
+    /// Clones a migrated template database on `HUB_TEST_DATABASE_URL` and builds the router.
+    /// The database is dropped with the `TestHub`. The first one of a process
     /// also drops the databases that earlier, failed runs left.
     pub async fn start() -> Self {
         Self::start_with(|_| {}).await
@@ -205,7 +206,8 @@ impl TestHub {
         if !CLEANED.swap(true, Ordering::SeqCst) {
             drop_stale_databases(&mut admin, &process).await;
         }
-        sqlx::query(&format!("CREATE DATABASE {database}"))
+        let template = migrated_template(&mut admin, &admin_options).await;
+        sqlx::query(&format!("CREATE DATABASE {database} TEMPLATE {template}"))
             .execute(&mut admin)
             .await
             .unwrap();
@@ -214,7 +216,6 @@ impl TestHub {
             .connect_with(admin_options.clone().database(&database))
             .await
             .unwrap();
-        migrate(&db).await.unwrap();
         let agent = Arc::new(FakeAgent::default());
         let probe = Arc::new(FakeProbe::default());
         let mut realms = Hosting::new(
@@ -334,6 +335,74 @@ impl TestHub {
             .insert(ConnectInfo(peer.parse::<SocketAddr>().unwrap()));
         self.app.clone().oneshot(request).await.unwrap()
     }
+}
+
+/// A template is shared by test binaries with identical migrations. Different revisions
+/// can test against the same Postgres without copying each other's schema.
+async fn migrated_template(admin: &mut PgConnection, options: &PgConnectOptions) -> &'static str {
+    static TEMPLATE: OnceLock<(i64, String)> = OnceLock::new();
+    let (key, name) = TEMPLATE.get_or_init(|| {
+        let mut hash = DefaultHasher::new();
+        options.get_username().hash(&mut hash);
+        for migration in sqlx::migrate!("./migrations").iter() {
+            migration.version.hash(&mut hash);
+            migration.checksum.hash(&mut hash);
+        }
+        let hash = hash.finish();
+        (hash as i64, format!("hub_template_{hash:016x}"))
+    });
+
+    let ready = "SELECT NOT datallowconn FROM pg_database WHERE datname::text = $1";
+    if sqlx::query_scalar::<_, bool>(ready)
+        .bind(name)
+        .fetch_optional(&mut *admin)
+        .await
+        .unwrap()
+        == Some(true)
+    {
+        return name;
+    }
+
+    // CREATE DATABASE needs its own transaction. The session lock covers creation, migration
+    // and publication. If the builder dies, the next holder discards the incomplete template.
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(key)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    let prepared = sqlx::query_scalar::<_, bool>(ready)
+        .bind(name)
+        .fetch_optional(&mut *admin)
+        .await
+        .unwrap();
+    if prepared != Some(true) {
+        sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        sqlx::query(&format!("CREATE DATABASE {name}"))
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        let db = PgPoolOptions::new()
+            .max_connections(1)
+            .connect_with(options.clone().database(name))
+            .await
+            .unwrap();
+        migrate(&db).await.unwrap();
+        db.close().await;
+        sqlx::query(&format!("ALTER DATABASE {name} ALLOW_CONNECTIONS false"))
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+    }
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(key)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+
+    name
 }
 
 /// Drops the test databases of other processes that nobody is connected to.

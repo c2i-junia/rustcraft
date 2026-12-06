@@ -54,6 +54,13 @@ fn number_keys_the_trackpad_and_the_item_name_drive_the_hotbar() {
     assert_eq!(selected(&mut h), 0);
     h.scroll(-1.);
     assert_eq!(selected(&mut h), 1);
+    h.scroll(1.);
+    assert_eq!(selected(&mut h), 0);
+    h.scroll(1.);
+    assert_eq!(selected(&mut h), 8);
+    h.scroll(-1.);
+    h.scroll(-1.);
+    assert_eq!(selected(&mut h), 1);
 
     // With the inventory open, a digit is for the slot under the cursor, not the selection
     h.press(KeyCode::KeyE);

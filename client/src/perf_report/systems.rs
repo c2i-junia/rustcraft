@@ -489,7 +489,32 @@ mod tests {
     use bevy::log::tracing_subscriber::layer::SubscriberExt;
     use bevy::log::tracing_subscriber::Registry;
 
+    // Running a report drains the process-wide counters. Exercise the real collector in a
+    // separate process so neither this test nor a concurrent client can drain the other's data.
     #[test]
+    fn the_profiler_times_and_attributes_spans() {
+        const CHILD: &str = "RUSTCRAFT_TEST_SYSTEM_TIMES";
+        if std::env::var_os(CHILD).is_none() {
+            let name = std::thread::current().name().unwrap().to_owned();
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name, "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        a_span_of_ours_is_timed_and_another_is_refused();
+        a_system_run_inside_another_counts_for_itself_alone();
+        the_zones_of_a_system_of_main_count_for_the_main_schedule();
+    }
+
     fn a_span_of_ours_is_timed_and_another_is_refused() {
         let subscriber = Registry::default().with(SystemTimes);
         tracing::subscriber::with_default(subscriber, || {
@@ -514,7 +539,6 @@ mod tests {
 
     /// A system waiting on a task pool runs other systems on its thread: their time is theirs
     /// alone, not that of the waiting system nor of the span of ours it waits in.
-    #[test]
     fn a_system_run_inside_another_counts_for_itself_alone() {
         let subscriber = Registry::default().with(SystemTimes);
         tracing::subscriber::with_default(subscriber, || {
@@ -595,7 +619,6 @@ mod tests {
 
     /// A zone run in a system of the main schedule counts as the main schedule's; one in a span
     /// of another place does not.
-    #[test]
     fn the_zones_of_a_system_of_main_count_for_the_main_schedule() {
         let subscriber = Registry::default().with(SystemTimes);
         tracing::subscriber::with_default(subscriber, || {

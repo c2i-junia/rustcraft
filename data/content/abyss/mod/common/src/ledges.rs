@@ -255,16 +255,20 @@ pub(crate) mod tests {
         seen
     }
 
-    /// The shape of a site drawn from `s`, centred on the origin, over the flat test ground.
-    pub(crate) fn hashed_shape(s: u64) -> Shape {
+    /// A site drawn from `s`, centred on the origin.
+    pub(crate) fn hashed_site(s: u64) -> Site {
         let h = crate::site::mix(s);
-        let site = Site {
+        Site {
             x: 0,
             z: 0,
             phases: [(h & 0xFFFF) as f32 / 1e4, (h >> 16 & 0xFFFF) as f32 / 1e4],
             turn: (h >> 32 & 0xFFFF) as f32 / 1e4,
-        };
-        Shape::new(site, &|_, _| TEST_GROUND)
+        }
+    }
+
+    /// The shape of a hashed site over the flat test ground.
+    pub(crate) fn hashed_shape(s: u64) -> Shape {
+        Shape::new(hashed_site(s), &|_, _| TEST_GROUND)
     }
 
     /// Whether the world point `(x, z)` of `shape` is in the plan of a ledge, a bridge or a

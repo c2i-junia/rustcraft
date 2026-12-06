@@ -219,25 +219,6 @@ fn shift_f3_goes_through_the_modes_of_the_debug_overlay() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_wheel_moves_the_hotbar_selection() {
-    let mut h = enter_world(GameFolder::new().with_world("Wheel"), "Wheel");
-    let selected = |h: &mut Harness| {
-        h.world_mut()
-            .query::<&Hotbar>()
-            .single(h.world())
-            .unwrap()
-            .selected
-    };
-    assert_eq!(selected(&mut h), 0);
-    h.scroll(-1.);
-    assert_eq!(selected(&mut h), 1);
-    h.scroll(1.);
-    h.scroll(1.);
-    assert_eq!(selected(&mut h), 8);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_inventory_opens_closes_and_moves_stacks() {
     let planks = ItemId::OakPlanks;
     let folder = GameFolder::new().with_world("Bag").with_items(

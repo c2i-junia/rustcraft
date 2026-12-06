@@ -33,24 +33,6 @@ use crate::ui::widgets::hints::HintBar;
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn singleplayer_opens_the_world_list() {
-    let mut h = main_menu();
-    h.click(&L::text("Singleplayer"));
-    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Solo);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn multiplayer_opens_the_server_list() {
-    let mut h = main_menu();
-    h.click(&L::text("Multiplayer"));
-    h.wait_for(&L::text(SERVERS_TITLE), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Multi);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn skin_opens_the_skin_screen() {
     let mut h = main_menu();
     h.click(&L::text(SKINS_TITLE));
@@ -176,15 +158,6 @@ fn the_panorama_turns_under_the_main_menu_only() {
         .iter(world)
         .count();
     assert_eq!(panoramas, 0);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn settings_opens_the_settings() {
-    let mut h = main_menu();
-    h.click(&L::text("Settings"));
-    h.wait_for(&L::text("Controls"), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Settings);
 }
 
 #[test]

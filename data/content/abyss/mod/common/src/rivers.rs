@@ -347,9 +347,10 @@ pub(crate) mod tests {
     use super::distance;
     use crate::galleries::{gallery_air, gallery_amber};
     use crate::leaning::span_at;
-    use crate::ledges::tests::hashed_shape;
+    use crate::ledges::tests::{hashed_shape, hashed_site};
     use crate::needles::needle_cell;
     use crate::*;
+    use std::collections::HashMap;
     use {Cell::*, Material::*};
 
     /// The columns of river `n` of `shape` within `out` of its water, `from` or more from the
@@ -526,23 +527,27 @@ pub(crate) mod tests {
         };
         let mut falls = 0;
         for s in 0..24 {
-            let site = hashed_shape(s).site;
+            let site = hashed_site(s);
             for &(name, ground) in &grounds {
                 let shape = Shape::new(site, ground);
                 for (n, river) in rivers(&shape).iter().enumerate() {
                     let what = format!("site {s}, {name}, river {n}");
+                    let mut neighbours = HashMap::new();
                     let mut fall = 0;
                     for (x, z) in footprint(&shape, n, 2.0, 0.0) {
                         let c = column(&shape, x, z, ground(x, z));
-                        for y in shape.rivers.plans[n].stop..=river.level {
-                            if c.cell(y) == Put(Falls) {
+                        let stop = shape.rivers.plans[n].stop;
+                        let mut under = c.cell(stop - 1);
+                        for y in stop..=river.level {
+                            let cell = c.cell(y);
+                            if cell == Put(Falls) {
                                 fall += 1;
-                                let under = c.cell(y - 1);
                                 assert!(
                                     under != Air,
                                     "{what}: the fall at ({x}, {y}, {z}) is over the air"
                                 );
                             }
+                            under = cell;
                         }
                         if s >= 4 {
                             continue;
@@ -555,7 +560,14 @@ pub(crate) mod tests {
                                 [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)]
                             {
                                 let (nx, nz) = (x + dx, z + dz);
-                                let cell = column(&shape, nx, nz, ground(nx, nz)).cell(y + dy);
+                                let neighbour = if dx == 0 && dz == 0 {
+                                    &c
+                                } else {
+                                    neighbours
+                                        .entry((nx, nz))
+                                        .or_insert_with(|| column(&shape, nx, nz, ground(nx, nz)))
+                                };
+                                let cell = neighbour.cell(y + dy);
                                 assert!(
                                     !open(cell),
                                     "{what}: the water at ({x}, {y}, {z}) meets {cell:?}"

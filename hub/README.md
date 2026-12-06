@@ -1604,8 +1604,10 @@ follows the branch back).
 
 ## Testing
 
-Tests that touch the database create a database of their own in the Postgres that
-`HUB_TEST_DATABASE_URL` names, and drop it at the end:
+Tests that touch the database clone a migrated template into a database of their own in the
+Postgres that `HUB_TEST_DATABASE_URL` names, and drop the clone at the end. The template is
+reused across binaries for the same database role and migration checksums. Stopping the
+throwaway Postgres removes its templates along with the other test data.
 
 ```sh
 cd hub

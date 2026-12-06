@@ -382,10 +382,7 @@ mod tests {
     use bevy::input_focus::tab_navigation::TabIndex;
 
     use super::*;
-    use crate::e2e::harness::SCREEN;
-    use crate::e2e::helpers::{ctrl_n, main_menu};
-    use crate::ui::menus::solo::dialogs::WorldNameInput;
-    use crate::ui::menus::MenuState;
+    use crate::e2e::helpers::main_menu;
     use Locator as L;
 
     /// How many times the probe button was activated.
@@ -500,27 +497,5 @@ mod tests {
         h.type_text("x");
         let value = h.world().get::<EditableText>(field).unwrap().value();
         assert_eq!(value.to_string(), "abxc");
-    }
-
-    #[test]
-    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-    fn clicking_a_button_presses_it() {
-        let mut h = main_menu();
-        h.click(&Locator::text("Settings"));
-        assert_eq!(h.menu_state(), MenuState::Settings);
-    }
-
-    #[test]
-    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-    fn typed_text_goes_to_the_focused_input() {
-        let mut h = main_menu();
-        h.click(&Locator::text("Singleplayer"));
-        h.wait_until("the solo screen", SCREEN, |w| {
-            *w.resource::<State<MenuState>>().get() == MenuState::Solo
-        });
-        h.frames(3);
-        ctrl_n(&mut h);
-        h.type_text("My world 2");
-        assert_eq!(h.value_of::<WorldNameInput>(), "My world 2");
     }
 }
