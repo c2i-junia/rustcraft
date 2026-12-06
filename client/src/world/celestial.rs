@@ -157,7 +157,7 @@ pub fn celestial_material_plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<CelestialMaterial>::default());
 }
 
-/// Spawns the sun and the moon, opposite each other around an anchor attached to the player,
+/// Spawns the sun and the moon, opposite each other around an anchor that follows the player,
 /// the stars around them and the light of the sky: rotating the anchor moves them all across
 /// the sky. They are drawn so far away (`CELESTIAL_DISTANCE`) that every camera sees them in the
 /// same direction, a portal camera standing far from the player included, and never culled.
@@ -165,7 +165,7 @@ pub fn setup_main_lighting(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<CelestialMaterial>>,
-    player: Query<Entity, With<CurrentPlayerMarker>>,
+    player: Query<&Transform, With<CurrentPlayerMarker>>,
     graphics: Option<Res<GraphicsSettings>>,
 ) {
     let mut material = |kind: CelestialKind| {
@@ -243,23 +243,19 @@ pub fn setup_main_lighting(
         ))
         .id();
 
-    let celestial_root = commands
+    // Where the player stands (`update_celestial_bodies`), not a child of its body: the body
+    // turns with its gravity, and the sky and its light would turn with it
+    let at = player
+        .single()
+        .map_or(Vec3::ZERO, |player| player.translation);
+    commands
         .spawn((
             CelestialRoot,
             DespawnOnExit(GameState::Game),
-            Transform::default(),
+            Transform::from_translation(at),
             Visibility::default(),
         ))
-        .add_children(&[sun_light, moon_light, stars, sky_light])
-        .id();
-
-    // The sky follows the player, so that the sun and the moon stay at the same distance
-    match player.single() {
-        Ok(player) => {
-            commands.entity(player).add_child(celestial_root);
-        }
-        Err(_) => warn!("No local player to attach the sky to: it stays at the origin"),
-    }
+        .add_children(&[sun_light, moon_light, stars, sky_light]);
 }
 
 /// How the sky is turned at the world clock `tick`: the sun is at `sky_rotation(tick) *
@@ -282,12 +278,19 @@ pub fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+/// Turns the sky to the hour and keeps it where the local player stands, so that the sun and the
+/// moon stay at the same distance.
 pub fn update_celestial_bodies(
-    mut query: Query<&mut Transform, With<CelestialRoot>>,
+    mut query: Query<&mut Transform, (With<CelestialRoot>, Without<CurrentPlayerMarker>)>,
+    player: Query<&Transform, With<CurrentPlayerMarker>>,
     time: Res<ClientTime>,
 ) {
+    let at = player.single().ok().map(|player| player.translation);
     for mut tr in query.iter_mut() {
         tr.rotation = sky_rotation(time.0);
+        if let Some(at) = at {
+            tr.translation = at;
+        }
     }
 }
 
@@ -395,6 +398,7 @@ mod tests {
     use super::*;
     use crate::world::weather::ClientWeather;
     use bevy::ecs::system::RunSystemOnce;
+    use shared::gravity::Gravity;
     use shared::world::WeatherKind;
     use shared::{MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
@@ -548,6 +552,58 @@ mod tests {
         app.update();
         let rotation = app.world().get::<Transform>(root).unwrap().rotation;
         rotation * Vec3::new(0., 0., CELESTIAL_DISTANCE)
+    }
+
+    /// The sky follows where the player stands, not how its body is turned: upside down under a
+    /// gravity crystal, the sun, the moon, the stars and the light of the sky stay where the
+    /// hour puts them.
+    #[test]
+    fn the_sky_follows_the_player_without_turning_with_its_body() {
+        let tick = 5 * DAY_DURATION_IN_TICKS + NOON_IN_DAY;
+        let mut app = App::new();
+        app.add_plugins(TransformPlugin)
+            .insert_resource(ClientTime(tick))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<CelestialMaterial>>()
+            .add_systems(Update, update_celestial_bodies);
+        let at = Vec3::new(40., 70., -12.);
+        let player = app
+            .world_mut()
+            .spawn((
+                CurrentPlayerMarker {},
+                Transform::from_translation(at).with_rotation(Gravity::Up.rotation()),
+            ))
+            .id();
+        app.world_mut()
+            .run_system_once(setup_main_lighting)
+            .unwrap();
+        app.update();
+        // It moves on: the sky with it
+        let at = at + Vec3::new(5., -3., 2.);
+        app.world_mut()
+            .get_mut::<Transform>(player)
+            .unwrap()
+            .translation = at;
+        app.update();
+        let world = app.world_mut();
+        let sun = *world
+            .query_filtered::<&GlobalTransform, With<SunLight>>()
+            .single(world)
+            .unwrap();
+        let light = *world
+            .query_filtered::<&GlobalTransform, With<SkyLight>>()
+            .single(world)
+            .unwrap();
+        let toward_sun = sky_rotation(tick) * Vec3::Z;
+        assert!(sun.translation().distance(at) < 1e-3, "{sun:?}");
+        assert!(
+            (sun.rotation() * Vec3::Z).distance(toward_sun) < 1e-4,
+            "{sun:?}"
+        );
+        assert!(
+            light.forward().as_vec3().distance(-toward_sun) < 1e-4,
+            "{light:?}"
+        );
     }
 
     #[test]
