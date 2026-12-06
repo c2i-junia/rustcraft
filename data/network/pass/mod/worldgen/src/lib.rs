@@ -36,7 +36,7 @@ impl Worldgen for Pass {
         (pass, vec![region])
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let (x0, y0, z0) = (chunk.x * 16, chunk.y * 16, chunk.z * 16);
         let mut changed = false;
         for x in 0..16 {

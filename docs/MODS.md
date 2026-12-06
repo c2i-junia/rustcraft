@@ -540,7 +540,8 @@ teams of the combat between players, `players.equip` and `players.respawn`, the 
 `mobs.health` and `mobs.position`, then `players.open-trade` and `mobs.summon-boss`, then
 `client.set-spectating` and `set-camera-shot`, `ghosts.record-last` and `play-at-speed`, the
 interface `scenery`, `client.set-waiting-room-options` and `set-round-series`,
-`ghosts.play-replay`, then `client.set-shop` and `players.enchant`) add to it without
+`ghosts.play-replay`, then `client.set-shop` and `players.enchant`, then the levels of the
+liquids a worldgen's `generate` gives) add to it without
 changing the version, while nothing of
 it is released. An import is a function of an interface (or a new interface, imported by the
 world `gameplay`), implemented by `HostState` in `server/src/mods/host.rs` and re-exported by a
@@ -566,7 +567,7 @@ impl Worldgen for Shaft {
         (shaft, vec![region])
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let mut changed = false;
         for x in 0..16 {
             for y in 0..16 {
@@ -617,6 +618,16 @@ The rules:
   corner; `AIR` where there is no block. Return whether any changed. Where a number changed, the
   engine writes that block facing front; the other cells keep their direction and level. A
   number of no block is left as it was, and told once.
+- **Liquids.** A cell of water or lava is a source unless `cells.set_level(index, level)` gives
+  it a level: 1 to 7 for a liquid that flows away from a source on the ground (a level more a
+  cell, as far as 7 for water), `FALLING_LEVEL` (8) for one under a liquid. The engine reads the
+  levels once the numbers are written; a level given to a cell of no liquid, or over 8, is left,
+  and told once. A generated chunk schedules no flow: what a worldgen lays stays as it is until
+  a block near it changes, so it lays what the flow would leave (the flow's rules:
+  `shared/src/world/liquid.rs`), or the flow changes it then. A source with air beside it
+  spreads, one with air under it pours: a waterfall is falling water (`FALLING_LEVEL`) under a
+  cell of level 1 beside a source that rests on something, landing on a liquid whose cell under
+  the fall is falling water too (the Abyss's falls, `data/content/abyss/mod/common`).
 - Packs run in the order of their names, each on what the one before left.
 - **Surface.** A worldgen that lowers the ground (a shaft, a crater) says so with `surface(x, z)`:
   the height of the surface block of the column once its chunks are changed, `None` (the
@@ -853,6 +864,7 @@ the first who joins.
 | `Mod <pack> went past its quota in a tick: <quotas>; the rest was dropped` | a quota of what leaves the sandbox, at most once a minute (`<quotas>` as `128 messages, 100 log lines`) |
 | `Mod <pack> went past its quota in chunk <pos>: 100 log lines; the rest was dropped` | the lines of a worldgen, once per worldgen mod |
 | `Mod <pack>: its generate gave <n> numbers of no block in chunk <pos>, left as they were` | once per worldgen mod |
+| `Mod <pack>: its generate gave <n> levels to cells of no liquid, or over 8, in chunk <pos>, left as they were` | once per worldgen mod |
 | `Mod <pack>: <message>` | a line the mod logged (the log only) |
 
 The reasons:

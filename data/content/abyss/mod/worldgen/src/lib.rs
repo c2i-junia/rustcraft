@@ -235,7 +235,7 @@ impl Worldgen for Abyss {
         (abyss, regions)
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let shape = self.shape;
         if !common::chunk_in_regions(shape, [chunk.x, chunk.y, chunk.z]) {
             return false;

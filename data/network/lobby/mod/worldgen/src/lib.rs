@@ -50,7 +50,7 @@ impl Worldgen for Lobby {
         (lobby, vec![region])
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let ([x0, y0, z0], [x1, y1, z1]) = common::region();
         let low = [chunk.x * 16, chunk.y * 16, chunk.z * 16];
         let outside = |at: i32, from: i32, to: i32| at + 15 < from || at > to;

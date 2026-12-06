@@ -1,12 +1,80 @@
 //! What a pack adds to the generated chunks, and the glue that [`worldgen!`](crate::worldgen!)
 //! exports.
 
-use std::{cell::RefCell, thread::LocalKey};
+use std::{
+    cell::RefCell,
+    ops::{Deref, DerefMut},
+    thread::LocalKey,
+};
 
+use crate::worldgen_bindings::{Generated, LiquidLevel};
 use crate::{BlockId, BlockPos, Region, Veil};
 
 /// The cells of a chunk: 16 by 16 by 16.
 pub const CHUNK_CELLS: usize = 4096;
+
+/// The level of a liquid that falls: one fed from above.
+pub const FALLING_LEVEL: u8 = 8;
+
+/// The cells of a chunk as `Worldgen::generate` changes them: their numbers (it derefs to
+/// them, indexed by [`cell_index`]), and the levels of those of a liquid that are not sources.
+///
+/// A cell of water or lava is a source unless it is given a level ([`Cells::set_level`]): 1
+/// to 7 for a liquid that flows away from a source on the ground, a level more for each cell,
+/// and [`FALLING_LEVEL`] for one under a liquid. A generated chunk schedules no flow, so what a
+/// mod lays stays as it is until a block near it changes; it lays what the flow would leave,
+/// or the flow changes it then.
+pub struct Cells {
+    blocks: Box<[BlockId; CHUNK_CELLS]>,
+    levels: Vec<LiquidLevel>,
+}
+
+impl Cells {
+    /// The cells `blocks`, every liquid a source.
+    pub fn new(blocks: Box<[BlockId; CHUNK_CELLS]>) -> Self {
+        Self {
+            blocks,
+            levels: Vec::new(),
+        }
+    }
+
+    /// Gives the liquid of the cell `index` the level `level` (1 to [`FALLING_LEVEL`]; 0 is a
+    /// source). The engine reads it once the chunk is generated, from the cell's block then: it
+    /// leaves the level of a cell that is no liquid, or of a level over `FALLING_LEVEL`, and
+    /// tells the operators once.
+    pub fn set_level(&mut self, index: usize, level: u8) {
+        let cell = u16::try_from(index)
+            .ok()
+            .filter(|&cell| usize::from(cell) < CHUNK_CELLS)
+            .unwrap_or_else(|| panic!("cell {index} of a chunk of {CHUNK_CELLS}"));
+        self.levels.retain(|l| l.cell != cell);
+        if level != 0 {
+            self.levels.push(LiquidLevel { cell, level });
+        }
+    }
+
+    /// The level given to the cell `index`: 0, a source, unless `set_level` gave it another.
+    pub fn level(&self, index: usize) -> u8 {
+        self.levels
+            .iter()
+            .find(|l| usize::from(l.cell) == index)
+            .map_or(0, |l| l.level)
+    }
+}
+
+impl Deref for Cells {
+    type Target = [BlockId; CHUNK_CELLS];
+
+    fn deref(&self) -> &Self::Target {
+        &self.blocks
+    }
+}
+
+impl DerefMut for Cells {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.blocks
+    }
+}
 
 /// The index in the cells of a chunk of the cell at `(x, y, z)`, each in `0..16`, from its
 /// lowest corner: `(x * 16 + y) * 16 + z`, the engine's order.
@@ -31,8 +99,8 @@ pub trait Worldgen: Sized + 'static {
     /// Changes `cells`, those of the chunk at `chunk` (in chunks) as the engine generated them,
     /// indexed by [`cell_index`], [`AIR`](crate::AIR) where there is no block; returns whether
     /// it changed any. Where a number changes, the engine puts that block facing front; the
-    /// cells left keep what they were.
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool;
+    /// cells left keep what they were. A liquid's level is given with [`Cells::set_level`].
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool;
 
     /// The height of the surface block of the column `(x, z)` once the mod changed its chunks,
     /// or none where it is the engine's. The server asks it at load, every 8 blocks over the
@@ -69,18 +137,22 @@ pub fn generate<M: Worldgen>(
     slot: &'static Slot<M>,
     chunk: BlockPos,
     cells: Vec<BlockId>,
-) -> Option<Vec<BlockId>> {
-    let mut cells: Box<[BlockId; CHUNK_CELLS]> = cells
+) -> Option<Generated> {
+    let blocks: Box<[BlockId; CHUNK_CELLS]> = cells
         .into_boxed_slice()
         .try_into()
         .unwrap_or_else(|cells: Box<[BlockId]>| panic!("{} cells, not 4096", cells.len()));
+    let mut cells = Cells::new(blocks);
     let changed = slot.with_borrow_mut(|value| {
         value
             .as_mut()
             .expect("init ran first")
             .generate(chunk, &mut cells)
     });
-    changed.then(|| Vec::from(cells as Box<[BlockId]>))
+    changed.then(|| Generated {
+        cells: Vec::from(cells.blocks as Box<[BlockId]>),
+        levels: cells.levels,
+    })
 }
 
 /// The export `surface`.
@@ -114,7 +186,7 @@ macro_rules! worldgen {
                 fn generate(
                     chunk: $crate::BlockPos,
                     cells: ::std::vec::Vec<$crate::BlockId>,
-                ) -> ::core::option::Option<::std::vec::Vec<$crate::BlockId>> {
+                ) -> ::core::option::Option<$crate::worldgen_bindings::Generated> {
                     $crate::__private::worldgen_generate(&MOD, chunk, cells)
                 }
 

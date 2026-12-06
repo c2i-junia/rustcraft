@@ -1116,9 +1116,18 @@ world worldgen {
   /// Called once per instance, first: the regions whose chunks the pack changes. An empty list
   /// is every chunk.
   export init: func() -> list<region>;
+  /// The level of the liquid of a cell that is not a source: the index of the cell in its
+  /// chunk, and its level, 1 to 7 for a liquid that flows away from a source on the ground, 8
+  /// for one that falls.
+  record liquid-level { cell: u16, level: u8 }
+
+  /// What `generate` makes of a chunk: its cells, and the levels of those of a liquid that are
+  /// not sources (the others are).
+  record generated { cells: list<block-id>, levels: list<liquid-level> }
+
   /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the
   /// engine's, as it generated them: returns them changed, or none to leave the chunk.
-  export generate: func(chunk: block-pos, cells: list<block-id>) -> option<list<block-id>>;
+  export generate: func(chunk: block-pos, cells: list<block-id>) -> option<generated>;
   /// The height of the surface block of the column `(x, z)` once the pack changed its chunks;
   /// none where it is the engine's.
   export surface: func(x: s32, z: s32) -> option<s32>;

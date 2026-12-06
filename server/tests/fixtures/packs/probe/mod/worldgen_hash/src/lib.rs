@@ -16,7 +16,7 @@ impl Worldgen for Order {
     }
 
     /// The `i`-th key met holds `probe_block` at `(i, bit, 0)` for each bit of it that is set.
-    fn generate(&mut self, _chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, _chunk: BlockPos, cells: &mut Cells) -> bool {
         let map: HashMap<usize, ()> = (0..16).map(|key| (key, ())).collect();
         for (i, key) in map.keys().enumerate() {
             for bit in 0..4 {

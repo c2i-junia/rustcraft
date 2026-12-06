@@ -28,6 +28,7 @@
 
 use rustcraft_modapi::bindings::rustcraft::modapi::content as names;
 use rustcraft_modapi::prelude::*;
+use rustcraft_modapi::FALLING_LEVEL;
 
 /// How `/probe` is written.
 const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx0> <dy0> <dz0> \
@@ -1260,11 +1261,13 @@ pub const WELL: Region = Region {
 /// The probe's worldgen: in the chunk `WORLDGEN_CHUNK`, the cells where `x == z` hold
 /// `probe_block`, or `probe_seal` in its second build (`VERSION` 2), so that a test sees which
 /// one made a chunk; the cells `(1..=n, 0, 0)` of the chunk hold it too, `n` the number of boxes
-/// `terrain::reserved` gave its `init`. It declares `WELL` too, whose chunks it leaves, and says
+/// `terrain::reserved` gave its `init`, and the cells `(1..=3, 15, 0)` water: a source, falling
+/// water and water at level 3. It declares `WELL` too, whose chunks it leaves, and says
 /// their surface is at `WELL_SURFACE` (`surface`), and lays `VEIL` over it. A content without
 /// its block gets air.
 pub struct Diagonal<const VERSION: u32> {
     block: BlockId,
+    water: BlockId,
     reserved: usize,
 }
 
@@ -1276,11 +1279,17 @@ impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
             "probe_block"
         };
         let block = names::block(name).unwrap_or(AIR);
+        let water = names::block("water").unwrap_or(AIR);
         let reserved = terrain::reserved().len();
-        (Self { block, reserved }, vec![worldgen_region(), WELL])
+        let diagonal = Self {
+            block,
+            water,
+            reserved,
+        };
+        (diagonal, vec![worldgen_region(), WELL])
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let at = WORLDGEN_CHUNK;
         if (chunk.x, chunk.y, chunk.z) != (at.x, at.y, at.z) {
             return false;
@@ -1293,6 +1302,12 @@ impl<const VERSION: u32> Worldgen for Diagonal<VERSION> {
         for x in 1..=self.reserved.min(15) {
             cells[cell_index(x, 0, 0)] = self.block;
         }
+        // water on the top row by z 0: a source at x 1, falling at x 2, flowing at level 3 at x 3
+        for x in 1..=3 {
+            cells[cell_index(x, 15, 0)] = self.water;
+        }
+        cells.set_level(cell_index(2, 15, 0), FALLING_LEVEL);
+        cells.set_level(cell_index(3, 15, 0), 3);
         true
     }
 

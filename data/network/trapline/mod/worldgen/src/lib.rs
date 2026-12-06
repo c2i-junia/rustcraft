@@ -47,7 +47,7 @@ impl Worldgen for Corridor {
         (Corridor { chunks, tops }, vec![region])
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let Some(laid) = self.chunks.get(&[chunk.x, chunk.y, chunk.z]) else {
             return false;
         };

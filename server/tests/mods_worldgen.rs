@@ -1,7 +1,7 @@
 //! The worldgen mods: the probe pack's `worldgen.wasm` (`fixtures/packs/probe`) claims the
 //! region of the chunk (4, 4, 4) and the columns `0..16` down to -100, which it says it lowered,
-//! and puts `probe_block` in the cells of the chunk where `x == z`; its `worldgen_v2` puts
-//! `probe_seal` there. Every test installs the same content (the game's and `probe.ron`), so
+//! and puts `probe_block` in the cells of the chunk where `x == z`, and water with its levels by
+//! `(1..=3, 15, 0)`; its `worldgen_v2` puts `probe_seal` there. Every test installs the same content (the game's and `probe.ron`), so
 //! that they can share their process.
 
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use bevy::math::{IVec2, IVec3};
 use server::mods::{reserved_of, testing::fixture, ModLimits, Mods, Runtime, WorldgenMods};
 use server::{ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::world::liquid::{FALLING_LEVEL, WATER};
 use shared::world::{BlockData, BlockDirection, BlockId, Chunk};
 
 const SEED: u32 = 42;
@@ -91,6 +92,9 @@ fn a_worldgen_mod_changes_the_chunks_of_its_regions_and_no_other() {
             for z in 0..16 {
                 let expected = if x == z {
                     Some(probe_block)
+                } else if (1..=3).contains(&x) && (y, z) == (15, 0) {
+                    let level = [0, FALLING_LEVEL, 3][x as usize - 1];
+                    Some(WATER.at(level))
                 } else {
                     block(&engine, x, y, z)
                 };

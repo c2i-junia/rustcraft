@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use shared::content::content;
+use shared::world::liquid::{Liquid, FALLING_LEVEL};
 use shared::world::{
     BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, SKY_WELL_STEP,
 };
@@ -46,7 +47,7 @@ mod bindings {
         },
     });
 }
-use bindings::{Worldgen, WorldgenPre};
+use bindings::{LiquidLevel, Worldgen, WorldgenPre};
 
 /// The last id given to a component of a worldgen mod: each is unique in the process, so that
 /// an instance a thread keeps is never taken for one of another component, of a reload or of
@@ -129,6 +130,9 @@ struct WorldgenPack {
     told_slow: AtomicBool,
     /// Whether the operators were told it gave numbers of no block.
     told_unknown: AtomicBool,
+    /// Whether the operators were told it gave a level to a cell of no liquid, or one over a
+    /// falling liquid's.
+    told_levels: AtomicBool,
     /// Whether the operators were told it logged more lines in a chunk than it may.
     told_lines: AtomicBool,
 }
@@ -327,11 +331,19 @@ impl WorldgenMods {
             match generated {
                 Ok(None) => {}
                 Ok(Some(answer)) => {
-                    let unknown = write_back(chunk, &cells, &answer);
+                    let unknown = write_back(chunk, &cells, &answer.cells);
                     if unknown > 0 && !pack.told_unknown.swap(true, Ordering::Relaxed) {
                         self.tell(format!(
                             "Mod {}: its generate gave {unknown} numbers of no block in chunk \
                              {chunk_pos}, left as they were",
+                            pack.name
+                        ));
+                    }
+                    let wrong = write_levels(chunk, &answer.levels);
+                    if wrong > 0 && !pack.told_levels.swap(true, Ordering::Relaxed) {
+                        self.tell(format!(
+                            "Mod {}: its generate gave {wrong} levels to cells of no liquid, or \
+                             over {FALLING_LEVEL}, in chunk {chunk_pos}, left as they were",
                             pack.name
                         ));
                     }
@@ -452,6 +464,7 @@ impl WorldgenMods {
             disabled: AtomicBool::new(false),
             told_slow: AtomicBool::new(false),
             told_unknown: AtomicBool::new(false),
+            told_levels: AtomicBool::new(false),
             told_lines: AtomicBool::new(false),
         };
         let start = Instant::now();
@@ -683,9 +696,84 @@ fn write_back(chunk: &mut Chunk, cells: &[u16], answer: &[u16]) -> usize {
     unknown
 }
 
+/// Gives the liquid of each cell of `levels` its level. Returns how many were of a cell of no
+/// liquid, of no cell, or over `FALLING_LEVEL`, left as they were.
+fn write_levels(chunk: &mut Chunk, levels: &[LiquidLevel]) -> usize {
+    let mut wrong = 0;
+    for &LiquidLevel { cell, level } in levels {
+        let index = i32::from(cell);
+        if index >= CHUNK_SIZE.pow(3) {
+            wrong += 1;
+            continue;
+        }
+        let local = IVec3::new(
+            index / (CHUNK_SIZE * CHUNK_SIZE),
+            index / CHUNK_SIZE % CHUNK_SIZE,
+            index % CHUNK_SIZE,
+        );
+        let liquid = chunk
+            .get(local)
+            .filter(|block| Liquid::of(block.id).is_some())
+            .copied();
+        match liquid {
+            Some(block) if level <= FALLING_LEVEL => {
+                chunk.set(local, BlockData { level, ..block });
+            }
+            _ => wrong += 1,
+        }
+    }
+    wrong
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_level_is_given_to_a_liquid_only() {
+        use shared::world::liquid::{LAVA, WATER};
+        let mut chunk = Chunk::new();
+        let at = |x: i32, y: i32, z: i32| IVec3::new(x, y, z);
+        let cell = |x: u16, y: u16, z: u16| (x * 16 + y) * 16 + z;
+        chunk.set(at(0, 0, 0), WATER.at(0));
+        chunk.set(at(1, 0, 0), LAVA.at(0));
+        chunk.set(
+            at(2, 0, 0),
+            BlockData::new(BlockId::Stone, BlockDirection::Front),
+        );
+        let levels = [
+            LiquidLevel {
+                cell: cell(0, 0, 0),
+                level: FALLING_LEVEL,
+            },
+            LiquidLevel {
+                cell: cell(1, 0, 0),
+                level: 4,
+            },
+            // stone, air, a level over a falling liquid's, a cell past the chunk
+            LiquidLevel {
+                cell: cell(2, 0, 0),
+                level: 1,
+            },
+            LiquidLevel {
+                cell: cell(3, 0, 0),
+                level: 1,
+            },
+            LiquidLevel {
+                cell: cell(1, 0, 0),
+                level: FALLING_LEVEL + 1,
+            },
+            LiquidLevel {
+                cell: 4096,
+                level: 1,
+            },
+        ];
+        assert_eq!(write_levels(&mut chunk, &levels), 4);
+        assert_eq!(chunk.get(at(0, 0, 0)), Some(&WATER.at(FALLING_LEVEL)));
+        assert_eq!(chunk.get(at(1, 0, 0)), Some(&LAVA.at(4)));
+        assert_eq!(chunk.get(at(2, 0, 0)).map(|b| b.level), Some(0));
+        assert_eq!(chunk.get(at(3, 0, 0)), None);
+    }
 
     #[test]
     fn a_veil_is_made_one_the_clients_draw() {

@@ -30,7 +30,7 @@ pub use gameplay::{Gameplay, Registry};
 pub use types::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
 };
-pub use worldgen::{cell_index, Worldgen, CHUNK_CELLS};
+pub use worldgen::{cell_index, Cells, Worldgen, CHUNK_CELLS, FALLING_LEVEL};
 pub use worldgen_bindings::Veil;
 
 /// The number of air: what `world::get_block` reads where there is no block, and what
@@ -285,7 +285,7 @@ pub mod prelude {
     pub use crate::content::{block, item, mob};
     pub use crate::{
         cell_index, client, ghosts, log, maps, mobs, network, players, rules, scenery, state,
-        terrain, world, BlockEvent, BlockId, BlockPos, GameMode, Gameplay, Intent, ItemId,
+        terrain, world, BlockEvent, BlockId, BlockPos, Cells, GameMode, Gameplay, Intent, ItemId,
         ItemUseEvent, LangText, MobId, MobKind, MobUseEvent, MobView, PlayerId, Region, Registry,
         TickEvent, UseEvent, Vec3, Veil, Worldgen, AIR, CHUNK_CELLS,
     };

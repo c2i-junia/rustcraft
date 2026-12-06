@@ -42,7 +42,7 @@ impl Worldgen for Shaft {
         (shaft, vec![region])
     }
 
-    fn generate(&mut self, chunk: BlockPos, cells: &mut [BlockId; CHUNK_CELLS]) -> bool {
+    fn generate(&mut self, chunk: BlockPos, cells: &mut Cells) -> bool {
         let mut changed = false;
         for x in 0..16 {
             for y in 0..16 {
