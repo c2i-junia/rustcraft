@@ -69,6 +69,7 @@ fn show_frames(golden: &mut UiGolden) {
         golden.run_system(display_crafting_system);
         golden.run_system(crate::ui::hud::display_ejector_slots_system);
         golden.run_system(show_armour_outlines);
+        golden.run_system(crate::ui::hud::show_accessory_slots);
         golden.run_system(show_grid_ghost);
         golden.run_system(display_furnace_system);
         golden.run_system(crate::ui::hud::display_engraving);
@@ -210,13 +211,13 @@ fn the_recipes_of_the_wooden_pickaxe_at_1280x720() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_uses_of_oak_planks_at_854x480() {
+fn the_uses_of_oak_planks_at_900x480() {
     let uses = ItemView {
         item: ItemId::OakPlanks,
         tab: RecipeTab::Uses,
     };
-    open_browser((854, 480), planks_and_logs(), viewing(uses, &[]))
-        .assert_matches("item_browser_uses_854x480");
+    open_browser((900, 480), planks_and_logs(), viewing(uses, &[]))
+        .assert_matches("item_browser_uses_900x480");
 }
 
 #[test]
@@ -232,14 +233,14 @@ fn the_sheet_of_the_iron_sword_at_1280x720() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_sheet_of_the_furnace_in_french_at_854x480() {
+fn the_sheet_of_the_furnace_in_french_at_900x480() {
     let sheet = ItemView {
         item: ItemId::Furnace,
         tab: RecipeTab::Sheet,
     };
     crate::i18n::in_language(crate::i18n::Language::French, || {
-        open_browser((854, 480), planks_and_logs(), viewing(sheet, &[]))
-            .assert_matches("item_browser_sheet_fr_854x480");
+        open_browser((900, 480), planks_and_logs(), viewing(sheet, &[]))
+            .assert_matches("item_browser_sheet_fr_900x480");
     });
 }
 
@@ -271,13 +272,13 @@ fn the_uses_of_an_oak_log_at_1280x720() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_smelting_of_charcoal_at_854x480() {
+fn the_smelting_of_charcoal_at_900x480() {
     let recipes = ItemView {
         item: ItemId::Charcoal,
         tab: RecipeTab::Recipes,
     };
-    open_browser((854, 480), planks_and_logs(), viewing(recipes, &[]))
-        .assert_matches("item_browser_charcoal_854x480");
+    open_browser((900, 480), planks_and_logs(), viewing(recipes, &[]))
+        .assert_matches("item_browser_charcoal_900x480");
 }
 
 #[test]
@@ -376,10 +377,10 @@ fn the_ghost_of_a_torch_over_the_grid_at_1280x720() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_item_browser_docks_four_columns_at_854x480() {
+fn the_item_browser_docks_four_columns_at_900x480() {
     assert_browser_matches(
-        "item_browser_854x480",
-        (854, 480),
+        "item_browser_900x480",
+        (900, 480),
         ItemBrowserState::default(),
     );
 }

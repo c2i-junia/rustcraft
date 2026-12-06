@@ -12,11 +12,12 @@ use bevy::prelude::*;
 use shared::players::inventory::{
     drag_plan, opened_containers, DragPlan, InventoryAction, OpenContents,
 };
-use shared::players::Inventory;
+use shared::players::{Inventory, Player};
 use shared::world::{ItemId, ItemStack};
 
 use super::{stack_in, InventoryCell, InventoryRoot};
 use crate::network::buffered_client::CurrentFrameInputs;
+use crate::player::CurrentPlayerMarker;
 use crate::ui::settings::{InterfaceSettings, InventoryTweaksChoice};
 use crate::ui::widgets::scroll::scroll_steps;
 use crate::world::ClientWorldMap;
@@ -187,13 +188,14 @@ impl CellGestures {
     }
 }
 
-/// What a drag over `slots` would leave, with the open chest or furnace the server sent: the
-/// shared `drag_plan`, as the prediction will apply it.
+/// What a drag over `slots` would leave, with the open chest or furnace the server sent, for a
+/// player in Creative or not: the shared `drag_plan`, as the prediction will apply it.
 pub(crate) fn planned_drag(
     inventory: &Inventory,
     world_map: &ClientWorldMap,
     slots: u128,
     one_each: bool,
+    creative: bool,
 ) -> Option<DragPlan> {
     let mut chest = match inventory.open_pack {
         Some(pack) => world_map
@@ -232,7 +234,7 @@ pub(crate) fn planned_drag(
         (None, None) => None,
     };
     // The server checks that the table is within reach; the panel follows its updates
-    drag_plan(inventory, slots, one_each, |_, _| true, contents).ok()
+    drag_plan(inventory, slots, one_each, |_, _| true, contents, creative).ok()
 }
 
 /// While a drag's button is down, takes in the cells the pointer enters, and sends the drag once
@@ -244,6 +246,7 @@ pub fn drag_inventory_cells_system(
     cells: Query<(&Hovered, &InventoryCell)>,
     inventory: Res<Inventory>,
     world_map: Res<ClientWorldMap>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
     mut gestures: ResMut<CellGestures>,
     mut frame_inputs: ResMut<CurrentFrameInputs>,
 ) {
@@ -259,10 +262,13 @@ pub fn drag_inventory_cells_system(
         return;
     };
     let one_each = drag.one_each();
+    let creative = player
+        .single()
+        .is_ok_and(|player| player.game_mode.is_creative());
     for (hovered, cell) in &cells {
         if hovered.0 {
             drag.join(cell.id, held.nb, |slots| {
-                planned_drag(&inventory, &world_map, slots, one_each)
+                planned_drag(&inventory, &world_map, slots, one_each, creative)
             });
         }
     }

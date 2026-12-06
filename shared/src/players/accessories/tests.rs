@@ -1,0 +1,308 @@
+use super::*;
+use crate::players::armour::ArmourPiece;
+use crate::players::inventory::{
+    apply_inventory_action, drag_plan, InventoryAction, InventoryRefusal,
+};
+use crate::world::{ItemStack, ItemType};
+
+fn stack(item_id: ItemId) -> ItemStack {
+    ItemStack {
+        item_id,
+        item_type: item_id.get_default_type(),
+        nb: 1,
+    }
+}
+
+fn apply(
+    inventory: &mut Inventory,
+    action: InventoryAction,
+    creative: bool,
+) -> Result<(), InventoryRefusal> {
+    apply_inventory_action(inventory, action, |_, _| false, None, creative).map(|_| ())
+}
+
+/// Puts `item`, from the cursor, into `slot` with a left click, and tells what the click did.
+fn put(inventory: &mut Inventory, item: ItemId, slot: u32) -> Result<(), InventoryRefusal> {
+    inventory.floating = Some(stack(item));
+    apply(inventory, InventoryAction::LeftClickSlot(slot), false)
+}
+
+const BACK: [ItemId; 3] = [ItemId::Elytra, ItemId::StormWings, ItemId::VeilWings];
+const ACTIVE: [ItemId; 5] = [
+    ItemId::ChainGrapple,
+    ItemId::LightTether,
+    ItemId::EtherStepRune,
+    ItemId::RisingColumnRune,
+    ItemId::EtherBridgeRune,
+];
+
+#[test]
+fn the_slots_follow_the_off_hand_and_move_no_other_slot() {
+    assert_eq!(accessory_slots(), OFFHAND_SLOT + 1..OFFHAND_SLOT + 7);
+    assert_eq!(
+        [BACK_SLOT, ACTIVE_SLOT, PASSIVE_SLOT_START],
+        [110, 111, 112]
+    );
+    assert_eq!(passive_slots().end, accessory_slots().end);
+    let kinds: Vec<_> = accessory_slots().map(AccessorySlot::of).collect();
+    use AccessorySlot::*;
+    assert_eq!(
+        kinds,
+        [Back, Active, Passive, Passive, Passive, Passive].map(Some)
+    );
+    assert_eq!(AccessorySlot::of(OFFHAND_SLOT), None);
+}
+
+#[test]
+fn the_items_of_the_mobility_are_accessories_of_their_kind() {
+    for item in BACK {
+        let accessory = item.accessory().unwrap();
+        assert_eq!(accessory.slot, AccessorySlot::Back, "{item:?}");
+        assert_eq!(accessory.grants, [AccessoryMove::Glide]);
+    }
+    let grants = ACTIVE.map(|item| {
+        let accessory = item.accessory().unwrap();
+        assert_eq!(accessory.slot, AccessorySlot::Active, "{item:?}");
+        accessory.grants.clone()
+    });
+    use AccessoryMove::*;
+    assert_eq!(
+        grants,
+        [
+            vec![Grapple],
+            vec![Grapple],
+            vec![Blink],
+            vec![RisingColumn],
+            vec![EtherBridge]
+        ]
+    );
+    let axe = ItemId::IceAxe.accessory().unwrap();
+    assert_eq!(
+        (axe.slot, axe.grants.as_slice()),
+        (AccessorySlot::Passive, &[Climb][..])
+    );
+    for item in [
+        ItemId::Dirt,
+        ItemId::IronChestplate,
+        ItemId::Shield,
+        ItemId::IronPickaxe,
+    ] {
+        assert_eq!(item.accessory(), None, "{item:?}");
+    }
+}
+
+#[test]
+fn a_slot_takes_only_an_accessory_of_its_kind() {
+    let passive = PASSIVE_SLOT_START;
+    for (slot, takes) in [
+        (BACK_SLOT, &BACK[..]),
+        (ACTIVE_SLOT, &ACTIVE[..]),
+        (passive, &[ItemId::IceAxe][..]),
+    ] {
+        let others = BACK.iter().chain(&ACTIVE).chain(&[ItemId::IceAxe]);
+        for &item in others.chain(&[ItemId::Dirt, ItemId::IronChestplate]) {
+            let mut inventory = Inventory::new();
+            let put = put(&mut inventory, item, slot);
+            if takes.contains(&item) {
+                assert_eq!(put, Ok(()), "{item:?} in {slot}");
+                assert_eq!(inventory.inner[&slot], stack(item));
+                assert_eq!(inventory.floating, None);
+            } else {
+                assert_eq!(
+                    put,
+                    Err(InventoryRefusal::NotTaken(slot)),
+                    "{item:?} in {slot}"
+                );
+                assert!(!inventory.inner.contains_key(&slot));
+                assert_eq!(inventory.floating, Some(stack(item)));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_accessory_is_worn_once_by_click_swap_and_drag() {
+    let [first, second] = [PASSIVE_SLOT_START, PASSIVE_SLOT_START + 1];
+    let mut inventory = Inventory::new();
+    assert_eq!(put(&mut inventory, ItemId::IceAxe, first), Ok(()));
+    assert_eq!(
+        put(&mut inventory, ItemId::IceAxe, second),
+        Err(InventoryRefusal::NotTaken(second))
+    );
+    assert_eq!(
+        drag_plan(&inventory, 1 << second, false, |_, _| false, None, false),
+        Err(InventoryRefusal::NoRoom)
+    );
+    inventory.floating = None;
+    inventory.inner.insert(0, stack(ItemId::IceAxe));
+    let swap = InventoryAction::SwapWithHotbar {
+        slot: second,
+        hotbar: 0,
+    };
+    assert_eq!(
+        apply(&mut inventory, swap, false),
+        Err(InventoryRefusal::NotTaken(second))
+    );
+    // In its own slot it trades places with another
+    let swap = InventoryAction::SwapWithHotbar {
+        slot: first,
+        hotbar: 0,
+    };
+    assert_eq!(apply(&mut inventory, swap, false), Ok(()));
+    assert_eq!(inventory.inner[&first], stack(ItemId::IceAxe));
+}
+
+#[test]
+fn two_passive_slots_are_open_four_in_creative_and_one_more_per_buckle() {
+    let mut inventory = Inventory::new();
+    assert_eq!(inventory.open_passives(false), OPEN_PASSIVES);
+    assert_eq!(inventory.open_passives(true), PASSIVE_SLOTS);
+    let third = PASSIVE_SLOT_START + 2;
+    assert_eq!(
+        put(&mut inventory, ItemId::IceAxe, third),
+        Err(InventoryRefusal::NotTaken(third))
+    );
+    inventory.floating = Some(stack(ItemId::IceAxe));
+    assert_eq!(
+        apply(&mut inventory, InventoryAction::LeftClickSlot(third), true),
+        Ok(())
+    );
+    assert!(!inventory.in_creative, "only while the action applies");
+    // Out of Creative, the closed slot is only emptied
+    assert_eq!(
+        apply(&mut inventory, InventoryAction::LeftClickSlot(third), false),
+        Ok(())
+    );
+    assert_eq!(inventory.floating, Some(stack(ItemId::IceAxe)));
+    assert_eq!(
+        apply(&mut inventory, InventoryAction::LeftClickSlot(third), false),
+        Err(InventoryRefusal::NotTaken(third))
+    );
+    assert!(drag_plan(&inventory, 1 << third, false, |_, _| false, None, false).is_err());
+    assert!(drag_plan(&inventory, 1 << third, false, |_, _| false, None, true).is_ok());
+
+    // A buckle opens the next one, for good
+    inventory.buckles.push(ItemId::IronIngot);
+    assert_eq!(inventory.open_passives(false), 3);
+    assert_eq!(
+        apply(&mut inventory, InventoryAction::LeftClickSlot(third), false),
+        Ok(())
+    );
+    inventory.buckles.push(ItemId::GoldIngot);
+    inventory.buckles.push(ItemId::Diamond);
+    assert_eq!(inventory.open_passives(false), PASSIVE_SLOTS);
+}
+
+#[test]
+fn a_shift_click_puts_an_accessory_in_a_free_slot_that_takes_it() {
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(0, stack(ItemId::IceAxe));
+    inventory.inner.insert(1, stack(ItemId::IceAxe));
+    inventory.inner.insert(2, stack(ItemId::ChainGrapple));
+    inventory.inner.insert(3, stack(ItemId::StormWings));
+    inventory.inner.insert(
+        ArmourPiece::Chestplate.slot(),
+        stack(ItemId::IronChestplate),
+    );
+    for slot in 0..4 {
+        apply(&mut inventory, InventoryAction::QuickMoveSlot(slot), false).unwrap();
+    }
+    assert_eq!(inventory.inner[&PASSIVE_SLOT_START], stack(ItemId::IceAxe));
+    // The second one is not worn twice: it goes to the backpack
+    assert!(!inventory.inner.contains_key(&(PASSIVE_SLOT_START + 1)));
+    assert_eq!(inventory.inner[&9], stack(ItemId::IceAxe));
+    assert_eq!(inventory.inner[&ACTIVE_SLOT], stack(ItemId::ChainGrapple));
+    // The chest slot taken, the wings go on the back
+    assert_eq!(inventory.inner[&BACK_SLOT], stack(ItemId::StormWings));
+
+    // and back into the inventory
+    apply(
+        &mut inventory,
+        InventoryAction::QuickMoveSlot(BACK_SLOT),
+        false,
+    )
+    .unwrap();
+    assert!(!inventory.inner.contains_key(&BACK_SLOT));
+    assert_eq!(inventory.inner[&0], stack(ItemId::StormWings));
+}
+
+#[test]
+fn the_accessories_are_kept_at_death_and_the_rest_drops() {
+    let mut inventory = Inventory::new();
+    let worn = [
+        (BACK_SLOT, ItemId::VeilWings),
+        (ACTIVE_SLOT, ItemId::LightTether),
+        (PASSIVE_SLOT_START, ItemId::IceAxe),
+    ];
+    for (slot, item) in worn {
+        inventory.inner.insert(slot, stack(item));
+    }
+    inventory.inner.insert(4, stack(ItemId::Dirt));
+    inventory
+        .inner
+        .insert(ArmourPiece::Helmet.slot(), stack(ItemId::IronHelmet));
+    inventory.inner.insert(OFFHAND_SLOT, stack(ItemId::Shield));
+    inventory.buckles.push(ItemId::IronIngot);
+
+    let dropped: Vec<_> = inventory
+        .take_dropped_at_death()
+        .into_iter()
+        .map(|stack| stack.item_id)
+        .collect();
+
+    assert_eq!(dropped, [ItemId::Dirt, ItemId::IronHelmet, ItemId::Shield]);
+    let mut kept: Vec<_> = inventory
+        .inner
+        .iter()
+        .map(|(&slot, stack)| (slot, stack.item_id))
+        .collect();
+    kept.sort_unstable();
+    assert_eq!(kept, worn);
+    assert_eq!(inventory.buckles, [ItemId::IronIngot]);
+}
+
+#[test]
+fn the_accessories_and_the_buckles_are_saved_and_an_old_save_loads() {
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(BACK_SLOT, stack(ItemId::Elytra));
+    inventory.inner.insert(
+        PASSIVE_SLOT_START + 1,
+        ItemStack {
+            item_type: ItemType::Tool { wear: 7 },
+            ..stack(ItemId::IceAxe)
+        },
+    );
+    inventory.buckles.push(ItemId::IronIngot);
+    inventory.in_creative = true;
+
+    let saved = ron::to_string(&inventory).unwrap();
+    let loaded: Inventory = ron::from_str(&saved).unwrap();
+
+    assert_eq!(loaded.inner, inventory.inner);
+    assert_eq!(loaded.buckles, inventory.buckles);
+    assert!(!loaded.in_creative, "never saved");
+
+    // A save from before the accessories has no buckles
+    let mut before = Inventory::new();
+    before.inner.insert(3, stack(ItemId::Dirt));
+    let saved = ron::to_string(&before).unwrap();
+    let old = saved.replace("buckles:[],", "").replace(",buckles:[]", "");
+    assert!(!old.contains("buckles"), "{saved}");
+    let old: Inventory = ron::from_str(&old).unwrap();
+    assert_eq!(old, before);
+    assert_eq!(old.open_passives(false), OPEN_PASSIVES);
+}
+
+#[test]
+fn the_accessories_are_sent_with_the_inventory() {
+    use bincode::Options;
+    let mut inventory = Inventory::new();
+    inventory
+        .inner
+        .insert(ACTIVE_SLOT, stack(ItemId::EtherStepRune));
+    inventory.buckles.push(ItemId::IronIngot);
+    let options = bincode::options();
+    let sent = options.serialize(&inventory).unwrap();
+    let received: Inventory = options.deserialize(&sent).unwrap();
+    assert_eq!(received, inventory);
+}

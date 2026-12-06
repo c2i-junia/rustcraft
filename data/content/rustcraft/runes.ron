@@ -12,10 +12,10 @@
     items: {
         "ether_slab": (category: Blocks, default_type: Generic),
         "ether_shard": (category: Materials),
-        "ether_step_rune": (stack: 1, durability: 160, category: Tools, default_type: Tool(wear: 0)),
-        "rising_column_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0)),
-        "ether_bridge_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0)),
-        "light_tether": (stack: 1, durability: 400, category: Tools, default_type: Tool(wear: 0)),
+        "ether_step_rune": (stack: 1, durability: 160, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [Blink])),
+        "rising_column_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [RisingColumn])),
+        "ether_bridge_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [EtherBridge])),
+        "light_tether": (stack: 1, durability: 400, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [Grapple])),
     },
     recipes: [
         (out: "ether_shard", count: 2, pattern: [" C ", "CFC", " C "], key: {'C': "crystal_shard", 'F': "feather"}),

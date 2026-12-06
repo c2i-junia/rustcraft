@@ -1,3 +1,4 @@
+pub mod accessories;
 pub mod air;
 pub mod anvil;
 pub mod armour;

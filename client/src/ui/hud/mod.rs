@@ -196,7 +196,7 @@ pub fn hud_plugin(app: &mut App) {
                     wheel_inventory_cells_system,
                     display_inventory_system,
                     (display_crafting_system, display_ejector_slots_system).chain(),
-                    show_armour_outlines,
+                    (show_armour_outlines, show_accessory_slots),
                     clear_grid_ghost,
                     show_grid_ghost,
                     display_furnace_system,

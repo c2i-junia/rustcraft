@@ -77,6 +77,7 @@ pub fn default_bindings() -> KeyMap {
     // Flying is also toggled by a double jump, as in Minecraft (`player_movement_system`)
     map.insert(GameAction::ToggleFlyMode, vec![KeyCode::KeyF]);
     map.insert(GameAction::SwapHands, vec![KeyCode::KeyX]);
+    map.insert(GameAction::UseAccessory, vec![KeyCode::KeyV]);
     map.insert(GameAction::FlyUp, vec![KeyCode::Space]);
     map.insert(GameAction::FlyDown, vec![KeyCode::ShiftLeft]);
     map.insert(GameAction::ToggleInventory, vec![KeyCode::KeyE]);
@@ -281,6 +282,7 @@ mod tests {
         assert_eq!(loaded.map[&GameAction::Drop], vec![KeyCode::KeyQ]);
         assert_eq!(loaded.map[&GameAction::ToggleFlyMode], vec![KeyCode::KeyF]);
         assert_eq!(loaded.map[&GameAction::SwapHands], vec![KeyCode::KeyX]);
+        assert_eq!(loaded.map[&GameAction::UseAccessory], vec![KeyCode::KeyV]);
         assert!(conflicts(&loaded).is_empty());
         let mut expected = default_bindings().map;
         expected.insert(GameAction::Jump, vec![KeyCode::KeyH]);

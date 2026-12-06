@@ -39,6 +39,7 @@ use super::{
     tool_bit, Behaviour, BlockFlags, BlockProps, Content, Crafting, DisplayName, ItemProps, Look,
     Shape, Sway, Tint,
 };
+use crate::players::accessories::Accessory;
 use crate::players::effects::EffectKind;
 use crate::utils::{pascal_case, snake_case};
 use crate::world::{
@@ -1176,6 +1177,7 @@ impl Texts for ItemDef {
             category: _,
             places,
             default_type: _,
+            accessory: _,
         } = self;
         name.texts(each);
         aliases.texts(each);
@@ -1248,6 +1250,10 @@ pub(super) struct ItemDef {
     /// 0)` for one that wears out.
     #[serde(default, deserialize_with = "present")]
     pub default_type: Option<ItemType>,
+    /// The accessory slot the item is worn in and the moves it grants there
+    /// (`players::accessories`): `(slot: Passive, grants: [Climb])`.
+    #[serde(default, deserialize_with = "present")]
+    pub accessory: Option<Accessory>,
 }
 
 /// The type of a new stack of an item of `name` whose file does not say: it places the block
@@ -1278,6 +1284,7 @@ impl ItemDef {
             category,
             places,
             default_type: given_type,
+            accessory,
         } = self;
         let default_type = match (places, given_type) {
             (Some(_), Some(_)) => {
@@ -1292,6 +1299,9 @@ impl ItemDef {
         };
         if let Some(kind @ MobKind::Pack(_)) = spawned_mob {
             return Err(format!("spawned_mob {kind:?}: a kind of the engine"));
+        }
+        if let Some(accessory) = &accessory {
+            check_accessory(accessory, stack)?;
         }
         Ok(ItemProps {
             max_stack: stack.unwrap_or(64),
@@ -1310,9 +1320,26 @@ impl ItemDef {
             durability,
             category: category.unwrap_or(ItemCategory::Blocks),
             default_type,
+            accessory,
             placeholder: false,
         })
     }
+}
+
+/// An accessory is worn alone in its slot, and grants each of its moves once.
+fn check_accessory(accessory: &Accessory, stack: Option<u32>) -> Result<(), String> {
+    if stack != Some(1) {
+        return Err("accessory: an accessory is worn alone, give it stack: 1".to_string());
+    }
+    if accessory.grants.is_empty() {
+        return Err("accessory: it grants no move".to_string());
+    }
+    for (index, granted) in accessory.grants.iter().enumerate() {
+        if accessory.grants[..index].contains(granted) {
+            return Err(format!("accessory: {granted:?} granted twice"));
+        }
+    }
+    Ok(())
 }
 
 /// A field the file writes: `light: 10` is `Some(10)`, a field it leaves out `None`.
@@ -1573,6 +1600,44 @@ pub(super) mod tests {
         assert_eq!(dirt.default_type, ItemType::Block(BlockId::Dirt));
         let stick = ItemDef::default().build("stick", &names).unwrap();
         assert_eq!(stick.default_type, ItemType::Generic);
+    }
+
+    #[test]
+    fn an_accessory_is_worn_alone_and_grants_each_of_its_moves_once() {
+        use crate::players::accessories::{AccessoryMove, AccessorySlot};
+        let game = Content::load(&game_folder()).unwrap();
+        let names = Names::new(&game.block_names, &game.item_names);
+        let item = |text: &str| {
+            let def: ItemDef = ron::de::from_str(text).unwrap();
+            def.build("stick", &names)
+        };
+        let worn = item("(stack: 1, accessory: (slot: Passive, grants: [Roll, Mantle]))").unwrap();
+        let accessory = worn.accessory.unwrap();
+        assert_eq!(accessory.slot, AccessorySlot::Passive);
+        assert_eq!(
+            accessory.grants,
+            [AccessoryMove::Roll, AccessoryMove::Mantle]
+        );
+        assert!(item("(stack: 1)").unwrap().accessory.is_none());
+        for (text, reason) in [
+            ("(accessory: (slot: Back, grants: [Glide]))", "stack: 1"),
+            (
+                "(stack: 2, accessory: (slot: Back, grants: [Glide]))",
+                "stack: 1",
+            ),
+            (
+                "(stack: 1, accessory: (slot: Active, grants: []))",
+                "no move",
+            ),
+            (
+                "(stack: 1, accessory: (slot: Active, grants: [Blink, Blink]))",
+                "twice",
+            ),
+        ] {
+            let refused = item(text).unwrap_err();
+            assert!(refused.contains(reason), "{text}: {refused}");
+        }
+        assert!(ron::de::from_str::<ItemDef>("(accessory: (slot: Belt, grants: [Roll]))").is_err());
     }
 
     #[test]

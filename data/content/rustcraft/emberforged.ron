@@ -23,13 +23,13 @@
         // glide (`shared/src/players/movement.rs`). A point of wear a second of flight, 432 s in
         // all; at one point left they no longer open, and are repaired with her embers. Drawn by
         // `scripts/generate_ember_wings.py`.
-        "elytra": (stack: 1, durability: 432, category: Tools, default_type: Tool(wear: 0)),
+        "elytra": (stack: 1, durability: 432, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Back, grants: [Glide])),
         // The Ember Wings struck by lightning while they glide (`server/src/world/weather.rs`):
         // they glide as those, and a thunderstorm charges their dash
         // (`shared/src/players/wings.rs`). Repaired with her embers too.
-        "storm_wings": (stack: 1, durability: 432, category: Tools, default_type: Tool(wear: 0)),
+        "storm_wings": (stack: 1, durability: 432, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Back, grants: [Glide])),
         // The wings of the Abyss, which the Old One of its precipice may leave (the Abyss pack's
         // `abyss.ron`): a slow glide that hovers. Repaired with the silk of its parasols.
-        "veil_wings": (stack: 1, durability: 600, category: Tools, default_type: Tool(wear: 0)),
+        "veil_wings": (stack: 1, durability: 600, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Back, grants: [Glide])),
     },
 )

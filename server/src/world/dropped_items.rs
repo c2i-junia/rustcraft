@@ -235,10 +235,10 @@ impl DroppedItems {
     }
 
     /// Drops all that dead `player` held where it died, each stack popping in a random
-    /// direction, unless its game mode keeps the inventory (creative never drops): its slots,
-    /// its crafting grid and the stack of its cursor; and an orb of its
-    /// experience, which it loses (`Experience::lose_at_death`). The inventory is closed. Returns how many
-    /// stacks fell.
+    /// direction, unless its game mode keeps the inventory (creative never drops): its slots but
+    /// the accessories', which it keeps (`Inventory::take_dropped_at_death`), its crafting grid
+    /// and the stack of its cursor; and an orb of its experience, which it loses
+    /// (`Experience::lose_at_death`). The inventory is closed. Returns how many stacks fell.
     pub fn drop_on_death(&mut self, player: &mut Player, rng: &mut impl Rng) -> usize {
         if !player.is_dead() || !player.game_mode.takes_damage() || self.off {
             return 0;
@@ -246,11 +246,9 @@ impl DroppedItems {
         let points = player.experience.lose_at_death();
         self.drop_orb(points, player.position, rng);
         let inventory = &mut player.inventory;
-        let mut slots: Vec<_> = inventory.inner.drain().collect();
-        slots.sort_unstable_by_key(|&(slot, _)| slot);
-        let stacks: Vec<_> = slots
+        let stacks: Vec<_> = inventory
+            .take_dropped_at_death()
             .into_iter()
-            .map(|(_, stack)| stack)
             .chain(inventory.floating.take())
             .filter(|stack| stack.nb > 0)
             .collect();

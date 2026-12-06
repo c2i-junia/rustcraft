@@ -296,8 +296,8 @@ fn the_item_browser_becomes_a_drawer_in_a_small_window() {
     h.wait_for(&L::text("Items"), SCREEN);
     h.wait_for_catalog();
 
-    // Four columns still fit beside the panel at 854x480
-    h.resize(854, 480);
+    // Four columns still fit beside the panel and its accessories at 900x480
+    h.resize(900, 480);
     h.frames(2);
     assert!(h.is_visible(&L::marker::<ItemBrowser>()));
     assert_eq!(h.catalog_columns(), 4);

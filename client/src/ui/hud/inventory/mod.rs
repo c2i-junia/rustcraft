@@ -3,6 +3,7 @@
 use bevy::prelude::Component;
 use shared::world::ItemId;
 
+mod accessories;
 mod anvil;
 mod armour;
 mod display;
@@ -17,6 +18,7 @@ mod goldens;
 mod setup;
 mod trade;
 
+pub use accessories::*;
 pub use anvil::*;
 pub use armour::*;
 pub use display::*;

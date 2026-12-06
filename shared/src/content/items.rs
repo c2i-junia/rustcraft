@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::content;
+use crate::players::accessories::Accessory;
 use crate::players::effects::EffectKind;
 use crate::world::{ItemCategory, ItemId, ItemType, MobKind, Tool};
 
@@ -42,6 +43,8 @@ pub struct ItemProps {
     pub category: ItemCategory,
     /// `ItemId::get_default_type`.
     pub default_type: ItemType,
+    /// `ItemId::accessory`.
+    pub accessory: Option<Accessory>,
     /// Whether the item only holds the place of one the files no longer define, or never did
     /// in this process (`Content::hold_item_places`).
     pub placeholder: bool,
@@ -63,6 +66,7 @@ impl ItemProps {
         durability: None,
         category: ItemCategory::Blocks,
         default_type: ItemType::Generic,
+        accessory: None,
         placeholder: true,
     };
 }

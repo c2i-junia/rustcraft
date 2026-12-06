@@ -16,8 +16,8 @@ use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::item_browser::ItemBrowser;
 use crate::ui::hud::HINT_BACKPACK;
 use crate::ui::hud::{
-    CraftResultCell, FloatingStack, HudBottom, InventoryCell, InventoryDialog, InventoryRoot,
-    UIMode,
+    AccessoryColumn, CraftResultCell, FloatingStack, HudBottom, InventoryCell, InventoryDialog,
+    InventoryRoot, UIMode,
 };
 use crate::ui::theme;
 use crate::ui::widgets::slot::SlotIcon;
@@ -173,7 +173,8 @@ fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() 
         assert!(h.is_visible(&L::marker::<InventoryRoot>()));
 
         // Moved with the panel, all of it by the same amount, and neither covered nor dimmed:
-        // up to the middle of the window, and sideways beside the docked browser only
+        // up to the middle of the window, and sideways as the panel grows to hold the
+        // accessories, centred, or beside the docked browser
         let hotbar = h.hotbar_rects();
         let shift = hotbar[0].min.x - before[0].min.x;
         let lift = hotbar[0].min.y - before[0].min.y;
@@ -181,7 +182,11 @@ fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() 
         let compact = !h.is_visible(&L::marker::<ItemBrowser>());
         assert_eq!(compact, width == 800, "the browser docks at {size}");
         if compact {
-            assert_eq!(shift, 0.0, "the hotbar moved at {size}");
+            let panel = h.rect_of(&L::marker::<InventoryDialog>());
+            assert!(
+                (panel.center().x - width as f32 / 2.0).abs() <= 1.0,
+                "the panel {panel:?} is not centred at {size}"
+            );
         } else {
             assert!(shift < 0.0, "the panel stays centred at {size}");
         }
@@ -223,9 +228,20 @@ fn the_open_inventory_keeps_its_hotbar_whole_and_fits_beside_the_item_browser() 
                 "the browser {browser:?} covers the panel {panel:?} at {size}"
             );
         }
+        // The accessories in a column, the last one level with the hotbar
+        let accessories =
+            h.rects_of(&L::marker::<InventoryCell>().within(L::marker::<AccessoryColumn>()));
+        assert_eq!(accessories.len(), 6, "the accessories at {size}");
+        let lowest = accessories
+            .iter()
+            .map(|rect| rect.min.y)
+            .fold(0.0, f32::max);
+        assert_eq!(lowest, hotbar[0].min.y, "the last accessory at {size}");
         // Everything else lies above the hotbar
         let hotbar_top = hotbar[0].min.y;
-        let above = cells.iter().filter(|rect| !hotbar.contains(rect));
+        let above = cells
+            .iter()
+            .filter(|rect| !hotbar.contains(rect) && !accessories.contains(rect));
         // The backpack, the 2x2 grid with the leftover cell at the first size, the
         // result, the armour and the off hand
         let grid = if (width, height) == (800, 600) { 5 } else { 4 };

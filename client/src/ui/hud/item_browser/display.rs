@@ -96,14 +96,27 @@ pub fn update_craftable_now(
     now.set_if_neq(CraftableNow { survival, items });
 }
 
+/// The width of the inventory panel, in logical px, with the padding it has this frame: the
+/// layout of the last frame, widened by as much as its right padding grew since, as the column of
+/// the accessories shows (`show_accessory_slots`). The panel stays in place as it opens.
+fn panel_width(node: &Node, computed: &ComputedNode) -> f32 {
+    let scale = computed.inverse_scale_factor();
+    let grown = match node.padding.right {
+        Val::Px(padding) => padding - computed.padding.max_inset.x * scale,
+        _ => 0.0,
+    };
+    computed.size().x * scale + grown
+}
+
 /// Lays the browser out for the window, which `HudBottom` covers, and the inventory panel.
 pub fn layout_item_browser(
     bottom: Single<&ComputedNode, With<HudBottom>>,
-    dialog: Single<&ComputedNode, With<InventoryDialog>>,
+    dialog: Single<(&Node, &ComputedNode), With<InventoryDialog>>,
     mut layout: ResMut<BrowserLayout>,
 ) {
     let window = bottom.size() * bottom.inverse_scale_factor();
-    let inventory_width = dialog.size().x * dialog.inverse_scale_factor();
+    let (node, computed) = *dialog;
+    let inventory_width = panel_width(node, computed);
     // Not laid out yet
     if window.x <= 0.0 || inventory_width <= 0.0 {
         return;
@@ -370,7 +383,7 @@ pub fn show_item_browser(
     let (dialog_node, dialog_size) = &mut *dialog;
     let left = if open && !layout.compact {
         let window = bottom.size().x * bottom.inverse_scale_factor();
-        let inventory_width = dialog_size.size().x * dialog_size.inverse_scale_factor();
+        let inventory_width = panel_width(dialog_node, dialog_size);
         px(layout.inventory_left - (window - inventory_width) / 2.0)
     } else {
         Val::Auto

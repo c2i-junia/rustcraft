@@ -10,6 +10,7 @@ use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::player::compass::SlotPictures;
+use crate::player::CurrentPlayerMarker;
 use crate::state::KeyMap;
 use crate::ui::hud::hotbar::{hotbar_key_index, Hotbar};
 use crate::ui::hud::item_browser::ItemBrowser;
@@ -37,7 +38,7 @@ use shared::players::inventory::{
     ENGRAVING_SLOT, FURNACE_FUEL_SLOT, FURNACE_INPUT_SLOT, FURNACE_OUTPUT_SLOT,
     INVENTORY_GRID_SIZE, SECOND_HALF_START,
 };
-use shared::players::Inventory;
+use shared::players::{Inventory, Player};
 use shared::world::{fuel_ticks, grid_slot, smelting_result, ItemStack, CRAFTING_GRID_SIZE};
 use shared::MAX_INVENTORY_SLOTS;
 
@@ -342,9 +343,9 @@ pub fn display_inventory_system(
     hotbar: Query<&Hotbar>,
     window: Query<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
-    focus: Res<InputFocus>,
-    focus_visible: Res<InputFocusVisible>,
+    (focus, focus_visible): (Res<InputFocus>, Res<InputFocusVisible>),
     gestures: Res<CellGestures>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
     slots: Query<(&UiGlobalTransform, &ComputedNode), With<Slot>>,
     mut floating_stack: Query<(&mut Node, &Children), With<FloatingStack>>,
     mut cells: Query<(&mut SlotSelected, &InventoryCell, &mut Tooltip, &Children)>,
@@ -357,10 +358,21 @@ pub fn display_inventory_system(
         .is_ok_and(|visibility| *visibility == Visibility::Visible);
     let selected = hotbar.single().map(|hotbar| hotbar.selected).ok();
     // A drag over two slots or more shows what it would leave; over one, it is a click
+    let creative = player
+        .single()
+        .is_ok_and(|player| player.game_mode.is_creative());
     let plan = gestures
         .drag
         .filter(|drag| drag.slots.count_ones() > 1)
-        .and_then(|drag| planned_drag(&inventory, &world_map, drag.slots, drag.one_each()));
+        .and_then(|drag| {
+            planned_drag(
+                &inventory,
+                &world_map,
+                drag.slots,
+                drag.one_each(),
+                creative,
+            )
+        });
     let held = match &plan {
         Some(plan) => plan.held,
         None => inventory.floating,
@@ -427,7 +439,9 @@ pub fn display_inventory_system(
                 }
                 _ => "",
             }
-        } else if cell.id < MAX_INVENTORY_SLOTS && stack.is_some_and(|s| can_wear(&s, &inventory)) {
+        } else if cell.id < MAX_INVENTORY_SLOTS
+            && stack.is_some_and(|s| can_wear(&s, &inventory, creative))
+        {
             crate::i18n::tr(HINT_TO_ARMOUR)
         } else if cell.id < MAX_HOTBAR_SLOTS {
             crate::i18n::tr(HINT_HOTBAR)
@@ -776,12 +790,22 @@ fn tooltip_of(
     }
 }
 
-/// Whether a shift-click puts `stack` on: a piece of armour whose slot is free.
-fn can_wear(stack: &ItemStack, inventory: &Inventory) -> bool {
-    stack
-        .item_id
+/// Whether a shift-click puts `stack` on: a piece of armour whose slot is free, or an accessory
+/// with a free slot that takes it, of a player in Creative or not.
+fn can_wear(stack: &ItemStack, inventory: &Inventory, creative: bool) -> bool {
+    let item = stack.item_id;
+    if item
         .worn_piece()
         .is_some_and(|piece| !inventory.inner.contains_key(&piece.slot()))
+    {
+        return true;
+    }
+    if item.accessory().is_none() {
+        return false;
+    }
+    let mut as_applied = inventory.clone();
+    as_applied.in_creative = creative;
+    as_applied.free_accessory_slot(item).is_some()
 }
 
 /// What a weapon or a piece of armour does, then a line per enchantment of the stack.
@@ -799,10 +823,22 @@ fn notes(stack: &ItemStack) -> String {
     let lines: Vec<String> = weapon
         .into_iter()
         .chain(armour)
+        .chain(accessory_note(stack.item_id))
         .chain(enchantments)
         .chain(potion_note(stack))
         .collect();
     lines.join("\n")
+}
+
+/// The slot an accessory is worn in. The moves it grants come in lot A5 of the accessories.
+fn accessory_note(item: shared::world::ItemId) -> Option<String> {
+    use shared::players::accessories::AccessorySlot;
+    let key = match item.accessory()?.slot {
+        AccessorySlot::Back => "inventory.accessory.back",
+        AccessorySlot::Active => "inventory.accessory.active",
+        AccessorySlot::Passive => "inventory.accessory.passive",
+    };
+    Some(tr(key).to_string())
 }
 
 /// What a potion gives: its effect, its level and its time, thrown or drunk, and its
@@ -2395,7 +2431,7 @@ mod tests {
         let mut cells = world.query::<&InventoryCell>();
         // The slots of the inventory, then the 3x3 crafting grid, the slots of a chest, those of
         // a furnace, those of the armour, that of an engraving table, the two of an anvil, the
-        // second half of a large chest and the off hand
+        // second half of a large chest, the off hand and the accessories
         assert_eq!(
             cells.iter(world).count() as u32,
             MAX_INVENTORY_SLOTS
@@ -2407,6 +2443,7 @@ mod tests {
                 + 2
                 + shared::world::CHEST_SLOTS
                 + 1
+                + shared::players::accessories::accessory_slots().len() as u32
         );
 
         // What the cell of `slot` shows: its count, and the atlas index of its visible icon

@@ -25,6 +25,8 @@ use crate::{
     HALF_BLOCK, HOTBAR_SLOTS, MAX_INVENTORY_ACTIONS_PER_INPUT, MAX_INVENTORY_SLOTS,
 };
 
+use super::accessories::accessory_slots;
+
 /// Width and height of the crafting grid of the inventory alone.
 pub const INVENTORY_GRID_SIZE: u32 = 2;
 
@@ -85,7 +87,8 @@ pub fn second_half_slots() -> Range<u32> {
 
 /// The slot of the off hand, the left one, follows those of the second half of a large chest. As
 /// the armour, what it holds is kept in the inventory under this number: it is saved, sent and
-/// dropped at death with it, and the others see it held (`Inventory::off_hand`).
+/// dropped at death with it, and the others see it held (`Inventory::off_hand`). The accessory
+/// slots follow it (`accessories::accessory_slots`).
 pub const OFFHAND_SLOT: u32 = SECOND_HALF_START + CHEST_SLOTS;
 
 /// Whether `slot` is one of an open chest, either half of a large one included.
@@ -633,10 +636,12 @@ pub fn apply_inventory_action_dropping(
         return Err(InventoryRefusal::NotInCreative);
     }
     let mut thrown = None;
-    with_lent(inventory, contents, |inventory, lent| {
+    inventory.in_creative = creative;
+    let applied = with_lent(inventory, contents, |inventory, lent| {
         apply_action(inventory, action, &in_reach, lent, &mut thrown, dropped)
-    })
-    .map(|()| thrown)
+    });
+    inventory.in_creative = false;
+    applied.map(|()| thrown)
 }
 
 /// What a drag leaves: the new stack of each slot it puts items into, in ascending order, and
@@ -648,16 +653,18 @@ pub struct DragPlan {
 }
 
 /// What `InventoryAction::Drag { slots, one_each }` would do to `inventory`, which it leaves
-/// alone, as `apply_inventory_action` would apply it with `in_reach` and `contents`: what the
-/// action does, and what the client previews while the drag lasts.
+/// alone, as `apply_inventory_action` would apply it with `in_reach`, `contents` and `creative`:
+/// what the action does, and what the client previews while the drag lasts.
 pub fn drag_plan(
     inventory: &Inventory,
     slots: u128,
     one_each: bool,
     in_reach: impl Fn(IVec3, BlockId) -> bool,
     contents: Option<OpenContents>,
+    creative: bool,
 ) -> Result<DragPlan, InventoryRefusal> {
     let mut inventory = inventory.clone();
+    inventory.in_creative = creative;
     let size = grid_size(&inventory, &in_reach);
     with_lent(&mut inventory, contents, |inventory, lent| {
         let floating = inventory.floating;
@@ -1216,14 +1223,16 @@ fn quick_move_slot(inventory: &mut Inventory, slot: u32, nb: u32, lent: Lent) ->
             Lent::Nothing if inventory.open_anvil.is_some() => {
                 anvil_slot_for(inventory, &stack).map(|range| vec![range])
             }
-            // A piece of armour or the elytra is put on, if none is worn in its slot, and a
-            // shield taken in the off hand, if it is free
+            // A piece of armour or the elytra is put on, if none is worn in its slot, a shield
+            // taken in the off hand, if it is free, and an accessory put in a free slot that
+            // takes it
             Lent::Nothing => stack
                 .item_id
                 .worn_piece()
                 .map(|piece| piece.slot())
                 .or((stack.item_id == ItemId::Shield).then_some(OFFHAND_SLOT))
                 .filter(|worn| !inventory.inner.contains_key(worn))
+                .or_else(|| inventory.free_accessory_slot(stack.item_id))
                 .map(|worn| vec![worn..worn + 1]),
         }
     };
@@ -1319,7 +1328,7 @@ fn zone_of(slot: u32, lent: Lent) -> Vec<u32> {
         furnace_slots().collect()
     } else if armour_slots().contains(&slot) {
         armour_slots().collect()
-    } else if slot == ENGRAVING_SLOT || slot == OFFHAND_SLOT {
+    } else if slot == ENGRAVING_SLOT || slot == OFFHAND_SLOT || accessory_slots().contains(&slot) {
         vec![slot]
     } else if anvil_slots().contains(&slot) {
         anvil_slots().collect()
@@ -1372,6 +1381,7 @@ fn swap_with_hotbar(
     if slot >= MAX_INVENTORY_SLOTS
         && !armour_slots().contains(&slot)
         && slot != OFFHAND_SLOT
+        && !accessory_slots().contains(&slot)
         && !grid_slots(size).any(|cell| cell == slot)
         && !is_lent(slot, lent)
         && !is_open_engraver(inventory, slot)
@@ -1657,7 +1667,8 @@ fn anvil_slot_for(inventory: &Inventory, stack: &ItemStack) -> Option<Range<u32>
 }
 
 /// Whether `item` may be put into `slot` of `inventory`: the output of a furnace takes nothing,
-/// that of an alembic a vial, their fuel slot only a fuel, an armour slot only its piece, the
+/// that of an alembic a vial, their fuel slot only a fuel, an armour slot only its piece, an
+/// accessory slot only an accessory of its kind (`Inventory::accessory_slot_takes`), the
 /// engraving slot only what may be enchanted, the first slot of the anvil only what wears,
 /// every other slot anything.
 fn takes(inventory: &Inventory, slot: u32, item: ItemId) -> bool {
@@ -1669,12 +1680,13 @@ fn takes(inventory: &Inventory, slot: u32, item: ItemId) -> bool {
         _ if armour_slots().contains(&slot) => {
             item.worn_piece().is_some_and(|piece| piece.slot() == slot)
         }
+        _ if accessory_slots().contains(&slot) => inventory.accessory_slot_takes(slot, item),
         _ => true,
     }
 }
 
-/// A click may reach the inventory, the armour, the grid in use and the open chest or furnace. Cells
-/// beyond the grid may only be emptied, with nothing in the cursor.
+/// A click may reach the inventory, the armour, the accessories, the grid in use and the open
+/// chest or furnace. Cells beyond the grid may only be emptied, with nothing in the cursor.
 fn check_slot(
     inventory: &Inventory,
     slot: u32,
@@ -1688,6 +1700,7 @@ fn check_slot(
     if slot < MAX_INVENTORY_SLOTS
         || armour_slots().contains(&slot)
         || slot == OFFHAND_SLOT
+        || accessory_slots().contains(&slot)
         || grid_slots(size).any(|cell| cell == slot)
         || takes_a_leftover
         || is_lent(slot, lent)
@@ -4335,6 +4348,7 @@ mod tests {
             false,
             |pos, id| block_in_reach(&world, NEAR, pos, id),
             Some(OpenContents::Chest(&mut contents)),
+            false,
         );
         // The share of 3 fills the chest's first slot up to 63
         let expected = DragPlan {

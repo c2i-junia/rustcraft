@@ -137,11 +137,28 @@ no block:
 Fields: `name`, `aliases`, `stack` (64), `attack_damage` (1), `food_value: (hunger,
 saturation)`, `food_effect: (effect, level, ticks)`, `eaten_remains` and `crafting_remains` (an
 item left behind), `horse_armour`, `spawned_mob` (a spawn egg: a `MobKind`), `tool`,
-`durability`, `category` (`Blocks`, `Wood`, `Nature`, `Ores`, `Materials`, `Stations`,
-`Tools`, `Mobs`), `places` (the block it places, by default the block of its name) and
-`default_type` (`Generic`, or `Tool(wear: 0)` for an item that wears out). `places` and
+`durability`, `accessory` (below), `category` (`Blocks`, `Wood`, `Nature`, `Ores`, `Materials`,
+`Stations`, `Tools`, `Mobs`), `places` (the block it places, by default the block of its name)
+and `default_type` (`Generic`, or `Tool(wear: 0)` for an item that wears out). `places` and
 `default_type` exclude each other. By convention a tool has `tool`, `durability`, `stack: 1` and
 the `Tool` type, as in `tools.ron`; the loader does not enforce it.
+
+`accessory` makes the item an accessory, worn in the accessory slots of the inventory
+(`docs/design/accessories.md`): `(slot, grants)`, with `slot` the kind of slot it goes in
+(`Back`, `Active` or `Passive`) and `grants` the moves of the engine it gives while worn there
+(`Roll`, `Slide`, `Mantle`, `WallKick`, `Climb`, `Glide`, `Grapple`, `Blink`, `RisingColumn`,
+`EtherBridge`), at least one and each once. An accessory is worn alone: it needs `stack: 1`.
+
+```ron
+(
+    items: {
+        "amber_crampons": (
+            stack: 1, category: Tools, name: (en: "Amber crampons"),
+            accessory: (slot: Passive, grants: [Climb]),
+        ),
+    },
+)
+```
 
 ## Recipes
 

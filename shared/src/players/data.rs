@@ -69,6 +69,15 @@ pub struct Inventory {
     /// output takes a vial (`inventory::OpenContents::Alembic`). Never sent nor saved.
     #[serde(skip)]
     pub alembic_lent: bool,
+    /// The harness buckles the player used, each a distinct item: each opens one more passive
+    /// accessory slot for good (`Inventory::open_passives`). Saved and sent with the inventory,
+    /// kept at death. Saves from before them have none.
+    #[serde(default)]
+    pub buckles: Vec<ItemId>,
+    /// Whether the player is in Creative while an action applies, where every passive slot is
+    /// open (`accessories`). Never sent nor saved.
+    #[serde(skip)]
+    pub in_creative: bool,
 }
 
 impl Default for Inventory {
@@ -89,6 +98,8 @@ impl Inventory {
             open_anvil: None,
             open_pack: None,
             alembic_lent: false,
+            buckles: Vec::new(),
+            in_creative: false,
         }
     }
 
@@ -101,6 +112,18 @@ impl Inventory {
         self.open_furnace = None;
         self.open_engraver = None;
         self.open_pack = None;
+    }
+
+    /// Takes out of the inventory what a death drops, in slot order: every slot but the
+    /// accessories' (`accessories::accessory_slots`), which are kept.
+    pub fn take_dropped_at_death(&mut self) -> Vec<ItemStack> {
+        let kept = super::accessories::accessory_slots();
+        let mut slots: Vec<_> = self
+            .inner
+            .extract_if(|slot, _| !kept.contains(slot))
+            .collect();
+        slots.sort_unstable_by_key(|&(slot, _)| slot);
+        slots.into_iter().map(|(_, stack)| stack).collect()
     }
 
     /// Whether the player has the slots of a chest open: a chest, a barrel, or the chest on the

@@ -1,3 +1,4 @@
+use super::accessories::spawn_accessory_column;
 use super::anvil::spawn_anvil_row;
 use super::armour::spawn_armour_slots;
 use super::engraving::spawn_engraving_row;
@@ -119,6 +120,8 @@ pub fn setup_inventory(
             bottom
                 .spawn((
                     InventoryDialog,
+                    // Its right padding grows to hold the accessories while they show
+                    // (`show_accessory_slots`)
                     Node {
                         flex_direction: FlexDirection::Column,
                         padding: UiRect::all(px(theme::space_s())),
@@ -162,6 +165,7 @@ pub fn setup_inventory(
                             spawn_backpack(inventory, atlas, &font);
                         });
                     spawn_hotbar(panel, atlas, &font);
+                    spawn_accessory_column(panel, atlas, &font, &asset_server);
                 });
         });
 
