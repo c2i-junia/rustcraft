@@ -24,6 +24,7 @@ pub mod precipitation;
 pub mod rendering;
 pub mod sign_text;
 pub mod time;
+pub mod warm_up;
 pub mod weather;
 pub mod wind_rivers;
 
@@ -93,14 +94,23 @@ pub fn world_plugin(app: &mut App) {
             flock::flock_plugin,
             crystals::crystals_plugin,
         ))
-        .add_plugins((wind_rivers::wind_rivers_plugin, arrival::arrival_plugin))
+        .add_plugins((
+            wind_rivers::wind_rivers_plugin,
+            arrival::arrival_plugin,
+            warm_up::warm_up_plugin,
+        ))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()
         .add_message::<BlockChanged>()
         .add_message::<ChunkLoadEvent>()
+        // The textures and the materials of the world are made once, in the menus at launch,
+        // for the pipelines to be made there too (`warm_up`); a world entered before waits for
+        // them
+        .add_systems(OnEnter(GameState::Menu), setup_materials)
         .add_systems(
             Update,
-            create_all_atlases.run_if(in_state(GameState::PreGameLoading)),
+            create_all_atlases
+                .run_if(in_state(GameState::Menu).or_else(in_state(GameState::PreGameLoading))),
         )
         // Whatever the state: the first chunks arrive while the game loads
         .add_systems(

@@ -386,6 +386,9 @@ impl Harness {
                 hub: hub.unwrap_or_else(|| rustcraft_protocol::DEFAULT_HUB.to_string()),
             },
         );
+        // Every pipeline is made in the frame that first draws with it, on the processor: none
+        // is made in the menus beforehand
+        app.insert_resource(crate::world::warm_up::NoWarmUp);
         if let Some(shaders) = shaders {
             app.world_mut().resource_mut::<GraphicsSettings>().shaders = shaders;
         }

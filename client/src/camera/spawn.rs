@@ -148,6 +148,24 @@ pub fn camera_plugin(app: &mut App) {
 
 fn spawn_camera(mut commands: Commands, settings: Res<ViewSettings>) {
     commands.spawn((
+        world_camera(&settings, 0),
+        Transform::from_translation(Vec3::new(0.0, 5.0, 10.0))
+            .looking_at(Vec3::new(0.0, 0.5, 0.0), Vec3::Y),
+        CameraController::default(),
+        PrimaryEguiContext,
+        // The ears of the spatial sounds, one block apart
+        SpatialListener::new(1.0),
+        DespawnOnExit(GameState::Game),
+    ));
+}
+
+/// The camera of the world as the renderer sees it, drawing after the cameras of a lower
+/// `order`: the player's, and the warm-up of the pipelines in the menus (`warm_up`), which must
+/// be the same for the renderer to make the pipelines the player's camera draws with. The
+/// effects of the settings are given to every camera of the world when it is made
+/// (`apply_camera_features`).
+pub fn world_camera(settings: &ViewSettings, order: isize) -> impl Bundle {
+    (
         Camera3d {
             // Read by the pass of the rain and the snow, which draws after the TAA, and by the
             // pass of the seas of the veils, which copies it
@@ -165,6 +183,7 @@ fn spawn_camera(mut commands: Commands, settings: Res<ViewSettings>) {
         DistanceFog::default(),
         Camera {
             clear_color: ClearColorConfig::Custom(SKY_COLOR),
+            order,
             ..default()
         },
         Projection::Perspective(PerspectiveProjection {
@@ -175,14 +194,7 @@ fn spawn_camera(mut commands: Commands, settings: Res<ViewSettings>) {
         }),
         // The world, the view through the portals and what the player holds
         RenderLayers::from_layers(&[0, SURFACE_LAYER, VIEW_MODEL_LAYER]),
-        Transform::from_translation(Vec3::new(0.0, 5.0, 10.0))
-            .looking_at(Vec3::new(0.0, 0.5, 0.0), Vec3::Y),
-        CameraController::default(),
-        PrimaryEguiContext,
-        // The ears of the spatial sounds, one block apart
-        SpatialListener::new(1.0),
-        DespawnOnExit(GameState::Game),
-    ));
+    )
 }
 
 fn despawn_camera(mut commands: Commands, cameras: Query<Entity, With<CameraController>>) {

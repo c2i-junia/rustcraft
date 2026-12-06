@@ -5,22 +5,20 @@
 //! Meanwhile (`Arriving`) the meshes are shown as fast as they are made, whatever the frame.
 //! The world shows once the renderer has also made the pipelines those meshes and the shaders
 //! draw with (`RenderReadiness`): until then, it drew the terrain black for about a second with
-//! the shaders at Ultra.
+//! the shaders at Ultra. They are made in the menus beforehand (`warm_up`), so that the card
+//! rarely waits for them.
 
-use std::f32::consts::FRAC_PI_2;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
-use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::{Render, RenderApp, RenderSystems};
 use shared::world::{vertical_render_distance, world_position_to_chunk_position};
 use shared::SPAWN_CHUNK_RADIUS;
 
-use crate::camera::CameraController;
 use crate::i18n::tr;
 use crate::player::CurrentPlayerMarker;
 use crate::portal::approach::Approach;
@@ -29,10 +27,8 @@ use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::background::menu_background;
 use crate::ui::theme;
-use crate::world::meshing::{liquid_mesh, LiquidFaces};
 use crate::world::{
-    granted_render_distance, ClientWorldMap, GlobalMaterial, MaterialResource, RenderDistance,
-    ServerRenderDistanceLimit,
+    granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
 };
 
 /// How far around the player, in chunks, the terrain is shown before the player sees it, within
@@ -46,7 +42,7 @@ pub const ARRIVAL_WAIT: Duration = Duration::from_secs(3);
 /// How many frames the renderer must have drawn after the terrain around the player was shown,
 /// each with no pipeline still being made, before the world shows: the meshes shown in a frame
 /// ask for their pipelines a frame or two later, as they reach the renderer.
-const QUIET_FRAMES: u64 = 6;
+pub(crate) const QUIET_FRAMES: u64 = 6;
 
 /// A move of the local player across more than this many chunks between two frames is a far
 /// teleport (a respawn, `/tp`, a round's start), which may land where nothing is shown yet.
@@ -88,7 +84,7 @@ struct Readiness {
 impl RenderReadiness {
     /// Whether the renderer drew `QUIET_FRAMES` frames with no pipeline being made, all of them
     /// after its frame `since`.
-    fn settled_since(&self, since: u64) -> bool {
+    pub(crate) fn settled_since(&self, since: u64) -> bool {
         let readiness = &self.0;
         if !readiness.running.load(Ordering::Relaxed) {
             return true;
@@ -98,8 +94,23 @@ impl RenderReadiness {
         quiet >= QUIET_FRAMES && frame >= since + QUIET_FRAMES
     }
 
-    fn frame(&self) -> u64 {
+    pub(crate) fn frame(&self) -> u64 {
         self.0.frame.load(Ordering::Relaxed)
+    }
+
+    /// Whether a renderer counts its frames: not before its first one, nor in the tests.
+    pub(crate) fn running(&self) -> bool {
+        self.0.running.load(Ordering::Relaxed)
+    }
+
+    /// A renderer that drew `frame` frames, the last `quiet` of them with no pipeline being
+    /// made, for the tests.
+    #[cfg(test)]
+    pub(crate) fn pretend(&self, frame: u64, quiet: u64) {
+        let readiness = &self.0;
+        readiness.running.store(true, Ordering::Relaxed);
+        readiness.frame.store(frame, Ordering::Relaxed);
+        readiness.quiet.store(quiet, Ordering::Relaxed);
     }
 }
 
@@ -191,10 +202,6 @@ pub fn arrival_plugin(app: &mut App) {
     }
     app.insert_resource(readiness);
     app.add_systems(
-        Update,
-        warm_up_liquids.run_if(in_state(GameState::PreGameLoading)),
-    )
-    .add_systems(
         OnEnter(GameState::PreGameLoading),
         |mut commands: Commands| {
             commands.insert_resource(Arriving::now());
@@ -219,42 +226,6 @@ pub fn arrival_plugin(app: &mut App) {
             .after(crate::state::GameSet::Camera)
             .run_if(in_state(GameState::Game)),
     );
-}
-
-/// A square of liquid before the camera, under the loading card.
-#[derive(Component)]
-struct LiquidWarmUp;
-
-/// Draws a square of liquid before the camera under the loading card, so that the renderer makes
-/// the pipeline of the liquids from the card's first frames: the terrain under the card may show
-/// no liquid, and with the water of the shaders (reflections, transmission) that pipeline is the
-/// slowest to make, about two seconds, then started only once the first water came in sight.
-fn warm_up_liquids(
-    camera: Query<Entity, With<CameraController>>,
-    warm_up: Query<(), With<LiquidWarmUp>>,
-    materials: Res<MaterialResource>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut commands: Commands,
-) {
-    let (Ok(camera), true) = (camera.single(), warm_up.is_empty()) else {
-        return;
-    };
-    let (Some(material), Some(mesh)) = (
-        materials.chunk_materials.get(&GlobalMaterial::Liquids),
-        liquid_mesh([(&LiquidFaces::square(), Vec3::new(-0.5, 0.0, -0.5))]),
-    ) else {
-        return;
-    };
-    commands.spawn((
-        LiquidWarmUp,
-        Mesh3d(meshes.add(mesh)),
-        MeshMaterial3d(material.clone()),
-        NotShadowCaster,
-        // Flat, turned up to face the camera, two blocks before it
-        Transform::from_xyz(0.0, 0.0, -2.0).with_rotation(Quat::from_rotation_x(FRAC_PI_2)),
-        ChildOf(camera),
-        DespawnOnExit(GameState::PreGameLoading),
-    ));
 }
 
 /// Covers the world when the local player lands far from where they were, on chunks not shown

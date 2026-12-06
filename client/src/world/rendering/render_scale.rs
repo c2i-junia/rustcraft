@@ -40,13 +40,24 @@ pub struct ScaledView {
 }
 
 pub fn render_scale_plugin(app: &mut App) {
+    // Under the loading card too: the terrain is drawn there with the pipelines of the game,
+    // and the interface moves to the stretching camera before the game, not in its first frame
     app.add_systems(
         PostUpdate,
         apply_render_scale
             .before(bevy::camera::CameraUpdateSystems)
-            .run_if(in_state(GameState::Game)),
+            .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
     )
-    .add_systems(OnExit(GameState::Game), forget_the_scaled_view);
+    .add_systems(OnExit(GameState::Game), forget_the_scaled_view)
+    .add_systems(
+        OnTransition {
+            exited: GameState::PreGameLoading,
+            entered: GameState::Menu,
+        },
+        |stretching: Query<Entity, With<ScaledViewCamera>>,
+         pictures: Query<(Entity, &mut Sprite), With<ScaledViewPicture>>,
+         mut commands: Commands| forget(&stretching, &pictures, &mut commands),
+    );
 }
 
 /// The size of the picture of the world for a window of `window` pixels at `percent`, or `None`
@@ -61,7 +72,7 @@ pub fn scaled_size(window: UVec2, percent: u32) -> Option<UVec2> {
 }
 
 /// An image the player's camera can draw into, `size` pixels, stretched with smoothing.
-fn view_image(size: UVec2) -> Image {
+pub(crate) fn view_image(size: UVec2) -> Image {
     let mut image = Image::new_fill(
         Extent3d {
             width: size.x,
