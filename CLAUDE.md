@@ -130,12 +130,21 @@ in `dev`. Run it before the server's tests that load mods (`server/tests/mods_*.
 `abyss_pack.rs`, `shaft_pack.rs`); `just test` and `just check` do it themselves. `just mod-dev
 <pack>` rebuilds a pack at each save. How to write a mod: `docs/MODS.md`.
 
+While iterating on the Abyss's native tests, build them with `--profile mod-test`, not the
+`--release` of `scripts/check.sh`: about 8 s to rebuild after an edit, against 40 to 65 s with
+the release's LTO (`docs/MODS.md`, Native tests).
+
 ## Running the game
 
 - Agents run the game headless only, never on the desktop, through `scripts/headless.sh SECONDS
   <command>`: headless gamescope, silent, killed with everything it started after SECONDS (exit
   124). Never a bare `timeout` around gamescope: it leaves the game running.
 - `just play [client args]` plays at release speed with fast rebuilds (the `play` profile).
+- In-game pictures (`e2e::places`): run them in `--release`, about 25 s a stand against 60 to
+  85 s in debug. The mods' wasm is read at startup, so while only a mod or the data change the
+  built test binary stays valid. Take again only the stands that a change shows.
+- Measure the GPU (benches, A/B runs) only when it is idle: first make sure no other client is
+  running (the owner's `just play`). A busy GPU makes the numbers worthless.
 - `just brp [SECONDS]` (in the background) runs the client headless with the Bevy Remote
   Protocol, to read the UI, send clicks and keys, and take screenshots: `docs/BRP.md`.
 - `just hot` (hot patching, `docs/HOT_RELOAD.md`) is for a person at the desktop; agents run it

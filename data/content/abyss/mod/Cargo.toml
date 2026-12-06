@@ -35,3 +35,13 @@ lto = false
 codegen-units = 256
 incremental = true
 strip = false
+
+# The native tests of `common` while they are iterated on: `--profile mod-test` rebuilds after an
+# edit in seconds, where `release` (LTO, one codegen unit) takes about 40 s.
+[profile.mod-test]
+inherits = "release"
+opt-level = 3
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

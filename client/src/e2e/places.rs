@@ -168,7 +168,7 @@ fn parse(text: &str) -> Result<Places, String> {
 
 /// Saved with `UI_SNAPSHOTS=1`.
 #[test]
-#[ignore = "pictures for a human: UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=<file> cargo test -p client e2e::places -- --ignored"]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=<file> cargo test --release -p client e2e::places -- --ignored"]
 fn snapshot_the_places_of_a_file() {
     let file = std::env::var("RUSTCRAFT_PLACES").expect("RUSTCRAFT_PLACES names a file");
     let text = std::fs::read_to_string(&file).unwrap_or_else(|err| panic!("{file}: {err}"));

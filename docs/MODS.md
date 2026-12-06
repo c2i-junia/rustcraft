@@ -900,14 +900,16 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   cells look at (the rivers' lips, the Vire, the Bornes, the brackets, the leaning trees): its
   `init` stays far under its 1000 ms on a loaded server.
 - **Native tests.** The shape is tested without the game or wasm, in seconds (`just check` runs
-  them):
+  them, in `--release`):
 
   ```sh
   CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
-      -p common --target x86_64-unknown-linux-gnu --release
+      -p common --target x86_64-unknown-linux-gnu --profile mod-test
   ```
 
-  Add `-- --ignored fill` on a quiet machine for the gates of the pack's time, five ignored
+  `mod-test` is for iterating: about 8 s to rebuild after an edit of `common`, against 40 to
+  65 s in `--release` (LTO, one codegen unit), and the tests run as fast. Add `-- --ignored
+  fill`, in `--release`, on a quiet machine for the gates of the pack's time, five ignored
   timings (a chunk is allowed 100 ms in the game, `generate_ms`):
   `filling_a_thousand_region_chunks_takes_under_two_seconds` (1000 chunks spread over the
   whole region under 2 s, none over 100 ms),
