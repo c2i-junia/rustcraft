@@ -23,6 +23,7 @@ use crate::scenery::scenery_plugin;
 use crate::state::{GameSet, GameState, PreLoadingCompletion};
 use crate::ui::hud::hud_plugin;
 use crate::ui::menus::connecting::setup_connecting_card;
+use crate::world::arrival::{ArrivalArea, ARRIVAL_WAIT};
 use crate::world::weather::ClientWeather;
 use crate::world::{setup_materials, world_plugin, ClientWorldMap};
 
@@ -125,7 +126,21 @@ fn clear_resources(
     mut world_map: ResMut<ClientWorldMap>,
     mut decoding: ResMut<DecodingChunkMessages>,
     mut weather: ResMut<ClientWeather>,
+    mut commands: Commands,
 ) {
+    // The meshes made under the loading card, when it is cancelled: those of the game go with it
+    // (`DespawnOnExit`)
+    let solid = world_map
+        .render
+        .values()
+        .flat_map(|render| render.solid_entities());
+    let liquid = world_map
+        .liquids
+        .values()
+        .filter_map(|liquid| liquid.entity);
+    for entity in solid.chain(liquid).collect::<Vec<_>>() {
+        commands.entity(entity).try_despawn();
+    }
     world_map.blocks = ChunkMap::default();
     world_map.render = HashMap::new();
     world_map.liquids = HashMap::new();
@@ -134,19 +149,34 @@ fn clear_resources(
     *weather = ClientWeather::default();
 }
 
-/// Enters the game once the textures are loaded, the player spawned and the chunks around it
-/// received, unless the session ended in this frame (a cancel): the first end of a session wins.
+/// Enters the game once the textures are loaded, the player spawned, the chunks around it
+/// received and the terrain around it shown (`arrival`), or shown or not `ARRIVAL_WAIT` after
+/// the chunks were in; unless the session ended in this frame (a cancel): the first end of a
+/// session wins.
 fn check_pre_loading_complete(
     loading: Res<PreLoadingCompletion>,
     mut game_state: ResMut<NextState<GameState>>,
     target_server: Res<TargetServer>,
     watch: Option<Res<ConnectWatch>>,
+    area: ArrivalArea,
 ) {
     if !matches!(*game_state, NextState::Unchanged) {
         return;
     }
-    let spawning = watch.is_some_and(|watch| watch.step == ConnectStep::Spawning);
-    if loading.textures_loaded && target_server.state == TargetServerState::FullyReady && spawning {
+    let Some(watch) = watch.filter(|watch| watch.step == ConnectStep::Spawning) else {
+        return;
+    };
+    if !loading.textures_loaded || target_server.state != TargetServerState::FullyReady {
+        return;
+    }
+    let waited = watch.step_age();
+    let shown = area.shown();
+    if shown || waited >= ARRIVAL_WAIT {
+        info!(
+            "Entering the game {} ms after the chunks around the player came{}",
+            waited.as_millis(),
+            if shown { "" } else { ", the terrain not shown" }
+        );
         game_state.set(GameState::Game);
     }
 }
@@ -161,6 +191,10 @@ mod tests {
     use crate::network::buffered_client::PlayerTickInputsBuffer;
     use crate::network::session::{end_session, SessionEnd, SessionOrigin};
     use crate::network::UnacknowledgedInputs;
+    use crate::player::CurrentPlayerMarker;
+    use crate::world::arrival::tests::show_area;
+    use crate::world::arrival::ARRIVAL_RADIUS;
+    use crate::world::RenderDistance;
 
     #[test]
     fn a_cancel_in_the_frame_loading_completes_keeps_the_game_out() {
@@ -178,6 +212,8 @@ mod tests {
                 connect_token: None,
             })
             .insert_resource(ConnectWatch::at(ConnectStep::Spawning))
+            .insert_resource(RenderDistance { distance: 8 })
+            .init_resource::<ClientWorldMap>()
             .add_systems(
                 Update,
                 (
@@ -191,12 +227,56 @@ mod tests {
                 )
                     .chain(),
             );
+        // Everything ready: the terrain around the player shown
+        app.world_mut()
+            .spawn((CurrentPlayerMarker {}, Transform::default()));
+        let mut map = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut map, IVec3::ZERO, ARRIVAL_RADIUS);
         app.update();
         assert!(matches!(
             app.world().resource::<NextState<GameState>>(),
             NextState::Pending(GameState::Menu)
         ));
         assert!(app.world().contains_resource::<SessionEnd>());
+    }
+
+    #[test]
+    fn the_game_is_entered_once_the_terrain_around_the_player_is_shown() {
+        let mut app = App::new();
+        app.add_plugins(StatesPlugin)
+            .insert_state(GameState::PreGameLoading)
+            .insert_resource(PreLoadingCompletion {
+                textures_loaded: true,
+            })
+            .insert_resource(TargetServer {
+                address: None,
+                username: None,
+                session_token: None,
+                state: TargetServerState::FullyReady,
+                connect_token: None,
+            })
+            .insert_resource(ConnectWatch::at(ConnectStep::Spawning))
+            .insert_resource(RenderDistance { distance: 8 })
+            .init_resource::<ClientWorldMap>()
+            .add_systems(Update, check_pre_loading_complete);
+        app.world_mut()
+            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)));
+        // The chunks are in, their meshes not yet
+        let mut map = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut map, IVec3::ZERO, ARRIVAL_RADIUS);
+        let near = map.render.keys().next().copied().unwrap();
+        map.render.get_mut(&near).unwrap().meshed = false;
+        app.update();
+        assert_eq!(
+            *app.world().resource::<State<GameState>>(),
+            GameState::PreGameLoading
+        );
+
+        let mut map = app.world_mut().resource_mut::<ClientWorldMap>();
+        map.render.get_mut(&near).unwrap().meshed = true;
+        app.update();
+        app.update();
+        assert_eq!(*app.world().resource::<State<GameState>>(), GameState::Game);
     }
 
     #[test]

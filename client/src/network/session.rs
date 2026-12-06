@@ -211,6 +211,13 @@ impl Default for ConnectTimeout {
     }
 }
 
+impl ConnectWatch {
+    /// How long the session has been at its step.
+    pub fn step_age(&self) -> Duration {
+        self.since.elapsed()
+    }
+}
+
 #[cfg(test)]
 impl ConnectWatch {
     /// A watch at `step` since now.

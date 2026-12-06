@@ -10,6 +10,7 @@ use celestial::{
 use time::{time_update_system, ClientTime};
 use weather::{ease_weather_system, ClientWeather};
 
+pub mod arrival;
 pub mod celestial;
 pub mod chest_lids;
 pub mod clouds;
@@ -92,7 +93,7 @@ pub fn world_plugin(app: &mut App) {
             flock::flock_plugin,
             crystals::crystals_plugin,
         ))
-        .add_plugins(wind_rivers::wind_rivers_plugin)
+        .add_plugins((wind_rivers::wind_rivers_plugin, arrival::arrival_plugin))
         .add_message::<WorldRenderRequestUpdateEvent>()
         .add_message::<TexturesRebuilt>()
         .add_message::<BlockChanged>()
@@ -120,10 +121,7 @@ pub fn world_plugin(app: &mut App) {
         )
         .add_systems(
             OnEnter(GameState::Game),
-            (
-                setup_main_lighting.before(spawn_reticle),
-                remesh_every_chunk,
-            ),
+            setup_main_lighting.before(spawn_reticle),
         )
         .add_systems(
             Update,
@@ -149,26 +147,14 @@ pub fn world_plugin(app: &mut App) {
             )
                 .chain()
                 .in_set(GameSet::Meshing)
-                .run_if(in_state(GameState::Game)),
+                // under the loading card too: the terrain around the player is shown when the
+                // card goes (`arrival`)
+                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
         )
         .add_systems(
             FixedPostUpdate,
             time_update_system.run_if(in_state(GameState::Game)),
         );
-}
-
-/// Asks a mesh for every chunk held on entering the game: requests written while loading were
-/// not read.
-fn remesh_every_chunk(
-    world: Res<ClientWorldMap>,
-    mut ev_render: MessageWriter<WorldRenderRequestUpdateEvent>,
-) {
-    ev_render.write_batch(
-        world
-            .blocks
-            .chunk_positions()
-            .map(WorldRenderRequestUpdateEvent::ChunkToReload),
-    );
 }
 
 /// The value of the constant `name`, an `f32`, in the WGSL `source`: for the tests that tie the
@@ -189,7 +175,6 @@ pub fn wgsl_constant(source: &str, name: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use bevy::state::app::StatesPlugin;
-    use shared::world::Chunk;
 
     use super::*;
 
@@ -234,38 +219,5 @@ mod tests {
         assert!(at("roles") < at("views"), "{ran:?}");
         assert!(at("roles") < at("lights"), "{ran:?}");
         assert!(at("lights") < at("filter"), "{ran:?}");
-    }
-
-    #[test]
-    fn chunks_received_while_loading_are_meshed_in_game() {
-        let mut app = App::new();
-        app.add_plugins(StatesPlugin)
-            .insert_state(GameState::PreGameLoading)
-            .add_message::<WorldRenderRequestUpdateEvent>()
-            .init_resource::<ClientWorldMap>()
-            .add_systems(OnEnter(GameState::Game), remesh_every_chunk);
-        let chunks = [IVec3::ZERO, IVec3::new(0, -1, 0)];
-        let mut map = app.world_mut().resource_mut::<ClientWorldMap>();
-        for pos in chunks {
-            map.blocks.insert_chunk(pos, Chunk::new());
-        }
-        app.update();
-
-        app.world_mut()
-            .resource_mut::<NextState<GameState>>()
-            .set(GameState::Game);
-        app.update();
-
-        let requests: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<WorldRenderRequestUpdateEvent>>()
-            .drain()
-            .collect();
-        for pos in chunks {
-            assert!(
-                requests.contains(&WorldRenderRequestUpdateEvent::ChunkToReload(pos)),
-                "{pos} in {requests:?}"
-            );
-        }
     }
 }

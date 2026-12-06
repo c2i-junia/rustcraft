@@ -60,8 +60,18 @@ const MOST_WELL_CELLS: i32 = 128;
 /// The most threads the sky well of a worldgen is sampled on.
 const WELL_THREADS: usize = 8;
 
+/// The threads the sky well of a worldgen is sampled on, each with an instance of its own.
+fn well_threads() -> usize {
+    std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .clamp(1, WELL_THREADS)
+}
+
 /// The version of the mod API, which every import of the contract names.
 const API_VERSION: &str = "0.3.0";
+
+/// An instance of a worldgen mod whose `init` ran, in a store of its own.
+type Instance = (Store<WorldgenState>, Worldgen);
 
 thread_local! {
     /// The instances of the worldgen mods this thread made, by pack, with the id of their
@@ -137,6 +147,9 @@ struct WorldgenPack {
     told_levels: AtomicBool,
     /// Whether the operators were told it logged more lines in a chunk than it may.
     told_lines: AtomicBool,
+    /// The instances its load made, the threads of the generation pool taking them rather than
+    /// making their own (`instance_ready`): the `init` of the Abyss takes 600 ms.
+    spares: Mutex<Vec<Instance>>,
 }
 
 impl WorldgenPack {
@@ -278,7 +291,8 @@ impl WorldgenMods {
             return true;
         }
         shared::perf_scope!("server.worldgen.mod_instance");
-        match self.instantiate(pack) {
+        let spare = pack.spares.lock().expect("the spare instances").pop();
+        match spare.map_or_else(|| self.instantiate(pack), Ok) {
             Ok((store, worldgen)) => {
                 instances.insert(pack.name.clone(), (pack.id, store, worldgen));
                 true
@@ -468,12 +482,38 @@ impl WorldgenMods {
             told_unknown: AtomicBool::new(false),
             told_levels: AtomicBool::new(false),
             told_lines: AtomicBool::new(false),
+            spares: Mutex::default(),
         };
         let start = Instant::now();
-        let (mut store, worldgen) = self.make_instance(&pack)?;
-        let regions = worldgen
-            .call_init(&mut store)
-            .map_err(|err| self.init_failure(&err, &mut store))?;
+        // The instances that sample the sky well with this one are made at the same time, on
+        // threads of their own: one after the other, the `init` of the Abyss took 600 ms twice
+        let helpers = well_threads() - 1;
+        let (main, helpers) = std::thread::scope(|scope| {
+            let pack = &pack;
+            let helpers: Vec<_> = (0..helpers)
+                .map(|_| scope.spawn(move || self.instantiate(pack)))
+                .collect();
+            let main = self.make_instance(pack).and_then(|(mut store, worldgen)| {
+                let regions = worldgen
+                    .call_init(&mut store)
+                    .map_err(|err| self.init_failure(&err, &mut store))?;
+                Ok((store, worldgen, regions))
+            });
+            let helpers: Vec<Result<Instance, String>> = helpers
+                .into_iter()
+                .map(|helper| {
+                    helper.join().unwrap_or_else(|_| {
+                        Err("its worldgen init failed: a thread panicked".to_string())
+                    })
+                })
+                .collect();
+            (main, helpers)
+        });
+        let (store, worldgen, regions) = main?;
+        let mut instances = vec![(store, worldgen)];
+        for helper in helpers {
+            instances.push(helper?);
+        }
         pack.regions = regions
             .into_iter()
             .map(|region| {
@@ -481,11 +521,14 @@ impl WorldgenMods {
                 (a.min(b), a.max(b))
             })
             .collect();
-        pack.well = self.sample_well(&pack, &worldgen, &mut store)?;
+        pack.well = self.sample_well(&pack, &mut instances)?;
         if let Some(well) = pack.well.as_mut() {
+            let (store, worldgen) = &mut instances[0];
             store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
-            well.veil = ask_veil(&worldgen, &mut store)?;
+            well.veil = ask_veil(worldgen, store)?;
         }
+        instances.truncate(crate::world::pool::generation_threads());
+        pack.spares = Mutex::new(instances);
         let took = start.elapsed();
         if let Some(over) = over_budget(&pack.name, "worldgen load", took, self.limits.load_ms) {
             self.tell(over);
@@ -497,11 +540,11 @@ impl WorldgenMods {
     /// each cell of `SKY_WELL_STEP` blocks over the x-z box of the regions, grown to whole cells,
     /// timed with the load of the worldgen (`ModLimits::load_ms`). None without a region, over more than
     /// `MOST_WELL_CELLS` cells along an axis, or where every cell keeps the engine's surface.
+    /// The columns of cells are shared out between `instances`, each on a thread of its own.
     fn sample_well(
         &self,
         pack: &WorldgenPack,
-        worldgen: &Worldgen,
-        store: &mut Store<WorldgenState>,
+        instances: &mut [Instance],
     ) -> Result<Option<SkyWell>, String> {
         let regions = &pack.regions;
         let Some(low) = regions.iter().map(|(min, _)| min.xz()).reduce(IVec2::min) else {
@@ -517,9 +560,8 @@ impl WorldgenMods {
         if size.cmpgt(IVec2::splat(MOST_WELL_CELLS)).any() {
             return Ok(None);
         }
-        // the columns of cells, `x` after `x`, shared out between threads that each make an
-        // instance of their own (its `init` is quick): one after the other, the 4,096 cells of
-        // the lobby took 100 ms
+        // the columns of cells, `x` after `x`, shared out between threads that each have an
+        // instance: one after the other, the 4,096 cells of the lobby took 100 ms
         let sample = |xs: std::ops::Range<i32>,
                       worldgen: &Worldgen,
                       store: &mut Store<WorldgenState>|
@@ -543,21 +585,23 @@ impl WorldgenMods {
             }
             Ok(surfaces)
         };
-        let threads = std::thread::available_parallelism()
-            .map_or(1, |n| n.get())
-            .clamp(1, WELL_THREADS) as i32;
+        let threads = instances.len() as i32;
         let per_thread = (size.x + threads - 1) / threads;
         let parts: Vec<Result<Vec<i16>, String>> = std::thread::scope(|scope| {
-            let others: Vec<_> = (1..threads)
-                .map(|part| part * per_thread..((part + 1) * per_thread).min(size.x))
-                .filter(|xs| !xs.is_empty())
-                .map(|xs| {
-                    scope.spawn(move || {
-                        let (mut store, worldgen) = self.instantiate(pack)?;
-                        sample(xs, &worldgen, &mut store)
-                    })
+            let (first, rest) = instances.split_first_mut().expect("an instance at least");
+            let others: Vec<_> = rest
+                .iter_mut()
+                .zip(1..threads)
+                .map(|(instance, part)| {
+                    (
+                        instance,
+                        part * per_thread..((part + 1) * per_thread).min(size.x),
+                    )
                 })
+                .filter(|(_, xs)| !xs.is_empty())
+                .map(|((store, worldgen), xs)| scope.spawn(move || sample(xs, worldgen, store)))
                 .collect();
+            let (store, worldgen) = first;
             let mut parts = vec![sample(0..per_thread.min(size.x), worldgen, store)];
             for other in others {
                 parts.push(other.join().unwrap_or_else(|_| {

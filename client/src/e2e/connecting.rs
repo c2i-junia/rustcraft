@@ -256,19 +256,17 @@ fn a_world_opens_once_the_chunks_around_the_player_are_loaded() {
     assert!(h.is_visible(&card_title("Opening \"Survie\"")));
     assert!(h.is_visible(&L::text("Starting the world").within(L::marker::<ConnectingCard>())));
 
-    // the first frame of the game
+    // the first frame of the game: the terrain around the player is already shown
     h.wait_until("the game", SERVER, |w| is_in(w, GameState::Game));
     let center = player_chunk(&mut h);
-    let blocks = &h.world().resource::<ClientWorldMap>().blocks;
-    assert_eq!(chunks_around(blocks, center, 1), (27, 27));
-    h.wait_until("a mesh around the player", SCREEN, |w| {
-        let map = w.resource::<ClientWorldMap>();
-        cube(center).any(|pos| {
-            map.render
-                .get(&crate::world::group_of(pos))
-                .is_some_and(|r| r.has_solid())
-        })
-    });
+    let map = h.world().resource::<ClientWorldMap>();
+    assert_eq!(chunks_around(&map.blocks, center, 1), (27, 27));
+    assert!(crate::world::arrival::area_shown(map, center, 1));
+    assert!(cube(center).any(|pos| {
+        map.render
+            .get(&crate::world::group_of(pos))
+            .is_some_and(|r| r.has_solid())
+    }));
 }
 
 #[test]

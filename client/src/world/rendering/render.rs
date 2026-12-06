@@ -29,7 +29,7 @@ use bevy::{
     tasks::{block_on, futures_lite::future, AsyncComputeTaskPool, ComputeTaskPool, Task},
 };
 use shared::world::{
-    global_block_to_chunk_pos, vertical_render_distance, within_render_distance,
+    chunk_in_reach, global_block_to_chunk_pos, vertical_render_distance, within_render_distance,
     world_position_to_chunk_position, BlockData, BlockTransparency, ChunkMap, ChunkReach, Portals,
     HIGHEST_SURFACE, MAX_VERTICAL_RENDER_DISTANCE, SIX_OFFSETS,
 };
@@ -627,6 +627,11 @@ pub struct WaitingChunks {
     /// be looked at whole again.
     missing: fast::HashMap<IVec3, IVec3>,
     last_arrival: Option<Instant>,
+    /// While the player arrives (`arrival::Arriving`), the chunk around which and how far the
+    /// chunks with their six neighbours are meshed at once, without waiting for the rest of
+    /// their columns: the sky not yet in comes down as the terrain says it does
+    /// (`lets_the_sky_down_as_before`), and the player waits for that terrain to be shown.
+    pub(super) hurried: Option<(IVec3, i32)>,
 }
 
 impl WaitingChunks {
@@ -670,6 +675,7 @@ impl WaitingChunks {
         requested: impl Iterator<Item = IVec3>,
         now: Instant,
     ) -> Vec<IVec3> {
+        let hurried_area = self.hurried;
         let streaming = self
             .last_arrival
             .is_some_and(|arrival| now.duration_since(arrival) < STREAM_PAUSE);
@@ -736,10 +742,15 @@ impl WaitingChunks {
                 }
             }
         }
+        let hurried = |chunk: IVec3| {
+            hurried_area.is_some_and(|(center, radius)| {
+                chunk_in_reach(chunk, center, radius, vertical_render_distance(radius))
+            })
+        };
         let mut ready = Vec::new();
         for (chunk, with_neighbours) in requested {
             let group = group_of(chunk);
-            if !streaming || (with_neighbours && complete[&group]) {
+            if !streaming || (with_neighbours && (complete[&group] || hurried(chunk))) {
                 // The whole group is meshed: the other chunks of it no longer wait
                 waiting.remove(&group);
                 ready.push(chunk);
@@ -931,13 +942,17 @@ pub fn world_render_system(
     mut surfaces: Local<Option<Arc<TerrainSurfaces>>>,
     mut shaded_for: Local<(Option<(IVec3, bool, Vec<IVec3>)>, Vec<IVec3>)>,
     camera: Query<&Transform, With<CameraController>>,
-    (backlog, mut ambience, shared_surfaces): (
+    (backlog, mut ambience, shared_surfaces, arriving): (
         Option<ResMut<MeshBacklog>>,
         Option<ResMut<AmbienceSources>>,
         Option<ResMut<WorldSurfaces>>,
+        Option<Res<crate::world::arrival::Arriving>>,
     ),
 ) {
     shared::perf_scope!("client.meshing.system");
+    // While the world is hidden for the player's arrival, no frame is to be kept smooth: every
+    // mesh is started and shown as soon as it can be
+    let arriving = arriving.is_some();
     let requests_zone = shared::perf::scope("client.meshing.requests");
     let approach = approach
         .map(|approach| approach.clone())
@@ -1009,6 +1024,7 @@ pub fn world_render_system(
         drop(reshade_zone);
     }
     let ready_zone = shared::perf::scope("client.meshing.requests.ready");
+    waiting.hurried = arriving.then_some((player_chunk, crate::world::arrival::ARRIVAL_RADIUS + 1));
     let ready: fast::HashSet<IVec3> = waiting
         .ready(&world_map.blocks, &reaches, requested.into_iter(), now)
         .into_iter()
@@ -1021,7 +1037,12 @@ pub fn world_render_system(
     drop(requests_zone);
     let start_zone = shared::perf::scope("client.meshing.start");
     let mut groups: Vec<GroupToMesh> = Vec::new();
-    for group in queued_meshes.take_nearest(group_of(player_chunk), GROUPS_STARTED_PER_FRAME) {
+    let most_started = if arriving {
+        MESHES_IN_FLIGHT
+    } else {
+        GROUPS_STARTED_PER_FRAME
+    };
+    for group in queued_meshes.take_nearest(group_of(player_chunk), most_started) {
         if needs_mesh(&world_map, group) {
             let render = world_map.render.get_mut(&group).expect("a group to mesh");
             let distance = group_distance(group, &centres);
@@ -1096,7 +1117,7 @@ pub fn world_render_system(
         ..
     } = &mut *world_map;
     queued_meshes.meshes.retain_mut(|task| {
-        if vertices_left == 0 || showing.elapsed() >= SHOW_TIME_PER_FRAME {
+        if !arriving && (vertices_left == 0 || showing.elapsed() >= SHOW_TIME_PER_FRAME) {
             return true;
         }
         // The groups gone want no mesh, nor those shown with a mesh requested after this one,

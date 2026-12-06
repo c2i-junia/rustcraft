@@ -1,0 +1,344 @@
+//! The arrival in a world: the player never stands in a void while the chunks around them are
+//! meshed. The loading card stays until the terrain around the player is shown
+//! (`check_pre_loading_complete`), the chunks being meshed under it, and a far teleport in the
+//! game covers the screen likewise until the terrain around the player's new place is shown.
+//! Meanwhile (`Arriving`) the meshes are shown as fast as they are made, whatever the frame.
+
+use std::time::{Duration, Instant};
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+use shared::world::{vertical_render_distance, world_position_to_chunk_position};
+use shared::SPAWN_CHUNK_RADIUS;
+
+use crate::i18n::tr;
+use crate::player::CurrentPlayerMarker;
+use crate::portal::approach::Approach;
+use crate::portal::held::shows;
+use crate::state::GameState;
+use crate::ui::assets::FONT_PATH;
+use crate::ui::menus::background::menu_background;
+use crate::ui::theme;
+use crate::world::{
+    granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
+};
+
+/// How far around the player, in chunks, the terrain is shown before the player sees it, within
+/// the render distance the server grants.
+pub const ARRIVAL_RADIUS: i32 = 2;
+
+/// The longest the terrain around the player is waited for, from when its chunks are in (or
+/// from a teleport): a world whose meshes never come is entered all the same.
+pub const ARRIVAL_WAIT: Duration = Duration::from_secs(3);
+
+/// A move of the local player across more than this many chunks between two frames is a far
+/// teleport (a respawn, `/tp`, a round's start), which may land where nothing is shown yet.
+const FAR_JUMP: i32 = 2;
+
+/// Exists while the world is hidden for the player's arrival: while the game loads, and while a
+/// far teleport is covered. The meshing then shows its meshes as soon as they are made.
+#[derive(Resource)]
+pub struct Arriving {
+    since: Instant,
+}
+
+impl Arriving {
+    fn now() -> Self {
+        Self {
+            since: Instant::now(),
+        }
+    }
+}
+
+/// The cover over the world after a far teleport, until the terrain around the player is shown.
+#[derive(Component)]
+struct ArrivalCover;
+
+/// The terrain around the local player, and whether it is shown.
+#[derive(SystemParam)]
+pub struct ArrivalArea<'w, 's> {
+    world: Res<'w, ClientWorldMap>,
+    player: Query<'w, 's, &'static Transform, With<CurrentPlayerMarker>>,
+    render_distance: Res<'w, RenderDistance>,
+    server_limit: Option<Res<'w, ServerRenderDistanceLimit>>,
+}
+
+impl ArrivalArea<'_, '_> {
+    /// The chunk of the local player, if it spawned.
+    fn player_chunk(&self) -> Option<IVec3> {
+        let player = self.player.single().ok()?;
+        Some(world_position_to_chunk_position(player.translation))
+    }
+
+    /// How far around the player the terrain is waited for: `ARRIVAL_RADIUS`, within what the
+    /// server sends.
+    fn radius(&self) -> i32 {
+        let granted =
+            granted_render_distance(Some(&self.render_distance), self.server_limit.as_deref());
+        ARRIVAL_RADIUS.min(granted as i32).max(SPAWN_CHUNK_RADIUS)
+    }
+
+    /// Whether the player spawned and the terrain around them is shown.
+    pub fn shown(&self) -> bool {
+        self.player_chunk()
+            .is_some_and(|chunk| area_shown(&self.world, chunk, self.radius()))
+    }
+}
+
+/// Whether every chunk within `radius` of the chunk `center`, the render distance's shape, is
+/// held and shown.
+pub fn area_shown(world: &ClientWorldMap, center: IVec3, radius: i32) -> bool {
+    let vertical = vertical_render_distance(radius);
+    (-radius..=radius).all(|x| {
+        (-radius..=radius)
+            .all(|z| (-vertical..=vertical).all(|y| shows(world, center + IVec3::new(x, y, z))))
+    })
+}
+
+pub fn arrival_plugin(app: &mut App) {
+    app.add_systems(
+        OnEnter(GameState::PreGameLoading),
+        |mut commands: Commands| {
+            commands.insert_resource(Arriving::now());
+        },
+    )
+    .add_systems(OnExit(GameState::Game), |mut commands: Commands| {
+        commands.remove_resource::<Arriving>();
+    })
+    .add_systems(
+        Update,
+        (cover_far_teleports, lift_the_cover)
+            .chain()
+            .after(crate::state::GameSet::Camera)
+            .run_if(in_state(GameState::Game)),
+    );
+}
+
+/// Covers the world when the local player lands far from where they were, on chunks not shown
+/// yet. Never through a portal: the area around the twin approached was meshed for the crossing
+/// (`Approach`), and a hole left there is in the fog, as seen through the portal before.
+fn cover_far_teleports(
+    area: ArrivalArea,
+    mut last: Local<Option<IVec3>>,
+    arriving: Option<Res<Arriving>>,
+    approach: Option<Res<Approach>>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    let Some(chunk) = area.player_chunk() else {
+        return;
+    };
+    let jumped = last.is_some_and(|last| {
+        let gap = (chunk - last).abs();
+        gap.x.max(gap.y).max(gap.z) > FAR_JUMP
+    });
+    *last = Some(chunk);
+    let through_a_portal = approach.is_some_and(|approach| {
+        approach.twins.iter().any(|&twin| {
+            let gap = (chunk - twin).abs();
+            gap.x.max(gap.y).max(gap.z) <= approach.radius + FAR_JUMP
+        })
+    });
+    if !jumped || through_a_portal || arriving.is_some() || area.shown() {
+        return;
+    }
+    commands.insert_resource(Arriving::now());
+    let font: Handle<Font> = assets.load(FONT_PATH);
+    let root = commands
+        .spawn((
+            ArrivalCover,
+            menu_background(&assets),
+            // over the HUD, under the menus and the results of a round
+            GlobalZIndex(2),
+            DespawnOnExit(GameState::Game),
+        ))
+        .id();
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        ChildOf(root),
+        children![(
+            Text::new(tr("connecting.terrain")),
+            TextFont {
+                font: font.into(),
+                font_size: px(theme::font_l()).into(),
+                ..default()
+            },
+            TextColor(theme::text()),
+        )],
+    ));
+}
+
+/// Shows the world again once the terrain around the player is shown, or after `ARRIVAL_WAIT`.
+fn lift_the_cover(
+    area: ArrivalArea,
+    arriving: Option<Res<Arriving>>,
+    covers: Query<Entity, With<ArrivalCover>>,
+    mut commands: Commands,
+) {
+    let Some(arriving) = arriving else {
+        return;
+    };
+    let waited = arriving.since.elapsed();
+    let shown = area.shown();
+    if !shown && waited < ARRIVAL_WAIT {
+        return;
+    }
+    if !covers.is_empty() {
+        info!(
+            "Teleport covered for {} ms{}",
+            waited.as_millis(),
+            if shown { "" } else { ", the terrain not shown" }
+        );
+    }
+    commands.remove_resource::<Arriving>();
+    for cover in &covers {
+        commands.entity(cover).despawn();
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use bevy::state::app::StatesPlugin;
+    use shared::world::Chunk;
+
+    use super::*;
+
+    /// Holds and shows every chunk within `radius` of `center` in `world`.
+    pub(crate) fn show_area(world: &mut ClientWorldMap, center: IVec3, radius: i32) {
+        let vertical = vertical_render_distance(radius);
+        for x in -radius..=radius {
+            for z in -radius..=radius {
+                for y in -vertical..=vertical {
+                    let chunk = center + IVec3::new(x, y, z);
+                    world.blocks.insert_chunk(chunk, Chunk::new());
+                    world.chunk_arrived(chunk);
+                }
+            }
+        }
+        for render in world.render.values_mut() {
+            render.meshed = true;
+        }
+    }
+
+    #[test]
+    fn the_area_is_shown_once_every_chunk_of_it_is_held_and_meshed() {
+        let mut world = ClientWorldMap::default();
+        let center = IVec3::new(3, -2, 7);
+        assert!(!area_shown(&world, center, 2));
+        show_area(&mut world, center, 2);
+        assert!(area_shown(&world, center, 2));
+        assert!(!area_shown(&world, center, 3));
+
+        // A chunk that arrives again is not shown until its group is meshed again
+        world.chunk_arrived(center + IVec3::new(2, 2, -2));
+        assert!(!area_shown(&world, center, 2));
+    }
+
+    fn app_in_game() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin, AssetPlugin::default()))
+            .init_asset::<Font>()
+            .init_asset::<Image>()
+            .insert_state(GameState::Game)
+            .init_resource::<ClientWorldMap>()
+            .insert_resource(RenderDistance { distance: 8 })
+            .add_systems(Update, (cover_far_teleports, lift_the_cover).chain());
+        app
+    }
+
+    fn covered(app: &mut App) -> bool {
+        let covers = app
+            .world_mut()
+            .query_filtered::<(), With<ArrivalCover>>()
+            .iter(app.world())
+            .count();
+        assert_eq!(covers > 0, app.world().contains_resource::<Arriving>());
+        covers > 0
+    }
+
+    #[test]
+    fn a_far_teleport_is_covered_until_the_terrain_there_is_shown() {
+        let mut app = app_in_game();
+        let mut world = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut world, IVec3::ZERO, ARRIVAL_RADIUS);
+        let player = app
+            .world_mut()
+            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)))
+            .id();
+        app.update();
+        assert!(!covered(&mut app));
+
+        // A walk to the next chunk is no teleport
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Transform::from_xyz(24.0, 8.0, 8.0));
+        app.update();
+        assert!(!covered(&mut app));
+
+        // Far away, where nothing is held yet
+        let far = IVec3::new(40, 2, -30);
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Transform::from_translation((far * 16 + 8).as_vec3()));
+        app.update();
+        assert!(covered(&mut app));
+        app.update();
+        assert!(covered(&mut app));
+
+        let mut world = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut world, far, ARRIVAL_RADIUS);
+        app.update();
+        assert!(!covered(&mut app));
+    }
+
+    #[test]
+    fn a_crossing_through_a_portal_is_never_covered() {
+        let mut app = app_in_game();
+        let mut world = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut world, IVec3::ZERO, ARRIVAL_RADIUS);
+        let twin = IVec3::new(60, 1, 0);
+        app.insert_resource(Approach {
+            radius: 2,
+            twins: vec![twin],
+        });
+        let player = app
+            .world_mut()
+            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)))
+            .id();
+        app.update();
+        // Out of the twin, by a chunk of nothing shown yet
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Transform::from_translation(
+                ((twin + IVec3::X) * 16 + 8).as_vec3(),
+            ));
+        app.update();
+        assert!(!covered(&mut app));
+    }
+
+    #[test]
+    fn a_teleport_to_a_shown_place_is_not_covered() {
+        let mut app = app_in_game();
+        let mut world = app.world_mut().resource_mut::<ClientWorldMap>();
+        show_area(&mut world, IVec3::ZERO, ARRIVAL_RADIUS);
+        let far = IVec3::new(-20, 0, 0);
+        show_area(&mut world, far, ARRIVAL_RADIUS);
+        let player = app
+            .world_mut()
+            .spawn((CurrentPlayerMarker {}, Transform::from_xyz(8.0, 8.0, 8.0)))
+            .id();
+        app.update();
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Transform::from_translation((far * 16 + 8).as_vec3()));
+        app.update();
+        assert!(!covered(&mut app));
+    }
+}
