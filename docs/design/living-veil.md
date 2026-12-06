@@ -25,8 +25,14 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   clouds: brighter where they are thin over it, on the flanks of the lobes more than under
   them, the flanks toward a low sun golden. The clouds stay at least 9 blocks thick under the
   valleys, so that the depths show there only as "windows" at night (a faint teal glow), never
-  as true holes. The white inside the sea starts over the highest of the underside
-  (`UNDERSIDE_HIGHEST`, y −68): under it, the eye may be in the air under the clouds.
+  as true holes.
+- A force field: the clouds part around the player, in a bubble around the camera (18 blocks
+  across and 27 high, its ragged edge swirling slowly) that only shows where
+  it meets them (`VeilParams::bubble`, `unparted`). Nothing parts while the player is away from
+  the clouds; going through, they see a soft wall of clouds a few blocks off, never a white-out.
+  The shade map reads the same clouds, so a little sun comes through under the player. There is
+  no fog inside the sea any more: it was a switch (`in_veil`), and one block made the whole view
+  flip from the sea to a white wall.
 - The mean top stays at −40 (no breathing): the ledges and the foot of the Vire keep a reliable
   height. The heads rise up to ~30 blocks over it, the valleys sink ~19 under it.
 - Soft, not voxel: the Veil is the one thing of the world that is not made of blocks. The sky's
@@ -82,5 +88,4 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
 2. The motion fine-tuned (gyre, flow map, tongues) and the plumes under the waterfalls.
 3. The light fine-tuned: shadows of the rock, bounce, night windows, overcast, lightning.
 4. The cost: measured on the GPU (`BENCH_GPU`), steps by quality, half resolution if needed.
-5. The seams: the white inside the sea (`in_veil`) following the clouds' height, the
-   waterfalls, the e2e views of the Abyss (`data/content/abyss/mod/places.txt`).
+5. The seams: the waterfalls, the e2e views of the Abyss (`data/content/abyss/mod/places.txt`).

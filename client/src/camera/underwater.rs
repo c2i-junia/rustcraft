@@ -3,14 +3,12 @@ use shared::world::{liquid::eye_liquid, BlockId};
 use shared::CHUNK_SIZE;
 
 use crate::world::celestial::{smoothstep, sun_height, CelestialBody};
-use crate::world::clouds::veil::{in_veil, white_out_color};
 use crate::world::lightning::Lightning;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
 use crate::world::{
-    granted_render_distance, ClientWorldMap, GraphicsSettings, RenderDistance,
-    ServerRenderDistanceLimit, WorldSkyWells,
+    granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
 };
 
 use super::{sky_fog_color, CameraController, ToneCurve};
@@ -68,13 +66,12 @@ pub fn flashed_sky_color(sky: Color, flash: f32) -> Color {
 pub use shared::world::liquid::eye_in_liquid as eye_under_water;
 
 /// Under water, a fog the colour of the water hides what is more than a few blocks away; in
-/// lava, an orange one all but what is within two blocks; inside the sea of clouds of a veil
-/// (`in_veil`), out of any liquid, one of the colour of its clouds (`white_out_color`: white by
-/// day, dark at night) all but what is within ten. In each, the sun and
-/// the moon, which no fog hides, are hidden. Out of them, a fog the colour of the sky of the
-/// hour hides the edge of the chunks shown: it thickens over the last part of the render
-/// distance, and the world fades into the sky at its end: its colour is the one that shows as
-/// the sky once tonemapped (`sky_fog_color`). In rain, it closes in, and a flash of lightning
+/// lava, an orange one all but what is within two blocks. In each, the sun and the moon, which
+/// no fog hides, are hidden. In the sea of clouds of a veil, none: its clouds part around the
+/// camera (`VeilParams::bubble`). Out of them, a fog the colour of the sky of the hour hides
+/// the edge of the chunks shown: it thickens over the last part of the render distance, and the
+/// world fades into the sky at its end: its colour is the one that shows as the sky once
+/// tonemapped (`sky_fog_color`). In rain, it closes in, and a flash of lightning
 /// lights it up. The fog is changed in place, as the sky changes every tick.
 pub fn underwater_fog_system(
     world_map: Res<ClientWorldMap>,
@@ -84,8 +81,6 @@ pub fn underwater_fog_system(
     curve: Option<Res<ToneCurve>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
-    wells: Option<Res<WorldSkyWells>>,
-    graphics: Option<Res<GraphicsSettings>>,
     mut cameras: Query<
         (Entity, &Transform, &mut Camera, Option<&mut DistanceFog>),
         With<CameraController>,
@@ -96,11 +91,7 @@ pub fn underwater_fog_system(
     let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref());
     for (entity, transform, mut camera, fog) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
-        let veiled = liquid.is_none()
-            && wells
-                .as_deref()
-                .is_some_and(|wells| in_veil(wells, transform.translation));
-        let shown = if liquid.is_some() || veiled {
+        let shown = if liquid.is_some() {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -111,11 +102,6 @@ pub fn underwater_fog_system(
         let (color, clear, start, end) = match liquid {
             Some(BlockId::Lava) => (LAVA_FOG_COLOR, LAVA_FOG_COLOR, 0.0, 2.0),
             Some(_) => (UNDERWATER_COLOR, UNDERWATER_COLOR, 2.0, 16.0),
-            None if veiled => {
-                let overcast = Overcast::current(weather.as_deref());
-                let white = white_out_color(time.0, overcast, graphics.as_deref());
-                (white, white, 0.5, 10.0)
-            }
             None => {
                 // Every chunk within the render distance of the chunk of the player is shown: the
                 // edge is at least this far from the player along x and z
@@ -290,11 +276,11 @@ mod tests {
     }
 
     /// A well of one cell from `(0, 0)` lowered to -100, with a veil from -90 up to -40: inside
-    /// it, the fog is of the colour of its clouds, near white at noon and dark at midnight, the
-    /// water's wins over it, and the sky's comes back out of it.
+    /// its sea, the fog and the sun are the sky's, as over it (its clouds part around the
+    /// camera instead), and the water held in it has its own fog.
     #[test]
-    fn inside_a_veil_the_fog_is_of_its_clouds_and_the_sky_comes_back_out_of_it() {
-        use crate::world::clouds::veil::WHITE_OUT;
+    fn inside_a_veil_the_fog_is_the_sky_s() {
+        use crate::world::WorldSkyWells;
         use shared::world::{SkyWell, Veil};
         use std::sync::Arc;
 
@@ -345,55 +331,16 @@ mod tests {
             let sun = *app.world().get::<Visibility>(sun).unwrap();
             (fog.color, start, end, sun)
         };
-        let linear = |color: Color| {
-            let color = color.to_linear();
-            Vec3::new(color.red, color.green, color.blue)
-        };
         let sky = at(&mut app, 10.5);
-
-        // at noon, near #e9eef2
-        let noon = at(&mut app, -60.5);
-        assert!(linear(noon.0).abs_diff_eq(WHITE_OUT, 1e-3), "{:?}", noon.0);
-        assert_eq!((noon.1, noon.2, noon.3), (0.5, 10.0, Visibility::Hidden));
-        assert_eq!(clear_color_of(&app, camera), noon.0);
+        assert_eq!(sky.3, Visibility::Inherited);
+        for y in [-42.5, -60.5, -67.5, -89.5, -95.5] {
+            assert_eq!(at(&mut app, y), sky, "{y}");
+        }
+        assert_eq!(clear_color_of(&app, camera), sky.0);
         // under the water held in the veil, the water's fog
         assert_eq!(
             at(&mut app, -78.5),
             (UNDERWATER_COLOR, 2.0, 16.0, Visibility::Hidden)
-        );
-        assert_eq!(at(&mut app, -67.5), noon);
-        // under the highest of the underside of the clouds, in the air under them, under the
-        // veil and over it, the sky's fog as it was
-        assert_eq!(at(&mut app, -68.5), sky);
-        assert_eq!(at(&mut app, -89.5), sky);
-        assert_eq!(at(&mut app, -95.5), sky);
-        assert_eq!(at(&mut app, 10.5), sky);
-        assert_eq!(clear_color_of(&app, camera), sky.0);
-
-        // at midnight, as dark as the clouds, with no glare
-        app.insert_resource(ClientTime(MIDNIGHT_IN_DAY));
-        let night = at(&mut app, -60.5);
-        assert!(linear(night.0).max_element() < 0.1, "{:?}", night.0);
-        // in rain, greyer than under the clear noon sky
-        app.insert_resource(ClientTime(NOON_IN_DAY))
-            .insert_resource(ClientWeather::settled(WeatherKind::Rain));
-        let rain = at(&mut app, -60.5);
-        assert!(
-            linear(rain.0).max_element() < 0.9 * WHITE_OUT.min_element(),
-            "{:?}",
-            rain.0
-        );
-        // and with the physical sky, as bright as the sea's tint
-        app.insert_resource(ClientWeather::settled(WeatherKind::Clear))
-            .insert_resource(GraphicsSettings::default());
-        let bright = at(&mut app, -60.5);
-        let brightness =
-            crate::world::shaders::cloud_brightness(Some(&GraphicsSettings::default()));
-        assert!(brightness > 1.);
-        assert!(
-            linear(bright.0).abs_diff_eq(WHITE_OUT * brightness, 1e-3),
-            "{:?}",
-            bright.0
         );
     }
 

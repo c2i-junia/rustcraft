@@ -3,9 +3,8 @@
 //! bottom and over those within `SPREAD` cells of them. It is a volume, drawn by a pass of its
 //! own (`veil_render.rs`, `veil.wgsl`) that marches the rays of the eye through it up to the
 //! rock: no face, so nothing to fight with the rock's. It turns slowly around the well with the
-//! world clock, the same for every player (`docs/design/living-veil.md`). A camera inside it
-//! sees a fog of the colour of its clouds, white by day (`underwater_fog_system`,
-//! `white_out_color`).
+//! world clock, the same for every player (`docs/design/living-veil.md`). Its clouds part
+//! around the camera, in a bubble that only shows where it meets them (`VeilParams::bubble`).
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -33,10 +32,6 @@ use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, MaterialResource, ShaderQuality, WorldSkyWells};
 
-/// The side of a cell of the sea, in blocks: a cell of a well holds 2 by 2 of them. The white
-/// inside the sea is found by these cells (`in_veil`).
-pub const SEA_CELL: i32 = 4;
-
 /// How far the sea spreads from the cells of its well lowered under the veil's bottom, in cells
 /// of the well (8 blocks): one sample per cell misses the air beside a wall or a spire that
 /// rises out of the sea, and over the cells that are not lowered, the sea hides in their rock.
@@ -48,10 +43,6 @@ const EDGE: f32 = 3.;
 
 /// The side of a texel of the field of a sea, in blocks.
 pub const FIELD_TEXEL: i32 = 2;
-
-/// The highest the underside of the clouds of a sea rises over the veil's bottom, under its
-/// valleys, in blocks: `UNDER_RISE + LOBES` in `veil.wgsl`. Over it, the clouds are all around.
-const UNDERSIDE_HIGHEST: f32 = 22.;
 
 /// How far the heads of the clouds, the tongues against the rock and the plumes rise over the
 /// veil's top at most, in blocks: the ceiling of the volume the rays march through.
@@ -72,10 +63,6 @@ pub const FLOW_CYCLE: f64 = 60.;
 
 /// How fast the noise of the erosion slides, in its texture per second.
 const EROSION_SPEED: f64 = 0.016;
-
-/// The colour of the fog inside a sea under the clear noon sky, `#e9eef2` in linear RGB, which
-/// darkens and greys as its clouds do.
-pub const WHITE_OUT: Vec3 = Vec3::new(0xe9 as f32 / 255., 0xee as f32 / 255., 0xf2 as f32 / 255.);
 
 /// The light of the sea by the height of the sun, in degrees: the colour of the sun (or of the
 /// moon, the first) times its strength, and the light of the sky on the tops and on the
@@ -168,16 +155,6 @@ pub fn veil_sea_plugin(app: &mut App) {
         .add_systems(OnExit(GameState::Game), forget_the_seas);
 }
 
-/// The cell of the sea that holds the column `(x, z)`.
-fn sea_cell(x: f32, z: f32) -> IVec2 {
-    IVec2::new(x.floor() as i32, z.floor() as i32).div_euclid(IVec2::splat(SEA_CELL))
-}
-
-/// The cell of `well` (from its first) that holds the cell `cell` of the sea.
-fn well_cell(well: &SkyWell, cell: IVec2) -> IVec2 {
-    (cell * SEA_CELL - well.min).div_euclid(IVec2::splat(SKY_WELL_STEP))
-}
-
 /// The surface of the cell `cell` of `well` (from its first), if the pack set it.
 fn cell_surface(well: &SkyWell, cell: IVec2) -> Option<i32> {
     let at = well.min + cell * SKY_WELL_STEP;
@@ -190,21 +167,9 @@ fn lowered(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
     cell_surface(well, cell).is_some_and(|surface| surface < i32::from(veil.bottom))
 }
 
-/// Whether the sea of `veil` covers the cell `cell` of `well` (from its first): a cell of the
-/// well lowered under the veil's bottom, or within `SPREAD` cells of one.
-fn covers_cell(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
-    if cell.cmplt(IVec2::ZERO).any() || cell.cmpge(well.size).any() {
-        return false;
-    }
-    (-SPREAD..=SPREAD).any(|dx| {
-        (-SPREAD..=SPREAD).any(|dz| {
-            dx * dx + dz * dz <= SPREAD * SPREAD && lowered(well, veil, cell + IVec2::new(dx, dz))
-        })
-    })
-}
-
 /// How much of the sea of `veil` there is over the cell `cell` of `well` (from its first): 1
-/// over the cells it covers (`covers_cell`), thinning out to 0 over `EDGE` cells beyond.
+/// over the cells lowered under the veil's bottom and within `SPREAD` cells of one, thinning
+/// out to 0 over `EDGE` cells beyond.
 fn sea_amount(well: &SkyWell, veil: &Veil, cell: IVec2) -> f32 {
     if cell.cmplt(IVec2::ZERO).any() || cell.cmpge(well.size).any() {
         return 0.;
@@ -220,26 +185,6 @@ fn sea_amount(well: &SkyWell, veil: &Veil, cell: IVec2) -> f32 {
     }
     let past = ((nearest - SPREAD as f32) / EDGE).clamp(0., 1.);
     1. - past * past * (3. - 2. * past)
-}
-
-/// Whether the sea of `veil` covers the cell `cell` of the sea (`covers_cell`).
-fn covers(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
-    covers_cell(well, veil, well_cell(well, cell))
-}
-
-/// Whether `at` is inside the sea of a veil of `wells`: over a cell it covers (`covers_cell`),
-/// between the highest of the underside of its clouds (`UNDERSIDE_HIGHEST`) and a little under
-/// its top, under the valleys' floors. Under it, the eye may be in the air under the clouds,
-/// and the pass draws those around it.
-pub fn in_veil(wells: &WorldSkyWells, at: Vec3) -> bool {
-    let cell = sea_cell(at.x, at.z);
-    wells.0.iter().any(|well| {
-        well.veil.as_ref().is_some_and(|veil| {
-            covers(well, veil, cell)
-                && at.y >= f32::from(veil.bottom) + UNDERSIDE_HIGHEST
-                && at.y <= f32::from(veil.top) - 2.
-        })
-    })
 }
 
 /// What the pass knows of the sea of a well that does not change with the time: where its field
@@ -440,6 +385,9 @@ pub struct VeilParams {
     /// The steps of the rays of light under the sea (none without), how bright they are, and
     /// nothing.
     pub rays: Vec4,
+    /// The middle of the bubble the clouds part in, the player's camera, and in `w` whether
+    /// there is one: 1 or 0.
+    pub bubble: Vec4,
 }
 
 /// How a veil shades the chunks under it, `VeilShading` in `chunk.wgsl`, bound at 110 in the
@@ -709,19 +657,6 @@ fn sea_colors(tick: u64, overcast: Overcast, graphics: Option<&GraphicsSettings>
     (tint, grey)
 }
 
-/// The colour of the fog inside a sea at the world clock `tick` under `overcast`: `WHITE_OUT`
-/// lit as the tops of the sea are, so that it is near white under the noon sky and as dark as
-/// the sea at night.
-pub fn white_out_color(
-    tick: u64,
-    overcast: Overcast,
-    graphics: Option<&GraphicsSettings>,
-) -> Color {
-    let (tint, grey) = sea_colors(tick, overcast, graphics);
-    let color = WHITE_OUT * tint.lerp(grey, overcast.level);
-    Color::linear_rgb(color.x, color.y, color.z)
-}
-
 /// The light of the seas at the world clock `tick` under `overcast`: the direction toward the
 /// sun by day and the moon by night, how much it shapes the clouds, its colour on the tops, how
 /// much of the night it is, and the light of the sky on the tops and the undersides. By the
@@ -855,7 +790,12 @@ pub(crate) fn veil_uniforms_system(
     );
     let shaded = draw.shaded;
     let tint = under_tint(sun.truncate(), overcast);
+    // the bubble around the player's camera, which the portals' views see where it is
+    let bubble = camera.map_or(Vec4::ZERO, |(_, transform)| {
+        transform.translation().extend(1.)
+    });
     for (i, (_, params)) in draw.seas.iter_mut().enumerate() {
+        params.bubble = bubble;
         params.flow = flow;
         params.gyre.w = gyre as f32;
         params.light = light;
@@ -1057,36 +997,6 @@ mod tests {
     }
 
     #[test]
-    fn in_veil_is_true_between_the_underside_and_under_the_top_over_a_covered_cell() {
-        let wells = WorldSkyWells(Arc::from(vec![long_well()]));
-        // the middle of the lowered cell (1, 1)
-        let (x, z) = (-16. + 12., 8. + 12.);
-        let at = |y: f32| Vec3::new(x, y, z);
-        assert!(in_veil(&wells, at(-68.)));
-        assert!(in_veil(&wells, at(-65.)));
-        assert!(in_veil(&wells, at(-42.)));
-        // under the highest of the underside, the air under the valleys
-        assert!(!in_veil(&wells, at(-68.5)));
-        assert!(!in_veil(&wells, at(-90.)));
-        assert!(!in_veil(&wells, at(-41.5)));
-        // over a cell within the spread, lowered or not, and not over one 7 cells away, nor out
-        // of the well
-        for cx in 0..16 {
-            for cz in 0..3 {
-                let (x, z) = (-16. + 8. * cx as f32 + 4., 8. + 8. * cz as f32 + 4.);
-                let covered = long_well_covers(IVec2::new(cx, cz));
-                assert_eq!(in_veil(&wells, Vec3::new(x, -60., z)), covered, "{cx} {cz}");
-            }
-        }
-        assert!(!in_veil(&wells, Vec3::new(-20., -65., 20.)));
-        // a well without a veil
-        let mut bare = long_well();
-        bare.veil = None;
-        let bare = WorldSkyWells(Arc::from(vec![bare]));
-        assert!(!in_veil(&bare, at(-65.)));
-    }
-
-    #[test]
     fn the_quality_sets_the_steps_from_the_fewest_to_the_most() {
         let steps: Vec<u32> = [
             ShaderQuality::Off,
@@ -1282,6 +1192,40 @@ mod tests {
             ..Overcast::default()
         };
         assert_eq!(sun_patches(NOON_IN_DAY, overcast), 0.);
+    }
+
+    /// The clouds part around the player's camera wherever it moves, and not around a portal's;
+    /// without a camera, nowhere.
+    #[test]
+    fn the_clouds_part_around_the_player_s_camera() {
+        let mut app = app();
+        app.insert_resource(WorldSkyWells(Arc::from(vec![well(Some(VEIL))])));
+        app.update();
+        assert_eq!(seas(&app)[0].1.bubble.w, 0.);
+        app.world_mut().spawn((
+            Camera3d::default(),
+            PortalCamera {
+                owner: 1,
+                color: shared::world::PortalColor::Blue,
+                level: 1,
+            },
+            DistanceFog::default(),
+            GlobalTransform::from_translation(Vec3::new(50., 0., 50.)),
+        ));
+        let camera = app
+            .world_mut()
+            .spawn((
+                Camera3d::default(),
+                DistanceFog::default(),
+                GlobalTransform::from_translation(Vec3::new(3., -45., 7.)),
+            ))
+            .id();
+        app.update();
+        assert_eq!(seas(&app)[0].1.bubble, Vec4::new(3., -45., 7., 1.));
+        *app.world_mut().get_mut::<GlobalTransform>(camera).unwrap() =
+            GlobalTransform::from_translation(Vec3::new(4., -60., 7.));
+        app.update();
+        assert_eq!(seas(&app)[0].1.bubble, Vec4::new(4., -60., 7., 1.));
     }
 
     /// The sea whose field holds the camera gets the shade map with the shaders on, and the

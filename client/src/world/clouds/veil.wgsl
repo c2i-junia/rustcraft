@@ -32,6 +32,7 @@ struct VeilParams {
     steps: vec4<u32>,
     shade: vec4<f32>,
     rays: vec4<f32>,
+    bubble: vec4<f32>,
 }
 
 #ifndef SHADE_MAP
@@ -208,11 +209,36 @@ fn envelope(xz: vec2<f32>) -> Envelope {
     return Envelope(top, top - base.z, field(xz).x, under_at(xz, base.y));
 }
 
+// The clouds part around the player's camera (`VeilParams::bubble`), in a bubble taller than
+// wide whose ragged edge swirls slowly. It only shows where it meets them: nothing parts while
+// the player is away from the clouds, and only around them as they go through.
+const BUBBLE_RADIUS: f32 = 9.0;
+const BUBBLE_STRETCH: f32 = 1.5;
+// How far `p` is from the middle of the bubble, in its radii: under 1 inside
+fn bubble(p: vec3<f32>) -> f32 {
+    let d = p - veil.bubble.xyz;
+    return length(vec3(d.x, d.y / BUBBLE_STRETCH, d.z)) / BUBBLE_RADIUS;
+}
+// How much of the clouds the bubble leaves at `p`: none in it, all out of it
+fn unparted(p: vec3<f32>) -> f32 {
+    if veil.bubble.w <= 0.0 {
+        return 1.0;
+    }
+    let b = bubble(p);
+    if b > 1.6 {
+        return 1.0;
+    }
+    let d = p.xz - veil.bubble.xz;
+    let q = rotate(d, veil.gyre.w * 6.0) / 9.0 + vec2(0.41, 0.93) + p.y / 37.0;
+    let ragged = 0.85 + 0.35 * noise(q).r;
+    return smoothstep(ragged * 0.8, ragged * 1.1, b);
+}
+
 // How dense the clouds are at `p` in `env`, without the erosion near the eye: softly from
 // their top down and from their underside up, the tongues a thin mist.
 fn cloud_density(p: vec3<f32>, env: Envelope) -> f32 {
     return smoothstep(0.0, 3.5, env.top - p.y) * smoothstep(0.0, 3.0, p.y - env.under)
-        * mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y)) * DENSITY;
+        * mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y)) * DENSITY * unparted(p);
 }
 
 // The highest the clouds can be at `xz` given their base: the heads at their tallest.
@@ -548,6 +574,12 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
             t += clamp(-over * 0.5 / max(abs(ray.dir.y), 0.05), ds, 40.0 + t * 0.05);
             continue;
         }
+        let left = unparted(p);
+        if left <= 0.0 {
+            // In the bubble: on through it, the steps not counted
+            t += clamp((0.7 - bubble(p)) * BUBBLE_RADIUS, ds, 20.0);
+            continue;
+        }
         if below && dense == 0u {
             lobe = under_normal(p.xz);
         }
@@ -566,7 +598,7 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
         }
         // the tongues are a thin mist over the clouds they rise from
         density *= mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y));
-        density = clamp(density, 0.0, 1.0) * DENSITY;
+        density = clamp(density, 0.0, 1.0) * DENSITY * left;
         // A soft contact with the rock in front, and behind it only what its fog lets through
         if t < scene {
             density *= smoothstep(0.0, 3.0, scene - t);

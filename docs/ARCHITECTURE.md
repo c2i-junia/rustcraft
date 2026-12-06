@@ -2030,12 +2030,9 @@ underside. The `Transform` of a sea is the middle of its well, its mesh laid out
 that culling and sorting see where it is. Its uniforms (`veil_uniforms_system`) take the tint of
 the sky clouds, brightened as `brighten_clouds` brightens theirs under the physical sky, at
 0.96 opacity, fading out over the last tenth of the render distance; the clouds of the sky
-leave them alone (`VeilDrawing`). A camera inside a sea (`in_veil`: over a covered cell,
-between the highest of its clouds' underside, `UNDERSIDE_HIGHEST` over the bottom, and a little
-under the top) gets from `underwater_fog_system` a fog of 0.5 to 10
-blocks of the colour of the sea's tops (`white_out_color`: `#e9eef2` under the noon sky, dark at
-night), and the sun and the moon are hidden; water and lava win over it, and the sky's fog
-comes back on leaving it, as the fog is made again each frame.
+leave them alone (`VeilDrawing`). A camera inside a sea keeps the sky's fog: its clouds part
+around the player's camera instead, in a bubble that only shows where it meets them
+(`VeilParams::bubble`, `unparted` in `veil.wgsl`), which the portals' views see where it is.
 A veil with a `flock` has that many birds, at most `Veil::MOST_BIRDS` (256: the server cuts a
 mod's number in `ask_veil`, the client again in `flight_of`, as a step is quadratic in the
 birds) (`world/flock.rs`): one entity per flock, its birds
