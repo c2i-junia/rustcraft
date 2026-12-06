@@ -22,6 +22,9 @@
 //! `RUSTCRAFT_PERF_FLY=SECS[,LOW,HIGH[,FORWARD]]` flies the player as one does with the keys
 //! (`fly`): a fast flight over land, with nothing the server has to correct, or a dive.
 //! `RUSTCRAFT_PERF_TP=X,Y,Z` takes the player there as the flight begins.
+//!
+//! `RUSTCRAFT_PERF_PORTALS=SECS` shoots the portal gun every SECS seconds of the measure
+//! (`shoot_portals`), and every frame of the measure over 25 ms is written as a line.
 
 use std::io::Write;
 use std::time::Instant;
@@ -147,6 +150,7 @@ pub fn plugin(app: &mut App) {
     });
     app.add_systems(First, frame_start);
     app.add_systems(PreUpdate, fly.after(bevy::input::InputSystems));
+    app.add_systems(PreUpdate, shoot_portals.after(bevy::input::InputSystems));
     app.add_systems(
         Update,
         (
@@ -166,6 +170,12 @@ fn frame_start(mut probe: ResMut<Probe>) {
         probe.frames.push(ms);
         if matches!(probe.phase, Phase::Measuring(_)) {
             probe.measure_frames.push(ms);
+            if ms > 25. {
+                let t = probe.started.elapsed().as_secs_f64();
+                let main = probe.mains.last().copied().unwrap_or(0.);
+                let line = json!({"slow_frame": ms, "main": main, "t": t});
+                probe.out.write_all(format!("{line}\n").as_bytes()).unwrap();
+            }
         }
     }
     probe.last_frame = Some(now);
@@ -926,4 +936,104 @@ fn archetypes(world: &mut World, mut last: Local<Option<Instant>>) {
         .out
         .write_all(format!("{line}\n").as_bytes())
         .unwrap();
+}
+
+/// `RUSTCRAFT_PERF_PORTALS=SECS`: 3 s into the game, turns creative and gives the player a
+/// portal gun (`/give portal_gun 1`), selects it, then, while the measure lasts, shoots it every
+/// SECS seconds, blue and orange in turn, each shot at the ground 40° down and 50° further
+/// round than the one before: each shot moves a portal, the first two open the pair.
+fn shoot_portals(
+    game: Res<State<GameState>>,
+    mut probe: ResMut<Probe>,
+    mut since: Local<Option<Instant>>,
+    mut state: Local<(u8, u32, Option<Instant>)>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    client: Option<ResMut<bevy_renet::RenetClient>>,
+    player: Query<&shared::players::Player, With<crate::player::CurrentPlayerMarker>>,
+    mut controllers: Query<&mut crate::camera::CameraController>,
+) {
+    use crate::network::SendGameMessageExtension;
+    use shared::world::ItemId;
+    let Some(secs) = env_secs("RUSTCRAFT_PERF_PORTALS") else {
+        return;
+    };
+    let (Some(mut client), Ok(player)) = (client, player.single()) else {
+        return;
+    };
+    if *game.get() != GameState::Game {
+        return;
+    }
+    let t = since
+        .get_or_insert_with(Instant::now)
+        .elapsed()
+        .as_secs_f64();
+    const DIGITS: [KeyCode; 9] = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
+    for digit in DIGITS {
+        keys.release(digit);
+    }
+    for button in [MouseButton::Left, MouseButton::Right] {
+        mouse.release(button);
+    }
+    let (stage, shots, last) = &mut *state;
+    match *stage {
+        0 if t >= 3. => {
+            for command in ["/gamemode creative", "/give portal_gun 1"] {
+                client.send_game_message(shared::messages::ClientToServerMessage::ChatMessage(
+                    shared::messages::ChatMessageRequest {
+                        content: command.into(),
+                    },
+                ));
+            }
+            *stage = 1;
+        }
+        1 => {
+            let slot = (0..9u32).find(|slot| {
+                player
+                    .inventory
+                    .inner
+                    .get(slot)
+                    .is_some_and(|stack| stack.item_id == ItemId::PortalGun)
+            });
+            if let Some(slot) = slot {
+                keys.press(DIGITS[slot as usize]);
+                *stage = 2;
+            }
+        }
+        2 if matches!(probe.phase, Phase::Measuring(_)) => {
+            let yaw = (*shots as f32 * 50.0).to_radians();
+            for mut c in &mut controllers {
+                c.angle_x = yaw;
+                c.angle_y = 40f32.to_radians();
+            }
+            // The camera turns this frame, the shot goes the frame after
+            if last.is_none_or(|last| last.elapsed().as_secs_f64() >= secs) {
+                *last = Some(Instant::now());
+                *stage = 3;
+            }
+        }
+        3 => {
+            mouse.press(if (*shots).is_multiple_of(2) {
+                MouseButton::Left
+            } else {
+                MouseButton::Right
+            });
+            let at = probe.started.elapsed().as_secs_f64();
+            let line = json!({"portal_shot": *shots, "t": at});
+            probe.out.write_all(format!("{line}\n").as_bytes()).unwrap();
+            *shots += 1;
+            *stage = 2;
+        }
+        _ => {}
+    }
 }

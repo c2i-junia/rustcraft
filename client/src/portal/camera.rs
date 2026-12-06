@@ -3,10 +3,11 @@
 //! size of the window, which the portal shows where it is on the screen.
 
 use bevy::{
+    asset::RenderAssetUsages,
     camera::{primitives::Aabb, visibility::RenderLayers, Hdr, RenderTarget},
     core_pipeline::tonemapping::Tonemapping,
     prelude::*,
-    render::render_resource::{TextureFormat, TextureUsages},
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages},
     window::PrimaryWindow,
 };
 use shared::world::{
@@ -37,8 +38,25 @@ use crate::world::{
 /// An image a portal camera can draw into and a material can read, `size` in pixels. In 16-bit
 /// floats: with the physical sky of the shaders, it holds colours brighter than white, before
 /// the tonemapping of the player's camera (`shaders.rs`).
+///
+/// It has no pixels on the CPU, only a texture on the GPU: `Image::new_target_texture` fills
+/// its pixels with zeros, 30 MB at 2560x1440, which the extraction copies to the render world
+/// and the render thread uploads, a spike of tens of milliseconds on the main thread and on
+/// the render thread for each image of each portal placed.
 pub(super) fn portal_image(size: UVec2) -> Image {
-    Image::new_target_texture(size.x, size.y, TextureFormat::Rgba16Float, None)
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width: size.x,
+            height: size.y,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        TextureFormat::Rgba16Float,
+        RenderAssetUsages::default(),
+    );
+    image.texture_descriptor.usage =
+        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
+    image
 }
 
 /// Spawns the camera of `level` of `portal`, drawing into `image`. It starts inactive:
@@ -549,6 +567,20 @@ mod tests {
 
     /// The chunks sent around a twin while its portal is not approached, all held.
     const SENT: Option<i32> = Some(PORTAL_VIEW_RADIUS);
+
+    /// A portal's image is a texture of the GPU only, the window's size, which a camera draws
+    /// into and a material reads: no pixels to copy to the render world and upload.
+    #[test]
+    fn a_portal_image_has_no_pixels_on_the_cpu() {
+        let image = portal_image(UVec2::new(2560, 1440));
+        assert!(image.data.is_none());
+        assert_eq!(image.size(), UVec2::new(2560, 1440));
+        assert_eq!(image.texture_descriptor.format, TextureFormat::Rgba16Float);
+        let usage = image.texture_descriptor.usage;
+        assert!(usage.contains(TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING));
+        // The main world keeps it, whose size `resize_portal_images` reads
+        assert!(image.asset_usage.contains(RenderAssetUsages::MAIN_WORLD));
+    }
 
     fn linear(color: Color, start: f32, end: f32) -> DistanceFog {
         DistanceFog {

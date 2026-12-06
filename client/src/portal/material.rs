@@ -1,10 +1,16 @@
 use bevy::{
     asset::embedded_path,
+    camera::CompositingSpace,
+    core_pipeline::blit::{BlitPipeline, BlitPipelineKey},
     mesh::MeshVertexBufferLayoutRef,
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
-    render::render_resource::{
-        AsBindGroup, Face, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
+    render::{
+        render_resource::{
+            AsBindGroup, BlendState, Face, PipelineCache, RenderPipelineDescriptor, ShaderType,
+            SpecializedMeshPipelineError, SpecializedRenderPipelines, TextureFormat,
+        },
+        Render, RenderApp, RenderSystems,
     },
     shader::ShaderRef,
 };
@@ -127,4 +133,44 @@ impl Material for PortalMaterial {
 pub fn portal_material_plugin(app: &mut App) {
     embed_shader!(app, "portal.wgsl");
     app.add_plugins(MaterialPlugin::<PortalMaterial>::default());
+    if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+        render_app.add_systems(Render, warm_up_portal_blits.in_set(RenderSystems::Prepare));
+    }
+}
+
+/// Queues, once, the pipelines that copy the frame of a portal camera into its image (Bevy's
+/// upscaling, a blit into a target of 16-bit floats), for each blending and colour space it
+/// may take, so that they are built in the background from the start. Bevy builds the blit of
+/// a camera's target before drawing it: the first portal camera of a game otherwise held the
+/// render thread while that pipeline was built behind the others, 0.3 to 3 s.
+fn warm_up_portal_blits(
+    mut done: Local<bool>,
+    cache: Res<PipelineCache>,
+    pipelines: Option<ResMut<SpecializedRenderPipelines<BlitPipeline>>>,
+    blit: Option<Res<BlitPipeline>>,
+) {
+    let (Some(mut pipelines), Some(blit)) = (pipelines, blit) else {
+        return;
+    };
+    if *done {
+        return;
+    }
+    let spaces = [
+        None,
+        Some(CompositingSpace::Srgb),
+        Some(CompositingSpace::Linear),
+        Some(CompositingSpace::Oklab),
+    ];
+    for blend_state in [None, Some(BlendState::ALPHA_BLENDING)] {
+        for source_space in spaces {
+            let key = BlitPipelineKey {
+                target_format: TextureFormat::Rgba16Float,
+                blend_state,
+                samples: 1,
+                source_space,
+            };
+            pipelines.specialize(&cache, &blit, key);
+        }
+    }
+    *done = true;
 }
