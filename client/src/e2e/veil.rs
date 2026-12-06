@@ -198,6 +198,45 @@ fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
     );
 }
 
+/// Going up through the underside of a thick sea at noon with the shaders at High, the clouds
+/// keep their colour: in the sea, the clouds around the bubble the eye is in are the grey of
+/// their underside seen from under it, not the blue of the sky (they were lit as their tops
+/// once the eye was over their underside, so the whole view turned blue from one block to the
+/// next).
+#[test]
+fn a_sea_keeps_its_colour_as_the_eye_goes_up_into_it() {
+    let (mut h, player) = at_noon(ShaderQuality::High);
+    h.world_mut().insert_resource(veiled_wells(player));
+    let colour = |h: &mut super::harness::Harness, y: f32| {
+        let eye = player + Vec3::Y * y;
+        look(h, eye, eye + Vec3::new(40., 8., 30.));
+        let shot = h.screenshot();
+        let (w, height) = shot.dimensions();
+        let mut sum = [0.; 3];
+        let mut n = 0.;
+        for y in height / 4..height * 3 / 4 {
+            for x in w / 4..w * 3 / 4 {
+                let p = shot.get_pixel(x, y).0;
+                for (s, c) in sum.iter_mut().zip(p) {
+                    *s += f32::from(c);
+                }
+                n += 1.;
+            }
+        }
+        sum.map(|s| s / n)
+    };
+    let under = colour(&mut h, 20.);
+    for y in [70., 100.] {
+        let [r, g, b] = colour(&mut h, y);
+        assert!(
+            b - r < 20. && (r - under[0]).abs() < 70.,
+            "at {y} over the ground, in the sea, its clouds are grey as their underside \
+             ({under:?}), not the sky's blue: {r},{g},{b}"
+        );
+    }
+    assert!(!h.has_exited(), "the game stopped while drawing the sea");
+}
+
 /// How far apart the darkest and the brightest of the middle of `shot` are: the 95th and the
 /// 5th percentiles of the brightness of the middle half of its width and height, from 0 to 255.
 fn luma_spread(shot: &image::RgbImage) -> f32 {

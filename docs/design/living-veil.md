@@ -30,7 +30,13 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   across and 27 high, its ragged edge swirling slowly) that only shows where
   it meets them (`VeilParams::bubble`, `unparted`). Nothing parts while the player is away from
   the clouds; going through, they see a soft wall of clouds a few blocks off, never a white-out.
-  The shade map reads the same clouds, so a little sun comes through under the player. There is
+  The shade map reads the same clouds, so a little sun comes through under the player.
+- Nothing follows where the eye is but softly: a step of the march is lit as the tops near
+  them, and as the underside deep in the clouds and when looked up at under their top
+  (`DEEP_FROM`, `DEEP_ALL`), whether the eye is under, in or over them. It was a switch on the
+  eye (under the underside or not), and the whole sea turned from grey to the sky's blue as
+  the eye rose over its underside. The haze of the sky, the erosion of the underside and the
+  rays of light under the sea fade in and out over a few blocks of the eye's height. There is
   no fog inside the sea any more: it was a switch (`in_veil`), and one block made the whole view
   flip from the sea to a white wall.
 - The mean top stays at −40 (no breathing): the ledges and the foot of the Vire keep a reliable
