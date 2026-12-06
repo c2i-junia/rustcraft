@@ -1,8 +1,9 @@
 //! The accessory the local player wears in its active slot (`accessories::ACTIVE_SLOT`): a slot
 //! beside the right end of the hotbar with its icon and the key that uses it
-//! (`GameAction::UseAccessory`), as on the slot of the inventory. A rune at rest darkens the slot
-//! from the bottom up, by the part of its rest left (`Ether::cooldown`). Shown while one is worn
-//! and the inventory is closed.
+//! (`GameAction::UseAccessory`), as on the slot of the inventory. A rune at rest darkens the
+//! whole square of the slot from the bottom up, by the part of its rest left (`Ether::cooldown`),
+//! under an edge in the accent colour: black over the dark slot alone hardly shows, the edge reads
+//! at a glance where the rest is. Shown while one is worn and the inventory is closed.
 
 use bevy::prelude::*;
 use bevy::ui::prelude::AccessibleLabel;
@@ -18,8 +19,13 @@ use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::inventory::{item_name, key_badge, use_accessory_key, UseAccessoryKey};
 use crate::ui::hud::InventoryRoot;
 use crate::ui::theme;
-use crate::ui::widgets::slot::{slot_node, ICON_SIZE, SLOT_SIZE};
+use crate::ui::widgets::slot::{slot_node, ICON_SIZE};
 use crate::world::MaterialResource;
+
+/// How dark the shade of a rune at rest is: the icon shows through it, clearly darker.
+const REST_SHADE: f32 = 0.7;
+/// The height of the edge in the accent colour at the top of the shade.
+const REST_EDGE: f32 = 2.0;
 
 /// The slot, beside the hotbar.
 #[derive(Component)]
@@ -29,7 +35,8 @@ pub struct ActiveAccessorySlot;
 #[derive(Component)]
 pub struct ActiveAccessoryIcon;
 
-/// The shade over the icon of a rune at rest, as high as the part of its rest left.
+/// The shade over the slot of a rune at rest, as high as the part of its rest left, under its
+/// edge; none for a rune ready.
 #[derive(Component)]
 pub struct ActiveAccessoryRest;
 
@@ -72,7 +79,6 @@ pub fn spawn_active_accessory(
         return;
     };
     let font = load_font(&asset_server);
-    let inset = px((SLOT_SIZE - 2.0 * theme::bevel_width() - ICON_SIZE) / 2.0);
     commands.spawn((
         ActiveAccessorySlot,
         Name::new(tr("hud.active_accessory")),
@@ -112,13 +118,16 @@ pub fn spawn_active_accessory(
                 ActiveAccessoryRest,
                 Node {
                     position_type: PositionType::Absolute,
-                    left: inset,
-                    bottom: inset,
-                    width: px(ICON_SIZE),
+                    left: px(0.),
+                    bottom: px(0.),
+                    width: percent(100.),
                     height: px(0.),
+                    border: UiRect::top(px(REST_EDGE)),
+                    display: Display::None,
                     ..default()
                 },
-                BackgroundColor(theme::bevel_lo().with_alpha(0.7)),
+                BackgroundColor(Color::BLACK.with_alpha(REST_SHADE)),
+                BorderColor::all(theme::accent()),
                 Pickable::IGNORE,
             ),
             key_badge(&font),
@@ -173,7 +182,12 @@ pub fn update_active_accessory(
         }
     }
     if let Ok(mut node) = rest.single_mut() {
-        node.height = px(ICON_SIZE * part);
+        node.height = percent(100. * part);
+        node.display = if part > 0.0 {
+            Display::Flex
+        } else {
+            Display::None
+        };
     }
     for mut text in &mut badge {
         if text.0 != key {
