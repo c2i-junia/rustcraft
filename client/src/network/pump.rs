@@ -13,7 +13,9 @@
 //! (`TakeBackSchedule`, before `First`), and in between a thread services it whenever no frame
 //! did for `PUMP_AFTER`. The messages it receives
 //! wait in the client for the next frame. A frame and the thread count the time from the last
-//! service, whoever made it, so that none of it is counted twice.
+//! service, whoever made it, so that none of it is counted twice. A frame without a connection
+//! forgets the last service: the next connection counts its time from its own first frame, not
+//! from the last service of the one before.
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -83,9 +85,12 @@ pub fn pump_plugin(app: &mut App) {
         .add_systems(TakeBackSchedule, take_back_connection)
         .add_systems(
             PreUpdate,
-            receive_system
-                .in_set(RenetReceive)
-                .run_if(resource_exists::<RenetClient>),
+            (
+                receive_system
+                    .in_set(RenetReceive)
+                    .run_if(resource_exists::<RenetClient>),
+                forget_the_last_service.run_if(not(resource_exists::<RenetClient>)),
+            ),
         )
         .add_systems(
             PostUpdate,
@@ -120,6 +125,17 @@ fn receive_system(
         if let Err(err) = transport.update(elapsed, &mut client) {
             commands.trigger(NetcodeErrorEvent(err));
         }
+    }
+}
+
+/// Forgets when the last connection was serviced, once there is none. Counted on a new
+/// connection, the time spent in the menus since the last one ended would make its first
+/// update expire its connect token (60 s for those of the hub) or time its request out (15 s)
+/// before a packet left: the session ended on "Cannot reach" at once.
+fn forget_the_last_service(pump: Res<NetworkPump>) {
+    let mut pumped = pump.lock();
+    if pumped.link.is_none() {
+        pumped.serviced = None;
     }
 }
 
@@ -231,7 +247,8 @@ mod tests {
         let addr = socket.local_addr().unwrap();
         let config = ServerConfig {
             current_time: now,
-            max_clients: 1,
+            // the one of each test, and a second one after it
+            max_clients: 2,
             protocol_id: PROTOCOL_ID,
             public_addresses: vec![addr],
             authentication: ServerAuthentication::Unsecure,
@@ -239,24 +256,7 @@ mod tests {
         let mut server = RenetServer::new(get_shared_renet_config());
         let mut server_transport = NetcodeServerTransport::new(config, socket).unwrap();
         let client_id = 7;
-        let connect_token = ConnectToken::generate(
-            now,
-            PROTOCOL_ID,
-            300,
-            client_id,
-            timeout_seconds,
-            vec![addr],
-            None,
-            &[0; NETCODE_KEY_BYTES],
-        )
-        .unwrap();
-        let authentication = ClientAuthentication::Secure { connect_token };
-        let transport = NetcodeClientTransport::new(
-            now,
-            authentication,
-            UdpSocket::bind("127.0.0.1:0").unwrap(),
-        )
-        .unwrap();
+        let transport = client_transport(addr, client_id, 300, timeout_seconds);
 
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
@@ -271,10 +271,47 @@ mod tests {
         ));
         app.insert_resource(RenetClient::new(get_shared_renet_config()))
             .insert_resource(transport);
+        connect(&mut app, &mut server, &mut server_transport);
+        (app, server, server_transport, client_id)
+    }
+
+    /// The transport of a client `client_id` of the server at `addr`, whose token expires after
+    /// `expire_seconds` and gives a silent peer `timeout_seconds`.
+    fn client_transport(
+        addr: std::net::SocketAddr,
+        client_id: u64,
+        expire_seconds: u64,
+        timeout_seconds: i32,
+    ) -> NetcodeClientTransport {
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        let connect_token = ConnectToken::generate(
+            now,
+            PROTOCOL_ID,
+            expire_seconds,
+            client_id,
+            timeout_seconds,
+            vec![addr],
+            None,
+            &[0; NETCODE_KEY_BYTES],
+        )
+        .unwrap();
+        let authentication = ClientAuthentication::Secure { connect_token };
+        NetcodeClientTransport::new(now, authentication, UdpSocket::bind("127.0.0.1:0").unwrap())
+            .unwrap()
+    }
+
+    /// Runs frames of `app` and of the server until the connection of `app` is made.
+    fn connect(
+        app: &mut App,
+        server: &mut RenetServer,
+        server_transport: &mut NetcodeServerTransport,
+    ) {
         let start = Instant::now();
         loop {
             app.update();
-            serve(&mut server, &mut server_transport);
+            serve(server, server_transport);
             let client = app.world().get_resource::<RenetClient>();
             // between two frames the connection is lent: look at it in the pump
             let lent = app.world().resource::<NetworkPump>().lock();
@@ -288,7 +325,6 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(10), "never connected");
             std::thread::sleep(Duration::from_millis(5));
         }
-        (app, server, server_transport, client_id)
     }
 
     fn serve(server: &mut RenetServer, transport: &mut NetcodeServerTransport) {
@@ -353,5 +389,28 @@ mod tests {
         app.update();
         assert!(!app.world().contains_resource::<NetcodeClientTransport>());
         assert!(app.world().resource::<NetworkPump>().lock().link.is_some());
+    }
+
+    /// A session opened two minutes after the last one ended connects: the time in the menus
+    /// is not counted on its connection, whose token of the hub would have expired after 60 s.
+    #[test]
+    fn a_new_connection_does_not_count_the_time_since_the_last_one() {
+        let (mut app, mut server, mut server_transport, _) = connected(15);
+        // the session ends: its connection leaves the world, and the pump
+        let pump = app.world().resource::<NetworkPump>().clone();
+        pump.lock().link = None;
+        app.world_mut().remove_resource::<RenetClient>();
+        app.world_mut().remove_resource::<NetcodeClientTransport>();
+        app.update();
+        // two minutes in the menus, as if the last service had been two minutes ago
+        if let Some(at) = pump.lock().serviced.as_mut() {
+            *at -= Duration::from_secs(120);
+        }
+
+        let addr = server_transport.addresses()[0];
+        app.insert_resource(RenetClient::new(get_shared_renet_config()))
+            .insert_resource(client_transport(addr, 8, 60, 15));
+        connect(&mut app, &mut server, &mut server_transport);
+        assert!(server.clients_id().contains(&8));
     }
 }
