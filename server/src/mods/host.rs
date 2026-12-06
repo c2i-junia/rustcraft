@@ -32,7 +32,7 @@ use shared::messages::{
     WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::accessories::{
-    passive_slots, AccessorySlot, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START,
+    accessory_slots, passive_slots, AccessorySlot, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START,
 };
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
@@ -926,6 +926,7 @@ impl players::Host for HostState {
             return 0;
         };
         (0..MAX_INVENTORY_SLOTS)
+            .chain(accessory_slots())
             .filter_map(|slot| player.inventory.inner.get(&slot))
             .filter(|stack| stack.item_id == item)
             .map(|stack| stack.nb)
@@ -939,7 +940,7 @@ impl players::Host for HostState {
         };
         let inventory = &mut player.inventory;
         let mut taken = 0;
-        for slot in 0..MAX_INVENTORY_SLOTS {
+        for slot in (0..MAX_INVENTORY_SLOTS).chain(accessory_slots()) {
             if taken == count {
                 break;
             }
@@ -1026,7 +1027,9 @@ impl players::Host for HostState {
 
     fn clear_inventory(&mut self, player: PlayerId) {
         if let Some(player) = self.world.players.get_mut(&player) {
-            player.inventory.inner.clear();
+            // The accessories are the accessory functions': a player's own are never lost here
+            let kept = accessory_slots();
+            player.inventory.inner.retain(|slot, _| kept.contains(slot));
         }
     }
 
@@ -1087,7 +1090,7 @@ impl players::Host for HostState {
             return false;
         }
         // The wings go on the back, a grapple or a rune in the active slot, a passive accessory
-        // in the first free open passive slot, else the first
+        // in the first free open passive slot, else the first; locked or not
         let inventory = &player.inventory;
         let slot = match (item.worn_piece(), item.accessory().map(|a| a.slot)) {
             (Some(piece), _) => piece.slot(),
@@ -1103,12 +1106,16 @@ impl players::Host for HostState {
                 }) {
                     return true;
                 }
-                inventory
-                    .free_accessory_slot(item)
+                passive_slots()
+                    .find(|slot| {
+                        !inventory.inner.contains_key(slot)
+                            && inventory.accessory_slot_fits(*slot, item)
+                    })
                     .unwrap_or(PASSIVE_SLOT_START)
             }
             (None, None) => return false,
         };
+        let lent = AccessorySlot::of(slot).is_some() && inventory.accessories_locked();
         let worn = player.inventory.inner.insert(
             slot,
             ItemStack {
@@ -1117,12 +1124,9 @@ impl players::Host for HostState {
                 nb: 1,
             },
         );
-        if let Some(worn) = worn {
-            let left = player.inventory.add_item_to_inventory(worn);
-            if left > 0 && self.spent.spend(Quota::DroppedStacks) {
-                let stack = ItemStack { nb: left, ..worn };
-                self.world.dropped_items.drop_from_player(stack, player);
-            }
+        // A lent accessory replaced was the game's
+        if let Some(worn) = worn.filter(|_| !lent) {
+            put_back_worn(player, worn, &mut self.spent, &mut self.world.dropped_items);
         }
         true
     }
@@ -1333,6 +1337,83 @@ impl players::Host for HostState {
             changed += 1;
         }
         changed
+    }
+
+    fn accessories(&mut self, player: PlayerId) -> Option<players::WornAccessories> {
+        let player = self.world.players.get(&player)?;
+        let inventory = &player.inventory;
+        let item = |slot| {
+            inventory
+                .inner
+                .get(&slot)
+                .map(|stack| stack.item_id.index() as u16)
+        };
+        Some(players::WornAccessories {
+            back: item(BACK_SLOT),
+            active: item(ACTIVE_SLOT),
+            passives: passive_slots().map(item).collect(),
+            open_passives: inventory.open_passives(player.game_mode.is_creative()) as u8,
+            locked: inventory.accessories_locked(),
+        })
+    }
+
+    fn set_accessory(&mut self, player: PlayerId, slot: u8, item: Option<u16>) -> bool {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return false;
+        };
+        let item = match item.map(item_of) {
+            Some(None) => return false,
+            Some(Some(item)) => Some(item),
+            None => None,
+        };
+        if player.is_dead() {
+            return false;
+        }
+        let slot = BACK_SLOT + u32::from(slot);
+        let inventory = &mut player.inventory;
+        // A creative player has every passive slot open
+        inventory.in_creative = player.game_mode.is_creative();
+        let set = inventory.set_accessory(slot, item);
+        inventory.in_creative = false;
+        let Ok(worn) = set else {
+            return false;
+        };
+        // A lent accessory taken off was the game's
+        if let Some(worn) = worn.filter(|_| !inventory.accessories_locked()) {
+            put_back_worn(player, worn, &mut self.spent, &mut self.world.dropped_items);
+        }
+        true
+    }
+
+    fn lock_accessories(&mut self, player: PlayerId, loadout: Vec<u16>) -> bool {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return false;
+        };
+        let Some(loadout) = loadout.into_iter().map(item_of).collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        player.inventory.lock_accessories(&loadout).is_ok()
+    }
+
+    fn unlock_accessories(&mut self, player: PlayerId) -> bool {
+        self.world
+            .players
+            .get_mut(&player)
+            .is_some_and(|player| player.inventory.unlock_accessories())
+    }
+}
+
+/// Puts `worn`, taken off `player` by a mod, in its inventory, or at its feet without room.
+fn put_back_worn(
+    player: &mut Player,
+    worn: ItemStack,
+    spent: &mut Spent,
+    dropped_items: &mut crate::world::dropped_items::DroppedItems,
+) {
+    let left = player.inventory.add_item_to_inventory(worn);
+    if left > 0 && spent.spend(Quota::DroppedStacks) {
+        let stack = ItemStack { nb: left, ..worn };
+        dropped_items.drop_from_player(stack, player);
     }
 }
 

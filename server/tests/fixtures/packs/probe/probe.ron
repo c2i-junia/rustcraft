@@ -1,10 +1,17 @@
-// The probe pack of the server's tests: two blocks, a kind of mob, and a mod (`mod/`) that the
+// The probe pack of the server's tests: two blocks, an accessory, a kind of mob, and a mod (`mod/`) that the
 // tests drive through `/probe` and through the hooks of the blocks.
 (
     blocks: {
         "probe_block": (like: "stone"),
         // A right click on it with a stone held takes the stone and removes the seal
         "probe_seal": (like: "stone", behaviour: Scripted),
+    },
+    items: {
+        // An accessory declared by a pack: worn in a passive slot, it grants the wall-kick
+        "probe_crampons": (
+            stack: 1, category: Tools, name: (en: "Probe crampons", fr: "Crampons sonde"),
+            accessory: (slot: Passive, grants: [WallKick]),
+        ),
     },
     mobs: {
         // `/probe spawn` makes one appear where the caller stands; `/probe tame` tames it, a

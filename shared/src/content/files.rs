@@ -1840,6 +1840,32 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_pack_declares_an_accessory_that_grants_a_move_of_the_engine() {
+        use crate::players::accessories::{AccessoryMove, AccessorySlot};
+        let zeta = r#"(items: {"zeta_crampons": (
+            stack: 1, category: Tools, name: (en: "Zeta crampons"),
+            accessory: (slot: Passive, grants: [WallKick, Climb]),
+        )})"#;
+        let (_content, base) = content_with_packs(&[("zeta", "z.ron", zeta)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let crampons = content
+            .item_named("zeta_crampons")
+            .expect("the pack's item");
+        let accessory = content.item(crampons).accessory.as_ref().unwrap();
+        assert_eq!(accessory.slot, AccessorySlot::Passive);
+        assert_eq!(
+            accessory.grants,
+            [AccessoryMove::WallKick, AccessoryMove::Climb]
+        );
+        // checked as the game's are
+        let twice = r#"(items: {"zeta_wings": (stack: 1, accessory: (slot: Back, grants: [Glide, Glide]))})"#;
+        let (_content, base) = content_with_packs(&[("zeta", "z.ron", twice)]);
+        let error = Content::load_packs(&base, None).unwrap_err();
+        assert!(error.file.ends_with("zeta/z.ron"), "{error}");
+        assert!(error.reason.contains("twice"), "{error}");
+    }
+
+    #[test]
     fn a_block_two_packs_define_is_an_error_naming_both_files() {
         let (_content, base) = content_with_packs(&[
             ("alpha", "a.ron", r#"(blocks: {"twin_rock": ()})"#),

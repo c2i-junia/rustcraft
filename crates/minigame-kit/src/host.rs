@@ -9,7 +9,7 @@ use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::MobHealth;
 use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
-use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer};
+use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer, WornAccessories};
 use rustcraft_modapi::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
 };
@@ -31,7 +31,8 @@ pub trait Host {
     fn set_health(&mut self, player: PlayerId, health: u32);
     /// Sets the food of `player`, at most 20.
     fn set_hunger(&mut self, player: PlayerId, food: u32);
-    /// Empties the inventory of `player`, its armour included.
+    /// Empties the inventory of `player`, its armour and its off hand included, never its
+    /// accessory slots (`players::clear_inventory`).
     fn clear_inventory(&mut self, player: PlayerId);
     /// Sets the game mode of `player`.
     fn set_game_mode(&mut self, player: PlayerId, mode: GameMode);
@@ -48,6 +49,30 @@ pub trait Host {
     /// it could not, and by default.
     fn equip(&mut self, player: PlayerId, item: ItemId) -> bool {
         let _ = (player, item);
+        false
+    }
+    /// The accessory slots of `player` (`players::accessories`); none when it is not connected,
+    /// and by default.
+    fn accessories(&self, player: PlayerId) -> Option<WornAccessories> {
+        let _ = player;
+        None
+    }
+    /// Puts `item` in the accessory slot `slot` of `player`, or empties it with none
+    /// (`players::set_accessory`); false when it could not, and by default.
+    fn set_accessory(&mut self, player: PlayerId, slot: u8, item: Option<ItemId>) -> bool {
+        let _ = (player, slot, item);
+        false
+    }
+    /// Lends `player` the accessories of `loadout` and locks its accessory slots, its own set
+    /// aside (`players::lock_accessories`); false when it could not, and by default.
+    fn lock_accessories(&mut self, player: PlayerId, loadout: &[ItemId]) -> bool {
+        let _ = (player, loadout);
+        false
+    }
+    /// Gives `player` its own accessories back, unlocked (`players::unlock_accessories`); false
+    /// when none were lent, and by default.
+    fn unlock_accessories(&mut self, player: PlayerId) -> bool {
+        let _ = player;
         false
     }
     /// Brings `player`, dead, back where it respawns (`players::respawn`); false when it could
@@ -184,8 +209,8 @@ pub trait Host {
     fn select_slot(&mut self, player: PlayerId, slot: u8) {
         let _ = (player, slot);
     }
-    /// How many of `item` `player` carries in the 36 slots of its inventory, not in the off hand
-    /// nor worn (`players::count_item`); 0 by default.
+    /// How many of `item` `player` carries in the 36 slots of its inventory and its accessory
+    /// slots, not in the off hand nor as armour (`players::count_item`); 0 by default.
     fn count_item(&self, player: PlayerId, item: ItemId) -> u32 {
         let _ = (player, item);
         0
@@ -458,6 +483,22 @@ impl Host for ModHost {
 
     fn equip(&mut self, player: PlayerId, item: ItemId) -> bool {
         rustcraft_modapi::players::equip(player, item)
+    }
+
+    fn accessories(&self, player: PlayerId) -> Option<WornAccessories> {
+        rustcraft_modapi::players::accessories(player)
+    }
+
+    fn set_accessory(&mut self, player: PlayerId, slot: u8, item: Option<ItemId>) -> bool {
+        rustcraft_modapi::players::set_accessory(player, slot, item)
+    }
+
+    fn lock_accessories(&mut self, player: PlayerId, loadout: &[ItemId]) -> bool {
+        rustcraft_modapi::players::lock_accessories(player, loadout)
+    }
+
+    fn unlock_accessories(&mut self, player: PlayerId) -> bool {
+        rustcraft_modapi::players::unlock_accessories(player)
     }
 
     fn respawn(&mut self, player: PlayerId) -> bool {

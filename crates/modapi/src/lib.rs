@@ -147,15 +147,21 @@ pub mod world {
 /// The players of the server.
 pub mod players {
     pub use crate::api::players::{
-        account, add_effect, all, clear_effects, clear_inventory, count_item, enchant, equip,
-        give_item, health, held, launch, look, mode, name, nearest, open_trade, position, respawn,
-        select_slot, set_build_zones, set_cooldown, set_game_mode, set_health, set_hunger,
-        set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing, tell, tell_lang,
-        Effect, Enchantment, TradeOffer,
+        accessories, account, add_effect, all, clear_effects, clear_inventory, count_item, enchant,
+        equip, give_item, health, held, launch, lock_accessories, look, mode, name, nearest,
+        open_trade, position, respawn, select_slot, set_accessory, set_build_zones, set_cooldown,
+        set_game_mode, set_health, set_hunger, set_slot, set_spawn, set_team, take_item, team,
+        teleport, teleport_facing, tell, tell_lang, unlock_accessories, Effect, Enchantment,
+        TradeOffer, WornAccessories,
     };
 
     /// The slot of the off hand, the left one, for [`set_slot`]: after the 36 of the inventory.
     pub const OFF_HAND_SLOT: u8 = 36;
+    /// The accessory slots, for [`set_accessory`]: the back (the wings), the active slot (a
+    /// grapple, a rune), then the four passive slots from `PASSIVE_SLOT`.
+    pub const BACK_SLOT: u8 = 0;
+    pub const ACTIVE_SLOT: u8 = 1;
+    pub const PASSIVE_SLOT: u8 = 2;
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,

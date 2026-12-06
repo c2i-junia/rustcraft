@@ -1346,6 +1346,142 @@ fn no_event_is_queued_while_no_mod_asks_for_it() {
     assert!(world_map.mod_events.queue.is_empty());
 }
 
+/// A mod reads the accessory slots of a player, lends it a loadout that locks them, sets a slot
+/// and gives the player's own back; `clear_inventory` leaves the accessories, `count_item` and
+/// `take_item` see them; an accessory a pack declares in its content grants its move.
+#[test]
+fn a_mod_lends_a_loadout_and_the_players_own_accessories_come_back() {
+    use shared::players::accessories::{
+        passive_slots, AccessoryMove, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START,
+    };
+    let (_tmp, mut mods, mut world_map) = probe_and_world();
+    let mut probe = |line: &str, world_map: &mut ServerWorldMap| {
+        mods.run_command(&format!("probe {line}"), 1, world_map)
+            .expect("the probe runs")
+    };
+    let n = |item: ItemId| item.index().to_string();
+    let one = |item: ItemId| shared::world::ItemStack {
+        item_id: item,
+        item_type: item.get_default_type(),
+        nb: 1,
+    };
+    // Its own: the Veil Wings, and the ice axes
+    {
+        let inventory = &mut world_map.players.get_mut(&1).unwrap().inventory;
+        inventory.inner.insert(BACK_SLOT, one(ItemId::VeilWings));
+        inventory
+            .inner
+            .insert(PASSIVE_SLOT_START, one(ItemId::IceAxe));
+        inventory.inner.insert(3, one(ItemId::Stone));
+    }
+    assert_eq!(
+        probe("accessories", &mut world_map),
+        format!(
+            "{} - {},-,-,- 2 false",
+            n(ItemId::VeilWings),
+            n(ItemId::IceAxe)
+        )
+    );
+    // `clear` empties the inventory, never the accessories
+    assert_eq!(probe("clear", &mut world_map), "ok");
+    let inventory = &world_map.players[&1].inventory;
+    assert!(!inventory.inner.contains_key(&3));
+    assert_eq!(inventory.inner.len(), 2, "the wings and the axes stay");
+    assert_eq!(
+        probe("count-item ice_axe", &mut world_map),
+        "1",
+        "worn, counted"
+    );
+
+    // A loadout of four passives, the pack's crampons among them: the four slots open
+    let crampons = ItemId::from_name("probe_crampons").expect("the probe's accessory");
+    assert_eq!(
+        probe(
+            "lock knee_pads slide_greaves grip_gloves probe_crampons",
+            &mut world_map
+        ),
+        "true"
+    );
+    assert_eq!(
+        probe("accessories", &mut world_map),
+        format!(
+            "- - {},{},{},{} 4 true",
+            n(ItemId::KneePads),
+            n(ItemId::SlideGreaves),
+            n(ItemId::GripGloves),
+            n(crampons)
+        )
+    );
+    let player = &world_map.players[&1];
+    assert!(player.may(AccessoryMove::WallKick), "the pack's accessory");
+    assert!(!player.may(AccessoryMove::Climb), "the own axes are aside");
+    assert_eq!(probe("count-item ice_axe", &mut world_map), "0");
+
+    // Locked, the mod may still set a slot: the grapple in the active slot, a lent piece gone
+    assert_eq!(
+        probe("set-accessory 1 chain_grapple", &mut world_map),
+        "true"
+    );
+    assert_eq!(probe("set-accessory 2 none", &mut world_map), "true");
+    assert_eq!(
+        probe("set-accessory 0 chain_grapple", &mut world_map),
+        "false"
+    );
+    assert_eq!(probe("set-accessory 6 knee_pads", &mut world_map), "false");
+    assert_eq!(
+        probe("set-accessory 3 grip_gloves", &mut world_map),
+        "false",
+        "worn"
+    );
+    let inventory = &world_map.players[&1].inventory;
+    assert_eq!(inventory.active(), Some(ItemId::ChainGrapple));
+    assert!(
+        !inventory
+            .inner
+            .values()
+            .any(|stack| stack.item_id == ItemId::KneePads),
+        "the lent knee pads are gone, not given"
+    );
+    // `equip` while locked replaces a lent piece without giving it
+    assert_eq!(probe("equip light_tether", &mut world_map), "true");
+    assert!(!world_map.players[&1]
+        .inventory
+        .inner
+        .values()
+        .any(|stack| stack.item_id == ItemId::ChainGrapple));
+    // `take_item` takes from the accessory slots, lent or not
+    assert_eq!(probe("take-item grip_gloves 5", &mut world_map), "1");
+    assert!(world_map.players[&1].inventory.accessories_locked());
+    // A loadout that does not fit changes nothing
+    assert_eq!(probe("lock elytra storm_wings", &mut world_map), "false");
+    assert_eq!(probe("lock stone", &mut world_map), "false");
+
+    // Given back: its own, unlocked
+    assert_eq!(probe("unlock", &mut world_map), "true");
+    assert_eq!(probe("unlock", &mut world_map), "false", "nothing lent");
+    let inventory = &world_map.players[&1].inventory;
+    assert!(!inventory.accessories_locked());
+    let worn: Vec<_> = [BACK_SLOT, ACTIVE_SLOT]
+        .into_iter()
+        .chain(passive_slots())
+        .filter_map(|slot| Some((slot, inventory.inner.get(&slot)?.item_id)))
+        .collect();
+    assert_eq!(
+        worn,
+        [
+            (BACK_SLOT, ItemId::VeilWings),
+            (PASSIVE_SLOT_START, ItemId::IceAxe)
+        ]
+    );
+    // Unlocked, a piece taken off goes to the inventory
+    assert_eq!(probe("set-accessory 0 none", &mut world_map), "true");
+    assert_eq!(probe("count-item veil_wings", &mut world_map), "1");
+    assert!(!world_map.players[&1]
+        .inventory
+        .inner
+        .contains_key(&BACK_SLOT));
+}
+
 #[test]
 fn a_mod_reads_and_changes_the_players() {
     let (_tmp, mut mods, mut world_map) = probe_and_world();

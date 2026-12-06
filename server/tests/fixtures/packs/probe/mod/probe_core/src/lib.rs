@@ -670,6 +670,45 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                 let item = names::item(name).ok_or("no such item")?;
                 Ok(players::equip(player, item).to_string())
             }
+            // the accessory slots of the caller, by item number: `back active passives open
+            // locked`, `-` for an empty slot
+            ["accessories"] => {
+                let worn = players::accessories(player).ok_or("no such player")?;
+                let show = |item: Option<ItemId>| item.map_or("-".to_owned(), |i| i.to_string());
+                let passives: Vec<String> = worn.passives.into_iter().map(show).collect();
+                Ok(format!(
+                    "{} {} {} {} {}",
+                    show(worn.back),
+                    show(worn.active),
+                    passives.join(","),
+                    worn.open_passives,
+                    worn.locked
+                ))
+            }
+            ["set-accessory", slot, "none"] => {
+                Ok(players::set_accessory(player, number(slot)?, None).to_string())
+            }
+            ["set-accessory", slot, name] => {
+                let item = names::item(name).ok_or("no such item")?;
+                Ok(players::set_accessory(player, number(slot)?, Some(item)).to_string())
+            }
+            // lends the caller the accessories named, locked
+            ["lock", ref loadout @ ..] => {
+                let loadout = loadout
+                    .iter()
+                    .map(|name| names::item(name).ok_or("no such item"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(players::lock_accessories(player, &loadout).to_string())
+            }
+            ["unlock"] => Ok(players::unlock_accessories(player).to_string()),
+            ["count-item", name] => {
+                let item = names::item(name).ok_or("no such item")?;
+                Ok(players::count_item(player, item).to_string())
+            }
+            ["take-item", name, count] => {
+                let item = names::item(name).ok_or("no such item")?;
+                Ok(players::take_item(player, item, number(count)?).to_string())
+            }
             ["respawn"] => Ok(players::respawn(player).to_string()),
             ["rule", name] => {
                 Ok(rules::get(name).map_or("none".to_owned(), |value| value.to_string()))

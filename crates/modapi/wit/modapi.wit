@@ -187,9 +187,10 @@ interface players {
   position: func(player: player-id) -> option<vec3>;
   /// The player nearest to `from`, within `radius` blocks.
   nearest: func(%from: vec3, radius: f32) -> option<player-id>;
-  /// How many of `item` `player` has in their inventory.
+  /// How many of `item` `player` has in their inventory, its accessory slots included.
   count-item: func(player: player-id, item: item-id) -> u32;
-  /// Takes at most `count` of `item` from the inventory of `player`; returns how many it took.
+  /// Takes at most `count` of `item` from the inventory of `player`, then from its accessory
+  /// slots, lent or not; returns how many it took.
   take-item: func(player: player-id, item: item-id, count: u32) -> u32;
   /// Gives `count` of `item` to `player`; what their inventory has no room for falls at their
   /// feet.
@@ -209,7 +210,8 @@ interface players {
   set-health: func(player: player-id, health: u32);
   /// Sets the food of `player`, at most 20; its saturation is never above it.
   set-hunger: func(player: player-id, food: u32);
-  /// Empties the inventory of `player`, its armour included.
+  /// Empties the inventory of `player`, its armour and its off hand included, never its
+  /// accessory slots: those are the accessory functions' (`set-accessory`, `lock-accessories`).
   clear-inventory: func(player: player-id);
   /// The game mode of `player`, if it is connected.
   mode: func(player: player-id) -> option<game-mode>;
@@ -229,7 +231,8 @@ interface players {
   /// wings on its back, a grapple or a rune in its active slot, a passive accessory (the ice
   /// axes) in its first free open passive slot, else its first one (true at once if it already
   /// wears it there). What was worn there goes to its inventory, or falls at its feet when it has
-  /// no room. False when it is not connected or dead, or for an item that is neither.
+  /// no room; while its accessories are lent (`lock-accessories`), a lent accessory it replaces
+  /// is gone instead. False when it is not connected or dead, or for an item that is neither.
   equip: func(player: player-id, item: item-id) -> bool;
   /// Brings `player`, dead, back where it respawns (`set-spawn`, else its bedroll, else the
   /// spawn of the world), as its click on Respawn does: its death screen closes, and the mods
@@ -298,6 +301,42 @@ interface players {
   /// enchantments: the upgrades of a team. Returns how many stacks it changed; 0 for a player
   /// not connected, or an item that cannot carry it.
   enchant: func(player: player-id, item: item-id, enchantment: enchantment, level: u8) -> u32;
+  /// The accessory slots of a player: the back (the wings), the active slot (a grapple, a
+  /// rune), and the four passive slots, of which `open-passives` are open, the first ones.
+  record worn-accessories {
+    back: option<item-id>,
+    active: option<item-id>,
+    /// Always four, the closed ones included.
+    passives: list<option<item-id>>,
+    open-passives: u8,
+    /// Whether a game lent them (`lock-accessories`): the player can neither take one out nor
+    /// put one in.
+    locked: bool,
+  }
+  /// The accessory slots of `player`, if it is connected.
+  accessories: func(player: player-id) -> option<worn-accessories>;
+  /// Puts one `item` in the accessory slot `slot` of `player` (0 the back, 1 the active slot, 2
+  /// to 5 the passive slots), or empties it with none, locked or not. The item must fit there:
+  /// an accessory of the slot's kind, in an open slot, that no other passive slot holds. What
+  /// the slot held goes to the inventory, or falls at the player's feet without room; while the
+  /// slots are lent, it was the game's and is gone. False, and nothing changes, when the player
+  /// is not connected or dead, or for a slot or an item that does not fit.
+  set-accessory: func(player: player-id, slot: u8, item: option<item-id>) -> bool;
+  /// Lends `player` the accessories of `loadout` for a game and locks its accessory slots: its
+  /// own are set aside, each of the loadout is worn (wings on the back, a grapple or a rune in
+  /// the active slot, the passive ones in the passive slots from the first), and the player can
+  /// neither take one out nor put one in, by click, drag, key or hand, until
+  /// `unlock-accessories`, or until it leaves the server, which gives its own back (a save
+  /// holds its own, never the lent ones). The loan opens the passive slots its loadout fills,
+  /// its harness buckles untouched. Called again, the new loadout replaces the lent one, the
+  /// player's own still aside. An empty loadout locks the slots empty. False, and nothing
+  /// changes, for a player not connected, or a loadout with an item that is no accessory, two
+  /// for the back or the active slot, more than four passive ones, or one of them twice.
+  lock-accessories: func(player: player-id, loadout: list<item-id>) -> bool;
+  /// Ends the loan of `lock-accessories`: the lent accessories go, the player's own come back
+  /// in their slots, unlocked. False for a player not connected or whose accessories are not
+  /// lent.
+  unlock-accessories: func(player: player-id) -> bool;
 }
 
 /// The mobs of the world.
