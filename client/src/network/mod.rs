@@ -14,6 +14,7 @@ pub mod hosted;
 mod inputs;
 pub mod leave;
 pub mod official;
+pub mod prepare;
 pub mod pump;
 pub mod save;
 pub mod session;
@@ -45,6 +46,7 @@ pub fn network_plugin(app: &mut App) {
     leave::leave_plugin(app);
     transfer::transfer_plugin(app);
     friends::friends_plugin(app);
+    prepare::prepare_plugin(app);
     app.init_resource::<CurrentPlayerProfile>()
         .init_resource::<DecodingChunkMessages>()
         .init_resource::<PlayerTickInputsBuffer>()

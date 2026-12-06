@@ -276,6 +276,7 @@ pub fn launch_local_server_system(
     hosted: Option<Res<HostedStart>>,
     profile: Option<Res<CurrentPlayerProfile>>,
     bench: Option<Res<crate::bench::BenchSession>>,
+    prepared: Option<ResMut<super::prepare::PreparedWorld>>,
     mut game_state: ResMut<NextState<GameState>>,
 ) {
     // a hosted world has no address until the hub started it, and no local server
@@ -320,6 +321,39 @@ pub fn launch_local_server_system(
     }
     commands.remove_resource::<LastWorldClosing>();
 
+    // the server prepared in the menus (`super::prepare`) runs, unless it is of another world or
+    // player, or stopped on an error, which a server started now tells
+    if let Some(mut prepared) = prepared {
+        let player = profile.as_ref().map(|profile| profile.name.clone());
+        let usable = bench.is_none()
+            && selected_world.name.as_ref() == Some(&prepared.name)
+            && prepared.player == player
+            && prepared
+                .handle
+                .as_ref()
+                .is_some_and(|handle| !handle.is_finished());
+        commands.remove_resource::<super::prepare::PreparedWorld>();
+        if let Some(handle) = prepared.handle.take().filter(|_| usable) {
+            info!(
+                "Playing the world {} prepared in the background",
+                prepared.name
+            );
+            prepared.park.claim();
+            commands.insert_resource(LocalSaves(prepared.saves.clone()));
+            match &prepared.solo_host {
+                Some(solo_host) => commands.insert_resource(LocalSoloHost(solo_host.clone())),
+                None => commands.remove_resource::<LocalSoloHost>(),
+            }
+            commands.insert_resource(LocalServerHandle(Some(handle)));
+            commands.insert_resource(LocalServerAddress(prepared.addr));
+            commands.remove_resource::<ExitSent>();
+            target.address = Some(prepared.addr);
+            return;
+        }
+        // not played: it stops on its own, having written nothing
+        prepared.park.discard();
+    }
+
     let mut fail = |error: ConnectError| {
         fail_launch(&mut commands, &mut game_state, origin.as_deref(), error);
     };
@@ -357,36 +391,7 @@ pub fn launch_local_server_system(
     // the game of the bench, whose server runs its network pack (`crate::bench`)
     let bench = bench.map(|bench| bench.game.clone());
     let handle = thread::spawn(move || {
-        let config = GameServerConfig {
-            world_name,
-            is_solo: true,
-            solo_host,
-            saves: Some(saves),
-            // the player's own world: whatever the player may choose
-            max_render_distance: crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS,
-            max_players: shared::MAX_PLAYERS,
-            new_world: Default::default(),
-            // A solo world is always in offline mode
-            auth: shared::ServerAuth::Offline,
-            // the tests share the content of their process: they keep the one it started with
-            content: if cfg!(test) {
-                shared::ContentSource::Initial
-            } else {
-                shared::ContentSource::WatchedFiles
-            },
-            // the tests build no mod, but those that put a pack in `packs/` of their game folder
-            // (`e2e::seed::GameFolder::with_probe`)
-            mods: if cfg!(test) {
-                let packs = paths.game_folder_path.join(TEST_PACKS_FOLDER);
-                if packs.is_dir() {
-                    shared::ModSource::Folder(packs)
-                } else {
-                    shared::ModSource::Off
-                }
-            } else {
-                shared::ModSource::Packs
-            },
-        };
+        let config = solo_config(world_name, solo_host, saves, &paths);
         let result = match bench {
             Some(game) => crate::local_server::run_bench(socket, config, paths, &game),
             None => crate::local_server::run(socket, config, paths),
@@ -402,6 +407,45 @@ pub fn launch_local_server_system(
     commands.remove_resource::<ExitSent>();
 
     target.address = Some(addr);
+}
+
+/// The config of the embedded server of the solo world `world_name`, played by `solo_host`.
+pub(crate) fn solo_config(
+    world_name: String,
+    solo_host: Option<shared::SoloHost>,
+    saves: SaveCounter,
+    paths: &GameFolderPaths,
+) -> GameServerConfig {
+    GameServerConfig {
+        world_name,
+        is_solo: true,
+        solo_host,
+        saves: Some(saves),
+        // the player's own world: whatever the player may choose
+        max_render_distance: crate::constants::MAX_CHUNK_RENDER_DISTANCE_RADIUS,
+        max_players: shared::MAX_PLAYERS,
+        new_world: Default::default(),
+        // A solo world is always in offline mode
+        auth: shared::ServerAuth::Offline,
+        // the tests share the content of their process: they keep the one it started with
+        content: if cfg!(test) {
+            shared::ContentSource::Initial
+        } else {
+            shared::ContentSource::WatchedFiles
+        },
+        // the tests build no mod, but those that put a pack in `packs/` of their game folder
+        // (`e2e::seed::GameFolder::with_probe`)
+        mods: if cfg!(test) {
+            let packs = paths.game_folder_path.join(TEST_PACKS_FOLDER);
+            if packs.is_dir() {
+                shared::ModSource::Folder(packs)
+            } else {
+                shared::ModSource::Off
+            }
+        } else {
+            shared::ModSource::Packs
+        },
+    }
 }
 
 pub fn poll_network_messages(

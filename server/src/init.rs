@@ -39,7 +39,8 @@ use shared::{
     messages::PlayerId,
     status::status_port,
     world::{Biomes, ChunkMap, WorldSeed},
-    GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings, ServerAuth, TICKS_PER_SECOND,
+    GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings, ServerAuth, ServerPark,
+    TICKS_PER_SECOND,
 };
 use std::fmt::Debug;
 use std::path::PathBuf;
@@ -220,6 +221,10 @@ pub struct ServerOptions {
     /// mod (`/locate <place>`), looking into it: the bench's world of a content pack
     /// (`bench::spawn_at_rim`).
     pub spawn_at_rim: Option<String>,
+    /// A solo server started before its player chose to play (`shared::ServerPark`): once
+    /// loaded, it waits to be claimed before writing anything or ticking, and stops if it is
+    /// discarded instead.
+    pub park: Option<ServerPark>,
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
@@ -282,6 +287,28 @@ pub fn init_with_status(
     game_folder_paths: GameFolderPaths,
 ) -> Result<(), String> {
     run(socket, Some(status), config, game_folder_paths, None)
+}
+
+/// Like `init`, for a solo world prepared while its player is in the menus (`ServerPark`): the
+/// server loads the world, its mods and its generation, then waits to be claimed before it
+/// writes anything or ticks, and returns without writing if it is discarded instead.
+pub fn init_parked(
+    socket: UdpSocket,
+    config: GameServerConfig,
+    game_folder_paths: GameFolderPaths,
+    park: ServerPark,
+) -> Result<(), String> {
+    run_with(
+        socket,
+        None,
+        config,
+        game_folder_paths,
+        None,
+        ServerOptions {
+            park: Some(park),
+            ..default()
+        },
+    )
 }
 
 /// Like `init_with_status` (or `init` without a status socket), for a hosted world: its members
@@ -427,8 +454,13 @@ fn run_with(
         app.insert_resource(permissions);
     }
 
+    let park = options.park.clone();
+    let discarded = || park.as_ref().is_some_and(ServerPark::is_discarded);
     let (world_map, seed, generation, time, weather) =
         load_world(&world_name, &game_folder_paths, &new_world, ephemeral)?;
+    if discarded() {
+        return Ok(());
+    }
     app.insert_resource(world_map);
     app.insert_resource(seed);
     app.insert_resource(generation);
@@ -464,6 +496,9 @@ fn run_with(
             &mut app.world_mut().resource_mut::<ServerWorldMap>(),
         );
     }
+    if discarded() {
+        return Ok(());
+    }
     // the first player may join before the first tick
     mods.mark_events(&mut app.world_mut().resource_mut::<ServerWorldMap>().mod_events);
     app.insert_resource(mods);
@@ -481,6 +516,15 @@ fn run_with(
     app.insert_resource(LoadedGenerator(generator));
     if let Some(place) = spawn_at_rim {
         crate::bench::spawn_at_rim(&mut app, &place);
+    }
+
+    // Prepared in the menus: nothing is written before the player chose to play this world
+    if let Some(park) = &park {
+        info!("The world {world_name} is ready, waiting for its player to play it");
+        if !park.wait() {
+            info!("The world {world_name} was not played: stopping without writing");
+            return Ok(());
+        }
     }
 
     // Create save folder if does not already exist

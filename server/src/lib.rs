@@ -16,7 +16,8 @@ mod world;
 pub use clock::ServerClock;
 pub use init::{
     acquire_local_ephemeral_udp_socket, acquire_local_socket_pair, acquire_socket_by_port, init,
-    init_hosted, init_with_options, init_with_status, network_folder, ServerOptions, ServerTime,
+    init_hosted, init_parked, init_with_options, init_with_status, network_folder, ServerOptions,
+    ServerTime,
 };
 pub use network::join;
 pub use network::permissions::{Entry, Permissions, BANNED_FILE, OPS_FILE, WHITELIST_FILE};

@@ -11,12 +11,16 @@ use std::net::UdpSocket;
 use std::sync::OnceLock;
 
 use shared::perf::server::{ServerPerf, ServerThreads, SlowLoop, SlowTick};
-use shared::{GameFolderPaths, GameServerConfig};
+use shared::{GameFolderPaths, GameServerConfig, ServerPark};
 
 /// The functions of the server the game embeds.
 pub struct LocalServer {
     /// Runs a server on `socket` until it stops (`server::init`).
     pub run: fn(UdpSocket, GameServerConfig, GameFolderPaths) -> Result<(), String>,
+    /// Runs a server prepared before its player chose to play (`server::init_parked`): it waits
+    /// for `ServerPark::claim` before it writes or ticks, and stops on `ServerPark::discard`.
+    pub run_parked:
+        fn(UdpSocket, GameServerConfig, GameFolderPaths, ServerPark) -> Result<(), String>,
     /// Runs a server of the bench on `socket` for a game until it stops (`server::bench::run`).
     pub run_bench: fn(UdpSocket, GameServerConfig, GameFolderPaths, &str) -> Result<(), String>,
     /// What it measured since the last call (`server::perf::take`).
@@ -40,6 +44,7 @@ fn get() -> &'static LocalServer {
     #[cfg(test)]
     return LOCAL_SERVER.get_or_init(|| LocalServer {
         run: server::init,
+        run_parked: server::init_parked,
         run_bench: server::bench::run,
         take_perf: server::perf::take,
         pending_slow_samples: server::perf::pending_slow_samples,
@@ -58,6 +63,17 @@ pub fn run(
     paths: GameFolderPaths,
 ) -> Result<(), String> {
     (get().run)(socket, config, paths)
+}
+
+/// Runs a server on `socket` that waits for its park (`ServerPark`) to be claimed, on the
+/// calling thread.
+pub fn run_parked(
+    socket: UdpSocket,
+    config: GameServerConfig,
+    paths: GameFolderPaths,
+    park: ServerPark,
+) -> Result<(), String> {
+    (get().run_parked)(socket, config, paths, park)
 }
 
 /// Runs a server of the bench on `socket` for the network pack `game` until it stops, on the

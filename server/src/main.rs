@@ -451,6 +451,7 @@ fn main() -> ExitCode {
                 clock: Default::default(),
                 bench: false,
                 spawn_at_rim: None,
+                park: None,
             },
             Err(err) => {
                 error!("{err}");
