@@ -1,12 +1,13 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
 use shared::messages::{
-    mob::MobUpdateEvent, BlockUpdate, DroppedItemsUpdate, FullChatMessage, PlayerSpawnEvent,
-    PlayerUpdateEvent, ServerToClientMessage,
+    mob::MobUpdateEvent, BlockUpdate, ClientToServerMessage, DroppedItemsUpdate, FullChatMessage,
+    PlayerSpawnEvent, PlayerUpdateEvent, ServerToClientMessage, WorldUpdate,
 };
 
 use crate::audio::PlayNamedSound;
@@ -47,6 +48,7 @@ use crate::world::ClientWorldMap;
 
 use crate::world::{BlockChanged, ChunkLoadEvent, WorldRenderRequestUpdateEvent};
 
+use super::chunk_cache::CachedWorld;
 use super::CachedChatConversation;
 use super::SendGameMessageExtension;
 
@@ -71,14 +73,24 @@ const APPLY_TIME_PER_FRAME: Duration = Duration::from_millis(3);
 enum Pending {
     /// Decoded; none if it could not be.
     Decoded(Option<Box<ServerToClientMessage>>),
-    /// Being decoded on a task.
-    Decoding(Task<Option<ServerToClientMessage>>),
+    /// Being decoded on a task, with the chunks said unchanged it could not read back.
+    Decoding(Task<(Option<ServerToClientMessage>, Vec<IVec3>)>),
 }
 
 /// The messages of the chunk channel not applied yet, in the order they came: they are applied
 /// in that order, a frame applying those its budget leaves room for (`ApplyBudget`).
 #[derive(Resource, Default)]
-pub struct DecodingChunkMessages(VecDeque<Pending>);
+pub struct DecodingChunkMessages {
+    pending: VecDeque<Pending>,
+    /// The chunks of the session's world kept on disk, which the chunks the server says are
+    /// unchanged (`ChunksUnchanged`) are read from, on the decoding tasks.
+    kept: Option<Arc<CachedWorld>>,
+    /// The chunks said unchanged that could not be read back: the server is asked for them
+    /// (`ResendChunks`).
+    missing: Vec<IVec3>,
+    /// The bytes received on the chunk channel in the session, as sent (compressed).
+    received_bytes: u64,
+}
 
 /// What a frame may spend on the messages of the chunk channel: `CHUNKS_APPLIED_PER_FRAME`
 /// chunks, `CHUNKS_UNLOADED_PER_FRAME` unloaded, `APPLY_TIME_PER_FRAME` of time.
@@ -103,9 +115,19 @@ impl ApplyBudget {
 }
 
 impl DecodingChunkMessages {
-    /// Forgets the messages being decoded, those of a session that ended.
+    /// Forgets the messages being decoded, those of a session that ended, and its world.
     pub fn clear(&mut self) {
-        self.0.clear();
+        *self = Self::default();
+    }
+
+    /// The bytes received on the chunk channel in the session, as sent (compressed).
+    pub fn received_bytes(&self) -> u64 {
+        self.received_bytes
+    }
+
+    /// Reads the chunks the server says are unchanged from `kept`.
+    pub fn keep_from(&mut self, kept: Arc<CachedWorld>) {
+        self.kept = Some(kept);
     }
 
     /// What waits to be applied: the chunks of the messages decoded, and the messages still
@@ -113,7 +135,7 @@ impl DecodingChunkMessages {
     pub fn backlog(&self) -> (usize, usize) {
         let mut chunks = 0;
         let mut decoding = 0;
-        for pending in &self.0 {
+        for pending in &self.pending {
             match pending {
                 Pending::Decoded(Some(message)) => {
                     if let ServerToClientMessage::WorldUpdate(update) = &**message {
@@ -133,8 +155,10 @@ impl DecodingChunkMessages {
     /// chunks of air come in a frame of a dive, and decoding them here took up to 9 ms of it.
     fn receive(&mut self, client: &mut RenetClient) {
         while let Some(payload) = client.receive_message(STC_CHUNK_DATA_CHANNEL) {
-            self.0.push_back(Pending::Decoding(
-                IoTaskPool::get().spawn(async move { decode(&payload) }),
+            self.received_bytes += payload.len() as u64;
+            let kept = self.kept.clone();
+            self.pending.push_back(Pending::Decoding(
+                IoTaskPool::get().spawn(async move { decode(&payload, kept.as_deref()) }),
             ));
         }
     }
@@ -147,11 +171,15 @@ impl DecodingChunkMessages {
             if budget.spent() {
                 return None;
             }
-            let message = match self.0.front_mut()? {
+            let message = match self.pending.front_mut()? {
                 Pending::Decoded(message) => message.take().map(|message| *message),
-                Pending::Decoding(task) => block_on(future::poll_once(task))?,
+                Pending::Decoding(task) => {
+                    let (message, missing) = block_on(future::poll_once(task))?;
+                    self.missing.extend(missing);
+                    message
+                }
             };
-            self.0.pop_front();
+            self.pending.pop_front();
             // one that could not be decoded is left out
             let Some(mut message) = message else {
                 continue;
@@ -164,7 +192,7 @@ impl DecodingChunkMessages {
                     let room = CHUNKS_UNLOADED_PER_FRAME.saturating_sub(budget.unloads);
                     if chunks.len() > room {
                         let rest = chunks.split_off(room);
-                        self.0.push_front(Pending::Decoded(Some(Box::new(
+                        self.pending.push_front(Pending::Decoded(Some(Box::new(
                             ServerToClientMessage::ChunkUnloads(rest),
                         ))));
                         if chunks.is_empty() {
@@ -180,11 +208,35 @@ impl DecodingChunkMessages {
     }
 }
 
-fn decode(payload: &[u8]) -> Option<ServerToClientMessage> {
+/// The message of `payload`. Chunks said unchanged (`ChunksUnchanged`) are read from `kept` and
+/// given as a `WorldUpdate`, with those that could not be read back.
+fn decode(
+    payload: &[u8],
+    kept: Option<&CachedWorld>,
+) -> (Option<ServerToClientMessage>, Vec<IVec3>) {
     shared::perf_scope!("client.chunks.decode");
-    payload_to_game_message(payload)
+    let message = payload_to_game_message(payload)
         .inspect_err(|err| warn!("Error deserializing message: {err:?}"))
-        .ok()
+        .ok();
+    let Some(ServerToClientMessage::ChunksUnchanged(positions)) = message else {
+        return (message, Vec::new());
+    };
+    let (mut new_map, mut missing) = (HashMap::new(), Vec::new());
+    for position in positions {
+        match kept.and_then(|kept| kept.load(position)) {
+            Some(chunk) => {
+                new_map.insert(position, chunk);
+            }
+            None => missing.push(position),
+        }
+    }
+    let update = WorldUpdate {
+        tick: 0,
+        time: 0,
+        new_map,
+        mobs: HashMap::new(),
+    };
+    (Some(ServerToClientMessage::WorldUpdate(update)), missing)
 }
 
 pub fn update_world_from_network(
@@ -217,7 +269,18 @@ pub fn update_world_from_network(
     // Those of the chunk channel after the others, while the frame's budget lasts, which counts
     // the time of applying them
     let mut budget = ApplyBudget::new();
-    let chunk_messages = std::iter::from_fn(|| decoding.next(&mut budget));
+    let mut chunk_messages = Vec::new();
+    while let Some(message) = decoding.next(&mut budget) {
+        chunk_messages.push(message);
+    }
+    if !decoding.missing.is_empty() {
+        let missing = std::mem::take(&mut decoding.missing);
+        warn!(
+            "{} chunks kept could not be read back, asking for them",
+            missing.len()
+        );
+        client.send_game_message(ClientToServerMessage::ResendChunks(missing));
+    }
     for msg in messages.into_iter().chain(chunk_messages) {
         crate::perf_report::count_message(&msg);
         match msg {
@@ -315,6 +378,8 @@ pub fn update_world_from_network(
             }
             // on the authentication channel, which this does not read
             ServerToClientMessage::AuthRegisterResponse(_)
+            // read from the chunks kept as it is decoded: a `WorldUpdate` by now
+            | ServerToClientMessage::ChunksUnchanged(_)
             | ServerToClientMessage::Dismissed(_)
             | ServerToClientMessage::Transfer { .. }
             | ServerToClientMessage::AuthChallenge { .. } => {}
@@ -592,6 +657,43 @@ mod tests {
         ))
     }
 
+    #[test]
+    fn chunks_said_unchanged_are_read_from_those_kept_and_the_others_asked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = shared::GameFolderPaths {
+            game_folder_path: dir.path().to_path_buf(),
+            assets_folder_path: dir.path().join("assets"),
+        };
+        let mut chunk = Chunk::new();
+        let stone = shared::world::BlockData::new(
+            shared::world::BlockId::Stone,
+            shared::world::BlockDirection::Front,
+        );
+        chunk.set(IVec3::new(1, 2, 3), stone);
+        let kept_at = IVec3::new(4, 0, 0);
+        super::super::chunk_cache::save_world(&paths, 7, None, vec![(kept_at, chunk.clone())])
+            .unwrap();
+        let kept = CachedWorld::open(&super::super::chunk_cache::world_folder(&paths, 7));
+
+        let never_kept = IVec3::new(5, 0, 0);
+        let payload =
+            shared::game_message_to_payload(ServerToClientMessage::ChunksUnchanged(vec![
+                kept_at, never_kept,
+            ]));
+        let (message, missing) = decode(&payload, Some(&kept));
+        let Some(ServerToClientMessage::WorldUpdate(update)) = message else {
+            panic!("not a world update: {message:?}");
+        };
+        assert_eq!(update.new_map.len(), 1);
+        assert_eq!(update.new_map[&kept_at], chunk);
+        assert_eq!(missing, [never_kept]);
+        assert_eq!(kept.loaded(), 1);
+
+        // without a world kept, all are asked again
+        let (_, missing) = decode(&payload, None);
+        assert_eq!(missing, [kept_at, never_kept]);
+    }
+
     /// A message of `count` chunks unloaded from `first` along x.
     fn unloads(first: i32, count: i32) -> Pending {
         Pending::Decoded(Some(Box::new(ServerToClientMessage::ChunkUnloads(
@@ -605,15 +707,15 @@ mod tests {
     fn a_frame_unloads_the_chunks_its_budget_leaves_room_for_and_the_rest_in_order_after() {
         let mut decoding = DecodingChunkMessages::default();
         // a climb out of the Abyss: 20 000 chunks unloaded at once, then chunks
-        decoding.0.push_back(unloads(0, 20_000));
-        decoding.0.push_back(Pending::Decoded(
-            decode(&chunks_payload(0, 32)).map(Box::new),
+        decoding.pending.push_back(unloads(0, 20_000));
+        decoding.pending.push_back(Pending::Decoded(
+            decode(&chunks_payload(0, 32), None).0.map(Box::new),
         ));
-        decoding.0.push_back(unloads(20_000, 10));
+        decoding.pending.push_back(unloads(20_000, 10));
         let mut unloaded = Vec::new();
         let mut loaded_after = None;
         let mut frames = 0;
-        while !decoding.0.is_empty() {
+        while !decoding.pending.is_empty() {
             frames += 1;
             assert!(frames < 100);
             let mut budget = ApplyBudget::new();
@@ -647,14 +749,16 @@ mod tests {
         let mut decoding = DecodingChunkMessages::default();
         // 2016 chunks came at once, in messages of 32 as the server sends them
         for message in 0..63 {
-            decoding.0.push_back(Pending::Decoded(
-                decode(&chunks_payload(message * 32, 32)).map(Box::new),
+            decoding.pending.push_back(Pending::Decoded(
+                decode(&chunks_payload(message * 32, 32), None)
+                    .0
+                    .map(Box::new),
             ));
         }
         assert_eq!(decoding.backlog(), (63 * 32, 0));
         let mut applied = Vec::new();
         let mut frames = 0;
-        while !decoding.0.is_empty() {
+        while !decoding.pending.is_empty() {
             frames += 1;
             let mut budget = ApplyBudget::new();
             let mut chunks = 0;

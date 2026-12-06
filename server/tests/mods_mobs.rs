@@ -69,6 +69,7 @@ impl TestClient {
                 render_distance: 2,
                 skin: Default::default(),
                 proof: None,
+                chunk_cache: false,
             },
         ));
         let content = client.wait_for("the content", |m| match m {

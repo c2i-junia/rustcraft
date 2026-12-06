@@ -7,6 +7,7 @@ use buffered_client::{CurrentFrameInputs, PlayerTickInputsBuffer, SyncTime};
 pub mod address;
 pub mod buffered_client;
 mod chat;
+pub mod chunk_cache;
 mod cleanup;
 pub mod extensions;
 pub mod friends;

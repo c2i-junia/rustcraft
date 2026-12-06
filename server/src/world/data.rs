@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bevy::math::{IVec3, Vec3};
 use bevy_ecs::resource::Resource;
@@ -156,6 +157,40 @@ pub struct SentChunks {
     /// it holds all of: the render distance of an approached twin is thousands of chunks, not to
     /// be listed and looked at again on every tick.
     pub portal_progress: Option<(ChunkReach, Arc<[IVec3]>, usize)>,
+    /// The chunks its client keeps of this world, which it is not sent whole while unchanged.
+    pub kept: KeptChunks,
+}
+
+/// How long a client that keeps chunks (`AuthRegisterRequest::chunk_cache`) is waited for to
+/// say which (`CachedChunks`) before its chunks are sent all the same: about a round trip is
+/// enough.
+pub const KEPT_CHUNKS_WAIT: Duration = Duration::from_secs(1);
+
+/// The chunks a client keeps of the world (`ClientToServerMessage::CachedChunks`).
+#[derive(Default, Debug)]
+pub struct KeptChunks {
+    /// Those it holds and has not been sent yet, with the hash of their cells
+    /// (`Chunk::content_hash`).
+    pub held: HashMap<IVec3, u64>,
+    /// Until when no chunk is sent to it, while it has not said which it holds.
+    pub waiting_until: Option<Instant>,
+    /// Those the last broadcast found unchanged: sent as their positions
+    /// (`ChunksUnchanged`).
+    pub unchanged: Vec<IVec3>,
+}
+
+impl KeptChunks {
+    /// Whether no chunk may be sent yet, at `now`: forgets the wait once it is over.
+    pub fn waits(&mut self, now: Instant) -> bool {
+        match self.waiting_until {
+            Some(until) if now < until => true,
+            Some(_) => {
+                self.waiting_until = None;
+                false
+            }
+            None => false,
+        }
+    }
 }
 
 /// The render distance of each authenticated player, in chunks, as the server grants it.

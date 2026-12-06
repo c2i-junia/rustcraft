@@ -66,6 +66,7 @@ mod tests {
                     chunks: HashSet::from([IVec3::ZERO, IVec3::X]),
                     progress: None,
                     portal_progress: None,
+                    kept: Default::default(),
                 },
             );
             world_map.render_distances.set(id, 4, 6);

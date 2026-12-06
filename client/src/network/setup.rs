@@ -661,6 +661,10 @@ pub fn establish_authenticated_connection_to_server(
     mut world_map: ResMut<ClientWorldMap>,
     mut refusal_logged: Local<bool>,
     (account, origin): (Option<Res<Account>>, Option<Res<SessionOrigin>>),
+    (paths, mut decoding): (
+        Option<Res<GameFolderPaths>>,
+        Option<ResMut<DecodingChunkMessages>>,
+    ),
 ) {
     if target.session_token.is_some() {
         trace!(
@@ -728,6 +732,7 @@ pub fn establish_authenticated_connection_to_server(
                     render_distance: render_distance.distance,
                     skin: chosen_skin.skin.clone(),
                     proof,
+                    chunk_cache: true,
                 };
                 info!(
                     "Sending auth request as {}, with a proof: {}",
@@ -768,6 +773,27 @@ pub fn establish_authenticated_connection_to_server(
                     commands.insert_resource(UnknownBiomesWarning(warning));
                 }
                 commands.insert_resource(ModCommands(message.mod_names));
+                // the server waits to hear which chunks of its world are kept
+                if let (Some(key), Some(paths)) = (message.world_cache, paths.as_deref()) {
+                    let spawn = message
+                        .players
+                        .iter()
+                        .find(|player| player.id == message.session_token)
+                        .map(|player| player.data.position);
+                    let address = match origin.as_deref() {
+                        Some(SessionOrigin::Server { ip, .. }) if !ip.is_empty() => {
+                            Some(ip.as_str())
+                        }
+                        _ => None,
+                    };
+                    let (cache, held) =
+                        super::chunk_cache::open_session_cache(paths, key, address, spawn);
+                    if let Some(decoding) = decoding.as_mut() {
+                        decoding.keep_from(Arc::clone(&cache.world));
+                    }
+                    commands.insert_resource(cache);
+                    client.send_game_message(held);
+                }
                 // Joined in the middle of a storm: the storm is there at once
                 commands.insert_resource(ClientWeather::settled(message.weather));
                 // `timestamp_ms` is not used yet: the clock starts at the server's tick as it

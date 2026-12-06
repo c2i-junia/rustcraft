@@ -98,7 +98,11 @@ pub mod telemetry;
 /// the passives and the wings the others see (`PlayerUpdateEvent::passives`, `wings`), the
 /// wings of a ghost (`GhostGear::wings`), and the accessories a game lent, which lock the slots
 /// (`Inventory::loan`).
-pub const PROTOCOL_ID: u64 = 129;
+/// 130: the chunks a client keeps of a server's world: its key (`AuthRegisterResponse::
+/// world_cache`), the chunks the client holds (`CachedChunks`, `AuthRegisterRequest::
+/// chunk_cache`), those unchanged sent as positions (`ChunksUnchanged`) and asked again
+/// (`ResendChunks`).
+pub const PROTOCOL_ID: u64 = 130;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

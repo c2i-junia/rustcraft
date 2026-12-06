@@ -497,6 +497,7 @@ fn solo_session_from_auth_to_exit() {
             render_distance: 2,
             skin: Default::default(),
             proof: None,
+            chunk_cache: false,
         }
         .into(),
     );
@@ -568,6 +569,7 @@ fn auth_request(username: &str) -> ClientToServerMessage {
         render_distance: 2,
         skin: Default::default(),
         proof: None,
+        chunk_cache: false,
     }
     .into()
 }
@@ -1024,6 +1026,7 @@ fn the_chunks_follow_the_render_distance_the_player_asks_for() {
             render_distance: 1,
             skin: Default::default(),
             proof: None,
+            chunk_cache: false,
         }
         .into(),
     );
@@ -1188,6 +1191,7 @@ fn a_joining_player_receives_the_skins_of_the_others_and_they_receive_its_own() 
             render_distance: 2,
             skin: PlayerSkin::Custom(pixels.clone()),
             proof: None,
+            chunk_cache: false,
         }
         .into(),
     );
@@ -1204,6 +1208,7 @@ fn a_joining_player_receives_the_skins_of_the_others_and_they_receive_its_own() 
             render_distance: 2,
             skin: PlayerSkin::Custom(vec![1; 64 * 32 * 4]),
             proof: None,
+            chunk_cache: false,
         }
         .into(),
     );
@@ -1220,6 +1225,7 @@ fn a_joining_player_receives_the_skins_of_the_others_and_they_receive_its_own() 
             render_distance: 2,
             skin: PlayerSkin::BuiltIn("Miner".to_string()),
             proof: None,
+            chunk_cache: false,
         }
         .into(),
     );
@@ -3765,6 +3771,7 @@ fn request_with(username: &str, proof: Option<JoinProof>) -> ClientToServerMessa
         render_distance: 2,
         skin: Default::default(),
         proof,
+        chunk_cache: false,
     }
     .into()
 }

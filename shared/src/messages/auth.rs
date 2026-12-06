@@ -16,6 +16,11 @@ pub struct AuthRegisterRequest {
     /// (`ServerToClientMessage::AuthChallenge`) and the player has an account there. A server
     /// in offline mode ignores it.
     pub proof: Option<JoinProof>,
+    /// Whether the client keeps the chunks of the servers it joins: it then tells a server that
+    /// gives its world a key (`AuthRegisterResponse::world_cache`) which it holds
+    /// (`ClientToServerMessage::CachedChunks`), and the server waits a moment for that before
+    /// it sends any chunk.
+    pub chunk_cache: bool,
 }
 
 /// A certificate of the hub and the signature of the device it names over the challenge of
@@ -62,6 +67,10 @@ pub struct AuthRegisterResponse {
     /// Where the worldgen mods of the server lowered the surface, which the light of the
     /// client reads where the chunks above are not loaded.
     pub sky_wells: Vec<SkyWell>,
+    /// The key under which a client keeps the chunks of this world: the same while the world
+    /// is generated the same way, by the same server. None for a solo world, which is on the
+    /// player's disk already.
+    pub world_cache: Option<u64>,
 }
 
 impl From<AuthRegisterResponse> for ServerToClientMessage {

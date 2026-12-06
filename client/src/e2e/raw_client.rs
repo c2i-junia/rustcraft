@@ -143,6 +143,7 @@ fn pump(
                     render_distance: shared::MIN_RENDER_DISTANCE,
                     skin: Default::default(),
                     proof: None,
+                    chunk_cache: false,
                 };
                 client.send_game_message(request.into());
             }

@@ -39,7 +39,7 @@ use crate::network::permissions::{
 use crate::network::profiles::ProfileLookups;
 use crate::network::realm::RealmEvents;
 use crate::network::transfer::{PendingTransfers, TransferRefused};
-use crate::world::data::ServerWorldMap;
+use crate::world::data::{ServerWorldMap, KEPT_CHUNKS_WAIT};
 use crate::world::generation::WorldGeneration;
 use crate::world::load_from_file::load_player_data;
 use crate::world::locate::Locator;
@@ -73,6 +73,36 @@ pub(super) struct Join<'a> {
     /// The challenge of this connection.
     pub nonce: Option<&'a [u8; 32]>,
     pub server_key: &'a [u8; 32],
+    /// The key under which clients keep the chunks of the world (`world_cache_key`).
+    pub world_cache: Option<u64>,
+}
+
+/// The key under which clients keep the chunks of this world (`AuthRegisterResponse::
+/// world_cache`): a hash of the server's world name, the seed, the generation settings, the
+/// biomes and the names of the mods. A chunk kept is used only when its cells are the server's
+/// (`Chunk::content_hash`), so a key shared by two worlds, or kept across a change of a worldgen
+/// mod, costs chunks sent again, never a wrong one. None for a solo world, on the player's disk
+/// already.
+pub(super) fn world_cache_key(
+    config: &GameServerConfig,
+    seed: u32,
+    generation: &WorldGeneration,
+    mods: &Mods,
+) -> Option<u64> {
+    use bincode::Options;
+    if config.is_solo {
+        return None;
+    }
+    let bytes = bincode::options()
+        .serialize(&(
+            &config.world_name,
+            seed,
+            &generation.settings,
+            generation.biomes.defs(),
+            mods.names(),
+        ))
+        .ok()?;
+    Some(shared::stable_hash(&bytes))
 }
 
 /// Who may do what, and the clients being dismissed.
@@ -408,7 +438,17 @@ pub(super) fn auth_register_request(
         mod_names: mods.names(),
         weather: weather.kind,
         sky_wells: mods.sky_wells(),
+        world_cache: join.world_cache,
     };
+    // a client that keeps chunks says which before it is sent any
+    if join.world_cache.is_some() && auth_req.chunk_cache {
+        world_map
+            .sent_chunks
+            .entry(client_id)
+            .or_default()
+            .kept
+            .waiting_until = Some(std::time::Instant::now() + KEPT_CHUNKS_WAIT);
+    }
     server.send_game_message(client_id, auth_res.into());
     let content = ServerToClientMessage::Content(shared::content::content().clone());
     if shared::content::content().generation == generation_before {

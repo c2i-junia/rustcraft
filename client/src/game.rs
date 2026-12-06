@@ -8,6 +8,7 @@ use crate::camera::camera_plugin;
 use crate::dropped_items::dropped_items_plugin;
 use crate::input::input_plugin;
 use crate::mob::mob_plugin;
+use crate::network::chunk_cache::save_session_cache;
 use crate::network::hosted::{wait_for_hosted_world, HostedStart};
 use crate::network::prepare::Backstage;
 use crate::network::session::{
@@ -115,14 +116,24 @@ pub fn game_plugin(app: &mut App) {
 pub(crate) fn add_session_exits(app: &mut App) {
     app.add_systems(
         OnExit(GameState::Game),
-        (clear_resources, terminate_server_connection).chain(),
+        (
+            save_session_cache,
+            clear_resources,
+            terminate_server_connection,
+        )
+            .chain(),
     )
     .add_systems(
         OnTransition {
             exited: GameState::PreGameLoading,
             entered: GameState::Menu,
         },
-        (clear_resources, terminate_server_connection).chain(),
+        (
+            save_session_cache,
+            clear_resources,
+            terminate_server_connection,
+        )
+            .chain(),
     );
 }
 

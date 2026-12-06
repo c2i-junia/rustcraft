@@ -28,6 +28,8 @@ mod arena_pack;
 mod bedwars_pack;
 #[path = "bossroom_pack.rs"]
 mod bossroom_pack;
+#[path = "chunk_cache.rs"]
+mod chunk_cache;
 #[path = "content_reload.rs"]
 mod content_reload;
 #[path = "course_pack.rs"]

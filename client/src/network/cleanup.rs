@@ -438,6 +438,7 @@ mod tests {
                         render_distance: shared::MIN_RENDER_DISTANCE,
                         skin: Default::default(),
                         proof: None,
+                        chunk_cache: false,
                     }
                     .into(),
                 );

@@ -1,6 +1,6 @@
 use crate::init::ServerTime;
 use crate::network::extensions::SendGameMessageExtension;
-use crate::world::data::{SentChunks, ServerWorldMap};
+use crate::world::data::{KeptChunks, SentChunks, ServerWorldMap};
 use crate::world::dropped_items::dropped_items_update;
 use crate::world::pool::server_pool;
 use bevy::math::IVec3;
@@ -124,13 +124,16 @@ pub fn broadcast_world_state(
         let sent_chunks = world_map.sent_chunks.entry(player.id).or_default();
         let in_flight = shared::CHANNEL_MAX_MEMORY
             .saturating_sub(server.channel_available_memory(client, STC_CHUNK_DATA_CHANNEL));
-        let most = if in_flight > MOST_CHUNK_BYTES_IN_FLIGHT {
+        // a client that keeps chunks is waited for, to say which
+        let waiting = sent_chunks.kept.waits(std::time::Instant::now());
+        let most = if in_flight > MOST_CHUNK_BYTES_IN_FLIGHT || waiting {
             0
         } else {
             MAX_CHUNKS_PER_BROADCAST
         };
         let (unloads, block_updates, new_map) =
             world_messages_within(chunks, &changed, &reach, sent_chunks, most);
+        let unchanged = std::mem::take(&mut sent_chunks.kept.unchanged);
         drop(chunks_scope);
         // A client is told of the items in the chunks it has, those sent now included
         let items = dropped_items_update(
@@ -151,6 +154,9 @@ pub fn broadcast_world_state(
         }
         if !block_updates.is_empty() {
             server.send_game_message(client, ServerToClientMessage::BlockUpdates(block_updates));
+        }
+        if !unchanged.is_empty() {
+            server.send_game_message(client, ServerToClientMessage::ChunksUnchanged(unchanged));
         }
         let sent_count = new_map.len();
         let payloads = {
@@ -571,14 +577,14 @@ fn world_messages_within<'a>(
         portal_lacking(),
         &mut sent.chunks,
         most * PORTAL_CHUNKS_PER_BROADCAST / MAX_CHUNKS_PER_BROADCAST,
-        &mut new_chunks,
+        (&mut new_chunks, &mut sent.kept),
     );
     add_chunks_to_send(
         chunks,
         looked_at(),
         &mut sent.chunks,
         most - portal_varied,
-        &mut new_chunks,
+        (&mut new_chunks, &mut sent.kept),
     );
     let now_held = lacking()
         .take_while(|chunk| sent.chunks.contains(chunk))
@@ -625,13 +631,15 @@ fn block_updates(chunks: &ChunkMap, changed: &[IVec3], sent: &HashSet<IVec3>) ->
 /// yet, at most `most` of varied cells: a chunk of one kind of cell, such as air or stone,
 /// weighs a few bytes on the wire, so those among them do not count, but for
 /// `MAX_UNIFORM_CHUNKS_PER_BROADCAST` of them at most; none at all when `most` is 0. They are
-/// recorded in `sent`. Says how many varied ones it added.
+/// recorded in `sent`. Says how many varied ones it added. One the client keeps with the same
+/// cells (`KeptChunks::held`) goes to `KeptChunks::unchanged` instead, and counts as one of a
+/// single kind of cell: its position is all that is sent.
 fn add_chunks_to_send<'a>(
     chunks: &'a ChunkMap,
     active_chunks: impl IntoIterator<Item = IVec3>,
     sent: &mut HashSet<IVec3>,
     most: usize,
-    map: &mut HashMap<IVec3, &'a Chunk>,
+    (map, kept): (&mut HashMap<IVec3, &'a Chunk>, &mut KeptChunks),
 ) -> usize {
     let mut varied = 0;
     let mut uniform = 0;
@@ -646,6 +654,15 @@ fn add_chunks_to_send<'a>(
             continue;
         };
         if sent.insert(c) {
+            if kept
+                .held
+                .remove(&c)
+                .is_some_and(|hash| hash == chunk.content_hash())
+            {
+                kept.unchanged.push(c);
+                uniform += 1;
+                continue;
+            }
             if chunk.uniform().is_none() {
                 varied += 1;
             } else {
@@ -853,7 +870,7 @@ mod tests {
             active_chunks,
             sent,
             MAX_CHUNKS_PER_BROADCAST,
-            &mut map,
+            (&mut map, &mut KeptChunks::default()),
         );
         map
     }
@@ -907,6 +924,53 @@ mod tests {
         // As generated: no change logged
         chunks.take_changed_blocks();
         chunks
+    }
+
+    #[test]
+    fn a_chunk_the_client_keeps_with_the_same_cells_is_sent_as_its_position() {
+        let mut chunks = row_of_full_chunks(3);
+        let hash = |chunks: &ChunkMap, x| chunks.chunk(IVec3::new(x, 0, 0)).unwrap().content_hash();
+        // held as they are: 0 and 1; 2 held, but changed since
+        let mut kept = KeptChunks {
+            held: (0..3)
+                .map(|x| (IVec3::new(x, 0, 0), hash(&chunks, x)))
+                .collect(),
+            ..Default::default()
+        };
+        let before = hash(&chunks, 2);
+        chunks.set_block(IVec3::new(2 * CHUNK_SIZE + 1, 0, 0), stone());
+        assert_ne!(hash(&chunks, 2), before, "a change forgets the hash");
+        kept.held.insert(IVec3::new(2, 0, 0), before);
+
+        let mut map = HashMap::new();
+        let mut sent = HashSet::new();
+        add_chunks_to_send(
+            &chunks,
+            active_row(3),
+            &mut sent,
+            MAX_CHUNKS_PER_BROADCAST,
+            (&mut map, &mut kept),
+        );
+        assert_eq!(kept.unchanged, [IVec3::new(0, 0, 0), IVec3::new(1, 0, 0)]);
+        assert_eq!(
+            map.keys().copied().collect::<Vec<_>>(),
+            [IVec3::new(2, 0, 0)]
+        );
+        // all are the client's now
+        assert_eq!(sent.len(), 3);
+        assert!(kept.held.is_empty());
+    }
+
+    #[test]
+    fn a_client_that_keeps_chunks_is_waited_for_a_moment_only() {
+        let now = std::time::Instant::now();
+        let mut kept = KeptChunks {
+            waiting_until: Some(now + crate::world::data::KEPT_CHUNKS_WAIT),
+            ..Default::default()
+        };
+        assert!(kept.waits(now));
+        assert!(!kept.waits(now + crate::world::data::KEPT_CHUNKS_WAIT));
+        assert_eq!(kept.waiting_until, None);
     }
 
     #[test]

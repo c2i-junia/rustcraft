@@ -57,7 +57,17 @@ pub enum ClientToServerMessage {
     },
     /// Takes away the marker of this index.
     RemoveMarker(u16),
+    /// The chunks of the server's world the client keeps (`AuthRegisterResponse::world_cache`)
+    /// near its spawn, with their hashes (`Chunk::content_hash`), the nearest first,
+    /// `MAX_CACHED_CHUNKS` at most: sent once, after the authentication.
+    CachedChunks(Vec<(IVec3, u64)>),
+    /// The chunks the client was told were unchanged (`ChunksUnchanged`) but could not read
+    /// back: the server sends them whole.
+    ResendChunks(Vec<IVec3>),
 }
+
+/// The most chunks a client says it keeps (`CachedChunks`) that a server takes: some 80 KiB.
+pub const MAX_CACHED_CHUNKS: usize = 4096;
 
 /// The lines of a sign.
 pub const SIGN_LINES: usize = 4;
@@ -332,6 +342,9 @@ pub enum ServerToClientMessage {
     /// The team each player of the world is in (`players.set-team`), by id: to each player when
     /// it changed, and when it joins while some are in one. A player not listed is in none.
     PlayerTeams(Vec<(PlayerId, String)>),
+    /// The chunks the client said it keeps (`CachedChunks`) whose cells are the server's: it
+    /// takes its own copies, as if they came in a `WorldUpdate`.
+    ChunksUnchanged(Vec<IVec3>),
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -964,6 +977,7 @@ mod tests {
             render_distance: 0,
             skin: Default::default(),
             proof: None,
+            chunk_cache: false,
         };
         let chat = ChatMessageRequest {
             content: String::new(),
@@ -995,6 +1009,8 @@ mod tests {
                 11,
             ),
             (ClientToServerMessage::RemoveMarker(0), 12),
+            (ClientToServerMessage::CachedChunks(vec![]), 13),
+            (ClientToServerMessage::ResendChunks(vec![]), 14),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1014,6 +1030,7 @@ mod tests {
             biomes: vec![],
             mod_names: Default::default(),
             weather: WeatherKind::Clear,
+            world_cache: None,
             sky_wells: vec![],
         };
         let chat = FullChatMessage {
@@ -1296,6 +1313,7 @@ mod tests {
             (ServerToClientMessage::Ziplines(vec![]), 70),
             (ServerToClientMessage::EtherColumns(vec![]), 71),
             (ServerToClientMessage::PlayerTeams(vec![]), 72),
+            (ServerToClientMessage::ChunksUnchanged(vec![]), 73),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

@@ -1,5 +1,5 @@
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bevy::math::IVec3;
 use serde::{
@@ -26,6 +26,8 @@ const CHUNK_VOLUME: usize = (CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE) as usize;
 #[derive(Clone)]
 pub struct Chunk {
     cells: Cells,
+    /// `content_hash`, worked out once for these cells: any change forgets it.
+    hash: OnceLock<u64>,
 }
 
 #[derive(Clone)]
@@ -89,25 +91,40 @@ impl Paletted {
 impl Chunk {
     /// A chunk made of air only.
     pub fn new() -> Self {
+        Self::of(Cells::Uniform(None))
+    }
+
+    fn of(cells: Cells) -> Self {
         Self {
-            cells: Cells::Uniform(None),
+            cells,
+            hash: OnceLock::new(),
         }
+    }
+
+    /// A hash of the cells, however they are held: the same in every process and every build
+    /// that encodes a chunk the same way, which a client keeping the chunks of a server compares
+    /// with the server's (`ClientToServerMessage::CachedChunks`). Worked out once for a version
+    /// of the chunk, some microseconds.
+    pub fn content_hash(&self) -> u64 {
+        *self.hash.get_or_init(|| {
+            use bincode::Options;
+            let bytes = bincode::options()
+                .serialize(self)
+                .expect("a chunk serializes to memory");
+            crate::stable_hash(&bytes)
+        })
     }
 
     /// A chunk made of `block` only.
     pub fn filled(block: BlockData) -> Self {
-        Self {
-            cells: Cells::Uniform(Some(block)),
-        }
+        Self::of(Cells::Uniform(Some(block)))
     }
 
     /// A chunk of these `CHUNK_VOLUME` cells, held as one cell when they are all the same.
     fn from_cells(cells: Vec<Option<BlockData>>) -> Self {
         debug_assert_eq!(cells.len(), CHUNK_VOLUME);
         if cells.iter().all(|cell| *cell == cells[0]) {
-            return Self {
-                cells: Cells::Uniform(cells[0]),
-            };
+            return Self::of(Cells::Uniform(cells[0]));
         }
         let mut paletted = Paletted {
             palette: Vec::new(),
@@ -116,16 +133,10 @@ impl Chunk {
         for (index, cell) in cells.iter().enumerate() {
             match paletted.kind(*cell) {
                 Some(kind) => paletted.indices[index] = kind,
-                None => {
-                    return Self {
-                        cells: Cells::Varied(cells.into()),
-                    }
-                }
+                None => return Self::of(Cells::Varied(cells.into())),
             }
         }
-        Self {
-            cells: Cells::Paletted(Arc::new(paletted)),
-        }
+        Self::of(Cells::Paletted(Arc::new(paletted)))
     }
 
     /// Whether a local position is inside the chunk: every coordinate is in `0..CHUNK_SIZE`.
@@ -161,6 +172,7 @@ impl Chunk {
     /// Stores `cell` at an index below `CHUNK_VOLUME`, where another cell is: a chunk of a
     /// single cell gets a palette, and a palette that is full gives way to the cells themselves.
     fn set_cell(&mut self, index: usize, cell: Option<BlockData>) {
+        self.hash = OnceLock::new();
         if let Cells::Uniform(old) = self.cells {
             self.cells = Cells::Paletted(Arc::new(Paletted {
                 palette: vec![old],
@@ -268,7 +280,7 @@ impl Chunk {
             })),
             Cells::Varied(cells) => Cells::Varied(cells.iter().map(map).collect()),
         };
-        Chunk { cells }
+        Chunk::of(cells)
     }
 
     /// Whether the chunk is made of air only.
@@ -564,6 +576,30 @@ mod tests {
         );
         chunk.set(IVec3::new(15, 15, 15), block(BlockId::Water));
         chunk
+    }
+
+    #[test]
+    fn the_content_hash_follows_the_cells_however_they_are_held() {
+        let paletted = sample();
+        // the same cells, one by one
+        let varied = Chunk::of(Cells::Varied(paletted.cells().copied().collect()));
+        assert_eq!(paletted.content_hash(), varied.content_hash());
+        assert_ne!(paletted.content_hash(), Chunk::new().content_hash());
+
+        let mut copy = paletted.clone();
+        let at = IVec3::new(1, 1, 1);
+        copy.set(at, block(BlockId::Stone));
+        assert_ne!(
+            copy.content_hash(),
+            paletted.content_hash(),
+            "a change forgets it"
+        );
+        copy.remove(at);
+        assert_eq!(copy.content_hash(), paletted.content_hash());
+        // as it comes from the network
+        let read: Chunk =
+            crate::payload_to_game_message(&crate::game_message_to_payload(&paletted)).unwrap();
+        assert_eq!(read.content_hash(), paletted.content_hash());
     }
 
     #[test]

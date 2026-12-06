@@ -21,7 +21,7 @@ use crate::world::weather::ServerWeather;
 use bevy::prelude::*;
 use bevy_renet::renet::{ClientId, DisconnectReason, ServerEvent};
 use bevy_renet::{RenetReceive, RenetServer, RenetServerEvent};
-use shared::messages::{ChatConversation, ClientToServerMessage};
+use shared::messages::{ChatConversation, ClientToServerMessage, MAX_CACHED_CHUNKS};
 use shared::world::{WorldRules, WorldSeed};
 use shared::{
     GameFolderPaths, GameServerConfig, ServerPark, CTS_AUTH_CHANNEL, CTS_STANDARD_CHANNEL,
@@ -509,6 +509,9 @@ fn handle_client_messages_system(
                         );
                         generator_ready = true;
                     }
+                    let generation_now = generation.as_deref().unwrap_or(&default_generation);
+                    let world_cache =
+                        handlers::world_cache_key(&config, seed.0, generation_now, &mods);
                     let flow = handlers::auth_register_request(
                         clients,
                         client_id,
@@ -532,6 +535,7 @@ fn handle_client_messages_system(
                             auth: &config.auth,
                             nonce: challenges.get(client_id),
                             server_key: &server_key.0,
+                            world_cache,
                         },
                     );
                     // The client was refused: drop the rest of its messages
@@ -623,6 +627,29 @@ fn handle_client_messages_system(
                         player.waypoints.unmark(usize::from(index));
                     }
                 }
+                ClientToServerMessage::CachedChunks(held) => {
+                    let kept = &mut world_map.sent_chunks.entry(client_id).or_default().kept;
+                    kept.held = held.into_iter().take(MAX_CACHED_CHUNKS).collect();
+                    kept.waiting_until = None;
+                    debug!(
+                        "Client {client_id} keeps {} chunks of the world",
+                        kept.held.len()
+                    );
+                }
+                ClientToServerMessage::ResendChunks(positions) => {
+                    warn!(
+                        "Client {client_id} could not read back {} chunks it keeps, sending them",
+                        positions.len()
+                    );
+                    let sent = world_map.sent_chunks.entry(client_id).or_default();
+                    for position in positions.into_iter().take(MAX_CACHED_CHUNKS) {
+                        sent.chunks.remove(&position);
+                        sent.kept.held.remove(&position);
+                    }
+                    // looked at again from the nearest
+                    sent.progress = None;
+                    sent.portal_progress = None;
+                }
             }
         }
         if dropped_inputs > 0 {
@@ -666,6 +693,8 @@ fn message_kind(message: &ClientToServerMessage) -> &'static str {
         ClientToServerMessage::WriteSign { .. } => "WriteSign",
         ClientToServerMessage::PlaceMarker { .. } => "PlaceMarker",
         ClientToServerMessage::RemoveMarker(_) => "RemoveMarker",
+        ClientToServerMessage::CachedChunks(_) => "CachedChunks",
+        ClientToServerMessage::ResendChunks(_) => "ResendChunks",
     }
 }
 
@@ -750,6 +779,7 @@ mod tests {
                     render_distance: 1,
                     skin: Default::default(),
                     proof: None,
+                    chunk_cache: false,
                 },
             )),
         );

@@ -124,6 +124,7 @@ impl TestClient {
                 render_distance: 2,
                 skin: Default::default(),
                 proof: None,
+                chunk_cache: false,
             },
         ));
         client

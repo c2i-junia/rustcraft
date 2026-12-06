@@ -132,6 +132,7 @@ fn bench_broadcast_steady() {
         chunks: render_cube(radius).into_iter().collect(),
         progress: None,
         portal_progress: None,
+        kept: Default::default(),
     };
     let mut samples = Vec::new();
     let reach = shared::world::ChunkReach::new(PLAYER_CHUNK, radius, chunks.portals());

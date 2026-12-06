@@ -192,6 +192,7 @@ fn serve_and_join(
             render_distance: 2,
             skin: Default::default(),
             proof: None,
+            chunk_cache: false,
         },
     ));
     let joined = client.wait_for_content();

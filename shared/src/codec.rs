@@ -27,6 +27,17 @@ pub fn game_message_to_payload<T: serde::Serialize>(message: T) -> Vec<u8> {
     output
 }
 
+/// A 64-bit FNV-1a hash of `bytes`: the same in every process and build, unlike the hashers of
+/// the standard library, for what is kept on disk or compared across the network.
+pub fn stable_hash(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for &byte in bytes {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 /// Largest decompressed message accepted from the network.
 pub const MAX_DECOMPRESSED_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
 
