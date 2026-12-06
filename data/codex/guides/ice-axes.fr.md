@@ -6,7 +6,7 @@ Les [[IceAxe|piolets]], un seul objet pour la paire, portés à la ceinture dans
 
 ## Grimper
 
-Avance contre un mur, au sol ou en l’air, et les piolets y mordent : tu y restes accroché.
+En l’air, après un saut ou une chute, garde Sauter enfoncé et appuie contre un mur : les piolets y mordent et tu y restes accroché. Saute contre un mur sans lâcher la touche, et tu l’attrapes en montant. Marcher contre un mur au sol ne plante rien, si bien que les piolets ne s’accrochent jamais par mégarde ; une fois accroché, tu peux lâcher Sauter.
 
 | Touche | Sur le mur |
 |---|---|
@@ -18,7 +18,7 @@ Avance contre un mur, au sol ou en l’air, et les piolets y mordent : tu y res
 
 - Près du sommet, tu te hisses seul par-dessus le bord.
 - Descendre jusqu’au sol te fait lâcher.
-- Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : avance contre lui et tes piolets y mordent à nouveau.
+- Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : garde Sauter enfoncé et appuie contre lui, et tes piolets y mordent à nouveau.
 - Aucune chute ne compte tant que tu es accroché : lâche en hauteur et elle compte depuis là.
 
 ## Endurance

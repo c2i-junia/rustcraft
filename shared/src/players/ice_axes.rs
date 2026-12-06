@@ -1,7 +1,8 @@
 //! The ice axes: with the ice axes worn in an open passive slot (`accessories`, one item for
-//! the pair), a player who presses into a wall, of any solid block, bites into it and climbs it. Forward climbs, back
-//! goes down, the strafe keys go along the wall, sneak (or no key) holds still, and a press of
-//! jump kicks off it (`movement::wall_kick`). Climbing spends a stamina, `Footwork::climb_spent_ms`,
+//! the pair), a player in the air, after a jump or a fall, who holds jump and presses into a
+//! wall, of any solid block, bites into it and climbs it; walking into a wall catches nothing.
+//! On the wall, forward climbs, back goes down, the strafe keys go along the wall, sneak (or no
+//! key) holds still, and a press of jump kicks off it (`movement::wall_kick`). Climbing spends a stamina, `Footwork::climb_spent_ms`,
 //! that holding still spends slower and that only the ground gives back; out of it, the axes
 //! slip down the wall for a while, then let go. A climber whose head comes near the top of its
 //! wall mantles onto it (`movement::start_mantle`).
@@ -93,8 +94,10 @@ fn wall_pressed(player: &Player, world_map: &Turned, action: &PlayerFrameInput) 
 /// One input of `delta_ms` of the ice axes of `player`, in the frame of its gravity, before its
 /// other moves. A player wearing the ice axes where the rules let it climb
 /// (`Player::may(AccessoryMove::Climb)`), on foot, neither flying, gliding, hooked, mantling,
-/// on a ladder nor `blocked` (in a liquid or on its chain), catches the wall it presses into (`wall_pressed`) while it has
-/// stamina left and did not just kick off one; clinging, it climbs it by the keys (`climb_on`).
+/// on a ladder nor `blocked` (in a liquid or on its chain), catches the wall it presses into
+/// (`wall_pressed`) while it has stamina left and did not just kick off one: in the air only,
+/// jump held. Caught on the press of jump, it kicks off at once, as from a wall it clung to.
+/// Clinging, it climbs it by the keys (`climb_on`), jump held or not.
 pub(super) fn climb_wall(
     player: &mut Player,
     world_map: &Turned,
@@ -117,6 +120,10 @@ pub(super) fn climb_wall(
         Some(cling) => (cling, false),
         None => {
             if player.footwork.kick_ms > 0 || player.footwork.climb_spent_ms >= CLIMB_STAMINA_MS {
+                return Climb::None;
+            }
+            // Walking into a wall catches nothing: the axes catch in the air, jump held
+            if player.on_ground || !action.is_pressed(NetworkAction::JumpOrFlyUp) {
                 return Climb::None;
             }
             let Some(wall) = wall_pressed(player, world_map, action) else {

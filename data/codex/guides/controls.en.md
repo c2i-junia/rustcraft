@@ -97,8 +97,8 @@ but Esc can be changed in the settings, and each action can have two keys.
   blocks along your look, the [[RisingColumnRune]] raises a column of light that lifts you, the
   [[EtherBridgeRune]] lays slabs of light under your feet over the void. See
   [[guide:runes|the runes]].
-- **Ice axes**: wearing the [[IceAxe|ice axes]] in a passive accessory slot, walk into any wall
-  and you bite into it and climb:
+- **Ice axes**: wearing the [[IceAxe|ice axes]] in a passive accessory slot, in the air, hold
+  Jump and press into any wall, and you bite into it and climb:
   Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no
   key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the
   right of the hotbar, which only the ground gives back; out of it, you slip down, then let go.

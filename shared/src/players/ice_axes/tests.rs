@@ -75,10 +75,32 @@ fn run(
 }
 
 const FORWARD: [NetworkAction; 1] = [NetworkAction::MoveForward];
+/// Into the wall, jump held.
+const JUMP_FORWARD: [NetworkAction; 2] = [NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp];
 
-/// A climber clinging to the wall `up` blocks over the floor, its stamina full.
+/// Jumps from the floor into the wall, jump held, until the axes catch it: the inputs it took,
+/// the press of jump first.
+fn catch(player: &mut Player, world: &ChunkMap) -> u32 {
+    let press = [
+        NetworkAction::MoveForward,
+        NetworkAction::JumpOrFlyUp,
+        NetworkAction::Glide,
+    ];
+    run(player, world, &press, 1);
+    assert!(player.footwork.cling.is_none(), "not on the ground");
+    for inputs in 2..20 {
+        run(player, world, &JUMP_FORWARD, 1);
+        if player.footwork.cling.is_some() {
+            return inputs;
+        }
+    }
+    panic!("no catch: {:?}", player.footwork);
+}
+
+/// A climber clinging to the wall `up` blocks over where it caught it, its stamina full.
 fn clinging(world: &ChunkMap, up: f32) -> Player {
     let mut player = climber();
+    catch(&mut player, world);
     let inputs = (up / CLIMB_UP_SPEED * 1000.0 / DELTA_MS as f32).round() as u32;
     run(&mut player, world, &FORWARD, inputs);
     assert!(player.footwork.cling.is_some(), "{:?}", player.footwork);
@@ -87,23 +109,72 @@ fn clinging(world: &ChunkMap, up: f32) -> Player {
 }
 
 #[test]
-fn pressing_into_a_wall_with_the_axes_worn_climbs_it_at_two_blocks_a_second() {
+fn jumping_into_a_wall_jump_held_the_axes_catch_it_and_climb_at_two_blocks_a_second() {
     let world = wall(30);
     let mut player = climber();
+    // Caught on the way up, as soon as the feet leave the floor
+    assert_eq!(catch(&mut player, &world), 2);
+    let start = player.position.y;
+    assert!(start - STANDING < 0.5, "{start}");
     run(&mut player, &world, &FORWARD, 40);
-    let cling = player.footwork.cling.expect("it clings");
+    let cling = player.footwork.cling.expect("it clings, jump let go");
     assert_eq!(cling.wall, Vec3::NEG_Z);
-    let risen = player.position.y - STANDING;
+    let risen = player.position.y - start;
     assert!((risen - 2.0 * CLIMB_UP_SPEED).abs() < 0.15, "{risen}");
     assert!(!player.on_ground && player.fall_distance == 0.0);
-    // The catch bites, then each half second of climbing
+    // The catch bites, then each half second of climbing, the input of the catch among them
     assert_eq!(player.footwork.bites, 1 + 4);
-    assert_eq!(player.footwork.climb_spent_ms, 40 * DELTA_MS as u32);
+    assert_eq!(player.footwork.climb_spent_ms, 41 * DELTA_MS as u32);
     // Still against the wall, neither in it nor away from it
     assert!(
         (player.position.z - AGAINST).abs() < 0.01,
         "{}",
         player.position
+    );
+}
+
+#[test]
+fn walking_into_a_wall_or_falling_along_it_without_jump_held_catches_nothing() {
+    let world = wall(30);
+    let caught = |player: &mut Player, actions: &[NetworkAction], inputs: u32| {
+        (0..inputs).any(|_| {
+            run(player, &world, actions, 1);
+            player.footwork.cling.is_some()
+        })
+    };
+    // On the floor
+    let mut walker = climber();
+    assert!(!caught(&mut walker, &FORWARD, 20));
+    assert!(walker.on_ground);
+    // Falling along the wall, pressing into it
+    let mut faller = climber();
+    faller.position.y += 6.0;
+    faller.on_ground = false;
+    assert!(!caught(&mut faller, &FORWARD, 10));
+    // Jump held, it catches it
+    assert!(caught(&mut faller, &JUMP_FORWARD, 1));
+    assert!(faller.position.y > STANDING + 1.0, "{}", faller.position);
+}
+
+#[test]
+fn a_press_of_jump_in_the_air_into_a_wall_catches_it_and_kicks_off_at_once() {
+    let world = wall(30);
+    let mut faller = climber();
+    faller.position.y += 6.0;
+    faller.on_ground = false;
+    run(&mut faller, &world, &FORWARD, 3);
+    let press = [
+        NetworkAction::MoveForward,
+        NetworkAction::JumpOrFlyUp,
+        NetworkAction::Glide,
+    ];
+    run(&mut faller, &world, &press, 1);
+    assert!(faller.footwork.cling.is_none());
+    assert!(faller.footwork.kick_ms > 0, "{:?}", faller.footwork);
+    assert!(
+        faller.velocity.z > 0.0,
+        "away from the wall: {}",
+        faller.velocity
     );
 }
 
@@ -147,18 +218,21 @@ fn out_of_stamina_the_axes_slip_then_let_go_and_only_the_ground_gives_it_back() 
     let world = wall(40);
     let mut player = climber();
     // 10 s of climbing: 20 blocks, then no more
-    run(&mut player, &world, &FORWARD, 200);
+    let caught = catch(&mut player, &world);
+    let start = player.position.y;
+    run(&mut player, &world, &FORWARD, 199);
     assert_eq!(player.footwork.climb_spent_ms, CLIMB_STAMINA_MS);
     let top = player.position.y;
-    assert!((top - STANDING - 20.0).abs() < 0.2, "{top}");
+    assert!((top - start - 19.9).abs() < 0.2, "{top} from {start}");
+    assert_eq!(caught, 2);
     // It slips at a block a second, still on the wall, whatever the keys say
     run(&mut player, &world, &FORWARD, 20);
     assert!(player.footwork.cling.is_some());
     assert!((top - player.position.y - CLIMB_SLIP_SPEED).abs() < 0.05);
     run(&mut player, &world, &FORWARD, 10);
     assert!(player.footwork.cling.is_none(), "it let go");
-    // Falling, it catches nothing: the stamina is spent
-    run(&mut player, &world, &FORWARD, 5);
+    // Falling, it catches nothing, jump held: the stamina is spent
+    run(&mut player, &world, &JUMP_FORWARD, 5);
     assert!(player.footwork.cling.is_none() && !player.on_ground);
     let mut landed = None;
     for _ in 0..60 {
@@ -202,10 +276,11 @@ fn a_press_of_jump_kicks_off_the_wall_and_the_axes_catch_the_wall_behind() {
         "away from the wall: {}",
         player.velocity
     );
-    // Pressing back, into the wall behind, it bites it once the kick is over
+    // Pressing back, into the wall behind, jump held, it bites it once the kick is over
     let mut caught = None;
+    let back = [NetworkAction::MoveBackward, NetworkAction::JumpOrFlyUp];
     for _ in 0..20 {
-        run(&mut player, &world, &[NetworkAction::MoveBackward], 1);
+        run(&mut player, &world, &back, 1);
         caught = caught.or(player.footwork.cling);
     }
     assert_eq!(caught.map(|cling| cling.wall), Some(Vec3::Z));
@@ -215,6 +290,7 @@ fn a_press_of_jump_kicks_off_the_wall_and_the_axes_catch_the_wall_behind() {
 fn near_the_top_the_climber_mantles_onto_the_wall() {
     let world = wall(6);
     let mut player = climber();
+    catch(&mut player, &world);
     run(&mut player, &world, &FORWARD, 80);
     assert!(player.on_ground, "{}", player.position);
     assert!(player.footwork.cling.is_none());
@@ -244,8 +320,11 @@ fn no_climb_with_the_axes_in_the_hands_in_a_closed_slot_or_where_the_rules_forbi
     let mut forbidden = climber();
     forbidden.forbidden_moves.climbing = true;
     for mut player in [in_hands, closed, forbidden] {
-        run(&mut player, &world, &FORWARD, 20);
-        assert!(player.footwork.cling.is_none());
+        for _ in 0..30 {
+            run(&mut player, &world, &JUMP_FORWARD, 1);
+            assert!(player.footwork.cling.is_none());
+        }
+        run(&mut player, &world, &[], 20);
         assert!(player.on_ground && (player.position.y - STANDING).abs() < 1e-4);
     }
     // A rule turned off mid-climb lets go, and so do the axes taken out of their slot
@@ -273,7 +352,12 @@ fn a_climber_rebuilt_from_its_movement_state_climbs_the_same() {
     let world = wall(40);
     let actions = |i: usize| -> Vec<NetworkAction> {
         match i {
-            0..=60 => vec![NetworkAction::MoveForward],
+            0 => vec![
+                NetworkAction::MoveForward,
+                NetworkAction::JumpOrFlyUp,
+                NetworkAction::Glide,
+            ],
+            1..=60 => vec![NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp],
             61..=80 => vec![NetworkAction::MoveRight],
             81..=100 => vec![],
             101..=120 => vec![NetworkAction::MoveBackward, NetworkAction::MoveLeft],
@@ -318,15 +402,32 @@ fn under_every_gravity_the_axes_climb_a_wall_of_the_frame() {
         player.gravity = gravity;
         let local = Vec3::new(0.5, PLAYER_HEIGHT / 2.0 + 1e-3, AGAINST);
         player.position = gravity.to_world(local);
-        let mut input = input(&FORWARD);
-        input.camera = Transform::from_rotation(gravity.rotation());
-        // In the frame, as the crystals around would hold it there
+        let turned = |actions: &[NetworkAction]| {
+            let mut input = input(actions);
+            input.camera = Transform::from_rotation(gravity.rotation());
+            input
+        };
+        // In the frame, as the crystals around would hold it there: a jump, then the climb
+        move_in_frame(
+            &mut player,
+            &world,
+            &turned(&[
+                NetworkAction::MoveForward,
+                NetworkAction::JumpOrFlyUp,
+                NetworkAction::Glide,
+            ]),
+        );
+        for _ in 0..5 {
+            move_in_frame(&mut player, &world, &turned(&JUMP_FORWARD));
+        }
+        assert!(player.footwork.cling.is_some(), "{gravity:?}");
+        let start = gravity.to_local(player.position);
         for _ in 0..40 {
-            move_in_frame(&mut player, &world, &input);
+            move_in_frame(&mut player, &world, &turned(&FORWARD));
         }
         let at = gravity.to_local(player.position);
         assert!(player.footwork.cling.is_some(), "{gravity:?}");
-        assert!((at.y - local.y - 4.0).abs() < 0.15, "{gravity:?}: {at}");
+        assert!((at.y - start.y - 4.0).abs() < 0.15, "{gravity:?}: {at}");
         assert!((at.z - AGAINST).abs() < 0.01, "{gravity:?}: {at}");
     }
 }

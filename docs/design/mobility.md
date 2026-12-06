@@ -548,7 +548,11 @@ slower than a ladder (3 up), and give a hang long enough to look around or wait.
 Since the accessories (lot A4), the ice axes are one accessory worn in an open passive slot,
 hung at the back of the belt on the model, not two items held in both hands:
 `Player::may(AccessoryMove::Climb)` replaces `holds_ice_axes` and `ForbiddenMoves::climbing`,
-and they never wear.
+and they never wear. Since lot A5, the axes always worn, the catch is in the air only, jump held
+(`JumpOrFlyUp`): walking into a wall on the ground catches nothing, so they no longer catch one by
+accident. A jump into a wall, the key kept down, catches it on the way up; a press of jump in the
+air into a wall catches it and kicks off at once, as the old catch and kick did on two inputs, so
+the Skyway's chimney kicks keep their pace. On the wall, nothing changed.
 
 The client poses the climber (`model.rs`): facing the wall, leaning into it, both arms up, the
 arm of the last bite higher and its knee lower (`Motion::climbing`). Each bite chocks

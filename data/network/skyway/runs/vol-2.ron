@@ -1,10 +1,14 @@
 (
     normal: [
-        (ticks: 543, keys: "W R"),
+        (ticks: 26, keys: "W R"),
+        (ticks: 4, keys: "W R J"),
+        (ticks: 334, keys: "W R"),
+        (ticks: 4, keys: "W R J"),
+        (ticks: 168, keys: "W R"),
         (ticks: 1, keys: "W R J"),
         (ticks: 15, keys: "W R"),
         (ticks: 1, keys: "W R J"),
-        (ticks: 230, keys: "W", look: (0, 0)),
+        (ticks: 237, keys: "W", look: (0, 0)),
         (ticks: 600, keys: "W", look: (0, -25)),
     ],
     expert: [

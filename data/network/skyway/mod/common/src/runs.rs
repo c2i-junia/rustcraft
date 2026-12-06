@@ -29,17 +29,17 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
     [
         Reference {
             map: 0x0d4816ddc3b11913,
-            normal: 897,
-            expert: 749,
+            normal: 893,
+            expert: 743,
         },
         Reference {
             map: 0xdae99285531e72b1,
-            normal: 860,
+            normal: 856,
             expert: 727,
         },
         Reference {
             map: 0x2ccf7ae45cfc4846,
-            normal: 830,
+            normal: 826,
             expert: 729,
         },
     ],
@@ -63,17 +63,17 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
     [
         Reference {
             map: 0x3fee91e5f420881d,
-            normal: 757,
-            expert: 620,
+            normal: 756,
+            expert: 619,
         },
         Reference {
             map: 0x90bc9394a54ccb9b,
-            normal: 798,
-            expert: 661,
+            normal: 797,
+            expert: 659,
         },
         Reference {
             map: 0x572401232d4cb44e,
-            normal: 884,
+            normal: 879,
             expert: 503,
         },
     ],

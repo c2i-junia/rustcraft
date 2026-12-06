@@ -1,6 +1,6 @@
-//! The ice axes: worn in a passive slot, the pair at the belt, a player who walks into a wall bites into it and climbs it,
-//! the stamina gauge showing over the hotbar; back down on the ground, it lets go and the gauge
-//! fills and goes.
+//! The ice axes: worn in a passive slot, the pair at the belt, a player who jumps into a wall,
+//! jump held, bites into it and climbs it, the stamina gauge showing over the hotbar; back down
+//! on the ground, it lets go and the gauge fills and goes.
 
 use bevy::prelude::*;
 use shared::players::accessories::PASSIVE_SLOT_START;
@@ -67,12 +67,17 @@ fn the_ice_axes_worn_climb_a_wall_and_the_stamina_shows_until_it_is_back() {
     let ahead = cell.as_vec3() + Vec3::new(0.5, 0.5, 1.0);
     h.aim_at(ahead.with_y(player(h.world()).position.y + 0.7), cell);
 
-    // Forward: into the wall, then up it
+    // Forward: walking into the wall bites nothing
     let ground = player(h.world()).position.y;
     h.key_down(KeyCode::KeyW);
+    h.frames(20);
+    assert!(player(h.world()).footwork.cling.is_none());
+    // A jump into it, jump held, bites it; then up it, jump let go
+    h.key_down(KeyCode::Space);
     h.wait_until("clinging to the wall", SERVER, |w| {
         player(w).footwork.cling.is_some()
     });
+    h.key_up(KeyCode::Space);
     h.wait_until("the gauge shown", SCREEN, gauge_shown);
     h.wait_until("climbed 3 blocks", SERVER, |w| {
         let player = player(w);

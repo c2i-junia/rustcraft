@@ -6,7 +6,7 @@ The [[IceAxe|ice axes]], one item for the pair, worn at the belt in a passive ac
 
 ## Climbing
 
-Walk into a wall, on the ground or in the air, and the axes bite into it: you hang on it.
+In the air, after a jump or a fall, hold Jump and press into a wall: the axes bite into it and you hang on it. Jump at a wall and keep the key down, and you catch it on the way up. Walking into a wall on the ground bites nothing, so the axes never catch one by accident; once you hang, Jump can be let go.
 
 | Key | On the wall |
 |---|---|
@@ -18,7 +18,7 @@ Walk into a wall, on the ground or in the air, and the axes bite into it: you ha
 
 - Near the top, you pull yourself over the edge on your own.
 - Going down to the ground lets go.
-- A kick off the wall can land you on the wall behind you, in a chimney: walk into it and you bite again.
+- A kick off the wall can land you on the wall behind you, in a chimney: hold Jump and press into it, and you bite again.
 - No fall is counted while you hang: let go high up and it is counted from there.
 
 ## Stamina
