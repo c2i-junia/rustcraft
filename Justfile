@@ -144,7 +144,8 @@ mod-dev PACK:
 # Plays GAME, a game of the official network (`data/network/GAME`), on the bench: no hub, no
 # official server, its mod swapped in at each build of `just mod-dev GAME` (docs/MINIGAMES.md,
 # "The bench"). With N above 1, a dedicated bench server on port 8000 and N clients that join it
-# (appdata/client-1 to N), killed together on Ctrl+C.
+# (appdata/client-1 to N), killed together on Ctrl+C. GAME may be a pack of the content
+# (`just bench abyss`): a new world of it, in Creative at the edge of its shaft (N is then 1).
 bench GAME N="1": create-game-folders
     #!/usr/bin/env bash
     set -euo pipefail

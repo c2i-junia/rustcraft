@@ -528,6 +528,89 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
 }
 
+/// The bench's world of the Abyss (`server::bench`, `world:abyss`): its player joins in
+/// Creative at the rim of the shaft, on its ground, and is turned to the shaft once it plays.
+#[test]
+fn the_bench_world_of_the_abyss_spawns_its_player_in_creative_at_the_rim() {
+    let (_tmp, paths, centre) = fresh_abyss();
+    let socket =
+        server::acquire_local_ephemeral_udp_socket(std::net::Ipv4Addr::LOCALHOST.into()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    let config = shared::GameServerConfig {
+        world_name: "ignored".to_string(),
+        is_solo: true,
+        solo_host: None,
+        saves: None,
+        max_render_distance: 2,
+        max_players: shared::MAX_PLAYERS,
+        new_world: shared::NewWorldSettings {
+            seed: Some(SEED),
+            ..Default::default()
+        },
+        auth: Default::default(),
+        content: shared::ContentSource::Initial,
+        mods: shared::ModSource::Off,
+    };
+    let server_paths = paths.clone();
+    let server = std::thread::spawn(move || {
+        server::bench::run(socket, config, server_paths, "world:abyss").unwrap()
+    });
+    let mut client = TestClient::join(addr, "delver");
+    let (spawn, wells) = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => Some((
+            answer
+                .players
+                .iter()
+                .find(|p| p.name == "delver")?
+                .data
+                .position,
+            answer.sky_wells.clone(),
+        )),
+        _ => None,
+    });
+    client.send(ClientToServerMessage::PlayerInputs(vec![
+        PlayerFrameInput {
+            time_ms: 1,
+            delta_ms: 50,
+            ..Default::default()
+        },
+    ]));
+    let (yaw, pitch) = client.wait_for("the look to the shaft", |m| match m {
+        ServerToClientMessage::ModLook { yaw, pitch } => Some((*yaw, *pitch)),
+        _ => None,
+    });
+    let game_mode = client.wait_for("the player's state", |m| match m {
+        ServerToClientMessage::PlayerUpdate(update) => Some(update.game_mode),
+        _ => None,
+    });
+    client.exit(server);
+    assert_eq!(game_mode, GameMode::Creative);
+    let feet = (spawn - Vec3::Y * 1.0).floor().as_ivec3();
+    // out of the well, a few blocks past its edge toward the centre
+    assert_eq!(well_surface(&wells, feet.x, feet.z), None, "{spawn}");
+    let towards = (centre.xz() - feet.xz()).as_vec2().normalize();
+    let edge = (1..40).find(|&step| {
+        let at = feet.xz().as_vec2() + towards * step as f32;
+        well_surface(&wells, at.x as i32, at.y as i32).is_some()
+    });
+    assert!(edge.is_some(), "no well within 40 blocks of {spawn}");
+    // standing on the ground
+    let ground = block_at(&generator(&paths, SEED), feet);
+    assert!(
+        ground.is_some_and(|block| !matches!(block.get_hitbox(), BlockHitbox::None)),
+        "{ground:?} under {spawn}"
+    );
+    let above = block_at(&generator(&paths, SEED), feet + IVec3::Y);
+    assert!(
+        above.is_none_or(|block| matches!(block.get_hitbox(), BlockHitbox::None)),
+        "{above:?} over the ground at {spawn}"
+    );
+    // looking at the centre, a little down
+    let ahead = Vec2::new(-yaw.sin(), -yaw.cos());
+    assert!(ahead.dot(towards) > 0.99, "{yaw} {towards}");
+    assert!(pitch > 0.0);
+}
+
 #[test]
 fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
     let (_tmp, paths, centre) = fresh_abyss();

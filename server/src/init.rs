@@ -216,6 +216,10 @@ pub struct ServerOptions {
     /// A game of the bench (`crate::bench`), whose hub is the bench's: a player joining offline
     /// is given the account of its name, and the kit of the mini-games lets one start alone.
     pub bench: bool,
+    /// A new player spawns at the rim of the well the worldgen mods dug around this place of a
+    /// mod (`/locate <place>`), looking into it: the bench's world of a content pack
+    /// (`bench::spawn_at_rim`).
+    pub spawn_at_rim: Option<String>,
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
@@ -463,6 +467,7 @@ fn run_with(
     // the first player may join before the first tick
     mods.mark_events(&mut app.world_mut().resource_mut::<ServerWorldMap>().mod_events);
     app.insert_resource(mods);
+    let spawn_at_rim = options.spawn_at_rim.clone();
     app.insert_resource(options);
 
     // Before the first player joins, who is sent the sky wells of the worldgen mods
@@ -474,6 +479,9 @@ fn run_with(
             load_generator(seed.0, Some(&generation), Some(&mut mods), chunks)
         });
     app.insert_resource(LoadedGenerator(generator));
+    if let Some(place) = spawn_at_rim {
+        crate::bench::spawn_at_rim(&mut app, &place);
+    }
 
     // Create save folder if does not already exist
     let players_dir = world_dir.join("players");

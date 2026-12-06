@@ -1609,7 +1609,7 @@ pub const VOID_SPAWN_HEIGHT: i32 = 64;
 
 /// The position of a player standing on the surface of the column `(x, z)` at `height`: the
 /// middle of its body.
-fn standing_on(x: i32, height: i32, z: i32) -> Vec3 {
+pub(crate) fn standing_on(x: i32, height: i32, z: i32) -> Vec3 {
     Vec3::new(
         x as f32 + 0.5,
         height as f32 + 1.0 + PLAYER_HEIGHT / 2.0 + SPAWN_GAP,

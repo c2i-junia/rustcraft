@@ -1,6 +1,7 @@
-//! The Bench screen (`crate::bench`): the games of the official network this computer can play,
-//! each a button that opens it. A game whose mod is not built is built first
-//! (`scripts/build-mods.sh --dev`), in a thread, then opened.
+//! The Bench screen (`crate::bench`): in a category each, the games of the official network this
+//! computer can play and the worlds of the packs of the content, each a button that opens it. A
+//! game or a world whose mods are not built is built first (`scripts/build-mods.sh --dev`), in a
+//! thread, then opened.
 
 use std::path::Path;
 use std::thread::JoinHandle;
@@ -15,7 +16,9 @@ use shared::GameFolderPaths;
 
 use super::background::menu_background;
 use super::{text, MenuState};
-use crate::bench::{bench_games, game_name, start_bench, BenchGame, BenchSession};
+use crate::bench::{
+    bench_games, bench_worlds, built_at, game_name, pack_name, start_bench, BenchGame, BenchSession,
+};
 use crate::i18n::{tr, trf};
 use crate::network::session::SessionEnd;
 use crate::state::GameState;
@@ -65,7 +68,20 @@ pub fn bench_menu_plugin(app: &mut App) {
         .add_observer(open_game);
 }
 
-/// Spawns the screen: the title, what the bench does, a button per game, and Back.
+/// The categories of the screen, each its title and its entries: the games of the network (the
+/// lobby first), then the worlds of the packs. A category with none is left out.
+pub fn categories(assets: &Path) -> Vec<(&'static str, Vec<BenchGame>)> {
+    [
+        ("bench.network", bench_games(assets)),
+        ("bench.worlds", bench_worlds(assets)),
+    ]
+    .into_iter()
+    .filter(|(_, entries)| !entries.is_empty())
+    .collect()
+}
+
+/// Spawns the screen: the title, what the bench does, a button per game and per world in their
+/// categories, and Back.
 fn bench_setup(paths: Res<GameFolderPaths>, assets: Res<AssetServer>, mut commands: Commands) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     commands.remove_resource::<SessionEnd>();
@@ -103,36 +119,60 @@ fn bench_setup(paths: Res<GameFolderPaths>, assets: Res<AssetServer>, mut comman
         text(tr("bench.intro"), theme::font_s(), theme::muted(), &font),
         ChildOf(content),
     ));
-    let grid = commands
+    let list = commands
         .spawn((
             ArrowNav,
             Node {
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(theme::space_s()),
+                flex_direction: FlexDirection::Column,
                 row_gap: px(theme::space_s()),
                 flex_grow: 1.0,
-                align_content: AlignContent::FlexStart,
                 ..default()
             },
             ChildOf(content),
         ))
         .id();
-    let games = bench_games(&paths.assets_folder_path);
-    if games.is_empty() {
+    let categories = categories(&paths.assets_folder_path);
+    if categories.is_empty() {
         commands.spawn((
             text(tr("bench.none"), theme::font_m(), theme::text(), &font),
-            ChildOf(grid),
+            ChildOf(list),
         ));
     }
     let now = SystemTime::now();
-    for (index, game) in games.iter().enumerate() {
-        let mut entity = commands.spawn((
-            button(&game_label(game, now), ButtonVariant::Default, font.clone()),
-            BenchGameButton(game.id.clone()),
-            ChildOf(grid),
+    for (index, (title, entries)) in categories.iter().enumerate() {
+        commands.spawn((
+            text(tr(title), theme::font_m(), theme::muted(), &font),
+            Node {
+                margin: UiRect::top(px(if index == 0 { 0.0 } else { theme::space_m() })),
+                ..default()
+            },
+            ChildOf(list),
         ));
-        if index == 0 {
-            entity.insert(AutoFocus);
+        let grid = commands
+            .spawn((
+                Node {
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(theme::space_s()),
+                    row_gap: px(theme::space_s()),
+                    align_content: AlignContent::FlexStart,
+                    ..default()
+                },
+                ChildOf(list),
+            ))
+            .id();
+        for (at, entry) in entries.iter().enumerate() {
+            let mut entity = commands.spawn((
+                button(
+                    &game_label(entry, now),
+                    ButtonVariant::Default,
+                    font.clone(),
+                ),
+                BenchGameButton(entry.id.clone()),
+                ChildOf(grid),
+            ));
+            if index == 0 && at == 0 {
+                entity.insert(AutoFocus);
+            }
         }
     }
     commands.spawn((
@@ -169,11 +209,7 @@ fn open_game(
     if building.is_some() {
         return;
     }
-    let built = crate::bench::network_folder(&paths.assets_folder_path)
-        .join(game)
-        .join("gameplay.wasm")
-        .is_file();
-    if built {
+    if built_at(&paths.assets_folder_path, game).is_some() {
         start_bench(game, &mut selected, &mut commands, &mut state, &mut menu);
         return;
     }
@@ -203,15 +239,16 @@ fn open_game(
     }
 }
 
-/// Builds the mods of `game` with `scripts/build-mods.sh --dev`, beside the data folder `assets`,
-/// in a thread: whether the build went through. None without the script, as in a release folder.
+/// Builds the mods of `game` (of its pack for a world) with `scripts/build-mods.sh --dev`, beside
+/// the data folder `assets`, in a thread: whether the build went through. None without the
+/// script, as in a release folder.
 fn start_build(assets: &Path, game: &str) -> Option<JoinHandle<bool>> {
     let root = assets.parent()?.to_path_buf();
     let script = root.join("scripts/build-mods.sh");
     if !script.is_file() {
         return None;
     }
-    let game = game.to_string();
+    let game = pack_name(game).to_string();
     Some(std::thread::spawn(move || {
         let status = std::process::Command::new(&script)
             .args(["--dev", &game])
@@ -298,6 +335,34 @@ mod tests {
             now,
         );
         assert!(!label.contains('2'), "{label}");
+    }
+
+    #[test]
+    fn the_games_and_the_worlds_have_a_category_each() {
+        let assets = tempfile::tempdir().unwrap();
+        assert!(categories(assets.path()).is_empty());
+        for file in [
+            "content/abyss/mod/Cargo.toml",
+            "network/lobby/gameplay.wasm",
+        ] {
+            let path = assets.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let titles: Vec<(&str, Vec<String>)> = categories(assets.path())
+            .into_iter()
+            .map(|(title, entries)| (title, entries.into_iter().map(|e| e.id).collect()))
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                ("bench.network", vec!["lobby".to_string()]),
+                ("bench.worlds", vec!["world:abyss".to_string()]),
+            ]
+        );
+        std::fs::remove_dir_all(assets.path().join("network")).unwrap();
+        let titles: Vec<&str> = categories(assets.path()).iter().map(|c| c.0).collect();
+        assert_eq!(titles, ["bench.worlds"]);
     }
 
     #[test]

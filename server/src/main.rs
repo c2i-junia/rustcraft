@@ -450,6 +450,7 @@ fn main() -> ExitCode {
                 telemetry: server::perf::telemetry::wanted(),
                 clock: Default::default(),
                 bench: false,
+                spawn_at_rim: None,
             },
             Err(err) => {
                 error!("{err}");

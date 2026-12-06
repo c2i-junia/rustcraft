@@ -4672,6 +4672,7 @@ impl TestServer {
             telemetry: false,
             clock: Default::default(),
             bench: false,
+            spawn_at_rim: None,
         };
         let handle = thread::spawn(move || {
             server::init_with_options(socket, None, config, paths, Some(realm), options).unwrap()

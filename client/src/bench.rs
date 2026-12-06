@@ -5,6 +5,10 @@
 //! (`ui::menus::bench`) or from the command line (`--bench <game>`), tells in a toast each mod
 //! swapped in and each build that failed, and takes the places the bench hub gives (back to the
 //! menu, or another game) instead of following them.
+//!
+//! The bench plays the worlds of the content's packs too (the Abyss): each opened is a new world
+//! of a random seed with the pack's mods last built, its player in Creative at the rim of the
+//! pack's place (`server::bench`, `world:<pack>`).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -31,6 +35,11 @@ use shared::GameFolderPaths;
 pub const BENCH_HOST_PREFIX: &str = "bench-";
 /// The place of the way back from a game of the bench: its menu.
 pub const BENCH_LOBBY: &str = "lobby";
+/// The start of the id of a world of the bench, before the name of a pack of the content
+/// (`world:abyss`), as the server knows it (`server::bench::BENCH_WORLD_PREFIX`).
+pub const BENCH_WORLD_PREFIX: &str = "world:";
+/// The pack of the content's base game, which is no world of the bench.
+const BASE_PACK: &str = "rustcraft";
 /// The file `just mod-dev` writes beside a pack's mods after each build (`scripts/mod-dev.sh`):
 /// `ok`, or `failed` and the first error of the compiler.
 pub const BUILD_STATUS_FILE: &str = "build-status.txt";
@@ -75,10 +84,11 @@ pub fn bench_place(address: &str) -> Option<BenchPlace> {
     })
 }
 
-/// A game the bench can play: a network pack of the data folder.
+/// A game the bench can play: a network pack of the data folder, or a world of a pack of the
+/// content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchGame {
-    /// The pack's name, the game's id on the network.
+    /// The pack's name, the game's id on the network; `world:<pack>` for a world.
     pub id: String,
     /// When its `gameplay.wasm` was built, none when it is not.
     pub built: Option<SystemTime>,
@@ -91,6 +101,55 @@ pub fn network_folder(assets: &Path) -> PathBuf {
     assets.join("network")
 }
 
+/// The pack of the content whose world the bench entry `id` is, none for a game of the network.
+pub fn world_pack(id: &str) -> Option<&str> {
+    id.strip_prefix(BENCH_WORLD_PREFIX)
+}
+
+/// The pack of the bench entry `id`, as its mods and its builds name it: the pack of a world,
+/// or the game.
+pub fn pack_name(id: &str) -> &str {
+    world_pack(id).unwrap_or(id)
+}
+
+/// The folder of the pack of the bench entry `id` in the data folder `assets`: that of its
+/// mods' `.wasm` and of their build status.
+pub fn pack_folder(assets: &Path, id: &str) -> PathBuf {
+    match world_pack(id) {
+        Some(pack) => assets.join("content").join(pack),
+        None => network_folder(assets).join(id),
+    }
+}
+
+/// The entry of the bench `name` names on the command line (`--bench`): a world for a pack of
+/// the content that no game of the network is named after (`--bench abyss`), else that game.
+pub fn bench_id(assets: &Path, name: &str) -> String {
+    let world = format!("{BENCH_WORLD_PREFIX}{name}");
+    if world_pack(name).is_none()
+        && !network_folder(assets).join(name).is_dir()
+        && pack_folder(assets, &world).is_dir()
+    {
+        world
+    } else {
+        name.to_string()
+    }
+}
+
+/// When the mods of the bench entry `id` were last built: its newest `.wasm` (a game's
+/// `gameplay.wasm`, a world's `gameplay.wasm` or `worldgen.wasm`), none when none is built.
+pub fn built_at(assets: &Path, id: &str) -> Option<SystemTime> {
+    let folder = pack_folder(assets, id);
+    let files: &[&str] = if world_pack(id).is_some() {
+        &["gameplay.wasm", "worldgen.wasm"]
+    } else {
+        &["gameplay.wasm"]
+    };
+    files
+        .iter()
+        .filter_map(|file| std::fs::metadata(folder.join(file)).ok()?.modified().ok())
+        .max()
+}
+
 /// The games of the bench of the data folder `assets`: every network pack built or with its
 /// sources, the lobby first, then the games by id.
 pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
@@ -98,29 +157,59 @@ pub fn bench_games(assets: &Path) -> Vec<BenchGame> {
         return Vec::new();
     };
     let mut games: Vec<BenchGame> = entries
-        .filter_map(|entry| {
-            let path = entry.ok()?.path();
-            let id = path.file_name()?.to_str()?.to_string();
-            let built = std::fs::metadata(path.join("gameplay.wasm"))
-                .and_then(|meta| meta.modified())
-                .ok();
-            let sources = path.join("mod/Cargo.toml").is_file();
-            (built.is_some() || sources).then_some(BenchGame { id, built, sources })
-        })
+        .filter_map(|entry| bench_entry(assets, entry.ok()?.file_name().to_str()?))
         .collect();
     games.sort_by_key(|game| (game.id != BENCH_LOBBY, game.id.clone()));
     games
 }
 
-/// Whether the bench is offered: the data folder is a checkout's, with the sources of a game.
-/// A release folder has none.
-pub fn bench_available(assets: &Path) -> bool {
-    bench_games(assets).iter().any(|game| game.sources)
+/// The worlds of the bench of the data folder `assets`: one per pack of the content but the base
+/// game's, built or with its sources, by pack.
+pub fn bench_worlds(assets: &Path) -> Vec<BenchGame> {
+    let Ok(entries) = std::fs::read_dir(assets.join("content")) else {
+        return Vec::new();
+    };
+    let mut worlds: Vec<BenchGame> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let pack = entry.file_name().to_str()?.to_string();
+            if pack == BASE_PACK || !entry.path().is_dir() {
+                return None;
+            }
+            bench_entry(assets, &format!("{BENCH_WORLD_PREFIX}{pack}"))
+        })
+        .collect();
+    worlds.sort_by(|a, b| a.id.cmp(&b.id));
+    worlds
 }
 
-/// The name of the game `id` in the language of the game (`<id>.name`), else its id.
+/// The entry `id` of the bench, if its pack is built or has its sources.
+fn bench_entry(assets: &Path, id: &str) -> Option<BenchGame> {
+    let built = built_at(assets, id);
+    let sources = pack_folder(assets, id).join("mod/Cargo.toml").is_file();
+    (built.is_some() || sources).then(|| BenchGame {
+        id: id.to_string(),
+        built,
+        sources,
+    })
+}
+
+/// Whether the bench is offered: the data folder is a checkout's, with the sources of a game or
+/// of a pack of the content. A release folder has none.
+pub fn bench_available(assets: &Path) -> bool {
+    bench_games(assets)
+        .iter()
+        .chain(&bench_worlds(assets))
+        .any(|game| game.sources)
+}
+
+/// The name of the game `id` in the language of the game (`<id>.name`, `bench.world.<pack>` for
+/// a world), else its id.
 pub fn game_name(id: &str) -> String {
-    let key = format!("{id}.name");
+    let key = match world_pack(id) {
+        Some(pack) => format!("bench.world.{pack}"),
+        None => format!("{id}.name"),
+    };
     let name = tr(&key);
     if name == key {
         id.to_string()
@@ -233,13 +322,16 @@ pub fn autostart(
     start_bench(&game, &mut selected, &mut commands, &mut state, &mut menu);
 }
 
-/// What a line of the server tells of the mod of `game`: a toast and its kind, for the lines
-/// of the reload (`Mod <game> reloaded`, `Mod <game> not reloaded: …`, `Mod <game>: …`).
+/// What a line of the server tells of the mod of `game` (of its pack for a world): a toast and
+/// its kind, for the lines of the reload (`Mod <pack> reloaded`, `Mod <pack> not reloaded: …`,
+/// `Mod <pack>: …`).
 pub fn reload_toast(game: &str, line: &FullChatMessage) -> Option<(String, ToastKind)> {
     if line.author != "Server" {
         return None;
     }
-    let rest = line.content.strip_prefix(&format!("Mod {game}"))?;
+    let rest = line
+        .content
+        .strip_prefix(&format!("Mod {}", pack_name(game)))?;
     let name = game_name(game);
     if rest == " reloaded" {
         return Some((trf("bench.reloaded", &[("game", &name)]), ToastKind::Info));
@@ -308,9 +400,7 @@ pub fn toast_failed_builds(
         return;
     }
     seen.next = Some(now + STATUS_EVERY);
-    let file = network_folder(&paths.assets_folder_path)
-        .join(&bench.game)
-        .join(BUILD_STATUS_FILE);
+    let file = pack_folder(&paths.assets_folder_path, &bench.game).join(BUILD_STATUS_FILE);
     let written = std::fs::metadata(&file)
         .and_then(|meta| meta.modified())
         .ok();
@@ -431,5 +521,61 @@ mod tests {
         assert!(games[1].built.is_some() && !games[1].sources);
         assert!(games[2].built.is_none() && games[2].sources);
         assert!(bench_available(assets.path()));
+    }
+
+    #[test]
+    fn the_worlds_of_the_bench_are_the_packs_of_the_content_but_the_base_game() {
+        let assets = tempfile::tempdir().unwrap();
+        for (pack, file) in [
+            ("rustcraft", "blocks.ron"),
+            ("abyss", "mod/Cargo.toml"),
+            ("shaft", "worldgen.wasm"),
+            ("plain", "plain.ron"),
+        ] {
+            let path = assets.path().join("content").join(pack).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let worlds = bench_worlds(assets.path());
+        let ids: Vec<&str> = worlds.iter().map(|world| world.id.as_str()).collect();
+        assert_eq!(ids, ["world:abyss", "world:shaft"]);
+        assert!(worlds[0].built.is_none() && worlds[0].sources);
+        assert!(worlds[1].built.is_some() && !worlds[1].sources);
+        // a pack of the content alone offers the bench
+        assert!(bench_available(assets.path()));
+        assert_eq!(world_pack("world:abyss"), Some("abyss"));
+        assert_eq!(pack_name("world:abyss"), "abyss");
+        assert_eq!(pack_name("replica"), "replica");
+        assert_eq!(
+            pack_folder(assets.path(), "world:abyss"),
+            assets.path().join("content/abyss")
+        );
+        assert_eq!(game_name("world:abyss"), "The Abyss");
+    }
+
+    #[test]
+    fn the_command_line_names_a_world_by_its_pack() {
+        let assets = tempfile::tempdir().unwrap();
+        for folder in [
+            "content/abyss",
+            "network/replica",
+            "network/both",
+            "content/both",
+        ] {
+            std::fs::create_dir_all(assets.path().join(folder)).unwrap();
+        }
+        assert_eq!(bench_id(assets.path(), "abyss"), "world:abyss");
+        assert_eq!(bench_id(assets.path(), "world:abyss"), "world:abyss");
+        assert_eq!(bench_id(assets.path(), "replica"), "replica");
+        // a game of the network wins over a pack of the same name
+        assert_eq!(bench_id(assets.path(), "both"), "both");
+        assert_eq!(bench_id(assets.path(), "none"), "none");
+    }
+
+    #[test]
+    fn the_lines_of_a_reload_of_a_world_name_its_pack() {
+        let (text, kind) = reload_toast("world:abyss", &server_line("Mod abyss reloaded")).unwrap();
+        assert!(matches!(kind, ToastKind::Info));
+        assert!(text.contains("The Abyss"), "{text}");
     }
 }

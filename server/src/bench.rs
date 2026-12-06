@@ -8,6 +8,11 @@
 //! The bench hub sends a player that leaves the game to an address no server has
 //! ([`BENCH_HOST_PREFIX`]`lobby`, or `<prefix><game>` for another game): a client in a session of
 //! the bench takes it to mean back to its menu, or to that game.
+//!
+//! The bench plays the worlds of the content's packs too ([`BENCH_WORLD_PREFIX`]`<pack>`): a new
+//! world of a random seed with the mods of the packs, its player in Creative at the rim of the
+//! well the pack's worldgen dug around its place (`/locate <pack>`), looking into it. Each one
+//! opened is made with the mods last built: a worldgen changed shows at once.
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -18,17 +23,28 @@ use std::sync::{mpsc, Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
 use bevy::log::{info, warn};
+use bevy::math::{IVec2, IVec3, Vec3Swizzles};
+use bevy::prelude::{App, Res, ResMut, Resource, Transform, Update};
+use bevy_renet::RenetServer;
 use rustcraft_protocol::api::{
     is_course_id, Credit, GameResult, GameStats, GhostRun, GhostSaved, GhostUpload, HallView,
     NetworkGameInfo, NetworkPlace, NetworkProfile, PartyPresenceResponse, RealmAddress,
     RealmConfig, RealmKind, ResultsRequest, ResultsResponse,
 };
-use shared::world::{WorldGenSettings, WorldPreset};
-use shared::{GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings};
+use shared::messages::{PlayerId, ServerToClientMessage};
+use shared::players::game_mode::GameMode;
+use shared::world::liquid::Liquid;
+use shared::world::{well_surface, BlockHitbox, Chunk, WorldGenSettings, WorldPreset};
+use shared::{GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings, CHUNK_SIZE};
 use uuid::Uuid;
 
 use crate::hub::{RealmLink, RealmWatch};
-use crate::init::{init_with_options, ServerOptions};
+use crate::init::{init_with_options, ServerLobby, ServerOptions};
+use crate::mods::Mods;
+use crate::network::extensions::SendGameMessageExtension;
+use crate::world::data::ServerWorldMap;
+use crate::world::generation::{standing_on, WorldGenerator};
+use crate::world::simulation::LoadedGenerator;
 
 /// The start of the host of the places the bench hub gives, which no server has: `lobby` after
 /// it for the way back, a game's id for another game. The client knows it too
@@ -546,15 +562,220 @@ pub fn bench_world() -> NewWorldSettings {
 }
 
 /// Runs a server of the bench on `socket` for the network pack `game` until it stops: `config`
-/// with the bench's world, and a bench hub for the time it runs. The solo server of the game
-/// runs it in place of `crate::init` (`client::local_server`).
+/// with the bench's world, and a bench hub for the time it runs; or, for a world of a content
+/// pack ([`BENCH_WORLD_PREFIX`]), that world (`run_pack_world`). The solo server of the game runs
+/// it in place of `crate::init` (`client::local_server`).
 pub fn run(
     socket: UdpSocket,
     config: GameServerConfig,
     paths: GameFolderPaths,
     game: &str,
 ) -> Result<(), String> {
-    run_with_status(socket, None, config, paths, game)
+    match game.strip_prefix(BENCH_WORLD_PREFIX) {
+        Some(pack) => run_pack_world(socket, config, paths, pack),
+        None => run_with_status(socket, None, config, paths, game),
+    }
+}
+
+/// The start of the id of a world of the bench, before the name of a pack of the content
+/// (`world:abyss`). The client knows it too (`client::bench::BENCH_WORLD_PREFIX`).
+pub const BENCH_WORLD_PREFIX: &str = "world:";
+
+/// The world of a content pack on the bench, of `seed` (a random one without): made as a new
+/// world is by default, its players in Creative.
+pub fn bench_pack_world(seed: Option<u32>) -> NewWorldSettings {
+    NewWorldSettings {
+        seed,
+        game_mode: Some(GameMode::Creative),
+        ..Default::default()
+    }
+}
+
+/// Runs a new world of the bench for the content pack `pack` on `socket` until it stops: never
+/// saved, of the seed of `config` if it has one (the tests), with the mods of the packs of the
+/// content, its players spawning at the rim of the place `pack` of its mod (`spawn_at_rim`).
+fn run_pack_world(
+    socket: UdpSocket,
+    mut config: GameServerConfig,
+    paths: GameFolderPaths,
+    pack: &str,
+) -> Result<(), String> {
+    info!("The bench opens a new world of the pack {pack}");
+    config.world_name = BENCH_WORLD.to_string();
+    config.new_world = bench_pack_world(config.new_world.seed);
+    config.mods = ModSource::Packs;
+    let options = ServerOptions {
+        ephemeral: true,
+        spawn_at_rim: Some(pack.to_string()),
+        ..ServerOptions::default()
+    };
+    init_with_options(socket, None, config, paths, None, options)
+}
+
+/// In how many directions around its centre the rim of a well is looked for.
+const RIM_DIRECTIONS: usize = 32;
+/// How far from its centre the rim of a well is looked for, in blocks.
+const RIM_REACH: i32 = 640;
+/// How many columns in a row past the well's lowered ones make its rim: more than a cell of the
+/// wells (`SKY_WELL_STEP`), so that a column of a needle or a ledge left at the engine's height
+/// in the well is not taken for it.
+const RIM_RUN: i32 = 20;
+/// How far past the edge of the well a player stands at least, in blocks: the wells are sampled
+/// every `SKY_WELL_STEP` blocks, so the edge is known within that.
+const RIM_BACK: i32 = 4;
+/// How many columns further out, one after the other, are tried for one to stand on.
+const RIM_TRIES: i32 = 12;
+/// How far down a player at the rim looks, in radians: the shaft fills the view.
+const RIM_PITCH: f32 = 0.35;
+
+/// The column a player stands on at the rim of a well around `centre`, and the height of the
+/// ground there: in the direction of the nearest rim (a spur, rather than a bay or a gorge going
+/// out of it), the first column from `RIM_BACK` blocks past its edge where `ground` (the height
+/// of the block a player stands on, none for no firm ground) finds firm ground, else in the
+/// direction of the next nearest. A column is in the well where `lowered`. None without a well
+/// around `centre`, or no ground at its rim.
+pub fn rim_stand(
+    centre: IVec2,
+    lowered: impl Fn(i32, i32) -> bool,
+    mut ground: impl FnMut(i32, i32) -> Option<i32>,
+) -> Option<IVec3> {
+    let column = |angle: f32, r: i32| {
+        let r = r as f32;
+        centre
+            + IVec2::new(
+                (r * angle.cos()).round() as i32,
+                (r * angle.sin()).round() as i32,
+            )
+    };
+    let mut edges: Vec<(i32, f32)> = (0..RIM_DIRECTIONS)
+        .filter_map(|i| {
+            let angle = i as f32 * std::f32::consts::TAU / RIM_DIRECTIONS as f32;
+            let (mut entered, mut run) = (false, 0);
+            for r in 0..RIM_REACH {
+                let at = column(angle, r);
+                if lowered(at.x, at.y) {
+                    (entered, run) = (true, 0);
+                } else if entered {
+                    run += 1;
+                    if run == RIM_RUN {
+                        return Some((r + 1 - RIM_RUN, angle));
+                    }
+                }
+            }
+            None
+        })
+        .collect();
+    edges.sort_by_key(|&(edge, _)| edge);
+    edges.into_iter().find_map(|(edge, angle)| {
+        (edge + RIM_BACK..edge + RIM_BACK + RIM_TRIES).find_map(|r| {
+            let at = column(angle, r);
+            ground(at.x, at.y).map(|height| IVec3::new(at.x, height, at.y))
+        })
+    })
+}
+
+/// The look, yaw and pitch as the client's camera counts them (`ModLook`), of a player at
+/// `from` turned to the column `to`, a little down.
+pub fn look_to(from: IVec2, to: IVec2) -> (f32, f32) {
+    let ahead = (to - from).as_vec2();
+    ((-ahead.x).atan2(-ahead.y), RIM_PITCH)
+}
+
+/// The height of the block a player stands on in the column `(x, z)` of the world `generator`
+/// makes, with its chunks: the highest block that stops a player there, if it is the ground,
+/// within a block of the engine's surface (not a tree's crown or a block a mod put over it),
+/// and no liquid. The chunks it generates are kept in `chunks`.
+fn firm_ground(
+    generator: &WorldGenerator,
+    chunks: &mut std::collections::HashMap<IVec3, Chunk>,
+    x: i32,
+    z: i32,
+) -> Option<i32> {
+    let surface = generator.terrain().column_shape(x, z).height;
+    for y in (surface - 2..=surface + 40).rev() {
+        let at = IVec3::new(x, y, z);
+        let chunk_pos = at.div_euclid(IVec3::splat(CHUNK_SIZE));
+        let chunk = chunks
+            .entry(chunk_pos)
+            .or_insert_with(|| generator.generate_chunk(chunk_pos));
+        let Some(block) = chunk.get(at.rem_euclid(IVec3::splat(CHUNK_SIZE))) else {
+            continue;
+        };
+        if Liquid::of(block.id).is_some() {
+            return None;
+        }
+        if !matches!(block.id.get_hitbox(), BlockHitbox::None) {
+            return ((y - surface).abs() <= 1).then_some(y);
+        }
+    }
+    None
+}
+
+/// The look a new player of the world is turned to once it plays (`turn_to_rim`), and those
+/// turned already.
+#[derive(Resource)]
+pub struct RimLook {
+    yaw: f32,
+    pitch: f32,
+    turned: std::collections::HashSet<PlayerId>,
+}
+
+/// Moves the spawn of the world of `app` to the rim of the well around the place `place` of its
+/// mods (`rim_stand`), and has its players turned to the well. The spawn stays where it was,
+/// with a warning, without that place or a well around it.
+pub fn spawn_at_rim(app: &mut App, place: &str) {
+    let world = app.world_mut();
+    let generator = world.resource::<LoadedGenerator>().0.clone();
+    let found = world.resource_scope(|world, mut mods: bevy::prelude::Mut<Mods>| {
+        let mut world_map = world.resource_mut::<ServerWorldMap>();
+        let from = world_map.spawn.floor().as_ivec3();
+        let centre = mods.locate(place, from, &mut world_map).flatten()?.xz();
+        let wells = mods.sky_wells();
+        let mut chunks = std::collections::HashMap::new();
+        let stand = rim_stand(
+            centre,
+            |x, z| well_surface(&wells, x, z).is_some(),
+            |x, z| firm_ground(&generator, &mut chunks, x, z),
+        )?;
+        Some((stand, centre))
+    });
+    let Some((stand, centre)) = found else {
+        warn!("No rim of a well around /locate {place}: the players spawn where they would");
+        return;
+    };
+    info!("The players spawn at the rim of {place}, at {stand}, its centre at {centre}");
+    let (yaw, pitch) = look_to(stand.xz(), centre);
+    world.resource_mut::<ServerWorldMap>().spawn = standing_on(stand.x, stand.y, stand.z);
+    world.insert_resource(RimLook {
+        yaw,
+        pitch,
+        turned: Default::default(),
+    });
+    app.add_systems(Update, turn_to_rim);
+}
+
+/// Turns each player to the well once it plays: at its first input, after the client placed its
+/// camera from the player's spawn.
+fn turn_to_rim(
+    mut look: ResMut<RimLook>,
+    lobby: Res<ServerLobby>,
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+) {
+    let (yaw, pitch) = (look.yaw, look.pitch);
+    for (&id, player) in world_map.players.iter_mut() {
+        if player.last_input_processed == 0
+            || !lobby.players.contains_key(&id)
+            || !look.turned.insert(id)
+        {
+            continue;
+        }
+        // as `players.teleport-facing` turns a player: the yaw around y, then the pitch
+        player.camera_transform = Transform::from_rotation(
+            bevy::math::Quat::from_rotation_y(yaw) * bevy::math::Quat::from_rotation_x(-pitch),
+        );
+        server.send_game_message(id, ServerToClientMessage::ModLook { yaw, pitch });
+    }
 }
 
 /// `run`, answering the status requests on `status`: the dedicated server's `--bench`.
@@ -653,6 +874,48 @@ mod tests {
             )
             .unwrap()
         }
+    }
+
+    /// A well of radius 100 around (1000, -400), with a bay going 30 further out in the
+    /// directions of positive x, and a tree over the first column past its edge at negative z.
+    #[test]
+    fn a_player_stands_on_the_ground_at_the_nearest_rim_of_a_well() {
+        let centre = IVec2::new(1000, -400);
+        let lowered = |x: i32, z: i32| {
+            let at = IVec2::new(x, z) - centre;
+            let radius = if at.x > 0 { 130.0 } else { 100.0 };
+            at.as_vec2().length() < radius
+        };
+        let mut asked = 0;
+        let stand = rim_stand(centre, lowered, |x, z| {
+            asked += 1;
+            // a crown over the nearest columns past the edge at negative z
+            let crown = x == centre.x && (-100 - RIM_BACK - 1..-100).contains(&(z - centre.y));
+            (!crown).then_some(70)
+        })
+        .unwrap();
+        assert_eq!(stand.y, 70);
+        let from_centre = (stand.xz() - centre).as_vec2();
+        assert!(!lowered(stand.x, stand.z), "{stand}");
+        // past the edge, on the side of no bay
+        assert!(from_centre.x <= 0.0, "{stand}");
+        let out = from_centre.length();
+        assert!(
+            (100.0 + RIM_BACK as f32 - 1.0..=100.0 + (RIM_BACK + RIM_TRIES) as f32).contains(&out)
+        );
+        assert!(asked < 10, "{asked} columns asked");
+        // no well, or no ground around it
+        assert_eq!(rim_stand(centre, |_, _| false, |_, _| Some(70)), None);
+        assert_eq!(rim_stand(centre, lowered, |_, _| None), None);
+    }
+
+    #[test]
+    fn a_player_at_the_rim_looks_down_to_the_centre() {
+        let (yaw, pitch) = look_to(IVec2::new(0, 0), IVec2::new(0, -50));
+        assert!(yaw.abs() < 1e-6 && pitch > 0.0);
+        // yaw grows toward the left: -x is a quarter turn from -z
+        let (yaw, _) = look_to(IVec2::new(10, 10), IVec2::new(-90, 10));
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-6, "{yaw}");
     }
 
     #[test]

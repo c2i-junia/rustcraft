@@ -1353,6 +1353,17 @@ the other games compiled meanwhile, so that a portal or `/play` finds them ready
 
 Before a push, `just build-mods <game>` builds it in release, as the official network runs it.
 
+The bench's menu has the games of the network in a category, and the packs of the content
+(`data/content/<pack>`, the Abyss) in another, to work on a pack's worldgen: each opens a new
+world of a random seed, never saved, with the mods of the content's packs last built, its player
+in Creative at the edge of the well the pack's worldgen dug around `/locate <pack>`, looking into
+it (`server::bench::spawn_at_rim`: the nearest rim the sky wells show, on its ground). Rebuild
+the pack (`just build-mods --dev abyss`, or `just mod-dev abyss`), then **Restart the game** in
+the pause menu: a new world with the new worldgen, without restarting the game. From the
+command line: `just bench abyss` (the client's `--bench abyss`, a world for a pack of the content
+that no game of the network is named after). A pack whose mods are not built is built when it is
+opened, as a game is.
+
 ## State
 
 The kit's state (`KitState`: phase, roster, standings, whether the results went, the votes of the

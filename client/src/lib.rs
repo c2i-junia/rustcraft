@@ -99,7 +99,7 @@ struct Args {
     #[arg(
         long,
         value_name = "GAME",
-        help = "Opens a game of the official network on the bench, without the hub: the network pack data/network/GAME, whose mod is swapped in at each build (docs/MINIGAMES.md, \"The bench\")"
+        help = "Opens a game of the official network on the bench, without the hub: the network pack data/network/GAME, whose mod is swapped in at each build (docs/MINIGAMES.md, \"The bench\"); or, for a pack of the content (abyss), a new world of it, in Creative at the rim of its place"
     )]
     bench: Option<String>,
 
@@ -188,6 +188,10 @@ pub fn run() {
         }
     }
 
+    // `--bench abyss` names the world of the pack
+    let bench =
+        (args.bench).map(|name| bench::bench_id(&game_folder_paths.assets_folder_path, &name));
+
     #[cfg(debug_assertions)]
     add_debug_inspector(&mut app);
     app::add_client(
@@ -199,7 +203,7 @@ pub fn run() {
             hub: args.hub,
         },
     );
-    if let Some(game) = args.bench {
+    if let Some(game) = bench {
         app.insert_resource(bench::BenchAutostart(game));
     }
     if let Some(address) = args.join {
