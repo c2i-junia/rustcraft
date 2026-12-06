@@ -166,7 +166,8 @@ fn mean_luma(shot: &image::RgbImage) -> f32 {
 /// let 0.3 of the sun through (`SHADE_LEAST`), so the view is about 5 % dimmer (the shaders off
 /// keep it within 2 %). Looking up, the player sees the underside of the clouds, grey, not the
 /// blue sky through them (it was the colour of the sky's light on the deck, which reads as the
-/// sky).
+/// sky), and shaped, not one flat colour (it was a deck cut flat at the veil's bottom, lit the
+/// same all over).
 #[test]
 fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
     let (mut h, player) = at_noon(ShaderQuality::High);
@@ -190,6 +191,27 @@ fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
         r.min(g).min(b) > 60 && b - r < 30,
         "the underside of the clouds is grey, not the sky: {r},{g},{b}"
     );
+    let spread = luma_spread(&shot);
+    assert!(
+        spread > 12.,
+        "the underside of the clouds is lit unevenly by its lobes, not flat: {spread}"
+    );
+}
+
+/// How far apart the darkest and the brightest of the middle of `shot` are: the 95th and the
+/// 5th percentiles of the brightness of the middle half of its width and height, from 0 to 255.
+fn luma_spread(shot: &image::RgbImage) -> f32 {
+    let (w, h) = shot.dimensions();
+    let mut lumas: Vec<f32> = (h / 4..h * 3 / 4)
+        .flat_map(|y| (w / 4..w * 3 / 4).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            let p = shot.get_pixel(x, y).0.map(f32::from);
+            p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11
+        })
+        .collect();
+    lumas.sort_by(f32::total_cmp);
+    let at = |q: f32| lumas[((lumas.len() - 1) as f32 * q) as usize];
+    at(0.95) - at(0.05)
 }
 
 /// With the shaders off, a sea does not shade the ground under it.

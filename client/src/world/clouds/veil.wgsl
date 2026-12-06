@@ -2,7 +2,8 @@
 // rays march through the clouds up to the depth of the opaque world. The clouds are a height
 // field: the masses (a low noise turned around the well, the gyre), the heads on them (a
 // billowing noise rolled by a flow map), the tongues of mist against the rock (from the
-// distance to it in the field of the well); under it all, a darker deck. A ray first looks for
+// distance to it in the field of the well); under them, an underside with lobes hanging from
+// it, higher under the valleys, where the clouds are thinner. A ray first looks for
 // the envelope by large steps, then integrates small ones, lit by the sun or the moon through
 // the thickness of the clouds above the step. The colour comes premultiplied by how much the
 // clouds hide what is behind; the depth written is that of where they hide most of it, so that
@@ -86,11 +87,16 @@ const HEAD_FINE_SCALE: f32 = 55.0;
 const EROSION_SCALE: f32 = 22.0;
 const EROSION_NEAR: f32 = 160.0;
 const EROSION_FAR: f32 = 260.0;
-// The deck under the sea: from this far over the veil's bottom down, this dense
-const DECK_TOP: f32 = 24.0;
-const DECK_FULL: f32 = 12.0;
-const DECK_DENSITY: f32 = 0.11;
-// The faint glow of the depths through the deck at night
+// The underside of the clouds: how far over the veil's bottom it rises under the valleys, how
+// low the rounded lobes under it hang, in blocks, and their size, in blocks a texture. Keep
+// `UNDER_RISE + LOBES` in sync with `UNDERSIDE_HIGHEST` (`veil.rs`)
+const UNDER_RISE: f32 = 8.0;
+const LOBES: f32 = 14.0;
+const LOBE_SCALE: f32 = 300.0;
+// How far the light of the sky and the sun comes down into the clouds, in blocks: their
+// underside is the brighter the thinner they are over it
+const SEEP: f32 = 18.0;
+// The faint glow of the depths through the bottom of the valleys at night
 const NIGHT_GLOW: vec3<f32> = vec3(0.10, 0.75, 0.60);
 // How little of what is behind the clouds lets through where their depth is written
 const COVERED: f32 = 0.3;
@@ -171,6 +177,8 @@ struct Envelope {
     mist: f32,
     // how much of the sea there is (`field`)
     sea: f32,
+    // the underside of the clouds
+    under: f32,
 }
 
 // The base of the clouds at `xz`, without the heads: cheaper, for the search and the light. In
@@ -184,11 +192,27 @@ fn base_at(xz: vec2<f32>) -> vec3<f32> {
     return vec3(mix(veil.heights.y - 8.0, base, f.x), cover * f.x, tongue);
 }
 
+// The underside of the clouds at `xz`, `cover` (`base_at`) the masses there: on the veil's
+// bottom under the masses, higher under the valleys, the clouds thinner there, and lobes
+// hanging from it that turn with the gyre.
+fn under_at(xz: vec2<f32>, cover: f32) -> f32 {
+    let q = rotate(xz - veil.gyre.xy, -veil.gyre.w);
+    let lobe = smoothstep(0.32, 0.72, noise(q / LOBE_SCALE + vec2(0.83, 0.19)).r);
+    return veil.heights.y + UNDER_RISE * (1.0 - cover) + LOBES * (1.0 - lobe);
+}
+
 fn envelope(xz: vec2<f32>) -> Envelope {
     let base = base_at(xz);
     let heads = HEADS * (0.25 + 0.75 * base.y) * pow(billow_at(xz), 1.6) * step(0.01, base.y);
     let top = base.x + heads;
-    return Envelope(top, top - base.z, field(xz).x);
+    return Envelope(top, top - base.z, field(xz).x, under_at(xz, base.y));
+}
+
+// How dense the clouds are at `p` in `env`, without the erosion near the eye: softly from
+// their top down and from their underside up, the tongues a thin mist.
+fn cloud_density(p: vec3<f32>, env: Envelope) -> f32 {
+    return smoothstep(0.0, 3.5, env.top - p.y) * smoothstep(0.0, 3.0, p.y - env.under)
+        * mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y)) * DENSITY;
 }
 
 // The highest the clouds can be at `xz` given their base: the heads at their tallest.
@@ -258,12 +282,7 @@ fn shade_map(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     for (var i = 0; i < SHADE_STEPS; i++) {
         let y = bottom + (f32(i) + 0.5) * dy;
         let p = vec3(xz.x + l.x * (y - bottom) / rise, y, xz.y + l.z * (y - bottom) / rise);
-        let env = envelope(p.xz);
-        var density = smoothstep(0.0, 3.5, env.top - p.y)
-            * mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y)) * DENSITY;
-        density += (1.0 - smoothstep(bottom + DECK_FULL, bottom + DECK_TOP, p.y)) * env.sea
-            * DECK_DENSITY;
-        tau += density * dy / rise;
+        tau += cloud_density(p, envelope(p.xz)) * dy / rise;
     }
     let up = (veil.heights.x - bottom) / rise;
     let top = vec3(xz.x + l.x * up, veil.heights.x, xz.y + l.z * up);
@@ -295,19 +314,43 @@ fn sun_through(p: vec3<f32>) -> f32 {
     return mix(veil.shade.z, 1.0, thin * veil.shade.w) * mix(1.0, map.y, over);
 }
 
-// The colour of the underside of the clouds at `p`, seen from under the veil: the grey of the
-// sky's light on them, and the light of the sun or the moon that comes through them, from
+// The colour of the underside of the clouds at `p`, seen from under it: the grey of the sky's
+// light on it, and the light of the sun or the moon that comes through the clouds, from
 // `UNDERSIDE_DIM` where they are thick to `UNDERSIDE_LIT` where they are thin (`sun_through`,
-// half of it without a shade map).
+// half of it without a shade map). Both are the more where the clouds are thin over `p`
+// (`thick` blocks of them), the more on the flanks of the lobes than under them, and the sun's
+// on the flanks turned toward it, the more the lower it is. `n` is the normal of the underside
+// (`under_normal`).
 const UNDERSIDE_DIM: f32 = 0.07;
 const UNDERSIDE_LIT: f32 = 0.45;
-fn underside(p: vec3<f32>) -> vec3<f32> {
+fn underside(p: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
     var through = 0.5;
     if veil.shade.y > 0.0 {
         through = clamp((sun_through(p) - veil.shade.z) / max(1.0 - veil.shade.z, 1e-3), 0.0, 1.0);
     }
-    let grey = dot(veil.sky_under.rgb, vec3(0.3, 0.59, 0.11)) * 1.3;
-    return vec3(grey) + veil.sun.rgb * veil.light.w * mix(UNDERSIDE_DIM, UNDERSIDE_LIT, through);
+    let thin = exp(-max(thick, 0.0) / SEEP);
+    // 0 under a lobe, 1 on an upright flank
+    let side = clamp(1.0 + n.y, 0.0, 1.0);
+    let sunward = max(dot(normalize(n.xz + 1e-4), normalize(veil.light.xz + 1e-4)), 0.0) * side;
+    let grey = dot(veil.sky_under.rgb, vec3(0.3, 0.59, 0.11)) * 1.3
+        * (0.4 + 0.6 * side + 0.5 * thin);
+    return vec3(grey) + veil.sun.rgb * veil.light.w * mix(UNDERSIDE_DIM, UNDERSIDE_LIT, through)
+        * (0.25 + 1.3 * thin + sunward * (0.9 + 1.5 * (1.0 - veil.light.y)));
+}
+
+// The underside of the clouds at `xz` (`under_at`).
+fn under_here(xz: vec2<f32>) -> f32 {
+    return under_at(xz, base_at(xz).y);
+}
+
+// The normal of the underside of the clouds at `xz`, down and out of them.
+fn under_normal(xz: vec2<f32>) -> vec3<f32> {
+    let e = 3.0;
+    return normalize(vec3(
+        under_here(xz + vec2(e, 0.0)) - under_here(xz - vec2(e, 0.0)),
+        -2.0 * e,
+        under_here(xz + vec2(0.0, e)) - under_here(xz - vec2(0.0, e)),
+    ));
 }
 
 // The light of the sun the haze under the sea scatters toward the eye along `ray`, up to the
@@ -469,8 +512,10 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
     let erode = (veil.steps.w & 1u) != 0u;
     let taps = veil.steps.z;
 
-    // seen from under the veil's bottom
-    let below = ray.origin.y < veil.heights.y;
+    // seen from under the underside of the clouds
+    let below = ray.origin.y < under_here(ray.origin.xz);
+    // the normal of the underside where the ray enters the clouds from under them
+    var lobe = vec3(0.0, -1.0, 0.0);
     var transmittance = 1.0;
     var light = vec3(0.0);
     var last = vec3(0.0);
@@ -491,26 +536,37 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
         }
         let env = envelope(p.xz);
         let inside = env.top - p.y;
-        // the deck lies under the sea only
-        let deck = (1.0 - smoothstep(veil.heights.y + DECK_FULL, veil.heights.y + DECK_TOP, p.y))
-            * env.sea;
-        if inside < -1.0 && deck <= 0.0 {
+        let over = p.y - env.under;
+        if inside < -1.0 {
             // Over the clouds: on toward them, by half the height above them at least
             t += clamp(-inside * 0.5, ds, 12.0 + t * 0.02);
             continue;
         }
+        if over < -1.0 {
+            // Under them: on toward them, by half the way up or down to their underside, were
+            // it flat
+            t += clamp(-over * 0.5 / max(abs(ray.dir.y), 0.05), ds, 40.0 + t * 0.05);
+            continue;
+        }
+        if below && dense == 0u {
+            lobe = under_normal(p.xz);
+        }
         dense++;
-        var density = smoothstep(0.0, 3.5, inside);
+        var density = smoothstep(0.0, 3.5, inside) * smoothstep(0.0, 3.0, over);
         if erode && t < EROSION_FAR {
             let worn = 1.0 - textureSampleLevel(cube_texture, cube_sampler,
                 p / EROSION_SCALE + vec3(0.0, veil.flow.w, 0.0), 0.0).r;
             let near = 1.0 - smoothstep(EROSION_NEAR, EROSION_FAR, t);
-            density -= worn * near * (1.0 - smoothstep(0.0, 10.0, inside)) * 1.1;
+            // near their top, and near their underside seen from under it
+            var edge = 1.0 - smoothstep(0.0, 10.0, inside);
+            if below {
+                edge = max(edge, 1.0 - smoothstep(0.0, 10.0, over));
+            }
+            density -= worn * near * edge * 1.1;
         }
         // the tongues are a thin mist over the clouds they rise from
         density *= mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y));
         density = clamp(density, 0.0, 1.0) * DENSITY;
-        density += deck * DECK_DENSITY;
         // A soft contact with the rock in front, and behind it only what its fog lets through
         if t < scene {
             density *= smoothstep(0.0, 3.0, scene - t);
@@ -544,13 +600,12 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
             var c = veil.sun.rgb * shadow * scattered * powder * 0.8 * shaping + sky * 0.85
                 + bounce * (0.4 + 0.6 * high);
             if below {
-                // From under the veil, the underside of a deck of clouds: grey, lit through
-                // them, the brighter the thinner they are over it
-                c = underside(p);
+                // From under the clouds, their underside: grey, lit through them, the brighter
+                // the thinner they are over it
+                c = underside(p, lobe, inside);
             } else {
-                c = mix(c, veil.sky_under.rgb * 1.1 + sky * 0.3, deck);
-                // the depths glow faintly through the windows at night
-                c += NIGHT_GLOW * 0.035 * night * deck
+                // the depths glow faintly through the bottom of the valleys at night
+                c += NIGHT_GLOW * 0.035 * night * (1.0 - smoothstep(0.0, 10.0, over)) * env.sea
                     * (0.5 + 0.5 * sin(globals.time * 0.25 + noise(p.xz / 600.0).r * 12.0));
                 // a warmer light at the edge of the shadows
                 let edge = shadow * (1.0 - shadow) * 4.0;

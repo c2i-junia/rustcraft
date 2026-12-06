@@ -19,9 +19,14 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   (three octaves of multiple scattering, a two-lobed phase, the "powder" darkening of the
   edges), the shadows of the rim and the needles on the sea (marched through the heights of the
   rock), a warm light thrown back by the lit walls, the overcast's grey in bad weather.
-- Under the sea, a darker deck from y −66 down, through which the depths show as "windows" in
-  the valleys at night (a faint teal glow), never as true holes: the Hanging Woods are beyond
-  the 128-block vertical view.
+- Under the sea, an underside as shaped as its top: on the veil's bottom (y −90) under the
+  masses, up to 8 blocks higher under the valleys, and lobes up to 14 blocks deep hanging from
+  it, which turn with the gyre (`under_at`). Seen from under it, it is grey and lit through the
+  clouds: brighter where they are thin over it, on the flanks of the lobes more than under
+  them, the flanks toward a low sun golden. The clouds stay at least 9 blocks thick under the
+  valleys, so that the depths show there only as "windows" at night (a faint teal glow), never
+  as true holes. The white inside the sea starts over the highest of the underside
+  (`UNDERSIDE_HIGHEST`, y −68): under it, the eye may be in the air under the clouds.
 - The mean top stays at −40 (no breathing): the ledges and the foot of the Vire keep a reliable
   height. The heads rise up to ~30 blocks over it, the valleys sink ~19 under it.
 - Soft, not voxel: the Veil is the one thing of the world that is not made of blocks. The sky's
@@ -51,8 +56,8 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
 - **The light under it** (`docs/design/abyss-depths.md`, lot 7): once a frame, before the
   views, the sea whose field holds the camera draws its shade map (128², `shade_map` in
   `veil.wgsl`): over each column, how thick its clouds are along the light from the veil's
-  bottom up (12 steps of the same envelope and deck, without the erosion), and the shade of the
-  rock at its top (`rock_shadow`). The chunks under the veil (`chunk.wgsl`, `veil_sun`) follow
+  bottom up (12 steps of the same clouds, `cloud_density`, without the erosion), and the shade of
+  the rock at its top (`rock_shadow`). The chunks under the veil (`chunk.wgsl`, `veil_sun`) follow
   the light up to the veil's bottom, read the map there, and keep that much of Bevy's direct
   sun: all of it under the valleys, a part under the masses, an even part at night, plus a
   light the clouds throw down. Under the veil, the light of the sky Bevy gives (the
@@ -66,9 +71,9 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   mesh's shadow receiver flag): the chunk reads it once itself, so the veil's light costs no
   second read. The pass of the sea marches the eye's rays under the veil through the same map
   (`shafts`, High and Ultra): the haze scatters only the light above the even part, rays of
-  light under the gaps. From under the veil its clouds are the underside of a deck
-  (`underside`): grey, brighter where the map says they are thin. Off with the shaders off or the
-  shadows off: no map, no shade, no rays.
+  light under the gaps. From under the veil its clouds show their underside (`underside`):
+  grey, brighter where the map says they are thin, shaded by its lobes. Off with the shaders off
+  or the shadows off: no map, no shade, no rays.
 
 ## Lots
 

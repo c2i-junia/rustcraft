@@ -361,8 +361,11 @@ mod tests {
             at(&mut app, -78.5),
             (UNDERWATER_COLOR, 2.0, 16.0, Visibility::Hidden)
         );
-        assert_eq!(at(&mut app, -89.5), noon);
-        // under the veil and over it, the sky's fog as it was
+        assert_eq!(at(&mut app, -67.5), noon);
+        // under the highest of the underside of the clouds, in the air under them, under the
+        // veil and over it, the sky's fog as it was
+        assert_eq!(at(&mut app, -68.5), sky);
+        assert_eq!(at(&mut app, -89.5), sky);
         assert_eq!(at(&mut app, -95.5), sky);
         assert_eq!(at(&mut app, 10.5), sky);
         assert_eq!(clear_color_of(&app, camera), sky.0);

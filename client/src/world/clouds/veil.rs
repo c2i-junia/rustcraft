@@ -49,6 +49,10 @@ const EDGE: f32 = 3.;
 /// The side of a texel of the field of a sea, in blocks.
 pub const FIELD_TEXEL: i32 = 2;
 
+/// The highest the underside of the clouds of a sea rises over the veil's bottom, under its
+/// valleys, in blocks: `UNDER_RISE + LOBES` in `veil.wgsl`. Over it, the clouds are all around.
+const UNDERSIDE_HIGHEST: f32 = 22.;
+
 /// How far the heads of the clouds, the tongues against the rock and the plumes rise over the
 /// veil's top at most, in blocks: the ceiling of the volume the rays march through.
 pub const HEADROOM: f32 = 60.;
@@ -224,13 +228,15 @@ fn covers(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
 }
 
 /// Whether `at` is inside the sea of a veil of `wells`: over a cell it covers (`covers_cell`),
-/// between the veil's bottom and a little under its top, under the valleys' floors.
+/// between the highest of the underside of its clouds (`UNDERSIDE_HIGHEST`) and a little under
+/// its top, under the valleys' floors. Under it, the eye may be in the air under the clouds,
+/// and the pass draws those around it.
 pub fn in_veil(wells: &WorldSkyWells, at: Vec3) -> bool {
     let cell = sea_cell(at.x, at.z);
     wells.0.iter().any(|well| {
         well.veil.as_ref().is_some_and(|veil| {
             covers(well, veil, cell)
-                && at.y >= f32::from(veil.bottom)
+                && at.y >= f32::from(veil.bottom) + UNDERSIDE_HIGHEST
                 && at.y <= f32::from(veil.top) - 2.
         })
     })
@@ -1051,15 +1057,17 @@ mod tests {
     }
 
     #[test]
-    fn in_veil_is_true_between_bottom_and_under_the_top_over_a_covered_cell() {
+    fn in_veil_is_true_between_the_underside_and_under_the_top_over_a_covered_cell() {
         let wells = WorldSkyWells(Arc::from(vec![long_well()]));
         // the middle of the lowered cell (1, 1)
         let (x, z) = (-16. + 12., 8. + 12.);
         let at = |y: f32| Vec3::new(x, y, z);
-        assert!(in_veil(&wells, at(-90.)));
+        assert!(in_veil(&wells, at(-68.)));
         assert!(in_veil(&wells, at(-65.)));
         assert!(in_veil(&wells, at(-42.)));
-        assert!(!in_veil(&wells, at(-90.5)));
+        // under the highest of the underside, the air under the valleys
+        assert!(!in_veil(&wells, at(-68.5)));
+        assert!(!in_veil(&wells, at(-90.)));
         assert!(!in_veil(&wells, at(-41.5)));
         // over a cell within the spread, lowered or not, and not over one 7 cells away, nor out
         // of the well
