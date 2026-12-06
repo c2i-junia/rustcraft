@@ -389,6 +389,7 @@ fn show_the_backstage(
         backstage.name
     );
     backstage.park.claim();
+    commands.insert_resource(crate::world::arrival::EntryClock(Instant::now()));
     commands.remove_resource::<Backstage>();
     focus.clear();
     menu.set(MenuState::Disabled);

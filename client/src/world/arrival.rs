@@ -67,6 +67,11 @@ impl Arriving {
     }
 }
 
+/// When the player asked for the world being entered: Play, Join, or a transfer. The arrival
+/// tells how long the player waited for the world, in the log and the performance report.
+#[derive(Resource)]
+pub struct EntryClock(pub Instant);
+
 /// What the renderer tells the main world of its pipelines, shared by both: the frames it drew,
 /// and how many of the last of them it made no pipeline in. Bevy makes a pipeline in the
 /// background the first time something is drawn with it, and draws nothing with it meanwhile.
@@ -203,8 +208,12 @@ pub fn arrival_plugin(app: &mut App) {
     app.insert_resource(readiness);
     app.add_systems(
         OnEnter(GameState::PreGameLoading),
-        |mut commands: Commands| {
+        |backstage: Option<Res<crate::network::prepare::Backstage>>, mut commands: Commands| {
             commands.insert_resource(Arriving::now());
+            // a session loaded behind the menus is asked for when it is played
+            if backstage.is_none() {
+                commands.insert_resource(EntryClock(Instant::now()));
+            }
         },
     )
     // The world is drawn for the first time: what it draws with is waited for from now
@@ -294,6 +303,8 @@ fn lift_the_cover(
     area: ArrivalArea,
     arriving: Option<ResMut<Arriving>>,
     covers: Query<Entity, With<ArrivalCover>>,
+    entry: Option<Res<EntryClock>>,
+    recorder: Option<ResMut<crate::perf_report::recorder::Recorder>>,
     mut commands: Commands,
 ) {
     let Some(mut arriving) = arriving else {
@@ -310,6 +321,21 @@ fn lift_the_cover(
             waited.as_millis(),
             if shown { "" } else { ", not ready" }
         );
+    }
+    // the first arrival of a session: how long the player waited for the world
+    if let Some(entry) = entry {
+        let ms = entry.0.elapsed().as_millis();
+        info!("The world shown {ms} ms after it was asked for");
+        if let Some(mut recorder) = recorder {
+            let t = recorder.t(Instant::now());
+            recorder.push_event(
+                t,
+                crate::perf_report::recorder::EventKind::State(format!(
+                    "the world shown {ms} ms after it was asked for"
+                )),
+            );
+        }
+        commands.remove_resource::<EntryClock>();
     }
     commands.remove_resource::<Arriving>();
     for cover in &covers {
