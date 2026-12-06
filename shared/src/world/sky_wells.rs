@@ -4,8 +4,14 @@
 //! so that the sky lights a shaft whose upper chunks are not loaded, and the server keeps its
 //! animals out of them. A well may carry a veil, which the client draws as a sea of clouds.
 
-use bevy::math::IVec2;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
+
+use crate::world::HIGHEST_SURFACE;
+use crate::CHUNK_SIZE;
 
 /// The side of a cell of a well, in blocks.
 pub const SKY_WELL_STEP: i32 = 8;
@@ -71,9 +77,141 @@ pub fn well_surface(wells: &[SkyWell], x: i32, z: i32) -> Option<i32> {
     wells.iter().filter_map(|well| well.surface(x, z)).min()
 }
 
+/// How many chunk columns around those of a well count as its own (`WellColumns`): its walls,
+/// and the sides of what stands in it, which are seen from the shaft.
+pub const WELL_WALL_COLUMNS: i32 = 1;
+
+/// The chunk columns of the sky wells, where a player's reach goes farther up and down than
+/// `MAX_VERTICAL_RENDER_DISTANCE` (`ChunkReach::wells`): a shaft is seen from top to bottom.
+/// Each column holds the lowest chunk to reach: that of the lowest surface of the wells in it
+/// or within `WELL_WALL_COLUMNS` of it. Up, the reach goes to the chunk of `HIGHEST_SURFACE`:
+/// above it, only air. Empty without wells; two are equal when they are the same columns.
+#[derive(Clone, Default)]
+pub struct WellColumns(Option<Arc<WellColumnsInner>>);
+
+struct WellColumnsInner {
+    lowest: HashMap<IVec2, i32>,
+    /// The box of the columns, along x and z, in chunks.
+    min: IVec2,
+    max: IVec2,
+}
+
+impl WellColumns {
+    /// The highest chunk a well column reaches.
+    pub const TOP: i32 = HIGHEST_SURFACE.div_euclid(CHUNK_SIZE);
+
+    pub fn of(wells: &[SkyWell]) -> Self {
+        let mut lowest: HashMap<IVec2, i32> = HashMap::new();
+        for well in wells {
+            for cx in 0..well.size.x {
+                for cz in 0..well.size.y {
+                    let surface = well.surfaces[(cx * well.size.y + cz) as usize];
+                    if surface == SkyWell::KEEP {
+                        continue;
+                    }
+                    let floor = i32::from(surface).div_euclid(CHUNK_SIZE);
+                    let cell = well.min + IVec2::new(cx, cz) * SKY_WELL_STEP;
+                    let column = cell.div_euclid(IVec2::splat(CHUNK_SIZE));
+                    for dx in -WELL_WALL_COLUMNS..=WELL_WALL_COLUMNS {
+                        for dz in -WELL_WALL_COLUMNS..=WELL_WALL_COLUMNS {
+                            let low = lowest.entry(column + IVec2::new(dx, dz)).or_insert(floor);
+                            *low = (*low).min(floor);
+                        }
+                    }
+                }
+            }
+        }
+        let min = lowest.keys().copied().reduce(IVec2::min);
+        let max = lowest.keys().copied().reduce(IVec2::max);
+        match (min, max) {
+            (Some(min), Some(max)) => Self(Some(Arc::new(WellColumnsInner { lowest, min, max }))),
+            _ => Self(None),
+        }
+    }
+
+    /// Whether some column lies within `horizontal` chunks of the chunk `center`, along x and z.
+    pub fn near(&self, center: IVec3, horizontal: i32) -> bool {
+        self.0.as_ref().is_some_and(|inner| {
+            let center = center.xz();
+            (center + horizontal).cmpge(inner.min).all()
+                && (center - horizontal).cmple(inner.max).all()
+        })
+    }
+
+    /// Whether the chunk `chunk` is in a well column, between its lowest chunk and `TOP`.
+    pub fn holds(&self, chunk: IVec3) -> bool {
+        self.0.as_ref().is_some_and(|inner| {
+            chunk.y <= Self::TOP
+                && inner
+                    .lowest
+                    .get(&chunk.xz())
+                    .is_some_and(|&lowest| chunk.y >= lowest)
+        })
+    }
+
+    /// The columns, each with its lowest chunk, in no order.
+    pub fn columns(&self) -> impl Iterator<Item = (IVec2, i32)> + '_ {
+        self.0.iter().flat_map(|inner| {
+            inner
+                .lowest
+                .iter()
+                .map(|(column, lowest)| (*column, *lowest))
+        })
+    }
+}
+
+impl PartialEq for WellColumns {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for WellColumns {}
+
+impl std::fmt::Debug for WellColumns {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Some(inner) => write!(f, "WellColumns({} columns)", inner.lowest.len()),
+            None => write!(f, "WellColumns(none)"),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_well_columns_reach_the_lowest_surface_around_them_and_no_higher_than_the_top() {
+        // One cell lowered to -256 in the chunk column (1, 0); its neighbours keep the engine's
+        let mut surfaces = vec![SkyWell::KEEP; 16];
+        surfaces[2 * 4 + 1] = -256;
+        let well = SkyWell {
+            min: IVec2::ZERO,
+            size: IVec2::new(4, 4),
+            surfaces,
+            veil: None,
+        };
+        let columns = WellColumns::of(&[well]);
+        assert!(columns.holds(IVec3::new(1, -16, 0)));
+        assert!(!columns.holds(IVec3::new(1, -17, 0)));
+        // Its walls, a column around, too
+        assert!(columns.holds(IVec3::new(2, -16, 1)));
+        assert!(columns.holds(IVec3::new(0, -16, -1)));
+        assert!(!columns.holds(IVec3::new(3, -16, 0)));
+        assert!(columns.holds(IVec3::new(1, WellColumns::TOP, 0)));
+        assert!(!columns.holds(IVec3::new(1, WellColumns::TOP + 1, 0)));
+        assert_eq!(columns.columns().count(), 9);
+        assert!(columns.near(IVec3::new(5, 0, 0), 3));
+        assert!(!columns.near(IVec3::new(6, 0, 0), 3));
+        assert!(!WellColumns::of(&[]).holds(IVec3::new(1, -16, 0)));
+        assert_eq!(columns, columns.clone());
+        assert_ne!(columns, WellColumns::default());
+    }
 
     #[test]
     fn a_well_gives_the_surface_of_its_cells_and_none_outside_or_where_it_keeps() {

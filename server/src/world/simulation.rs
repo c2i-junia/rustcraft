@@ -16,7 +16,7 @@ use shared::{
     },
     world::{
         depths::DepthTier, large_chest, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap,
-        ChunkReach, ItemId, ServerMob, WeatherKind, WorldRules, WorldSeed,
+        ChunkReach, ItemId, ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
     },
 };
 use std::collections::HashSet;
@@ -269,7 +269,9 @@ impl ChunkLoader {
     ) -> bool {
         let reaches: Vec<ChunkReach> = players
             .into_iter()
-            .map(|(&id, player)| ChunkReach::of_player(player, radius(id), chunks.portals()))
+            .map(|(&id, player)| {
+                ChunkReach::of_player(player, radius(id), chunks.portals()).wells(chunks.wells())
+            })
             .collect();
         let behind = broadcast_world::behind_portals(&reaches);
         self.ask(&reaches, behind, saved, chunks, asked)
@@ -384,6 +386,7 @@ pub fn load_generator(
     });
     if let Some(mods) = mods {
         mods.set_terrain(seed, Some(&generator));
+        chunks.set_wells(WellColumns::of(&mods.sky_wells()));
     }
     prepare_generation_threads(&generator);
     generator
@@ -487,7 +490,8 @@ pub fn handle_player_inputs_system(
             (
                 player.id,
                 ChunkReach::of_player(player, distance, chunks.portals())
-                    .heading(headings.of(player.id)),
+                    .heading(headings.of(player.id))
+                    .wells(chunks.wells()),
             )
         })
         .collect();

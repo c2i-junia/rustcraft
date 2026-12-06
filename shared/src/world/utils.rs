@@ -49,7 +49,9 @@ pub fn chunk_distance(a: IVec3, b: IVec3) -> i32 {
 
 /// How far above and below its player a render distance reaches, at most, in chunks: the ground
 /// lies within a few chunks of height, so a larger render distance only reaches farther along x
-/// and z. The chunks within 8 reach 128 blocks above and below the player.
+/// and z. The chunks within 8 reach 128 blocks above and below the player. In the columns of a
+/// sky well, a shaft seen from top to bottom, the reach goes as far up and down as along x and z
+/// (`ChunkReach::wells`).
 pub const MAX_VERTICAL_RENDER_DISTANCE: i32 = 8;
 
 /// How far above and below its player the render distance `distance` reaches, in chunks.
@@ -132,18 +134,10 @@ pub fn heading_offsets(distance: i32, heading: Option<u8>) -> Arc<[IVec3]> {
         return offsets.clone();
     }
     // sorted outside the lock: 130 000 offsets at 31
-    let direction = heading_direction(key.1);
     let mut chunks = render_distance_offsets(distance).to_vec();
     // stable: at equal weight, the order of `render_distance_offsets`, nearest first
-    chunks.sort_by_cached_key(|c| {
-        let near = c.abs().max_element() <= HEADING_NEAR;
-        if near {
-            return (false, c.length_squared() as u32);
-        }
-        let length = c.as_vec3().length();
-        let along = (c.x as f32 * direction.x + c.z as f32 * direction.y) / length;
-        (true, (length * (1.0 - HEADING_LEAD * along) * 256.0) as u32)
-    });
+    let direction = Some(heading_direction(key.1));
+    chunks.sort_by_cached_key(|c| heading_key_along(*c, direction));
     let chunks: Arc<[IVec3]> = chunks.into();
     OFFSETS
         .lock()
@@ -151,6 +145,23 @@ pub fn heading_offsets(distance: i32, heading: Option<u8>) -> Arc<[IVec3]> {
         .entry(key)
         .or_insert(chunks)
         .clone()
+}
+
+/// The weight of the offset `c` in the order of `heading_offsets(_, heading)`, which it sorts
+/// by: with no heading, its square length, the order of `render_distance_offsets`.
+pub fn heading_key(c: IVec3, heading: Option<u8>) -> (bool, u32) {
+    heading_key_along(c, heading.map(heading_direction))
+}
+
+/// `heading_key`, with the unit vector of the heading (`heading_direction`), if any.
+pub fn heading_key_along(c: IVec3, direction: Option<bevy::math::Vec2>) -> (bool, u32) {
+    let near = c.abs().max_element() <= HEADING_NEAR;
+    let Some(direction) = direction.filter(|_| !near) else {
+        return (false, c.length_squared() as u32);
+    };
+    let length = c.as_vec3().length();
+    let along = (c.x as f32 * direction.x + c.z as f32 * direction.y) / length;
+    (true, (length * (1.0 - HEADING_LEAD * along) * 256.0) as u32)
 }
 
 /// The heading (`HEADINGS`) of a move by `moved` along x and z at `speed` blocks a second, given

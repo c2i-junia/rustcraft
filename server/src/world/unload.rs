@@ -57,6 +57,7 @@ pub(super) fn unload_far_chunks(world_map: &mut ServerWorldMap) -> usize {
                 world_map.render_distances.get(player.id),
                 world_map.chunks.portals(),
             )
+            .wells(world_map.chunks.wells())
         })
         .collect();
     let kept: Vec<_> = reaches
@@ -129,6 +130,45 @@ mod tests {
         let mut kept: Vec<i32> = (-KEPT..=KEPT).collect();
         kept.insert(0, unsaved.x);
         assert_eq!(loaded(&map), kept);
+    }
+
+    /// The sky wells sink the reach of a player down their columns: their chunks are kept as
+    /// deep as the render distance, those beside them as the vertical render distance.
+    #[test]
+    fn the_chunks_down_a_well_are_kept_as_deep_as_the_render_distance() {
+        use bevy::math::IVec2;
+        use shared::world::{SkyWell, WellColumns};
+        let mut map = ServerWorldMap::default();
+        for y in -20..=0 {
+            for x in [0, 4] {
+                map.chunks
+                    .insert_chunk(IVec3::new(x, y, 0), Default::default());
+            }
+        }
+        let mut surfaces = vec![SkyWell::KEEP; 4];
+        surfaces[0] = -256;
+        map.chunks.set_wells(WellColumns::of(&[SkyWell {
+            min: IVec2::ZERO,
+            size: IVec2::new(2, 2),
+            surfaces,
+            veil: None,
+        }]));
+        let player = Player::new(1, "PlayerOne".into(), Vec3::splat(0.5), default());
+        map.render_distances.set(player.id, 12, 12);
+        map.players.insert(player.id, player);
+
+        unload_far_chunks(&mut map);
+
+        let lowest = |x: i32| {
+            map.chunks
+                .chunk_positions()
+                .filter(|c| c.x == x)
+                .map(|c| c.y)
+                .min()
+        };
+        // 12 + KEPT_MARGIN down the well, 8 + KEPT_MARGIN beside it
+        assert_eq!(lowest(0), Some(-12 - KEPT_MARGIN));
+        assert_eq!(lowest(4), Some(-8 - KEPT_MARGIN));
     }
 
     #[test]

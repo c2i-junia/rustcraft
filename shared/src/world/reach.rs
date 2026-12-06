@@ -6,10 +6,13 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use bevy::math::IVec3;
+use bevy::math::{IVec3, Vec3Swizzles};
 
 use crate::players::{movement::top_speed, Player};
-use crate::world::{chunk_in_reach, render_distance_offsets, vertical_render_distance, Portals};
+use crate::world::{
+    chunk_in_reach, heading_direction, heading_key_along, render_distance_offsets,
+    vertical_render_distance, Portals, WellColumns,
+};
 use crate::CHUNK_SIZE;
 
 /// How far around the twin of an open portal the chunks are sent to the players that see the
@@ -206,6 +209,8 @@ pub struct ChunkReach {
     /// Where the player travels (`heading_of`), which orders the chunks to load and to send
     /// (`ChunkReach::offsets`); none at rest or at a walk.
     pub heading: Option<u8>,
+    /// The columns of the sky wells near enough to reach farther up and down (`wells`).
+    wells: WellColumns,
 }
 
 impl ChunkReach {
@@ -243,6 +248,7 @@ impl ChunkReach {
             views,
             approach: PORTAL_APPROACH_RADIUS,
             heading: None,
+            wells: WellColumns::default(),
         }
     }
 
@@ -263,11 +269,30 @@ impl ChunkReach {
         self
     }
 
+    /// This reach, going as far up and down as along x and z in the columns of the sky wells
+    /// `wells` (`WellColumns`), from their lowest chunk to their top: a shaft is seen from top to
+    /// bottom, while the ground elsewhere lies within a few chunks of height. Unchanged when no
+    /// column is near or the render distance reaches no farther there.
+    pub fn wells(mut self, wells: &WellColumns) -> Self {
+        let deeper = self.distance > vertical_render_distance(self.distance);
+        self.wells = if deeper && wells.near(self.center, self.distance + MAX_REACH_MARGIN) {
+            wells.clone()
+        } else {
+            WellColumns::default()
+        };
+        self
+    }
+
     /// The offsets from `center` of the chunks within the render distance, in the order they
     /// are loaded and sent: nearest first, those ahead before those behind along the heading
-    /// (`heading_offsets`).
+    /// (`heading_offsets`), those of the sky wells beyond the vertical render distance among
+    /// them (`wells`).
     pub fn offsets(&self) -> Arc<[IVec3]> {
-        crate::world::heading_offsets(self.distance, self.heading)
+        let plain = crate::world::heading_offsets(self.distance, self.heading);
+        if self.wells == WellColumns::default() {
+            return plain;
+        }
+        well_offsets(self, plain)
     }
 
     /// This reach, with portals approached within `approach` chunks. With no portal within the
@@ -294,12 +319,10 @@ impl ChunkReach {
     /// the margin's included, which its own camera draws; the others are only seen through
     /// portals.
     pub fn within(&self, chunk: IVec3, margin: i32) -> bool {
-        chunk_in_reach(
-            chunk,
-            self.center,
-            self.distance + margin,
-            vertical_render_distance(self.distance) + margin,
-        )
+        let gap = (chunk - self.center).abs();
+        gap.x.max(gap.z) <= self.distance + margin
+            && (gap.y <= vertical_render_distance(self.distance) + margin
+                || (gap.y <= self.distance + margin && self.wells.holds(chunk)))
     }
 
     /// Whether the portal in the chunk `portal` is approached (`approaching`); with a `margin`,
@@ -466,6 +489,80 @@ impl ChunkReach {
     pub fn keeps(&self, chunk: IVec3, margin: i32) -> bool {
         self.kept(margin).contains(chunk)
     }
+}
+
+/// How many lists of `well_offsets` are kept: one per player near a well, as it comes into
+/// another chunk.
+const WELL_OFFSETS_KEPT: usize = 8;
+
+/// The offsets of `reach` (`ChunkReach::offsets`) near the sky wells: `plain`, those of its render
+/// distance and heading, with those of the well columns beyond its vertical render distance
+/// merged in, in the same order (`heading_key`). A few lists are kept, the last used first: each
+/// reach asks for its own on every tick.
+fn well_offsets(reach: &ChunkReach, plain: Arc<[IVec3]>) -> Arc<[IVec3]> {
+    type Key = (IVec3, i32, Option<u8>, WellColumns);
+    static KEPT: LazyLock<Mutex<Vec<(Key, Arc<[IVec3]>)>>> = LazyLock::new(Default::default);
+    let key: Key = (
+        reach.center,
+        reach.distance,
+        reach.heading,
+        reach.wells.clone(),
+    );
+    let lock = || KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    {
+        let mut kept = lock();
+        if let Some(index) = kept.iter().position(|(k, _)| *k == key) {
+            let entry = kept.remove(index);
+            let offsets = entry.1.clone();
+            kept.insert(0, entry);
+            return offsets;
+        }
+    }
+    // Merged outside the lock: 280 000 offsets at 64
+    let distance = reach.distance;
+    let vertical = vertical_render_distance(distance);
+    let center = reach.center;
+    let deep: Vec<IVec3> = reach
+        .wells
+        .columns()
+        .filter(|(column, _)| (*column - center.xz()).abs().max_element() <= distance)
+        .flat_map(|(column, lowest)| {
+            let low = lowest.max(center.y - distance);
+            let high = WellColumns::TOP.min(center.y + distance);
+            (low..=high)
+                .filter(move |y| (y - center.y).abs() > vertical)
+                .map(move |y| IVec3::new(column.x, y, column.y) - center)
+        })
+        .collect();
+    let direction = reach.heading.map(heading_direction);
+    let key_of = |offset: IVec3| heading_key_along(offset, direction);
+    let mut deep: Vec<((bool, u32), IVec3)> = deep
+        .into_iter()
+        .map(|offset| (key_of(offset), offset))
+        .collect();
+    deep.sort_by_key(|(key, offset)| (*key, offset.to_array()));
+    let mut merged = Vec::with_capacity(plain.len() + deep.len());
+    let mut deep = deep.into_iter().peekable();
+    for (index, &offset) in plain.iter().enumerate() {
+        let Some((next_key, _)) = deep.peek() else {
+            merged.extend_from_slice(&plain[index..]);
+            break;
+        };
+        let key = key_of(offset);
+        if *next_key < key {
+            while let Some((_, next)) = deep.next_if(|(next_key, _)| *next_key < key) {
+                merged.push(next);
+            }
+        }
+        merged.push(offset);
+    }
+    merged.extend(deep.map(|(_, offset)| offset));
+    let merged: Arc<[IVec3]> = merged.into();
+    let mut kept = lock();
+    kept.retain(|(k, _)| *k != key);
+    kept.insert(0, (key, merged.clone()));
+    kept.truncate(WELL_OFFSETS_KEPT);
+    merged
 }
 
 /// The chunks a client keeps, `margin` chunks beyond a reach (`ChunkReach::kept`).
@@ -1074,5 +1171,90 @@ mod tests {
                 "{area:?}"
             );
         }
+    }
+
+    /// Wells lowered to -256 over the chunk columns (0, 0) and (1, 0): with their walls, the
+    /// columns from (-1, -1) to (2, 1) go down to the chunk -16.
+    fn shaft() -> WellColumns {
+        let mut surfaces = vec![crate::world::SkyWell::KEEP; 16];
+        surfaces[0] = -256;
+        surfaces[2 * 4] = -256;
+        WellColumns::of(&[crate::world::SkyWell {
+            min: bevy::math::IVec2::ZERO,
+            size: bevy::math::IVec2::new(4, 4),
+            surfaces,
+            veil: None,
+        }])
+    }
+
+    #[test]
+    fn a_reach_goes_down_a_well_and_up_it_as_far_as_along_x_and_z() {
+        let wells = shaft();
+        let rim = ChunkReach::new(IVec3::new(4, 4, 0), 12, &Portals::default()).wells(&wells);
+        // Down the shaft and its walls, as far as the render distance
+        assert!(rim.within(IVec3::new(0, -8, 0), 0));
+        assert!(rim.within(IVec3::new(2, -8, -1), 0));
+        assert!(!rim.within(IVec3::new(0, -9, 0), 0));
+        assert!(rim.within(IVec3::new(0, -9, 0), 1));
+        // Not beside it, where the vertical render distance holds
+        assert!(!rim.within(IVec3::new(3, -8, 0), 0));
+        assert!(rim.within(IVec3::new(3, -4, 0), 0));
+        // Down to the floor, no lower
+        let deep = ChunkReach::new(IVec3::new(0, 0, 0), 32, &Portals::default()).wells(&wells);
+        assert!(deep.within(IVec3::new(0, -16, 0), 0));
+        assert!(!deep.within(IVec3::new(0, -17, 0), 0));
+        // Up from the floor, to the top of the wells
+        let floor = ChunkReach::new(IVec3::new(0, -16, 0), 32, &Portals::default()).wells(&wells);
+        assert!(floor.within(IVec3::new(1, WellColumns::TOP, 1), 0));
+        assert!(!floor.within(IVec3::new(1, WellColumns::TOP + 1, 1), 0));
+        assert!(!floor.within(IVec3::new(5, 0, 1), 0));
+        assert!(floor.keeps(IVec3::new(1, WellColumns::TOP, 1), MAX_REACH_MARGIN));
+    }
+
+    #[test]
+    fn the_offsets_of_a_reach_by_a_well_are_its_chunks_each_once_in_order() {
+        let wells = shaft();
+        for heading in [None, Some(0), Some(3)] {
+            let reach = ChunkReach::new(IVec3::new(5, 2, -1), 13, &Portals::default())
+                .wells(&wells)
+                .heading(heading);
+            let offsets = reach.offsets();
+            let listed: std::collections::HashSet<IVec3> = offsets
+                .iter()
+                .map(|offset| reach.center + *offset)
+                .collect();
+            assert_eq!(listed.len(), offsets.len(), "each once");
+            let mut within = 0;
+            for x in -13..=13 {
+                for y in -13..=13 {
+                    for z in -13..=13 {
+                        let chunk = reach.center + IVec3::new(x, y, z);
+                        if reach.within(chunk, 0) {
+                            within += 1;
+                            assert!(listed.contains(&chunk), "{chunk}");
+                        }
+                    }
+                }
+            }
+            assert_eq!(within, offsets.len());
+            assert!(offsets.len() > crate::world::heading_offsets(13, heading).len());
+            let direction = heading.map(heading_direction);
+            assert!(offsets.windows(2).all(|pair| {
+                heading_key_along(pair[0], direction) <= heading_key_along(pair[1], direction)
+            }));
+        }
+    }
+
+    #[test]
+    fn a_reach_far_from_the_wells_or_short_is_as_without_them() {
+        let wells = shaft();
+        let far = ChunkReach::new(IVec3::new(40, 0, 0), 12, &Portals::default());
+        assert_eq!(far.clone().wells(&wells), far);
+        let short = ChunkReach::new(IVec3::ZERO, 8, &Portals::default());
+        assert_eq!(short.clone().wells(&wells), short);
+        assert!(Arc::ptr_eq(
+            &far.wells(&wells).offsets(),
+            &crate::world::heading_offsets(12, None)
+        ));
     }
 }

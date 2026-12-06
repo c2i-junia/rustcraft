@@ -101,7 +101,8 @@ pub fn broadcast_world_state(
 
         let render_distance = world_map.render_distances.get(player.id);
         let reach = ChunkReach::of_player(player, render_distance, chunks.portals())
-            .heading(world_map.headings.of(player.id));
+            .heading(world_map.headings.of(player.id))
+            .wells(chunks.wells());
         let mobs_scope = shared::perf::scope("server.broadcast.mobs");
         let news = mob_news(
             &reach,
@@ -2208,6 +2209,54 @@ mod tests {
             }
         }
         panic!("still sending chunks after 10 000 broadcasts");
+    }
+
+    /// A player by a sky well is sent the chunks down it as far as its render distance, nearest
+    /// first among the others, and those beside it as far as the vertical render distance.
+    #[test]
+    fn the_chunks_down_a_well_are_sent_as_deep_as_the_render_distance() {
+        use bevy::math::IVec2;
+        use shared::world::{SkyWell, WellColumns};
+        let distance = 10;
+        let mut chunks = varied_cubes(&[(IVec3::ZERO, distance)]);
+        for x in -2..=3 {
+            for y in -12..=-9 {
+                for z in -2..=2 {
+                    let mut filled = Chunk::new();
+                    filled.set(IVec3::ZERO, stone());
+                    chunks.insert_chunk(IVec3::new(x, y, z), filled);
+                }
+            }
+        }
+        let mut surfaces = vec![SkyWell::KEEP; 4];
+        surfaces[0] = -256;
+        chunks.set_wells(WellColumns::of(&[SkyWell {
+            min: IVec2::ZERO,
+            size: IVec2::new(2, 2),
+            surfaces,
+            veil: None,
+        }]));
+        let reach = ChunkReach::new(IVec3::ZERO, distance, chunks.portals()).wells(chunks.wells());
+        let mut sent = SentChunks::default();
+        assert!(settle(&chunks, &reach, &mut sent).is_empty());
+        let lowest = |x: i32| {
+            sent.chunks
+                .iter()
+                .filter(|c| c.x == x && c.z == 0)
+                .map(|c| c.y)
+                .min()
+        };
+        assert_eq!(lowest(0), Some(-distance));
+        assert_eq!(lowest(1), Some(-distance));
+        assert_eq!(lowest(2), Some(-8));
+        // The 9 columns of the well and its walls, 2 chunks deeper each
+        assert_eq!(
+            sent.chunks.len(),
+            render_distance_offsets(distance).len() + 9 * 2
+        );
+        // Nothing more to send or to unload while the player stays
+        let (unloads, _, new_chunks) = world_messages_around(&chunks, &[], &reach, &mut sent);
+        assert!(unloads.is_empty() && new_chunks.is_empty());
     }
 
     #[test]

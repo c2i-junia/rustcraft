@@ -7,7 +7,7 @@ use crate::world::crystals::Crystal;
 use crate::world::depths::Underground;
 use crate::world::{
     global_block_to_chunk_pos, to_global_pos, to_local_pos, BlockData, BlockHitbox, BlockId,
-    BlockTransparency, Chunk, Container, Furnace, Portals, Ziplines,
+    BlockTransparency, Chunk, Container, Furnace, Portals, WellColumns, Ziplines,
 };
 
 /// The blocks of a world, on the server as on the client: the loaded chunks, and the global
@@ -31,6 +31,9 @@ pub struct ChunkMap {
     containers: Held<Container>,
     furnaces: Held<Furnace>,
     portals: Portals,
+    /// The chunk columns of the sky wells, where the reach of a player goes deeper
+    /// (`ChunkReach::wells`): none until the server sets them.
+    wells: WellColumns,
     /// The cables strung between zipline posts, whose chunks need not be loaded.
     ziplines: Ziplines,
     /// The rising columns of the ether runes (`world::ether`), whose chunks need not be loaded.
@@ -193,6 +196,14 @@ impl ChunkMap {
 
     pub fn portals_mut(&mut self) -> &mut Portals {
         &mut self.portals
+    }
+
+    pub fn wells(&self) -> &WellColumns {
+        &self.wells
+    }
+
+    pub fn set_wells(&mut self, wells: WellColumns) {
+        self.wells = wells;
     }
 
     pub fn ziplines(&self) -> &Ziplines {

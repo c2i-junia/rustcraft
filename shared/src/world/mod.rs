@@ -75,7 +75,7 @@ pub use raycast::*;
 pub use reach::*;
 pub use rules::{ForbiddenMoves, WorldRules};
 pub use signal::{SignalBlock, SignalKind};
-pub use sky_wells::{well_surface, SkyWell, Veil, SKY_WELL_STEP};
+pub use sky_wells::{well_surface, SkyWell, Veil, WellColumns, SKY_WELL_STEP, WELL_WALL_COLUMNS};
 pub use terrain::*;
 pub use trade::{TradeView, Villager};
 pub use utils::*;
