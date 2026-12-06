@@ -41,6 +41,12 @@ pub const BOUNCE_MAX_HEIGHT: f32 = 24.0;
 /// The zipline's reach, from tie to tie, and the height of the tie up its post.
 pub const ZIPLINE_REACH: f32 = 48.0;
 pub const ZIPLINE_TIE: f32 = 0.9;
+/// A press of use catches the cable within `ZIP_GRAB` of the hands, `ZIP_HANDS_ABOVE_HEAD` over
+/// the head, away from the posts by `ZIP_END_CLEAR`; the body is `BODY_HEIGHT` tall.
+pub const ZIP_GRAB: f32 = 1.6;
+pub const ZIP_HANDS_ABOVE_HEAD: f32 = 0.3;
+pub const ZIP_END_CLEAR: f32 = 0.8;
+pub const BODY_HEIGHT: f32 = 1.8;
 /// The flaps of the Ember Wings, recharged on the ground and in a thermal.
 pub const FLAPS: u8 = 3;
 /// How high a campfire's heat rises, and over how many blocks under its top it fades.

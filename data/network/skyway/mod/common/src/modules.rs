@@ -658,8 +658,9 @@ fn islet(build: &mut Build, block: &'static str, xs: [i32; 2], level: i32, rows:
 }
 
 /// The high islet where both lines meet, from column `x` at `level`, six long, its zipline's top
-/// post at its east end; then the landing islet down the zipline, its post on a pillar of two at
-/// its east end, and the checkpoint just past it.
+/// post on a mast of three one column from its east end: the cable runs over the head of a player
+/// on the last column, who catches it from under it. Then the landing islet down the zipline, its
+/// post on a pillar of two at its east end, and the checkpoint just past it.
 fn iles_end(mut build: Build, title: &'static str, x: i32, level: i32, landing: i32) -> Module {
     let orange = COLOURS[2];
     let normal = build.walk(Line::Normal, level);
@@ -670,8 +671,10 @@ fn iles_end(mut build: Build, title: &'static str, x: i32, level: i32, landing: 
         level,
         [NORMAL[0], EXPERT[1]],
     );
-    let top = [x + 5, level + 1, MID];
-    build.map.set(top, Some(POST));
+    build
+        .map
+        .fill([x + 4, level + 1, MID], [x + 4, level + 3, MID], POST);
+    let top = [x + 4, level + 3, MID];
     build.map.mark("zip_top", top);
     // the landing, 32 columns on: the rider stops a little before the bottom post, over it
     let post = x + 37;

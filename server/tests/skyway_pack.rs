@@ -73,7 +73,7 @@ const COURSE_00: Course = Course {
         (177, 96, 2, "campfire"),
         (166, 105, 0, "ember_heart"),
     ],
-    zipline: [IVec3::new(118, 103, 0), IVec3::new(150, 97, 0)],
+    zipline: [IVec3::new(117, 105, 0), IVec3::new(150, 97, 0)],
 };
 
 /// The last course, another module in every section: piste-chute, cheminee-steps,
@@ -102,7 +102,7 @@ const COURSE_80: Course = Course {
         (208, 98, 1, "campfire"),
         (198, 106, 0, "ember_heart"),
     ],
-    zipline: [IVec3::new(142, 105, 0), IVec3::new(174, 99, 0)],
+    zipline: [IVec3::new(141, 107, 0), IVec3::new(174, 99, 0)],
 };
 
 /// The feet of a player in the box at the spawn, where the players wait and those out watch.

@@ -45,19 +45,19 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
     ],
     [
         Reference {
-            map: 0xd2de6b84926b0730,
+            map: 0x62e6175e0d0bcb88,
             normal: 618,
-            expert: 576,
+            expert: 575,
         },
         Reference {
-            map: 0xf8e968523a19e68a,
-            normal: 788,
-            expert: 493,
+            map: 0x8d477406ab16ac1c,
+            normal: 787,
+            expert: 492,
         },
         Reference {
-            map: 0x0b05f1884f4514e3,
+            map: 0x13b37f97b1817649,
             normal: 821,
-            expert: 744,
+            expert: 743,
         },
     ],
     [

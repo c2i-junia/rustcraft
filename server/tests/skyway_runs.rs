@@ -456,3 +456,64 @@ fn every_module_is_run_through_on_both_lines_in_its_reference_time() {
         );
     }
 }
+
+/// The zipline of each Îles module is caught as the Codex says: a runner standing on the high
+/// islet, under the cable at the islet's last column past the top post's mast, presses use once,
+/// with its hand empty or the grapple in it, and hangs from the cable.
+#[test]
+fn the_zipline_of_the_islets_is_caught_standing_under_it() {
+    let _content = install_content();
+    for variant in 0..VARIANTS {
+        let mut laid = lay(2, variant);
+        let top = laid
+            .world
+            .ziplines()
+            .iter()
+            .next()
+            .map(|line| if line.a.y > line.b.y { line.a } else { line.b })
+            .expect("a zipline");
+        let mut foot = top;
+        while laid.world.get_block(foot - IVec3::Y).map(|b| b.id) == Some(BlockId::ZiplinePost) {
+            foot -= IVec3::Y;
+        }
+        let under = foot + IVec3::X;
+        for slot in [GRAPPLE_SLOT, 4] {
+            let (mut player, _) = runner(&laid);
+            player.position = Vec3::new(
+                under.x as f32 + 0.5,
+                under.y as f32 + PLAYER_HEIGHT / 2.0 + 1e-3,
+                under.z as f32 + 0.5,
+            );
+            let input = |tick: u64, keys: &str| PlayerFrameInput {
+                time_ms: tick * RUN_TICK_MS,
+                delta_ms: RUN_TICK_MS,
+                inputs: actions(keys).into_iter().collect(),
+                camera: camera((0.0, 0.0)),
+                hotbar_slot: slot,
+                ..Default::default()
+            };
+            // standing still first, its feet on the islet
+            for tick in 1..=10 {
+                simulate_player_actions(
+                    &mut player,
+                    &mut laid.world,
+                    &input(tick, ""),
+                    CallerType::Server,
+                );
+            }
+            assert!(player.on_ground, "{} slot {slot}: not standing", laid.name);
+            simulate_player_actions(
+                &mut player,
+                &mut laid.world,
+                &input(11, "U"),
+                CallerType::Server,
+            );
+            assert!(
+                player.footwork.zip.is_some(),
+                "{} slot {slot}: the cable is not caught: {}",
+                laid.name,
+                trace(&player, 11, 0)
+            );
+        }
+    }
+}

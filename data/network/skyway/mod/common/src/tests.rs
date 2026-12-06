@@ -445,6 +445,53 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
                     "{name}: a rider at {x} hits"
                 );
             }
+            // a player standing on the islet of the top post catches the cable with a press of
+            // use, as the Codex says, from under it: from some cell by the post's mast, the part
+            // of the cable a body hangs from is over its head, within reach of its hands, and the
+            // body hangs free there
+            let mut foot = top[1];
+            while map.get([top[0], foot - 1, top[2]]) == Some(POST) {
+                foot -= 1;
+            }
+            let way = [0, 1, 2].map(|i| (b[i] - a[i]) / length);
+            let at = |along: f32| [0, 1, 2].map(|i| a[i] + way[i] * along);
+            let mut catches = Vec::new();
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    let (cx, cz) = (top[0] + dx, top[2] + dz);
+                    let standable = solid(map, [cx, foot - 1, cz])
+                        && !solid(map, [cx, foot, cz])
+                        && !solid(map, [cx, foot + 1, cz]);
+                    if !standable {
+                        continue;
+                    }
+                    let feet = [cx as f32 + 0.5, foot as f32, cz as f32 + 0.5];
+                    let hands = [
+                        feet[0],
+                        feet[1] + BODY_HEIGHT + ZIP_HANDS_ABOVE_HEAD,
+                        feet[2],
+                    ];
+                    let along = ([0, 1, 2]
+                        .map(|i| (hands[i] - a[i]) * way[i])
+                        .iter()
+                        .sum::<f32>())
+                    .clamp(ZIP_END_CLEAR, length - ZIP_END_CLEAR);
+                    let cable = at(along);
+                    let reach = distance(cable, hands);
+                    let over_head = cable[1] - (feet[1] + BODY_HEIGHT);
+                    let hanging = cable[1] - ZIP_HANDS_ABOVE_HEAD - BODY_HEIGHT;
+                    let free = !body_hits(map, cable[0], hanging, top[2]);
+                    catches.push(([cx, cz], reach, over_head, free));
+                }
+            }
+            assert!(
+                catches
+                    .iter()
+                    .any(|&(_, reach, over_head, free)| reach <= ZIP_GRAB - 0.2
+                        && over_head > 0.0
+                        && free),
+                "{name}: the zipline is not caught from its islet: {catches:?}"
+            );
             // the rider stops over the landing, a short drop above it
             let stop = [bottom[0] - 1, bottom[1], bottom[2]];
             assert!(

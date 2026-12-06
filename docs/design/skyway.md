@@ -187,15 +187,17 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   | `cheminee-flue` (cheminee-0) | 19, +30 | chimney to 12 (ledges 4, 8), ice 9, ice 9 | chimney to 15 (ledges 5, 10), ice 15 |
   | `cheminee-icefall` (cheminee-1) | 17, +30 | ice 10, ice 10, chimney 20 → 30 (ledges 24, 27) | ice 16, chimney 16 → 30 (ledges 21, 26) |
   | `cheminee-steps` (cheminee-2) | 24, +30 | chimney to 8 (ledge 4), ice 8, chimney 16 → 24 (ledge 20), ice 6 | chimney to 10 (ledge 5), ice 18, mantle 2 |
-  | `iles-swings` (iles-0) | 68, 0 | swing (rope 7.8), bounce (fall 8) up 16 to the high islet, zipline 32 across and 6 down | bounce (fall 7), swing (rope 9.4) to the high islet |
-  | `iles-bounces` (iles-1) | 77, −6 | two bounces (fall 8) up 12, swing (rope 7.2), zipline 32 across and 8 down | a deep bounce (fall 14) up 18, one long swing (rope 11.5) |
-  | `iles-archipelago` (iles-2) | 87, 0 | three swings (rope 6.4), bounce (fall 8) up 16, zipline 32 across and 6 down | a long swing (rope 14.6) over an islet, a swing, the bounce |
+  | `iles-swings` (iles-0) | 68, 0 | swing (rope 7.8), bounce (fall 8) up 16 to the high islet, zipline 33 across and 8 down | bounce (fall 7), swing (rope 9.4) to the high islet |
+  | `iles-bounces` (iles-1) | 77, −6 | two bounces (fall 8) up 12, swing (rope 7.2), zipline 33 across and 10 down | a deep bounce (fall 14) up 18, one long swing (rope 11.5) |
+  | `iles-archipelago` (iles-2) | 87, 0 | three swings (rope 6.4), bounce (fall 8) up 16, zipline 33 across and 8 down | a long swing (rope 14.6) over an islet, a swing, the bounce |
   | `vol-spire` (vol-0) | 44, +4 | spire of ice 8 + 8, glide 35 across and 12 down, no flap, over a brazier, two rings | purple spire of ice 9, glide 36 across and 5 down with 2 flaps |
   | `vol-thermals` (vol-1) | 72, 0 | chimney to 18 (ledges 10, 14), glide 61 across and 12 down over three braziers, two rings | chimney of one step of 5, glide 61 across and 5 down with 2 flaps |
   | `vol-canyon` (vol-2) | 58, +2 | ice 12 + 6, glide 49 across and 16 down a canyon, over a brazier, two rings | a jump onto a mushroom at the start, its bounce a launch, glide 51 across and 2 up with 1 flap |
 
-  - Every Îles module ends the same way: both lines meet on a high islet with the top post, a
-    landing islet 32 blocks on holds the bottom post on a pillar of 2, then the pad. The
+  - Every Îles module ends the same way: both lines meet on a high islet with the top post on a
+    mast of 3, one column from its east end, the cable over the head of a player on that last
+    column, who catches it from under it; a landing islet 33 blocks on holds the bottom post on
+    a pillar of 2, then the pad. The
     zipline, strung by the gameplay at the start of each round, ends at checkpoint 3, as the
     design asks; the expert line's swings and bounces land on the high islet too.
   - The props are plain blocks of the game: anchors are `iron_block` under the islets with a
@@ -478,3 +480,21 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
     player back at its door, but the fall is not prevented.
   - The live hub still needs its admin to publish `skyway` in its catalogue (`docs/MINIGAMES.md`).
   - The Hall of Records has no plinth for the Skyway (`HALL_GAMES`).
+
+## Fix: the islets' zipline caught standing (2026-12-06)
+
+- **The bug.** The top post of the Îles' zipline stood on the floor of the high islet's last
+  column: its cable was tied 1.9 over the feet of a player there, 1.05 under the head, and the
+  part of it a body may hang from (0.8 past the post) was 1.85 or more from the hands (1.6 at
+  most). A right click on the islet caught nothing; only a jump into the void beside the post,
+  use held, caught it, as the reference runs did.
+- **The fix.** The top post tops a mast of 3 one column from the islet's east end: the cable is
+  tied 2.9 over the feet, and it runs over the head of a player on the last column, who catches
+  it from under it, as the Codex says of every zipline. The cable is 33 across and 8 (`iles-1`:
+  10) down.
+- **Tests.** The physics test checks each zipline is caught from a cell by its top mast (reach,
+  over the head, body free); `skyway_runs::the_zipline_of_the_islets_is_caught_standing_under_it`
+  catches it with one press of use through the game's movement, the hand empty or holding the
+  grapple. Both failed on the old maps.
+- **The times.** The runs are unchanged; each Îles expert run is one input faster (`iles-0` 618 /
+  575, `iles-1` 787 / 492, `iles-2` 821 / 743). No course's medals change.
