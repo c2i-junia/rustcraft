@@ -14325,7 +14325,7 @@
                 "text": "ice axes"
               },
               {
-                "text": " in a passive accessory slot, walk into any wall and you bite into it and climb: Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the right of the hotbar, which only the ground gives back; out of it, you slip down, then let go. See "
+                "text": " in a passive accessory slot, in the air, hold Jump and press into any wall, and you bite into it and climb: Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the right of the hotbar, which only the ground gives back; out of it, you slip down, then let go. See "
               },
               {
                 "link": {
@@ -15742,7 +15742,7 @@
                 "text": "piolets"
               },
               {
-                "text": " portés dans un emplacement d’accessoire passif, avance contre n’importe quel mur et tu y plantes tes piolets pour grimper : Avancer monte, Reculer descend, Gauche et Droite le longent, S’accroupir (ou aucune touche) te tient immobile, et Sauter te repousse du mur. Grimper use ton endurance, la jauge au-dessus de la droite de la barre d’objets, que seul le sol te rend ; à bout, tu glisses, puis tu lâches. Voir "
+                "text": " portés dans un emplacement d’accessoire passif, en l’air, garde Sauter enfoncé et appuie contre n’importe quel mur, et tu y plantes tes piolets pour grimper : Avancer monte, Reculer descend, Gauche et Droite le longent, S’accroupir (ou aucune touche) te tient immobile, et Sauter te repousse du mur. Grimper use ton endurance, la jauge au-dessus de la droite de la barre d’objets, que seul le sol te rend ; à bout, tu glisses, puis tu lâches. Voir "
               },
               {
                 "link": {
@@ -58684,7 +58684,7 @@
         {
           "text": [
             {
-              "text": "Walk into a wall, on the ground or in the air, and the axes bite into it: you hang on it."
+              "text": "In the air, after a jump or a fall, hold Jump and press into a wall: the axes bite into it and you hang on it. Jump at a wall and keep the key down, and you catch it on the way up. Walking into a wall on the ground bites nothing, so the axes never catch one by accident; once you hang, Jump can be let go."
             }
           ],
           "type": "paragraph"
@@ -58784,7 +58784,7 @@
             ],
             [
               {
-                "text": "A kick off the wall can land you on the wall behind you, in a chimney: walk into it and you bite again."
+                "text": "A kick off the wall can land you on the wall behind you, in a chimney: hold Jump and press into it, and you bite again."
               }
             ],
             [
@@ -58953,7 +58953,7 @@
         {
           "text": [
             {
-              "text": "Avance contre un mur, au sol ou en l’air, et les piolets y mordent : tu y restes accroché."
+              "text": "En l’air, après un saut ou une chute, garde Sauter enfoncé et appuie contre un mur : les piolets y mordent et tu y restes accroché. Saute contre un mur sans lâcher la touche, et tu l’attrapes en montant. Marcher contre un mur au sol ne plante rien, si bien que les piolets ne s’accrochent jamais par mégarde ; une fois accroché, tu peux lâcher Sauter."
             }
           ],
           "type": "paragraph"
@@ -59053,7 +59053,7 @@
             ],
             [
               {
-                "text": "Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : avance contre lui et tes piolets y mordent à nouveau."
+                "text": "Repoussé d’un mur, tu peux atteindre le mur derrière toi, dans une cheminée : garde Sauter enfoncé et appuie contre lui, et tes piolets y mordent à nouveau."
               }
             ],
             [
@@ -59179,6 +59179,1540 @@
         }
       ],
       "slug": "ice-axes"
+    },
+    {
+      "en": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "Accessories"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Every move beyond walking, sprinting, sneaking, jumping and swimming comes from an accessory you wear: knee pads to roll, gloves to pull yourself onto a ledge, wings to glide, a grapple to swing. The inventory shows them in a column beside the armour. An accessory works only from its slot: held in the hand it does nothing, and the right button, or a shift-click in the inventory, puts it in a free slot that takes it."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "text": [
+            {
+              "text": "Its tooltip names the move it gives and how to make it, and the first time a move is yours in a session, a toast tells you: \"New move: Roll — sneak just before a hard landing\"."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Slots"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Slot"
+              }
+            ],
+            [
+              {
+                "text": "Takes"
+              }
+            ],
+            [
+              {
+                "text": "Input"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Back"
+                }
+              ],
+              [
+                {
+                  "text": "One pair of wings"
+                }
+              ],
+              [
+                {
+                  "text": "Jump while falling"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Active"
+                }
+              ],
+              [
+                {
+                  "text": "A grapple or a rune"
+                }
+              ],
+              [
+                {
+                  "text": "The accessory key (V)"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Passive, 4"
+                }
+              ],
+              [
+                {
+                  "text": "Knee pads, gloves, greaves, soles, ice axes"
+                }
+              ],
+              [
+                {
+                  "text": "The keys you already use"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Two passive slots are open at the start; each harness buckle (below) opens one more, for good. In Creative, all four are open."
+              }
+            ],
+            [
+              {
+                "text": "A slot takes only an accessory of its kind, and each accessory is worn once: no two of the same in the passive slots."
+              }
+            ],
+            [
+              {
+                "text": "Accessories are kept at death, and never wear out."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Every accessory"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Accessory"
+              }
+            ],
+            [
+              {
+                "text": "Slot"
+              }
+            ],
+            [
+              {
+                "text": "Move"
+              }
+            ],
+            [
+              {
+                "text": "Input"
+              }
+            ],
+            [
+              {
+                "text": "How to get it"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "link": {
+                    "id": "KneePads",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Passive"
+                }
+              ],
+              [
+                {
+                  "text": "Roll"
+                }
+              ],
+              [
+                {
+                  "text": "Sneak just before a hard landing"
+                }
+              ],
+              [
+                {
+                  "text": "Leather and wool"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "GripGloves",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Passive"
+                }
+              ],
+              [
+                {
+                  "text": "Mantle"
+                }
+              ],
+              [
+                {
+                  "text": "Run or jump into a ledge 1 or 2 blocks high"
+                }
+              ],
+              [
+                {
+                  "text": "Leather and rope"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "SlideGreaves",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Passive"
+                }
+              ],
+              [
+                {
+                  "text": "Slide, long jump"
+                }
+              ],
+              [
+                {
+                  "text": "Sneak while sprinting; jump out of the slide"
+                }
+              ],
+              [
+                {
+                  "text": "Iron and leather"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "CramponSoles",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Passive"
+                }
+              ],
+              [
+                {
+                  "text": "Wall-kick"
+                }
+              ],
+              [
+                {
+                  "text": "Jump in the air against a wall, twice"
+                }
+              ],
+              [
+                {
+                  "text": "Iron and leather"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "IceAxe",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Passive"
+                }
+              ],
+              [
+                {
+                  "text": "Climb any wall"
+                }
+              ],
+              [
+                {
+                  "text": "In the air, hold Jump and press into a wall"
+                }
+              ],
+              [
+                {
+                  "text": "Iron, a stick and leather; see "
+                },
+                {
+                  "link": {
+                    "id": "ice-axes",
+                    "kind": "guide"
+                  },
+                  "text": "the ice axes"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "Elytra",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Back"
+                }
+              ],
+              [
+                {
+                  "text": "Glide, 3 flaps, ember dive"
+                }
+              ],
+              [
+                {
+                  "text": "Jump while falling; jump to flap"
+                }
+              ],
+              [
+                {
+                  "text": "The "
+                },
+                {
+                  "link": {
+                    "id": "ember-mother",
+                    "kind": "guide"
+                  },
+                  "text": "Ember Mother"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "StormWings",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Back"
+                }
+              ],
+              [
+                {
+                  "text": "Glide, storm dash"
+                }
+              ],
+              [
+                {
+                  "text": "Jump while falling; sneak with a full charge"
+                }
+              ],
+              [
+                {
+                  "text": "Lightning striking the Ember Wings"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "VeilWings",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Back"
+                }
+              ],
+              [
+                {
+                  "text": "Slow glide, hover"
+                }
+              ],
+              [
+                {
+                  "text": "Jump while falling; hold Jump to hover"
+                }
+              ],
+              [
+                {
+                  "text": "The Old One of the Abyss"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "ChainGrapple",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Active"
+                }
+              ],
+              [
+                {
+                  "text": "Grapple, 18 blocks"
+                }
+              ],
+              [
+                {
+                  "text": "Press V to throw the hook, hold it to hang on"
+                }
+              ],
+              [
+                {
+                  "text": "Iron and rope"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "LightTether",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Active"
+                }
+              ],
+              [
+                {
+                  "text": "Grapple, 28 blocks"
+                }
+              ],
+              [
+                {
+                  "text": "As the chain grapple"
+                }
+              ],
+              [
+                {
+                  "text": "Ether shards; see "
+                },
+                {
+                  "link": {
+                    "id": "runes",
+                    "kind": "guide"
+                  },
+                  "text": "the runes"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherStepRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Active"
+                }
+              ],
+              [
+                {
+                  "text": "Ether step"
+                }
+              ],
+              [
+                {
+                  "text": "Press V"
+                }
+              ],
+              [
+                {
+                  "text": "Ether shards; see "
+                },
+                {
+                  "link": {
+                    "id": "runes",
+                    "kind": "guide"
+                  },
+                  "text": "the runes"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RisingColumnRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Active"
+                }
+              ],
+              [
+                {
+                  "text": "Rising column"
+                }
+              ],
+              [
+                {
+                  "text": "Press V"
+                }
+              ],
+              [
+                {
+                  "text": "Ether shards"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherBridgeRune",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Active"
+                }
+              ],
+              [
+                {
+                  "text": "Ether bridge"
+                }
+              ],
+              [
+                {
+                  "text": "Press V"
+                }
+              ],
+              [
+                {
+                  "text": "Ether shards"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "text": [
+            {
+              "text": "The four of the body come early: the knee pads and the gloves need no iron."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "item": "KneePads",
+          "type": "recipe"
+        },
+        {
+          "item": "GripGloves",
+          "type": "recipe"
+        },
+        {
+          "item": "SlideGreaves",
+          "type": "recipe"
+        },
+        {
+          "item": "CramponSoles",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Harness buckles"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "A buckle opens one more passive slot, for good: hold it and press the right button, and it is used up. The first one you use opens the third slot, the second the fourth, in any order. Each kind opens its slot once: a second buckle of a kind you used is refused, and kept. The tooltip of a closed slot names the buckles that would open it."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Buckle"
+              }
+            ],
+            [
+              {
+                "text": "Made of"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "link": {
+                    "id": "IronBuckle",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "Four iron ingots around leather"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EmberBuckle",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "A "
+                },
+                {
+                  "link": {
+                    "id": "MotherEmber",
+                    "kind": "item"
+                  },
+                  "text": "Mother's Ember"
+                },
+                {
+                  "text": " between two leather: the Ember Mother leaves enough for a buckle each in a group"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "item": "IronBuckle",
+          "type": "recipe"
+        },
+        {
+          "item": "EmberBuckle",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Good to know"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "The others see what you wear: pads on the knees, gloves, plates on the shins, spiked soles, the ice axes at the belt, and your wings."
+              }
+            ],
+            [
+              {
+                "text": "The worn active accessory shows beside the hotbar with its key; a rune at rest darkens its slot under a bright line, which goes down until the rune can be cast again."
+              }
+            ],
+            [
+              {
+                "text": "Servers and the games of the official network can turn moves off, whatever you wear: "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": " in the "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commands"
+              },
+              {
+                "text": "."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "fr": [
+        {
+          "level": 1,
+          "text": [
+            {
+              "text": "Accessoires"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Chaque mouvement au-delà de marcher, courir, s’accroupir, sauter et nager vient d’un accessoire que tu portes : des genouillères pour rouler, des gants pour te hisser sur un rebord, des ailes pour planer, un grappin pour te balancer. L’inventaire les montre dans une colonne à côté de l’armure. Un accessoire ne marche que depuis son emplacement : tenu en main il ne fait rien, et le bouton droit, ou un clic avec Maj dans l’inventaire, le range dans un emplacement libre qui le prend."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "text": [
+            {
+              "text": "Son infobulle nomme le mouvement qu’il donne et comment le faire, et la première fois qu’un mouvement est à toi dans une partie, une notification te le dit : « Nouveau mouvement : Roulade — accroupis-toi juste avant un atterrissage dur »."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Emplacements"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Emplacement"
+              }
+            ],
+            [
+              {
+                "text": "Prend"
+              }
+            ],
+            [
+              {
+                "text": "Touche"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "text": "Dos"
+                }
+              ],
+              [
+                {
+                  "text": "Une paire d’ailes"
+                }
+              ],
+              [
+                {
+                  "text": "Sauter en tombant"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Actif"
+                }
+              ],
+              [
+                {
+                  "text": "Un grappin ou une rune"
+                }
+              ],
+              [
+                {
+                  "text": "La touche d’accessoire (V)"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Passif, 4"
+                }
+              ],
+              [
+                {
+                  "text": "Genouillères, gants, jambières, semelles, piolets"
+                }
+              ],
+              [
+                {
+                  "text": "Les touches que tu utilises déjà"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Deux emplacements passifs sont ouverts au départ ; chaque boucle de harnais (plus bas) en ouvre un de plus, pour de bon. En créatif, les quatre sont ouverts."
+              }
+            ],
+            [
+              {
+                "text": "Un emplacement ne prend qu’un accessoire de sa sorte, et chaque accessoire se porte une fois : pas deux fois le même dans les emplacements passifs."
+              }
+            ],
+            [
+              {
+                "text": "Les accessoires sont gardés à la mort, et ne s’usent jamais."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Tous les accessoires"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Accessoire"
+              }
+            ],
+            [
+              {
+                "text": "Emplacement"
+              }
+            ],
+            [
+              {
+                "text": "Mouvement"
+              }
+            ],
+            [
+              {
+                "text": "Touche"
+              }
+            ],
+            [
+              {
+                "text": "Comment l’obtenir"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false,
+            false,
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "link": {
+                    "id": "KneePads",
+                    "kind": "item"
+                  },
+                  "text": "Genouillères"
+                }
+              ],
+              [
+                {
+                  "text": "Passif"
+                }
+              ],
+              [
+                {
+                  "text": "Roulade"
+                }
+              ],
+              [
+                {
+                  "text": "S’accroupir juste avant un atterrissage dur"
+                }
+              ],
+              [
+                {
+                  "text": "Cuir et laine"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "GripGloves",
+                    "kind": "item"
+                  },
+                  "text": "Gants d’agrippe"
+                }
+              ],
+              [
+                {
+                  "text": "Passif"
+                }
+              ],
+              [
+                {
+                  "text": "Se hisser"
+                }
+              ],
+              [
+                {
+                  "text": "Courir ou sauter contre un rebord haut de 1 ou 2 blocs"
+                }
+              ],
+              [
+                {
+                  "text": "Cuir et corde"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "SlideGreaves",
+                    "kind": "item"
+                  },
+                  "text": "Jambières de glisse"
+                }
+              ],
+              [
+                {
+                  "text": "Passif"
+                }
+              ],
+              [
+                {
+                  "text": "Glissade, saut long"
+                }
+              ],
+              [
+                {
+                  "text": "S’accroupir en courant ; sauter en glissant"
+                }
+              ],
+              [
+                {
+                  "text": "Fer et cuir"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "CramponSoles",
+                    "kind": "item"
+                  },
+                  "text": "Semelles à crampons"
+                }
+              ],
+              [
+                {
+                  "text": "Passif"
+                }
+              ],
+              [
+                {
+                  "text": "Rebond sur les murs"
+                }
+              ],
+              [
+                {
+                  "text": "Sauter en l’air contre un mur, deux fois"
+                }
+              ],
+              [
+                {
+                  "text": "Fer et cuir"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "IceAxe",
+                    "kind": "item"
+                  },
+                  "text": "Piolets"
+                }
+              ],
+              [
+                {
+                  "text": "Passif"
+                }
+              ],
+              [
+                {
+                  "text": "Escalade de tout mur"
+                }
+              ],
+              [
+                {
+                  "text": "En l’air, garder Sauter enfoncé et appuyer contre un mur"
+                }
+              ],
+              [
+                {
+                  "text": "Fer, un bâton et du cuir ; voir "
+                },
+                {
+                  "link": {
+                    "id": "ice-axes",
+                    "kind": "guide"
+                  },
+                  "text": "les piolets"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "Elytra",
+                    "kind": "item"
+                  },
+                  "text": "Ailes de Braise"
+                }
+              ],
+              [
+                {
+                  "text": "Dos"
+                }
+              ],
+              [
+                {
+                  "text": "Vol plané, 3 battements, piqué de braise"
+                }
+              ],
+              [
+                {
+                  "text": "Sauter en tombant ; sauter pour battre"
+                }
+              ],
+              [
+                {
+                  "text": "La "
+                },
+                {
+                  "link": {
+                    "id": "ember-mother",
+                    "kind": "guide"
+                  },
+                  "text": "Mère des Braises"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "StormWings",
+                    "kind": "item"
+                  },
+                  "text": "Ailes d’Orage"
+                }
+              ],
+              [
+                {
+                  "text": "Dos"
+                }
+              ],
+              [
+                {
+                  "text": "Vol plané, ruée d’orage"
+                }
+              ],
+              [
+                {
+                  "text": "Sauter en tombant ; s’accroupir chargées à bloc"
+                }
+              ],
+              [
+                {
+                  "text": "La foudre qui frappe les Ailes de Braise"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "VeilWings",
+                    "kind": "item"
+                  },
+                  "text": "Ailes du Voile"
+                }
+              ],
+              [
+                {
+                  "text": "Dos"
+                }
+              ],
+              [
+                {
+                  "text": "Vol plané lent, surplace"
+                }
+              ],
+              [
+                {
+                  "text": "Sauter en tombant ; garder Sauter enfoncé pour le surplace"
+                }
+              ],
+              [
+                {
+                  "text": "La Vieille de l’Abysse"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "ChainGrapple",
+                    "kind": "item"
+                  },
+                  "text": "Grappin à chaîne"
+                }
+              ],
+              [
+                {
+                  "text": "Actif"
+                }
+              ],
+              [
+                {
+                  "text": "Grappin, 18 blocs"
+                }
+              ],
+              [
+                {
+                  "text": "Appuyer sur V pour lancer le crochet, la garder enfoncée pour rester accroché"
+                }
+              ],
+              [
+                {
+                  "text": "Fer et corde"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "LightTether",
+                    "kind": "item"
+                  },
+                  "text": "Lien de lumière"
+                }
+              ],
+              [
+                {
+                  "text": "Actif"
+                }
+              ],
+              [
+                {
+                  "text": "Grappin, 28 blocs"
+                }
+              ],
+              [
+                {
+                  "text": "Comme le grappin à chaîne"
+                }
+              ],
+              [
+                {
+                  "text": "Éclats d’éther ; voir "
+                },
+                {
+                  "link": {
+                    "id": "runes",
+                    "kind": "guide"
+                  },
+                  "text": "les runes"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherStepRune",
+                    "kind": "item"
+                  },
+                  "text": "Rune du Pas d’éther"
+                }
+              ],
+              [
+                {
+                  "text": "Actif"
+                }
+              ],
+              [
+                {
+                  "text": "Pas d’éther"
+                }
+              ],
+              [
+                {
+                  "text": "Appuyer sur V"
+                }
+              ],
+              [
+                {
+                  "text": "Éclats d’éther ; voir "
+                },
+                {
+                  "link": {
+                    "id": "runes",
+                    "kind": "guide"
+                  },
+                  "text": "les runes"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RisingColumnRune",
+                    "kind": "item"
+                  },
+                  "text": "Rune de la Colonne ascendante"
+                }
+              ],
+              [
+                {
+                  "text": "Actif"
+                }
+              ],
+              [
+                {
+                  "text": "Colonne ascendante"
+                }
+              ],
+              [
+                {
+                  "text": "Appuyer sur V"
+                }
+              ],
+              [
+                {
+                  "text": "Éclats d’éther"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EtherBridgeRune",
+                    "kind": "item"
+                  },
+                  "text": "Rune du Pont d’éther"
+                }
+              ],
+              [
+                {
+                  "text": "Actif"
+                }
+              ],
+              [
+                {
+                  "text": "Pont d’éther"
+                }
+              ],
+              [
+                {
+                  "text": "Appuyer sur V"
+                }
+              ],
+              [
+                {
+                  "text": "Éclats d’éther"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "text": [
+            {
+              "text": "Les quatre du corps viennent tôt : les genouillères et les gants ne demandent pas de fer."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "item": "KneePads",
+          "type": "recipe"
+        },
+        {
+          "item": "GripGloves",
+          "type": "recipe"
+        },
+        {
+          "item": "SlideGreaves",
+          "type": "recipe"
+        },
+        {
+          "item": "CramponSoles",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Boucles de harnais"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "text": [
+            {
+              "text": "Une boucle ouvre un emplacement passif de plus, pour de bon : tiens-la et appuie sur le bouton droit, et elle est consommée. La première que tu utilises ouvre le troisième emplacement, la seconde le quatrième, dans n’importe quel ordre. Chaque sorte ouvre son emplacement une fois : une seconde boucle d’une sorte déjà utilisée est refusée, et gardée. L’infobulle d’un emplacement fermé nomme les boucles qui l’ouvriraient."
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "head": [
+            [
+              {
+                "text": "Boucle"
+              }
+            ],
+            [
+              {
+                "text": "Faite de"
+              }
+            ]
+          ],
+          "numeric": [
+            false,
+            false
+          ],
+          "rows": [
+            [
+              [
+                {
+                  "link": {
+                    "id": "IronBuckle",
+                    "kind": "item"
+                  },
+                  "text": "Boucle de fer"
+                }
+              ],
+              [
+                {
+                  "text": "Quatre lingots de fer autour de cuir"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "EmberBuckle",
+                    "kind": "item"
+                  },
+                  "text": "Boucle de braise"
+                }
+              ],
+              [
+                {
+                  "text": "Une "
+                },
+                {
+                  "link": {
+                    "id": "MotherEmber",
+                    "kind": "item"
+                  },
+                  "text": "braise mère"
+                },
+                {
+                  "text": " entre deux cuirs : la Mère des Braises en laisse assez pour une boucle chacun dans un groupe"
+                }
+              ]
+            ]
+          ],
+          "type": "table"
+        },
+        {
+          "item": "IronBuckle",
+          "type": "recipe"
+        },
+        {
+          "item": "EmberBuckle",
+          "type": "recipe"
+        },
+        {
+          "level": 2,
+          "text": [
+            {
+              "text": "Bon à savoir"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "items": [
+            [
+              {
+                "text": "Les autres voient ce que tu portes : des coques aux genoux, des gants, des plaques sur les tibias, des semelles à pointes, les piolets à la ceinture, et tes ailes."
+              }
+            ],
+            [
+              {
+                "text": "L’accessoire actif porté s’affiche à côté de la barre d’objets avec sa touche ; une rune au repos assombrit son emplacement sous une ligne claire, qui descend jusqu’à ce qu’elle puisse resservir."
+              }
+            ],
+            [
+              {
+                "text": "Les serveurs et les jeux du réseau officiel peuvent couper des mouvements, quoi que tu portes : "
+              },
+              {
+                "em": true,
+                "text": "/gamerule"
+              },
+              {
+                "text": " dans les "
+              },
+              {
+                "link": {
+                  "id": "commands",
+                  "kind": "guide"
+                },
+                "text": "commandes"
+              },
+              {
+                "text": "."
+              }
+            ]
+          ],
+          "ordered": false,
+          "type": "list"
+        }
+      ],
+      "slug": "accessories"
     },
     {
       "en": [
@@ -84914,7 +86448,17 @@
         {
           "text": [
             {
-              "text": "What the Ember Mother leaves when she falls, ten to twelve of them, once per world: enough for a whole set. Put a diamond tool or a piece of diamond armour in an anvil and an ember beside it to temper it into emberforged gear, for 5 levels. It never burns. See "
+              "text": "What the Ember Mother leaves when she falls, ten to twelve of them, once per world: enough for a whole set. Put a diamond tool or a piece of diamond armour in an anvil and an ember beside it to temper it into emberforged gear, for 5 levels. Set in leather, it makes an "
+            },
+            {
+              "link": {
+                "id": "EmberBuckle",
+                "kind": "item"
+              },
+              "text": "Ember Buckle"
+            },
+            {
+              "text": ". It never burns. See "
             },
             {
               "link": {
@@ -86079,7 +87623,7 @@
         {
           "text": [
             {
-              "text": "A pair of them, worn at the belt in a passive accessory slot of the inventory, and any wall is a ladder: held in the hand they do nothing, and using one there puts it in a free passive slot. Press into a wall to bite it and climb, forward up, back down, left and right along it; sneak, or let go of the keys, to hang. Climbing spends your stamina, the gauge over the hotbar, and hanging spends it four times slower; only the ground gives it back. Out of it, the axes slip down the wall, then let go. Jump kicks you off the wall, and near its top you pull yourself over. They never wear out. See "
+              "text": "A pair of them, worn at the belt in a passive accessory slot of the inventory, and any wall is a ladder: held in the hand they do nothing, and using one there puts it in a free passive slot. In the air, after a jump or a fall, hold Jump and press into a wall to bite it and climb (walking into a wall catches nothing); then forward goes up, back down, left and right along it; sneak, or let go of the keys, to hang. Climbing spends your stamina, the gauge over the hotbar, and hanging spends it four times slower; only the ground gives it back. Out of it, the axes slip down the wall, then let go. Jump kicks you off the wall, and near its top you pull yourself over. They never wear out. See "
             },
             {
               "link": {
@@ -86251,6 +87795,132 @@
       "potionColor": null,
       "repair": null,
       "slug": "crampon_soles",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/IronBuckle.png",
+      "iconTop": null,
+      "id": "IronBuckle",
+      "maxStack": 16,
+      "name": {
+        "en": "Iron Buckle",
+        "fr": "Boucle de fer"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A harness buckle: an iron frame on a leather strap. Hold it and press the use button: it opens one more passive accessory slot of the inventory for good, the third, or the fourth once an "
+            },
+            {
+              "link": {
+                "id": "EmberBuckle",
+                "kind": "item"
+              },
+              "text": "Ember Buckle"
+            },
+            {
+              "text": " opened the third, and it is used up. Each kind opens its slot once: a second Iron Buckle is refused and kept. The slots stay open at death. See "
+            },
+            {
+              "link": {
+                "id": "accessories",
+                "kind": "guide"
+              },
+              "text": "the accessories"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "iron_buckle",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/EmberBuckle.png",
+      "iconTop": null,
+      "id": "EmberBuckle",
+      "maxStack": 16,
+      "name": {
+        "en": "Ember Buckle",
+        "fr": "Boucle de braise"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A harness buckle with a "
+            },
+            {
+              "link": {
+                "id": "MotherEmber",
+                "kind": "item"
+              },
+              "text": "Mother's Ember"
+            },
+            {
+              "text": " set in its leather. Hold it and press the use button: it opens one more passive accessory slot of the inventory for good, the third, or the fourth once an "
+            },
+            {
+              "link": {
+                "id": "IronBuckle",
+                "kind": "item"
+              },
+              "text": "Iron Buckle"
+            },
+            {
+              "text": " opened the third, and it is used up. Each kind opens its slot once: a second Ember Buckle is refused and kept. The Ember Mother leaves enough embers for a buckle each in a group. See "
+            },
+            {
+              "link": {
+                "id": "accessories",
+                "kind": "guide"
+              },
+              "text": "the accessories"
+            },
+            {
+              "text": "."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "ember_buckle",
       "smeltsInto": null,
       "spawns": null,
       "tool": null
@@ -94491,6 +96161,36 @@
       "count": 1,
       "height": 2,
       "output": "CramponSoles",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        null,
+        "IronIngot",
+        null,
+        "IronIngot",
+        "Leather",
+        "IronIngot",
+        null,
+        "IronIngot",
+        null
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "IronBuckle",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "Leather",
+        "MotherEmber",
+        "Leather"
+      ],
+      "count": 1,
+      "height": 1,
+      "output": "EmberBuckle",
       "table": true,
       "width": 3
     },

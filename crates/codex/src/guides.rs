@@ -21,6 +21,7 @@ pub const GUIDES: &[(&str, &str, &str)] = &[
     guide!("fishing"),
     guide!("runes"),
     guide!("ice-axes"),
+    guide!("accessories"),
     guide!("wyverns"),
     guide!("multiplayer"),
     guide!("skyway"),

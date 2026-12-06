@@ -29,6 +29,7 @@ export const NAV: NavSection[] = [
 			{ href: '/tools', title: 'Tools', icon: 'IronPickaxe', blurb: 'Tiers, mining levels and durability.' },
 			{ href: '/weapons', title: 'Weapons', icon: 'IronSword', blurb: 'Swords, axes, the bow and the spear.' },
 			{ href: '/armour', title: 'Armour', icon: 'IronChestplate', blurb: 'Points, absorption and durability.' },
+			{ href: '/guides/accessories', title: 'Accessories', icon: 'KneePads', blurb: 'The moves you wear, their slots and the buckles.' },
 			{ href: '/guides/runes', title: 'Runes', icon: 'EtherStepRune', blurb: 'The ether runes and the light tether.' },
 			{ href: '/guides/ice-axes', title: 'Ice axes', icon: 'IceAxe', blurb: 'Climb any wall, and the stamina it takes.' },
 			{ href: '/food', title: 'Food', icon: 'Apple', blurb: 'What each food restores.' }
