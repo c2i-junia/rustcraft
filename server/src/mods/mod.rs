@@ -22,6 +22,7 @@ mod maps;
 mod network;
 mod reload;
 mod runtime;
+pub use runtime::warm_compiled;
 mod scenery;
 #[doc(hidden)]
 pub mod testing;

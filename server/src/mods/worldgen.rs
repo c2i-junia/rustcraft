@@ -19,7 +19,7 @@ use shared::world::{
     BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, SKY_WELL_STEP,
 };
 use shared::CHUNK_SIZE;
-use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
+use wasmtime::component::{HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{
     Deterministic, HostMonotonicClock, HostWallClock, WasiCtx, WasiCtxBuilder, WasiCtxView,
@@ -57,6 +57,8 @@ static LAST_ID: AtomicU64 = AtomicU64::new(0);
 /// The most cells of `SKY_WELL_STEP` blocks a sky well has along x and along z: a pack whose
 /// regions span more makes none.
 const MOST_WELL_CELLS: i32 = 128;
+/// The most threads the sky well of a worldgen is sampled on.
+const WELL_THREADS: usize = 8;
 
 /// The version of the mod API, which every import of the contract names.
 const API_VERSION: &str = "0.3.0";
@@ -437,7 +439,7 @@ impl WorldgenMods {
     fn compile(&self, pack: &str, wasm: &Path) -> Result<WorldgenPack, String> {
         let bytes =
             std::fs::read(wasm).map_err(|err| format!("cannot read {}: {err}", wasm.display()))?;
-        let component = Component::from_binary(&self.engine, &bytes)
+        let component = super::runtime::compile(&self.engine, &bytes)
             .map_err(|err| format!("{} is not a component: {err}", wasm.display()))?;
         let pre = self
             .linker
@@ -479,7 +481,7 @@ impl WorldgenMods {
                 (a.min(b), a.max(b))
             })
             .collect();
-        pack.well = self.sample_well(&pack.regions, &worldgen, &mut store)?;
+        pack.well = self.sample_well(&pack, &worldgen, &mut store)?;
         if let Some(well) = pack.well.as_mut() {
             store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
             well.veil = ask_veil(&worldgen, &mut store)?;
@@ -497,10 +499,11 @@ impl WorldgenMods {
     /// `MOST_WELL_CELLS` cells along an axis, or where every cell keeps the engine's surface.
     fn sample_well(
         &self,
-        regions: &[(IVec3, IVec3)],
+        pack: &WorldgenPack,
         worldgen: &Worldgen,
         store: &mut Store<WorldgenState>,
     ) -> Result<Option<SkyWell>, String> {
+        let regions = &pack.regions;
         let Some(low) = regions.iter().map(|(min, _)| min.xz()).reduce(IVec2::min) else {
             return Ok(None);
         };
@@ -514,21 +517,58 @@ impl WorldgenMods {
         if size.cmpgt(IVec2::splat(MOST_WELL_CELLS)).any() {
             return Ok(None);
         }
-        store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
-        let mut surfaces = Vec::with_capacity((size.x * size.y) as usize);
-        for cx in 0..size.x {
-            for cz in 0..size.y {
-                let at = min + IVec2::new(cx, cz) * step + SKY_WELL_STEP / 2;
-                let surface = worldgen
-                    .call_surface(&mut *store, at.x, at.y)
-                    .map_err(|err| {
-                        let reason = reason_of(&err, store.data_mut().last_error.take());
-                        format!("its worldgen surface failed: {reason}")
-                    })?;
-                surfaces.push(surface.map_or(SkyWell::KEEP, |height| {
-                    height.clamp(i32::from(i16::MIN), i32::from(SkyWell::KEEP) - 1) as i16
+        // the columns of cells, `x` after `x`, shared out between threads that each make an
+        // instance of their own (its `init` is quick): one after the other, the 4,096 cells of
+        // the lobby took 100 ms
+        let sample = |xs: std::ops::Range<i32>,
+                      worldgen: &Worldgen,
+                      store: &mut Store<WorldgenState>|
+         -> Result<Vec<i16>, String> {
+            store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+            let mut surfaces = Vec::with_capacity(xs.len() * size.y as usize);
+            for cx in xs {
+                for cz in 0..size.y {
+                    let at = min + IVec2::new(cx, cz) * step + SKY_WELL_STEP / 2;
+                    let surface =
+                        worldgen
+                            .call_surface(&mut *store, at.x, at.y)
+                            .map_err(|err| {
+                                let reason = reason_of(&err, store.data_mut().last_error.take());
+                                format!("its worldgen surface failed: {reason}")
+                            })?;
+                    surfaces.push(surface.map_or(SkyWell::KEEP, |height| {
+                        height.clamp(i32::from(i16::MIN), i32::from(SkyWell::KEEP) - 1) as i16
+                    }));
+                }
+            }
+            Ok(surfaces)
+        };
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .clamp(1, WELL_THREADS) as i32;
+        let per_thread = (size.x + threads - 1) / threads;
+        let parts: Vec<Result<Vec<i16>, String>> = std::thread::scope(|scope| {
+            let others: Vec<_> = (1..threads)
+                .map(|part| part * per_thread..((part + 1) * per_thread).min(size.x))
+                .filter(|xs| !xs.is_empty())
+                .map(|xs| {
+                    scope.spawn(move || {
+                        let (mut store, worldgen) = self.instantiate(pack)?;
+                        sample(xs, &worldgen, &mut store)
+                    })
+                })
+                .collect();
+            let mut parts = vec![sample(0..per_thread.min(size.x), worldgen, store)];
+            for other in others {
+                parts.push(other.join().unwrap_or_else(|_| {
+                    Err("its worldgen surface failed: a thread panicked".to_string())
                 }));
             }
+            parts
+        });
+        let mut surfaces = Vec::with_capacity((size.x * size.y) as usize);
+        for part in parts {
+            surfaces.extend(part?);
         }
         Ok(surfaces
             .iter()

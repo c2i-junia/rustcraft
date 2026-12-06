@@ -186,6 +186,12 @@ temporary name, so that a server never reads half a file. `just mod-dev` needs `
 release folders build the mods first. A server whose pack has `mod/Cargo.toml` and no `.wasm`
 starts without the mod and tells it (`Mod abyss is not built: run just build-mods`).
 
+**Compiled code.** A `.wasm` is compiled to machine code when it is loaded (Cranelift, on
+every core): the Abyss's worldgen takes a few hundred milliseconds. The code is kept, by the
+bytes of the `.wasm`, in the memory of the process and in `~/.cache/rustcraft/wasm`
+(`$XDG_CACHE_HOME`), its 48 last used: a server started again, a world opened again, or another
+server of the same computer, loads it in a millisecond or two.
+
 **Hot reload.** A running server (solo included) watches `content/` and `network/`: 200 ms after a `.wasm`
 is saved, or at once on `/reload` (which reads the `.ron` files and the mods together), at a
 tick boundary, each changed `gameplay.wasm` is:

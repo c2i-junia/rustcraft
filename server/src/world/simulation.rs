@@ -161,8 +161,19 @@ pub(super) fn generate_missing_chunks<'a>(
     let missing: Vec<IVec3> = active_chunks(players, radius, &Default::default())
         .filter(|c| !chunks.is_chunk_loaded(*c))
         .collect();
-    for c in missing {
-        let made = make_chunk(c, saved, generator, true);
+    if missing.is_empty() {
+        return;
+    }
+    // made side by side on the generation pool, whose threads hold their instances of the
+    // worldgen mods: the 27 chunks around a player who joins took 80 ms one after the other
+    // through the lobby's worldgen
+    let _work = crate::perf::tick_work(crate::perf::TickWork::SyncGenerate, true);
+    let made = super::pool::generation_pool().scope(|scope| {
+        for c in missing {
+            scope.spawn(async move { (c, make_chunk(c, saved, generator, false)) });
+        }
+    });
+    for (c, made) in made {
         insert_made(chunks, dirty_chunks, unborn, c, made);
     }
 }

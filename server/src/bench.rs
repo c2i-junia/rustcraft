@@ -24,7 +24,7 @@ use rustcraft_protocol::api::{
     RealmConfig, RealmKind, ResultsRequest, ResultsResponse,
 };
 use shared::world::{WorldGenSettings, WorldPreset};
-use shared::{GameFolderPaths, GameServerConfig, NewWorldSettings};
+use shared::{GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings};
 use uuid::Uuid;
 
 use crate::hub::{RealmLink, RealmWatch};
@@ -577,8 +577,12 @@ pub fn run_with_status(
     )
     .map_err(|err| format!("Could not start the hub of the bench: {err}"))?;
     info!("The bench plays {game}, its hub at {}", hub.url());
+    warm_the_other_games(&paths, game);
     config.world_name = BENCH_WORLD.to_string();
     config.new_world = bench_world();
+    // the mods of the content's packs (the Abyss's) have nothing to do on the void world of a
+    // game, and cost a second of their worldgen's start at each game opened
+    config.mods = ModSource::Off;
     let realm = bench_realm(hub.url(), game);
     let options = ServerOptions {
         network_packs,
@@ -589,6 +593,30 @@ pub fn run_with_status(
     let result = init_with_options(socket, status, config, paths, Some(realm), options);
     drop(hub);
     result
+}
+
+/// Has the mods of every game of the bench but `game` compiled into the cache, on a thread of its
+/// own, from the last built: a game opened next (a portal of the lobby, a mod saved meanwhile)
+/// then loads them at once instead of compiling them, half a second each.
+fn warm_the_other_games(paths: &GameFolderPaths, game: &str) {
+    let Some(folder) = crate::init::network_folder(paths) else {
+        return;
+    };
+    let files: Vec<PathBuf> = bench_games(paths)
+        .into_iter()
+        .filter(|(other, built)| other != game && *built)
+        .flat_map(|(other, _)| {
+            let dir = folder.join(other);
+            [dir.join("gameplay.wasm"), dir.join("worldgen.wasm")]
+        })
+        .filter(|file| file.is_file())
+        .collect();
+    let spawned = std::thread::Builder::new()
+        .name("bench warm".to_string())
+        .spawn(move || crate::mods::warm_compiled(&files));
+    if let Err(err) = spawned {
+        warn!("Could not compile the other games of the bench ahead: {err}");
+    }
 }
 
 /// The games of the bench: the network packs of the data folder of `paths`, by id, each with

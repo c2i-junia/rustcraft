@@ -21,7 +21,7 @@ clap = { version = "4.5.19", features = ["derive"] }
 ulid = "1.1.4"
 ctrlc = { version = "3.4", features = ["termination"] }
 # The mods of the packs: wasm components, compiled by Cranelift (`src/mods/`)
-wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
 wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
 # netcode: the hub's connect tokens, which the tests issue. On in every build, so that builds and
 # tests share one variant of the crate (and so of `server`).

@@ -1346,6 +1346,11 @@ menu. Its Hall of Records stands empty, and the Workshop, Game Night and groups,
 hub's accounts, do nothing there. A game whose `gameplay.wasm` is not
 built is built when it is opened (`scripts/build-mods.sh --dev`).
 
+A game opens in a few tenths of a second: the bench loads no mod of the content's packs (the
+Abyss's, of no use on a void world), each server started takes the mods' compiled code from the
+cache (Building and the dev loop, `docs/MODS.md`), and a server of the bench has the mods of
+the other games compiled meanwhile, so that a portal or `/play` finds them ready.
+
 Before a push, `just build-mods <game>` builds it in release, as the official network runs it.
 
 ## State

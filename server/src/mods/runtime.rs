@@ -477,12 +477,7 @@ pub struct Runtime {
 
 impl Runtime {
     pub fn new() -> Result<Self, String> {
-        let mut config = Config::new();
-        config
-            .concurrency_support(false)
-            .epoch_interruption(true)
-            .cranelift_nan_canonicalization(true);
-        let engine = Engine::new(&config).map_err(|err| err.to_string())?;
+        let engine = Engine::new(&engine_config()).map_err(|err| err.to_string())?;
         let mut linker = Linker::new(&engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(|err| err.to_string())?;
         Gameplay::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)
@@ -494,6 +489,16 @@ impl Runtime {
             ticker,
         })
     }
+}
+
+/// The configuration of the engine of the mods, which their compiled code is made for.
+fn engine_config() -> Config {
+    let mut config = Config::new();
+    config
+        .concurrency_support(false)
+        .epoch_interruption(true)
+        .cranelift_nan_canonicalization(true);
+    config
 }
 
 /// Moves the epoch of an engine on every `EPOCH_TICK`, until dropped.
@@ -602,7 +607,7 @@ impl Pack {
         let bytes =
             std::fs::read(&file).map_err(|err| format!("cannot read {}: {err}", file.display()))?;
         let source = source_hash(&bytes);
-        let component = Component::from_binary(&runtime.engine, &bytes)
+        let component = compile(&runtime.engine, &bytes)
             .map_err(|err| format!("{} is not a component: {err}", file.display()))?;
         let mut state = HostState::new(name, limits, terrain);
         state.network = network;
@@ -949,6 +954,143 @@ fn mob_named_by_think(number: u16) -> Result<Kind, String> {
 }
 
 /// A hash of the bytes of a `gameplay.wasm` or a `worldgen.wasm`, to tell whether it changed.
+/// The compiled code of the components compiled in this process, by [`compiled_key`]: a server
+/// started again (a world opened again, a game of the bench) does not compile its mods again.
+/// The oldest first, at most [`CACHED_FILES`].
+static COMPILED: std::sync::Mutex<Vec<(u64, Arc<[u8]>)>> = std::sync::Mutex::new(Vec::new());
+/// The most compiled components the folder of the cache keeps, the oldest removed past it: each
+/// save of a mod while it is worked on is a new one.
+const CACHED_FILES: usize = 48;
+
+/// Compiles the component `bytes` for `engine`, or takes its code compiled earlier, by this
+/// process or by another on this computer (`~/.cache/rustcraft/wasm`): compiling the Abyss's
+/// worldgen takes a second and a half, loading its code a few milliseconds.
+pub(super) fn compile(engine: &Engine, bytes: &[u8]) -> wasmtime::Result<Component> {
+    let key = compiled_key(engine, bytes);
+    let in_memory = COMPILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .find(|(known, _)| *known == key)
+        .map(|(_, code)| code.clone());
+    let file = cache_folder().map(|folder| folder.join(format!("{key:016x}.cwasm")));
+    let cached = in_memory.or_else(|| {
+        let file = file.as_ref()?;
+        let code = std::fs::read(file).ok()?;
+        // used now: the last the folder's pruning removes
+        let _ = std::fs::File::options()
+            .write(true)
+            .open(file)
+            .and_then(|opened| opened.set_modified(std::time::SystemTime::now()));
+        Some(Arc::from(code))
+    });
+    if let Some(code) = cached {
+        // SAFETY: the code is what `Component::serialize` wrote for an engine of the same
+        // configuration (the key holds its compatibility hash), which wasmtime checks again
+        match unsafe { Component::deserialize(engine, &code) } {
+            Ok(component) => {
+                remember(key, code);
+                return Ok(component);
+            }
+            Err(err) => warn!("A compiled mod of the cache is refused, compiled again: {err}"),
+        }
+    }
+    let component = Component::from_binary(engine, bytes)?;
+    if let Ok(code) = component.serialize() {
+        let code: Arc<[u8]> = Arc::from(code);
+        if let Some(file) = file {
+            store_compiled(&file, &code);
+        }
+        remember(key, code);
+    }
+    Ok(component)
+}
+
+/// The key of the code of the component `bytes` compiled for `engine`.
+fn compiled_key(engine: &Engine, bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    engine.precompile_compatibility_hash().hash(&mut hasher);
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Keeps `code` in memory as the last used, past the oldest beyond [`CACHED_FILES`].
+fn remember(key: u64, code: Arc<[u8]>) {
+    let mut compiled = COMPILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    compiled.retain(|(known, _)| *known != key);
+    compiled.push((key, code));
+    let over = compiled.len().saturating_sub(CACHED_FILES);
+    compiled.drain(..over);
+}
+
+/// Compiles the components of `files` that are not in the cache yet ([`compile`]), one after
+/// the other on this thread: the bench (`crate::bench`) has the mods of every game compiled
+/// while one is played, so that the next opens at once. A file that cannot be read or compiled
+/// is left for when it is loaded, which tells why.
+pub fn warm_compiled(files: &[PathBuf]) {
+    let Ok(engine) = Engine::new(&engine_config()) else {
+        return;
+    };
+    for file in files {
+        if let Ok(bytes) = std::fs::read(file) {
+            let _ = compile(&engine, &bytes);
+        }
+    }
+}
+
+/// The folder of the compiled mods of this computer: `$XDG_CACHE_HOME/rustcraft/wasm`, else
+/// `~/.cache/rustcraft/wasm`; none without either.
+fn cache_folder() -> Option<PathBuf> {
+    // the unit tests keep to the memory of their process
+    if cfg!(test) {
+        return None;
+    }
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?;
+    Some(base.join("rustcraft").join("wasm"))
+}
+
+/// Writes `code` to `file` through a temporary name, then removes the oldest files of its folder
+/// past [`CACHED_FILES`]. A cache that cannot be written is only slower.
+fn store_compiled(file: &Path, code: &[u8]) {
+    let Some(folder) = file.parent() else {
+        return;
+    };
+    let temporary = file.with_extension(format!("{}.tmp", std::process::id()));
+    let written = std::fs::create_dir_all(folder)
+        .and_then(|()| std::fs::write(&temporary, code))
+        .and_then(|()| std::fs::rename(&temporary, file));
+    if let Err(err) = written {
+        let _ = std::fs::remove_file(&temporary);
+        debug!(
+            "Could not keep a compiled mod in {}: {err}",
+            folder.display()
+        );
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let path = entry.path();
+            let modified = entry.metadata().ok()?.modified().ok()?;
+            (path.extension()? == "cwasm").then_some((modified, path))
+        })
+        .collect();
+    if files.len() > CACHED_FILES {
+        files.sort();
+        for (_, path) in &files[..files.len() - CACHED_FILES] {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 pub(super) fn source_hash(bytes: &[u8]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -1026,6 +1168,59 @@ mod tests {
             Terrain::of_seed(0, &WorldGenSettings::default()),
             None,
         )
+    }
+
+    #[test]
+    fn a_component_compiled_once_is_taken_from_the_cache_by_another_engine() {
+        let bytes = std::fs::read(fixture("probe", "gameplay.wasm")).unwrap();
+        let first = Engine::new(&engine_config()).unwrap();
+        compile(&first, &bytes).unwrap();
+        let second = Engine::new(&engine_config()).unwrap();
+        let key = compiled_key(&second, &bytes);
+        assert_eq!(
+            key,
+            compiled_key(&first, &bytes),
+            "same configuration, same key"
+        );
+        assert!(COMPILED
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(known, _)| *known == key));
+        // the code of the cache makes a component of the second engine that instantiates
+        let component = compile(&second, &bytes).unwrap();
+        let mut linker = Linker::<HostState>::new(&second);
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker).unwrap();
+        Gameplay::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state).unwrap();
+        assert!(linker.instantiate_pre(&component).is_ok());
+    }
+
+    #[test]
+    fn the_folder_of_the_cache_keeps_the_last_files_used() {
+        let folder = tempfile::tempdir().unwrap();
+        for n in 0..CACHED_FILES + 3 {
+            let file = folder.path().join(format!("{n:016x}.cwasm"));
+            store_compiled(&file, b"code");
+            let at = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(n as u64 + 1);
+            std::fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        }
+        store_compiled(&folder.path().join("ffffffffffffffff.cwasm"), b"code");
+        let mut names: Vec<String> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), CACHED_FILES);
+        assert!(
+            !names.contains(&format!("{:016x}.cwasm", 3)),
+            "the oldest are gone"
+        );
+        assert!(names.contains(&"ffffffffffffffff.cwasm".to_string()));
     }
 
     #[test]
