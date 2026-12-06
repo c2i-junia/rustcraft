@@ -134,10 +134,11 @@ pub(crate) fn gate_cell(along: i32, across: i32, h: i32) -> Option<Cell> {
 /// A piece of gear a station hands, taken back when the player leaves the École.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gear {
-    /// The ice axes, one in each hand.
+    /// The ice axes, worn in a passive slot.
     IceAxes,
+    /// The chain grapple, worn in the active slot.
     Grapple,
-    /// The wings, worn.
+    /// The wings, worn on the back.
     Wings,
 }
 

@@ -1,14 +1,15 @@
 //! The hint of the chain grapple on the reticle: four small squares at its corners while the local
-//! player holds a grapple whose hook would catch where it aims (`grapple::aimed_anchor`), and its
-//! chain is not already out. Shown and hidden with the reticle.
+//! player wears a grapple in its active slot, may throw it (`Player::may`), its hook would catch
+//! where it aims (`grapple::aimed_anchor`), and its chain is not already out. Shown and hidden
+//! with the reticle.
 
 use bevy::prelude::*;
+use shared::players::accessories::AccessoryMove;
 use shared::players::grapple::{aimed_anchor, GrappleTier};
 use shared::players::{Player, ViewMode};
 
 use super::reticle::Reticle;
 use crate::camera::CameraController;
-use crate::player::hand::HeldItem;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::theme;
@@ -64,21 +65,22 @@ pub fn spawn_grapple_hint(mut commands: Commands) {
         });
 }
 
-/// Shows the hint while the reticle shows, the local player holds a grapple, its chain is not
-/// out, and its hook would catch where it aims.
+/// Shows the hint while the reticle shows, the local player wears a grapple it may throw, its
+/// chain is not out, and its hook would catch where it aims.
 pub fn show_grapple_hint(
     world_map: Res<ClientWorldMap>,
     view_mode: Res<ViewMode>,
-    player: Query<(&Player, &HeldItem), With<CurrentPlayerMarker>>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
     camera: Query<&Transform, With<CameraController>>,
     reticle: Query<&Visibility, (With<Reticle>, Without<GrappleHint>)>,
     mut hint: Query<&mut Visibility, With<GrappleHint>>,
 ) {
     let shown = (|| {
-        let (player, held) = player.single().ok()?;
+        let player = player.single().ok()?;
         let reticle_shown = reticle.iter().all(|v| *v != Visibility::Hidden);
-        let tier = held.item().and_then(GrappleTier::of)?;
-        if !reticle_shown || player.is_dead() || player.footwork.rope.is_some() {
+        let tier = player.inventory.active().and_then(GrappleTier::of)?;
+        let may = player.may(AccessoryMove::Grapple);
+        if !reticle_shown || !may || player.is_dead() || player.footwork.rope.is_some() {
             return None;
         }
         let look = view_mode.look(camera.single().ok()?);

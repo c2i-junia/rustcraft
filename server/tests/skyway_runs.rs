@@ -27,10 +27,9 @@ use serde::Deserialize;
 use server::SavedMap;
 use shared::content::{content, install, Content};
 use shared::messages::{NetworkAction, PlayerFrameInput};
-use shared::players::accessories::{passive_slots, BACK_SLOT};
+use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT};
 use shared::players::blocks::CallerType;
 use shared::players::game_mode::GameMode;
-use shared::players::inventory::OFFHAND_SLOT;
 use shared::players::simulation::simulate_player_actions;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::zipline::Zipline;
@@ -49,9 +48,6 @@ const FALL_MARGIN: f32 = 4.0;
 const CHECKPOINT_HALF: [i32; 4] = [1, 1, 1, 2];
 /// Where a module is laid: its lowest corner.
 const ORIGIN: IVec3 = IVec3::new(0, 64, 0);
-/// The hotbar slots of the kit (`common::AXE_SLOT`, `common::GRAPPLE_SLOT`).
-const AXE_SLOT: u32 = 0;
-const GRAPPLE_SLOT: u32 = 1;
 
 /// The runs of a module, as `runs/<module>.ron` writes them.
 #[derive(Deserialize)]
@@ -62,7 +58,7 @@ struct RunsFile {
 }
 
 /// A step of a run: `ticks` inputs with `keys` held (letters, spaces ignored: `W` forward, `S`
-/// back, `A` left, `D` right, `R` sprint, `J` jump, `C` sneak, `U` use), looking `look` from
+/// back, `A` left, `D` right, `R` sprint, `J` jump, `C` sneak, `U` use, `V` the key of the accessory), looking `look` from
 /// this step on (yaw and pitch in degrees: yaw 0 east along the course, 90 toward +z, the side
 /// of the expert lines; pitch up), holding the hotbar slot `slot` from this step on, and, at its
 /// end, touching a block named `on`.
@@ -171,10 +167,11 @@ fn stack(item_id: ItemId) -> ItemStack {
     }
 }
 
-/// A runner on the start of `laid` with the kit of its section (`common::kit`), the tool of the
-/// section in hand (`common::held_slot`), in adventure, the ether runes forbidden. It wears the
-/// four accessories of the body (`docs/design/accessories.md`), whose moves the lines take: two
-/// stand-ins for the harness buckles open the last two passive slots.
+/// A runner on the start of `laid` with the kit of its section (`common::kit`) worn: the ice
+/// axes in a passive slot, the grapple in the active slot, the wings on the back; in adventure,
+/// the ether runes forbidden, its hand empty. It wears the accessories of the body
+/// (`docs/design/accessories.md`), whose moves the lines take, in the passive slots the axes
+/// leave: two stand-ins for the harness buckles open the last two.
 fn runner(laid: &Laid) -> (Player, u32) {
     let centre = laid.start + Vec3::Y * (PLAYER_HEIGHT / 2.0 + 1e-3);
     let mut player = Player::new(1, "runner".into(), centre, Transform::default());
@@ -183,31 +180,23 @@ fn runner(laid: &Laid) -> (Player, u32) {
     player.on_ground = true;
     player.inventory.buckles = vec![ItemId::IronIngot, ItemId::GoldIngot];
     let inventory = &mut player.inventory.inner;
+    let axes = (laid.section >= 1).then_some(ItemId::IceAxe);
     let body = [
-        ItemId::KneePads,
         ItemId::GripGloves,
         ItemId::SlideGreaves,
         ItemId::CramponSoles,
+        ItemId::KneePads,
     ];
-    for (slot, item) in passive_slots().zip(body) {
+    for (slot, item) in passive_slots().zip(axes.into_iter().chain(body)) {
         inventory.insert(slot, stack(item));
     }
-    if laid.section >= 1 {
-        inventory.insert(AXE_SLOT, stack(ItemId::IceAxe));
-        inventory.insert(OFFHAND_SLOT, stack(ItemId::IceAxe));
-    }
     if laid.section >= 2 {
-        inventory.insert(GRAPPLE_SLOT, stack(ItemId::ChainGrapple));
+        inventory.insert(ACTIVE_SLOT, stack(ItemId::ChainGrapple));
     }
     if laid.section >= 3 {
         inventory.insert(BACK_SLOT, stack(ItemId::Elytra));
     }
-    let slot = if laid.section == 2 {
-        GRAPPLE_SLOT
-    } else {
-        AXE_SLOT
-    };
-    (player, slot)
+    (player, 0)
 }
 
 /// The camera looking `yaw` degrees from east toward +z and `pitch` degrees up.
@@ -230,7 +219,8 @@ fn actions(keys: &str) -> Vec<NetworkAction> {
             'J' => NetworkAction::JumpOrFlyUp,
             'C' => NetworkAction::SneakOrFlyDown,
             'U' => NetworkAction::RightClick,
-            other => panic!("no key {other:?}: W S A D R J C U"),
+            'V' => NetworkAction::UseAccessory,
+            other => panic!("no key {other:?}: W S A D R J C U V"),
         })
         .collect()
 }
@@ -471,7 +461,7 @@ fn every_module_is_run_through_on_both_lines_in_its_reference_time() {
 
 /// The zipline of each Îles module is caught as the Codex says: a runner standing on the high
 /// islet, under the cable at the islet's last column past the top post's mast, presses use once,
-/// with its hand empty or the grapple in it, and hangs from the cable.
+/// with its hand empty or a grapple in it (another than the one worn), and hangs from the cable.
 #[test]
 fn the_zipline_of_the_islets_is_caught_standing_under_it() {
     let _content = install_content();
@@ -489,8 +479,13 @@ fn the_zipline_of_the_islets_is_caught_standing_under_it() {
             foot -= IVec3::Y;
         }
         let under = foot + IVec3::X;
-        for slot in [GRAPPLE_SLOT, 4] {
+        for slot in [1, 4] {
             let (mut player, _) = runner(&laid);
+            // A grapple held, besides the one worn, in hand at slot 1
+            player
+                .inventory
+                .inner
+                .insert(1, stack(ItemId::ChainGrapple));
             player.position = Vec3::new(
                 under.x as f32 + 0.5,
                 under.y as f32 + PLAYER_HEIGHT / 2.0 + 1e-3,

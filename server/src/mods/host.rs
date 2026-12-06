@@ -31,7 +31,9 @@ use shared::messages::{
     RoundVerdict, SeriesSideView, ShopOfferView, ShopTabView, ShopView, WaitingOptionView,
     WaitingRoomPlayer, WaitingRoomView, WatchedPlayerView,
 };
-use shared::players::accessories::{AccessorySlot, BACK_SLOT};
+use shared::players::accessories::{
+    passive_slots, AccessorySlot, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START,
+};
 use shared::players::constants::MAX_PITCH_DEGREES;
 use shared::players::effects::EffectKind;
 use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
@@ -1081,17 +1083,32 @@ impl players::Host for HostState {
         else {
             return false;
         };
-        // The wings go on the back
-        let back = item
-            .accessory()
-            .is_some_and(|accessory| accessory.slot == AccessorySlot::Back)
-            .then_some(BACK_SLOT);
-        let Some(slot) = item.worn_piece().map(|piece| piece.slot()).or(back) else {
-            return false;
-        };
         if player.is_dead() {
             return false;
         }
+        // The wings go on the back, a grapple or a rune in the active slot, a passive accessory
+        // in the first free open passive slot, else the first
+        let inventory = &player.inventory;
+        let slot = match (item.worn_piece(), item.accessory().map(|a| a.slot)) {
+            (Some(piece), _) => piece.slot(),
+            (None, Some(AccessorySlot::Back)) => BACK_SLOT,
+            (None, Some(AccessorySlot::Active)) => ACTIVE_SLOT,
+            (None, Some(AccessorySlot::Passive)) => {
+                // An accessory is worn once
+                if passive_slots().any(|slot| {
+                    inventory
+                        .inner
+                        .get(&slot)
+                        .is_some_and(|s| s.item_id == item)
+                }) {
+                    return true;
+                }
+                inventory
+                    .free_accessory_slot(item)
+                    .unwrap_or(PASSIVE_SLOT_START)
+            }
+            (None, None) => return false,
+        };
         let worn = player.inventory.inner.insert(
             slot,
             ItemStack {

@@ -224,6 +224,11 @@ The server wears the grapple a point for each hook that catches (`MovementOutcom
 `ActionsOutcome::hooked`), and `WorldRules::grappling` (a gamerule, on by default) forbids it,
 through `Player::grappling_forbidden` as with gliding (lot 6 generalises it into per-kit move
 rules).
+Since the accessories (`accessories.md`, lot A4), the grapple is worn in the active slot and
+thrown by its key (`NetworkAction::UseAccessory`, V by default), not by the right button with it
+in hand: a press throws, held it stays hooked, released it lets go, and taking it out of the slot
+lets go too; `Player::may(AccessoryMove::Grapple)` gates it. Neither it nor the tether wears any
+more (no durability, no `hooked` outcome).
 The client (`client/src/player/grapple.rs`) draws for every player a chain of links turned a
 quarter from each other from the hand to the hook, sagging by its slack (a parabola, at most 3
 blocks), the hook flying out over 0.12 s and a miss going out and falling back; it raises the
@@ -453,6 +458,10 @@ path to them: a press of the right button (not held: `Ether::spent`), the rune i
 place wait, not flying, `ForbiddenMoves::blinking` off, not mantling. A rune rests
 (`Ether::cooldown_ms`, one per rune) only when its effect happened. All of it is in
 `Footwork::ether`, so the `MovementState` carries it and the client predicts it.
+Since the accessories (lot A4), a rune is worn in the active slot and cast by a press of its key
+(`NetworkAction::UseAccessory`), gated by `Player::may` (`Rune::granted`: Blink, RisingColumn,
+EtherBridge); the place wait no longer matters, and no cast wears the rune. A rune or a grapple
+used in the hand goes to its slot when it is free.
 
 - **Ether step** (`blink`): sweeps the body's box along the look in steps of `BLINK_SWEEP_STEP`
   0.25 up to `BLINK_RANGE` 5, stopping at the last free step before a block, an unloaded chunk or
@@ -532,9 +541,14 @@ spends `1/CLIMB_HOLD_SHARE` 1/4 as much (40 s), and only the ground gives it bac
 `CLIMB_REFILL` 5 times as fast (2 s). Empty, the axes slip down at `CLIMB_SLIP_SPEED` 1 for
 `CLIMB_SLIP_MS` 1500, then let go, and catch nothing until the ground. Standing on the ground
 without climbing lets go too. A bite is one on the catch and one every `CLIMB_BITE_MS` 500 of
-moving; the server wears both axes a point per bite (`ActionsOutcome::bites`). The numbers keep
+moving (since the accessories the bites wear nothing: the counter only drives the client's chocks
+and chips). The numbers keep
 a climb shorter than the Abyss's walls (a ledge to rest on every 20 blocks, the brackets) and
 slower than a ladder (3 up), and give a hang long enough to look around or wait.
+Since the accessories (lot A4), the ice axes are one accessory worn in an open passive slot,
+hung at the back of the belt on the model, not two items held in both hands:
+`Player::may(AccessoryMove::Climb)` replaces `holds_ice_axes` and `ForbiddenMoves::climbing`,
+and they never wear.
 
 The client poses the climber (`model.rs`): facing the wall, leaning into it, both arms up, the
 arm of the last bite higher and its knee lower (`Motion::climbing`). Each bite chocks

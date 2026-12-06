@@ -1,10 +1,11 @@
 use super::*;
 use crate::gravity::Gravity;
+use crate::players::accessories::{PASSIVE_SLOTS, PASSIVE_SLOT_START};
 use crate::players::constants::{CLIMB_REFILL, WALL_KICK_UP};
 use crate::players::inventory::OFFHAND_SLOT;
 use crate::players::movement::{move_in_frame, simulate_player_movement, MovementOutcome};
 use crate::players::PLAYER_HEIGHT;
-use crate::world::{BlockData, BlockDirection, BlockId, ChunkMap, ItemStack};
+use crate::world::{BlockData, BlockDirection, BlockId, ChunkMap, ItemId, ItemStack};
 
 /// Inputs of 50 ms.
 const DELTA_MS: u64 = 50;
@@ -38,7 +39,7 @@ fn axe() -> ItemStack {
     }
 }
 
-/// A player standing on the floor before the wall, an ice axe in each hand.
+/// A player standing on the floor before the wall, the ice axes worn in its first passive slot.
 fn climber() -> Player {
     let mut player = Player::new(
         1,
@@ -46,8 +47,7 @@ fn climber() -> Player {
         Vec3::new(0.5, STANDING, AGAINST),
         Transform::default(),
     );
-    player.inventory.inner.insert(0, axe());
-    player.inventory.inner.insert(OFFHAND_SLOT, axe());
+    player.inventory.inner.insert(PASSIVE_SLOT_START, axe());
     player.on_ground = true;
     player
 }
@@ -87,19 +87,17 @@ fn clinging(world: &ChunkMap, up: f32) -> Player {
 }
 
 #[test]
-fn pressing_into_a_wall_with_an_axe_in_each_hand_climbs_it_at_two_blocks_a_second() {
+fn pressing_into_a_wall_with_the_axes_worn_climbs_it_at_two_blocks_a_second() {
     let world = wall(30);
     let mut player = climber();
-    let outcomes = run(&mut player, &world, &FORWARD, 40);
+    run(&mut player, &world, &FORWARD, 40);
     let cling = player.footwork.cling.expect("it clings");
     assert_eq!(cling.wall, Vec3::NEG_Z);
     let risen = player.position.y - STANDING;
     assert!((risen - 2.0 * CLIMB_UP_SPEED).abs() < 0.15, "{risen}");
     assert!(!player.on_ground && player.fall_distance == 0.0);
     // The catch bites, then each half second of climbing
-    let bites: u32 = outcomes.iter().map(|o| u32::from(o.bites)).sum();
-    assert_eq!(bites, 1 + 4);
-    assert_eq!(player.footwork.bites, 5);
+    assert_eq!(player.footwork.bites, 1 + 4);
     assert_eq!(player.footwork.climb_spent_ms, 40 * DELTA_MS as u32);
     // Still against the wall, neither in it nor away from it
     assert!(
@@ -132,14 +130,15 @@ fn holding_still_spends_the_stamina_four_times_slower_sneak_or_no_key() {
     for held in [&[][..], &[NetworkAction::SneakOrFlyDown]] {
         let mut player = clinging(&world, 4.0);
         let start = player.position;
-        let outcomes = run(&mut player, &world, held, 80);
+        let bites = player.footwork.bites;
+        run(&mut player, &world, held, 80);
         assert!(player.footwork.cling.is_some(), "{held:?}");
         assert!(player.position.distance(start) < 1e-4, "{held:?}");
         assert_eq!(
             player.footwork.climb_spent_ms,
             80 * (DELTA_MS as u32 / CLIMB_HOLD_SHARE)
         );
-        assert!(outcomes.iter().all(|o| o.bites == 0));
+        assert_eq!(player.footwork.bites, bites);
     }
 }
 
@@ -228,20 +227,34 @@ fn near_the_top_the_climber_mantles_onto_the_wall() {
 }
 
 #[test]
-fn no_climb_with_one_axe_or_where_the_rules_forbid_it() {
+fn no_climb_with_the_axes_in_the_hands_in_a_closed_slot_or_where_the_rules_forbid_it() {
     let world = wall(30);
-    let mut one = climber();
-    one.inventory.inner.remove(&OFFHAND_SLOT);
+    // An axe in each hand, as they were held before the accessories
+    let mut in_hands = climber();
+    in_hands.inventory.inner.remove(&PASSIVE_SLOT_START);
+    in_hands.inventory.inner.insert(0, axe());
+    in_hands.inventory.inner.insert(OFFHAND_SLOT, axe());
+    // In the last passive slot, closed without the buckles
+    let mut closed = climber();
+    closed.inventory.inner.remove(&PASSIVE_SLOT_START);
+    closed
+        .inventory
+        .inner
+        .insert(PASSIVE_SLOT_START + PASSIVE_SLOTS - 1, axe());
     let mut forbidden = climber();
     forbidden.forbidden_moves.climbing = true;
-    for mut player in [one, forbidden] {
+    for mut player in [in_hands, closed, forbidden] {
         run(&mut player, &world, &FORWARD, 20);
         assert!(player.footwork.cling.is_none());
         assert!(player.on_ground && (player.position.y - STANDING).abs() < 1e-4);
     }
-    // A rule turned off mid-climb lets go
+    // A rule turned off mid-climb lets go, and so do the axes taken out of their slot
     let mut player = clinging(&world, 4.0);
     player.forbidden_moves.climbing = true;
+    run(&mut player, &world, &FORWARD, 1);
+    assert!(player.footwork.cling.is_none());
+    let mut player = clinging(&world, 4.0);
+    player.inventory.inner.remove(&PASSIVE_SLOT_START);
     run(&mut player, &world, &FORWARD, 1);
     assert!(player.footwork.cling.is_none());
 }

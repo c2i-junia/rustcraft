@@ -108,6 +108,8 @@ enum Refusal {
     NotAPost,
     /// The cable cannot be strung between the two posts (`zipline::may_link`).
     Zipline(LinkRefusal),
+    /// No free accessory slot takes the accessory held (`Inventory::free_accessory_slot`).
+    NoFreeSlot,
 }
 
 /// A refused interaction, and the block a client may have predicted a change at.
@@ -376,20 +378,20 @@ pub fn simulate_player_block_interactions(
                     }
                 },
                 // `bow::draw_bow` draws them, `shield::raise_shield` raises it; the server casts
-                // and draws in a fishing rod (`server::mob::fishing`); `grapple` throws its hook,
-                // `ether` casts the runes
+                // and draws in a fishing rod (`server::mob::fishing`)
                 Some(
                     ItemId::Bow
                     | ItemId::Crossbow
                     | ItemId::ThrowingAxe
                     | ItemId::Shield
-                    | ItemId::FishingRod
-                    | ItemId::ChainGrapple
-                    | ItemId::LightTether
-                    | ItemId::EtherStepRune
-                    | ItemId::RisingColumnRune
-                    | ItemId::EtherBridgeRune,
+                    | ItemId::FishingRod,
                 ) => continue,
+                // An accessory works only worn: used in the hand, it goes to its slot
+                Some(item) if item.accessory().is_some() => (
+                    "wear an accessory",
+                    wear_accessory(player, action)
+                        .map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
+                ),
                 Some(ItemId::MilkBucket) => (
                     "drink milk",
                     drink_milk(player, action).map(|()| player.place_wait_ms = UNTIL_RELEASED_MS),
@@ -504,6 +506,26 @@ pub fn simulate_player_block_interactions(
         used,
         used_items,
     }
+}
+
+/// Puts the accessory in the hand in the first free slot that takes it
+/// (`Inventory::free_accessory_slot`), as a shift-click would: a grapple, a rune or the ice axes
+/// work only from there. Nothing happens when no such slot is free.
+fn wear_accessory(player: &mut Player, action: &PlayerFrameInput) -> Result<(), Refused> {
+    let refused = |reason| Refused {
+        reason,
+        predicted_at: None,
+    };
+    let slot = action.hotbar_slot;
+    let Some(&stack) = player.inventory.inner.get(&slot) else {
+        return Err(refused(Refusal::EmptySlot(slot)));
+    };
+    let Some(worn) = player.inventory.free_accessory_slot(stack.item_id) else {
+        return Err(refused(Refusal::NoFreeSlot));
+    };
+    player.inventory.inner.remove(&slot);
+    player.inventory.inner.insert(worn, stack);
+    Ok(())
 }
 
 /// Uses the zipline cable in the hand on the post aimed at: the first post it is used on is

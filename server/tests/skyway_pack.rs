@@ -21,8 +21,9 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
-use shared::players::accessories::BACK_SLOT;
+use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START};
 use shared::players::game_mode::GameMode;
+use shared::players::inventory::OFFHAND_SLOT;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::zipline::Zipline;
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
@@ -347,16 +348,21 @@ impl Game {
         inventory.inner.get(&slot).map(|stack| stack.item_id)
     }
 
-    /// What `player` carries: its inventory's items, its off hand and its back.
+    /// What `player` carries: its inventory's items, its off hand and its passive slots, its
+    /// active slot and its back.
     fn kit(&self, player: u64) -> (Vec<ItemId>, Option<ItemId>, Option<ItemId>) {
         let found = &self.world_map.players[&player];
         let carried = (0..36)
+            .chain([OFFHAND_SLOT])
+            .chain(passive_slots())
             .filter_map(|slot| found.inventory.inner.get(&slot))
             .map(|stack| stack.item_id)
             .collect();
-        let off_hand = found.inventory.off_hand().map(|held| held.item);
-        let worn = self.slot(player, BACK_SLOT);
-        (carried, off_hand, worn)
+        (
+            carried,
+            self.slot(player, ACTIVE_SLOT),
+            self.slot(player, BACK_SLOT),
+        )
     }
 }
 
@@ -458,24 +464,23 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
     assert_eq!(game.feet(1), points[0], "back on the start");
     assert_eq!(game.kit(1), (vec![], None, None));
 
-    // The first checkpoint: two ice axes, the main hand's in hand
+    // The first checkpoint: the ice axes, worn in a passive slot
     game.put(1, points[1]);
     assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[1]));
-    assert_eq!(game.kit(1), (vec![axe], Some(axe), None));
-    assert_eq!(game.slot(1, 0), Some(axe));
-    assert_eq!(game.world_map.players[&1].hotbar_slot, 0);
+    assert_eq!(game.kit(1), (vec![axe], None, None));
+    assert_eq!(game.slot(1, PASSIVE_SLOT_START), Some(axe));
 
-    // She loses an axe, spends her stamina and her flaps, and falls: back on the first
-    // checkpoint, with both axes, her stamina full and her flaps whole
+    // She loses her axes, spends her stamina and her flaps, and falls: back on the first
+    // checkpoint, with the axes, her stamina full and her flaps whole
     {
         let ann = game.world_map.players.get_mut(&1).unwrap();
-        ann.inventory.inner.remove(&0);
+        ann.inventory.inner.remove(&PASSIVE_SLOT_START);
         ann.footwork.climb_spent_ms = 9000;
         ann.footwork.flaps = 2;
     }
     game.put(1, fallen(course, 1));
     assert_eq!(game.feet(1), points[1], "back on the first checkpoint");
-    assert_eq!(game.kit(1), (vec![axe], Some(axe), None));
+    assert_eq!(game.kit(1), (vec![axe], None, None));
     let footwork = &game.world_map.players[&1].footwork;
     assert_eq!((footwork.climb_spent_ms, footwork.flaps), (0, 0));
 
@@ -493,29 +498,26 @@ fn a_round_of_the_skyway_with_its_kit_from_the_start_to_the_finish() {
     game.tick(1, 1);
     assert_eq!(game.kit(2), (vec![], None, None));
 
-    // The second checkpoint: the grapple, in hand, beside the axes
+    // The second checkpoint: the grapple, in the active slot, beside the axes
     game.tick(20, 1);
     game.put(1, points[2]);
     assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[2]));
-    assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), None));
-    assert_eq!(game.slot(1, 1), Some(grapple));
-    assert_eq!(game.world_map.players[&1].hotbar_slot, 1);
+    assert_eq!(game.kit(1), (vec![axe], Some(grapple), None));
 
-    // The third: the Ember Wings, worn, the axe in hand for the spire
+    // The third: the Ember Wings, on the back
     game.tick(20, 1);
     game.put(1, points[3]);
-    assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), Some(wings)));
-    assert_eq!(game.world_map.players[&1].hotbar_slot, 0);
+    assert_eq!(game.kit(1), (vec![axe], Some(grapple), Some(wings)));
     // a fall from Le Grand Vol takes her back there, with the wings
     game.put(1, fallen(course, 3));
     assert_eq!(game.feet(1), points[3], "back on the third checkpoint");
-    assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), Some(wings)));
+    assert_eq!(game.kit(1), (vec![axe], Some(grapple), Some(wings)));
 
     // The finish: she keeps her kit
     game.tick(20, 1);
     game.put(1, points[4]);
     assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[4]));
-    assert_eq!(game.kit(1), (vec![axe, grapple], Some(axe), Some(wings)));
+    assert_eq!(game.kit(1), (vec![axe], Some(grapple), Some(wings)));
     let finish_ms = game.elapsed * 50;
     // her run goes to the hub as a ghost of the Skyway's course, never The Maze's
     let mut transfers = PendingTransfers::with_tokens();
@@ -658,9 +660,9 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
     let (axe, grapple, wings) = (ItemId::IceAxe, ItemId::ChainGrapple, ItemId::Elytra);
     let kits = [
         (vec![], None, None),
-        (vec![axe], Some(axe), None),
-        (vec![axe, grapple], Some(axe), None),
-        (vec![axe, grapple], Some(axe), Some(wings)),
+        (vec![axe], None, None),
+        (vec![axe], Some(grapple), None),
+        (vec![axe], Some(grapple), Some(wings)),
     ];
     for (index, kit) in kits.into_iter().enumerate() {
         if index > 0 {

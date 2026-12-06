@@ -1,6 +1,7 @@
 //! The accessories on the models of the players (`docs/design/accessories.md`): small boxes for
 //! the ones worn in the open passive slots, after the move each grants: pads on the knees,
-//! gloves on the hands, plates on the shins, soles under the feet. The local player's are read
+//! gloves on the hands, plates on the shins, soles under the feet, the ice axes hung at the back
+//! of the belt. The local player's are read
 //! from its inventory, the others' are sent by the server (`PlayerUpdateEvent::passives`).
 
 use bevy::camera::visibility::RenderLayers;
@@ -32,11 +33,14 @@ struct Piece {
 const LEATHER: Srgba = Srgba::rgb(0.54, 0.35, 0.2);
 const DARK_LEATHER: Srgba = Srgba::rgb(0.37, 0.23, 0.12);
 const IRON: Srgba = Srgba::rgb(0.6, 0.63, 0.67);
+const HAFT: Srgba = Srgba::rgb(0.42, 0.29, 0.17);
 
 /// The boxes of an accessory granting `granted`, on both sides, from the skin out past the
 /// armour (`armour::boxes`: the boots stand 0.8 pixel out of the legs, the chestplate 0.8 out
 /// of the arms), so that they neither float off a bare body nor sink into a dressed one. A leg
-/// hangs 12 pixels from the hips, its front at -2 in Z; an arm 12 from 2 above its joint. Nothing for the moves whose accessories show otherwise (the wings) or not yet.
+/// hangs 12 pixels from the hips, its front at -2 in Z; an arm 12 from 2 above its joint; the
+/// torso stands 12 over the hips, its back at 2 in Z. Nothing for the moves whose accessories
+/// show otherwise (the wings) or are worn in the active slot, which the model does not show.
 fn pieces(granted: AccessoryMove) -> Vec<Piece> {
     let on_legs = |centre: Vec3, size: Vec3, colour: Srgba| {
         [BodyPart::RightLeg, BodyPart::LeftLeg].map(|part| Piece {
@@ -74,8 +78,27 @@ fn pieces(granted: AccessoryMove) -> Vec<Piece> {
                 colour: LEATHER,
             })
             .into(),
-        AccessoryMove::Climb
-        | AccessoryMove::Glide
+        // Two axes hung head up at the back of the belt, one on each side, out past a chestplate
+        AccessoryMove::Climb => [-2.5, 2.5]
+            .into_iter()
+            .flat_map(|x| {
+                [
+                    Piece {
+                        part: BodyPart::Torso,
+                        centre: Vec3::new(x, 0.5, 3.4),
+                        size: Vec3::new(1.0, 7.0, 1.0),
+                        colour: HAFT,
+                    },
+                    Piece {
+                        part: BodyPart::Torso,
+                        centre: Vec3::new(x, 3.8, 3.4),
+                        size: Vec3::new(4.0, 1.2, 1.2),
+                        colour: IRON,
+                    },
+                ]
+            })
+            .collect(),
+        AccessoryMove::Glide
         | AccessoryMove::Grapple
         | AccessoryMove::Blink
         | AccessoryMove::RisingColumn
@@ -168,8 +191,8 @@ mod tests {
         assert_eq!(parts(ItemId::SlideGreaves), [RightLeg, LeftLeg]);
         assert_eq!(parts(ItemId::CramponSoles), [RightLeg, LeftLeg]);
         assert_eq!(parts(ItemId::GripGloves), [RightArm, LeftArm]);
-        // The ice axes are not on the model yet
-        assert!(parts(ItemId::IceAxe).is_empty());
+        // The ice axes at the back of the belt, a haft and a head on each side
+        assert_eq!(parts(ItemId::IceAxe), [Torso; 4]);
         assert!(worn_pieces(WornPassives::default()).is_empty());
     }
 }

@@ -137,6 +137,9 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - `common::kit(checkpoint)` lists the pieces; `gameplay` gives them after clearing the
     inventory.
   - The ice axes go to slot 0 and the off hand, the grapple to slot 1, and the wings are worn.
+    Since the accessories (`accessories.md`, lot A4), all of it is worn (`players::equip`): the
+    ice axes in a passive slot, the grapple in the active slot, the wings on the back; no tool is
+    selected.
   - The tool of the section is selected.
   - A fall or a respawn gives the kit of the checkpoint again.
   - The teleport back resets the whole `MovementState`, so the flaps are recharged and the
@@ -286,11 +289,14 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - A run is a list of steps, `(ticks: N, keys: "W R", look: (yaw, pitch), slot: S, on: "block")`.
     Each step holds its keys for N inputs of 16 ms: `W`/`S`/`A`/`D` move, `R` sprints, `J` jumps
     (its press opens the wings in the air, or flaps), `C` sneaks (a slide out of a sprint), `U`
-    uses (the grapple, or a catch of the zipline). `look` (yaw 0 east along the course, 90
+    uses (the grapple, or a catch of the zipline). Since lot A4 of the accessories, `V` is the
+    key of the accessory, which throws the grapple, and `U` only catches the zipline. `look` (yaw 0 east along the course, 90
     toward the expert rows, pitch up) and `slot` hold from that step on. `on` is a block the
     runner must touch at the step's end.
   - The test lays the module alone in an empty world, strings its zipline, and gives the runner
-    its section's kit (the axes in hand and off hand, the grapple in slot 1, the wings worn).
+    its section's kit (the axes in hand and off hand, the grapple in slot 1, the wings worn;
+    since lot A4, all of it worn in the accessory slots, the axes leaving room for three of the
+    four body accessories, without the knee pads).
     The runner starts standing on the `start` mark, looking east. Each input goes through
     `simulate_player_actions`, as the server plays a client's. The run's time is the number of
     inputs until the feet are in the checkpoint's zone (`Pad::zone_holds`). A fall under the

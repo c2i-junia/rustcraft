@@ -21,8 +21,9 @@
 //! The month's seed picks the variants ([`variants_of_month`]): 81 courses, each with its records
 //! and ghosts ([`Course::layout`], `skyway-00` to `skyway-80`).
 //!
-//! The runner's kit grows at each checkpoint ([`kit`]): nothing at the start, two ice axes at the
-//! first, the chain grapple at the second, the Ember Wings at the third, kept to the finish.
+//! The runner's kit grows at each checkpoint ([`kit`]): nothing at the start, the ice axes at the
+//! first, the chain grapple at the second, the Ember Wings at the third, kept to the finish. Each
+//! is an accessory, worn in its slot.
 //!
 //! A plain library with no import of the game, tested natively.
 
@@ -87,20 +88,16 @@ pub fn section_key(index: usize) -> String {
     format!("skyway.section.{}", SECTION_NAMES[index.min(SECTIONS - 1)])
 }
 
-/// What a runner is given on its way, one piece at a checkpoint.
+/// What a runner is given on its way, one piece at a checkpoint, each worn as an accessory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Gear {
-    /// Two ice axes, one in the main hand and one in the off hand.
+    /// The ice axes, in a passive slot.
     IceAxes,
-    /// The chain grapple.
+    /// The chain grapple, in the active slot.
     Grapple,
-    /// The Ember Wings, worn as the chestplate.
+    /// The Ember Wings, on the back.
     Wings,
 }
-
-/// The slot of the hotbar of the ice axe of the main hand, and of the grapple.
-pub const AXE_SLOT: u8 = 0;
-pub const GRAPPLE_SLOT: u8 = 1;
 
 impl Gear {
     pub const ALL: [Gear; 3] = [Gear::IceAxes, Gear::Grapple, Gear::Wings];
@@ -146,16 +143,6 @@ pub fn given_at(checkpoint: usize) -> Option<Gear> {
     Gear::ALL
         .into_iter()
         .find(|gear| gear.checkpoint() == checkpoint)
-}
-
-/// The hotbar slot a runner holds from `checkpoint`: the grapple through the islets, else the
-/// ice axe (the chimney's wall, the spire).
-pub fn held_slot(checkpoint: usize) -> u8 {
-    if checkpoint == Gear::Grapple.checkpoint() {
-        GRAPPLE_SLOT
-    } else {
-        AXE_SLOT
-    }
 }
 
 /// A saved map as it is built: its size, its palette (the blocks' names, 1 the first), each cell

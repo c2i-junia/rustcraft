@@ -24,6 +24,7 @@ use crate::ui::theme;
 use bevy::ui::UiSystems;
 
 pub mod action_bar;
+pub mod active_accessory;
 pub mod air;
 pub mod armour;
 pub mod boss;
@@ -142,6 +143,7 @@ pub fn hud_plugin(app: &mut App) {
                 air::spawn_air_bar,
                 wings::spawn_flaps_bar,
                 stamina::spawn_stamina_gauge,
+                active_accessory::spawn_active_accessory,
             )
                 .chain(),
         )
@@ -305,6 +307,7 @@ pub fn hud_plugin(app: &mut App) {
             air::update_air_bar,
             wings::update_flaps_bar,
             stamina::update_stamina_gauge,
+            active_accessory::update_active_accessory,
             grapple_hint::show_grapple_hint,
             burning::update_burning_flames,
             sleep::update_sleep_veil,

@@ -11652,12 +11652,6 @@
         "EmberforgedChestplate",
         "EmberforgedLeggings",
         "EmberforgedBoots",
-        "ChainGrapple",
-        "EtherStepRune",
-        "RisingColumnRune",
-        "EtherBridgeRune",
-        "LightTether",
-        "IceAxe",
         "GravediggerMattock",
         "Sunreaver",
         "Thornblade"
@@ -13544,35 +13538,7 @@
                   }
                 },
                 {
-                  "text": ", throw a "
-                },
-                {
-                  "link": {
-                    "id": "ChainGrapple",
-                    "kind": "item"
-                  }
-                },
-                {
-                  "text": " or a "
-                },
-                {
-                  "link": {
-                    "id": "LightTether",
-                    "kind": "item"
-                  }
-                },
-                {
-                  "text": ", cast a rune (see "
-                },
-                {
-                  "link": {
-                    "id": "runes",
-                    "kind": "guide"
-                  },
-                  "text": "the runes"
-                },
-                {
-                  "text": "), hang from a zipline, mount a horse, a boat or a tamed wyvern, feed a wyvern, sit on a chair."
+                  "text": ", hang from a zipline, mount a horse, a boat or a tamed wyvern, feed a wyvern, sit on a chair."
                 }
               ]
             ],
@@ -13762,6 +13728,18 @@
               [
                 {
                   "text": "Left Shift"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Use accessory"
+                }
+              ],
+              [
+                {
+                  "text": "V"
                 }
               ]
             ]
@@ -14252,10 +14230,19 @@
             [
               {
                 "strong": true,
+                "text": "Use accessory"
+              },
+              {
+                "text": " (V) uses what you wear in the active accessory slot of the inventory, shown beside the hotbar with its key: a grapple or a rune. A grapple, a rune or the ice axes held in the hand do nothing; the right button puts one in its slot, if that slot is free."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Chain grapple"
               },
               {
-                "text": ": with a "
+                "text": ": wearing a "
               },
               {
                 "link": {
@@ -14264,7 +14251,7 @@
                 }
               },
               {
-                "text": " in hand, the right button throws its hook along your look; it catches on the first solid block within 18 blocks, and the four corners lit around the cross tell you it would. Hold the button to hang from it and swing; Move forward reels you in, Move left and right push the swing. Let go and you fly on with the speed of the swing, and can open your wings from there. The "
+                "text": " in the active slot, Use accessory throws its hook along your look; it catches on the first solid block within 18 blocks, and the four corners lit around the cross tell you it would. Hold the key to hang from it and swing; Move forward reels you in, Move left and right push the swing. Let go and you fly on with the speed of the swing, and can open your wings from there. The "
               },
               {
                 "link": {
@@ -14282,7 +14269,7 @@
                 "text": "Runes"
               },
               {
-                "text": ": an ether rune in hand, the right button casts it: the "
+                "text": ": wearing an ether rune in the active slot, Use accessory casts it, and its slot beside the hotbar shows it resting: the "
               },
               {
                 "link": {
@@ -14328,16 +14315,17 @@
                 "text": "Ice axes"
               },
               {
-                "text": ": an "
+                "text": ": wearing the "
               },
               {
                 "link": {
                   "id": "IceAxe",
                   "kind": "item"
-                }
+                },
+                "text": "ice axes"
               },
               {
-                "text": " in each hand, walk into any wall and you bite into it and climb: Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the right of the hotbar, which only the ground gives back; out of it, you slip down, then let go. See "
+                "text": " in a passive accessory slot, walk into any wall and you bite into it and climb: Move forward climbs, Move backward goes down, Move left and right go along it, Sneak (or no key) hangs still, and Jump kicks you off it. Climbing spends your stamina, the gauge over the right of the hotbar, which only the ground gives back; out of it, you slip down, then let go. See "
               },
               {
                 "link": {
@@ -14956,37 +14944,7 @@
                   "text": "bouclier"
                 },
                 {
-                  "text": ", lancer un "
-                },
-                {
-                  "link": {
-                    "id": "ChainGrapple",
-                    "kind": "item"
-                  },
-                  "text": "grappin à chaîne"
-                },
-                {
-                  "text": " ou un "
-                },
-                {
-                  "link": {
-                    "id": "LightTether",
-                    "kind": "item"
-                  },
-                  "text": "lien de lumière"
-                },
-                {
-                  "text": ", lancer une rune (voir "
-                },
-                {
-                  "link": {
-                    "id": "runes",
-                    "kind": "guide"
-                  },
-                  "text": "les runes"
-                },
-                {
-                  "text": "), te suspendre à une tyrolienne, monter sur un cheval, un bateau ou une vouivre apprivoisée, nourrir une vouivre, s’asseoir sur une chaise."
+                  "text": ", te suspendre à une tyrolienne, monter sur un cheval, un bateau ou une vouivre apprivoisée, nourrir une vouivre, s’asseoir sur une chaise."
                 }
               ]
             ],
@@ -15178,6 +15136,18 @@
               [
                 {
                   "text": "Maj gauche"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "text": "Utiliser l’accessoire"
+                }
+              ],
+              [
+                {
+                  "text": "V"
                 }
               ]
             ]
@@ -15672,6 +15642,15 @@
             [
               {
                 "strong": true,
+                "text": "Utiliser l’accessoire"
+              },
+              {
+                "text": " (V) utilise ce que tu portes dans l’emplacement d’accessoire actif de l’inventaire, montré à côté de la barre d’objets avec sa touche : un grappin ou une rune. Un grappin, une rune ou les piolets tenus en main ne font rien ; le bouton droit en range un dans son emplacement, s’il est libre."
+              }
+            ],
+            [
+              {
+                "strong": true,
                 "text": "Grappin à chaîne"
               },
               {
@@ -15685,7 +15664,7 @@
                 "text": "grappin à chaîne"
               },
               {
-                "text": " en main, le bouton droit lance son crochet là où tu regardes ; il s’accroche au premier bloc solide à 18 blocs ou moins, et les quatre coins allumés autour de la croix te disent qu’il prendrait. Garde le bouton enfoncé pour te balancer pendu à la chaîne ; Avancer te hisse vers le crochet, Gauche et Droite relancent le balancement. Lâche et tu files avec la vitesse du balancement, et peux ouvrir tes ailes en l’air. Le "
+                "text": " porté dans l’emplacement actif, Utiliser l’accessoire lance son crochet là où tu regardes ; il s’accroche au premier bloc solide à 18 blocs ou moins, et les quatre coins allumés autour de la croix te disent qu’il prendrait. Garde la touche enfoncée pour te balancer pendu à la chaîne ; Avancer te hisse vers le crochet, Gauche et Droite relancent le balancement. Lâche et tu files avec la vitesse du balancement, et peux ouvrir tes ailes en l’air. Le "
               },
               {
                 "link": {
@@ -15704,7 +15683,7 @@
                 "text": "Runes"
               },
               {
-                "text": " : une rune d’éther en main, le bouton droit la lance : la "
+                "text": " : une rune d’éther portée dans l’emplacement actif, Utiliser l’accessoire la lance, et son emplacement à côté de la barre d’objets la montre au repos : la "
               },
               {
                 "link": {
@@ -15753,17 +15732,17 @@
                 "text": "Piolets"
               },
               {
-                "text": " : un "
+                "text": " : les "
               },
               {
                 "link": {
                   "id": "IceAxe",
                   "kind": "item"
                 },
-                "text": "piolet"
+                "text": "piolets"
               },
               {
-                "text": " dans chaque main, avance contre n’importe quel mur et tu y plantes tes piolets pour grimper : Avancer monte, Reculer descend, Gauche et Droite le longent, S’accroupir (ou aucune touche) te tient immobile, et Sauter te repousse du mur. Grimper use ton endurance, la jauge au-dessus de la droite de la barre d’objets, que seul le sol te rend ; à bout, tu glisses, puis tu lâches. Voir "
+                "text": " portés dans un emplacement d’accessoire passif, avance contre n’importe quel mur et tu y plantes tes piolets pour grimper : Avancer monte, Reculer descend, Gauche et Droite le longent, S’accroupir (ou aucune touche) te tient immobile, et Sauter te repousse du mur. Grimper use ton endurance, la jauge au-dessus de la droite de la barre d’objets, que seul le sol te rend ; à bout, tu glisses, puis tu lâches. Voir "
               },
               {
                 "link": {
@@ -57841,7 +57820,7 @@
         {
           "text": [
             {
-              "text": "Ether runes are stone tablets carved with a glowing glyph. Hold one and press the use button to cast its passage spell: a step through the air, a column of light that lifts you, or a bridge of light over the void. A rune is a tool: each cast wears it a point, and it rests a moment before it can be cast again."
+              "text": "Ether runes are stone tablets carved with a glowing glyph. Wear one in the active accessory slot of the inventory and press the accessory key (V) to cast its passage spell: a step through the air, a column of light that lifts you, or a bridge of light over the void. A rune held in the hand does nothing: the right button puts it in the active slot, if it is free. A rune is an accessory: it never wears out, and it rests a moment before it can be cast again, which its slot beside the hotbar shows."
             }
           ],
           "type": "paragraph"
@@ -57939,15 +57918,9 @@
               {
                 "text": "Rest"
               }
-            ],
-            [
-              {
-                "text": "Casts"
-              }
             ]
           ],
           "numeric": [
-            false,
             false,
             false,
             false
@@ -57971,11 +57944,6 @@
                 {
                   "text": "1.2 s"
                 }
-              ],
-              [
-                {
-                  "text": "160"
-                }
               ]
             ],
             [
@@ -57996,11 +57964,6 @@
                 {
                   "text": "10 s"
                 }
-              ],
-              [
-                {
-                  "text": "48"
-                }
               ]
             ],
             [
@@ -58020,11 +57983,6 @@
               [
                 {
                   "text": "8 s"
-                }
-              ],
-              [
-                {
-                  "text": "48"
                 }
               ]
             ]
@@ -58058,7 +58016,7 @@
             ],
             [
               {
-                "text": "Hold the button and it is cast once: press it again for the next step."
+                "text": "Hold the key and it is cast once: press it again for the next step."
               }
             ],
             [
@@ -58174,7 +58132,7 @@
               "text": "chain grapple"
             },
             {
-              "text": " remade in light. It is thrown and held the same way (see "
+              "text": " remade in light. It is worn in the active slot, thrown and held the same way, with the accessory key (see "
             },
             {
               "link": {
@@ -58274,7 +58232,7 @@
         {
           "text": [
             {
-              "text": "Les runes d’éther sont des tablettes de pierre gravées d’un glyphe lumineux. Tiens-en une et appuie sur le bouton d’utilisation pour lancer son sort de passage : un pas à travers l’air, une colonne de lumière qui te soulève, ou un pont de lumière au-dessus du vide. Une rune est un outil : chaque sort l’use d’un point, et elle se repose un moment avant de resservir."
+              "text": "Les runes d’éther sont des tablettes de pierre gravées d’un glyphe lumineux. Portes-en une dans l’emplacement d’accessoire actif de l’inventaire et appuie sur la touche d’accessoire (V) pour lancer son sort de passage : un pas à travers l’air, une colonne de lumière qui te soulève, ou un pont de lumière au-dessus du vide. Une rune tenue en main ne fait rien : le bouton droit la range dans l’emplacement actif, s’il est libre. Une rune est un accessoire : elle ne s’use jamais, et se repose un moment avant de resservir, ce que montre son emplacement à côté de la barre d’objets."
             }
           ],
           "type": "paragraph"
@@ -58375,15 +58333,9 @@
               {
                 "text": "Repos"
               }
-            ],
-            [
-              {
-                "text": "Sorts"
-              }
             ]
           ],
           "numeric": [
-            false,
             false,
             false,
             false
@@ -58408,11 +58360,6 @@
                 {
                   "text": "1,2 s"
                 }
-              ],
-              [
-                {
-                  "text": "160"
-                }
               ]
             ],
             [
@@ -58434,11 +58381,6 @@
                 {
                   "text": "10 s"
                 }
-              ],
-              [
-                {
-                  "text": "48"
-                }
               ]
             ],
             [
@@ -58459,11 +58401,6 @@
               [
                 {
                   "text": "8 s"
-                }
-              ],
-              [
-                {
-                  "text": "48"
                 }
               ]
             ]
@@ -58497,7 +58434,7 @@
             ],
             [
               {
-                "text": "Garde le bouton enfoncé et il n’est lancé qu’une fois : appuie de nouveau pour le pas suivant."
+                "text": "Garde la touche enfoncée et il n’est lancé qu’une fois : appuie de nouveau pour le pas suivant."
               }
             ],
             [
@@ -58613,7 +58550,7 @@
               "text": "grappin à chaîne"
             },
             {
-              "text": " refait en lumière. Il se lance et se tient de même (voir "
+              "text": " refait en lumière. Il se porte dans l’emplacement actif, se lance et se tient de même, avec la touche d’accessoire (voir "
             },
             {
               "link": {
@@ -58716,16 +58653,17 @@
         {
           "text": [
             {
-              "text": "An "
+              "text": "The "
             },
             {
               "link": {
                 "id": "IceAxe",
                 "kind": "item"
-              }
+              },
+              "text": "ice axes"
             },
             {
-              "text": " in each hand, the main hand and the off hand, and any wall is a ladder: stone, wood, ice, the side of a cliff or of a house. Hold one in the hotbar and the other in the off hand (Swap hands, X, puts what you hold there)."
+              "text": ", one item for the pair, worn at the belt in a passive accessory slot of the inventory, and any wall is a ladder: stone, wood, ice, the side of a cliff or of a house. Held in the hand they do nothing: the right button, or a shift-click in the inventory, puts them in a free passive slot. Two passive slots are open at the start."
             }
           ],
           "type": "paragraph"
@@ -58905,23 +58843,6 @@
           "level": 2,
           "text": [
             {
-              "text": "Wear"
-            }
-          ],
-          "type": "heading"
-        },
-        {
-          "text": [
-            {
-              "text": "Each bite of the axes wears both of them a point: about two bites a second while you move on the wall, one when you catch it, none while you hang still. An axe lasts 250 bites."
-            }
-          ],
-          "type": "paragraph"
-        },
-        {
-          "level": 2,
-          "text": [
-            {
               "text": "Good to know"
             }
           ],
@@ -58942,6 +58863,11 @@
               },
               {
                 "text": " you climb the walls of your own up; a turn of the pull lets go."
+              }
+            ],
+            [
+              {
+                "text": "An accessory, the axes never wear out."
               }
             ],
             [
@@ -58996,17 +58922,17 @@
         {
           "text": [
             {
-              "text": "Un "
+              "text": "Les "
             },
             {
               "link": {
                 "id": "IceAxe",
                 "kind": "item"
               },
-              "text": "piolet"
+              "text": "piolets"
             },
             {
-              "text": " dans chaque main, la main principale et la main secondaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tiens-en un dans la barre d’objets et l’autre dans la main secondaire (Changer de main, X, y met ce que tu tiens)."
+              "text": ", un seul objet pour la paire, portés à la ceinture dans un emplacement d’accessoire passif de l’inventaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tenus en main, ils ne font rien : le bouton droit, ou un Maj + clic dans l’inventaire, les range dans un emplacement passif libre. Deux emplacements passifs sont ouverts au départ."
             }
           ],
           "type": "paragraph"
@@ -59186,23 +59112,6 @@
           "level": 2,
           "text": [
             {
-              "text": "Usure"
-            }
-          ],
-          "type": "heading"
-        },
-        {
-          "text": [
-            {
-              "text": "Chaque coup de piolet use les deux d’un point : environ deux coups par seconde quand tu bouges sur le mur, un quand tu l’attrapes, aucun quand tu restes immobile. Un piolet dure 250 coups."
-            }
-          ],
-          "type": "paragraph"
-        },
-        {
-          "level": 2,
-          "text": [
-            {
               "text": "Bon à savoir"
             }
           ],
@@ -59223,6 +59132,11 @@
               },
               {
                 "text": ", tu grimpes les murs de ton propre haut ; un changement d’attraction te fait lâcher."
+              }
+            ],
+            [
+              {
+                "text": "Accessoires, les piolets ne s’usent jamais."
               }
             ],
             [
@@ -62622,7 +62536,7 @@
                   "text": "ice axes"
                 },
                 {
-                  "text": ", one in each hand"
+                  "text": ", at your belt"
                 }
               ]
             ],
@@ -62686,7 +62600,7 @@
           "items": [
             [
               {
-                "text": "Each checkpoint gives its gear, and you keep it to the finish: the axes from the first checkpoint on, the grapple from the second, the wings from the third."
+                "text": "Each checkpoint gives its gear, and you keep it to the finish: the axes from the first checkpoint on, the grapple from the second, the wings from the third. Each is worn in its accessory slot: the axes in a passive slot, the grapple in the active slot, thrown with the accessory key (V), the wings on the back."
               }
             ],
             [
@@ -63216,7 +63130,7 @@
                   "text": "piolets"
                 },
                 {
-                  "text": ", un dans chaque main"
+                  "text": ", à la ceinture"
                 }
               ]
             ],
@@ -63280,7 +63194,7 @@
           "items": [
             [
               {
-                "text": "Chaque point de passage donne son équipement, que tu gardes jusqu’à l’arrivée : les piolets dès le premier, le grappin dès le deuxième, les ailes dès le troisième."
+                "text": "Chaque point de passage donne son équipement, que tu gardes jusqu’à l’arrivée : les piolets dès le premier, le grappin dès le deuxième, les ailes dès le troisième. Chacun se porte dans son emplacement d’accessoire : les piolets dans un emplacement passif, le grappin dans l’emplacement actif, lancé avec la touche d’accessoire (V), les ailes sur le dos."
               }
             ],
             [
@@ -85734,11 +85648,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 250,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -85755,7 +85667,7 @@
         {
           "text": [
             {
-              "text": "An iron hook on a chain. Press the use button to throw it along your look: it catches on the first solid block within 18 blocks, as the corners lit on the cross tell. Hold the button to hang on: you swing under the hook, the forward key reels you in, left and right push the swing. Let go and you fly on with its speed, into a glide if you wear the "
+              "text": "An iron hook on a chain, worn in the active accessory slot of the inventory: held in the hand, it does nothing, and using it there puts it in that slot if it is free. Press the accessory key (V) to throw it along your look: it catches on the first solid block within 18 blocks, as the corners lit on the cross tell. Hold the key to hang on: you swing under the hook, the forward key reels you in, left and right push the swing. Let go and you fly on with its speed, into a glide if you wear the "
             },
             {
               "link": {
@@ -85764,7 +85676,7 @@
               }
             },
             {
-              "text": ". The chain breaks when its block does, and is let go when you fly, ride or sleep. A hook that catches wears it a point. See "
+              "text": ". The chain breaks when its block does, and is let go when you fly, ride or sleep. It never wears out. See "
             },
             {
               "link": {
@@ -85946,11 +85858,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 160,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -85967,7 +85877,7 @@
         {
           "text": [
             {
-              "text": "A stone tablet that carries you. Use it and you step 5 blocks along your look in a blink, keeping your speed: it stops short of a wall and never goes through a portal. It rests 1.2 seconds before it can be cast again, and each cast wears it a point. See "
+              "text": "A stone tablet that carries you, worn in the active accessory slot of the inventory: held in the hand, it does nothing, and using it there puts it in that slot if it is free. Press the accessory key (V) and you step 5 blocks along your look in a blink, keeping your speed: it stops short of a wall and never goes through a portal. It rests 1.2 seconds before it can be cast again, shown on its slot beside the hotbar. It never wears out. See "
             },
             {
               "link": {
@@ -85996,11 +85906,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 48,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -86017,7 +85925,7 @@
         {
           "text": [
             {
-              "text": "A stone tablet that raises a pale column of light at your feet for 6 seconds, 2 blocks around and 20 high. Walking in it lifts you, sneaking lets you down slowly, and a fall in it never hurts; gliding into it, it lifts you as a thermal does and gives your wings back their flaps. It rests 10 seconds. See "
+              "text": "A stone tablet worn in the active accessory slot, cast with the accessory key (V): it raises a pale column of light at your feet for 6 seconds, 2 blocks around and 20 high. Walking in it lifts you, sneaking lets you down slowly, and a fall in it never hurts; gliding into it, it lifts you as a thermal does and gives your wings back their flaps. It rests 10 seconds, shown on its slot beside the hotbar, and never wears out. See "
             },
             {
               "link": {
@@ -86046,11 +85954,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 48,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -86067,7 +85973,7 @@
         {
           "text": [
             {
-              "text": "A stone tablet that opens a bridge of light for 5 seconds: wherever you walk over the void, slabs of light are laid under your feet, at the height you cast it from, and each fades 3 seconds after you leave it. It rests 8 seconds. See "
+              "text": "A stone tablet worn in the active accessory slot, cast with the accessory key (V): it opens a bridge of light for 5 seconds. Wherever you walk over the void, slabs of light are laid under your feet, at the height you cast it from, and each fades 3 seconds after you leave it. It rests 8 seconds, shown on its slot beside the hotbar, and never wears out. See "
             },
             {
               "link": {
@@ -86096,11 +86002,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 400,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -86127,7 +86031,7 @@
               "text": "chain grapple"
             },
             {
-              "text": " remade in light with ether shards: thrown the same way, its beam catches up to 28 blocks away, against 18 for the chain, and reels you in nearly twice as fast. See "
+              "text": " remade in light with ether shards: worn in the active accessory slot and thrown the same way, with the accessory key (V), its beam catches up to 28 blocks away, against 18 for the chain, and reels you in nearly twice as fast. It never wears out. See "
             },
             {
               "link": {
@@ -86156,11 +86060,9 @@
       "attackDamage": 1,
       "block": null,
       "category": "Tools",
-      "durability": 250,
+      "durability": null,
       "eatenRemains": null,
-      "enchantments": [
-        "Durability"
-      ],
+      "enchantments": [],
       "food": null,
       "foodEffect": null,
       "fuelSeconds": null,
@@ -86177,7 +86079,7 @@
         {
           "text": [
             {
-              "text": "Two of them, one in each hand (the main hand and the off hand), and any wall is a ladder: press into it to bite it and climb, forward up, back down, left and right along it; sneak, or let go of the keys, to hang. Climbing spends your stamina, the gauge over the hotbar, and hanging spends it four times slower; only the ground gives it back. Out of it, the axes slip down the wall, then let go. Jump kicks you off the wall, near its top you pull yourself over, and every bite wears both axes a point. See "
+              "text": "A pair of them, worn at the belt in a passive accessory slot of the inventory, and any wall is a ladder: held in the hand they do nothing, and using one there puts it in a free passive slot. Press into a wall to bite it and climb, forward up, back down, left and right along it; sneak, or let go of the keys, to hang. Climbing spends your stamina, the gauge over the hotbar, and hanging spends it four times slower; only the ground gives it back. Out of it, the axes slip down the wall, then let go. Jump kicks you off the wall, and near its top you pull yourself over. They never wear out. See "
             },
             {
               "link": {

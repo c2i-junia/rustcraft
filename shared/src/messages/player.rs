@@ -31,6 +31,11 @@ pub enum NetworkAction {
     /// Sent in the input where the jump key goes down: in the air, it opens the elytra worn
     /// (`movement`). The simulation needs the press, which the held `JumpOrFlyUp` does not tell.
     Glide,
+    /// Sent while the key of the accessory is held (`V` by default): it uses the accessory worn
+    /// in the active slot (`accessories::ACTIVE_SLOT`). A grapple throws its hook on the press,
+    /// holds while it is held and lets go on the release (`grapple`); a rune casts on the press
+    /// (`ether`).
+    UseAccessory,
 }
 
 #[derive(Serialize, Deserialize, Default, PartialEq, Debug, Clone)]

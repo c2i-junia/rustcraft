@@ -14,9 +14,9 @@
 //!
 //! Every move is allowed but the ether runes (`blinking`), and the rest of the rules are The
 //! Maze's: no fight, hunger, mobs, drops or fall damage, the time and the weather still, and
-//! adventure. The moves the items give come with the kit of each checkpoint (`common::kit`):
-//! nothing at the start, two ice axes (main hand and off hand) at the first, the chain grapple at
-//! the second, the Ember Wings worn at the third, each with the title of its section. A fall back
+//! adventure. The moves the items give come with the kit of each checkpoint (`common::kit`),
+//! worn as accessories: nothing at the start, the ice axes at the first, the chain grapple at the
+//! second, the Ember Wings at the third, each with the title of its section. A fall back
 //! to a checkpoint gives that checkpoint's kit again; the teleport back resets the whole
 //! movement state, so the flaps are recharged and the stamina full. Nobody keeps a piece before
 //! its checkpoint: one picked up, thrown by another runner, is taken back at once.
@@ -29,7 +29,6 @@ use rustcraft_minigame_kit::{
 };
 use rustcraft_modapi::client::{CameraKey, CameraSubject, RoundHud};
 use rustcraft_modapi::network::LoadedGhost;
-use rustcraft_modapi::players::OFF_HAND_SLOT;
 use rustcraft_modapi::prelude::*;
 
 /// How far from the box the checkpoints the intro flies over may be, in blocks: within the
@@ -159,27 +158,14 @@ impl Skyway {
         self.strung = false;
     }
 
-    /// Gives `player` the kit of `checkpoint`, and nothing else: its inventory emptied, the ice
-    /// axes in both hands, the grapple beside them, the wings worn, and the tool of the section
-    /// in hand.
+    /// Gives `player` the kit of `checkpoint`, and nothing else: its inventory emptied, then each
+    /// piece worn in its accessory slot (`players::equip`): the ice axes in a passive slot, the
+    /// grapple in the active slot, the wings on the back.
     fn give_kit(&self, ctx: &mut Ctx, player: PlayerId, checkpoint: usize) {
         ctx.host.clear_inventory(player);
         for gear in common::kit(checkpoint) {
-            let piece = item(gear.item());
-            match gear {
-                Gear::IceAxes => {
-                    ctx.host.set_slot(player, common::AXE_SLOT, piece, 1);
-                    ctx.host.set_slot(player, OFF_HAND_SLOT, piece, 1);
-                }
-                Gear::Grapple => {
-                    ctx.host.set_slot(player, common::GRAPPLE_SLOT, piece, 1);
-                }
-                Gear::Wings => {
-                    ctx.host.equip(player, piece);
-                }
-            }
+            ctx.host.equip(player, item(gear.item()));
         }
-        ctx.host.select_slot(player, common::held_slot(checkpoint));
     }
 
     /// The title of the section after `checkpoint`, with what was given there.

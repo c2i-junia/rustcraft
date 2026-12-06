@@ -82,7 +82,7 @@ pub fn ride_zipline(
         action.is_pressed(NetworkAction::RightClick) && !action.is_pressed(NetworkAction::LowerBow);
     let jump_held = action.is_pressed(NetworkAction::JumpOrFlyUp);
     let footwork = &mut player.footwork;
-    footwork.grapple_spent &= pressed;
+    footwork.zip_spent &= pressed;
     let Some(zip) = footwork.zip else {
         return catch_cable(player, world_map, action, pressed);
     };
@@ -104,8 +104,7 @@ pub fn ride_zipline(
     Some(MovementOutcome::default())
 }
 
-/// Catches the cable nearest the hands, on a press of use that no block took and no grapple
-/// threw. Returns the outcome of the input if it caught one.
+/// Catches the cable nearest the hands, on a press of use that no block took. Returns the outcome of the input if it caught one.
 fn catch_cable(
     player: &mut Player,
     world_map: &ChunkMap,
@@ -113,7 +112,7 @@ fn catch_cable(
     pressed: bool,
 ) -> Option<MovementOutcome> {
     let may = pressed
-        && !player.footwork.grapple_spent
+        && !player.footwork.zip_spent
         && player.place_wait_ms == 0
         && !player.is_flying
         && !player.forbidden_moves.ziplining
@@ -137,8 +136,8 @@ fn catch_cable(
     player.velocity = direction * speed;
     hang(player, action);
     let footwork = &mut player.footwork;
-    // The press of use is spent: it throws no hook while held
-    footwork.grapple_spent = true;
+    // The press of use is spent: it catches no cable again while held
+    footwork.zip_spent = true;
     footwork.rope = None;
     footwork.zip = Some(Zip { line, along, speed });
     Some(MovementOutcome::default())

@@ -97,14 +97,9 @@ pub struct MovementOutcome {
     /// The gravity the player had, when the crystals turned it to another in this input: for
     /// the client to turn its view, and to play the turn.
     pub regravitated: Option<Gravity>,
-    /// Whether the hook of the grapple caught in this input: for the server to wear it.
-    pub hooked: bool,
     /// The ether rune cast in this input, and the column it raised (`ether::cast_rune`): for the
-    /// server to wear the rune and raise the column, and for the client to raise it at once.
+    /// server to raise the column, and for the client to raise it at once.
     pub cast: Option<super::ether::Cast>,
-    /// How many times the ice axes bit a wall in this input (`ice_axes`): for the server to wear
-    /// them.
-    pub bites: u8,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -143,15 +138,19 @@ pub struct Footwork {
     pub dive_ms: u32,
     /// Left of the burst of the last ember dive (`DIVE_BURST_MS`).
     pub burst_ms: u32,
-    /// The chain of the grapple whose hook caught (`grapple`), while the use button holds it.
+    /// The chain of the grapple whose hook caught (`grapple`), while the key of the accessory
+    /// holds it.
     pub rope: Option<super::grapple::Rope>,
-    /// Whether the press of use still held threw the hook: it throws again once let go.
+    /// Whether the press of the key of the accessory still held threw the hook: it throws again
+    /// once let go.
     pub grapple_spent: bool,
     /// Left of the last throw of the hook (`GRAPPLE_THROW_MS`), caught or missed: the client
     /// shows it fly.
     pub throw_ms: u32,
     /// The zipline the player hangs from (`zipline`), while it rides it.
     pub zip: Option<super::zipline::Zip>,
+    /// Whether the press of use still held caught a cable: it catches none again until let go.
+    pub zip_spent: bool,
     /// Left of the last bounce off a bounce mushroom (`BOUNCE_SHOW_MS`): the client shows it.
     pub bounce_ms: u32,
     /// Whether sneak was held in the last input: a press of it dashes on the Storm Wings.
@@ -350,7 +349,7 @@ pub(super) fn move_in_frame(
     player.footwork.sneak_held = sneak_held;
     // The hook is thrown from the eyes and caught in the world, before the player turns into
     // its frame, which takes the anchor of the chain with it
-    let hooked = update_grapple(player, world_map, action);
+    update_grapple(player, world_map, action);
     let roped = player.footwork.rope.is_some();
 
     let world_map = &Turned::new(world_map, player.gravity);
@@ -378,16 +377,12 @@ pub(super) fn move_in_frame(
             count_footwork(player, action, false, delta_ms as u32);
             climb_ledge(player, world_map, delta_ms as u32);
             world_map.leave(player);
-            return MovementOutcome {
-                hooked,
-                cast,
-                ..default()
-            };
+            return MovementOutcome { cast, ..default() };
         }
         player.footwork.mantle = None;
     }
-    // With an ice axe in each hand, a player pressing into a wall climbs it: the climb is the
-    // whole input, but a kick off the wall, which moves on as any other
+    // With the ice axes worn, a player pressing into a wall climbs it: the climb is the whole
+    // input, but a kick off the wall, which moves on as any other
     let axes = super::ice_axes::climb_wall(
         player,
         world_map,
@@ -395,15 +390,10 @@ pub(super) fn move_in_frame(
         in_liquid || roped,
         delta_ms as u32,
     );
-    if let Climb::Climbed { bites } = axes {
+    if axes == Climb::Climbed {
         count_footwork(player, action, false, delta_ms as u32);
         world_map.leave(player);
-        return MovementOutcome {
-            hooked,
-            cast,
-            bites,
-            ..default()
-        };
+        return MovementOutcome { cast, ..default() };
     }
     // A press of jump against a wall kicks off it rather than open the wings; a player on its
     // chain does neither
@@ -595,9 +585,7 @@ pub(super) fn move_in_frame(
         exhaustion,
         crashed,
         regravitated: None,
-        hooked,
         cast,
-        bites: 0,
     }
 }
 
@@ -6045,7 +6033,7 @@ mod tests {
         player.on_ground = false;
         let grapple = ItemId::ChainGrapple;
         player.inventory.inner.insert(
-            0,
+            crate::players::accessories::ACTIVE_SLOT,
             ItemStack {
                 item_id: grapple,
                 item_type: grapple.get_default_type(),
@@ -6053,12 +6041,11 @@ mod tests {
             },
         );
         let hook = gravity.to_world(Vec3::new(4.5, 10.0, 0.5));
-        let mut input = frame(&[NetworkAction::RightClick]);
+        let mut input = frame(&[NetworkAction::UseAccessory]);
         input.camera = Transform::default().looking_to(hook - player.eye_position(), gravity.up());
         let mut path = Vec::new();
-        for frame in 0..90 {
-            let outcome = move_in_frame(&mut player, &world, &input);
-            assert_eq!(outcome.hooked, frame == 0, "{gravity:?}");
+        for _ in 0..90 {
+            move_in_frame(&mut player, &world, &input);
             let rope = player.footwork.rope.expect("hooked");
             // The anchor of the chain stays in the world
             assert!(rope.anchor.distance(hook) < 1e-3, "{gravity:?}: {rope:?}");

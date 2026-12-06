@@ -1,7 +1,8 @@
 //! The passage spells: the ether step (a blink), the rising column (a thermal at the feet) and
 //! the ether bridge (slabs of light under the feet over the void). The spells study casts them
 //! by glyphs traced in the air, which are not decided yet: they are cast from **ether runes**
-//! for now, items held and used (`cast_rune`), each resting for its cooldown after a cast. Each
+//! for now, accessories worn in the active slot (`accessories::ACTIVE_SLOT`) and cast by the key
+//! of the accessory (`cast_rune`), each resting for its cooldown after a cast. Each
 //! spell is its own function (`blink`, `rising_column`, `open_bridge`), which a glyph can cast
 //! the same way later.
 //!
@@ -17,7 +18,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    blocks::held_item,
+    accessories::AccessoryMove,
     constants::{
         BLINK_COOLDOWN_MS, BLINK_MIN, BLINK_RANGE, BLINK_SHOW_MS, BLINK_SWEEP_STEP, BRIDGE_CATCH,
         BRIDGE_COOLDOWN_MS, BRIDGE_MS, BRIDGE_SLAB_MS, COLUMN_COOLDOWN_MS, COLUMN_GRIP, COLUMN_MS,
@@ -62,6 +63,15 @@ impl Rune {
         }
     }
 
+    /// The move the rune grants worn (`Player::may`): all three under the rule `blinking`.
+    pub fn granted(self) -> AccessoryMove {
+        match self {
+            Self::EtherStep => AccessoryMove::Blink,
+            Self::RisingColumn => AccessoryMove::RisingColumn,
+            Self::EtherBridge => AccessoryMove::EtherBridge,
+        }
+    }
+
     /// How long the rune rests after a cast, in ms of input.
     pub fn cooldown_ms(self) -> u32 {
         match self {
@@ -75,8 +85,8 @@ impl Rune {
 /// The state of the ether runes of a player, part of its `Footwork`.
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy, Default)]
 pub struct Ether {
-    /// Whether the press of use still held cast a rune, or was refused: it casts again once
-    /// let go.
+    /// Whether the press of the key of the accessory still held cast a rune, or was refused: it
+    /// casts again once let go.
     pub spent: bool,
     /// Left of the rest of each rune, in ms of input, in the order of `Rune::ALL`.
     pub cooldown_ms: [u32; 3],
@@ -110,8 +120,8 @@ pub struct Blink {
     pub left_ms: u32,
 }
 
-/// What a cast did: the rune cast, and the column raised, for the server to wear the rune and
-/// raise the column, and for the client to raise it in its prediction.
+/// What a cast did: the rune cast, and the column raised, for the server to raise the column,
+/// and for the client to raise it in its prediction.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Cast {
     pub rune: Rune,
@@ -138,12 +148,12 @@ fn count_down(player: &mut Player, delta_ms: u32) {
     }
 }
 
-/// Casts the rune in the hand by the use button in `action`, for `player` in the frame of its
-/// gravity (`world_map`). A press, which no block took (`Player::place_wait_ms`), casts once,
-/// when the rune rests no more, and is spent until it is let go. Nothing is cast in flight,
-/// during a mantle, or when a mod or a kit forbids it (`ForbiddenMoves::blinking`, which holds
-/// for every rune). A cast that does nothing (a blink against a wall, a column under a turned
-/// gravity) leaves the rune unrested.
+/// Casts the rune worn in the active slot by the key of the accessory in `action`
+/// (`NetworkAction::UseAccessory`), for `player` in the frame of its gravity (`world_map`). A
+/// press casts once, when the rune rests no more, and is spent until it is let go. Nothing is
+/// cast in flight, during a mantle, or when a mod or a kit forbids it (`Player::may`, the rule
+/// `blinking` for every rune). A cast that does nothing (a blink against a wall, a column under
+/// a turned gravity) leaves the rune unrested.
 pub fn cast_rune(
     player: &mut Player,
     world_map: &Turned,
@@ -151,15 +161,13 @@ pub fn cast_rune(
 ) -> Option<Cast> {
     let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
     count_down(player, delta_ms);
-    let pressed =
-        action.is_pressed(NetworkAction::RightClick) && !action.is_pressed(NetworkAction::LowerBow);
+    let pressed = action.is_pressed(NetworkAction::UseAccessory);
     player.footwork.ether.spent &= pressed;
-    let rune = held_item(player, action).and_then(Rune::of)?;
+    let rune = player.inventory.active().and_then(Rune::of)?;
     let may = pressed
         && !player.footwork.ether.spent
-        && player.place_wait_ms == 0
         && !player.is_flying
-        && !player.forbidden_moves.blinking
+        && player.may(rune.granted())
         && player.footwork.mantle.is_none();
     if !may {
         return None;

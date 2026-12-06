@@ -1446,6 +1446,31 @@ fn a_mod_reads_and_changes_the_players() {
     );
     let chest = shared::players::armour::ArmourPiece::Chestplate.slot();
     assert!(!inventory.inner.contains_key(&chest));
+    // the grapple in the active slot, the ice axes in a free passive slot, once
+    assert_eq!(probe("equip chain_grapple", &mut world_map), "true");
+    assert_eq!(probe("equip ice_axe", &mut world_map), "true");
+    assert_eq!(
+        probe("equip ice_axe", &mut world_map),
+        "true",
+        "already worn"
+    );
+    let inventory = &world_map.players[&1].inventory;
+    assert_eq!(inventory.active(), Some(ItemId::ChainGrapple));
+    let axes = |inventory: &shared::players::Inventory| {
+        shared::players::accessories::passive_slots()
+            .filter(|slot| {
+                inventory
+                    .inner
+                    .get(slot)
+                    .is_some_and(|stack| stack.item_id == ItemId::IceAxe)
+            })
+            .count()
+    };
+    assert_eq!(axes(inventory), 1);
+    assert!(!inventory
+        .inner
+        .iter()
+        .any(|(slot, stack)| *slot < 36 && stack.item_id == ItemId::IceAxe));
     assert_eq!(probe("respawn", &mut world_map), "false", "alive");
 
     // 0 kills, as the void does; a dead player is left dead

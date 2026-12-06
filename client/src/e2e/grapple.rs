@@ -1,23 +1,22 @@
-//! The chain grapple: aimed at an overhang, the reticle shows it would catch; a right click
-//! throws the hook, which catches and draws its chain from the hand; forward reels the player up
-//! off the ground; let go, the chain is gone.
+//! The chain grapple, worn in the active slot and shown beside the hotbar: aimed at an
+//! overhang, the reticle shows it would catch; a press of the key of the accessory (V) throws the
+//! hook, which catches and draws its chain from the hand; forward reels the player up off the
+//! ground; the key released, the chain is gone. It never wears.
 
-use bevy::input::{mouse::MouseButtonInput, ButtonState};
 use bevy::prelude::*;
-use bevy::window::{PrimaryWindow, WindowEvent};
+use shared::players::accessories::ACTIVE_SLOT;
 use shared::players::constants::ROPE_MIN_LENGTH;
 use shared::players::{Inventory, Player};
 use shared::world::ItemId;
 
-use super::game::{enter_world, slot};
-use super::harness::{Harness, SCREEN, SERVER};
-use super::locator::Locator as L;
+use super::game::enter_world;
+use super::harness::{SCREEN, SERVER};
 use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::player::grapple::{ChainLink, GrappleHook};
 use crate::player::CurrentPlayerMarker;
+use crate::ui::hud::active_accessory::ActiveAccessorySlot;
 use crate::ui::hud::grapple_hint::GrappleHint;
-use crate::ui::hud::hotbar::Hotbar;
 use crate::world::ClientWorldMap;
 
 /// A command of the probe's mod (`e2e::seed::GameFolder::with_probe`): a stone roof 5 wide, 7
@@ -42,28 +41,23 @@ fn shown<M: Component>(w: &World) -> usize {
         .count()
 }
 
-fn right_button(h: &mut Harness, state: ButtonState) {
-    let w = h.world_mut();
-    let mut windows = w.query_filtered::<Entity, With<PrimaryWindow>>();
-    let input = MouseButtonInput {
-        button: MouseButton::Right,
-        state,
-        window: windows.single(w).unwrap(),
-    };
-    w.write_message(input);
-    w.write_message(WindowEvent::MouseButtonInput(input));
-}
-
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     let folder = GameFolder::new()
         .with_peaceful_world("Grapple")
-        .with_items("Grapple", "Tester", &[(0, ItemId::ChainGrapple, 1)])
+        .with_items(
+            "Grapple",
+            "Tester",
+            &[(ACTIVE_SLOT, ItemId::ChainGrapple, 1)],
+        )
         .with_probe();
     let mut h = enter_world(folder, "Grapple");
-    h.wait_until("the grapple in the hand", SERVER, |w| {
-        slot(w, 0) == Some((ItemId::ChainGrapple, 1))
+    h.wait_until("the grapple worn", SERVER, |w| {
+        w.resource::<Inventory>().active() == Some(ItemId::ChainGrapple)
+    });
+    h.wait_until("the grapple beside the hotbar", SCREEN, |w| {
+        shown::<ActiveAccessorySlot>(w) == 1
     });
     h.wait_until("the player on the ground", SERVER, |w| {
         let blocks = &w.resource::<ClientWorldMap>().blocks;
@@ -89,11 +83,8 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     });
     h.snapshot("aimed");
 
-    // A right click throws the hook: it catches under the roof, and the chain shows
-    let center = h.center_of(&L::marker::<Hotbar>());
-    h.move_cursor(center);
-    h.frames(1);
-    right_button(&mut h, ButtonState::Pressed);
+    // The key of the accessory throws the hook: it catches under the roof, and the chain shows
+    h.key_down(KeyCode::KeyV);
     h.wait_until("the hook caught", SERVER, |w| {
         player(w).footwork.rope.is_some()
     });
@@ -102,15 +93,6 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     assert!((rope.anchor.y - cell.y as f32).abs() < 1e-3, "{rope:?}");
     h.wait_until("the chain drawn", SCREEN, |w| {
         shown::<ChainLink>(w) > 40 && shown::<GrappleHook>(w) == 1
-    });
-    // A hook that catches wears the grapple a point, by the server
-    h.wait_until("the grapple worn", SERVER, |w| {
-        let inventory = w.resource::<Inventory>();
-        inventory
-            .inner
-            .get(&0)
-            .and_then(|stack| stack.item_type.wear())
-            == Some(1)
     });
     // No hint while the chain is out
     assert_eq!(shown::<GrappleHint>(h.world()), 0);
@@ -145,10 +127,14 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     h.snapshot("hanging");
 
     // Let go: the chain is gone, and the player falls
-    right_button(&mut h, ButtonState::Released);
+    h.key_up(KeyCode::KeyV);
     h.wait_until("let go", SERVER, |w| player(w).footwork.rope.is_none());
     h.wait_until("the chain gone", SCREEN, |w| {
         shown::<ChainLink>(w) == 0 && shown::<GrappleHook>(w) == 0
     });
     h.wait_until("back on the ground", SERVER, |w| player(w).on_ground);
+    // A hook that caught wore nothing
+    let inventory = h.world().resource::<Inventory>();
+    let worn = inventory.inner.get(&ACTIVE_SLOT).unwrap();
+    assert_eq!(worn.item_type.wear(), None, "{worn:?}");
 }

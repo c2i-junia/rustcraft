@@ -853,7 +853,7 @@ fall damage, adventure, a death eliminates no one, gates for a race of three or 
 |---|---|
 | `modules::build(section, variant)`, `TITLES`, `VARIANTS` | the twelve modules, three per section: La Piste (slides, long jumps, mantles, rolls), La Cheminée (chimneys climbed by kicks, ice), Les Îles crochets (swings from anchors, bounce mushrooms, a zipline), Le Grand Vol (a glide over braziers and ember rings). Each is 13 blocks wide, its **normal** line on rows 5 to 7 in the section's colour, its **expert** line on rows 9 to 11 in `purple_concrete`, both from its `start` mark to its `checkpoint` mark; `Module::feats` lists each move of each line with its cells |
 | `Course::new(variants)`, `Course::of_layout(n)`, `layout()` | a course: the four modules lined up east of the gold start, each `start` against the pad before it; `layout = piste + 3·cheminee + 9·iles + 27·vol` (0 to 80) names it, its records and ghosts (`skyway-00` to `skyway-80`) |
-| `kit(checkpoint)`, `Gear`, `given_at` | the gear of each checkpoint: nothing at the start, the ice axes (slot 0 and the off hand) from the first, the chain grapple (slot 1) from the second, the wings (worn) from the third; a fall gives it again |
+| `kit(checkpoint)`, `Gear`, `given_at` | the gear of each checkpoint, worn (`players::equip`): nothing at the start, the ice axes (a passive slot) from the first, the chain grapple (the active slot) from the second, the wings (the back) from the third; a fall gives it again |
 | `layout_of_month(month)`, `month_of`, `round_layout` | the course of the month, the same on every server (December 2026 `skyway-53`, January 2027 `skyway-12`), and the course of a round: the month's unless an operator forced one |
 | `medals(variants)`, `runs::RUNS`, `reference_ms` | the medals of a course from its reference runs (below) |
 
@@ -997,8 +997,9 @@ last until it stops. The side panel (`common::sidebar`) shows the player's shard
 coins), its wins and rounds on one line, its embers (`network::profile`, asked at the join), the
 game it is queued for in place of a blank line, and the players of each game (`network::games`,
 every 10 s, whose `rounds_week` also sets the crystal and its label; `/crystal <0-4|auto>`, for an
-operator, holds a stage). In the École de l'Élan, a station of `gear_at` hands its gear once (the
-axes in slot 0 and the off hand, the grapple in slot 1, the wings worn, `lobby.ecole.given.*`);
+operator, holds a stage). In the École de l'Élan, a station of `gear_at` hands its gear once (worn:
+the axes in a passive slot, the grapple in the active slot, the wings on the back,
+`lobby.ecole.given.*`);
 the lobby gives nothing else, so a player who leaves the École, back on the ground, or walks
 into a portal, is emptied (`lobby.ecole.taken`), and one who falls off the École is put back at
 its door (`lobby.ecole.fell`) rather than at the spawn. Its signs are set the tick after the other

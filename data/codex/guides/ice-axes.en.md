@@ -1,6 +1,6 @@
 # Ice axes
 
-An [[IceAxe]] in each hand, the main hand and the off hand, and any wall is a ladder: stone, wood, ice, the side of a cliff or of a house. Hold one in the hotbar and the other in the off hand (Swap hands, X, puts what you hold there).
+The [[IceAxe|ice axes]], one item for the pair, worn at the belt in a passive accessory slot of the inventory, and any wall is a ladder: stone, wood, ice, the side of a cliff or of a house. Held in the hand they do nothing: the right button, or a shift-click in the inventory, puts them in a free passive slot. Two passive slots are open at the start.
 
 {{recipe IceAxe}}
 
@@ -30,12 +30,9 @@ Climbing tires you. The gauge over the right of the hotbar shows the stamina you
 - Only the ground gives it back, full in 2 seconds.
 - Out of it, the axes slip down the wall for a second and a half, then let go. They do not bite again before you have touched the ground.
 
-## Wear
-
-Each bite of the axes wears both of them a point: about two bites a second while you move on the wall, one when you catch it, none while you hang still. An axe lasts 250 bites.
-
 ## Good to know
 
 - Under the pull of a [[GravityCrystal|gravity crystal]] you climb the walls of your own up; a turn of the pull lets go.
+- An accessory, the axes never wear out.
 - You cannot climb while flying in Creative, gliding, swimming, hanging from a chain or a zipline, or on a ladder, which you climb as always.
 - Servers and the games of the official network can turn the axes off: the *climbing* rule of */gamerule*, in the [[guide:commands|commands]].

@@ -666,8 +666,8 @@ Harvester,
 Elytra,
 // The gravity: see `crystals`
 GravityCrystal,
-/// Its hook, thrown by the use button, catches on a block; held, its chain swings the player
-/// under it (`players::grapple`). It wears a point a hook that catches.
+/// Worn in the active slot, its hook, thrown by the key of the accessory, catches on a block;
+/// held, its chain swings the player under it (`players::grapple`). It does not wear.
 ChainGrapple,
 /// Used on a zipline post, then on another, strings a cable between them (`zipline`).
 ZiplineCable,
@@ -677,19 +677,19 @@ StormWings,
 /// Wings worn in the back slot, found in the Abyss: a slow, floating glide that hovers
 /// (`players::wings`).
 VeilWings,
-// The ether runes: see `players::ether`. Used, each casts its passage spell, then rests for its
-// cooldown; each cast wears it a point.
-/// Blinks its holder 5 blocks along the look.
+// The ether runes: see `players::ether`. Worn in the active slot, each casts its passage spell by
+// the key of the accessory, then rests for its cooldown; they do not wear.
+/// Blinks its wearer 5 blocks along the look.
 EtherStepRune,
-/// Raises a rising column, a thermal that lifts everyone in it, at its holder's feet.
+/// Raises a rising column, a thermal that lifts everyone in it, at its wearer's feet.
 RisingColumnRune,
-/// Opens an ether bridge: slabs of light under its holder's feet over the void.
+/// Opens an ether bridge: slabs of light under its wearer's feet over the void.
 EtherBridgeRune,
 /// The chain grapple's later tier: a hook of light on a beam, longer and reeled faster
 /// (`players::grapple::GrappleTier`).
 LightTether,
-/// One in each hand, a player pressing into a wall climbs it (`players::ice_axes`); each bite
-/// wears both a point.
+/// The pair worn in a passive slot, a player pressing into a wall climbs it
+/// (`players::ice_axes`). They do not wear.
 IceAxe,
 // The passive accessories of the body (`players::accessories`): each grants its move while worn
 // in an open passive slot.

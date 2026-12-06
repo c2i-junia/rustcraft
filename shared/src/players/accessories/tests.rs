@@ -538,3 +538,83 @@ fn the_wings_glide_from_the_back_slot_where_gliding_is_allowed() {
     };
     assert!(player.may(AccessoryMove::Glide));
 }
+
+/// A right click, pressed then let go, with what the first hotbar slot of `player` holds, by the
+/// shared simulation of the inputs (`simulate_player_actions`), as the client predicts and the
+/// server applies it.
+fn use_in_hand(player: &mut crate::players::Player) {
+    use crate::messages::{NetworkAction, PlayerFrameInput};
+    use crate::players::{blocks::CallerType, simulation::simulate_player_actions};
+    let mut world = crate::world::ChunkMap::default();
+    for inputs in [[NetworkAction::RightClick].into(), Default::default()] {
+        let input = PlayerFrameInput {
+            delta_ms: 16,
+            inputs,
+            ..Default::default()
+        };
+        simulate_player_actions(player, &mut world, &input, CallerType::Server);
+    }
+}
+
+#[test]
+fn an_accessory_used_in_the_hand_goes_to_its_free_slot_and_stays_there_when_none_is() {
+    use crate::players::Player;
+    let mut player = Player::default();
+    for (item, worn) in [
+        (ItemId::ChainGrapple, ACTIVE_SLOT),
+        (ItemId::IceAxe, PASSIVE_SLOT_START),
+        (ItemId::KneePads, PASSIVE_SLOT_START + 1),
+        (ItemId::Elytra, BACK_SLOT),
+    ] {
+        player.inventory.inner.insert(0, stack(item));
+        use_in_hand(&mut player);
+        assert_eq!(player.inventory.inner.get(&worn), Some(&stack(item)));
+        assert!(!player.inventory.inner.contains_key(&0), "{item:?}");
+    }
+    // The active slot is taken, and the two open passive slots: they stay in the hand
+    for item in [ItemId::EtherStepRune, ItemId::CramponSoles] {
+        player.inventory.inner.insert(0, stack(item));
+        use_in_hand(&mut player);
+        assert_eq!(
+            player.inventory.inner.get(&0),
+            Some(&stack(item)),
+            "{item:?}"
+        );
+    }
+    assert_eq!(player.inventory.active(), Some(ItemId::ChainGrapple));
+    // Nothing else is worn by a right click
+    player
+        .inventory
+        .inner
+        .insert(0, stack(ItemId::IronChestplate));
+    use_in_hand(&mut player);
+    assert_eq!(
+        player.inventory.inner.get(&0),
+        Some(&stack(ItemId::IronChestplate))
+    );
+}
+
+#[test]
+fn the_active_accessories_and_the_ice_axes_do_not_wear_and_an_old_wear_loads() {
+    for item in ACTIVE.into_iter().chain([ItemId::IceAxe]) {
+        assert_eq!(item.durability(), None, "{item:?}");
+        assert_eq!(crate::world::anvil::repair_material(item), None, "{item:?}");
+        // A stack an older game wore still is the accessory, and grants its move
+        let old = ItemStack {
+            item_id: item,
+            item_type: ItemType::Tool { wear: 37 },
+            nb: 1,
+        };
+        let mut player = crate::players::Player::default();
+        let slot = item.accessory().map(|accessory| accessory.slot);
+        let worn = if slot == Some(AccessorySlot::Active) {
+            ACTIVE_SLOT
+        } else {
+            PASSIVE_SLOT_START
+        };
+        player.inventory.inner.insert(worn, old);
+        let granted = item.accessory().unwrap().grants[0];
+        assert!(player.may(granted), "{item:?}");
+        assert_eq!(old.durability(), None, "{item:?}");
+    }
+}

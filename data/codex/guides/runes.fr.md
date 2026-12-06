@@ -1,6 +1,6 @@
 # Runes
 
-Les runes d’éther sont des tablettes de pierre gravées d’un glyphe lumineux. Tiens-en une et appuie sur le bouton d’utilisation pour lancer son sort de passage : un pas à travers l’air, une colonne de lumière qui te soulève, ou un pont de lumière au-dessus du vide. Une rune est un outil : chaque sort l’use d’un point, et elle se repose un moment avant de resservir.
+Les runes d’éther sont des tablettes de pierre gravées d’un glyphe lumineux. Portes-en une dans l’emplacement d’accessoire actif de l’inventaire et appuie sur la touche d’accessoire (V) pour lancer son sort de passage : un pas à travers l’air, une colonne de lumière qui te soulève, ou un pont de lumière au-dessus du vide. Une rune tenue en main ne fait rien : le bouton droit la range dans l’emplacement actif, s’il est libre. Une rune est un accessoire : elle ne s’use jamais, et se repose un moment avant de resservir, ce que montre son emplacement à côté de la barre d’objets.
 
 ## Éclats d’éther
 
@@ -10,11 +10,11 @@ Chaque rune, et le [[LightTether|lien de lumière]], se fabrique avec des [[Ethe
 
 ## Les trois runes
 
-| Rune | Ce qu’elle fait | Repos | Sorts |
-|---|---|---|---|
-| [[EtherStepRune|Pas d’éther]] | Te fait faire un pas de 5 blocs là où tu regardes, en un éclair | 1,2 s | 160 |
-| [[RisingColumnRune|Colonne ascendante]] | Dresse une colonne de lumière à tes pieds pendant 6 secondes | 10 s | 48 |
-| [[EtherBridgeRune|Pont d’éther]] | Pose des dalles de lumière sous tes pieds au-dessus du vide pendant 5 secondes | 8 s | 48 |
+| Rune | Ce qu’elle fait | Repos |
+|---|---|---|
+| [[EtherStepRune|Pas d’éther]] | Te fait faire un pas de 5 blocs là où tu regardes, en un éclair | 1,2 s |
+| [[RisingColumnRune|Colonne ascendante]] | Dresse une colonne de lumière à tes pieds pendant 6 secondes | 10 s |
+| [[EtherBridgeRune|Pont d’éther]] | Pose des dalles de lumière sous tes pieds au-dessus du vide pendant 5 secondes | 8 s |
 
 ### Rune du Pas d’éther
 
@@ -22,7 +22,7 @@ Chaque rune, et le [[LightTether|lien de lumière]], se fabrique avec des [[Ethe
 
 - Tu fais un pas de 5 blocs là où tu regardes, vers le haut et le bas aussi, et gardes ta vitesse : un pas en pleine chute continue de tomber, un pas en pleine course continue de courir.
 - Il s’arrête avant un mur, et ne traverse jamais un portail. Contre un mur, il n’est pas lancé et la rune ne se repose pas.
-- Garde le bouton enfoncé et il n’est lancé qu’une fois : appuie de nouveau pour le pas suivant.
+- Garde la touche enfoncée et il n’est lancé qu’une fois : appuie de nouveau pour le pas suivant.
 - Un pas vers le bas compte dans la hauteur de ta chute ; un pas vers le haut n’en retire rien.
 
 ### Rune de la Colonne ascendante
@@ -47,7 +47,7 @@ Chaque rune, et le [[LightTether|lien de lumière]], se fabrique avec des [[Ethe
 
 {{recipe LightTether}}
 
-Le [[ChainGrapple|grappin à chaîne]] refait en lumière. Il se lance et se tient de même (voir [[guide:controls|les commandes]]), mais son rayon s’accroche jusqu’à **28 blocs**, contre 18 pour la chaîne, et Avancer te hisse à 14 blocs par seconde, contre 8.
+Le [[ChainGrapple|grappin à chaîne]] refait en lumière. Il se porte dans l’emplacement actif, se lance et se tient de même, avec la touche d’accessoire (voir [[guide:controls|les commandes]]), mais son rayon s’accroche jusqu’à **28 blocs**, contre 18 pour la chaîne, et Avancer te hisse à 14 blocs par seconde, contre 8.
 
 ## Bon à savoir
 

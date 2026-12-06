@@ -14,11 +14,11 @@ La Haute Voie (*The Skyway*) est une course du réseau officiel pour 1 à 16 jou
 | Section | Ses gestes | Ton équipement |
 |---|---|---|
 | 1. La Piste | Sauts longs depuis une glissade par-dessus des trous qu’un sprint ne franchit pas, murs de deux à escalader, chutes à amortir d’une roulade | Aucun : ton corps est ton équipement |
-| 2. La Cheminée | Cheminées à gravir en rebondissant sur leurs murs, murs de glace | Les [[IceAxe|piolets]], un dans chaque main |
+| 2. La Cheminée | Cheminées à gravir en rebondissant sur leurs murs, murs de glace | Les [[IceAxe|piolets]], à la ceinture |
 | 3. Les Îles crochets | Balancements depuis des ancres de fer sous les îles, champignons rebondissants, une tyrolienne | Le [[ChainGrapple]] en plus |
 | 4. Le Grand Vol | Un long vol plané au-dessus de braseros dont la chaleur te soulève, par-dessus des anneaux de braise | Les [[Elytra|ailes]] en plus |
 
-- Chaque point de passage donne son équipement, que tu gardes jusqu’à l’arrivée : les piolets dès le premier, le grappin dès le deuxième, les ailes dès le troisième.
+- Chaque point de passage donne son équipement, que tu gardes jusqu’à l’arrivée : les piolets dès le premier, le grappin dès le deuxième, les ailes dès le troisième. Chacun se porte dans son emplacement d’accessoire : les piolets dans un emplacement passif, le grappin dans l’emplacement actif, lancé avec la touche d’accessoire (V), les ailes sur le dos.
 - Une chute te redonne l’équipement de ton point de passage, avec l’endurance d’escalade et les battements d’ailes au complet.
 - Les gestes sont ceux de tous les mondes : voir les [[guide:controls|commandes]] pour la glissade, le saut long, le rebond et la roulade, et les [[guide:ice-axes|piolets]] pour l’escalade.
 

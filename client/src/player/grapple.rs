@@ -289,12 +289,8 @@ pub fn draw_chains(
         let body = drawn.translation;
         if before.is_some() {
             if footwork.throw_ms > now_seen.throw_ms {
-                let held = player
-                    .inventory
-                    .inner
-                    .get(&player.hotbar_slot)
-                    .map(|stack| stack.item_id);
-                let tier = held.and_then(GrappleTier::of).unwrap_or(GrappleTier::CHAIN);
+                let worn = player.inventory.active();
+                let tier = worn.and_then(GrappleTier::of).unwrap_or(GrappleTier::CHAIN);
                 now_seen.thrown = Some((now, look, tier));
                 sounds.write(PlaySound::at(Sound::GrappleThrow, body));
             }

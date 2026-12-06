@@ -883,9 +883,6 @@ fn the_kit_grows_at_each_checkpoint() {
     assert_eq!(given_at(0), None);
     assert_eq!(given_at(2), Some(Gear::Grapple));
     assert_eq!(given_at(FINISH), None);
-    assert_eq!(held_slot(1), AXE_SLOT);
-    assert_eq!(held_slot(2), GRAPPLE_SLOT);
-    assert_eq!(held_slot(3), AXE_SLOT, "the spire is climbed");
     assert_eq!(section_key(1), "skyway.section.cheminee");
     assert_eq!(section_key(FINISH), "skyway.section.vol");
 }

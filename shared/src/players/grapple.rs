@@ -1,7 +1,9 @@
-//! The chain grapple: pressed use throws its hook along the look, which catches on the first
-//! block a player cannot walk through within `GRAPPLE_REACH`; held, the chain holds the player
-//! within its length of the hook, and it swings under it; let go, it flies on with the speed of
-//! the swing. The hook catches at once, so that the client and the server agree on where.
+//! The chain grapple, worn in the active slot (`accessories::ACTIVE_SLOT`): the key of the
+//! accessory (`NetworkAction::UseAccessory`) pressed throws its hook along the look, which
+//! catches on the first block a player cannot walk through within `GRAPPLE_REACH`; held, the
+//! chain holds the player within its length of the hook, and it swings under it; let go, it
+//! flies on with the speed of the swing. The hook catches at once, so that the client and the
+//! server agree on where.
 //!
 //! The light tether is the grapple's later tier (`GrappleTier`): the same hook and swing, a
 //! reach of `TETHER_REACH` and a reel of `TETHER_REEL`, its chain a beam of light
@@ -18,7 +20,7 @@
 use bevy::prelude::*;
 
 use super::{
-    blocks::held_item,
+    accessories::AccessoryMove,
     constants::{
         GRAPPLE_PUMP, GRAPPLE_REACH, GRAPPLE_THROW_MS, ROPE_MAX_PULL, ROPE_MIN_LENGTH, ROPE_REEL,
         TETHER_REACH, TETHER_REEL,
@@ -116,7 +118,7 @@ pub fn throw_ray(player: &Player, look: &Transform, view_mode: ViewMode) -> (Vec
     (origin, direction)
 }
 
-/// Where the hook of the grapple of `tier` that `player` holds would catch if thrown now,
+/// Where the hook of the grapple of `tier` that `player` wears would catch if thrown now,
 /// looking as `look` in `view_mode`: the client's hint on the reticle.
 pub fn aimed_anchor(
     player: &Player,
@@ -137,51 +139,45 @@ fn holds(rope: &Rope, world_map: &ChunkMap) -> bool {
         .is_some_and(|block| !matches!(block.get_hitbox(), BlockHitbox::None))
 }
 
-/// Throws the hook of the grapple in the hand, or lets it go, by the use button in `action`.
-/// A press, which no block took (`Player::place_wait_ms`), throws it once: it catches or misses,
-/// and the press is spent until it is let go. The chain is let go when the button is, when the
-/// grapple leaves the hand, when its block goes, in flight, in creative flight, or when a mod
-/// forbids it (`Player::forbidden_moves`). Returns whether the hook caught in this input:
-/// the server wears the grapple by it.
-pub fn update_grapple(
-    player: &mut Player,
-    world_map: &ChunkMap,
-    action: &PlayerFrameInput,
-) -> bool {
+/// Throws the hook of the grapple worn in the active slot, or lets it go, by the key of the
+/// accessory in `action` (`NetworkAction::UseAccessory`). A press throws it once: it catches or
+/// misses, and the press is spent until it is let go. The chain is let go when the key is, when
+/// the grapple leaves the active slot, when its block goes, in flight, in creative flight, or
+/// when a rule forbids it (`Player::may`, the rule `grappling`).
+pub fn update_grapple(player: &mut Player, world_map: &ChunkMap, action: &PlayerFrameInput) {
     let delta_ms = action.delta_ms.min(super::movement::MAX_FRAME_DELTA_MS) as u32;
     let footwork = &mut player.footwork;
     footwork.throw_ms = footwork.throw_ms.saturating_sub(delta_ms);
-    let pressed =
-        action.is_pressed(NetworkAction::RightClick) && !action.is_pressed(NetworkAction::LowerBow);
-    let tier = held_item(player, action).and_then(GrappleTier::of);
+    let pressed = action.is_pressed(NetworkAction::UseAccessory);
+    let tier = player.inventory.active().and_then(GrappleTier::of);
     let may = pressed
         && tier.is_some()
         && !player.is_flying
-        && !player.forbidden_moves.grappling
+        && player.may(AccessoryMove::Grapple)
         && player.riding.is_none()
         && player.sitting.is_none()
         && player.sleeping.is_none();
     let footwork = &mut player.footwork;
     footwork.grapple_spent &= pressed;
     if let Some(rope) = footwork.rope {
-        // A grapple of another tier taken in hand lets the chain go
+        // A grapple of another tier put in the active slot lets the chain go
         let same = tier.is_some_and(|tier| tier.light == rope.light);
         if !may || !same || !holds(&rope, world_map) {
             footwork.rope = None;
         }
-        return false;
+        return;
     }
     let Some(tier) = tier.filter(|_| may) else {
-        return false;
+        return;
     };
-    if footwork.grapple_spent || player.place_wait_ms > 0 {
-        return false;
+    if footwork.grapple_spent {
+        return;
     }
     footwork.grapple_spent = true;
     footwork.throw_ms = GRAPPLE_THROW_MS;
     let (origin, direction) = throw_ray(player, &action.camera, action.view_mode);
     let Some((block, anchor)) = hook_ray(world_map, origin, direction, tier.reach) else {
-        return false;
+        return;
     };
     player.footwork.rope = Some(Rope {
         anchor,
@@ -192,7 +188,6 @@ pub fn update_grapple(
     // The chain takes the player out of its glide: it opens again with a press of jump
     player.is_gliding = false;
     player.footwork.dive_ms = 0;
-    true
 }
 
 /// Reels the chain in by `delta` seconds of forward held, toward `ROPE_MIN_LENGTH`, at the
@@ -270,6 +265,7 @@ mod tests {
     use crate::{
         messages::PlayerId,
         players::{
+            accessories::ACTIVE_SLOT,
             constants::GRAVITY,
             movement::{simulate_player_movement, MovementOutcome},
             MovementState,
@@ -295,13 +291,13 @@ mod tests {
         world
     }
 
-    /// A player holding a grapple in its first slot, at `position`, in the air.
+    /// A player wearing a chain grapple in its active slot, at `position`, in the air.
     fn grappler(position: Vec3) -> Player {
         let id: PlayerId = 1;
         let mut player = Player::new(id, "grappler".into(), position, Transform::default());
         let item_id = ItemId::ChainGrapple;
         player.inventory.inner.insert(
-            0,
+            ACTIVE_SLOT,
             ItemStack {
                 item_id,
                 item_type: item_id.get_default_type(),
@@ -339,8 +335,8 @@ mod tests {
     fn hooked(world: &ChunkMap) -> Player {
         let mut player = grappler(Vec3::new(0.5, 78.0, 0.5));
         let look = (Vec3::new(6.5, 90.0, 0.5) - player.eye_position()).normalize();
-        let outcomes = run(&mut player, world, &[NetworkAction::RightClick], look, 1);
-        assert!(outcomes[0].hooked, "{:?}", player.footwork);
+        run(&mut player, world, &[NetworkAction::UseAccessory], look, 1);
+        assert!(player.footwork.rope.is_some(), "{:?}", player.footwork);
         player
     }
 
@@ -378,37 +374,35 @@ mod tests {
         let world = ceiling_world();
         let mut player = grappler(Vec3::new(0.5, 70.0, 0.5));
         // Looking at the horizon, nothing within reach: a miss, and the press is spent
-        let outcomes = run(
+        run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::X,
             3,
         );
-        assert!(outcomes.iter().all(|outcome| !outcome.hooked));
         assert_eq!(player.footwork.rope, None);
         assert!(player.footwork.grapple_spent && player.footwork.throw_ms > 0);
         // Still held and turned up toward the ceiling, 20 blocks up: out of reach anyway
-        let outcomes = run(
+        run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::Y,
             1,
         );
-        assert!(!outcomes[0].hooked);
+        assert_eq!(player.footwork.rope, None);
         // Let go and pressed again, from under the ceiling
         player.position.y = 80.0;
         run(&mut player, &world, &[], Vec3::Y, 1);
         assert!(!player.footwork.grapple_spent);
-        let outcomes = run(
+        run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::Y,
             1,
         );
-        assert!(outcomes[0].hooked);
         let rope = player.footwork.rope.expect("hooked");
         assert_eq!(rope.block.y, 90);
         assert!((rope.anchor.y - 90.0).abs() < 1e-4);
@@ -423,7 +417,7 @@ mod tests {
         run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::Y,
             1,
         );
@@ -431,11 +425,46 @@ mod tests {
             player.footwork.rope.expect("hooked").block,
             IVec3::new(0, 84, 0)
         );
-        // A grapple not in the hand throws nothing
+        // A player wearing no grapple throws nothing
         let mut empty = grappler(Vec3::new(0.5, 78.0, 0.5));
         empty.inventory.inner.clear();
-        let outcomes = run(&mut empty, &world, &[NetworkAction::RightClick], Vec3::Y, 1);
-        assert!(!outcomes[0].hooked && empty.footwork.rope.is_none());
+        run(
+            &mut empty,
+            &world,
+            &[NetworkAction::UseAccessory],
+            Vec3::Y,
+            1,
+        );
+        assert!(empty.footwork.rope.is_none());
+    }
+
+    #[test]
+    fn only_the_key_of_the_accessory_throws_and_only_from_the_active_slot() {
+        let world = ceiling_world();
+        let throws = |player: &mut Player, actions: &[NetworkAction]| {
+            run(player, &world, actions, Vec3::Y, 1);
+            player.footwork.rope.is_some()
+        };
+        let under = Vec3::new(0.5, 80.0, 0.5);
+        // Worn, the use button throws nothing, the key does
+        let mut worn = grappler(under);
+        assert!(!throws(&mut worn, &[NetworkAction::RightClick]));
+        assert!(throws(&mut worn, &[NetworkAction::UseAccessory]));
+        // Held in the hand, neither does
+        let mut held = grappler(under);
+        let grapple = held.inventory.inner.remove(&ACTIVE_SLOT).unwrap();
+        held.inventory.inner.insert(0, grapple);
+        assert!(!throws(&mut held, &[NetworkAction::RightClick]));
+        assert!(!throws(&mut held, &[NetworkAction::UseAccessory]));
+        // Worn, where the rule forbids it
+        let mut forbidden = grappler(under);
+        forbidden.forbidden_moves.grappling = true;
+        assert!(!throws(&mut forbidden, &[NetworkAction::UseAccessory]));
+        // Taken out of the slot, the chain is let go
+        let mut player = grappler(under);
+        assert!(throws(&mut player, &[NetworkAction::UseAccessory]));
+        player.inventory.inner.remove(&ACTIVE_SLOT);
+        assert!(!throws(&mut player, &[NetworkAction::UseAccessory]));
     }
 
     #[test]
@@ -449,7 +478,7 @@ mod tests {
             run(
                 &mut player,
                 &world,
-                &[NetworkAction::RightClick],
+                &[NetworkAction::UseAccessory],
                 Vec3::X,
                 1,
             );
@@ -486,7 +515,7 @@ mod tests {
             run(
                 &mut player,
                 &world,
-                &[NetworkAction::RightClick],
+                &[NetworkAction::UseAccessory],
                 Vec3::X,
                 1,
             );
@@ -508,7 +537,7 @@ mod tests {
         let world = ceiling_world();
         let mut player = hooked(&world);
         let before = player.footwork.rope.unwrap().length;
-        let actions = [NetworkAction::RightClick, NetworkAction::MoveForward];
+        let actions = [NetworkAction::UseAccessory, NetworkAction::MoveForward];
         run(&mut player, &world, &actions, Vec3::X, 60);
         let rope = player.footwork.rope.unwrap();
         assert!(
@@ -532,7 +561,7 @@ mod tests {
             run(
                 &mut player,
                 &world,
-                &[NetworkAction::RightClick],
+                &[NetworkAction::UseAccessory],
                 Vec3::X,
                 1,
             );
@@ -576,16 +605,16 @@ mod tests {
         assert!(player.is_gliding);
         // A hook caught folds them, and a press of jump on the chain opens nothing
         let up = (Vec3::new(6.5, 90.0, 0.5) - player.eye_position()).normalize();
-        let outcomes = run(&mut player, &world, &[NetworkAction::RightClick], up, 1);
-        assert!(outcomes[0].hooked && !player.is_gliding);
+        run(&mut player, &world, &[NetworkAction::UseAccessory], up, 1);
+        assert!(player.footwork.rope.is_some() && !player.is_gliding);
         run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::X,
             30,
         );
-        let both = [NetworkAction::RightClick, NetworkAction::Glide];
+        let both = [NetworkAction::UseAccessory, NetworkAction::Glide];
         run(&mut player, &world, &both, Vec3::X, 1);
         assert!(!player.is_gliding && player.footwork.rope.is_some());
         // Let go, a press of jump opens them on the speed of the swing
@@ -608,7 +637,7 @@ mod tests {
         run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::X,
             5,
         );
@@ -620,7 +649,7 @@ mod tests {
         run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::X,
             1,
         );
@@ -633,7 +662,7 @@ mod tests {
         run(
             &mut player,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::X,
             5,
         );
@@ -646,21 +675,33 @@ mod tests {
         let mut flyer = hooked(&world);
         flyer.game_mode = crate::players::game_mode::GameMode::Creative;
         flyer.is_flying = true;
-        run(&mut flyer, &world, &[NetworkAction::RightClick], Vec3::X, 1);
+        run(
+            &mut flyer,
+            &world,
+            &[NetworkAction::UseAccessory],
+            Vec3::X,
+            1,
+        );
         assert_eq!(flyer.footwork.rope, None);
         let mut forbidden = hooked(&world);
         forbidden.forbidden_moves.grappling = true;
         run(
             &mut forbidden,
             &world,
-            &[NetworkAction::RightClick],
+            &[NetworkAction::UseAccessory],
             Vec3::X,
             1,
         );
         assert_eq!(forbidden.footwork.rope, None);
         let mut dead = hooked(&world);
         dead.health = 0;
-        run(&mut dead, &world, &[NetworkAction::RightClick], Vec3::X, 1);
+        run(
+            &mut dead,
+            &world,
+            &[NetworkAction::UseAccessory],
+            Vec3::X,
+            1,
+        );
         assert_eq!(dead.footwork.rope, None);
     }
 
@@ -675,14 +716,14 @@ mod tests {
         );
         let mut player = grappler(Vec3::new(-8.5, 87.0, 0.5));
         let look = (Vec3::new(0.5, 90.0, 0.5) - player.eye_position()).normalize();
-        let outcomes = run(&mut player, &world, &[NetworkAction::RightClick], look, 1);
-        assert!(outcomes[0].hooked);
+        run(&mut player, &world, &[NetworkAction::UseAccessory], look, 1);
+        assert!(player.footwork.rope.is_some());
         let mut fallen = None;
         for _ in 0..200 {
             let outcome = run(
                 &mut player,
                 &world,
-                &[NetworkAction::RightClick],
+                &[NetworkAction::UseAccessory],
                 Vec3::X,
                 1,
             )[0];
@@ -699,7 +740,7 @@ mod tests {
         let world = ceiling_world();
         let mut player = hooked(&world);
         let actions = |i: usize| -> Vec<NetworkAction> {
-            let mut held = vec![NetworkAction::RightClick];
+            let mut held = vec![NetworkAction::UseAccessory];
             if (1000..1400).contains(&(i * delta_ms as usize)) {
                 held.push(NetworkAction::MoveForward);
             }

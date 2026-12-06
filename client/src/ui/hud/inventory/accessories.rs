@@ -139,8 +139,9 @@ pub(super) fn spawn_accessory_column(
         });
 }
 
-/// The badge of the key of the active slot, over its top-right corner.
-fn key_badge(font: &Handle<Font>) -> impl Bundle {
+/// The badge of the key of the active slot, over its top-right corner: in the column, and on the
+/// slot beside the hotbar (`hud::active_accessory`).
+pub(crate) fn key_badge(font: &Handle<Font>) -> impl Bundle {
     (
         UseAccessoryKey,
         Text::new("V"),
@@ -235,18 +236,23 @@ pub fn show_accessory_slots(
             commands.entity(cell).insert(AccessibleLabel::new(name));
         }
     }
-    let key = key_map
-        .as_ref()
+    let key = use_accessory_key(key_map.as_deref());
+    for mut text in &mut badge {
+        if text.0 != key {
+            text.0.clone_from(&key);
+        }
+    }
+}
+
+/// The name of the first key bound to `GameAction::UseAccessory`, the default one without a key
+/// map: what the badges of the active slot show.
+pub(crate) fn use_accessory_key(key_map: Option<&KeyMap>) -> String {
+    key_map
         .and_then(|map| map.map.get(&GameAction::UseAccessory)?.first().copied())
         .or_else(|| {
             default_bindings().map[&GameAction::UseAccessory]
                 .first()
                 .copied()
         })
-        .map_or_else(String::new, key_label);
-    for mut text in &mut badge {
-        if text.0 != key {
-            text.0.clone_from(&key);
-        }
-    }
+        .map_or_else(String::new, key_label)
 }

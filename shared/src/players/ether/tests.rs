@@ -2,6 +2,7 @@ use super::*;
 use crate::{
     messages::PlayerId,
     players::{
+        accessories::ACTIVE_SLOT,
         blocks::CallerType,
         constants::{BRIDGE_MS, COLUMN_HEIGHT, COLUMN_MS, TETHER_REACH},
         grapple::GrappleTier,
@@ -37,8 +38,8 @@ fn ledge() -> ChunkMap {
     world
 }
 
-/// A player standing on the floor at x = z = 0.5, holding `item` in its first slot.
-fn holding(item: ItemId) -> Player {
+/// A player standing on the floor at x = z = 0.5, wearing `item` in its active slot.
+fn wearing(item: ItemId) -> Player {
     let id: PlayerId = 1;
     let mut player = Player::new(
         id,
@@ -48,7 +49,7 @@ fn holding(item: ItemId) -> Player {
     );
     player.on_ground = true;
     player.inventory.inner.insert(
-        0,
+        ACTIVE_SLOT,
         ItemStack {
             item_id: item,
             item_type: item.get_default_type(),
@@ -95,12 +96,13 @@ fn run(
         .collect()
 }
 
-const USE: [NetworkAction; 1] = [NetworkAction::RightClick];
+/// The key of the accessory, held.
+const USE: [NetworkAction; 1] = [NetworkAction::UseAccessory];
 
 #[test]
 fn the_ether_step_blinks_five_blocks_along_the_look_and_keeps_the_velocity() {
     let world = world();
-    let mut player = holding(ItemId::EtherStepRune);
+    let mut player = wearing(ItemId::EtherStepRune);
     player.position.y = 70.0;
     player.on_ground = false;
     player.velocity = Vec3::new(3.0, -2.0, 1.0);
@@ -128,7 +130,7 @@ fn the_ether_step_stops_before_a_wall_and_does_nothing_against_one() {
         IVec3::new(3, 70, -3),
         BlockId::Stone,
     );
-    let mut player = holding(ItemId::EtherStepRune);
+    let mut player = wearing(ItemId::EtherStepRune);
     let mut time = 0;
     let outcomes = run(&mut player, &mut world, &USE, Vec3::NEG_Z, &mut time, 1);
     assert_eq!(
@@ -153,7 +155,7 @@ fn the_ether_step_stops_before_a_wall_and_does_nothing_against_one() {
 #[test]
 fn the_ether_step_rests_for_its_cooldown_and_a_held_press_casts_once() {
     let mut world = world();
-    let mut player = holding(ItemId::EtherStepRune);
+    let mut player = wearing(ItemId::EtherStepRune);
     let mut time = 0;
     let look = Vec3::new(1.0, 0.2, 0.0);
     let cast = |outcomes: &[MovementOutcome]| outcomes.iter().filter(|o| o.cast.is_some()).count();
@@ -187,7 +189,7 @@ fn no_rune_is_cast_where_the_kit_forbids_blinking() {
         ItemId::EtherBridgeRune,
     ] {
         let mut world = world();
-        let mut player = holding(item);
+        let mut player = wearing(item);
         player.forbidden_moves.blinking = true;
         let mut time = 0;
         let outcomes = run(&mut player, &mut world, &USE, Vec3::NEG_Z, &mut time, 3);
@@ -199,11 +201,31 @@ fn no_rune_is_cast_where_the_kit_forbids_blinking() {
 }
 
 #[test]
+fn a_rune_casts_from_the_active_slot_by_its_key_only() {
+    let cast = |player: &mut Player, actions: &[NetworkAction]| {
+        let mut time = 0;
+        let outcomes = run(player, &mut world(), actions, Vec3::NEG_Z, &mut time, 1);
+        outcomes[0].cast.is_some()
+    };
+    // Worn, the use button casts nothing, the key does
+    let mut worn = wearing(ItemId::EtherStepRune);
+    assert!(!cast(&mut worn, &[NetworkAction::RightClick]));
+    assert!(cast(&mut worn, &USE));
+    // Held in the hand, neither does
+    let mut held = wearing(ItemId::EtherStepRune);
+    let rune = held.inventory.inner.remove(&ACTIVE_SLOT).unwrap();
+    held.inventory.inner.insert(0, rune);
+    assert!(!cast(&mut held, &[NetworkAction::RightClick]));
+    assert!(!cast(&mut held, &USE));
+    assert_eq!(held.position, Vec3::new(0.5, FLOOR_TOP + 0.9, 0.5));
+}
+
+#[test]
 fn the_ether_step_goes_along_the_look_under_every_gravity() {
     let world = ChunkMap::with_loaded_region(IVec3::splat(-32), IVec3::splat(31));
     let look = Vec3::new(0.48, -0.6, 0.64);
     for gravity in Gravity::ALL {
-        let mut player = holding(ItemId::EtherStepRune);
+        let mut player = wearing(ItemId::EtherStepRune);
         player.gravity = gravity;
         player.position = Vec3::new(0.5, 0.5, 0.5);
         player.velocity = Vec3::new(1.0, 2.0, 3.0);
@@ -249,7 +271,7 @@ fn the_ether_step_never_crosses_a_portal() {
             up: FaceDirection::PlusY,
         });
     }
-    let mut player = holding(ItemId::EtherStepRune);
+    let mut player = wearing(ItemId::EtherStepRune);
     player.position.z = -1.0;
     let mut time = 0;
     run(&mut player, &mut world, &USE, Vec3::NEG_Z, &mut time, 1);
@@ -261,7 +283,7 @@ fn the_ether_step_never_crosses_a_portal() {
 #[test]
 fn a_rising_column_carries_a_walker_up_and_ends_on_time() {
     let mut world = world();
-    let mut player = holding(ItemId::RisingColumnRune);
+    let mut player = wearing(ItemId::RisingColumnRune);
     let mut time = 0;
     let outcomes = run(&mut player, &mut world, &USE, Vec3::NEG_Z, &mut time, 1);
     let column = outcomes[0]
@@ -274,7 +296,7 @@ fn a_rising_column_carries_a_walker_up_and_ends_on_time() {
         COLUMN_COOLDOWN_MS
     );
     // A second walker beside the caster rises with it
-    let mut other = holding(ItemId::Dirt);
+    let mut other = wearing(ItemId::Dirt);
     other.id = 2;
     other.position.x = 1.8;
     let lift = |player: &Player| player.position.y - (FLOOR_TOP + 0.9);
@@ -333,7 +355,7 @@ fn a_walker_sneaking_in_a_rising_column_sinks_slowly() {
         caster: 9,
         cast_ms: 0,
     });
-    let mut player = holding(ItemId::Dirt);
+    let mut player = wearing(ItemId::Dirt);
     player.position.y = 75.0;
     player.on_ground = false;
     let mut time = 0;
@@ -355,7 +377,7 @@ fn a_walker_sneaking_in_a_rising_column_sinks_slowly() {
 #[test]
 fn a_rising_column_lifts_a_glider_as_a_thermal() {
     let glider = || {
-        let mut player = holding(ItemId::Dirt);
+        let mut player = wearing(ItemId::RisingColumnRune);
         player.position = Vec3::new(0.5, 74.0, 0.5);
         player.velocity = Vec3::new(0.0, -3.0, -6.0);
         player.on_ground = false;
@@ -401,7 +423,7 @@ fn a_rising_column_lifts_a_glider_as_a_thermal() {
 fn an_ether_bridge_lays_slabs_over_the_void_only_and_they_fade() {
     // The floor ends at x = 4: void beyond
     let mut world = ledge();
-    let mut player = holding(ItemId::EtherBridgeRune);
+    let mut player = wearing(ItemId::EtherBridgeRune);
     player.position.x = 3.5;
     let mut time = 0;
     let outcomes = run(&mut player, &mut world, &USE, Vec3::X, &mut time, 1);
@@ -461,7 +483,7 @@ fn an_ether_bridge_lays_slabs_over_the_void_only_and_they_fade() {
 #[test]
 fn a_jump_on_an_ether_bridge_lands_back_on_it() {
     let mut world = ledge();
-    let mut player = holding(ItemId::EtherBridgeRune);
+    let mut player = wearing(ItemId::EtherBridgeRune);
     player.position.x = 4.5;
     let mut time = 0;
     run(&mut player, &mut world, &USE, Vec3::X, &mut time, 1);
@@ -479,7 +501,7 @@ fn a_jump_on_an_ether_bridge_lands_back_on_it() {
 #[test]
 fn the_server_lays_the_slabs_of_a_bridge_before_each_input() {
     let mut world = ledge();
-    let mut player = holding(ItemId::EtherBridgeRune);
+    let mut player = wearing(ItemId::EtherBridgeRune);
     player.position.x = 4.5;
     let walk = |time: u64, actions: &[NetworkAction]| input(actions, Vec3::X, time);
     let outcome =
@@ -504,29 +526,19 @@ fn the_server_lays_the_slabs_of_a_bridge_before_each_input() {
 #[test]
 fn the_runes_and_their_effects_replay_alike_from_the_movement_state() {
     let mut world = ledge();
-    let mut player = holding(ItemId::EtherBridgeRune);
-    player.inventory.inner.insert(
-        1,
-        ItemStack {
-            item_id: ItemId::EtherStepRune,
-            item_type: ItemType::Tool { wear: 0 },
-            nb: 1,
-        },
-    );
+    let mut player = wearing(ItemId::EtherBridgeRune);
     player.position.x = 3.5;
     let inputs: Vec<PlayerFrameInput> = (1..=200u64)
         .map(|i| {
-            let mut input = input(
+            input(
                 if i % 50 < 3 {
-                    &[NetworkAction::RightClick, NetworkAction::MoveForward][..]
+                    &[NetworkAction::UseAccessory, NetworkAction::MoveForward][..]
                 } else {
                     &[NetworkAction::MoveForward][..]
                 },
                 Vec3::new(1.0, 0.1, 0.2),
                 16 * i,
-            );
-            input.hotbar_slot = u32::from(i > 60);
-            input
+            )
         })
         .collect();
     let step = |player: &mut Player, world: &mut ChunkMap, input: &PlayerFrameInput| {
@@ -536,9 +548,20 @@ fn the_runes_and_their_effects_replay_alike_from_the_movement_state() {
     let mut replayed = None;
     let mut casts = 0;
     for (i, input) in inputs.iter().enumerate() {
+        // The ether step rune put in the active slot in place of the bridge's
+        if i == 60 {
+            player.inventory.inner.insert(
+                ACTIVE_SLOT,
+                ItemStack {
+                    item_id: ItemId::EtherStepRune,
+                    item_type: ItemType::Tool { wear: 0 },
+                    nb: 1,
+                },
+            );
+        }
         if i == 70 {
             // Rebuilt from its state as a client does on the server's word, with the same items
-            let mut copy = holding(ItemId::EtherBridgeRune);
+            let mut copy = wearing(ItemId::EtherBridgeRune);
             copy.inventory = player.inventory.clone();
             copy.set_movement_state(player.movement_state());
             replayed = Some((copy, world.clone()));
@@ -558,7 +581,7 @@ fn the_light_tether_reaches_further_than_the_chain_and_reels_faster() {
     // A ceiling 25 blocks over the eyes: beyond the chain, within the tether
     world.fill_box(IVec3::new(-8, 96, -8), IVec3::new(8, 96, 8), BlockId::Stone);
     let hang = |item: ItemId| {
-        let mut player = holding(item);
+        let mut player = wearing(item);
         player.position = Vec3::new(0.5, 70.2, 0.5);
         player.on_ground = false;
         let mut time = 0;
@@ -579,7 +602,7 @@ fn the_light_tether_reaches_further_than_the_chain_and_reels_faster() {
     run(
         &mut player,
         &mut world,
-        &[NetworkAction::RightClick, NetworkAction::MoveForward],
+        &[NetworkAction::UseAccessory, NetworkAction::MoveForward],
         Vec3::Y,
         &mut time,
         62,

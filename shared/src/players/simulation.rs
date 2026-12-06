@@ -50,11 +50,7 @@ pub struct ActionsOutcome {
     pub fallen: Option<f32>,
     /// The speed at which the player gliding hit a wall (`MovementOutcome::crashed`).
     pub crashed: Option<f32>,
-    /// Whether the hook of the grapple caught (`MovementOutcome::hooked`), which wears it.
-    pub hooked: bool,
-    /// How many times the ice axes bit a wall (`MovementOutcome::bites`), which wears them.
-    pub bites: u8,
-    /// The ether rune cast, which wears it, and the column it raised (`MovementOutcome::cast`).
+    /// The ether rune cast, and the column it raised (`MovementOutcome::cast`).
     pub cast: Option<super::ether::Cast>,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
@@ -115,8 +111,6 @@ pub fn simulate_player_actions(
         smelted: inventory.iter().filter_map(|o| o.smelted).collect(),
         fallen: movement.fallen,
         crashed: movement.crashed,
-        hooked: movement.hooked,
-        bites: movement.bites,
         cast: movement.cast,
         shots: interactions.shots,
         used: interactions.used,

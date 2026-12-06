@@ -4991,8 +4991,8 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
         }
     }
 
-    // The station of the ice axes hands one in each hand, the grapple's the grapple, the tower
-    // the wings, each once
+    // The station of the ice axes hands them, worn at the belt, the grapple's the grapple, worn
+    // in the active slot, the tower the wings, each once
     let tp = |client: &mut TestClient, at: Vec3| {
         client.send(chat_message(&format!("/tp {} {} {}", at.x, at.y, at.z)));
         in_adventure_at(client, at);
@@ -5002,7 +5002,7 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     let items = items_when(&mut alex, "the ice axes", |items| {
         items.contains(&ItemId::IceAxe)
     });
-    assert_eq!(items, [ItemId::IceAxe, ItemId::IceAxe]);
+    assert_eq!(items, [ItemId::IceAxe]);
     tp(&mut alex, LOBBY_ECOLE_GRAPPLE);
     action_bar(&mut alex, "lobby.ecole.given.grapple");
     items_when(&mut alex, "the grapple", |items| {

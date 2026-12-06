@@ -1,6 +1,7 @@
 // The ether runes and the light tether of the mobility (`docs/design/mobility.md`, lot 7). Their
 // behaviour is the engine's (`shared/src/players/ether.rs`, `shared/src/players/grapple.rs`):
-// a rune used casts its passage spell, then rests for its cooldown, and wears a point.
+// worn in the active accessory slot, a rune cast by its key (V) casts its passage spell, then rests
+// for its cooldown; the light tether throws its hook by that key. Accessories, they do not wear.
 //
 // The ether shard is ground from the crystal shards of the crystal caves (their clusters and
 // glowcrystal) bound with a feather. The ether slab is what an ether bridge lays under its
@@ -12,10 +13,10 @@
     items: {
         "ether_slab": (category: Blocks, default_type: Generic),
         "ether_shard": (category: Materials),
-        "ether_step_rune": (stack: 1, durability: 160, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [Blink])),
-        "rising_column_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [RisingColumn])),
-        "ether_bridge_rune": (stack: 1, durability: 48, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [EtherBridge])),
-        "light_tether": (stack: 1, durability: 400, category: Tools, default_type: Tool(wear: 0), accessory: (slot: Active, grants: [Grapple])),
+        "ether_step_rune": (stack: 1, category: Tools, accessory: (slot: Active, grants: [Blink])),
+        "rising_column_rune": (stack: 1, category: Tools, accessory: (slot: Active, grants: [RisingColumn])),
+        "ether_bridge_rune": (stack: 1, category: Tools, accessory: (slot: Active, grants: [EtherBridge])),
+        "light_tether": (stack: 1, category: Tools, accessory: (slot: Active, grants: [Grapple])),
     },
     recipes: [
         (out: "ether_shard", count: 2, pattern: [" C ", "CFC", " C "], key: {'C': "crystal_shard", 'F': "feather"}),

@@ -1,9 +1,9 @@
-//! The ice axes: one in each hand, a player who walks into a wall bites into it and climbs it,
+//! The ice axes: worn in a passive slot, the pair at the belt, a player who walks into a wall bites into it and climbs it,
 //! the stamina gauge showing over the hotbar; back down on the ground, it lets go and the gauge
 //! fills and goes.
 
 use bevy::prelude::*;
-use shared::players::inventory::OFFHAND_SLOT;
+use shared::players::accessories::PASSIVE_SLOT_START;
 use shared::players::Player;
 use shared::world::ItemId;
 
@@ -36,18 +36,14 @@ fn gauge_shown(w: &World) -> bool {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn two_ice_axes_climb_a_wall_and_the_stamina_shows_until_it_is_back() {
+fn the_ice_axes_worn_climb_a_wall_and_the_stamina_shows_until_it_is_back() {
     let folder = GameFolder::new()
         .with_peaceful_world("Axes")
-        .with_items(
-            "Axes",
-            "Tester",
-            &[(0, ItemId::IceAxe, 1), (OFFHAND_SLOT, ItemId::IceAxe, 1)],
-        )
+        .with_items("Axes", "Tester", &[(PASSIVE_SLOT_START, ItemId::IceAxe, 1)])
         .with_probe();
     let mut h = enter_world(folder, "Axes");
-    h.wait_until("an axe in the hand", SERVER, |w| {
-        slot(w, 0) == Some((ItemId::IceAxe, 1))
+    h.wait_until("the axes worn", SERVER, |w| {
+        slot(w, PASSIVE_SLOT_START) == Some((ItemId::IceAxe, 1))
     });
     h.wait_until("the player on the ground", SERVER, |w| {
         let blocks = &w.resource::<ClientWorldMap>().blocks;

@@ -61,7 +61,7 @@ pub struct WorldRules {
     /// step, the rising column and the ether bridge. Off, no rune is cast; a column or a bridge
     /// already cast runs its course.
     pub blinking: bool,
-    /// The players may climb any wall with an ice axe in each hand (`players::ice_axes`): off,
+    /// The players may climb any wall with the ice axes worn (`players::ice_axes`): off,
     /// the axes do not bite and a climber lets go.
     pub climbing: bool,
 }

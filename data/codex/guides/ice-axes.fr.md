@@ -1,6 +1,6 @@
 # Piolets
 
-Un [[IceAxe|piolet]] dans chaque main, la main principale et la main secondaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tiens-en un dans la barre d’objets et l’autre dans la main secondaire (Changer de main, X, y met ce que tu tiens).
+Les [[IceAxe|piolets]], un seul objet pour la paire, portés à la ceinture dans un emplacement d’accessoire passif de l’inventaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tenus en main, ils ne font rien : le bouton droit, ou un Maj + clic dans l’inventaire, les range dans un emplacement passif libre. Deux emplacements passifs sont ouverts au départ.
 
 {{recipe IceAxe}}
 
@@ -30,12 +30,9 @@ Grimper fatigue. La jauge au-dessus de la droite de la barre d’objets montre l
 - Seul le sol te la rend, pleine en 2 secondes.
 - À bout, les piolets glissent le long du mur une seconde et demie, puis lâchent. Ils ne mordent plus avant que tu aies touché le sol.
 
-## Usure
-
-Chaque coup de piolet use les deux d’un point : environ deux coups par seconde quand tu bouges sur le mur, un quand tu l’attrapes, aucun quand tu restes immobile. Un piolet dure 250 coups.
-
 ## Bon à savoir
 
 - Sous l’attraction d’un [[GravityCrystal|cristal de gravité]], tu grimpes les murs de ton propre haut ; un changement d’attraction te fait lâcher.
+- Accessoires, les piolets ne s’usent jamais.
 - Tu ne peux pas grimper en volant en créatif, en planant, en nageant, pendu à une chaîne ou une tyrolienne, ni sur une échelle, qui se grimpe comme toujours.
 - Les serveurs et les jeux du réseau officiel peuvent couper les piolets : la règle *climbing* de */gamerule*, dans les [[guide:commands|commandes]].

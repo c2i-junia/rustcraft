@@ -1,5 +1,5 @@
-//! The ice axes: with an ice axe in each hand (the main hand and the off hand), a player who
-//! presses into a wall, of any solid block, bites into it and climbs it. Forward climbs, back
+//! The ice axes: with the ice axes worn in an open passive slot (`accessories`, one item for
+//! the pair), a player who presses into a wall, of any solid block, bites into it and climbs it. Forward climbs, back
 //! goes down, the strafe keys go along the wall, sneak (or no key) holds still, and a press of
 //! jump kicks off it (`movement::wall_kick`). Climbing spends a stamina, `Footwork::climb_spent_ms`,
 //! that holding still spends slower and that only the ground gives back; out of it, the axes
@@ -15,7 +15,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::blocks::held_item;
+use super::accessories::AccessoryMove;
 use super::constants::{
     CLIMB_BITE_MS, CLIMB_DOWN_SPEED, CLIMB_HOLD_SHARE, CLIMB_SIDE_SPEED, CLIMB_SLIP_MS,
     CLIMB_SLIP_SPEED, CLIMB_STAMINA_MS, CLIMB_UP_SPEED, WALL_REACH,
@@ -26,7 +26,6 @@ use super::movement::{
 use super::turned::Turned;
 use super::Player;
 use crate::messages::{NetworkAction, PlayerFrameInput};
-use crate::world::ItemId;
 
 /// The wall a climber clings to: `wall` is the axis from the player into it, in the frame of its
 /// gravity (horizontal, one of ±X and ±Z). Part of the `Footwork`.
@@ -46,17 +45,9 @@ pub enum Climb {
     None,
     /// The player kicked off its wall: it moves on as a wall-kick, without another kick.
     Kicked,
-    /// The player moved on its wall, biting it `bites` times: the climb was its whole input.
-    Climbed { bites: u8 },
-}
-
-/// Whether `player` holds an ice axe in each hand in `action`.
-pub fn holds_ice_axes(player: &Player, action: &PlayerFrameInput) -> bool {
-    held_item(player, action) == Some(ItemId::IceAxe)
-        && player
-            .inventory
-            .off_hand()
-            .is_some_and(|held| held.item == ItemId::IceAxe)
+    /// The player moved on its wall, biting it as it goes (`Footwork::bites`): the climb was its
+    /// whole input.
+    Climbed,
 }
 
 /// The part of its stamina a climber has left, from 0 to 1.
@@ -100,9 +91,9 @@ fn wall_pressed(player: &Player, world_map: &Turned, action: &PlayerFrameInput) 
 }
 
 /// One input of `delta_ms` of the ice axes of `player`, in the frame of its gravity, before its
-/// other moves. A player holding an ice axe in each hand (`holds_ice_axes`), on foot, neither
-/// flying, gliding, hooked, mantling, on a ladder nor `blocked` (in a liquid or on its chain),
-/// where the rules let it climb, catches the wall it presses into (`wall_pressed`) while it has
+/// other moves. A player wearing the ice axes where the rules let it climb
+/// (`Player::may(AccessoryMove::Climb)`), on foot, neither flying, gliding, hooked, mantling,
+/// on a ladder nor `blocked` (in a liquid or on its chain), catches the wall it presses into (`wall_pressed`) while it has
 /// stamina left and did not just kick off one; clinging, it climbs it by the keys (`climb_on`).
 pub(super) fn climb_wall(
     player: &mut Player,
@@ -114,10 +105,9 @@ pub(super) fn climb_wall(
     let may = !blocked
         && !player.is_flying
         && !player.is_gliding
-        && !player.forbidden_moves.climbing
         && player.footwork.mantle.is_none()
         && player.footwork.rope.is_none()
-        && holds_ice_axes(player, action)
+        && player.may(AccessoryMove::Climb)
         && !on_ladder(player, world_map);
     if !may {
         player.footwork.cling = None;
@@ -152,7 +142,7 @@ pub(super) fn climb_wall(
     }
     let bites = climb_on(player, world_map, action, cling, delta_ms) + u8::from(caught);
     player.footwork.bites = player.footwork.bites.wrapping_add(bites);
-    Climb::Climbed { bites }
+    Climb::Climbed
 }
 
 /// One input of `delta_ms` of `player` clinging to `cling`: the keys move it on the wall

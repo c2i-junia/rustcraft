@@ -198,10 +198,6 @@ fn to_spawn(player: PlayerId) {
 
 /// The colour of the signs of the École de l'Élan: the Skyway's.
 const ECOLE_RGB: u32 = 0xF26BDC;
-/// The hotbar slots of the École's ice axe in the main hand and of its grapple, and the off hand.
-const AXE_SLOT: u8 = 0;
-const GRAPPLE_SLOT: u8 = 1;
-const OFF_HAND_SLOT: u8 = 36;
 
 /// The id of `gear` in the keys of its lines, `lobby.ecole.given.<id>`.
 fn gear_id(gear: Gear) -> &'static str {
@@ -212,24 +208,10 @@ fn gear_id(gear: Gear) -> &'static str {
     }
 }
 
-/// Hands `player` the piece of gear `gear`: the axes in both hands, the grapple beside them, the
-/// wings worn.
+/// Hands `player` the piece of gear `gear`, worn in its accessory slot (`players::equip`): the
+/// ice axes in a passive slot, the grapple in the active slot, the wings on the back.
 fn hand(player: PlayerId, gear: Gear) {
-    let piece = item(gear.item());
-    match gear {
-        Gear::IceAxes => {
-            players::set_slot(player, AXE_SLOT, piece, 1);
-            players::set_slot(player, OFF_HAND_SLOT, piece, 1);
-            players::select_slot(player, AXE_SLOT);
-        }
-        Gear::Grapple => {
-            players::set_slot(player, GRAPPLE_SLOT, piece, 1);
-            players::select_slot(player, GRAPPLE_SLOT);
-        }
-        Gear::Wings => {
-            players::equip(player, piece);
-        }
-    }
+    players::equip(player, item(gear.item()));
 }
 
 /// Takes back from `player`, of `visitor`, the gear the École handed it: the lobby gives nothing

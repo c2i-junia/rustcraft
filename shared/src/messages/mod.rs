@@ -1316,6 +1316,7 @@ mod tests {
             (NetworkAction::Sprint, 9),
             (NetworkAction::LowerBow, 10),
             (NetworkAction::Glide, 11),
+            (NetworkAction::UseAccessory, 12),
         ] {
             assert_eq!(variant_index(&action), expected, "{ENCODING_WARNING}");
         }

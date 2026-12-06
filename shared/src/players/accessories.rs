@@ -130,6 +130,12 @@ impl Inventory {
         open && !worn_elsewhere
     }
 
+    /// The accessory worn in the active slot, which the key of the accessory uses: a grapple
+    /// (`grapple::GrappleTier`) or a rune (`ether::Rune`).
+    pub fn active(&self) -> Option<ItemId> {
+        self.inner.get(&ACTIVE_SLOT).map(|stack| stack.item_id)
+    }
+
     /// The first accessory slot that takes `item` and is empty, where a shift-click puts it.
     pub fn free_accessory_slot(&self, item: ItemId) -> Option<u32> {
         accessory_slots()

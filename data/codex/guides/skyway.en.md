@@ -14,11 +14,11 @@ The Skyway (*La Haute Voie*) is a race of the official network for 1 to 16 playe
 | Section | Its moves | Your gear |
 |---|---|---|
 | 1. La Piste | Long jumps out of a slide over gaps a sprint does not clear, walls of two to pull yourself over, drops to roll | None: your body is your gear |
-| 2. La Cheminée | Chimneys to climb with kicks off their walls, walls of ice | The [[IceAxe|ice axes]], one in each hand |
+| 2. La Cheminée | Chimneys to climb with kicks off their walls, walls of ice | The [[IceAxe|ice axes]], at your belt |
 | 3. Les Îles crochets | Swings from iron anchors under the islets, bounce mushrooms, a zipline | The [[ChainGrapple]] too |
 | 4. Le Grand Vol | A long glide over braziers whose heat lifts you, over rings of embers | The [[Elytra|wings]] too |
 
-- Each checkpoint gives its gear, and you keep it to the finish: the axes from the first checkpoint on, the grapple from the second, the wings from the third.
+- Each checkpoint gives its gear, and you keep it to the finish: the axes from the first checkpoint on, the grapple from the second, the wings from the third. Each is worn in its accessory slot: the axes in a passive slot, the grapple in the active slot, thrown with the accessory key (V), the wings on the back.
 - A fall gives the gear of your checkpoint again, the climbing stamina and the flaps of the wings full.
 - The moves are those of every world: see the [[guide:controls|controls]] for the slide, the long jump, the kick and the roll, the [[guide:ice-axes|ice axes]] for the climb.
 

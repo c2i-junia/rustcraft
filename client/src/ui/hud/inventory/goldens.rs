@@ -47,6 +47,41 @@ fn the_hotbar() {
     assert_inventory_matches("hotbar", inventory, false);
 }
 
+/// The accessory worn in the active slot, in a slot at the right of the hotbar with its key: a
+/// rune half rested, its slot half shaded.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_active_accessory_beside_the_hotbar() {
+    use crate::player::CurrentPlayerMarker;
+    use crate::ui::hud::active_accessory::{spawn_active_accessory, update_active_accessory};
+    use shared::players::accessories::ACTIVE_SLOT;
+    use shared::players::ether::Rune;
+    use shared::players::Player;
+
+    let mut inventory = Inventory::new();
+    inventory.inner.insert(0, stack(ItemId::Dirt, 64));
+    inventory
+        .inner
+        .insert(ACTIVE_SLOT, stack(ItemId::RisingColumnRune, 1));
+    let mut player = Player {
+        inventory: inventory.clone(),
+        ..default()
+    };
+    let rune = Rune::RisingColumn;
+    player.footwork.ether.cooldown_ms[rune as usize] = rune.cooldown_ms() / 2;
+    let mut golden = UiGolden::new();
+    golden.world_mut().spawn((player, CurrentPlayerMarker {}));
+    golden.world_mut().insert_resource(inventory);
+    golden
+        .world_mut()
+        .insert_resource(ClientWorldMap::default());
+    show_open_inventory(&mut golden, false);
+    golden.run_system(spawn_active_accessory);
+    golden.run_system(update_active_accessory);
+    golden.wait_for_fonts();
+    golden.assert_matches("hotbar_active_accessory");
+}
+
 /// The line of a mod over the hotbar, where the name of the selected item would be.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
