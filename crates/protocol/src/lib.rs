@@ -106,7 +106,10 @@ pub mod telemetry;
 /// blast (`DeathCause::BlownUp`), the blast resistance of the blocks in the content
 /// (`BlockProps::blast_resistance`) and the new engine block `Tnt`, after which the content's
 /// blocks take new ids.
-pub const PROTOCOL_ID: u64 = 131;
+/// 132: the rift pearls: the pearl in flight (`MobKind::ThrownPearl`), the wait between two
+/// (`MovementState::pearl_wait_ms`, `pearl_cooldown_ms`) and the rule that forbids them
+/// (`ForbiddenMoves::rift_pearls`).
+pub const PROTOCOL_ID: u64 = 132;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
