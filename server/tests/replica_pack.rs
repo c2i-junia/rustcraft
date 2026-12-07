@@ -15,6 +15,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::players::blocks::UsedItem;
 use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
@@ -754,5 +755,35 @@ fn replica_takes_back_a_player_fallen_into_a_hollow_build() {
     // On her plot, in the open, she stays where she is
     tick(4 * 20, &mut mods, &mut world_map);
     assert_eq!(feet(&world_map, 1), stand);
+
+    // The compass of return, in the last slot of her hotbar, takes her back onto her plot from
+    // anywhere; it is given back once the game empties her inventory
+    let compass = ItemId::from_name("compass").unwrap();
+    let slot = |world_map: &ServerWorldMap| {
+        world_map.players[&1]
+            .inventory
+            .inner
+            .get(&8)
+            .map(|stack| (stack.item_id, stack.nb))
+    };
+    assert_eq!(slot(&world_map), Some((compass, 1)));
+    assert_eq!(count(&world_map, 1, compass), 1);
+    go(&mut world_map, other);
+    let used = UsedItem {
+        item: compass,
+        target: None,
+        against: None,
+    };
+    mods.use_item(1, used, &mut world_map);
+    assert_eq!(feet(&world_map, 1), stand, "back on her plot");
+    world_map
+        .players
+        .get_mut(&1)
+        .unwrap()
+        .inventory
+        .inner
+        .clear();
+    tick(1, &mut mods, &mut world_map);
+    assert_eq!(slot(&world_map), Some((compass, 1)), "given back");
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }

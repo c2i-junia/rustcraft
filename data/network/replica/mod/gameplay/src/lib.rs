@@ -431,6 +431,8 @@ impl Game for Replica {
         settings.stage_radius = 10.0;
         settings.spectator_spawn = vec3(common::SPECTATOR_SPAWN);
         settings.intro_goal = "replica.intro.goal".to_string();
+        // a player stuck in a hollow model, or anywhere, goes back to its plot at once
+        settings.return_compass = Some(item("compass"));
         settings.intro_rules = vec![
             rule("orange_wool", "replica.intro.copy"),
             rule("gold_ingot", "replica.intro.bonus"),
@@ -504,6 +506,12 @@ impl Game for Replica {
             }
             _ => {}
         }
+    }
+
+    /// The compass of return takes back onto its player's plot.
+    fn return_point(&self, _: &Ctx, player: PlayerId) -> Option<Vec3> {
+        let builder = self.builders.iter().find(|b| b.player == player)?;
+        Some(vec3(builder.plot().stand()))
     }
 
     /// Nobody is out: a player who dies (in the void) respawns on its plot, its spawn, and

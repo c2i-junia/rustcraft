@@ -78,7 +78,22 @@ pub struct Settings {
     /// given back when it leaves the server. None, by default, leaves each player its own,
     /// unlocked; an empty loadout locks the slots empty.
     pub loadout: Option<Vec<ItemId>>,
+    /// The compass of return, opt-in: the item (`item("compass")`) the kit keeps in the last slot
+    /// of the hotbar ([`RETURN_COMPASS_SLOT`]) of every participant in play, given back at once
+    /// whenever it is gone (a death, a respawn, an inventory the game emptied, a compass
+    /// dropped). A right click with it takes its player back to [`Game::return_point`], once
+    /// every [`RETURN_COMPASS_COOLDOWN_TICKS`]: for a player stuck somewhere. None, by default,
+    /// gives no compass. A game that writes its own `Gameplay` around the kit registers the
+    /// item (`reg.on_use_item`) and passes its clicks to [`MiniGame::use_item`](crate::MiniGame::use_item).
+    pub return_compass: Option<ItemId>,
 }
+
+/// The slot of the hotbar the compass of return is kept in ([`Settings::return_compass`]): the
+/// last one.
+pub const RETURN_COMPASS_SLOT: u8 = 8;
+
+/// The ticks between two uses of the compass of return: 5 s.
+pub const RETURN_COMPASS_COOLDOWN_TICKS: u64 = 5 * TICKS_PER_SECOND;
 
 impl Settings {
     /// Settings with the usual times (a countdown of 20 s, 5 s when full, an intro of 5 s,
@@ -106,6 +121,7 @@ impl Settings {
             winners_secs: 3,
             replay_secs: 0,
             loadout: None,
+            return_compass: None,
         }
     }
 }
@@ -478,6 +494,13 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// A participant not out respawned (where its spawn is).
     fn on_respawn(&mut self, ctx: &mut Ctx, player: PlayerId) {
         let _ = (ctx, player);
+    }
+
+    /// Where the compass of return ([`Settings::return_compass`]) takes `player`, a participant
+    /// in play who used it: the waiting spawn by default. `None` leaves it where it is.
+    fn return_point(&self, ctx: &Ctx, player: PlayerId) -> Option<Vec3> {
+        let _ = player;
+        Some(ctx.settings().waiting_spawn)
     }
 
     /// A participant left during the round; it is out already.

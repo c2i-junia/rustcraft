@@ -78,6 +78,12 @@ struct FakeHost {
     stopped: Vec<u64>,
     /// The playbacks played as replays (`play_replay`), not as ghosts.
     replays: Vec<u64>,
+    /// The items each player holds, by item, set by `set_slot` and taken by `take_item` and
+    /// `clear_inventory`; the slots set, and the cooldowns set.
+    items: HashMap<(PlayerId, ItemId), u32>,
+    slots: Vec<(PlayerId, u8, ItemId)>,
+    cooldowns: Vec<(PlayerId, ItemId, u32)>,
+    action_bars: Vec<(PlayerId, LangText)>,
 }
 
 impl FakeHost {
@@ -185,6 +191,32 @@ impl Host for FakeHost {
 
     fn clear_inventory(&mut self, player: PlayerId) {
         self.cleared.push(player);
+        self.items.retain(|(id, _), _| *id != player);
+    }
+
+    fn set_slot(&mut self, player: PlayerId, slot: u8, item: ItemId, count: u32) -> bool {
+        self.slots.push((player, slot, item));
+        *self.items.entry((player, item)).or_default() += count;
+        true
+    }
+
+    fn count_item(&self, player: PlayerId, item: ItemId) -> u32 {
+        self.items.get(&(player, item)).copied().unwrap_or(0)
+    }
+
+    fn take_item(&mut self, player: PlayerId, item: ItemId, count: u32) -> u32 {
+        let held = self.items.entry((player, item)).or_default();
+        let taken = count.min(*held);
+        *held -= taken;
+        taken
+    }
+
+    fn set_cooldown(&mut self, player: PlayerId, item: ItemId, ticks: u32) {
+        self.cooldowns.push((player, item, ticks));
+    }
+
+    fn action_bar_lang(&mut self, player: PlayerId, text: &LangText) {
+        self.action_bars.push((player, text.clone()));
     }
 
     fn lock_accessories(&mut self, player: PlayerId, loadout: &[ItemId]) -> bool {
@@ -397,6 +429,8 @@ struct Last {
     paces: Vec<String>,
     /// The accessories it lends, when set (`Settings::loadout`).
     loadout: Option<Vec<ItemId>>,
+    /// The compass of return, when set (`Settings::return_compass`).
+    compass: Option<ItemId>,
 }
 
 impl Game for Last {
@@ -426,6 +460,7 @@ impl Game for Last {
             settings.replay_secs = secs;
         }
         settings.loadout.clone_from(&self.loadout);
+        settings.return_compass = self.compass;
         settings
     }
 
@@ -700,6 +735,87 @@ fn a_game_with_a_loadout_lends_it_at_each_arrival_and_start_and_one_without_none
 
     let round = Round::playing(&[1, 2], Last::default());
     assert!(round.host.lent.is_empty(), "their own, unlocked");
+}
+
+#[test]
+fn the_compass_of_return_stays_in_the_last_slot_and_takes_back_to_the_start() {
+    const COMPASS: ItemId = 77;
+    let game = Last {
+        compass: Some(COMPASS),
+        ..Last::default()
+    };
+    let mut round = Round::playing(&[1, 2, 3], game);
+    for player in [1, 2, 3] {
+        assert_eq!(round.host.count_item(player, COMPASS), 1, "one each");
+        assert!(round
+            .host
+            .slots
+            .contains(&(player, crate::RETURN_COMPASS_SLOT, COMPASS)));
+        assert!(round
+            .host
+            .told_lang
+            .iter()
+            .any(|(id, text)| *id == player && text.key == "minigame.compass.help"));
+    }
+    let click = |player: PlayerId, item: ItemId| rustcraft_modapi::ItemUseEvent {
+        player,
+        item,
+        target: None,
+        against: None,
+    };
+
+    // Stuck somewhere: the compass takes back to the start, the waiting spawn by default
+    round.host.positions.insert(1, (50.0, 30.0, 50.0));
+    round.kit.use_item(&mut round.host, click(1, COMPASS));
+    assert_eq!(round.host.at(1), WAITING);
+    assert_eq!(
+        round.host.cooldowns,
+        vec![(1, COMPASS, crate::RETURN_COMPASS_COOLDOWN_TICKS as u32)]
+    );
+    // Not again before its cooldown, and another item does nothing
+    round.host.positions.insert(1, (50.0, 30.0, 50.0));
+    round.ticks(20);
+    round.kit.use_item(&mut round.host, click(1, COMPASS));
+    round.kit.use_item(&mut round.host, click(1, 5));
+    assert_eq!(round.host.at(1), (50.0, 30.0, 50.0));
+    assert_eq!(
+        round.host.action_bars.last().unwrap().1.key,
+        "minigame.compass.wait"
+    );
+    round.ticks(crate::RETURN_COMPASS_COOLDOWN_TICKS);
+    round.kit.use_item(&mut round.host, click(1, COMPASS));
+    assert_eq!(round.host.at(1), WAITING, "once it recharged");
+
+    // An inventory emptied, or a compass dropped, gets it back at the next tick; a spare picked
+    // up is taken
+    round.host.clear_inventory(2);
+    round.host.take_item(3, COMPASS, 1);
+    round.host.items.insert((1, COMPASS), 2);
+    round.ticks(1);
+    for player in [1, 2, 3] {
+        assert_eq!(round.host.count_item(player, COMPASS), 1);
+    }
+
+    // A player out has none and cannot use one
+    round.kit.player_died(&mut round.host, 3, None);
+    round.kit.player_respawned(&mut round.host, 3);
+    round.ticks(1);
+    assert_eq!(round.host.count_item(3, COMPASS), 0);
+    round.kit.use_item(&mut round.host, click(3, COMPASS));
+    assert_eq!(round.host.at(3), SPECTATORS);
+
+    // The results take them away
+    round.kit.player_died(&mut round.host, 2, None);
+    round.ticks(1);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    assert_eq!(round.host.count_item(1, COMPASS), 0);
+}
+
+#[test]
+fn a_game_without_the_compass_of_return_gives_none() {
+    let mut round = Round::playing(&[1, 2], Last::default());
+    round.ticks(20);
+    assert!(round.host.slots.is_empty());
 }
 
 #[test]

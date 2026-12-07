@@ -60,7 +60,7 @@ mod tests;
 pub use boss::{Arena, BarColour, BossFight, BossState};
 pub use game::{
     rule, Ctx, Game, Member, Phase, ResultLine, Role, Roster, Settings, Standing, COLOURS,
-    TICKS_PER_SECOND,
+    RETURN_COMPASS_COOLDOWN_TICKS, RETURN_COMPASS_SLOT, TICKS_PER_SECOND,
 };
 pub use host::{Host, ModHost};
 pub use kit::{
@@ -82,7 +82,7 @@ pub mod loadouts {
 use rustcraft_modapi::network::{
     Credit, GameInfo, LoadedGhost, NetworkProfile, QueueOutcome, SavedGhost,
 };
-use rustcraft_modapi::{BlockEvent, Gameplay, PlayerId, Registry};
+use rustcraft_modapi::{BlockEvent, Gameplay, ItemUseEvent, PlayerId, Registry};
 
 /// The round as the server's mod: `rustcraft_modapi::gameplay!(MiniGame<MyGame>)`.
 impl<G: Game> Gameplay for MiniGame<G> {
@@ -94,7 +94,15 @@ impl<G: Game> Gameplay for MiniGame<G> {
         reg.command_for_all("start", "/start");
         reg.command_for_all("again", "/again");
         reg.command_for_all("option", "/option <name> [choice]");
-        MiniGame::new(G::setup(reg))
+        let kit = MiniGame::new(G::setup(reg));
+        if let Some(compass) = kit.settings().return_compass {
+            reg.on_use_item(compass);
+        }
+        kit
+    }
+
+    fn use_item(&mut self, event: ItemUseEvent) {
+        MiniGame::use_item(self, &mut ModHost, event);
     }
 
     fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {

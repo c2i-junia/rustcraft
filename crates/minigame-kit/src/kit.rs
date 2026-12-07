@@ -10,10 +10,13 @@ use rustcraft_modapi::ghosts::{GhostId, PlaybackId};
 use rustcraft_modapi::network::{
     Credit, GameResult, LoadedGhost, Phase as NetworkPhase, QueueOutcome, RoundStat, SavedGhost,
 };
-use rustcraft_modapi::{BlockEvent, PlayerId};
+use rustcraft_modapi::{BlockEvent, ItemUseEvent, PlayerId};
 use serde::{Deserialize, Serialize};
 
-use crate::game::{Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, TICKS_PER_SECOND};
+use crate::game::{
+    Ctx, Game, Member, Phase, Role, Roster, Settings, Standing, RETURN_COMPASS_COOLDOWN_TICKS,
+    RETURN_COMPASS_SLOT, TICKS_PER_SECOND,
+};
 use crate::host::Host;
 use crate::options::{self, GameOption, Series, SeriesSide, SideKey, MATCH};
 use crate::sidebar;
@@ -148,6 +151,8 @@ pub struct MiniGame<G: Game> {
     spectating: Vec<(PlayerId, Option<Vec<WatchedPlayer>>)>,
     /// The shot of the camera each player plays, likewise.
     shots: Vec<(PlayerId, Option<CameraShot>)>,
+    /// The tick of the round each player last used the compass of return at.
+    compass_used: Vec<(PlayerId, u64)>,
 }
 
 /// A waiting room as a player was sent it, with its options.
@@ -175,6 +180,7 @@ impl<G: Game> MiniGame<G> {
             series: Vec::new(),
             spectating: Vec::new(),
             shots: Vec::new(),
+            compass_used: Vec::new(),
         }
     }
 
@@ -398,6 +404,7 @@ impl<G: Game> MiniGame<G> {
                 let (game, mut ctx) = self.parts(host);
                 game.on_respawn(&mut ctx, player);
                 self.check_over(host);
+                self.keep_compasses(host);
             }
             Phase::Waiting { .. }
             | Phase::Intro { .. }
@@ -455,6 +462,7 @@ impl<G: Game> MiniGame<G> {
                 let (game, mut ctx) = self.parts(host);
                 game.on_tick(&mut ctx);
                 self.check_over(host);
+                self.keep_compasses(host);
             }
             Phase::Ending { left } => {
                 let mut rest = left.saturating_sub(delta);
@@ -660,6 +668,14 @@ impl<G: Game> MiniGame<G> {
         self.tell_phase(host);
         let (game, mut ctx) = self.parts(host);
         game.on_start(&mut ctx);
+        self.compass_used.clear();
+        if self.settings.return_compass.is_some() {
+            self.keep_compasses(host);
+            let help = lang("minigame.compass.help", &[]);
+            for player in self.gathered() {
+                host.tell_lang(player, &help);
+            }
+        }
         if let Some(ticks) = self.replay_ticks() {
             for player in self.in_play() {
                 host.record_last(player, ticks);
@@ -752,6 +768,9 @@ impl<G: Game> MiniGame<G> {
         }
         // the verdict shows on the results, which the next tick sends
         for player in self.connected() {
+            if let Some(compass) = self.settings.return_compass {
+                host.take_item(player, compass, u32::MAX);
+            }
             host.set_game_mode(player, self.settings.idle_mode);
             host.set_health(player, 20);
             for line in &podium {
@@ -1092,6 +1111,79 @@ impl<G: Game> MiniGame<G> {
     }
 
     /// A player broke a block.
+    /// Puts the compass of return ([`Settings::return_compass`]) back in the last slot of the
+    /// hotbar of each participant in play who has none, and takes the spares of one who picked
+    /// up another's: the game may have emptied an inventory, the player dropped it or died.
+    fn keep_compasses(&mut self, host: &mut dyn Host) {
+        let Some(compass) = self.settings.return_compass else {
+            return;
+        };
+        if self.state.phase != Phase::Playing {
+            return;
+        }
+        let players: Vec<PlayerId> = self
+            .state
+            .roster
+            .members
+            .iter()
+            .filter(|member| member.connected && member.alive() && !member.dead)
+            .map(|member| member.id)
+            .collect();
+        for player in players {
+            match host.count_item(player, compass) {
+                0 => {
+                    host.set_slot(player, RETURN_COMPASS_SLOT, compass, 1);
+                }
+                1 => {}
+                more => {
+                    host.take_item(player, compass, more - 1);
+                }
+            }
+        }
+    }
+
+    /// A right click with an item the kit registered: the compass of return takes its player,
+    /// a participant in play, back to [`Game::return_point`], unless it used it less than
+    /// [`RETURN_COMPASS_COOLDOWN_TICKS`] ago.
+    pub fn use_item(&mut self, host: &mut dyn Host, event: ItemUseEvent) {
+        if self.settings.return_compass != Some(event.item) || self.state.phase != Phase::Playing {
+            return;
+        }
+        let player = event.player;
+        let in_play = self
+            .state
+            .roster
+            .get(player)
+            .is_some_and(|member| member.alive() && !member.dead);
+        if !in_play {
+            return;
+        }
+        let now = self.state.roster.elapsed;
+        let last = self
+            .compass_used
+            .iter()
+            .find(|(id, _)| *id == player)
+            .map(|&(_, at)| at);
+        if let Some(last) = last {
+            let ready = last + RETURN_COMPASS_COOLDOWN_TICKS;
+            if now < ready {
+                let secs = (ready - now).div_ceil(TICKS_PER_SECOND).to_string();
+                host.action_bar_lang(player, &lang("minigame.compass.wait", &[&secs]));
+                return;
+            }
+        }
+        let (game, ctx) = self.parts(host);
+        let Some(to) = game.return_point(&ctx, player) else {
+            return;
+        };
+        host.teleport(player, to);
+        host.play_sound_for(player, "ui/enchant", 0.6, 1.2);
+        host.action_bar_lang(player, &lang("minigame.compass.returned", &[]));
+        host.set_cooldown(player, event.item, RETURN_COMPASS_COOLDOWN_TICKS as u32);
+        self.compass_used.retain(|(id, _)| *id != player);
+        self.compass_used.push((player, now));
+    }
+
     pub fn block_broken(&mut self, host: &mut dyn Host, event: BlockEvent) {
         let (game, mut ctx) = self.parts(host);
         game.on_block_broken(&mut ctx, event);

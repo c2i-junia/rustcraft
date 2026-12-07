@@ -239,6 +239,7 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `on_death(ctx, player, killer)` | a participant not out died | `ctx.eliminate(player)` |
 | `on_respawn(ctx, player)` | a participant not out respawned | nothing |
 | `on_leave(ctx, player)` | a participant left during the round (already out) | nothing |
+| `return_point(ctx, player)` | a participant in play used the compass of return (below); `None` leaves it where it is | the waiting spawn |
 | `is_over(ctx)` | after each hook of the round | required |
 | `results(ctx)` | once, when the round is over | required |
 | `sidebar(ctx, viewer)` | each tick of the round, per player | time, alive, teams |
@@ -261,6 +262,20 @@ everyone is ready), an intro of 5 s, results of 15 s, no teams, and waiting and 
 `ending_secs`, `stage` and `stage_radius`, the place the intro's shot turns about, `winners_secs`,
 `replay_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
 card's, keys of `data/lang/*.ron` or plain text; each pack sets its own in English and French.
+
+**The compass of return.** `return_compass`, opt-in (`Some(item("compass"))`), gives every
+participant in play a compass in the last slot of its hotbar (`RETURN_COMPASS_SLOT`, 8) for as
+long as the round plays: at the start, after the game's `on_start`, with a line in the chat
+(`minigame.compass.help`), then at every tick to whoever has none (a death and its respawn, an
+inventory the game emptied, a compass dropped), a spare picked up being taken away; those out
+have none, and the results take them all. A right click with it takes its player to
+`Game::return_point` (`minigame.compass.returned` over its hotbar), once every
+`RETURN_COMPASS_COOLDOWN_TICKS` (5 s, the gauge of its item; `minigame.compass.wait` meanwhile):
+for a player stuck somewhere. It is for the games where a player can be stuck and where going
+back gives nothing: Replica has it, not the races (the time it would save), the fights nor The
+Wall (an escape). The engine cannot lock a slot of the hotbar: the compass can be moved or
+dropped, and comes back the next tick. A game that writes its own `Gameplay` around the kit
+registers the item (`reg.on_use_item`) and passes its clicks to `MiniGame::use_item`.
 
 ### The context
 
@@ -424,7 +439,8 @@ is out: a fall or a death takes back to the plot.
 
 Everyone walks where it likes, before, during and after its round: onto the models, onto the
 others' plots and copies, and anywhere on its own once its copy is perfect; only the blocks are
-protected (below). Nobody is ever stuck (`Replica::unstick`, at every tick): a player fallen off
+protected (below). The compass of return (above, "The compass of return") takes a player back
+onto its plot from anywhere. Nobody is ever stuck (`Replica::unstick`, at every tick): a player fallen off
 the plots, or walled in, whatever walls it (`common::walled_in`: walking and jumping onto steps of
 a block, it reaches no edge to drop from and nothing 5 blocks away; pillaring up is not counted),
 for `WALLED_SECS` (2 s), looked at every half second, is taken back onto its plot, and hears
@@ -444,7 +460,8 @@ each player's total, the best first (`replica.hud.objective`), and its points in
 other's pad and a broken model, the hurry, the scores, the next round and the results; a game
 alone, started by `/start`; a game alone played again, on its plots cleared; and a player fallen
 into a hollow model and into a ring of wool, each time taken back onto her plot after 2 s, while
-the top of the model, the other's copy, her own pad and her plot keep her.
+the top of the model, the other's copy, her own pad and her plot keep her, and her compass of
+return, in her last slot and given back once her inventory is emptied, taking her back.
 
 ## The Wall
 
