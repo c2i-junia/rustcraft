@@ -65333,7 +65333,7 @@
             [
               {
                 "em": true,
-                "text": "/gamemode <creative|survival|adventure>"
+                "text": "/gamemode <survival|creative|adventure>"
               },
               {
                 "text": ": changes your own game mode."
@@ -67599,7 +67599,7 @@
             [
               {
                 "em": true,
-                "text": "/gamemode <creative|survival|adventure>"
+                "text": "/gamemode <survival|creative|adventure>"
               },
               {
                 "text": " : change ton propre mode de jeu."

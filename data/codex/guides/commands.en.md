@@ -12,7 +12,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 
 - */time set <day|night>*: jumps forward to the next noon or midnight.
 - */give <item> <count>*: gives you items.
-- */gamemode <creative|survival|adventure>*: changes your own game mode.
+- */gamemode <survival|creative|adventure>*: changes your own game mode.
 - */gamerule <rule> [true|false]*: turns a rule of the world on or off, or tells it.
 - */weather <clear|rain|thunder>*: sets the weather.
 - */difficulty <peaceful|easy|normal|hard>*: sets the difficulty of the world.

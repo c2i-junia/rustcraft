@@ -12,7 +12,7 @@ Les commandes se tapent dans le chat : appuie sur **T**, ou sur **/** pour ouvr
 
 - */time set <day|night>* : saute au prochain midi ou à la prochaine minuit.
 - */give <objet> <quantité>* : te donne des objets.
-- */gamemode <creative|survival|adventure>* : change ton propre mode de jeu.
+- */gamemode <survival|creative|adventure>* : change ton propre mode de jeu.
 - */gamerule <règle> [true|false]* : active ou coupe une règle du monde, ou la donne.
 - */weather <clear|rain|thunder>* : fixe la météo.
 - */difficulty <peaceful|easy|normal|hard>* : fixe la difficulté du monde.
