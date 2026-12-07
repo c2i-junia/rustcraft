@@ -1,7 +1,7 @@
 //! The shop of a mod (`ServerToClientMessage::Shop`, `client.set-shop`): a screen of tabs of
 //! offers, a card each with its icon, its name, a note and its cost, red while the player cannot
-//! pay it. A click on a card, or the keys 1 to 9 on the offers of the tab shown (each card shows
-//! its key), run the shop's command with the offer's id (`/buy 12`), as a line of the chat; the
+//! pay it. A click on a card, or the keys 1 to 9, 0, - and = on the first twelve offers of the tab
+//! shown (each card shows its key, `SCREEN_KEYS`), run the shop's command with the offer's id (`/buy 12`), as a line of the chat; the
 //! mod answers with the shop again. Left and Right change the tab, wherever the focus is. The
 //! resources the shop asks for are counted in its header.
 //!
@@ -33,7 +33,7 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::ChatOpensOver;
-use crate::ui::hud::hotbar::hotbar_key_index;
+use crate::ui::hud::hotbar::{screen_key_index, screen_key_label};
 use crate::ui::hud::inventory::item_name;
 use crate::ui::hud::round_intro::GOLD;
 use crate::ui::hud::waiting_room::WaitingRoomCommand;
@@ -170,7 +170,8 @@ fn offer_name(offer: &ShopOfferView) -> String {
     }
 }
 
-/// Escape closes the screen; the keys 1 to 9 buy the offers of the tab shown.
+/// Escape closes the screen; the keys 1 to 9, 0, - and = (`SCREEN_KEYS`) buy the offers of the
+/// tab shown.
 fn shop_keys(
     keys: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
@@ -191,13 +192,13 @@ fn shop_keys(
         shop.0 = None;
         return;
     }
-    let Some(index) = hotbar_key_index(&keys) else {
+    let Some(index) = screen_key_index(&keys) else {
         return;
     };
     let offer = view
         .tabs
         .get(root.tab)
-        .and_then(|tab| tab.offers.get(index as usize));
+        .and_then(|tab| tab.offers.get(index));
     if let Some(offer) = offer.filter(|offer| affordable(offer, &inventory)) {
         sent.write(command(view, offer.id));
     }
@@ -493,7 +494,7 @@ fn fill_header(
     }
 }
 
-/// The cards of the offers of the tab `tab`, numbered 1 to 9 for their keys.
+/// The cards of the offers of the tab `tab`, the first twelve marked with their keys.
 fn fill_grid(
     commands: &mut Commands,
     grid: Entity,
@@ -561,11 +562,7 @@ fn spawn_card(
     } else {
         String::new()
     };
-    let key = if index < 9 {
-        (index + 1).to_string()
-    } else {
-        String::new()
-    };
+    let key = screen_key_label(index);
     let mut icon = item_icon(offer.goods, ICON_SIZE, materials);
     if offer.enchanted {
         icon.0.color = ENCHANTED_TINT;

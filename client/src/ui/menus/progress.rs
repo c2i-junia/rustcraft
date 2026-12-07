@@ -15,6 +15,7 @@ use shared::players::progress::{Achievement, Stats};
 use crate::state::GameState;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::progress::PlayerProgress;
+use crate::ui::hud::waiting_room::with_escape;
 use crate::ui::hud::UiDialog;
 use crate::ui::menus::modal_open;
 use crate::ui::theme;
@@ -23,7 +24,7 @@ use crate::ui::widgets::focus::{keep_focus_inside, release_focus};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, WheelStep};
 use crate::ui::widgets::slot::ICON_SIZE;
-use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs};
+use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs, TabsOnArrows};
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
 use crate::world::MaterialResource;
 
@@ -194,7 +195,7 @@ fn spawn_progress(commands: &mut Commands, assets: &AssetServer, opener: Entity)
     let bar = spawn_tabs(commands, &tabs, font.clone());
     commands
         .entity(bar)
-        .insert((AutoFocus, ChildOf(panel)))
+        .insert((AutoFocus, TabsOnArrows, ChildOf(panel)))
         .observe(show_tab);
     commands.spawn((
         ProgressPanel {
@@ -214,7 +215,11 @@ fn spawn_progress(commands: &mut Commands, assets: &AssetServer, opener: Entity)
         Node::default(),
         ChildOf(panel),
         children![(
-            button(tr("common.back"), ButtonVariant::Default, font.clone()),
+            button(
+                &with_escape(tr("common.back")),
+                ButtonVariant::Default,
+                font.clone()
+            ),
             observe(move |_: On<Activate>, mut commands: Commands| {
                 commands.entity(root).insert(CloseProgress);
             }),

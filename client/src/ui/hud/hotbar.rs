@@ -38,6 +38,41 @@ pub fn hotbar_key_index(input: &ButtonInput<KeyCode>) -> Option<u32> {
         .map(|index| index as u32)
 }
 
+/// The keys of the offers or the cards of a screen of the mini-games (a shop, the Workshop): the
+/// row of the digits, 1 to 9, then 0, - and =. Hard-wired as those of the hotbar, which they
+/// replace while a screen shows.
+pub const SCREEN_KEYS: [KeyCode; 12] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+    KeyCode::Digit5,
+    KeyCode::Digit6,
+    KeyCode::Digit7,
+    KeyCode::Digit8,
+    KeyCode::Digit9,
+    KeyCode::Digit0,
+    KeyCode::Minus,
+    KeyCode::Equal,
+];
+
+/// The rank on a screen of the first of `SCREEN_KEYS` pressed this frame.
+pub fn screen_key_index(input: &ButtonInput<KeyCode>) -> Option<usize> {
+    SCREEN_KEYS.iter().position(|key| input.just_pressed(*key))
+}
+
+/// How the key of the rank `index` on a screen is written on its card: `1` to `9`, `0`, then the
+/// two signs as the player's layout prints them; nothing past `SCREEN_KEYS`.
+pub fn screen_key_label(index: usize) -> String {
+    match index {
+        0..=8 => (index + 1).to_string(),
+        9 => "0".to_string(),
+        10 => crate::input::key_names::layout_name(KeyCode::Minus).unwrap_or("-".to_string()),
+        11 => crate::input::key_names::layout_name(KeyCode::Equal).unwrap_or("=".to_string()),
+        _ => String::new(),
+    }
+}
+
 #[derive(Component)]
 pub struct Hotbar {
     pub selected: u32,
@@ -152,6 +187,18 @@ mod tests {
     use shared::players::Inventory;
     use shared::world::{ItemId, ItemStack};
     use std::time::Duration;
+
+    #[test]
+    fn the_keys_of_a_screen_are_the_row_of_the_digits() {
+        let labels: Vec<String> = (0..13).map(screen_key_label).collect();
+        assert_eq!(
+            labels,
+            ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", ""]
+        );
+        let mut input = ButtonInput::<KeyCode>::default();
+        input.press(KeyCode::Equal);
+        assert_eq!(screen_key_index(&input), Some(11));
+    }
 
     #[test]
     fn line_scrolling_moves_one_slot_per_line() {

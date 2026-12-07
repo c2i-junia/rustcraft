@@ -50,12 +50,18 @@ pub enum GameAction {
     OpenProfile,
     /// Goes back to the lobby from the waiting room or the results of a mini-game (`/lobby`).
     BackToLobby,
-    /// The first to the fourth option of the rules of the waiting room of a mini-game take their
+    /// The first to the fifth option of the rules of the waiting room of a mini-game take their
     /// next choice (`/option <id>`), as a click on them does.
     RoomOption1,
     RoomOption2,
     RoomOption3,
     RoomOption4,
+    RoomOption5,
+    /// Follows the next player in play while the player watches a round of a mini-game, as a left
+    /// click does.
+    SpectateNext,
+    /// Follows the player in play before, as a right click does.
+    SpectatePrevious,
     /// Uses the accessory worn in the active slot (`players::accessories::ACTIVE_SLOT`): a
     /// grapple or a rune.
     UseAccessory,
@@ -64,12 +70,14 @@ pub enum GameAction {
     SlideOrRoll,
 }
 
-/// The actions of the options of the rules of the waiting room, the first option first.
-pub const ROOM_OPTIONS: [GameAction; 4] = [
+/// The actions of the options of the rules of the waiting room, the first option first: Match and
+/// up to four of the game's own.
+pub const ROOM_OPTIONS: [GameAction; 5] = [
     GameAction::RoomOption1,
     GameAction::RoomOption2,
     GameAction::RoomOption3,
     GameAction::RoomOption4,
+    GameAction::RoomOption5,
 ];
 
 /// The groups the actions are listed in on the Controls tab.
@@ -103,7 +111,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 37] = [
+    pub const LISTED: [GameAction; 40] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -128,6 +136,9 @@ impl GameAction {
         GameAction::RoomOption2,
         GameAction::RoomOption3,
         GameAction::RoomOption4,
+        GameAction::RoomOption5,
+        GameAction::SpectateNext,
+        GameAction::SpectatePrevious,
         GameAction::OpenProfile,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
@@ -180,6 +191,9 @@ impl GameAction {
             GameAction::RoomOption2 => tr("action.room_option_2"),
             GameAction::RoomOption3 => tr("action.room_option_3"),
             GameAction::RoomOption4 => tr("action.room_option_4"),
+            GameAction::RoomOption5 => tr("action.room_option_5"),
+            GameAction::SpectateNext => tr("action.spectate_next"),
+            GameAction::SpectatePrevious => tr("action.spectate_previous"),
             GameAction::SwapHands => tr("action.swap_hands"),
             GameAction::OpenProfile => tr("action.profile"),
             GameAction::UseAccessory => tr("action.use_accessory"),
@@ -215,6 +229,9 @@ impl GameAction {
             | GameAction::RoomOption2
             | GameAction::RoomOption3
             | GameAction::RoomOption4
+            | GameAction::RoomOption5
+            | GameAction::SpectateNext
+            | GameAction::SpectatePrevious
             | GameAction::OpenProfile
             | GameAction::MinimapZoomIn
             | GameAction::MinimapZoomOut => ActionCategory::Interface,
@@ -241,7 +258,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 37);
+        assert_eq!(distinct.len(), 40);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

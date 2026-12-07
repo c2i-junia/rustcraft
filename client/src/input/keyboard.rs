@@ -100,6 +100,10 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::RoomOption2, vec![KeyCode::KeyU]);
     map.insert(GameAction::RoomOption3, vec![KeyCode::KeyI]);
     map.insert(GameAction::RoomOption4, vec![KeyCode::KeyK]);
+    map.insert(GameAction::RoomOption5, vec![KeyCode::KeyH]);
+    // Who a spectator follows: N for the next, B, beside it, for the one before
+    map.insert(GameAction::SpectateNext, vec![KeyCode::KeyN]);
+    map.insert(GameAction::SpectatePrevious, vec![KeyCode::KeyB]);
     map.insert(GameAction::OpenProfile, vec![KeyCode::KeyJ]);
     KeyMap { map }
 }
@@ -270,7 +274,7 @@ mod tests {
             /*[2]*/ KeyZ,
         ],
         Jump: [
-            /*[0]*/ KeyH,
+            /*[0]*/ Backslash,
         ],
         ToggleFlyMode: [
             /*[0]*/ KeyF,
@@ -292,7 +296,7 @@ mod tests {
         assert_eq!(loaded.map[&GameAction::UseAccessory], vec![KeyCode::KeyV]);
         assert!(conflicts(&loaded).is_empty());
         let mut expected = default_bindings().map;
-        expected.insert(GameAction::Jump, vec![KeyCode::KeyH]);
+        expected.insert(GameAction::Jump, vec![KeyCode::Backslash]);
         expected.insert(
             GameAction::MoveForward,
             vec![KeyCode::KeyW, KeyCode::ArrowUp],

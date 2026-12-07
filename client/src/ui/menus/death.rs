@@ -1,6 +1,9 @@
 //! The death screen, over the game while the local player is dead: what killed it, Respawn,
 //! and the way out of the game that the pause menu has, which cannot open over it. The server
-//! decides: the screen goes once the player it sends is alive again.
+//! decides: the screen goes once the player it sends is alive again. Respawn takes the key of
+//! `GameAction::ToggleReady` (G by default, the main button of the screens of the game), and on a
+//! server the way out that of `GameAction::BackToLobby` (L), each written on its button; not
+//! while the chat has the focus.
 
 use accesskit::Role;
 use bevy::{
@@ -14,13 +17,16 @@ use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
 use shared::players::{game_mode::DeathCause, Player};
 
+use crate::input::data::GameAction;
+use crate::input::keyboard::is_action_just_pressed;
 use crate::network::session::SessionOrigin;
 use crate::network::SendGameMessageExtension;
 use crate::player::CurrentPlayerMarker;
-use crate::state::{GameSet, GameState};
+use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
-use crate::ui::hud::{InventoryRoot, UiDialog};
-use crate::ui::menus::pause::{act_on_pause_button, pause_buttons};
+use crate::ui::hud::waiting_room::with_key;
+use crate::ui::hud::{InventoryRoot, UIMode, UiDialog};
+use crate::ui::menus::pause::{act_on_pause_button, pause_buttons, PauseButton};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
 use crate::ui::widgets::focus::{keep_focus_inside, release_focus, ArrowNav};
@@ -41,13 +47,41 @@ pub struct DeathScreen;
 #[derive(Component)]
 pub struct RespawnButton;
 
+/// The button that leaves the game, from the pause menu.
+#[derive(Component)]
+pub struct LeaveButton;
+
 pub fn death_plugin(app: &mut App) {
     app.add_systems(
         Update,
-        show_death_screen
+        (show_death_screen, death_keys)
+            .chain()
             .after(GameSet::Reconciliation)
             .run_if(in_state(GameState::Game)),
     );
+}
+
+/// The keys of the buttons of the death screen press them, unless the chat has the focus.
+fn death_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    respawn: Query<Entity, With<RespawnButton>>,
+    leave: Query<Entity, (With<LeaveButton>, With<PauseButton>)>,
+    mut commands: Commands,
+) {
+    if *ui_mode == UIMode::Typing {
+        return;
+    }
+    let presses = [
+        (GameAction::ToggleReady, respawn.single().ok()),
+        (GameAction::BackToLobby, leave.single().ok()),
+    ];
+    for (action, button) in presses {
+        if let Some(entity) = button.filter(|_| is_action_just_pressed(action, &keys, &key_map)) {
+            commands.trigger(Activate { entity });
+        }
+    }
 }
 
 /// Opens the death screen when the local player dies, and closes it once it is alive again.
@@ -58,6 +92,7 @@ fn show_death_screen(
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
     origin: Option<Res<SessionOrigin>>,
     assets: Res<AssetServer>,
+    key_map: Res<KeyMap>,
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
     mut commands: Commands,
@@ -77,7 +112,13 @@ fn show_death_screen(
                 });
                 crate::i18n::death_message(cause, shooter.map(|shooter| shooter.name.as_str()))
             });
-            spawn_death_screen(&mut commands, &assets, cause.as_deref(), origin.as_deref());
+            spawn_death_screen(
+                &mut commands,
+                &assets,
+                &key_map,
+                cause.as_deref(),
+                origin.as_deref(),
+            );
         }
         (false, Ok(screen)) => {
             release_focus(screen, &mut focus, &parents);
@@ -90,6 +131,7 @@ fn show_death_screen(
 fn spawn_death_screen(
     commands: &mut Commands,
     assets: &AssetServer,
+    key_map: &KeyMap,
     cause: Option<&str>,
     origin: Option<&SessionOrigin>,
 ) {
@@ -162,7 +204,7 @@ fn spawn_death_screen(
     let respawn = commands
         .spawn((
             button(
-                crate::i18n::tr(RESPAWN),
+                &with_key(crate::i18n::tr(RESPAWN), GameAction::ToggleReady, key_map),
                 ButtonVariant::Primary,
                 font.clone(),
             ),
@@ -173,13 +215,26 @@ fn spawn_death_screen(
         ))
         .id();
     // the pause menu's way out of a world or a server: "Saving..." while leaving, like there
+    // on a server, with the key of Back to lobby; a world is left by a click or Enter only, so
+    // that a key pressed by mistake never quits it
     if let Some(&leave) = pause_buttons(origin).iter().find(|action| action.leaves()) {
-        commands.spawn((
-            button(leave.label(), ButtonVariant::Default, font),
-            leave,
-            observe(act_on_pause_button),
-            ChildOf(column),
-        ));
+        let on_a_server = matches!(origin, Some(SessionOrigin::Server { .. }));
+        let label = if on_a_server {
+            with_key(leave.label(), GameAction::BackToLobby, key_map)
+        } else {
+            leave.label().to_string()
+        };
+        let button = commands
+            .spawn((
+                button(&label, ButtonVariant::Default, font),
+                leave,
+                observe(act_on_pause_button),
+                ChildOf(column),
+            ))
+            .id();
+        if on_a_server {
+            commands.entity(button).insert(LeaveButton);
+        }
     }
     keep_focus_inside(commands, root, Some(respawn));
 }

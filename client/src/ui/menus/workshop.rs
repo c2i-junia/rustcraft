@@ -9,7 +9,7 @@
 //! `/workshop buy <id>`, `equip <id>` and `unequip <kind>`, and the server's answer shows the
 //! Workshop again. Escape or Back close it.
 //!
-//! The keys, each shown where it acts: 1 to 9 try the cosmetics of the tab, Left and Right change
+//! The keys, each shown where it acts: 1 to 9, 0, - and = try the cosmetics of the tab, Left and Right change
 //! the tab, the key of `GameAction::ToggleReady` (G by default, the main button of the mini-games'
 //! screens) presses the button of the cosmetic tried.
 
@@ -43,8 +43,9 @@ use crate::player::skin::{skin_texture, ChosenSkin};
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::ChatOpensOver;
-use crate::ui::hud::hotbar::hotbar_key_index;
+use crate::ui::hud::hotbar::{screen_key_index, screen_key_label};
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
+use crate::ui::hud::waiting_room::with_escape;
 use crate::ui::hud::waiting_room::{with_key, WaitingRoomCommand};
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
@@ -215,7 +216,7 @@ fn looks_of(view: &WorkshopScreenView, kind: CosmeticKind) -> Option<&str> {
     }
 }
 
-/// Escape closes the screen; the keys 1 to 9 try the cosmetic of their rank in the tab, and the
+/// Escape closes the screen; the keys 1 to 9, 0, - and = try the cosmetic of their rank in the tab, and the
 /// main key presses the button of the one tried. Not while a text field has the keys.
 #[allow(clippy::too_many_arguments)]
 fn workshop_keys(
@@ -240,11 +241,11 @@ fn workshop_keys(
         commands.entity(root).insert(CloseWorkshop);
         return;
     }
-    if let Some(index) = hotbar_key_index(&keys) {
+    if let Some(index) = screen_key_index(&keys) {
         // the focus on a card selects it, and tries it (`try_selected`)
         let card = lists
             .iter()
-            .find_map(|list| cards_of(list, &children).get(index as usize).copied());
+            .find_map(|list| cards_of(list, &children).get(index).copied());
         if let Some(card) = card {
             focus.set(card, FocusCause::Navigated);
         }
@@ -441,7 +442,11 @@ fn spawn_workshop(
         Node::default(),
         ChildOf(panel),
         children![(
-            button(tr("common.back"), ButtonVariant::Default, font.clone()),
+            button(
+                &with_escape(tr("common.back")),
+                ButtonVariant::Default,
+                font.clone()
+            ),
             observe(move |_: On<Activate>, mut commands: Commands| {
                 commands.entity(root).insert(CloseWorkshop);
             }),
@@ -544,11 +549,7 @@ fn fill_list(
         }
         let [main, light] = cosmetic.colours.map(colour);
         // its key, as on the cards of a shop
-        let key = if index < 9 {
-            (index + 1).to_string()
-        } else {
-            String::new()
-        };
+        let key = screen_key_label(index);
         let swatch = |tint: Color| {
             (
                 Node {

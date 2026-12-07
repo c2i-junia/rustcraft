@@ -2,7 +2,7 @@
 //! of the side panel (`ServerToClientMessage::WaitingRoom`): the game's name (translated when it
 //! is a key of the language files), its players with a mark for those who are ready, how many
 //! are, the countdown once it runs, the options of the rules (each a button that gives it its
-//! next value, `/option <id>`, also the keys of `ROOM_OPTIONS`, Y, U, I and K by default), and two
+//! next value, `/option <id>`, also the keys of `ROOM_OPTIONS`, Y, U, I, K and H by default), and two
 //! buttons, Ready (`/start`, also the key of `GameAction::ToggleReady`) and Back to lobby
 //! (`/lobby`, also the key of `GameAction::BackToLobby`, which works on the results of the round
 //! too). Each button shows its key ("[G] Ready"). The keys work during gameplay, never while the
@@ -98,6 +98,11 @@ pub fn with_key(label: &str, action: GameAction, key_map: &KeyMap) -> String {
         Some(&key) => format!("[{}] {label}", key_label(key)),
         None => label.to_string(),
     }
+}
+
+/// `label` after Escape, the key that closes every screen ("[Esc] Back"): its Back button.
+pub fn with_escape(label: &str) -> String {
+    format!("[Esc] {label}")
 }
 
 /// The label of the button of the option `index` of the rules, its choice `value` after its key

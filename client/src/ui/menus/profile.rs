@@ -33,8 +33,10 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::network::session::SessionOrigin;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::hud::chat::ChatOpensOver;
 use crate::ui::hud::round_hud::rgb;
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
+use crate::ui::hud::waiting_room::with_escape;
 use crate::ui::hud::waiting_room::WaitingRoomCommand;
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::menus::game_night::CROWN;
@@ -44,7 +46,7 @@ use crate::ui::widgets::focus::{keep_focus_inside, release_focus};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, WheelStep};
 use crate::ui::widgets::progress::{progress_bar_filled, ProgressBar};
-use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs};
+use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs, TabsOnArrows};
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
 
 /// The mark of a Braise level, before its number: a character of both fonts.
@@ -260,7 +262,8 @@ pub fn profile_key(
     let key = is_action_just_pressed(GameAction::OpenProfile, &keys, &key_map);
     if let Ok(root) = roots.single() {
         let escape = is_action_just_pressed(GameAction::Escape, &keys, &key_map);
-        if (key && *ui_mode != UIMode::Typing) || escape {
+        // the chat open over it takes the letters and Escape
+        if (key || escape) && *ui_mode != UIMode::Typing {
             commands.entity(root).insert(CloseProfile);
         }
     } else if key && *ui_mode == UIMode::Closed && on_the_network(origin.as_deref()) {
@@ -313,6 +316,7 @@ fn spawn_profile(commands: &mut Commands, assets: &AssetServer, view: &ProfileVi
     let root = commands
         .spawn((
             ProfileRoot,
+            ChatOpensOver,
             UiDialog,
             AccessibilityNode(accesskit::Node::new(Role::Dialog)),
             AccessibleLabel::new(tr(PROFILE_TITLE)),
@@ -387,7 +391,7 @@ fn spawn_profile(commands: &mut Commands, assets: &AssetServer, view: &ProfileVi
     let bar = spawn_tabs(commands, &tabs, font.clone());
     commands
         .entity(bar)
-        .insert((AutoFocus, ChildOf(panel)))
+        .insert((AutoFocus, TabsOnArrows, ChildOf(panel)))
         .observe(show_tab);
     commands.spawn((
         ProfilePanel {
@@ -407,7 +411,11 @@ fn spawn_profile(commands: &mut Commands, assets: &AssetServer, view: &ProfileVi
         Node::default(),
         ChildOf(panel),
         children![(
-            button(tr("common.back"), ButtonVariant::Default, font.clone()),
+            button(
+                &with_escape(tr("common.back")),
+                ButtonVariant::Default,
+                font.clone()
+            ),
             observe(move |_: On<Activate>, mut commands: Commands| {
                 commands.entity(root).insert(CloseProfile);
             }),

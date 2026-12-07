@@ -38,8 +38,8 @@ when it changed, and taken away when the round starts.
 (`Host::set_waiting_room_options`, `client::set_waiting_room_options`), each with its value now,
 under the players: Match, which every game has (`minigame.option.match`: a single game, the best
 of 3 or the best of 5), then the game's own (`Game::options`, `GameOption`s: an id, a label and
-choices, each a key of the language files, and a default). A click on one, its key (Y, U, I and
-K by default for the first four, in Controls), or `/option <id> [choice]`, from any participant
+choices, each a key of the language files, and a default). A click on one, its key (Y, U, I, K and
+H by default for the first five, in Controls), or `/option <id> [choice]`, from any participant
 gives it its next choice (or that one): everyone is
 told who changed what (`minigame.option.changed`), and the votes are taken back, the rules having
 changed under them. The options are locked once the intro begins (`/option` answers an error);
@@ -47,23 +47,61 @@ a spectator cannot change them. They are kept for the next game after Play again
 reads them with `ctx.option(id)` (the id of the choice), in `on_start`. In a Game Night each game
 is a single one with its usual rules: the server refuses `/option` (`game_night.no_options`).
 
-**The keys of the screens.** Every button the mini-games show in the game has a key, written on
-it ("[G] Ready"), so that nothing needs the chat or the mouse. The scheme, the same everywhere:
+**The keys of the screens.** Every button the game shows on a server has a key, written on it
+("[G] Ready"), so that nothing needs the chat or the mouse. The scheme, the same everywhere:
 
 | Key | Does |
 |---|---|
-| G (Ready / main button, rebindable) | Ready or Not ready in the waiting room, Play again on the results, Ready between the games of a Game Night, the button of the cosmetic tried in the Workshop (buy, wear, take off) |
-| L (Back to lobby, rebindable) | Back to lobby, in the waiting room and on the results |
-| Y, U, I, K (Rule option 1 to 4, rebindable) | the next choice of the first to the fourth option of the rules; past the fourth, a click |
-| 1 to 9 | the offers of the tab shown in a shop (`client::set_shop`), the cosmetics of the tab in the Workshop, the options of the vote of a Game Night (1 to 3) |
-| Left, Right | the tab before or after, in a shop and the Workshop, wherever the focus is |
-| Escape | closes a shop or a screen |
+| G (Ready / main button, rebindable) | the main button of the screen: Ready or Not ready in the waiting room, Play again on the results, Ready between the games of a Game Night, the button of the cosmetic tried in the Workshop (buy, wear, take off), Respawn on the death screen |
+| L (Back to lobby, rebindable) | Back to lobby, in the waiting room and on the results; on the death screen, the way out of the server (Disconnect) |
+| Y, U, I, K, H (Rule option 1 to 5, rebindable) | the next choice of the first to the fifth option of the rules (Match and up to four of the game's own, `Game::options`: give a game no more, so that each has its key; the protocol takes 8, the last three by a click only) |
+| 1 to 9, 0, -, = | the first twelve offers of the tab shown in a shop (`client::set_shop`), the first twelve cosmetics of the tab in the Workshop, the options of the vote of a Game Night (1 to 3); past the twelfth, Tab or the arrows then Enter |
+| Left, Right | the tab before or after, in a shop, the Workshop, the profile and Progress, wherever the focus is |
+| N, B (Spectate: next / previous player, rebindable) | the next or the previous view of a spectator, as a left or a right click |
+| Escape | closes a shop or a screen: its Back button says "[Esc] Back" |
 
-The keys of the waiting room work during gameplay; the digits and the arrows only on a screen
-open, which takes them from the hotbar and the movement. None of them works while the chat has the
-focus: its letters are typed. A click on a button of the waiting room leaves the chat open with
-what it holds. The keys are those of the client (`client/src/input/data.rs`, `GameAction`), not
-of the mods: a mod that shows a shop or options gets them with nothing to declare.
+Every screen and its buttons, with their keys:
+
+| Screen | Button | Key |
+|---|---|---|
+| Waiting room (side panel) | Ready / Not ready | G |
+| | Back to lobby | L |
+| | each option of the rules, the first five | Y, U, I, K, H |
+| Results of a round | Play again | G |
+| | Back to lobby | L |
+| Game Night (between the games) | the three games of the vote | 1, 2, 3 |
+| | Ready | G |
+| Shop of a mod (Bed Wars: Quick buy, the other tabs, the team's upgrades and traps) | each offer of the tab shown | 1 to 9, 0, -, = |
+| | the tabs | Left, Right |
+| | (closes) | Escape |
+| Workshop (the Artisan) | each cosmetic of the tab | 1 to 9, 0, -, = |
+| | Buy / Wear / Take off, under the cosmetic tried | G |
+| | the tabs | Left, Right |
+| | Back | Escape |
+| Profile (J, or a host of the lobby: overview, season, daily challenges, trophies, Hall of Records, rivals) | the tabs | Left, Right |
+| | Back | Escape (J too) |
+| Progress (from the pause menu: achievements, statistics) | the tabs | Left, Right |
+| | Back | Escape |
+| Death screen | Respawn | G |
+| | Disconnect (on a server; Save and quit in a world takes a click or Enter, never a key by mistake) | L |
+| Spectating (the line at the bottom) | next / previous player (clicks on the world) | N / B |
+
+The intro card, the bar at the top, the shots of the camera and the hosts of the lobby (clicked
+in the world, not on a screen) have no button. The pause menu and Settings are menus: Tab or the
+arrows walk their buttons and Enter presses them.
+
+The keys of the waiting room and of the spectator work during gameplay; the digits and the arrows
+only on a screen open, which takes them from the hotbar and the movement. None of them works while
+the chat has the focus: its letters are typed. **The chat stays open**: a click on any button of
+these screens, a screen that opens by itself and takes the focus (the results, the Game Night, the
+death screen) and a screen that closes leave it open with what it holds (the field takes the focus
+back from a button, `keep_the_chat_open_on_focus_lost`; a screen going away releases only its own
+focus, `widgets::focus::release_focus`). It closes on Escape, on Enter, or on a click on the world.
+It opens (T, or `/`) over the screens that leave the game going (`ChatOpensOver`: the results, the
+Game Night, a shop, the Workshop, the profile), to answer the others while they show. The keys are
+those of the client (`client/src/input/data.rs`, `GameAction`; the row of the digits is
+`hud::hotbar::SCREEN_KEYS`), not of the mods: a mod that shows a shop or options gets them with
+nothing to declare.
 
 **A series.** With Match at the best of 3 or 5, the kit plays a series of games (`Series`), the
 same players in each: the first side (a team, or a player without teams) to win more than half

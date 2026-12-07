@@ -182,7 +182,7 @@ mod tests {
         let root = world.spawn_empty().id();
         let button = world.spawn(ChildOf(root)).id();
         let chat = world.spawn_empty().id();
-        let mut release = |world: &mut World, focused: Entity| {
+        let release = |world: &mut World, focused: Entity| {
             world.insert_resource(InputFocus::from_entity(focused));
             world
                 .run_system_once(

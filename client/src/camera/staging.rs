@@ -16,7 +16,7 @@ use shared::players::Player;
 
 use crate::camera::{unobstructed_distance, CameraController, CAMERA_CLEARANCE};
 use crate::input::data::GameAction;
-use crate::input::keyboard::is_action_pressed;
+use crate::input::keyboard::{is_action_just_pressed, is_action_pressed};
 use crate::player::CurrentPlayerMarker;
 use crate::state::KeyMap;
 use crate::ui::hud::UIMode;
@@ -155,7 +155,8 @@ pub fn follow_the_players_in_play(
     }
 }
 
-/// The clicks of a player who watches go through the views (left click to the next, right click
+/// The clicks and keys of a player who watches go through the views (left click or the key of
+/// `GameAction::SpectateNext` to the next, right click or that of `SpectatePrevious`
 /// to the one before); the movement keys fly the free camera.
 #[allow(clippy::too_many_arguments)]
 pub fn drive_the_spectator_camera(
@@ -177,8 +178,11 @@ pub fn drive_the_spectator_camera(
     if *ui_mode != UIMode::Closed {
         return;
     }
-    for (button, forward) in [(MouseButton::Left, true), (MouseButton::Right, false)] {
-        if mouse.just_pressed(button) {
+    for (button, action, forward) in [
+        (MouseButton::Left, GameAction::SpectateNext, true),
+        (MouseButton::Right, GameAction::SpectatePrevious, false),
+    ] {
+        if mouse.just_pressed(button) || is_action_just_pressed(action, &keys, &key_map) {
             camera.mode = camera.cycle(players, forward, eye.translation);
         }
     }

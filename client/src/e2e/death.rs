@@ -103,7 +103,7 @@ fn a_starving_player_dies_leaves_its_inventory_where_it_died_and_respawns_fed() 
     );
 
     // Back at the spawn, fed and breathing; its items still lie where it died
-    h.click(&L::text(crate::i18n::tr(RESPAWN)));
+    h.click(&L::text(&format!("[G] {}", crate::i18n::tr(RESPAWN))));
     h.wait_until("the respawn", SERVER, |w| !player(w).is_dead());
     let back = player(h.world());
     assert!(
