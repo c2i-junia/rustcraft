@@ -249,24 +249,116 @@ fn style(section: usize, line: Line) -> Style {
             rises: &[0, 1, -1, 1],
             last_gap: 2,
         },
-        (Line::Expert, 0) => Style {
-            sizes: &[1],
-            gaps: (2, 3),
-            rises: &[0, 1, -1],
-            last_gap: 3,
-        },
-        (Line::Expert, 1) => Style {
-            sizes: &[1],
-            gaps: (3, 3),
-            rises: &[0, 1, -1],
-            last_gap: 3,
-        },
-        (Line::Expert, _) => Style {
-            sizes: &[1],
-            gaps: (3, 4),
-            rises: &[0, 1, -1, 1],
-            last_gap: 3,
-        },
+        // the expert line has a rhythm of its own: `lay_expert`
+        (Line::Expert, _) => unreachable!("the expert line is laid by lay_expert"),
+    }
+}
+
+/// How far aside from the checkpoints' row the expert line goes at most: it zigzags across it,
+/// clear of the normal line (`DETOUR_MIN`).
+pub const EXPERT_ASIDE: i32 = 1;
+/// The drops of each section of the expert line where a held sprint overshoots
+/// (`sprint_overshoots`).
+pub const EXPERT_BRAKES: usize = 2;
+
+/// Lays the expert line, single purple blocks: long jumps, which want the sprint, many of them a
+/// block aside, off the row or back onto it, and `EXPERT_BRAKES` short drops onto a block a
+/// block aside, which a sprint held in the air overshoots (`sprint_overshoots`): the player lets
+/// go of the key, or aims a short jump. A sprint held straight ahead falls. None when the draw
+/// leads nowhere (the caller draws again).
+fn lay_expert(
+    a: &Platform,
+    b: &Platform,
+    section: usize,
+    dice: &mut Dice,
+) -> Option<Vec<Platform>> {
+    const LAST_GAP: i32 = 3;
+    let (low, high) = (a.y, a.y + 2);
+    let z0 = a.centre.1;
+    let long_gaps = (3, 3);
+    // the hops after which a drop comes, apart, and none in the last ones
+    let total = 40 / 4;
+    let first = dice.range(1, 3) as usize;
+    let second = first + dice.range(3, 4) as usize;
+    let mut brakes = 0;
+    let mut platforms: Vec<Platform> = Vec::new();
+    let mut previous = *a;
+    loop {
+        let left = gap_x(&previous, b);
+        if left <= LAST_GAP && can_jump(&previous, b) && !platforms.is_empty() {
+            return (brakes == EXPERT_BRAKES).then_some(platforms);
+        }
+        if left < 3 || platforms.len() > 2 * total {
+            return None;
+        }
+        let aside = previous.centre.1 - z0;
+        let hop = platforms.len();
+        let brake = brakes < EXPERT_BRAKES && (hop == first || hop == second);
+        let new = |x: i32, y: i32, z: i32| Platform {
+            centre: (x, z0 + z),
+            y,
+            half: 0,
+            cell: Cell::Expert,
+            section,
+            line: Some(Line::Expert),
+        };
+        let platform = if brake {
+            // a block down, over a gap of one, a block aside: toward the row when out of it
+            if previous.y <= low {
+                return None;
+            }
+            let dz = match aside.signum() {
+                0 => dice.pick(&[-1, 1]),
+                sign => -sign,
+            };
+            let platform = new(
+                previous.centre.0 + previous.half + 2,
+                previous.y - 1,
+                aside + dz,
+            );
+            if !(can_jump(&previous, &platform) && sprint_overshoots(&previous, &platform)) {
+                return None;
+            }
+            brakes += 1;
+            platform
+        } else {
+            // up a block before a drop, or from the lowest; level when high
+            let drop_next = brakes < EXPERT_BRAKES && (hop + 1 == first || hop + 1 == second);
+            let rise = if previous.y >= high {
+                0
+            } else if drop_next || previous.y <= low {
+                1
+            } else {
+                dice.pick(&[0, 0, 0, 1])
+            };
+            let mut gap = dice.range(long_gaps.0, long_gaps.1).min(left - 2);
+            if rise > 0 {
+                gap = gap.min(2);
+            }
+            // a block aside: off the row, or back onto it
+            let to = match aside {
+                0 => dice.pick(&[-EXPERT_ASIDE, EXPERT_ASIDE]),
+                _ => dice.pick(&[0, 0, aside]),
+            };
+            let mut platform = new(
+                previous.centre.0 + previous.half + 1 + gap,
+                previous.y + rise,
+                to,
+            );
+            // nearer aside, then shorter, until it can be jumped
+            while !can_jump(&previous, &platform) {
+                if platform.centre.1 != previous.centre.1 {
+                    platform.centre.1 += (previous.centre.1 - platform.centre.1).signum();
+                } else if platform.centre.0 - previous.centre.0 - previous.half > 2 {
+                    platform.centre.0 -= 1;
+                } else {
+                    return None;
+                }
+            }
+            platform
+        };
+        platforms.push(platform);
+        previous = platform;
     }
 }
 
@@ -285,6 +377,9 @@ fn lay_line(
     side: i32,
     dice: &mut Dice,
 ) -> Option<Vec<Platform>> {
+    if line == Line::Expert {
+        return lay_expert(a, b, section, dice);
+    }
     let style = style(section, line);
     let (amp, waves) = (dice.range(10, 13), dice.range(2, 3));
     let (low, high) = (a.y, a.y + 2);
@@ -673,6 +768,24 @@ pub fn distance(from: &Platform, to: &Platform) -> f32 {
     (dx * dx + dz * dz).sqrt()
 }
 
+/// How much farther than needed a sprint held in the air must carry, in blocks, for a jump to
+/// count as one that overshoots (`sprint_overshoots`).
+const OVERSHOOT_MARGIN: f32 = 0.1;
+
+/// Whether a sprinting jump from `from` held all the way, the key never let go, lands beyond
+/// `to` from wherever on `from` it leaves: the feet of a player stand on a block up to half its
+/// width past its edge, and so leave and land within `half + 0.5 + PLAYER_WIDTH / 2` of a
+/// centre. The player has to let go of the key in the air (the walk has full control there), or
+/// jump short.
+pub fn sprint_overshoots(from: &Platform, to: &Platform) -> bool {
+    let dx = (to.centre.0 - from.centre.0) as f32;
+    let dz = (to.centre.1 - from.centre.1) as f32;
+    let centres = (dx * dx + dz * dz).sqrt();
+    let hang = |platform: &Platform| platform.half as f32 + 0.5 + PLAYER_WIDTH / 2.0;
+    jump_reach(to.y - from.y)
+        .is_some_and(|reach| reach > centres + hang(from) + hang(to) + OVERSHOOT_MARGIN)
+}
+
 /// Whether a sprinting player can jump from `from` to `to`, with room to spare: its body may
 /// hang over the edges by almost half its width at both ends.
 pub fn can_jump(from: &Platform, to: &Platform) -> bool {
@@ -744,14 +857,18 @@ mod tests {
             for section in 0..SECTIONS {
                 let normal = course.line(section, Line::Normal);
                 let expert = course.line(section, Line::Expert);
-                assert!(mean_gap(&expert) > mean_gap(&normal), "{section}");
+                // its long jumps are longer than the normal line's
+                let longest =
+                    |path: &[Platform]| path.windows(2).map(|p| gap_x(&p[0], &p[1])).max().unwrap();
+                assert!(longest(&expert) >= longest(&normal), "{section}");
+                assert!(mean_gap(&expert) >= 1.5, "{section}");
                 assert!(normal[1..normal.len() - 1].iter().any(|p| p.half == 1));
                 assert!(expert[1..expert.len() - 1].iter().all(|p| p.half == 0));
                 assert!(
                     expert[1..expert.len() - 1]
                         .iter()
-                        .all(|p| (p.centre.1 - course.z0).abs() <= 1),
-                    "straight ahead"
+                        .all(|p| (p.centre.1 - course.z0).abs() <= EXPERT_ASIDE),
+                    "near the row"
                 );
                 assert!(
                     normal[1..normal.len() - 1]
@@ -762,7 +879,8 @@ mod tests {
             }
             let [normal, expert] = course.ideal_ms;
             assert!(
-                normal as f32 >= expert as f32 * 1.15,
+                // its drops cost a little of what it saves: still the faster
+                normal as f32 >= expert as f32 * 1.05,
                 "{}: {normal} against {expert}",
                 course.layout
             );
@@ -776,6 +894,69 @@ mod tests {
             assert_eq!(course.medals.of(times[2] - 1), Some(Medal::Silver));
             assert_eq!(course.medals.of(times[3]), Some(Medal::Bronze));
             assert_eq!(course.medals.of(times[3] + 1), None);
+        }
+    }
+
+    #[test]
+    fn a_held_sprint_overshoots_a_short_drop_and_not_a_long_jump() {
+        let platform = |x: i32, y: i32, z: i32| Platform {
+            centre: (x, z),
+            y,
+            half: 0,
+            cell: Cell::Expert,
+            section: 0,
+            line: Some(Line::Expert),
+        };
+        let from = platform(0, 65, 0);
+        // a block down, the next column but one, a block aside: 4.4 blocks of flight for 2.2
+        assert!(sprint_overshoots(&from, &platform(2, 64, 1)));
+        assert!(sprint_overshoots(&from, &platform(2, 64, 0)));
+        // level, or two aside: a sprint from the back of the block still lands
+        assert!(!sprint_overshoots(&from, &platform(2, 65, 1)));
+        assert!(!sprint_overshoots(&from, &platform(2, 64, 2)));
+        // the long jumps want it
+        assert!(!sprint_overshoots(&from, &platform(4, 65, 1)));
+        assert!(!sprint_overshoots(&from, &platform(3, 66, 0)));
+    }
+
+    #[test]
+    fn the_expert_line_cannot_be_sprinted_straight_through() {
+        for course in courses() {
+            for section in 0..SECTIONS {
+                let expert = course.line(section, Line::Expert);
+                let hops: Vec<(&Platform, &Platform)> =
+                    expert.windows(2).map(|p| (&p[0], &p[1])).collect();
+                // drops where the sprint must be let go, at least two a section, each a block
+                // aside
+                let brakes: Vec<_> = hops
+                    .iter()
+                    .filter(|(from, to)| sprint_overshoots(from, to))
+                    .collect();
+                assert!(
+                    brakes.len() >= 2,
+                    "layout {} section {section}: {} brakes",
+                    course.layout,
+                    brakes.len()
+                );
+                assert!(brakes
+                    .iter()
+                    .all(|(from, to)| (to.centre.1 - from.centre.1).abs() == 1));
+                // and long jumps aside between them: the line zigzags
+                let turns = hops
+                    .iter()
+                    .filter(|(from, to)| to.centre.1 != from.centre.1)
+                    .count();
+                assert!(turns * 2 >= hops.len(), "{} {section}", course.layout);
+                // no two drops in a row: a long jump, with its run, between them
+                for pair in hops.windows(2) {
+                    assert!(
+                        !(sprint_overshoots(pair[0].0, pair[0].1)
+                            && sprint_overshoots(pair[1].0, pair[1].1)),
+                        "{} {section}",
+                        course.layout
+                    );
+                }
+            }
         }
     }
 
