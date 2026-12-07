@@ -49,9 +49,9 @@ Behind the Skyway's gate, on a terrace of The Maze's islet, the École de l'Éla
 
 | Station | What to do |
 |---|---|
-| Slide-jump | Sprint, sneak to slide, and jump out of the slide over a trench of four |
+| Slide-jump | Sprint, press Slide / roll to slide, and jump out of the slide over a trench of four |
 | Mantle | Run into a wall of two: you climb onto it |
-| Roll | Drop off the belvedere, five blocks, and sneak as you land |
+| Roll | Drop off the belvedere, five blocks, and press Slide / roll as you land |
 | Wall kick | Climb a chimney of four with a kick off its walls |
 | Ice axes | Climb a wall of ice six high |
 | Chain grapple | Swing from an anchor over a trench of five |

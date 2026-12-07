@@ -111,9 +111,10 @@ pub struct Footwork {
     pub coyote_ms: u32,
     /// Left of the last press of jump (`JUMP_BUFFER_MS`).
     pub jump_buffer_ms: u32,
-    /// Left of the last press of sneak (`ROLL_WINDOW_MS`): a hard landing within it rolls.
-    pub sneak_buffer_ms: u32,
-    /// The hard landing that a press of sneak may still turn into a roll.
+    /// Left of the last press of the slide and roll key (`ROLL_WINDOW_MS`): a hard landing
+    /// within it rolls.
+    pub roll_buffer_ms: u32,
+    /// The hard landing that a press of the slide and roll key may still turn into a roll.
     pub landing: Option<HardLanding>,
     /// Left of the roll the player shows (`ROLL_MS`).
     pub roll_ms: u32,
@@ -155,6 +156,9 @@ pub struct Footwork {
     pub bounce_ms: u32,
     /// Whether sneak was held in the last input: a press of it dashes on the Storm Wings.
     pub sneak_held: bool,
+    /// Whether the slide and roll key (`NetworkAction::SlideOrRoll`) was held in the last
+    /// input: a press of it slides or rolls.
+    pub slide_key_held: bool,
     /// The charge of the Storm Wings worn, in ms of thunderstorm (`STORM_CHARGE_MS` is full).
     pub storm_charge_ms: u32,
     /// Left of the dash of the Storm Wings under way (`STORM_DASH_MS`).
@@ -188,8 +192,8 @@ pub struct Mantle {
     pub exit: Vec2,
 }
 
-/// A landing whose fall hurts, held back for `ROLL_WINDOW_MS`: a press of sneak within that
-/// time rolls and softens it; otherwise it hurts as it fell.
+/// A landing whose fall hurts, held back for `ROLL_WINDOW_MS`: a press of the slide and roll
+/// key within that time rolls and softens it; otherwise it hurts as it fell.
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
 pub struct HardLanding {
     /// The blocks fallen.
@@ -351,6 +355,10 @@ pub(super) fn move_in_frame(
     let sneak_held = action.is_pressed(NetworkAction::SneakOrFlyDown);
     let sneak_tapped = sneak_held && !player.footwork.sneak_held;
     player.footwork.sneak_held = sneak_held;
+    // The slide and roll key, which sneak never stands for: sneaking stays safe at an edge
+    let slide_key = action.is_pressed(NetworkAction::SlideOrRoll);
+    let slide_pressed = slide_key && !player.footwork.slide_key_held;
+    player.footwork.slide_key_held = slide_key;
     // The hook is thrown from the eyes and caught in the world, before the player turns into
     // its frame, which takes the anchor of the chain with it
     update_grapple(player, world_map, action);
@@ -410,15 +418,20 @@ pub(super) fn move_in_frame(
         wall_kick(player, away);
     }
     update_glide(player, world_map, action, in_liquid, kick.is_some());
-    let was_sneaking = player.is_sneaking;
     let was_sprinting = player.is_sprinting;
     update_stance(player, action, in_liquid);
-    let sneak_pressed = player.is_sneaking && !was_sneaking;
-    count_footwork(player, action, sneak_pressed, delta_ms as u32);
+    count_footwork(player, action, slide_pressed, delta_ms as u32);
     let mut direction = wished_direction(player, action);
-    // A jump out of a slide is a long jump, sneak let go with the press or not
+    // A jump out of a slide is a long jump, its key let go with the press or not
     let was_sliding = player.footwork.sliding;
-    update_slide(player, was_sprinting, sneak_pressed, in_liquid, direction);
+    update_slide(
+        player,
+        was_sprinting,
+        slide_pressed,
+        slide_key,
+        in_liquid,
+        direction,
+    );
     if player.footwork.sliding {
         // A slide goes on by its speed, the keys do not walk
         direction *= Vec3::Y;
@@ -520,7 +533,7 @@ pub(super) fn move_in_frame(
     charge_in_storm(player, delta_ms as u32);
     // Where the player looks, in the frame of its gravity
     let forward = player.gravity.to_local(action.camera.forward().as_vec3());
-    let landed = settle_landing(player, landed, sneak_pressed, forward, delta_ms as u32);
+    let landed = settle_landing(player, landed, slide_pressed, forward, delta_ms as u32);
     // The velocity a portal, a knock back, a glide or a roll gave is kept in the air, and
     // braked on the ground
     if !walks {
@@ -957,12 +970,12 @@ fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bo
 
 /// Counts the timing windows of the moves down by an input of `delta_ms`, and opens those of
 /// the keys pressed in it: jump, held or not, keeps a jump for `JUMP_BUFFER_MS` (but a press
-/// spent on the wings or a wall-kick, as long as it is held), and a press of sneak opens a roll
-/// for `ROLL_WINDOW_MS`.
+/// spent on the wings or a wall-kick, as long as it is held), and a press of the slide and roll
+/// key opens a roll for `ROLL_WINDOW_MS`.
 pub(super) fn count_footwork(
     player: &mut Player,
     action: &PlayerFrameInput,
-    sneak_pressed: bool,
+    slide_pressed: bool,
     delta_ms: u32,
 ) {
     let footwork = &mut player.footwork;
@@ -978,27 +991,27 @@ pub(super) fn count_footwork(
     } else {
         footwork.jump_buffer_ms.saturating_sub(delta_ms)
     };
-    footwork.sneak_buffer_ms = if sneak_pressed {
+    footwork.roll_buffer_ms = if slide_pressed {
         ROLL_WINDOW_MS
     } else {
-        footwork.sneak_buffer_ms.saturating_sub(delta_ms)
+        footwork.roll_buffer_ms.saturating_sub(delta_ms)
     };
 }
 
 /// What hurts of a landing of `landed` blocks in this input, or of one held back before
-/// (`HardLanding`). A hard landing rolls when sneak was pressed just before it or is pressed
-/// just after, which softens it; otherwise it is held back for `ROLL_WINDOW_MS`, and hurts
-/// whole at the end of that time, or as soon as the player leaves the ground. A soft landing
-/// is told at once.
+/// (`HardLanding`). A hard landing rolls when the slide and roll key was pressed just before it
+/// or is pressed just after, which softens it; otherwise it is held back for `ROLL_WINDOW_MS`,
+/// and hurts whole at the end of that time, or as soon as the player leaves the ground. A soft
+/// landing is told at once.
 fn settle_landing(
     player: &mut Player,
     landed: Option<f32>,
-    sneak_pressed: bool,
+    slide_pressed: bool,
     forward: Vec3,
     delta_ms: u32,
 ) -> Option<f32> {
     if let Some(mut held) = player.footwork.landing.take() {
-        if sneak_pressed && player.on_ground {
+        if slide_pressed && player.on_ground {
             return Some(roll(player, held.fallen, forward));
         }
         held.left_ms = held.left_ms.saturating_sub(delta_ms);
@@ -1014,7 +1027,7 @@ fn settle_landing(
     if landing_damage(fallen, player.jump_boost) == 0 || !player.may(AccessoryMove::Roll) {
         return Some(fallen);
     }
-    if player.footwork.sneak_buffer_ms > 0 {
+    if player.footwork.roll_buffer_ms > 0 {
         return Some(roll(player, fallen, forward));
     }
     player.footwork.landing = Some(HardLanding {
@@ -1030,7 +1043,7 @@ fn settle_landing(
 /// hurt.
 fn roll(player: &mut Player, fallen: f32, forward: Vec3) -> f32 {
     player.footwork.roll_ms = ROLL_MS;
-    player.footwork.sneak_buffer_ms = 0;
+    player.footwork.roll_buffer_ms = 0;
     let heading = forward
         .with_y(0.0)
         .normalize_or(player.velocity.with_y(0.0).normalize_or_zero());
@@ -1098,20 +1111,43 @@ fn walking_speed(player: &Player) -> f32 {
     SPEED * super::effects::StatusEffects::speed_factor_of(player.slowness, player.swiftness)
 }
 
-/// Starts or ends the slide of a walker going in `direction`. Sneak pressed while it sprints on
-/// the ground starts one, at its speed or a little faster than a sprint
-/// (`SLIDE_START_BOOST`), along its velocity or else where it goes. A slide ends as sneak is
-/// let go, in a liquid, in flight, on the wings, or below the walking speed.
+/// Starts or ends the slide of a walker going in `direction`. The slide and roll key pressed
+/// while it sprints on the ground starts one, at its speed or a little faster than a sprint
+/// (`SLIDE_START_BOOST`), along its velocity or else where it goes. A slide ends as its key is
+/// let go, as the player sneaks, in a liquid, in flight, on the wings, or below the walking
+/// speed. A slider does not sprint: its sprint goes on in the input its slide ends.
 fn update_slide(
     player: &mut Player,
     was_sprinting: bool,
-    sneak_pressed: bool,
+    slide_pressed: bool,
+    slide_held: bool,
+    in_liquid: bool,
+    direction: Vec3,
+) {
+    start_or_end_slide(
+        player,
+        was_sprinting,
+        slide_pressed,
+        slide_held,
+        in_liquid,
+        direction,
+    );
+    player.is_sprinting &= !player.footwork.sliding;
+}
+
+/// `update_slide` but for the sprint.
+fn start_or_end_slide(
+    player: &mut Player,
+    was_sprinting: bool,
+    slide_pressed: bool,
+    slide_held: bool,
     in_liquid: bool,
     direction: Vec3,
 ) {
     let speed = player.velocity.xz().length();
     if player.footwork.sliding {
-        player.footwork.sliding = player.is_sneaking
+        player.footwork.sliding = slide_held
+            && !player.is_sneaking
             && !in_liquid
             && !player.is_flying
             && !player.is_gliding
@@ -1119,7 +1155,8 @@ fn update_slide(
             && speed >= walking_speed(player);
         return;
     }
-    if !(sneak_pressed && was_sprinting && player.on_ground && !in_liquid && !player.is_flying)
+    if !(slide_pressed && was_sprinting && player.on_ground && !in_liquid && !player.is_flying)
+        || player.is_sneaking
         || !player.may(AccessoryMove::Slide)
     {
         return;
@@ -1659,8 +1696,8 @@ pub(super) fn apply_wished_direction(
     let step = direction.with_y(0.0) * (walk * delta)
         + Vec3::Y * (direction.y * (speed * delta))
         + (player.velocity.with_y(0.0) + carried) * delta;
-    // A sneak keeps to the ground, a slide goes off it
-    let keeps_to_the_ground = player.is_sneaking && player.on_ground && !player.footwork.sliding;
+    // A sneak keeps to the ground; a slide, which sneaking ends, goes off it
+    let keeps_to_the_ground = player.is_sneaking && player.on_ground;
 
     for axis in [Vec3::X, Vec3::Z] {
         let along = step.dot(axis);
@@ -4908,18 +4945,33 @@ mod tests {
         assert!(!jumps(9), "160 ms before the landing");
     }
 
-    /// The flat world's player dropped from `height` blocks, sneak pressed (from not held) at
-    /// the input `sneak_at` counted from the landing (negative before it), looking north.
-    /// Returns the blocks fallen the landing hurts by, and the player a third of a second after
-    /// the landing.
-    fn drop_and_roll(height: f32, sneak_at: Option<i32>) -> (f32, Player) {
-        drop_and_roll_as(standing_player(), height, sneak_at)
+    /// The flat world's player dropped from `height` blocks, the slide and roll key pressed (from
+    /// not held) at the input `press_at` counted from the landing (negative before it), looking
+    /// north. Returns the blocks fallen the landing hurts by, and the player a third of a second
+    /// after the landing.
+    fn drop_and_roll(height: f32, press_at: Option<i32>) -> (f32, Player) {
+        drop_and_press(
+            standing_player(),
+            height,
+            press_at,
+            NetworkAction::SlideOrRoll,
+        )
     }
 
-    /// Drops `player` from `height` blocks over the floor, pressing sneak `sneak_at` frames
+    /// `drop_and_press` with the slide and roll key.
+    fn drop_and_roll_as(player: Player, height: f32, press_at: Option<i32>) -> (f32, Player) {
+        drop_and_press(player, height, press_at, NetworkAction::SlideOrRoll)
+    }
+
+    /// Drops `player` from `height` blocks over the floor, pressing `key` `press_at` frames
     /// after its landing (before it if negative). Returns the blocks fallen that hurt, and the
     /// player 20 frames after the landing.
-    fn drop_and_roll_as(player: Player, height: f32, sneak_at: Option<i32>) -> (f32, Player) {
+    fn drop_and_press(
+        player: Player,
+        height: f32,
+        press_at: Option<i32>,
+        key: NetworkAction,
+    ) -> (f32, Player) {
         let world = flat_world();
         let mut probe = player;
         probe.position.y += height;
@@ -4933,8 +4985,8 @@ mod tests {
         let landing = frames - 1;
         let mut fallen = None;
         for index in 0..landing + 20 {
-            let keys = match sneak_at {
-                Some(at) if index >= landing + at => vec![NetworkAction::SneakOrFlyDown],
+            let keys = match press_at {
+                Some(at) if index >= landing + at => vec![key.clone()],
                 _ => vec![],
             };
             let outcome = simulate_player_movement(&mut player, &world, &frame(&keys));
@@ -4952,7 +5004,7 @@ mod tests {
         assert_eq!(fall_damage(fallen), 7);
         assert_eq!(player.velocity.xz(), Vec2::ZERO);
         assert_eq!(player.footwork.roll_ms, 0);
-        // Sneak pressed before the landing, at it, or after it within the window
+        // The key pressed before the landing, at it, or after it within the window
         for at in [-8, -3, 0, 3, 8] {
             let (fallen, player) = drop_and_roll(10.0, Some(at));
             assert!((3..=4).contains(&fall_damage(fallen)), "{at}: {fallen}");
@@ -4976,6 +5028,14 @@ mod tests {
         assert_eq!(fall_damage(fallen), 0);
         assert_eq!(player.footwork.roll_ms, 0);
         assert_eq!(player.velocity.xz(), Vec2::ZERO);
+        // Sneak never rolls: it hurts whole and does not throw the player forward
+        for at in [-3, 0, 3] {
+            let sneak = NetworkAction::SneakOrFlyDown;
+            let (fallen, player) = drop_and_press(standing_player(), 10.0, Some(at), sneak);
+            assert_eq!(fall_damage(fallen), 7, "{at}");
+            assert_eq!(player.footwork.roll_ms, 0, "{at}");
+            assert_eq!(player.velocity.xz(), Vec2::ZERO, "{at}");
+        }
     }
 
     #[test]
@@ -5032,19 +5092,24 @@ mod tests {
     // `wall_kick`)
 
     const RUN: [NetworkAction; 2] = [NetworkAction::MoveForward, NetworkAction::Sprint];
+    const RUN_AND_SLIDE: [NetworkAction; 3] = [
+        NetworkAction::MoveForward,
+        NetworkAction::Sprint,
+        NetworkAction::SlideOrRoll,
+    ];
     const RUN_AND_SNEAK: [NetworkAction; 3] = [
         NetworkAction::MoveForward,
         NetworkAction::Sprint,
         NetworkAction::SneakOrFlyDown,
     ];
 
-    /// A player sprinting north on `world` for half a second, then pressing sneak.
+    /// A player sprinting north on `world` for half a second, then pressing the slide key.
     fn slider(world: &ChunkMap) -> Player {
         let mut player = standing_player();
         player.position.z = 30.5;
         simulate(&mut player, world, &RUN, 30);
         assert!(player.is_sprinting);
-        simulate(&mut player, world, &RUN_AND_SNEAK, 1);
+        simulate(&mut player, world, &RUN_AND_SLIDE, 1);
         player
     }
 
@@ -5052,7 +5117,7 @@ mod tests {
     fn a_slide_starts_from_a_sprint_only() {
         let world = flat_world();
         let player = slider(&world);
-        assert!(player.footwork.sliding && player.is_sneaking);
+        assert!(player.footwork.sliding && !player.is_sneaking);
         let speed = player.velocity.xz().length();
         let start = SPEED * SPRINT_SPEED_MULTIPLIER * SLIDE_START_BOOST;
         assert!((speed - start).abs() < 0.1, "{speed}");
@@ -5062,49 +5127,67 @@ mod tests {
         let sneaking = feet + PLAYER_HEIGHT * SNEAK_BODY_SCALE;
         assert!(player.eye_position().y < sneaking - 0.2);
 
-        // Walking, or standing, sneak only sneaks
+        // Walking, or standing, the key does nothing
         for keys in [vec![NetworkAction::MoveForward], vec![]] {
             let mut player = standing_player();
             simulate(&mut player, &world, &keys, 30);
-            let mut sneak = keys.clone();
-            sneak.push(NetworkAction::SneakOrFlyDown);
-            simulate(&mut player, &world, &sneak, 5);
-            assert!(!player.footwork.sliding && player.is_sneaking, "{keys:?}");
+            let mut slide = keys.clone();
+            slide.push(NetworkAction::SlideOrRoll);
+            simulate(&mut player, &world, &slide, 5);
+            assert!(!player.footwork.sliding && !player.is_sneaking, "{keys:?}");
             assert_eq!(player.velocity.xz(), Vec2::ZERO);
         }
+        // Sneak pressed while sprinting only sneaks, nor does the key slide a sneaking player
+        let mut player = standing_player();
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+        assert!(!player.footwork.sliding && player.is_sneaking);
+        assert_eq!(player.velocity.xz(), Vec2::ZERO);
+        let mut both = RUN_AND_SNEAK.to_vec();
+        both.push(NetworkAction::SlideOrRoll);
+        simulate(&mut player, &world, &both, 5);
+        assert!(!player.footwork.sliding && player.is_sneaking);
         // Nor in the air
         let mut player = standing_player();
         simulate(&mut player, &world, &RUN, 30);
         simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 3);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 1);
         assert!(!player.footwork.sliding);
     }
 
     #[test]
-    fn a_slide_slows_down_to_a_walk_and_ends_there_or_when_sneak_is_let_go() {
+    fn a_slide_slows_down_to_a_walk_and_ends_there_or_when_its_key_is_let_go_or_on_a_sneak() {
         let world = flat_world();
         let mut player = slider(&world);
         let start = player.position;
         let mut frames = 0;
         while player.footwork.sliding {
-            simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+            simulate(&mut player, &world, &RUN_AND_SLIDE, 1);
             frames += 1;
             assert!(frames < 200);
         }
-        // About a second, 5 to 7 blocks, then a sneak
+        // About a second, 5 to 7 blocks, then a sprint again, the key still held
         assert!((45..75).contains(&frames), "{frames} frames");
         let slid = start.z - player.position.z;
         assert!((5.0..7.0).contains(&slid), "{slid}");
         assert!(player.velocity.xz().length() < SPEED);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 1);
         assert_eq!(player.velocity.xz(), Vec2::ZERO);
-        assert!(player.is_sneaking);
+        assert!(!player.footwork.sliding && player.is_sprinting && !player.is_sneaking);
 
-        // Let go of sneak, it runs on, the speed above a sprint bleeding
+        // Let go of the key, it runs on, the speed above a sprint bleeding
         let mut player = slider(&world);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 10);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 10);
         simulate(&mut player, &world, &RUN, 1);
         assert!(!player.footwork.sliding && !player.is_sneaking);
+
+        // A sneak ends it
+        let mut player = slider(&world);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 10);
+        let mut sneak = RUN_AND_SLIDE.to_vec();
+        sneak.push(NetworkAction::SneakOrFlyDown);
+        simulate(&mut player, &world, &sneak, 1);
+        assert!(!player.footwork.sliding && player.is_sneaking);
     }
 
     /// Loaded chunks with a slope of slabs going down north from z = 30, half a block a block,
@@ -5141,11 +5224,11 @@ mod tests {
         let mut downhill = standing_player();
         downhill.position = Vec3::new(0.5, 80.0 + PLAYER_HEIGHT / 2.0 + 0.01, 34.5);
         simulate(&mut downhill, &slope, &RUN, 30);
-        simulate(&mut downhill, &slope, &RUN_AND_SNEAK, 1);
+        simulate(&mut downhill, &slope, &RUN_AND_SLIDE, 1);
         assert!(downhill.footwork.sliding);
         let start = downhill.velocity.xz().length();
-        simulate(&mut on_flat, &flat, &RUN_AND_SNEAK, 30);
-        simulate(&mut downhill, &slope, &RUN_AND_SNEAK, 30);
+        simulate(&mut on_flat, &flat, &RUN_AND_SLIDE, 30);
+        simulate(&mut downhill, &slope, &RUN_AND_SLIDE, 30);
         let (flat_speed, slope_speed) = (
             on_flat.velocity.xz().length(),
             downhill.velocity.xz().length(),
@@ -5167,7 +5250,7 @@ mod tests {
         for _ in 0..30 {
             simulate_player_movement(&mut uphill, &slope, &input);
         }
-        let mut slide = frame(&RUN_AND_SNEAK);
+        let mut slide = frame(&RUN_AND_SLIDE);
         slide.camera = backward;
         let mut frames = 0;
         simulate_player_movement(&mut uphill, &slope, &slide);
@@ -5182,11 +5265,11 @@ mod tests {
     fn a_jump_out_of_a_slide_is_a_long_jump() {
         let world = flat_world();
         let mut player = slider(&world);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 5);
         let before = player.velocity.xz().length();
         let jump = [
             NetworkAction::MoveForward,
-            NetworkAction::SneakOrFlyDown,
+            NetworkAction::SlideOrRoll,
             NetworkAction::JumpOrFlyUp,
         ];
         simulate(&mut player, &world, &jump, 1);
@@ -5213,19 +5296,27 @@ mod tests {
     }
 
     #[test]
-    fn a_slide_goes_off_an_edge_but_a_sneak_at_the_edge_stays() {
+    fn a_slide_goes_off_an_edge_but_a_sneak_at_the_edge_stays_even_from_a_sprint() {
         let world = cliff();
         let mut player = standing_player();
         player.position.z = 4.5;
         simulate(&mut player, &world, &RUN, 30);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 60);
         assert!(
             feet(&player) < FLOOR_TOP - 0.5,
             "slid off: {}",
             player.position
         );
 
-        // At the edge, sneak and sprint keys do not slide off it
+        // Sneak pressed in a sprint toward the edge stops at it
+        let mut player = standing_player();
+        player.position.z = 4.5;
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        assert!(!player.footwork.sliding && player.on_ground);
+        assert!((feet(&player) - FLOOR_TOP).abs() < 0.01);
+
+        // At the edge, sneak and the slide key do not slide off it
         let mut player = standing_player();
         simulate(
             &mut player,
@@ -5233,9 +5324,11 @@ mod tests {
             &[NetworkAction::MoveForward, NetworkAction::SneakOrFlyDown],
             300,
         );
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        let mut both = RUN_AND_SNEAK.to_vec();
+        both.push(NetworkAction::SlideOrRoll);
+        simulate(&mut player, &world, &both, 60);
         simulate(&mut player, &world, &[NetworkAction::SneakOrFlyDown], 2);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 60);
+        simulate(&mut player, &world, &both, 60);
         assert!(!player.footwork.sliding && player.on_ground);
         assert!((feet(&player) - FLOOR_TOP).abs() < 0.01);
     }
@@ -5535,7 +5628,7 @@ mod tests {
         ];
         let script: [(u64, &[NetworkAction]); 9] = [
             (300, &RUN),
-            (250, &RUN_AND_SNEAK),
+            (250, &RUN_AND_SLIDE),
             (
                 16,
                 &[NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp],
@@ -5893,7 +5986,7 @@ mod tests {
             let mut fallen = None;
             for _ in 0..200 {
                 let actions: &[NetworkAction] = if player.on_ground {
-                    &[NetworkAction::SneakOrFlyDown]
+                    &[NetworkAction::SlideOrRoll]
                 } else {
                     &[]
                 };
@@ -5924,14 +6017,14 @@ mod tests {
             let world = turned_world(gravity, |cell| if cell.y < 0 { stone() } else { None });
             let mut player = turned_player(gravity, Vec3::new(0.5, ON_THE_FLOOR, 10.5));
             simulate_turned(&mut player, &world, &RUN, 30);
-            simulate_turned(&mut player, &world, &RUN_AND_SNEAK, 1);
+            simulate_turned(&mut player, &world, &RUN_AND_SLIDE, 1);
             assert!(player.footwork.sliding, "{gravity:?}");
             let velocity = gravity.to_local(player.velocity);
             assert!(
                 -velocity.z > SPEED * SPRINT_SPEED_MULTIPLIER && velocity.x.abs() < 1e-4,
                 "{gravity:?}: {velocity}"
             );
-            let mut jump = RUN_AND_SNEAK.to_vec();
+            let mut jump = RUN_AND_SLIDE.to_vec();
             jump.push(NetworkAction::JumpOrFlyUp);
             simulate_turned(&mut player, &world, &jump, 1);
             let velocity = gravity.to_local(player.velocity);
@@ -6495,10 +6588,10 @@ mod tests {
             let mut player = player;
             player.position.z = 30.5;
             simulate(&mut player, &world, &RUN, 30);
-            simulate(&mut player, &world, &RUN_AND_SNEAK, 1);
+            simulate(&mut player, &world, &RUN_AND_SLIDE, 1);
             player.footwork.sliding
         };
-        // Sneak pressed just before landing: a roll, or a landing that hurts at once
+        // The key pressed just before landing: a roll, or a landing that hurts at once
         let rolls = |player: Player| {
             let (fallen, player) = drop_and_roll_as(player, 10.0, Some(-3));
             let rolled = player.footwork.roll_ms > 0 || player.velocity.xz() != Vec2::ZERO;
@@ -6544,7 +6637,7 @@ mod tests {
             let mut player = player;
             player.position.z = 30.5;
             simulate(&mut player, &world, &RUN, 30);
-            simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+            simulate(&mut player, &world, &RUN_AND_SLIDE, 5);
             let keys = [NetworkAction::MoveForward, NetworkAction::JumpOrFlyUp];
             simulate(&mut player, &world, &keys, 1);
             player.velocity.xz().length()
@@ -6568,7 +6661,7 @@ mod tests {
         player.position.z = 30.5;
         forbid(&mut player, |f| f.sliding = true);
         simulate(&mut player, &world, &RUN, 30);
-        simulate(&mut player, &world, &RUN_AND_SNEAK, 5);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 5);
         assert!(!player.footwork.sliding);
         let (rolled, _) = drop_and_roll(10.0, Some(-2));
         let mut probe = standing_player();
@@ -6577,7 +6670,7 @@ mod tests {
         forbid(&mut probe, |f| f.sliding = true);
         let mut fallen = None;
         for _ in 0..200 {
-            let keys = [NetworkAction::SneakOrFlyDown];
+            let keys = [NetworkAction::SlideOrRoll];
             let outcome = simulate_player_movement(&mut probe, &world, &frame(&keys));
             fallen = fallen.or(outcome.fallen);
         }

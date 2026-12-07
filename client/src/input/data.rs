@@ -51,6 +51,9 @@ pub enum GameAction {
     /// Uses the accessory worn in the active slot (`players::accessories::ACTIVE_SLOT`): a
     /// grapple or a rune.
     UseAccessory,
+    /// Slides, pressed while sprinting, and rolls, pressed as the player lands from a fall that
+    /// hurts: sneak never does either.
+    SlideOrRoll,
 }
 
 /// The groups the actions are listed in on the Controls tab.
@@ -84,13 +87,14 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 32] = [
+    pub const LISTED: [GameAction; 33] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
         GameAction::MoveRight,
         GameAction::Jump,
         GameAction::Sprint,
+        GameAction::SlideOrRoll,
         GameAction::ToggleFlyMode,
         GameAction::FlyUp,
         GameAction::FlyDown,
@@ -155,6 +159,7 @@ impl GameAction {
             GameAction::SwapHands => tr("action.swap_hands"),
             GameAction::OpenProfile => tr("action.profile"),
             GameAction::UseAccessory => tr("action.use_accessory"),
+            GameAction::SlideOrRoll => tr("action.slide_or_roll"),
         }
     }
 
@@ -170,7 +175,8 @@ impl GameAction {
             | GameAction::ToggleFlyMode
             | GameAction::FlyUp
             | GameAction::FlyDown
-            | GameAction::UseAccessory => ActionCategory::Movement,
+            | GameAction::UseAccessory
+            | GameAction::SlideOrRoll => ActionCategory::Movement,
             GameAction::Escape
             | GameAction::ToggleInventory
             | GameAction::Drop
@@ -207,7 +213,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 32);
+        assert_eq!(distinct.len(), 33);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

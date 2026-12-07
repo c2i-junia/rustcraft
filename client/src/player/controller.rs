@@ -62,13 +62,15 @@ pub fn local_player_is_simulated(
 }
 
 /// The movement keys, held down, and the action each of them sends to the server.
-const HELD_ACTIONS: [(GameAction, NetworkAction); 7] = [
+const HELD_ACTIONS: [(GameAction, NetworkAction); 8] = [
     (GameAction::MoveBackward, NetworkAction::MoveBackward),
     (GameAction::MoveForward, NetworkAction::MoveForward),
     (GameAction::MoveLeft, NetworkAction::MoveLeft),
     (GameAction::MoveRight, NetworkAction::MoveRight),
     (GameAction::Jump, NetworkAction::JumpOrFlyUp),
     (GameAction::FlyDown, NetworkAction::SneakOrFlyDown),
+    // Held: a slide lasts while it is, a roll comes of its press
+    (GameAction::SlideOrRoll, NetworkAction::SlideOrRoll),
     // Held: a grapple holds while it is, a rune casts on its press (`accessories::ACTIVE_SLOT`)
     (GameAction::UseAccessory, NetworkAction::UseAccessory),
 ];

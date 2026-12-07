@@ -49,9 +49,9 @@ Derrière le portail de la Haute Voie, sur une terrasse de l’île du Dédale, 
 
 | Atelier | Quoi faire |
 |---|---|
-| Glissade sautée | Sprinte, accroupis-toi pour glisser, et saute de la glissade par-dessus une tranchée de quatre |
+| Glissade sautée | Sprinte, appuie sur Glisser / rouler pour glisser, et saute de la glissade par-dessus une tranchée de quatre |
 | Rétablissement | Cours contre un mur de deux : tu grimpes dessus |
-| Roulade | Saute du belvédère, cinq blocs, et accroupis-toi en touchant le sol |
+| Roulade | Saute du belvédère, cinq blocs, et appuie sur Glisser / rouler en touchant le sol |
 | Rebond mural | Gravis une cheminée de quatre en rebondissant sur ses murs |
 | Piolets | Grimpe un mur de glace de six de haut |
 | Grappin à chaîne | Balance-toi depuis une ancre au-dessus d’une tranchée de cinq |

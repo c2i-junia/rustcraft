@@ -24,6 +24,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Move right | D or Right arrow |
 | Jump | Space |
 | Sprint | Left Ctrl |
+| Slide / roll | Z |
 | Toggle flying | F, or jump twice |
 | Fly up | Space |
 | Sneak / fly down | Left Shift |
@@ -75,14 +76,16 @@ but Esc can be changed in the settings, and each action can have two keys.
   gliding it **flaps** them, up and forward, three times before you land or ride a thermal (see
   the [[Elytra]]). The [[StormWings]] flap the same; the [[VeilWings]] do not flap: hold Jump
   while gliding on them to **hover**, three seconds before you land.
-- **Sneak** (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down
-  in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a
-  chair. Wearing the [[KneePads]], pressed just as you land from a fall that hurts, it **rolls**
-  you forward: the fall hurts half as much, and you run on faster than a sprint. Wearing the
-  [[SlideGreaves]], pressed while you sprint, it **slides**: low, you keep your speed for about
-  a second, longer down a slope, until you let go or slow to a walk; a slide can take you off an
-  edge. Jump out of a slide for a **long jump**, a tenth faster. Gliding on the [[StormWings]] with a full charge, it **dashes**
+- **Sneak** (Left Shift): you walk slowly and cannot fall off an edge, even pressed in a sprint.
+  The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and
+  stands you up from a chair. Gliding on the [[StormWings]] with a full charge, it **dashes**
   straight where you look.
+- **Slide / roll** (Z): wearing the [[KneePads]], pressed just as you land from a fall that
+  hurts, it **rolls** you forward: the fall hurts half as much, and you run on faster than a
+  sprint. Wearing the [[SlideGreaves]], pressed while you sprint, it **slides**: low, you keep
+  your speed for about a second, longer down a slope, until you let go, sneak or slow to a walk;
+  unlike a sneak, a slide can take you off an edge. Jump out of a slide for a **long jump**, a
+  tenth faster.
 - **Use accessory** (V) uses what you wear in the active accessory slot of the inventory, shown
   beside the hotbar with its key: a grapple or a rune. A grapple, a rune or the ice axes held in
   the hand do nothing; the right button puts one in its slot, if that slot is free.

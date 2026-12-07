@@ -15,7 +15,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::KeyMap;
 use crate::ui::assets::load_font;
 use crate::ui::hud::action_bar::ModActionBar;
-use crate::ui::hud::inventory::{item_name, use_accessory_key};
+use crate::ui::hud::inventory::{item_name, MoveKeys};
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
 /// A harness buckle the prediction of the local player used, or saw refused.
@@ -77,9 +77,9 @@ pub fn tell_new_moves(
     if new.is_empty() {
         return;
     }
-    let key = use_accessory_key(key_map.as_deref());
+    let keys = MoveKeys::of(key_map.as_deref());
     for granted in new {
-        let text = new_move_text(granted, &key);
+        let text = new_move_text(granted, keys.of_move(granted));
         show_toast(&mut commands, &text, ToastKind::Info, load_font(&assets));
     }
 }
@@ -163,8 +163,8 @@ mod tests {
     #[test]
     fn the_toast_names_the_move_and_its_input() {
         assert_eq!(
-            new_move_text(AccessoryMove::Roll, "V"),
-            "New move: Roll — sneak just before a hard landing"
+            new_move_text(AccessoryMove::Roll, "Z"),
+            "New move: Roll — press Z just before a hard landing"
         );
         assert_eq!(
             new_move_text(AccessoryMove::Grapple, "G"),

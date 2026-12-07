@@ -66,6 +66,8 @@ pub fn default_bindings() -> KeyMap {
     );
     map.insert(GameAction::Jump, vec![KeyCode::Space]);
     map.insert(GameAction::Sprint, vec![KeyCode::ControlLeft]);
+    // Beside Left Shift, which only sneaks
+    map.insert(GameAction::SlideOrRoll, vec![KeyCode::KeyZ]);
     map.insert(GameAction::Escape, vec![KeyCode::Escape]);
     map.insert(GameAction::ToggleFps, vec![KeyCode::F3]);
     map.insert(GameAction::ToggleChunkDebugMode, vec![KeyCode::F4]);

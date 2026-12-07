@@ -13716,6 +13716,18 @@
             [
               [
                 {
+                  "text": "Slide / roll"
+                }
+              ],
+              [
+                {
+                  "text": "Z"
+                }
+              ]
+            ],
+            [
+              [
+                {
                   "text": "Toggle flying"
                 }
               ],
@@ -14187,7 +14199,32 @@
                 "text": "Sneak"
               },
               {
-                "text": " (Left Shift): you walk slowly and cannot fall off an edge. The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a chair. Wearing the "
+                "text": " (Left Shift): you walk slowly and cannot fall off an edge, even pressed in a sprint. The same key swims down in water, flies down in Creative, gets you off a horse or a boat, and stands you up from a chair. Gliding on the "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " with a full charge, it "
+              },
+              {
+                "strong": true,
+                "text": "dashes"
+              },
+              {
+                "text": " straight where you look."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Slide / roll"
+              },
+              {
+                "text": " (Z): wearing the "
               },
               {
                 "link": {
@@ -14219,30 +14256,14 @@
                 "text": "slides"
               },
               {
-                "text": ": low, you keep your speed for about a second, longer down a slope, until you let go or slow to a walk; a slide can take you off an edge. Jump out of a slide for a "
+                "text": ": low, you keep your speed for about a second, longer down a slope, until you let go, sneak or slow to a walk; unlike a sneak, a slide can take you off an edge. Jump out of a slide for a "
               },
               {
                 "strong": true,
                 "text": "long jump"
               },
               {
-                "text": ", a tenth faster. Gliding on the "
-              },
-              {
-                "link": {
-                  "id": "StormWings",
-                  "kind": "item"
-                }
-              },
-              {
-                "text": " with a full charge, it "
-              },
-              {
-                "strong": true,
-                "text": "dashes"
-              },
-              {
-                "text": " straight where you look."
+                "text": ", a tenth faster."
               }
             ],
             [
@@ -15124,6 +15145,18 @@
             [
               [
                 {
+                  "text": "Glisser / rouler"
+                }
+              ],
+              [
+                {
+                  "text": "Z"
+                }
+              ]
+            ],
+            [
+              [
+                {
                   "text": "Activer le vol"
                 }
               ],
@@ -15597,7 +15630,32 @@
                 "text": "S’accroupir"
               },
               {
-                "text": " (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise. Avec les "
+                "text": " (Maj gauche) : tu marches lentement et ne peux pas tomber d’un bord, même en appuyant en pleine course. La même touche fait nager vers le bas dans l’eau, descendre en vol en créatif, descendre d’un cheval ou d’un bateau, et te relève d’une chaise. En planant avec les "
+              },
+              {
+                "link": {
+                  "id": "StormWings",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": " chargées à bloc, elle te fait "
+              },
+              {
+                "strong": true,
+                "text": "foncer"
+              },
+              {
+                "text": " tout droit là où tu regardes."
+              }
+            ],
+            [
+              {
+                "strong": true,
+                "text": "Glisser / rouler"
+              },
+              {
+                "text": " (Z) : avec les "
               },
               {
                 "link": {
@@ -15607,7 +15665,7 @@
                 "text": "genouillères"
               },
               {
-                "text": ", appuyée juste au moment où tu atterris d’une chute qui fait mal, elle te fait "
+                "text": ", appuyée juste au moment où tu atterris d’une chute qui fait mal, cette touche te fait "
               },
               {
                 "strong": true,
@@ -15631,30 +15689,14 @@
                 "text": "glisser"
               },
               {
-                "text": " : bas, tu gardes ta vitesse une seconde environ, plus longtemps en descente, jusqu’à ce que tu la lâches ou ralentisses à la marche ; une glissade peut te faire passer un bord. Saute en glissant pour un "
+                "text": " : bas, tu gardes ta vitesse une seconde environ, plus longtemps en descente, jusqu’à ce que tu la lâches, t’accroupisses ou ralentisses à la marche ; contrairement à l’accroupissement, une glissade peut te faire passer un bord. Saute en glissant pour un "
               },
               {
                 "strong": true,
                 "text": "saut long"
               },
               {
-                "text": ", un dixième plus rapide. En planant avec les "
-              },
-              {
-                "link": {
-                  "id": "StormWings",
-                  "kind": "item"
-                }
-              },
-              {
-                "text": " chargées à bloc, elle te fait "
-              },
-              {
-                "strong": true,
-                "text": "foncer"
-              },
-              {
-                "text": " tout droit là où tu regardes."
+                "text": ", un dixième plus rapide."
               }
             ],
             [
@@ -47245,7 +47287,16 @@
             ],
             [
               {
-                "text": "Pressing Sneak just as you land, a little before or after, "
+                "text": "Wearing the "
+              },
+              {
+                "link": {
+                  "id": "KneePads",
+                  "kind": "item"
+                }
+              },
+              {
+                "text": ", pressing Slide / roll just as you land, a little before or after, "
               },
               {
                 "strong": true,
@@ -48530,7 +48581,17 @@
             ],
             [
               {
-                "text": "Appuyer sur S’accroupir au moment d’atterrir, un peu avant ou après, te fait "
+                "text": "Avec les "
+              },
+              {
+                "link": {
+                  "id": "KneePads",
+                  "kind": "item"
+                },
+                "text": "genouillères"
+              },
+              {
+                "text": ", appuyer sur Glisser / rouler au moment d’atterrir, un peu avant ou après, te fait "
               },
               {
                 "strong": true,
@@ -59260,7 +59321,7 @@
         {
           "text": [
             {
-              "text": "Its tooltip names the move it gives and how to make it, and the first time a move is yours in a session, a toast tells you: \"New move: Roll — sneak just before a hard landing\"."
+              "text": "Its tooltip names the move it gives and how to make it, and the first time a move is yours in a session, a toast tells you: \"New move: Roll — press Z just before a hard landing\"."
             }
           ],
           "type": "paragraph"
@@ -59439,7 +59500,7 @@
               ],
               [
                 {
-                  "text": "Sneak just before a hard landing"
+                  "text": "Slide / roll just before a hard landing"
                 }
               ],
               [
@@ -59499,7 +59560,7 @@
               ],
               [
                 {
-                  "text": "Sneak while sprinting; jump out of the slide"
+                  "text": "Slide / roll while sprinting; jump out of the slide"
                 }
               ],
               [
@@ -60018,7 +60079,7 @@
         {
           "text": [
             {
-              "text": "Son infobulle nomme le mouvement qu’il donne et comment le faire, et la première fois qu’un mouvement est à toi dans une partie, une notification te le dit : « Nouveau mouvement : Roulade — accroupis-toi juste avant un atterrissage dur »."
+              "text": "Son infobulle nomme le mouvement qu’il donne et comment le faire, et la première fois qu’un mouvement est à toi dans une partie, une notification te le dit : « Nouveau mouvement : Roulade — appuie sur Z juste avant un atterrissage dur »."
             }
           ],
           "type": "paragraph"
@@ -60198,7 +60259,7 @@
               ],
               [
                 {
-                  "text": "S’accroupir juste avant un atterrissage dur"
+                  "text": "Glisser / rouler juste avant un atterrissage dur"
                 }
               ],
               [
@@ -60260,7 +60321,7 @@
               ],
               [
                 {
-                  "text": "S’accroupir en courant ; sauter en glissant"
+                  "text": "Glisser / rouler en courant ; sauter en glissant"
                 }
               ],
               [
@@ -64462,7 +64523,7 @@
               ],
               [
                 {
-                  "text": "Sprint, sneak to slide, and jump out of the slide over a trench of four"
+                  "text": "Sprint, press Slide / roll to slide, and jump out of the slide over a trench of four"
                 }
               ]
             ],
@@ -64486,7 +64547,7 @@
               ],
               [
                 {
-                  "text": "Drop off the belvedere, five blocks, and sneak as you land"
+                  "text": "Drop off the belvedere, five blocks, and press Slide / roll as you land"
                 }
               ]
             ],
@@ -65056,7 +65117,7 @@
               ],
               [
                 {
-                  "text": "Sprinte, accroupis-toi pour glisser, et saute de la glissade par-dessus une tranchée de quatre"
+                  "text": "Sprinte, appuie sur Glisser / rouler pour glisser, et saute de la glissade par-dessus une tranchée de quatre"
                 }
               ]
             ],
@@ -65080,7 +65141,7 @@
               ],
               [
                 {
-                  "text": "Saute du belvédère, cinq blocs, et accroupis-toi en touchant le sol"
+                  "text": "Saute du belvédère, cinq blocs, et appuie sur Glisser / rouler en touchant le sol"
                 }
               ]
             ],
@@ -66453,7 +66514,7 @@
                 "text": "sliding"
               },
               {
-                "text": ": the slide, the long jump out of it and the roll. Off, Sneak only sneaks, and a hard landing hurts at once."
+                "text": ": the slide, the long jump out of it and the roll. Off, Slide / roll does nothing, and a hard landing hurts at once."
               }
             ],
             [
@@ -68742,7 +68803,7 @@
                 "text": "sliding"
               },
               {
-                "text": " : la glissade, le saut long qui en sort et la roulade. Coupée, S’accroupir ne fait que s’accroupir, et une rude chute blesse aussitôt."
+                "text": " : la glissade, le saut long qui en sort et la roulade. Coupée, Glisser / rouler ne fait rien, et une rude chute blesse aussitôt."
               }
             ],
             [
@@ -87729,7 +87790,7 @@
         {
           "text": [
             {
-              "text": "Leather shells padded with wool, worn in a passive accessory slot of the inventory. They give the roll: press Sneak just before or just as you land from a fall that hurts, and you roll forward; the fall hurts half as much and you run on faster than a sprint. Without them, a hard landing hurts at once. They never wear out."
+              "text": "Leather shells padded with wool, worn in a passive accessory slot of the inventory. They give the roll: press Slide / roll just before or just as you land from a fall that hurts, and you roll forward; the fall hurts half as much and you run on faster than a sprint. Without them, a hard landing hurts at once. They never wear out."
             }
           ],
           "type": "paragraph"
@@ -87805,7 +87866,7 @@
         {
           "text": [
             {
-              "text": "Iron plates over leather, worn on the shins in a passive accessory slot of the inventory. They give the slide: press Sneak while you sprint and you slide low, keeping your speed for about a second, longer down a slope; Jump out of a slide for a long jump. They never wear out."
+              "text": "Iron plates over leather, worn on the shins in a passive accessory slot of the inventory. They give the slide: press Slide / roll while you sprint and you slide low, keeping your speed for about a second, longer down a slope; Jump out of a slide for a long jump. They never wear out."
             }
           ],
           "type": "paragraph"

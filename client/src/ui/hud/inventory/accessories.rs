@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 use bevy::ui::prelude::AccessibleLabel;
 use shared::players::accessories::{
-    passive_slots, ACTIVE_SLOT, BACK_SLOT, BUCKLES, PASSIVE_SLOT_START,
+    passive_slots, AccessoryMove, ACTIVE_SLOT, BACK_SLOT, BUCKLES, PASSIVE_SLOT_START,
 };
 use shared::players::{Inventory, Player};
 
@@ -341,12 +341,40 @@ pub fn show_accessory_slots(
 /// The name of the first key bound to `GameAction::UseAccessory`, the default one without a key
 /// map: what the badges of the active slot show.
 pub(crate) fn use_accessory_key(key_map: Option<&KeyMap>) -> String {
+    bound_key(key_map, GameAction::UseAccessory)
+}
+
+/// The name of the first key bound to `action`, the default one without a key map.
+fn bound_key(key_map: Option<&KeyMap>, action: GameAction) -> String {
     key_map
-        .and_then(|map| map.map.get(&GameAction::UseAccessory)?.first().copied())
-        .or_else(|| {
-            default_bindings().map[&GameAction::UseAccessory]
-                .first()
-                .copied()
-        })
+        .and_then(|map| map.map.get(&action)?.first().copied())
+        .or_else(|| default_bindings().map[&action].first().copied())
         .map_or_else(String::new, key_label)
+}
+
+/// The keys the moves of the accessories are made with, as the texts that tell them name them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MoveKeys {
+    /// The key of the accessory worn in the active slot (`GameAction::UseAccessory`).
+    pub accessory: String,
+    /// The key of the slide and the roll (`GameAction::SlideOrRoll`).
+    pub slide: String,
+}
+
+impl MoveKeys {
+    /// The keys of `key_map`, the default ones without it.
+    pub(crate) fn of(key_map: Option<&KeyMap>) -> Self {
+        MoveKeys {
+            accessory: use_accessory_key(key_map),
+            slide: bound_key(key_map, GameAction::SlideOrRoll),
+        }
+    }
+
+    /// The key `granted` is made with, which its text names.
+    pub(crate) fn of_move(&self, granted: AccessoryMove) -> &str {
+        match granted {
+            AccessoryMove::Roll | AccessoryMove::Slide => &self.slide,
+            _ => &self.accessory,
+        }
+    }
 }

@@ -72,7 +72,7 @@ Every item is on the [[page:items|items page]].
 
 One rule per family of moves, which the games of the official network set for theirs (no mantle on a parkour course, nothing that saves a player knocked off an arena):
 
-- *sliding*: the slide, the long jump out of it and the roll. Off, Sneak only sneaks, and a hard landing hurts at once.
+- *sliding*: the slide, the long jump out of it and the roll. Off, Slide / roll does nothing, and a hard landing hurts at once.
 - *mantling*: a ledge one or two blocks high is climbed. Off, it stops you.
 - *wall_kicking*: Jump in the air against a wall kicks off it.
 - *gliding*: the wings open. Off, they do not, and a glide folds them.

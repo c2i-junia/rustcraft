@@ -109,7 +109,9 @@ pub mod telemetry;
 /// 132: the rift pearls: the pearl in flight (`MobKind::ThrownPearl`), the wait between two
 /// (`MovementState::pearl_wait_ms`, `pearl_cooldown_ms`) and the rule that forbids them
 /// (`ForbiddenMoves::rift_pearls`).
-pub const PROTOCOL_ID: u64 = 132;
+/// 133: the slide and the roll on a key of their own (`NetworkAction::SlideOrRoll`), whose
+/// press a walker's movement state keeps (`Footwork::slide_key_held`): sneak only sneaks.
+pub const PROTOCOL_ID: u64 = 133;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

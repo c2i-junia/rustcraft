@@ -36,6 +36,10 @@ pub enum NetworkAction {
     /// holds while it is held and lets go on the release (`grapple`); a rune casts on the press
     /// (`ether`).
     UseAccessory,
+    /// Sent while the slide and roll key is held (`Z` by default): pressed while sprinting on
+    /// the ground it slides, which lasts while it is held, and pressed just before or after a
+    /// hard landing it rolls (`movement`). Sneak never does either.
+    SlideOrRoll,
 }
 
 #[derive(Serialize, Deserialize, Default, PartialEq, Debug, Clone)]

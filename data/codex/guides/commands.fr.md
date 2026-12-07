@@ -72,7 +72,7 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 
 Une règle par famille de mouvements, que les jeux du réseau officiel règlent pour le leur (pas d’escalade sur un parcours, rien qui sauve un joueur poussé hors d’une arène) :
 
-- *sliding* : la glissade, le saut long qui en sort et la roulade. Coupée, S’accroupir ne fait que s’accroupir, et une rude chute blesse aussitôt.
+- *sliding* : la glissade, le saut long qui en sort et la roulade. Coupée, Glisser / rouler ne fait rien, et une rude chute blesse aussitôt.
 - *mantling* : un rebord d’un ou deux blocs se gravit. Coupée, il t’arrête.
 - *wall_kicking* : Sauter en l’air contre un mur rebondit dessus.
 - *gliding* : les ailes s’ouvrent. Coupée, elles ne s’ouvrent pas, et un vol plané les replie.

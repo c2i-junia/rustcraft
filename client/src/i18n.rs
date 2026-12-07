@@ -425,7 +425,7 @@ pub fn tag_name(tag: ItemTag) -> &'static str {
     tr_built(format!("tag.{tag:?}"))
 }
 
-/// A move an accessory grants and its input, `key` the one of the accessory: "Roll — sneak just
+/// A move an accessory grants and its input, `key` the one it is made with: "Roll — press Z just
 /// before a hard landing".
 pub fn accessory_move(granted: shared::players::accessories::AccessoryMove, key: &str) -> String {
     fill(

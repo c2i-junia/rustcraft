@@ -377,7 +377,7 @@ pub fn display_inventory_system(
         Some(plan) => plan.held,
         None => inventory.floating,
     };
-    let key = super::use_accessory_key(key_map.as_deref());
+    let keys = super::MoveKeys::of(key_map.as_deref());
 
     if let Ok((mut node, children)) = floating_stack.single_mut() {
         let focused_slot = focus
@@ -461,7 +461,7 @@ pub fn display_inventory_system(
             .flatten()
             .filter(|_| is_open && inventory.floating.is_none());
         tooltip.set_if_neq(
-            closed.unwrap_or_else(|| tooltip_of(stack, hint, is_open, &inventory, &key)),
+            closed.unwrap_or_else(|| tooltip_of(stack, hint, is_open, &inventory, &keys)),
         );
         // The cells of a closed inventory are not shown: no need to update them
         if cell.id >= MAX_HOTBAR_SLOTS && !is_open {
@@ -768,7 +768,7 @@ pub fn display_crafting_system(
             crate::i18n::tr(HINT_RESULT),
             is_open,
             &inventory,
-            &super::use_accessory_key(key_map.as_deref()),
+            &super::MoveKeys::of(key_map.as_deref()),
         ));
         show_stack(
             made,
@@ -783,13 +783,13 @@ pub fn display_crafting_system(
 }
 
 /// The tooltip of a slot holding `stack`: nothing while the inventory is closed, while the cursor
-/// holds a stack, or on an empty slot. `key` is the one of the accessory (`use_accessory_key`).
+/// holds a stack, or on an empty slot. `keys` are those of the moves of the accessories.
 fn tooltip_of(
     stack: Option<ItemStack>,
     hint: &str,
     is_open: bool,
     inventory: &Inventory,
-    key: &str,
+    keys: &super::MoveKeys,
 ) -> Tooltip {
     match stack {
         Some(stack) if is_open && inventory.floating.is_none() => Tooltip {
@@ -798,7 +798,7 @@ fn tooltip_of(
                 Some((wear, durability)) => durability_detail(wear, durability),
                 None => count_detail(stack.nb),
             },
-            note: notes(&stack, inventory, key),
+            note: notes(&stack, inventory, keys),
             hint: hint.to_string(),
         },
         _ => Tooltip::default(),
@@ -824,8 +824,8 @@ fn can_wear(stack: &ItemStack, inventory: &Inventory, creative: bool) -> bool {
 }
 
 /// What a weapon, a piece of armour, an accessory or a harness buckle does, then a line per
-/// enchantment of the stack. `key` is the one of the accessory.
-fn notes(stack: &ItemStack, inventory: &Inventory, key: &str) -> String {
+/// enchantment of the stack. `keys` are those of the moves of the accessories.
+fn notes(stack: &ItemStack, inventory: &Inventory, keys: &super::MoveKeys) -> String {
     let weapon = weapon_notes(stack.item_id);
     let armour = stack.item_id.armour();
     let armour = armour.map(|armour| armour_note(armour.points()));
@@ -839,7 +839,7 @@ fn notes(stack: &ItemStack, inventory: &Inventory, key: &str) -> String {
     let lines: Vec<String> = weapon
         .into_iter()
         .chain(armour)
-        .chain(accessory_note(stack.item_id, key))
+        .chain(accessory_note(stack.item_id, keys))
         .chain(buckle_note(stack.item_id, inventory))
         .chain(enchantments)
         .chain(potion_note(stack))
@@ -847,9 +847,9 @@ fn notes(stack: &ItemStack, inventory: &Inventory, key: &str) -> String {
     lines.join("\n")
 }
 
-/// The slot an accessory is worn in, then a line per move it grants and its input: `key` is the
-/// one of the accessory, which the active ones use.
-fn accessory_note(item: shared::world::ItemId, key: &str) -> Option<String> {
+/// The slot an accessory is worn in, then a line per move it grants and its input, made with
+/// `keys`.
+fn accessory_note(item: shared::world::ItemId, keys: &super::MoveKeys) -> Option<String> {
     use shared::players::accessories::AccessorySlot;
     let accessory = item.accessory()?;
     let slot = match accessory.slot {
@@ -860,7 +860,7 @@ fn accessory_note(item: shared::world::ItemId, key: &str) -> Option<String> {
     let moves = accessory
         .grants
         .iter()
-        .map(|&granted| crate::i18n::accessory_move(granted, key));
+        .map(|&granted| crate::i18n::accessory_move(granted, keys.of_move(granted)));
     let lines: Vec<String> = std::iter::once(tr(slot).to_string()).chain(moves).collect();
     Some(lines.join("\n"))
 }

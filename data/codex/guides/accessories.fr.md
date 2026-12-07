@@ -2,7 +2,7 @@
 
 Chaque mouvement au-delà de marcher, courir, s’accroupir, sauter et nager vient d’un accessoire que tu portes : des genouillères pour rouler, des gants pour te hisser sur un rebord, des ailes pour planer, un grappin pour te balancer. L’inventaire les montre dans une colonne à côté de l’armure. Un accessoire ne marche que depuis son emplacement : tenu en main il ne fait rien, et le bouton droit, ou un clic avec Maj dans l’inventaire, le range dans un emplacement libre qui le prend.
 
-Son infobulle nomme le mouvement qu’il donne et comment le faire, et la première fois qu’un mouvement est à toi dans une partie, une notification te le dit : « Nouveau mouvement : Roulade — accroupis-toi juste avant un atterrissage dur ».
+Son infobulle nomme le mouvement qu’il donne et comment le faire, et la première fois qu’un mouvement est à toi dans une partie, une notification te le dit : « Nouveau mouvement : Roulade — appuie sur Z juste avant un atterrissage dur ».
 
 ## Emplacements
 
@@ -20,9 +20,9 @@ Son infobulle nomme le mouvement qu’il donne et comment le faire, et la premi�
 
 | Accessoire | Emplacement | Mouvement | Touche | Comment l’obtenir |
 |---|---|---|---|---|
-| [[KneePads|Genouillères]] | Passif | Roulade | S’accroupir juste avant un atterrissage dur | Cuir et laine |
+| [[KneePads|Genouillères]] | Passif | Roulade | Glisser / rouler juste avant un atterrissage dur | Cuir et laine |
 | [[GripGloves|Gants d’agrippe]] | Passif | Se hisser | Courir ou sauter contre un rebord haut de 1 ou 2 blocs | Cuir et corde |
-| [[SlideGreaves|Jambières de glisse]] | Passif | Glissade, saut long | S’accroupir en courant ; sauter en glissant | Fer et cuir |
+| [[SlideGreaves|Jambières de glisse]] | Passif | Glissade, saut long | Glisser / rouler en courant ; sauter en glissant | Fer et cuir |
 | [[CramponSoles|Semelles à crampons]] | Passif | Rebond sur les murs | Sauter en l’air contre un mur, deux fois | Fer et cuir |
 | [[IceAxe|Piolets]] | Passif | Escalade de tout mur | En l’air, garder Sauter enfoncé et appuyer contre un mur | Fer, un bâton et du cuir ; voir [[guide:ice-axes|les piolets]] |
 | [[Elytra|Ailes de Braise]] | Dos | Vol plané, 3 battements, piqué de braise | Sauter en tombant ; sauter pour battre | La [[guide:ember-mother|Mère des Braises]] |

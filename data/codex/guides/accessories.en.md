@@ -2,7 +2,7 @@
 
 Every move beyond walking, sprinting, sneaking, jumping and swimming comes from an accessory you wear: knee pads to roll, gloves to pull yourself onto a ledge, wings to glide, a grapple to swing. The inventory shows them in a column beside the armour. An accessory works only from its slot: held in the hand it does nothing, and the right button, or a shift-click in the inventory, puts it in a free slot that takes it.
 
-Its tooltip names the move it gives and how to make it, and the first time a move is yours in a session, a toast tells you: "New move: Roll — sneak just before a hard landing".
+Its tooltip names the move it gives and how to make it, and the first time a move is yours in a session, a toast tells you: "New move: Roll — press Z just before a hard landing".
 
 ## Slots
 
@@ -20,9 +20,9 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 
 | Accessory | Slot | Move | Input | How to get it |
 |---|---|---|---|---|
-| [[KneePads]] | Passive | Roll | Sneak just before a hard landing | Leather and wool |
+| [[KneePads]] | Passive | Roll | Slide / roll just before a hard landing | Leather and wool |
 | [[GripGloves]] | Passive | Mantle | Run or jump into a ledge 1 or 2 blocks high | Leather and rope |
-| [[SlideGreaves]] | Passive | Slide, long jump | Sneak while sprinting; jump out of the slide | Iron and leather |
+| [[SlideGreaves]] | Passive | Slide, long jump | Slide / roll while sprinting; jump out of the slide | Iron and leather |
 | [[CramponSoles]] | Passive | Wall-kick | Jump in the air against a wall, twice | Iron and leather |
 | [[IceAxe]] | Passive | Climb any wall | In the air, hold Jump and press into a wall | Iron, a stick and leather; see [[guide:ice-axes|the ice axes]] |
 | [[Elytra]] | Back | Glide, 3 flaps, ember dive | Jump while falling; jump to flap | The [[guide:ember-mother|Ember Mother]] |

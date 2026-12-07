@@ -77,8 +77,8 @@ pub const COYOTE_MS: u32 = 100;
 /// How long before landing a jump pressed in the air is kept for the landing, in ms of input.
 pub const JUMP_BUFFER_MS: u32 = 120;
 
-/// How long before or after a hard landing (one whose fall hurts) a press of sneak rolls, in ms
-/// of input. The fall of a hard landing hurts at the end of that time, or with the roll.
+/// How long before or after a hard landing (one whose fall hurts) a press of the slide and roll
+/// key (`NetworkAction::SlideOrRoll`) rolls, in ms of input. The fall of a hard landing hurts at the end of that time, or with the roll.
 pub const ROLL_WINDOW_MS: u32 = 150;
 /// The share of the speed of the impact a roll turns into speed forward, and the most it gives.
 pub const ROLL_IMPACT_SHARE: f32 = 0.5;

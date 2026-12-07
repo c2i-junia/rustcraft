@@ -58,9 +58,9 @@ struct RunsFile {
 }
 
 /// A step of a run: `ticks` inputs with `keys` held (letters, spaces ignored: `W` forward, `S`
-/// back, `A` left, `D` right, `R` sprint, `J` jump, `C` sneak, `U` use, `V` the key of the accessory), looking `look` from
-/// this step on (yaw and pitch in degrees: yaw 0 east along the course, 90 toward +z, the side
-/// of the expert lines; pitch up), holding the hotbar slot `slot` from this step on, and, at its
+/// back, `A` left, `D` right, `R` sprint, `J` jump, `C` sneak, `L` slide or roll, `U` use, `V`
+/// the key of the accessory), looking `look` from this step on (yaw and pitch in degrees: yaw 0
+/// east along the course, 90 toward +z, the side of the expert lines; pitch up), holding the hotbar slot `slot` from this step on, and, at its
 /// end, touching a block named `on`.
 #[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -222,9 +222,10 @@ fn actions(keys: &str) -> Vec<NetworkAction> {
             'R' => NetworkAction::Sprint,
             'J' => NetworkAction::JumpOrFlyUp,
             'C' => NetworkAction::SneakOrFlyDown,
+            'L' => NetworkAction::SlideOrRoll,
             'U' => NetworkAction::RightClick,
             'V' => NetworkAction::UseAccessory,
-            other => panic!("no key {other:?}: W S A D R J C U V"),
+            other => panic!("no key {other:?}: W S A D R J C L U V"),
         })
         .collect()
 }
