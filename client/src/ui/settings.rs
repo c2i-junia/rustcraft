@@ -156,6 +156,9 @@ pub struct InterfaceSettings {
     pub inventory_tweaks: InventoryTweaksChoice,
     /// The language of the game; that of the system until the player chooses one.
     pub language: Option<Language>,
+    /// Whether a friend coming online goes without a toast; chosen in the settings of the
+    /// friends' screen (`crate::friends`).
+    pub mute_friends_online: bool,
 }
 
 impl InterfaceSettings {
@@ -217,6 +220,7 @@ mod tests {
             hints: HintsChoice::Off,
             inventory_tweaks: InventoryTweaksChoice::Off,
             language: Some(Language::French),
+            mute_friends_online: true,
         };
         write_interface_settings(&settings, &paths);
         let reloaded = load_interface_settings(&paths);

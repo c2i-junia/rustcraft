@@ -80,6 +80,9 @@ pub struct Options {
     /// (`PlainPanorama`), so that the goldens of the menus do not change with its pictures. On
     /// for the tests of the panorama itself, and the golden of the main menu.
     pub real_panorama: bool,
+    /// Whether the game asks the hub for the friends of its account (`crate::friends`); off by
+    /// default, for the requests of a test to be only its own. On for the tests of the friends.
+    pub friends: bool,
 }
 
 impl Default for Options {
@@ -93,6 +96,7 @@ impl Default for Options {
             hub: None,
             preload: Some(false),
             real_panorama: false,
+            friends: false,
         }
     }
 }
@@ -261,6 +265,7 @@ impl Harness {
             hub,
             preload,
             real_panorama,
+            friends,
         } = options;
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
         // `BENCH_GPU` renders a benchmark on the GPU of the machine, compiling the pipelines
@@ -409,6 +414,9 @@ impl Harness {
         }
         if !real_panorama {
             app.init_resource::<crate::ui::menus::panorama::PlainPanorama>();
+        }
+        if !friends {
+            app.insert_resource(crate::friends::NoFriendsSync);
         }
         app.finish();
         // The texts of the game are spelt on the test's own thread, never by a thread of another

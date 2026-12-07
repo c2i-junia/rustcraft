@@ -18,6 +18,7 @@ mod dropped_items;
 mod e2e;
 #[cfg(feature = "dev")]
 mod file_watch;
+mod friends;
 mod game;
 #[cfg(feature = "hot")]
 mod hot;

@@ -12,6 +12,9 @@ use rustcraft_protocol::api::{
     SetMemberRequest, SignUpRequest, StartRealmResponse, StartUpdateResponse, UpdateStatus,
     WellKnown, GAME_HEADER,
 };
+use rustcraft_protocol::friends::{
+    FriendRequestOutcome, FriendSettings, FriendsSync, FriendsView, JoinTicket, SendFriendRequest,
+};
 use rustcraft_protocol::identity::key_to_hex;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -393,6 +396,141 @@ impl HubClient {
                 .header("Authorization", bearer(session))
                 .send_empty(),
         )
+    }
+
+    /// `POST /v1/friends/sync`: tells the hub where the player is, as far as the game knows, and
+    /// gets the friends, the requests and the invites.
+    pub fn sync_friends(&self, session: &str, sync: &FriendsSync) -> Result<FriendsView, HubError> {
+        self.read(
+            self.agent
+                .post(self.url("/v1/friends/sync"))
+                .header("Authorization", bearer(session))
+                .send_json(sync),
+        )
+    }
+
+    /// `GET /v1/friends`: the same view, without telling where the player is.
+    pub fn friends(&self, session: &str) -> Result<FriendsView, HubError> {
+        self.read(
+            self.agent
+                .get(self.url("/v1/friends"))
+                .header("Authorization", bearer(session))
+                .call(),
+        )
+    }
+
+    /// `POST /v1/friends/requests`: asks the player of this name to be friends.
+    pub fn send_friend_request(
+        &self,
+        session: &str,
+        name: &str,
+    ) -> Result<FriendRequestOutcome, HubError> {
+        self.read(
+            self.agent
+                .post(self.url("/v1/friends/requests"))
+                .header("Authorization", bearer(session))
+                .send_json(SendFriendRequest {
+                    name: name.to_string(),
+                }),
+        )
+    }
+
+    /// `POST /v1/friends/requests/{account}/accept`: accepts the request of `account`.
+    pub fn accept_friend_request(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        let response = self
+            .agent
+            .post(self.url(&format!("/v1/friends/requests/{account}/accept")))
+            .header("Authorization", bearer(session))
+            .send_empty();
+        self.done(response)
+    }
+
+    /// `DELETE /v1/friends/requests/{account}`: declines the request of `account`, or cancels
+    /// the one sent to it.
+    pub fn delete_friend_request(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        self.delete_path(session, &format!("/v1/friends/requests/{account}"))
+    }
+
+    /// `DELETE /v1/friends/{account}`: they are no longer friends.
+    pub fn remove_friend(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        self.delete_path(session, &format!("/v1/friends/{account}"))
+    }
+
+    /// `PUT /v1/friends/blocks/{account}`: blocks `account`, which ends what they had.
+    pub fn block_player(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        let response = self
+            .agent
+            .put(self.url(&format!("/v1/friends/blocks/{account}")))
+            .header("Authorization", bearer(session))
+            .send_empty();
+        self.done(response)
+    }
+
+    /// `DELETE /v1/friends/blocks/{account}`
+    pub fn unblock_player(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        self.delete_path(session, &format!("/v1/friends/blocks/{account}"))
+    }
+
+    /// `PUT /v1/friends/settings`
+    pub fn set_friend_settings(
+        &self,
+        session: &str,
+        settings: &FriendSettings,
+    ) -> Result<FriendSettings, HubError> {
+        self.read(
+            self.agent
+                .put(self.url("/v1/friends/settings"))
+                .header("Authorization", bearer(session))
+                .send_json(settings),
+        )
+    }
+
+    /// `POST /v1/friends/{account}/invite`: asks the friend `account` to join the player where
+    /// it is.
+    pub fn invite_friend(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        let response = self
+            .agent
+            .post(self.url(&format!("/v1/friends/{account}/invite")))
+            .header("Authorization", bearer(session))
+            .send_empty();
+        self.done(response)
+    }
+
+    /// `DELETE /v1/friends/invites/{account}`: declines the invite of the friend `account`.
+    pub fn decline_invite(&self, session: &str, account: Uuid) -> Result<(), HubError> {
+        self.delete_path(session, &format!("/v1/friends/invites/{account}"))
+    }
+
+    /// `POST /v1/friends/{account}/join`: how to join the friend `account` where it is, which
+    /// also accepts its invite.
+    pub fn join_friend(&self, session: &str, account: Uuid) -> Result<JoinTicket, HubError> {
+        self.read(
+            self.agent
+                .post(self.url(&format!("/v1/friends/{account}/join")))
+                .header("Authorization", bearer(session))
+                .send_empty(),
+        )
+    }
+
+    /// A `DELETE` of `path` with the session, whose answer has no body that matters.
+    fn delete_path(&self, session: &str, path: &str) -> Result<(), HubError> {
+        let response = self
+            .agent
+            .delete(self.url(path))
+            .header("Authorization", bearer(session))
+            .call();
+        self.done(response)
+    }
+
+    /// Success or the hub's error, the body of a success read to its end (the connection goes
+    /// back to the pool) and dropped.
+    fn done(
+        &self,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<(), HubError> {
+        let mut response = self.check(response)?;
+        let _ = response.body_mut().read_to_vec();
+        Ok(())
     }
 
     fn url(&self, path: &str) -> String {
@@ -877,6 +1015,105 @@ mod tests {
             assert_eq!(request.method, "GET");
             assert_eq!(request.header("authorization"), Some("Bearer tok"));
         }
+    }
+
+    #[test]
+    fn the_friends_calls_go_to_their_routes_with_the_session() {
+        let friend = Uuid::from_u128(7);
+        let view = r#"{"friends":[{"account":"00000000-0000-0000-0000-000000000007","name":"Casey","presence":{"state":"hosting","guests":1,"max":4},"joinable":true}]}"#;
+        let no_content = || Canned::empty(204);
+        let hub = TestHub::start(vec![
+            Canned::ok(view),
+            Canned::ok(
+                r#"{"outcome":"sent","player":{"account":"00000000-0000-0000-0000-000000000007","name":"Casey"}}"#,
+            ),
+            // an accept may answer with the friend: its body is not read
+            Canned::ok(r#"{"account":"00000000-0000-0000-0000-000000000007"}"#),
+            no_content(),
+            no_content(),
+            no_content(),
+            no_content(),
+            Canned::ok(r#"{"accept_requests":false,"appear_offline":true}"#),
+            no_content(),
+            no_content(),
+            Canned::ok(r#"{"kind":"moving"}"#),
+        ]);
+        let client = HubClient::new(&hub.url);
+
+        let got = client
+            .sync_friends(
+                "tok",
+                &FriendsSync {
+                    activity: rustcraft_protocol::friends::Activity::Solo,
+                },
+            )
+            .unwrap();
+        assert_eq!(got.friends[0].name, "Casey");
+        assert!(got.friends[0].joinable);
+        assert_eq!(
+            client.send_friend_request("tok", "casey").unwrap(),
+            FriendRequestOutcome::Sent {
+                player: rustcraft_protocol::friends::Player {
+                    account: friend,
+                    name: "Casey".into()
+                }
+            }
+        );
+        client.accept_friend_request("tok", friend).unwrap();
+        client.delete_friend_request("tok", friend).unwrap();
+        client.remove_friend("tok", friend).unwrap();
+        client.block_player("tok", friend).unwrap();
+        client.unblock_player("tok", friend).unwrap();
+        let settings = FriendSettings {
+            accept_requests: false,
+            appear_offline: true,
+        };
+        assert_eq!(
+            client.set_friend_settings("tok", &settings).unwrap(),
+            settings
+        );
+        client.invite_friend("tok", friend).unwrap();
+        client.decline_invite("tok", friend).unwrap();
+        assert_eq!(
+            client.join_friend("tok", friend).unwrap(),
+            JoinTicket::Moving
+        );
+
+        let requests = hub.requests();
+        let calls: Vec<(&str, &str)> = requests
+            .iter()
+            .map(|r| (r.method.as_str(), r.path.as_str()))
+            .collect();
+        let id = friend.to_string();
+        assert_eq!(
+            calls,
+            [
+                ("POST", "/v1/friends/sync".to_string()),
+                ("POST", "/v1/friends/requests".to_string()),
+                ("POST", format!("/v1/friends/requests/{id}/accept")),
+                ("DELETE", format!("/v1/friends/requests/{id}")),
+                ("DELETE", format!("/v1/friends/{id}")),
+                ("PUT", format!("/v1/friends/blocks/{id}")),
+                ("DELETE", format!("/v1/friends/blocks/{id}")),
+                ("PUT", "/v1/friends/settings".to_string()),
+                ("POST", format!("/v1/friends/{id}/invite")),
+                ("DELETE", format!("/v1/friends/invites/{id}")),
+                ("POST", format!("/v1/friends/{id}/join")),
+            ]
+            .iter()
+            .map(|(method, path)| (*method, path.as_str()))
+            .collect::<Vec<_>>()
+        );
+        let body = |at: usize| serde_json::from_str::<Value>(&requests[at].body).unwrap();
+        assert_eq!(body(0), json!({"activity": "solo"}));
+        assert_eq!(body(1), json!({"name": "casey"}));
+        assert_eq!(
+            body(7),
+            json!({"accept_requests": false, "appear_offline": true})
+        );
+        assert!(requests
+            .iter()
+            .all(|r| r.header("authorization") == Some("Bearer tok")));
     }
 
     #[test]

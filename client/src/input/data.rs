@@ -48,6 +48,9 @@ pub enum GameAction {
     SwapHands,
     /// Opens the profile of the player on the official network (`/profile`).
     OpenProfile,
+    /// Opens the friends of the account: their list over the game, their screen in the menus
+    /// (`crate::friends`).
+    OpenFriends,
     /// Goes back to the lobby from the waiting room or the results of a mini-game (`/lobby`).
     BackToLobby,
     /// The first to the fifth option of the rules of the waiting room of a mini-game take their
@@ -111,7 +114,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 40] = [
+    pub const LISTED: [GameAction; 41] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -140,6 +143,7 @@ impl GameAction {
         GameAction::SpectateNext,
         GameAction::SpectatePrevious,
         GameAction::OpenProfile,
+        GameAction::OpenFriends,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
         GameAction::ToggleViewMode,
@@ -196,6 +200,7 @@ impl GameAction {
             GameAction::SpectatePrevious => tr("action.spectate_previous"),
             GameAction::SwapHands => tr("action.swap_hands"),
             GameAction::OpenProfile => tr("action.profile"),
+            GameAction::OpenFriends => tr("action.friends"),
             GameAction::UseAccessory => tr("action.use_accessory"),
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
         }
@@ -233,6 +238,7 @@ impl GameAction {
             | GameAction::SpectateNext
             | GameAction::SpectatePrevious
             | GameAction::OpenProfile
+            | GameAction::OpenFriends
             | GameAction::MinimapZoomIn
             | GameAction::MinimapZoomOut => ActionCategory::Interface,
             GameAction::ToggleViewMode
@@ -258,7 +264,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 40);
+        assert_eq!(distinct.len(), 41);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

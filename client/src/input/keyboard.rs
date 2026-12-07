@@ -105,6 +105,8 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::SpectateNext, vec![KeyCode::KeyN]);
     map.insert(GameAction::SpectatePrevious, vec![KeyCode::KeyB]);
     map.insert(GameAction::OpenProfile, vec![KeyCode::KeyJ]);
+    // Beside J, the profile: free of every other action and of the item browser
+    map.insert(GameAction::OpenFriends, vec![KeyCode::KeyK]);
     KeyMap { map }
 }
 
