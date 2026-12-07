@@ -189,6 +189,36 @@ fn nothing_is_placed_on_spawns_pads_or_stalls_but_the_bridges_are() {
         // defences around the bed
         let [hx, hy, hz] = base.bed()[0];
         assert!(!protected([hx, hy + 1, hz]));
+        for [a, b] in [
+            [BED_AT - 1, 0],
+            [BED_AT, 1],
+            [BED_AT + 1, -1],
+            [BED_AT + 2, 0],
+        ] {
+            let [x, z] = base.at(a, b);
+            assert!(!protected([x, SURFACE_Y + 1, z]), "around the bed");
+        }
+        // only the cell a player comes back in, and its head, stay free
+        let [sx, sy, sz] = feet(base.spawn());
+        assert!(protected([sx, sy + 1, sz]));
+        assert!(!protected([sx, sy + 2, sz]));
+        let [x, z] = base.at(1, 0);
+        assert!(!protected([x, sy, z]), "beside the spawn");
+        let [x, z] = base.at(FORGE_AT, 1);
+        assert!(!protected([x, SURFACE_Y + 1, z]), "beside the forge");
+        // the stall, whole, and the row in front of its counter
+        for da in -1..=1 {
+            for db in -1..=2 {
+                let [x, z] = base.at(SHOP_AT[0] + da, SHOP_AT[1] + db);
+                assert!(protected([x, SURFACE_Y + 1, z]));
+                assert!(protected([x, SURFACE_Y + 2, z]));
+            }
+            let [x, z] = base.at(SHOP_AT[0] + da, SHOP_AT[1] + 3);
+            assert!(
+                !protected([x, SURFACE_Y + 1, z]),
+                "past the row of the buyers"
+            );
+        }
     }
     for drop in diamond_drops() {
         assert!(protected(feet(drop)));

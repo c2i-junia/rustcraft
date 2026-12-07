@@ -291,6 +291,17 @@ impl Base {
         [x as f32 + 0.5, y as f32, z as f32 + 0.5]
     }
 
+    /// Whether `cell` is in the shopkeeper's stall or just in front of its counter: the cells
+    /// of the stall up to its roof, and the row before it, two high, where its buyers stand.
+    pub fn in_stall(&self, [x, y, z]: [i32; 3]) -> bool {
+        let [a, b] = self.local(x, z);
+        let (da, db) = (a - SHOP_AT[0], b - SHOP_AT[1]);
+        let level = y - SURFACE_Y;
+        da.abs() <= 1
+            && ((-1..=1).contains(&db) && (1..=3).contains(&level)
+                || db == 2 && (1..=2).contains(&level))
+    }
+
     /// Whether the column `(x, z)` is on the base.
     pub fn holds(&self, x: i32, z: i32) -> bool {
         let [a, b] = self.local(x, z);
@@ -626,19 +637,20 @@ pub fn build_zone() -> ([i32; 3], [i32; 3]) {
     )
 }
 
-/// Whether a block may not be placed in `cell`: where the players of a base come in, over the
-/// pads of the generators (whose drops must stay reachable), and in the shopkeeper's stall.
+/// Whether a block may not be placed in `cell`. Only what must stay free is: the cell a player
+/// of a base comes back in and the one over it (so that nobody walls a spawn in), the cell over
+/// the pad of each generator and the one over it (so that its drops stay reachable), and the
+/// shopkeeper's stall, from his cell to the counter and the cells in front of it (so that he
+/// stays traded with and nobody builds in his place). The rest of the islands, the forge's
+/// sides and the bed's included, is the players' to build on.
 pub fn protected([x, y, z]: [i32; 3]) -> bool {
-    let near = |[cx, cz]: [i32; 2], reach: i32| {
-        (x - cx).abs() <= reach
-            && (z - cz).abs() <= reach
-            && (SURFACE_Y + 1..=SURFACE_Y + 3).contains(&y)
-    };
+    let column =
+        |[cx, cz]: [i32; 2]| [x, z] == [cx, cz] && (SURFACE_Y + 1..=SURFACE_Y + 2).contains(&y);
     let pads = DIAMOND_ISLANDS.iter().copied().chain([[0, 0]]);
-    BASES.iter().any(|base| {
-        let [sx, _, sz] = base.shop();
-        near(base.centre, 1) || near(base.at(FORGE_AT, 0), 1) || near([sx, sz], 1)
-    }) || pads.into_iter().any(|pad| near(pad, 0))
+    BASES
+        .iter()
+        .any(|base| column(base.centre) || column(base.at(FORGE_AT, 0)) || base.in_stall([x, y, z]))
+        || pads.into_iter().any(column)
 }
 
 /// The blocks a blast (a fireball's) breaks, of those the players placed: wool, clay, wood and

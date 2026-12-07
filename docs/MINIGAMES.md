@@ -720,7 +720,10 @@ A player whose health falls with an enemy within 6 blocks was struck by the near
 in the next 8 s (a fall into the void too, below y 40) is that enemy's kill. Breaking a block
 follows its hardness and the tool (`docs/CONTENT.md`); one's own bed cannot be broken, the
 blocks the players place break for good (to the breaker's hand), every other block is put back,
-and no block goes on a spawn, a generator's pad or a stall.
+and the players build freely on the islands, around their bed and their forge: a block goes
+nowhere but in the cell of a spawn and the one over it, the two cells over a generator's pad, and
+the shopkeeper's stall with the row in front of its counter (`protected`, `Base::in_stall`); a
+block placed there is taken back to its placer's hand.
 
 | Item of `common` | What it is |
 |---|---|
