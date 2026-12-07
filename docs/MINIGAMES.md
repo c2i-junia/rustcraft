@@ -659,7 +659,9 @@ the players bridge with the blocks they buy. The last team standing wins.
 
 **The map.** Four bases 26 blocks from the middle (west, east, north, south), each with its bed
 behind the spawn, its forge (an iron pad that drops iron and gold) at the back, and its
-shopkeeper (a `smith` mob) shut in a stall at its side, traded with over the counter; the
+shopkeeper (a `smith` mob) in a stall at its side, traded with over the counter, pinned there
+(`Host::pin_mob`, `mobs::pin`: he neither walks nor is pushed nor knocked back, and turns to
+the nearest player); the
 middle island (slate, four basalt posts to fight around) with the crystal generator at its
 centre; four small islands of diamonds on the diagonals, 16 out each way. A bridge from a base's
 edge to the middle is 12 blocks. A duel plays west against east, and the bases nobody holds are

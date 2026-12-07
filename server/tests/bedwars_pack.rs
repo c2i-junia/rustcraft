@@ -424,6 +424,12 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
         2,
         "a shopkeeper at each base"
     );
+    for (id, _) in game.mobs(MobKind::Smith) {
+        assert!(
+            game.world_map.mobs[&id].pinned,
+            "each shopkeeper held at his counter"
+        );
+    }
 
     // the forges drop iron within a second, on their pads
     game.tick(30);
@@ -461,9 +467,24 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     assert_eq!(game.block(out), None, "the void past the base's edge");
     game.place_block(1, out, "orange_wool");
     assert_eq!(game.block(out), Some(block("orange_wool")));
-    let spawn_cell = west.as_ivec3();
+    let spawn_cell = west.floor().as_ivec3();
     game.place_block(1, spawn_cell, "orange_wool");
     assert_eq!(game.block(spawn_cell), None, "the spawn stays free");
+    // beside the spawn and the forge, and around the bed, the players build
+    for at in [
+        spawn_cell + IVec3::Z,
+        forge.floor().as_ivec3() + IVec3::Z,
+        game.mark("bed0") + IVec3::new(1, 0, 0) + IVec3::Z,
+    ] {
+        game.place_block(1, at, "orange_wool");
+        assert_eq!(game.block(at), Some(block("orange_wool")), "{at} kept");
+    }
+    // nothing goes in the shopkeeper's stall, nor in front of its counter
+    let shop = game.mark("shop0");
+    for at in [shop + IVec3::Y, shop - 2 * IVec3::Z] {
+        game.place_block(1, at, "orange_wool");
+        assert_eq!(game.block(at), None, "{at} in the stall");
+    }
     // the map is put back, what was placed breaks for good
     let floor = west.as_ivec3() - IVec3::Y;
     let floor_block = game.block(floor).expect("the base's floor");
@@ -652,7 +673,7 @@ fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts
     // a TNT placed where nothing may go is taken back, unlit
     // (the harness places without taking from the hand)
     let before = game.count(1, tnt);
-    let spawn_cell = game.on_mark("spawn0").as_ivec3();
+    let spawn_cell = game.mark("spawn0");
     game.place_block(1, spawn_cell, "tnt");
     assert_eq!(game.count(1, tnt), before + 1, "given back");
     assert_eq!(game.block(spawn_cell), None);

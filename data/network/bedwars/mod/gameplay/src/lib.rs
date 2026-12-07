@@ -517,8 +517,8 @@ impl BedWars {
         }
     }
 
-    /// Once a second: the beds standing, each shopkeeper in his stall, the traps, the heal
-    /// pools.
+    /// Once a second: the beds standing, each shopkeeper pinned in his stall, the traps, the
+    /// heal pools.
     fn upkeep(&mut self, ctx: &mut Ctx, now: u64) {
         for (t, side) in self.sides.iter().enumerate() {
             let broken = BASES[t]
@@ -537,6 +537,11 @@ impl BedWars {
                     .host
                     .spawn_mob(smith, vec3(BASES[t].shop_feet()))
                     .map(kept);
+            }
+            // held at his counter, unpushed, turning to his buyers; again each second, as a
+            // pin is not saved (a reload of the server)
+            if let Some(id) = self.smiths[t] {
+                ctx.host.pin_mob(mob_id(id), true);
             }
         }
         self.pickups(ctx);
