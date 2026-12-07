@@ -40,6 +40,9 @@ pub struct ViewSettings {
     /// How long the view takes to turn when the gravity of the player changes, in milliseconds
     /// (`camera::gravity_turn`); the body turns at once.
     pub gravity_turn_ms: f32,
+    /// Whether the screen effects keep still: the veil of a portal's film does not swirl and
+    /// the field of view does not wobble in it (`scenery::veil`).
+    pub reduce_motion: bool,
 }
 
 impl Default for ViewSettings {
@@ -49,6 +52,7 @@ impl Default for ViewSettings {
             fov: FOV_DEGREES,
             fullscreen: false,
             gravity_turn_ms: GRAVITY_TURN_MS,
+            reduce_motion: false,
         }
     }
 }
@@ -174,6 +178,7 @@ mod tests {
             fov: 90.0,
             fullscreen: true,
             gravity_turn_ms: 150.0,
+            reduce_motion: true,
         };
         write_view_settings(&settings, &paths);
         assert_eq!(load_view_settings(&paths), settings);

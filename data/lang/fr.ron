@@ -2522,6 +2522,7 @@
     "video.fov": "Champ de vision",
     "video.gravity_turn": "Bascule de gravité",
     "video.fullscreen": "Plein écran",
+    "video.reduce_motion": "Réduire les mouvements",
     "video.lighting": "Éclairage",
     "video.msaa": "Anticrénelage (MSAA)",
     "video.msaa.auto": "Auto",

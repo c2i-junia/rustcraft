@@ -1,7 +1,8 @@
 //! The scenery of the mods (`scenery`): a floating label, by day and by night; a portal film
 //! of each style; and a villager marked as used with a right click, aimed at, its hint under the
-//! crosshair. The scenery is set as the server would send it. Saved with `UI_SNAPSHOTS=1` as
-//! `label_day`, `label_night`, `film_<style>` and `npc_aimed`.
+//! crosshair; and the veil over the screen of a player standing in a film. The scenery is set as
+//! the server would send it. Saved with `UI_SNAPSHOTS=1` as `label_day`, `label_night`,
+//! `film_<style>`, `npc_aimed` and `film_veil`.
 
 use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
@@ -227,4 +228,68 @@ fn a_marked_villager_aimed_at_glows_and_says_what_a_right_click_does() {
         .clone();
     assert_eq!(key + &prompt, "[Right click] Talk");
     h.snapshot("npc_aimed");
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn standing_in_a_film_veils_the_screen_in_its_colour_until_one_steps_out() {
+    use crate::player::CurrentPlayerMarker;
+    use crate::scenery::veil::{PortalVeil, VeilScreen};
+    use shared::players::Player;
+
+    let mut h = enter_world(folder(), "Scenery");
+    h.hide_the_view_model();
+    h.frames(30);
+    let at = {
+        let world = h.world_mut();
+        world
+            .query_filtered::<&Player, With<CurrentPlayerMarker>>()
+            .single(world)
+            .unwrap()
+            .position
+    };
+    // A gate of the Abyss's style across the player, 4 wide and 5 tall, as an islet's portal of
+    // the lobby with a player waiting in its frame
+    let film = PortalFilm {
+        min: at - Vec3::new(2.0, 1.5, 0.05),
+        max: at + Vec3::new(2.0, 3.5, 0.05),
+        color: 0x6A3DFF,
+        style: FilmStyle::Abyss,
+    };
+    apply(
+        &mut h,
+        vec![SceneryChange::Film {
+            id: "lobby/gate".into(),
+            film: Some(film),
+        }],
+    );
+    h.wait_until("the veil risen", SERVER, |w| {
+        w.resource::<PortalVeil>().intensity >= 1.0
+    });
+    let shown = |h: &mut Harness| {
+        let world = h.world_mut();
+        world
+            .query_filtered::<&Visibility, With<VeilScreen>>()
+            .single(world)
+            .is_ok_and(|v| *v != Visibility::Hidden)
+    };
+    assert!(shown(&mut h));
+    assert_eq!(
+        h.world().resource::<PortalVeil>().look,
+        Some((0x6A3DFF, FilmStyle::Abyss))
+    );
+    h.snapshot("film_veil");
+    // The portal gone, as if stepped out of: it falls in a quarter of a second
+    apply(
+        &mut h,
+        vec![SceneryChange::Film {
+            id: "lobby/gate".into(),
+            film: None,
+        }],
+    );
+    h.wait_until("the veil gone", SERVER, |w| {
+        w.resource::<PortalVeil>().intensity == 0.0
+    });
+    h.frames(2);
+    assert!(!shown(&mut h));
 }

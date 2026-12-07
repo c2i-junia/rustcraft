@@ -274,6 +274,12 @@ pub fn spawn_video_tab(
         (tr("video.fullscreen"), &on_off(), !view.fullscreen),
     )
     .observe(choose_fullscreen);
+    spawn_choice(
+        commands,
+        (column, &font),
+        (tr("video.reduce_motion"), &on_off(), !view.reduce_motion),
+    )
+    .observe(choose_reduce_motion);
 
     // the slider, and its note under it
     let column = commands
@@ -627,6 +633,16 @@ fn choose_fullscreen(
     paths: Res<GameFolderPaths>,
 ) {
     settings.fullscreen = change.index == 0;
+    write_view_settings(&settings, &paths);
+}
+
+/// Applies and saves whether the screen effects keep still (`ViewSettings::reduce_motion`).
+fn choose_reduce_motion(
+    change: On<SegmentChange>,
+    mut settings: ResMut<ViewSettings>,
+    paths: Res<GameFolderPaths>,
+) {
+    settings.reduce_motion = change.index == 0;
     write_view_settings(&settings, &paths);
 }
 

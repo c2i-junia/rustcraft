@@ -136,7 +136,11 @@ pub fn turn_bodies_to_their_gravity(
 /// they zoom, from the one the player set (`ViewSettings::fov`).
 pub fn fov_system(
     time: Res<Time>,
-    (zoom, settings): (Res<Zoom>, Res<ViewSettings>),
+    (zoom, settings, wobble): (
+        Res<Zoom>,
+        Res<ViewSettings>,
+        Option<Res<crate::scenery::veil::FovWobble>>,
+    ),
     player: Query<&Player, With<CurrentPlayerMarker>>,
     mut projections: Query<&mut Projection, With<CameraController>>,
 ) {
@@ -151,7 +155,9 @@ pub fn fov_system(
     } else {
         1.0
     };
-    let target = settings.fov_radians() * scale * zoom.scale();
+    // The veil of a portal's film swells and shrinks it a little (`scenery::veil`)
+    let wobble = wobble.map_or(1.0, |wobble| wobble.0);
+    let target = settings.fov_radians() * scale * zoom.scale() * wobble;
     let t = easing(time.delta_secs());
     for mut projection in &mut projections {
         // Reached through `bypass_change_detection` first: a camera at its field of view must

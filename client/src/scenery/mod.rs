@@ -1,6 +1,7 @@
 //! What the mods have the clients draw in the world (`scenery` of the mod API): floating labels
 //! (`labels`), the films of light of the portals (`films`), and the marks on the mobs and blocks
-//! a right click uses (`marks`). The server sends all of it at the join, then what changes
+//! a right click uses (`marks`), and the veil over the screen of a player standing in a film
+//! (`veil`). The server sends all of it at the join, then what changes
 //! (`ServerToClientMessage::Scenery`), kept here; each part draws it from this resource.
 
 use std::collections::HashMap;
@@ -14,6 +15,7 @@ use crate::state::GameState;
 pub mod films;
 pub mod labels;
 pub mod marks;
+pub mod veil;
 
 /// The scenery of the server, as it was last told.
 #[derive(Resource, Default, Debug)]
@@ -67,6 +69,7 @@ pub fn scenery_plugin(app: &mut App) {
     labels::plugin(app);
     films::plugin(app);
     marks::plugin(app);
+    veil::plugin(app);
 }
 
 #[cfg(test)]
