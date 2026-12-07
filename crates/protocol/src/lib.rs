@@ -102,7 +102,11 @@ pub mod telemetry;
 /// world_cache`), the chunks the client holds (`CachedChunks`, `AuthRegisterRequest::
 /// chunk_cache`), those unchanged sent as positions (`ChunksUnchanged`) and asked again
 /// (`ResendChunks`).
-pub const PROTOCOL_ID: u64 = 130;
+/// 131: the TNT and the blasts (`ServerToClientMessage::Blast`, `PrimedTnts`), the death of a
+/// blast (`DeathCause::BlownUp`), the blast resistance of the blocks in the content
+/// (`BlockProps::blast_resistance`) and the new engine block `Tnt`, after which the content's
+/// blocks take new ids.
+pub const PROTOCOL_ID: u64 = 131;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
