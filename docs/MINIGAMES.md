@@ -928,7 +928,8 @@ frames stand:
 | `ISLETS`, `Islet` | the nine islets by their slot, every 40 degrees from the north through the west: `replica`, `floor` (Collapse), `course` (The Maze), `wall`, `pass`, `arena` (The Cage), `trapline`, `descent`, `bedwars`; each with its colour (`colour`, `rgb`), the style of its portal's film (`film`), the kind of its host and its height. Its game id is the hub catalogue's |
 | `Islet::sill`, `zone_holds`, `portal_at(feet)`, `portal(game)` | the frame of each portal on the Heart's side of its islet (`FRAME_ALONG`): a round arch of white stone three blocks deep, its keystone of gold, round an opening of 7 by 9 trimmed in the mode's colour with a sunburst of gold and colour over it, a beacon of the mode's colour on each side and a glowing gem floating over the arch; its zone is the opening and the row just past it |
 | `Islet::film_box`, `title_at`, `host_feet` | the box of the opening the portal's film fills, where the islet's title floats (36 blocks over its signature, readable from the spawn and over the Heart's horizon), and where its host stands, on gold between two lanterns of its colour, beside the plaza before the frame, clear of the pads |
-| `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the 36 jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet (27 blocks from the centre, at the end of its path) and one back on each islet, one on each islet toward each neighbour; each throws its player (`players::launch`) to its landing on the other island, rising higher for the longer flights |
+| `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the 36 jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet (27 blocks from the centre, at the end of its path) and one back on each islet, one on each islet toward each neighbour; each throws its player (`players::launch`), from its centre, to its landing on the other island, rising higher for the longer flights |
+| `Pad::steer(feet, elapsed)`, `Steer`, `start_feet`, `landing_feet` | what the lobby does each tick for a player in a pad's flight: nothing while it flies on its way; put back on it (`Correct`: its feet where they should be at how far across they went, at the flight's velocity there) when the keys pushed it more than 0.6 of a block across or its height strayed; `Landed` once it came down at the landing; `Land` (put on the landing) when it came down elsewhere or flew 1.5 s past its time. Its way is told from where it is across, not from the time, so the lag of its inputs never counts as straying |
 | `crystal_stage(rounds)`, `CRYSTAL_STAGES`, `crystal_cells(stage)`, `crystal_label_at` | the Heartcrystal at the centre, glowcrystal under a shell of ice and snow: 5 stages from the rounds of the week (0, 1, 10, 30, 80), 9 to 25 blocks tall, laid again cell by cell when the stage changes |
 | `voie()`, `embers()`, `ember_at(feet)`, `EMBERS` | La Voie du Vertige: mossy stepping stones floating along the Heart's west cliffs, from the north-west round the west to the south, down under the edge and back up, with 12 embers (orange lanterns) to find |
 | `place_near(feet)`, `Place`, `Place::label_at` | the board of the daily challenges and its Herald, the stand of the host of Game Night, the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge: their line shown near them (`lobby.place.*`) and their label over them (`lobby.label.*`); the pontoon and the forge are to come |
@@ -975,8 +976,15 @@ read from 24 blocks, gone as one walks onto the pad: the films of the pads lie f
 silent, only the portals hum); the names of the places
 (`lobby.label.*`), and the crystal's with the rounds of the week (`lobby.label.heart_rounds`). Each
 host is marked as something to use (`scenery::set_mob_interactable`, its hint `lobby.prompt.*`):
-the lobby knows its hosts by their mob, spawns them again when they are gone, brings them back when
-they wander off their stand, and sets all of it again when the mod reloads.
+the lobby knows its hosts by their mob, pins them where they stand (`mobs::pin`: they never walk
+nor are pushed, and only turn to the players near), spawns them again when they are gone, brings
+them back when one is found off its stand, and sets all of it again when the mod reloads.
+
+A pad launches its player from its centre (`players::teleport`, then `players::launch`), whatever
+it stepped on and however fast it came, and the lobby steers the flight each tick
+(`common::Pad::steer`): the keys, which push a player in the air, a sprint or the lag never send it
+elsewhere than the landing, and a player who falls into the clouds during a flight or in the 3 s
+after it lands is put back on its landing rather than at the spawn.
 
 Every arrival is emptied, healed, fed, put in adventure at `SPAWN`, which it respawns at; the rules
 are off but `natural_regen` (no fight, hunger, mob, fall damage, drops, day cycle nor weather).
@@ -1013,7 +1021,8 @@ host, height and signature), a plinth in `HALL_GAMES`, and its lang keys.
 Its `common` is tested natively, as the Abyss's: `CARGO_TARGET_DIR=target/mods/network-lobby
 cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
 x86_64-unknown-linux-gnu --release` (the spawn, the crystal, every portal, host and pad reached from
-the spawn by walking and by the pads, the 36 flights both ways clear of every block, the parkour of
+the spawn by walking and by the pads, the 36 flights both ways clear of every block and steered
+to their landing whatever the keys and the lag, the parkour of
 The Maze and the stair of The Descent, the jumps of La Voie du Vertige, the waterfalls of the
 Heart and of each islet, the Star over the crystal, the motes and their crests, every block
 of the content, the region); the pack in a real server by `server/tests/session.rs`

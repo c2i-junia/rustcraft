@@ -17,7 +17,10 @@
 //! (`network::season`), whose rounds give double experience, is told to every arrival, by the
 //! board, and on its own card.
 //!
-//! The jump pads launch whoever steps on them to the island they show (`common::pads`). The
+//! The jump pads launch whoever steps on them, from their centre, to the island they show
+//! (`common::pads`): the lobby steers the flight, putting back on its way a player its keys pushed
+//! off it and on the landing one that came down elsewhere, and a fall during or just after a
+//! flight puts back on its landing rather than at the spawn (`common::Pad::steer`). The
 //! twelve embers of La Voie du Vertige, the parkour round the cliffs of the Heart, are kept per
 //! account while the lobby runs. The Heartcrystal grows with the rounds of the week, all games
 //! together, from the catalogue (`network::games`); `/crystal <stage>` shows a stage, for an
@@ -56,6 +59,9 @@ const CARD_REACH: f32 = 7.0;
 const TICKS_PER_SECOND: u64 = 20;
 /// The ticks before a jump pad launches the same player again.
 const PAD_TICKS: u64 = 15;
+/// The ticks after a pad's flight landed during which a fall puts the player back on its
+/// landing rather than at the spawn (3 s).
+const PAD_SAFE_TICKS: u64 = 60;
 /// How far from its stand a host may be found (pinned, it never moves: only after a restart,
 /// before it is pinned again) before it is brought back.
 const HOST_REACH: f32 = 0.5;
@@ -128,6 +134,26 @@ struct Visitor {
     /// Whether the École lent it its accessories (`common::loadout`), its slots locked.
     #[serde(default)]
     lent: bool,
+    /// The flight of the jump pad that last launched it, while it flies and just after.
+    #[serde(default)]
+    flight: Option<PadFlight>,
+}
+
+/// The flight of a jump pad a player is in, which the lobby steers (`common::Pad::steer`).
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct PadFlight {
+    /// The pad, an index of `common::pads`.
+    pad: usize,
+    /// The tick it was launched at.
+    launched: u64,
+    /// The tick it came down at the landing, once it did.
+    landed: Option<u64>,
+}
+
+impl PadFlight {
+    fn pad(&self) -> Option<&'static Pad> {
+        common::pads().get(self.pad)
+    }
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
@@ -254,6 +280,64 @@ fn show_best(best: Best) -> String {
     match best {
         Best::Score(score) => score.to_string(),
         Best::TimeMs(ms) => format!("{}:{:02}.{}", ms / 60_000, ms / 1000 % 60, ms / 100 % 10),
+    }
+}
+
+/// Launches `player`, of `visitor`, from the centre of `pad` to its landing: its flight starts
+/// the same wherever on the pad it stepped and however it came.
+fn launch(player: PlayerId, visitor: &mut Visitor, pad: &'static Pad, now: u64) {
+    let Some(index) = common::pads().iter().position(|p| p == pad) else {
+        return;
+    };
+    players::teleport(player, vec3(pad.start_feet()));
+    players::launch(player, vec3(pad.launch()));
+    visitor.flight = Some(PadFlight {
+        pad: index,
+        launched: now,
+        landed: None,
+    });
+}
+
+/// Steers `player`, of `visitor`, at `feet`, in the flight of a pad (`common::Pad::steer`): put
+/// back on its way when it strays, on the landing when it comes down elsewhere. Returns whether
+/// it is still in the air of a flight: no pad launches it then.
+fn steer_flight(player: PlayerId, visitor: &mut Visitor, feet: [f32; 3], now: u64) -> bool {
+    let Some(flight) = visitor.flight else {
+        return false;
+    };
+    if let Some(landed) = flight.landed {
+        if now >= landed + PAD_SAFE_TICKS {
+            visitor.flight = None;
+        }
+        return false;
+    }
+    let Some(pad) = flight.pad() else {
+        visitor.flight = None;
+        return false;
+    };
+    let elapsed = now.saturating_sub(flight.launched) as f32 / TICKS_PER_SECOND as f32;
+    match pad.steer(feet, elapsed) {
+        common::Steer::Fly => true,
+        common::Steer::Correct { feet, velocity } => {
+            players::teleport(player, vec3(feet));
+            players::launch(player, vec3(velocity));
+            true
+        }
+        common::Steer::Landed => {
+            visitor.flight = Some(PadFlight {
+                landed: Some(now),
+                ..flight
+            });
+            false
+        }
+        common::Steer::Land { feet } => {
+            players::teleport(player, vec3(feet));
+            visitor.flight = Some(PadFlight {
+                landed: Some(now),
+                ..flight
+            });
+            false
+        }
     }
 }
 
@@ -446,6 +530,13 @@ impl Lobby {
         if common::fallen(feet) {
             let visitor = self.visitors.entry(player).or_default();
             visitor.inside = None;
+            // a fall in or just after the flight of a pad puts back on its landing
+            let flight = visitor.flight.take();
+            let recent = flight.filter(|f| f.landed.is_none_or(|at| now < at + PAD_SAFE_TICKS));
+            if let Some(pad) = recent.as_ref().and_then(PadFlight::pad) {
+                players::teleport(player, vec3(pad.landing_feet()));
+                return;
+            }
             // a fall off the École puts back at its door, with its gear
             if visitor.in_ecole {
                 players::teleport(player, vec3(common::ecole_door()));
@@ -475,11 +566,13 @@ impl Lobby {
             self.refresh(player);
             return;
         }
-        if let Some(pad) = common::pad_at(feet) {
-            if now >= visitor.pad_ready {
-                visitor.pad_ready = now + PAD_TICKS;
-                players::launch(player, vec3(pad.launch()));
-                client::play_sound("ui/enchant", vec3(feet), 0.6);
+        if !steer_flight(player, visitor, feet, now) {
+            if let Some(pad) = common::pad_at(feet) {
+                if now >= visitor.pad_ready {
+                    visitor.pad_ready = now + PAD_TICKS;
+                    launch(player, visitor, pad, now);
+                    client::play_sound("ui/enchant", vec3(feet), 0.6);
+                }
             }
         }
         if let Some(number) = common::ember_at(feet) {

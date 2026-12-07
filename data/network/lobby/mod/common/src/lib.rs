@@ -610,6 +610,65 @@ impl Pad {
         ([x - 1.5, y + 0.02, z - 1.5], [x + 1.5, y + 0.12, z + 1.5])
     }
 
+    /// The feet of a player launched by it: at the centre of the pad, whence its flight
+    /// starts.
+    pub fn start_feet(&self) -> [f32; 3] {
+        Pad::feet(self.at)
+    }
+
+    /// The feet of a player at its landing: where its flight ends, and where a player who fell
+    /// during or just after it is put back.
+    pub fn landing_feet(&self) -> [f32; 3] {
+        Pad::feet(self.landing)
+    }
+
+    /// The seconds its flight lasts.
+    pub fn flight_seconds(&self) -> f32 {
+        self.flight().duration
+    }
+
+    /// What to do for a player in its flight, its feet at `feet`, `elapsed` seconds after its
+    /// launch from the centre of the pad (`start_feet`) at `launch`. Its way across is the
+    /// straight line from the pad to the landing: how far along it the feet are, not the time,
+    /// says where on the flight they should be, so that the lag of a player's inputs, which
+    /// the server moves it by, does not count as straying. Feet off that point by more than
+    /// `FLIGHT_STRAY` across, `FLIGHT_SINK` under or `FLIGHT_LIFT` over are put back on it, at
+    /// the velocity of the flight there: the keys, which push a player in the air, a sprint or
+    /// a jump never send it elsewhere than the landing. Feet that came down at the landing's
+    /// height have landed, there or else put there; and so are those that fly `FLIGHT_OVERDUE`
+    /// past its duration.
+    pub fn steer(&self, feet: [f32; 3], elapsed: f32) -> Steer {
+        let flight = self.flight();
+        let landing = self.landing_feet();
+        let land = Steer::Land { feet: landing };
+        if elapsed > flight.duration + FLIGHT_OVERDUE {
+            return land;
+        }
+        let across =
+            |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+        let progress = flight.progress(feet);
+        let descending = progress > 0.5;
+        // down at the landing's height, or past it: the flight is over
+        if (descending && feet[1] <= landing[1] + 0.25) || progress > 1.0 + 0.1 {
+            return if across(feet, landing) <= LANDING_REACH && (feet[1] - landing[1]).abs() < 1.0 {
+                Steer::Landed
+            } else {
+                land
+            };
+        }
+        let t = progress.clamp(0.0, 1.0) * flight.duration;
+        let on_way = flight.feet_at(t);
+        let rise = feet[1] - on_way[1];
+        if across(feet, on_way) > FLIGHT_STRAY || rise < -FLIGHT_SINK || rise > FLIGHT_LIFT {
+            Steer::Correct {
+                feet: on_way,
+                velocity: flight.velocity_at(t),
+            }
+        } else {
+            Steer::Fly
+        }
+    }
+
     /// The flight of its launch: its feet `t` seconds after it, until it lands.
     fn flight(&self) -> Flight {
         let (from, to) = (Pad::feet(self.at), Pad::feet(self.landing));
@@ -619,6 +678,32 @@ impl Pad {
             duration: rise_and_time(from, to).1,
         }
     }
+}
+
+/// How far, in blocks, feet in a pad's flight may stray across its way before the lobby puts
+/// them back on it (`Pad::steer`): the keys push a player in the air.
+const FLIGHT_STRAY: f32 = 0.6;
+/// How far below, and above, the height of the flight where they are feet may be before they
+/// are put back on it.
+const FLIGHT_SINK: f32 = 1.0;
+const FLIGHT_LIFT: f32 = 1.5;
+/// How far from the landing, across, feet that came down there count as landed.
+const LANDING_REACH: f32 = 1.5;
+/// The seconds past its duration a flight may last, the lag of a player's inputs, before its
+/// player is put on the landing.
+const FLIGHT_OVERDUE: f32 = 1.5;
+
+/// What the lobby does for a player in the flight of a pad (`Pad::steer`), each tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Steer {
+    /// It flies on its way: nothing.
+    Fly,
+    /// It strayed: its feet go to `feet`, on its way, and it flies on at `velocity`.
+    Correct { feet: [f32; 3], velocity: [f32; 3] },
+    /// It came down on the landing: the flight is over.
+    Landed,
+    /// It came down off the landing, or too late: its feet go to the landing, the flight over.
+    Land { feet: [f32; 3] },
 }
 
 /// The pad feet at `feet` stand on, if any.
@@ -668,6 +753,33 @@ impl Flight {
     /// The height of its feet `t` seconds after the launch.
     fn feet_y(&self, t: f32) -> f32 {
         self.from[1] + self.velocity[1] * t - GRAVITY / 2.0 * t * t
+    }
+
+    /// Its feet `t` seconds after the launch.
+    fn feet_at(&self, t: f32) -> [f32; 3] {
+        [
+            self.from[0] + self.velocity[0] * t,
+            self.feet_y(t),
+            self.from[2] + self.velocity[2] * t,
+        ]
+    }
+
+    /// Its velocity `t` seconds after the launch.
+    fn velocity_at(&self, t: f32) -> [f32; 3] {
+        [
+            self.velocity[0],
+            self.velocity[1] - GRAVITY * t,
+            self.velocity[2],
+        ]
+    }
+
+    /// How far feet at `feet` are along its way across, from 0 at the pad to 1 at the
+    /// landing: their projection on the straight line between them.
+    fn progress(&self, feet: [f32; 3]) -> f32 {
+        let (vx, vz) = (self.velocity[0], self.velocity[2]);
+        let (dx, dz) = (feet[0] - self.from[0], feet[2] - self.from[2]);
+        let way = (vx * vx + vz * vz) * self.duration;
+        (dx * vx + dz * vz) / way
     }
 
     /// The heights the feet of the flight pass at over the column `(x, z)`, near enough to it
@@ -3136,6 +3248,112 @@ mod tests {
                 assert!(apart >= 4, "{a:?} {b:?}");
             }
         }
+    }
+
+    /// Flies a player from `pad`, its keys pushing it at `keys` blocks a second across (as
+    /// they do in the air), its inputs `lag` seconds behind the server's ticks, the lobby
+    /// steering it each tick: where it ends, how many times it was put back on its way, and
+    /// the lowest its feet went.
+    fn fly_steered(pad: &Pad, keys: [f32; 2], lag: f32) -> ([f32; 3], u32, f32, Steer) {
+        let frame = 1.0 / 60.0;
+        let mut feet = pad.start_feet();
+        let launch = pad.launch();
+        let mut velocity = launch;
+        let mut corrections = 0;
+        let mut lowest = feet[1];
+        for frame_index in 1..2000 {
+            feet = [
+                feet[0] + (velocity[0] + keys[0]) * frame,
+                feet[1] + velocity[1] * frame - GRAVITY / 2.0 * frame * frame,
+                feet[2] + (velocity[2] + keys[1]) * frame,
+            ];
+            velocity[1] -= GRAVITY * frame;
+            // the ground of the landing's island stops it
+            let landing = pad.landing_feet();
+            let near = (feet[0] - landing[0]).powi(2) + (feet[2] - landing[2]).powi(2) < 9.0;
+            if near && velocity[1] < 0.0 && feet[1] < landing[1] {
+                feet[1] = landing[1];
+                velocity = [0.0; 3];
+            }
+            lowest = lowest.min(feet[1]);
+            // the server steers once a tick, three frames
+            if frame_index % 3 != 0 {
+                continue;
+            }
+            let elapsed = frame_index as f32 * frame + lag;
+            match pad.steer(feet, elapsed) {
+                Steer::Fly => {}
+                Steer::Correct {
+                    feet: to,
+                    velocity: v,
+                } => {
+                    corrections += 1;
+                    feet = to;
+                    velocity = v;
+                }
+                end @ (Steer::Landed | Steer::Land { .. }) => {
+                    if let Steer::Land { feet: to } = end {
+                        feet = to;
+                    }
+                    return (feet, corrections, lowest, end);
+                }
+            }
+        }
+        panic!("{:?} -> {:?}: never landed", pad.on, pad.to);
+    }
+
+    #[test]
+    fn a_pad_flight_left_alone_is_never_steered_and_lands_on_its_landing() {
+        for pad in pads() {
+            let (feet, corrections, _, end) = fly_steered(pad, [0.0, 0.0], 0.0);
+            assert_eq!(corrections, 0, "{:?} -> {:?}", pad.on, pad.to);
+            assert_eq!(end, Steer::Landed, "{:?} -> {:?}: {feet:?}", pad.on, pad.to);
+        }
+    }
+
+    #[test]
+    fn a_pad_flight_always_ends_on_its_landing_whatever_the_keys_and_the_lag() {
+        // the keys of a sprint push about 5.6 blocks a second, to every side
+        let pushes = [
+            [5.6, 0.0],
+            [-5.6, 0.0],
+            [0.0, 5.6],
+            [0.0, -5.6],
+            [4.0, 4.0],
+            [-4.0, 4.0],
+        ];
+        for pad in pads() {
+            let landing = pad.landing_feet();
+            for keys in pushes {
+                for lag in [0.0, 0.25, 0.6] {
+                    let (feet, _, lowest, _) = fly_steered(pad, keys, lag);
+                    let across =
+                        ((feet[0] - landing[0]).powi(2) + (feet[2] - landing[2]).powi(2)).sqrt();
+                    assert!(
+                        across <= LANDING_REACH && (feet[1] - landing[1]).abs() < 1.0,
+                        "{:?} -> {:?}, keys {keys:?}, lag {lag}: {feet:?}",
+                        pad.on,
+                        pad.to
+                    );
+                    assert!(lowest > FALL_Y, "{:?} -> {:?}: fell", pad.on, pad.to);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pad_flight_that_lasts_too_long_is_put_on_its_landing() {
+        let pad = &pads()[0];
+        let stalled = pad.start_feet();
+        let late = pad.flight_seconds() + FLIGHT_OVERDUE + 0.1;
+        assert_eq!(
+            pad.steer(stalled, late),
+            Steer::Land {
+                feet: pad.landing_feet()
+            }
+        );
+        // short of it, a player still on the pad flies on
+        assert_eq!(pad.steer(stalled, 0.05), Steer::Fly);
     }
 
     #[test]
