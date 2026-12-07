@@ -354,6 +354,8 @@ fn band_bit(band: Band) -> u8 {
     match band {
         Band::Rim => 1,
         Band::HangingWoods => 2,
+        Band::DrownedCaves => 4,
+        Band::InvertedForest => 8,
     }
 }
 
@@ -424,6 +426,8 @@ impl Abyss {
                 let title = match band {
                     Band::Rim => "The Rim",
                     Band::HangingWoods => "The Hanging Woods",
+                    Band::DrownedCaves => "The Drowned Caves",
+                    Band::InvertedForest => "The Inverted Forest",
                 };
                 client::show_title(player, title, "");
             }

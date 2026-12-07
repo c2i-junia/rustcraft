@@ -221,6 +221,27 @@ impl Worldgen for Abyss {
             tall_grass: block("tall_grass"),
             fern: block("fern"),
             blossom: block("abyss_blossom"),
+            gloomrock: block("gloomrock"),
+            crystals: [
+                "abyss_crystal_teal",
+                "abyss_crystal_amber",
+                "abyss_crystal_violet",
+            ]
+            .map(block),
+            clusters: [
+                "abyss_cluster_teal",
+                "abyss_cluster_amber",
+                "abyss_cluster_violet",
+            ]
+            .map(block),
+            gravity_crystal: block("gravity_crystal"),
+            umbral_log: block("abyss_umbral_log"),
+            umbral_leaves: block("abyss_umbral_leaves"),
+            underturf: block("abyss_underturf"),
+            hanging_grass: block("abyss_hanging_grass"),
+            hanging_fern: block("abyss_hanging_fern"),
+            glowmoss: block("abyss_glowmoss"),
+            lake_light: block("abyss_lake_light"),
             soft: common::BlockSet::of(SOFT.map(block)),
             submerged: common::BlockSet::of(["kelp", "seagrass"].map(block)),
             canopy: common::BlockSet::of(CANOPY.map(block)),

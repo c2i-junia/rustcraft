@@ -38,6 +38,93 @@
             light: 7,
             drops: [(1, "abyss_glowcap", 1)],
         ),
+        // The Forêt renversée (docs/design/inverted-forest.md). The light crystals of the
+        // drowned caves, solid and in clusters: teal along the way, amber near an air bell,
+        // violet in a dead end; each breaks into itself
+        "abyss_crystal_teal": (
+            name: (en: "Teal Light Crystal", fr: "Cristal de lumière turquoise"),
+            like: "glowcrystal",
+            light: 12,
+            drops: [(1, "abyss_crystal_teal", 1)],
+        ),
+        "abyss_crystal_amber": (
+            name: (en: "Amber Light Crystal", fr: "Cristal de lumière ambre"),
+            like: "glowcrystal",
+            light: 13,
+            drops: [(1, "abyss_crystal_amber", 1)],
+        ),
+        "abyss_crystal_violet": (
+            name: (en: "Violet Light Crystal", fr: "Cristal de lumière violet"),
+            like: "glowcrystal",
+            light: 10,
+            drops: [(1, "abyss_crystal_violet", 1)],
+        ),
+        "abyss_cluster_teal": (
+            name: (en: "Teal Crystal Cluster", fr: "Grappe de cristaux turquoise"),
+            like: "crystal_cluster",
+            light: 8,
+            drops: [(1, "abyss_cluster_teal", 1)],
+        ),
+        "abyss_cluster_amber": (
+            name: (en: "Amber Crystal Cluster", fr: "Grappe de cristaux ambre"),
+            like: "crystal_cluster",
+            light: 9,
+            drops: [(1, "abyss_cluster_amber", 1)],
+        ),
+        "abyss_cluster_violet": (
+            name: (en: "Violet Crystal Cluster", fr: "Grappe de cristaux violets"),
+            like: "crystal_cluster",
+            light: 7,
+            drops: [(1, "abyss_cluster_violet", 1)],
+        ),
+        // the inverted forest's dark trees
+        "abyss_umbral_log": (
+            name: (en: "Umbral Log", fr: "Bûche ombreuse"),
+            like: "jungle_log",
+            faces: (all: "AbyssUmbralLog", top: "AbyssUmbralLogTop", bottom: "AbyssUmbralLogTop"),
+            drops: [(1, "abyss_umbral_log", 1)],
+        ),
+        "abyss_umbral_leaves": (
+            name: (en: "Umbral Leaves", fr: "Feuilles ombreuses"),
+            like: "jungle_leaves",
+            drops: [],
+            // leaves for the engine, but holding no jungle sapling
+            sapling: "abyss_umbral_leaves",
+            tint: None,
+        ),
+        // turf whose grass grows on its underside, as la Dalle's underside holds it
+        "abyss_underturf": (
+            name: (en: "Underturf", fr: "Gazon renversé"),
+            hardness: 0.6,
+            tools: [Shovel],
+            drops: [(1, "dirt", 1)],
+            faces: (all: "AbyssUnderturfSide", top: "Dirt", bottom: "AbyssUnderturf"),
+        ),
+        // the grass and the ferns hanging from the underturf
+        "abyss_hanging_grass": (
+            name: (en: "Hanging Grass", fr: "Herbe pendante"),
+            like: "cave_vine",
+            drops: [],
+        ),
+        "abyss_hanging_fern": (
+            name: (en: "Hanging Fern", fr: "Fougère pendante"),
+            like: "cave_vine",
+            drops: [],
+        ),
+        // the glowing moss of the deep
+        "abyss_glowmoss": (
+            name: (en: "Glowmoss", fr: "Mousse luisante"),
+            like: "moss",
+            light: 6,
+            drops: [(1, "abyss_glowmoss", 1)],
+        ),
+        // the light under the great lake's water
+        "abyss_lake_light": (
+            name: (en: "Lake Light", fr: "Lueur du lac"),
+            like: "glowcrystal",
+            light: 15,
+            drops: [(1, "abyss_lake_light", 1)],
+        ),
         // the pink blossom of the Green Deep's flowering trees
         "abyss_blossom": (
             name: (en: "Deep Blossom", fr: "Fleurs des profondeurs"),

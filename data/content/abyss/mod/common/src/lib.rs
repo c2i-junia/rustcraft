@@ -5,9 +5,11 @@ mod brackets;
 mod chunk;
 mod cliffs;
 mod cradles;
+mod drowned;
 mod falls;
 mod galleries;
 mod gardens;
+mod inverted;
 mod lagoon;
 mod leaning;
 mod ledges;
@@ -19,6 +21,7 @@ mod rivers;
 mod roots;
 mod shape;
 mod site;
+mod threshold;
 mod traces;
 mod trees;
 mod wall;
@@ -64,6 +67,37 @@ pub const LIQUID_MARGIN: i32 = 4;
 /// The floors of the four levels of galleries under the Veil, each at a cradle on the wall, where
 /// the ledges of the Hanging Woods stood.
 pub const LEDGE_TOPS: [i32; 4] = [-104, -144, -184, -224];
+
+// The Forêt renversée (docs/design/inverted-forest.md): under the Lagoon, the drowned caves
+// (`drowned`) lead down from three blue holes in its floor, les Yeux, to the Salle du Seuil, a dry
+// hall on la Dalle (`threshold`); a hole through la Dalle, la Fenêtre, turns the player onto its
+// underside, where the forest hangs over a void under a gravity that pulls up, down to la Ligne de
+// partage; under it, the world's gravity again, and the great lake (`inverted`).
+
+/// The top cell of la Dalle, the floor of the Salle du Seuil: the hall's air starts over it.
+pub const SLAB_TOP: i32 = -392;
+/// The lowest cell of la Dalle at la Fenêtre: under it, the forest's void. Away from the window,
+/// the underside hangs lower (`inverted`).
+pub const SLAB_BOTTOM: i32 = -408;
+/// La Ligne de partage: from it up to la Dalle, the gravity pulls up (out of la Fenêtre's
+/// column); under it, it pulls down, to the lake.
+pub const DIVIDE_Y: i32 = -620;
+/// The top of the great lake's water.
+pub const LAKE_TOP: i32 = -780;
+/// The lowest cell of the region: the bottom of the world under the abyss.
+pub const DEEP_FLOOR_Y: i32 = -816;
+/// La Fenêtre's radius: the hole through la Dalle under the Salle du Seuil.
+pub const WINDOW_RADIUS: i32 = 30;
+/// How far la Fenêtre's centre is from the centre column.
+pub const WINDOW_DISTANCE: f32 = 60.0;
+/// The Salle du Seuil's radius around la Fenêtre's centre: its floor is la Dalle's top, from the
+/// window's rim out to it.
+pub const HALL_RADIUS: i32 = 44;
+/// How far from la Fenêtre's centre the hall's door is (`crate::hall_door`): the drowned caves'
+/// dry passage (`drowned`) ends there, and the hall (`threshold`) opens out to it.
+pub const HALL_DOOR_DISTANCE: f32 = 47.0;
+/// How far the forest's cavern reaches from the centre column, at most.
+pub const CAVERN_RADIUS: i32 = 300;
 
 /// What the shaft puts in a block.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -116,6 +150,42 @@ pub enum Material {
     TallGrass,
     Fern,
     Blossom,
+    /// The deep's rock: the drowned caves' gloomrock, and la Dalle's and the forest's slate
+    /// (`Stone(Stone::Slate)`), over the engine's bedrock.
+    Gloomrock,
+    /// The light crystals of the drowned caves, solid, and their clusters on the floors: teal
+    /// along the way, amber near an air bell, violet in a dead end.
+    CrystalTeal,
+    CrystalAmber,
+    CrystalViolet,
+    ClusterTeal,
+    ClusterAmber,
+    ClusterViolet,
+    /// A gravity crystal pulling `Pull`, held by the block that way (`worldgen` gives it its
+    /// facing).
+    GravityCrystal(Pull),
+    /// The Forêt renversée: its dark logs and leaves, its turf whose grass is on its underside,
+    /// the grass and the ferns hanging from it, the glowing moss, and the light under the
+    /// lake's water.
+    UmbralLog,
+    UmbralLeaves,
+    Underturf,
+    HangingGrass,
+    HangingFern,
+    Glowmoss,
+    LakeLight,
+}
+
+/// Where a gravity crystal pulls, toward the block that holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pull {
+    Down,
+    Up,
+    /// -z, +z, +x, -x
+    North,
+    South,
+    East,
+    West,
 }
 
 /// What becomes of a cell the engine generated.
@@ -186,6 +256,14 @@ pub struct Column<'a> {
     /// The basins whose box holds the column (`basins::hits`), worked out at the first cell of
     /// theirs that asks.
     pub(crate) basins: std::cell::OnceCell<Vec<basins::BasinHit>>,
+    /// What the drowned caves, the Salle du Seuil and la Fenêtre, and the Forêt renversée put
+    /// in the column, worked out at the first cell of theirs that asks.
+    #[allow(dead_code)]
+    pub(crate) drowned: std::cell::OnceCell<drowned::DrownedColumn>,
+    #[allow(dead_code)]
+    pub(crate) threshold: std::cell::OnceCell<threshold::ThresholdColumn>,
+    #[allow(dead_code)]
+    pub(crate) inverted: std::cell::OnceCell<inverted::InvertedColumn>,
 }
 
 /// The distance of the column `(x, z)` to the centre column of `site`, and its world angle
@@ -230,6 +308,9 @@ pub fn column(shape: &Shape, x: i32, z: i32, ground: i32) -> Column<'_> {
         near_carved: std::cell::OnceCell::new(),
         floor: std::cell::OnceCell::new(),
         basins: std::cell::OnceCell::new(),
+        drowned: std::cell::OnceCell::new(),
+        threshold: std::cell::OnceCell::new(),
+        inverted: std::cell::OnceCell::new(),
     }
 }
 
@@ -246,8 +327,11 @@ impl Column<'_> {
     /// `cell`, with or without the last of what hangs in the air (`hangers`): the needles'
     /// plumes and lianas, and the wall's lianas, shrubs and plumes, none of which hides the sky.
     fn cell_with(&self, y: i32, hangers: bool) -> Cell {
-        if !(FLOOR_Y..=REGION_TOP).contains(&y) {
+        if !(DEEP_FLOOR_Y..=REGION_TOP).contains(&y) {
             return Cell::Keep;
+        }
+        if y < FLOOR_Y {
+            return self.deep_cell(y);
         }
         let bare = woods::bare_cell(self, y);
         // the roots go on through the trees' crowns
@@ -297,6 +381,21 @@ impl Column<'_> {
             }
         }
         bare
+    }
+
+    /// A cell under the Lagoon: the Salle du Seuil and la Fenêtre's first (`threshold`), then
+    /// over la Dalle the drowned caves (`drowned`), under it the Forêt renversée (`inverted`);
+    /// the engine's (its bedrock) where none puts anything.
+    fn deep_cell(&self, y: i32) -> Cell {
+        threshold::threshold_cell(self, y)
+            .or_else(|| {
+                if y > SLAB_TOP {
+                    drowned::drowned_cell(self, y)
+                } else {
+                    inverted::inverted_cell(self, y)
+                }
+            })
+            .unwrap_or(Cell::Keep)
     }
 
     /// The highest cell at or under `engine_surface` that hides the sky (`hides`), when it is
@@ -393,6 +492,12 @@ fn hides(cell: Cell) -> bool {
                 | TallGrass
                 | Fern
                 | Blossom
+                | ClusterTeal
+                | ClusterAmber
+                | ClusterViolet
+                | UmbralLeaves
+                | HangingGrass
+                | HangingFern
         ),
         Cell::Keep | Cell::Dam | Cell::Pruned => true,
     }
@@ -521,6 +626,17 @@ pub const PALETTE: Palette = Palette {
     tall_grass: 42,
     fern: 43,
     blossom: 44,
+    gloomrock: 45,
+    crystals: [46, 47, 48],
+    clusters: [49, 50, 51],
+    gravity_crystal: 52,
+    umbral_log: 53,
+    umbral_leaves: 54,
+    underturf: 55,
+    hanging_grass: 56,
+    hanging_fern: 57,
+    glowmoss: 58,
+    lake_light: 59,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
     canopy: BlockSet::EMPTY,

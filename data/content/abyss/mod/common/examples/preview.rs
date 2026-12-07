@@ -105,6 +105,17 @@ fn material(material: Material) -> [u8; 3] {
         Material::Reed => [120, 150, 70],
         Material::TallGrass | Material::Fern => [70, 130, 60],
         Material::Blossom => [236, 170, 196],
+        Material::Gloomrock => [44, 48, 58],
+        Material::CrystalTeal | Material::ClusterTeal => [60, 230, 220],
+        Material::CrystalAmber | Material::ClusterAmber => [255, 170, 50],
+        Material::CrystalViolet | Material::ClusterViolet => [170, 100, 255],
+        Material::GravityCrystal(_) => [255, 255, 255],
+        Material::UmbralLog => [40, 40, 28],
+        Material::UmbralLeaves => [22, 70, 38],
+        Material::Underturf => [30, 80, 44],
+        Material::HangingGrass | Material::HangingFern => [50, 120, 70],
+        Material::Glowmoss => [60, 200, 150],
+        Material::LakeLight => [200, 255, 245],
     }
 }
 

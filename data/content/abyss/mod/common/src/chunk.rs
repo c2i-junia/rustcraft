@@ -72,6 +72,18 @@ pub struct Palette {
     pub tall_grass: u16,
     pub fern: u16,
     pub blossom: u16,
+    pub gloomrock: u16,
+    /// The light crystals, solid then in clusters: teal, amber, violet.
+    pub crystals: [u16; 3],
+    pub clusters: [u16; 3],
+    pub gravity_crystal: u16,
+    pub umbral_log: u16,
+    pub umbral_leaves: u16,
+    pub underturf: u16,
+    pub hanging_grass: u16,
+    pub hanging_fern: u16,
+    pub glowmoss: u16,
+    pub lake_light: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -122,6 +134,21 @@ impl Palette {
             Material::TallGrass => self.tall_grass,
             Material::Fern => self.fern,
             Material::Blossom => self.blossom,
+            Material::Gloomrock => self.gloomrock,
+            Material::CrystalTeal => self.crystals[0],
+            Material::CrystalAmber => self.crystals[1],
+            Material::CrystalViolet => self.crystals[2],
+            Material::ClusterTeal => self.clusters[0],
+            Material::ClusterAmber => self.clusters[1],
+            Material::ClusterViolet => self.clusters[2],
+            Material::GravityCrystal(_) => self.gravity_crystal,
+            Material::UmbralLog => self.umbral_log,
+            Material::UmbralLeaves => self.umbral_leaves,
+            Material::Underturf => self.underturf,
+            Material::HangingGrass => self.hanging_grass,
+            Material::HangingFern => self.hanging_fern,
+            Material::Glowmoss => self.glowmoss,
+            Material::LakeLight => self.lake_light,
         }
     }
 }
