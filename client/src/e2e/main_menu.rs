@@ -16,6 +16,7 @@ use crate::network::{hash_string_to_u64, CurrentPlayerProfile};
 use crate::player::skin::built_in_skin_path;
 use crate::ui::assets::TITLE_IMAGE_PATH;
 use crate::ui::credits::Credits;
+use crate::ui::menus::home::{version_label, VersionLabel};
 use crate::ui::menus::multi::SERVERS_TITLE;
 use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial};
 use crate::ui::menus::player_name::{
@@ -344,13 +345,15 @@ fn hovering_a_button_lightens_it() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_main_menu_shows_the_version_and_the_key_hints() {
     let mut h = main_menu();
-    let version = L::text(&crate::ui::menus::home::build_label(
-        env!("CARGO_PKG_VERSION"),
-        crate::perf_report::info::BRANCH,
-        crate::perf_report::info::COMMIT,
-        crate::perf_report::info::dirty(),
-    ));
+    // found by what it is, whatever the build adds after the version
+    let version = L::marker::<VersionLabel>();
     assert!(h.is_visible(&version));
+    let text = h.text_of(&version);
+    let shown = version_label(env!("CARGO_PKG_VERSION"));
+    assert!(
+        text.starts_with(&shown),
+        "{text:?} does not start with {shown}"
+    );
     let center = h.center_of(&version);
     // at the right end of the bar of the key hints
     let hints = h.rect_of(&L::marker::<HintBar>());

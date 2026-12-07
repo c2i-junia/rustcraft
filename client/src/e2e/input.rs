@@ -7,6 +7,7 @@ use bevy::{
         ButtonState,
     },
     prelude::*,
+    ui_widgets::{ScrollArea, ScrollIntoView},
     window::{CursorMoved, PrimaryWindow, WindowEvent},
 };
 
@@ -180,8 +181,62 @@ impl Harness {
 
     #[track_caller]
     fn click_with(&mut self, locator: &Locator, button: MouseButton) {
+        self.scroll_into_view(locator);
         let center = self.center_of(locator);
         self.click_point(center, button);
+    }
+
+    /// Scrolls the `ScrollArea` that holds the element, if any, until the element is wholly in
+    /// it, as a player scrolls to what they click: a click finds a row of a long page wherever
+    /// the rows before it put it. An element already in view, or in no scroll area, stays where
+    /// it is, and no frame passes.
+    #[track_caller]
+    pub fn scroll_into_view(&mut self, locator: &Locator) {
+        let entity = self.get(locator);
+        let world = self.world();
+        let parent = |e: Entity| world.get::<ChildOf>(e).map(ChildOf::parent);
+        let Some(area) = std::iter::successors(parent(entity), |&e| parent(e))
+            .find(|&e| world.get::<ScrollArea>(e).is_some())
+        else {
+            return;
+        };
+        let before = world.get::<ScrollPosition>(area).map(|position| position.0);
+        self.world_mut().trigger(ScrollIntoView { entity });
+        let after = self
+            .world()
+            .get::<ScrollPosition>(area)
+            .map(|position| position.0);
+        if after != before {
+            // one frame for the layout to move the element, one for picking to see it there
+            self.frames(2);
+        }
+    }
+
+    /// Presses Tab until the focus is on the widget labelled `label`, `max` times at most: the
+    /// rows met on the way do not count, so a row added before it breaks nothing. Panics with the
+    /// labels the focus went through when it never gets there.
+    #[track_caller]
+    pub fn tab_until(&mut self, label: &str, max: usize) {
+        self.press_until(KeyCode::Tab, label, max);
+    }
+
+    /// Presses `key` until the focus is on the widget labelled `label`, `max` times at most, as
+    /// `tab_until` does with Tab: an arrow down a list, say.
+    #[track_caller]
+    pub fn press_until(&mut self, key: KeyCode, label: &str, max: usize) {
+        let label = crate::i18n::tr(label).to_string();
+        let mut seen = Vec::new();
+        for _ in 0..max {
+            self.press(key);
+            let focus = self.focus_label();
+            if focus.as_deref() == Some(label.as_str()) {
+                return;
+            }
+            seen.push(focus);
+        }
+        panic!(
+            "{max} presses of {key:?} never put the focus on {label:?}; it went through {seen:?}"
+        );
     }
 
     fn click_point(&mut self, position: Vec2, button: MouseButton) {

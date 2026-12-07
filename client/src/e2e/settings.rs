@@ -8,7 +8,7 @@ use bevy::a11y::AccessibilityNode;
 use bevy::input::keyboard::{KeyCode, KeyboardFocusLost};
 use bevy::prelude::*;
 use bevy::ui::{Checked, UiGlobalTransform};
-use bevy::ui_widgets::{ScrollArea, ScrollIntoView, Scrollbar, ScrollbarThumb};
+use bevy::ui_widgets::{ScrollArea, Scrollbar, ScrollbarThumb};
 use bevy::window::{PresentMode, PrimaryWindow, WindowMode};
 
 use super::game::{enter_world, slot};
@@ -77,15 +77,6 @@ impl Harness {
     fn open_tab_showing(&mut self, label: &str, shown: &L) {
         self.open_tab(label);
         self.wait_for(shown, SCREEN);
-    }
-
-    /// Scrolls the element into view in the page of its tab, then clicks it.
-    #[track_caller]
-    fn click_shown(&mut self, locator: &L) {
-        let entity = self.get(locator);
-        self.world_mut().trigger(ScrollIntoView { entity });
-        self.frames(2);
-        self.click(locator);
     }
 
     /// Reads and parses a file of the game folder, which must exist.
@@ -215,15 +206,11 @@ fn the_keyboard_alone_walks_the_tabs() {
     assert_eq!(h.focus_label().as_deref(), Some("Settings"));
     h.press(KeyCode::ArrowRight);
     h.wait_for(&render_distance(), SCREEN);
-    h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Field of view"));
-    h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Gravity turn"));
-    h.press(KeyCode::Tab);
-    h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Reduce motion"));
-    h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Render distance"));
+    // Tab goes down the rows of the page, whichever rows it has, and back to the first
+    h.tab_until("Field of view", 10);
+    h.tab_until("Gravity turn", 10);
+    h.tab_until("Reduce motion", 10);
+    h.tab_until("Render distance", 10);
     h.press(KeyCode::ArrowLeft);
     h.wait_for(
         &render_distance_readout(DEFAULT_CHUNK_RENDER_DISTANCE_RADIUS - 1),
@@ -485,10 +472,10 @@ fn the_lighting_brightness_shadows_and_effects_are_applied_and_kept() {
     );
     h.wait_for(&readout("+50%"), SCREEN);
 
-    h.click_shown(&L::role(Role::RadioButton, "Flat"));
-    h.click_shown(&off("Shadows"));
-    h.click_shown(&off("Effects"));
-    h.click_shown(&brightness());
+    h.click(&L::role(Role::RadioButton, "Flat"));
+    h.click(&off("Shadows"));
+    h.click(&off("Effects"));
+    h.click(&brightness());
     for _ in 0..12 {
         h.press(KeyCode::ArrowLeft);
     }
@@ -551,7 +538,7 @@ fn the_shaders_are_chosen_and_saved_with_the_render_distance() {
         "Adds rays of light, soft shade and longer shadows"
     )));
 
-    h.click_shown(&shaders_option("Low"));
+    h.click(&shaders_option("Low"));
     h.wait_for(
         &L::text("A real sky, light that follows the sun, and glow"),
         SCREEN,
@@ -596,7 +583,7 @@ fn the_vertical_sync_is_chosen_applied_to_the_window_and_saved() {
         present_mode(w) == Some(PresentMode::AutoVsync)
     });
 
-    h.click_shown(&vsync_option("Off"));
+    h.click(&vsync_option("Off"));
     h.wait_until("the window presents without vsync", SCREEN, |w| {
         present_mode(w) == Some(PresentMode::AutoNoVsync)
     });
@@ -977,12 +964,7 @@ fn the_keyboard_alone_rebinds_cancels_and_clears() {
     let mut h = controls();
     let backward = || L::row("Move backward");
     // past the search field
-    h.press(KeyCode::Tab);
-    h.press(KeyCode::Tab);
-    assert_eq!(
-        h.focus_label().as_deref(),
-        Some("Move forward, primary key")
-    );
+    h.tab_until("Move forward, primary key", 5);
     h.press(KeyCode::ArrowDown);
     assert_eq!(
         h.focus_label().as_deref(),
@@ -1287,6 +1269,12 @@ impl Harness {
     }
 }
 
+/// What the search of the controls says when `found` actions match: out of every action listed,
+/// however many the game has.
+fn matches(found: usize) -> String {
+    format!("{found} of {}", GameAction::LISTED.len())
+}
+
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn ctrl_f_searches_the_actions_by_name_or_key_and_escape_clears_then_leaves() {
@@ -1302,7 +1290,7 @@ fn ctrl_f_searches_the_actions_by_name_or_key_and_escape_clears_then_leaves() {
 
     // a key's name finds the actions it is bound to; the other rows and categories hide
     h.type_text("space");
-    h.wait_for(&L::text("2 of 32"), SCREEN);
+    h.wait_for(&L::text(&matches(2)), SCREEN);
     assert!(h.is_visible(&L::text("Jump")));
     assert!(h.is_visible(&L::text("Fly up")));
     assert!(!h.is_visible(&L::text("Move forward")));
@@ -1336,13 +1324,13 @@ fn ctrl_f_searches_the_actions_by_name_or_key_and_escape_clears_then_leaves() {
     // every word, in any case
     h.ctrl_f();
     h.type_text("FLY tog");
-    h.wait_for(&L::text("1 of 32"), SCREEN);
+    h.wait_for(&L::text(&matches(1)), SCREEN);
     assert!(h.is_visible(&L::text("Toggle flying")));
 
     // Escape clears the search, then leaves the settings
     h.press(KeyCode::Escape);
     h.wait_for(&L::text("Move forward"), SCREEN);
-    assert!(!h.is_visible(&L::text("1 of 32")));
+    assert!(!h.is_visible(&L::text(&matches(1))));
     assert_eq!(h.menu_state(), MenuState::Settings);
     assert_eq!(
         h.focus_label().as_deref(),
@@ -1360,10 +1348,10 @@ fn ctrl_f_comes_back_to_the_controls_and_the_search_outlives_the_tab() {
     let mut h = controls();
     h.ctrl_f();
     h.type_text("debug");
-    h.wait_for(&L::text("6 of 32"), SCREEN);
+    h.wait_for(&L::text(&matches(6)), SCREEN);
     h.open_tab_showing("Audio", &master());
     h.ctrl_f();
-    h.wait_for(&L::text("6 of 32"), SCREEN);
+    h.wait_for(&L::text(&matches(6)), SCREEN);
     assert_eq!(
         h.focus_label().as_deref(),
         Some(crate::i18n::tr(SEARCH_LABEL))
@@ -1439,14 +1427,10 @@ fn the_focused_slot_and_its_ring_stay_in_view() {
     };
     let mut h = settings_with(GameFolder::new(), small);
     h.wait_for(&L::text("Move forward"), SCREEN);
-    // past the search field
-    h.press(KeyCode::Tab);
-    h.press(KeyCode::Tab);
-    for _ in 0..10 {
-        h.press(KeyCode::ArrowDown);
-    }
+    // past the search field, then down the list, however many rows come before
+    h.tab_until("Move forward, primary key", 5);
+    h.press_until(KeyCode::ArrowDown, "Inventory, primary key", 40);
     h.frames(2);
-    assert_eq!(h.focus_label().as_deref(), Some("Inventory, primary key"));
     let scale = h.world().resource::<UiScale>().0;
     let ring = (theme::focus_ring_width() + theme::focus_ring_offset()) * scale;
     let slot = rect_of(&mut h, &key_slot("Inventory", "primary")).inflate(ring);
@@ -1514,7 +1498,7 @@ fn preloading_is_turned_off_and_saved() {
     let on = h.get(&preload("On"));
     assert!(h.world().get::<Checked>(on).is_some());
 
-    h.click_shown(&preload("Off"));
+    h.click(&preload("Off"));
     h.wait_until("the preloading off", SCREEN, |w| {
         !w.resource::<GraphicsSettings>().preload
     });

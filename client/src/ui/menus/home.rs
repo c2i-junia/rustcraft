@@ -92,6 +92,10 @@ pub fn version_label(version: &str) -> String {
     format!("v{}", version.strip_suffix(".0").unwrap_or(version))
 }
 
+/// The text of the main menu that says the version and the build (`build_label`).
+#[derive(Component)]
+pub struct VersionLabel;
+
 /// The longest branch name the main menu shows in full; a longer one keeps its start.
 const BRANCH_LABEL_CHARS: usize = 20;
 
@@ -349,6 +353,7 @@ pub fn home_setup(
         Pickable::IGNORE,
         ChildOf(root),
         children![(
+            VersionLabel,
             Text(build_label(
                 env!("CARGO_PKG_VERSION"),
                 crate::perf_report::info::BRANCH,
