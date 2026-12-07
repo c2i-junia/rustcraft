@@ -25,6 +25,11 @@ const PUMP_INTERVAL: Duration = Duration::from_millis(5);
 /// Starts a dedicated server of a generated world in a game folder of its own, and returns the
 /// folder and the address of the server. Nothing stops it: its thread lasts until the test ends.
 fn start_server(world_name: &str) -> (tempfile::TempDir, SocketAddr) {
+    start_server_of(world_name, 147)
+}
+
+/// `start_server`, of a world of `seed`.
+fn start_server_of(world_name: &str, seed: u32) -> (tempfile::TempDir, SocketAddr) {
     let tmp = tempfile::tempdir().unwrap();
     let paths = GameFolderPaths {
         game_folder_path: tmp.path().to_path_buf(),
@@ -41,7 +46,7 @@ fn start_server(world_name: &str) -> (tempfile::TempDir, SocketAddr) {
         max_render_distance: shared::DEFAULT_MAX_RENDER_DISTANCE,
         max_players: shared::MAX_PLAYERS,
         new_world: NewWorldSettings {
-            seed: Some(147),
+            seed: Some(seed),
             ..Default::default()
         },
         auth: ServerAuth::Offline,
@@ -265,4 +270,22 @@ fn a_client_that_never_says_what_it_holds_gets_its_chunks_all_the_same() {
     assert!(!varied(&whole).is_empty());
     assert!(unchanged.is_empty());
     client.leave();
+}
+
+/// An ephemeral world, as the lobby of the network, keeps its key when it starts again with
+/// another seed: the chunks unchanged are used again, the others sent.
+#[test]
+fn an_ephemeral_world_started_again_with_another_seed_keeps_its_key() {
+    let keys: Vec<Option<u64>> = [147, 148]
+        .into_iter()
+        .map(|seed| {
+            let (_folder, address) = start_server_of("lobby", seed);
+            let mut client = TestClient::connect(address, 1);
+            let key = client.join("Alice", true);
+            client.leave();
+            key
+        })
+        .collect();
+    assert!(keys[0].is_some());
+    assert_eq!(keys[0], keys[1]);
 }

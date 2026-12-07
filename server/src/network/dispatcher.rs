@@ -510,8 +510,12 @@ fn handle_client_messages_system(
                         generator_ready = true;
                     }
                     let generation_now = generation.as_deref().unwrap_or(&default_generation);
+                    // An ephemeral world (the network's lobbies and games) is made again
+                    // with a new seed at each start: its chunks are kept across them, those
+                    // made otherwise being sent again (`world_cache_key`)
+                    let kept_seed = if world_map.ephemeral { 0 } else { seed.0 };
                     let world_cache =
-                        handlers::world_cache_key(&config, seed.0, generation_now, &mods);
+                        handlers::world_cache_key(&config, kept_seed, generation_now, &mods);
                     let flow = handlers::auth_register_request(
                         clients,
                         client_id,

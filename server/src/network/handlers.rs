@@ -81,8 +81,9 @@ pub(super) struct Join<'a> {
 /// world_cache`): a hash of the server's world name, the seed, the generation settings, the
 /// biomes and the names of the mods. A chunk kept is used only when its cells are the server's
 /// (`Chunk::content_hash`), so a key shared by two worlds, or kept across a change of a worldgen
-/// mod, costs chunks sent again, never a wrong one. None for a solo world, on the player's disk
-/// already.
+/// mod, costs chunks sent again, never a wrong one: an ephemeral world is given the seed 0, so
+/// that the lobby, started again with a new seed when it woke up, keeps its key. None for a
+/// solo world, on the player's disk already.
 pub(super) fn world_cache_key(
     config: &GameServerConfig,
     seed: u32,
