@@ -106,8 +106,10 @@ async fn befriend(hub: &TestHub, a: &Player, a_name: &str, b: &Player, b_name: &
     )
     .await;
     assert_eq!(status, 204);
-    let names = names(&view(hub, a).await["friends"]);
-    assert!(names.contains(&b_name.to_owned()), "{names:?}");
+    let of_a = names(&view(hub, a).await["friends"]);
+    assert!(of_a.contains(&b_name.to_owned()), "{of_a:?}");
+    let of_b = names(&view(hub, b).await["friends"]);
+    assert!(of_b.contains(&a_name.to_owned()), "{of_b:?}");
 }
 
 fn names(list: &Value) -> Vec<String> {
@@ -463,6 +465,21 @@ async fn presence_comes_from_the_game_and_from_the_official_network() {
             .await
             .unwrap();
     assert_eq!(moved, game);
+    // bea, waiting in her game, invites alex, in the lobby: an invite into her group too
+    let invite = format!("/v1/friends/{}/invite", alex.id);
+    assert_eq!(call(&hub, &bea, "POST", &invite, None).await.0, 204);
+    let grouped: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM network_party_invites WHERE account_id = $1 AND inviter_id = $2",
+    )
+    .bind(alex.id)
+    .bind(bea.id)
+    .fetch_one(&hub.state.db)
+    .await
+    .unwrap();
+    assert_eq!(grouped, 1);
+    let alex_view = view(&hub, &alex).await;
+    assert_eq!(names(&alex_view["invites"]), ["bea"]);
+    assert_eq!(alex_view["invites"][0]["place"]["state"], "game");
     // with carl already: nothing to join
     let (status, error) = call(&hub, &alex, "POST", &join_carl, None).await;
     assert_eq!(status, 409);
