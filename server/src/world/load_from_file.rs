@@ -404,6 +404,7 @@ pub fn load_player_data(
             player.depths_reached = saved.depths_reached;
             player.progress = saved.progress;
             player.effects = saved.effects;
+            player.spellbook = saved.spellbook;
             player.inventory = saved.inventory;
             // A block is used only while the player is there
             player.inventory.close_blocks();

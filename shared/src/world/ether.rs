@@ -22,7 +22,7 @@ use bevy::math::{IVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::messages::PlayerId;
-use crate::players::constants::{COLUMN_FADE, COLUMN_HEIGHT, COLUMN_RADIUS};
+use crate::players::constants::{COLUMN_FADE, COLUMN_RADIUS};
 use crate::world::{BlockId, ChunkMap};
 
 /// A rising column: a thermal `COLUMN_RADIUS` wide and `COLUMN_HEIGHT` high over `base`, the
@@ -31,6 +31,9 @@ use crate::world::{BlockId, ChunkMap};
 pub struct EtherColumn {
     pub base: Vec3,
     pub left_ms: u32,
+    /// How high it carries, in blocks over its base: `COLUMN_HEIGHT` for a rune's, less or more
+    /// for a wizard's updraft (`players::spells`).
+    pub height: f32,
     /// The player who cast it, and the time of the input that did (`PlayerFrameInput::time_ms`):
     /// the caster's inputs before it, which its client replays, are not lifted by it.
     pub caster: PlayerId,
@@ -46,7 +49,7 @@ impl EtherColumn {
         if self.left_ms == 0 || across > COLUMN_RADIUS * COLUMN_RADIUS || up < -0.5 {
             return 0.0;
         }
-        ((COLUMN_HEIGHT - up) / COLUMN_FADE).clamp(0.0, 1.0)
+        ((self.height - up) / COLUMN_FADE).clamp(0.0, 1.0)
     }
 }
 
@@ -176,11 +179,13 @@ impl ChunkMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::players::constants::COLUMN_HEIGHT;
 
     fn column(base: Vec3) -> EtherColumn {
         EtherColumn {
             base,
             left_ms: 1000,
+            height: COLUMN_HEIGHT,
             caster: 1,
             cast_ms: 500,
         }

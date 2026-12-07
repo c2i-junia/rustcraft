@@ -60,6 +60,8 @@ pub struct ActionsOutcome {
     pub used_items: Vec<UsedItem>,
     /// The arrow the player let fly.
     pub arrow: Option<BowShot>,
+    /// The spell the player cast, and the glyph it learned (`spells`).
+    pub spells: super::spells::SpellOutcome,
     /// The rift pearl the player threw (`world::pearl`).
     pub pearl: Option<crate::world::pearl::PearlThrow>,
     /// How much the move and the broken blocks tired the player, for the server to apply
@@ -83,6 +85,8 @@ pub fn simulate_player_actions(
     }
     let interactions = simulate_player_block_interactions(player, world_map, action, caller_type);
     let arrow = shoot_bow(player, action);
+    // before the move, as a shadow step moves the player
+    let spells = super::spells::simulate_spells(player, world_map, action);
     let inventory = simulate_inventory_actions(player, world_map, action, caller_type);
     // The slabs of an open ether bridge are under the feet before the move, as in the client's
     // prediction
@@ -118,6 +122,7 @@ pub fn simulate_player_actions(
         used: interactions.used,
         used_items: interactions.used_items,
         arrow,
+        spells,
         pearl: interactions.pearl,
         exhaustion,
     }

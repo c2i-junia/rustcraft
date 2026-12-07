@@ -709,6 +709,18 @@ IronBuckle,
 EmberBuckle,
 /// Thrown by a right click, it takes its thrower where it lands (`world::pearl`).
 RiftPearl,
+// The spells (`players::spells`)
+/// Traces glyphs in the air, held by the right button, and casts sparks by the left.
+WizardStaff,
+/// The staff of the Ember Mother: more ether, which comes back faster.
+EmberSceptre,
+/// Read by a right click, each teaches its glyph and crumbles (`Glyph::tablet`).
+WallTablet,
+FrostTablet,
+StormTablet,
+BlinkTablet,
+BloomTablet,
+LiftTablet,
 }
 
 impl ItemId {

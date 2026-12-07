@@ -21,7 +21,8 @@ use super::{
     accessories::AccessoryMove,
     constants::{
         BLINK_COOLDOWN_MS, BLINK_MIN, BLINK_RANGE, BLINK_SHOW_MS, BLINK_SWEEP_STEP, BRIDGE_CATCH,
-        BRIDGE_COOLDOWN_MS, BRIDGE_MS, BRIDGE_SLAB_MS, COLUMN_COOLDOWN_MS, COLUMN_GRIP, COLUMN_MS,
+        BRIDGE_COOLDOWN_MS, BRIDGE_MS, BRIDGE_SLAB_MS, COLUMN_COOLDOWN_MS, COLUMN_GRIP, COLUMN_HEIGHT,
+        COLUMN_MS,
         COLUMN_RISE, COLUMN_SINK, GRAVITY,
     },
     movement::MAX_FRAME_DELTA_MS,
@@ -202,13 +203,19 @@ pub fn cast_rune(
 /// crossing a portal. Its velocity is kept; a chain it hangs from is let go. Returns whether it
 /// went at least `BLINK_MIN`, else it stays.
 pub fn blink(player: &mut Player, world_map: &Turned, look: Vec3) -> bool {
+    blink_along(player, world_map, look, BLINK_RANGE)
+}
+
+/// The blink of `blink`, up to `range` along `look`: the shadow step of a glyph goes further
+/// (`spells`).
+pub fn blink_along(player: &mut Player, world_map: &Turned, look: Vec3, range: f32) -> bool {
     let look = look.normalize_or_zero();
     if look == Vec3::ZERO {
         return false;
     }
     let start = player.position;
     let passer = player.passer();
-    let steps = (BLINK_RANGE / BLINK_SWEEP_STEP).round() as u32;
+    let steps = (range / BLINK_SWEEP_STEP).round() as u32;
     let mut reached = start;
     for step in 1..=steps {
         let candidate = start + look * (step as f32 * BLINK_SWEEP_STEP);
@@ -248,6 +255,7 @@ pub fn rising_column(player: &Player, time_ms: u64) -> Option<EtherColumn> {
     Some(EtherColumn {
         base: player.position - Vec3::Y * (player.height / 2.0),
         left_ms: COLUMN_MS,
+        height: COLUMN_HEIGHT,
         caster: player.id,
         cast_ms: time_ms,
     })

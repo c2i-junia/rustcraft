@@ -351,6 +351,7 @@ fn a_walker_sneaking_in_a_rising_column_sinks_slowly() {
     let mut world = world();
     world.ether_columns_mut().raise(EtherColumn {
         base: Vec3::new(0.5, FLOOR_TOP, 0.5),
+        height: crate::players::constants::COLUMN_HEIGHT,
         left_ms: COLUMN_MS,
         caster: 9,
         cast_ms: 0,
@@ -400,6 +401,7 @@ fn a_rising_column_lifts_a_glider_as_a_thermal() {
     run(&mut plain, &mut world, &[], Vec3::NEG_Z, &mut time, 10);
     world.ether_columns_mut().raise(EtherColumn {
         base: Vec3::new(0.5, FLOOR_TOP, 0.5),
+        height: crate::players::constants::COLUMN_HEIGHT,
         left_ms: COLUMN_MS,
         caster: 9,
         cast_ms: 0,

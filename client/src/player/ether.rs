@@ -464,6 +464,7 @@ mod tests {
         app.add_systems(Update, (fade_ether, draw_columns).chain());
         let column = EtherColumn {
             base: Vec3::new(0.5, 64.0, 0.5),
+            height: shared::players::constants::COLUMN_HEIGHT,
             left_ms: 6000,
             caster: 1,
             cast_ms: 10,

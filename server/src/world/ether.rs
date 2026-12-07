@@ -116,6 +116,7 @@ mod tests {
         let mut chunks = ChunkMap::default();
         let column = EtherColumn {
             base: Vec3::new(0.5, 64.0, 0.5),
+            height: shared::players::constants::COLUMN_HEIGHT,
             left_ms: 120,
             caster: 1,
             cast_ms: 16,

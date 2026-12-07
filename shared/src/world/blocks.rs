@@ -550,6 +550,16 @@ engine_blocks! {
     /// Lit by fire, lava, a flint and steel, the signal or a blast, it becomes a primed TNT that
     /// blows up 4 seconds later (`explosion::TNT_FUSE_TICKS`).
     Tnt,
+    // The spells: see `players::spells` and `server::spells`. None of them is ever saved as
+    // itself: each is saved as what it stands in for (`ConjuredBlock::saved_as`).
+    /// Stone a wizard's bulwark raises, carved with runes; it crumbles back to nothing.
+    ConjuredStone,
+    /// The glowing rune that crowns each column of a bulwark.
+    RuneCrown,
+    /// Water frozen by the rime, which thaws back into water.
+    RimeIce,
+    /// A spike of ice the rime raises from the ground, which melts away.
+    FrostSpike,
 }
 
 impl BlockId {
@@ -1201,7 +1211,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 429] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 433] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 4] = [

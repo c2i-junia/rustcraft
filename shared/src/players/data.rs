@@ -467,6 +467,10 @@ pub struct Player {
     /// The status effects on the player (`effects`). Only the server changes them; saved.
     #[serde(default)]
     pub effects: StatusEffects,
+    /// The wizardry of the player: its ether and the glyphs it learned (`spells`). Part of the
+    /// `MovementState`; saved.
+    #[serde(default)]
+    pub spellbook: super::spells::Spellbook,
     /// The level of slowness of the player, from its effects (`Player::tick_effects`). Part of
     /// the `MovementState`, as it slows the player. Not saved: the effects give it again.
     #[serde(skip)]
@@ -558,6 +562,8 @@ pub struct MovementState {
     pub sitting: Option<super::sitting::Seat>,
     /// `Player::sleeping`: the others see the player lying in its bed.
     pub sleeping: Option<super::sleeping::Rest>,
+    /// `Player::spellbook`: the others see the staff raised to trace.
+    pub spellbook: super::spells::Spellbook,
 }
 
 /// The fastest a launch of a mod (`Player::launch`) leaves a player, in blocks/s.
@@ -614,6 +620,7 @@ impl Player {
             shield_disabled_ms: self.shield_disabled_ms,
             sitting: self.sitting,
             sleeping: self.sleeping,
+            spellbook: self.spellbook,
         }
     }
 
@@ -644,6 +651,7 @@ impl Player {
         self.shield_disabled_ms = state.shield_disabled_ms;
         self.sitting = state.sitting;
         self.sleeping = state.sleeping;
+        self.spellbook = state.spellbook;
     }
 
     /// The half size, in the world, of the collision box of the player: `width` across and
@@ -870,6 +878,7 @@ impl Player {
             sitting: None,
             sleeping: None,
             effects: StatusEffects::default(),
+            spellbook: Default::default(),
             slowness: 0,
             swiftness: 0,
             jump_boost: 0,

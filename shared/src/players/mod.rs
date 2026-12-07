@@ -27,6 +27,7 @@ pub mod simulation;
 pub mod sitting;
 pub mod skin;
 pub mod sleeping;
+pub mod spells;
 pub mod thermal;
 pub mod turned;
 pub mod wings;

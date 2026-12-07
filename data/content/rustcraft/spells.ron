@@ -1,0 +1,35 @@
+// The spells of the wizards (`shared/src/players/spells`, `server/src/spells`): a staff in hand,
+// a player traces a glyph in the air by the right button and its spell goes where it was traced;
+// the left button casts a spark. The novice glyphs (fire, gust) are known with any staff; the
+// others are taught by tablets, one kept by each of the six guardians, the storm's also caught
+// under a thunderstorm, the staff raised.
+//
+// The conjured blocks are what the spells raise for a while: the bulwark's stone and its rune
+// crowns, the rime's ice on water and its spikes. They drop nothing, and none is ever saved as
+// itself (the rime's ice is saved as the water it froze).
+(
+    blocks: {
+        "conjured_stone": (light: 4, hardness: 1.5, tools: [Pickaxe], drops: [], faces: (all: "ConjuredStone")),
+        "rune_crown": (light: 13, hardness: 1.5, tools: [Pickaxe], drops: [], faces: (all: "RuneCrown")),
+        "rime_ice": (look: Transparent, light: 4, hardness: 0.5, tools: [Pickaxe], drops: [], faces: (all: "RimeIce")),
+        "frost_spike": (look: Transparent, light: 6, hardness: 0.5, tools: [Pickaxe], drops: [], faces: (all: "FrostSpike")),
+    },
+    items: {
+        "conjured_stone": (category: Blocks),
+        "rune_crown": (category: Blocks),
+        "rime_ice": (category: Blocks),
+        "frost_spike": (category: Blocks),
+        "wizard_staff": (stack: 1, category: Tools),
+        "ember_sceptre": (stack: 1, category: Tools),
+        "wall_tablet": (stack: 1, category: Tools),
+        "frost_tablet": (stack: 1, category: Tools),
+        "storm_tablet": (stack: 1, category: Tools),
+        "blink_tablet": (stack: 1, category: Tools),
+        "bloom_tablet": (stack: 1, category: Tools),
+        "lift_tablet": (stack: 1, category: Tools),
+    },
+    recipes: [
+        (out: "wizard_staff", pattern: [" GC", " SG", "S  "], key: {'G': "gold_ingot", 'C': "crystal_shard", 'S': "stick"}),
+        (out: "ember_sceptre", pattern: [" M ", "EWE", " E "], key: {'M': "mother_ember", 'E': "gold_ingot", 'W': "wizard_staff"}),
+    ],
+)

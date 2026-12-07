@@ -40,6 +40,9 @@ pub enum NetworkAction {
     /// the ground it slides, which lasts while it is held, and pressed just before or after a
     /// hard landing it rolls (`movement`). Sneak never does either.
     SlideOrRoll,
+    /// Sent while the right button is held with a staff in hand: the player traces a glyph
+    /// (`spells`), its view held still, and the others see its staff raised.
+    Trace,
 }
 
 #[derive(Serialize, Deserialize, Default, PartialEq, Debug, Clone)]
@@ -130,6 +133,8 @@ pub struct PlayerFrameInput {
     pub hotbar_slot: u32,
     pub view_mode: ViewMode,
     pub inventory_actions: Vec<InventoryAction>,
+    /// The spell cast in this input, if any (`spells`).
+    pub cast: Option<crate::players::spells::SpellCast>,
     /// Client only: the state it predicted after this input.
     #[serde(skip)]
     pub predicted: MovementState,
