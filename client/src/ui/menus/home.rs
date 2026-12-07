@@ -71,7 +71,7 @@ pub const MAIN_HINTS: [Hint; 4] = [
 const LOGO_WIDTH: f32 = 600.0;
 /// The size of the title image in its own pixels (`scripts/generate_title.py`), known before it
 /// is read, so that the menu below it does not move once it shows.
-pub const TITLE_TEXELS: UVec2 = UVec2::new(191, 31);
+pub const TITLE_TEXELS: UVec2 = UVec2::new(190, 31);
 
 /// The logo of the main menu, the title image: pixel art, sampled to the nearest.
 #[derive(Component)]

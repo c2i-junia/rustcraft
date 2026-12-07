@@ -1,10 +1,10 @@
-//! The panorama behind the main menu (#209): a world of the game seen all around from one point,
-//! blurred, turning slowly, as on Minecraft's title screen. It is no world drawn live but six
-//! pictures taken from the game (`e2e::panorama`, `scripts/panorama.sh`), the faces of a cubemap
-//! that the background of the main menu samples in a shader of the UI (`panorama.wgsl`): one
-//! texture read a pixel, no camera of its own, and nothing to generate at launch. The faces are
-//! read when the main menu opens, put together once into the cubemap, and forgotten with it when
-//! the menus are left.
+//! The panorama behind the main menu (#209, #231): Le Brasier, the lobby of the official network,
+//! seen all around from one point, blurred, turning slowly, as on Minecraft's title screen. It is
+//! no world drawn live but six pictures taken from the game (`e2e::panorama`,
+//! `scripts/panorama.sh`), the faces of a cubemap that the background of the main menu samples in
+//! a shader of the UI (`panorama.wgsl`): one texture read a pixel, no camera of its own, and
+//! nothing to generate at launch. The faces are read when the main menu opens, put together once
+//! into the cubemap, and forgotten with it when the menus are left.
 
 use bevy::asset::{embedded_path, RenderAssetUsages};
 use bevy::image::{ImageLoaderSettings, ImageSampler};
@@ -39,8 +39,9 @@ const TURN_SPEED: f32 = std::f32::consts::TAU / 150.0;
 const PITCH: f32 = -0.12;
 /// The vertical field of view.
 const FOV: f32 = 70.0_f32.to_radians();
-/// How bright the panorama shows, in the sRGB scale: darkened, so that the menu reads over it.
-pub const PANORAMA_BRIGHTNESS: f32 = 0.65;
+/// How bright the panorama shows, in the sRGB scale: darkened, so that the menu reads over it,
+/// white text over the clouds of the bright morning sky of Le Brasier (#231) as well.
+pub const PANORAMA_BRIGHTNESS: f32 = 0.55;
 
 /// The faces being read, then the material that shows the cubemap made of them, and how far the
 /// panorama turned: it goes on from there when the main menu shows again.

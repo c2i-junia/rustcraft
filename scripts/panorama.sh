@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Takes the panorama of the main menu again from the game (#209): the six blurred faces of
-# `data/graphics/panorama/`, seen from above the lake of lava of the lair of a deep world of seed 1
-# (#217), by the e2e test `e2e::panorama` (where the place, the falls of lava, the point, the glow
-# and the blur are set; `PANORAMA_EYE=x,y,z` tries another point without a build). Like every e2e
-# test it opens no window. It draws on the GPU (`BENCH_GPU=1`), with the shaders the players
-# have at first: lavapipe takes too long to enter the world with them. The sharp pictures are
-# left in `target/ui-snapshots/panorama/` to look at. Look at the faces before committing them.
+# Takes the panorama of the main menu again from the game (#209, #231): the six blurred faces of
+# `data/graphics/panorama/`, seen from the air over the south edge of Le Brasier, the lobby of the
+# official network, in its golden morning (the Heart and its monument, the ring of islets, the
+# sea of clouds), by the e2e test `e2e::panorama` (where the point and the blur are set;
+# `PANORAMA_EYE=x,y,z` tries another point, in the coordinates of the lobby, without a build). The
+# test opens the lobby from the bench, so its mods must be built first (`just build-mods`). Like
+# every e2e test it opens no window. It draws on the GPU (`BENCH_GPU=1`), with the shaders the
+# players have at first: lavapipe takes too long to enter the world with them. The sharp pictures
+# are left in `target/ui-snapshots/panorama/` to look at. Look at the faces before committing them.
 #
 #   scripts/panorama.sh                                  # on the GPU, the default shaders
 #   BENCH_GPU= PANORAMA_SHADERS=off scripts/panorama.sh  # on lavapipe, without the shaders
