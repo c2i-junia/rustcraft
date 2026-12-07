@@ -115,7 +115,8 @@ pub mod telemetry;
 /// 134: mod commands carry their usage to the client (`ModNames::usages`), from which the chat
 /// completes their arguments.
 /// 135: where a mob hatched from a spawn egg was put (`ServerMob::hatched`).
-pub const PROTOCOL_ID: u64 = 135;
+/// 136: the shop's offers say whether their goods are enchanted (`ShopOfferView::enchanted`).
+pub const PROTOCOL_ID: u64 = 136;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
