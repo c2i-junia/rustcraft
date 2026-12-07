@@ -12,11 +12,11 @@
 //! (`on_block_placed`, `on_block_broken`). With the rule `item_drops` off, a block broken on the
 //! pad drops nothing: the game gives it back.
 //!
-//! Nobody is ever stuck (`unstick`): a player who fell off the plots, who stands on or in a model,
-//! on a copy that is not its own to build now, or who stays walled in, whatever walls it, is taken
-//! back onto its plot.
+//! Everyone walks where it likes, onto the models and the others' plots too, and nobody is ever
+//! stuck (`unstick`): a player who fell off the plots, or who stays walled in, whatever walls it,
+//! is taken back onto its plot.
 
-use common::{Colour, Pad, Plot, Row, Stage, Tally, MODELS, ROUNDS};
+use common::{Colour, Plot, Row, Stage, Tally, MODELS, ROUNDS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -342,12 +342,13 @@ impl Replica {
         }
     }
 
-    /// Takes back onto their plots the players who fell off them, stand on or in a model, on a
-    /// copy that is not theirs to build now, or stayed walled in for `WALLED_SECS`: nobody falls
-    /// into a hollow build, a model or a copy, and stays there.
+    /// Takes back onto their plots the players who fell off them, or stayed walled in for
+    /// `WALLED_SECS`: nobody falls into a hollow build, a model or a copy, and stays there.
+    /// Everyone is free to walk anywhere else, onto the models and the others' plots included,
+    /// before, during and after its round: only the blocks are protected (`on_block_placed`,
+    /// `on_block_broken`).
     fn unstick(&mut self, ctx: &mut Ctx) {
         let now = ctx.elapsed_ticks();
-        let step = self.step;
         for builder in &mut self.builders {
             let player = builder.player;
             if !ctx.is_alive(player) {
@@ -357,12 +358,6 @@ impl Replica {
                 continue;
             };
             let feet = [centre.x, centre.y - 0.9, centre.z];
-            let builds = matches!(step, Step::Look | Step::Build) && builder.finished.is_none();
-            let misplaced = match common::pad_under(feet) {
-                Some(Pad::Model(_)) => true,
-                Some(Pad::Copy(plot)) => plot != builder.plot() || !builds,
-                None => false,
-            };
             if now.is_multiple_of(WALLED_CHECK_TICKS) {
                 let cell = feet.map(|v| v.floor() as i32);
                 let walled = common::walled_in(cell, |cell| world::get_block(pos(cell)) != AIR);
@@ -371,11 +366,11 @@ impl Replica {
             let walled = builder
                 .walled_since
                 .is_some_and(|since| now >= since + common::WALLED_SECS * TICKS_PER_SECOND);
-            if common::fallen(feet) || misplaced || walled {
+            if common::fallen(feet) || walled {
                 ctx.host.teleport(player, vec3(builder.plot().stand()));
                 builder.walled_since = None;
             }
-            if misplaced || walled {
+            if walled {
                 ctx.host
                     .action_bar_lang(player, &client::lang("replica.unstuck", &[]));
             }

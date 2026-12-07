@@ -189,35 +189,6 @@ pub fn fallen(feet: [f32; 3]) -> bool {
 /// The seconds a player stays walled in (`walled_in`) before it is taken back onto its plot.
 pub const WALLED_SECS: u64 = 2;
 
-/// A pad of a plot, as the feet of a player over it find it: the place its copy is built in, or
-/// the pad its model stands on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Pad {
-    Copy(Plot),
-    Model(Plot),
-}
-
-/// The pad feet at `feet` are over, from the pad itself to a block over the top of a copy one
-/// layer too high, if any. A model is never a place to stand, nor a copy but its builder's while
-/// it builds: the gameplay takes a player found there back onto its plot, so that nobody falls
-/// into a hollow build and stays there.
-pub fn pad_under(feet: [f32; 3]) -> Option<Pad> {
-    let [x, y, z] = feet.map(|v| v.floor() as i32);
-    if y <= PAD_Y || y > PAD_Y + 1 + BUILD_LAYERS as i32 {
-        return None;
-    }
-    let plot = (0..PLOTS)
-        .map(Plot)
-        .find(|plot| (x - plot.centre_x()).abs() <= PAD_HALF)?;
-    if (z - BUILD_Z).abs() <= PAD_HALF {
-        Some(Pad::Copy(plot))
-    } else if (z - MODEL_Z).abs() <= PAD_HALF {
-        Some(Pad::Model(plot))
-    } else {
-        None
-    }
-}
-
 /// How far a player walled in can walk, on x, on z and up: one that walks further is not.
 const WALLED_REACH: i32 = SIDE as i32;
 
@@ -782,35 +753,6 @@ pub fn feedback(wanted: Option<Colour>, placed: Option<Colour>, tally: &Tally) -
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The feet of a player standing in the cell `[x, y, z]`.
-    fn standing([x, y, z]: [i32; 3]) -> [f32; 3] {
-        [x as f32 + 0.5, y as f32, z as f32 + 0.5]
-    }
-
-    #[test]
-    fn the_pads_are_found_under_the_feet_and_the_plots_are_not() {
-        let plot = Plot(1);
-        let [x, y, z] = plot.build_origin();
-        assert_eq!(pad_under(standing([x, y, z])), Some(Pad::Copy(plot)));
-        // on top of a copy one layer too high
-        let top = y + BUILD_LAYERS as i32;
-        assert_eq!(
-            pad_under(standing([x + 4, top, z + 4])),
-            Some(Pad::Copy(plot))
-        );
-        let [mx, my, mz] = plot.model_origin();
-        assert_eq!(
-            pad_under(standing([mx + 2, my, mz + 2])),
-            Some(Pad::Model(plot))
-        );
-        // the floor of the plot, where its player stands, its rim, the box, the void below
-        let [sx, sy, sz] = plot.stand();
-        assert_eq!(pad_under([sx, sy, sz]), None);
-        assert_eq!(pad_under(standing([mx - 1, FLOOR_Y + 1, mz])), None);
-        assert_eq!(pad_under(standing([0, BOX_Y + 1, 0])), None);
-        assert_eq!(pad_under(standing([x, PAD_Y - 3, z])), None);
-    }
 
     #[test]
     fn a_player_in_a_hollow_model_is_walled_in_and_one_beside_it_is_not() {

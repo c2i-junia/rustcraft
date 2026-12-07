@@ -643,10 +643,11 @@ fn alone_replica_plays_again_on_cleared_plots_and_both_games_are_reported() {
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
 
-/// Nobody stays stuck in a build: Ann falls into a hollow model (the owners' Castle, its
-/// courtyard walled two blocks high), walks onto the copy of another plot, and is walled in by a
-/// ring of wool on her own plot's floor; each time she is taken back onto her plot. Standing on
-/// her plot, or on her own pad while the round is hers to build, she stays where she is.
+/// Nobody stays stuck in a build, and everyone walks where it likes: Ann falls into a hollow
+/// model (the owners' Castle, its courtyard walled two blocks high) and is walled in by a ring of
+/// wool on her own plot's floor; each time she is taken back onto her plot once she stayed there
+/// 2 seconds. Standing on top of the model, on the copy of another plot, or on her own pad, she
+/// stays where she is.
 #[test]
 fn replica_takes_back_a_player_fallen_into_a_hollow_build() {
     let content = content();
@@ -687,7 +688,15 @@ fn replica_takes_back_a_player_fallen_into_a_hollow_build() {
             .set_block(at, BlockData::new(wool, BlockDirection::Front));
     };
 
-    // The model becomes a castle, its courtyard of 3 by 3 walled 2 blocks high; Ann falls into it
+    // The model becomes a castle, its courtyard of 3 by 3 walled 2 blocks high, empty inside;
+    // Ann falls into it
+    for y in 0..5 {
+        for z in 0..5 {
+            for x in 0..5 {
+                world_map.chunks.remove_block(MODEL + IVec3::new(x, y, z));
+            }
+        }
+    }
     for y in 0..2 {
         for z in 0..5 {
             for x in 0..5 {
@@ -700,16 +709,26 @@ fn replica_takes_back_a_player_fallen_into_a_hollow_build() {
     }
     let courtyard = (MODEL + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
     go(&mut world_map, courtyard);
-    tick(1, &mut mods, &mut world_map);
-    assert_eq!(feet(&world_map, 1), stand, "out of the model at once");
-
-    // The copy of the plot next to hers is not hers
-    go(
-        &mut world_map,
-        (BUILD + NEXT_PLOT + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5),
+    tick(20, &mut mods, &mut world_map);
+    assert_eq!(
+        feet(&world_map, 1),
+        courtyard,
+        "not at once: she may climb out"
     );
-    tick(1, &mut mods, &mut world_map);
-    assert_eq!(feet(&world_map, 1), stand, "off the other's copy");
+    tick(2 * 20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), stand, "out of the model");
+
+    // On top of the model's wall she may stand and look
+    let wall_top = (MODEL + IVec3::new(0, 2, 0)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    go(&mut world_map, wall_top);
+    tick(4 * 20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), wall_top, "on the model");
+
+    // The copy of the plot next to hers is not hers, but she may walk there
+    let other = (BUILD + NEXT_PLOT + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    go(&mut world_map, other);
+    tick(4 * 20, &mut mods, &mut world_map);
+    assert_eq!(feet(&world_map, 1), other, "on the other's plot");
 
     // Her own pad is hers while the round is: she stays on it
     let own = (BUILD + IVec3::new(2, 0, 2)).as_vec3() + Vec3::new(0.5, 0.0, 0.5);

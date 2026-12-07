@@ -422,14 +422,14 @@ or every copy is perfect, is scored for 5 s, and the plots are cleared for the n
 after the fifth wins (`won`, `score` the total); alone, a game is practice and wins nothing. Nobody
 is out: a fall or a death takes back to the plot.
 
-Nobody is ever stuck (`Replica::unstick`, at every tick): a player whose feet are on or in a model
-(`common::pad_under`, `Pad::Model`), on a copy that is not its own, or on its own once its round
-is over (its copy perfect, or the scores showing), is taken back onto its plot at once; and a
-player walled in, whatever walls it (`common::walled_in`: walking and jumping onto steps of a
-block, it reaches no edge to drop from and nothing 5 blocks away; pillaring up is not counted),
-for `WALLED_SECS` (2 s), looked at every half second, is too. Each hears `replica.unstuck` over
-its hotbar. A hollow model such as the Castle's courtyard, or the Well's middle under its roof,
-can then never hold anyone, and neither can a copy built around its builder.
+Everyone walks where it likes, before, during and after its round: onto the models, onto the
+others' plots and copies, and anywhere on its own once its copy is perfect; only the blocks are
+protected (below). Nobody is ever stuck (`Replica::unstick`, at every tick): a player fallen off
+the plots, or walled in, whatever walls it (`common::walled_in`: walking and jumping onto steps of
+a block, it reaches no edge to drop from and nothing 5 blocks away; pillaring up is not counted),
+for `WALLED_SECS` (2 s), looked at every half second, is taken back onto its plot, and hears
+`replica.unstuck` over its hotbar. A hollow model such as the Castle's courtyard, or the Well's
+middle under its roof, can then never hold anyone, and neither can a copy built around its builder.
 
 The kit protects no block: the game takes away a block put anywhere but on its player's pad, while
 it builds, and gives it back; puts back a block broken elsewhere (the map, the models, the others'
@@ -443,8 +443,8 @@ each player's total, the best first (`replica.hud.objective`), and its points in
 `server/tests/replica_pack.rs` plays a game of two: a perfect copy, half a copy, a block on the
 other's pad and a broken model, the hurry, the scores, the next round and the results; a game
 alone, started by `/start`; a game alone played again, on its plots cleared; and a player fallen
-into a hollow model, onto another's copy and into a ring of wool, each time taken back onto her
-plot, while her own pad and her plot keep her.
+into a hollow model and into a ring of wool, each time taken back onto her plot after 2 s, while
+the top of the model, the other's copy, her own pad and her plot keep her.
 
 ## The Wall
 
