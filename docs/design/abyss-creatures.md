@@ -41,8 +41,8 @@ and `BOXES`. All are our own designs.
   bark). Thick pillar legs, a slow heavy head with a beaked mouth and small amber eyes. Walk: a
   slow four-beat gait, the head bobbing; Idle: the head lowers to graze, the garden sways a
   little; Attack: unused but present (a head lift).
-- **Root Prowler** (`AbyssProwler`, voxel 1/10): about 2.6 long with its tail, low and long. A
-  lean feline-reptilian hunter, bark-brown with moss-green stripes that break its outline among
+- **Root Prowler** (`AbyssProwler`, voxel 1/14): about 3.5 long with its tail, 1.1 at the
+  shoulder, low and long. A heavy-chested feline-reptilian hunter, bark-brown with moss-green stripes that break its outline among
   roots, a long counterweight tail, tall ears, amber glowing eyes. Walk: a low stalking gait;
   Idle: the tail flicks, the head sweeps; Attack: a crouch then a lunge forward (the shove).
 - **Weaver** (`AbyssWeaver`, voxel 1/10): legs spanning about 4 blocks, a small body. A
@@ -83,7 +83,7 @@ clock still runs; the Veil's creatures follow the world clock.
 
 ### Root Prowler
 
-- Health 24, size about (0.9, 0.8, 0.9), walk speed 4.5, strike 3 damage, reach 1.6,
+- Health 24, size (1.2, 1.1, 1.2), walk speed 4.5, strike 3 damage, reach 1.6,
   cooldown 30, knock back 9 (the shove off a bridge is the danger, not the bite). Drops 1-2
   `abyss_prowler_claw` and experience.
 - Lives on the roots and bridges of the Green Deep; at most 1 within 64 blocks of a player;

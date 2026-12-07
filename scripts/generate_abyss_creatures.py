@@ -10,7 +10,7 @@ scale a part (the parasol's bell pulses).
 
 Under the Veil, each built by a module of its own in `abyss_creatures/`: the Garden Tortoise
 (AbyssTortoise, voxel 1/6), the Weaver (AbyssWeaver, voxel 1/10), the Root Prowler (AbyssProwler,
-voxel 1/10), whose legs are set on the ground by a little two-joint solver, and, in the Veil, the
+voxel 1/14), whose legs are set on the ground by a little two-joint solver, and, in the Veil, the
 Mist Snatcher (AbyssSnatcher, voxel 1/8), a mass of fog with six tendrils of three parts, and the
 Veil Serpent (AbyssSerpent, voxel 1/3), 36 long, a chain of segments each hanging from the one ahead.
 
@@ -534,7 +534,7 @@ CREATURES = {
     "AbyssMatriarch": (lambda: wyvern(old=True), lambda: clips_wyvern(slow=1.3, perch=12.3), 0.9),
     "AbyssSwift": (swift, clips_swift, 0.15),
     "AbyssParasol": (parasol, clips_parasol, 0.6),
-    "AbyssProwler": (prowler, clips_prowler, 0.4),
+    "AbyssProwler": (prowler, clips_prowler, 0.55),
     "AbyssSnatcher": (snatcher, clips_snatcher, 0.8),
     "AbyssSerpent": (serpent_mod.serpent, serpent_mod.clips, 1.0),
     "AbyssTortoise": (tortoise_mod.tortoise, tortoise_mod.clips, 1.1),
@@ -718,7 +718,7 @@ def ground_plane(coll, span):
 
 BOXES = {"AbyssWyvern": (2.4, 1.4, 2.4), "AbyssMatriarch": (3.2, 1.8, 3.2), "AbyssSwift": (0.5, 0.3, 0.5),
          "AbyssParasol": (1.2, 1.2, 1.2),
-         "AbyssProwler": (0.9, 0.8, 0.9), "AbyssSnatcher": (1.6, 1.6, 1.6),
+         "AbyssProwler": (1.2, 1.1, 1.2), "AbyssSnatcher": (1.6, 1.6, 1.6),
          "AbyssSerpent": (3.0, 2.0, 3.0),
          "AbyssTortoise": (2.6, 2.2, 2.6), "AbyssWeaver": (1.4, 1.0, 1.4)}
 

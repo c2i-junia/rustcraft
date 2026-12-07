@@ -1,123 +1,182 @@
-"""The Root Prowler (`AbyssProwler`): a lean, low feline-reptilian hunter of the Green Deep's roots
-and bridges, bark-brown with moss-green stripes that break its outline, a long counterweight
-tail, tall tufted ears and glowing amber eyes; about 2.6 long with its tail, voxel 1/10."""
+"""The Root Prowler (`AbyssProwler`): the apex ambush hunter of the Green Deep's roots and
+bridges, about 3.4 long with its tail and 1.1 tall at the shoulder. A heavy chest and high
+shoulders over powerful clawed forelimbs, a long low back, a broad wedge head carried below the
+shoulders with glowing amber eyes under a heavy brow and fangs over the lip, tall back-swept ears,
+a long counterweight tail; bark brown with a darker saddle and moss-green broken stripes edged in
+black, lichen hanging from its throat and belly. Voxel 1/14."""
 
 import math
 
 import numpy as np
 
 PI = math.pi
-VS = 1 / 10
-BODY = (0.0, 0.52)  # the body's pivot, (x, z) in the model
+VS = 1 / 14
+BODY = (0.0, 0.8)  # the body's pivot, (x, z) in the model
 # each leg's joints in (x, z): front, shoulder, elbow and the paw's middle; hind, hip, knee and
-# the paw's middle; the legs are 0.15 off the middle line
-FRONT = ((0.3, 0.48), (0.2, 0.25), (0.37, 0.04))
-HIND = ((-0.42, 0.52), (-0.25, 0.3), (-0.41, 0.04))
+# the paw's middle; the legs are 0.24 off the middle line
+FRONT = ((0.3, 0.86), (0.2, 0.44), (0.46, 0.07))
+HIND = ((-0.55, 0.88), (-0.34, 0.48), (-0.5, 0.07))
+LEG_Y = 0.24
 
 
 def prowler():
     from generate_abyss_creatures import Sculpt, shades
 
-    sc = Sculpt((-1.8, -0.5, 0.0), (1.15, 0.5, 1.05), VS, 41)
+    sc = Sculpt((-2.2, -0.6, 0.0), (1.45, 0.6, 1.3), VS, 41)
     M = sc.M
     X, Y, Z = M.X, M.Y, M.Z
+    col = np.floor(X / VS).astype(int)  # the voxel columns, front to back
 
-    def cell(x, y, z):
-        """The one voxel whose centre is (x, y, z)."""
-        return (np.abs(X - x) < VS / 2) & (np.abs(Y - y) < VS / 2) & (np.abs(Z - z) < VS / 2)
-
-    bark, dark = shades("#543c2a", 0.1), shades("#34261c", 0.08)
+    bark, dark, saddle = shades("#5a412c", 0.1), shades("#2e2118", 0.08), shades("#3f2d20", 0.08)
     moss, moss2 = shades("#5e8a2c", 0.1), shades("#86a83e", 0.08)
-    belly, claw = shades("#8e7a5a", 0.06), "#dcd0b4"
-    eye, brow, tooth = "*#ffae28", "#22180f", "#c8bb98"
+    lichen, belly = shades("#9cae6a", 0.08), shades("#8e7a5a", 0.06)
+    claw, tooth, mouth = shades("#e4dac0", 0.04), "#d8cca8", "#5a1e1a"
+    eye, brow = "*#ffa81e", shades("#1c140e", 0.05)
 
     sc.part("body", (BODY[0], 0, BODY[1]))
-    sc.part("head", (0.4, 0, 0.56), "body")
-    sc.part("jaw", (0.72, 0, 0.5), "head")
-    sc.part("tail1", (-0.58, 0, 0.55), "body")
-    sc.part("tail2", (-0.98, 0, 0.5), "tail1")
-    sc.part("tail3", (-1.32, 0, 0.47), "tail2")
+    sc.part("head", (0.5, 0, 0.86), "body")
+    sc.part("jaw", (0.9, 0, 0.64), "head")
+    sc.part("tail1", (-0.8, 0, 0.9), "body")
+    sc.part("tail2", (-1.3, 0, 0.8), "tail1")
+    sc.part("tail3", (-1.75, 0, 0.72), "tail2")
 
-    # the torso, a tube of elliptic sections: heavy haunches, a tucked waist, a deep narrow
-    # chest, the shoulder blades riding high, as a stalking cat's
-    xs = [-0.66, -0.56, -0.42, -0.24, -0.06, 0.12, 0.28, 0.4, 0.48]
-    zc = [0.54, 0.54, 0.54, 0.55, 0.55, 0.53, 0.52, 0.54, 0.56]
-    ry = [0.06, 0.15, 0.18, 0.14, 0.13, 0.16, 0.17, 0.15, 0.08]
-    top = [0.06, 0.15, 0.17, 0.12, 0.11, 0.15, 0.19, 0.16, 0.08]
-    bot = [0.06, 0.14, 0.15, 0.1, 0.09, 0.19, 0.22, 0.17, 0.08]
+    # the torso, a tube of elliptic sections: a deep heavy chest under high shoulder blades, a
+    # long low back with a tucked waist, muscled haunches
+    xs = [-0.84, -0.74, -0.56, -0.32, -0.1, 0.12, 0.32, 0.48, 0.6]
+    zc = [0.86, 0.86, 0.85, 0.82, 0.8, 0.8, 0.8, 0.82, 0.84]
+    ry = [0.1, 0.2, 0.23, 0.18, 0.17, 0.23, 0.28, 0.25, 0.14]
+    top = [0.08, 0.13, 0.15, 0.12, 0.12, 0.17, 0.22, 0.19, 0.1]
+    bot = [0.08, 0.18, 0.2, 0.16, 0.16, 0.3, 0.4, 0.34, 0.16]
     cz = np.interp(X, xs, zc)
-    rz = np.where(Z > cz, np.interp(X, xs, top), np.interp(X, xs, bot))
+    up = Z > cz
+    rz = np.where(up, np.interp(X, xs, top), np.interp(X, xs, bot))
     torso = (X > xs[0]) & (X < xs[-1]) & ((Y / np.interp(X, xs, ry)) ** 2 + ((Z - cz) / rz) ** 2 <= 1)
     for s in (1, -1):
-        torso |= M.ellipsoid((0.27, s * 0.1, 0.66), (0.09, 0.07, 0.07))  # shoulder blades
-    # the stripes: bands across the back and down the flanks, broken by noise
-    wob = 0.05 * np.sin(Y * 23 + X * 7) + 0.05 * sc.rng.standard_normal(M.shape)
-    stripe = np.mod(X * 3.2 + 1.1 * (Z - 0.5) + wob, 1.0) < 0.42
+        torso |= M.ellipsoid((0.28, s * 0.14, 1.0), (0.14, 0.1, 0.1))  # the shoulder blades
+        torso |= M.ellipsoid((0.3, s * 0.16, 0.78), (0.17, 0.13, 0.2))  # the shoulders' muscle
+        torso |= M.ellipsoid((-0.56, s * 0.15, 0.86), (0.19, 0.1, 0.16))  # the haunches
+    ztop = np.interp(X, xs, np.add(zc, top))
+    # the camouflage: stripes slanting back down the flanks, two voxels of moss and one of near
+    # black behind them, every sixth column; each broken once or twice, the breaks staggered
+    down = np.round((ztop - Z) / VS).astype(int)  # voxels below the back's line
+    phase = np.mod(col + down // 2, 6)
+    dash = np.mod(col // 6 + down // 3, 4) != 3
+    stripe = (phase <= 1) & dash & (down >= 1)
+    edge = (phase == 5) & dash & (down >= 1)
 
-    sc.put("body", torso & stripe & (Z > 0.42), moss)
-    sc.put("body", torso & (Z > 0.56), bark)
-    sc.put("body", torso & (Z > 0.42), dark + bark)
+    # bark plates along the spine, hackles tallest over the shoulders
+    for x in np.arange(-0.05, 0.5, 2 * VS):
+        z = float(np.interp(x, xs, np.add(zc, top))) + 0.05
+        tall = 0.03 + 0.1 * math.exp(-((x - 0.22) / 0.16) ** 2)
+        sc.put("body", M.tri((x + 0.06, 0, z - 0.04), (x - 0.06, 0, z - 0.04), (x - 0.08, 0, z + tall)), dark)
+    # moss mats on the shoulders and the rump, lichen hanging from the chest and belly
+    for x, y, r in ((0.3, 0.1, 0.1), (0.18, -0.12, 0.08), (-0.6, -0.08, 0.1), (-0.45, 0.12, 0.07)):
+        z = float(np.interp(x, xs, np.add(zc, top))) + 0.07
+        sc.put("body", M.ellipsoid((x, y, z), (r, r, 0.05)) & torso, moss2, over=True)
+    for x, y, n in ((0.5, 0.05, 2), (0.06, 0.08, 2), (-0.14, -0.06, 2)):
+        z = float(np.interp(x, xs, np.subtract(zc, bot))) + VS
+        sc.put("body", M.box((x - VS / 2, y - VS / 2, z - n * VS), (x + VS / 2, y + VS / 2, z)), lichen)
+    sc.put("body", torso & stripe & (Z > cz - 0.12), moss)
+    sc.put("body", torso & edge & (Z > cz - 0.12), dark)
+    sc.put("body", torso & (np.abs(Y) < 0.1) & (Z > cz + 0.08), saddle)
+    sc.put("body", torso & (Z > cz - 0.14), bark)
     sc.put("body", torso, belly)
-    # bark plates along the spine, one every other voxel
-    for x in np.arange(-0.5, 0.36, 0.2):
-        z = float(np.interp(x, xs, zc) + np.interp(x, xs, top))
-        sc.put("body", M.box((x - 0.04, -0.06, z), (x + 0.04, 0.06, z + 0.08)), dark)
-    # moss tufts on the shoulders and the haunches
-    for x, y, z in ((0.25, 0.15, 0.72), (0.15, -0.05, 0.7), (-0.45, -0.15, 0.7), (-0.35, 0.05, 0.72)):
-        sc.put("body", M.box((x - 0.05, y - 0.05, z - 0.01), (x + 0.05, y + 0.05, z + 0.08)), moss2)
 
-    # the neck and head: a long low wedge, the snout narrow, a heavy brow over amber eyes, tall
+    # the neck and head: a thick neck reaching forward and down from the chest; a broad flat
+    # wedge, wide at the cheeks, a heavy brow jutting over the eyes, fangs over the lip, tall
     # ears swept back
-    neck = sc.capsule((0.36, 0, 0.57), (0.62, 0, 0.6), 0.14, 0.11)
-    skull = M.ellipsoid((0.72, 0, 0.61), (0.15, 0.16, 0.12))
-    snout = sc.capsule((0.8, 0, 0.57), (1.0, 0, 0.54), 0.09, 0.06)
+    hx = [0.8, 0.94, 1.1, 1.26, 1.36]
+    hw = [0.19, 0.24, 0.2, 0.13, 0.1]
+    ht = [0.88, 0.9, 0.84, 0.78, 0.74]
+    hb = [0.66, 0.64, 0.66, 0.67, 0.67]
+    w, t, b = np.interp(X, hx, hw), np.interp(X, hx, ht), np.interp(X, hx, hb)
+    mid, half = (t + b) / 2, (t - b) / 2
+    skull = (X >= hx[0]) & (X <= hx[-1]) & ((Y / w) ** 4 + ((Z - mid) / half) ** 4 <= 1)
+    neck = sc.capsule((0.46, 0, 0.88), (0.86, 0, 0.78), 0.19, 0.15)
     for s, side in ((1, "L"), (-1, "R")):
-        sc.put("head", cell(0.85, s * 0.15, 0.55), eye)
-        sc.put("head", cell(0.75, s * 0.15, 0.65) | cell(0.85, s * 0.15, 0.65) | cell(0.95, s * 0.05, 0.65), brow)
-        ear = sc.part(f"ear_{side}", (0.66, s * 0.15, 0.7), "head")
-        tri = M.tri((0.57, s * 0.15, 0.7), (0.77, s * 0.15, 0.7), (0.56, s * 0.17, 1.0))
-        sc.put(ear, tri & (Z > 0.92), brow)
-        sc.put(ear, tri & (X > 0.68), moss)
+        # the eyes, two voxels each, slanted, under the brow and in a black socket
+        for x, z in ((1.04, 0.82), (1.1, 0.8)):
+            ye = s * (float(np.interp(x, hx, hw)) - VS / 2)
+            sc.put("head", M.box((x - VS / 2, ye - VS / 2, z - VS / 2), (x + VS / 2, ye + VS / 2, z + VS / 2)), eye)
+        sc.put("head", M.box((0.96, s * 0.08 - 0.15, 0.76), (1.17, s * 0.08 + 0.15, 0.86))
+               & (np.abs(Y) > 0.12) & skull, brow)
+        # the brow, a heavy ridge jutting out over the eye
+        sc.put("head", sc.capsule((0.93, s * 0.17, 0.89), (1.17, s * 0.19, 0.86), 0.06, 0.045), dark)
+        # the upper fangs, hanging over the lower jaw's sides
+        yf = s * 0.07
+        sc.put("head", M.box((1.27 - VS / 2, yf - VS / 2, 0.58), (1.27 + VS / 2, yf + VS / 2, 0.66)), tooth)
+        ear = sc.part(f"ear_{side}", (0.86, s * 0.15, 0.88), "head")
+        # a plate two voxels thick, swept back and out, narrowing from a broad base to the tip
+        f = np.clip((Z - 0.84) / 0.42, 0, 1)
+        tri = ((Z > 0.84) & (Z < 1.26) & (np.abs(X - (0.88 - 0.16 * f)) <= 0.11 * (1 - f) + 0.03)
+               & (np.abs(Y - s * (0.15 + 0.06 * f)) <= VS))
+        sc.put(ear, tri & (Z > 1.14), brow)
+        sc.put(ear, tri & (Z < 1.08) & (np.abs(X - (0.88 - 0.16 * f)) <= 0.08 * (1 - f)) & (s * Y < 0.16 + 0.06 * f), moss)
         sc.put(ear, tri, dark)
-    sc.put("head", (skull | snout) & (Z > 0.64), dark)
-    sc.put("head", neck & (Z > 0.5) & stripe, moss)
-    sc.put("head", skull | snout | neck, bark)
-    # the lower jaw, two fangs at its front
+    sc.put("head", skull & (np.abs(Y) < 0.07) & (Z > 0.8), saddle)  # a dark blaze down the face
+    sc.put("head", skull & (Z > b + VS), bark)
+    sc.put("head", skull & (np.abs(Y) < w - VS), mouth)
+    sc.put("head", skull, belly)
+    for x, y, n in ((0.68, 0.04, 2), (0.76, -0.06, 3), (0.86, 0.03, 2)):  # lichen from the throat
+        z = 0.64 - (x - 0.62) * 0.4
+        sc.put("head", M.box((x - VS / 2, y - VS / 2, z - n * VS), (x + VS / 2, y + VS / 2, z)), lichen)
+    sc.put("head", neck & stripe & (Z > 0.76), moss)
+    sc.put("head", neck & edge & (Z > 0.76), dark)
+    sc.put("head", neck & (Z > 0.74), bark)
+    sc.put("head", neck, belly)
+    # the lower jaw, a heavy one, with lower fangs at its front and a dark mouth inside
+    jw = np.interp(X, [0.88, 1.1, 1.3], [0.15, 0.13, 0.08])
+    jaw = (X > 0.86) & (X < 1.32) & (np.abs(Y) <= jw) & (Z > 0.52) & (Z < 0.64)
     for s in (1, -1):
-        sc.put("jaw", cell(0.95, s * 0.05, 0.45), tooth)
-    sc.put("jaw", sc.capsule((0.66, 0, 0.47), (0.94, 0, 0.46), 0.08, 0.06) & (Z < 0.5), dark)
+        sc.put("jaw", M.box((1.24 - VS / 2, s * 0.04 - VS / 2, 0.6), (1.24 + VS / 2, s * 0.04 + VS / 2, 0.68)), tooth)
+    sc.put("jaw", jaw & (Z > 0.6) & (np.abs(Y) < jw - VS), mouth)
+    sc.put("jaw", jaw & (Z > 0.56), dark)
+    sc.put("jaw", jaw, belly)
 
-    # the tail: long, level, tapering, ringed with moss, a mossy tuft at its tip
-    tail = [(-0.58, 0, 0.56), (-0.86, 0, 0.52), (-1.14, 0, 0.47), (-1.42, 0, 0.46), (-1.66, 0, 0.53)]
-    tube = sc.tube(tail, [0.13, 0.11, 0.09, 0.08, 0.075])
-    ring = np.mod(X * 3.0, 1.0) < 0.4
-    for part, lo, hi in (("tail1", -0.98, 9), ("tail2", -1.32, -0.98), ("tail3", -9, -1.32)):
+    # the tail: long, drooping then lifting at its end, ringed: moss edged with black
+    tail = [(-0.8, 0, 0.92), (-1.15, 0, 0.84), (-1.5, 0, 0.74), (-1.8, 0, 0.71), (-2.0, 0, 0.76), (-2.08, 0, 0.82)]
+    tube = sc.tube(tail, [0.15, 0.12, 0.1, 0.08, 0.065, 0.05])
+    ring = np.mod(col, 5)
+    for part, lo, hi in (("tail1", -1.3, 9), ("tail2", -1.75, -1.3), ("tail3", -9, -1.75)):
         seg = tube & (X > lo) & (X <= hi)
-        sc.put(part, seg & ring, moss)
+        sc.put(part, seg & (ring == 0) & (Z > 0.62), moss)
+        sc.put(part, seg & (ring == 1) & (Z > 0.62), dark)
+        sc.put(part, seg & (X < -1.95), dark)
+        sc.put(part, seg & (np.abs(Y) < 0.06) & (Z > 0.6), saddle)
         sc.put(part, seg, bark)
-    sc.put("tail3", M.ellipsoid((-1.7, 0, 0.55), (0.1, 0.1, 0.09)), moss2)
 
-    # the legs, each in two: front, shoulder to elbow and elbow to paw; hind, hip to knee and
-    # knee to hock to paw (digitigrade), the paws dark with pale claws
+    # the legs, each in two: front, shoulder to elbow and elbow to paw, thick with muscle; hind,
+    # hip to knee and knee to hock to paw (digitigrade); broad dark paws with long pale claws
     for s, side in ((1, "L"), (-1, "R")):
-        (sx, sz), (ex, ez), _ = FRONT
-        S, E, W = (sx, s * 0.15, sz), (ex, s * 0.17, ez), (0.32, s * 0.16, 0.07)
+        y = s * LEG_Y
+        (sx, sz), (ex, ez), (px, pz) = FRONT
+        S, E = (sx, s * 0.2, sz), (ex, y, ez)
         arm = sc.part(f"arm_{side}", S, "body")
         fore = sc.part(f"fore_{side}", E, arm)
-        sc.put(fore, M.box((0.44, s * 0.15 - 0.05, 0.0), (0.48, s * 0.15 + 0.05, 0.04)), claw)
-        sc.put(fore, M.ellipsoid((0.37, s * 0.16, 0.04), (0.1, 0.07, 0.05)), dark)
-        sc.put(fore, sc.capsule(E, W, 0.075, 0.06), bark)
-        sc.put(arm, sc.capsule(S, E, 0.11, 0.08) & stripe, moss)
-        sc.put(arm, sc.capsule(S, E, 0.11, 0.08), bark)
-        (hx, hz), (kx, kz), _ = HIND
-        H, K, A = (hx, s * 0.15, hz), (kx, s * 0.17, kz), (-0.5, s * 0.16, 0.13)
+        for dy in (-0.14, 0.0, 0.14):  # the claws, out from the paw's front and hooked down
+            c = (px + 0.12, y + dy, 0.09)
+            sc.put(fore, sc.capsule(c, (px + 0.27, y + dy * 1.1, 0.035), VS * 0.5), claw)
+        sc.put(fore, M.ellipsoid((px + 0.02, y, pz), (0.16, 0.15, 0.08)), dark)
+        sc.put(fore, sc.capsule(E, (px - 0.02, y, pz + 0.06), 0.12, 0.1) & (Z < 0.22), dark)
+        sc.put(fore, sc.capsule(E, (px - 0.02, y, pz + 0.06), 0.12, 0.1), bark)
+        upper = sc.capsule(S, E, 0.15, 0.12)
+        sc.put(arm, upper & stripe, moss)
+        sc.put(arm, upper & edge, dark)
+        sc.put(arm, upper, bark)
+        (hx0, hz0), (kx, kz), (qx, qz) = HIND
+        H, Kn, A = (hx0, s * 0.2, hz0), (kx, y, kz), (-0.62, y, 0.2)
         thigh = sc.part(f"thigh_{side}", H, "body")
-        shin = sc.part(f"shin_{side}", K, thigh)
-        sc.put(shin, M.box((-0.33, s * 0.15 - 0.05, 0.0), (-0.29, s * 0.15 + 0.05, 0.04)), claw)
-        sc.put(shin, M.ellipsoid((-0.41, s * 0.16, 0.04), (0.1, 0.07, 0.05)), dark)
-        sc.put(shin, sc.tube([K, A, (-0.44, s * 0.16, 0.05)], [0.075, 0.06, 0.06]), bark)
-        sc.put(thigh, sc.capsule(H, K, 0.15, 0.09) & stripe, moss)
-        sc.put(thigh, sc.capsule(H, K, 0.15, 0.09), bark)
+        shin = sc.part(f"shin_{side}", Kn, thigh)
+        for dy in (-0.07, 0.07):
+            c = (qx + 0.08, y + dy, 0.08)
+            sc.put(shin, sc.capsule(c, (qx + 0.17, y + dy, 0.035), VS * 0.5), claw)
+        sc.put(shin, M.ellipsoid((qx + 0.01, y, qz), (0.13, 0.12, 0.07)), dark)
+        sc.put(shin, sc.tube([Kn, A, (qx - 0.02, y, qz + 0.04)], [0.11, 0.085, 0.08]) & (Z < 0.24), dark)
+        sc.put(shin, sc.tube([Kn, A, (qx - 0.02, y, qz + 0.04)], [0.11, 0.085, 0.08]), bark)
+        upper = sc.capsule(H, Kn, 0.18, 0.12)
+        sc.put(thigh, upper & stripe, moss)
+        sc.put(thigh, upper & edge, dark)
+        sc.put(thigh, upper, bark)
     return sc
 
 
@@ -170,27 +229,31 @@ def planted(front=(0, 0), hind=(0, 0)):
 
 def clips_prowler():
     """Walk: a low stalking gait, the legs in a cat's sequence (hind, fore, of one side, then
-    the other), the paws set down and kept on the ground, the head held low and level, the tail
-    swaying; Idle: crouched still, the head sweeping, the tail flicking, an ear twitching;
-    Attack: a crouch, a wiggle of the haunches, then a lunge forward with both forepaws thrown out
-    at chest height (the shove), and back."""
+    the other), the paws set down and kept on the ground, the shoulders rolling, the head held
+    low and level, the tail swaying; Idle: crouched still, the head sweeping, the tail flicking,
+    an ear twitching; Attack: a crouch, a wiggle of the haunches, then a lunge forward with both
+    forepaws thrown out at chest height (the shove), jaws wide, and back."""
+    def b(x, y, z):
+        """An offset of the body in blocks (Blender's axes: -y is forward), in voxels."""
+        return (x / VS, y / VS, z / VS)
+
     def both(clip, part, keyframes):
         clip[f"{part}_L"] = keyframes
         clip[f"{part}_R"] = [(fr, off and (-off[0], off[1], off[2]), rot and (rot[0], -rot[1], -rot[2]))
                              for fr, off, rot in keyframes]
 
-    # Walk: a stride of 0.8 s, each paw on the ground two thirds of it
-    L, stride, lift, duty = 20, 0.34, 0.09, 0.66
+    # Walk: a stride of 0.9 s, each paw on the ground two thirds of it, the body carried low
+    L, stride, lift, duty = 22, 0.4, 0.12, 0.66
     walk = {"head": [], "tail1": [], "tail2": [], "tail3": [], "body": []}
     for fr in range(0, L + 1, 2):
         t = fr / L
-        off = (0, 0, -0.6 + 0.2 * math.cos(4 * PI * t))
+        off = b(0, 0, -0.08 + 0.025 * math.cos(4 * PI * t))
         pitch = 1.5 * math.sin(4 * PI * t)
-        walk["body"].append((fr, off, (pitch, 0, 1.5 * math.sin(2 * PI * t))))
-        walk["head"].append((fr, None, (3 - pitch, 0, -2.5 * math.sin(2 * PI * t))))
-        walk["tail1"].append((fr, None, (-2, 0, 7 * math.sin(2 * PI * t))))
+        walk["body"].append((fr, off, (pitch, 2.5 * math.sin(2 * PI * t), 2 * math.sin(2 * PI * t))))
+        walk["head"].append((fr, None, (5 - pitch, 0, -3 * math.sin(2 * PI * t))))
+        walk["tail1"].append((fr, None, (-3, 0, 7 * math.sin(2 * PI * t))))
         walk["tail2"].append((fr, None, (-1, 0, 10 * math.sin(2 * PI * t - 0.9))))
-        walk["tail3"].append((fr, None, (5, 0, 14 * math.sin(2 * PI * t - 1.8))))
+        walk["tail3"].append((fr, None, (6, 0, 14 * math.sin(2 * PI * t - 1.8))))
         targets = {}
         for upper, phase in (("thigh_L", 0.0), ("arm_L", 0.25), ("thigh_R", 0.5), ("arm_R", 0.75)):
             rest = (FRONT if upper.startswith("arm") else HIND)[2]
@@ -220,31 +283,32 @@ def clips_prowler():
         "body": [],
     }
     for fr in (0, I // 4, I // 2, 3 * I // 4, I):
-        off = (0, 0.3, -1.2 + (0.2 if fr in (I // 4, 3 * I // 4) else 0))
+        off = b(0, 0.04, -0.15 + (0.025 if fr in (I // 4, 3 * I // 4) else 0))
         idle["body"].append((fr, off, None))
         legs(idle, fr, off, 0, planted())
 
     # Attack: 1.5 s; the crouch (0-8), a wiggle of the haunches (8-15), the lunge (15-18), the
     # forepaws' shove held (18-22), the landing (28) and back (36)
     A = 36
+    paws = lambda x, z: {"arm_L": (x, z), "arm_R": (x, z)}  # noqa: E731
     poses = [  # frame, body offset, body pitch, body yaw, paws
-        (0, (0, 0, 0), 0, 0, planted()),
-        (8, (0, 0.8, -1.8), 4, 0, planted()),
-        (11, (0, 1.0, -1.9), 4, 4, planted()),
-        (13, (0, 1.0, -1.9), 4, -4, planted()),
-        (15, (0, 1.2, -2.1), 3, 0, planted()),
-        (18, (0, -5.0, 0.8), -12, 0, {**planted(hind=(-0.05, 0.04)), "arm_L": (1.2, 0.62), "arm_R": (1.2, 0.62)}),
-        (22, (0, -5.5, 0.6), -9, 0, {**planted(hind=(-0.05, 0.02)), "arm_L": (1.25, 0.58), "arm_R": (1.25, 0.58)}),
-        (28, (0, -3.0, -0.6), 4, 0, planted(front=(0.32, 0))),
-        (A, (0, 0, 0), 0, 0, planted()),
+        (0, b(0, 0, 0), 0, 0, planted()),
+        (8, b(0, 0.1, -0.22), 4, 0, planted()),
+        (11, b(0, 0.12, -0.24), 4, 5, planted()),
+        (13, b(0, 0.12, -0.24), 4, -5, planted()),
+        (15, b(0, 0.15, -0.27), 3, 0, planted()),
+        (18, b(0, -0.65, 0.1), -12, 0, {**planted(hind=(0.25, 0.04)), **paws(1.7, 0.9)}),
+        (22, b(0, -0.72, 0.08), -9, 0, {**planted(hind=(0.28, 0.02)), **paws(1.76, 0.84)}),
+        (28, b(0, -0.38, -0.08), 4, 0, planted(front=(0.42, 0), hind=(0.12, 0))),
+        (A, b(0, 0, 0), 0, 0, planted()),
     ]
     attack = {"body": [(fr, off, (pitch, 0, yaw)) for fr, off, pitch, yaw, _ in poses]}
-    for fr, off, pitch, _, paws in poses:
-        legs(attack, fr, off, pitch, paws)
+    for fr, off, pitch, _, targets in poses:
+        legs(attack, fr, off, pitch, targets)
     attack.update({
-        "head": [(0, None, None), (8, None, (10, 0, 0)), (15, None, (10, 0, 0)), (18, None, (8, 0, 0)),
-                 (22, None, (6, 0, 0)), (28, None, (0, 0, 0)), (A, None, None)],
-        "jaw": [(0, None, None), (15, None, (6, 0, 0)), (18, None, (40, 0, 0)), (22, None, (40, 0, 0)),
+        "head": [(0, None, None), (8, None, (10, 0, 0)), (15, None, (10, 0, 0)), (18, None, (4, 0, 0)),
+                 (22, None, (4, 0, 0)), (28, None, (0, 0, 0)), (A, None, None)],
+        "jaw": [(0, None, None), (15, None, (6, 0, 0)), (18, None, (38, 0, 0)), (22, None, (38, 0, 0)),
                 (26, None, (0, 0, 0)), (A, None, None)],
         "tail1": [(0, None, None), (8, None, (-12, 0, 0)), (11, None, (-12, 0, 12)), (13, None, (-12, 0, -12)),
                   (15, None, (-10, 0, 0)), (18, None, (18, 0, 0)), (24, None, (10, 0, 0)), (A, None, None)],
