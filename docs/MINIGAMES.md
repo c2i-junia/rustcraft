@@ -700,7 +700,7 @@ at III), the middle a crystal every 55 s (40 s, 28 s). A generator stops past it
 gold 12, diamonds 4, crystals 3) until a player stands on its pad. A label floats over each
 generator of diamonds and of crystals (`scenery::set_label`): its tier and the seconds to its
 next drop. The killer takes the iron, gold, diamonds and crystals of its victim, each told in
-its chat ("+5 iron"). Crystals (`crystal_shard`) are the rare currency.
+its chat ("Iron: +5"). Crystals (`crystal_shard`) are the rare currency.
 
 | Time | Event |
 |---|---|
@@ -718,7 +718,7 @@ player close over it is warned in its action bar.
 
 **The shop.** A right click on a shopkeeper (`reg.on_use_mob`) opens the shop of the game
 (`client::set_shop`, protocol 119): eight tabs of offers, each a card with its goods, its name,
-a line (its tier, "kept when you die", "for the whole team"...), its cost green or red. A click
+a line (its tier, "kept when you die", "for the whole team", what a block or a throw is for...), its cost green or red. A click
 buys, as do the keys 1 to 9 on the tab shown; the first tab, Quick buy, holds the fifteen wares
 a round buys most, in the order it buys them (`QUICK`: wool, stone sword, bronze armour, pickaxe,
 golden apple, fireball, clay, iron sword, TNT, then iron armour, axe, knockback sword, tower,
@@ -799,7 +799,8 @@ the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fire
 bridge egg are items of the game made for it (`data/content/rustcraft/minigames.ron`, icons by
 `scripts/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
 food of its own (Regeneration II, crafted from an apple in eight gold ingots). The rift pearl is
-the game's tide pearl: the game's rift pearl would fly by itself. The shop draws enchanted
+the game's tide pearl, and the shop names it so ("Tide pearl"): the game's rift pearl would fly
+by itself. The shop draws enchanted
 (`Ware::enchanted`, the gem and the tint of a slot) the knockback sword, the bow of power and the
 upgrades of Sharpness, Protection and Haste; in the inventory, the hotbar and the hand, the items
 the mod enchants (`players::enchant`) show their gem and their glint as any enchanted item.

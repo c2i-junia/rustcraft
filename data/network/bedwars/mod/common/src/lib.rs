@@ -1197,17 +1197,22 @@ impl Ware {
                 (Diamond, TRAP_COSTS[holding.traps.min(MAX_TRAPS - 1)]),
             )
         };
+        // a ware with a line saying what it is for
+        let noted = |goods, count, cost, note| Offer {
+            note: (note, String::new()),
+            ..plain(goods, count, cost)
+        };
         match self {
             Wool => plain(team.wool, 16, (Iron, 4)),
-            Clay => plain(team.clay, 16, (Iron, 12)),
-            Glass => plain(team.glass, 4, (Iron, 12)),
-            Copper => plain("copper_block", 12, (Iron, 24)),
+            Clay => noted(team.clay, 16, (Iron, 12), "bedwars.note.clay"),
+            Glass => noted(team.glass, 4, (Iron, 12), "bedwars.note.glass"),
+            Copper => noted("copper_block", 12, (Iron, 24), "bedwars.note.copper"),
             Ladder => plain("ladder", 8, (Iron, 4)),
-            Planks => plain("oak_planks", 16, (Gold, 4)),
-            Obsidian => plain("obsidian", 4, (Crystal, 4)),
-            StoneSword => plain("stone_sword", 1, (Iron, 10)),
-            IronSword => plain("iron_sword", 1, (Gold, 7)),
-            DiamondSword => plain("diamond_sword", 1, (Crystal, 4)),
+            Planks => noted("oak_planks", 16, (Gold, 4), "bedwars.note.planks"),
+            Obsidian => noted("obsidian", 4, (Crystal, 4), "bedwars.note.obsidian"),
+            StoneSword => noted("stone_sword", 1, (Iron, 10), "bedwars.note.sword"),
+            IronSword => noted("iron_sword", 1, (Gold, 7), "bedwars.note.sword"),
+            DiamondSword => noted("diamond_sword", 1, (Crystal, 4), "bedwars.note.sword"),
             BronzeArmour => armour(1, (Iron, 24)),
             IronArmour => armour(2, (Gold, 12)),
             DiamondArmour => armour(3, (Crystal, 6)),
@@ -1227,12 +1232,17 @@ impl Ware {
                 note: ("bedwars.note.power", String::new()),
                 ..plain("bow", 1, (Gold, 20))
             },
-            Healing => plain("healing_potion", 1, (Gold, 3)),
-            Swiftness => plain("swiftness_potion", 1, (Crystal, 1)),
-            Fireball => plain(FIREBALL, 1, (Iron, 40)),
-            BridgeEgg => plain(BRIDGE_EGG, 1, (Crystal, 1)),
-            RiftPearl => plain(RIFT_PEARL, 1, (Crystal, 4)),
-            Tnt => plain(TNT, 1, (Gold, 4)),
+            Healing => noted("healing_potion", 1, (Gold, 3), "bedwars.note.healing"),
+            Swiftness => noted(
+                "swiftness_potion",
+                1,
+                (Crystal, 1),
+                "bedwars.note.swiftness",
+            ),
+            Fireball => noted(FIREBALL, 1, (Iron, 40), "bedwars.note.fireball"),
+            BridgeEgg => noted(BRIDGE_EGG, 1, (Crystal, 1), "bedwars.note.bridge_egg"),
+            RiftPearl => noted(RIFT_PEARL, 1, (Crystal, 4), "bedwars.note.pearl"),
+            Tnt => noted(TNT, 1, (Gold, 4), "bedwars.note.tnt"),
             KnockbackSword => Offer {
                 note: ("bedwars.note.knockback", String::new()),
                 ..plain(KNOCKBACK_SWORD, 1, (Gold, 5))
