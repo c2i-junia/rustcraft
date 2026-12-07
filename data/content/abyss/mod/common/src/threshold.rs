@@ -4,7 +4,16 @@
 //! the drowned caves' dry passage ends (`crate::hall_door`); and the hall's stream, which falls
 //! through the window to the lake.
 
-use crate::{Cell, Column};
+use crate::{Cell, Column, Shape};
+
+/// The plan of the module, drawn once for the shape (`Shape::threshold`).
+#[derive(Debug, Default)]
+pub(crate) struct ThresholdPlan;
+
+/// Draws the plan from the shape planned so far (`Shape::planned`).
+pub(crate) fn plan(_shape: &Shape) -> ThresholdPlan {
+    ThresholdPlan
+}
 
 /// What the hall and the window put in a column, worked out once (`Column::threshold`).
 #[derive(Debug, Default)]

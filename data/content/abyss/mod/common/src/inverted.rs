@@ -2,7 +2,16 @@
 //! hanging from it under a gravity that pulls up, its rock pillars and the cavern's walls, down
 //! past la Ligne de partage (`DIVIDE_Y`) to the great lake (`LAKE_TOP`).
 
-use crate::{Cell, Column};
+use crate::{Cell, Column, Shape};
+
+/// The plan of the module, drawn once for the shape (`Shape::inverted`).
+#[derive(Debug, Default)]
+pub(crate) struct InvertedPlan;
+
+/// Draws the plan from the shape planned so far (`Shape::planned`).
+pub(crate) fn plan(_shape: &Shape) -> InvertedPlan {
+    InvertedPlan
+}
 
 /// What the forest puts in a column, worked out once (`Column::inverted`).
 #[derive(Debug, Default)]

@@ -36,6 +36,11 @@ pub struct Shape {
     pub(crate) basins: Basins,
     pub(crate) garden: Option<Planted>,
     pub(crate) roots: Roots,
+    /// The plans of the deep under the Lagoon: the drowned caves and les Yeux, the Salle du
+    /// Seuil with la Fenêtre, and the Forêt renversée over the lake.
+    pub(crate) drowned: crate::drowned::DrownedPlan,
+    pub(crate) threshold: crate::threshold::ThresholdPlan,
+    pub(crate) inverted: crate::inverted::InvertedPlan,
     /// The swifts' colonies, drawn the first time they are asked for (`Shape::colonies`): the
     /// worldgen never asks.
     pub(crate) colonies: OnceLock<Vec<Colony>>,
@@ -76,6 +81,9 @@ impl Shape {
             basins: Basins::default(),
             garden: None,
             roots: Roots::default(),
+            drowned: Default::default(),
+            threshold: Default::default(),
+            inverted: Default::default(),
             colonies: OnceLock::new(),
         };
         // the ledges stand on the wall, and the needles keep clear of both
@@ -105,6 +113,9 @@ impl Shape {
         Basins::plan(&mut shape);
         // the roots, clear of them all: on and between the needles, and from the Veil
         shape.roots = crate::roots::plan(&shape, ground);
+        // les Yeux in the Lagoon's floor and the drowned caves under it, which the floor's trees
+        // keep clear of
+        shape.drowned = crate::drowned::plan(&shape);
         // the cradles under the galleries' mouths, the trees on the basins' lips, the floor's
         // trees clear of them, the needles, the islands, the terraces, the curtains and the
         // basins and the aerial roots, and the terraces' and the islands' trees clear of the roots
@@ -116,6 +127,9 @@ impl Shape {
         // the cliff trees out of the wall, clear of them all
         crate::cliffs::plant(&shape, &mut planter);
         shape.garden = planter.planted();
+        // the Salle du Seuil with la Fenêtre, and the forest under la Dalle
+        shape.threshold = crate::threshold::plan(&shape);
+        shape.inverted = crate::inverted::plan(&shape);
         shape
     }
 
