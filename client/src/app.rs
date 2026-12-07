@@ -85,6 +85,7 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
     crate::i18n::load(&game_folder_paths.assets_folder_path);
     crate::ui::theme::load(&game_folder_paths.assets_folder_path);
     crate::i18n::set_language(interface.language());
+    crate::input::key_names::load(&game_folder_paths);
     app.insert_resource(get_bindings(&game_folder_paths))
         .insert_resource(load_audio_settings(&game_folder_paths))
         .insert_resource(interface)

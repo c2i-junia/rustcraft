@@ -1,6 +1,7 @@
 //! The settings screen: its tabs, the controls and the inventory tweaks, the volumes, the render
 //! distance, the clouds, the UI scale and the FPS counter.
 
+use std::collections::BTreeMap;
 use std::fs;
 
 use accesskit::{NodeId, Role};
@@ -19,7 +20,7 @@ use crate::audio::settings::AudioSettings;
 use crate::camera::{ViewSettings, FOV_DEGREES, MAX_FOV_DEGREES, ZOOM_SCALE};
 use crate::constants::{
     AUDIO_SETTINGS_PATH, BINDS_PATH, DEFAULT_CHUNK_RENDER_DISTANCE_RADIUS, INTERFACE_SETTINGS_PATH,
-    MAX_CHUNK_RENDER_DISTANCE_RADIUS, VIDEO_SETTINGS_PATH, VIEW_SETTINGS_PATH,
+    KEY_NAMES_PATH, MAX_CHUNK_RENDER_DISTANCE_RADIUS, VIDEO_SETTINGS_PATH, VIEW_SETTINGS_PATH,
 };
 use crate::input::data::GameAction;
 use crate::input::keyboard::default_bindings;
@@ -956,6 +957,31 @@ fn a_key_pressed_after_clicking_a_slot_is_bound_and_saved_at_once() {
         [KeyCode::Space, KeyCode::KeyJ]
     );
     assert_eq!(h.menu_state(), MenuState::Settings);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn on_azerty_a_key_shows_the_letter_printed_on_it_and_binds_its_place() {
+    let mut h = controls();
+    h.click(&key_slot("Move forward", "primary"));
+    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    // the key left of E: Z on AZERTY
+    h.key_down_on(KeyCode::KeyW, 'z');
+    h.key_up_on(KeyCode::KeyW, 'z');
+    h.wait_for(&L::text("Z").within(L::row("Move forward")), SCREEN);
+    assert!(!h.is_visible(&L::text("W").within(L::row("Move forward"))));
+
+    let saved: KeyMap = h.saved(BINDS_PATH);
+    assert_eq!(saved.map[&GameAction::MoveForward][0], KeyCode::KeyW);
+    let names: BTreeMap<KeyCode, String> = h.saved(KEY_NAMES_PATH);
+    assert_eq!(names[&KeyCode::KeyW], "Z");
+
+    // any key pressed is named: Q on the key of Move left, which QWERTY calls A
+    h.key_down_on(KeyCode::KeyA, 'q');
+    h.key_up_on(KeyCode::KeyA, 'q');
+    h.wait_for(&L::text("Q").within(L::row("Move left")), SCREEN);
+    let names: BTreeMap<KeyCode, String> = h.saved(KEY_NAMES_PATH);
+    assert_eq!(names[&KeyCode::KeyA], "Q");
 }
 
 #[test]

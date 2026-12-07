@@ -36,6 +36,7 @@ use shared::GameFolderPaths;
 
 use crate::camera::{write_view_settings, ViewSettings, MAX_SENSITIVITY, MIN_SENSITIVITY};
 use crate::input::data::{ActionCategory, GameAction};
+use crate::input::key_names::{layout_name, KeyNamesLearned};
 use crate::input::keyboard::{
     clear_key, conflicts, default_bindings, set_key, write_keybindings, KeyUse, MAX_KEYS_PER_ACTION,
 };
@@ -238,10 +239,15 @@ pub(super) fn plugin(app: &mut App) {
                 style_key_slots,
                 swap_hints,
                 align_headers,
-                show_keys
-                    .run_if(resource_changed::<KeyMap>.or_else(resource_changed::<KeyCapture>)),
+                show_keys.run_if(
+                    resource_changed::<KeyMap>
+                        .or_else(resource_changed::<KeyCapture>)
+                        .or_else(resource_changed::<KeyNamesLearned>),
+                ),
                 show_conflicts.run_if(
-                    resource_changed::<KeyMap>.or_else(any_match_filter::<Added<ConflictMessage>>),
+                    resource_changed::<KeyMap>
+                        .or_else(resource_changed::<KeyNamesLearned>)
+                        .or_else(any_match_filter::<Added<ConflictMessage>>),
                 ),
                 (
                     read_search,
@@ -264,8 +270,12 @@ pub(super) fn plugin(app: &mut App) {
 }
 
 /// How a key is written on the screen: `KeyW` is `W`, `ShiftLeft` is `Left Shift`,
-/// `NumpadSubtract` is `Num -`, the arrow keys are arrows.
+/// `NumpadSubtract` is `Num -`, the arrow keys are arrows. A letter or a sign is what the player's
+/// layout prints on that key, once it was pressed: `KeyW` is `Z` on AZERTY (`key_names`).
 pub(crate) fn key_label(key: KeyCode) -> String {
+    if let Some(name) = layout_name(key) {
+        return name;
+    }
     let named = match key {
         KeyCode::Space => "Space",
         KeyCode::Enter => "Enter",
