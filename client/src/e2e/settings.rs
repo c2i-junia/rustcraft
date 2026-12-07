@@ -221,6 +221,8 @@ fn the_keyboard_alone_walks_the_tabs() {
     assert_eq!(h.focus_label().as_deref(), Some("Gravity turn"));
     h.press(KeyCode::Tab);
     h.press(KeyCode::Tab);
+    assert_eq!(h.focus_label().as_deref(), Some("Reduce motion"));
+    h.press(KeyCode::Tab);
     assert_eq!(h.focus_label().as_deref(), Some("Render distance"));
     h.press(KeyCode::ArrowLeft);
     h.wait_for(
@@ -549,7 +551,7 @@ fn the_shaders_are_chosen_and_saved_with_the_render_distance() {
         "Adds rays of light, soft shade and longer shadows"
     )));
 
-    h.click(&shaders_option("Low"));
+    h.click_shown(&shaders_option("Low"));
     h.wait_for(
         &L::text("A real sky, light that follows the sun, and glow"),
         SCREEN,

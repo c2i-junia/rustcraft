@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(detail("gamemode"), "<creative|survival|adventure>");
         assert_eq!(
             detail("gamerule"),
-            "<pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather|sliding|mantling|wall_kicking|gliding|flapping|grappling|ziplining|bouncing|blinking|climbing> <true|false>"
+            "<pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather|sliding|mantling|wall_kicking|gliding|flapping|grappling|ziplining|bouncing|blinking|climbing|blast_breaking|rift_pearls> <true|false>"
         );
         assert_eq!(detail("give"), "<item> <count>");
         assert_eq!(detail("list"), "");

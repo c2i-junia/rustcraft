@@ -899,11 +899,11 @@ mod tests {
         // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
         // harvester; + 1: the gravity crystal grown from one; + 1: the chain grapple; + 2: the zipline
         // post and cable; + 5: the ether shard, the three ether runes and the light tether; + 1:
-        // the ice axe; + 4: the accessories of the body; + 2: the harness buckles. The recipes of
-        // the base game come first, those of the packs after.
+        // the ice axe; + 4: the accessories of the body; + 3: the harness buckles and the TNT.
+        // The recipes of the base game come first, those of the packs after.
         assert_eq!(
             all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5 + 1 + 4 + 2
+            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5 + 1 + 4 + 3
         );
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
