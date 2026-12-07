@@ -10,6 +10,8 @@
 //! The kit does not pass the clicks of an item on, so the mod is the kit wrapped
 //! (`Collapse`), which hands those of the rocket shovel to the game.
 
+mod bots;
+
 use common::{Ember, Hazard, Mode, Modifier, Panel, Row, Score, Sweep, Viewer, FLOORS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::{
@@ -701,6 +703,14 @@ impl Game for Floor {
                 ("embers", "floor.option.hazards.embers"),
             ],
         )]
+    }
+
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
