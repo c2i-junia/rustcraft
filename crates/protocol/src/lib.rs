@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod cosmetics;
+pub mod friends;
 pub mod identity;
 pub mod netcode;
 pub mod progression;

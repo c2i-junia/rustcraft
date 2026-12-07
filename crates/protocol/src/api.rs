@@ -53,6 +53,16 @@ pub enum ErrorCode {
     NotLeader,
     /// The hub runs no relay for friends' worlds (`/v1/hosting`): it has no public address.
     RelayUnavailable,
+    /// The player asked to be friends with takes no requests ([`crate::friends::FriendSettings`]).
+    RequestsClosed,
+    /// The other player is not a friend: friends only (`/v1/friends/{account}/*`).
+    NotFriends,
+    /// The friend is where it cannot be joined now: in the menus, in a solo world, in a game
+    /// that started, or in a hosted world this player may not enter.
+    NotJoinable,
+    /// One of the two players has [`crate::friends::MAX_FRIENDS`] friends, or this one has
+    /// [`crate::friends::MAX_OUTGOING`] requests unanswered.
+    TooManyFriends,
     Internal,
     #[serde(other)]
     Unknown,
