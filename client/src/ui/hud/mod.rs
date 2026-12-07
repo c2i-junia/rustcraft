@@ -364,6 +364,7 @@ pub fn hud_plugin(app: &mut App) {
                     .after(GameSet::UiMode)
                     .run_if(waiting_room::in_waiting_room),
                 waiting_room::back_to_lobby_with_the_key.after(GameSet::UiMode),
+                waiting_room::cycle_options_with_the_keys.after(GameSet::UiMode),
                 waiting_room::send_waiting_room_commands,
                 waiting_room::send_waiting_room_options,
             )
@@ -401,11 +402,13 @@ pub fn hud_plugin(app: &mut App) {
                     crate::ui::menus::round_results::show_round_results,
                     crate::ui::menus::round_results::show_round_progress,
                     crate::ui::menus::round_results::roll_round_progress,
+                    crate::ui::menus::round_results::play_again_with_the_key.after(GameSet::UiMode),
                 )
                     .chain()
                     .after(crate::camera::shot::take_the_shot)
                     .run_if(not(crate::camera::shot::shot_plays)),
                 crate::ui::menus::game_night::show_game_night,
+                crate::ui::menus::game_night::game_night_keys.after(GameSet::UiMode),
             )
                 .run_if(in_state(GameState::Game)),
         );

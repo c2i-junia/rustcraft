@@ -73,7 +73,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
         w.resource::<RoundResults>().0.is_some()
     });
     h.wait_for(&L::text("Victory! · Collapse"), SERVER);
-    h.wait_for(&L::text("Play again (0/1)"), SERVER);
+    h.wait_for(&L::text("[G] Play again (0/1)"), SERVER);
     assert!(h.is_visible(&L::text("[L] Back to lobby")));
     let results = h.world().resource::<RoundResults>().0.clone().unwrap();
     assert!(
@@ -90,7 +90,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.snapshot("round_results");
 
     // Play again: everyone chose, the results close at once, the player waits ready
-    h.click(&L::text("Play again (0/1)"));
+    h.click(&L::text("[G] Play again (0/1)"));
     step_until(&mut h, &clock, "the waiting room again", |w| {
         w.resource::<RoundResults>().0.is_none()
             && w.resource::<WaitingRoom>()

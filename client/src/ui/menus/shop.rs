@@ -1,8 +1,9 @@
 //! The shop of a mod (`ServerToClientMessage::Shop`, `client.set-shop`): a screen of tabs of
 //! offers, a card each with its icon, its name, a note and its cost, red while the player cannot
-//! pay it. A click on a card, or the keys 1 to 9 on the offers of the tab shown, run the shop's
-//! command with the offer's id (`/buy 12`), as a line of the chat; the mod answers with the shop
-//! again. The resources the shop asks for are counted in its header.
+//! pay it. A click on a card, or the keys 1 to 9 on the offers of the tab shown (each card shows
+//! its key), run the shop's command with the offer's id (`/buy 12`), as a line of the chat; the
+//! mod answers with the shop again. Left and Right change the tab, wherever the focus is. The
+//! resources the shop asks for are counted in its header.
 //!
 //! A shop that `open`s opens the screen; another only updates the screen open, and is dropped
 //! once the player closed it (Escape). `None` closes it.
@@ -35,13 +36,13 @@ use crate::ui::hud::hotbar::hotbar_key_index;
 use crate::ui::hud::inventory::item_name;
 use crate::ui::hud::round_intro::GOLD;
 use crate::ui::hud::waiting_room::WaitingRoomCommand;
-use crate::ui::hud::UiDialog;
+use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
 use crate::ui::widgets::button::{ButtonVariant, ThemedButton};
 use crate::ui::widgets::focus::{keep_focus_inside, FocusRing};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::slot::{count_label, slot_node, ICON_SIZE};
-use crate::ui::widgets::tabs::{spawn_tabs, TabChange};
+use crate::ui::widgets::tabs::{spawn_tabs, TabChange, TabsOnArrows};
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
 use crate::world::MaterialResource;
 
@@ -172,6 +173,7 @@ fn offer_name(offer: &ShopOfferView) -> String {
 fn shop_keys(
     keys: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
+    ui_mode: Option<Res<UIMode>>,
     roots: Query<&ShopRoot>,
     inventory: Res<Inventory>,
     mut shop: ResMut<ModShop>,
@@ -180,6 +182,10 @@ fn shop_keys(
     let (Ok(root), Some(view)) = (roots.single(), &shop.0) else {
         return;
     };
+    // a text field has the keys
+    if ui_mode.is_some_and(|mode| *mode == UIMode::Typing) {
+        return;
+    }
     if is_action_just_pressed(GameAction::Escape, &keys, &key_map) {
         shop.0 = None;
         return;
@@ -406,7 +412,7 @@ fn spawn_shop(
     );
     commands
         .entity(bar)
-        .insert(ChildOf(panel))
+        .insert((ChildOf(panel), TabsOnArrows))
         .observe(choose_tab);
     let grid = commands
         .spawn((

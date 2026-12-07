@@ -1,12 +1,13 @@
 //! The tab bar: a row of tabs on a `RadioGroup`, wired like the segmented control.
 //!
 //! The bar takes the focus and the arrow keys; callers observe `On<TabChange>` on it and show the
-//! content of the chosen tab.
+//! content of the chosen tab. A bar with `TabsOnArrows` also changes tab on Left and Right while
+//! the focus is elsewhere in its screen (a card of a shop), unless the player is typing.
 
 use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
-    input_focus::tab_navigation::TabIndex,
+    input_focus::{tab_navigation::TabIndex, InputFocus},
     picking::hover::Hovered,
     prelude::*,
     ui::Checked,
@@ -17,6 +18,7 @@ use super::{
     focus::FocusRing,
     segmented::{check_chosen, style_options, ChoiceOption, OptionLook},
 };
+use crate::ui::hud::UIMode;
 use crate::ui::theme;
 
 /// What `spawn_tabs` builds.
@@ -31,6 +33,11 @@ pub struct Tabs<'a> {
 /// The tab `index` of a tab bar.
 #[derive(Component)]
 pub struct TabButton(pub usize);
+
+/// A tab bar whose tabs Left and Right change wherever the focus is: that of a screen whose other
+/// keys need no arrows (a shop, the Workshop).
+#[derive(Component)]
+pub struct TabsOnArrows;
 
 /// Triggered on a tab bar when the player checks another tab.
 #[derive(EntityEvent)]
@@ -93,7 +100,49 @@ pub fn spawn_tabs(commands: &mut Commands, tabs: &Tabs, font: Handle<Font>) -> E
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, style_options::<TabButton>);
+    app.add_systems(Update, (style_options::<TabButton>, step_tabs_on_arrows));
+}
+
+/// Left and Right check the tab before or after the one checked, round the bar, on the bars with
+/// `TabsOnArrows` that have not the focus (theirs take the arrows themselves), unless the player
+/// is typing.
+fn step_tabs_on_arrows(
+    keys: Res<ButtonInput<KeyCode>>,
+    ui_mode: Option<Res<UIMode>>,
+    focus: Option<Res<InputFocus>>,
+    bars: Query<(Entity, &Children), With<TabsOnArrows>>,
+    tabs: Query<Has<Checked>, With<TabButton>>,
+    mut commands: Commands,
+) {
+    if ui_mode.is_some_and(|mode| *mode == UIMode::Typing) {
+        return;
+    }
+    let step = if keys.just_pressed(KeyCode::ArrowLeft) {
+        -1
+    } else if keys.just_pressed(KeyCode::ArrowRight) {
+        1
+    } else {
+        return;
+    };
+    for (bar, children) in &bars {
+        if focus.as_ref().is_some_and(|focus| focus.get() == Some(bar)) {
+            continue;
+        }
+        let row: Vec<(Entity, bool)> = children
+            .iter()
+            .filter_map(|tab| Some((tab, tabs.get(tab).ok()?)))
+            .collect();
+        if row.len() < 2 {
+            continue;
+        }
+        let current = row.iter().position(|(_, checked)| *checked).unwrap_or(0);
+        let next = (current as isize + step).rem_euclid(row.len() as isize) as usize;
+        commands.trigger(ValueChange::<Entity> {
+            source: bar,
+            value: row[next].0,
+            is_final: true,
+        });
+    }
 }
 
 /// Checks the chosen tab and tells the callers.
@@ -184,5 +233,46 @@ mod tests {
         );
         assert!(world.get::<Checked>(children[1]).is_some());
         assert!(world.get::<Checked>(children[0]).is_none());
+    }
+
+    #[derive(Resource, Default)]
+    struct Chosen(Vec<usize>);
+
+    #[test]
+    fn the_arrows_change_the_tab_of_a_bar_on_arrows_round_it_unless_typing() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Chosen>()
+            .insert_resource(UIMode::Opened)
+            .add_systems(Update, step_tabs_on_arrows);
+        let tabs = Tabs {
+            label: "Shop",
+            tabs: &["Blocks", "Weapons", "Tools"],
+            selected: 0,
+        };
+        let bar = spawn_tabs(&mut app.world_mut().commands(), &tabs, Handle::default());
+        app.world_mut().flush();
+        app.world_mut()
+            .entity_mut(bar)
+            .insert(TabsOnArrows)
+            .observe(|change: On<TabChange>, mut chosen: ResMut<Chosen>| {
+                chosen.0.push(change.index);
+            });
+        let press = |app: &mut App, key: KeyCode| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(key);
+            keys.clear();
+            keys.press(key);
+            app.update();
+        };
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::ArrowRight);
+        press(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(app.world().resource::<Chosen>().0, [1, 2, 0, 2]);
+        app.insert_resource(UIMode::Typing);
+        press(&mut app, KeyCode::ArrowLeft);
+        assert_eq!(app.world().resource::<Chosen>().0.len(), 4);
     }
 }

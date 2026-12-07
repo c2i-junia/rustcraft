@@ -31,20 +31,39 @@ sent its waiting room (`Host::set_waiting_room`, `client::set_waiting_room`): th
 the players and whether each is ready, whether it is, and the seconds of the countdown once it
 runs; the client shows it in place of the side panel, with a Ready button (`/start`, also a key,
 G by default) and a Back to lobby one (`/lobby`, also a key, L by default, which works on the
-results too), and the pause menu has both. It is sent only
+results too), and the pause menu has both (all the keys: "The keys of the screens", below). It is sent only
 when it changed, and taken away when the round starts.
 
 **The options of the rules.** The waiting room also shows the options of the rules
 (`Host::set_waiting_room_options`, `client::set_waiting_room_options`), each with its value now,
 under the players: Match, which every game has (`minigame.option.match`: a single game, the best
 of 3 or the best of 5), then the game's own (`Game::options`, `GameOption`s: an id, a label and
-choices, each a key of the language files, and a default). A click on one, or
-`/option <id> [choice]`, from any participant gives it its next choice (or that one): everyone is
+choices, each a key of the language files, and a default). A click on one, its key (Y, U, I and
+K by default for the first four, in Controls), or `/option <id> [choice]`, from any participant
+gives it its next choice (or that one): everyone is
 told who changed what (`minigame.option.changed`), and the votes are taken back, the rules having
 changed under them. The options are locked once the intro begins (`/option` answers an error);
 a spectator cannot change them. They are kept for the next game after Play again, and a game
 reads them with `ctx.option(id)` (the id of the choice), in `on_start`. In a Game Night each game
 is a single one with its usual rules: the server refuses `/option` (`game_night.no_options`).
+
+**The keys of the screens.** Every button the mini-games show in the game has a key, written on
+it ("[G] Ready"), so that nothing needs the chat or the mouse. The scheme, the same everywhere:
+
+| Key | Does |
+|---|---|
+| G (Ready / main button, rebindable) | Ready or Not ready in the waiting room, Play again on the results, Ready between the games of a Game Night, the button of the cosmetic tried in the Workshop (buy, wear, take off) |
+| L (Back to lobby, rebindable) | Back to lobby, in the waiting room and on the results |
+| Y, U, I, K (Rule option 1 to 4, rebindable) | the next choice of the first to the fourth option of the rules; past the fourth, a click |
+| 1 to 9 | the offers of the tab shown in a shop (`client::set_shop`), the cosmetics of the tab in the Workshop, the options of the vote of a Game Night (1 to 3) |
+| Left, Right | the tab before or after, in a shop and the Workshop, wherever the focus is |
+| Escape | closes a shop or a screen |
+
+The keys of the waiting room work during gameplay; the digits and the arrows only on a screen
+open, which takes them from the hotbar and the movement. None of them works while the chat has the
+focus: its letters are typed. A click on a button of the waiting room leaves the chat open with
+what it holds. The keys are those of the client (`client/src/input/data.rs`, `GameAction`), not
+of the mods: a mod that shows a shop or options gets them with nothing to declare.
 
 **A series.** With Match at the best of 3 or 5, the kit plays a series of games (`Series`), the
 same players in each: the first side (a team, or a player without teams) to win more than half

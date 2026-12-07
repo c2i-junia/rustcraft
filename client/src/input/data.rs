@@ -39,7 +39,9 @@ pub enum GameAction {
     OpenCodex,
     /// Marks the moment in the performance report: the player felt a lag (`perf_report`).
     MarkLag,
-    /// Says the player is ready in the waiting room of a mini-game, or no longer (`/start`).
+    /// The main button of a screen of the mini-games: Ready in the waiting room of a mini-game, or
+    /// no longer (`/start`), Play again on the results, Ready between the games of a Game Night,
+    /// the button of the cosmetic chosen in the Workshop.
     ToggleReady,
     /// Swaps the items of the two hands: the selected hotbar slot and the off hand, or, in the
     /// open inventory, the slot under the cursor and the off hand.
@@ -48,6 +50,12 @@ pub enum GameAction {
     OpenProfile,
     /// Goes back to the lobby from the waiting room or the results of a mini-game (`/lobby`).
     BackToLobby,
+    /// The first to the fourth option of the rules of the waiting room of a mini-game take their
+    /// next choice (`/option <id>`), as a click on them does.
+    RoomOption1,
+    RoomOption2,
+    RoomOption3,
+    RoomOption4,
     /// Uses the accessory worn in the active slot (`players::accessories::ACTIVE_SLOT`): a
     /// grapple or a rune.
     UseAccessory,
@@ -55,6 +63,14 @@ pub enum GameAction {
     /// hurts: sneak never does either.
     SlideOrRoll,
 }
+
+/// The actions of the options of the rules of the waiting room, the first option first.
+pub const ROOM_OPTIONS: [GameAction; 4] = [
+    GameAction::RoomOption1,
+    GameAction::RoomOption2,
+    GameAction::RoomOption3,
+    GameAction::RoomOption4,
+];
 
 /// The groups the actions are listed in on the Controls tab.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,7 +103,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 33] = [
+    pub const LISTED: [GameAction; 37] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -108,6 +124,10 @@ impl GameAction {
         GameAction::OpenCodex,
         GameAction::ToggleReady,
         GameAction::BackToLobby,
+        GameAction::RoomOption1,
+        GameAction::RoomOption2,
+        GameAction::RoomOption3,
+        GameAction::RoomOption4,
         GameAction::OpenProfile,
         GameAction::MinimapZoomIn,
         GameAction::MinimapZoomOut,
@@ -156,6 +176,10 @@ impl GameAction {
             GameAction::MarkLag => tr("action.mark_lag"),
             GameAction::ToggleReady => tr("action.ready"),
             GameAction::BackToLobby => tr("action.back_to_lobby"),
+            GameAction::RoomOption1 => tr("action.room_option_1"),
+            GameAction::RoomOption2 => tr("action.room_option_2"),
+            GameAction::RoomOption3 => tr("action.room_option_3"),
+            GameAction::RoomOption4 => tr("action.room_option_4"),
             GameAction::SwapHands => tr("action.swap_hands"),
             GameAction::OpenProfile => tr("action.profile"),
             GameAction::UseAccessory => tr("action.use_accessory"),
@@ -187,6 +211,10 @@ impl GameAction {
             | GameAction::OpenCodex
             | GameAction::ToggleReady
             | GameAction::BackToLobby
+            | GameAction::RoomOption1
+            | GameAction::RoomOption2
+            | GameAction::RoomOption3
+            | GameAction::RoomOption4
             | GameAction::OpenProfile
             | GameAction::MinimapZoomIn
             | GameAction::MinimapZoomOut => ActionCategory::Interface,
@@ -213,7 +241,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 33);
+        assert_eq!(distinct.len(), 37);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");

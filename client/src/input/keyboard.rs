@@ -95,6 +95,11 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::Drop, vec![KeyCode::KeyQ]);
     map.insert(GameAction::ToggleReady, vec![KeyCode::KeyG]);
     map.insert(GameAction::BackToLobby, vec![KeyCode::KeyL]);
+    // The options of the rules, on a row of keys free of the game's
+    map.insert(GameAction::RoomOption1, vec![KeyCode::KeyY]);
+    map.insert(GameAction::RoomOption2, vec![KeyCode::KeyU]);
+    map.insert(GameAction::RoomOption3, vec![KeyCode::KeyI]);
+    map.insert(GameAction::RoomOption4, vec![KeyCode::KeyK]);
     map.insert(GameAction::OpenProfile, vec![KeyCode::KeyJ]);
     KeyMap { map }
 }

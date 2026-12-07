@@ -8,6 +8,10 @@
 //! `/workshop` opens it, which the host of the Workshop in the lobby does too; the buttons run
 //! `/workshop buy <id>`, `equip <id>` and `unequip <kind>`, and the server's answer shows the
 //! Workshop again. Escape or Back close it.
+//!
+//! The keys, each shown where it acts: 1 to 9 try the cosmetics of the tab, Left and Right change
+//! the tab, the key of `GameAction::ToggleReady` (G by default, the main button of the mini-games'
+//! screens) presses the button of the cosmetic tried.
 
 use std::collections::HashSet;
 use std::f32::consts::TAU;
@@ -17,7 +21,7 @@ use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
     camera::{visibility::RenderLayers, RenderTarget},
-    input_focus::{tab_navigation::TabGroup, InputFocus},
+    input_focus::{tab_navigation::TabGroup, FocusCause, InputFocus},
     prelude::*,
     render::render_resource::TextureFormat,
     ui::Selected,
@@ -38,20 +42,27 @@ use crate::player::model::{skin_material, spawn_player_model};
 use crate::player::skin::{skin_texture, ChosenSkin};
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::hud::hotbar::hotbar_key_index;
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
-use crate::ui::hud::waiting_room::WaitingRoomCommand;
-use crate::ui::hud::UiDialog;
+use crate::ui::hud::waiting_room::{with_key, WaitingRoomCommand};
+use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::focus::keep_focus_inside;
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
-use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, CardSelected, WheelStep};
-use crate::ui::widgets::tabs::{spawn_tabs, TabChange, Tabs};
+use crate::ui::widgets::list::{
+    cards_of, spawn_list_card, spawn_scroll_list, CardSelected, WheelStep,
+};
+use crate::ui::widgets::tabs::{spawn_tabs, TabChange, Tabs, TabsOnArrows};
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
 
 pub const WORKSHOP_TITLE: &str = "workshop.title";
 
-const HINTS: [Hint; 3] = [
+const HINTS: [Hint; 4] = [
+    Hint {
+        keys: "1-9",
+        action: "Try",
+    },
     Hint {
         keys: "Tab",
         action: "Move",
@@ -100,6 +111,10 @@ struct CosmeticList;
 struct Details;
 #[derive(Component)]
 struct Header;
+
+/// The button of the cosmetic tried, and the command it runs: what the main key presses.
+#[derive(Component, Clone, Copy)]
+struct TriedButton(WaitingRoomCommand);
 
 /// A card of the list, and the cosmetic it shows.
 #[derive(Component)]
@@ -199,16 +214,43 @@ fn looks_of(view: &WorkshopScreenView, kind: CosmeticKind) -> Option<&str> {
     }
 }
 
-/// Escape closes the screen.
+/// Escape closes the screen; the keys 1 to 9 try the cosmetic of their rank in the tab, and the
+/// main key presses the button of the one tried. Not while a text field has the keys.
+#[allow(clippy::too_many_arguments)]
 fn workshop_keys(
     keys: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
+    ui_mode: Option<Res<UIMode>>,
     roots: Query<Entity, With<WorkshopRoot>>,
+    lists: Query<Entity, With<CosmeticList>>,
+    children: Query<&Children>,
+    tried: Query<&TriedButton>,
+    mut focus: ResMut<InputFocus>,
+    mut sent: MessageWriter<WaitingRoomCommand>,
     mut commands: Commands,
 ) {
-    if let Ok(root) = roots.single() {
-        if is_action_just_pressed(GameAction::Escape, &keys, &key_map) {
-            commands.entity(root).insert(CloseWorkshop);
+    let Ok(root) = roots.single() else {
+        return;
+    };
+    if ui_mode.is_some_and(|mode| *mode == UIMode::Typing) {
+        return;
+    }
+    if is_action_just_pressed(GameAction::Escape, &keys, &key_map) {
+        commands.entity(root).insert(CloseWorkshop);
+        return;
+    }
+    if let Some(index) = hotbar_key_index(&keys) {
+        // the focus on a card selects it, and tries it (`try_selected`)
+        let card = lists
+            .iter()
+            .find_map(|list| cards_of(list, &children).get(index as usize).copied());
+        if let Some(card) = card {
+            focus.set(card, FocusCause::Navigated);
+        }
+    }
+    if is_action_just_pressed(GameAction::ToggleReady, &keys, &key_map) {
+        for button in &tried {
+            sent.write(button.0);
         }
     }
 }
@@ -222,6 +264,7 @@ fn show_workshop(
     details: Query<Entity, With<Details>>,
     headers: Query<Entity, With<Header>>,
     assets: Res<AssetServer>,
+    key_map: Res<KeyMap>,
     chosen: Res<ChosenSkin>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -252,7 +295,7 @@ fn show_workshop(
         fill_list(&mut commands, list, state, view, &font);
     }
     for panel in &details {
-        fill_details(&mut commands, panel, state, view, &font);
+        fill_details(&mut commands, panel, state, view, &key_map, &font);
     }
 }
 
@@ -336,7 +379,7 @@ fn spawn_workshop(
     let bar = spawn_tabs(commands, &tabs, font.clone());
     commands
         .entity(bar)
-        .insert(ChildOf(panel))
+        .insert((ChildOf(panel), TabsOnArrows))
         .observe(choose_tab);
     let body = commands
         .spawn((
@@ -479,7 +522,11 @@ fn fill_list(
     font: &Handle<Font>,
 ) {
     commands.entity(list).despawn_related::<Children>();
-    for cosmetic in COSMETICS.iter().filter(|c| c.kind == state.kind) {
+    for (index, cosmetic) in COSMETICS
+        .iter()
+        .filter(|c| c.kind == state.kind)
+        .enumerate()
+    {
         let name = tr(&format!("cosmetic.{}", cosmetic.id)).to_string();
         let (owned, worn, line) = state_line(cosmetic, view);
         let card = spawn_list_card(commands, list, &name);
@@ -494,6 +541,12 @@ fn fill_list(
             commands.entity(card).insert(Selected);
         }
         let [main, light] = cosmetic.colours.map(colour);
+        // its key, as on the cards of a shop
+        let key = if index < 9 {
+            (index + 1).to_string()
+        } else {
+            String::new()
+        };
         let swatch = |tint: Color| {
             (
                 Node {
@@ -514,6 +567,7 @@ fn fill_list(
             Pickable::IGNORE,
             ChildOf(card),
             children![
+                text(key, theme::font_s(), GOLD, font),
                 swatch(main),
                 swatch(light),
                 text(name, theme::font_m(), theme::text(), font),
@@ -537,6 +591,7 @@ fn fill_details(
     panel: Entity,
     state: &WorkshopState,
     view: &WorkshopScreenView,
+    key_map: &KeyMap,
     font: &Handle<Font>,
 ) {
     commands.entity(panel).despawn_related::<Children>();
@@ -598,7 +653,12 @@ fn fill_details(
         Node::default(),
         ChildOf(panel),
         children![(
-            button(&label, variant, font.clone()),
+            button(
+                &with_key(&label, GameAction::ToggleReady, key_map),
+                variant,
+                font.clone()
+            ),
+            TriedButton(sent),
             observe(
                 move |_: On<Activate>, mut sent_commands: MessageWriter<WaitingRoomCommand>| {
                     sent_commands.write(sent);
@@ -622,6 +682,7 @@ fn choose_tab(
     details: Query<Entity, With<Details>>,
     workshop: Res<Workshop>,
     assets: Res<AssetServer>,
+    key_map: Res<KeyMap>,
     mut commands: Commands,
 ) {
     let (Ok(mut state), Some(view)) = (states.single_mut(), &workshop.0) else {
@@ -634,7 +695,7 @@ fn choose_tab(
         fill_list(&mut commands, list, &state, view, &font);
     }
     for panel in &details {
-        fill_details(&mut commands, panel, &state, view, &font);
+        fill_details(&mut commands, panel, &state, view, &key_map, &font);
     }
 }
 
@@ -646,6 +707,7 @@ fn try_selected(
     details: Query<Entity, With<Details>>,
     workshop: Res<Workshop>,
     assets: Res<AssetServer>,
+    key_map: Res<KeyMap>,
     mut commands: Commands,
 ) {
     let (Ok(card), Ok(mut state), Some(view)) =
@@ -656,7 +718,7 @@ fn try_selected(
     state.tried = Some(card.0);
     let font: Handle<Font> = assets.load(FONT_PATH);
     for panel in &details {
-        fill_details(&mut commands, panel, &state, view, &font);
+        fill_details(&mut commands, panel, &state, view, &key_map, &font);
     }
 }
 
@@ -877,6 +939,9 @@ mod tests {
             .insert_resource(Workshop(Some(workshop())));
         golden
             .world_mut()
+            .insert_resource(crate::input::keyboard::default_bindings());
+        golden
+            .world_mut()
             .commands()
             .queue(move |world: &mut World| {
                 let assets = world.resource::<AssetServer>().clone();
@@ -897,7 +962,14 @@ mod tests {
                 let details = query.single(world).unwrap();
                 let mut commands = world.commands();
                 fill_list(&mut commands, list, &state, &view, &font);
-                fill_details(&mut commands, details, &state, &view, &font);
+                fill_details(
+                    &mut commands,
+                    details,
+                    &state,
+                    &view,
+                    &crate::input::keyboard::default_bindings(),
+                    &font,
+                );
                 world.flush();
             });
         golden.world_mut().flush();

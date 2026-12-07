@@ -2,19 +2,22 @@
 //! of the side panel (`ServerToClientMessage::WaitingRoom`): the game's name (translated when it
 //! is a key of the language files), its players with a mark for those who are ready, how many
 //! are, the countdown once it runs, the options of the rules (each a button that gives it its
-//! next value, `/option <id>`), and two buttons, Ready (`/start`, also the key of
-//! `GameAction::ToggleReady`) and Back to lobby (`/lobby`, also the key of
-//! `GameAction::BackToLobby`, which works on the results of the round too). The buttons take a
-//! click whenever the cursor is free; the pause menu has Ready and Back to lobby too.
+//! next value, `/option <id>`, also the keys of `ROOM_OPTIONS`, Y, U, I and K by default), and two
+//! buttons, Ready (`/start`, also the key of `GameAction::ToggleReady`) and Back to lobby
+//! (`/lobby`, also the key of `GameAction::BackToLobby`, which works on the results of the round
+//! too). Each button shows its key ("[G] Ready"). The keys work during gameplay, never while the
+//! chat has the focus; the buttons take a click whenever the cursor is free, and a click on the
+//! panel leaves the focus where it is, so that the chat open stays open with its text. The pause
+//! menu has Ready and Back to lobby too.
 
-use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::input_focus::{tab_navigation::TabIndex, AcquireFocus};
 use bevy::prelude::*;
 use bevy::ui_widgets::{observe, Activate};
 use bevy_renet::RenetClient;
 use shared::messages::{ChatMessageRequest, ClientToServerMessage, WaitingRoomView};
 
 use crate::i18n::{tr, trf};
-use crate::input::data::GameAction;
+use crate::input::data::{GameAction, ROOM_OPTIONS};
 use crate::input::keyboard::is_action_just_pressed;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::state::{GameState, KeyMap};
@@ -90,10 +93,19 @@ pub fn lobby_label(key_map: &KeyMap) -> String {
 }
 
 /// `label` after the first key of `action`, when it has one.
-fn with_key(label: &str, action: GameAction, key_map: &KeyMap) -> String {
+pub fn with_key(label: &str, action: GameAction, key_map: &KeyMap) -> String {
     match key_map.map.get(&action).and_then(|keys| keys.first()) {
         Some(&key) => format!("[{}] {label}", key_label(key)),
         None => label.to_string(),
+    }
+}
+
+/// The label of the button of the option `index` of the rules, its choice `value` after its key
+/// ("[Y] Best of 3"); past the keys, the choice alone.
+pub fn option_label(index: usize, value: &str, key_map: &KeyMap) -> String {
+    match ROOM_OPTIONS.get(index) {
+        Some(&action) => with_key(tr(value), action, key_map),
+        None => tr(value).to_string(),
     }
 }
 
@@ -115,7 +127,14 @@ pub fn spawn_waiting_room(mut commands: Commands) {
         GlobalZIndex(-1),
         Pickable::IGNORE,
         DespawnOnExit(GameState::Game),
+        observe(leave_the_focus_where_it_is),
     ));
+}
+
+/// A press on the panel leaves the focus where it is: the buttons take no focus, and the press
+/// would else clear it, which closes the chat open, losing what was typed.
+pub fn leave_the_focus_where_it_is(mut acquire: On<AcquireFocus>) {
+    acquire.propagate(false);
 }
 
 /// Draws the panel again when the server changed the room, when the keys changed, or when the
@@ -228,7 +247,7 @@ pub fn draw_waiting_room(
                 ChildOf(panel),
             ));
         }
-        for option in &room.options {
+        for (index, option) in room.options.iter().enumerate() {
             let row = commands
                 .spawn((
                     Node {
@@ -246,7 +265,11 @@ pub fn draw_waiting_room(
             ));
             commands
                 .spawn((
-                    button(tr(&option.value), ButtonVariant::Default, font.clone()),
+                    button(
+                        &option_label(index, &option.value, &key_map),
+                        ButtonVariant::Default,
+                        font.clone(),
+                    ),
                     WaitingOptionButton(option.id.clone()),
                     observe(act_on_option_button),
                     ChildOf(row),
@@ -310,6 +333,28 @@ pub fn toggle_ready_with_the_key(
     }
 }
 
+/// The keys of the options of the rules (`ROOM_OPTIONS`), during gameplay in the waiting room,
+/// give the option of their rank its next choice, as a click on it.
+pub fn cycle_options_with_the_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    room: Res<WaitingRoom>,
+    mut options: MessageWriter<WaitingRoomOption>,
+) {
+    let Some(room) = &room.0 else {
+        return;
+    };
+    if *ui_mode != UIMode::Closed {
+        return;
+    }
+    for (option, action) in room.options.iter().zip(ROOM_OPTIONS) {
+        if is_action_just_pressed(action, &keys, &key_map) {
+            options.write(WaitingRoomOption(option.id.clone()));
+        }
+    }
+}
+
 /// The key of `GameAction::BackToLobby` goes back to the lobby: in the waiting room during
 /// gameplay, as the key of Ready, and while the results of the round show, the cursor free.
 pub fn back_to_lobby_with_the_key(
@@ -356,6 +401,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use bevy::ecs::message::MessageCursor;
+    use bevy::input_focus::InputFocus;
     use shared::messages::{WaitingOptionView, WaitingRoomPlayer};
 
     use super::*;
@@ -395,6 +441,8 @@ mod tests {
             map: BTreeMap::from([
                 (GameAction::ToggleReady, vec![KeyCode::KeyG]),
                 (GameAction::BackToLobby, vec![KeyCode::KeyL]),
+                (GameAction::RoomOption1, vec![KeyCode::KeyY]),
+                (GameAction::RoomOption2, vec![KeyCode::KeyU]),
             ]),
         }
     }
@@ -416,6 +464,7 @@ mod tests {
                     draw_waiting_room,
                     toggle_ready_with_the_key,
                     back_to_lobby_with_the_key,
+                    cycle_options_with_the_keys,
                 ),
             );
         crate::i18n::on_the_test_thread(&mut app);
@@ -475,9 +524,9 @@ mod tests {
                 "• Bob",
                 "Rules",
                 "Match",
-                "Best of 3",
+                "[Y] Best of 3",
                 "Length",
-                "Short: first to 2",
+                "[U] Short: first to 2",
                 "[G] Ready",
                 "[L] Back to lobby",
             ]
@@ -604,6 +653,86 @@ mod tests {
             let written: Vec<_> = cursor.read(messages).cloned().collect();
             assert_eq!(written, [WaitingRoomOption(button.0)]);
             assert!(app.world().get::<TabIndex>(entity).is_none());
+        }
+    }
+
+    /// The options written since `cursor` last read them.
+    fn options_written(
+        app: &App,
+        cursor: &mut MessageCursor<WaitingRoomOption>,
+    ) -> Vec<WaitingRoomOption> {
+        let messages = app.world().resource::<Messages<WaitingRoomOption>>();
+        cursor.read(messages).cloned().collect()
+    }
+
+    #[test]
+    fn the_keys_of_the_options_ask_for_their_next_value_during_gameplay_only() {
+        let mut app = app();
+        let mut commands = MessageCursor::default();
+        let mut cursor = MessageCursor::default();
+        // no room, no option
+        press_key(&mut app, KeyCode::KeyY, &mut commands);
+        assert!(options_written(&app, &mut cursor).is_empty());
+        app.insert_resource(WaitingRoom(Some(room(false, None))));
+        press_key(&mut app, KeyCode::KeyY, &mut commands);
+        assert_eq!(
+            options_written(&app, &mut cursor),
+            [WaitingRoomOption("match".to_string())]
+        );
+        press_key(&mut app, KeyCode::KeyU, &mut commands);
+        assert_eq!(
+            options_written(&app, &mut cursor),
+            [WaitingRoomOption("length".to_string())]
+        );
+        // the chat has the focus: the letters are typed, not keys
+        app.insert_resource(UIMode::Typing);
+        press_key(&mut app, KeyCode::KeyY, &mut commands);
+        assert!(options_written(&app, &mut cursor).is_empty());
+        app.insert_resource(UIMode::Opened);
+        press_key(&mut app, KeyCode::KeyU, &mut commands);
+        assert!(options_written(&app, &mut cursor).is_empty());
+        assert!(written(&app, &mut commands).is_empty());
+    }
+
+    #[test]
+    fn a_press_on_the_panel_leaves_the_focus_where_it_is() {
+        let mut app = app();
+        app.insert_resource(WaitingRoom(Some(room(false, None))));
+        app.init_resource::<InputFocus>();
+        app.add_observer(clear_the_focus_at_the_window);
+        app.update();
+        let world = app.world_mut();
+        let button = world
+            .query_filtered::<Entity, With<WaitingOptionButton>>()
+            .iter(world)
+            .next()
+            .unwrap();
+        // the chat's field, focused
+        let field = app.world_mut().spawn_empty().id();
+        app.insert_resource(InputFocus::from_entity(field));
+        let window = app.world_mut().spawn(Window::default()).id();
+        app.world_mut().trigger(AcquireFocus {
+            focused_entity: button,
+            window,
+        });
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(field));
+        // elsewhere, the press reaches the window, which clears the focus
+        let elsewhere = app.world_mut().spawn_empty().id();
+        app.world_mut().trigger(AcquireFocus {
+            focused_entity: elsewhere,
+            window,
+        });
+        assert_eq!(app.world().resource::<InputFocus>().get(), None);
+    }
+
+    /// As bevy's `acquire_focus`, which clears the focus when a press reaches the window.
+    fn clear_the_focus_at_the_window(
+        acquire: On<AcquireFocus>,
+        windows: Query<(), With<Window>>,
+        mut focus: ResMut<InputFocus>,
+    ) {
+        if windows.contains(acquire.focused_entity) {
+            focus.clear();
         }
     }
 }

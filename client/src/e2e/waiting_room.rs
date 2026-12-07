@@ -1,8 +1,9 @@
 //! The waiting room of a mini-game of the official network, on a server running Collapse
 //! (`data/network/floor/`, built by `just build-mods floor`) off the network: the panel shows in
-//! place of the side panel, the key G and a click on Ready (the chat open) say the player is
-//! ready, a click on an option of the rules changes it for both and takes the votes back, and
-//! once the other player is ready too, the round starts and the panel goes.
+//! place of the side panel, the key G and a click on Ready (the chat open, which stays open with
+//! its text) say the player is ready, a click on an option of the rules or its key (Y for the
+//! first) changes it for both and takes the votes back, and once the other player is ready too,
+//! the round starts and the panel goes.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -15,7 +16,11 @@ use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
+use bevy::prelude::*;
+use bevy::text::EditableText;
+
 use crate::state::GameState;
+use crate::ui::hud::chat::{ChatInput, ChatRoot};
 use crate::ui::hud::waiting_room::WaitingRoom;
 
 /// A server of Collapse in a void world, writing nothing, as the hub starts one, with its clock,
@@ -169,23 +174,50 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.press(KeyCode::KeyG);
     h.wait_for(&L::text("[G] Ready"), SERVER);
 
-    // The mouse, the chat open: ready again
+    // The mouse, the chat open: ready again, the chat still open with what was typed. Its
+    // letters are typed, not keys: g says nothing ready
     h.press(KeyCode::KeyT);
+    h.wait_for(&L::marker::<ChatRoot>(), SERVER);
+    h.type_text("gl hf");
     h.click(&L::text("[G] Ready"));
     h.wait_for(&L::text("[G] Not ready"), SERVER);
     assert!(room(&h).is_some_and(|room| room.ready));
+    assert!(
+        h.is_visible(&L::marker::<ChatRoot>()),
+        "the click closed the chat"
+    );
+    let typed = {
+        let world = h.world_mut();
+        let mut fields = world.query_filtered::<&EditableText, With<ChatInput>>();
+        fields.single(world).unwrap().value().to_string()
+    };
+    assert_eq!(typed, "gl hf");
+    h.press(KeyCode::Escape);
 
     // The rules: Match, which every game has, and Collapse's Hazards. A click gives Match its
     // next value, and takes back the vote, the rules having changed under it. Still alone: with
     // two players, the 20 s countdown of Collapse runs, which a slow machine once spent on these
     // clicks, the round starting by itself
-    for text in ["Rules", "Match", "Single game", "Hazards", "One of each"] {
+    for text in [
+        "Rules",
+        "Match",
+        "[Y] Single game",
+        "Hazards",
+        "[U] One of each",
+    ] {
         assert!(h.is_visible(&L::text(text)), "{text}");
     }
-    h.click(&L::text("Single game"));
-    h.wait_for(&L::text("Best of 3"), SERVER);
+    h.click(&L::text("[Y] Single game"));
+    h.wait_for(&L::text("[Y] Best of 3"), SERVER);
     h.wait_for(&L::text("0/1 ready"), SERVER);
     assert!(room(&h).is_some_and(|room| !room.ready));
+    // the key of the first option gives it its next value too, and back
+    h.press(KeyCode::KeyY);
+    h.wait_for(&L::text("[Y] Best of 5"), SERVER);
+    h.press(KeyCode::KeyY);
+    h.wait_for(&L::text("[Y] Single game"), SERVER);
+    h.click(&L::text("[Y] Single game"));
+    h.wait_for(&L::text("[Y] Best of 3"), SERVER);
     h.click(&L::text("[G] Ready"));
     h.wait_for(&L::text("[G] Not ready"), SERVER);
 
@@ -201,7 +233,7 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     });
     h.wait_for(&L::text("1/2 ready"), SERVER);
     assert!(h.is_visible(&L::text("[G] Not ready")));
-    assert!(h.is_visible(&L::text("Best of 3")));
+    assert!(h.is_visible(&L::text("[Y] Best of 3")));
     assert!(
         !h.is_visible(&L::text("Players: 2/12")),
         "the side panel gives way to the room"

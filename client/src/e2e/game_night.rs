@@ -97,7 +97,7 @@ fn the_standings_of_a_game_night_show_its_vote_then_its_podium() {
     h.snapshot("game_night_vote");
     // a click votes: the server, off the network, has no night, and says so in the chat once
     // the standings close
-    h.click(&L::text("Replica (0)"));
+    h.click(&L::text("[1] Replica (0)"));
     h.frames(10);
     h.world_mut().insert_resource(GameNight(None));
     h.wait_for(

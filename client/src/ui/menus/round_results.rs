@@ -2,8 +2,9 @@
 //! (`ServerToClientMessage::RoundResults`), in the middle of the screen with the cursor free: the
 //! verdict and the game, the players in their order with their score, the shards (the coins of
 //! the network) the hub credited, how long before the next step, and two buttons, Play again
-//! (`/again`, with how many chose it) and Back to lobby (`/lobby`, also the key of
-//! `GameAction::BackToLobby`, `waiting_room::back_to_lobby_with_the_key`). The panel is built once; the
+//! (`/again`, with how many chose it, also the key of `GameAction::ToggleReady`, G by default) and
+//! Back to lobby (`/lobby`, also the key of `GameAction::BackToLobby`,
+//! `waiting_room::back_to_lobby_with_the_key`), each showing its key. The panel is built once; the
 //! countdown, the shards and the count of Play again change in place, so that the keyboard's
 //! focus stays where it is.
 //!
@@ -35,12 +36,15 @@ use shared::messages::{RoundProgressView, RoundResultsView, RoundSeriesView, Rou
 
 use crate::audio::{PlaySound, Sound};
 use crate::i18n::{tr, trf};
+use crate::input::data::GameAction;
+use crate::input::keyboard::is_action_just_pressed;
 use crate::state::GameState;
 use crate::state::KeyMap;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::round_hud::{rgb, spawn_series_line, RoundSeries};
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
-use crate::ui::hud::waiting_room::{lobby_label, WaitingRoomCommand, LOBBY_COMMAND};
+use crate::ui::hud::waiting_room::{lobby_label, with_key, WaitingRoomCommand, LOBBY_COMMAND};
+use crate::ui::hud::UIMode;
 use crate::ui::hud::UiDialog;
 use crate::ui::menus::game_night::GameNight;
 use crate::ui::menus::profile::{challenge_text, LEVEL_MARK};
@@ -156,16 +160,35 @@ pub fn next_line(results: &RoundResultsView, series: Option<&RoundSeriesView>) -
     trf(key, &[("seconds", &results.seconds)])
 }
 
-/// The label of Play again, with how many chose it, marked once the player did.
-pub fn again_label(results: &RoundResultsView) -> String {
+/// The label of Play again, with how many chose it, marked once the player did, after its key
+/// ("[G] Play again (0/2)").
+pub fn again_label(results: &RoundResultsView, key_map: &KeyMap) -> String {
     let label = trf(
         "minigame.again",
         &[("again", &results.again), ("players", &results.players)],
     );
-    if results.chosen {
+    let label = if results.chosen {
         format!("{CHOSEN_MARK} {label}")
     } else {
         label
+    };
+    with_key(&label, GameAction::ToggleReady, key_map)
+}
+
+/// The key of `GameAction::ToggleReady` plays again while the results show Play again, unless the
+/// chat has the focus.
+pub fn play_again_with_the_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    buttons: Query<(Entity, &ResultsButton)>,
+    mut commands: MessageWriter<WaitingRoomCommand>,
+) {
+    if *ui_mode != UIMode::Typing
+        && shows_again(&buttons)
+        && is_action_just_pressed(GameAction::ToggleReady, &keys, &key_map)
+    {
+        commands.write(AGAIN_COMMAND);
     }
 }
 
@@ -242,7 +265,9 @@ pub fn show_round_results(
             }
             for (entity, button) in &buttons {
                 if *button == ResultsButton(AGAIN_COMMAND) {
-                    commands.entity(entity).queue(set_label(&again_label(view)));
+                    commands
+                        .entity(entity)
+                        .queue(set_label(&again_label(view, &key_map)));
                 }
             }
         }
@@ -454,7 +479,7 @@ fn spawn_round_results(
     }
     let again = commands
         .spawn((
-            button(&again_label(view), ButtonVariant::Primary, font),
+            button(&again_label(view, key_map), ButtonVariant::Primary, font),
             ResultsButton(AGAIN_COMMAND),
             AutoFocus,
             observe(act_on_results_button),
@@ -1060,7 +1085,7 @@ pub(crate) mod tests {
                 "0:58 survived",
                 "Shards...",
                 "Back to the lobby in 12 s",
-                "Play again (0/2)",
+                "[G] Play again (0/2)",
                 "[L] Back to lobby",
             ]
         );
@@ -1086,7 +1111,7 @@ pub(crate) mod tests {
             "{texts:?}"
         );
         assert!(
-            texts.contains(&"√ Play again (1/2)".to_string()),
+            texts.contains(&"[G] √ Play again (1/2)".to_string()),
             "{texts:?}"
         );
         let world = app.world_mut();
@@ -1098,6 +1123,31 @@ pub(crate) mod tests {
         app.insert_resource(RoundResults(None));
         app.update();
         assert!(shown(&mut app).is_empty());
+    }
+
+    #[test]
+    fn the_key_of_ready_plays_again_while_play_again_shows_and_not_while_typing() {
+        let mut app = app();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(UIMode::Opened)
+            .add_systems(Update, play_again_with_the_key);
+        let mut cursor = MessageCursor::default();
+        let mut press = |app: &mut App| {
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::KeyG);
+            keys.clear();
+            keys.press(KeyCode::KeyG);
+            app.update();
+            let messages = app.world().resource::<Messages<WaitingRoomCommand>>();
+            cursor.read(messages).copied().collect::<Vec<_>>()
+        };
+        // no results
+        assert!(press(&mut app).is_empty());
+        app.insert_resource(RoundResults(Some(results(None, 0, false))));
+        app.update();
+        assert_eq!(press(&mut app), [AGAIN_COMMAND]);
+        app.insert_resource(UIMode::Typing);
+        assert!(press(&mut app).is_empty());
     }
 
     #[test]
@@ -1153,7 +1203,7 @@ pub(crate) mod tests {
             "{texts:?}"
         );
         assert!(
-            !texts.iter().any(|text| text.starts_with("Play again")),
+            !texts.iter().any(|text| text.contains("Play again")),
             "{texts:?}"
         );
         // the standings show: the results close, and stay closed after them
@@ -1214,7 +1264,7 @@ pub(crate) mod tests {
             "{texts:?}"
         );
         assert!(texts.contains(&"Game 3 in 12 s".to_string()), "{texts:?}");
-        assert!(!texts.iter().any(|text| text.starts_with("Play again")));
+        assert!(!texts.iter().any(|text| text.contains("Play again")));
         assert!(texts.contains(&"[L] Back to lobby".to_string()));
         // the other side left: the series is over, and the results tell it with Play again
         let mut over = series(true);
@@ -1226,7 +1276,10 @@ pub(crate) mod tests {
             texts.contains(&"Best of 3 · Audran takes the series".to_string()),
             "{texts:?}"
         );
-        assert!(texts.contains(&"Play again (0/2)".to_string()), "{texts:?}");
+        assert!(
+            texts.contains(&"[G] Play again (0/2)".to_string()),
+            "{texts:?}"
+        );
         assert!(texts.contains(&"Back to the lobby in 12 s".to_string()));
         // as the next second comes, the same panel
         let roots = |app: &mut App| {

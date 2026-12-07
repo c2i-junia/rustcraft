@@ -4,7 +4,9 @@
 //! the last game, then what the stage asks: the vote for the next game (three buttons,
 //! `/night vote <n>`, with their votes and the multiplier the game is worth), the finale and its
 //! two players, or the winner of the night on its podium. Under them, how long before it goes
-//! on, and Ready (`/start`): once every member is, it goes on at once.
+//! on, and Ready (`/start`): once every member is, it goes on at once. The keys 1 to 3 vote for
+//! the options, the key of `GameAction::ToggleReady` (G by default) says Ready, each button
+//! showing its key; never while the chat has the focus.
 //!
 //! The panel is built again when what it shows changes, but for its countdown, which changes in
 //! place. Outside the standings, a night shows nothing here: only Play again leaves the results
@@ -21,11 +23,16 @@ use shared::messages::{GameNightStage, GameNightView};
 
 use crate::audio::{PlaySound, Sound};
 use crate::i18n::{tr, trf};
+use crate::input::data::GameAction;
+use crate::input::keyboard::is_action_just_pressed;
 use crate::state::GameState;
+use crate::state::KeyMap;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::hotbar::hotbar_key_index;
 use crate::ui::hud::round_hud::rgb;
 use crate::ui::hud::round_intro::GOLD;
-use crate::ui::hud::waiting_room::{WaitingRoomCommand, READY_COMMAND};
+use crate::ui::hud::waiting_room::{with_key, WaitingRoomCommand, READY_COMMAND};
+use crate::ui::hud::UIMode;
 use crate::ui::hud::UiDialog;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
@@ -111,7 +118,8 @@ pub fn countdown(night: &GameNightView) -> String {
     trf(key, &[("seconds", &night.seconds)])
 }
 
-/// The label of the option `at` of the vote, with its votes, marked when it is the player's.
+/// The label of the option `at` of the vote, after its key, with its votes, marked when it is the
+/// player's ("[2] √ The Wall (1)").
 pub fn option_label(night: &GameNightView, at: usize) -> String {
     let Some(option) = night.options.get(at) else {
         return String::new();
@@ -120,10 +128,42 @@ pub fn option_label(night: &GameNightView, at: usize) -> String {
         "game_night.panel.option",
         &[("game", &tr(&option.game)), ("votes", &option.votes)],
     );
+    let key = at + 1;
     if night.vote == Some(at as u8 + 1) {
-        format!("{CHOSEN_MARK} {label}")
+        format!("[{key}] {CHOSEN_MARK} {label}")
     } else {
-        label
+        format!("[{key}] {label}")
+    }
+}
+
+/// The keys 1 to 3 vote for the options of the vote, the key of `GameAction::ToggleReady` says
+/// Ready, while the standings show and the chat has not the focus.
+pub fn game_night_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    ui_mode: Res<UIMode>,
+    night: Res<GameNight>,
+    roots: Query<(), With<GameNightRoot>>,
+    mut commands: MessageWriter<WaitingRoomCommand>,
+) {
+    let Some(view) = night.0.as_ref().filter(|_| night.shows_standings()) else {
+        return;
+    };
+    if roots.is_empty() || *ui_mode == UIMode::Typing {
+        return;
+    }
+    if view.stage == GameNightStage::Vote {
+        if let Some(index) = hotbar_key_index(&keys) {
+            if let Some(&vote) = VOTE_COMMANDS
+                .get(index as usize)
+                .filter(|_| (index as usize) < view.options.len())
+            {
+                commands.write(vote);
+            }
+        }
+    }
+    if is_action_just_pressed(GameAction::ToggleReady, &keys, &key_map) {
+        commands.write(READY_COMMAND);
     }
 }
 
@@ -143,6 +183,7 @@ pub fn show_game_night(
     roots: Query<Entity, With<GameNightRoot>>,
     mut countdowns: Query<&mut Text, With<GameNightCountdown>>,
     assets: Res<AssetServer>,
+    key_map: Res<KeyMap>,
     mut focus: ResMut<InputFocus>,
     mut sounds: MessageWriter<PlaySound>,
     mut drawn: Local<Drawn>,
@@ -179,10 +220,15 @@ pub fn show_game_night(
         commands.entity(root).despawn();
     }
     drawn.0 = Some(without_countdown(view));
-    spawn_game_night(&mut commands, &assets, view);
+    spawn_game_night(&mut commands, &assets, &key_map, view);
 }
 
-fn spawn_game_night(commands: &mut Commands, assets: &AssetServer, view: &GameNightView) {
+fn spawn_game_night(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    key_map: &KeyMap,
+    view: &GameNightView,
+) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let text = |text: &str, size: f32, color: Color| {
         (
@@ -439,6 +485,7 @@ fn spawn_game_night(commands: &mut Commands, assets: &AssetServer, view: &GameNi
     } else {
         tr("game_night.panel.ready").to_string()
     };
+    let ready_label = with_key(&ready_label, GameAction::ToggleReady, key_map);
     let ready = commands
         .spawn((
             button(&ready_label, ButtonVariant::Primary, font),
@@ -523,6 +570,7 @@ pub(crate) mod tests {
             .init_asset::<Font>()
             .init_resource::<GameNight>()
             .init_resource::<InputFocus>()
+            .insert_resource(crate::input::keyboard::default_bindings())
             .add_message::<PlaySound>()
             .add_message::<WaitingRoomCommand>()
             .add_systems(Update, show_game_night);
@@ -549,6 +597,9 @@ pub(crate) mod tests {
         let mut golden = crate::ui::golden::UiGolden::new();
         golden.world_mut().init_resource::<InputFocus>();
         golden.world_mut().init_resource::<Messages<PlaySound>>();
+        golden
+            .world_mut()
+            .insert_resource(crate::input::keyboard::default_bindings());
         golden.world_mut().insert_resource(GameNight(Some(night(
             GameNightStage::Vote,
             Some(2),
@@ -582,11 +633,11 @@ pub(crate) mod tests {
                 "+50",
                 "200 pts",
                 "Vote for game 3, worth ×1.5",
-                "Replica (0)",
-                "The Wall (1)",
-                "Collapse (0)",
+                "[1] Replica (0)",
+                "[2] The Wall (1)",
+                "[3] Collapse (0)",
                 "Next game in 25 s",
-                "Ready",
+                "[G] Ready",
             ]
         );
         let before = root(&mut app);
@@ -599,7 +650,7 @@ pub(crate) mod tests {
         app.insert_resource(GameNight(Some(night(GameNightStage::Vote, Some(2), 24))));
         app.update();
         app.update();
-        assert!(shown(&mut app).contains(&"√ The Wall (1)".to_string()));
+        assert!(shown(&mut app).contains(&"[2] √ The Wall (1)".to_string()));
         // the next game: it closes
         app.insert_resource(GameNight(Some(night(GameNightStage::Playing, None, 0))));
         app.update();
