@@ -71,12 +71,16 @@ pub fn is_bot(id: PlayerId) -> bool {
 pub struct BotOrders {
     /// Where its feet go, along a way it finds; none stands (but for `attack`).
     pub goal: Option<Vec3>,
+    /// Whether it walks straight at `goal`, without a way: over gaps it jumps itself.
+    pub direct: bool,
     /// Whether it sprints on its way.
     pub sprint: bool,
     /// Where it looks, when it neither strikes, breaks nor lays a block; none looks ahead.
     pub look_at: Option<Vec3>,
     /// The player it strikes once in reach, looking at it; without a goal it walks to it.
     pub attack: Option<PlayerId>,
+    /// Whether it strikes at `look_at` (a mob there), the button held while in reach.
+    pub strike: bool,
     /// The block it breaks, looking at it, the button held while in reach.
     pub mine: Option<IVec3>,
     /// The empty cell it lays the block in its hand in, against a block next to it, once in
@@ -291,11 +295,15 @@ fn place_aim(chunks: &ChunkMap, cell: IVec3, eyes: Vec3) -> Option<Vec3> {
         let away = |d: &IVec3| (centre(cell) + d.as_vec3() * 0.5).distance(eyes);
         away(a).total_cmp(&away(b))
     });
+    // a face is aimed at only from its side: from behind it, the ray meets another face of its
+    // block, and the block would go elsewhere
     std::iter::once(IVec3::NEG_Y)
         .chain(beside)
         .chain(std::iter::once(IVec3::Y))
-        .find(|&step| is_solid(chunks, cell + step))
-        .map(|step| centre(cell) + step.as_vec3() * 0.5)
+        .filter(|&step| is_solid(chunks, cell + step))
+        .map(|step| (step, centre(cell) + step.as_vec3() * 0.5))
+        .find(|&(step, face)| (eyes - face).dot(step.as_vec3()) < 0.0)
+        .map(|(_, face)| face)
 }
 
 /// A camera at `eyes` looking along `look`, which may be straight up or down.
@@ -356,6 +364,11 @@ pub(crate) fn input_of(
             if flat.length() < near && (goal.y - feet.y).abs() < 1.5 {
                 bot.status.arrived = true;
                 bot.path.clear();
+            } else if orders.direct {
+                bot.status.arrived = false;
+                bot.path.clear();
+                bot.path_to = None;
+                wish = Some(flat.normalize_or_zero()).filter(|wish| *wish != Vec2::ZERO);
             } else {
                 bot.status.arrived = false;
                 let goal_cell = (goal + Vec3::Y * 0.01).floor().as_ivec3();
@@ -441,6 +454,10 @@ pub(crate) fn input_of(
         left = eyes.distance(target.position) <= STRIKE_REACH;
         Some(target.position)
     } else {
+        left = orders.strike
+            && orders
+                .look_at
+                .is_some_and(|at| eyes.distance(at) <= STRIKE_REACH);
         orders.look_at
     };
     let ahead = player.camera_transform.forward().as_vec3();
@@ -702,6 +719,40 @@ mod tests {
         ticks(&mut app, 120);
         let at = feet(&mut app, bot);
         assert!((at.y - 2.0).abs() < 0.1 && at.z > 6.5, "{at}");
+    }
+
+    #[test]
+    fn a_bot_told_direct_runs_straight_and_jumps_a_gap() {
+        let mut app = app();
+        let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(0.5, 1.0, -8.5)).unwrap();
+        // a gap of two blocks across the floor, which no way of the pathfinding crosses
+        for x in -12..=12 {
+            for z in -1..=0 {
+                map(&mut app).chunks.remove_block(IVec3::new(x, 0, z));
+            }
+        }
+        let goal = Vec3::new(0.5, 1.0, 6.5);
+        let mut jumped = false;
+        for _ in 0..80 {
+            let at = feet(&mut app, bot);
+            // the game jumps it at the edge, as `bot_ai::leap` does
+            let edge = (-2.6..-1.0).contains(&at.z);
+            map(&mut app).bots.order(
+                bot,
+                BotOrders {
+                    goal: Some(goal),
+                    direct: true,
+                    sprint: true,
+                    jump: edge,
+                    ..Default::default()
+                },
+            );
+            jumped |= edge;
+            ticks(&mut app, 1);
+        }
+        let at = feet(&mut app, bot);
+        assert!(jumped);
+        assert!((at.y - 1.0).abs() < 0.1 && at.z > 5.5, "over the gap: {at}");
     }
 
     #[test]

@@ -390,12 +390,16 @@ interface bots {
   record bot-orders {
     /// Where its feet go, along a way the server finds; none stands, but for `attack`.
     goal: option<vec3>,
+    /// Whether it walks straight at `goal` rather than along a way: over a gap it jumps itself.
+    direct: bool,
     /// Whether it sprints on its way.
     sprint: bool,
     /// Where it looks when it neither strikes, breaks nor lays a block; none looks ahead.
     look-at: option<vec3>,
     /// The player it strikes once within 3 blocks, looking at it; without a goal it walks to it.
     attack: option<player-id>,
+    /// Whether it strikes at `look-at` (a mob there), its button held while within 3 blocks.
+    strike: bool,
     /// The block it breaks, looking at it, its button held while within 4.5 blocks.
     mine: option<block-pos>,
     /// The empty cell it lays the block in its hand in, against a solid block next to it, once

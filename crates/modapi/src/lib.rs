@@ -209,9 +209,11 @@ pub mod bots {
     pub fn standing() -> Orders {
         Orders {
             goal: None,
+            direct: false,
             sprint: false,
             look_at: None,
             attack: None,
+            strike: false,
             mine: None,
             place: None,
             jump: false,

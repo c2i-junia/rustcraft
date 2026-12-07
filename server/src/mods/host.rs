@@ -1012,9 +1012,11 @@ impl bots::Host for HostState {
     fn order(&mut self, bot: PlayerId, orders: bots::BotOrders) -> bool {
         let orders = crate::bots::BotOrders {
             goal: orders.goal.and_then(point),
+            direct: orders.direct,
             sprint: orders.sprint,
             look_at: orders.look_at.and_then(point),
             attack: orders.attack,
+            strike: orders.strike,
             mine: orders.mine.map(clamped),
             place: orders.place.map(clamped),
             jump: orders.jump,

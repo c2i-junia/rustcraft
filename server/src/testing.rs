@@ -1,6 +1,7 @@
 //! A server without a network for the tests of `server/tests/`: the systems of a tick, run one
 //! tick per `App::update`, on a world the test builds, and nothing written.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -14,6 +15,7 @@ use crate::init::{ServerLobby, ServerTime};
 use crate::mods::Mods;
 use crate::network::dispatcher::{register_systems, setup_resources_and_events};
 use crate::world::data::ServerWorldMap;
+use crate::world::generation::WorldGenerator;
 use crate::world::save::Autosave;
 use crate::world::simulation::PlayerInputsEvent;
 use crate::world::writer::WorldWriter;
@@ -74,10 +76,48 @@ pub fn tick_app(world_map: ServerWorldMap, time: u64) -> App {
     app
 }
 
+/// `tick_app` running the mods `mods` on the world of `generator` (its seed, with the worldgen of
+/// the packs): a server of a pack whose players and bots move as on a real one.
+pub fn tick_app_with_mods(
+    world_map: ServerWorldMap,
+    time: u64,
+    mods: Mods,
+    generator: Arc<WorldGenerator>,
+) -> App {
+    let mut app = tick_app(world_map, time);
+    app.insert_resource(mods)
+        .insert_resource(WorldSeed(generator.seed()))
+        .insert_resource(crate::world::simulation::LoadedGenerator(generator));
+    app
+}
+
 /// Hands `input` of the player `id` to the next tick, as if its client had sent it.
 pub fn send_input(app: &mut App, id: PlayerId, input: PlayerFrameInput) {
     app.world_mut().write_message(PlayerInputsEvent {
         client_id: id,
         input,
     });
+}
+
+/// Lays the chunks `from..=to` (in chunks) not loaded yet in the world of `app` (made by
+/// `tick_app_with_mods`) as its generator does.
+pub fn load_chunks(app: &mut App, from: IVec3, to: IVec3) {
+    let generator = app
+        .world()
+        .resource::<crate::world::simulation::LoadedGenerator>()
+        .0
+        .clone();
+    let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+    for x in from.x..=to.x {
+        for y in from.y..=to.y {
+            for z in from.z..=to.z {
+                let at = IVec3::new(x, y, z);
+                if !world_map.chunks.is_chunk_loaded(at) {
+                    world_map
+                        .chunks
+                        .insert_chunk(at, generator.generate_chunk(at));
+                }
+            }
+        }
+    }
 }
