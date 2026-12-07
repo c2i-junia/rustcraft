@@ -41,6 +41,8 @@ const NAME_LENGTH: usize = 32;
 const SEED_DIGITS: usize = 10;
 /// The longest username of the hub.
 const USERNAME_LENGTH: usize = 20;
+/// The most friends offered under the members of a world.
+const MAX_PICKED_FRIENDS: usize = 8;
 /// Shown under the name field of a name the hub would refuse.
 const INVALID_NAME: &str = "1 to 32 characters, no control character";
 
@@ -126,6 +128,8 @@ pub struct MembersDialog {
     input: Option<Entity>,
     /// Whether the hub is changing a member: Add and the buttons of the rows wait for it.
     busy: bool,
+    /// The names of the account's friends, offered to the owner under the members.
+    friends: Vec<String>,
 }
 
 /// A button of a row of the Members dialog: what it changes of the member `username`.
@@ -140,6 +144,8 @@ pub struct MemberAction {
 enum MemberChange {
     Role(MemberRole),
     Remove,
+    /// A friend picked under the members joins them.
+    Add,
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -375,6 +381,7 @@ pub fn open_members_dialog(
     focus: &InputFocus,
     realm: &Realm,
     editable: bool,
+    friends: &[String],
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let title = format!("Members of \"{}\"", realm.name);
@@ -441,9 +448,10 @@ pub fn open_members_dialog(
             rows,
             input,
             busy: false,
+            friends: friends.to_vec(),
         },
     ));
-    fill_rows(commands, rows, realm, (editable, false), &font);
+    fill_rows(commands, rows, realm, (editable, false), friends, &font);
 }
 
 /// Shows the owner and the members of `realm` in `rows`, in place of what it showed; with the
@@ -453,6 +461,7 @@ fn fill_rows(
     rows: Entity,
     realm: &Realm,
     (editable, busy): (bool, bool),
+    friends: &[String],
     font: &Handle<Font>,
 ) {
     commands.entity(rows).despawn_related::<Children>();
@@ -513,6 +522,65 @@ fn fill_rows(
             }
         }
     }
+    if editable {
+        spawn_friend_picker(commands, rows, realm, busy, friends, font);
+    }
+}
+
+/// The friends of the account that are not in `realm`, as buttons under its members: one adds
+/// its friend as a member, as typing its name would. Nothing when every friend is in.
+fn spawn_friend_picker(
+    commands: &mut Commands,
+    rows: Entity,
+    realm: &Realm,
+    busy: bool,
+    friends: &[String],
+    font: &Handle<Font>,
+) {
+    let inside = |name: &str| {
+        realm.owner.username.eq_ignore_ascii_case(name)
+            || realm
+                .members
+                .iter()
+                .any(|member| member.username.eq_ignore_ascii_case(name))
+    };
+    let outside: Vec<&String> = friends.iter().filter(|name| !inside(name)).collect();
+    if outside.is_empty() {
+        return;
+    }
+    let picker = commands
+        .spawn((
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                align_items: AlignItems::Center,
+                column_gap: px(theme::space_s()),
+                row_gap: px(theme::space_s()),
+                margin: UiRect::top(px(theme::space_s())),
+                ..default()
+            },
+            ChildOf(rows),
+            children![text(
+                crate::i18n::tr("hosted.friends_pick"),
+                theme::font_s(),
+                theme::muted(),
+                font
+            )],
+        ))
+        .id();
+    for name in outside.into_iter().take(MAX_PICKED_FRIENDS) {
+        let mut chip = commands.spawn((
+            button(name, ButtonVariant::Ghost, font.clone()),
+            MemberAction {
+                realm: realm.id,
+                username: name.clone(),
+                change: MemberChange::Add,
+            },
+            ChildOf(picker),
+        ));
+        if busy {
+            chip.insert(InteractionDisabled);
+        }
+    }
 }
 
 /// Shows the members of `realms` again in the Members dialogs open on them, once they were
@@ -526,19 +594,33 @@ pub(super) fn refill_members(
     let (realms, font) = (realms.to_vec(), font.clone());
     commands.queue(move |world: &mut World| {
         let mut dialogs = world.query::<&MembersDialog>();
-        let open: Vec<(Uuid, Entity, bool)> = dialogs
+        let open: Vec<(Uuid, Entity, bool, Vec<String>)> = dialogs
             .iter(world)
-            .map(|dialog| (dialog.realm, dialog.rows, dialog.busy))
+            .map(|dialog| {
+                (
+                    dialog.realm,
+                    dialog.rows,
+                    dialog.busy,
+                    dialog.friends.clone(),
+                )
+            })
             .collect();
         let focused = world.resource::<InputFocus>().get();
         let on_a_row = focused.is_some_and(|entity| world.get::<MemberAction>(entity).is_some());
         let mut commands = world.commands();
-        for (id, rows, busy) in open {
+        for (id, rows, busy, friends) in open {
             let Some(realm) = realms.iter().find(|realm| realm.id == id) else {
                 continue;
             };
             let editable = realm.owner.id == account;
-            fill_rows(&mut commands, rows, realm, (editable, busy), &font);
+            fill_rows(
+                &mut commands,
+                rows,
+                realm,
+                (editable, busy),
+                &friends,
+                &font,
+            );
         }
         world.flush();
         if on_a_row {
@@ -672,6 +754,10 @@ fn change_member(
             MemberChange::Remove => (
                 client.remove_member(session, realm, &username),
                 format!("Removed {username}."),
+            ),
+            MemberChange::Add => (
+                client.set_member(session, realm, &username, MemberRole::Member),
+                format!("Added {username}."),
             ),
         };
         Answer::Changed {

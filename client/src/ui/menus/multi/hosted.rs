@@ -1089,10 +1089,12 @@ impl Joining<'_> {
 }
 
 /// Carries out the button of the pane that was activated.
+#[allow(clippy::too_many_arguments)]
 fn act_on_pane(
     activate: On<Activate>,
     actions: Query<&PaneAction>,
     boards: Query<&HostedBoard>,
+    friends: Res<crate::friends::Friends>,
     mut joining: Joining,
     assets: Res<AssetServer>,
     focus: Res<InputFocus>,
@@ -1115,7 +1117,8 @@ fn act_on_pane(
         }
         PaneKind::Members => {
             let editable = standing(realm, file.account) == Standing::Owner;
-            open_members_dialog(&mut commands, &assets, &focus, realm, editable);
+            let friends = friends.names();
+            open_members_dialog(&mut commands, &assets, &focus, realm, editable, &friends);
         }
         PaneKind::Stop => open_stop_dialog(&mut commands, &assets, &focus, realm),
         PaneKind::Delete => {
