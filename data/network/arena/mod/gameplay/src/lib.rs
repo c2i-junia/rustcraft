@@ -15,6 +15,8 @@
 //! which the kit does not pass on: the mod is a `Cage` around the `MiniGame<Cages>`) bursts or
 //! dashes.
 
+mod bots;
+
 use common::{Capture, Kit, Mode, Outcome, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -534,6 +536,14 @@ impl Cages {
 }
 
 impl Game for Cages {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(_: &mut Registry) -> Self {
         // the players fight each other and nothing else: no hunger, no mob, nothing dropped, no
         // harm from a fall: the void is the danger
