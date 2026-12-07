@@ -162,6 +162,24 @@ struct BedWars {
     crystals: u32,
     flying: Vec<Flying>,
     bridges: Vec<Bridge>,
+    /// The TNT lit and burning, which the mod blows up as their fuse ends.
+    #[serde(default)]
+    lit: Vec<LitTnt>,
+}
+
+/// A TNT placed, which lit itself: the id of the primed TNT of the base game (`world::prime_tnt`)
+/// and its placer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct LitTnt {
+    id: u32,
+    owner: PlayerId,
+}
+
+/// What blows up: a fireball or a TNT.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Boom {
+    Fireball,
+    Tnt,
 }
 
 impl BedWars {
@@ -361,6 +379,7 @@ impl BedWars {
             }
         }
         self.bridges.clear();
+        self.lit.clear();
         for player in host.connected() {
             host.set_shop(player, None);
         }
@@ -646,10 +665,12 @@ impl BedWars {
         for &(k, at) in landed.iter().rev() {
             let flying = self.flying.remove(k);
             match (flying.throw, at) {
-                (Throw::Fireball, Some(at)) => self.blast(ctx, at, flying.owner, now),
+                (Throw::Fireball, Some(at)) => {
+                    self.blast(ctx, at, flying.owner, now, Boom::Fireball)
+                }
                 // a fireball out of time bursts where it is
                 (Throw::Fireball, None) if flying.ticks >= common::FIREBALL_TICKS => {
-                    self.blast(ctx, flying.flight.at, flying.owner, now)
+                    self.blast(ctx, flying.flight.at, flying.owner, now, Boom::Fireball)
                 }
                 (Throw::Pearl, Some(at)) => self.land_pearl(ctx, flying.owner, at),
                 _ => {}
@@ -680,56 +701,108 @@ impl BedWars {
         }
     }
 
-    /// A fireball bursts at `at`: the soft blocks the players placed around it break, the
-    /// players around fly away.
-    fn blast(&mut self, ctx: &mut Ctx, at: [f32; 3], owner: PlayerId, now: u64) {
-        client::play_sound("weather/thunder_near2", vec3(at), 0.7);
-        client::play_sound("mob/ember_mother/attack", vec3(at), 1.0);
-        let r = common::BLAST_RADIUS;
-        let reach = r.ceil() as i32;
+    /// A fireball bursts, or a TNT blows up, at `at`, as the base game's blast
+    /// (`world::explode`): the soft blocks the players placed around it break, and a TNT's breaks
+    /// the beds of the other teams too, never the map; team glass stops it. The players around
+    /// fly away; an enemy is hurt, the thrower or the placer a little, a teammate not.
+    fn blast(&mut self, ctx: &mut Ctx, at: [f32; 3], owner: PlayerId, now: u64, boom: Boom) {
+        let (power, beds) = match boom {
+            Boom::Fireball => (common::FIREBALL_POWER, false),
+            Boom::Tnt => (common::TNT_POWER, true),
+        };
+        let owner_team = self.team_of(owner);
+        let reach = power.ceil() as i32 + 2;
         let centre = at.map(|v| v.floor() as i32);
-        for dx in -reach..=reach {
-            for dy in -reach..=reach {
-                for dz in -reach..=reach {
-                    let cell = [centre[0] + dx, centre[1] + dy, centre[2] + dz];
-                    let middle = cell.map(|v| v as f32 + 0.5);
-                    if far(middle, at) > r || !self.placed.contains(&cell) {
-                        continue;
-                    }
-                    if self.blocks.soft.contains(&world::get_block(pos(cell))) {
-                        world::set_block(pos(cell), AIR);
-                        self.placed.remove(&cell);
-                    }
+        let mut only: Vec<BlockPos> = self
+            .placed
+            .iter()
+            .filter(|cell| (0..3).all(|i| (cell[i] - centre[i]).abs() <= reach))
+            .filter(|&&cell| self.blocks.soft.contains(&world::get_block(pos(cell))))
+            .map(|&cell| pos(cell))
+            .collect();
+        if beds {
+            for t in 0..self.sides.len() {
+                if self.sides[t].bed && owner_team != Some(t) {
+                    only.extend(BASES[t].bed().map(pos));
                 }
             }
         }
-        for index in 0..self.fighters.len() {
+        let stops = TEAMS
+            .iter()
+            .map(|team| team.glass)
+            .chain(["glass"])
+            .map(block)
+            .collect();
+        let result = ctx.host.explode(&world::Blast {
+            at: vec3(at),
+            power,
+            breaks: true,
+            only: Some(only),
+            hurts: false,
+            stops,
+        });
+        let mut beds_hit = BTreeSet::new();
+        for cell in &result.broken {
+            let cell = [cell.x, cell.y, cell.z];
+            self.placed.remove(&cell);
+            if let Some(t) = (0..self.sides.len()).find(|&t| BASES[t].bed().contains(&cell)) {
+                beds_hit.insert(t);
+            }
+        }
+        let by = self.index_of(owner);
+        for t in beds_hit {
+            self.break_bed(ctx, t, by);
+        }
+        for hit in &result.hits {
+            let Some(index) = self.index_of(hit.player) else {
+                continue;
+            };
             if !self.fighting(ctx, index) {
                 continue;
             }
-            let player = self.fighters[index].player;
-            let Some(body) = ctx.host.position(player).map(arr) else {
+            let Some(body) = ctx.host.position(hit.player).map(arr) else {
                 continue;
             };
-            let own = player == owner;
-            let Some((velocity, damage)) = common::blast_push(at, body, own) else {
+            let own = hit.player == owner;
+            let damage = match boom {
+                Boom::Fireball => common::blast_push(at, body, own).map(|(_, damage)| damage),
+                Boom::Tnt => common::tnt_damage(at, body, own),
+            };
+            let Some(damage) = damage else {
                 continue;
             };
-            let foe = self.team_of(owner) != Some(self.fighters[index].team);
+            let foe = owner_team != Some(self.fighters[index].team);
             if !own && !foe {
                 // a teammate is thrown, not hurt
-                ctx.host.launch(player, vec3(velocity));
                 continue;
             }
             if !own {
                 self.fighters[index].last_hit = Some((owner, now));
             }
-            ctx.host.launch(player, vec3(velocity));
-            let health = players::health(player).unwrap_or(0);
+            let health = players::health(hit.player).unwrap_or(0);
             let left = health.saturating_sub(damage);
             // its blow counts as a blow, not as the striker's
             self.fighters[index].health = left;
-            ctx.host.set_health(player, left);
+            ctx.host.set_health(hit.player, left);
+        }
+    }
+
+    /// The TNT lit: each blows up as its fuse ends, where it lies.
+    fn tnts(&mut self, ctx: &mut Ctx, now: u64) {
+        let mut k = 0;
+        while k < self.lit.len() {
+            let LitTnt { id, owner } = self.lit[k];
+            match ctx.host.primed_tnt(id) {
+                // the base game takes it away at the end of this tick, without a blast
+                Some((at, fuse)) if fuse <= 1 => {
+                    self.lit.remove(k);
+                    self.blast(ctx, arr(at), owner, now, Boom::Tnt);
+                }
+                Some(_) => k += 1,
+                None => {
+                    self.lit.remove(k);
+                }
+            }
         }
     }
 
@@ -1080,6 +1153,7 @@ impl Game for BedWars {
             crystals: 0,
             flying: Vec::new(),
             bridges: Vec::new(),
+            lit: Vec::new(),
         }
     }
 
@@ -1165,6 +1239,7 @@ impl Game for BedWars {
         self.hits(ctx, now);
         self.generators(elapsed);
         self.flights(ctx, now);
+        self.tnts(ctx, now);
         if elapsed.is_multiple_of(TICKS_PER_SECOND) {
             self.upkeep(ctx, now);
         }
@@ -1269,6 +1344,17 @@ impl Game for BedWars {
         let BlockPos { x, y, z } = event.pos;
         let at = [x, y, z];
         if self.playing() && !common::protected(at) {
+            // a TNT lights itself at once
+            if block(common::TNT) == event.block {
+                let lit = ctx.host.prime_tnt(event.pos, common::TNT_FUSE_TICKS, false);
+                if let Some(id) = lit {
+                    self.lit.push(LitTnt {
+                        id,
+                        owner: event.player,
+                    });
+                }
+                return;
+            }
             self.placed.insert(at);
             return;
         }

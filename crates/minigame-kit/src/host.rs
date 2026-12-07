@@ -10,6 +10,7 @@ use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::MobHealth;
 use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
 use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer, WornAccessories};
+use rustcraft_modapi::world::{Blast, BlastResult};
 use rustcraft_modapi::{
     BlockId, BlockPos, GameMode, ItemId, LangText, MobId, MobKind, PlayerId, Region, Vec3,
 };
@@ -226,6 +227,27 @@ pub trait Host {
     fn string_zipline(&mut self, a: BlockPos, b: BlockPos) -> bool {
         let _ = (a, b);
         false
+    }
+    /// Blows a blast up (`world::explode`): the cells it broke and the players it hit. Nothing
+    /// by default.
+    fn explode(&mut self, blast: &Blast) -> BlastResult {
+        let _ = blast;
+        BlastResult {
+            broken: Vec::new(),
+            hits: Vec::new(),
+        }
+    }
+    /// Lights the TNT block at `pos` with a fuse of `fuse` ticks, which blows up then if `blast`
+    /// (`world::prime_tnt`): its id, none by default.
+    fn prime_tnt(&mut self, pos: BlockPos, fuse: u32, blast: bool) -> Option<u32> {
+        let _ = (pos, fuse, blast);
+        None
+    }
+    /// Where the primed TNT `id` is and the ticks left of its fuse (`world::primed_tnt`); none
+    /// by default.
+    fn primed_tnt(&self, id: u32) -> Option<(Vec3, u32)> {
+        let _ = id;
+        None
     }
     /// The way `player` looks, a vector of length 1 from its eyes (`players::look`), if it is
     /// connected. None by default.
@@ -644,6 +666,18 @@ impl Host for ModHost {
 
     fn look(&self, player: PlayerId) -> Option<Vec3> {
         rustcraft_modapi::players::look(player)
+    }
+
+    fn explode(&mut self, blast: &Blast) -> BlastResult {
+        rustcraft_modapi::world::explode(blast)
+    }
+
+    fn prime_tnt(&mut self, pos: BlockPos, fuse: u32, blast: bool) -> Option<u32> {
+        rustcraft_modapi::world::prime_tnt(pos, fuse, blast)
+    }
+
+    fn primed_tnt(&self, id: u32) -> Option<(Vec3, u32)> {
+        rustcraft_modapi::world::primed_tnt(id)
     }
 
     fn fill(&mut self, area: Region, block: BlockId) -> u32 {

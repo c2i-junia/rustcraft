@@ -483,3 +483,30 @@ fn each_bed_is_whole_and_turned_and_its_copy_hides_in_the_rock() {
     }
     assert_eq!(bed_part([0, SURFACE_Y, 0]), None);
 }
+
+#[test]
+fn tnt_is_sold_in_the_utility_tab_for_gold() {
+    let offer = Ware::Tnt.offer(&Holding::default());
+    assert_eq!(Ware::Tnt.tab(), Tab::Utility);
+    assert_eq!(offer.goods, TNT);
+    assert_eq!((offer.count, offer.cost), (1, (Resource::Gold, 4)));
+    assert_eq!(offer.name, "bedwars.ware.tnt");
+    // a new ware takes a new id, after the others: an old /buy keeps its meaning
+    assert_eq!(Ware::Tnt.id(), 32);
+    assert!(TNT_FUSE_TICKS < 80, "shorter than the base game's 4 s");
+}
+
+#[test]
+fn a_tnt_hurts_the_enemies_the_nearer_the_more_and_its_placer_a_little() {
+    let centre = [0.5, 65.5, 0.5];
+    let near = tnt_damage(centre, [1.5, 65.5, 0.5], false).unwrap();
+    let far = tnt_damage(centre, [6.5, 65.5, 0.5], false).unwrap();
+    assert!(near > far && far >= 1, "{near} {far}");
+    assert!(near <= TNT_DAMAGE);
+    assert_eq!(
+        tnt_damage(centre, [1.5, 65.5, 0.5], true),
+        Some(TNT_SELF_DAMAGE)
+    );
+    assert_eq!(tnt_damage(centre, [20.5, 65.5, 0.5], false), None);
+    assert!(TNT_SELF_DAMAGE < near);
+}

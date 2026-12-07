@@ -26,6 +26,8 @@ pub use network::transfer::{PendingTransfers, Transfer, TransferRefused};
 pub use shutdown::request_shutdown;
 pub use world::chunk_files::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 pub use world::data::ServerWorldMap;
+/// The TNT and the blasts, which the tests of the packs tick by hand.
+pub use world::explosion;
 pub use world::format::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 pub use world::generation::{generate_chunk, WorldGenerator};
 pub use world::saved_map::SavedMap;

@@ -350,6 +350,16 @@ impl Game {
         self.tick(1);
     }
 
+    /// `ticks` ticks of the mods and of the TNT, as a server runs them: the mods first.
+    fn burn(&mut self, ticks: u64) {
+        let rules = shared::world::WorldRules::default();
+        let mut rng = rand::thread_rng();
+        for _ in 0..ticks {
+            self.tick(1);
+            server::explosion::tick(&mut self.world_map, &rules, &mut rng);
+        }
+    }
+
     /// The items lying within `radius` of `at`.
     fn lying(&self, at: Vec3, radius: f32) -> usize {
         self.world_map
@@ -367,6 +377,7 @@ const BRONZE_ARMOUR: u32 = 11;
 const PICKAXE: u32 = 14;
 const SHARPNESS: u32 = 24;
 const ALARM: u32 = 29;
+const TNT: u32 = 32;
 
 #[test]
 fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
@@ -586,4 +597,64 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     }
     assert_eq!(of(&results, 2).stats["beds"], 1);
     assert_eq!(of(&results, 1).stats["final_kills"], 1);
+}
+
+#[test]
+fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let east = game.on_mark("spawn1");
+
+    // bought for gold in the utility tab
+    let (gold, tnt) = (item("gold_ingot"), item("tnt"));
+    game.give(1, gold, 4);
+    game.buy(1, TNT);
+    assert_eq!(game.count(1, tnt), 1, "bought");
+    assert_eq!(game.count(1, gold), 0);
+
+    // Bob walls his bed with wool; Ann puts a TNT against the wool
+    let bed1 = game.mark("bed1");
+    let wool = bed1 + IVec3::new(0, 0, 1);
+    game.place_block(2, wool, "light_blue_wool");
+    let lit = bed1 + IVec3::new(0, 0, 2);
+    let floor = lit - IVec3::Y;
+    let floor_block = game.block(floor).expect("the base's floor");
+    game.place_block(1, lit, "tnt");
+    assert_eq!(game.block(lit), None, "it lit itself");
+    assert_eq!(game.world_map.tnt.primed.len(), 1, "primed");
+
+    // it blows up 2.5 s later: the wool and the bed go, the map stays
+    game.stand(1, lit.as_vec3() + Vec3::new(2.5, 0.0, 0.5));
+    game.stand(2, east);
+    game.burn(20);
+    assert_eq!(game.block(wool), Some(block("light_blue_wool")), "not yet");
+    game.burn(40);
+    assert!(game.world_map.tnt.primed.is_empty(), "gone");
+    assert_eq!(game.block(wool), None, "the wool blown up");
+    assert_eq!(game.block(bed1), None, "the bed blown up");
+    assert_eq!(game.block(floor), Some(floor_block), "the map stands");
+    // the bed does not come back: it is broken for good
+    game.tick(25);
+    assert_eq!(game.block(bed1), None);
+
+    // Bob, near, is hurt; Ann, its placer, a little, and thrown
+    let health = |game: &Game, id| game.world_map.players[&id].health;
+    assert!(health(&game, 2) < 20, "Bob hurt: {}", health(&game, 2));
+    assert!(health(&game, 1) < 20, "Ann hurt a little");
+    assert!(health(&game, 1) > health(&game, 2), "less than Bob");
+    assert!(
+        game.world_map.players[&1].velocity.length() > 0.0,
+        "Ann thrown"
+    );
+
+    // a TNT placed where nothing may go is taken back, unlit
+    // (the harness places without taking from the hand)
+    let before = game.count(1, tnt);
+    let spawn_cell = game.on_mark("spawn0").as_ivec3();
+    game.place_block(1, spawn_cell, "tnt");
+    assert_eq!(game.count(1, tnt), before + 1, "given back");
+    assert_eq!(game.block(spawn_cell), None);
+    assert!(game.world_map.tnt.primed.is_empty());
 }

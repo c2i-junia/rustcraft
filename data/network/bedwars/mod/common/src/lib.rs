@@ -847,10 +847,11 @@ pub enum Ware {
     Alarm,
     Snare,
     Rally,
+    Tnt,
 }
 
 /// Every ware, in the order of their tabs.
-pub const WARES: [Ware; 31] = [
+pub const WARES: [Ware; 32] = [
     Ware::Wool,
     Ware::Clay,
     Ware::Glass,
@@ -874,6 +875,7 @@ pub const WARES: [Ware; 31] = [
     Ware::Fireball,
     Ware::BridgeEgg,
     Ware::RiftPearl,
+    Ware::Tnt,
     Ware::Sharpness,
     Ware::Protection,
     Ware::Haste,
@@ -1019,7 +1021,7 @@ impl Ware {
             BronzeArmour | IronArmour | DiamondArmour => Tab::Armour,
             Pickaxe | Axe => Tab::Tools,
             Arrows | Bow | PowerBow => Tab::Ranged,
-            Healing | Swiftness | Fireball | BridgeEgg | RiftPearl => Tab::Utility,
+            Healing | Swiftness | Fireball | BridgeEgg | RiftPearl | Tnt => Tab::Utility,
             Sharpness | Protection | Haste | Forge | HealPool | Alarm | Snare | Rally => {
                 Tab::Upgrades
             }
@@ -1061,6 +1063,7 @@ impl Ware {
             Alarm => "bedwars.ware.alarm",
             Snare => "bedwars.ware.snare",
             Rally => "bedwars.ware.rally",
+            Tnt => "bedwars.ware.tnt",
         }
     }
 
@@ -1144,6 +1147,7 @@ impl Ware {
             Fireball => plain(FIREBALL, 1, (Iron, 40)),
             BridgeEgg => plain(BRIDGE_EGG, 1, (Crystal, 1)),
             RiftPearl => plain(RIFT_PEARL, 1, (Crystal, 4)),
+            Tnt => plain(TNT, 1, (Gold, 4)),
             Sharpness => Offer {
                 note: if up.sharpness {
                     ("bedwars.note.owned", String::new())
@@ -1194,6 +1198,8 @@ impl Ware {
 pub const FIREBALL: &str = "mother_ember";
 pub const BRIDGE_EGG: &str = "egg";
 pub const RIFT_PEARL: &str = "tide_pearl";
+/// The TNT of the base game, which lights itself once placed.
+pub const TNT: &str = "tnt";
 
 /// What a respawn gives back of a player's tools: a tier of each fewer, never under the first
 /// once it had one.
@@ -1262,6 +1268,38 @@ pub const BLAST_THROW: f32 = 15.0;
 pub const BLAST_LIFT: f32 = 8.0;
 pub const BLAST_DAMAGE: u32 = 4;
 pub const BLAST_SELF_DAMAGE: u32 = 1;
+/// The power of a fireball's blast, as the base game's explosion takes it (`world::explode`):
+/// it breaks within about 2 blocks and throws within 4, as `BLAST_REACH`.
+pub const FIREBALL_POWER: f32 = 2.0;
+
+/// The TNT: the fuse of one placed, which lights itself at once, in ticks (2.5 s), and its
+/// blast, the base game's (`world::explode`) at the power of a TNT, which breaks the blocks the
+/// players placed (`blast_breaks`) and the enemies' beds within about 4 blocks, and throws the
+/// players within 8. It hurts an enemy `TNT_DAMAGE` at most, the farther the less, its placer
+/// `TNT_SELF_DAMAGE` (a TNT jump), and a teammate nothing.
+pub const TNT_FUSE_TICKS: u32 = 50;
+pub const TNT_POWER: f32 = 4.0;
+pub const TNT_REACH: f32 = 8.0;
+pub const TNT_DAMAGE: u32 = 10;
+pub const TNT_SELF_DAMAGE: u32 = 2;
+
+/// What a TNT's blast at `centre` takes from a body whose centre is at `body`: none past
+/// `TNT_REACH`, `TNT_SELF_DAMAGE` from its placer (`own`), else `TNT_DAMAGE` the nearer, at
+/// least 1.
+pub fn tnt_damage(centre: [f32; 3], body: [f32; 3], own: bool) -> Option<u32> {
+    let length = (0..3)
+        .map(|i| (body[i] - centre[i]).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    if length.is_nan() || length > TNT_REACH {
+        return None;
+    }
+    if own {
+        return Some(TNT_SELF_DAMAGE);
+    }
+    let near = 1.0 - length / TNT_REACH;
+    Some(((TNT_DAMAGE as f32 * (0.3 + 0.7 * near)).round() as u32).max(1))
+}
 /// The ticks between two fireballs of a player.
 pub const FIREBALL_COOLDOWN: u32 = 10;
 /// A rift pearl: its speed, its gravity, the most it flies and what the landing costs.
