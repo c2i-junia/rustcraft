@@ -9,6 +9,8 @@
 //! wall's new slice meets is teleported ahead of it (`common::contact`). The walls, the trench
 //! and the step of a lane are laid and taken away block by block.
 
+mod bots;
+
 use common::{Contact, Lane, Material, Mode, Row, Score, Wall, Wave, FLOOR_Y, HALF_LENGTH};
 use rustcraft_minigame_kit::hud::{survival_line, MAX_ENTRIES};
 use rustcraft_minigame_kit::{
@@ -406,6 +408,14 @@ impl TheWall {
 }
 
 impl Game for TheWall {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(_: &mut Registry) -> Self {
         // nothing but the walls: no blows, no hunger, no mob, no harm from a fall
         for (rule, value) in [
