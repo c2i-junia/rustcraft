@@ -28,8 +28,9 @@
 //! stand puts a creature of a pack there, its feet at the point (from the centre, as a stand),
 //! once the stand's world is loaded: the pack's mod answers `/summon` (the Abyss's does). A line
 //! `command /gamemode survival` sends that command right before the wait of the next shot (a
-//! player in survival is a prey to a pack's creatures). Blank lines and lines starting with `#`
-//! are left out.
+//! player in survival is a prey to a pack's creatures). A line `up -1` turns the camera of the
+//! shots after it upside down, as a player's where the gravity pulls up (`up 1` back). Blank
+//! lines and lines starting with `#` are left out.
 //!
 //! The pictures are drawn with the shaders at High, the physical sky and its horizon skirt
 //! with them, as in a player's game: the harness's default, Off, draws neither.
@@ -45,7 +46,6 @@ use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 use super::game::enter_world_with;
 use super::harness::{Harness, Options};
 use super::seed::GameFolder;
-use super::shaders::looking;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::constants::SAVE_PATH;
 use crate::network::TEST_PACKS_FOLDER;
@@ -65,6 +65,8 @@ struct Shot {
     weather: WeatherKind,
     commands: Vec<String>,
     wait: f32,
+    /// The camera's up: +y, or -y where the gravity pulls up (`up -1`).
+    up: Vec3,
 }
 
 /// One place to stand, the hour its world starts at, if not noon, the creatures summoned there
@@ -95,6 +97,7 @@ fn parse(text: &str) -> Result<Places, String> {
     let mut weather = WeatherKind::Clear;
     let mut wait = 0.0;
     let mut commands = Vec::new();
+    let mut up = Vec3::Y;
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -149,6 +152,13 @@ fn parse(text: &str) -> Result<Places, String> {
                     return Err(format!("line {}: seconds to wait, not less", number + 1));
                 }
             }
+            "up" => {
+                up = if numbers(1, 1)?[0] < 0.0 {
+                    Vec3::NEG_Y
+                } else {
+                    Vec3::Y
+                };
+            }
             "centre" => {
                 let at = numbers(1, 2)?;
                 centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
@@ -196,6 +206,7 @@ fn parse(text: &str) -> Result<Places, String> {
                     weather,
                     commands: std::mem::take(&mut commands),
                     wait,
+                    up,
                 });
                 wait = 0.0;
             }
@@ -251,6 +262,7 @@ fn snapshot_the_places_of_a_file() {
                 &shot.name,
                 from_centre(shot.from),
                 from_centre(shot.to),
+                shot.up,
             );
         }
     }
@@ -293,6 +305,7 @@ fn bench_the_passes_at_the_places_of_a_file() {
                 &shot.name,
                 from_centre(shot.from),
                 from_centre(shot.to),
+                shot.up,
             );
             // The cameras draw only into an image: drawing into the window, which has no
             // surface, they draw nothing
@@ -574,8 +587,8 @@ fn settle_frames(h: &mut Harness, seconds: f64) {
     }
 }
 
-/// Saves the picture `name` from `from`, looking at `to`.
-fn shoot(h: &mut Harness, name: &str, from: Vec3, to: Vec3) {
+/// Saves the picture `name` from `from`, looking at `to`, `up` the camera's up.
+fn shoot(h: &mut Harness, name: &str, from: Vec3, to: Vec3, up: Vec3) {
     let world = h.world_mut();
     let camera = world
         .query_filtered::<Entity, With<Camera3d>>()
@@ -583,7 +596,7 @@ fn shoot(h: &mut Harness, name: &str, from: Vec3, to: Vec3) {
         .next()
         .unwrap();
     *world.get_mut::<Transform>(camera).unwrap() =
-        Transform::from_translation(from).with_rotation(looking(from, to));
+        Transform::from_translation(from).looking_at(to, up);
     // the fog of the water the camera is in, found for the camera of the player only
     world.entity_mut(camera).insert(CameraController::default());
     world.run_system_once(underwater_fog_system).unwrap();

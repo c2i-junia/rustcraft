@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use shared::content::content;
-use shared::world::liquid::{Liquid, FALLING_LEVEL};
 use shared::gravity::Gravity;
 use shared::world::crystals::Crystal;
+use shared::world::liquid::{Liquid, FALLING_LEVEL};
 use shared::world::{
     BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, Zone, ZoneLook,
     SKY_WELL_STEP,

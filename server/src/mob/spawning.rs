@@ -11,6 +11,7 @@ use bevy::math::{IVec3, Vec3};
 use bevy_ecs::system::{Res, ResMut};
 use rand::Rng;
 use shared::{
+    gravity::Gravity,
     messages::PlayerId,
     players::Player,
     world::{
@@ -315,6 +316,11 @@ fn spawn_at(
     if near_a_player(players, centre) {
         return Vec::new();
     }
+    // where a zone pulls another way than down, a floor under the feet does not hold them
+    let pulled = chunks.zones().gravity(centre + Vec3::Y);
+    if pulled.is_some_and(|gravity| gravity != Gravity::Down) {
+        return Vec::new();
+    }
     let open_sky = sees_sky(chunks, feet);
     if !night && open_sky {
         return Vec::new();
@@ -407,6 +413,45 @@ mod tests {
             kinds.insert(kind);
         }
         assert_eq!(kinds.len(), 3);
+    }
+
+    #[test]
+    fn no_hostile_appears_where_a_zone_pulls_up() {
+        let mut chunks = flat(BlockId::Stone, true);
+        let zone = |gravity| shared::world::Zone {
+            centre: bevy::math::IVec2::new(30, 0),
+            radius: 8,
+            bottom: -16,
+            top: 15,
+            gravity: Some(gravity),
+            reach: false,
+            look: None,
+        };
+        let players = HashMap::from([(1, player_at(1, Vec3::new(0.5, 2.0, 0.5)))]);
+        let feet = IVec3::new(30, 1, 0);
+        chunks.set_zones(shared::world::Zones::new(vec![zone(Gravity::Up)]));
+        assert!(spawn_at(
+            &chunks,
+            &players,
+            feet,
+            BlockId::Stone,
+            false,
+            10,
+            &mut rng()
+        )
+        .is_empty());
+        // a zone pulling down is the world's way
+        chunks.set_zones(shared::world::Zones::new(vec![zone(Gravity::Down)]));
+        assert!(!spawn_at(
+            &chunks,
+            &players,
+            feet,
+            BlockId::Stone,
+            false,
+            10,
+            &mut rng()
+        )
+        .is_empty());
     }
 
     #[test]
