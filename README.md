@@ -4,9 +4,15 @@ Minecraft game clone written in Rust, using the Bevy game engine.
 
 <br>
 
-![image](./docs/preview1.png)
+![Procedural terrain with rivers, forests, clouds and shaders](./docs/screenshots/terrain.png)
 
-![image](./docs/preview2.png)
+| Structures | Caves & lighting |
+| :---: | :---: |
+| ![Lakeside village with houses, crops, lanterns and a distant ruin](./docs/screenshots/structures.png) | ![Deep crystal cavern lit by torches, lanterns and lava](./docs/screenshots/caves.png) |
+
+| Multiplayer | Interface |
+| :---: | :---: |
+| ![Multiplayer gathering around a village campfire with skins, chat and survival HUD](./docs/screenshots/multiplayer.png) | ![Survival inventory, equipment and item browser over the world](./docs/screenshots/ui.png) |
 
 <br>
 
