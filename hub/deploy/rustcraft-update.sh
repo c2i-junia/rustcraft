@@ -5,7 +5,9 @@
 #
 # The steps, written to `status.json` in the update folder as they go (the hub serves it as
 # `GET /v1/update`, and Caddy does while the hub restarts):
-#   fetching      git fetch, then a fast-forward of the checkout
+#   fetching      git fetch, then a fast-forward of the checkout, to the head of the branch or to
+#                 the commit of the request (`"commit"`, which rustcraft-autoupdate.sh names:
+#                 one of the branch's, which its CI passed on)
 #   saving_worlds the running worlds are stopped: their servers save as they stop, and the
 #                 build needs the memory they hold. The hub starts none until the update ends.
 #   building      the images of the worlds, the hub and the agent, tagged `:next`
@@ -295,6 +297,8 @@ main() {
     request=$state/request/$kind
     local id
     id=$(grep -o '"id":"[0-9a-f]\{16\}"' "$request" | cut -d'"' -f4 || true)
+    local commit
+    commit=$(grep -o '"commit":"[0-9a-f]\{40\}"' "$request" | cut -d'"' -f4 || true)
     rm -f "$request"
     if [[ -z $id ]]; then
         echo "rustcraft-update: a request without a valid id, ignored" >&2
@@ -321,7 +325,16 @@ main() {
     git -C "$repo" rev-parse --short=8 HEAD > "$run/from"
     protocol_id > "$run/from_protocol"
     git -C "$repo" fetch "$remote" "$branch" >> "$log" 2>&1
-    git -C "$repo" merge --ff-only FETCH_HEAD >> "$log" 2>&1
+    if [[ -n $commit ]]; then
+        echo "== to $commit, as asked" >> "$log"
+        fail_with "The commit asked for is not one of $branch, or the checkout is past it."
+        git -C "$repo" merge-base --is-ancestor "$commit" FETCH_HEAD
+        git -C "$repo" merge --ff-only "$commit" >> "$log" 2>&1
+        [[ $(git -C "$repo" rev-parse HEAD) == "$commit" ]]
+        fail_with "Fetching the latest code failed."
+    else
+        git -C "$repo" merge --ff-only FETCH_HEAD >> "$log" 2>&1
+    fi
     git -C "$repo" rev-parse --short=8 HEAD > "$run/to"
     protocol_id > "$run/to_protocol"
     local built
@@ -384,12 +397,18 @@ main() {
     git -C "$repo" rev-parse HEAD > "$state/built"
     untag_next
     docker image prune -f >> "$log" 2>&1 || true
-    # the updater of the new code, for the next update (a new file: this one keeps running)
-    local new=$repo/hub/deploy/rustcraft-update.sh
-    if [[ -f $new ]] && ! cmp -s "$new" "$0"; then
-        install -m 755 "$new" "$0.new" && mv "$0.new" "$0"
-        echo "== the updater itself was updated" >> "$log"
-    fi
+    # the updater of the new code, for the next update (a new file: this one keeps running),
+    # and the automatic updates' script, where it is installed beside it
+    local script new installed
+    for script in rustcraft-update.sh rustcraft-autoupdate.sh; do
+        new=$repo/hub/deploy/$script
+        installed=$(dirname "$0")/$script
+        [[ $script == rustcraft-update.sh || -f $installed ]] || continue
+        if [[ -f $new ]] && ! cmp -s "$new" "$installed"; then
+            install -m 755 "$new" "$installed.new" && mv "$installed.new" "$installed"
+            echo "== $script was updated" >> "$log"
+        fi
+    done
     rm -f "$run/error" "$run/step"
     date +%s > "$run/finished_at"
     echo "== done" >> "$log"

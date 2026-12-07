@@ -1523,6 +1523,61 @@ made with this version of the updater. An update by hand is the same request: `e
 /var/lib/rustcraft-update/request/update`, then `journalctl -fu rustcraft-update`.
 Without the `built` file, the next update builds even when the commit has not changed.
 
+### 13b. Automatic updates
+
+The machine can deploy `main` on its own, with the updater of step 13: `rustcraft-autoupdate.timer`
+runs `deploy/rustcraft-autoupdate.sh` every 5 minutes, which leaves the same request as Update the
+Hub, naming the commit to deploy (`{"id":…,"commit":…}`); the updater fast-forwards the checkout to
+that commit, which must be one of `main`'s, and goes on as for any update. The Releases page lists
+these updates, asked by no one. Nothing is opened to GitHub, and GitHub holds no key of the
+machine: the machine asks (`git fetch`, and GitHub's public API for the CI's results, 4 requests
+a run at most, only when there is something to deploy).
+
+It asks for an update when all of these hold, and says why not otherwise:
+
+- `main` changes, since the commit of the running images (`built`), something the machine runs:
+  the server, `shared`, `crates/protocol`, `crates/modapi`, `crates/minigame-kit`, the packs
+  (`data/content`, `data/network`), `scripts/build-mods.sh`, the `Dockerfile`s and
+  `.dockerignore`, the workspace's manifests and lock, `.cargo/`, `rust-toolchain.toml`, `hub/`
+  and `tools/perf-viewer/`; not their tests, nor the Markdown, `hub/probe`, `hub/scripts`, the
+  examples of configuration, nor the units of `deploy/` installed by hand. A push of the client,
+  the docs, the wiki or the goldens alone deploys nothing. `VPS_PATHS` in the script lists them;
+  `rustcraft-autoupdate.sh --paths A B` prints the files of `A..B` that would deploy;
+- the commit is that of the newest run of the CI on `main` that ended, and the CI passed on what
+  the machine runs: the job `fmt` and the steps of `check` up to the server's integration tests
+  (`CI_STEPS`), the client's tests left aside; and the newest run of Hub and of Docker Image at
+  or before that commit succeeded (when newer than `built`);
+- no update failed on that commit or a newer one, and no rollback left it
+  (`autoupdate.rejected`): after a failed update or a rollback, the machine waits for a newer
+  commit, or an update asked by hand;
+- the updater is not running, and no request waits for it;
+- no world runs: an update stops them, so it waits for them to stop (10 minutes after their last
+  player), for at most `AUTO_MAX_DEFER_HOURS` (6; 0 waits forever), then goes on (they save as
+  they stop).
+
+Each decision is written once to `/var/lib/rustcraft-update/autoupdate.log` (date, event, commit,
+details: `requested`, then `done` or `failed` with the update's duration, `deferred`, `ci-red`,
+`rejected`, `paused`…) and to the journal (`journalctl -u rustcraft-autoupdate`). The whole log
+of an update stays `update.log`.
+
+Install it (step 13 done, the updater of this version installed first, which knows `"commit"`):
+
+```sh
+cd /srv/rustcraft-hub/hub
+install -m 755 deploy/rustcraft-update.sh deploy/rustcraft-autoupdate.sh /usr/local/sbin/
+install -m 644 deploy/rustcraft-autoupdate.service deploy/rustcraft-autoupdate.timer /etc/systemd/system/
+systemctl daemon-reload
+rustcraft-autoupdate.sh --dry-run        # what it would do, writing nothing
+systemctl enable --now rustcraft-autoupdate.timer
+```
+
+Once installed, each update installs the new version of the script, as it does its own.
+
+Pause it with `touch /var/lib/rustcraft-update/autoupdate.paused` (the log says since when) and
+resume with `rm` of that file; or `systemctl disable --now rustcraft-autoupdate.timer`. An
+update from the game or the web admin works either way. To deploy again a commit
+`autoupdate.rejected` holds, remove its line, or ask for the update by hand.
+
 ### 14. The machine's probe
 
 `rustcraft-probe` (`hub/probe`) tells the web admin's Machine page how the machine is, and reads

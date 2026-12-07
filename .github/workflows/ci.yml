@@ -78,6 +78,9 @@ jobs:
       run: sh scripts/build-mods.sh
 
     # Every step below runs whatever failed before it: the failures of one hid those of the next
+    # The machine of the official server deploys a commit of main on its own once these steps
+    # passed, up to the server's integration tests, the client's left aside: they are named in
+    # CI_STEPS of hub/deploy/rustcraft-autoupdate.sh, which must follow a rename
     - name: Run clippy
       if: success() || failure()
       run: cargo clippy --workspace --all-targets -- -D warnings

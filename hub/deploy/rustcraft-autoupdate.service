@@ -1,0 +1,16 @@
+# Deploys main on its own when it changes what this machine runs and its CI passed (see the
+# script): asks rustcraft-update.service for the update, as an admin does. Started by
+# rustcraft-autoupdate.timer; its settings are in /etc/default/rustcraft-update. Installed by
+# hub/README.md, "Automatic updates".
+[Unit]
+Description=Rustcraft: ask for an update when main changes what the machine runs
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/default/rustcraft-update
+ExecStart=/usr/local/sbin/rustcraft-autoupdate.sh
+TimeoutStartSec=5min
+Nice=10

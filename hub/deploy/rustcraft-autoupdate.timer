@@ -1,0 +1,15 @@
+# Every 5 minutes, rustcraft-autoupdate.service looks whether main has something to deploy.
+# Pause it with `touch /var/lib/rustcraft-update/autoupdate.paused` (the log says so), or stop
+# this timer. Installed by hub/README.md, "Automatic updates".
+[Unit]
+Description=Rustcraft: look for a commit of main to deploy, every 5 minutes
+Documentation=https://github.com/c2i-junia/rustcraft/blob/main/hub/README.md
+
+[Timer]
+OnActiveSec=1min
+OnBootSec=10min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target
