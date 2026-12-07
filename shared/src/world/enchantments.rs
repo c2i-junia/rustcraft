@@ -435,7 +435,14 @@ mod tests {
                 "{enchantment:?}"
             );
         }
-        assert_eq!(Enchantment::ALL.len(), 15);
+        // however many there are: each has its own 2 bits in the u32 of `Enchantments`
+        let mut bits = 0_u32;
+        for enchantment in Enchantment::ALL {
+            let shift = 2 * enchantment as u32;
+            assert!(shift + 2 <= u32::BITS, "{enchantment:?} leaves the u32");
+            assert_eq!(bits & (3 << shift), 0, "{enchantment:?} shares its bits");
+            bits |= 3 << shift;
+        }
         // The stacks saved with the levels in a u16 read the same
         let old: u16 = 0b11_01;
         let bytes = crate::game_message_to_payload(old);

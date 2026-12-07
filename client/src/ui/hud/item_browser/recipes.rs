@@ -517,11 +517,28 @@ mod tests {
             .filter(|item| ItemId::ENGINE.contains(item))
         {
             let uses = cards(*species, RecipeTab::Uses);
-            assert_eq!(uses.len(), 14 + 5 + 2 + 10 + 1, "{species:?}");
-            assert_eq!(uses[..14], oak[..14]);
-            assert_eq!(uses[21..31], oak[21..31]);
+            // as many as the oak's, however many recipes take planks
+            assert_eq!(uses.len(), oak.len(), "{species:?}");
+            // a recipe of any planks at the same place as in the oak's, the others its own
+            let of_any = |card: &BrowserCard| {
+                matches!(card, BrowserCard::Crafting(recipe)
+                    if recipe.cells.contains(&Some(Ingredient::Tag(ItemTag::Planks))))
+            };
+            for (card, oak_card) in uses.iter().zip(&oak) {
+                assert_eq!(of_any(card), of_any(oak_card), "{species:?}: {card:?}");
+                if of_any(card) {
+                    assert_eq!(card, oak_card);
+                }
+            }
+            assert!(uses.iter().any(of_any), "{species:?}");
+            let own = uses.iter().filter(|card| !of_any(card)).count();
+            assert!(own > 1, "{species:?} has no recipe of its own");
+            if *species != ItemId::OakPlanks {
+                assert_ne!(uses, oak);
+            }
+            // then its burning
             assert_eq!(
-                uses[31],
+                *uses.last().unwrap(),
                 BrowserCard::Fuel {
                     item: *species,
                     ticks: 300

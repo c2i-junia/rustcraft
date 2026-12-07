@@ -449,6 +449,20 @@ mod tests {
         content().crafting.recipes.len() - base.crafting.recipes.len()
     }
 
+    /// The `.ron` files under `folder`, at any depth.
+    fn ron_files(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files.extend(ron_files(&path));
+            } else if path.extension().is_some_and(|extension| extension == "ron") {
+                files.push(path);
+            }
+        }
+        files
+    }
+
     fn grid(cells: [Option<ItemId>; 9]) -> CraftingGrid {
         cells
     }
@@ -893,18 +907,8 @@ mod tests {
     #[test]
     fn every_recipe_is_listed_with_its_index_and_size() {
         let all: Vec<RecipeView> = recipes().collect();
-        // + 3: the glowing crystal, the polished basalt and the paper of kelp; + 5: the lead and
-        // the four horse armours; + 79: the furniture; + 2: the alembic and
-        // the glass vials; + 13: the signal; + 5: the rails and the minecarts; + 9: the
-        // workstations of the villages and the order board; + 3: the funnel, the conveyor and the
-        // harvester; + 1: the gravity crystal grown from one; + 1: the chain grapple; + 2: the zipline
-        // post and cable; + 5: the ether shard, the three ether runes and the light tether; + 1:
-        // the ice axe; + 4: the accessories of the body; + 3: the harness buckles and the TNT.
-        // The recipes of the base game come first, those of the packs after.
-        assert_eq!(
-            all.len() - of_packs(),
-            109 - 3 + 152 + 5 + 9 + 6 + 3 + 5 + 79 + 2 + 13 + 5 + 9 + 3 + 1 + 1 + 2 + 5 + 1 + 4 + 3
-        );
+        // every recipe of the content is listed, however many the files and the packs hold
+        assert_eq!(all.len(), content().crafting.recipes.len());
         for (position, recipe) in all.iter().enumerate() {
             assert_eq!(recipe.index as usize, position);
             assert_eq!(recipe.cells.len(), recipe.width * recipe.height);
@@ -913,6 +917,43 @@ mod tests {
             let grid = grid_of(recipe, false, |ingredient| ingredient.members()[0]);
             assert_eq!(match_recipe(&grid), Some(recipe.output), "{recipe:?}");
         }
+        // no recipe written twice: the second would never be reached
+        for (position, recipe) in all.iter().enumerate() {
+            assert!(
+                !all[..position]
+                    .iter()
+                    .any(|before| (before.width, before.cells) == (recipe.width, recipe.cells)),
+                "{recipe:?} is written twice"
+            );
+        }
+        // each item a recipe of the files of the base game makes is made by a listed recipe
+        // (those a family writes for each of its members, `{c}_wool`, are checked by the families)
+        let outputs: std::collections::HashSet<ItemId> =
+            all.iter().map(|recipe| recipe.output.item_id).collect();
+        let base = crate::content::folder(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
+        );
+        let mut outs = 0;
+        for file in ron_files(&base) {
+            let text = std::fs::read_to_string(&file).unwrap();
+            for name in text.split("out: \"").skip(1) {
+                let name = &name[..name.find('"').unwrap()];
+                if name.contains('{') {
+                    continue;
+                }
+                let item = ItemId::from_name(name)
+                    .unwrap_or_else(|| panic!("{}: no item {name}", file.display()));
+                assert!(
+                    outputs.contains(&item),
+                    "{}: {name} is not made",
+                    file.display()
+                );
+                outs += 1;
+            }
+        }
+        assert!(outs > 0, "no recipe found in {}", base.display());
+        // The recipes of the base game come first, those of the packs after.
+        assert!(all.len() - of_packs() >= outs);
         let furnace = all.iter().find(|r| r.output.item_id == ItemId::Furnace);
         assert_eq!(furnace.map(|r| (r.width, r.height)), Some((3, 3)));
         assert_eq!((all[3].width, all[3].height), (1, 2));
@@ -921,54 +962,70 @@ mod tests {
 
     #[test]
     fn recipes_for_and_uses_of_find_the_recipes_of_an_item() {
-        // the recipes of the base game only: the packs add theirs after them
-        let base = recipes().count() - of_packs();
-        let counts = |item| {
-            (
-                recipes_for(item)
-                    .filter(|r| (r.index as usize) < base)
-                    .count(),
-                uses_of(item).filter(|r| (r.index as usize) < base).count(),
-            )
-        };
-        assert_eq!(counts(ItemId::WoodenPickaxe), (1, 0));
-        // + 28: the banners, the tables, the chairs, the item frame and the painting
-        // + 1: the lever; + 2: the rail and the powered rail; + 1: the ice axe
-        assert_eq!(counts(ItemId::Stick), (1, 55 + 28 + 1 + 2 + 1));
-        // the recipes of any planks (the shield and the bowl among them), then the slab, stairs, door, trapdoor and gate of the species, its table and its chair, and the bookshelf of any planks
-        // + 2: the wooden button and the ram; + 7: the workstations of planks and the order board
-        assert_eq!(counts(ItemId::OakPlanks), (1, 14 + 5 + 3 + 2 + 7));
-        assert_eq!(counts(ItemId::SprucePlanks), (1, 14 + 5 + 3 + 2 + 7));
-        assert_eq!(counts(ItemId::JunglePlanks), (1, 14 + 5 + 3 + 2 + 7));
+        // every recipe is found among the recipes of what it makes, and among the uses of each
+        // item its cells take, however many recipes there are
+        for recipe in recipes() {
+            assert!(
+                recipes_for(recipe.output.item_id).any(|r| r.index == recipe.index),
+                "{recipe:?}"
+            );
+            for ingredient in recipe.cells.iter().flatten() {
+                for &item in ingredient.members() {
+                    assert!(
+                        uses_of(item).any(|r| r.index == recipe.index),
+                        "{recipe:?}, {item:?}"
+                    );
+                }
+            }
+        }
+        // and only those
+        for item in [
+            ItemId::Stick,
+            ItemId::OakPlanks,
+            ItemId::Cobblestone,
+            ItemId::IronIngot,
+        ] {
+            assert!(recipes_for(item).all(|r| r.output.item_id == item));
+            assert!(uses_of(item).all(|r| r
+                .cells
+                .iter()
+                .flatten()
+                .any(|ingredient| ingredient.matches(item))));
+        }
+        let index_of = |item: ItemId| recipes_for(item).next().unwrap().index;
         let uses = |item| uses_of(item).map(|r| r.index).collect::<Vec<_>>();
-        assert_eq!(
-            uses(ItemId::OakPlanks)[..14],
-            uses(ItemId::SprucePlanks)[..14]
-        );
-        assert_eq!(
-            uses(ItemId::OakPlanks)[..14],
-            uses(ItemId::JunglePlanks)[..14]
-        );
-        assert_ne!(
-            uses(ItemId::OakPlanks)[14..],
-            uses(ItemId::SprucePlanks)[14..]
-        );
-        // the tools, the furnace, the alembic, and the slab, stairs and low wall; the lever, the
-        // ram and the ejector; + 1: the harvester
-        assert_eq!(counts(ItemId::Cobblestone), (0, 6 + 1 + 3 + 3 + 1));
-        // + 1: the ram; + 6: the rail, the minecart, the smithing bench, the stone saw, the funnel
-        // and the conveyor; + 1: the chain grapple; + 2: the zipline post and cable; + 1: the ice
-        // axe; + 2: the slide greaves and the crampon soles; + 1: the iron buckle
-        assert_eq!(
-            counts(ItemId::IronIngot),
-            (1, 23 + 1 + 6 + 1 + 2 + 1 + 2 + 1)
-        );
-        // the lantern and the inverter
-        assert_eq!(counts(ItemId::Torch), (2, 1 + 1));
-        assert_eq!(counts(ItemId::Bedrock), (0, 0));
-        assert!(recipes_for(ItemId::Chest).all(|r| r.output.item_id == ItemId::Chest));
-        assert!(uses_of(ItemId::Stick)
-            .all(|r| r.cells.contains(&Some(Ingredient::Item(ItemId::Stick)))));
+        // a few that must stay: the stick goes into the wooden pickaxe and the torch, the
+        // cobblestone into the furnace, the iron into the bucket
+        assert!(uses(ItemId::Stick).contains(&index_of(ItemId::WoodenPickaxe)));
+        assert!(uses(ItemId::Stick).contains(&index_of(ItemId::Torch)));
+        assert!(uses(ItemId::Cobblestone).contains(&index_of(ItemId::Furnace)));
+        assert!(uses(ItemId::IronIngot).contains(&index_of(ItemId::Bucket)));
+        assert_eq!(recipes_for(ItemId::WoodenPickaxe).count(), 1);
+        assert_eq!(uses_of(ItemId::WoodenPickaxe).count(), 0);
+        assert_eq!(recipes_for(ItemId::Bedrock).count(), 0);
+        assert_eq!(uses_of(ItemId::Bedrock).count(), 0);
+        // The species of planks of the engine: the recipes of any planks are the same for each,
+        // and each has as many of its own (its slab, its stairs...) as the others
+        let species: Vec<ItemId> = ItemTag::Planks
+            .members()
+            .iter()
+            .copied()
+            .filter(|item| ItemId::ENGINE.contains(item))
+            .collect();
+        let of_any_planks = |item| {
+            uses_of(item)
+                .filter(|r| r.cells.contains(&Some(Ingredient::Tag(ItemTag::Planks))))
+                .map(|r| r.index)
+                .collect::<Vec<_>>()
+        };
+        let oak = uses(ItemId::OakPlanks);
+        for &planks in &species {
+            assert_eq!(of_any_planks(planks), of_any_planks(ItemId::OakPlanks));
+            assert_eq!(uses(planks).len(), oak.len(), "{planks:?}");
+            if planks != ItemId::OakPlanks {
+                assert_ne!(uses(planks), oak, "{planks:?}");
+            }
+        }
     }
 
     /// What the grid holding `cells`, row after row in a grid `width` wide, makes.

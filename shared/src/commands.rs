@@ -687,17 +687,20 @@ mod tests {
                 .map(str::to_owned)
                 .collect()
         };
+        // those of the base's names that start with the word, in alphabetical order, then those
+        // that contain it, whatever items the files hold
+        let expected = |word: &str| -> Vec<String> {
+            let mut names: Vec<&String> = base
+                .item_names
+                .iter()
+                .filter(|name| name.contains(word))
+                .collect();
+            names.sort_by_key(|name| (!name.starts_with(word), name.as_str()));
+            names.into_iter().cloned().collect()
+        };
         let completion = complete("/give LOG", &ModNames::default()).unwrap();
-        assert_eq!(
-            of_base(&completion),
-            [
-                "acacia_log",
-                "jungle_log",
-                "oak_log",
-                "spruce_log",
-                "willow_log"
-            ]
-        );
+        assert_eq!(of_base(&completion), expected("log"));
+        assert!(of_base(&completion).contains(&"oak_log".to_string()));
         // a pack's item may come first (the Abyss's `abyss_leaning_log`): the first of the base's
         let first = completion
             .suggestions
@@ -705,53 +708,16 @@ mod tests {
             .find(|suggestion| suggestion.text == "acacia_log")
             .unwrap();
         assert_eq!(first.matched, 7..10);
-        let completion = complete("/give s", &ModNames::default()).unwrap();
         assert_eq!(
-            of_base(&completion)[..6],
-            [
-                "saddle",
-                "sand",
-                "seagrass",
-                "shardling_spawn_egg",
-                "sheep_spawn_egg",
-                "shepherd_spawn_egg"
-            ]
+            of_base(&complete("/give s", &ModNames::default()).unwrap()),
+            expected("s")
         );
         // `stone` is a value, the stone tools start with it, and `cobblestone` contains it
-        assert_eq!(
-            of_base(&complete("/give stone", &ModNames::default()).unwrap()),
-            [
-                "stone",
-                "stone_axe",
-                "stone_button",
-                "stone_hoe",
-                "stone_low_wall",
-                "stone_pickaxe",
-                "stone_saw",
-                "stone_shovel",
-                "stone_slab",
-                "stone_stairs",
-                "stone_sword",
-                "chiseled_limestone",
-                "chiseled_stone",
-                "cobblestone",
-                "cobblestone_low_wall",
-                "cobblestone_slab",
-                "cobblestone_stairs",
-                "geodestone",
-                "hewn_stone",
-                "hewn_stone_low_wall",
-                "hewn_stone_slab",
-                "hewn_stone_stairs",
-                "limestone",
-                "limestone_low_wall",
-                "limestone_slab",
-                "limestone_stairs",
-                "polished_limestone",
-                "polished_stone",
-                "wardstone"
-            ]
-        );
+        let stone = of_base(&complete("/give stone", &ModNames::default()).unwrap());
+        assert_eq!(stone, expected("stone"));
+        assert_eq!(stone[0], "stone");
+        let at = |name: &str| stone.iter().position(|n| n == name).unwrap();
+        assert!(at("stone_axe") < at("cobblestone"));
         assert_eq!(
             complete("/give", &ModNames::default()).unwrap().suggestions,
             []
