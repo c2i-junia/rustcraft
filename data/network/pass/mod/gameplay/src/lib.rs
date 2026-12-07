@@ -10,6 +10,8 @@
 //! left out; a fall into the void, or a death, waits 2 s in the pen; one's own goal scores
 //! nothing. Each point gives the wool, the sword, the bow and the arrows again.
 
+mod bots;
+
 use common::{Check, Mode, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -304,6 +306,14 @@ impl Passes {
 }
 
 impl Game for Passes {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(_: &mut Registry) -> Self {
         // the players fight and build; no hunger, no mob, nothing dropped (the wool broken would
         // pile up); a fall hurts, as in a fight: one from a tower onto a bridge may kill, and
