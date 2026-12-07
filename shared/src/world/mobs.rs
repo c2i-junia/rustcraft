@@ -934,6 +934,11 @@ pub struct ServerMob {
     /// What a furnace minecart burns (`crate::world::rails`); none for the other mobs.
     #[serde(default)]
     pub cart: Option<CartEngine>,
+    /// Whether a mod pinned the mob where it stands (`mobs.pin` of the mods' API): it neither
+    /// walks, falls, nor is pushed or knocked back, and only turns to the nearest player. Neither
+    /// saved nor sent: a mod pins its mobs again after a restart.
+    #[serde(skip)]
+    pub pinned: bool,
 }
 
 /// The engine of a furnace minecart: how long it still pushes itself, and which way.
@@ -1001,6 +1006,7 @@ impl ServerMob {
             potion: None,
             intent: MobIntent::Stand,
             cart: None,
+            pinned: false,
         }
     }
 

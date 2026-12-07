@@ -395,6 +395,12 @@ interface mobs {
   health: func(mob: mob-id) -> option<mob-health>;
   /// Where the centre of the body of `mob` is; none once it is gone.
   position: func(mob: mob-id) -> option<vec3>;
+  /// Pins `mob` where it stands (`pinned: true`), as a host or a shopkeeper of a mod: it no
+  /// longer walks, wanders, falls or flees, the players and the other mobs do not push it, a
+  /// blow does not knock it back, and it only turns to face the nearest player within 8 blocks.
+  /// False unpins it: it does as its kind does again. A pin is not saved with the world: a mod
+  /// pins its mobs again after a restart. False for a mob not there, a projectile or the boss.
+  pin: func(mob: mob-id, pinned: bool) -> bool;
   /// Seats `player` in `mob`, as its right click on it does: a minecart or a boat with a free
   /// seat, or a steed saddled and tamed by the player. It gets off with the sneak key, a teleport,
   /// or the mob's removal. True once it sits there, already or now; false for a player not

@@ -795,8 +795,8 @@ pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) ->
     mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
     // A plain blow, unless the striker says otherwise
     mob.struck = None;
-    // A boss is not moved by a blow
-    if !mob.kind.is_boss() {
+    // A boss is not moved by a blow, nor a mob a mod pinned (`mobs.pin`)
+    if !mob.kind.is_boss() && !mob.pinned {
         mob.velocity = push + Vec3::Y * KNOCK_SPEED;
         mob.on_ground = false;
     }

@@ -1655,6 +1655,25 @@ impl mobs::Host for HostState {
         })
     }
 
+    fn pin(&mut self, mob: types::MobId, pinned: bool) -> bool {
+        let id = mob_id(mob);
+        let Some(found) = self.world.mobs.get_mut(&id) else {
+            return false;
+        };
+        if found.kind.is_projectile() || found.kind.is_boss() {
+            return false;
+        }
+        if found.pinned != pinned {
+            found.pinned = pinned;
+            if pinned {
+                found.velocity = Vec3::ZERO;
+                found.route = None;
+            }
+            self.world.changed_mobs.insert(id);
+        }
+        true
+    }
+
     fn count(&mut self, kind: u16, around: WitVec3, radius: f32) -> u32 {
         let around = vec3(around);
         let count = self
@@ -2668,6 +2687,24 @@ mod tests {
         let health = mobs::Host::health(&mut state, king).unwrap();
         assert!(health.health > 0 && health.health == health.max);
         assert_eq!(state.world.mobs.len(), 1);
+    }
+
+    #[test]
+    fn a_mod_pins_a_mob_and_unpins_it() {
+        let mut state = state();
+        let kind = |name| content().mob_named(name).expect("a mob").index() as u16;
+        let here = WitVec3 {
+            x: 1.5,
+            y: 1.0,
+            z: 1.5,
+        };
+        let host = mobs::Host::spawn(&mut state, kind("librarian"), here).unwrap();
+        assert!(mobs::Host::pin(&mut state, host, true));
+        assert!(state.world.mobs[&mob_id(host)].pinned);
+        assert!(mobs::Host::pin(&mut state, host, false));
+        assert!(!state.world.mobs[&mob_id(host)].pinned);
+        mobs::Host::remove(&mut state, host);
+        assert!(!mobs::Host::pin(&mut state, host, true), "gone");
     }
 
     #[test]

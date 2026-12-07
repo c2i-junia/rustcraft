@@ -1114,6 +1114,7 @@ mod tests {
                 potion: None,
                 intent: Default::default(),
                 cart: None,
+                pinned: false,
             },
         };
         let update = PlayerUpdateEvent {

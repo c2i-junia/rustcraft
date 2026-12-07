@@ -200,7 +200,7 @@ pub mod rules {
 /// The mobs of the world.
 pub mod mobs {
     pub use crate::api::mobs::{
-        count, health, owner, position, remove, ride, spawn, summon_boss, tame, MobHealth,
+        count, health, owner, pin, position, remove, ride, spawn, summon_boss, tame, MobHealth,
     };
 }
 

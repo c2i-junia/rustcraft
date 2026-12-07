@@ -270,6 +270,14 @@ fn step_mobs(
         }
         mob.attack_wait = mob.attack_wait.saturating_sub(1);
         let before = (mob.position, mob.rotation, mob.action);
+        // A pinned mob stays where a mod put it (`mobs.pin`)
+        if mob.pinned {
+            stand_pinned(mob, players);
+            if before != (mob.position, mob.rotation, mob.action) {
+                changed.insert(id);
+            }
+            return;
+        }
         thrown.extend(step_mob(
             (id, mob),
             chunks,
@@ -287,6 +295,28 @@ fn step_mobs(
         super::add_mob(mobs, changed, mob);
     }
     (pathing.doors, pathing.dug)
+}
+
+/// How near a player comes before a pinned mob turns to it, in blocks.
+const PINNED_LOOK_RANGE: f32 = 8.0;
+
+/// A pinned mob's step: it does nothing, never moves, and turns to the nearest living player
+/// within `PINNED_LOOK_RANGE`.
+pub(super) fn stand_pinned(mob: &mut ServerMob, players: &HashMap<PlayerId, Player>) {
+    (mob.action, mob.target) = (MobAction::Idle, MobTarget::None);
+    mob.velocity = Vec3::ZERO;
+    let nearest = players
+        .values()
+        .filter(|player| !player.is_dead() && player.position.is_finite())
+        .map(|player| player.position)
+        .filter(|at| at.distance_squared(mob.position) <= PINNED_LOOK_RANGE * PINNED_LOOK_RANGE)
+        .min_by(|a, b| {
+            a.distance_squared(mob.position)
+                .total_cmp(&b.distance_squared(mob.position))
+        });
+    if let Some(at) = nearest {
+        super::hostile::face(mob, at);
+    }
 }
 
 /// Gravity or flotation, then what the mob does. A mob whose centre went into an open portal comes out of
@@ -990,7 +1020,8 @@ fn push_mobs(
         if mob.position.is_finite() && is_terrain_loaded(mob.position, chunks) {
             let pusher = mob_pusher(mob);
             let cell = grid.entry(push_cell(mob.position)).or_default();
-            cell.push((Some(id), pusher));
+            // A pinned mob pushes the others but is not pushed (`mobs.pin`)
+            cell.push(((!mob.pinned).then_some(id), pusher));
         }
     }
     for player in players.values() {
@@ -2080,6 +2111,24 @@ mod tests {
             let map = run_seconds(map, sheep, 1);
             assert_eq!(map.mobs[&0].position.xz(), Vec2::new(0.5, 0.5));
         }
+    }
+
+    #[test]
+    fn a_pinned_villager_stays_put_unpushed_and_turns_to_the_player() {
+        let mut map = ground_world(false);
+        map.players
+            .insert(7, player_at(7, Vec3::new(0.1, 1.9, 0.5)));
+        let host = ServerMob {
+            pinned: true,
+            ..standing(MobKind::Librarian, 0.5, 0.5)
+        };
+        let start = host.position;
+        let map = run_seconds(map, host, 5);
+        let host = &map.mobs[&0];
+        assert_eq!(host.position, start, "neither walked nor pushed");
+        // it faces -X, toward the player
+        let facing = host.rotation * Vec3::Z;
+        assert!(facing.x < -0.99, "{facing}");
     }
 
     #[test]

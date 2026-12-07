@@ -381,6 +381,12 @@ pub trait Host {
     fn remove_mob(&mut self, mob: MobId) {
         let _ = mob;
     }
+    /// Pins `mob` where it stands, or unpins it (`mobs::pin`): a pinned mob neither moves nor is
+    /// pushed, and only turns to the nearest player. False for no such mob, and by default.
+    fn pin_mob(&mut self, mob: MobId, pinned: bool) -> bool {
+        let _ = (mob, pinned);
+        false
+    }
     /// The health of `mob` (`mobs::health`); none once it is gone, and by default.
     fn mob_health(&self, mob: MobId) -> Option<MobHealth> {
         let _ = mob;
@@ -774,6 +780,10 @@ impl Host for ModHost {
 
     fn remove_mob(&mut self, mob: MobId) {
         rustcraft_modapi::mobs::remove(mob);
+    }
+
+    fn pin_mob(&mut self, mob: MobId, pinned: bool) -> bool {
+        rustcraft_modapi::mobs::pin(mob, pinned)
     }
 
     fn mob_health(&self, mob: MobId) -> Option<MobHealth> {

@@ -11,8 +11,9 @@
 //! profile on the daily challenges, the Artisan of the Workshop its screen, its cosmetics to try
 //! and buy (`network::open_screen`), and the Archivist of the Hall of Records the Carnet des
 //! rivalités of the profile; the statues of the Hall stand on its plinths (`network::set_hall`).
-//! The lobby knows its hosts by their mob, and marks each as something to use
-//! (`scenery::set_mob_interactable`). The featured mode of the week of the season running
+//! The lobby knows its hosts by their mob, pins each where it stands, so that it never walks off
+//! nor is pushed and only turns to the players near (`mobs::pin`), and marks each as something
+//! to use (`scenery::set_mob_interactable`). The featured mode of the week of the season running
 //! (`network::season`), whose rounds give double experience, is told to every arrival, by the
 //! board, and on its own card.
 //!
@@ -55,8 +56,9 @@ const CARD_REACH: f32 = 7.0;
 const TICKS_PER_SECOND: u64 = 20;
 /// The ticks before a jump pad launches the same player again.
 const PAD_TICKS: u64 = 15;
-/// How far from where a host stands it may wander before it is brought back.
-const HOST_REACH: f32 = 6.0;
+/// How far from its stand a host may be found (pinned, it never moves: only after a restart,
+/// before it is pinned again) before it is brought back.
+const HOST_REACH: f32 = 0.5;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`, and of `/crystal`.
@@ -556,8 +558,9 @@ impl Lobby {
         self.refresh(player);
     }
 
-    /// Spawns the hosts that are gone, brings back those that wandered off their stand, and
-    /// marks each as something to use.
+    /// Spawns the hosts that are gone, pinned where they stand (`mobs::pin`: they never move,
+    /// and only turn to the players near), brings back one found off its stand, and marks each
+    /// as something to use. A host known is pinned again at each care: a pin is not saved.
     fn care_for_hosts(&mut self) {
         for (index, (kind, host, at)) in hosts().into_iter().enumerate() {
             let known = self.host_mobs.get(&index).copied().map(mob_id);
@@ -565,13 +568,17 @@ impl Lobby {
                 .and_then(mobs::position)
                 .map(|p| (p.x - at[0]).powi(2) + (p.z - at[2]).powi(2) > HOST_REACH * HOST_REACH);
             match (known, wandered) {
-                (Some(_), Some(false)) => continue,
+                (Some(mob), Some(false)) => {
+                    mobs::pin(mob, true);
+                    continue;
+                }
                 (Some(mob), Some(true)) => mobs::remove(mob),
                 _ => {}
             }
             self.host_mobs.remove(&index);
             // none where the world is not loaded: again at the next care
             if let Some(mob) = mobs::spawn(kind, vec3(at)) {
+                mobs::pin(mob, true);
                 self.host_mobs.insert(index, kept(mob));
                 let (prompt, colour) = host.prompt();
                 scenery::set_mob_interactable(mob, Some(&prompt), colour);
