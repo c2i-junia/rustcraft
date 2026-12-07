@@ -98,9 +98,11 @@ Worktrees:
   `cargo test -p client --lib -- <filter>` for the client's unit and end-to-end tests;
   `cargo test -p shared --lib <filter>`.
 - Goldens: rewrite only those of the tests you changed, `UPDATE_GOLDEN=1 cargo test -p client
-  --lib -- --exact <full test name>`, and look at each image. A new item or texture moves goldens
-  far from it (the item browser's count, the item atlas): run `cargo test -p client --lib --
-  golden` (about a minute) after adding one. See `docs/TESTING.md`.
+  --lib -- --exact <full test name>`, and look at each image. The goldens of the inventory list a
+  fixed few items and those of the menus a plain colour for the panorama: a new item only moves
+  `item_browser_whole_content_1280x720`, a new panorama only `menu_main`. Still run `cargo test
+  -p client --lib -- golden` (about a minute) after adding an item or a texture. See
+  `docs/TESTING.md`.
 - `just prepush` checks what the CI refuses first in a minute or two: the formatting of the root
   and of `hub/`, and clippy on what changed since `origin/main`. `just install-hooks` runs it
   before each push.

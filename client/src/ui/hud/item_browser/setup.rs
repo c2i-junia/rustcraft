@@ -8,7 +8,7 @@ use bevy::{
 };
 use shared::world::{ItemCategory, ItemId};
 
-use super::catalog::{catalog, category_detail, NO_MATCH_HINT};
+use super::catalog::{catalog, category_detail, CatalogItems, NO_MATCH_HINT};
 use super::creative::{TRASH_HINT, TRASH_LABEL};
 use super::display::browser_shown;
 use super::layout::BrowserLayout;
@@ -515,7 +515,8 @@ const SLOTS_PER_FRAME: usize = 48;
 /// While it shows, the catalog gets a slot for each item the content gained, as the item of a
 /// block only the content files define, read again while the game runs, after the others; and
 /// the slots of the items only the files define their icons again, whose textures may have been
-/// loaded since (`TexturesRebuilt`).
+/// loaded since (`TexturesRebuilt`). The items are those of `CatalogItems` when there is one, as
+/// in the goldens.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn keep_catalog_slots(
     mut commands: Commands,
@@ -530,6 +531,7 @@ pub fn keep_catalog_slots(
     grid: Single<Entity, With<CatalogGrid>>,
     slots: Query<(Entity, &CatalogSlot, &Children), (Without<BookmarkSlot>, Without<RecentSlot>)>,
     mut icons: Query<&mut ImageNode, With<SlotIcon>>,
+    fixed: Option<Res<CatalogItems>>,
 ) {
     let open = matches!(inventory_root.single(), Ok(&Visibility::Visible));
     let shown = browser_shown(open, &layout, &state);
@@ -561,7 +563,8 @@ pub fn keep_catalog_slots(
         }
     }
     let font = load_font(&asset_server);
-    let missing: Vec<ItemId> = catalog()
+    let items = fixed.map_or_else(catalog, |fixed| fixed.0.clone());
+    let missing: Vec<ItemId> = items
         .into_iter()
         .filter(|item| !listed.contains(item))
         .collect();

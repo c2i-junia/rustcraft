@@ -7,6 +7,7 @@ use shared::players::{game_mode::GameMode, Inventory, Player};
 use shared::world::{ItemId, ItemStack};
 
 use super::bookmarks::{show_shelf, Bookmarks};
+use super::catalog::CatalogItems;
 use super::layout::BrowserLayout;
 use super::recent::RecentCrafts;
 use super::{
@@ -29,7 +30,17 @@ use crate::world::ClientWorldMap;
 
 /// Builds the panel and the browser in `golden`, opens the inventory, and runs the systems that
 /// show them, twice: the browser is laid out from the size of the window and of the panel.
+///
+/// The catalog lists a fixed few items (`CatalogItems::for_pictures`), unless `golden` already
+/// has a `CatalogItems`: a golden that changed with every item added to the content would be
+/// rewritten by every branch that adds one. Only `item_browser_whole_content_1280x720` lists
+/// them all.
 pub(crate) fn show_open_inventory(golden: &mut UiGolden, open: bool) {
+    if !golden.world_mut().contains_resource::<CatalogItems>() {
+        golden
+            .world_mut()
+            .insert_resource(CatalogItems::for_pictures());
+    }
     golden.world_mut().init_resource::<ItemBrowserState>();
     golden.world_mut().init_resource::<BrowserLayout>();
     golden.world_mut().init_resource::<CraftableNow>();
@@ -307,6 +318,30 @@ fn the_item_browser_docks_eight_columns_at_1280x720() {
         (1280, 720),
         ItemBrowserState::default(),
     );
+}
+
+/// The one golden of the whole content: every item of the game in the catalog, and its count. It
+/// changes with each item added, and is rewritten when one decides to, alone:
+/// `UPDATE_GOLDEN=1 cargo test -p client --lib -- --exact
+/// ui::hud::item_browser::goldens::the_whole_content_in_the_catalog_at_1280x720`. Every other
+/// golden of the inventory lists a fixed few items (`show_open_inventory`).
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_whole_content_in_the_catalog_at_1280x720() {
+    let inventory = inventory_of(&[
+        (0, ItemId::WoodenPickaxe, 1),
+        (1, ItemId::Cobblestone, 40),
+        (12, ItemId::OakLog, 12),
+    ]);
+    let mut golden = UiGolden::with_size(1280, 720);
+    golden
+        .world_mut()
+        .insert_resource(CatalogItems::whole_content());
+    golden.world_mut().insert_resource(inventory);
+    golden.world_mut().init_resource::<ClientWorldMap>();
+    golden.world_mut().init_resource::<ItemBrowserState>();
+    show_open_inventory(&mut golden, true);
+    golden.assert_matches("item_browser_whole_content_1280x720");
 }
 
 #[test]

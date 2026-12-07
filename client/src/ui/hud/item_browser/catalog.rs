@@ -1,5 +1,6 @@
 //! What the catalog lists: its order, the search and the texts of the panel.
 
+use bevy::prelude::Resource;
 use shared::world::{ItemCategory, ItemId};
 
 use crate::i18n::{category_name, folded, tr, trf};
@@ -16,6 +17,60 @@ pub fn catalog() -> Vec<ItemId> {
         // one that only holds the place of an item gone has nothing to show
         .filter(|item| !item.is_placeholder())
         .collect()
+}
+
+/// The items the catalog lists instead of the whole content's (`catalog`): for the goldens of the
+/// inventory and of the item browser, which must not change each time the content gains an item
+/// (its count, `632 / 632`, and its grid). The game never has it.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct CatalogItems(pub Vec<ItemId>);
+
+// Only the goldens set it
+#[cfg(test)]
+impl CatalogItems {
+    /// A fixed few items of the engine, of most categories, that the goldens' inventories hold or
+    /// craft, in the order of the catalog: `24 / 24` and three rows of eight.
+    pub fn for_pictures() -> Self {
+        const ITEMS: [ItemId; 24] = [
+            ItemId::Dirt,
+            ItemId::Cobblestone,
+            ItemId::Sand,
+            ItemId::Glass,
+            ItemId::OakLog,
+            ItemId::OakPlanks,
+            ItemId::CraftingTable,
+            ItemId::Chest,
+            ItemId::Furnace,
+            ItemId::Torch,
+            ItemId::Ladder,
+            ItemId::Stick,
+            ItemId::Coal,
+            ItemId::Charcoal,
+            ItemId::IronIngot,
+            ItemId::Diamond,
+            ItemId::WoodenPickaxe,
+            ItemId::WoodenShovel,
+            ItemId::StoneAxe,
+            ItemId::IronSword,
+            ItemId::Bow,
+            ItemId::Arrow,
+            ItemId::Bucket,
+            ItemId::RyeBread,
+        ];
+        let mut items = ITEMS.to_vec();
+        // as `catalog`: by category, then by number
+        items.sort_by_key(|item| {
+            let rank = ItemCategory::ALL.iter().position(|&c| c == item.category());
+            (rank, item.index())
+        });
+        Self(items)
+    }
+
+    /// Every item of the content, as the game lists them: for the one golden of the whole
+    /// content, rewritten when one decides to.
+    pub fn whole_content() -> Self {
+        Self(catalog())
+    }
 }
 
 /// Whether `item` answers the search `query`, whose every word must match, whatever the case and
@@ -133,6 +188,19 @@ mod tests {
                 ItemId::AcaciaPlanks
             ]
         );
+    }
+
+    #[test]
+    fn the_catalog_of_the_pictures_is_a_fixed_few_in_the_order_of_the_catalog() {
+        let items = CatalogItems::for_pictures().0;
+        assert_eq!(items.len(), 24);
+        let whole = catalog();
+        let ranks: Vec<usize> = items
+            .iter()
+            .map(|item| whole.iter().position(|i| i == item).unwrap())
+            .collect();
+        assert!(ranks.is_sorted(), "{items:?}");
+        assert!(items.iter().all(|item| ItemId::ENGINE.contains(item)));
     }
 
     #[test]
