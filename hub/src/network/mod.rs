@@ -400,7 +400,50 @@ type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
 /// leader and every member who follows, which it goes to together, the instance where some of
 /// them wait first; the followers get their places through their servers. A member of a group
 /// led by someone else gets 409 `not_leader`, and a group bigger than the game takes 400.
+///
+/// While an instance starts, the request waits for it, up to `Hosting::place_wait`, looking
+/// whether it answers every `PLACE_LOOK_EVERY` (`monitor::check_starting_of`): the player is
+/// sent there as soon as it does, where the server that asked would ask again every 2 s, and
+/// the instance counted as running only at the next check of the monitor, every 5 s (a `/play`
+/// of a game with no instance took 8 to 9 s, its server answering in about 2 s).
 pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<NetworkPlace, AppError> {
+    wait_for_a_start(state, ("game", Some(game)), || {
+        queue_once(state, account, game)
+    })
+    .await
+}
+
+/// How often a request for a place that waits for an instance to start looks whether it
+/// answers (`queue`).
+pub const PLACE_LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The place `place` gives, asked again while it says that an instance of `kind` (`lobby`,
+/// `game`) and `game` starts, every `PLACE_LOOK_EVERY` once the starting ones were probed, for
+/// `Hosting::place_wait` at most.
+async fn wait_for_a_start<F, Fut>(
+    state: &AppState,
+    of: (&str, Option<&str>),
+    place: F,
+) -> Result<NetworkPlace, AppError>
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Result<NetworkPlace, AppError>>,
+{
+    let started = tokio::time::Instant::now();
+    loop {
+        let answer = place().await?;
+        if !matches!(answer, NetworkPlace::Pending { .. })
+            || started.elapsed() + PLACE_LOOK_EVERY > state.realms.place_wait
+        {
+            return Ok(answer);
+        }
+        tokio::time::sleep(PLACE_LOOK_EVERY).await;
+        let now = time::OffsetDateTime::now_utc();
+        crate::realms::monitor::check_starting_of(state, of, PLACE_LOOK_EVERY, now).await?;
+    }
+}
+
+async fn queue_once(state: &AppState, account: Uuid, game: &str) -> Result<NetworkPlace, AppError> {
     let max_players = {
         let catalogue = state.realms.games.get();
         let catalogued = catalogue.game(game).ok_or_else(no_such_game)?;
@@ -490,14 +533,18 @@ pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<Networ
 }
 
 /// A lobby for `account`, back from a game: as [`lobby`], with 503 `full` when none can start.
+/// A lobby that starts is waited for as a game is (`queue`).
 pub async fn to_lobby(state: &AppState, account: Uuid) -> Result<NetworkPlace, AppError> {
     check_account(&state.db, account).await?;
-    Ok(
-        match lobby(state, account).await.map_err(full_when_no_slot)? {
-            NetworkLobby::Address(address) => NetworkPlace::Address(address),
-            NetworkLobby::Pending(state) => NetworkPlace::Pending { state },
-        },
-    )
+    wait_for_a_start(state, ("lobby", None), || async move {
+        Ok(
+            match lobby(state, account).await.map_err(full_when_no_slot)? {
+                NetworkLobby::Address(address) => NetworkPlace::Address(address),
+                NetworkLobby::Pending(state) => NetworkPlace::Pending { state },
+            },
+        )
+    })
+    .await
 }
 
 /// The games of the catalogue the queue takes players to, with their instances now and their

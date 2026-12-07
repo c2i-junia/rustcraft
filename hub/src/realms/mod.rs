@@ -58,7 +58,14 @@ pub struct Hosting {
     /// network run without the authenticated transport.
     pub ips: Vec<std::net::IpAddr>,
     pub starts: RealmStartLimiter,
+    /// How long a request for a place of the official network waits for an instance that
+    /// starts (`network::queue`) before it answers that one starts: `PLACE_WAIT`.
+    pub place_wait: std::time::Duration,
 }
+
+/// The default of `Hosting::place_wait`: a game's server answers 1 to 3 s after its start, and
+/// a request of a server of the network waits 10 s for the hub (`server::hub::TIMEOUT`).
+pub const PLACE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The default of `--network-max-running`: a lobby and one instance of each game of the built-in
 /// catalogue (`network.example.toml`: Collapse, The Maze, The Cage, Replica, The Wall, The Pass,
@@ -94,6 +101,7 @@ impl Hosting {
             ips: crate::network::netcode::literal_ips(&host),
             host,
             starts: Default::default(),
+            place_wait: PLACE_WAIT,
         })
     }
 

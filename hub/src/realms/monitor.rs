@@ -40,7 +40,7 @@ pub struct Timings {
 impl Default for Timings {
     fn default() -> Self {
         Self {
-            starting_every: Duration::from_secs(5),
+            starting_every: Duration::from_secs(1),
             running_every: Duration::from_secs(30),
             start_timeout: time::Duration::seconds(60),
             idle_timeout: time::Duration::minutes(10),
@@ -155,6 +155,56 @@ async fn record_players(
     runs::checked(&state.db, id, players, now).await
 }
 
+/// A starting world that answered with `status` at `now` is `running`.
+async fn answered(
+    state: &AppState,
+    id: Uuid,
+    status: Status,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE realms SET state = 'running', state_changed_at = $2 \
+         WHERE id = $1 AND state = 'starting'",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(&state.db)
+    .await?
+    .rows_affected();
+    if changed > 0 {
+        runs::running(&state.db, id, now).await?;
+    }
+    record_players(state, id, Some(status), now).await
+}
+
+/// Probes the starting worlds of the official network of `kind` (`lobby` or `game`) and `game`
+/// at once, each given `wait` to answer: those that answer are `running`. A request for a place
+/// waits for them so (`network::queue`), not for the next check, up to `Timings::starting_every`
+/// later. Says whether one answered.
+pub async fn check_starting_of(
+    state: &AppState,
+    (kind, game): (&str, Option<&str>),
+    wait: Duration,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let starting: Vec<(Uuid, i16)> = sqlx::query_as(
+        "SELECT id, slot FROM realms WHERE kind = $1 AND game IS NOT DISTINCT FROM $2 \
+             AND state = 'starting' AND slot IS NOT NULL",
+    )
+    .bind(kind)
+    .bind(game)
+    .fetch_all(&state.db)
+    .await?;
+    let mut any = false;
+    for (id, slot) in starting {
+        if let Ok(Some(status)) = tokio::time::timeout(wait, players(state, slot)).await {
+            answered(state, id, status, now).await?;
+            any = true;
+        }
+    }
+    Ok(any)
+}
+
 /// Probes the starting worlds: those that answer are `running`, those whose server is gone or
 /// that have not answered within the timeout are stopped and `failed`.
 pub async fn check_starting(
@@ -164,16 +214,7 @@ pub async fn check_starting(
 ) -> Result<(), sqlx::Error> {
     for realm in active(state, &["starting"]).await? {
         if let Some(count) = players(state, realm.slot).await {
-            sqlx::query(
-                "UPDATE realms SET state = 'running', state_changed_at = $2 \
-                 WHERE id = $1 AND state = 'starting'",
-            )
-            .bind(realm.id)
-            .bind(now)
-            .execute(&state.db)
-            .await?;
-            runs::running(&state.db, realm.id, now).await?;
-            record_players(state, realm.id, Some(count), now).await?;
+            answered(state, realm.id, count, now).await?;
             continue;
         }
         match container(state, realm.id).await {

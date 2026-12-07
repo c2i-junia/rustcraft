@@ -230,6 +230,9 @@ impl TestHub {
         // no season, so that what a round gives does not hang on the day the tests run: the
         // tests of the seasons set their own
         realms.games.edit().seasons.clear();
+        // a request for a place answers at once that an instance starts: the tests of the wait
+        // set their own
+        realms.place_wait = std::time::Duration::ZERO;
         configure(&mut realms);
         let state = AppState {
             db,

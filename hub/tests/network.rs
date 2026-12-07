@@ -353,6 +353,62 @@ fn game_starts(hub: &TestHub, game: &str) -> Vec<Uuid> {
     ids
 }
 
+/// A request for a place waits for the instance that starts, and sends the player there as soon
+/// as it answers, without the monitor; one that does not answer in time is told it starts.
+#[tokio::test]
+async fn the_queue_waits_for_the_instance_it_starts_to_answer() {
+    let hub = TestHub::start_with(|hosting| {
+        hosting.network_max_running = 3;
+        hosting.place_wait = std::time::Duration::from_millis(1500);
+    })
+    .await;
+    let alex = new_account(&hub, "Alex").await;
+    let account = account_id(&hub, "Alex").await;
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 1).await;
+    let queue = json!({"account": account, "game": "floor"});
+
+    // No one answers: told it starts once the wait is over
+    let asked = std::time::Instant::now();
+    let (status, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue.clone()),
+    )
+    .await;
+    assert_eq!((status, place), (202, json!({"state": "starting"})));
+    assert!(asked.elapsed() >= std::time::Duration::from_millis(1300));
+    let instance = game_starts(&hub, "floor")[0];
+
+    // It answers while the next request waits: sent there at once
+    let slot = slot_of(&hub, instance).await;
+    let probe = hub.probe.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        probe.answer(slot as u16, Some(0));
+    });
+    let asked = std::time::Instant::now();
+    let (status, place) = realm_call(&hub, "POST", "/v1/network/queue", lobby, Some(queue)).await;
+    assert_eq!(
+        (status, place),
+        (
+            200,
+            json!({"host": REALM_HOST, "port": BASE_PORT + 2 * slot as u16})
+        )
+    );
+    assert!(asked.elapsed() < std::time::Duration::from_millis(1000));
+    let state: String = sqlx::query_scalar("SELECT state FROM realms WHERE id = $1")
+        .bind(instance)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(state, "running");
+    assert_eq!(game_starts(&hub, "floor").len(), 1);
+}
+
 #[tokio::test]
 async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
     let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;
