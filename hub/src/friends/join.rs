@@ -167,19 +167,18 @@ async fn join_instance(
     let mut tx = state.db.begin().await?;
     parties::lock_parties(&mut tx).await?;
     network::lock_slots(&mut tx).await?;
-    let found: Option<(String, Option<String>, Option<String>, i16, i32, Vec<u8>)> =
-        sqlx::query_as(
-            "SELECT r.kind, r.game, r.phase, r.slot, \
+    let found: Option<InstanceRow> = sqlx::query_as(
+        "SELECT r.kind, r.game, r.phase, r.slot, \
                  r.players + (SELECT count(*) FROM network_party_moves m \
                               WHERE m.realm_id = r.id AND m.account_id <> $2)::int, \
                  r.token_hash FROM realms r \
              WHERE r.id = $1 AND r.state = 'running' AND r.slot IS NOT NULL \
                  AND r.token_hash IS NOT NULL",
-        )
-        .bind(realm)
-        .bind(account)
-        .fetch_optional(&mut *tx)
-        .await?;
+    )
+    .bind(realm)
+    .bind(account)
+    .fetch_optional(&mut *tx)
+    .await?;
     let Some((kind, game, phase, slot, players, token_hash)) = found else {
         return Err(not_joinable(format!(
             "{name} just left that server. Try again in a moment."
@@ -282,3 +281,7 @@ pub async fn decline(state: &AppState, account: Uuid, friend: Uuid) -> Result<()
         .await?;
     Ok(())
 }
+
+/// An instance of the network as the join reads it: its kind, game, phase, slot, players
+/// (counting those on their way) and the hash of its token.
+type InstanceRow = (String, Option<String>, Option<String>, i16, i32, Vec<u8>);
