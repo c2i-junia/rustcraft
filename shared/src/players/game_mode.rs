@@ -21,8 +21,19 @@ impl GameMode {
     /// Every mode, in the order of the enum.
     pub const ALL: [GameMode; 3] = [GameMode::Survival, GameMode::Creative, GameMode::Adventure];
 
+    /// The names `/gamemode` takes, in the order of `ALL`: its usage lists them.
+    pub const NAMES: [&'static str; GameMode::ALL.len()] = {
+        let mut names = [""; GameMode::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            names[at] = Self::ALL[at].name();
+            at += 1;
+        }
+        names
+    };
+
     /// The name the `/gamemode` command takes.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             GameMode::Survival => "survival",
             GameMode::Creative => "creative",

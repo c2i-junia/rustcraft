@@ -21,29 +21,16 @@ use crate::world::weather::ServerWeather;
 /// The author of the answers to a command.
 pub const SERVER_AUTHOR: &str = "Server";
 
-const TIME_USAGE: &str = "Usage: /time set <day|night>";
-const GIVE_USAGE: &str = "Usage: /give <item> <count>";
-const GAMEMODE_USAGE: &str = "Usage: /gamemode <creative|survival|adventure>";
-const GAMERULE_USAGE: &str = "Usage: /gamerule <pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather|sliding|mantling|wall_kicking|gliding|flapping|grappling|ziplining|bouncing|blinking|climbing|blast_breaking|rift_pearls> <true|false>";
-const WEATHER_USAGE: &str = "Usage: /weather <clear|rain|thunder>";
-const LOCATE_USAGE: &str = "Usage: /locate <biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>";
-const DIFFICULTY_USAGE: &str = "Usage: /difficulty <peaceful|easy|normal|hard>";
-const OP_USAGE: &str = "Usage: /op <player>";
-const DEOP_USAGE: &str = "Usage: /deop <player>";
-const KICK_USAGE: &str = "Usage: /kick <player> [reason]";
-const BAN_USAGE: &str = "Usage: /ban <player> [reason]";
-const PARDON_USAGE: &str = "Usage: /pardon <player>";
-const WHITELIST_USAGE: &str = "Usage: /whitelist <on|off|add|remove|list> <player>";
-const LIST_USAGE: &str = "Usage: /list";
-const RELOAD_USAGE: &str = "Usage: /reload";
-const TP_USAGE: &str = "Usage: /tp <x> <y> <z>";
-const ORDERS_USAGE: &str = "Usage: /orders <list|take|drop> <number>";
-const TRANSFER_USAGE: &str = "Usage: /transfer <player> <host:port>";
-const REPORT_USAGE: &str = "Usage: /report <player> <reason>";
-const PARTY_USAGE: &str = "Usage: /party <invite|accept|leave|kick|list> <player>";
-const NIGHT_USAGE: &str = "Usage: /night <vote|stop> <number>";
-const SAVEMAP_USAGE: &str = "Usage: /savemap <name> <x1> <y1> <z1> <x2> <y2> <z2>";
-const WORKSHOP_USAGE: &str = "Usage: /workshop <buy|equip|unequip> <cosmetic>";
+/// The answer to a command written wrong: its usage, as the chat shows it while it is typed
+/// (`shared::commands::COMMANDS`), so that the lists it names (the rules of `/gamerule`, the
+/// weathers...) are those of the game.
+fn usage(name: &str) -> String {
+    let command = shared::commands::COMMANDS
+        .iter()
+        .find(|command| command.name == name)
+        .unwrap_or_else(|| panic!("/{name} has no syntax in shared::commands::COMMANDS"));
+    format!("Usage: {}", command.usage())
+}
 
 /// The commands every player may run on a dedicated server; the others are the operators'.
 /// `sign` is not typed by the player: the client sends it when a sign is written.
@@ -65,7 +52,7 @@ pub enum Command {
     SetTime(TimeOfDay),
     /// `/give <item> <count>`: to the author of the command.
     Give { item: ItemId, count: u32 },
-    /// `/gamemode <creative|survival|adventure>`: of the author of the command.
+    /// `/gamemode <survival|creative|adventure>`: of the author of the command.
     SetGameMode(GameMode),
     /// `/gamerule <rule> [true|false]`: sets a rule of the world (`WorldRules`), or tells it.
     GameRule { name: String, value: Option<bool> },
@@ -227,7 +214,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["time", ..] => match words[1..] {
             ["set", "day"] => Ok(Command::SetTime(TimeOfDay::Day)),
             ["set", "night"] => Ok(Command::SetTime(TimeOfDay::Night)),
-            _ => Err(TIME_USAGE.to_string()),
+            _ => Err(usage("time")),
         },
         ["give", item, count] => {
             let item = ItemId::from_name(item).ok_or_else(|| format!("Unknown item: {item}"))?;
@@ -238,11 +225,11 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 .ok_or_else(|| format!("Invalid count: {count}"))?;
             Ok(Command::Give { item, count })
         }
-        ["give", ..] => Err(GIVE_USAGE.to_string()),
+        ["give", ..] => Err(usage("give")),
         ["gamemode", mode] => GameMode::from_name(mode)
             .map(Command::SetGameMode)
-            .ok_or_else(|| GAMEMODE_USAGE.to_string()),
-        ["gamemode", ..] => Err(GAMEMODE_USAGE.to_string()),
+            .ok_or_else(|| usage("gamemode")),
+        ["gamemode", ..] => Err(usage("gamemode")),
         ["gamerule", name] | ["gamerule", name, "true" | "false"]
             if shared::world::WorldRules::NAMES.contains(&name) =>
         {
@@ -251,11 +238,11 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 value: words.get(2).map(|value| *value == "true"),
             })
         }
-        ["gamerule", ..] => Err(GAMERULE_USAGE.to_string()),
+        ["gamerule", ..] => Err(usage("gamerule")),
         ["weather", kind] => WeatherKind::from_name(kind)
             .map(Command::SetWeather)
-            .ok_or_else(|| WEATHER_USAGE.to_string()),
-        ["weather", ..] => Err(WEATHER_USAGE.to_string()),
+            .ok_or_else(|| usage("weather")),
+        ["weather", ..] => Err(usage("weather")),
         ["locate", "biome", biome] => Ok(Command::Locate(Place::Biome(biome.to_string()))),
         ["locate", "village"] => Ok(Command::Locate(Place::Village)),
         ["locate", "shipwreck"] => Ok(Command::Locate(Place::Wreck)),
@@ -264,14 +251,14 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         )),
         ["locate", place] => DungeonKind::from_name(place)
             .map(|kind| Command::Locate(Place::Dungeon(kind)))
-            .ok_or_else(|| LOCATE_USAGE.to_string()),
-        ["locate", ..] => Err(LOCATE_USAGE.to_string()),
+            .ok_or_else(|| usage("locate")),
+        ["locate", ..] => Err(usage("locate")),
         ["difficulty", difficulty] => Difficulty::from_name(difficulty)
             .map(Command::SetDifficulty)
-            .ok_or_else(|| DIFFICULTY_USAGE.to_string()),
-        ["difficulty", ..] => Err(DIFFICULTY_USAGE.to_string()),
+            .ok_or_else(|| usage("difficulty")),
+        ["difficulty", ..] => Err(usage("difficulty")),
         ["list"] => Ok(Command::List),
-        ["list", ..] => Err(LIST_USAGE.to_string()),
+        ["list", ..] => Err(usage("list")),
         ["tp", x, y, z] => {
             let coordinate = |word: &str| {
                 Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
@@ -282,7 +269,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 coordinate(z)?,
             ]))
         }
-        ["tp", ..] => Err(TP_USAGE.to_string()),
+        ["tp", ..] => Err(usage("tp")),
         ["savemap", name, x1, y1, z1, x2, y2, z2] => {
             if !crate::world::saved_map::is_map_name(name) {
                 return Err(format!(
@@ -300,7 +287,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 ],
             })
         }
-        ["savemap", ..] => Err(SAVEMAP_USAGE.to_string()),
+        ["savemap", ..] => Err(usage("savemap")),
         ["orders"] | ["orders", "list"] => Ok(Command::Orders(OrdersAction::List)),
         ["orders", action @ ("take" | "drop"), number] => {
             let number = number
@@ -313,7 +300,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 _ => OrdersAction::Drop(number),
             }))
         }
-        ["orders", ..] => Err(ORDERS_USAGE.to_string()),
+        ["orders", ..] => Err(usage("orders")),
         ["transfer", ..] => player_and_reason(after_words(line, 1))
             .and_then(|(name, rest)| {
                 let rest = rest?;
@@ -321,7 +308,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 let address = rustcraft_protocol::normalize_address(&rest)?;
                 Some(Command::Transfer { name, address })
             })
-            .ok_or_else(|| TRANSFER_USAGE.to_string()),
+            .ok_or_else(|| usage("transfer")),
         ["report", ..] => player_and_reason(after_words(line, 1))
             .and_then(|(name, reason)| {
                 Some(Command::Report {
@@ -329,7 +316,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                     reason: reason?,
                 })
             })
-            .ok_or_else(|| REPORT_USAGE.to_string()),
+            .ok_or_else(|| usage("report")),
         ["party"] | ["party", "list"] => Ok(Command::Party(PartyCommand::List)),
         ["party", "leave"] => Ok(Command::Party(PartyCommand::Leave)),
         ["party", "accept"] => Ok(Command::Party(PartyCommand::Accept { name: None })),
@@ -341,8 +328,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                     _ => PartyCommand::Kick { name },
                 })
             })
-            .ok_or_else(|| PARTY_USAGE.to_string()),
-        ["party", ..] => Err(PARTY_USAGE.to_string()),
+            .ok_or_else(|| usage("party")),
+        ["party", ..] => Err(usage("party")),
         ["profile"] => Ok(Command::Profile),
         ["workshop"] => Ok(Command::Workshop(WorkshopAction::View)),
         ["workshop", "buy", cosmetic] => Ok(Command::Workshop(WorkshopAction::Buy {
@@ -353,8 +340,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         })),
         ["workshop", "unequip", kind] => CosmeticKind::parse(kind)
             .map(|kind| Command::Workshop(WorkshopAction::Unequip { kind }))
-            .ok_or_else(|| WORKSHOP_USAGE.to_string()),
-        ["workshop", ..] => Err(WORKSHOP_USAGE.to_string()),
+            .ok_or_else(|| usage("workshop")),
+        ["workshop", ..] => Err(usage("workshop")),
         ["night" | "soiree"] => Ok(Command::Night(PartyCommand::Night)),
         ["night" | "soiree", "stop"] => Ok(Command::Night(PartyCommand::NightStop)),
         ["night" | "soiree", "vote", choice] => choice
@@ -362,25 +349,25 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             .ok()
             .filter(|choice| *choice >= 1)
             .map(|choice| Command::Night(PartyCommand::NightVote { choice }))
-            .ok_or_else(|| NIGHT_USAGE.to_string()),
-        ["night" | "soiree", ..] => Err(NIGHT_USAGE.to_string()),
+            .ok_or_else(|| usage("night")),
+        ["night" | "soiree", ..] => Err(usage("night")),
         ["reload"] => Ok(Command::Reload),
-        ["reload", ..] => Err(RELOAD_USAGE.to_string()),
+        ["reload", ..] => Err(usage("reload")),
         ["op", ..] => only_player(after_words(line, 1))
             .map(|name| Command::Admin(Admin::Op(name)))
-            .ok_or_else(|| OP_USAGE.to_string()),
+            .ok_or_else(|| usage("op")),
         ["deop", ..] => only_player(after_words(line, 1))
             .map(|name| Command::Admin(Admin::Deop(name)))
-            .ok_or_else(|| DEOP_USAGE.to_string()),
+            .ok_or_else(|| usage("deop")),
         ["kick", ..] => player_and_reason(after_words(line, 1))
             .map(|(name, reason)| Command::Admin(Admin::Kick { name, reason }))
-            .ok_or_else(|| KICK_USAGE.to_string()),
+            .ok_or_else(|| usage("kick")),
         ["ban", ..] => player_and_reason(after_words(line, 1))
             .map(|(name, reason)| Command::Admin(Admin::Ban { name, reason }))
-            .ok_or_else(|| BAN_USAGE.to_string()),
+            .ok_or_else(|| usage("ban")),
         ["pardon", ..] => only_player(after_words(line, 1))
             .map(|name| Command::Admin(Admin::Pardon(name)))
-            .ok_or_else(|| PARDON_USAGE.to_string()),
+            .ok_or_else(|| usage("pardon")),
         ["whitelist", ..] => match words[1..] {
             ["on"] => Some(WhitelistAction::On),
             ["off"] => Some(WhitelistAction::Off),
@@ -390,7 +377,7 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             _ => None,
         }
         .map(|action| Command::Admin(Admin::Whitelist(action)))
-        .ok_or_else(|| WHITELIST_USAGE.to_string()),
+        .ok_or_else(|| usage("whitelist")),
         _ => Err(format!("Unknown command: /{line}")),
     }
 }
@@ -551,11 +538,7 @@ mod tests {
             Err("Invalid coordinate: up".to_string())
         );
         for wrong in ["savemap", "savemap arena", "savemap arena 0 0 0 1 1"] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(SAVEMAP_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("savemap")), "{wrong}");
         }
     }
 
@@ -622,38 +605,32 @@ mod tests {
     }
 
     #[test]
-    fn the_usages_are_those_the_chat_shows() {
-        let usage = |name| {
-            let command = shared::commands::COMMANDS
-                .iter()
-                .find(|command| command.name == name)
-                .unwrap();
-            format!("Usage: {}", command.usage())
-        };
-        assert_eq!(shared::commands::COMMANDS.len(), 25);
-        assert_eq!(GAMERULE_USAGE, usage("gamerule"));
-        assert_eq!(SAVEMAP_USAGE, usage("savemap"));
-        assert_eq!(TRANSFER_USAGE, usage("transfer"));
-        assert_eq!(REPORT_USAGE, usage("report"));
-        assert_eq!(PARTY_USAGE, usage("party"));
-        assert_eq!(NIGHT_USAGE, usage("night"));
-        assert_eq!(WORKSHOP_USAGE, usage("workshop"));
-        assert_eq!(ORDERS_USAGE, usage("orders"));
-        assert_eq!(OP_USAGE, usage("op"));
-        assert_eq!(DEOP_USAGE, usage("deop"));
-        assert_eq!(KICK_USAGE, usage("kick"));
-        assert_eq!(BAN_USAGE, usage("ban"));
-        assert_eq!(PARDON_USAGE, usage("pardon"));
-        assert_eq!(WHITELIST_USAGE, usage("whitelist"));
-        assert_eq!(LIST_USAGE, usage("list"));
-        assert_eq!(RELOAD_USAGE, usage("reload"));
-        assert_eq!(DIFFICULTY_USAGE, usage("difficulty"));
-        assert_eq!(LOCATE_USAGE, usage("locate"));
-        assert_eq!(TIME_USAGE, usage("time"));
-        assert_eq!(WEATHER_USAGE, usage("weather"));
-        assert_eq!(GIVE_USAGE, usage("give"));
-        assert_eq!(GAMEMODE_USAGE, usage("gamemode"));
-        assert_eq!(TP_USAGE, usage("tp"));
+    fn every_command_the_chat_knows_is_read_and_answers_its_usage() {
+        // however many commands there are: each one the chat completes is one of the server, and
+        // typed without its arguments it runs, or answers the usage the chat shows
+        for command in shared::commands::COMMANDS {
+            let shown = format!("Usage: {}", command.usage());
+            match parse_command(command.name) {
+                Ok(_) => assert!(
+                    command.args.is_empty()
+                        || ["orders", "party", "workshop", "night", "soiree"]
+                            .contains(&command.name),
+                    "/{} runs without its arguments",
+                    command.name
+                ),
+                Err(answer) => {
+                    // `/soiree` is `/night` under another name
+                    let shown = shown.replace("/soiree", "/night");
+                    assert_eq!(answer, shown, "/{}", command.name);
+                }
+            }
+        }
+        for name in OPEN_COMMANDS.iter().filter(|name| **name != "sign") {
+            assert!(
+                shared::commands::COMMANDS.iter().any(|c| c.name == *name),
+                "{name}"
+            );
+        }
     }
 
     #[test]
@@ -681,10 +658,17 @@ mod tests {
                     value: Some(false)
                 })
             );
-            assert!(GAMERULE_USAGE.contains(name), "{name}");
+            assert!(usage("gamerule").contains(name), "{name}");
         }
         for name in shared::world::WorldRules::NAMES {
-            assert!(GAMERULE_USAGE.contains(name), "{name}");
+            assert!(usage("gamerule").contains(name), "{name}");
+            assert_eq!(
+                parse_command(&format!("gamerule {name}")),
+                Ok(Command::GameRule {
+                    name: name.into(),
+                    value: None
+                })
+            );
         }
         for old in ["gliding", "grappling", "ziplining"] {
             assert!(shared::world::WorldRules::MOVE_NAMES.contains(&old));
@@ -694,11 +678,7 @@ mod tests {
             "gamerule keep_inventory true",
             "gamerule pvp yes",
         ] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(GAMERULE_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("gamerule")), "{wrong}");
         }
     }
 
@@ -717,7 +697,7 @@ mod tests {
             Err("Invalid coordinate: up".to_string())
         );
         for wrong in ["tp", "tp 1 2", "tp 1 2 3 4"] {
-            assert_eq!(parse_command(wrong), Err(TP_USAGE.to_string()), "{wrong}");
+            assert_eq!(parse_command(wrong), Err(usage("tp")), "{wrong}");
         }
     }
 
@@ -771,11 +751,7 @@ mod tests {
             Ok(Command::SetGameMode(GameMode::Adventure))
         );
         for wrong in ["gamemode", "gamemode spectator", "gamemode creative now"] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(GAMEMODE_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("gamemode")), "{wrong}");
         }
     }
 
@@ -804,11 +780,7 @@ mod tests {
             Ok(Command::SetDifficulty(Difficulty::Peaceful))
         );
         for wrong in ["difficulty", "difficulty extreme", "difficulty normal now"] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(DIFFICULTY_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("difficulty")), "{wrong}");
         }
         let mut difficulty = Difficulty::Normal;
         let answer = run_command(
@@ -837,11 +809,7 @@ mod tests {
             Ok(Command::SetWeather(WeatherKind::Thunder))
         );
         for wrong in ["weather", "weather snow", "weather rain 600"] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(WEATHER_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("weather")), "{wrong}");
         }
     }
 
@@ -861,6 +829,30 @@ mod tests {
     }
 
     #[test]
+    fn every_place_the_server_locates_is_in_the_usage_and_every_place_of_the_usage_is_read() {
+        let locate = shared::commands::COMMANDS
+            .iter()
+            .find(|command| command.name == "locate")
+            .unwrap();
+        let shared::commands::Arg::Place(places) = locate.args[0] else {
+            panic!("{locate:?}")
+        };
+        let kinds = DungeonKind::ALL.map(DungeonKind::name);
+        for name in kinds.iter().chain(&CaveBiome::ALL.map(CaveBiome::name)) {
+            assert!(places.contains(name), "{name} is missing from {places:?}");
+        }
+        for place in places.iter().filter(|place| **place != "biome") {
+            assert!(
+                matches!(
+                    parse_command(&format!("locate {place}")),
+                    Ok(Command::Locate(_))
+                ),
+                "{place}"
+            );
+        }
+    }
+
+    #[test]
     fn locate_searches_a_biome_from_its_author() {
         assert_eq!(
             parse_command("locate biome jungle"),
@@ -877,11 +869,7 @@ mod tests {
             "locate biome a b",
             "locate village a",
         ] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(LOCATE_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("locate")), "{wrong}");
         }
         let player = Player {
             position: Vec3::new(10.0, 70.0, -3.0),
@@ -1003,11 +991,7 @@ mod tests {
             "workshop sell trail_frost",
             "workshop buy",
         ] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(WORKSHOP_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("workshop")), "{wrong}");
         }
     }
 
@@ -1023,9 +1007,9 @@ mod tests {
             parse_command("pardon steve"),
             admin(Admin::Pardon("steve".into()))
         );
-        assert_eq!(parse_command("op"), Err(OP_USAGE.to_string()));
-        assert_eq!(parse_command("deop a b"), Err(DEOP_USAGE.to_string()));
-        assert_eq!(parse_command("pardon"), Err(PARDON_USAGE.to_string()));
+        assert_eq!(parse_command("op"), Err(usage("op")));
+        assert_eq!(parse_command("deop a b"), Err(usage("deop")));
+        assert_eq!(parse_command("pardon"), Err(usage("pardon")));
     }
 
     #[test]
@@ -1037,8 +1021,8 @@ mod tests {
                 reason: "spams the chat".into()
             })
         );
-        assert_eq!(parse_command("report steve"), Err(REPORT_USAGE.to_string()));
-        assert_eq!(parse_command("report"), Err(REPORT_USAGE.to_string()));
+        assert_eq!(parse_command("report steve"), Err(usage("report")));
+        assert_eq!(parse_command("report"), Err(usage("report")));
         assert_eq!(refusal("report", true, false), None);
     }
 
@@ -1079,7 +1063,7 @@ mod tests {
             "party join Alex",
             "party leave now",
         ] {
-            assert_eq!(party(wrong), Err(PARTY_USAGE.to_string()), "{wrong}");
+            assert_eq!(party(wrong), Err(usage("party")), "{wrong}");
         }
         assert_eq!(refusal("party", true, false), None);
     }
@@ -1095,7 +1079,7 @@ mod tests {
                 Ok(Command::Night(PartyCommand::NightVote { choice: 2 }))
             );
             for wrong in [" vote", " vote 0", " vote x", " go"] {
-                assert_eq!(night(wrong), Err(NIGHT_USAGE.to_string()), "{wrong}");
+                assert_eq!(night(wrong), Err(usage("night")), "{wrong}");
             }
             assert_eq!(refusal(name, true, false), None);
         }
@@ -1123,11 +1107,7 @@ mod tests {
             "transfer steve a b",
             "transfer steve bad/host",
         ] {
-            assert_eq!(
-                parse_command(line),
-                Err(TRANSFER_USAGE.to_string()),
-                "{line}"
-            );
+            assert_eq!(parse_command(line), Err(usage("transfer")), "{line}");
         }
     }
 
@@ -1147,8 +1127,8 @@ mod tests {
                 reason: Some("griefed  my house".into())
             }))
         );
-        assert_eq!(parse_command("kick"), Err(KICK_USAGE.to_string()));
-        assert_eq!(parse_command("ban"), Err(BAN_USAGE.to_string()));
+        assert_eq!(parse_command("kick"), Err(usage("kick")));
+        assert_eq!(parse_command("ban"), Err(usage("ban")));
     }
 
     #[test]
@@ -1202,18 +1182,14 @@ mod tests {
             "whitelist on now",
             "whitelist clear",
         ] {
-            assert_eq!(
-                parse_command(wrong),
-                Err(WHITELIST_USAGE.to_string()),
-                "{wrong}"
-            );
+            assert_eq!(parse_command(wrong), Err(usage("whitelist")), "{wrong}");
         }
     }
 
     #[test]
     fn reload_takes_no_argument() {
         assert_eq!(parse_command("reload"), Ok(Command::Reload));
-        assert_eq!(parse_command("reload now"), Err(RELOAD_USAGE.to_string()));
+        assert_eq!(parse_command("reload now"), Err(usage("reload")));
         assert_eq!(
             refusal("reload", true, false),
             Some("You must be an operator to use /reload".to_string())
@@ -1223,7 +1199,7 @@ mod tests {
     #[test]
     fn list_names_the_players_online() {
         assert_eq!(parse_command("list"), Ok(Command::List));
-        assert_eq!(parse_command("list all"), Err(LIST_USAGE.to_string()));
+        assert_eq!(parse_command("list all"), Err(usage("list")));
         assert_eq!(list_players(vec!["steve"]), "1 player online: steve");
         assert_eq!(
             list_players(vec!["steve", "alex"]),

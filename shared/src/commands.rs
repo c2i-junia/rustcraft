@@ -221,11 +221,11 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "difficulty",
-        args: &[Arg::Word(&["peaceful", "easy", "normal", "hard"])],
+        args: &[Arg::Word(&crate::world::hostiles::Difficulty::NAMES)],
     },
     CommandSyntax {
         name: "gamemode",
-        args: &[Arg::Word(&["creative", "survival", "adventure"])],
+        args: &[Arg::Word(&crate::players::game_mode::GameMode::NAMES)],
     },
     CommandSyntax {
         name: "gamerule",
@@ -336,7 +336,7 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "weather",
-        args: &[Arg::Word(&["clear", "rain", "thunder"])],
+        args: &[Arg::Word(&crate::world::WeatherKind::NAMES)],
     },
     CommandSyntax {
         name: "whitelist",
@@ -501,6 +501,8 @@ fn suggest(word: &str, values: impl IntoIterator<Item = (String, String)>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::players::game_mode::GameMode;
+    use crate::world::hostiles::Difficulty;
 
     fn texts(completion: &Completion) -> Vec<&str> {
         completion
@@ -521,62 +523,45 @@ mod tests {
     fn a_slash_alone_suggests_every_command_with_its_arguments() {
         let completion = complete("/", &ModNames::default()).unwrap();
         assert_eq!(completion.word_start, 1);
-        assert_eq!(
-            texts(&completion),
-            [
-                "ban",
-                "deop",
-                "difficulty",
-                "gamemode",
-                "gamerule",
-                "give",
-                "kick",
-                "list",
-                "locate",
-                "night",
-                "op",
-                "orders",
-                "pardon",
-                "party",
-                "profile",
-                "reload",
-                "report",
-                "savemap",
-                "soiree",
-                "time",
-                "tp",
-                "transfer",
-                "weather",
-                "whitelist",
-                "workshop"
-            ]
-        );
+        // every command, in alphabetical order, however many there are
+        let mut names: Vec<&str> = COMMANDS.iter().map(|command| command.name).collect();
+        names.sort_unstable();
+        assert_eq!(texts(&completion), names);
         let detail = |name| {
             let suggestion = completion.suggestions.iter().find(|s| s.text == name);
             suggestion.unwrap().detail.as_str()
         };
+        // each with the arguments of its usage
+        for command in COMMANDS {
+            assert_eq!(
+                detail(command.name),
+                command.usage_words()[1..].join(" "),
+                "{}",
+                command.name
+            );
+        }
+        // how the arguments are written
         assert_eq!(detail("ban"), "<player> [reason]");
-        assert_eq!(detail("deop"), "<player>");
         assert_eq!(detail("party"), "<invite|accept|leave|kick|list> <player>");
-        assert_eq!(detail("night"), "<vote|stop> <number>");
-        assert_eq!(detail("workshop"), "<buy|equip|unequip> <cosmetic>");
-        assert_eq!(detail("difficulty"), "<peaceful|easy|normal|hard>");
-        assert_eq!(detail("gamemode"), "<creative|survival|adventure>");
-        assert_eq!(
-            detail("gamerule"),
-            "<pvp|hunger|mob_spawning|natural_regen|fall_damage|item_drops|daylight_cycle|weather|sliding|mantling|wall_kicking|gliding|flapping|grappling|ziplining|bouncing|blinking|climbing|blast_breaking|rift_pearls> <true|false>"
-        );
         assert_eq!(detail("give"), "<item> <count>");
         assert_eq!(detail("list"), "");
-        assert_eq!(
-            detail("locate"),
-            "<biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
-        );
         assert_eq!(detail("report"), "<player> <reason>");
         assert_eq!(detail("time"), "set <day|night>");
         assert_eq!(detail("tp"), "<x> <y> <z>");
-        assert_eq!(detail("weather"), "<clear|rain|thunder>");
-        assert_eq!(detail("whitelist"), "<on|off|add|remove|list> <player>");
+        // the lists the game knows are those of the usage, each name in it
+        let names_of = |name| {
+            let detail = detail(name);
+            let list = detail.split_whitespace().next().unwrap();
+            list.trim_matches(['<', '>']).split('|').collect::<Vec<_>>()
+        };
+        assert_eq!(names_of("gamerule"), crate::world::WorldRules::NAMES);
+        assert_eq!(names_of("difficulty"), Difficulty::NAMES);
+        assert_eq!(names_of("gamemode"), GameMode::NAMES);
+        assert_eq!(names_of("weather"), crate::world::WeatherKind::NAMES);
+        for name in crate::world::WorldRules::NAMES {
+            assert!(detail("gamerule").contains(name), "{name}");
+        }
+        assert!(detail("gamerule").ends_with(" <true|false>"));
         assert_eq!(completion.error, None);
         assert!(completion.usage.is_empty());
     }
@@ -593,25 +578,16 @@ mod tests {
     fn a_biome_is_completed_from_those_of_the_base_game_and_any_is_accepted() {
         let completion = complete("/locate biome jun", &ModNames::default()).unwrap();
         assert_eq!(texts(&completion), ["jungle", "jungle_edge"]);
-        assert_eq!(
-            completion.usage,
-            [
-                "/locate",
-                "<biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries>",
-                "<biome>"
-            ]
-        );
+        let locate = find("locate").unwrap();
+        assert_eq!(completion.usage, locate.usage_words());
+        assert_eq!(completion.usage[2], "<biome>");
         assert_eq!(completion.current, Some(2));
         // the biome of a mod of the server, which only the server knows
         let completion = complete("/locate biome mymod:mangrove", &ModNames::default()).unwrap();
         assert_eq!(completion.error, None);
         let completion = complete("/locate jungle", &ModNames::default()).unwrap();
-        assert_eq!(
-            completion.error.as_deref(),
-            Some(
-                "Usage: /locate <biome|village|ruin|crypt|sanctuary|temple|fortress|sunken_city|shipwreck|lush_caves|crystal_caves|basalt_galleries> <biome>"
-            )
-        );
+        assert_eq!(completion.error, Some(format!("Usage: {}", locate.usage())));
+        assert!(locate.usage().starts_with("/locate <biome|village|"));
     }
 
     #[test]
@@ -839,7 +815,7 @@ mod tests {
                 .unwrap()
                 .error
                 .as_deref(),
-            Some("Usage: /weather <clear|rain|thunder>")
+            Some(format!("Usage: /weather <{}>", names.join("|")).as_str())
         );
     }
 

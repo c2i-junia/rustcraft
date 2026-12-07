@@ -19,8 +19,19 @@ pub enum WeatherKind {
 impl WeatherKind {
     pub const ALL: [WeatherKind; 3] = [WeatherKind::Clear, WeatherKind::Rain, WeatherKind::Thunder];
 
+    /// The names `/weather` takes, in the order of `ALL`: its usage lists them.
+    pub const NAMES: [&'static str; WeatherKind::ALL.len()] = {
+        let mut names = [""; WeatherKind::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            names[at] = Self::ALL[at].name();
+            at += 1;
+        }
+        names
+    };
+
     /// The name `/weather` takes.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             WeatherKind::Clear => "clear",
             WeatherKind::Rain => "rain",

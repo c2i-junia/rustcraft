@@ -40,8 +40,19 @@ impl Difficulty {
         Difficulty::Hard,
     ];
 
+    /// The names `/difficulty` takes, in the order of `ALL`: its usage lists them.
+    pub const NAMES: [&'static str; Difficulty::ALL.len()] = {
+        let mut names = [""; Difficulty::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            names[at] = Self::ALL[at].name();
+            at += 1;
+        }
+        names
+    };
+
     /// The name the `/difficulty` command takes.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Difficulty::Peaceful => "peaceful",
             Difficulty::Easy => "easy",
