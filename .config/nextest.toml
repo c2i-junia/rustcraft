@@ -1,0 +1,33 @@
+# cargo-nextest (https://nexte.st): one process per test, as many at once as the machine has
+# cores. The CI runs the server's integration tests and the client's end-to-end tests with it;
+# locally, `scripts/test-server-it.sh` and `just test-smoke` do. See docs/TESTING.md, "Levels".
+
+[profile.default]
+# a test still running after 60 s is told, once a minute
+slow-timeout = { period = "60s" }
+
+# The CI's (`--profile ci`, or `NEXTEST_PROFILE=ci`): a test that fails is run once more, and a
+# test that passes the second time is reported FLAKY instead of failing the run. A flaky test
+# must still be looked at: quarantine it with `#[ignore = "flaky/broken: #NNN"]` and an issue
+# when it fails often (docs/TESTING.md, "Main stays green").
+[profile.ci]
+retries = 1
+fail-fast = false
+# a test is killed after 10 minutes: the waits of the harness time out long before, so it hangs
+slow-timeout = { period = "60s", terminate-after = 10 }
+failure-output = "immediate-final"
+
+# Known to be unsteady on the 4-core runners: the seas of clouds, whose views take long to hold
+# still under load (#233), and the portal seams, the longest scenes. Two more tries.
+[[profile.ci.overrides]]
+filter = "test(/^e2e::veil::/) | test(/^e2e::portal_seam::/)"
+retries = 2
+
+# A test of `e2e` runs clients that draw with lavapipe on threads of their own: it takes two
+# places, so that at most half the cores run clients at once, as the harness allows within one
+# process (`max_clients` in client/src/e2e/harness.rs; nextest runs each test in its own
+# process, where that limit no longer holds). The overrides of the default profile hold in all
+# of them.
+[[profile.default.overrides]]
+filter = "test(/^e2e::/)"
+threads-required = 2

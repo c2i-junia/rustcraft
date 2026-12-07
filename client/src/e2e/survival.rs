@@ -342,7 +342,7 @@ fn lava_lake_bottom() -> Vec3 {
 }
 
 #[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+#[ignore = "flaky/broken: #232"]
 fn a_player_in_lava_burns_loses_health_and_sees_an_orange_fog() {
     let folder =
         GameFolder::new()

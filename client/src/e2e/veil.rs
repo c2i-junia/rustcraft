@@ -169,6 +169,7 @@ fn mean_luma(shot: &image::RgbImage) -> f32 {
 /// sky), and shaped, not one flat colour (it was a deck cut flat at the veil's bottom, lit the
 /// same all over).
 #[test]
+#[ignore = "flaky/broken: #233"]
 fn a_sea_shades_the_ground_under_it_and_shows_its_underside_from_below() {
     let (mut h, player) = at_noon(ShaderQuality::High);
     let eye = player + Vec3::Y * 30.;

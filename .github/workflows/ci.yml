@@ -111,6 +111,8 @@ jobs:
       env:
         RUST_BACKTRACE: 1
         NEXTEST_TEST_THREADS: num-cpus
+        # one more try for a test that fails, reported FLAKY when it then passes (.config/nextest.toml)
+        NEXTEST_PROFILE: ci
 
     - name: Run the tests of the client
       if: success() || failure()

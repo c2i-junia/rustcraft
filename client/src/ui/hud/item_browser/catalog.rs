@@ -198,10 +198,11 @@ mod tests {
 
     #[test]
     fn a_hash_word_matches_the_category() {
-        assert_eq!(found("#tools", None).len(), 101);
-        assert!(found("#tools", None)
-            .iter()
-            .all(|item| item.category() == Tools));
+        // every tool, and only the tools: no count of them, which each new tool would change
+        let tools = found("#tools", None);
+        assert!(!tools.is_empty());
+        assert!(tools.iter().all(|item| item.category() == Tools));
+        assert_eq!(tools, found("", Some(Tools)));
         assert_eq!(found("#wo", None), found("", Some(Wood)));
         assert_eq!(found("#", None).len(), ItemId::all().count());
         assert_eq!(found("#ores coal", None), [ItemId::CoalOre]);
