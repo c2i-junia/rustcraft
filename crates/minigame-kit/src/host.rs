@@ -1,6 +1,7 @@
 //! What the kit asks of the server, behind a trait: [`ModHost`] calls the imports of the mod
 //! API, and the tests put a fake in its place.
 
+use rustcraft_modapi::bots::{Orders as BotOrders, Status as BotStatus};
 use rustcraft_modapi::client::{
     BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, RoundSeries, Shop, WaitingOption,
     WaitingRoom, WatchedPlayer,
@@ -454,6 +455,29 @@ pub trait Host {
     fn forget_map(&mut self, placement: PlacementId) {
         let _ = placement;
     }
+    /// Adds a bot named `Bot <name>` with its feet at `at` (`bots::spawn`): a player with no
+    /// connection, which [`order_bot`](Host::order_bot) moves. None when it could not, and by
+    /// default.
+    fn spawn_bot(&mut self, name: &str, at: Vec3) -> Option<PlayerId> {
+        let _ = (name, at);
+        None
+    }
+    /// Takes the bot `bot` away (`bots::remove`); false when it is no bot, and by default.
+    fn remove_bot(&mut self, bot: PlayerId) -> bool {
+        let _ = bot;
+        false
+    }
+    /// Gives the bot `bot` its orders, kept until the next (`bots::order`); false when it is no
+    /// bot, and by default.
+    fn order_bot(&mut self, bot: PlayerId, orders: &BotOrders) -> bool {
+        let _ = (bot, orders);
+        false
+    }
+    /// How the orders of the bot `bot` go (`bots::status`); none by default.
+    fn bot_status(&self, bot: PlayerId) -> Option<BotStatus> {
+        let _ = bot;
+        None
+    }
 }
 
 /// The server itself, through the imports of the mod API.
@@ -834,5 +858,21 @@ impl Host for ModHost {
 
     fn forget_map(&mut self, placement: PlacementId) {
         rustcraft_modapi::maps::forget(placement);
+    }
+
+    fn spawn_bot(&mut self, name: &str, at: Vec3) -> Option<PlayerId> {
+        rustcraft_modapi::bots::spawn(name, at)
+    }
+
+    fn remove_bot(&mut self, bot: PlayerId) -> bool {
+        rustcraft_modapi::bots::remove(bot)
+    }
+
+    fn order_bot(&mut self, bot: PlayerId, orders: &BotOrders) -> bool {
+        rustcraft_modapi::bots::order(bot, *orders)
+    }
+
+    fn bot_status(&self, bot: PlayerId) -> Option<BotStatus> {
+        rustcraft_modapi::bots::status(bot)
     }
 }

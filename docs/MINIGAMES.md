@@ -291,6 +291,8 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | `on_block_broken`, `on_block_placed` | with `reg.on_blocks()` | nothing |
 | `on_ghost_saved(ctx, course, account, saved)`, `on_ghost_loaded(ctx, request, ghost)` | the hub's answer to `Host::save_ghost`, `Host::load_ghost` (below) | nothing |
 | `command(ctx, name, args, player)` | a command registered in `setup` | an error |
+| `has_bots()` | when the kit is made: whether the waiting room offers the option Bots (below, "Bots") | false |
+| `bot_tick(ctx, bot)` | each tick of the round, for each bot not out and alive, after `on_tick`: its orders (`ctx.host.order_bot`) | nothing |
 
 `Settings::new(title, min, max, spawn)` (the title, the game's name, may be a key of the language
 files, as `replica.name`: the client translates the titles of the side panel and of the waiting
@@ -403,6 +405,55 @@ own ranking returns its `Standing { player, placement, won, score, time_ms }` li
 
 The texts the kit shows as titles are keys of `data/lang/*.ron` (`minigame.*`); its chat lines
 and its side panel are in English, as the server's other messages.
+
+## Bots
+
+A player alone, or a few friends, can fill a round with bots: the option **Bots** of the
+waiting room (`minigame.option.bots`, `/option bots off|min|max`, shown after Match and the
+game's own options, `off` by default) asks for none, enough to start (`min`: `min_players`, at
+least two and one per team) or a full round (`max`), the players counted first. Only a game that
+moves its bots offers it (`Game::has_bots`).
+
+**What a bot is.** A player of the server that no one plays (`server/src/bots.rs`, the
+interface `bots` of the mod API, `docs/MODS.md`): a `Player` of the world with a name (`Bot Ada`),
+a skin of the game, health, an inventory, a team and a game mode, under the rules of every player,
+so that the game's code treats it as any participant: `teleport`, `give_item`, `equip`,
+`set_team`, `respawn`, the blows, the deaths and the respawns, the blocks it breaks and places
+(the hooks get them) are a player's. The clients see it join and move as a player. It is kept out
+of the lobby of the server (the connected clients): nothing is sent to it (no message of the mod
+spends the tick's quota on it), it has no account, no file, and holds no place on the hub. It is
+moved by orders (`bots::Orders`, `Host::order_bot`), kept until the next: a `goal` its feet walk
+to along a way the server searches with the pathfinding of the mobs (`mob::path`: a step of a
+block jumped, a drop of three at most), `sprint`, `attack` (a player struck once within 3 blocks,
+walked to without a goal), `mine` (a block broken, the button held within 4.5 blocks), `place`
+(a cell filled with the block in its hand, aimed against a solid block next to it), `look_at`,
+`jump` and `sneak`. Each tick the server makes of them the input a client would send, which the
+simulation of the players runs with theirs: a bot moves, falls, strikes, breaks and lays blocks
+exactly as a player, and cannot do what a player cannot. `Host::bot_status` says whether it
+`arrived`, is `stuck` (it jumps and searches its way again) or found `no_path`. A dead bot respawns
+by itself after a second. Why a player of the server and not a mob with a skin: every rule of
+every game (teams, blows, knock back, placing in build zones, the void, the replays and the
+ghosts, the camera of the spectators) already holds for the players, and none would for a mob.
+
+**In the kit.** While the players wait, the kit keeps as many bots as the option asks, none while
+no player is there, each a participant at `waiting_spawn` (its `Member::bot` set, its account
+none), always ready: a lone player's `/start` gives the countdown of 3 s, and the usual countdown
+runs once the bots make `min_players`. A player who comes to a waiting room full of bots takes the
+place of one. The teams are dealt to the bots as to the players. During the round the kit calls
+`Game::bot_tick(ctx, bot)` each tick, after `on_tick`, for each bot not out and alive, and stands
+still the others. The results leave the bots out of the hub (no account: no shards, no
+experience, no stats); they show on the podium as any player. A bot is taken away where a player
+would be sent to the lobby, at the end of the results or of the series (it stays from one game of
+a series to the next), never sent to the hub; the next waiting fills the round again. A round
+whose last player left takes its bots away, and ends.
+
+**A game's AI.** Each pack moves its bots in `mod/gameplay/src/bots.rs`, a module of its own
+plugged by two lines of its `Game` (`has_bots`, `bot_tick`). It reads the world through the mod
+API (`world::get_block`, `players::position`), the state of its round, and gives orders; a simple
+AI that a player believes is enough:
+
+| Game | Its bots |
+|---|---|
 
 ## The Maze
 

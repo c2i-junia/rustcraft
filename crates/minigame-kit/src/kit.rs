@@ -21,6 +21,8 @@ use crate::host::Host;
 use crate::options::{self, GameOption, Series, SeriesSide, SideKey, MATCH};
 use crate::sidebar;
 
+pub mod bots;
+
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
 
@@ -286,6 +288,7 @@ impl<G: Game> MiniGame<G> {
                 out: None,
                 survived: 0,
                 dead: false,
+                bot: false,
             }),
         }
     }
@@ -294,7 +297,9 @@ impl<G: Game> MiniGame<G> {
     pub fn player_joined(&mut self, host: &mut dyn Host, player: PlayerId) {
         match self.state.phase {
             Phase::Waiting { .. } => {
-                if self.gathered().len() >= self.settings.max_players as usize {
+                if self.gathered().len() >= self.settings.max_players as usize
+                    && !self.make_room(host)
+                {
                     self.arrive(host, player, Role::Spectator);
                     make_spectator(host, &self.settings, player);
                     host.tell(player, "This game is full: back to the lobby");
@@ -424,6 +429,7 @@ impl<G: Game> MiniGame<G> {
             _ => 1,
         };
         self.state.last_now = Some(now);
+        self.sync_bots(host);
         match self.state.phase {
             Phase::Waiting {
                 countdown: Some(left),
@@ -505,6 +511,7 @@ impl<G: Game> MiniGame<G> {
         for player in due {
             self.send_to_lobby(host, player);
         }
+        self.drive_bots(host);
         self.refresh_sidebars(host);
         self.refresh_waiting_rooms(host);
         self.refresh_ceremony(host);
@@ -521,10 +528,11 @@ impl<G: Game> MiniGame<G> {
             let least = (self.settings.min_players as usize).clamp(1, 2);
             self.settings.teams.len().max(least)
         };
+        // the bots are always ready
         gathered.len() >= least
             && gathered
                 .iter()
-                .all(|player| self.state.ready.contains(player))
+                .all(|&player| self.state.ready.contains(&player) || self.is_bot(player))
     }
 
     /// Starts the countdown once there are enough players, stops it when there are no longer,
@@ -827,7 +835,12 @@ impl<G: Game> MiniGame<G> {
 
     /// Whether every player staying chose to play again, while the results show.
     fn everyone_chose(&self) -> bool {
-        let staying = self.staying();
+        // the bots choose nothing: they go
+        let staying: Vec<PlayerId> = self
+            .staying()
+            .into_iter()
+            .filter(|&player| !self.is_bot(player))
+            .collect();
         !staying.is_empty()
             && staying
                 .iter()
@@ -1014,6 +1027,11 @@ impl<G: Game> MiniGame<G> {
 
     /// Asks the hub for a lobby for `player`; asked again later when it fails.
     fn send_to_lobby(&mut self, host: &mut dyn Host, player: PlayerId) {
+        // a bot has no lobby: it goes away
+        if self.is_bot(player) {
+            self.remove_bot(host, player);
+            return;
+        }
         self.state.again.retain(|&id| id != player);
         match host.to_lobby(player) {
             Ok(()) => self.leave_for_lobby(player),
@@ -1252,7 +1270,7 @@ impl<G: Game> MiniGame<G> {
         let gathered = self.gathered();
         let count = gathered
             .iter()
-            .filter(|player| self.state.ready.contains(player))
+            .filter(|&&player| self.state.ready.contains(&player) || self.is_bot(player))
             .count();
         let line = if ready {
             format!("{name} is ready ({count}/{}) — /start", gathered.len())
@@ -1326,6 +1344,7 @@ impl<G: Game> MiniGame<G> {
             host.tell_lang(other, &line);
         }
         self.update_countdown(host);
+        self.sync_bots(host);
         Ok(String::new())
     }
 
@@ -1726,7 +1745,7 @@ impl<G: Game> MiniGame<G> {
             .filter(|member| member.connected && member.role == Role::Participant)
             .map(|member| WaitingPlayer {
                 name: member.name.clone(),
-                ready: self.state.ready.contains(&member.id),
+                ready: member.bot || self.state.ready.contains(&member.id),
             })
             .collect();
         WaitingRoom {
@@ -1820,8 +1839,11 @@ impl<G: Game> MiniGame<G> {
 fn options_of<G: Game>(game: &G) -> Vec<GameOption> {
     let own = game.options().into_iter();
     let own = own.filter(|option| option.id != MATCH && !option.choices.is_empty());
+    // Bots, for a game that moves them
+    let bots = game.has_bots().then(bots::bots_option);
     std::iter::once(options::match_option())
-        .chain(own)
+        .chain(own.filter(|option| option.id != bots::BOTS))
+        .chain(bots)
         .collect()
 }
 

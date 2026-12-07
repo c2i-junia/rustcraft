@@ -84,7 +84,14 @@ struct FakeHost {
     slots: Vec<(PlayerId, u8, ItemId)>,
     cooldowns: Vec<(PlayerId, ItemId, u32)>,
     action_bars: Vec<(PlayerId, LangText)>,
+    /// The bots added (from `FIRST_BOT`), those taken away, and the last orders of each.
+    bots: Vec<PlayerId>,
+    bots_removed: Vec<PlayerId>,
+    orders: HashMap<PlayerId, rustcraft_modapi::bots::Orders>,
 }
+
+/// The id of the first bot of the fake server.
+const FIRST_BOT: PlayerId = 500;
 
 impl FakeHost {
     fn titles_of(&self, player: PlayerId) -> Vec<&str> {
@@ -385,6 +392,25 @@ impl Host for FakeHost {
 
     fn log(&mut self, _: &str) {}
 
+    fn spawn_bot(&mut self, _: &str, at: Vec3) -> Option<PlayerId> {
+        let bot = FIRST_BOT + self.bots.len() as PlayerId;
+        self.bots.push(bot);
+        self.online.push(bot);
+        self.positions.insert(bot, (at.x, at.y, at.z));
+        Some(bot)
+    }
+
+    fn remove_bot(&mut self, bot: PlayerId) -> bool {
+        self.bots_removed.push(bot);
+        self.online.retain(|&id| id != bot);
+        true
+    }
+
+    fn order_bot(&mut self, bot: PlayerId, orders: &rustcraft_modapi::bots::Orders) -> bool {
+        self.orders.insert(bot, *orders);
+        true
+    }
+
     fn ghost_time_near(&self, ghost: u64, _: Vec3) -> Option<u32> {
         self.ghost_times.get(&ghost).copied()
     }
@@ -431,6 +457,9 @@ struct Last {
     loadout: Option<Vec<ItemId>>,
     /// The compass of return, when set (`Settings::return_compass`).
     compass: Option<ItemId>,
+    /// Whether it plays with bots, and the ticks it gave each bot its orders.
+    bots: bool,
+    bot_ticks: HashMap<PlayerId, u32>,
 }
 
 impl Game for Last {
@@ -550,6 +579,21 @@ impl Game for Last {
                 .member(viewer)
                 .is_some_and(|m| m.role == Role::Participant))
         .then_some(Verdict::Defeat)
+    }
+
+    fn has_bots(&self) -> bool {
+        self.bots
+    }
+
+    /// Each bot walks to the arena.
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        *self.bot_ticks.entry(bot).or_default() += 1;
+        let (x, y, z) = ARENA;
+        let orders = rustcraft_modapi::bots::Orders {
+            goal: Some(v(x, y, z)),
+            ..rustcraft_modapi::bots::standing()
+        };
+        ctx.host.order_bot(bot, &orders);
     }
 
     /// The placement, as a stat the hub would read.
@@ -2356,4 +2400,150 @@ fn a_series_of_teams_keeps_each_player_in_its_team() {
     assert_eq!(round.host.teams[&3].as_deref(), Some("Red"));
     assert_eq!(round.host.teams[&2].as_deref(), Some("Blue"));
     assert_eq!(round.host.teams[&4].as_deref(), Some("Blue"));
+}
+
+/// A game with bots, waiting for `players`, its option Bots set to `choice` by the first.
+fn with_bots(players: &[PlayerId], choice: &str) -> Round {
+    let mut round = Round::new(Last {
+        bots: true,
+        ..Default::default()
+    });
+    for &player in players {
+        round.join(player);
+    }
+    round.option(players[0], &["bots", choice]).unwrap();
+    round.ticks(1);
+    round
+}
+
+#[test]
+fn only_a_game_with_bots_offers_them_and_none_by_default() {
+    let mut round = Round::new(Last::default());
+    round.join(1);
+    round.ticks(1);
+    assert!(round.host.options_of(1).iter().all(|(id, _)| *id != "bots"));
+    assert!(round.option(1, &["bots", "max"]).is_err());
+
+    let mut round = Round::new(Last {
+        bots: true,
+        ..Default::default()
+    });
+    round.join(1);
+    round.ticks(1);
+    assert_eq!(
+        round.host.options_of(1).last(),
+        Some(&("bots", "minigame.option.bots.off"))
+    );
+    round.ticks(100);
+    assert!(round.host.bots.is_empty());
+    assert_eq!(round.countdown(), None);
+}
+
+#[test]
+fn a_lone_player_plays_against_a_bot_that_is_always_ready_and_never_reported() {
+    let mut round = with_bots(&[1], "min");
+    // enough to start: two
+    assert_eq!(round.host.bots, vec![FIRST_BOT]);
+    let bot = FIRST_BOT;
+    assert_eq!(round.host.at(bot), WAITING);
+    assert_eq!(round.host.spawns[&bot], Some(WAITING));
+    let (room, _) = round.host.room_of(1);
+    let room = room.unwrap();
+    assert_eq!(room.players.len(), 2);
+    assert!(room.players[1].ready, "a bot is always ready");
+    // the usual countdown runs, and the player's vote shortens it
+    assert!(round.countdown().is_some());
+    round.vote(1).unwrap();
+    assert_eq!(
+        round.countdown(),
+        Some(u64::from(READY_COUNTDOWN_SECS) * 20)
+    );
+    round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20 + INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert_eq!(round.host.at(bot), ARENA, "placed as a player");
+    // the game moves its bot
+    round.ticks(5);
+    assert!(round.kit.game().bot_ticks[&bot] >= 5);
+    assert!(round.host.orders[&bot].goal.is_some());
+
+    // the bot falls: the player wins, alone on the hub's results
+    round.kit.player_died(&mut round.host, bot, Some(1));
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    let reported: Vec<&str> = round.host.reports[0]
+        .iter()
+        .map(|result| result.account.as_str())
+        .collect();
+    assert_eq!(reported, vec!["acc-1"]);
+    // out of play, it stands still
+    round.ticks(1);
+    assert_eq!(round.host.orders[&bot].goal, None);
+
+    // the results over, the bot goes away, never to the lobby
+    round.ticks(ENDING);
+    assert_eq!(round.host.bots_removed, vec![bot]);
+    assert_eq!(round.host.lobby, vec![1]);
+}
+
+#[test]
+fn bots_fill_a_round_and_leave_their_place_to_players() {
+    let mut round = with_bots(&[1], "max");
+    assert_eq!(round.host.bots.len(), 3, "a round of four");
+    round.join(2);
+    assert_eq!(round.host.bots_removed.len(), 1, "a bot left its place");
+    assert!(round.host.lobby.is_empty(), "the player is not turned back");
+    round.ticks(1);
+    let (room, _) = round.host.room_of(2);
+    assert_eq!(room.unwrap().players.len(), 4);
+    // fewer asked: bots go; none asked, none stay
+    round.option(1, &["bots", "min"]).unwrap();
+    round.ticks(1);
+    assert_eq!(round.kit.state().roster.members.len(), 2);
+    round.option(1, &["bots", "max"]).unwrap();
+    round.ticks(1);
+    assert_eq!(round.kit.state().roster.members.len(), 4);
+    // the players gone, so are the bots
+    round.leave(1);
+    round.leave(2);
+    round.ticks(1);
+    assert!(round.kit.state().roster.members.is_empty());
+    assert_eq!(round.host.online, Vec::<PlayerId>::new());
+}
+
+#[test]
+fn bots_get_teams_and_a_round_left_by_its_last_player_ends() {
+    let mut round = Round::new(Last {
+        bots: true,
+        teams: true,
+        ..Default::default()
+    });
+    round.join(1);
+    round.option(1, &["bots", "max"]).unwrap();
+    round.ticks(1);
+    round.vote(1).unwrap();
+    round.ticks(u64::from(READY_COUNTDOWN_SECS) * 20 + INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    let teams: Vec<Option<String>> = round
+        .host
+        .bots
+        .iter()
+        .map(|bot| round.host.teams[bot].clone())
+        .collect();
+    assert_eq!(
+        teams.iter().filter(|t| t.as_deref() == Some("Red")).count(),
+        1
+    );
+    assert_eq!(
+        teams
+            .iter()
+            .filter(|t| t.as_deref() == Some("Blue"))
+            .count(),
+        2
+    );
+    round.leave(1);
+    round.ticks(1);
+    assert!(matches!(
+        round.kit.phase(),
+        Phase::Ending { .. } | Phase::Closed
+    ));
+    assert_eq!(round.host.bots_removed.len(), 3);
 }

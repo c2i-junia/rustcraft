@@ -43,7 +43,7 @@ pub fn waiting(
     let count = gathered.len();
     let voted = gathered
         .iter()
-        .filter(|member| ready.contains(&member.id))
+        .filter(|member| member.bot || ready.contains(&member.id))
         .count();
     let mut lines = vec![
         format!("Players: {count}/{}", settings.max_players),

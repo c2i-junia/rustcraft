@@ -192,6 +192,10 @@ pub struct Member {
     pub survived: u64,
     /// Dead and not yet respawned.
     pub dead: bool,
+    /// A bot of the kit (the option Bots): a player of the server with no connection, which the
+    /// game moves ([`Game::bot_tick`]), always ready, never sent to the hub nor to the lobby.
+    #[serde(default)]
+    pub bot: bool,
 }
 
 impl Member {
@@ -294,6 +298,16 @@ impl Ctx<'_> {
     /// The connected players.
     pub fn connected(&self) -> Vec<PlayerId> {
         self.ids(|member| member.connected)
+    }
+
+    /// Whether `player` is a bot of the kit (the option Bots).
+    pub fn is_bot(&self, player: PlayerId) -> bool {
+        self.roster.get(player).is_some_and(|member| member.bot)
+    }
+
+    /// The participants not out that are not bots: the players the bots play against.
+    pub fn alive_humans(&self) -> Vec<PlayerId> {
+        self.ids(|member| member.alive() && !member.bot)
     }
 
     /// The team of `player`, an index of [`Settings::teams`].
@@ -613,6 +627,20 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
         ghost: Result<Option<LoadedGhost>, String>,
     ) {
         let _ = (ctx, request, ghost);
+    }
+
+    /// Whether the game plays with bots: its waiting room then has the option Bots (none, as
+    /// many as the game needs, as many as it takes), and [`bot_tick`](Game::bot_tick) moves them.
+    /// False by default: a game whose bots do nothing does not offer them.
+    fn has_bots(&self) -> bool {
+        false
+    }
+
+    /// Each tick of the round, for each bot not out and alive, after [`on_tick`](Game::on_tick):
+    /// give it its orders ([`Host::order_bot`](crate::Host::order_bot)), kept until the next.
+    /// The kit stands still the bots out of play. Nothing by default.
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        let _ = (ctx, bot);
     }
 
     /// A command the game registered in [`setup`](Game::setup).

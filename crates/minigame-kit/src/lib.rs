@@ -63,6 +63,7 @@ pub use game::{
     RETURN_COMPASS_COOLDOWN_TICKS, RETURN_COMPASS_SLOT, TICKS_PER_SECOND,
 };
 pub use host::{Host, ModHost};
+pub use kit::bots::{bots_option, BOTS, BOT_NAMES};
 pub use kit::{
     KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SERIES_RESULTS_SECS,
 };
