@@ -379,6 +379,7 @@ fn roll_thunder(
     occlusion: Res<OcclusionMap>,
     images: Res<Assets<Image>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
+    weather: Option<Res<ClientWeather>>,
 ) {
     if thunders.0.is_empty() {
         return;
@@ -396,7 +397,8 @@ fn roll_thunder(
     let (Some(ears), false) = (ears(&cameras), heard.is_empty()) else {
         return;
     };
-    let channel = settings.volume_of(Channel::Weather);
+    // under a veil, the thunder over its clouds is not heard
+    let channel = settings.volume_of(Channel::Weather) * weather.map_or(1., |w| w.open());
     let (shelter, under_water) =
         place_of_ears(ears, &world_map.blocks, images.get(&occlusion.image));
     let mut rng = rand::thread_rng();
@@ -480,7 +482,7 @@ fn play_weather_loops(
     global: Res<GlobalVolume>,
     mut loops: Query<(&mut WeatherLoop, Option<&mut AudioSink>)>,
 ) {
-    let heard = weather.precipitation() > 0. || weather.thunder > 0.;
+    let heard = weather.precipitation() > 0. || weather.thunder * weather.open() > 0.;
     let targets = match ears(&cameras) {
         Some(ears) if heard => {
             let (shelter, under_water) =
@@ -491,7 +493,7 @@ fn play_weather_loops(
             let (rain, snow) = falls_around(ears, climate);
             LoopVolumes::of(&Surroundings {
                 falling: weather.precipitation(),
-                thunder: weather.thunder,
+                thunder: weather.thunder * weather.open(),
                 rain,
                 snow,
                 shelter,

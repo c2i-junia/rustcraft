@@ -22,7 +22,8 @@
 //! the day's clock, in hours (12 noon, 0 midnight), for the shots after it; they are at noon
 //! before any. A stand after it starts its world at that hour, so that the server's clock, by
 //! which the mods live, is at it too; a shot after it within a stand sets the sky's clock only.
-//! A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
+//! A line `weather rain` (or `thunder`, `clear`) sets the weather the client shows for the
+//! shots after it, clear before any. A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
 //! creatures to appear around the player and fly. Blank lines and lines starting with `#` are
 //! left out.
 //!
@@ -34,6 +35,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
+use shared::world::WeatherKind;
 use shared::{DAY_DURATION_IN_TICKS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
 use super::game::enter_world_with;
@@ -45,6 +47,7 @@ use crate::constants::SAVE_PATH;
 use crate::network::TEST_PACKS_FOLDER;
 use crate::world::rendering::graphics::ShaderQuality;
 use crate::world::time::ClientTime;
+use crate::world::weather::ClientWeather;
 use crate::world::ClientWorldMap;
 
 /// A picture: its name, where the camera is and where it looks, from the centre, the hour of
@@ -54,6 +57,7 @@ struct Shot {
     from: Vec3,
     to: Vec3,
     hour: Option<f32>,
+    weather: WeatherKind,
     wait: f32,
 }
 
@@ -81,6 +85,7 @@ fn parse(text: &str) -> Result<Places, String> {
     let mut packs = Vec::new();
     let mut render = 16;
     let mut hour = None;
+    let mut weather = WeatherKind::Clear;
     let mut wait = 0.0;
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
@@ -122,6 +127,14 @@ fn parse(text: &str) -> Result<Places, String> {
                 }
                 hour = Some(at);
             }
+            "weather" if words.len() == 2 => {
+                weather = match words[1] {
+                    "clear" => WeatherKind::Clear,
+                    "rain" => WeatherKind::Rain,
+                    "thunder" => WeatherKind::Thunder,
+                    other => return Err(format!("line {}: what weather is {other}?", number + 1)),
+                };
+            }
             "wait" => {
                 wait = numbers(1, 1)?[0];
                 if wait < 0.0 {
@@ -150,6 +163,7 @@ fn parse(text: &str) -> Result<Places, String> {
                     from: Vec3::new(at[0], at[1], at[2]),
                     to: Vec3::new(at[3], at[4], at[5]),
                     hour,
+                    weather,
                     wait,
                 });
                 wait = 0.0;
@@ -190,6 +204,7 @@ fn snapshot_the_places_of_a_file() {
             if let Some(hour) = hour {
                 set_hour(&mut h, hour);
             }
+            set_weather(&mut h, shot.weather);
             shoot(
                 &mut h,
                 &shot.name,
@@ -231,6 +246,7 @@ fn bench_the_passes_at_the_places_of_a_file() {
             if let Some(hour) = hour {
                 set_hour(&mut h, hour);
             }
+            set_weather(&mut h, shot.weather);
             shoot(
                 &mut h,
                 &shot.name,
@@ -328,6 +344,15 @@ fn a_file_of_places_is_read_from_the_centre() {
         [None, Some(17.5), Some(17.5), Some(7.)]
     );
     assert!(parse("seed 7\ncentre 0 0\ntime 24\n").is_err());
+    // the weather holds for the shots after it, clear before any
+    let weathers = parse(
+        "seed 7\ncentre 0 0\nstand 0 0 0\nshot a 0 0 0 1 1 1\nweather rain\n\
+         shot b 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    let kinds: Vec<_> = weathers.stands[0].shots.iter().map(|s| s.weather).collect();
+    assert_eq!(kinds, [WeatherKind::Clear, WeatherKind::Rain]);
+    assert!(parse("seed 7\ncentre 0 0\nweather hail\n").is_err());
     // a stand starts its world at the hour then
     let starts = |stand: usize| hours.stands[stand].hour;
     assert_eq!([starts(0), starts(1)], [None, Some(17.5)]);
@@ -380,6 +405,14 @@ fn the_hours_of_the_clock_are_those_of_the_day() {
 }
 
 /// Sets the day's clock at `hour`, and lets the sky and the clouds take it.
+/// Shows the weather `kind` on the client, its levels reached, if it does not already.
+fn set_weather(h: &mut Harness, kind: WeatherKind) {
+    if h.world().resource::<ClientWeather>().kind != kind {
+        h.world_mut().insert_resource(ClientWeather::settled(kind));
+        h.frames(10);
+    }
+}
+
 fn set_hour(h: &mut Harness, hour: f32) {
     let tick = tick_at(hour, h.world().resource::<ClientTime>().0);
     h.world_mut().insert_resource(ClientTime(tick));

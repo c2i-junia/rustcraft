@@ -77,6 +77,16 @@ pub fn well_surface(wells: &[SkyWell], x: i32, z: i32) -> Option<i32> {
     wells.iter().filter_map(|well| well.surface(x, z)).min()
 }
 
+/// Whether the block `at` is under the veil of one of `wells`: in a well that has one, under the
+/// top of its clouds. A column of the well whose surface rises over them is not, at its
+/// surface. No weather comes through a veil: the lightning strikes nothing under it.
+pub fn under_a_veil(wells: &[SkyWell], at: IVec3) -> bool {
+    wells.iter().any(|well| {
+        well.veil
+            .is_some_and(|veil| at.y < i32::from(veil.top) && well.surface(at.x, at.z).is_some())
+    })
+}
+
 /// How many chunk columns around those of a well count as its own (`WellColumns`): its walls,
 /// and the sides of what stands in it, which are seen from the shaft.
 pub const WELL_WALL_COLUMNS: i32 = 1;
@@ -211,6 +221,31 @@ mod tests {
         assert!(!WellColumns::of(&[]).holds(IVec3::new(1, -16, 0)));
         assert_eq!(columns, columns.clone());
         assert_ne!(columns, WellColumns::default());
+    }
+
+    #[test]
+    fn what_lies_under_the_top_of_a_veil_in_its_well_is_under_it() {
+        // a well of 2 by 1 cells: the first lowered to -200, the second keeping the engine's
+        let well = |veil| SkyWell {
+            min: IVec2::ZERO,
+            size: IVec2::new(2, 1),
+            surfaces: vec![-200, SkyWell::KEEP],
+            veil,
+        };
+        let veil = Veil {
+            top: -30,
+            bottom: -90,
+            flock: 0,
+        };
+        let wells = [well(Some(veil))];
+        assert!(under_a_veil(&wells, IVec3::new(3, -200, 3)));
+        assert!(under_a_veil(&wells, IVec3::new(3, -31, 3)));
+        assert!(!under_a_veil(&wells, IVec3::new(3, -30, 3)));
+        // beside the well, or over a cell it keeps, the sky is open
+        assert!(!under_a_veil(&wells, IVec3::new(-5, -200, 3)));
+        assert!(!under_a_veil(&wells, IVec3::new(12, -200, 3)));
+        // a well without a veil has none
+        assert!(!under_a_veil(&[well(None)], IVec3::new(3, -200, 3)));
     }
 
     #[test]

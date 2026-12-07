@@ -45,7 +45,7 @@ pub use wall::{bed_stone, outline, wall_radius, Stone};
 /// The height the lip is drawn from: the wall recedes under it (`wall::bell`).
 pub const LIP_REF: i32 = 78;
 /// The cloud sea the worldgen declares to the engine: nothing of the shape is put there.
-pub const VEIL_TOP: i32 = -40;
+pub const VEIL_TOP: i32 = -30;
 pub const VEIL_BOTTOM: i32 = -90;
 pub const VOID_RADIUS: i32 = 90;
 /// How far from the centre column, along x and z, the abyss changes the world.

@@ -25,6 +25,10 @@ pub struct ClientWeather {
     /// How wet the world open to the rain is, from 0, dry, to 1, soaked: it rises while drops
     /// fall, the faster the more fall, and falls while none do.
     pub wetness: f32,
+    /// How far under a veil the player's camera is (`UnderVeil`), from 0 to 1: none of the
+    /// weather comes through its clouds, so as much of it is kept out of what is seen and heard
+    /// (`precipitation`, `open`); `rain`, `thunder` and `wetness` stay the sky's over it.
+    pub under_veil: f32,
     /// What `rain` and `thunder` follow, on a smoothstep: they move linearly, at
     /// 1 / `TRANSITION_SECS` a second, so that a change turned back midway does not jump.
     rain_ramp: f32,
@@ -61,9 +65,20 @@ impl ClientWeather {
         weather
     }
 
-    /// How much rain or snow falls, from 0 to 1: `smoothstep(0.25, 1, rain)`, so that the drops
-    /// follow the sky, and start with a few.
+    /// How much rain or snow falls where the camera is, from 0 to 1: `smoothstep(0.25, 1,
+    /// rain)`, so that the drops follow the sky, and start with a few; none under a veil.
     pub fn precipitation(&self) -> f32 {
+        self.falling() * self.open()
+    }
+
+    /// How much of the weather reaches the player's camera, from 0 under a veil to 1 out of
+    /// every veil (`under_veil`).
+    pub fn open(&self) -> f32 {
+        1.0 - self.under_veil.clamp(0.0, 1.0)
+    }
+
+    /// How much rain or snow falls from the sky, wherever the camera is.
+    fn falling(&self) -> f32 {
         smoothstep(0.25, 1.0, self.rain)
     }
 
@@ -73,7 +88,7 @@ impl ClientWeather {
         let (rain, thunder) = targets(self.kind);
         self.rain_ramp = approach(self.rain_ramp, rain, step);
         self.thunder_ramp = approach(self.thunder_ramp, thunder, step);
-        let falling = self.precipitation();
+        let falling = self.falling();
         self.wetness = if falling > 0.0 {
             (self.wetness + secs * falling / SOAK_SECS).min(1.0)
         } else {
@@ -121,6 +136,29 @@ mod tests {
 
     fn levels(weather: &ClientWeather) -> (f32, f32) {
         (weather.rain, weather.thunder)
+    }
+
+    #[test]
+    fn nothing_of_the_weather_comes_under_a_veil() {
+        let mut storm = ClientWeather::settled(WeatherKind::Thunder);
+        assert_eq!(storm.precipitation(), 1.0);
+        storm.under_veil = 1.0;
+        assert_eq!(storm.precipitation(), 0.0);
+        assert_eq!(storm.open(), 0.0);
+        let overcast = crate::world::overcast::Overcast::of(&storm);
+        assert_eq!((overcast.level, overcast.storm), (0.0, 0.0));
+        // the sky over the veil still rains, and soaks what is open to it
+        let soaked = after(
+            ClientWeather {
+                under_veil: 1.0,
+                ..ClientWeather::settled(WeatherKind::Rain)
+            },
+            10.0,
+        );
+        assert!(soaked.rain == 1.0 && soaked.wetness > 0.0);
+        // half-way down through it, half of it
+        storm.under_veil = 0.5;
+        assert_eq!(storm.precipitation(), 0.5);
     }
 
     #[test]

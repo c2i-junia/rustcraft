@@ -29,6 +29,7 @@ use crate::world::celestial::{sky_rotation, smoothstep, sun_height};
 use crate::world::overcast::Overcast;
 use crate::world::shaders::{cloud_brightness, Antialiasing, ShaderFeatures};
 use crate::world::time::ClientTime;
+use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, MaterialResource, ShaderQuality, WorldSkyWells};
 
@@ -120,17 +121,17 @@ pub const SHADE_MAP_SIZE: u32 = 128;
 /// The thickness of the clouds along the light (their optical depth, `shade_map` in
 /// `veil.wgsl`) under which the sun comes through whole, and over which it is dimmest: the
 /// valleys of the sea let it through, the masses and their heads hold it back.
-const SHADE_THIN: f32 = 12.;
-const SHADE_THICK: f32 = 24.;
+const SHADE_THIN: f32 = 14.;
+const SHADE_THICK: f32 = 27.;
 
 /// How much of the sun's direct light comes through the thickest clouds: never none, so that
 /// what lies under them stays lit by a dimmer light, and the crowns and the rock keep a lit side
 /// and a shaded one.
-const SHADE_LEAST: f32 = 0.3;
+const SHADE_LEAST: f32 = 0.65;
 
 /// The even light the clouds over them throw down on what lies under a veil, as a part of the
 /// sun's direct light, of the colour of `under_tint`.
-const UNDER_LIGHT: f32 = 0.1;
+const UNDER_LIGHT: f32 = 0.3;
 
 /// How warm the light under a veil is, over the colour of the sun it comes from: the clouds
 /// soften the sun's colour by half toward white, then warm it, so that the depths are lit by a
@@ -179,7 +180,7 @@ fn lowered(well: &SkyWell, veil: &Veil, cell: IVec2) -> bool {
 /// How much of the sea of `veil` there is over the cell `cell` of `well` (from its first): 1
 /// over the cells lowered under the veil's bottom and within `SPREAD` cells of one, thinning
 /// out to 0 over `EDGE` cells beyond.
-fn sea_amount(well: &SkyWell, veil: &Veil, cell: IVec2) -> f32 {
+pub(crate) fn sea_amount(well: &SkyWell, veil: &Veil, cell: IVec2) -> f32 {
     if cell.cmplt(IVec2::ZERO).any() || cell.cmpge(well.size).any() {
         return 0.;
     }
@@ -722,6 +723,7 @@ fn sea_light(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn veil_uniforms_system(
     time: Res<ClientTime>,
+    under_veil: Option<Res<UnderVeil>>,
     fixed: Option<Res<Time<Fixed>>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
@@ -750,7 +752,9 @@ pub(crate) fn veil_uniforms_system(
     let overcast = Overcast::current(weather.as_deref());
     let fraction = fixed.map_or(0., |fixed| fixed.overstep_fraction()) as f64;
     let seconds = (time.0 as f64 + fraction) / TICKS_PER_SECOND as f64;
-    let (light, sun, sky_top, sky_under) = sea_light(time.0, overcast, graphics.as_deref());
+    // the light of the hour, that of noon for a camera under the veil (`sky_tick`)
+    let tick = sky_tick(time.0, under_veil.as_deref());
+    let (light, sun, sky_top, sky_under) = sea_light(tick, overcast, graphics.as_deref());
     let camera = cameras.iter().next();
     let (fog_color, fog) = match camera.map(|(fog, _)| fog) {
         Some(fog) => match fog.falloff {
@@ -795,7 +799,7 @@ pub(crate) fn veil_uniforms_system(
         SHADE_THIN,
         SHADE_THICK,
         SHADE_LEAST,
-        sun_patches(time.0, overcast),
+        sun_patches(tick, overcast),
     );
     let shaded = draw.shaded;
     let tint = under_tint(sun.truncate(), overcast);

@@ -89,7 +89,8 @@ Shrubs (`oak_leaves` mounds of radius 1 to 2) on 1.2 % of the moss ledges above 
 ### The Veil (no blocks)
 
 `VEIL_TOP = -40`, `VEIL_BOTTOM = -90`: a band the worldgen declares to the engine (below). The
-worldgen puts nothing there.
+worldgen puts nothing there. (2026-12-07: the top raised to -30, the Veil 10 blocks thicker; the
+bottom stays at -90, so nothing under it moves.)
 
 ### The needles
 

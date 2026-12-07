@@ -1,7 +1,7 @@
 # The living Veil
 
 The Veil is the sea of clouds a worldgen lays in its sky well (`SkyWell::veil`): in the Abyss,
-the white floor of the shaft at y −40, under which the Hanging Woods hang. It was a mesh of
+the white floor of the shaft at y −30 (−40 until 2026-12-07), under which the Hanging Woods hang. It was a mesh of
 4×4-block boxes on the block grid, unlit and opaque, whose faces fought with the rock's
 (z-fighting, `clouds/veil.rs` before this work). This replaces it with a volume of clouds drawn
 by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and the art direction
@@ -23,9 +23,17 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   masses, up to 8 blocks higher under the valleys, and lobes up to 14 blocks deep hanging from
   it, which turn with the gyre (`under_at`). Seen from under it, it is grey and lit through the
   clouds: brighter where they are thin over it, on the flanks of the lobes more than under
-  them, the flanks toward a low sun golden. The clouds stay at least 9 blocks thick under the
-  valleys, so that the depths show there only as "windows" at night (a faint teal glow), never
-  as true holes.
+  them. The clouds stay at least `LEAST_DEPTH` (30) blocks thick from their base down to their
+  underside, and are denser (`CORE`) past their eroded faces, so that nothing shows through
+  them, from over them nor from under them: no hole (the owner, 2026-12-07; they were 9 thick
+  under the valleys, and showed the sky). The depths glow faintly through the bottom of the
+  valleys at night.
+- Under the sea, out of time and weather (the owner, 2026-12-07): a camera under the veil
+  (`world/under_veil.rs`, `UnderVeil`, eased from the veil's top down to its bottom) sees the
+  sky's light of a clear noon whatever the hour (`sky_tick`) and no weather (`ClientWeather::
+  open`: no overcast, rain, snow, wetness, thunder nor flash); the server strikes nothing under
+  a veil (`under_a_veil`). The veil hides all that is over it from all that is under it, so the
+  light follows the camera, not each place.
 - A force field: the clouds part around the player, in a bubble around the camera (18 blocks
   across and 27 high, its ragged edge swirling slowly) that only shows where
   it meets them (`VeilParams::bubble`, `unparted`). Nothing parts while the player is away from
@@ -39,7 +47,7 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
   rays of light under the sea fade in and out over a few blocks of the eye's height. There is
   no fog inside the sea any more: it was a switch (`in_veil`), and one block made the whole view
   flip from the sea to a white wall.
-- The mean top stays at −40 (no breathing): the ledges and the foot of the Vire keep a reliable
+- The mean top stays at −30 (no breathing): the ledges and the foot of the Vire keep a reliable
   height. The heads rise up to ~30 blocks over it, the valleys sink ~19 under it.
 - Soft, not voxel: the Veil is the one thing of the world that is not made of blocks. The sky's
   clouds stay voxel.

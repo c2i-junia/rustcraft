@@ -15,7 +15,9 @@ use shared::players::game_mode::DamageSource;
 use shared::players::wings::WingKind;
 use shared::players::Player;
 use shared::world::ItemId;
-use shared::world::{next_kind, spell_ticks, ChunkMap, WeatherKind, LIGHTNING_REACH};
+use shared::world::{
+    next_kind, spell_ticks, under_a_veil, ChunkMap, SkyWell, WeatherKind, LIGHTNING_REACH,
+};
 use shared::CHUNK_SIZE;
 
 use crate::init::ServerLobby;
@@ -180,6 +182,7 @@ pub fn weather_system(
     lobby: Res<ServerLobby>,
     mut world_map: ResMut<ServerWorldMap>,
     rules: Option<Res<shared::world::WorldRules>>,
+    mods: Option<Res<crate::mods::Mods>>,
 ) {
     let mut rng = rand::thread_rng();
     // without `WorldRules::weather`, it stays as it is, its lightning included
@@ -191,6 +194,8 @@ pub fn weather_system(
     if !weather.strike_due(&mut rng) {
         return;
     }
+    // no weather comes through a veil: the lightning strikes nothing under one
+    let wells: Vec<SkyWell> = mods.map_or_else(Vec::new, |mods| mods.sky_wells());
     let players: Vec<Vec3> = world_map
         .players
         .values()
@@ -200,7 +205,10 @@ pub fn weather_system(
     let gliders: Vec<PlayerId> = world_map
         .players
         .values()
-        .filter(|player| may_be_struck(player, &world_map.chunks))
+        .filter(|player| {
+            may_be_struck(player, &world_map.chunks)
+                && !under_a_veil(&wells, player.position.floor().as_ivec3())
+        })
         .map(|player| player.id)
         .collect();
     let target = gliders
@@ -219,6 +227,9 @@ pub fn weather_system(
         let Some(at) = draw_strike(&players, &world_map.chunks, &mut rng) else {
             return;
         };
+        if under_a_veil(&wells, at) {
+            return;
+        }
         at
     };
     let message = ServerToClientMessage::LightningStrike {

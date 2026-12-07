@@ -15,6 +15,7 @@ use crate::world::celestial::{smoothstep, sun_height};
 use crate::world::overcast::Overcast;
 use crate::world::shaders::ShaderFeatures;
 use crate::world::time::ClientTime;
+use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, MaterialResource, RenderDistance, ServerRenderDistanceLimit};
 use field::{drift, threshold};
@@ -291,6 +292,7 @@ fn rebuild_clouds_system(
 /// reach, which closes in with the fog in rain, and the threshold of the weather.
 pub(crate) fn cloud_uniforms_system(
     time: Res<ClientTime>,
+    under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Option<Res<GraphicsSettings>>,
     render_distance: Res<RenderDistance>,
@@ -298,12 +300,13 @@ pub(crate) fn cloud_uniforms_system(
     clouds: Query<&MeshMaterial3d<CloudMaterial>>,
     mut materials: ResMut<Assets<CloudMaterial>>,
 ) {
+    let tick = sky_tick(time.0, under_veil.as_deref());
     let overcast = Overcast::current(weather.as_deref());
     let reach = current_reach(&render_distance, server_limit) * overcast.fog_end();
     let physical_sky = graphics.is_some_and(|graphics| ShaderFeatures::of(graphics.shaders).sky);
-    let grey = overcast_cloud_color(overcast, sun_height(time.0), physical_sky);
+    let grey = overcast_cloud_color(overcast, sun_height(tick), physical_sky);
     let params = CloudParams {
-        tint: cloud_tint(time.0).to_linear().to_vec4(),
+        tint: cloud_tint(tick).to_linear().to_vec4(),
         opacity: OPACITY.lerp(RAIN_OPACITY, overcast.level),
         fade_start: FADE_START * reach,
         fade_end: reach,

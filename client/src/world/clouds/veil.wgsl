@@ -93,6 +93,16 @@ const EROSION_FAR: f32 = 260.0;
 const UNDER_RISE: f32 = 8.0;
 const LOBES: f32 = 14.0;
 const LOBE_SCALE: f32 = 300.0;
+// How thick the clouds are at least, from their base (without the heads) down to their
+// underside, in blocks: the underside rises under the valleys only as far as leaves that much,
+// so that the sea has no thin spot to see through, from over it nor from under it
+const LEAST_DEPTH: f32 = 30.0;
+// How much denser than at their faces the clouds are deep in them, `CORE_FROM` to `CORE_ALL`
+// blocks from both their top and their underside, where neither the erosion nor the light of
+// their faces is seen: past their eroded faces, nothing shows through them
+const CORE: f32 = 1.5;
+const CORE_FROM: f32 = 6.0;
+const CORE_ALL: f32 = 14.0;
 // How far the light of the sky and the sun comes down into the clouds, in blocks: their
 // underside is the brighter the thinner they are over it
 const SEEP: f32 = 18.0;
@@ -199,20 +209,21 @@ fn base_at(xz: vec2<f32>) -> vec3<f32> {
     return vec3(mix(veil.heights.y - 8.0, base, f.x), cover * f.x, tongue);
 }
 
-// The underside of the clouds at `xz`, `cover` (`base_at`) the masses there: on the veil's
+// The underside of the clouds at `xz`, `base` (`base_at`) their base there: on the veil's
 // bottom under the masses, higher under the valleys, the clouds thinner there, and lobes
-// hanging from it that turn with the gyre.
-fn under_at(xz: vec2<f32>, cover: f32) -> f32 {
+// hanging from it that turn with the gyre; never less than `LEAST_DEPTH` under their base.
+fn under_at(xz: vec2<f32>, base: vec3<f32>) -> f32 {
     let q = rotate(xz - veil.gyre.xy, -veil.gyre.w);
     let lobe = smoothstep(0.32, 0.72, noise(q / LOBE_SCALE + vec2(0.83, 0.19)).r);
-    return veil.heights.y + UNDER_RISE * (1.0 - cover) + LOBES * (1.0 - lobe);
+    let under = veil.heights.y + UNDER_RISE * (1.0 - base.y) + LOBES * (1.0 - lobe);
+    return min(under, base.x - LEAST_DEPTH);
 }
 
 fn envelope(xz: vec2<f32>) -> Envelope {
     let base = base_at(xz);
     let heads = HEADS * (0.25 + 0.75 * base.y) * pow(billow_at(xz), 1.6) * step(0.01, base.y);
     let top = base.x + heads;
-    return Envelope(top, top - base.z, field(xz).x, under_at(xz, base.y));
+    return Envelope(top, top - base.z, field(xz).x, under_at(xz, base));
 }
 
 // The clouds part around the player's camera (`VeilParams::bubble`), in a bubble taller than
@@ -372,7 +383,7 @@ fn underside(p: vec3<f32>, n: vec3<f32>, thick: f32) -> vec3<f32> {
 
 // The underside of the clouds at `xz` (`under_at`).
 fn under_here(xz: vec2<f32>) -> f32 {
-    return under_at(xz, base_at(xz).y);
+    return under_at(xz, base_at(xz));
 }
 
 // The normal of the underside of the clouds at `xz`, down and out of them.
@@ -603,9 +614,11 @@ fn fragment(@builtin(position) position: vec4<f32>) -> Drawn {
                 (1.0 - smoothstep(0.0, 10.0, over)) * beneath);
             density -= worn * near * edge * 1.1;
         }
+        // denser deep in them, past their faces
+        density *= 1.0 + CORE * smoothstep(CORE_FROM, CORE_ALL, min(inside, over));
         // the tongues are a thin mist over the clouds they rise from
         density *= mix(1.0, MIST, smoothstep(env.mist, env.mist + 4.0, p.y));
-        density = clamp(density, 0.0, 1.0) * DENSITY * left;
+        density = clamp(density, 0.0, 1.0 + CORE) * DENSITY * left;
         // A soft contact with the rock in front, and behind it only what its fog lets through
         if t < scene {
             density *= smoothstep(0.0, 3.0, scene - t);

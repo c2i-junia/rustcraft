@@ -6,6 +6,7 @@ use crate::world::celestial::{smoothstep, sun_height, CelestialBody};
 use crate::world::lightning::Lightning;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
+use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
 use crate::world::{
     granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
@@ -76,6 +77,7 @@ pub use shared::world::liquid::eye_in_liquid as eye_under_water;
 pub fn underwater_fog_system(
     world_map: Res<ClientWorldMap>,
     time: Res<ClientTime>,
+    under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     lightning: Option<Res<Lightning>>,
     curve: Option<Res<ToneCurve>>,
@@ -109,7 +111,10 @@ pub fn underwater_fog_system(
                 let overcast = Overcast::current(weather.as_deref());
                 let (start, end) = overcast.fog_range(edge);
                 let flash = lightning.as_ref().map_or(0., |lightning| lightning.flash());
-                let sky = flashed_sky_color(weather_sky_color(time.0, overcast), flash);
+                let sky = flashed_sky_color(
+                    weather_sky_color(sky_tick(time.0, under_veil.as_deref()), overcast),
+                    flash,
+                );
                 (sky_fog_color(sky, curve.as_deref()), sky, start, end)
             }
         };

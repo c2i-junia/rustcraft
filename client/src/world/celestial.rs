@@ -4,6 +4,7 @@ use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::GameState;
 use crate::world::overcast::Overcast;
 use crate::world::time::ClientTime;
+use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, ShaderQuality};
 use bevy::{
@@ -284,10 +285,11 @@ pub fn update_celestial_bodies(
     mut query: Query<&mut Transform, (With<CelestialRoot>, Without<CurrentPlayerMarker>)>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     time: Res<ClientTime>,
+    under_veil: Option<Res<UnderVeil>>,
 ) {
     let at = player.single().ok().map(|player| player.translation);
     for mut tr in query.iter_mut() {
-        tr.rotation = sky_rotation(time.0);
+        tr.rotation = sky_rotation(sky_tick(time.0, under_veil.as_deref()));
         if let Some(at) = at {
             tr.translation = at;
         }
@@ -313,12 +315,14 @@ fn sun_color(height: f32) -> Vec3 {
 /// the moon.
 pub fn update_celestial_materials(
     time: Res<ClientTime>,
+    under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Res<GraphicsSettings>,
     bodies: Query<(&MeshMaterial3d<CelestialMaterial>, Has<Stars>)>,
     mut materials: ResMut<Assets<CelestialMaterial>>,
 ) {
-    let height = sun_height(time.0);
+    let tick = sky_tick(time.0, under_veil.as_deref());
+    let height = sun_height(tick);
     let physical_sky = graphics.shaders != ShaderQuality::Off;
     let visibility = Overcast::current(weather.as_deref()).celestial_visibility();
     for (handle, stars) in &bodies {
@@ -340,7 +344,7 @@ pub fn update_celestial_materials(
             params.glow = if physical_sky { 0.3 } else { 1. };
         } else {
             params.color = Vec4::new(0.86, 0.9, 1.0, 1.0);
-            params.phase = moon_phase(time.0);
+            params.phase = moon_phase(tick);
             params.glow = if physical_sky { 0.5 } else { 1. };
         }
         if params != material.params {

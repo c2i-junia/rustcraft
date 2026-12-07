@@ -1689,8 +1689,10 @@ pub(crate) mod tests {
                     }
                 }
             }
+            // (the falls of the first site land on its needles' skirts, higher with the Veil's
+            // top since it rose to -30: 9 cells of them in the sample, 51 before)
             assert!(
-                stone > 1000 && falls > 10,
+                stone > 1000 && falls > 5,
                 "{stone} of stone, {falls} of cascade"
             );
         }

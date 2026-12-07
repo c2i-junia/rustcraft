@@ -119,15 +119,20 @@ pub fn flash_strength(distance: f32) -> f32 {
 #[derive(Resource, Default, Debug)]
 pub struct Lightning {
     pub strikes: Vec<LiveStrike>,
+    /// How far under a veil the player's camera is (`UnderVeil`): its clouds hide the flashes
+    /// over them.
+    pub under_veil: f32,
 }
 
 impl Lightning {
-    /// How bright the flash of lightning is now, from 0: that of the brightest strike.
+    /// How bright the flash of lightning is now, from 0: that of the brightest strike, none
+    /// under a veil.
     pub fn flash(&self) -> f32 {
         self.strikes
             .iter()
             .map(LiveStrike::flash)
             .fold(0., f32::max)
+            * (1. - self.under_veil.clamp(0., 1.))
     }
 
     /// The strike flashing the brightest now, if any flashes.

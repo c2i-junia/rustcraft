@@ -28,6 +28,7 @@ use crate::world::clouds::SPEED;
 use crate::world::lightning::Lightning;
 use crate::world::shaders::ShaderFeatures;
 use crate::world::time::ClientTime;
+use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
 use crate::world::{GraphicsSettings, MaterialResource};
 
@@ -86,10 +87,12 @@ const GLOW: Vec3 = Vec3::new(0.75, 0.36, 0.13);
 const STORM_GLOW: f32 = 0.45;
 
 impl Overcast {
+    /// The overcast of `weather` where the player's camera is: none under a veil, whose
+    /// clouds are the sky there (`ClientWeather::open`).
     pub fn of(weather: &ClientWeather) -> Self {
         Self {
-            level: smoothstep(0., 0.5, weather.rain),
-            storm: smoothstep(0., 0.5, weather.thunder),
+            level: smoothstep(0., 0.5, weather.rain) * weather.open(),
+            storm: smoothstep(0., 0.5, weather.thunder) * weather.open(),
         }
     }
 
@@ -333,6 +336,7 @@ pub fn overcast_plugin(app: &mut App) {
 #[allow(clippy::too_many_arguments)]
 pub fn weather_shading_system(
     time: Res<ClientTime>,
+    under_veil: Option<Res<UnderVeil>>,
     frame: Res<Time>,
     mut drift: ResMut<WindDrift>,
     weather: Option<Res<ClientWeather>>,
@@ -345,7 +349,7 @@ pub fn weather_shading_system(
 ) {
     let features = ShaderFeatures::of(graphics.shaders);
     let wetness = match weather.as_deref() {
-        Some(weather) if features.wet => weather.wetness,
+        Some(weather) if features.wet => weather.wetness * weather.open(),
         _ => 0.,
     };
     let overcast = Overcast::current(weather.as_deref());
@@ -354,7 +358,7 @@ pub fn weather_shading_system(
         overcast,
         weather.as_deref().map_or(0., ClientWeather::precipitation),
         wetness,
-        time.0,
+        sky_tick(time.0, under_veil.as_deref()),
         features.sky,
     )
     .with_drift(drift.0);

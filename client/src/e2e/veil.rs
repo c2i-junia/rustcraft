@@ -163,7 +163,7 @@ fn mean_luma(shot: &image::RgbImage) -> f32 {
 
 /// Under a thick sea at noon with the shaders at High, the ground is lit by a dimmer light than
 /// without it, but never black: the sky and the clouds still light it, and the thickest clouds
-/// let 0.3 of the sun through (`SHADE_LEAST`), so the view is about 5 % dimmer (the shaders off
+/// let 0.65 of the sun through (`SHADE_LEAST`), so the view is about 5 % dimmer (the shaders off
 /// keep it within 2 %). Looking up, the player sees the underside of the clouds, grey, not the
 /// blue sky through them (it was the colour of the sky's light on the deck, which reads as the
 /// sky), and shaped, not one flat colour (it was a deck cut flat at the veil's bottom, lit the
@@ -254,7 +254,8 @@ fn luma_spread(shot: &image::RgbImage) -> f32 {
     at(0.95) - at(0.05)
 }
 
-/// With the shaders off, a sea does not shade the ground under it.
+/// With the shaders off, a sea does not shade the ground under it: the camera under it sees it
+/// only lit more, by the brighter light under a veil (`UNDER_VEIL_AMBIENT`).
 #[test]
 fn a_sea_shades_nothing_with_the_shaders_off() {
     let (mut h, player) = at_noon(ShaderQuality::Off);
@@ -266,7 +267,7 @@ fn a_sea_shades_nothing_with_the_shaders_off() {
     look(&mut h, eye, ground);
     let veiled = steady_luma(&mut h);
     assert!(
-        (veiled - open).abs() < open * 0.02,
-        "the ground is as lit: {veiled} against {open}"
+        veiled > open * 1.02 && veiled < open * 1.5,
+        "the ground is not shaded, a little brighter: {veiled} against {open}"
     );
 }
