@@ -91,7 +91,7 @@ async fn join(
         .relay
         .with_sessions(|sessions| sessions.join(&code, session.account_id, &mut OsRng, now));
     match joined {
-        Err(JoinError::UnknownCode) => Err(unknown()),
+        Err(JoinError::UnknownCode | JoinError::NotHosting) => Err(unknown()),
         // The code was right: only wrong codes count.
         Err(JoinError::SessionFull) => {
             state.relay.joins.forgive(attempt);

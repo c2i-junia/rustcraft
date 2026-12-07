@@ -96,6 +96,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         admin_logins: Default::default(),
         signups: Default::default(),
         certificates: Default::default(),
+        friends: Default::default(),
         realms: Arc::new(realms),
         admin_ui: admin_ui.map(Arc::new),
         updates: args.update_dir.map(|dir| Arc::new(Updates::new(dir))),

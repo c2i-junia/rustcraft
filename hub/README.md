@@ -425,6 +425,62 @@ restart of the hub ends them all. The packets and the bridges of the game are in
   comes or leaves, or the limits change, looked at every 2 s: never per packet. The page reads
   the rates again every 10 s while invites are open.
 
+## Friends
+
+Two accounts are friends once one sent a request and the other accepted it. The types are in
+`crates/protocol/src/friends.rs`, the code in `src/friends/`, the tables in
+`migrations/0032_friends.sql`. Every route takes a game session (`Authorization: Bearer`); an
+`{account}` is an account id, and one that is no id is 404.
+
+- `POST /v1/friends/sync {"activity": "menus" | "solo" | "elsewhere"}`, every 10 s while the game
+  is logged in (3 s while its friends' screen is open), keeps where the game says its player is
+  and answers the whole view, `FriendsView`: the friends with where each is (`presence`),
+  whether the player can join it there (`joinable`), its level on the network and for how long
+  they are friends, sorted joinable first, then online, then by name; the requests both ways,
+  the invites to play received (with where the inviter is) and sent, the players blocked and the
+  settings. `GET /v1/friends` answers the same without writing anything. The game tells what
+  changed by comparing two views: the hub keeps no notifications.
+- Where a friend is, the first that holds: appearing offline (`offline`, no time); on a server
+  of the official network within 15 s (`lobby`, or `game` with the game's id and its phase); in a
+  hosted world whose server listed it within 90 s (`realm`, named only to who may join it); in
+  its world opened to friends (`hosting` with its guests and the most); a guest of a friend's
+  world (`guest` with the host's name); what the game said within 25 s; else `offline` with how
+  long ago it was last seen.
+- `POST /v1/friends/requests {"name"}` (any case): `{"outcome": "sent" | "friends", "player"}`.
+  `friends` when they were friends already, or when the other had asked first. 404 for an
+  unknown name, 400 for oneself or a player one blocked, 403 `requests_closed` when the other
+  takes no requests, 409 `too_many_friends` at 200 friends on either side or 50 requests
+  unanswered. A request to a player who blocked the sender is answered `sent` and kept nowhere,
+  so that a block never shows. 20 requests per account in 10 minutes, then 429.
+- `POST /v1/friends/requests/{account}/accept`: 204, friends (404 when it sent none);
+  `DELETE /v1/friends/requests/{account}`: 204, declines its request or cancels the one sent to
+  it. `DELETE /v1/friends/{account}`: 204, no longer friends, their invites gone.
+- `PUT /v1/friends/blocks/{account}`: 204, ends the friendship, the requests and the invites
+  both ways (500 blocks at most); `DELETE /v1/friends/blocks/{account}`: 204, unblocks.
+- `PUT /v1/friends/settings {"accept_requests", "appear_offline"}`: answers them. A player that
+  appears offline still joins its friends, and cannot be joined nor invite.
+- `POST /v1/friends/{account}/invite`: 204, an invite to play for 5 minutes (a new one replaces
+  the old), refused with 409 `not_joinable` and why when the friend could not join the inviter
+  where it is (the menus, a solo world, a server of its own, a round under way, a hosted world
+  where it is a plain member...). While both are on the official network it is also an invite
+  into the inviter's group, which the friend sees in game. 30 invites per account in 10 minutes.
+  `DELETE /v1/friends/invites/{account}`: 204, declines that friend's invite.
+- `POST /v1/friends/{account}/join` answers how to join the friend where it is, and answers its
+  invite: 403 `not_friends`, 409 `not_joinable` with why (`joinable` in the view is true exactly
+  when this succeeds, barring a race), else a `JoinTicket`:
+  - a lobby, or a game whose instance waits for players and has room: `{"kind": "moving"}` for a
+    player on a server of the network already, which that server sends there at its next
+    presence (as a group follows its leader: `network_party_moves`), else `{"kind": "network",
+    "address"}` with its connect token. The place is counted at once, as the queue does.
+  - a hosted world the player owns or is a member of, or whose owner or an operator invited it:
+    `{"kind": "realm", "realm", "name", "address"}`. The invite makes it a `member` (audited
+    `realm_member_invited`).
+  - its world opened to friends, or the world of a friend of both it is a guest of: `{"kind":
+    "hosting", "host", "guest": {"guest_token", "relay"}}`, a guest token without the code
+    (`Sessions::join_host`), 503 `full` when the world has its 4 guests.
+- A deleted account's friends, requests, blocks, invites and settings are deleted with it; a
+  suspended account is left out everywhere until it is back.
+
 ## Official network
 
 The official network is a lobby that every account joins, and the instances of its games, which

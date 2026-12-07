@@ -2450,7 +2450,7 @@ no game crate depends on it: a game talks to it over HTTPS and JSON.
 
 | Part | Files | Role |
 |------|-------|------|
-| The hub | `hub/src` (`accounts`, `sessions`, `certificates`, `admin`, `realms/`, `network/`, `hosting/`, `maintenance`) | axum over Postgres (`hub/migrations`, applied at start). Accounts with Argon2id passwords and recovery codes, bearer sessions, certificates of devices signed with the hub's Ed25519 key, the list of revoked ones, the hosted worlds and the official network. |
+| The hub | `hub/src` (`accounts`, `sessions`, `certificates`, `admin`, `realms/`, `network/`, `hosting/`, `friends/`, `maintenance`) | axum over Postgres (`hub/migrations`, applied at start). Accounts with Argon2id passwords and recovery codes, bearer sessions, certificates of devices signed with the hub's Ed25519 key, the list of revoked ones, the hosted worlds, the official network and the friends. |
 | The realm agent | `hub/realm-agent`, types in `hub/agent-protocol` | The only holder of `docker.sock`. It takes newline-delimited JSON requests (`start`, `stop`, `status`, `archive`, `purge`) on a Unix socket, checks them against the game's names (`allowlist.rs`) and runs one container per world. |
 | In the game | `client/src/account` (`hub.rs` calls, `file.rs` is `account.ron`), `client/src/network/hosted.rs`, `ui/menus/account.rs`, `ui/menus/multi/hosted*.rs`; `server/src/hub.rs` | The Account dialog and the Hosted worlds tab, and the server's side of `--auth hub` and `--realm`. |
 

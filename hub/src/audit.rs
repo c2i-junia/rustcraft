@@ -117,6 +117,7 @@ pub const ACTIONS: &[(&str, Area)] = &[
     ("realm_started", Area::Realms),
     ("realm_stopped", Area::Realms),
     ("realm_archived", Area::Realms),
+    ("realm_member_invited", Area::Realms),
     // friend invites
     ("relay_limits_set", Area::Invites),
     ("relay_paused", Area::Invites),

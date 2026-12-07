@@ -498,6 +498,76 @@ impl HostingJoinLimiter {
     }
 }
 
+/// Friend requests an account sends in [`FRIEND_WINDOW`].
+pub const FRIEND_REQUESTS: usize = 20;
+/// Invites to play an account sends in [`FRIEND_WINDOW`].
+pub const FRIEND_INVITES: usize = 30;
+/// The window of [`FriendLimiter`].
+pub const FRIEND_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// What an account sends to others through the friends (`crate::friends`), in memory: its
+/// friend requests ([`FRIEND_REQUESTS`]) and its invites to play ([`FRIEND_INVITES`]) per
+/// [`FRIEND_WINDOW`], so that no one floods the others with them. Every attempt counts,
+/// refused or not.
+pub struct FriendLimiter {
+    requests: Mutex<SlidingWindow<Uuid>>,
+    invites: Mutex<SlidingWindow<Uuid>>,
+}
+
+impl Default for FriendLimiter {
+    fn default() -> Self {
+        Self {
+            requests: Mutex::new(SlidingWindow::new(FRIEND_REQUESTS, FRIEND_WINDOW)),
+            invites: Mutex::new(SlidingWindow::new(FRIEND_INVITES, FRIEND_WINDOW)),
+        }
+    }
+}
+
+impl FriendLimiter {
+    /// Counts a friend request of `account` at `now`, or refuses it once it sent
+    /// [`FRIEND_REQUESTS`] in the window.
+    pub fn request(&self, account: Uuid, now: Instant) -> Result<(), AppError> {
+        Self::count(
+            &self.requests,
+            account,
+            now,
+            "You sent many friend requests in a short time. Try again in a few minutes.",
+        )
+    }
+
+    /// Counts an invite to play of `account` at `now`, or refuses it once it sent
+    /// [`FRIEND_INVITES`] in the window.
+    pub fn invite(&self, account: Uuid, now: Instant) -> Result<(), AppError> {
+        Self::count(
+            &self.invites,
+            account,
+            now,
+            "You sent many invites in a short time. Try again in a few minutes.",
+        )
+    }
+
+    fn count(
+        window: &Mutex<SlidingWindow<Uuid>>,
+        account: Uuid,
+        now: Instant,
+        message: &str,
+    ) -> Result<(), AppError> {
+        let mut window = window.lock().unwrap();
+        if let Some(wait) = window.retry_after(&account, now) {
+            return Err(AppError::new(ErrorCode::RateLimited, message)
+                .retry_after(wait.as_secs_f64().ceil().max(1.0) as u64));
+        }
+        window.record(account, now);
+        Ok(())
+    }
+
+    /// Forgets the accounts that sent nothing in the window.
+    pub fn prune(&self, now: Instant) {
+        self.requests.lock().unwrap().prune(now);
+        self.invites.lock().unwrap().prune(now);
+    }
+}
+
 /// The performance telemetry's limits, in memory: new installations per address (10 an hour),
 /// batches per installation, or per realm for a server's (4 a minute), and the bytes of batches
 /// an installation sends in a day (UTC).

@@ -250,6 +250,7 @@ impl TestHub {
             admin_logins: Default::default(),
             signups: Default::default(),
             certificates: Default::default(),
+            friends: Default::default(),
             realms: Arc::new(realms),
             admin_ui: None,
             updates: None,

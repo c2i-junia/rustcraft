@@ -52,10 +52,12 @@ pub enum Outgoing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TooManySessions;
 
-/// Why a code lets no one in.
+/// Why a code, or a host, lets no one in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinError {
     UnknownCode,
+    /// The host named has no session open ([`Sessions::join_host`]).
+    NotHosting,
     SessionFull,
 }
 
@@ -565,6 +567,39 @@ impl Sessions {
             self.refuse(Refusal::UnknownCode);
             return Err(JoinError::UnknownCode);
         };
+        self.admit(account, guest, rng, now)
+    }
+
+    /// A guest token, for the account `guest`, for the session of the account `host`, without
+    /// its code: a friend joining a friend (`crate::friends`), whom the caller checked.
+    pub fn join_host(
+        &mut self,
+        host: Uuid,
+        guest: Uuid,
+        rng: &mut impl RngCore,
+        now: Instant,
+    ) -> Result<RelayToken, JoinError> {
+        if !self.sessions.contains_key(&host) {
+            return Err(JoinError::NotHosting);
+        }
+        self.admit(host, guest, rng, now)
+    }
+
+    /// Whether the session of `host` has room for one more guest; false when it has none.
+    pub fn has_room(&self, host: Uuid) -> bool {
+        self.sessions
+            .get(&host)
+            .is_some_and(|session| session.guests.len() < self.limits.max_guests)
+    }
+
+    /// A guest token for `guest` in the session of `account`, which is open, within its most.
+    fn admit(
+        &mut self,
+        account: Uuid,
+        guest: Uuid,
+        rng: &mut impl RngCore,
+        now: Instant,
+    ) -> Result<RelayToken, JoinError> {
         if self.sessions[&account].guests.len() >= self.limits.max_guests {
             self.refuse(Refusal::SessionFull);
             return Err(JoinError::SessionFull);
@@ -928,6 +963,35 @@ mod tests {
         }
         assert_eq!(world.join(&code), Err(JoinError::SessionFull));
         assert_eq!(world.join("ZZZZZZ"), Err(JoinError::UnknownCode));
+    }
+
+    #[test]
+    fn a_friend_joins_a_host_without_its_code_within_its_guests() {
+        let mut world = World::new();
+        let (code, _) = world.open(1);
+        let host = Uuid::from_u128(1);
+        let now = world.start;
+        assert!(world.sessions.has_room(host));
+        let token = world
+            .sessions
+            .join_host(host, GUEST, &mut world.rng, now)
+            .unwrap();
+        // the token is a guest's of that session, as one given for the code
+        assert_eq!(world.sessions.tokens.get(&token), Some(&host));
+        for _ in 1..MAX_GUESTS {
+            world.join(&code).unwrap();
+        }
+        assert!(!world.sessions.has_room(host));
+        assert_eq!(
+            world.sessions.join_host(host, GUEST, &mut world.rng, now),
+            Err(JoinError::SessionFull)
+        );
+        let nobody = Uuid::from_u128(2);
+        assert!(!world.sessions.has_room(nobody));
+        assert_eq!(
+            world.sessions.join_host(nobody, GUEST, &mut world.rng, now),
+            Err(JoinError::NotHosting)
+        );
     }
 
     #[test]

@@ -70,7 +70,7 @@ pub(crate) async fn operators(db: &PgPool) -> Result<Vec<RealmMember>, sqlx::Err
 }
 
 /// Takes the lock under which slots are taken, for the rest of `tx`.
-async fn lock_slots(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+pub(crate) async fn lock_slots(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(SLOTS_LOCK)
         .execute(&mut **tx)

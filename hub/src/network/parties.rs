@@ -49,7 +49,7 @@ pub const PRESENCE_ACCOUNTS: usize = 256;
 const PARTIES_LOCK: i64 = 0x5041_5254_4945;
 
 /// Takes the lock under which the groups change, for the rest of `tx`.
-pub(super) async fn lock_parties(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+pub(crate) async fn lock_parties(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)")
         .bind(PARTIES_LOCK)
         .execute(&mut **tx)
@@ -568,6 +568,24 @@ async fn online(tx: &mut Transaction<'_, Postgres>, account: Uuid) -> Result<boo
     .await
 }
 
+/// Invites `invited` into the group of `account` as its `/party invite` would, for an invite to
+/// play of the friends (`crate::friends`) while both are on the network: the invited player sees
+/// it in game, and accepts it with `/party accept`. Nothing is told to `account`, whose game
+/// shows the friends' invite; an invite the group cannot take (`account` follows another
+/// leader, the group is full, `invited` is not on the network) is left out.
+pub(crate) async fn invite_friend(
+    state: &AppState,
+    account: Uuid,
+    invited: Uuid,
+) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    lock_parties(&mut tx).await?;
+    clean(&mut tx).await?;
+    let name = name_of(&mut tx, invited).await?;
+    invite(&mut tx, account, &name).await?;
+    tx.commit().await
+}
+
 /// Runs the `/party` of `account`: the lines are told to it.
 pub async fn command(
     state: &AppState,
@@ -866,7 +884,7 @@ pub(super) async fn follow(
 
 /// Keeps a place for `account` in the instance `realm`, at `address`: its server sends it there
 /// at its next presence.
-pub(super) async fn move_to(
+pub(crate) async fn move_to(
     tx: &mut Transaction<'_, Postgres>,
     account: Uuid,
     realm: Uuid,

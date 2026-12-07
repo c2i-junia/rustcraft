@@ -9,6 +9,7 @@ pub mod config;
 pub mod deployments;
 pub mod error;
 pub mod feed;
+pub mod friends;
 pub mod github;
 pub mod hosting;
 pub mod live;
@@ -33,7 +34,7 @@ use ipnet::IpNet;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 
 use password::Hasher;
-use ratelimit::{AdminLoginLimiter, CertificateLimiter, LoginLimiter, SignupGate};
+use ratelimit::{AdminLoginLimiter, CertificateLimiter, FriendLimiter, LoginLimiter, SignupGate};
 pub use routes::router;
 
 /// The commit the hub was built from: `RUSTCRAFT_HUB_COMMIT` at build time, which the Dockerfile
@@ -65,6 +66,8 @@ pub struct AppState {
     pub admin_logins: Arc<AdminLoginLimiter>,
     pub signups: Arc<SignupGate>,
     pub certificates: Arc<CertificateLimiter>,
+    /// The friend requests and invites to play each account sends (`crate::friends`).
+    pub friends: Arc<FriendLimiter>,
     pub realms: Arc<realms::Hosting>,
     /// The built web admin, served under `/admin/` when `--admin-dir` is given.
     pub admin_ui: Option<Arc<admin_web::files::AdminUi>>,

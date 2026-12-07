@@ -58,9 +58,14 @@ impl AppError {
             ErrorCode::UsernameTaken
             | ErrorCode::UpdateRunning
             | ErrorCode::AlreadyReported
-            | ErrorCode::NotLeader => StatusCode::CONFLICT,
+            | ErrorCode::NotLeader
+            | ErrorCode::NotJoinable
+            | ErrorCode::TooManyFriends => StatusCode::CONFLICT,
             ErrorCode::BadCredentials | ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
-            ErrorCode::Forbidden | ErrorCode::QuotaReached => StatusCode::FORBIDDEN,
+            ErrorCode::Forbidden
+            | ErrorCode::QuotaReached
+            | ErrorCode::RequestsClosed
+            | ErrorCode::NotFriends => StatusCode::FORBIDDEN,
             ErrorCode::NotFound => StatusCode::NOT_FOUND,
             ErrorCode::RateLimited => StatusCode::TOO_MANY_REQUESTS,
             ErrorCode::SignupsClosed
@@ -137,5 +142,9 @@ mod tests {
         assert_eq!(status(ErrorCode::SignupsClosed), 503);
         assert_eq!(status(ErrorCode::InvalidRequest), 400);
         assert_eq!(status(ErrorCode::Internal), 500);
+        assert_eq!(status(ErrorCode::RequestsClosed), 403);
+        assert_eq!(status(ErrorCode::NotFriends), 403);
+        assert_eq!(status(ErrorCode::NotJoinable), 409);
+        assert_eq!(status(ErrorCode::TooManyFriends), 409);
     }
 }

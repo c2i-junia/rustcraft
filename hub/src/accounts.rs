@@ -431,7 +431,7 @@ async fn change_password(
 }
 
 /// Marks the account deleted and removes its ways in, archives the worlds it owns and takes it
-/// out of the others. The row stays, and the name with it, until
+/// out of the others, and forgets its friends. The row stays, and the name with it, until
 /// [`crate::maintenance::purge_deleted_accounts`] frees the name 30 days later.
 async fn delete_account(
     State(state): State<AppState>,
@@ -474,6 +474,7 @@ async fn delete_account(
         .bind(account.id)
         .execute(&mut *tx)
         .await?;
+    crate::friends::forget(&mut tx, account.id).await?;
     let snapshots = telemetry::erase_account(&mut tx, account.id).await?;
     audit::record(
         &mut tx,
