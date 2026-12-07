@@ -17,6 +17,8 @@
 //! The bookkeeping of the race (progress, gates, ghosts, ranking, side panel) is the kit's,
 //! `rustcraft_minigame_kit::race`, shared with The Skyway.
 
+mod bots;
+
 use common::{Course, FINISH, TIME_LIMIT_SECS};
 use rustcraft_minigame_kit::race::{self, Moment, Race};
 use rustcraft_minigame_kit::{rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing};
@@ -65,6 +67,14 @@ fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
 }
 
 impl Game for Maze {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(_: &mut Registry) -> Self {
         // nothing but the jumps: no blows, no hunger, no mob, nothing dropped, no harm from a
         // fall (a fall only takes back to the checkpoint)
