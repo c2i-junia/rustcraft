@@ -407,9 +407,28 @@ type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
 /// the instance counted as running only at the next check of the monitor, every 5 s (a `/play`
 /// of a game with no instance took 8 to 9 s, its server answering in about 2 s).
 pub async fn queue(state: &AppState, account: Uuid, game: &str) -> Result<NetworkPlace, AppError> {
-    wait_for_a_start(state, ("game", Some(game)), || {
-        queue_once(state, account, game)
-    })
+    wait_for_a_start(
+        state,
+        ("game", Some(game)),
+        || queue_once(state, account, game),
+        place_pending,
+    )
+    .await
+}
+
+fn place_pending(place: &NetworkPlace) -> bool {
+    matches!(place, NetworkPlace::Pending { .. })
+}
+
+/// [`lobby`], waited for as a game is (`queue`) while the lobby starts: `GET /v1/network`, which
+/// the game asks when it joins the network, every 2 s while the lobby starts.
+pub async fn lobby_waited(state: &AppState, account: Uuid) -> Result<NetworkLobby, AppError> {
+    wait_for_a_start(
+        state,
+        ("lobby", None),
+        || lobby(state, account),
+        |lobby| matches!(lobby, NetworkLobby::Pending(_)),
+    )
     .await
 }
 
@@ -420,21 +439,20 @@ pub const PLACE_LOOK_EVERY: std::time::Duration = std::time::Duration::from_mill
 /// The place `place` gives, asked again while it says that an instance of `kind` (`lobby`,
 /// `game`) and `game` starts, every `PLACE_LOOK_EVERY` once the starting ones were probed, for
 /// `Hosting::place_wait` at most.
-async fn wait_for_a_start<F, Fut>(
+async fn wait_for_a_start<T, F, Fut>(
     state: &AppState,
     of: (&str, Option<&str>),
     place: F,
-) -> Result<NetworkPlace, AppError>
+    pending: fn(&T) -> bool,
+) -> Result<T, AppError>
 where
     F: Fn() -> Fut,
-    Fut: std::future::Future<Output = Result<NetworkPlace, AppError>>,
+    Fut: std::future::Future<Output = Result<T, AppError>>,
 {
     let started = tokio::time::Instant::now();
     loop {
         let answer = place().await?;
-        if !matches!(answer, NetworkPlace::Pending { .. })
-            || started.elapsed() + PLACE_LOOK_EVERY > state.realms.place_wait
-        {
+        if !pending(&answer) || started.elapsed() + PLACE_LOOK_EVERY > state.realms.place_wait {
             return Ok(answer);
         }
         tokio::time::sleep(PLACE_LOOK_EVERY).await;
@@ -536,14 +554,19 @@ async fn queue_once(state: &AppState, account: Uuid, game: &str) -> Result<Netwo
 /// A lobby that starts is waited for as a game is (`queue`).
 pub async fn to_lobby(state: &AppState, account: Uuid) -> Result<NetworkPlace, AppError> {
     check_account(&state.db, account).await?;
-    wait_for_a_start(state, ("lobby", None), || async move {
-        Ok(
-            match lobby(state, account).await.map_err(full_when_no_slot)? {
-                NetworkLobby::Address(address) => NetworkPlace::Address(address),
-                NetworkLobby::Pending(state) => NetworkPlace::Pending { state },
-            },
-        )
-    })
+    wait_for_a_start(
+        state,
+        ("lobby", None),
+        || async move {
+            Ok(
+                match lobby(state, account).await.map_err(full_when_no_slot)? {
+                    NetworkLobby::Address(address) => NetworkPlace::Address(address),
+                    NetworkLobby::Pending(state) => NetworkPlace::Pending { state },
+                },
+            )
+        },
+        place_pending,
+    )
     .await
 }
 

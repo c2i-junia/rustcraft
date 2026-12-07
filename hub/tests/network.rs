@@ -409,6 +409,40 @@ async fn the_queue_waits_for_the_instance_it_starts_to_answer() {
     assert_eq!(game_starts(&hub, "floor").len(), 1);
 }
 
+/// The game asks `GET /v1/network` for the lobby when it joins the network: a lobby that starts
+/// is waited for as an instance of a game is, and the player told where it is as soon as it
+/// answers, where the game asked again every 2 s.
+#[tokio::test]
+async fn the_network_status_waits_for_the_lobby_it_starts_to_answer() {
+    let hub = TestHub::start_with(|hosting| {
+        hosting.place_wait = std::time::Duration::from_millis(1500);
+    })
+    .await;
+    let alex = new_account(&hub, "Alex").await;
+
+    // No one answers: told it starts once the wait is over
+    let asked = std::time::Instant::now();
+    let (status, network) = network_status(&hub, &alex).await;
+    assert_eq!(status, 200);
+    assert_eq!(network["lobby"], json!("starting"));
+    assert!(asked.elapsed() >= std::time::Duration::from_millis(1300));
+    let lobby = starts(&hub)[0].0;
+
+    // It answers while the next request waits: told where it is at once
+    let slot = slot_of(&hub, lobby).await;
+    let probe = hub.probe.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        probe.answer(slot as u16, Some(0));
+    });
+    let asked = std::time::Instant::now();
+    let (status, network) = network_status(&hub, &alex).await;
+    assert_eq!(status, 200);
+    assert_eq!(network["lobby"]["port"], json!(BASE_PORT + 2 * slot as u16));
+    assert!(asked.elapsed() < std::time::Duration::from_millis(1000));
+    assert_eq!(starts(&hub).len(), 1);
+}
+
 #[tokio::test]
 async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
     let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;

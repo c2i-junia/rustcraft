@@ -134,7 +134,7 @@ async fn network(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<NetworkStatus>, AppError> {
-    let lobby = super::lobby(&state, session.account_id).await?;
+    let lobby = super::lobby_waited(&state, session.account_id).await?;
     let games = super::games(&state.db).await?;
     Ok(Json(NetworkStatus { lobby, games }))
 }

@@ -2,6 +2,7 @@
 Version: Unreleased
 
   Changes:
+    - Joining the official server while its lobby wakes up no longer waits up to 2 seconds more: the hub answers the game's request for the lobby (GET /v1/network) as soon as the lobby it starts answers, where the game asked again every 2 seconds. Hub operators: that request may now take up to 5 seconds while a lobby starts.
     - The server image compiles the mods of its packs as it is built (rustcraft-server --precompile-mods, into the cache of compiled mods): a world of the official network or a hosted world loads them in milliseconds, where each start compiled them again, about 4 seconds on the one processor of a world of the official server. A /play of a game with no instance open, or a lobby woken up, is ready that much sooner.
     - A lobby or a game of the official network no longer starts the worldgen of the content packs (the Abyss's) on its void world, where it had nothing to make: 1.3 to 1.4 s less of each start on the official server, and the Abyss's sky well is no longer sent to its players. Solo worlds and other servers keep it.
     - Joining the lobby of the official network again after it restarted no longer sends all its terrain again: the key the game files the chunks of a server under no longer counts the seed of a world made again at each start (the lobby and the games of the network, ephemeral worlds), so the chunks kept on disk are used again and only those that changed are sent. Not a change of the game's protocol.
