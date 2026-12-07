@@ -111,7 +111,9 @@ pub mod telemetry;
 /// (`ForbiddenMoves::rift_pearls`).
 /// 133: the slide and the roll on a key of their own (`NetworkAction::SlideOrRoll`), whose
 /// press a walker's movement state keeps (`Footwork::slide_key_held`): sneak only sneaks.
-pub const PROTOCOL_ID: u64 = 133;
+/// 134: mod commands carry their usage to the client (`ModNames::usages`), from which the chat
+/// completes their arguments.
+pub const PROTOCOL_ID: u64 = 134;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
