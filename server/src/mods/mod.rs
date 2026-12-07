@@ -481,9 +481,18 @@ impl Mods {
         self.sky_wells.clone()
     }
 
-    /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack.
+    /// The `worldgen.wasm` of each pack of the folder of packs that has one, by pack. On a
+    /// server of the official network, those of its packs only: its worlds are void, made by
+    /// the worldgen of its game, and that of a content pack (the Abyss's, 1.3 s to load on the
+    /// official server's one processor, and its sky well sent to each player) has nothing to
+    /// make there.
     fn worldgen_files(&self) -> Vec<(String, PathBuf)> {
-        self.folders()
+        let folders = if self.network.is_empty() {
+            self.folders()
+        } else {
+            self.network.clone()
+        };
+        folders
             .into_iter()
             .map(|(name, dir)| (name, dir.join("worldgen.wasm")))
             .filter(|(_, wasm)| wasm.is_file())
@@ -1785,6 +1794,32 @@ mod tests {
             error,
             "The network pack abyss has the name of a pack of the content"
         );
+    }
+
+    #[test]
+    fn a_server_of_the_network_loads_the_worldgen_of_its_packs_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = tmp.path().join("content");
+        let network = tmp.path().join("network");
+        for pack in [content.join("abyss"), network.join("lobby")] {
+            std::fs::create_dir_all(&pack).unwrap();
+            std::fs::write(pack.join("worldgen.wasm"), "").unwrap();
+        }
+        let settings = WorldGenSettings::default();
+        let names = |mods: &Mods| {
+            mods.worldgen_files()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+        };
+
+        let solo = Mods::start(Some(&content), ModLimits::default());
+        assert_eq!(names(&solo), ["abyss"]);
+        let lobby = vec![("lobby".to_string(), network.join("lobby"))];
+        let on_network =
+            Mods::start_with_network(Some(&content), &lobby, ModLimits::default(), 0, &settings)
+                .unwrap();
+        assert_eq!(names(&on_network), ["lobby"]);
     }
 
     #[test]
