@@ -5,6 +5,10 @@
 //!
 //! The gameplay calls `think` every 4 ticks (`THINK_TICKS`) with the views of the awake mobs
 //! of a kind, and the `spawns` once a second; it carries out the orders.
+//!
+//! A mob a player put with a spawn egg (`Hatched`) is no part of that life: `split` keeps it
+//! from the `think`s, and each kind's `think_hatched` has it live around its egg point,
+//! anywhere in the world, never removed.
 
 pub mod clock;
 pub mod parasols;
@@ -44,6 +48,29 @@ pub struct View {
 pub struct Seen {
     pub at: P3,
     pub prey: bool,
+}
+
+/// A mob hatched from a spawn egg, as the `think_hatched`s see it: its view, and its egg point,
+/// where its feet were put, around which it lives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hatched {
+    pub view: View,
+    pub point: P3,
+}
+
+/// `views` parted into the wild ones, for the `think`s, and the hatched ones, for the
+/// `think_hatched`s, each in its order: `egg(id)` is the egg point of a hatched mob, none for a
+/// wild one.
+pub fn split(views: &[View], egg: impl Fn(u128) -> Option<P3>) -> (Vec<View>, Vec<Hatched>) {
+    let mut wild = Vec::new();
+    let mut hatched = Vec::new();
+    for &view in views {
+        match egg(view.id) {
+            Some(point) => hatched.push(Hatched { view, point }),
+            None => wild.push(view),
+        }
+    }
+    (wild, hatched)
 }
 
 /// The ticks between two calls of `think`, and the seconds.
@@ -134,6 +161,66 @@ mod tests {
         pub fn range(&mut self, lo: f32, hi: f32) -> f32 {
             lo + unit(self.next()) * (hi - lo)
         }
+    }
+
+    /// The wild `think`s see only the wild mobs, and remember none of the hatched ones, which
+    /// they could otherwise remove or give a nest.
+    #[test]
+    fn hatched_mobs_are_kept_from_the_wild_life() {
+        let shape = tested();
+        let point = [9000.5, 70.0, 0.5];
+        let views: Vec<View> = (0..12u128)
+            .map(|id| View {
+                id,
+                at: [30.5, 20.0, 10.5],
+                health: 2,
+            })
+            .collect();
+        let egg = |id: u128| id.is_multiple_of(3).then_some(point);
+        let (wild, hatched) = split(&views, egg);
+        assert_eq!(wild.len() + hatched.len(), views.len());
+        assert!(wild.iter().all(|v| egg(v.id).is_none()));
+        assert!(hatched
+            .iter()
+            .all(|h| h.point == point && h.view.id % 3 == 0));
+        assert_eq!(
+            hatched.iter().map(|h| h.view).collect::<Vec<_>>(),
+            views
+                .iter()
+                .filter(|v| v.id % 3 == 0)
+                .copied()
+                .collect::<Vec<_>>()
+        );
+        let player = [Seen {
+            at: [30.5, 20.0, 10.5],
+            prey: true,
+        }];
+        let (mut swifts, mut parasols, mut wyverns) = (Vec::new(), Vec::new(), Vec::new());
+        for now in [1000, 20_000] {
+            let orders = swifts::think(shape, now, &mut swifts, &wild)
+                .into_iter()
+                .chain(parasols::think(shape, now, &mut parasols, &wild, &player))
+                .chain(wyverns::think(
+                    shape,
+                    now,
+                    false,
+                    &mut wyverns,
+                    &wild,
+                    &player,
+                    &[0],
+                ))
+                .collect::<Vec<_>>();
+            assert!(
+                orders.iter().all(|(id, _)| egg(*id).is_none()),
+                "{orders:?}"
+            );
+        }
+        let ids = swifts
+            .iter()
+            .map(|(id, _)| *id)
+            .chain(parasols.iter().map(|(id, _)| *id))
+            .chain(wyverns.iter().map(|(id, _)| *id));
+        assert!(ids.into_iter().all(|id| egg(id).is_none()));
     }
 
     fn finite(order: &Order) -> bool {
@@ -245,6 +332,30 @@ mod tests {
                 ))
                 .collect::<Vec<_>>();
             assert!(orders.iter().all(|(_, o)| finite(o)), "{now}: {orders:?}");
+            // the same mobs hatched from an egg anywhere
+            let hatched: Vec<Hatched> = views
+                .iter()
+                .map(|&view| Hatched {
+                    view,
+                    point: point(&mut draws),
+                })
+                .collect();
+            let orders = swifts::think_hatched(now, &hatched)
+                .into_iter()
+                .chain(parasols::think_hatched(now, &hatched))
+                .chain(wyverns::think_hatched(
+                    now,
+                    matriarch,
+                    &mut wyverns,
+                    &hatched,
+                    &players,
+                ))
+                .collect::<Vec<_>>();
+            assert!(orders.iter().all(|(_, o)| finite(o)), "{now}: {orders:?}");
+            assert!(
+                orders.iter().all(|(_, o)| *o != Order::Remove),
+                "{orders:?}"
+            );
             let spawns = swifts::spawns(shape, now, &players, |_, _| 0)
                 .into_iter()
                 .chain(parasols::spawns(shape, now, &players, |_, _| 0, |_| true))

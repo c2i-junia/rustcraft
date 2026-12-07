@@ -1680,10 +1680,19 @@ impl mobs::Host for HostState {
             .world
             .mobs
             .values()
-            .filter(|mob| mob.kind.index() == usize::from(kind))
+            .filter(|mob| mob.kind.index() == usize::from(kind) && mob.hatched.is_none())
             .filter(|mob| mob.position.distance(around) <= radius)
             .count();
         count as u32
+    }
+
+    fn hatched(&mut self, mob: types::MobId) -> Option<WitVec3> {
+        let at = self.world.mobs.get(&mob_id(mob))?.hatched?;
+        Some(WitVec3 {
+            x: at.x,
+            y: at.y,
+            z: at.z,
+        })
     }
 
     fn summon_boss(&mut self, at: WitVec3) -> Option<types::MobId> {

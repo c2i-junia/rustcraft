@@ -53,6 +53,15 @@
         "brinefang_spawn_egg": (spawned_mob: Brinefang, category: Mobs),
         "gloomborer_spawn_egg": (spawned_mob: Gloomborer, category: Mobs),
         "hushstalker_spawn_egg": (spawned_mob: Hushstalker, category: Mobs),
+        // the boss and the guardians: hatched, a guardian fights where it was put and is gone once
+        // beaten, its structure untouched; the Ember Mother comes only to a world without a lair
+        "ember_mother_spawn_egg": (spawned_mob: EmberMother, category: Mobs),
+        "thornwarden_spawn_egg": (spawned_mob: Thornwarden, category: Mobs),
+        "hollow_king_spawn_egg": (spawned_mob: HollowKing, category: Mobs),
+        "obsidian_sentinel_spawn_egg": (spawned_mob: ObsidianSentinel, category: Mobs),
+        "dunecaller_spawn_egg": (spawned_mob: Dunecaller, category: Mobs),
+        "iron_castellan_spawn_egg": (spawned_mob: IronCastellan, category: Mobs),
+        "tidecaller_spawn_egg": (spawned_mob: Tidecaller, category: Mobs),
     },
     mobs: {
         "fox": (

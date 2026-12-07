@@ -4,7 +4,7 @@ use rand::Rng;
 use shared::{
     messages::{PlayerFrameInput, PlayerId, PlayerUpdateEvent},
     players::{
-        blocks::CallerType,
+        blocks::{CallerType, SpawnedMob},
         effects::EffectKind,
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
@@ -491,6 +491,7 @@ pub fn handle_player_inputs_system(
     let unborn = &mut world_map.unborn;
     // The animals of the chunks the players came near, and those hatched from spawn eggs
     let mut born = Vec::new();
+    let mut mother_eggs = Vec::new();
 
     let ask_scope = shared::perf::scope("server.chunks.ask");
     let headings = &mut world_map.headings;
@@ -696,9 +697,13 @@ pub fn handle_player_inputs_system(
             dropped_items.throw_from_player(stack, player);
         }
         for mob in &outcome.spawned {
-            let tier = DepthTier::of(chunks, mob.position.floor().as_ivec3())
-                .filter(|_| mob.kind.is_hostile());
-            born.push(ServerMob::new(mob.kind, mob.position).in_tier(tier));
+            // the Ember Mother is summoned by the boss's system, which may refuse her
+            if mob.kind.is_boss() {
+                let feet = mob.position - Vec3::Y * (mob.kind.size().y / 2.0);
+                mother_eggs.push((player.id, feet));
+                continue;
+            }
+            born.push(hatch(chunks, mob));
         }
         portal_shots.extend(
             outcome
@@ -770,6 +775,7 @@ pub fn handle_player_inputs_system(
         }
     }
 
+    world_map.boss.eggs.extend(mother_eggs);
     // the animals of the chunks come after the mobs of the players, which always come
     let hatched = born.len();
     birth::bear(world_map, loader.generator(), &mut born);
@@ -779,6 +785,22 @@ pub fn handle_player_inputs_system(
     for mob in born {
         crate::mob::add_mob(&mut world_map.mobs, &mut world_map.changed_mobs, mob);
     }
+}
+
+/// The mob a player hatched from a spawn egg: a hostile as strong as the depth makes it; a
+/// guardian or a mob of a pack kind remembers where it was put (`ServerMob::hatched`), and lives
+/// there, the guardian keeping to it as to its hall.
+pub(crate) fn hatch(chunks: &ChunkMap, mob: &SpawnedMob) -> ServerMob {
+    let tier =
+        DepthTier::of(chunks, mob.position.floor().as_ivec3()).filter(|_| mob.kind.is_hostile());
+    let mut hatched = ServerMob::new(mob.kind, mob.position).in_tier(tier);
+    if mob.kind.is_guardian() || mob.kind.is_scripted() {
+        hatched.hatched = Some(mob.position - Vec3::Y * (mob.kind.size().y / 2.0));
+    }
+    if mob.kind.is_guardian() {
+        hatched.home = Some(mob.position);
+    }
+    hatched
 }
 
 /// Whether a player at the height `y` fell out of the world whose floor is `floor`: below

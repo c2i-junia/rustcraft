@@ -1275,6 +1275,49 @@ fn a_wyvern_fed_three_lantern_fruits_is_tamed_and_ridden() {
     assert!(mods.take_notices().is_empty());
 }
 
+#[test]
+fn creatures_hatched_from_spawn_eggs_live_where_they_were_put() {
+    use shared::world::ServerMob;
+    let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_world();
+    // over the middle of the shaft, far from the nests, the wall's colonies and the Veil
+    let point = centre.as_vec3() + Vec3::new(0.5, 40.0, 0.5);
+    put_creative(&mut world_map, 1, point);
+    let names = [
+        "abyss_wyvern",
+        "abyss_matriarch",
+        "abyss_swift",
+        "abyss_parasol",
+    ];
+    for (n, name) in names.into_iter().enumerate() {
+        let kind = content().mob_named(name).unwrap();
+        let hatched = ServerMob {
+            hatched: Some(point),
+            ..ServerMob::new(kind, point + Vec3::Y * 2.0)
+        };
+        world_map.mobs.insert(9_000 + n as u128, hatched);
+    }
+    let horizontally = |at: Vec3| (at - point).with_y(0.0).length();
+    for now in (DAY..DAY + 600).chain(NIGHT + 24_000..NIGHT + 24_600) {
+        run(&mut mods, &mut world_map, now..now + 1);
+        for (n, name) in names.into_iter().enumerate() {
+            let mob = world_map.mobs.get(&(9_000 + n as u128));
+            let mob = mob.unwrap_or_else(|| panic!("{name} hatched stays, at {now}"));
+            if let MobIntent::FlyTo(to) = mob.intent {
+                assert!(horizontally(to) <= 30.0, "{name} flies to {to} at {now}");
+            }
+        }
+    }
+    // no part of the pack's populations: the shaft still calls its own wyverns
+    let wyvern = content().mob_named("abyss_wyvern").unwrap();
+    let wild = world_map
+        .mobs
+        .values()
+        .filter(|mob| mob.kind == wyvern && mob.hatched.is_none())
+        .count();
+    assert!(wild > 0, "the nests call their wyverns");
+    assert!(mods.take_notices().is_empty());
+}
+
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
 /// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).

@@ -49,6 +49,17 @@ EGGS = {
     "Brinefang": ("#1f4b52", "#57f0d2"),
     "Gloomborer": ("#3b3646", "#c9b8ff"),
     "Hushstalker": ("#b9b4a8", "#3a1f22"),
+    "EmberMother": ("#5a1e12", "#ffb347"),
+    "Thornwarden": ("#6f6a60", "#4f7a32"),
+    "HollowKing": ("#4a4038", "#d9b13a"),
+    "ObsidianSentinel": ("#1e1726", "#ff5a1f"),
+    "Dunecaller": ("#e0c48a", "#a8452a"),
+    "IronCastellan": ("#8c9096", "#3a3f47"),
+    "Tidecaller": ("#2f6f8f", "#bff0e6"),
+    "AbyssWyvern": ("#5d6b52", "#d8b25a"),
+    "AbyssMatriarch": ("#3e3a36", "#e8dcc0"),
+    "AbyssSwift": ("#4a4a52", "#e9e4d8"),
+    "AbyssParasol": ("#e7d9f0", "#8fd0c8"),
 }
 CENTRE_X, CENTRE_Y = 7.5, 8.5
 

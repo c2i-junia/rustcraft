@@ -388,8 +388,10 @@ mod tests {
     fn a_tamed_mob_of_a_pack_keeps_its_owner_through_a_save() {
         use shared::world::MobKind;
         // a wyvern a mod tamed (`mobs::tame`): its owner rides it after a restart
+        // and one hatched from a spawn egg still lives where it was put
         let wyvern = ServerMob {
             owner: Some("Ann".into()),
+            hatched: Some(bevy::math::Vec3::new(1.0, 2.0, 3.0)),
             ..ServerMob::new(MobKind::Pack(0), Default::default())
         };
         let meta = WorldMeta::new("w".into(), WorldSeed(1), 0, HashMap::from([(7, wyvern)]));
@@ -397,5 +399,9 @@ mod tests {
         let read: WorldMeta = ron::de::from_str(&saved).unwrap();
         assert_eq!(read.mobs[&7].kind, MobKind::Pack(0));
         assert_eq!(read.mobs[&7].owner.as_deref(), Some("Ann"));
+        assert_eq!(
+            read.mobs[&7].hatched,
+            Some(bevy::math::Vec3::new(1.0, 2.0, 3.0))
+        );
     }
 }

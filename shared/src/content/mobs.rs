@@ -163,19 +163,15 @@ pub fn mob_name(kind: MobKind) -> String {
     }
 }
 
-/// The names and the props of every kind, by `MobKind::index`, from the `mobs` of `files`, the
-/// definitions of each file by its path, against the items of `names`, whose properties are
-/// `items`. Every kind of `MobKind::ALL` must be defined, in one file. The kinds of the packs
-/// come after, numbered as in `previous`, the content they replace in a process, and the new
-/// ones after in the order of their names; one of `previous` the files no longer define keeps
-/// its props.
-pub(super) fn build(
-    files: Vec<(&Path, Named<MobDef>)>,
+/// The names of every kind, by `MobKind::index`, from the names of the `mobs` of the files,
+/// each with the path of its file: the kinds of `MobKind::ALL`, then those of the packs,
+/// numbered as in `previous`, the content they replace in a process, and the new ones after in
+/// the order of their names. Before the items, whose spawn eggs name the kinds.
+pub(super) fn number_kinds<'a>(
+    defined: impl Iterator<Item = (&'a String, &'a Path)>,
     folder: &Path,
-    names: &Names,
-    items: &[ItemProps],
     previous: Option<&Content>,
-) -> Result<(Vec<String>, Vec<MobProps>), ContentError> {
+) -> Result<Vec<String>, ContentError> {
     let fail = |file: &Path, reason: String| ContentError {
         file: file.to_path_buf(),
         reason,
@@ -186,19 +182,17 @@ pub(super) fn build(
         kind_names.extend(previous.mob_names.iter().skip(engine).cloned());
     }
     let mut new: Vec<(&String, &Path)> = Vec::new();
-    for (file, defs) in &files {
-        for (name, _) in &defs.0 {
-            if !kind_names.contains(name) && !new.iter().any(|(other, _)| *other == name) {
-                if !is_content_name(name) {
-                    return Err(fail(
-                        file,
-                        format!(
-                            "mob \"{name}\": a name is words in lowercase joined by _, as gust_owl"
-                        ),
-                    ));
-                }
-                new.push((name, file));
+    for (name, file) in defined {
+        if !kind_names.contains(name) && !new.iter().any(|(other, _)| *other == name) {
+            if !is_content_name(name) {
+                return Err(fail(
+                    file,
+                    format!(
+                        "mob \"{name}\": a name is words in lowercase joined by _, as gust_owl"
+                    ),
+                ));
             }
+            new.push((name, file));
         }
     }
     new.sort();
@@ -206,6 +200,35 @@ pub(super) fn build(
     if kind_names.len() - engine > usize::from(u16::MAX) {
         return Err(fail(folder, "more than 65535 kinds of mobs".to_string()));
     }
+    Ok(kind_names)
+}
+
+/// The kind numbered `index` by `number_kinds`.
+pub(super) fn kind_at(index: usize) -> MobKind {
+    MobKind::ALL
+        .get(index)
+        .copied()
+        .unwrap_or_else(|| MobKind::Pack((index - MobKind::ALL.len()) as u16))
+}
+
+/// The props of every kind of `kind_names` (`number_kinds`), from the `mobs` of `files`, the
+/// definitions of each file by its path, against the items of `names`, whose properties are
+/// `items`. Every kind of `MobKind::ALL` must be defined, in one file; one of the packs that
+/// `previous`, the content they replace in a process, has and the files no longer define keeps
+/// its props.
+pub(super) fn build(
+    files: Vec<(&Path, Named<MobDef>)>,
+    kind_names: Vec<String>,
+    folder: &Path,
+    names: &Names,
+    items: &[ItemProps],
+    previous: Option<&Content>,
+) -> Result<(Vec<String>, Vec<MobProps>), ContentError> {
+    let fail = |file: &Path, reason: String| ContentError {
+        file: file.to_path_buf(),
+        reason,
+    };
+    let engine = MobKind::ALL.len();
 
     let mut mobs: Vec<Option<(MobProps, &Path)>> = vec![None; kind_names.len()];
     for (file, defs) in files {
@@ -215,10 +238,7 @@ pub(super) fn build(
                 .iter()
                 .position(|known| *known == name)
                 .expect("numbered above");
-            let kind = MobKind::ALL
-                .get(index)
-                .copied()
-                .unwrap_or_else(|| MobKind::Pack((index - engine) as u16));
+            let kind = kind_at(index);
             let props = build_mob(kind, def, names, items).map_err(in_mob)?;
             if let Some((_, other)) = mobs[index].replace((props, file)) {
                 return Err(fail(
@@ -614,6 +634,38 @@ mod tests {
         let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &walker)]);
         let (content, ..) = Content::load_packs(&base, None).unwrap();
         assert!(!content.mob(MobKind::Pack(0)).flies);
+    }
+
+    #[test]
+    fn a_spawn_egg_names_a_kind_of_a_pack_or_of_the_engine_by_its_name() {
+        let eggs = r#"(items: {
+            "probe_moth_spawn_egg": (spawned_mob: probe_moth, category: Mobs),
+            "probe_owl_spawn_egg": (spawned_mob: gust_owl, category: Mobs),
+        }, mobs:"#;
+        let file = moth("probe_moth", "Flyer").replacen("(mobs:", eggs, 1);
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &file)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        let spawned = |name: &str| {
+            let egg = content.item_named(name).expect("the egg");
+            content.item(egg).spawned_mob
+        };
+        assert_eq!(spawned("probe_moth_spawn_egg"), Some(MobKind::Pack(0)));
+        assert_eq!(spawned("probe_owl_spawn_egg"), Some(MobKind::GustOwl));
+        assert_eq!(spawned("fox_spawn_egg"), Some(MobKind::Fox));
+
+        // a name no kind has is refused
+        let file = moth("probe_moth", "Flyer").replacen(
+            "(mobs:",
+            r#"(items: {"probe_egg": (spawned_mob: probe_moht)}, mobs:"#,
+            1,
+        );
+        let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &file)]);
+        let err = Content::load_packs(&base, None).unwrap_err();
+        assert!(
+            err.reason
+                .contains("item \"probe_egg\": spawned_mob: no mob is named \"probe_moht\""),
+            "{err}"
+        );
     }
 
     #[test]

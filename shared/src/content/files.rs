@@ -224,7 +224,18 @@ impl Content {
                     .map(|(name, file)| NewName::near("item", name, file, &item_names)),
             )
             .collect();
-        let mut names = Names::new(&block_names, &item_names);
+        // the numbers of the kinds of mobs, which the spawn eggs name
+        let kind_names = super::mobs::number_kinds(
+            files.iter().flat_map(|(path, defs)| {
+                defs.mobs
+                    .0
+                    .iter()
+                    .map(move |(name, _)| (name, path.as_path()))
+            }),
+            folder,
+            previous,
+        )?;
+        let mut names = Names::new(&block_names, &item_names).with_mobs(&kind_names);
         let (block_aliases, item_aliases) = names.add_aliases(&files)?;
 
         let (paths, files): (Vec<PathBuf>, Vec<ContentFile>) = files.into_iter().unzip();
@@ -312,7 +323,7 @@ impl Content {
         }
         let crafting = Crafting::build(crafting_defs, folder, &names, &item_props)?;
         let (mob_names, mobs) =
-            super::mobs::build(mob_defs, folder, &names, &item_props, previous)?;
+            super::mobs::build(mob_defs, kind_names, folder, &names, &item_props, previous)?;
         let debug = blocks[BlockId::Debug.index()]
             .as_ref()
             .map(|(props, _)| BlockProps::placeholder(props))
@@ -455,10 +466,13 @@ pub(super) fn is_content_name(name: &str) -> bool {
         && snake_case(&pascal_case(name)) == name
 }
 
-/// The blocks and items by their names in the files.
+/// The blocks, items and kinds of mobs by their names in the files.
 pub(super) struct Names {
     pub blocks: HashMap<String, BlockId>,
     pub items: HashMap<String, ItemId>,
+    /// Each kind by its name (`gust_owl`, `abyss_wyvern`), and each kind of the engine by the
+    /// name of its variant too (`GustOwl`); none before `with_mobs`.
+    pub mobs: HashMap<String, MobKind>,
 }
 
 impl Names {
@@ -475,7 +489,27 @@ impl Names {
                 .enumerate()
                 .map(|(index, name)| (name.clone(), ItemId::from_index(index as u16)))
                 .collect(),
+            mobs: HashMap::new(),
         }
+    }
+
+    /// These names, with the kinds of mobs numbered `kind_names` (`mobs::number_kinds`).
+    pub fn with_mobs(mut self, kind_names: &[String]) -> Self {
+        for (index, name) in kind_names.iter().enumerate() {
+            let kind = super::mobs::kind_at(index);
+            if !matches!(kind, MobKind::Pack(_)) {
+                self.mobs.insert(format!("{kind:?}"), kind);
+            }
+            self.mobs.insert(name.clone(), kind);
+        }
+        self
+    }
+
+    fn mob(&self, field: &str, name: &str) -> Result<MobKind, String> {
+        self.mobs
+            .get(name)
+            .copied()
+            .ok_or_else(|| format!("{field}: no mob is named \"{name}\""))
     }
 
     fn block(&self, field: &str, name: &str) -> Result<BlockId, String> {
@@ -1259,8 +1293,10 @@ pub(super) struct ItemDef {
     pub crafting_remains: Option<String>,
     #[serde(default, deserialize_with = "present")]
     pub horse_armour: Option<u32>,
+    /// The kind of mob a spawn egg makes appear, by its name, bare: `GustOwl` or `gust_owl` for a
+    /// kind of the engine, `abyss_wyvern` for one of a pack.
     #[serde(default, deserialize_with = "present")]
-    pub spawned_mob: Option<MobKind>,
+    pub spawned_mob: Option<MobName>,
     #[serde(default, deserialize_with = "present")]
     pub tool: Option<Tool>,
     #[serde(default, deserialize_with = "present")]
@@ -1322,9 +1358,9 @@ impl ItemDef {
             (None, Some(given)) => given,
             (None, None) => default_type(name, names),
         };
-        if let Some(kind @ MobKind::Pack(_)) = spawned_mob {
-            return Err(format!("spawned_mob {kind:?}: a kind of the engine"));
-        }
+        let spawned_mob = spawned_mob
+            .map(|MobName(name)| names.mob("spawned_mob", &name))
+            .transpose()?;
         if let Some(accessory) = &accessory {
             check_accessory(accessory, stack)?;
         }
@@ -1368,6 +1404,49 @@ fn check_accessory(accessory: &Accessory, stack: Option<u32>) -> Result<(), Stri
 }
 
 /// A field the file writes: `light: 10` is `Some(10)`, a field it leaves out `None`.
+/// The name of a kind of mob, written bare in the files (`spawned_mob: abyss_wyvern`), as the
+/// variants of `MobKind` are.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MobName(pub String);
+
+impl<'de> Deserialize<'de> for MobName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        // read as a unit variant of an enum whose variants are any names, which RON writes bare
+        struct Bare;
+        impl<'de> Visitor<'de> for Bare {
+            type Value = MobName;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("the name of a kind of mob, bare, as Fox or abyss_wyvern")
+            }
+            fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<MobName, A::Error> {
+                let (name, variant): (Ident, _) = data.variant()?;
+                de::VariantAccess::unit_variant(variant)?;
+                Ok(MobName(name.0))
+            }
+        }
+        deserializer.deserialize_enum("MobName", &[], Bare)
+    }
+}
+
+/// A name written bare.
+struct Ident(String);
+
+impl<'de> Deserialize<'de> for Ident {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Name;
+        impl Visitor<'_> for Name {
+            type Value = Ident;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a name")
+            }
+            fn visit_str<E: de::Error>(self, name: &str) -> Result<Ident, E> {
+                Ok(Ident(name.to_string()))
+            }
+        }
+        deserializer.deserialize_identifier(Name)
+    }
+}
+
 pub(super) fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {

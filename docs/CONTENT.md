@@ -319,7 +319,13 @@ example here: a kind is defined in one file only, and `mobs.ron` defines them al
 
 `drops` lines are `item`, `count` (`Range(min, max)`, `Odds(n, d)` or `Chance(p)`; default one)
 and `when` (`Always`, `NotSheared`, `Saddled` or `Otherwise`, default `Always`). A spawn egg is
-an item with `spawned_mob: Fox`.
+an item with `spawned_mob: Fox`: the name of a kind written bare, that of its variant
+(`GustOwl`) or its name in the files (`gust_owl`, or `abyss_wyvern` for a pack's). Every kind
+has its egg but the projectiles: a vehicle's is its item, and the boss's and the guardians' are
+eggs too. A guardian hatched from one fights where it was put, as in its hall, its bar shown,
+and beaten leaves its loot and is gone, its structure untouched and nobody credited; it is not
+saved. The Ember Mother's summons her as a mod does (`mobs::summon-boss`) with her bar shown, in
+a world without a lair only: elsewhere, or while she is there, the egg goes back to the player.
 
 A pack kind is always scripted: its pack's mod tells it what to do five times a second (stand,
 wander, walk or fly to a point, attack a player; `docs/MODS.md`), and the engine moves it; the
@@ -327,8 +333,10 @@ engine neither spawns, breeds, tames, leashes nor grazes it, nor gives it a hunt
 it, `mobs::tame`: with `mount: true` its owner then rides it as a flying mount). It strikes
 with its `strike`, if it has one, when its mod tells it to attack. It has health, takes blows,
 drops its `drops` and is saved with the world, which lists the names of the pack kinds; a mob
-whose kind no pack defines any more is left out of a load. A spawn egg cannot name it, nor does
-it have a page in the Codex; its death line is a generic one that names it.
+whose kind no pack defines any more is left out of a load. A spawn egg may name it, the egg an
+item of its pack: the mob hatched remembers where it was put (`mobs::hatched`), and its mod
+keeps it there, out of the pack's populations (`mobs::count` leaves it out). It has no page in
+the Codex; its death line is a generic one that names it.
 
 ## Checking, and how a reload works
 

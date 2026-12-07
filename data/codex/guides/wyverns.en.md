@@ -7,6 +7,7 @@ The wyverns of the Abyss nest on the pillars of its upper layer and soar over th
 - Pick lantern fruits, the glowing pods that hang under the crowns of the giant trees of the Abyss.
 - Hold one and right-click a wyvern: it eats it. At the third fruit, it is yours. A heart bursts over it.
 - By night the wyverns roost on their nests: the easiest time to come near one.
+- In Creative, the Strata Wyvern Spawn Egg (Mobs tab) puts one where you use it, anywhere in the world: it circles over that spot by day and roosts on it at night, attacks nobody unless struck, and is tamed the same way.
 - The fruits each wyvern ate are not kept when the world or the server restarts: start again from the first. A tamed wyvern stays yours.
 - A tamed wyvern no longer roams, nor dives at anyone: it hovers where you left it, and waits for you.
 

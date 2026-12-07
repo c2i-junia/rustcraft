@@ -21,14 +21,14 @@ use bevy::time::{Fixed, Time};
 use bevy_ecs::system::{Res, ResMut};
 use bevy_renet::RenetServer;
 use rand::Rng;
-use shared::messages::{BossBar, PlayerId, ServerToClientMessage};
+use shared::messages::{BossBar, LangText, PlayerId, ServerToClientMessage};
 use shared::players::{game_mode::DamageSource, movement::is_terrain_loaded, Player};
 use shared::world::depths::DepthTier;
 use shared::world::hostiles::{distance_to_box, is_prey};
 use shared::world::lair::{heart, holds, HEALTH_PER_PLAYER, LAKE, MOST_CALLED, REACH};
 use shared::world::{
-    global_block_to_chunk_pos, BlockData, BlockDirection, BlockHitbox, BlockId, ChunkMap,
-    MobAction, MobId, MobKind, MobTarget, ServerMob,
+    global_block_to_chunk_pos, BlockData, BlockDirection, BlockHitbox, BlockId, ChunkMap, ItemId,
+    ItemStack, MobAction, MobId, MobKind, MobTarget, ServerMob,
 };
 use shared::CHUNK_SIZE;
 
@@ -96,6 +96,10 @@ pub struct Boss {
     /// The Cinderlings she called, summoned: the only ones that go with her, the others being
     /// the mod's.
     called: Vec<MobId>,
+    /// Whether she was summoned by a player's spawn egg ([`hatch`]): the engine shows her bar.
+    hatched: bool,
+    /// The spawn eggs of hers players used since the last tick: who, and the feet of where.
+    pub eggs: Vec<(PlayerId, Vec3)>,
 }
 
 impl Boss {
@@ -141,6 +145,42 @@ pub fn summon(map: &mut ServerWorldMap, has_lair: bool, feet: Vec3) -> Option<Mo
     Some(id)
 }
 
+/// Summons the Ember Mother where a player used her spawn egg, its feet `feet`, as a mod does
+/// ([`summon`]), her bar the engine's. Where she cannot come (a world with a lair of its own, her
+/// ground not loaded, or while she is there) the egg goes back to the player, told why. Returns
+/// what to tell it.
+fn hatch(
+    map: &mut ServerWorldMap,
+    has_lair: bool,
+    player: PlayerId,
+    feet: Vec3,
+) -> Option<(PlayerId, ServerToClientMessage)> {
+    if summon(map, has_lair, feet).is_some() {
+        map.boss.hatched = true;
+        return None;
+    }
+    let egg = ItemId::all().find(|item| item.spawned_mob() == Some(MobKind::EmberMother))?;
+    let player_state = map.players.get_mut(&player)?;
+    let stack = ItemStack {
+        item_id: egg,
+        item_type: egg.get_default_type(),
+        nb: 1,
+    };
+    if player_state.inventory.add_item_to_inventory(stack) > 0 {
+        map.dropped_items.drop_from_player(stack, player_state);
+    }
+    let key = if has_lair {
+        "egg.ember_mother.lair"
+    } else {
+        "egg.ember_mother.here"
+    };
+    let text = LangText {
+        key: key.to_string(),
+        args: Vec::new(),
+    };
+    Some((player, ServerToClientMessage::ModLangActionBar(text)))
+}
+
 /// One tick of the boss. Runs after the blows and the arrows, so that a save of the tick that
 /// beat her keeps it.
 pub fn boss_system(
@@ -149,6 +189,12 @@ pub fn boss_system(
     mut server: ResMut<RenetServer>,
     time: Res<Time<Fixed>>,
 ) {
+    let lair = generator.as_ref().and_then(|made| made.0.lair());
+    for (player, feet) in std::mem::take(&mut world_map.boss.eggs) {
+        if let Some((id, message)) = hatch(&mut world_map, lair.is_some(), player, feet) {
+            server.send_game_message(id, message);
+        }
+    }
     let centre = match generator.as_ref().and_then(|made| made.0.lair()) {
         Some(lair) => lair.centre,
         None => match world_map.boss.summoned {
@@ -209,7 +255,7 @@ fn step(
         }
         None => {}
     }
-    if !summoned {
+    if !summoned || map.boss.hatched {
         tell(map, centre, &mut messages);
     }
     messages
@@ -908,5 +954,49 @@ mod tests {
         run(&mut map, 1);
         assert!(map.boss.id.is_none() && map.boss.summoned.is_none());
         assert!(map.mobs.contains_key(&theirs));
+    }
+
+    #[test]
+    fn her_egg_summons_her_where_no_lair_is_with_her_bar_and_else_comes_back() {
+        let mut map = lair();
+        let egg = ItemId::all()
+            .find(|item| item.spawned_mob() == Some(MobKind::EmberMother))
+            .expect("her egg");
+        let eggs = |map: &ServerWorldMap| -> u32 {
+            let inventory = &map.players[&1].inventory.inner;
+            inventory
+                .values()
+                .filter(|stack| stack.item_id == egg)
+                .map(|stack| stack.nb)
+                .sum()
+        };
+        let key_of = |told: Option<(PlayerId, ServerToClientMessage)>| match told {
+            Some((1, ServerToClientMessage::ModLangActionBar(text))) => text.key,
+            other => panic!("{other:?}"),
+        };
+        // a world with a lair of its own: the egg goes back, and the player is told why
+        let told = hatch(&mut map, true, 1, heart(CENTRE));
+        assert_eq!(key_of(told), "egg.ember_mother.lair");
+        assert_eq!(eggs(&map), 1);
+        assert!(map.boss.id.is_none());
+
+        // without one: she comes, and her bar is the engine's
+        assert!(hatch(&mut map, false, 1, heart(CENTRE)).is_none());
+        assert!(map.boss.hatched && map.boss.id.is_some());
+        let told = hatch(&mut map, false, 1, heart(CENTRE));
+        assert_eq!(key_of(told), "egg.ember_mother.here", "one at a time");
+        assert_eq!(eggs(&map), 2);
+        let told = run(&mut map, 600);
+        assert!(told
+            .iter()
+            .any(|message| matches!(message, ServerToClientMessage::BossBar(Some(_)))));
+
+        // beaten, she is gone with her loot, and no victory is told
+        mother(&mut map).damage = 1000;
+        let told = run(&mut map, 1);
+        assert!(!told
+            .iter()
+            .any(|message| matches!(message, ServerToClientMessage::Victory)));
+        assert!(map.boss.id.is_none() && !map.boss.hatched && !map.boss.defeated);
     }
 }

@@ -5,11 +5,15 @@
 //! orders this carries out). A wyvern fed `TAME_FEEDS` lantern fruits by a player is tamed for
 //! them (`mobs::tame`): it then waits where it is, out of the life of the precipice, and carries
 //! its owner, and anyone behind, as a flying mount of the engine (`mount: true`).
+//!
+//! A creature a player put with a spawn egg (`mobs::hatched`) is out of that life: it lives
+//! around its egg point, anywhere in the world, and is never removed (the `think_hatched`s).
+//! Its wyverns are fed and tamed as the wild ones.
 
 use common::life::parasols::{self, Parasol};
 use common::life::swifts::{self, Swift};
 use common::life::wyverns::{self, State, Wyvern};
-use common::life::{Order, Seen, View, P3};
+use common::life::{self, Order, Seen, View, P3};
 use common::{Band, Box3, Shape, REACH};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::terrain;
@@ -45,6 +49,11 @@ pub struct Abyss {
     parasols: Vec<(u128, Parasol)>,
     wyverns: Vec<(u128, Wyvern)>,
     matriarchs: Vec<(u128, Wyvern)>,
+    /// What each wyvern and matriarch hatched from a spawn egg remembers, by id: kept apart
+    /// from the wild ones', so that nothing of the wild life ever sees it. Not saved: only a
+    /// defence under way is lost to a restart.
+    hatched_wyverns: Vec<(u128, Wyvern)>,
+    hatched_matriarchs: Vec<(u128, Wyvern)>,
     /// For each nest, the last day it called for wyverns, and for la Vieille
     /// (`wyverns::spawns`).
     wyvern_days: Vec<Option<u64>>,
@@ -292,6 +301,8 @@ impl Gameplay for Abyss {
             parasols: Vec::new(),
             wyverns: Vec::new(),
             matriarchs: Vec::new(),
+            hatched_wyverns: Vec::new(),
+            hatched_matriarchs: Vec::new(),
             wyvern_days: Vec::new(),
             matriarch_days: Vec::new(),
             fruit: item("abyss_lantern_fruit"),
@@ -306,7 +317,8 @@ impl Gameplay for Abyss {
     }
 
     /// What the swifts, the parasols, the wyverns or la Vieille do (`common::life`): a
-    /// creature told `Remove` leaves the world.
+    /// creature told `Remove` leaves the world. The hatched ones (`mobs::hatched`) are kept
+    /// from the wild life's `think`s and its memories, and live by the `think_hatched`s.
     fn think(&mut self, kind: MobKind, awake: &[MobView]) -> Vec<(MobId, Intent)> {
         let now = world::now();
         // a tamed wyvern is out of the life of the precipice: it waits for its owner
@@ -321,19 +333,34 @@ impl Gameplay for Abyss {
                 health: mob.health,
             })
             .collect();
+        let egg = |id: u128| mobs::hatched(mob_id(id)).map(|p| [p.x, p.y, p.z]);
+        let (views, hatched) = life::split(&views, egg);
         let (players, seen) = players_seen();
         let orders = if kind == self.swift {
-            swifts::think(&self.shape, now, &mut self.swifts, &views)
+            let mut orders = swifts::think(&self.shape, now, &mut self.swifts, &views);
+            orders.extend(swifts::think_hatched(now, &hatched));
+            orders
         } else if kind == self.parasol {
-            parasols::think(&self.shape, now, &mut self.parasols, &views, &seen)
+            let mut orders = parasols::think(&self.shape, now, &mut self.parasols, &views, &seen);
+            orders.extend(parasols::think_hatched(now, &hatched));
+            orders
         } else if kind == self.wyvern || kind == self.matriarch {
             let matriarch = kind == self.matriarch;
-            let memory = if matriarch {
-                &mut self.matriarchs
+            let (memory, hatched_memory) = if matriarch {
+                (&mut self.matriarchs, &mut self.hatched_matriarchs)
             } else {
-                &mut self.wyverns
+                (&mut self.wyverns, &mut self.hatched_wyverns)
             };
-            wyverns::think(&self.shape, now, matriarch, memory, &views, &seen, &players)
+            let mut orders =
+                wyverns::think(&self.shape, now, matriarch, memory, &views, &seen, &players);
+            orders.extend(wyverns::think_hatched(
+                now,
+                matriarch,
+                hatched_memory,
+                &hatched,
+                &seen,
+            ));
+            orders
         } else {
             return Vec::new();
         };

@@ -12,12 +12,16 @@
 //! step's.
 //!
 //! A parasol remembers its height, drawn from its id, and the tick it was first seen by day.
+//!
+//! A parasol hatched from a spawn egg (`think_hatched`) is never removed, by day or night: it
+//! floats over its egg point, at a height drawn in `HATCHED_OVER`, bobbing `BOB`, and drifts
+//! round a circle `HATCHED_DRIFT` from the point in `HATCHED_ROUND` ticks, at `RISE` at most.
 
 use std::f32::consts::TAU;
 
 use super::{
-    clock, distance, hash, polar, remember, unit, wall_at, Order, Seen, View, P3, THINK_SECONDS,
-    THINK_TICKS,
+    clock, distance, hash, polar, remember, unit, wall_at, Hatched, Order, Seen, View, P3,
+    THINK_SECONDS, THINK_TICKS,
 };
 use crate::{band, outline, Band, Shape, VEIL_TOP};
 
@@ -46,6 +50,11 @@ pub const FAR: f32 = 160.0;
 const ATTEMPTS: u64 = 8;
 /// The ticks over which a parasol's drift turns round.
 const DRIFT_TICKS: u64 = 2400;
+/// A hatched parasol: the heights over its egg point it floats at, how far from the point it
+/// drifts round, and the ticks of a round.
+pub const HATCHED_OVER: (f32, f32) = (3.0, 6.0);
+pub const HATCHED_DRIFT: f32 = 4.0;
+const HATCHED_ROUND: u64 = 2400;
 const HEIGHT_SALT: u64 = 11;
 const BOB_SALT: u64 = 12;
 const DRIFT_SALT: u64 = 13;
@@ -108,15 +117,51 @@ pub fn think(
     orders
 }
 
+/// What each of `hatched`, the parasols hatched from a spawn egg awake, is to do at `now`:
+/// float round its egg point, a step of `RISE` at most toward where it bobs on its round.
+pub fn think_hatched(now: u64, hatched: &[Hatched]) -> Vec<(u128, Order)> {
+    hatched
+        .iter()
+        .map(|h| {
+            let id = h.view.id;
+            let [x, y, z] = h.point;
+            let over =
+                HATCHED_OVER.0 + unit(hash(id, HEIGHT_SALT, 0)) * (HATCHED_OVER.1 - HATCHED_OVER.0);
+            let turn = (now + THINK_TICKS) % HATCHED_ROUND;
+            let turn =
+                unit(hash(id, DRIFT_SALT, 0)) * TAU + TAU * turn as f32 / HATCHED_ROUND as f32;
+            let to = [
+                x + HATCHED_DRIFT * turn.cos(),
+                y + over + BOB * bob(id, now).sin(),
+                z + HATCHED_DRIFT * turn.sin(),
+            ];
+            let [dx, dy, dz] = [0, 1, 2].map(|axis| to[axis] - h.view.at[axis]);
+            let (far, step) = (distance(to, h.view.at), RISE * THINK_SECONDS);
+            let order = if far <= step || !far.is_finite() {
+                Order::FlyTo(to)
+            } else {
+                let k = step / far;
+                let [ax, ay, az] = h.view.at;
+                Order::FlyTo([ax + k * dx, ay + k * dy, az + k * dz])
+            };
+            (id, order)
+        })
+        .collect()
+}
+
+/// The angle of the bob of the parasol `id` a think after `now`.
+fn bob(id: u128, now: u64) -> f32 {
+    let bob = (now + THINK_TICKS) % BOB_TICKS;
+    unit(hash(id, BOB_SALT, 0)) * TAU + TAU * bob as f32 / BOB_TICKS as f32
+}
+
 /// Where the parasol `parasol`, seen as `view`, flies in a think at night: up or down toward
 /// its height, where it bobs, at `RISE` at most, and aside at `DRIFT`, away from the wall
 /// within `WALL_CLEAR` of it.
 fn rise(shape: &Shape, parasol: Parasol, view: &View, now: u64) -> P3 {
     let [x, y, z] = view.at;
-    let bob = (now + THINK_TICKS) % BOB_TICKS;
-    let bob = unit(hash(view.id, BOB_SALT, 0)) * TAU + TAU * bob as f32 / BOB_TICKS as f32;
     let step = RISE * THINK_SECONDS;
-    let up = (parasol.height + BOB * bob.sin() - y).clamp(-step, step);
+    let up = (parasol.height + BOB * bob(view.id, now).sin() - y).clamp(-step, step);
     let (angle, r) = polar(shape, view.at);
     let aside = if r > wall_at(shape, y, angle) - WALL_CLEAR {
         angle + TAU / 2.0
@@ -262,6 +307,43 @@ mod tests {
         for now in [NIGHT, DAY] {
             let orders = think(shape, now, &mut parasols, &[far], &players);
             assert_eq!(orders, [(far.id, Order::Remove)]);
+        }
+    }
+
+    #[test]
+    fn a_hatched_parasol_floats_round_its_egg_point_by_day_and_night() {
+        // far out of the shaft, with no player anywhere, under the Veil's height
+        for point in [[3000.5, 70.0, 3000.5], [0.5, VEIL_TOP as f32 - 40.0, 0.5]] {
+            let mut h = Hatched {
+                view: View {
+                    id: 0x5EED_0001,
+                    at: point,
+                    health: 4,
+                },
+                point,
+            };
+            // the margin of f32s some thousands of blocks out
+            let step = RISE * THINK_SECONDS + 1e-3;
+            // a whole day and night, from noon
+            let noon = 7 * clock::DAY + 18_000;
+            for k in 0..clock::DAY / THINK_TICKS {
+                let now = noon + k * THINK_TICKS;
+                let orders = think_hatched(now, &[h]);
+                let [(id, Order::FlyTo(to))] = orders[..] else {
+                    panic!("{now}: {orders:?}");
+                };
+                assert_eq!(id, h.view.id);
+                assert!(distance(to, h.view.at) <= step, "{now}: {to:?}");
+                // risen to its height within a minute, then round the point
+                if k >= 300 {
+                    let across = (to[0] - point[0]).hypot(to[2] - point[2]);
+                    let over = to[1] - point[1];
+                    assert!(across <= HATCHED_DRIFT + 0.5, "{now}: {across}");
+                    let (low, high) = (HATCHED_OVER.0 - BOB, HATCHED_OVER.1 + BOB);
+                    assert!((low - 0.5..=high + 0.5).contains(&over), "{now}: {over}");
+                }
+                h.view.at = to;
+            }
         }
     }
 

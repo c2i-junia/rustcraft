@@ -26,10 +26,17 @@
 //!
 //! A wyvern remembers its nest, its state and the tick it started, its health when last seen,
 //! and the player its wrath is after, by the gameplay's key of that player.
+//!
+//! A wyvern or la Vieille hatched from a spawn egg (`think_hatched`) has its egg point for its
+//! nest's floor, anywhere in the world, and no nest of the shaft: it defends itself (Defend),
+//! roosts over the point all night, and by day soars over it, on a circle centred on it
+//! (`HATCHED_RADII`, `HATCHED_HEIGHTS`; la Vieille's `OLD_HATCHED_RADII`,
+//! `OLD_HATCHED_HEIGHTS`). It guards nothing, rings nothing at dusk, and no broken egg sends it
+//! after anyone.
 
 use std::f32::consts::{PI, TAU};
 
-use super::{centre, clock, distance, hash, remember, unit, Order, Seen, View, P3};
+use super::{centre, clock, distance, hash, remember, unit, Hatched, Order, Seen, View, P3};
 use crate::traces::DECK_HALF;
 use crate::{arch, needles, nests, Nest, Shape, DOIGT_TOP, REGION_TOP};
 
@@ -47,6 +54,12 @@ pub const HEIGHTS: (f32, f32) = (-10.0, 50.0);
 /// La Vieille's radii, and her heights (in the world).
 pub const OLD_RADII: (f32, f32) = (40.0, 70.0);
 pub const OLD_HEIGHTS: (f32, f32) = (100.0, 140.0);
+/// A hatched wyvern's radii round its egg point, and the heights it soars at over it; la
+/// Vieille's.
+pub const HATCHED_RADII: (f32, f32) = (10.0, 18.0);
+pub const HATCHED_HEIGHTS: (f32, f32) = (10.0, 22.0);
+pub const OLD_HATCHED_RADII: (f32, f32) = (16.0, 26.0);
+pub const OLD_HATCHED_HEIGHTS: (f32, f32) = (18.0, 32.0);
 /// The ticks of a round of the thermal, and how far ahead on it a wyvern flies.
 pub const PERIOD: u64 = 1800;
 pub const AHEAD: f32 = 20.0 * PI / 180.0;
@@ -299,15 +312,8 @@ fn decide(
             }
         }
     }
-    let defend = |p: &Seen| distance(p.at, view.at) <= DEFEND_NEAR;
-    if hurt && nearest(players, view.at, defend).is_some() {
-        w.set(State::Defend, now);
-    }
-    if w.state == State::Defend {
-        match nearest(players, view.at, defend) {
-            Some(i) if w.spent(now) < DEFEND_TICKS => return Order::Attack(i),
-            _ => w.set(State::Soar, now),
-        }
+    if let Some(attack) = defend(now, w, view, hurt, players) {
+        return attack;
     }
     if !clock::is_night(now) {
         let [nx, ny, nz] = floor(&nest);
@@ -334,6 +340,23 @@ fn decide(
         }
     }
     routine(shape, now, matriarch, &nest, w, view, doigt)
+}
+
+/// Defend: the attack of the wyvern `w`, seen as `view`, on the nearest prey within
+/// `DEFEND_NEAR`, from when it was `hurt` for `DEFEND_TICKS`; none once that is over, or with no
+/// prey near, when it soars again.
+fn defend(now: u64, w: &mut Wyvern, view: &View, hurt: bool, players: &[Seen]) -> Option<Order> {
+    let near = |p: &Seen| distance(p.at, view.at) <= DEFEND_NEAR;
+    if hurt && nearest(players, view.at, near).is_some() {
+        w.set(State::Defend, now);
+    }
+    if w.state == State::Defend {
+        match nearest(players, view.at, near) {
+            Some(i) if w.spent(now) < DEFEND_TICKS => return Some(Order::Attack(i)),
+            _ => w.set(State::Soar, now),
+        }
+    }
+    None
 }
 
 /// The tick a wrath that started at `since` ends: the next dusk, or, for one started during
@@ -404,7 +427,12 @@ fn routine(
     if w.state == State::Soar {
         return Order::FlyTo(soar(shape, nest, matriarch, view.id, now));
     }
-    let [x, y, z] = floor(nest);
+    roost(floor(nest), view)
+}
+
+/// The order of a wyvern seen as `view` that roosts on the floor `floor`: fly to `ROOST_OVER`
+/// over it, and stand there.
+fn roost([x, y, z]: P3, view: &View) -> Order {
     let roost = [x, y + ROOST_OVER, z];
     if distance(view.at, roost) <= ROOSTED {
         Order::Stand
@@ -421,14 +449,23 @@ fn drawn(id: u128, salt: u64, since: u64, range: (u64, u64)) -> u64 {
 /// Where the wyvern `id` of `nest` flies to at `now` as it soars: on its thermal's circle,
 /// `AHEAD` ahead its own way round.
 pub fn soar(shape: &Shape, nest: &Nest, matriarch: bool, id: u128, now: u64) -> P3 {
-    let (cx, cz) = thermal(shape, nest);
     let (radii, heights) = if matriarch {
         (OLD_RADII, OLD_HEIGHTS)
     } else {
-        let y = nest.y as f32;
-        let top = (y + HEIGHTS.1).min(CEILING);
-        (RADII, ((y + HEIGHTS.0).min(top), top))
+        (RADII, over(nest.y as f32, HEIGHTS))
     };
+    circle(thermal(shape, nest), radii, heights, id, now)
+}
+
+/// The heights `heights` over `y`, under `CEILING`.
+fn over(y: f32, heights: (f32, f32)) -> (f32, f32) {
+    let top = (y + heights.1).min(CEILING);
+    ((y + heights.0).min(top), top)
+}
+
+/// Where the wyvern `id` flies to at `now` as it circles round `(cx, cz)`, at a radius in
+/// `radii` and a height in `heights` that change slowly: `AHEAD` ahead its own way round.
+fn circle((cx, cz): (f32, f32), radii: (f32, f32), heights: (f32, f32), id: u128, now: u64) -> P3 {
     let slow = |ticks: u64, salt: u64| {
         let turn = TAU * (now % ticks) as f32 / ticks as f32;
         0.5 + 0.5 * (turn + unit(hash(id, salt, 0)) * TAU).sin()
@@ -443,6 +480,75 @@ pub fn soar(shape: &Shape, nest: &Nest, matriarch: bool, id: u128, now: u64) -> 
     let round = TAU * (now % PERIOD) as f32 / PERIOD as f32;
     let angle = unit(hash(id, PHASE_SALT, 0)) * TAU + way * (round + AHEAD);
     [cx + r * angle.cos(), y, cz + r * angle.sin()]
+}
+
+/// What each of `hatched`, the wyverns (la Vieille when `matriarch`) hatched from a spawn egg
+/// awake, is to do at `now`, with what `wyverns` remember of them and where `players` are; the
+/// wyverns no longer among them are forgotten.
+pub fn think_hatched(
+    now: u64,
+    matriarch: bool,
+    wyverns: &mut Vec<(u128, Wyvern)>,
+    hatched: &[Hatched],
+    players: &[Seen],
+) -> Vec<(u128, Order)> {
+    let views: Vec<View> = hatched.iter().map(|h| h.view).collect();
+    // a hatched wyvern has no nest of the shaft
+    let new = |view: &View| Wyvern {
+        nest: u16::MAX,
+        state: State::Soar,
+        since: now,
+        health: view.health,
+        prey: None,
+    };
+    let slots = remember(wyverns, &views, |_| true, new);
+    hatched
+        .iter()
+        .zip(&slots)
+        .map(|(h, &slot)| {
+            let w = &mut wyverns[slot].1;
+            (h.view.id, decide_hatched(now, matriarch, w, h, players))
+        })
+        .collect()
+}
+
+/// The order of the hatched wyvern `w`, seen as `h`, at `now`, its state moved on: Defend, or
+/// else roost over its egg point at night and soar over it by day.
+fn decide_hatched(
+    now: u64,
+    matriarch: bool,
+    w: &mut Wyvern,
+    h: &Hatched,
+    players: &[Seen],
+) -> Order {
+    let view = &h.view;
+    let hurt = view.health < w.health;
+    w.health = view.health;
+    // a state from a later clock is a clock set back
+    if w.since > now {
+        w.set(State::Soar, now);
+    }
+    if let Some(attack) = defend(now, w, view, hurt, players) {
+        return attack;
+    }
+    let state = if clock::is_night(now) {
+        State::Roost
+    } else {
+        State::Soar
+    };
+    if w.state != state {
+        w.set(state, now);
+    }
+    if state == State::Roost {
+        return roost(h.point, view);
+    }
+    let [x, y, z] = h.point;
+    let (radii, heights) = if matriarch {
+        (OLD_HATCHED_RADII, OLD_HATCHED_HEIGHTS)
+    } else {
+        (HATCHED_RADII, HATCHED_HEIGHTS)
+    };
+    Order::FlyTo(circle((x, z), radii, over(y, heights), view.id, now))
 }
 
 /// Where the wyvern `id` flies to at `now` as it rings le Doigt, whose top's centre is `doigt`.
@@ -817,6 +923,122 @@ mod tests {
         assert!(attacks(0.2, 30.0) && attacks(0.8, 30.0));
         assert!(!attacks(0.5, 30.0));
         assert!(!attacks(0.2, DECK_GUARD + 10.0));
+    }
+
+    /// An egg point far out of the shaft, over the plain.
+    const EGG: P3 = [5000.5, 70.0, -3000.5];
+
+    fn hatched_at(id: u128, at: P3, health: u32) -> Hatched {
+        Hatched {
+            view: View { id, at, health },
+            point: EGG,
+        }
+    }
+
+    #[test]
+    fn a_hatched_wyvern_soars_over_its_egg_point_and_roosts_on_it() {
+        // a prey standing on the point all along, which it never dives at
+        let players = [Seen {
+            at: EGG,
+            prey: true,
+        }];
+        for (matriarch, radii, heights) in [
+            (false, HATCHED_RADII, HATCHED_HEIGHTS),
+            (true, OLD_HATCHED_RADII, OLD_HATCHED_HEIGHTS),
+        ] {
+            let mut memory = Vec::new();
+            let mut h = hatched_at(0xBEEF_0042, EGG, 30);
+            let mut angles = Vec::new();
+            // a whole day, dusk too: on its circle round the point, and nothing else
+            for k in 0..(clock::DAY - clock::DAWN) / THINK_TICKS {
+                let now = MORNING + k * THINK_TICKS;
+                let orders = think_hatched(now, matriarch, &mut memory, &[h], &players);
+                let [(id, Order::FlyTo(to))] = orders[..] else {
+                    panic!("{now}: {orders:?}");
+                };
+                assert_eq!(id, h.view.id);
+                let across = (to[0] - EGG[0]).hypot(to[2] - EGG[2]);
+                let over = to[1] - EGG[1];
+                assert!(
+                    (radii.0 - 1e-3..=radii.1 + 1e-3).contains(&across),
+                    "{across}"
+                );
+                assert!(
+                    (heights.0 - 1e-3..=heights.1 + 1e-3).contains(&over),
+                    "{over}"
+                );
+                angles.push(around((EGG[0], EGG[2]), to));
+                h.view.at = to;
+            }
+            // it goes round
+            let turns: f32 = angles.windows(2).map(|w| turned(w[1], w[0])).sum();
+            assert!(turns.abs() > 2.0 * TAU, "{turns}");
+            // all night over the point, standing once there
+            let roost = [EGG[0], EGG[1] + ROOST_OVER, EGG[2]];
+            let orders = think_hatched(NIGHT, matriarch, &mut memory, &[h], &players);
+            assert_eq!(orders, [(h.view.id, Order::FlyTo(roost))]);
+            h.view.at = roost;
+            for k in 1..100 {
+                let now = NIGHT + k * THINK_TICKS;
+                let orders = think_hatched(now, matriarch, &mut memory, &[h], &players);
+                assert_eq!(orders, [(h.view.id, Order::Stand)], "{now}");
+            }
+            assert_eq!(memory.len(), 1);
+            assert_eq!(memory[0].1.state, State::Roost);
+        }
+    }
+
+    #[test]
+    fn a_hatched_wyvern_defends_itself_and_nothing_else() {
+        let at = [EGG[0], EGG[1] + 15.0, EGG[2]];
+        let near = Seen {
+            at: [at[0] + 10.0, at[1], at[2]],
+            prey: true,
+        };
+        for start in [MORNING + 400, NIGHT] {
+            let mut memory = Vec::new();
+            think_hatched(
+                start - 4,
+                false,
+                &mut memory,
+                &[hatched_at(9, at, 30)],
+                &[near],
+            );
+            let hurt = hatched_at(9, at, 28);
+            let told: Vec<Order> = (0..40)
+                .map(|n| {
+                    let now = start + n * THINK_TICKS;
+                    think_hatched(now, false, &mut memory, &[hurt], &[near])[0].1
+                })
+                .collect();
+            assert!(
+                told[..30].iter().all(|o| *o == Order::Attack(0)),
+                "{told:?}"
+            );
+            assert!(told[30..].iter().all(|o| !matches!(o, Order::Attack(_))));
+        }
+        // a memory in a wrath, or in a guard, makes it attack no one
+        for state in [State::Wrath, State::Guard, State::Climb, State::Ring] {
+            let w = Wyvern {
+                nest: 0,
+                state,
+                since: MORNING,
+                health: 30,
+                prey: Some(0),
+            };
+            let mut memory = vec![(9, w)];
+            let orders = think_hatched(
+                MORNING + 40,
+                false,
+                &mut memory,
+                &[hatched_at(9, at, 30)],
+                &[near],
+            );
+            assert!(
+                matches!(orders[..], [(9, Order::FlyTo(_))]),
+                "{state:?}: {orders:?}"
+            );
+        }
     }
 
     #[test]

@@ -177,6 +177,28 @@
             name: (en: "Parasol Silk", fr: "Soie d’ombrelle"),
             category: Materials,
         ),
+        // the spawn eggs of the creatures: one hatched lives where it was put, out of the life
+        // of the precipice (`mobs::hatched`), the wyvern still tamed by three lantern fruits
+        "abyss_wyvern_spawn_egg": (
+            name: (en: "Strata Wyvern Spawn Egg", fr: "Œuf d’apparition de vouivre des strates"),
+            spawned_mob: abyss_wyvern,
+            category: Mobs,
+        ),
+        "abyss_matriarch_spawn_egg": (
+            name: (en: "The Old One Spawn Egg", fr: "Œuf d’apparition de la Vieille"),
+            spawned_mob: abyss_matriarch,
+            category: Mobs,
+        ),
+        "abyss_swift_spawn_egg": (
+            name: (en: "Rock Swift Spawn Egg", fr: "Œuf d’apparition de pique-roc"),
+            spawned_mob: abyss_swift,
+            category: Mobs,
+        ),
+        "abyss_parasol_spawn_egg": (
+            name: (en: "Parasol Spawn Egg", fr: "Œuf d’apparition d’ombrelle"),
+            spawned_mob: abyss_parasol,
+            category: Mobs,
+        ),
     },
     // The creatures of the precipice, driven by the pack's gameplay. Their boxes are smaller
     // than their models (a wyvern's wings span 13 blocks): each model's origin is the bottom of

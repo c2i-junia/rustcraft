@@ -230,23 +230,21 @@ pub fn guardians_system(
     generator: Option<Res<LoadedGenerator>>,
     mut server: ResMut<RenetServer>,
 ) {
-    let Some(generator) = generator else {
-        return;
-    };
     let map = &mut *world_map;
-    let sites: Vec<Site> = if map.difficulty.has_hostiles() {
-        let mut sites: Vec<Site> = Vec::new();
-        for player in map.players.values() {
-            for site in sites_near(&generator.0, player.position, WAKE_DISTANCE) {
-                if !sites.iter().any(|known| known.place == site.place) {
-                    sites.push(site);
+    let sites: Vec<Site> =
+        if let Some(generator) = generator.filter(|_| map.difficulty.has_hostiles()) {
+            let mut sites: Vec<Site> = Vec::new();
+            for player in map.players.values() {
+                for site in sites_near(&generator.0, player.position, WAKE_DISTANCE) {
+                    if !sites.iter().any(|known| known.place == site.place) {
+                        sites.push(site);
+                    }
                 }
             }
-        }
-        sites
-    } else {
-        Vec::new()
-    };
+            sites
+        } else {
+            Vec::new()
+        };
     for (id, message) in step(map, &sites, &mut rand::thread_rng()) {
         server.send_game_message(id, message);
     }
@@ -278,6 +276,15 @@ fn step(
             Some(_) => {}
         }
     }
+    let hatched_beaten: Vec<MobId> = map
+        .mobs
+        .iter()
+        .filter(|(_, mob)| is_hatched(mob) && mob.damage >= mob.max_health())
+        .map(|(id, _)| *id)
+        .collect();
+    for id in hatched_beaten {
+        hatched_beaten_off(map, id, rng);
+    }
     for site in sites {
         let guardians = &map.guardians;
         if guardians.defeated.contains(&site.place) || guardians.live.contains_key(&site.place) {
@@ -308,11 +315,19 @@ fn step(
 /// Dunelurkers are within `RAISE_REACH` of it, one rises from the ground beside it, in the
 /// first spot its box fits in.
 fn raise(map: &mut ServerWorldMap) {
+    let hatched = map
+        .mobs
+        .iter()
+        .filter(|(_, mob)| is_hatched(mob))
+        .map(|(id, _)| *id);
     let callers: Vec<MobId> = map
         .guardians
         .live
         .values()
         .copied()
+        .chain(hatched)
+        .collect::<Vec<_>>()
+        .into_iter()
         .filter(|id| {
             map.mobs.get(id).is_some_and(|mob| {
                 mob.kind == MobKind::Dunecaller
@@ -354,6 +369,29 @@ fn raise(map: &mut ServerWorldMap) {
     }
 }
 
+/// Whether `mob` is a guardian a player hatched from a spawn egg: it keeps to where it was put,
+/// and beaten it leaves its loot and its orb, no structure's.
+fn is_hatched(mob: &ServerMob) -> bool {
+    mob.kind.is_guardian() && mob.hatched.is_some()
+}
+
+/// The guardian `id` hatched from a spawn egg is beaten: it leaves its loot and its orb, and is
+/// gone; no place is beaten, nor any player credited with it.
+fn hatched_beaten_off(map: &mut ServerWorldMap, id: MobId, rng: &mut impl Rng) {
+    map.changed_mobs.remove(&id);
+    let Some(guardian) = map.mobs.remove(&id) else {
+        return;
+    };
+    map.slain_mobs.insert(id);
+    drop_loot(
+        &mut map.dropped_items,
+        loot(&guardian, rng),
+        guardian.position,
+    );
+    map.dropped_items
+        .drop_orb(guardian.experience(), guardian.position, rng);
+}
+
 /// The guardian `id` of `place` is beaten for good: it leaves its loot and its orb, and the
 /// players near beat it.
 fn beaten(map: &mut ServerWorldMap, id: MobId, place: GuardianPlace, rng: &mut impl Rng) {
@@ -378,11 +416,13 @@ fn beaten(map: &mut ServerWorldMap, id: MobId, place: GuardianPlace, rng: &mut i
 /// Tells each player what its bar shows, when that changed: the nearest guardian that fights
 /// within `BAR_DISTANCE`.
 fn tell(map: &mut ServerWorldMap) -> Vec<(PlayerId, ServerToClientMessage)> {
+    let hatched = map.mobs.values().filter(|mob| is_hatched(mob));
     let fighting: Vec<&ServerMob> = map
         .guardians
         .live
         .values()
         .filter_map(|id| map.mobs.get(id))
+        .chain(hatched)
         .filter(|guardian| matches!(guardian.target, MobTarget::Player(_)) || guardian.damage > 0)
         .collect();
     let told = &mut map.guardians.told;
@@ -980,6 +1020,62 @@ mod tests {
         // saved and loaded, still beaten
         let loaded = Guardians::saved(map.guardians.to_saved());
         assert!(loaded.defeated.contains(&site.place));
+    }
+
+    #[test]
+    fn a_guardian_hatched_from_an_egg_fights_where_it_was_put_and_beaten_is_gone_for_itself() {
+        let mut map = ServerWorldMap {
+            chunks: floor(),
+            ..Default::default()
+        };
+        map.players
+            .insert(1, player_at(1, Vec3::new(4.5, 1.9, 0.5)));
+        let kind = MobKind::HollowKing;
+        let egg = shared::players::blocks::SpawnedMob {
+            kind,
+            position: ServerMob::standing_at(kind, 0.5, 1.0, 0.5),
+        };
+        let king = crate::world::simulation::hatch(&map.chunks, &egg);
+        assert_eq!(
+            king.home,
+            Some(egg.position),
+            "it keeps to where it was put"
+        );
+        assert_eq!(king.hatched, Some(Vec3::new(0.5, 1.0, 0.5)));
+        let id = super::super::add_mob(&mut map.mobs, &mut map.changed_mobs, king);
+        let mut rng = rand::thread_rng();
+        // fighting, its bar shows, with no structure near
+        map.mobs.get_mut(&id).unwrap().target = MobTarget::Player(1);
+        let told = step(&mut map, &[], &mut rng);
+        assert!(matches!(
+            told[..],
+            [(
+                1,
+                ServerToClientMessage::BossBar(Some(BossBar {
+                    kind: MobKind::HollowKing,
+                    ..
+                }))
+            )]
+        ));
+        // beaten: its loot, gone, and no place beaten nor player credited
+        let king = map.mobs.get_mut(&id).unwrap();
+        king.damage = king.max_health();
+        let told = step(&mut map, &[], &mut rng);
+        assert!(matches!(
+            told[..],
+            [(1, ServerToClientMessage::BossBar(None))]
+        ));
+        assert!(!map.mobs.contains_key(&id));
+        assert!(map.guardians.defeated.is_empty());
+        let mattock = shared::content::content()
+            .item_named("gravedigger_mattock")
+            .unwrap();
+        assert!(map
+            .dropped_items
+            .to_saved()
+            .iter()
+            .any(|item| item.stack.item_id == mattock));
+        assert_eq!(map.players[&1].progress.stats.creatures_beaten, 0);
     }
 
     #[test]

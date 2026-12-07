@@ -1115,6 +1115,7 @@ mod tests {
                 intent: Default::default(),
                 cart: None,
                 pinned: false,
+                hatched: None,
             },
         };
         let update = PlayerUpdateEvent {

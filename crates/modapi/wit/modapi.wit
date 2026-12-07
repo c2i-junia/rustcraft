@@ -386,8 +386,13 @@ interface mobs {
   spawn: func(kind: mob-kind, at: vec3) -> option<mob-id>;
   /// Removes the mob `mob`, if it is there.
   remove: func(mob: mob-id);
-  /// How many mobs of `kind` are within `radius` blocks of `around`.
+  /// How many mobs of `kind` are within `radius` blocks of `around`, but those hatched from a
+  /// spawn egg (`hatched`), which are no part of a population.
   count: func(kind: mob-kind, around: vec3, radius: f32) -> u32;
+  /// Where `mob` was put by a player with a spawn egg, its feet, saved with it: a mob of a pack
+  /// kind so hatched lives around that point, out of the pack's own populations. None for a mob
+  /// that came another way, or a mob not there.
+  hatched: func(mob: mob-id) -> option<vec3>;
 
   /// The health of a mob: the points it has left, and those it has unhurt.
   record mob-health { health: u32, max: u32 }

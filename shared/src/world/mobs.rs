@@ -939,6 +939,11 @@ pub struct ServerMob {
     /// saved nor sent: a mod pins its mobs again after a restart.
     #[serde(skip)]
     pub pinned: bool,
+    /// Where a guardian or a mob of a pack kind hatched from a spawn egg was put, its feet: it
+    /// lives around that point, out of the life of its structure or of its pack's place
+    /// (`server::mob::guardians`, the mod API's `mobs::hatched`); none for the other mobs.
+    #[serde(default)]
+    pub hatched: Option<Vec3>,
 }
 
 /// The engine of a furnace minecart: how long it still pushes itself, and which way.
@@ -1007,6 +1012,7 @@ impl ServerMob {
             intent: MobIntent::Stand,
             cart: None,
             pinned: false,
+            hatched: None,
         }
     }
 

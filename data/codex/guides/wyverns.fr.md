@@ -7,6 +7,7 @@ Les vouivres de l’Abysse nichent sur les piliers de sa couche supérieure et p
 - Cueille des lampes-fruits, les gousses lumineuses qui pendent sous les couronnes des arbres géants de l’Abysse.
 - Tiens-en un et fais un clic droit sur une vouivre : elle le mange. Au troisième fruit, elle est à toi. Un cœur jaillit au-dessus d’elle.
 - La nuit, les vouivres dorment sur leurs nids : le moment le plus simple pour en approcher une.
+- En créatif, l’œuf d’apparition de vouivre des strates (onglet Créatures) en pose une là où tu l’utilises, n’importe où dans le monde : elle tourne au-dessus de cet endroit le jour et s’y pose la nuit, n’attaque personne si on ne la frappe pas, et s’apprivoise de la même façon.
 - Les fruits que chaque vouivre a mangés ne sont pas gardés quand le monde ou le serveur redémarre : recommence au premier. Une vouivre apprivoisée reste à toi.
 - Une vouivre apprivoisée ne vagabonde plus et ne pique plus sur personne : elle plane sur place là où tu l’as laissée, et t’attend.
 

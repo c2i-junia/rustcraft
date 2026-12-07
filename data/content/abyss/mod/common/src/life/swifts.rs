@@ -10,10 +10,17 @@
 //! A swift remembers its colony, the nearest when it was first seen, and its phase, drawn from
 //! its id. A colony's swifts past `KEEP` among those `think` sees are removed, the newest
 //! first: the populations stay bounded whatever the counts missed.
+//!
+//! A swift hatched from a spawn egg (`think_hatched`) is of no colony and never removed: by day
+//! it flies a small loop round its egg point, `HATCHED_LOOP` from it, `HATCHED_OVER` over it and
+//! `HATCHED_RISE` up and down, at its phase and with the same jitter; at night it flies to
+//! `HATCHED_PERCH` over the point and stands.
 
 use std::f32::consts::TAU;
 
-use super::{at_polar, clock, distance, hash, remember, unit, wall_at, Order, Seen, View, P3};
+use super::{
+    at_polar, clock, distance, hash, remember, unit, wall_at, Hatched, Order, Seen, View, P3,
+};
 use crate::site::draw;
 use crate::{rivers, wall_radius, Shape};
 
@@ -49,6 +56,12 @@ const JITTER: f32 = 1.5;
 const REACH: f32 = KEEP_RADIUS - 1.0;
 /// How near its colony's point a swift is there.
 const ROOSTED: f32 = 2.0;
+/// A hatched swift's loop round its egg point: its radius, its height over the point, how far
+/// up and down it goes; and how high over the point it stands at night.
+pub const HATCHED_LOOP: f32 = 5.0;
+pub const HATCHED_OVER: f32 = 3.0;
+pub const HATCHED_RISE: f32 = 1.0;
+pub const HATCHED_PERCH: f32 = 0.5;
 /// The numbers drawn for the colonies, and the salts of a swift's draws.
 const DRAWS: u64 = 120_000;
 const ATTEMPTS: u64 = 400;
@@ -211,6 +224,44 @@ fn on_loop(shape: &Shape, colony: &Colony, swift: Swift, id: u128, now: u64) -> 
     at_polar(shape, angle, r, y)
 }
 
+/// What each of `hatched`, the swifts hatched from a spawn egg awake, is to do at `now`: loop
+/// round its egg point by day, stand over it at night.
+pub fn think_hatched(now: u64, hatched: &[Hatched]) -> Vec<(u128, Order)> {
+    hatched
+        .iter()
+        .map(|h| {
+            let [x, y, z] = h.point;
+            let perch = [x, y + HATCHED_PERCH, z];
+            let order = if !clock::is_night(now) {
+                Order::FlyTo(round_point(h, now))
+            } else if distance(h.view.at, perch) <= ROOSTED {
+                Order::Stand
+            } else {
+                Order::FlyTo(perch)
+            };
+            (h.view.id, order)
+        })
+        .collect()
+}
+
+/// Where the hatched swift `h` flies to at `now` on its loop round its egg point: `AHEAD` ticks
+/// ahead at `LOOP_SPEED`, shaken by `JITTER` on each axis.
+fn round_point(h: &Hatched, now: u64) -> P3 {
+    let id = h.view.id;
+    let period = ((TAU * HATCHED_LOOP / LOOP_SPEED * 20.0) as u64).max(1);
+    let t = (now % period + AHEAD) as f32 / period as f32;
+    let u = unit(hash(id, PHASE_SALT, 0)) * TAU + TAU * t;
+    let coarse = now / AHEAD;
+    let [jx, jy, jz] =
+        [0, 1, 2].map(|axis| JITTER * (2.0 * unit(hash(id, JITTER_SALT + axis, coarse)) - 1.0));
+    let [x, y, z] = h.point;
+    [
+        x + HATCHED_LOOP * u.cos() + jx,
+        y + HATCHED_OVER + HATCHED_RISE * (u + 1.0).sin() + jy,
+        z + HATCHED_LOOP * u.sin() + jz,
+    ]
+}
+
 /// Where swifts are to appear at `now`, at most `SPAWNS`: `OUT` from the wall at each colony
 /// within `PLAYER_NEAR` of one of `players` where `count_near(point, radius)`, the swifts
 /// within `radius` of the point, counts fewer than `KEEP` within `KEEP_RADIUS`.
@@ -247,7 +298,7 @@ pub fn spawns(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::life::{polar, THINK_TICKS};
+    use crate::life::{polar, Hatched, THINK_TICKS};
     use crate::*;
 
     #[test]
@@ -342,6 +393,55 @@ mod tests {
             }
         }
         assert!(views.iter().all(|v| v.at == colonies[colony_of(v.id)].at));
+    }
+
+    #[test]
+    fn hatched_swifts_loop_round_their_egg_point_and_are_never_removed() {
+        // twice a colony's swifts on one point, far out of the shaft
+        let point = [-4000.5, 64.0, 2500.5];
+        let mut hatched: Vec<Hatched> = (0..2 * KEEP as u128)
+            .map(|k| Hatched {
+                view: View {
+                    id: k * 7919 + 3,
+                    at: point,
+                    health: 2,
+                },
+                point,
+            })
+            .collect();
+        let jitter = JITTER * 3f32.sqrt();
+        let dawn = 3 * clock::DAY + clock::DAWN;
+        for k in 0..600 {
+            let now = dawn + k * THINK_TICKS;
+            let orders = think_hatched(now, &hatched);
+            assert_eq!(orders.len(), hatched.len());
+            for (h, (id, order)) in hatched.iter_mut().zip(orders) {
+                assert_eq!(id, h.view.id);
+                let Order::FlyTo(to) = order else {
+                    panic!("{now}: {id} told {order:?}");
+                };
+                let across = (to[0] - point[0]).hypot(to[2] - point[2]);
+                assert!(across <= HATCHED_LOOP + jitter, "{now}: {to:?}");
+                let over = to[1] - point[1];
+                let (low, high) = (HATCHED_OVER - HATCHED_RISE, HATCHED_OVER + HATCHED_RISE);
+                assert!(
+                    (low - jitter..=high + jitter).contains(&over),
+                    "{now}: {over}"
+                );
+                h.view.at = to;
+            }
+        }
+        // at night, over the point, standing once there
+        let night = 4 * clock::DAY;
+        let perch = [point[0], point[1] + HATCHED_PERCH, point[2]];
+        let orders = think_hatched(night, &hatched);
+        assert!(
+            orders.iter().all(|(_, o)| *o == Order::FlyTo(perch)),
+            "{orders:?}"
+        );
+        hatched.iter_mut().for_each(|h| h.view.at = perch);
+        let orders = think_hatched(night + THINK_TICKS, &hatched);
+        assert!(orders.iter().all(|(_, o)| *o == Order::Stand), "{orders:?}");
     }
 
     #[test]
