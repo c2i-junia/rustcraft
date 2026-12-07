@@ -22,6 +22,7 @@ mod duels;
 mod dungeons;
 mod experience;
 mod feedback;
+mod friends;
 mod furnace;
 mod game;
 mod game_night;
