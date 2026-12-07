@@ -67,6 +67,15 @@ pub struct WorldRules {
     /// A blast breaks the blocks around it (`world::explosion`): off, it still hurts and throws,
     /// and lights the TNT around, but breaks nothing else.
     pub blast_breaking: bool,
+    /// The players may throw the rift pearls (`world::pearl`): off, a right click with one
+    /// throws nothing; a pearl already in flight still lands.
+    pub rift_pearls: bool,
+    /// The points of health a rift pearl takes from its thrower where it lands
+    /// (`pearl::PEARL_DAMAGE` by default).
+    pub rift_pearl_damage: u32,
+    /// How long a player waits between two rift pearls, in ticks
+    /// (`pearl::PEARL_COOLDOWN_TICKS` by default).
+    pub rift_pearl_cooldown: u32,
 }
 
 /// The moves a world forbids its players, from its rules (`WorldRules::forbidden_moves`): the
@@ -90,6 +99,8 @@ pub struct ForbiddenMoves {
     pub blinking: bool,
     /// The ice axes (`WorldRules::climbing` off).
     pub climbing: bool,
+    /// The rift pearls (`WorldRules::rift_pearls` off).
+    pub rift_pearls: bool,
 }
 
 impl Default for WorldRules {
@@ -114,13 +125,16 @@ impl Default for WorldRules {
             blinking: true,
             climbing: true,
             blast_breaking: true,
+            rift_pearls: true,
+            rift_pearl_damage: super::pearl::PEARL_DAMAGE,
+            rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
         }
     }
 }
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 19] = [
+    pub const NAMES: [&'static str; 20] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -140,11 +154,15 @@ impl WorldRules {
         "blinking",
         "climbing",
         "blast_breaking",
+        "rift_pearls",
     ];
+
+    /// The names of the rules that hold a number, as the mods write them (`get_number`).
+    pub const NUMBER_NAMES: [&'static str; 2] = ["rift_pearl_damage", "rift_pearl_cooldown"];
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
-    pub const MOVE_NAMES: [&'static str; 10] = [
+    pub const MOVE_NAMES: [&'static str; 11] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -155,6 +173,7 @@ impl WorldRules {
         "bouncing",
         "blinking",
         "climbing",
+        "rift_pearls",
     ];
 
     /// The moves these rules forbid.
@@ -170,6 +189,7 @@ impl WorldRules {
             bouncing: !self.bouncing,
             blinking: !self.blinking,
             climbing: !self.climbing,
+            rift_pearls: !self.rift_pearls,
         }
     }
 
@@ -195,8 +215,36 @@ impl WorldRules {
             "blinking" => &mut self.blinking,
             "climbing" => &mut self.climbing,
             "blast_breaking" => &mut self.blast_breaking,
+            "rift_pearls" => &mut self.rift_pearls,
             _ => return None,
         })
+    }
+
+    /// The rule named `name` that holds a number, for reading and writing.
+    fn number_mut(&mut self, name: &str) -> Option<&mut u32> {
+        Some(match name {
+            "rift_pearl_damage" => &mut self.rift_pearl_damage,
+            "rift_pearl_cooldown" => &mut self.rift_pearl_cooldown,
+            _ => return None,
+        })
+    }
+
+    /// The value of the rule `name` that holds a number, `None` for a name of no such rule.
+    pub fn get_number(&self, name: &str) -> Option<u32> {
+        let mut rules = *self;
+        rules.number_mut(name).map(|rule| *rule)
+    }
+
+    /// Sets the rule `name` that holds a number to `value`. Returns whether `name` is such a
+    /// rule.
+    pub fn set_number(&mut self, name: &str, value: u32) -> bool {
+        match self.number_mut(name) {
+            Some(rule) => {
+                *rule = value;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The value of the rule `name`, `None` for a name of no rule.
@@ -251,6 +299,8 @@ mod tests {
                 blinking: false,
                 climbing: false,
                 blast_breaking: false,
+                rift_pearls: false,
+                ..WorldRules::default()
             }
         );
         assert!(!rules.set("keep_inventory", true));
@@ -275,9 +325,27 @@ mod tests {
                 forbidden.bouncing,
                 forbidden.blinking,
                 forbidden.climbing,
+                forbidden.rift_pearls,
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }
         assert_eq!(rules.get("keep_inventory"), None);
+    }
+
+    #[test]
+    fn the_rules_of_the_rift_pearls_are_set_by_their_names() {
+        let mut rules = WorldRules::default();
+        for name in WorldRules::NUMBER_NAMES {
+            assert!(
+                rules.get_number(name).is_some_and(|value| value > 0),
+                "{name}"
+            );
+            assert!(rules.set_number(name, 7));
+            assert_eq!(rules.get_number(name), Some(7), "{name}");
+            assert_eq!(rules.get(name), None, "{name} holds no switch");
+        }
+        assert_eq!(rules.rift_pearl_damage, 7);
+        assert!(!rules.set_number("pvp", 1));
+        assert_eq!(rules.get_number("pvp"), None);
     }
 }

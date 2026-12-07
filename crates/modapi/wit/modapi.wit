@@ -714,6 +714,12 @@ interface rules {
   /// Sets the rule `name` to `value`; false for a name of no rule. The mod reads it at once;
   /// the world follows it from the next tick.
   set: func(name: string, value: bool) -> bool;
+  /// The value of the rule `name` that holds a number (`rift_pearl_damage`, in points of
+  /// health, and `rift_pearl_cooldown`, in ticks); none for a name of no such rule.
+  get-number: func(name: string) -> option<u32>;
+  /// Sets the rule `name` that holds a number to `value`; false for a name of no such rule.
+  /// The mod reads it at once; the world follows it from the next tick.
+  set-number: func(name: string, value: u32) -> bool;
 }
 
 /// The ghosts of the races: the way of a player, recorded by the server once a tick, played again

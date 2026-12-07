@@ -13,7 +13,12 @@ use crate::portal::particles::spawn_particle;
 pub struct PotionBurst {
     pub at: Vec3,
     pub potion: Option<ItemId>,
+    /// The colour of the drops, in place of the potion's: a rift pearl's sparks.
+    pub color: Option<[u8; 3]>,
 }
+
+/// The colour of the sparks of a rift pearl where it lands: a deep teal.
+pub const PEARL_SPARKS: [u8; 3] = [40, 160, 150];
 
 /// The mesh of the drops, and their material for each colour, made with the first.
 #[derive(Resource, Default)]
@@ -42,8 +47,8 @@ pub fn show_bursts(
     let mut rng = rand::thread_rng();
     for burst in bursts.read() {
         let color = burst
-            .potion
-            .and_then(|potion| potion.potion_color())
+            .color
+            .or_else(|| burst.potion.and_then(|potion| potion.potion_color()))
             .unwrap_or(GREY);
         let mesh = drops
             .mesh

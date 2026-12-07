@@ -20,6 +20,7 @@ use crate::{
         join_placed_chest,
         liquid::{is_source, Liquid, LAVA, WATER},
         palette::{double_door_partner, hinged_right_when_placed},
+        pearl::PearlThrow,
         rails, raycast,
         signal::{self, state},
         zipline::{self, LinkRefusal},
@@ -115,6 +116,10 @@ enum Refusal {
     AccessoriesLocked,
     /// The player already used a harness buckle of this kind (`Inventory::use_buckle`).
     BuckleUsed(ItemId),
+    /// The player threw a rift pearl too short a time ago (`Player::pearl_wait_ms`).
+    Recharging,
+    /// The rules of the world forbid it (`WorldRules::rift_pearls`).
+    Forbidden,
 }
 
 /// A refused interaction, and the block a client may have predicted a change at.
@@ -232,6 +237,8 @@ pub struct BlockInteractions {
     pub used_items: Vec<UsedItem>,
     /// The harness buckles the player used, or tried to.
     pub buckles: Vec<BuckleUse>,
+    /// The rift pearl the player threw, which the server makes fly.
+    pub pearl: Option<PearlThrow>,
 }
 
 /// Breaks and places the blocks `action` asks for, or uses a spawn egg or a bucket, and returns
@@ -283,6 +290,7 @@ pub fn simulate_player_block_interactions(
     let mut used = Vec::new();
     let mut used_items = Vec::new();
     let mut buckles = Vec::new();
+    let mut pearl = None;
     // Both count the time the button is held, so that a block takes as long to break, and
     // blocks are placed as often, at any frame rate.
     let hits = mining_hits(player, action);
@@ -403,6 +411,14 @@ pub fn simulate_player_block_interactions(
                     | ItemId::Shield
                     | ItemId::FishingRod,
                 ) => continue,
+                // Thrown, whatever is aimed at: the server makes it fly
+                Some(ItemId::RiftPearl) => {
+                    player.place_wait_ms = UNTIL_RELEASED_MS;
+                    (
+                        "throw a rift pearl",
+                        throw_pearl(player, action).map(|thrown| pearl = Some(thrown)),
+                    )
+                }
                 // An accessory works only worn: used in the hand, it goes to its slot
                 Some(item) if item.accessory().is_some() => (
                     "wear an accessory",
@@ -531,7 +547,38 @@ pub fn simulate_player_block_interactions(
         used,
         used_items,
         buckles,
+        pearl,
     }
+}
+
+/// Throws the rift pearl in the selected slot where the player looks, with its own speed
+/// added: one is used, but in creative, and the player waits `Player::pearl_cooldown_ms`
+/// before the next.
+fn throw_pearl(player: &mut Player, action: &PlayerFrameInput) -> Result<PearlThrow, Refused> {
+    let refused = |reason| Refused {
+        reason,
+        predicted_at: None,
+    };
+    if player.forbidden_moves.rift_pearls {
+        return Err(refused(Refusal::Forbidden));
+    }
+    if player.pearl_wait_ms > 0 {
+        return Err(refused(Refusal::Recharging));
+    }
+    if held_item(player, action) != Some(ItemId::RiftPearl) {
+        return Err(refused(Refusal::EmptySlot(action.hotbar_slot)));
+    }
+    if !player.game_mode.is_creative() {
+        player
+            .inventory
+            .remove_item_from_stack(action.hotbar_slot, 1);
+    }
+    player.pearl_wait_ms = player.pearl_cooldown_ms;
+    let (_, direction) = raycast::aim_ray(&action.camera, &player.position, action.view_mode);
+    Ok(PearlThrow {
+        direction,
+        carried: player.velocity,
+    })
 }
 
 /// Uses the harness buckle in the hand (`Inventory::use_buckle`): it opens one more passive slot

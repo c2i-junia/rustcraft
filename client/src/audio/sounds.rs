@@ -226,7 +226,7 @@ impl CreatureCall {
     pub fn of(kind: MobKind) -> &'static [CreatureCall] {
         if matches!(
             kind,
-            MobKind::Arrow | MobKind::Bobber | MobKind::ThrownPotion
+            MobKind::Arrow | MobKind::Bobber | MobKind::ThrownPotion | MobKind::ThrownPearl
         ) || kind.is_vehicle()
         {
             // `creatures::creature_calls` gives the arrow other sounds, `mob::sync` the float
@@ -445,6 +445,10 @@ pub enum Sound {
     EjectorFire,
     /// A player's gravity turns (`world::crystals`): a deep whoomp and a chime of the crystal.
     GravityTurn,
+    /// A rift pearl thrown: the whip of the air.
+    PearlThrow,
+    /// A rift pearl landing, its thrower taken there: a glassy snap of air, as the ether step.
+    PearlLand,
 }
 
 impl Sound {
@@ -515,7 +519,7 @@ impl Sound {
 
     /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 53] = [
+    pub const FEATURES: [Sound; 55] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -569,6 +573,8 @@ impl Sound {
         Sound::RamMove,
         Sound::EjectorFire,
         Sound::GravityTurn,
+        Sound::PearlThrow,
+        Sound::PearlLand,
     ];
 
     /// The sounds of the weather, played by `audio::weather`.
@@ -727,6 +733,9 @@ impl Sound {
             Sound::RamMove => one("signal/ram"),
             Sound::EjectorFire => one("signal/ejector"),
             Sound::GravityTurn => one("gravity/turn"),
+            // No sounds of their own: the grapple's throw, and the ether step's snap
+            Sound::PearlThrow => one("player/grapple_throw"),
+            Sound::PearlLand => one("player/ether_step"),
             Sound::PortalPass => vec!["sounds/player/pickup.ogg".to_string()],
             Sound::Creature(kind, call) => creature_files(creature_folder(kind), kind, call),
         }
@@ -932,7 +941,10 @@ mod tests {
                 calls.contains(&CreatureCall::Cry)
                     || matches!(
                         kind,
-                        MobKind::Arrow | MobKind::Bobber | MobKind::ThrownPotion
+                        MobKind::Arrow
+                            | MobKind::Bobber
+                            | MobKind::ThrownPotion
+                            | MobKind::ThrownPearl
                     )
                     || kind.is_vehicle(),
                 "{kind:?}"

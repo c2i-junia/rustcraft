@@ -16,6 +16,7 @@ pub mod leash;
 pub mod minecart;
 pub mod pack;
 pub mod path;
+pub mod pearl;
 pub mod riding;
 pub mod scripted;
 pub mod sleep;

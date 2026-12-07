@@ -1098,6 +1098,7 @@ mod tests {
                 arrow: None,
                 route: None,
                 bobber: None,
+                pearl: None,
                 villager: None,
                 struck: None,
                 horse: None,
@@ -1541,6 +1542,11 @@ mod tests {
         assert_eq!(
             bincode::options().serialize(&MobKind::Pack(7)).unwrap(),
             [54, 7],
+            "{ENCODING_WARNING}"
+        );
+        assert_eq!(
+            variant_index(&MobKind::ThrownPearl),
+            55,
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");

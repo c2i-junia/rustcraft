@@ -90,6 +90,8 @@ pub const CRYPT: &[LootEntry] = &[
     (ItemId::PlunderScroll, 0.06, 1, 1),
     (ItemId::ReapingScroll, 0.06, 1, 1),
     (ItemId::FlameScroll, 0.04, 1, 1),
+    // The rift pearls (`world::pearl`), as the Hushstalkers of the deep drop them
+    (ItemId::RiftPearl, 0.15, 1, 3),
 ];
 
 /// A sanctuary, by the lava: the richest.

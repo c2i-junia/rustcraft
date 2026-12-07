@@ -707,6 +707,8 @@ CramponSoles,
 IronBuckle,
 /// Opens a passive slot, of a Mother's Ember and leather.
 EmberBuckle,
+/// Thrown by a right click, it takes its thrower where it lands (`world::pearl`).
+RiftPearl,
 }
 
 impl ItemId {
@@ -1427,8 +1429,9 @@ mod tests {
         for scroll in &scrolls {
             assert_eq!(scroll.get_max_stack(), 16, "{scroll:?}");
         }
-        // The harness buckles stack to 16
-        let buckles = crate::players::accessories::BUCKLES;
+        // The harness buckles and the rift pearls stack to 16
+        let mut buckles = crate::players::accessories::BUCKLES.to_vec();
+        buckles.push(ItemId::RiftPearl);
         for buckle in &buckles {
             assert_eq!(buckle.get_max_stack(), 16, "{buckle:?}");
         }
@@ -1647,6 +1650,7 @@ mod tests {
                     | ItemId::CramponSoles
                     | ItemId::IronBuckle
                     | ItemId::EmberBuckle
+                    | ItemId::RiftPearl
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

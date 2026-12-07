@@ -167,18 +167,22 @@ pub mod players {
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
 /// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, and those of the
-/// moves (`MOVES`), one per family.
+/// moves (`MOVES`), one per family. The rules that hold a number are read and set with
+/// [`get_number`](rules::get_number) and [`set_number`](rules::set_number): `rift_pearl_damage`
+/// (the points of health a rift pearl takes from its thrower) and `rift_pearl_cooldown` (the
+/// ticks between two pearls of a player). `rift_pearls` off forbids the pearls.
 pub mod rules {
-    pub use crate::api::rules::{get, set};
+    pub use crate::api::rules::{get, get_number, set, set_number};
 
     /// The rules of the moves, one per family, all on by default: `sliding` (the slide, its long
     /// jump and the roll), `mantling` (a ledge climbed), `wall_kicking`, `gliding` (the wings
     /// open), `flapping` (the wings' flaps, the Storm Wings' dash, the Veil Wings' hover),
     /// `grappling` (the chain grapple hooks), `ziplining` (the ziplines are ridden), `bouncing`
     /// (the bounce mushrooms throw back up), `blinking` (the ether runes) and `climbing` (the ice
-    /// axes). Off, the shared simulation never does the move, for the client nor the server.
+    /// axes), `rift_pearls` (the rift pearls are thrown). Off, the shared simulation never does the
+    /// move, for the client nor the server.
     /// `flapping` holds the wingbeats of the flying mounts too.
-    pub const MOVES: [&str; 10] = [
+    pub const MOVES: [&str; 11] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -189,6 +193,7 @@ pub mod rules {
         "bouncing",
         "blinking",
         "climbing",
+        "rift_pearls",
     ];
 }
 

@@ -60,6 +60,8 @@ pub struct ActionsOutcome {
     pub used_items: Vec<UsedItem>,
     /// The arrow the player let fly.
     pub arrow: Option<BowShot>,
+    /// The rift pearl the player threw (`world::pearl`).
+    pub pearl: Option<crate::world::pearl::PearlThrow>,
     /// How much the move and the broken blocks tired the player, for the server to apply
     /// (`Player::exhaust`).
     pub exhaustion: f32,
@@ -116,6 +118,7 @@ pub fn simulate_player_actions(
         used: interactions.used,
         used_items: interactions.used_items,
         arrow,
+        pearl: interactions.pearl,
         exhaustion,
     }
 }
@@ -156,6 +159,60 @@ mod tests {
         assert_eq!(outcome.thrown, [dirt(1), dirt(4)]);
         assert!(outcome.dropped.is_empty());
         assert!(player.inventory.inner.is_empty());
+    }
+
+    #[test]
+    fn a_rift_pearl_is_thrown_used_up_and_waits_for_its_cooldown() {
+        use crate::world::pearl::PEARL_SPEED;
+        let mut player = Player::new(1, "thrower".into(), Vec3::ZERO, Transform::default());
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::RiftPearl,
+                item_type: ItemId::RiftPearl.get_default_type(),
+                nb: 2,
+            },
+        );
+        let mut world = ChunkMap::default();
+        let press = |player: &mut Player, world: &mut ChunkMap, pressed: bool, ms: u64| {
+            let input = PlayerFrameInput {
+                delta_ms: ms,
+                inputs: if pressed {
+                    [NetworkAction::RightClick].into()
+                } else {
+                    Default::default()
+                },
+                ..Default::default()
+            };
+            simulate_player_actions(player, world, &input, CallerType::Server).pearl
+        };
+        let thrown = press(&mut player, &mut world, true, 16).expect("thrown");
+        assert!((thrown.velocity().length() - PEARL_SPEED).abs() < 1e-3);
+        assert_eq!(player.inventory.inner[&0].nb, 1);
+        // Held, it throws no other; pressed again within the cooldown, neither
+        assert_eq!(press(&mut player, &mut world, true, 16), None);
+        assert_eq!(press(&mut player, &mut world, false, 16), None);
+        assert_eq!(press(&mut player, &mut world, true, 16), None);
+        assert_eq!(player.inventory.inner[&0].nb, 1);
+        for _ in 0..12 {
+            press(&mut player, &mut world, false, 100);
+        }
+        assert!(press(&mut player, &mut world, true, 16).is_some());
+        assert!(player.inventory.inner.is_empty(), "both are used up");
+        // A rule of the world forbids them
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::RiftPearl,
+                item_type: ItemId::RiftPearl.get_default_type(),
+                nb: 1,
+            },
+        );
+        player.pearl_wait_ms = 0;
+        player.forbidden_moves.rift_pearls = true;
+        press(&mut player, &mut world, false, 16);
+        assert_eq!(press(&mut player, &mut world, true, 16), None);
+        assert_eq!(player.inventory.inner[&0].nb, 1);
     }
 
     #[test]

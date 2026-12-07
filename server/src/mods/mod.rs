@@ -948,6 +948,12 @@ impl Mods {
                 }
                 rules.set(name, value);
             }
+            for (name, value) in pack.take_number_sets() {
+                if rules.get_number(name) != Some(value) {
+                    info!("Mod {} set the rule {name} to {value}", pack.name);
+                }
+                rules.set_number(name, value);
+            }
         }
         self.rules = *rules;
         for pack in &mut self.packs {

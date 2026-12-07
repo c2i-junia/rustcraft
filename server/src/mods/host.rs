@@ -1580,6 +1580,22 @@ impl rules::Host for HostState {
         self.rule_sets.push((name, value));
         true
     }
+
+    fn get_number(&mut self, name: String) -> Option<u32> {
+        self.rules.get_number(&name)
+    }
+
+    fn set_number(&mut self, name: String, value: u32) -> bool {
+        let Some(&name) = WorldRules::NUMBER_NAMES
+            .iter()
+            .find(|known| **known == name)
+        else {
+            return false;
+        };
+        self.rules.set_number(name, value);
+        self.number_sets.push((name, value));
+        true
+    }
 }
 
 /// The engine's id of the mob `mob`.

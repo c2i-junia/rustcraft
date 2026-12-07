@@ -274,6 +274,10 @@ pub fn simulate_player_movement(
     }
     draw_bow(player, action);
     super::shield::raise_shield(player, action);
+    // The wait before the next rift pearl runs with the inputs, so that a client replaying them
+    // counts it as the server does
+    let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
+    player.pearl_wait_ms = player.pearl_wait_ms.saturating_sub(delta);
     // Hold the player still until its terrain has arrived
     if !is_terrain_loaded_toward(player.position, player.gravity, world_map) {
         log::trace!(

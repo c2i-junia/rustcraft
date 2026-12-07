@@ -120,10 +120,13 @@ pub enum MobKind {
     /// A kind a pack's content files define (`Content::mob_names`), by its place among the
     /// kinds of the packs: always scripted (`is_scripted`). Sent as variant 54 and its number.
     Pack(u16),
+    /// A rift pearl in flight (`ServerMob::pearl`): a projectile, which takes its thrower where
+    /// it lands (`crate::world::pearl`). After `Pack`, as the variants are the wire format.
+    ThrownPearl,
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 54] = [
+    pub const ALL: [MobKind; 55] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -178,6 +181,7 @@ impl MobKind {
         MobKind::Dunecaller,
         MobKind::IronCastellan,
         MobKind::Tidecaller,
+        MobKind::ThrownPearl,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -240,6 +244,7 @@ impl MobKind {
             MobKind::Dunecaller => 51,
             MobKind::IronCastellan => 52,
             MobKind::Tidecaller => 53,
+            MobKind::ThrownPearl => 54,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -365,6 +370,7 @@ impl MobKind {
                 | MobKind::Bobber
                 | MobKind::ThrownPotion
                 | MobKind::FrostShard
+                | MobKind::ThrownPearl
         )
     }
 
@@ -542,6 +548,7 @@ impl MobKind {
             MobKind::Dunecaller => "Dunecaller",
             MobKind::IronCastellan => "Iron Castellan",
             MobKind::Tidecaller => "Tidecaller",
+            MobKind::ThrownPearl => "Rift Pearl",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -871,6 +878,10 @@ pub struct ServerMob {
     /// The line of a float. Neither saved nor sent.
     #[serde(skip)]
     pub bobber: Option<crate::world::fishing::Bobber>,
+    /// The flight of a rift pearl: who threw it (`crate::world::pearl`). Neither saved nor
+    /// sent.
+    #[serde(skip)]
+    pub pearl: Option<crate::world::pearl::PearlFlight>,
     /// What a villager remembers; none for the other mobs. Saves from before it read none.
     #[serde(default)]
     pub villager: Option<Villager>,
@@ -974,6 +985,7 @@ impl ServerMob {
             arrow: None,
             route: None,
             bobber: None,
+            pearl: None,
             villager: kind.is_villager().then(Villager::default),
             struck: None,
             horse: None,
@@ -1128,6 +1140,7 @@ mod tests {
                     | MobKind::Bobber
                     | MobKind::ThrownPotion
                     | MobKind::FrostShard
+                    | MobKind::ThrownPearl
             );
             assert_eq!(kind.is_projectile(), expected, "{kind:?}");
         }

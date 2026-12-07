@@ -105,7 +105,8 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::ChestMinecart
         | MobKind::FurnaceMinecart
         | MobKind::Bobber
-        | MobKind::ThrownPotion => 0.0,
+        | MobKind::ThrownPotion
+        | MobKind::ThrownPearl => 0.0,
         // Never struck
         MobKind::Farmer
         | MobKind::Smith

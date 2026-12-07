@@ -540,6 +540,17 @@
             clips: [Attack, Idle, Walk],
             sounds: "thrown_potion",
         ),
+        // A rift pearl in flight (`shared/src/world/pearl.rs`): a projectile, which takes its
+        // thrower where it lands
+        "thrown_pearl": (
+            health: 1,
+            size: (0.25, 0.25, 0.25),
+            walk_speed: 0.0,
+            model: "models/animated/ThrownPearl.glb",
+            // `scripts/generate_thrown_pearl.py`: it spins as it flies
+            clips: [Attack, Idle, Walk],
+            sounds: "thrown_potion",
+        ),
         // The minecarts (`shared/src/world/rails.rs`): vehicles on the rails, which knock as a
         // boat when struck. The bodies of `scripts/generate_minecarts.py`, 14 voxels wide and
         // 20 long, 10 high; their box is as wide as it is deep.
@@ -693,6 +704,8 @@
             drops: [
                 (item: "leather", count: Range(0, 2)),
                 (item: "crystal_shard", count: Odds(1, 3)),
+                // It hunts between the folds of the deep: the rift pearls (`world::pearl`)
+                (item: "rift_pearl", count: Odds(1, 2)),
             ],
             model: "models/animated/Hushstalker.glb",
             clips: [Attack, Idle, Walk],

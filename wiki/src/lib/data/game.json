@@ -27988,6 +27988,26 @@
                   "text": "1"
                 }
               ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RiftPearl",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "15 %"
+                }
+              ],
+              [
+                {
+                  "text": "1-3"
+                }
+              ]
             ]
           ],
           "type": "table"
@@ -33054,6 +33074,26 @@
               [
                 {
                   "text": "1"
+                }
+              ]
+            ],
+            [
+              [
+                {
+                  "link": {
+                    "id": "RiftPearl",
+                    "kind": "item"
+                  }
+                }
+              ],
+              [
+                {
+                  "text": "15 %"
+                }
+              ],
+              [
+                {
+                  "text": "1-3"
                 }
               ]
             ]
@@ -87946,6 +87986,54 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": null,
+      "category": "Tools",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": "items/RiftPearl.png",
+      "iconTop": null,
+      "id": "RiftPearl",
+      "maxStack": 16,
+      "name": {
+        "en": "Rift Pearl",
+        "fr": "Perle de faille"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A pearl that folds the space around it. Hold it and press the use button: it flies where you look, and where it lands, on a block, a creature or a player, you are taken there, on top of what it hit and never inside a block, for 2.5 hearts. You wait a second between two throws. Thrown into a portal, it comes out of its twin and takes you there. The "
+            },
+            {
+              "link": {
+                "id": "Hushstalker",
+                "kind": "mob"
+              },
+              "text": "Hushstalkers"
+            },
+            {
+              "text": " drop them, and the crypts hold some. Stacks to 16."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "rift_pearl",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "AbyssAmber",
       "category": "Blocks",
       "durability": null,
@@ -93771,6 +93859,13 @@
             "chance": 0.3333333333333333
           },
           "item": "CrystalShard",
+          "when": "Always"
+        },
+        {
+          "count": {
+            "chance": 0.5
+          },
+          "item": "RiftPearl",
           "when": "Always"
         }
       ],

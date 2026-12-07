@@ -306,6 +306,16 @@ pub fn apply_mob_updates(
                     bursts.write(super::potions::PotionBurst {
                         at: transform.translation,
                         potion: mob.potion,
+                        color: None,
+                    });
+                }
+                // A rift pearl lands: a snap and a puff of sparks, where its thrower comes
+                if mob.kind == MobKind::ThrownPearl {
+                    sounds.write(PlaySound::at(Sound::PearlLand, transform.translation));
+                    bursts.write(super::potions::PotionBurst {
+                        at: transform.translation,
+                        potion: None,
+                        color: Some(super::potions::PEARL_SPARKS),
                     });
                 }
             }
@@ -344,6 +354,9 @@ pub fn apply_mob_updates(
         }
         if server.kind == MobKind::Bobber {
             sounds.write(PlaySound::at(Sound::FishingCast, server.position));
+        }
+        if server.kind == MobKind::ThrownPearl {
+            sounds.write(PlaySound::at(Sound::PearlThrow, server.position));
         }
         let entity = spawn_mob(&mut commands, id, tick, &server, &asset_server);
         entities.0.insert(id, entity);

@@ -86,6 +86,9 @@
         // passive accessory slot for good, once per kind
         "iron_buckle": (stack: 16, category: Tools),
         "ember_buckle": (stack: 16, category: Tools),
+        // Thrown by a right click, it takes its thrower where it lands (shared/src/world/pearl.rs);
+        // the Hushstalkers drop it, and the crypts hold some
+        "rift_pearl": (stack: 16, category: Tools),
         "treasure_map": (stack: 1, category: Tools, default_type: Treasure(at: (0, 0, 0))),
         "leather_horse_armour": (stack: 1, horse_armour: 3, category: Tools),
         "iron_horse_armour": (stack: 1, horse_armour: 5, category: Tools),

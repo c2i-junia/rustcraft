@@ -431,6 +431,16 @@ pub struct Player {
     /// `MovementState`, as it slows the player. Not saved.
     #[serde(skip)]
     pub bow_draw_ms: u32,
+    /// How long the player still waits before it throws another rift pearl, in ms of input
+    /// (`world::pearl`). Part of the `MovementState`, so that the client predicts the throws
+    /// the server makes. Not saved.
+    #[serde(skip)]
+    pub pearl_wait_ms: u32,
+    /// How long a throw of a rift pearl makes the player wait, in ms: the server sets it from
+    /// `WorldRules::rift_pearl_cooldown` before each input. Part of the `MovementState`. Not
+    /// saved.
+    #[serde(skip, default = "pearl_cooldown_ms")]
+    pub pearl_cooldown_ms: u32,
     /// Whether the left button was down in the last input: the player swings its arm, at a
     /// block or at the air. Sent to the others with each update, not saved.
     #[serde(skip)]
@@ -528,6 +538,10 @@ pub struct MovementState {
     pub footwork: Footwork,
     /// `Player::bow_draw_ms`: the others see the bow drawn.
     pub bow_draw_ms: u32,
+    /// `Player::pearl_wait_ms`.
+    pub pearl_wait_ms: u32,
+    /// `Player::pearl_cooldown_ms`.
+    pub pearl_cooldown_ms: u32,
     /// `Player::riding`: the others see the player seated.
     pub riding: Option<Riding>,
     /// `Player::slowness`.
@@ -551,6 +565,11 @@ pub const LAUNCH_SPEED: f32 = 50.0;
 
 /// The upward velocity a knock back gives at least, in blocks/s: a hop of a quarter of a block.
 pub const KNOCK_BACK_HOP: f32 = 4.0;
+
+/// How long a throw of a rift pearl makes a player wait by default, in ms.
+fn pearl_cooldown_ms() -> u32 {
+    crate::world::pearl::PEARL_COOLDOWN_TICKS * 1000 / crate::TICKS_PER_SECOND as u32
+}
 
 fn full_health() -> u32 {
     MAX_HEALTH
@@ -585,6 +604,8 @@ impl Player {
             dragged_ms: self.dragged_ms,
             footwork: self.footwork,
             bow_draw_ms: self.bow_draw_ms,
+            pearl_wait_ms: self.pearl_wait_ms,
+            pearl_cooldown_ms: self.pearl_cooldown_ms,
             riding: self.riding,
             slowness: self.slowness,
             swiftness: self.swiftness,
@@ -613,6 +634,8 @@ impl Player {
         self.dragged_ms = state.dragged_ms;
         self.footwork = state.footwork;
         self.bow_draw_ms = state.bow_draw_ms;
+        self.pearl_wait_ms = state.pearl_wait_ms;
+        self.pearl_cooldown_ms = state.pearl_cooldown_ms;
         self.riding = state.riding;
         self.slowness = state.slowness;
         self.swiftness = state.swiftness;
@@ -838,6 +861,8 @@ impl Player {
             dragged_ms: 0,
             footwork: Footwork::default(),
             bow_draw_ms: 0,
+            pearl_wait_ms: 0,
+            pearl_cooldown_ms: pearl_cooldown_ms(),
             is_swinging: false,
             hotbar_slot: 0,
             skin: PlayerSkin::default(),

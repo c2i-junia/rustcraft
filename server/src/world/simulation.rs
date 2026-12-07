@@ -609,6 +609,8 @@ pub fn handle_player_inputs_system(
         // A kit or a mod may forbid moves, which the client is told with the movement state,
         // and a thunderstorm charges the Storm Wings
         player.forbidden_moves = rules.forbidden_moves();
+        player.pearl_cooldown_ms =
+            rules.rift_pearl_cooldown * 1000 / shared::TICKS_PER_SECOND as u32;
         player.in_storm = storm;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
@@ -705,6 +707,9 @@ pub fn handle_player_inputs_system(
                 .filter(|shot| is_believable(shot, eyes))
                 .map(|shot| (player.id, *shot)),
         );
+        if let Some(thrown) = outcome.pearl {
+            born.push(crate::mob::pearl::pearl(player.id, eyes, thrown));
+        }
         if let Some(shot) = outcome.arrow {
             let mut shot = arrow(player.id, eyes, input.camera.forward().as_vec3(), shot);
             // below the eyes along its gravity, for a player turned by a crystal

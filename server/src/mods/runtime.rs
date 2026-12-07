@@ -393,6 +393,8 @@ pub(crate) struct HostState {
     /// The changes of the rules the mod asked for since the end of the last tick, in order
     /// (`Mods::sync_rules`).
     pub(super) rule_sets: Vec<(&'static str, bool)>,
+    /// The changes of the rules that hold a number, likewise (`rules.set-number`).
+    pub(super) number_sets: Vec<(&'static str, u32)>,
     /// The link to the hub of a server of the official network (`network`); none elsewhere.
     pub(super) network: Option<NetworkHandle>,
     /// The folder of the pack, whose `maps/` holds its saved maps (`maps`); none in the tests of
@@ -422,6 +424,7 @@ impl HostState {
             last_warning: None,
             rules: WorldRules::default(),
             rule_sets: Vec::new(),
+            number_sets: Vec::new(),
             network: None,
             dir: None,
             maps: HashMap::new(),
@@ -917,6 +920,12 @@ impl Pack {
     /// The changes of the rules the mod asked for since the last call, in order.
     pub(super) fn take_rule_sets(&mut self) -> Vec<(&'static str, bool)> {
         std::mem::take(&mut self.store.get().data_mut().rule_sets)
+    }
+
+    /// The changes of the rules that hold a number the mod asked for since the last call, in
+    /// order.
+    pub(super) fn take_number_sets(&mut self) -> Vec<(&'static str, u32)> {
+        std::mem::take(&mut self.store.get().data_mut().number_sets)
     }
 
     /// Sets the rules the mod reads.

@@ -157,6 +157,7 @@ Not run again to compare their output.
 - `scripts/generate_body_accessories.py` (4): items/CramponSoles, items/GripGloves,
   items/KneePads, items/SlideGreaves
 - `scripts/generate_buckles.py` (2): items/EmberBuckle, items/IronBuckle
+- `scripts/generate_rift_pearl.py` (1): items/RiftPearl
 - `scripts/generate_spawn_eggs.py` (22): items/BrambleSpawnEgg, items/CartographerSpawnEgg,
   items/CatSpawnEgg, items/ChickenSpawnEgg, items/CinderlingSpawnEgg, items/CowSpawnEgg,
   items/DonkeySpawnEgg, items/DrownerSpawnEgg, items/FarmerSpawnEgg, items/FoxSpawnEgg, items/GnawerSpawnEgg,
@@ -389,7 +390,8 @@ filled with the colour of the potion; blocks/Alembic (`block/cauldron_side`, its
 `block/cauldron_inner`), blocks/AlembicTop (`block/cauldron_top` over a violet brew), and
 hud/effect_fireresistance (`mob_effect/fire_resistance`, its reds turned golden). Drawn by the
 script, MIT (1): items/GnawerFang. The model of the splash potion in flight,
-models/animated/ThrownPotion.glb, is built by `scripts/generate_thrown_potion.py`.
+models/animated/ThrownPotion.glb, is built by `scripts/generate_thrown_potion.py`; that of the rift
+pearl in flight, models/animated/ThrownPearl.glb, by `scripts/generate_thrown_pearl.py`.
 
 ## Added after the audit, the shaft pack (13)
 

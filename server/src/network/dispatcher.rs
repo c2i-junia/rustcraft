@@ -319,6 +319,7 @@ pub fn register_systems(app: &mut App) {
                 crate::mob::leash::leash_system,
                 crate::mob::cinder::cinder_system,
                 crate::mob::arrow::arrow_system,
+                crate::mob::pearl::pearl_system,
                 crate::mob::fishing::fishing_system,
                 crate::mob::spawning::hostile_spawning_system,
                 crate::mob::wildlife::wildlife_system,
