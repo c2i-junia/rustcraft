@@ -865,7 +865,7 @@ impl Tab {
             Tab::Armour => "iron_chestplate",
             Tab::Tools => "iron_pickaxe",
             Tab::Ranged => "bow",
-            Tab::Utility => "mother_ember",
+            Tab::Utility => FIREBALL,
             Tab::Upgrades => "diamond",
         }
     }
@@ -1280,14 +1280,16 @@ impl Ware {
             },
             Alarm => trap("signal_lamp"),
             Snare => trap("splash_slowness_potion"),
-            Rally => trap("feather"),
+            Rally => trap(LEAP),
         }
     }
 }
 
-/// The items of the throws: a fireball (a Mother's ember), a bridge egg, a rift pearl.
-pub const FIREBALL: &str = "mother_ember";
-pub const BRIDGE_EGG: &str = "egg";
+/// The items of the throws: a fireball, a bridge egg (items of their own,
+/// `data/content/rustcraft/minigames.ron`), a rift pearl (the game's tide pearl: the game's rift
+/// pearl would fly by itself).
+pub const FIREBALL: &str = "fireball";
+pub const BRIDGE_EGG: &str = "bridge_egg";
 pub const RIFT_PEARL: &str = "tide_pearl";
 /// The TNT of the base game, which lights itself once placed.
 pub const TNT: &str = "tnt";
@@ -1295,17 +1297,17 @@ pub const TNT: &str = "tnt";
 /// much push, to throw the others off the edge. Lost at a death, as the other swords.
 pub const KNOCKBACK_SWORD: &str = "golden_sword";
 pub const KNOCKBACK_LEVEL: u8 = 2;
-/// The golden apple, eaten at once by a right click (an apple of the game, taken by the mod):
+/// The golden apple, eaten at once by a right click (the mod takes it from the game's eating):
 /// `APPLE_HEAL` at once and Regeneration II for `APPLE_REGEN_TICKS`.
-pub const GOLDEN_APPLE: &str = "apple";
+pub const GOLDEN_APPLE: &str = "golden_apple";
 pub const APPLE_HEAL: u32 = 4;
 pub const APPLE_REGEN_TICKS: u32 = 100;
 /// The feather of the leap, used by a right click: Jump Boost III for `LEAP_TICKS`.
-pub const LEAP: &str = "feather";
+pub const LEAP: &str = "leap_feather";
 pub const LEAP_LEVEL: u8 = 3;
 pub const LEAP_TICKS: u32 = 30 * TICKS_PER_SECOND as u32;
-/// The instant tower, a chest used by a right click: it rises around its user (`tower_cells`).
-pub const TOWER: &str = "chest";
+/// The instant tower, used by a right click: it rises around its user (`tower_cells`).
+pub const TOWER: &str = "pop_up_tower";
 /// The ticks between two uses of the apple, the feather or the tower.
 pub const USE_COOLDOWN: u32 = 20;
 

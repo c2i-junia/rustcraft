@@ -72,6 +72,11 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    BounceMushroomInside.png), the pack's block/red_mushroom_block, mushroom_stem and
    mushroom_block_inside, and the icon of the zipline cable (items/ZiplineCable.png), its
    item/iron_chain.
+-> The wares of Bed Wars: the golden apple (items/GoldenApple.png) and the fireball
+   (items/Fireball.png), the pack's item/golden_apple and fire_charge; the leap feather
+   (items/LeapFeather.png) and the bridge egg (items/BridgeEgg.png), its item/feather and egg
+   recoloured by scripts/generate_bedwars_items.py. The instant tower (items/PopUpTower.png) is our
+   own, drawn by the same script.
 -> The palette, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA
    4.0), the edition whose license is verified: the wool, stained glass, terracotta, concrete and
    concrete powder of each colour (blocks/<Colour>Wool.png, ...StainedGlass, ...Terracotta,

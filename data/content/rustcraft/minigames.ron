@@ -1,0 +1,36 @@
+// The wares of the mini-games that no item of the game was: Bed Wars sells them
+// (data/network/bedwars/), and its mod takes their right clicks (`reg.on_use_item`) in place of
+// what they would do. Outside a game, the golden apple is a food of its own; the others do
+// nothing. Their icons: scripts/generate_bedwars_items.py.
+(
+    items: {
+        // Eaten, 4 hunger and Regeneration II for 5 s; in Bed Wars, eaten at once.
+        "golden_apple": (
+            food_value: (6, 9.6), food_effect: (Regeneration, 2, 100), category: Materials,
+            name: (en: "Golden Apple", fr: "Pomme dorée"),
+        ),
+        // Bed Wars: Jump Boost III for 30 s.
+        "leap_feather": (
+            stack: 16, category: Tools,
+            name: (en: "Leap Feather", fr: "Plume de bond"),
+        ),
+        // Bed Wars: a ring of the team's wool rises around its user.
+        "pop_up_tower": (
+            stack: 16, category: Tools,
+            name: (en: "Instant Tower", fr: "Tour instantanée"),
+        ),
+        // Bed Wars: thrown straight, it bursts on what it meets.
+        "fireball": (
+            stack: 16, category: Tools,
+            name: (en: "Fireball", fr: "Boule de feu"),
+        ),
+        // Bed Wars: lays a path of the team's wool along the look.
+        "bridge_egg": (
+            stack: 16, category: Tools,
+            name: (en: "Bridge Egg", fr: "Œuf-pont"),
+        ),
+    },
+    recipes: [
+        (out: "golden_apple", pattern: ["GGG", "GAG", "GGG"], key: {'G': "gold_ingot", 'A': "apple"}),
+    ],
+)

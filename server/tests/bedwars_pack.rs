@@ -584,7 +584,7 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     // a fireball breaks the wool in its way, not the map
     let wall = west.as_ivec3() + IVec3::new(3, 1, 0);
     game.place_block(1, wall, "orange_wool");
-    let fireball = item("mother_ember");
+    let fireball = item("fireball");
     game.give(1, fireball, 1);
     game.use_item(1, fireball, None);
     game.tick(10);
@@ -597,7 +597,7 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
 
     // a bridge egg lays a path of wool toward the middle
     game.stand(1, west);
-    let egg = item("egg");
+    let egg = item("bridge_egg");
     game.give(1, egg, 1);
     game.use_item(1, egg, None);
     game.tick(20);
@@ -728,9 +728,9 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     }
     for (goods, n) in [
         ("golden_sword", 1),
-        ("apple", 1),
-        ("feather", 1),
-        ("chest", 1),
+        ("golden_apple", 1),
+        ("leap_feather", 1),
+        ("pop_up_tower", 1),
     ] {
         assert_eq!(game.count(1, item(goods)), n, "{goods} bought");
     }
@@ -746,20 +746,20 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     // the apple heals at once, and is eaten
     game.world_map.players.get_mut(&1).unwrap().health = 10;
     game.tick(1);
-    game.use_item(1, item("apple"), None);
+    game.use_item(1, item("golden_apple"), None);
     game.tick(1);
     assert!(health(&game, 1) >= 14, "healed: {}", health(&game, 1));
-    assert_eq!(game.count(1, item("apple")), 0);
-    game.use_item(1, item("feather"), None);
+    assert_eq!(game.count(1, item("golden_apple")), 0);
+    game.use_item(1, item("leap_feather"), None);
     game.tick(1);
-    assert_eq!(game.count(1, item("feather")), 0, "the leap used");
+    assert_eq!(game.count(1, item("leap_feather")), 0, "the leap used");
 
     // the tower rises around Ann, on her island, and lifts her to its top
     let feet = west + Vec3::new(3.0, 0.0, -3.0);
     game.stand(1, feet);
-    game.use_item(1, item("chest"), None);
+    game.use_item(1, item("pop_up_tower"), None);
     game.tick(25);
-    assert_eq!(game.count(1, item("chest")), 0);
+    assert_eq!(game.count(1, item("pop_up_tower")), 0);
     let at = feet.floor().as_ivec3();
     assert_eq!(game.feet(1).y, feet.y + 4.0, "on top of the pillar");
     let wool = Some(block("orange_wool"));

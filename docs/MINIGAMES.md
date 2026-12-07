@@ -732,7 +732,7 @@ shows its tiers risen.
 | Armour | bronze (24 iron), iron (12 gold), diamond (6 crystals) leggings and boots, kept through deaths (the helmet and chestplate stay leather) |
 | Tools | pickaxe: wooden, iron (10 iron each), golden (3 gold), diamond (6 gold); axe: wooden, stone (10 iron each), iron (3 gold), diamond (6 gold). A death takes back a tier, never the first |
 | Ranged | arrows ×8 (2 gold), bow (12 gold), bow of power (Power I, 20 gold) |
-| Utility | golden apple (3 gold: an apple, eaten at once by a right click, 2 hearts and Regeneration II for 5 s), healing potion (3 gold), swiftness potion (1 crystal), leap feather (1 crystal: Jump Boost III for 30 s), fireball (40 iron), TNT (4 gold), instant tower (24 iron: a chest), bridge egg (1 crystal), rift pearl (4 crystals) |
+| Utility | golden apple (3 gold: eaten at once by a right click, 2 hearts and Regeneration II for 5 s), healing potion (3 gold), swiftness potion (1 crystal), leap feather (1 crystal: Jump Boost III for 30 s), fireball (40 iron), TNT (4 gold), instant tower (24 iron), bridge egg (1 crystal), rift pearl (4 crystals) |
 | Upgrades (diamonds, for the team) | Sharpness I (4), Protection I/II/III (2, 4, 8), Haste I/II (2, 4: Efficiency on pickaxes and axes), Forge I/II/III (2, 4, 6), heal pool (1: Regeneration at the base), traps (1, 2, 3 by how many wait, 3 at most): Alarm (the team is told who came), Snare (Slowness II and Weakness for 8 s), Rally (the team runs and jumps faster for 8 s) |
 
 The upgrades are enchantments put on the team's items by `players::enchant` after each purchase
@@ -745,11 +745,11 @@ before the next (`USE_COOLDOWN`). The instant tower (`tower_cells`) raises a rin
 wool 5 high around its user, three cells a tick, with a pillar in its column that lifts the user
 as it rises (while it stands there) and a merlon on each corner: it ends on a perch 4 up, walled
 to the knee; its cells skip what is not free, as a bridge's. The throws fly cell by cell
-(`Flight`): the fireball (`mother_ember`) flies straight at 18 blocks a
+(`Flight`): the fireball (`fireball`) flies straight at 18 blocks a
 second, shown as a magma block, and bursts on a block or a player: it breaks the wool, clay,
 planks and ladders placed within 2.6 blocks (never glass, copper, obsidian, a bed or the map),
 throws the players within 4 blocks away and up (`players::launch`, a fireball jump for its
-thrower) and hurts them up to 4 (1 for its thrower). The bridge egg (`egg`) lays a path of the
+thrower) and hurts them up to 4 (1 for its thrower). The bridge egg (`bridge_egg`) lays a path of the
 team's wool under the feet's level along the look, 28 blocks at most, two a tick. The rift pearl
 (`tide_pearl`) flies in an arc and brings its thrower where it lands, for 2 of health.
 The blocks a throw or a tower lays are the players' (broken for good, blown up by a blast).
@@ -794,10 +794,12 @@ against two (an upgrade, a trap sprung, a fireball, a bridge egg, a fall into th
 results), a TNT, and a duel to the sudden death (the shield of a spawn, the knockback sword, the
 golden apple, the leap feather, the tower and its lift, the void rising over a player).
 
-**What the client would need** (not done, the shop's screen being the client's): the shop shows
-every offer's goods as the item it is, so the golden apple is drawn as an apple, the leap
-feather as a feather and the instant tower as a chest; an icon of their own, and a line of
-the shop for the knockback sword's enchantment, would read better.
+**Its items.** The shop shows every offer's goods as the item it is, in the shop as in the hand:
+the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fireball and the
+bridge egg are items of the game made for it (`data/content/rustcraft/minigames.ron`, icons by
+`scripts/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
+food of its own (Regeneration II, crafted from an apple in eight gold ingots). The rift pearl is
+the game's tide pearl: the game's rift pearl would fly by itself.
 
 ## The Skyway
 
