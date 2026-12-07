@@ -260,52 +260,56 @@ fn in_hand(player: &Player, action: &PlayerFrameInput) -> Option<ItemId> {
     Some(player.inventory.inner.get(&action.hotbar_slot)?.item_id)
 }
 
-/// Simulates the wizardry of `player` for its input `action`: the ether coming back, the trace
-/// raised, a tablet read, and the cast the input carries, if the staff is in hand, the glyph
-/// known, the staff rested and the ether enough. A shadow step moves the player at once; the
-/// rest of a spell is the server's, from the `Casting` returned.
+/// Reads the tablet in the hand of `player` by a right click of `action`: its glyph is learned
+/// and the tablet crumbles. The server's alone, as the inventory is.
+pub fn read_tablet(player: &mut Player, action: &PlayerFrameInput) -> Option<Glyph> {
+    let right = action.is_pressed(NetworkAction::RightClick);
+    let pressed = right && !player.spellbook.right_held;
+    player.spellbook.right_held = right;
+    if !pressed || player.is_dead() {
+        return None;
+    }
+    let glyph = in_hand(player, action).and_then(Glyph::of_tablet)?;
+    if !player.spellbook.known.insert(glyph) {
+        return None;
+    }
+    player.inventory.remove_item_from_stack(action.hotbar_slot, 1);
+    Some(glyph)
+}
+
+/// Simulates the wizardry of `player` for its input `action`, on the server and in the
+/// client's prediction alike: the ether coming back, the trace raised, and the cast the input
+/// carries, if the staff is in hand, the glyph known, the staff rested and the ether enough. A
+/// shadow step moves the player at once; the rest of a spell is the server's, from the
+/// `Casting` returned.
 pub fn simulate_spells(
     player: &mut Player,
     world: &ChunkMap,
     action: &PlayerFrameInput,
-) -> SpellOutcome {
+) -> Option<Casting> {
     let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
     count_down(&mut player.spellbook, delta_ms);
     let held = in_hand(player, action);
     let staff = held.is_some_and(is_staff);
-    player.spellbook.tracing = staff && action.is_pressed(NetworkAction::Trace) && !player.is_dead();
-    let mut outcome = SpellOutcome::default();
-    // A tablet is read by a right click: its glyph is learned and the tablet crumbles
-    let right = action.is_pressed(NetworkAction::RightClick);
-    let pressed = right && !player.spellbook.right_held;
-    player.spellbook.right_held = right;
-    if pressed && !player.is_dead() {
-        if let Some(glyph) = held.and_then(Glyph::of_tablet) {
-            if player.spellbook.known.insert(glyph) {
-                player.inventory.remove_item_from_stack(action.hotbar_slot, 1);
-                outcome.learned = Some(glyph);
-            }
-        }
-    }
-    let Some(cast) = action.cast else {
-        return outcome;
-    };
+    player.spellbook.tracing =
+        staff && action.is_pressed(NetworkAction::Trace) && !player.is_dead();
+    let cast = action.cast?;
     if !staff || player.is_dead() || !cast.aim.is_finite() || cast.aim == Vec3::ZERO {
-        return outcome;
+        return None;
     }
     let creative = player.game_mode.is_creative();
     let grand = cast.grand && !matches!(cast.spell, Spell::Spark);
     if let Spell::Glyph(glyph) = cast.spell {
         if !player.spellbook.knows(glyph, creative) || player.spellbook.cooldown_ms > 0 {
-            return outcome;
+            return None;
         }
     } else if player.spellbook.spark_ms > 0 {
-        return outcome;
+        return None;
     }
     let surcharge = if cast.recast { RECAST_SURCHARGE } else { 1.0 };
     let cost = cast.spell.cost(grand) * surcharge;
     if !creative && player.spellbook.ether < cost {
-        return outcome;
+        return None;
     }
     let from = action.camera.translation;
     let aim = cast.aim.normalize();
@@ -342,7 +346,7 @@ pub fn simulate_spells(
             let stepped = blink_along(player, &turned, turned.to_local(toward), range);
             turned.leave(player);
             if !stepped {
-                return outcome;
+                return None;
             }
             player.velocity = player.velocity.min(Vec3::splat(4.0)).max(Vec3::splat(-4.0));
             player.fall_distance = 0.0;
@@ -350,7 +354,7 @@ pub fn simulate_spells(
         }
         Spell::Glyph(Glyph::Lift) => {
             if player.gravity != Gravity::Down {
-                return outcome;
+                return None;
             }
             let feet = player.position - Vec3::Y * (player.height / 2.0);
             let across = (target - feet).xz().length();
@@ -379,8 +383,7 @@ pub fn simulate_spells(
         Spell::Spark => player.spellbook.spark_ms = SPARK_COOLDOWN_MS,
         Spell::Glyph(_) => player.spellbook.cooldown_ms = GLYPH_COOLDOWN_MS,
     }
-    outcome.cast = Some(casting);
-    outcome
+    Some(casting)
 }
 
 #[cfg(test)]

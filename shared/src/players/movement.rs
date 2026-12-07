@@ -100,6 +100,9 @@ pub struct MovementOutcome {
     /// The ether rune cast in this input, and the column it raised (`ether::cast_rune`): for the
     /// server to raise the column, and for the client to raise it at once.
     pub cast: Option<super::ether::Cast>,
+    /// The spell cast in this input (`spells::simulate_spells`): for the server to make it
+    /// happen, and for the client to raise its updraft at once.
+    pub spell: Option<super::spells::Casting>,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -265,6 +268,20 @@ impl Look {
 /// swims nor glides, and goes through no portal: their cells are walls for it. Its camera stays
 /// in the world (`camera_transform`); only the directions of the keys are turned.
 pub fn simulate_player_movement(
+    player: &mut Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+) -> MovementOutcome {
+    // The spell of the input is cast before the move, as a shadow step moves the player
+    let spell = super::spells::simulate_spells(player, world_map, action);
+    MovementOutcome {
+        spell,
+        ..move_player(player, world_map, action)
+    }
+}
+
+/// `simulate_player_movement` but the spells.
+fn move_player(
     player: &mut Player,
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
@@ -603,6 +620,7 @@ pub(super) fn move_in_frame(
         crashed,
         regravitated: None,
         cast,
+        spell: None,
     }
 }
 

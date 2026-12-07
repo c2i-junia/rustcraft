@@ -1098,6 +1098,7 @@ mod tests {
                 in_love: 0,
                 owner: None,
                 tier: None,
+                hex: Default::default(),
                 breed_wait: 0,
                 portal_rest: None,
                 hurt_ticks: 0,
