@@ -429,7 +429,7 @@ restart of the hub ends them all. The packets and the bridges of the game are in
 
 Two accounts are friends once one sent a request and the other accepted it. The types are in
 `crates/protocol/src/friends.rs`, the code in `src/friends/`, the tables in
-`migrations/0032_friends.sql`. Every route takes a game session (`Authorization: Bearer`); an
+`migrations/0033_friends.sql`. Every route takes a game session (`Authorization: Bearer`); an
 `{account}` is an account id, and one that is no id is 404.
 
 - `POST /v1/friends/sync {"activity": "menus" | "solo" | "elsewhere"}`, every 10 s while the game
