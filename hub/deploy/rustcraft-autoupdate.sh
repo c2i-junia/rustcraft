@@ -18,8 +18,8 @@
 #     something of `VPS_PATHS` since;
 #   - it is not a commit an update failed on, nor one a rollback left, nor older than one of
 #     them (`autoupdate.rejected`): a newer commit, or an update from the game, goes past;
-#   - the CI passed on what the machine runs: the job `fmt` and the steps of `check` in
-#     `CI_STEPS` (not the client's tests); and the newest run of the workflows Hub and Docker
+#   - the CI passed on what the machine runs: the jobs and steps of `CI_STEPS` (`fmt`, `clippy`,
+#     `shared-server`; not the client's jobs); and the newest run of the workflows Hub and Docker
 #     Image at or before the candidate succeeded, when it is newer than `built` (they run only
 #     on the pushes that change their paths);
 #   - worlds run (`rustcraft-realm-*`): the update would stop them, so it waits for them to stop
@@ -71,15 +71,16 @@ VPS_PATHS=(
 )
 
 # The steps of `ci.yml` that check what the machine runs, as `job/step` (`job/*`: the whole
-# job). The client's tests are not among them: a red client does not hold the server back. A
-# step renamed in ci.yml must be renamed here, or nothing deploys (the log says which is missing).
+# job). The client's jobs (`client-unit`, `client-e2e`) are not among them: a red client does not
+# hold the server back. A job or step renamed in ci.yml must be renamed here, or nothing deploys
+# (the log says which is missing).
 CI_STEPS=(
     'fmt/*'
-    'check/Build the mods'
-    'check/Run clippy'
-    'check/Run the tests of shared and the Codex'
-    'check/Run the unit tests of the server'
-    'check/Run the integration tests of the server'
+    'clippy/Run clippy'
+    'shared-server/Build the mods'
+    'shared-server/Run the tests of shared and the Codex'
+    'shared-server/Run the unit tests of the server'
+    'shared-server/Run the integration tests of the server'
 )
 # The workflows that run only on the pushes of their paths, whose newest run must have succeeded.
 PATH_WORKFLOWS=(hub.yml docker-image.yml)

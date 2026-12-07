@@ -14,6 +14,12 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# The jobs run side by side, each on its runner: the verdict comes with the longest of them, not
+# their sum (one job of 56 minutes until 2026-12-07). The machine of the official server deploys a
+# commit of main on its own once the jobs of what it runs passed: `fmt`, `clippy` and the steps of
+# `shared-server`, named in CI_STEPS of hub/deploy/rustcraft-autoupdate.sh, which must follow a
+# rename of these jobs or steps. The client's jobs are not among them: a red client does not hold
+# the server back.
 jobs:
   # Formatting on its own, in a minute: when it failed as the first step of `check`, the mods
   # were not built, clippy did not run, and the tests ran without the mods, burying the real
@@ -32,59 +38,41 @@ jobs:
     - name: Check code formatting
       run: cargo fmt --all -- --check
 
-  check:
+  clippy:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 45
 
     steps:
     - name: Checkout code
       uses: actions/checkout@v7
 
-    - name: Refresh and install system dependencies
-      run: |
-        sudo rm -rf /var/lib/apt/lists/*
-        sudo apt-get update
-        sudo apt-get install -y \
-          build-essential \
-          pkg-config \
-          libasound2-dev \
-          libudev-dev \
-          libx11-dev \
-          libxcursor-dev \
-          libxi-dev \
-          libxrandr-dev \
-          libxinerama-dev \
-          libgl1-mesa-dev \
-          libegl1-mesa-dev \
-          libssl-dev \
-          libwayland-dev \
-          libdbus-1-dev \
-          cmake \
-          libfreetype6-dev \
-          libfontconfig1-dev \
-          libexpat1-dev \
-          zlib1g-dev \
-          mold \
-          clang \
-          mesa-vulkan-drivers
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: clippy
+        save-cache: 'true'
 
-    - name: Install Rust
-      run: rustup toolchain install
+    - name: Run clippy
+      run: cargo clippy --workspace --all-targets -- -D warnings
 
-    - name: Cache build artifacts
-      uses: Swatinem/rust-cache@v2
+  # Everything but the client: what the machine of the official server runs
+  shared-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: tests
 
     - name: Build the mods
       run: sh scripts/build-mods.sh
 
     # Every step below runs whatever failed before it: the failures of one hid those of the next
-    # The machine of the official server deploys a commit of main on its own once these steps
-    # passed, up to the server's integration tests, the client's left aside: they are named in
-    # CI_STEPS of hub/deploy/rustcraft-autoupdate.sh, which must follow a rename
-    - name: Run clippy
-      if: success() || failure()
-      run: cargo clippy --workspace --all-targets -- -D warnings
-
     - name: Run the tests of shared and the Codex
       if: success() || failure()
       run: cargo test -p shared -p codex --no-fail-fast
@@ -114,17 +102,83 @@ jobs:
         # one more try for a test that fails, reported FLAKY when it then passes (.config/nextest.toml)
         NEXTEST_PROFILE: ci
 
-    - name: Run the tests of the client
-      if: success() || failure()
-      run: cargo test -p client --no-fail-fast
+  # The client's tests but the end-to-end ones: units and goldens, in one process. It saves the
+  # cache of the test builds: its build holds the server's (a dev-dependency of the client).
+  client-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: tests
+        save-cache: 'true'
+
+    - name: Build the mods
+      run: sh scripts/build-mods.sh
+
+    # lavapipe's threads, one per core by default: as `just test` sets them (Justfile)
+    - name: Run the tests of the client but the end-to-end ones
+      run: cargo test -p client --lib --no-fail-fast -- --skip 'e2e::'
       env:
         RUST_BACKTRACE: 1
+        LP_NUM_THREADS: 8
 
     - name: Upload the UI screenshots that differ from their golden
       if: failure()
       uses: actions/upload-artifact@v7
       with:
-        name: golden-failures
+        name: golden-failures-unit
+        path: |
+          client/tests/golden/*.actual.png
+          client/tests/golden/*.diff.png
+        if-no-files-found: ignore
+
+  # The client's end-to-end tests, in 4 slices on 4 runners (about 9 minutes each instead of 34
+  # in one), each test in its own process (cargo-nextest), at most two drawing at once.
+  client-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: tests
+
+    - name: Build the mods
+      run: sh scripts/build-mods.sh
+
+    - name: Install cargo-nextest
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest
+
+    - name: Run the end-to-end tests of the client
+      run: >-
+        cargo nextest run -p client --lib --profile ci --no-fail-fast
+        -E 'test(/^e2e::/)' --partition count:${{ matrix.shard }}/4
+      env:
+        RUST_BACKTRACE: 1
+        LP_NUM_THREADS: 8
+
+    - name: Upload the UI screenshots that differ from their golden
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: golden-failures-e2e-${{ matrix.shard }}
         path: |
           client/tests/golden/*.actual.png
           client/tests/golden/*.diff.png

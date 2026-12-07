@@ -1544,8 +1544,8 @@ It asks for an update when all of these hold, and says why not otherwise:
   the docs, the wiki or the goldens alone deploys nothing. `VPS_PATHS` in the script lists them;
   `rustcraft-autoupdate.sh --paths A B` prints the files of `A..B` that would deploy;
 - the commit is that of the newest run of the CI on `main` that ended, and the CI passed on what
-  the machine runs: the job `fmt` and the steps of `check` up to the server's integration tests
-  (`CI_STEPS`), the client's tests left aside; and the newest run of Hub and of Docker Image at
+  the machine runs: the jobs `fmt` and `clippy`, and the steps of `shared-server` up to the
+  server's integration tests (`CI_STEPS`), the client's jobs left aside; and the newest run of Hub and of Docker Image at
   or before that commit succeeded (when newer than `built`);
 - no update failed on that commit or a newer one, and no rollback left it
   (`autoupdate.rejected`): after a failed update or a rollback, the machine waits for a newer

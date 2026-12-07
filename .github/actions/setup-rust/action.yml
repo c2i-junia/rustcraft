@@ -1,0 +1,61 @@
+name: Set up the Rust build
+description: >-
+  The system libraries of the game (and lavapipe, which the client's tests draw with), the
+  toolchain of rust-toolchain.toml and the cache of the target folder. Used by the jobs of ci.yml
+  and nightly-e2e.yml, after actions/checkout.
+
+inputs:
+  cache-key:
+    description: >-
+      The cache shared by the jobs that build the same thing: `tests` for the test builds (the
+      features are unified over the workspace, so the server's and the client's tests share one
+      build of Bevy), `clippy` for clippy's.
+    required: true
+  save-cache:
+    description: Whether this job saves the cache (one job per key, so that they do not race)
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+  - name: Refresh and install system dependencies
+    shell: bash
+    run: |
+      sudo rm -rf /var/lib/apt/lists/*
+      sudo apt-get update
+      sudo apt-get install -y \
+        build-essential \
+        pkg-config \
+        libasound2-dev \
+        libudev-dev \
+        libx11-dev \
+        libxcursor-dev \
+        libxi-dev \
+        libxrandr-dev \
+        libxinerama-dev \
+        libgl1-mesa-dev \
+        libegl1-mesa-dev \
+        libssl-dev \
+        libwayland-dev \
+        libdbus-1-dev \
+        cmake \
+        libfreetype6-dev \
+        libfontconfig1-dev \
+        libexpat1-dev \
+        zlib1g-dev \
+        mold \
+        clang \
+        mesa-vulkan-drivers
+
+  - name: Install Rust
+    shell: bash
+    run: rustup toolchain install
+
+  # Saved on main only (a pull request reads main's), and even when a test failed: with main red
+  # for days, the cache was never saved again and the tests rebuilt Bevy at each run
+  - name: Cache build artifacts
+    uses: Swatinem/rust-cache@v2
+    with:
+      shared-key: ${{ inputs.cache-key }}
+      save-if: ${{ inputs.save-cache == 'true' && github.ref == 'refs/heads/main' }}
+      cache-on-failure: true
