@@ -1,0 +1,16 @@
+// TNT, the explosive (`shared/src/world/explosion.rs`). TNT is lit by a flint and steel, by fire or
+// lava next to it, by the signal and by another blast; it then becomes a primed TNT that falls,
+// blinks and blows up 4 seconds later (`server/src/world/explosion.rs`). A blast breaks the cells
+// around it by their `blast` resistance (their hardness when not given): stone is 6, obsidian and
+// bedrock never break, a liquid stops it.
+(
+    blocks: {
+        "tnt": (hardness: 0.0, blast: 0.0, faces: (sides: "TntSide", top: "TntTop", bottom: "TntBottom")),
+    },
+    items: {
+        "tnt": (category: Stations),
+    },
+    recipes: [
+        (out: "tnt", pattern: ["FSF", "SCS", "FSF"], key: {'F': "flint", 'S': "sand", 'C': "coal"}),
+    ],
+)

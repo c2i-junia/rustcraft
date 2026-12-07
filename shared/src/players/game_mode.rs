@@ -123,6 +123,8 @@ pub enum DamageSource {
     Player(PlayerId),
     /// It flew into a wall too fast, gliding (`movement::MovementOutcome::crashed`).
     Crash,
+    /// A blast hit it (`world::explosion`): a TNT's, or a mod's.
+    Blast,
 }
 
 impl DamageSource {
@@ -145,6 +147,7 @@ impl DamageSource {
                 | DamageSource::Player(_)
                 | DamageSource::Fire
                 | DamageSource::Lava
+                | DamageSource::Blast
         )
     }
 }
@@ -171,6 +174,8 @@ pub enum DeathCause {
     Slain(PlayerId),
     /// It flew into a wall too fast, gliding.
     Crash,
+    /// A blast got it: a TNT's, or a mod's.
+    BlownUp,
 }
 
 impl DeathCause {
@@ -190,6 +195,7 @@ impl DeathCause {
             (DamageSource::Poison, _) => DeathCause::Poison,
             (DamageSource::Player(striker), _) => DeathCause::Slain(striker),
             (DamageSource::Crash, _) => DeathCause::Crash,
+            (DamageSource::Blast, _) => DeathCause::BlownUp,
         }
     }
 
@@ -215,6 +221,7 @@ impl DeathCause {
             DeathCause::Poison => "The poison got you".into(),
             DeathCause::Slain(_) => "Another player got you".into(),
             DeathCause::Crash => "You hit a wall too fast".into(),
+            DeathCause::BlownUp => "You were blown up".into(),
             DeathCause::Mob(kind) => format!("A {} got you", kind.display_name()),
             DeathCause::ThrownOff(kind) => {
                 format!("A {} threw you off a ledge", kind.display_name())
@@ -277,6 +284,7 @@ mod tests {
             (DamageSource::Lava, DeathCause::Lava),
             (DamageSource::Starvation, DeathCause::Starvation),
             (DamageSource::Crash, DeathCause::Crash),
+            (DamageSource::Blast, DeathCause::BlownUp),
             (
                 DamageSource::Mob(MobKind::Wolf),
                 DeathCause::Mob(MobKind::Wolf),

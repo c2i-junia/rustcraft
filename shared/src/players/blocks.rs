@@ -1209,6 +1209,19 @@ fn use_block(
         (BlockId::UnlitCampfire, Some(ItemId::Torch | ItemId::Flint | ItemId::FlintAndSteel)) => {
             become_block(world_map, pos, BlockId::Campfire);
         }
+        // A flint and steel lights a TNT, which the server primes (`explosion::LIT_TNT`)
+        (BlockId::Tnt, Some(ItemId::FlintAndSteel))
+            if player.game_mode.may_build() && player.may_build_at(pos) =>
+        {
+            world_map.set_block(
+                pos,
+                BlockData {
+                    level: crate::world::explosion::LIT_TNT,
+                    ..block
+                },
+            );
+            player.wear_tool(slot, 1);
+        }
         // A campfire cooks at once what the furnace cooks into a food
         (BlockId::Campfire, Some(raw))
             if smelting_result(raw).is_some_and(|cooked| cooked.food_value().is_some()) =>

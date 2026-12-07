@@ -546,6 +546,10 @@ engine_blocks! {
     /// A slab of light an ether bridge lays under its caster's feet, which fades a few seconds
     /// later (`world::ether`): never mined, dropped, picked or saved.
     EtherSlab,
+    // The explosives: see `explosion`
+    /// Lit by fire, lava, a flint and steel, the signal or a blast, it becomes a primed TNT that
+    /// blows up 4 seconds later (`explosion::TNT_FUSE_TICKS`).
+    Tnt,
 }
 
 impl BlockId {
@@ -996,6 +1000,16 @@ impl BlockId {
             .map(|hundredths| f32::from(hundredths) / 100.0)
     }
 
+    /// How hard a blast breaks through it (`explosion::blast_cells`), as Minecraft's blast
+    /// resistance: stone 6, dirt 0.5. `None` for a block no blast breaks: bedrock, the liquids,
+    /// obsidian.
+    #[inline]
+    pub fn blast_resistance(&self) -> Option<f32> {
+        self.props()
+            .blast_resistance
+            .map(|hundredths| f32::from(hundredths) / 100.0)
+    }
+
     /// The mining hits, one every `HIT_MS` (a tick of Minecraft) the button is held, that break
     /// the block holding `tool`, whose speed is `speed` (its tier's, enchantments included), or
     /// a bare hand. As in Minecraft: hardness × 1.5 s when the block drops its items broken so
@@ -1187,7 +1201,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 428] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 429] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 4] = [

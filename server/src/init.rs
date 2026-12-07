@@ -636,6 +636,7 @@ fn load_world(
         slain_mobs: HashSet::new(),
         sent_mobs: HashMap::new(),
         dropped_items: DroppedItems::from_saved(world_data.dropped_items),
+        tnt: Default::default(),
         sent_items: HashMap::new(),
         dirty_chunks: HashSet::new(),
         players_to_save: Vec::new(),

@@ -365,6 +365,15 @@ pub(super) fn block_pos(pos: IVec3) -> BlockPos {
     }
 }
 
+/// The point `at` as the contract carries it.
+fn wit_vec3(at: Vec3) -> WitVec3 {
+    WitVec3 {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+    }
+}
+
 fn vec3(at: WitVec3) -> Vec3 {
     Vec3::new(at.x, at.y, at.z)
 }
@@ -841,7 +850,89 @@ impl world::Host for HostState {
             Err(refusal) => refusal == LinkRefusal::Linked,
         }
     }
+
+    fn explode(&mut self, blast: world::Blast) -> world::BlastResult {
+        let nothing = world::BlastResult {
+            broken: Vec::new(),
+            hits: Vec::new(),
+        };
+        let Some(at) = point(blast.at) else {
+            return nothing;
+        };
+        let only = blast.only.map(|cells| {
+            cells
+                .into_iter()
+                .take(BLAST_ONLY_CELLS)
+                .filter_map(in_world)
+                .collect()
+        });
+        let outcome = crate::world::explosion::explode(
+            &mut self.world,
+            &self.rules,
+            &crate::world::explosion::Blast {
+                at,
+                power: blast.power,
+                breaks: blast.breaks,
+                only,
+                hurts: blast.hurts,
+                stops: blast
+                    .stops
+                    .into_iter()
+                    .filter(|&id| usize::from(id) < content().blocks.len())
+                    .map(BlockId::from_index)
+                    .collect(),
+            },
+            &mut rand::thread_rng(),
+        );
+        world::BlastResult {
+            broken: outcome.broken.into_iter().map(block_pos).collect(),
+            hits: outcome
+                .hits
+                .into_iter()
+                .map(|(player, damage)| world::BlastHit { player, damage })
+                .collect(),
+        }
+    }
+
+    fn prime_tnt(&mut self, pos: BlockPos, fuse: u32, blast: bool) -> Option<u32> {
+        let pos = in_world(pos)?;
+        let chunks = &mut self.world.chunks;
+        if chunks.get_block(pos)?.id != BlockId::Tnt {
+            return None;
+        }
+        chunks.remove_block(pos);
+        let fuse = fuse.clamp(1, PRIMED_FUSE_TICKS);
+        let id = self.world.tnt.prime(pos, fuse, &mut rand::thread_rng());
+        if !blast {
+            if let Some(primed) = self.world.tnt.primed.get_mut(&id) {
+                primed.detonates = false;
+            }
+        }
+        Some(id)
+    }
+
+    fn primed_tnt(&mut self, id: u32) -> Option<(WitVec3, u32)> {
+        let primed = self.world.tnt.primed.get(&id)?;
+        Some((wit_vec3(primed.centre()), primed.fuse))
+    }
+
+    fn set_blast_shields(&mut self, zones: Vec<Region>) {
+        self.world.tnt.shields = zones
+            .into_iter()
+            .take(BLAST_SHIELDS)
+            .map(|zone| {
+                let (a, b) = (clamped(zone.min), clamped(zone.max));
+                (a.min(b), a.max(b))
+            })
+            .collect();
+    }
 }
+
+/// The most cells of the list `only` of `explode`, and the most boxes of `set-blast-shields`.
+pub const BLAST_ONLY_CELLS: usize = 4096;
+pub const BLAST_SHIELDS: usize = 32;
+/// The longest fuse of `prime-tnt`, in ticks: a minute.
+pub const PRIMED_FUSE_TICKS: u32 = 1200;
 
 /// The engine's shape of a rail that `shape` names.
 fn rail_shape(shape: world::RailShape) -> RailShape {

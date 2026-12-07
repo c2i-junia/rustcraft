@@ -600,6 +600,12 @@ pub fn update_world_from_network(
             ServerToClientMessage::LightningStrike { at, seed } => {
                 ev_strike.write(Strike { at, seed });
             }
+            ServerToClientMessage::Blast { at, power } => {
+                commands.write_message(crate::world::tnt::BlastSeen { at, power });
+            }
+            ServerToClientMessage::PrimedTnts(primed) => {
+                commands.write_message(crate::world::tnt::PrimedTntsSeen(primed));
+            }
             ServerToClientMessage::Ziplines(lines) => {
                 // The server's ziplines win over those the client predicted
                 world.blocks.ziplines_mut().replace(lines);

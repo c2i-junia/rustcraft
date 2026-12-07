@@ -64,6 +64,9 @@ pub struct WorldRules {
     /// The players may climb any wall with the ice axes worn (`players::ice_axes`): off,
     /// the axes do not bite and a climber lets go.
     pub climbing: bool,
+    /// A blast breaks the blocks around it (`world::explosion`): off, it still hurts and throws,
+    /// and lights the TNT around, but breaks nothing else.
+    pub blast_breaking: bool,
 }
 
 /// The moves a world forbids its players, from its rules (`WorldRules::forbidden_moves`): the
@@ -110,13 +113,14 @@ impl Default for WorldRules {
             bouncing: true,
             blinking: true,
             climbing: true,
+            blast_breaking: true,
         }
     }
 }
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 18] = [
+    pub const NAMES: [&'static str; 19] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -135,6 +139,7 @@ impl WorldRules {
         "bouncing",
         "blinking",
         "climbing",
+        "blast_breaking",
     ];
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
@@ -189,6 +194,7 @@ impl WorldRules {
             "bouncing" => &mut self.bouncing,
             "blinking" => &mut self.blinking,
             "climbing" => &mut self.climbing,
+            "blast_breaking" => &mut self.blast_breaking,
             _ => return None,
         })
     }
@@ -244,6 +250,7 @@ mod tests {
                 bouncing: false,
                 blinking: false,
                 climbing: false,
+                blast_breaking: false,
             }
         );
         assert!(!rules.set("keep_inventory", true));

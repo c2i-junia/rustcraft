@@ -56,6 +56,8 @@ pub struct ServerWorldMap {
     /// sent of each and whether it owes its motion (`broadcast_world::SentMob`).
     pub sent_mobs: HashMap<PlayerId, HashMap<MobId, crate::world::broadcast_world::SentMob>>,
     pub dropped_items: DroppedItems,
+    /// The primed TNT, the blasts of the tick and the shields against them (`explosion`).
+    pub tnt: crate::world::explosion::Tnts,
     /// For each connected client, the dropped items it has been told of.
     pub sent_items: HashMap<PlayerId, HashSet<DroppedItemId>>,
     /// The chunks that are new or changed since they were last handed to the writer.

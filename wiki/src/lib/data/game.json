@@ -10561,6 +10561,24 @@
       "usable": false
     },
     {
+      "breakTime": 1,
+      "container": false,
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "Tnt"
+        }
+      ],
+      "fasterWith": [],
+      "hardness": 0.0,
+      "id": "Tnt",
+      "light": 0,
+      "requiredTool": null,
+      "texture": null,
+      "usable": false
+    },
+    {
       "breakTime": 150,
       "container": false,
       "drops": [
@@ -89975,6 +89993,54 @@
     {
       "armour": null,
       "attackDamage": 1,
+      "block": "Tnt",
+      "category": "Stations",
+      "durability": null,
+      "eatenRemains": null,
+      "enchantments": [],
+      "food": null,
+      "foodEffect": null,
+      "fuelSeconds": null,
+      "horseArmour": null,
+      "icon": null,
+      "iconTop": null,
+      "id": "Tnt",
+      "maxStack": 64,
+      "name": {
+        "en": "TNT",
+        "fr": "TNT"
+      },
+      "note": [
+        {
+          "text": [
+            {
+              "text": "A block of dynamite. Light it with a "
+            },
+            {
+              "link": {
+                "id": "FlintAndSteel",
+                "kind": "item"
+              },
+              "text": "flint and steel"
+            },
+            {
+              "text": ", fire or lava beside it, the signal of a lever or a wire, or another blast: it hisses, jumps, falls if nothing holds it, blinks white, and blows up 4 seconds later. The blast breaks the blocks within about 4 blocks, stone less than earth or wood, never obsidian nor bedrock, and water stops it; a few of them drop. It hurts and throws away whoever stands within 8 blocks, the nearer the harder, unless a wall hides them, and sets off the TNT around with a short fuse. Broken without being lit, it drops itself."
+            }
+          ],
+          "type": "paragraph"
+        }
+      ],
+      "potion": null,
+      "potionColor": null,
+      "repair": null,
+      "slug": "tnt",
+      "smeltsInto": null,
+      "spawns": null,
+      "tool": null
+    },
+    {
+      "armour": null,
+      "attackDamage": 1,
       "block": "VaultDoor",
       "category": "Blocks",
       "durability": null,
@@ -100175,6 +100241,24 @@
       "count": 1,
       "height": 3,
       "output": "Ejector",
+      "table": true,
+      "width": 3
+    },
+    {
+      "cells": [
+        "Flint",
+        "Sand",
+        "Flint",
+        "Sand",
+        "Coal",
+        "Sand",
+        "Flint",
+        "Sand",
+        "Flint"
+      ],
+      "count": 1,
+      "height": 3,
+      "output": "Tnt",
       "table": true,
       "width": 3
     },

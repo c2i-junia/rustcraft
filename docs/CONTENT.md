@@ -63,6 +63,7 @@ A field left out takes its default:
 | `tint` | `None`, `Grass`, `Foliage`, `Green`, `Water` | `None` |
 | `sway` | `None`, `Whole`, `Top` (wind) | `None` |
 | `hardness: h` | Minecraft's hardness (dirt 0.5, stone 1.5, obsidian 50, a flower 0): it breaks in h × 1.5 s when it drops its items broken so (`needs_tool`), h × 5 s otherwise, divided by the speed of a tool made for it (`tools`: wood 2, stone 4, iron 6, diamond 8, gold 12); 0 breaks at once; without it, it cannot be broken | unbreakable |
+| `blast: r` | Minecraft's blast resistance (dirt 0.5, stone 6): how hard a blast breaks through the block (`shared/src/world/explosion.rs`); 50 or more, or a block without a hardness, never breaks, and stops the blast | its hardness |
 | `tools: [Pickaxe, Axe, Shovel, Hoe, Sword]` | Tools that mine it faster | none |
 | `needs_tool: (kind: Pickaxe, level: 1)` | Tool and mining level that harvest it | none |
 | `drops: [(chance, "item", count)]` | One entry is rolled, by relative `chance`; `drops: []` drops nothing | the item of the block's name |

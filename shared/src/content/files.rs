@@ -708,6 +708,11 @@ pub(super) struct BlockDef {
     /// (`BlockId::break_hits`). A block without it cannot be broken.
     #[serde(default, deserialize_with = "present")]
     pub hardness: Option<f32>,
+    /// `blast_resistance`: how hard a blast breaks through the block, as Minecraft's (stone 6,
+    /// dirt 0.5). By default its hardness: a block without one, as bedrock and the liquids,
+    /// stops every blast, and so does one of `BLAST_PROOF` or more, as obsidian.
+    #[serde(default, deserialize_with = "present")]
+    pub blast: Option<f32>,
     /// `faster_tools`: the tools that mine the block faster. None by default.
     #[serde(default, deserialize_with = "present")]
     pub tools: Option<Vec<ToolKind>>,
@@ -863,6 +868,21 @@ fn hundredths(hardness: f32) -> Result<u16, String> {
     Ok(hundredths as u16)
 }
 
+/// The blast resistance of a block in hundredths, as `BlockProps::blast_resistance` holds it,
+/// from the one its file gives or else its hardness: `None`, which no blast breaks, for a block
+/// with neither, or with one of `BLAST_PROOF` or more.
+fn blast_resistance(blast: Option<f32>) -> Result<Option<u16>, String> {
+    match blast {
+        Some(blast) if !(0.0..).contains(&blast) => Err(format!(
+            "blast {blast}: it goes from 0 (blown away by anything) up"
+        )),
+        Some(blast) if blast < crate::world::explosion::BLAST_PROOF => {
+            Ok(Some((blast * 100.0).round() as u16))
+        }
+        _ => Ok(None),
+    }
+}
+
 fn default_drops(name: &str, names: &Names) -> Vec<(u32, ItemId, u32)> {
     names
         .items
@@ -883,6 +903,7 @@ impl BlockDef {
             light,
             opacity,
             hardness,
+            blast,
             tools,
             needs_tool,
             drops,
@@ -945,6 +966,7 @@ impl BlockDef {
             light_opacity: opacity.map_or_else(|| default_opacity(visibility, glass), Some),
             light_emission: light.unwrap_or(0),
             hardness: hardness.map(hundredths).transpose()?,
+            blast_resistance: blast_resistance(blast.or(hardness))?,
             faster_tools: tools
                 .unwrap_or_default()
                 .into_iter()
@@ -1006,6 +1028,7 @@ impl Texts for BlockDef {
             light: _,
             opacity: _,
             hardness: _,
+            blast: _,
             tools: _,
             needs_tool: _,
             drops,
@@ -1082,6 +1105,7 @@ impl BlockDef {
             light,
             opacity,
             hardness,
+            blast,
             tools,
             needs_tool,
             drops,
@@ -1119,6 +1143,7 @@ impl BlockDef {
             light: light.or(base.light),
             opacity: opacity.or(base.opacity),
             hardness: hardness.or(base.hardness),
+            blast: blast.or(base.blast),
             tools: tools.or_else(|| base.tools.clone()),
             needs_tool: needs_tool.or(base.needs_tool),
             drops: drops.or_else(|| base.drops.clone()),

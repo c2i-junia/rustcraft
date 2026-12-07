@@ -345,6 +345,29 @@ pub enum ServerToClientMessage {
     /// The chunks the client said it keeps (`CachedChunks`) whose cells are the server's: it
     /// takes its own copies, as if they came in a `WorldUpdate`.
     ChunksUnchanged(Vec<IVec3>),
+    /// A blast at `at`, of `power` (`world::explosion`), within `BLAST_HEARD` blocks of the
+    /// player of this client: the client shows its flash and its smoke, plays its boom, and
+    /// shakes the camera of a player near. The blocks it broke come as block updates.
+    Blast {
+        at: Vec3,
+        power: f32,
+    },
+    /// Every primed TNT within `BLAST_HEARD` blocks of the player of this client, when one was
+    /// lit, moved or blew up: the client draws them, blinking, and forgets those not listed.
+    PrimedTnts(Vec<PrimedTntView>),
+}
+
+/// How far from a blast a player hears and sees it, in blocks (`ServerToClientMessage::Blast`),
+/// and from how far it is sent the primed TNT.
+pub const BLAST_HEARD: f32 = 160.0;
+
+/// A primed TNT as a client draws it: its id, the centre of its bottom face, and the ticks left
+/// before it blows up.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct PrimedTntView {
+    pub id: u32,
+    pub at: Vec3,
+    pub fuse: u32,
 }
 
 /// What a player of the official network wears: a cosmetic of each kind at most, by id
@@ -1314,6 +1337,14 @@ mod tests {
             (ServerToClientMessage::EtherColumns(vec![]), 71),
             (ServerToClientMessage::PlayerTeams(vec![]), 72),
             (ServerToClientMessage::ChunksUnchanged(vec![]), 73),
+            (
+                ServerToClientMessage::Blast {
+                    at: Vec3::ZERO,
+                    power: 4.0,
+                },
+                74,
+            ),
+            (ServerToClientMessage::PrimedTnts(vec![]), 75),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1433,6 +1464,7 @@ mod tests {
             (DeathCause::Poison, 9),
             (DeathCause::Slain(1), 10),
             (DeathCause::Crash, 11),
+            (DeathCause::BlownUp, 12),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
         }

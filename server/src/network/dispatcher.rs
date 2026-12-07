@@ -210,6 +210,9 @@ pub fn register_systems(app: &mut App) {
                     world::flow::liquid_flow_system,
                     world::signal::signal_system,
                     world::logistics::logistics_system,
+                    // the TNT lit by every change of the tick, and the blasts, before the
+                    // portals whose walls they broke are looked at
+                    world::explosion::tnt_system,
                 )
                     .chain(),
                 (
@@ -259,6 +262,7 @@ pub fn register_systems(app: &mut App) {
                 world::ziplines::broadcast_ziplines_system,
                 world::ether::broadcast_columns_system,
                 world::chest_lids::broadcast_chest_lids_system,
+                world::explosion::broadcast_tnt_system,
             ),
             // after every system of the tick that may send a player away
             send_transfers_system,

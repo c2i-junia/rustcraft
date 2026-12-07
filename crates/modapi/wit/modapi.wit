@@ -110,7 +110,7 @@ interface registry {
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
 /// as `%from` names the parameters `from`.)
 interface %world {
-  use types.{block-pos, block-id, item-id, region, vec3};
+  use types.{block-pos, block-id, item-id, player-id, region, vec3};
 
   /// The server's tick.
   now: func() -> u64;
@@ -171,6 +171,44 @@ interface %world {
   /// strung now or already; false where either chunk is not loaded, either cell holds no post,
   /// they are too near or too far, or a block stands between them.
   string-zipline: func(a: block-pos, b: block-pos) -> bool;
+
+  /// A blast of `explode`, centred on `at`. `power` is a TNT's at 4 (at most 10): it breaks the
+  /// cells within about `power` blocks by their blast resistance, and hits the bodies within
+  /// twice as far, the harder the nearer and the more of them it sees past the blocks. When
+  /// `breaks`, it breaks blocks as far as the rule `blast_breaking` and the shields
+  /// (`set-blast-shields`) let it, and only the cells of `only` when given; it lights the TNT it
+  /// reaches in any case. When `hurts`, it takes the hits from the players' health; else the mod
+  /// hurts them from the hits it returns. The players and the mobs are thrown away in any case,
+  /// and the mobs hurt. The blocks of `stops` stop it as bedrock does, whatever their blast
+  /// resistance: a mini-game's blast-proof glass.
+  record blast {
+    at: vec3,
+    power: f32,
+    breaks: bool,
+    only: option<list<block-pos>>,
+    hurts: bool,
+    stops: list<block-id>,
+  }
+  /// A player a blast hit, and the points of health the hit is worth, before armour.
+  record blast-hit { player: player-id, damage: u32 }
+  /// What a blast did: the cells it broke, and the players it hit.
+  record blast-result { broken: list<block-pos>, hits: list<blast-hit> }
+  /// Blows `blast` up, as a TNT does: the clients see its flash and smoke, hear its boom, and the
+  /// players near feel it. Nothing for a centre that is not a point of the world, or a power of
+  /// 0 or less. A list `only` of more than 4096 cells is cut to them.
+  explode: func(blast: blast) -> blast-result;
+  /// The boxes no blast breaks a block in (32 at most, the others dropped), in place of those
+  /// before: the spawn of a lobby, the map of an arena. Kept until the server stops, never
+  /// saved; an empty list lifts them.
+  set-blast-shields: func(zones: list<region>);
+  /// Lights the TNT block at `pos`, as a flint and steel does: it becomes a primed TNT, drawn
+  /// blinking on the clients, whose fuse burns `fuse` ticks (at most 1200). With `blast`, it
+  /// then blows up as any TNT; without, it vanishes then, for the mod to blow it up itself
+  /// (`explode`, where `primed-tnt` says it is). Its id; none where there is no TNT.
+  prime-tnt: func(pos: block-pos, fuse: u32, blast: bool) -> option<u32>;
+  /// Where the primed TNT `id` is, the centre of its box, and the ticks its fuse has left; none
+  /// once it is gone.
+  primed-tnt: func(id: u32) -> option<tuple<vec3, u32>>;
 }
 
 /// The players of the server. What a mod changes of a player is sent to its client with the

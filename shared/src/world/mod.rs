@@ -15,6 +15,7 @@ pub mod depths;
 pub mod dropped_items;
 pub mod enchantments;
 pub mod ether;
+pub mod explosion;
 pub mod fire;
 pub mod fishing;
 pub mod furnace;
