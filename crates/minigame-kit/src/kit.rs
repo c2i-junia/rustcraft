@@ -289,6 +289,7 @@ impl<G: Game> MiniGame<G> {
                 survived: 0,
                 dead: false,
                 bot: false,
+                mind: Default::default(),
             }),
         }
     }
@@ -636,6 +637,7 @@ impl<G: Game> MiniGame<G> {
                 member.team = (teams > 0).then(|| kept.unwrap_or(index % teams.max(1)));
                 member.out = None;
                 member.survived = 0;
+                member.mind = Default::default();
                 let team = member.team.map(|team| self.settings.teams[team].as_str());
                 host.set_team(player, team);
             }

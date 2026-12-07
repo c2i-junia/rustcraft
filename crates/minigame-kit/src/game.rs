@@ -196,6 +196,9 @@ pub struct Member {
     /// game moves ([`Game::bot_tick`]), always ready, never sent to the hub nor to the lobby.
     #[serde(default)]
     pub bot: bool,
+    /// What the bot remembers from a tick to the next ([`Ctx::mind`]).
+    #[serde(default)]
+    pub mind: crate::bot_ai::BotMind,
 }
 
 impl Member {
@@ -303,6 +306,21 @@ impl Ctx<'_> {
     /// Whether `player` is a bot of the kit (the option Bots).
     pub fn is_bot(&self, player: PlayerId) -> bool {
         self.roster.get(player).is_some_and(|member| member.bot)
+    }
+
+    /// What the bot `bot` remembered ([`Ctx::set_mind`]); the default for a player not met.
+    pub fn mind(&self, bot: PlayerId) -> crate::bot_ai::BotMind {
+        self.roster
+            .get(bot)
+            .map(|member| member.mind)
+            .unwrap_or_default()
+    }
+
+    /// Keeps `mind` for the bot `bot`, until the next tick or the end of the round.
+    pub fn set_mind(&mut self, bot: PlayerId, mind: crate::bot_ai::BotMind) {
+        if let Some(member) = self.roster.get_mut(bot) {
+            member.mind = mind;
+        }
     }
 
     /// The participants not out that are not bots: the players the bots play against.

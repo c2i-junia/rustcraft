@@ -45,6 +45,7 @@
 //! ```
 
 pub mod boss;
+pub mod bot_ai;
 mod game;
 pub mod ghost;
 mod host;
