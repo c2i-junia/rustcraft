@@ -19,7 +19,7 @@ use crate::ui::hud::UiDialog;
 use crate::ui::menus::modal_open;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
-use crate::ui::widgets::focus::keep_focus_inside;
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, WheelStep};
 use crate::ui::widgets::slot::ICON_SIZE;
@@ -464,6 +464,7 @@ fn close_progress(
     entities: &Entities,
     keys: Res<ButtonInput<KeyCode>>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut visible: ResMut<InputFocusVisible>,
     mut commands: Commands,
 ) {
@@ -473,7 +474,7 @@ fn close_progress(
             focus.set(screen.opener, FocusCause::Navigated);
             visible.0 |= keys.get_just_pressed().next().is_some();
         } else {
-            focus.clear();
+            release_focus(root, &mut focus, &parents);
         }
     }
 }

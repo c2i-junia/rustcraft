@@ -89,6 +89,28 @@ pub struct ChatLine {
 #[derive(Component)]
 pub struct ChatInput;
 
+/// A screen of the game the chat opens over, with its key or `/`: the results of a round, the
+/// Game Night, a shop, the Workshop. They leave the game going and take none of the letters, so
+/// that a player can answer the others while they show; their buttons leave the chat open.
+#[derive(Component)]
+pub struct ChatOpensOver;
+
+/// The screens shown that the chat does not open over.
+pub type ClosedToTheChat<'w, 's> =
+    Query<'w, 's, &'static Visibility, (With<UiDialog>, Without<ChatOpensOver>, Without<ChatRoot>)>;
+
+/// Whether the chat may open: in the game, or over screens that let it (`ChatOpensOver`) only;
+/// never while a field has the focus.
+pub fn chat_may_open(ui_mode: UIMode, others: &ClosedToTheChat) -> bool {
+    match ui_mode {
+        UIMode::Closed => true,
+        UIMode::Opened => others
+            .iter()
+            .all(|visibility| *visibility == Visibility::Hidden),
+        UIMode::Typing => false,
+    }
+}
+
 /// The messages sent in this game, oldest first, and where Up/Down are among them. On the chat
 /// root.
 #[derive(Component, Default)]
@@ -228,7 +250,7 @@ pub fn setup_chat(mut commands: Commands, asset_server: Res<AssetServer>) {
         .observe(recall_on_arrows)
         .observe(close_chat_on::<Submit>)
         .observe(hide_suggestions_or_close_chat)
-        .observe(close_chat_on::<FocusLost>);
+        .observe(keep_the_chat_open_on_focus_lost);
     spawn_command_completion(&mut commands, field, &asset_server);
 }
 
@@ -318,7 +340,7 @@ fn scroll_to_bottom(log: &mut ScrollPosition) {
     log.y = f32::MAX;
 }
 
-/// Opens the chat on its key when no dialog is open, with the focus on its field and the log at
+/// Opens the chat on its key when no dialog is open (but those it opens over, `ChatOpensOver`), with the focus on its field and the log at
 /// its last line. On release, so that the key that opens the chat is not typed into it, and only
 /// the release of a key pressed in the game: a chat key still held as a message is sent, typed
 /// into it, does not open the chat again.
@@ -327,12 +349,13 @@ pub fn toggle_chat_system(
     key_map: Res<KeyMap>,
     mut armed: bevy::ecs::system::Local<Option<KeyCode>>,
     ui_mode: Res<UIMode>,
+    others: ClosedToTheChat,
     mut chat_root: Query<&mut Visibility, With<ChatRoot>>,
     chat_input: Query<Entity, With<ChatInput>>,
     mut logs: Query<&mut ScrollPosition, With<ChatLog>>,
     mut focus: ResMut<InputFocus>,
 ) {
-    if *ui_mode != UIMode::Closed {
+    if !chat_may_open(*ui_mode, &others) {
         *armed = None;
         return;
     }
@@ -367,13 +390,14 @@ pub fn open_chat_on_slash(
     mut keys: MessageReader<KeyboardInput>,
     mut armed: bevy::ecs::system::Local<Option<KeyCode>>,
     ui_mode: Res<UIMode>,
+    others: ClosedToTheChat,
     mut chat_root: Query<&mut Visibility, With<ChatRoot>>,
     mut chat_input: Query<(Entity, &mut EditableText), With<ChatInput>>,
     mut logs: Query<&mut ScrollPosition, With<ChatLog>>,
     mut focus: ResMut<InputFocus>,
 ) {
     // read on every frame, so that a slash typed over a dialog never opens the chat later
-    let in_game = *ui_mode == UIMode::Closed;
+    let in_game = chat_may_open(*ui_mode, &others);
     if !in_game {
         *armed = None;
     }
@@ -658,7 +682,8 @@ fn recall_on_arrows(
 }
 
 /// A press in the chat, on its log or its scrollbar, keeps the focus in the field, and with it
-/// the chat open. A press anywhere else clears the focus, which closes the chat.
+/// the chat open. A press on the world clears the focus, which closes the chat; one on a button
+/// leaves it open (`keep_the_chat_open_on_focus_lost`).
 fn keep_the_focus_in_the_chat(
     mut acquire: On<AcquireFocus>,
     input: Query<Entity, With<ChatInput>>,
@@ -712,7 +737,31 @@ fn hide_suggestions_or_close_chat(
     close_chat(input, chat_root, texts, logs, focus);
 }
 
-/// Closes the chat when its field is submitted or loses the focus.
+/// When the field loses the focus to a button (a click on a screen of the game, or a screen
+/// that opened by itself and took the focus, such as the results of a round), the field takes it
+/// back: the chat stays open with what was typed. It closes when nothing has the focus any more
+/// (a press on the world) or another text field took it.
+fn keep_the_chat_open_on_focus_lost(
+    lost: On<FocusLost>,
+    chat_root: Query<(&mut Visibility, &mut SentMessages), With<ChatRoot>>,
+    texts: Query<&mut EditableText>,
+    logs: Query<&mut ScrollPosition, With<ChatLog>>,
+    mut focus: ResMut<InputFocus>,
+) {
+    let input = lost.event_target();
+    let open = chat_root
+        .single()
+        .is_ok_and(|(visibility, _)| *visibility != Visibility::Hidden);
+    match focus.get() {
+        Some(entity) if open && entity != input && !texts.contains(entity) => {
+            focus.set(input, FocusCause::Navigated);
+        }
+        Some(entity) if entity == input => {}
+        _ => close_chat(input, chat_root, texts, logs, focus),
+    }
+}
+
+/// Closes the chat when its field is submitted.
 fn close_chat_on<E: EntityEvent>(
     event: On<E>,
     chat_root: Query<(&mut Visibility, &mut SentMessages), With<ChatRoot>>,

@@ -41,6 +41,7 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::state::GameState;
 use crate::state::KeyMap;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::chat::ChatOpensOver;
 use crate::ui::hud::round_hud::{rgb, spawn_series_line, RoundSeries};
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
 use crate::ui::hud::waiting_room::{lobby_label, with_key, WaitingRoomCommand, LOBBY_COMMAND};
@@ -50,7 +51,7 @@ use crate::ui::menus::game_night::GameNight;
 use crate::ui::menus::profile::{challenge_text, LEVEL_MARK};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
-use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus, ArrowNav};
 use crate::ui::widgets::progress::{progress_bar_filled, ProgressBar};
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
@@ -208,6 +209,7 @@ pub fn show_round_results(
     assets: Res<AssetServer>,
     key_map: Res<KeyMap>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut sounds: MessageWriter<PlaySound>,
     mut commands: Commands,
 ) {
@@ -272,8 +274,8 @@ pub fn show_round_results(
             }
         }
         (None, Ok(root)) => {
+            release_focus(root, &mut focus, &parents);
             commands.entity(root).despawn();
-            focus.clear();
         }
         (None, Err(_)) => {}
     }
@@ -317,6 +319,7 @@ fn spawn_round_results(
     let root = commands
         .spawn((
             RoundResultsRoot,
+            ChatOpensOver,
             UiDialog,
             AccessibilityNode(accesskit::Node::new(Role::Dialog)),
             AccessibleLabel::new(verdict),

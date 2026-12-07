@@ -23,7 +23,7 @@ use crate::ui::hud::{InventoryRoot, UiDialog};
 use crate::ui::menus::pause::{act_on_pause_button, pause_buttons};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, set_label, ButtonVariant};
-use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus, ArrowNav};
 
 pub const DEATH_TITLE: &str = "death.title";
 pub const RESPAWN: &str = "death.respawn";
@@ -59,6 +59,7 @@ fn show_death_screen(
     origin: Option<Res<SessionOrigin>>,
     assets: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     let Ok(player) = player.single() else {
@@ -79,8 +80,8 @@ fn show_death_screen(
             spawn_death_screen(&mut commands, &assets, cause.as_deref(), origin.as_deref());
         }
         (false, Ok(screen)) => {
+            release_focus(screen, &mut focus, &parents);
             commands.entity(screen).despawn();
-            focus.clear();
         }
         _ => {}
     }

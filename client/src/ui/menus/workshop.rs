@@ -42,13 +42,14 @@ use crate::player::model::{skin_material, spawn_player_model};
 use crate::player::skin::{skin_texture, ChosenSkin};
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::hud::chat::ChatOpensOver;
 use crate::ui::hud::hotbar::hotbar_key_index;
 use crate::ui::hud::round_intro::{EMBER, FROST, GOLD};
 use crate::ui::hud::waiting_room::{with_key, WaitingRoomCommand};
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
-use crate::ui::widgets::focus::keep_focus_inside;
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::{
     cards_of, spawn_list_card, spawn_scroll_list, CardSelected, WheelStep,
@@ -310,6 +311,7 @@ fn spawn_workshop(
     let root = commands
         .spawn((
             WorkshopRoot,
+            ChatOpensOver,
             WorkshopState {
                 kind: CosmeticKind::Trail,
                 tried: None,
@@ -877,6 +879,7 @@ fn close_workshop(
     scenes: Query<Entity, With<MannequinScene>>,
     mut workshop: ResMut<Workshop>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     for root in &roots {
@@ -885,7 +888,7 @@ fn close_workshop(
             commands.entity(scene).despawn();
         }
         workshop.0 = None;
-        focus.clear();
+        release_focus(root, &mut focus, &parents);
     }
 }
 

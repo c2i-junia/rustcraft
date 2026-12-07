@@ -28,6 +28,7 @@ use crate::input::keyboard::is_action_just_pressed;
 use crate::state::GameState;
 use crate::state::KeyMap;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::chat::ChatOpensOver;
 use crate::ui::hud::hotbar::hotbar_key_index;
 use crate::ui::hud::round_hud::rgb;
 use crate::ui::hud::round_intro::GOLD;
@@ -36,7 +37,7 @@ use crate::ui::hud::UIMode;
 use crate::ui::hud::UiDialog;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
-use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus, ArrowNav};
 
 /// The votes for the options of a vote, by their number.
 pub const VOTE_COMMANDS: [WaitingRoomCommand; 3] = [
@@ -185,6 +186,7 @@ pub fn show_game_night(
     assets: Res<AssetServer>,
     key_map: Res<KeyMap>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut sounds: MessageWriter<PlaySound>,
     mut drawn: Local<Drawn>,
     mut commands: Commands,
@@ -196,8 +198,8 @@ pub fn show_game_night(
     let Some(view) = shown else {
         drawn.0 = None;
         for root in &roots {
+            release_focus(root, &mut focus, &parents);
             commands.entity(root).despawn();
-            focus.clear();
         }
         return;
     };
@@ -250,6 +252,7 @@ fn spawn_game_night(
     let root = commands
         .spawn((
             GameNightRoot,
+            ChatOpensOver,
             UiDialog,
             AccessibilityNode(accesskit::Node::new(Role::Dialog)),
             AccessibleLabel::new(heading.clone()),

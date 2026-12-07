@@ -40,7 +40,7 @@ use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::menus::game_night::CROWN;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
-use crate::ui::widgets::focus::keep_focus_inside;
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, WheelStep};
 use crate::ui::widgets::progress::{progress_bar_filled, ProgressBar};
@@ -1197,11 +1197,12 @@ fn spawn_rivals(commands: &mut Commands, panel: Entity, view: &ProfileView, font
 fn close_profile(
     roots: Query<Entity, (With<ProfileRoot>, With<CloseProfile>)>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     for root in &roots {
+        release_focus(root, &mut focus, &parents);
         commands.entity(root).despawn();
-        focus.clear();
     }
 }
 

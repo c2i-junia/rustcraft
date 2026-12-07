@@ -32,6 +32,7 @@ use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::hud::chat::ChatOpensOver;
 use crate::ui::hud::hotbar::hotbar_key_index;
 use crate::ui::hud::inventory::item_name;
 use crate::ui::hud::round_intro::GOLD;
@@ -39,7 +40,7 @@ use crate::ui::hud::waiting_room::WaitingRoomCommand;
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
 use crate::ui::widgets::button::{ButtonVariant, ThemedButton};
-use crate::ui::widgets::focus::{keep_focus_inside, FocusRing};
+use crate::ui::widgets::focus::{keep_focus_inside, release_focus, FocusRing};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::slot::{count_label, slot_gem, slot_node, ENCHANTED_TINT, ICON_SIZE};
 use crate::ui::widgets::tabs::{spawn_tabs, TabChange, TabsOnArrows};
@@ -245,14 +246,15 @@ fn show_shop(
     grids: Query<Entity, With<ShopGrid>>,
     assets: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
     mut filled: Local<Option<Shown>>,
     mut commands: Commands,
 ) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let Some(view) = &shop.0 else {
         for (root, _) in &roots {
+            release_focus(root, &mut focus, &parents);
             commands.entity(root).despawn();
-            focus.clear();
         }
         *filled = None;
         return;
@@ -349,6 +351,7 @@ fn spawn_shop(
         .spawn((
             ShopRoot { tab: 0 },
             UiDialog,
+            ChatOpensOver,
             Visibility::Visible,
             AccessibilityNode(accesskit::Node::new(Role::Dialog)),
             AccessibleLabel::new(title.clone()),

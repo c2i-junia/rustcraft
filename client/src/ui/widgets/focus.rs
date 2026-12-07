@@ -58,6 +58,16 @@ pub fn keep_focus_inside(commands: &mut Commands, root: Entity, fallback: Option
     );
 }
 
+/// Clears the focus when it is on `root` or inside it, which is going away. A focus elsewhere,
+/// such as the chat's field being typed in, stays where it is: clearing it would close the chat.
+pub fn release_focus(root: Entity, focus: &mut InputFocus, parents: &Query<&ChildOf>) {
+    let inside = std::iter::successors(focus.get(), |e| parents.get(*e).ok().map(ChildOf::parent))
+        .any(|e| e == root);
+    if inside {
+        focus.clear();
+    }
+}
+
 /// Colours the ring of each `FocusRing` according to the focus.
 fn show_focus_ring(
     mut rings: Query<(Entity, &mut Outline), With<FocusRing>>,
@@ -132,6 +142,8 @@ fn arrow_nav(
 mod tests {
     use bevy::input_focus::{InputFocus, InputFocusVisible};
 
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
     use crate::ui::theme;
 
@@ -162,5 +174,28 @@ mod tests {
         app.insert_resource(InputFocus::from_entity(other));
         app.update();
         assert_eq!(ring_color(&app, parent), Color::NONE);
+    }
+
+    #[test]
+    fn a_screen_going_away_releases_its_own_focus_only() {
+        let mut world = World::new();
+        let root = world.spawn_empty().id();
+        let button = world.spawn(ChildOf(root)).id();
+        let chat = world.spawn_empty().id();
+        let mut release = |world: &mut World, focused: Entity| {
+            world.insert_resource(InputFocus::from_entity(focused));
+            world
+                .run_system_once(
+                    move |mut focus: ResMut<InputFocus>, parents: Query<&ChildOf>| {
+                        release_focus(root, &mut focus, &parents);
+                    },
+                )
+                .unwrap();
+            world.resource::<InputFocus>().get()
+        };
+        assert_eq!(release(&mut world, button), None);
+        assert_eq!(release(&mut world, root), None);
+        // the chat being typed in keeps its focus, and stays open
+        assert_eq!(release(&mut world, chat), Some(chat));
     }
 }
