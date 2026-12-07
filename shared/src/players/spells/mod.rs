@@ -385,3 +385,96 @@ pub fn simulate_spells(
 
 #[cfg(test)]
 mod tests;
+
+// The timeline of the spells, which the server follows to make them happen and the clients to
+// show them: how fast a bolt flies, how long a grand spell gathers before it strikes.
+
+/// How fast a spark, a firebolt, a lance of rime and a seed of bloom fly, in blocks/s.
+pub const SPARK_SPEED: f32 = 70.0;
+pub const FIREBOLT_SPEED: f32 = 30.0;
+pub const FROST_SPEED: f32 = 45.0;
+pub const BLOOM_SPEED: f32 = 28.0;
+/// When a meteor strikes after its cast, in ms, and when it shows in the sky.
+pub const METEOR_MS: u32 = 3400;
+pub const METEOR_SHOWS_MS: u32 = 1800;
+/// When the lightning of a storm strikes after its cast, in ms.
+pub const STORM_MS: u32 = 750;
+/// When the bolts of a grand storm strike, in ms, the last, the greatest, at the centre.
+pub const TEMPEST_BOLTS_MS: [u32; 7] = [900, 1250, 1600, 1950, 2300, 2650, 3500];
+/// How long a grand rime and a grand bloom gather at their target before their wave, in ms.
+pub const GRAND_GATHER_MS: u32 = 900;
+/// How long the columns of a bulwark stand, normal and grand, in ms.
+pub const WALL_MS: (u32, u32) = (25_000, 40_000);
+/// How long the rime's ice and spikes last before they thaw, normal and grand, in ms.
+pub const RIME_MS: (u32, u32) = (45_000, 90_000);
+
+/// How long `spell` takes from its cast to where it strikes, `distance` blocks away, in ms.
+pub fn travel_ms(spell: Spell, grand: bool, distance: f32) -> u32 {
+    let flight = |speed: f32| (distance.max(0.0) / speed * 1000.0) as u32;
+    match (spell, grand) {
+        (Spell::Spark, _) => flight(SPARK_SPEED),
+        (Spell::Glyph(Glyph::Fire), false) => flight(FIREBOLT_SPEED),
+        (Spell::Glyph(Glyph::Fire), true) => METEOR_MS,
+        (Spell::Glyph(Glyph::Frost), false) => flight(FROST_SPEED),
+        (Spell::Glyph(Glyph::Frost), true) => flight(FROST_SPEED) + GRAND_GATHER_MS,
+        (Spell::Glyph(Glyph::Bloom), false) => flight(BLOOM_SPEED),
+        (Spell::Glyph(Glyph::Bloom), true) => flight(BLOOM_SPEED) + GRAND_GATHER_MS,
+        (Spell::Glyph(Glyph::Storm), false) => STORM_MS,
+        (Spell::Glyph(Glyph::Storm), true) => TEMPEST_BOLTS_MS[TEMPEST_BOLTS_MS.len() - 1],
+        (Spell::Glyph(Glyph::Wall), false) => 120,
+        (Spell::Glyph(Glyph::Wall), true) => 350,
+        (Spell::Glyph(Glyph::Blink | Glyph::Lift | Glyph::Gust), _) => 0,
+    }
+}
+
+/// A spell cast, as the clients near it are told (`ServerToClientMessage::SpellCast`): they
+/// show the glyph flaring before the caster, the bolt flying, the circle opening, the sky
+/// turning, by the timeline above.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct SpellSeen {
+    pub caster: crate::messages::PlayerId,
+    pub spell: Spell,
+    pub grand: bool,
+    pub power: f32,
+    /// Where it leaves from, the caster's eyes, and where it goes: the point traced, or the
+    /// first creature in its way.
+    pub from: Vec3,
+    pub to: Vec3,
+    /// For the clients to draw the same sparks and cracks.
+    pub seed: u32,
+}
+
+/// A moment of a spell the clients show where it happens (`ServerToClientMessage::SpellImpact`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub enum Impact {
+    /// A spark hits.
+    Spark,
+    /// A firebolt bursts.
+    Firebolt,
+    /// A meteor strikes.
+    Meteor,
+    /// The rime freezes all around, so far.
+    Rime { radius: f32 },
+    /// A lightning of a storm strikes; the last of a tempest is the greatest.
+    Lightning { greatest: bool },
+    /// The bloom greens all around, so far.
+    Bloom { radius: f32 },
+    /// A gust blows along `toward`, so far.
+    Gust { toward: Vec3, reach: f32 },
+    /// The shadow wave of a grand shadow step where it arrives.
+    Shadow,
+    /// A column of a bulwark rises, or crumbles.
+    Rise,
+    Crumble,
+    /// The rime's ice thaws.
+    Thaw,
+}
+
+/// `impact`, at `at`, of a spell of power `power`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct SpellImpact {
+    pub impact: Impact,
+    pub at: Vec3,
+    pub power: f32,
+    pub seed: u32,
+}

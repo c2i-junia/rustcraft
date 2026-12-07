@@ -10,6 +10,7 @@ pub mod mods;
 mod network;
 pub mod perf;
 mod shutdown;
+mod spells;
 #[doc(hidden)]
 pub mod testing;
 mod world;

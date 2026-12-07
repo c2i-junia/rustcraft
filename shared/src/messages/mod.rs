@@ -355,7 +355,15 @@ pub enum ServerToClientMessage {
     /// Every primed TNT within `BLAST_HEARD` blocks of the player of this client, when one was
     /// lit, moved or blew up: the client draws them, blinking, and forgets those not listed.
     PrimedTnts(Vec<PrimedTntView>),
+    /// A spell cast near the player (`players::spells`), and a moment of one where it happens.
+    SpellCast(crate::players::spells::SpellSeen),
+    SpellImpact(crate::players::spells::SpellImpact),
+    /// The player learned a glyph (`players::spells`), from a tablet or under a thunderstorm.
+    GlyphLearned(crate::players::spells::Glyph),
 }
+
+/// How far from a spell a player sees and hears it, in blocks.
+pub const SPELL_SEEN: f32 = 160.0;
 
 /// How far from a blast a player hears and sees it, in blocks (`ServerToClientMessage::Blast`),
 /// and from how far it is sent the primed TNT.
@@ -1350,6 +1358,31 @@ mod tests {
                 74,
             ),
             (ServerToClientMessage::PrimedTnts(vec![]), 75),
+            (
+                ServerToClientMessage::SpellCast(crate::players::spells::SpellSeen {
+                    caster: 0,
+                    spell: crate::players::spells::Spell::Spark,
+                    grand: false,
+                    power: 1.0,
+                    from: Vec3::ZERO,
+                    to: Vec3::ZERO,
+                    seed: 0,
+                }),
+                76,
+            ),
+            (
+                ServerToClientMessage::SpellImpact(crate::players::spells::SpellImpact {
+                    impact: crate::players::spells::Impact::Spark,
+                    at: Vec3::ZERO,
+                    power: 1.0,
+                    seed: 0,
+                }),
+                77,
+            ),
+            (
+                ServerToClientMessage::GlyphLearned(crate::players::spells::Glyph::Fire),
+                78,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1472,6 +1505,7 @@ mod tests {
             (DeathCause::Slain(1), 10),
             (DeathCause::Crash, 11),
             (DeathCause::BlownUp, 12),
+            (DeathCause::Spellbound(0), 13),
         ] {
             assert_eq!(variant_index(&cause), expected, "{ENCODING_WARNING}");
         }

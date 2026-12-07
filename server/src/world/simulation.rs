@@ -741,6 +741,16 @@ pub fn handle_player_inputs_system(
         if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
             chunks.ether_columns_mut().raise(column);
         }
+        // So does a wizard's updraft; the rest of a spell is the spells' (`spells_system`)
+        if let Some(casting) = outcome.spells.cast {
+            if let Some(column) = casting.raised {
+                chunks.ether_columns_mut().raise(column);
+            }
+            world_map.spells.cast.push(casting);
+        }
+        if let Some(glyph) = outcome.spells.learned {
+            world_map.spells.learned.push((player.id, glyph));
+        }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }

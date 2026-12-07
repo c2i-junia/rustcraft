@@ -116,7 +116,11 @@ pub mod telemetry;
 /// completes their arguments.
 /// 135: where a mob hatched from a spawn egg was put (`ServerMob::hatched`).
 /// 136: the shop's offers say whether their goods are enchanted (`ShopOfferView::enchanted`).
-pub const PROTOCOL_ID: u64 = 136;
+/// 137: the spells: a cast carried by the input (`PlayerFrameInput::cast`), the trace
+/// (`NetworkAction::Trace`), the spellbook in the movement state, the updraft's height
+/// (`EtherColumn::height`), the spells seen and their impacts, the glyphs learned, the death
+/// by a spell, and the hexes of the mobs (`ServerMob::hex`).
+pub const PROTOCOL_ID: u64 = 137;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

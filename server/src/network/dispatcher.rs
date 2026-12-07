@@ -190,7 +190,7 @@ pub fn register_systems(app: &mut App) {
                 )
                     .chain(),
                 // After every source of damage of the tick, the mobs' included
-                drop_on_death_system,
+                (crate::spells::spells_system, drop_on_death_system).chain(),
                 pickup_dropped_items_system,
                 world::depths::announce_depths_system,
                 world::progress::progress_system,
@@ -265,6 +265,7 @@ pub fn register_systems(app: &mut App) {
                 world::ether::broadcast_columns_system,
                 world::chest_lids::broadcast_chest_lids_system,
                 world::explosion::broadcast_tnt_system,
+                crate::spells::broadcast_spells_system,
             ),
             // after every system of the tick that may send a player away
             send_transfers_system,

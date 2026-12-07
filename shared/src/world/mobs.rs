@@ -799,6 +799,22 @@ pub struct ArrowFlight {
     pub pierce_left: u8,
 }
 
+/// The spells a mob is held in, in ticks left of each: frozen in ice, it neither moves nor
+/// strikes; burning, it is hurt every second (`server::spells`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Hex {
+    pub frozen: u16,
+    pub burning: u16,
+}
+
+impl Hex {
+    /// Freezes the mob for `ticks`, or longer if it is already: the ice puts its fire out.
+    pub fn freeze(&mut self, ticks: u16) {
+        self.frozen = self.frozen.max(ticks);
+        self.burning = 0;
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct ServerMob {
     pub kind: MobKind,
@@ -843,6 +859,10 @@ pub struct ServerMob {
     /// from before it read none.
     #[serde(default)]
     pub tier: Option<DepthTier>,
+    /// What the spells hold the mob in (`server::spells`): sent, so that the clients show it
+    /// frozen or burning; saved.
+    #[serde(default)]
+    pub hex: Hex,
     /// Ticks left before the animal may want a mate again (`BREED_WAIT_TICKS`). Neither saved
     /// nor sent.
     #[serde(skip)]
@@ -985,6 +1005,7 @@ impl ServerMob {
             in_love: 0,
             owner: None,
             tier: None,
+            hex: Hex::default(),
             breed_wait: 0,
             portal_rest: None,
             hurt_ticks: 0,

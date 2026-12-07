@@ -142,6 +142,8 @@ fn queue_save(
         .filter_map(|pos| {
             // The slabs of the ether bridges, which last seconds, are never saved
             let chunk = super::ether::without_ether_slabs(world_map.chunks.chunk(pos)?);
+            // nor the blocks the spells raised, saved as what they stand in for
+            let chunk = crate::spells::without_conjured(chunk, pos, world_map);
             let contents = ChunkContents {
                 chests: by_local_pos(world_map.chunks.containers_of_chunk(pos)),
                 furnaces: by_local_pos(world_map.chunks.furnaces_of_chunk(pos)),

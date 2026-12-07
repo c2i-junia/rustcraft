@@ -127,6 +127,8 @@ pub struct ServerWorldMap {
     /// The bots of the mods: players with no connection, moved as their mod orders (`bots`).
     /// Not saved.
     pub bots: crate::bots::Bots,
+    /// The spells cast and what they raised (`spells`).
+    pub spells: crate::spells::Spells,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,

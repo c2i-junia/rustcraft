@@ -136,6 +136,8 @@ pub enum DamageSource {
     Crash,
     /// A blast hit it (`world::explosion`): a TNT's, or a mod's.
     Blast,
+    /// A spell of this player hit it (`spells`).
+    Spell(PlayerId),
 }
 
 impl DamageSource {
@@ -159,6 +161,7 @@ impl DamageSource {
                 | DamageSource::Fire
                 | DamageSource::Lava
                 | DamageSource::Blast
+                | DamageSource::Spell(_)
         )
     }
 }
@@ -187,6 +190,8 @@ pub enum DeathCause {
     Crash,
     /// A blast got it: a TNT's, or a mod's.
     BlownUp,
+    /// A spell of this player got it.
+    Spellbound(PlayerId),
 }
 
 impl DeathCause {
@@ -207,6 +212,7 @@ impl DeathCause {
             (DamageSource::Player(striker), _) => DeathCause::Slain(striker),
             (DamageSource::Crash, _) => DeathCause::Crash,
             (DamageSource::Blast, _) => DeathCause::BlownUp,
+            (DamageSource::Spell(caster), _) => DeathCause::Spellbound(caster),
         }
     }
 
@@ -215,6 +221,7 @@ impl DeathCause {
         match (self, shooter) {
             (DeathCause::Shot(_), Some(name)) => format!("{name} shot you"),
             (DeathCause::Slain(_), Some(name)) => format!("{name} slew you"),
+            (DeathCause::Spellbound(_), Some(name)) => format!("A spell of {name} got you"),
             _ => self.message(),
         }
     }
@@ -233,6 +240,7 @@ impl DeathCause {
             DeathCause::Slain(_) => "Another player got you".into(),
             DeathCause::Crash => "You hit a wall too fast".into(),
             DeathCause::BlownUp => "You were blown up".into(),
+            DeathCause::Spellbound(_) => "A spell got you".into(),
             DeathCause::Mob(kind) => format!("A {} got you", kind.display_name()),
             DeathCause::ThrownOff(kind) => {
                 format!("A {} threw you off a ledge", kind.display_name())

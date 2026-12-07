@@ -270,6 +270,10 @@ fn step_mobs(
         }
         mob.attack_wait = mob.attack_wait.saturating_sub(1);
         let before = (mob.position, mob.rotation, mob.action);
+        // A mob frozen by a spell stands still in its ice (`spells`)
+        if mob.hex.frozen > 0 {
+            return;
+        }
         // A pinned mob stays where a mod put it (`mobs.pin`)
         if mob.pinned {
             stand_pinned(mob, players);
