@@ -2,8 +2,12 @@
 //! (`data/network/floor/`, built by `just build-mods floor`) off the network: the intro
 //! card and its countdown, the bar at the top while the round runs, then the results with the
 //! cursor free, and Play again, which keeps the player in the instance, ready for the next round.
+//! The chat open when the results show stays open with what was typed, as it does over a click on
+//! their buttons, and it opens over them.
 
 use bevy::input::keyboard::KeyCode;
+use bevy::prelude::{With, World};
+use bevy::text::EditableText;
 
 use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
@@ -11,6 +15,7 @@ use super::raw_client::RawClient;
 use super::seed::GameFolder;
 use super::waiting_room::{spawn_floor_server_with_clock, step_until};
 use crate::state::GameState;
+use crate::ui::hud::chat::{ChatInput, ChatRoot};
 use crate::ui::hud::round_hud::RoundHud;
 use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::hud::waiting_room::WaitingRoom;
@@ -67,13 +72,25 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     });
     h.snapshot("round_hud");
 
-    // The friend leaves: the player wins, the results show with the cursor free
+    // The chat open, something typed: the friend leaves, the player wins, the results show and
+    // take the focus, which leaves the chat open with its text
+    h.press(KeyCode::KeyT);
+    h.wait_for(&L::marker::<ChatRoot>(), SERVER);
+    h.type_text("gg");
     friend.leave();
     step_until(&mut h, &clock, "the results", |w| {
         w.resource::<RoundResults>().0.is_some()
     });
     h.wait_for(&L::text("Victory! · Collapse"), SERVER);
     h.wait_for(&L::text("[G] Play again (0/1)"), SERVER);
+    h.frames(3);
+    assert!(
+        h.is_visible(&L::marker::<ChatRoot>()),
+        "the results closed the chat"
+    );
+    assert_eq!(chat_text(h.world_mut()), "gg");
+    // closed, the cursor is free over the results
+    h.press(KeyCode::Escape);
     assert!(h.is_visible(&L::text("[L] Back to lobby")));
     let results = h.world().resource::<RoundResults>().0.clone().unwrap();
     assert!(
@@ -89,7 +106,12 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     });
     h.snapshot("round_results");
 
-    // Play again: everyone chose, the results close at once, the player waits ready
+    // The chat opens over the results; a click on Play again leaves it open with its text, and
+    // the key of Play again is a letter typed meanwhile. Everyone chose: the results close at
+    // once, the player waits ready
+    h.press(KeyCode::KeyT);
+    h.wait_for(&L::marker::<ChatRoot>(), SERVER);
+    h.type_text("gg wp");
     h.click(&L::text("[G] Play again (0/1)"));
     step_until(&mut h, &clock, "the waiting room again", |w| {
         w.resource::<RoundResults>().0.is_none()
@@ -99,8 +121,20 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
                 .is_some_and(|room| room.ready)
     });
     assert!(h.is_visible(&L::text("[G] Not ready")));
+    assert!(
+        h.is_visible(&L::marker::<ChatRoot>()),
+        "the click closed the chat"
+    );
+    assert_eq!(chat_text(h.world_mut()), "gg wp");
+    h.press(KeyCode::Escape);
     step_until(&mut h, &clock, "the cursor taken back", |w| {
         *w.resource::<UIMode>() != UIMode::Opened
     });
     clock.release();
+}
+
+/// What the field of the chat holds.
+fn chat_text(world: &mut World) -> String {
+    let mut fields = world.query_filtered::<&EditableText, With<ChatInput>>();
+    fields.single(world).unwrap().value().to_string()
 }
