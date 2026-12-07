@@ -1,0 +1,491 @@
+//! The bots of the mini-games (`server/src/bots.rs`, the option Bots of the kit): a server of a
+//! game of the network runs whole, its systems ticking as a real one's (`testing::tick_app`), with
+//! one player and bots; the bots are moved by the server as its game orders. Each test plays a
+//! round from the waiting room to the end of the results, the player doing nothing: the bots
+//! play, and win. The mods are built by `just build-mods <pack>`.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::app::App;
+use bevy::math::{IVec3, Vec3};
+use server::hub::RealmLink;
+use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
+use server::{ServerWorldMap, WorldGenerator};
+use shared::content::{install, Content};
+use shared::messages::PlayerFrameInput;
+use shared::players::game_mode::GameMode;
+use shared::players::{Player, PLAYER_HEIGHT};
+use shared::world::{Biomes, ChunkMap, WorldGenSettings, WorldPreset};
+
+const SEED: u32 = 7;
+/// The id and the account of the player of the tests.
+const ANN: u64 = 1;
+
+/// The folder of the pack `pack`, its mods built.
+fn pack_dir(pack: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../data/network/{pack}"));
+    let gameplay = dir.join("gameplay.wasm");
+    assert!(
+        gameplay.is_file(),
+        "{} is not built: run just build-mods {pack}",
+        gameplay.display()
+    );
+    dir
+}
+
+/// A folder of packs holding the game's content, installed in the process.
+fn content() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().join("rustcraft");
+    std::fs::create_dir_all(&base).unwrap();
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    for entry in std::fs::read_dir(game).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
+    }
+    let (loaded, ..) = Content::load_packs(&base, None).unwrap();
+    install(loaded);
+    tmp
+}
+
+fn void() -> WorldGenSettings {
+    WorldGenSettings {
+        preset: WorldPreset::Void,
+        villages: false,
+        dungeons: false,
+        ..Default::default()
+    }
+}
+
+/// The hub of the test: every phase taken, the results credited, a lobby for everyone.
+fn hub() -> testing::FakeHub {
+    testing::FakeHub::start(|route| match route {
+        "PUT /v1/network/phase" => (204, String::new()),
+        "POST /v1/network/results" => (200, r#"{"credited":[]}"#.into()),
+        "POST /v1/network/lobby" => {
+            let token = rustcraft_protocol::netcode::encode_token(&[4, 5, 6]);
+            (
+                200,
+                format!(r#"{{"host":"203.0.113.7","port":25000,"connect_token":"{token}"}}"#),
+            )
+        }
+        _ => (404, r#"{"error":"not_found","message":"No."}"#.into()),
+    })
+}
+
+/// The bodies of the requests of `route` the hub got.
+fn bodies(hub: &testing::FakeHub, route: &str) -> Vec<String> {
+    hub.requests(route)
+        .iter()
+        .map(|request| {
+            let body = request
+                .split_once("\r\n\r\n")
+                .or_else(|| request.split_once("\n\n"))
+                .map_or("", |(_, body)| body);
+            body.to_string()
+        })
+        .collect()
+}
+
+/// A server of the game `pack`, reporting to `hub`, whose world holds the chunks `from..=to`
+/// (in chunks) as its worldgen lays them, and its player Ann arrived at `spawn`.
+fn game_server(
+    pack: &str,
+    content: &Path,
+    hub: &testing::FakeHub,
+    (from, to): (IVec3, IVec3),
+    spawn: Vec3,
+) -> App {
+    let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
+    let handle = NetworkHandle::new(
+        link,
+        NetworkInstance::Game(pack.into()),
+        Duration::from_millis(20),
+    );
+    let mut mods = Mods::start_on_network(
+        Some(content),
+        &[(pack.to_string(), pack_dir(pack))],
+        Some(handle),
+        ModLimits {
+            tick_ms: 2000,
+            load_ms: 20_000,
+            generate_ms: 2000,
+            ..Default::default()
+        },
+        SEED,
+        &void(),
+    )
+    .unwrap();
+    let generator = WorldGenerator::with(SEED, &void(), Biomes::vanilla());
+    let bottom = generator.underground().bottom();
+    let worldgen = mods.worldgen(generator.terrain().clone(), SEED, bottom, Vec::new());
+    let generator = Arc::new(match worldgen {
+        Some(worldgen) => generator.with_mods(worldgen),
+        None => generator,
+    });
+    let mut world_map = ServerWorldMap {
+        chunks: ChunkMap::default(),
+        ephemeral: true,
+        ..Default::default()
+    };
+    for x in from.x..=to.x {
+        for y in from.y..=to.y {
+            for z in from.z..=to.z {
+                let at = IVec3::new(x, y, z);
+                world_map
+                    .chunks
+                    .insert_chunk(at, generator.generate_chunk(at));
+            }
+        }
+    }
+    let mut player = Player::new(
+        ANN,
+        "ann".into(),
+        spawn + Vec3::Y * PLAYER_HEIGHT / 2.0,
+        Default::default(),
+    );
+    player.game_mode = GameMode::Adventure;
+    world_map.players.insert(ANN, player);
+    world_map.accounts.insert(ANN, uuid::Uuid::from_u128(0xa11));
+    // the first player may join before the first tick, as `init` lets it
+    mods.mark_events(&mut world_map.mod_events);
+    world_map.mod_events.push(ModEvent::Joined(ANN));
+    let mut app = server::testing::tick_app_with_mods(world_map, 0, mods, generator);
+    ticks(&mut app, 1);
+    app
+}
+
+/// Ticks the server `count` times, Ann's client sending each tick an input with no key held,
+/// as a player who does nothing: the server moves her (she falls when her floor goes).
+fn ticks(app: &mut App, count: u64) {
+    for _ in 0..count {
+        let now = app.world().resource::<server::ServerTime>().0;
+        if let Some(ann) = map(app).players.get(&ANN) {
+            let input = PlayerFrameInput {
+                time_ms: now * 50,
+                delta_ms: 50,
+                camera: ann.camera_transform,
+                ..Default::default()
+            };
+            server::testing::send_input(app, ANN, input);
+        }
+        app.update();
+        if now.is_multiple_of(40) && std::env::var_os("BOTS_TRACE").is_some() {
+            let map = map(app);
+            for (id, player) in &map.players {
+                let status = map
+                    .bots
+                    .get(*id)
+                    .map(|bot| (bot.status, bot.orders.goal, bot.orders.place));
+                eprintln!("{now} {} {:.2} {status:?}", player.name, player.position);
+            }
+        }
+    }
+}
+
+/// Runs `/line` for Ann, as the server would.
+fn command(app: &mut App, line: &str) -> Option<String> {
+    app.world_mut()
+        .resource_scope(|world, mut mods: bevy::prelude::Mut<Mods>| {
+            let mut world_map = world.resource_mut::<ServerWorldMap>();
+            mods.run_command(line, ANN, &mut world_map)
+        })
+}
+
+fn map(app: &App) -> &ServerWorldMap {
+    app.world().resource::<ServerWorldMap>()
+}
+
+/// The bots of the server.
+fn bots(app: &App) -> Vec<u64> {
+    map(app).bots.ids()
+}
+
+fn feet(app: &App, player: u64) -> Vec3 {
+    let player = &map(app).players[&player];
+    player.position - Vec3::Y * player.height / 2.0
+}
+
+/// Ticks until `done`, `most` ticks at most; how many it took.
+fn until(app: &mut App, most: u64, what: &str, done: impl Fn(&App) -> bool) -> u64 {
+    for tick in 0..most {
+        if done(app) {
+            return tick;
+        }
+        ticks(app, 1);
+    }
+    panic!("never {what} in {most} ticks");
+}
+
+/// The results the hub got: (account, placement, won).
+fn results(hub: &testing::FakeHub) -> Vec<Vec<(String, u64, bool)>> {
+    bodies(hub, "POST /v1/network/results")
+        .iter()
+        .map(|body| {
+            let results: serde_json::Value = serde_json::from_str(body).unwrap();
+            results["results"]
+                .as_array()
+                .expect("a list of results")
+                .iter()
+                .map(|result| {
+                    (
+                        result["account"].as_str().unwrap().to_string(),
+                        result["placement"].as_u64().unwrap(),
+                        result["won"].as_bool().unwrap(),
+                    )
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Ann alone asks for `bots` bots (`min` or `max`) and says she is ready: the bots come, named
+/// as bots, always ready, and the round begins at once.
+fn fill_and_start(app: &mut App, bots_choice: &str, expected: usize) {
+    assert_eq!(
+        command(app, &format!("option bots {bots_choice}")),
+        Some(String::new())
+    );
+    ticks(app, 2);
+    let bots = bots(app);
+    assert_eq!(bots.len(), expected, "the bots of {bots_choice}");
+    for bot in &bots {
+        let name = &map(app).players[bot].name;
+        assert!(name.starts_with("Bot "), "{name}");
+    }
+    assert_eq!(command(app, "start"), Some(String::new()));
+}
+
+#[test]
+fn collapse_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "floor",
+        content.path(),
+        &hub,
+        (IVec3::new(-1, 0, -1), IVec3::new(0, 4, 0)),
+        Vec3::new(0.5, 65.0, 0.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    // the countdown of the vote and the intro: the bot on the top floor, a shovel in hand
+    until(&mut app, 20 * 20, "the go", |app| {
+        map(app).players[&bot].game_mode == GameMode::Survival
+    });
+    assert!(
+        (feet(&app, bot).y - 51.0).abs() < 0.2,
+        "{}",
+        feet(&app, bot)
+    );
+    // Ann stands still and falls through the crumbling snow; the bot keeps to the snow left
+    let start = feet(&app, bot);
+    let took = until(&mut app, 60 * 20, "Ann out of the round", |app| {
+        feet(app, ANN).y < 20.0
+    });
+    assert!(took > 5 * 20, "Ann stood until her snow crumbled");
+    assert!(
+        (feet(&app, bot) - start).length() > 2.0,
+        "the bot moved: {} from {start}",
+        feet(&app, bot)
+    );
+    assert!(
+        feet(&app, bot).y > 26.0,
+        "the bot is up: {}",
+        feet(&app, bot)
+    );
+    // three rounds, the bot taking each: the results go to the hub, without it
+    until(&mut app, 120 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    // the results over, the bot goes
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+    assert!(!map(&app).players.contains_key(&bot));
+}
+
+/// The results of the one game of a test, Ann's alone: she lost it to the bots.
+fn ann_lost(hub: &testing::FakeHub) {
+    let results = results(hub);
+    assert_eq!(results.len(), 1);
+    let [(account, placement, won)] = &results[0][..] else {
+        panic!("Ann alone in the results: {results:?}");
+    };
+    assert_eq!(account, &uuid::Uuid::from_u128(0xa11).to_string());
+    assert_eq!((*placement, *won), (2, false), "the bots won");
+}
+
+#[test]
+fn cage_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "arena",
+        content.path(),
+        &hub,
+        (IVec3::new(-1, 3, -1), IVec3::new(0, 4, 1)),
+        Vec3::new(0.5, 73.0, 16.5),
+    );
+    assert_eq!(
+        command(&mut app, "option length short"),
+        Some(String::new())
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    // the choice of the kits: the bot walks to a pedestal of its base and takes its kit
+    until(&mut app, 20 * 20, "the bot in its base", |app| {
+        map(app).players[&bot].game_mode == GameMode::Adventure && feet(app, bot).y < 70.0
+    });
+    // the fights: it goes after Ann, who does nothing, and knocks her off the cage, twice
+    until(&mut app, 240 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}
+
+#[test]
+fn wall_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "wall",
+        content.path(),
+        &hub,
+        (IVec3::new(-1, 3, -1), IVec3::new(1, 4, 0)),
+        Vec3::new(15.5, 68.0, 0.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    until(&mut app, 20 * 20, "the bot on the platform", |app| {
+        feet(app, bot).x < 9.0
+    });
+    // the walls push Ann, who does nothing, off the platform; the bot goes through their holes
+    // and takes the three rounds
+    until(&mut app, 400 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}
+
+#[test]
+fn maze_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "course",
+        content.path(),
+        &hub,
+        (IVec3::new(-1, 4, -1), IVec3::new(0, 4, 0)),
+        Vec3::new(0.5, 65.0, 0.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    // the round begins on the start of the layout of the month, its strip along x at z0
+    until(&mut app, 20 * 20, "Ann on the start", |app| {
+        feet(app, ANN).x > 5.0
+    });
+    let z0 = feet(&app, ANN).z.floor() as i32;
+    server::testing::load_chunks(
+        &mut app,
+        IVec3::new(-1, 2, (z0 - 16).div_euclid(16)),
+        IVec3::new(11, 5, (z0 + 16).div_euclid(16)),
+    );
+    // the bot runs the course, jump after jump, to the finish (x 170, 2 blocks each way), Ann
+    // staying at the start
+    until(&mut app, 300 * 20, "the bot at the finish", |app| {
+        feet(app, bot).x > 167.5
+    });
+    until(&mut app, 330 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}
+
+#[test]
+fn pass_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "pass",
+        content.path(),
+        &hub,
+        (IVec3::new(-2, 3, -1), IVec3::new(1, 5, 1)),
+        Vec3::new(0.5, 93.0, 16.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    // the bot bridges the corridor and drops into Ann's goal, five times
+    until(&mut app, 600 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}
+
+#[test]
+fn replica_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "replica",
+        content.path(),
+        &hub,
+        (IVec3::new(-1, 3, -1), IVec3::new(0, 4, 1)),
+        Vec3::new(0.5, 65.0, 0.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    // the bot copies the five models, Ann none
+    until(&mut app, 900 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}
+
+#[test]
+fn descent_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "descent",
+        content.path(),
+        &hub,
+        (IVec3::new(-1, 1, -2), IVec3::new(0, 6, 1)),
+        Vec3::new(0.5, 97.0, 5.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    // the cordée goes down into the first hall: the bot goes for its mobs (Ann does nothing,
+    // and once fallen stays so: the test has no client to bring her back)
+    until(&mut app, 20 * 20, "the cordée in the hall", |app| {
+        feet(app, ANN).y < 90.0
+    });
+    ticks(&mut app, 2);
+    let start = feet(&app, bot);
+    until(&mut app, 30 * 20, "the bot fighting", |app| {
+        feet(app, bot).distance(start) > 3.0
+    });
+    // Ann leaves: the bots go with her, and the run ends
+    {
+        let mut world_map = app.world_mut().resource_mut::<ServerWorldMap>();
+        world_map.players.remove(&ANN);
+        world_map.mod_events.push(ModEvent::Left(ANN));
+    }
+    until(&mut app, 5 * 20, "the bot gone", |app| bots(app).is_empty());
+}
