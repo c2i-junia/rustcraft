@@ -751,7 +751,7 @@ The network needs nothing the hub of "Deploy" lacks but the realm agent's profil
 secret (the key of the authenticated transport is derived from each start's realm token), no new
 port (its realms take the slots, UDP 25000 to 25039, which step 9 opens), no new DNS record (its
 servers are at `play.rustcraft.dev`, as the hosted worlds). The server's image carries the
-network packs (`lobby`, `floor`, `course`, `arena`, `replica`, `wall`, `pass`, `trapline`, `descent`, `bedwars`), their mods built from `data/network/` by
+network packs (`lobby`, `floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`, `bedwars`, `skyway`), their mods built from `data/network/` by
 `scripts/build-mods.sh`, in `/usr/local/share/rustcraft/network/`, where `--network-pack` finds
 them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (10: a lobby and one of each of the 9 games) and
 `HUB_NETWORK_LOBBY_PLAYERS` (40), and gives the hub the catalogue of the games as
@@ -849,7 +849,7 @@ profiles (it knows no `[profiles]`), so they are added after the update.
 
 5. In the game: **Official server** on the main menu, with an account of this hub logged in (the
    game's default hub, `https://hub.rustcraft.dev`: no setting), lands in the lobby; its portals
-   or `/play floor|course|arena|replica|wall|pass|trapline|descent` queue for a game. The web admin, `https://hub.rustcraft.dev/admin/`,
+   or `/play floor|course|arena|replica|wall|pass|descent|bedwars|skyway` queue for a game. The web admin, `https://hub.rustcraft.dev/admin/`,
    lists the running lobby and games on its **Network** page (kind, game, state, phase, players;
    Stop stops one), with the reports and the mutes; the Worlds page keeps the hosted worlds only,
    and the overview counts the network's slots apart (`network_running` of 6).

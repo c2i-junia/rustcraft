@@ -842,6 +842,76 @@ async fn the_economy_counts_the_coins_held_and_the_cosmetics_bought() {
     assert!(entries.iter().all(|entry| entry["actor"] == "admin:Sam"));
 }
 
+/// The migration that takes Trapline out of a configuration already in the database, where it
+/// stood among the games: a new version without it, the draft pruned too, once.
+#[tokio::test]
+async fn trapline_leaves_the_configuration_of_the_database() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    let migration = include_str!("../migrations/0032_network_remove_trapline.sql");
+    sqlx::query("DELETE FROM network_config_versions")
+        .execute(db)
+        .await
+        .unwrap();
+    // as the official hub had it: between The Pass and The Descent
+    let mut before = Catalogue::default();
+    let place = before
+        .games
+        .iter()
+        .position(|game| game.id == "descent")
+        .unwrap();
+    before.games.insert(
+        place,
+        Game {
+            id: "trapline".to_string(),
+            name: "Trapline".to_string(),
+            enabled: true,
+            min_players: 2,
+            max_players: 8,
+            rewards: Rewards {
+                participation: 2,
+                win: 10,
+                ..Rewards::default()
+            },
+        },
+    );
+    sqlx::query(
+        "INSERT INTO network_config_versions (version, content, author) VALUES (1, $1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO network_config_draft (content, base_version, author) VALUES ($1, 1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+
+    // twice: the second finds nothing to take out
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(db).await.unwrap();
+    }
+
+    let versions: Vec<(i32, String)> =
+        sqlx::query_as("SELECT version, content FROM network_config_versions ORDER BY version")
+            .fetch_all(db)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert_eq!(
+        Catalogue::parse(&versions[1].1).unwrap(),
+        Catalogue::default()
+    );
+    let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+}
+
 /// The migration that takes the removed games out of a configuration already in the database: a
 /// new version without them, and the draft pruned too. A hub without them gets no version.
 #[tokio::test]

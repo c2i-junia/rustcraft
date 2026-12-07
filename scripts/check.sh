@@ -107,10 +107,6 @@ CARGO_TARGET_DIR=target/mods/network-wall scripts/cargo.sh test --manifest-path 
 # The map, the goals, the corridor and its zones, the starts and the scoring of The Pass, likewise
 CARGO_TARGET_DIR=target/mods/network-pass scripts/cargo.sh test --manifest-path data/network/pass/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release
-# The corridor, its traps and their cycles, the gallery, the roles and the scoring of Trapline,
-# likewise
-CARGO_TARGET_DIR=target/mods/network-trapline scripts/cargo.sh test --manifest-path data/network/trapline/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
 # The course of The Skyway, its modules and their saved files, the kit of each checkpoint, likewise
 CARGO_TARGET_DIR=target/mods/network-skyway scripts/cargo.sh test --manifest-path data/network/skyway/mod/Cargo.toml \
     -p common --target x86_64-unknown-linux-gnu --release

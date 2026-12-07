@@ -4735,12 +4735,15 @@ impl TestServer {
 const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 12.5);
 const LOBBY_FLOOR_PORTAL: &str = "-56.5 74 -66.5";
 const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-48.5, 74.0, -57.5);
+/// The feet of a player on the landing of that pad's flight, on the Heart (`Pad::landing_feet`).
+const LOBBY_FLOOR_PAD_LANDING: Vec3 = Vec3::new(-12.5, 65.0, -14.5);
 const LOBBY_FIRST_EMBER: &str = "-11.5 61 -36.5";
-/// On The Maze's islet (`common::ecole`): the feet of a player in the zone of the Skyway's gate,
-/// on the plaza before it, at the École's stations of the ice axes, the grapple and the wings,
-/// at the École's door, and under the École, fallen into the clouds.
-const LOBBY_SKYWAY_GATE: &str = "-86.5 81 -35.5";
-const LOBBY_SKYWAY_PLAZA: Vec3 = Vec3::new(-84.5, 81.0, -35.5);
+/// The feet of a player in the zone of the portal of the Skyway's islet, east of the Heart; on
+/// The Maze's islet (`common::ecole`): on its terrace before the École, at the École's stations
+/// of the ice axes, the grapple and the wings, at the École's door, and under the École, fallen
+/// into the clouds.
+const LOBBY_SKYWAY_PORTAL: &str = "76.5 72 44.5";
+const LOBBY_ECOLE_FRONT: Vec3 = Vec3::new(-84.5, 81.0, -35.5);
 const LOBBY_ECOLE_AXES: Vec3 = Vec3::new(-97.5, 81.0, -45.5);
 const LOBBY_ECOLE_GRAPPLE: Vec3 = Vec3::new(-82.5, 81.0, -49.5);
 const LOBBY_ECOLE_WINGS: Vec3 = Vec3::new(-92.5, 87.0, -50.5);
@@ -4846,7 +4849,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     alex.send(chat_message("/play"));
     command_answer(
         &mut alex,
-        "Usage: /play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars|skyway>",
+        "Usage: /play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>",
     );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of The Maze...");
@@ -4885,11 +4888,29 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     let pad = LOBBY_FLOOR_PAD;
     bob.send(chat_message(&format!("/tp {} {} {}", pad.x, pad.y, pad.z)));
     in_adventure_at(&mut bob, pad);
-    let risen = (0..20).any(|step| {
-        let update = play(&mut bob, 1 + step * 2, &[idle; 2]);
+    let mut time_ms = 1;
+    let risen = (0..20).any(|_| {
+        let update = play(&mut bob, time_ms, &[idle; 2]);
+        time_ms += 2;
         update.movement.position.y > pad.y + 4.0
     });
     assert!(risen, "Bob was not launched by the jump pad");
+    // he holds a key across the flight, which pushes him off it: the lobby keeps him on it, to
+    // its landing on the Heart
+    let strafe: &[NetworkAction] = &[NetworkAction::MoveLeft];
+    for _ in 0..40 {
+        let update = play(&mut bob, time_ms, &[strafe; 2]);
+        time_ms += 2;
+        if update.movement.on_ground {
+            break;
+        }
+    }
+    let landed = play(&mut bob, time_ms, &[idle; 2]).movement.position;
+    let landing = LOBBY_FLOOR_PAD_LANDING;
+    assert!(
+        (landed - landing).with_y(0.0).length() < 2.0 && (landed.y - 0.9 - landing.y).abs() < 0.5,
+        "Bob came down at {landed}, not on the landing at {landing}"
+    );
     bob.send(chat_message(&format!("/tp {LOBBY_FLOOR_PORTAL}")));
     let address = bob.wait_for("Transfer", |m| match m {
         ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
@@ -4931,7 +4952,7 @@ fn action_bar(client: &mut TestClient, key: &str) {
 }
 
 #[test]
-fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
+fn the_skyway_portal_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     let token = rustcraft_protocol::netcode::encode_token(&[4, 5, 6]);
     let hub_api = server::mods::testing::FakeHub::start(move |route| {
         if route == "POST /v1/network/queue" {
@@ -4956,7 +4977,7 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
     in_adventure_at(&mut alex, LOBBY_SPAWN);
 
-    // The gate's film and title, and the signs of the École, in English and in French
+    // The film and the title of the Skyway's portal, and the signs of the École
     let mut wanted = vec![
         "portal.skyway",
         "title.skyway",
@@ -5037,9 +5058,9 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     action_bar(&mut alex, "lobby.ecole.fell");
     in_adventure_at(&mut alex, LOBBY_ECOLE_DOOR);
 
-    // Out of the École, on the plaza before the gate, the École takes its gear back, the slots
+    // Out of the École, on the terrace before it, the École takes its gear back, the slots
     // unlocked
-    tp(&mut alex, LOBBY_SKYWAY_PLAZA);
+    tp(&mut alex, LOBBY_ECOLE_FRONT);
     action_bar(&mut alex, "lobby.ecole.taken");
     alex.inbox.clear();
     items_when(&mut alex, "the gear taken back", <[ItemId]>::is_empty);
@@ -5053,8 +5074,8 @@ fn the_skyway_gate_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
         _ => None,
     });
 
-    // The Skyway's gate asks the hub a place in the Skyway
-    alex.send(chat_message(&format!("/tp {LOBBY_SKYWAY_GATE}")));
+    // The portal of the Skyway's islet asks the hub a place in the Skyway
+    alex.send(chat_message(&format!("/tp {LOBBY_SKYWAY_PORTAL}")));
     let address = alex.wait_for("Transfer", |m| match m {
         ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
         _ => None,
@@ -5213,11 +5234,11 @@ fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
             "wall.intro.holes",
         ),
         (
-            "trapline",
+            "skyway",
             "librarian",
             [73.5, 72.0, 54.5],
             [73.5, 44.5],
-            "trapline.intro.button",
+            "skyway.intro.kit",
         ),
         (
             "bedwars",

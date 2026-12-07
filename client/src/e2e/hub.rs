@@ -134,7 +134,7 @@ fn snapshot_the_hub() {
             Vec3::new(30.8, 88., 84.6),
         ),
         (
-            "hub_trapline",
+            "hub_skyway",
             Vec3::new(43.3, 89., 25.0),
             Vec3::new(77.9, 83., 45.0),
         ),
@@ -406,7 +406,7 @@ fn snapshot_the_hall() {
         ("Scholar", "Camille", "replica", RecordView::Score(9)),
         ("Smith", "Audran", "wall", RecordView::Score(31)),
         ("Guard", "Dani", "pass", RecordView::Score(5)),
-        ("Ranger", "Dani", "trapline", RecordView::Time(88_400)),
+        ("Ranger", "Dani", "skyway", RecordView::Time(88_400)),
         ("Scholar", "Bea", "descent", RecordView::Score(42)),
         ("Smith", "Camille", "bedwars", RecordView::Wins(9)),
     ];

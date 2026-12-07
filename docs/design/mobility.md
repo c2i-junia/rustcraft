@@ -425,7 +425,6 @@ WIT doc. The kits of Le Brasier (`data/network/*/mod/gameplay`, `Game::setup`) s
 | The Cage (`arena`), The Pass (`pass`), Bed Wars | knee pads, slide greaves | on | off | off | off | off | off | off | off | off | off |
 | The Maze (`course`) | none | off | off | off | off | off | off | off | on | off | off |
 | The Wall, Collapse (`floor`) | knee pads, slide greaves | on | off | off | off | off | off | off | on | off | off |
-| Trapline | knee pads, slide greaves, grip gloves, crampon soles | on | on | on | off | off | off | off | on | off | off |
 | The Descent, Replica, the lobby | the player's own, unlocked (the lobby's École lends its own) | on | on | on | on | on | on | on | on | on | on |
 
 Since the accessories (`accessories.md`, lot A6) a move needs both an accessory that grants it
@@ -437,8 +436,7 @@ The PvP games over the void decide by knocking a player off: a ledge caught, a w
 wings or a hook would save it, and a bounce would fling it; the slide is the same for all. The
 Maze's jumps are made for a plain jump: a mantle climbs its two-block walls, a long jump clears
 its gaps, a kick its shafts. The Wall is beaten through its holes, which a mantle or a kick
-would climb over, and Collapse's floors would be climbed back to. Trapline's runners dodge with
-their body, but wings or a hook would fly over the corridor. The Descent is made for every move
+would climb over, and Collapse's floors would be climbed back to. The Descent is made for every move
 (the Veil Wings among them), and Replica and the lobby have nothing a move would spoil.
 
 ### 7. Passage spells (ether runes) and the light tether

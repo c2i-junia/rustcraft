@@ -150,9 +150,6 @@ pub const TROPHIES: &[TrophyDef] = &[
     trophy("pass_win", "pass", Bronze, Wins(1)),
     trophy("pass_hat_trick", "pass", Silver, Stat("goals", 3)),
     trophy("pass_veteran", "pass", Gold, Wins(10)),
-    trophy("trapline_win", "trapline", Bronze, Wins(1)),
-    trophy("trapline_clean", "trapline", Silver, Stat("clean_runs", 1)),
-    trophy("trapline_hunter", "trapline", Gold, Stat("catches", 8)),
     trophy("descent_climb", "descent", Bronze, Wins(1)),
     trophy("descent_rich", "descent", Silver, Stat("banked", 25)),
     trophy("descent_heart", "descent", Gold, Stat("guardians", 5)),
@@ -891,7 +888,7 @@ mod tests {
 
     fn games() -> Vec<String> {
         [
-            "floor", "course", "arena", "replica", "wall", "pass", "trapline", "descent", "bedwars",
+            "floor", "course", "arena", "replica", "wall", "pass", "descent", "bedwars",
         ]
         .map(String::from)
         .to_vec()

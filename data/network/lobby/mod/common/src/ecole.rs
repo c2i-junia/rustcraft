@@ -1,17 +1,17 @@
-//! The Skyway's gate and the École de l'Élan, on The Maze's islet.
+//! The École de l'Élan, on The Maze's islet.
 //!
-//! The Skyway has no islet of its own: its gate, a frame of the islets' style (`frame`), stands
-//! beside The Maze's, on a terrace the islet grows towards its right (`terrace_rim`). Behind the
-//! gate, the terrace holds the École de l'Élan, a free training path with no clock: one station
+//! The Maze's islet grows a terrace towards its right (`terrace_rim`), beside its frame: the
+//! terrace holds the École de l'Élan of The Skyway (whose own islet is further round the ring), a
+//! free training path with no clock: one station
 //! per move of the Skyway (`Station`), each with its sign and an easy target, a gold block. The
 //! stations of the ice axes, the grapple and the wings hand their gear (`gear_at`), lent with
 //! the accessories of the body the other stations need (`loadout`), the accessory slots locked
 //! until the player leaves the École (`in_ecole`). Everything is in the frame
 //! of The Maze's islet, `(along, across)` from its centre and `h` over its top.
 
-use super::{Cell, Film, Islet, FRAME_ALONG, ISLETS, MAGENTA, OPENING_HALF};
+use super::{Cell, FRAME_ALONG, ISLETS, MAGENTA};
 
-/// The slot of the islet the gate and the École stand on: The Maze's.
+/// The slot of the islet the École stands on: The Maze's.
 pub const ECOLE_SLOT: usize = 2;
 
 /// The terrace: within `TERRACE_RADIUS` of the segment from `(TERRACE_ALONG, TERRACE_FROM)` to
@@ -30,106 +30,6 @@ pub(crate) fn terrace_rim(along: i32, across: i32) -> f32 {
     let (da, dc) = ((along - TERRACE_ALONG) as f32, (across - nearest) as f32);
     let rim = TERRACE_RADIUS - (da * da + dc * dc).sqrt();
     rim.min((along - TERRACE_FRONT) as f32 + 0.5)
-}
-
-/// A portal standing beside an islet's own, of the same make: its game's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Gate {
-    /// The game's id in the hub's catalogue, which `/play` takes too.
-    pub game: &'static str,
-    /// Its English name, as the catalogue's.
-    pub name: &'static str,
-    /// The colour of its frame, an index of `COLOURS`.
-    pub colour: u8,
-    /// The colour of its title and of its film, as `0xRRGGBB`.
-    pub rgb: u32,
-    pub film: Film,
-    /// How far across The Maze's islet the middle of its frame stands from the islet's.
-    pub across: i32,
-}
-
-/// The gates: the Skyway's, on The Maze's islet, its frame clear of The Maze's by a walk of six.
-pub const GATES: [Gate; 1] = [Gate {
-    game: "skyway",
-    name: "The Skyway",
-    colour: MAGENTA,
-    rgb: 0xF26BDC,
-    film: Film::Ember,
-    across: 21,
-}];
-
-/// The gate of `game`, if the hub has one.
-pub fn gate(game: &str) -> Option<&'static Gate> {
-    GATES.iter().find(|gate| gate.game == game)
-}
-
-/// The gate whose zone holds feet at `feet`, if any.
-pub fn gate_at(feet: [f32; 3]) -> Option<&'static Gate> {
-    let (x, y, z) = super::cell_of(feet);
-    GATES.iter().find(|gate| gate.zone_holds(x, y, z))
-}
-
-/// The gate whose frame feet at `feet` are near, if any.
-pub fn gate_near(feet: [f32; 3]) -> Option<&'static Gate> {
-    let (x, y, z) = super::cell_of(feet);
-    GATES.iter().find(|gate| gate.near(x, y, z))
-}
-
-impl Gate {
-    /// The islet it stands on.
-    pub fn islet(&self) -> &'static Islet {
-        &ISLETS[ECOLE_SLOT]
-    }
-
-    /// The cell at the centre of its sill.
-    pub fn sill(&self) -> [i32; 3] {
-        let islet = self.islet();
-        let (x, z) = islet.world(FRAME_ALONG, self.across);
-        [x, islet.top(), z]
-    }
-
-    /// The box of its opening, which its film fills.
-    pub fn film_box(&self) -> ([f32; 3], [f32; 3]) {
-        self.islet().frame_film_box(self.across)
-    }
-
-    /// Where its title floats: over its gem.
-    pub fn title_at(&self) -> [f32; 3] {
-        self.islet()
-            .point(FRAME_ALONG as f32, self.across as f32, 22.0)
-    }
-
-    /// Whether the cell `(x, y, z)` is in the zone of its portal.
-    pub fn zone_holds(&self, x: i32, y: i32, z: i32) -> bool {
-        self.islet().frame_zone_holds(self.across, x, y, z)
-    }
-
-    /// Whether the cell `(x, y, z)` is near enough its frame for its name to be shown.
-    pub fn near(&self, x: i32, y: i32, z: i32) -> bool {
-        self.islet().frame_near(self.across, x, y, z)
-    }
-}
-
-/// The frame of a gate, the plaza before it and its sill, at `(along, across)` of The Maze's
-/// islet and `h` over its top, if any.
-pub(crate) fn gate_cell(along: i32, across: i32, h: i32) -> Option<Cell> {
-    GATES.iter().find_map(|gate| {
-        let c = across - gate.across;
-        if let Some(cell) = super::frame(gate.colour, along, c, h) {
-            return Some(cell);
-        }
-        if h != 0 || c.abs() > 6 {
-            return None;
-        }
-        // the plaza before it, smaller than an islet's, and its sill of gold
-        match along - FRAME_ALONG {
-            -4..=-1 if c.abs() == 6 || along == FRAME_ALONG - 4 => Some(Cell::ChiseledLimestone),
-            -4..=-1 => Some(Cell::PolishedLimestone),
-            0 if c.abs() <= OPENING_HALF => Some(Cell::Gold),
-            0 | 1 => Some(Cell::ChiseledLimestone),
-            _ => None,
-        }
-    })
 }
 
 /// A piece of gear a station hands, taken back when the player leaves the École.
@@ -305,12 +205,17 @@ fn to_local(feet: [f32; 3]) -> (i32, i32, i32) {
     (along, across, y - islet.top())
 }
 
-/// Whether feet at `feet` are in the École: over the terrace behind the gate or beside it, not
-/// on the plaza before it, from its trenches up to over its tower.
+/// How far across The Maze's islet the front of the terrace stops being the École's: past it
+/// the École comes up to the terrace's front, short of it only behind the line of the frames.
+const ECOLE_FRONT_ACROSS: i32 = 27;
+
+/// Whether feet at `feet` are in the École: over the terrace behind the line of The Maze's frame
+/// or past `ECOLE_FRONT_ACROSS`, not on the front of the terrace by the frame, from its trenches
+/// up to over its tower.
 pub fn in_ecole(feet: [f32; 3]) -> bool {
     let (along, across, h) = to_local(feet);
     terrace_rim(along, across) >= 0.0
-        && (along >= FRAME_ALONG + 2 || across > GATES[0].across + 6)
+        && (along >= FRAME_ALONG + 2 || across > ECOLE_FRONT_ACROSS)
         && (-3..=16).contains(&h)
 }
 

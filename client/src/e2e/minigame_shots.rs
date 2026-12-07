@@ -1,9 +1,6 @@
-//! Pictures of Trapline, The Descent and Bed Wars (`data/network/trapline/`,
-//! `data/network/descent/`, `data/network/bedwars/`, built by
-//! `just build-mods trapline descent bedwars`), each on a server of its pack off the network,
-//! for a human to look at: the corridor from the catwalk, traps fired at its plates, a runner's
-//! view and the map from above;
-//! the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
+//! Pictures of The Descent and Bed Wars (`data/network/descent/`, `data/network/bedwars/`, built
+//! by `just build-mods descent bedwars`), each on a server of its pack off the network, for a
+//! human to look at: the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
 //! of a run lost; a base and its bed, the shop, the middle, an enemy bed broken and the map from
 //! above.
 
@@ -18,7 +15,7 @@ use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::{spawn_pack_server, spawn_pack_server_with_ops};
+use super::waiting_room::spawn_pack_server_with_ops;
 use crate::camera::CameraController;
 use crate::mob::Mob;
 use crate::player::CurrentPlayerMarker;
@@ -30,14 +27,9 @@ use crate::ui::menus::round_results::RoundResults;
 use crate::world::ClientWorldMap;
 use shared::world::MobKind;
 
-/// Joins the server of `pack` and readies the round with a friend, who joins first when
+/// Joins the server at `addr` and readies the round with a friend, who joins first when
 /// `friend_first` (and so takes the first place of the round), and waits for the round's bar and
 /// its `entries`.
-fn play(pack: &str, friend_first: bool, entries: usize) -> (Harness, RawClient) {
-    play_on(spawn_pack_server(pack), friend_first, entries)
-}
-
-/// `play` on the server at `addr`.
 fn play_on(addr: std::net::SocketAddr, friend_first: bool, entries: usize) -> (Harness, RawClient) {
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 8)")
@@ -151,70 +143,6 @@ fn click(h: &mut Harness, button: MouseButton, held: usize) {
             .write_message(WindowEvent::MouseButtonInput(input));
         h.frames(held);
     }
-}
-
-/// The corridor from the catwalk as the player, the trapper, sees it with its deck; the flames
-/// fired at a plate, flashing then burning; the pit opening; the corridor from the pen as a
-/// runner sees it; the fork of the Frost; and the map from above.
-/// Saved with `UI_SNAPSHOTS=1`, as `trapline_*`.
-#[test]
-#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
-fn snapshot_trapline() {
-    // the friend runs first, the player traps from the catwalk
-    let (mut h, _friend) = play("trapline", true, 3);
-    h.wait_until("on the catwalk", SERVER, |w| {
-        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
-        players
-            .as_mut()
-            .and_then(|q| q.single(w).ok())
-            .is_some_and(|at| at.translation.y > 70.)
-    });
-    settle(&mut h);
-    h.snapshot("trapline_catwalk");
-    // the go: the flames (the second trap of the hotbar) at the second plate
-    h.frames(90);
-    h.press(KeyCode::Digit2);
-    look_at(&mut h, Vec3::new(16.0, 65.0, 0.5));
-    right_click(&mut h);
-    h.wait_until("the plate flashing", SERVER, |w| {
-        w.resource::<ClientWorldMap>()
-            .blocks
-            .get_block(IVec3::new(14, 64, 0))
-            .is_some_and(|b| b.id != shared::world::BlockId::from_name("chiseled_stone").unwrap())
-    });
-    h.snapshot("trapline_telegraph");
-    h.wait_until("the flames", SERVER, |w| {
-        w.resource::<ClientWorldMap>()
-            .blocks
-            .get_block(IVec3::new(15, 65, 0))
-            .is_some()
-    });
-    h.frames(4);
-    h.snapshot("trapline_flames");
-    // the pit (the first) at the first plate, once the embers came back
-    h.press(KeyCode::Digit1);
-    look_at(&mut h, Vec3::new(8.0, 65.0, 0.5));
-    h.frames(130);
-    right_click(&mut h);
-    h.wait_until("the pit open", SERVER, |w| {
-        w.resource::<ClientWorldMap>()
-            .blocks
-            .get_block(IVec3::new(7, 64, 0))
-            .is_none()
-    });
-    h.snapshot("trapline_pit");
-    // a runner's eyes at the front of the pen (past the friend), the fork of the Frost, and the
-    // whole from above
-    overview(
-        &mut h,
-        Vec3::new(-0.7, 66.6, -0.6),
-        Vec3::new(20., 65., 0.3),
-    );
-    h.snapshot("trapline_runner");
-    overview(&mut h, Vec3::new(38., 72., -10.), Vec3::new(58., 64., 0.));
-    h.snapshot("trapline_fork");
-    overview(&mut h, Vec3::new(68., 120., -50.), Vec3::new(68., 64., 2.));
-    h.snapshot("trapline_overview");
 }
 
 /// Alone in The Descent: the camp where the cordée waits, the card of the run, the first level

@@ -86,7 +86,6 @@ The **Official server**, at the top of the *Servers* tab, is the public server o
 | The Maze | Race the month's course against each other's ghost. |
 | The Pass | Bridge the void and drop into the other's goal; first to 5. |
 | The Cage | Knock the other off, or hold the centre; best of 7 rounds. |
-| Trapline | One runs, the other fires the traps, then you swap; four rounds. |
 | The Descent | Go down into the Abyss together and climb back with the loot. |
 | Bed Wars | Guard your bed, buy at your shopkeeper, bridge over and break theirs; a duel base against base. |
 

@@ -121,7 +121,6 @@ out or putting in) until the player leaves; what the player wore is given back a
 | The Cage, The Pass, Bed Wars | knee pads, slide greaves |
 | The Maze | none |
 | The Wall, Collapse | knee pads, slide greaves |
-| Trapline | knee pads, slide greaves, grip gloves, crampon soles |
 | The Descent, Replica, the lobby | the player's own, unlocked |
 
 The lobby's École and La Haute Voie lend the chain grapple in the active slot instead of the hand,

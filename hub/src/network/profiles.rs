@@ -340,16 +340,18 @@ pub async fn profile(
             ..NetworkProfile::default()
         });
     };
+    // the games of the catalogue only: those removed keep their rows (Trapline's), unshown
     let rows: Vec<StatsRow> = sqlx::query_as(
         "SELECT game, played, wins, best_score, best_time_ms FROM network_stats \
-         WHERE account_id = $1 ORDER BY game",
+         WHERE account_id = $1 AND game = ANY($2) ORDER BY game",
     )
     .bind(account)
+    .bind(games)
     .fetch_all(db)
     .await?;
     let mut conn = db.acquire().await?;
     let cosmetics = workshop::owned_by(&mut conn, account, u64::try_from(xp).unwrap_or(0)).await?;
-    let rivals = hall::rivals(&mut conn, account).await?;
+    let rivals = hall::rivals(&mut conn, account, games).await?;
     drop(conn);
     let count = |n: i32| u32::try_from(n).unwrap_or(0);
     Ok(NetworkProfile {

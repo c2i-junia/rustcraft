@@ -209,8 +209,14 @@ fn shared_best(
     }
 }
 
-/// The rivals of `account`: those it played the most rounds with, at most [`MAX_RIVALS`].
-pub async fn rivals(db: &mut PgConnection, account: Uuid) -> Result<Vec<Rival>, sqlx::Error> {
+/// The rivals of `account`: those it played the most rounds with, at most [`MAX_RIVALS`], with
+/// the bests both have of the games of `games` (a game removed from the catalogue keeps its rows,
+/// unshown).
+pub async fn rivals(
+    db: &mut PgConnection,
+    account: Uuid,
+    games: &[String],
+) -> Result<Vec<Rival>, sqlx::Error> {
     let rounds: Vec<(Uuid, i32, i32)> = sqlx::query_as(
         "SELECT o.account_id, m.placement, o.placement FROM network_results m \
          JOIN network_results o ON o.run = m.run AND o.account_id <> m.account_id \
@@ -243,10 +249,11 @@ pub async fn rivals(db: &mut PgConnection, account: Uuid) -> Result<Vec<Rival>, 
     let bests: Vec<BestRow> = sqlx::query_as(
         "SELECT o.account_id, m.game, m.best_score, m.best_time_ms, o.best_score, o.best_time_ms \
          FROM network_stats m JOIN network_stats o ON o.game = m.game AND o.account_id = ANY($2) \
-         WHERE m.account_id = $1 ORDER BY m.game",
+         WHERE m.account_id = $1 AND m.game = ANY($3) ORDER BY m.game",
     )
     .bind(account)
     .bind(&others)
+    .bind(games)
     .fetch_all(&mut *db)
     .await?;
     let mut shared: HashMap<Uuid, Vec<SharedBest>> = HashMap::new();

@@ -36,7 +36,7 @@
 
 use std::collections::BTreeMap;
 
-use common::{Film, Gear, Isle, Islet, Pad, Place, Station, EMBERS, GATES, ISLETS};
+use common::{Film, Gear, Isle, Islet, Pad, Place, Station, EMBERS, ISLETS};
 use rustcraft_modapi::client::{lang, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
@@ -68,8 +68,7 @@ const HOST_REACH: f32 = 0.5;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "Official server";
 /// The usage of `/play`, and of `/crystal`.
-const PLAY_USAGE: &str =
-    "/play <floor|course|arena|replica|wall|pass|trapline|descent|bedwars|skyway>";
+const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
 /// The gold of Le Brasier, for the marks and the labels of the places.
 const GOLD: u32 = 0xFFC14D;
@@ -85,7 +84,7 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "course" => ("light_blue_wool", "course.intro.checkpoints"),
         "wall" => ("feather", "wall.intro.holes"),
         "pass" => ("orange_wool", "pass.intro.goal_hole"),
-        "trapline" => ("flint_and_steel", "trapline.intro.button"),
+        "skyway" => ("ice_axe", "skyway.intro.kit"),
         "descent" => ("campfire", "descent.intro.revive"),
         "bedwars" => ("bedroll", "bedwars.intro.bed"),
         _ => ("iron_sword", "arena.intro.knock"),
@@ -547,9 +546,7 @@ impl Lobby {
             }
             return;
         }
-        let portal = common::portal_at(feet)
-            .map(|islet| (islet.game, islet.name))
-            .or_else(|| common::gate_at(feet).map(|gate| (gate.game, gate.name)));
+        let portal = common::portal_at(feet).map(|islet| (islet.game, islet.name));
         let visitor = self.visitors.entry(player).or_default();
         let entered = match portal {
             Some((game, name)) if visitor.inside.as_deref() != Some(game) => Some((game, name)),
@@ -601,9 +598,7 @@ impl Lobby {
     fn hint(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
         let visitor = self.visitors.entry(player).or_default();
         let board = board_line(network::season().as_ref());
-        let near = common::islet_near(feet)
-            .map(|islet| islet.game)
-            .or_else(|| common::gate_near(feet).map(|gate| gate.game));
+        let near = common::islet_near(feet).map(|islet| islet.game);
         let key = match (near, common::place_near(feet)) {
             (Some(game), _) => format!("lobby.portal.{game}"),
             // the board announces the featured mode of the week (its key marks the board's
@@ -692,16 +687,6 @@ impl Lobby {
                 style: film_style(islet.film),
             };
             scenery::set_portal_film(&format!("portal.{}", islet.game), Some(film));
-        }
-        for gate in &GATES {
-            let (min, max) = gate.film_box();
-            let film = PortalFilm {
-                min: vec3(min),
-                max: vec3(max),
-                color: gate.rgb,
-                style: film_style(gate.film),
-            };
-            scenery::set_portal_film(&format!("portal.{}", gate.game), Some(film));
         }
         for pad in common::pads() {
             let id = pad_id(pad);
@@ -798,21 +783,6 @@ impl Lobby {
                 (format!("title.{}", islet.game), label)
             })
             .collect();
-        for gate in &GATES {
-            let subtitle = self
-                .players
-                .get(gate.game)
-                .map(|playing| lang("lobby.label.players", &[&playing.to_string()]));
-            let label = Label {
-                pos: vec3(gate.title_at()),
-                text: lang(&format!("{}.name", gate.game), &[]),
-                color: gate.rgb,
-                size: 3.0,
-                max_distance: 192.0,
-                subtitle,
-            };
-            labels.push((format!("title.{}", gate.game), label));
-        }
         let stage = self.laid.unwrap_or(0);
         let rounds = self
             .rounds_week

@@ -75,7 +75,7 @@ pub mod loadouts {
     /// The Pass, Bed Wars, The Wall and Collapse.
     pub const RUNNER: [&str; 2] = ["knee_pads", "slide_greaves"];
     /// The four accessories of the body: the roll, the slide, the mantle and the wall-kick.
-    /// Trapline, and the courses of the École and of The Skyway.
+    /// The courses of the École and of The Skyway.
     pub const BODY: [&str; 4] = ["knee_pads", "slide_greaves", "grip_gloves", "crampon_soles"];
 }
 

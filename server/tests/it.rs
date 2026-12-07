@@ -84,8 +84,6 @@ mod skyway_pack;
 mod skyway_runs;
 #[path = "transfer.rs"]
 mod transfer;
-#[path = "trapline_pack.rs"]
-mod trapline_pack;
 #[path = "wall_pack.rs"]
 mod wall_pack;
 #[path = "world_rules.rs"]

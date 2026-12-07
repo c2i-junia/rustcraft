@@ -69,8 +69,8 @@ pub const PLACE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The default of `--network-max-running`: a lobby and one instance of each game of the built-in
 /// catalogue (`network.example.toml`: Collapse, The Maze, The Cage, Replica, The Wall, The Pass,
-/// Trapline, The Descent, Bed Wars, The Skyway), so that each can be played at once.
-pub const NETWORK_MAX_RUNNING: u16 = 11;
+/// The Descent, Bed Wars, The Skyway), so that each can be played at once.
+pub const NETWORK_MAX_RUNNING: u16 = 10;
 /// The default of `--network-lobby-players`, the `max_players` of the agent's example lobby.
 pub const LOBBY_PLAYERS: u32 = 40;
 

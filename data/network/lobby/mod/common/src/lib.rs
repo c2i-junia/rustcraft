@@ -16,10 +16,9 @@
 //! pouring off its back into the clouds, and what tells its mode from afar (`signature`), tall
 //! enough to be read from the spawn: a half-built giant for Replica, crumbling floors floating one
 //! over the other for Collapse, a parkour winding up into the air for The Maze, a great wall with
-//! shaped holes, a pitch under a giant ball, a domed cage, a trapped corridor under its tower, a
-//! shaft glowing under rings of light, islets with beds. Beside The Maze's frame stands the gate
-//! of The Skyway, on a terrace of its islet that holds the École de l'Élan (`ecole`). Jump pads
-//! (`pads`) link the Heart
+//! shaped holes, a pitch under a giant ball, a domed cage, a ramp under hoops toward a sky tower,
+//! a shaft glowing under rings of light, islets with beds. Beside The Maze's frame, a terrace of
+//! its islet holds the École de l'Élan of The Skyway (`ecole`). Jump pads (`pads`) link the Heart
 //! and each islet, and each islet and its two neighbours, both ways; their flights are clear of
 //! every block. `worldgen` lays the map into the chunks (`Column`), `gameplay` tests the players
 //! against its zones and tells the clients where its floating titles and portal films go: both
@@ -34,8 +33,8 @@ use std::sync::OnceLock;
 mod ecole;
 
 pub use ecole::{
-    ecole_door, ecole_sign_at, gate, gate_at, gate_near, gear_at, in_ecole, loadout, zipline_posts,
-    Gate, Gear, Station, BODY, ECOLE_SLOT, GATES,
+    ecole_door, ecole_sign_at, gear_at, in_ecole, loadout, zipline_posts, Gear, Station, BODY,
+    ECOLE_SLOT,
 };
 
 /// The height of the top of the Heart; the islets stand `Islet::rise` higher.
@@ -117,7 +116,6 @@ const LIGHT_BLUE: u8 = 3;
 const YELLOW: u8 = 4;
 const LIME: u8 = 5;
 const PINK: u8 = 6;
-const CYAN: u8 = 9;
 const PURPLE: u8 = 10;
 const BLUE: u8 = 11;
 const BROWN: u8 = 12;
@@ -225,11 +223,11 @@ pub const ISLETS: [Islet; 9] = [
         12,
     ),
     islet(
-        "trapline",
-        "Trapline",
-        CYAN,
-        0x3FE0D0,
-        Film::Aurora,
+        "skyway",
+        "The Skyway",
+        MAGENTA,
+        0xF26BDC,
+        Film::Ember,
         "librarian",
         7,
     ),
@@ -258,11 +256,9 @@ pub fn portal(game: &str) -> Option<&'static Islet> {
     ISLETS.iter().find(|islet| islet.game == game)
 }
 
-/// The English name of `game`, if the lobby has a portal or a gate to it.
+/// The English name of `game`, if the lobby has a portal to it.
 pub fn game_name(game: &str) -> Option<&'static str> {
-    portal(game)
-        .map(|islet| islet.name)
-        .or_else(|| gate(game).map(|gate| gate.name))
+    portal(game).map(|islet| islet.name)
 }
 
 /// The side panel of a player: its shards, wins and rounds (`record`, `None` until the hub told
@@ -296,8 +292,7 @@ pub fn sidebar(
         }
     });
     lines.push("Games (/play <game>):".to_string());
-    let games = ISLETS.iter().map(|islet| (islet.game, islet.name));
-    for (game, name) in games.chain(GATES.iter().map(|gate| (gate.game, gate.name))) {
+    for (game, name) in ISLETS.iter().map(|islet| (islet.game, islet.name)) {
         lines.push(format!("{game:<10}{name:<16}{:>3}", playing(game)));
     }
     lines
@@ -972,7 +967,7 @@ pub enum HallSlot {
 /// The games of the plinths of the Hall: the back row (north, five) first, from the west, then
 /// the front row (south, four).
 pub const HALL_GAMES: [&str; 9] = [
-    "floor", "course", "arena", "replica", "wall", "pass", "trapline", "descent", "bedwars",
+    "floor", "course", "arena", "replica", "wall", "pass", "skyway", "descent", "bedwars",
 ];
 
 /// The columns of the plinths of the records, from the Hall's centre: the back row, then the
@@ -1883,8 +1878,7 @@ impl Column {
             return cell;
         }
         if islet.slot() == ECOLE_SLOT {
-            let gate = ecole::gate_cell(along, across, h);
-            if let Some(cell) = gate.or_else(|| ecole::ecole_cell(along, across, h)) {
+            if let Some(cell) = ecole::ecole_cell(along, across, h) {
                 return cell;
             }
         }
@@ -2357,11 +2351,8 @@ fn signature_ground(islet: &Islet, along: i32, across: i32) -> Option<Cell> {
         } else {
             Cell::PolishedLimestone
         }),
-        // the corridor of Trapline, its pit glowing with crystals
-        "trapline" if (-7..=5).contains(&a) && c.abs() <= 1 => Some(match a {
-            -1 | 0 => Cell::Keep,
-            _ => Cell::PolishedLimestone,
-        }),
+        // the runway of The Skyway, up to its ramp
+        "skyway" if (-7..=-5).contains(&a) && c.abs() <= 1 => Some(Cell::PolishedLimestone),
         // the shaft of The Descent and its rim
         "descent" if r <= 3.0 => Some(Cell::Keep),
         "descent" if r <= 4.5 => Some(Cell::ChiseledLimestone),
@@ -2370,18 +2361,13 @@ fn signature_ground(islet: &Islet, along: i32, across: i32) -> Option<Cell> {
 }
 
 /// What an islet's signature puts at or under its top, `h` over it, where it digs into it: the
-/// pit of Trapline and the shaft of The Descent.
+/// shaft of The Descent.
 fn signature_below(islet: &Islet, along: i32, across: i32, h: i32) -> Option<Cell> {
     if h > 0 {
         return None;
     }
     let (a, c) = (along - SIG, across);
     match islet.game {
-        "trapline" if (-1..=0).contains(&a) && c.abs() <= 1 => match h {
-            0 => Some(Cell::Keep),
-            -1 => Some(Cell::Glowcrystal),
-            _ => None,
-        },
         "descent" => descent_shaft(a, c, h),
         _ => None,
     }
@@ -2448,7 +2434,7 @@ fn signature(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32) -> 
         "wall" => wall(a - 3, c, h),
         "pass" => pitch(a, c, h, x, z),
         "arena" => cage(a, c, h),
-        "trapline" => trapline(a, c, h),
+        "skyway" => skyway(a, c, h),
         "descent" => descent(a, c, h),
         "bedwars" => bedwars(a, c, h),
         _ => None,
@@ -2725,61 +2711,56 @@ fn cage(a: i32, c: i32, h: i32) -> Option<Cell> {
     None
 }
 
-/// Trapline: a corridor between walls, its traps shown: plates, rams in the walls, a pit of
-/// crystals, a blade hanging over it, lamps on the walls, a striped lintel at its entrance and a
-/// watchtower at its end, `(a, c)` from its middle.
-fn trapline(a: i32, c: i32, h: i32) -> Option<Cell> {
-    // the watchtower at its end
+/// The Skyway: a runway rising into a ramp toward a sky tower of white stone banded with
+/// magenta, a glowing core and a lantern at its top, and over the ramp floating hoops of magenta
+/// to fly through, `(a, c)` from the middle of the ramp.
+fn skyway(a: i32, c: i32, h: i32) -> Option<Cell> {
+    // the tower at the end of the ramp
     if (6..=8).contains(&a) && c.abs() <= 1 {
         return match h {
             1..=21 if (a, c) == (7, 0) => Some(Cell::Glowcrystal),
-            1..=21 => Some(if h % 5 == 0 {
-                Cell::Concrete(CYAN)
+            1..=21 => Some(if h % 4 == 0 {
+                Cell::Concrete(MAGENTA)
             } else {
                 Cell::Limestone
             }),
-            22 => Some(Cell::Concrete(CYAN)),
+            22 => Some(Cell::Concrete(MAGENTA)),
             23 if a == 7 || c == 0 => Some(Cell::Lamp),
-            24 if (a, c) == (7, 0) => Some(Cell::ColouredLantern(CYAN)),
+            24 if (a, c) == (7, 0) => Some(Cell::ColouredLantern(MAGENTA)),
             _ => None,
         };
     }
     if !(-7..=5).contains(&a) || c.abs() > 3 {
         return None;
     }
-    // the beam of the blade, over the pit, and its blade on a chain
-    if a == 0 {
-        match (c.abs(), h) {
-            (0..=3, 9) => return Some(Cell::Concrete(CYAN)),
-            (0, 6..=8) => return Some(Cell::Fence),
-            (0..=1, 5) => return Some(Cell::IronBlock),
-            _ => {}
+    // the ramp, a block higher each block from the runway, its edges of magenta, on pillars
+    let ramp = a + 5;
+    if (-4..=5).contains(&a) && c.abs() <= 1 {
+        if h == ramp {
+            return Some(if c == 0 {
+                Cell::PolishedLimestone
+            } else {
+                Cell::Concrete(MAGENTA)
+            });
+        }
+        if c != 0 && a % 3 == 0 && (1..ramp).contains(&h) {
+            return Some(Cell::Limestone);
         }
     }
-    if c.abs() == 3 {
-        return None;
+    // the hoops floating over the ramp, upright across it
+    for (along, centre) in [(-2, 8), (2, 12)] {
+        if a == along {
+            let r = ((c * c + (h - centre) * (h - centre)) as f32).sqrt();
+            if (r - 2.5).abs() <= 0.5 {
+                return Some(if (c + h).rem_euclid(2) == 0 {
+                    Cell::Concrete(MAGENTA)
+                } else {
+                    Cell::StainedGlass(MAGENTA)
+                });
+            }
+        }
     }
-    if c.abs() == 2 {
-        return match h {
-            2 if a % 4 == 1 => Some(Cell::Ram),
-            1..=5 => Some(if h == 5 {
-                Cell::Concrete(CYAN)
-            } else {
-                Cell::Limestone
-            }),
-            6 if a % 3 == 1 => Some(Cell::Lamp),
-            _ => None,
-        };
-    }
-    match h {
-        1 if [-4, 3, 5].contains(&a) && c == 0 => Some(Cell::PressurePlate),
-        7 if a == -7 => Some(Cell::Concrete(if (c + h) % 2 == 0 {
-            BLACK
-        } else {
-            YELLOW
-        })),
-        _ => None,
-    }
+    None
 }
 
 /// The Descent: over its shaft, four obelisks of purple glass with glowing tips, and rings of
@@ -3094,7 +3075,7 @@ mod tests {
         assert_eq!(
             games,
             [
-                "replica", "floor", "course", "wall", "pass", "arena", "trapline", "descent",
+                "replica", "floor", "course", "wall", "pass", "arena", "skyway", "descent",
                 "bedwars"
             ]
         );
@@ -3117,8 +3098,7 @@ mod tests {
         for x in -REACH..=REACH {
             for z in -REACH..=REACH {
                 for y in SURFACE_Y - 2..=SURFACE_Y + 16 {
-                    let held = ISLETS.iter().filter(|i| i.zone_holds(x, y, z)).count()
-                        + GATES.iter().filter(|g| g.zone_holds(x, y, z)).count();
+                    let held = ISLETS.iter().filter(|i| i.zone_holds(x, y, z)).count();
                     assert!(held <= 1);
                     if x * x + z * z < 50 * 50 {
                         assert_eq!(held, 0);
@@ -3207,14 +3187,6 @@ mod tests {
             let landed = [lx as f32 + 0.5, (ly + 1) as f32, lz as f32 + 0.5];
             assert_eq!(pad_at(landed), None, "{:?} -> {:?}", pad.on, pad.to);
             assert_eq!(portal_at(landed), None, "{:?} -> {:?}", pad.on, pad.to);
-        }
-        for gate in GATES {
-            let [x, y, z] = gate.sill();
-            assert!(
-                reached.contains(&(x, y + 1, z)),
-                "the gate of {}",
-                gate.game
-            );
         }
         let (x, y, z) = feet_cell(ecole_door());
         assert!(reached.contains(&(x, y, z)), "the door of the École");
@@ -3339,6 +3311,15 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_pad_of_collapse_to_the_heart_lands_where_the_server_tests_wait_for_it() {
+        // `LOBBY_FLOOR_PAD` and `LOBBY_FLOOR_PAD_LANDING` of `server/tests/session.rs`
+        let pad = pad_at([-48.5, 74.0, -57.5]).unwrap();
+        assert_eq!((pad.on, pad.to), (Isle::Islet(1), Isle::Heart));
+        assert_eq!(pad.start_feet(), [-48.5, 74.0, -57.5]);
+        assert_eq!(pad.landing_feet(), [-12.5, 65.0, -14.5]);
     }
 
     #[test]
@@ -3719,50 +3700,38 @@ mod tests {
     }
 
     #[test]
-    fn the_skyway_gate_stands_beside_the_maze_portal() {
-        let gate = gate("skyway").unwrap();
-        assert_eq!(gate.islet().game, "course");
+    fn the_skyway_has_an_islet_and_its_ecole_stays_on_the_maze_islet() {
+        let skyway = portal("skyway").unwrap();
+        assert_eq!(skyway.name, "The Skyway");
         assert_eq!(game_name("skyway"), Some("The Skyway"));
         assert_eq!(game_name("course"), Some("The Maze"));
+        assert_eq!(game_name("trapline"), None);
         assert_eq!(game_name("nope"), None);
-        let islet = gate.islet();
-        let [x, y, z] = gate.sill();
-        assert_eq!(cell(x, y, z), Cell::Gold);
-        for height in 1..=OPENING_HEIGHT {
-            for across in -OPENING_HALF..=OPENING_HALF {
-                let (ox, oz) = islet.world(FRAME_ALONG, gate.across + across);
-                assert_eq!(cell(ox, y + height, oz), Cell::Keep);
+        // its portal, east of the Heart (`server/tests/session.rs`), and its host
+        assert_eq!(portal_at([76.5, 72.0, 44.5]), Some(skyway));
+        assert_eq!(skyway.host_feet(), [73.5, 72.0, 54.5]);
+        // the École is the Maze's, walked to from its frame along the terrace, where the
+        // Skyway's gate stood, and no portal's
+        let maze = &ISLETS[ECOLE_SLOT];
+        assert_eq!(maze.game, "course");
+        let y = maze.top() + 1;
+        let reached = reached();
+        for along in [FRAME_ALONG - 2, FRAME_ALONG] {
+            for across in 8..=27 {
+                let (wx, wz) = maze.world(along, across);
+                let feet = [wx as f32 + 0.5, y as f32, wz as f32 + 0.5];
+                assert_eq!(portal_at(feet), None, "the walk at {along}, {across}");
+                assert!(!in_ecole(feet), "the walk at {along}, {across}");
+                assert!(standable(wx, y, wz), "the walk at {along}, {across}");
+                assert!(
+                    reached.contains(&(wx, y, wz)),
+                    "the walk at {along}, {across}"
+                );
             }
         }
-        // the trim of its colour round its opening, the gem over its keystone
-        let (tx, tz) = islet.world(FRAME_ALONG, gate.across + OPENING_HALF + 1);
-        assert_eq!(cell(tx, y + 1, tz), Cell::Concrete(gate.colour));
-        let (gx, gz) = islet.world(FRAME_ALONG, gate.across);
-        assert_eq!(cell(gx, y + 18, gz), Cell::Glowcrystal);
-        // walked into from its plaza, it is the Skyway's, no islet's
-        let (bx, bz) = islet.world(FRAME_ALONG - 1, gate.across);
-        assert!(standable(bx, y + 1, bz));
-        let feet = [x as f32 + 0.5, (y + 1) as f32, z as f32 + 0.5];
-        assert_eq!(gate_at(feet), Some(gate));
-        assert_eq!(portal_at(feet), None);
-        assert_eq!(gate_near(feet), Some(gate));
-        assert_eq!(islet_near(feet), None);
-        assert!(!in_ecole(feet));
-        // beside The Maze's frame, a walk of six between them
-        for across in 8..=13 {
-            let (wx, wz) = islet.world(FRAME_ALONG, across);
-            assert!(standable(wx, y + 1, wz), "the walk at {across}");
-            assert!(reached().contains(&(wx, y + 1, wz)), "the walk at {across}");
-        }
-        let maze = [islet.sill()[0], y + 1, islet.sill()[2]];
-        assert_eq!(gate_near(maze.map(|v| v as f32 + 0.5)), None);
-        // its film fills its opening
-        let (min, max) = gate.film_box();
-        assert!(min[0] <= x as f32 + 0.5 && x as f32 + 0.5 <= max[0]);
-        assert!(min[2] <= z as f32 + 0.5 && z as f32 + 0.5 <= max[2]);
-        assert_eq!(min[1], (y + 1) as f32);
-        assert!((max[0] - min[0]).min(max[2] - min[2]) < 0.5);
-        assert!(gate.title_at()[1] > (y + 19) as f32);
+        let door = ecole_door();
+        assert_eq!(portal_at(door), None);
+        assert!(in_ecole(door));
     }
 
     /// The lines of a language file, `data/lang/<language>.ron`.
@@ -3986,11 +3955,7 @@ mod tests {
         // (`SIDEBAR_LINES` and `SIDEBAR_CHARS` of `server/src/mods/host.rs`)
         const SIDEBAR_LINES: usize = 15;
         const SIDEBAR_CHARS: usize = 40;
-        let games: Vec<&str> = ISLETS
-            .iter()
-            .map(|islet| islet.game)
-            .chain(GATES.iter().map(|gate| gate.game))
-            .collect();
+        let games: Vec<&str> = ISLETS.iter().map(|islet| islet.game).collect();
         for record in [
             None,
             Some(Err(())),
@@ -4031,7 +3996,8 @@ mod tests {
                 "Games (/play <game>):",
             ]
         );
-        assert_eq!(lines.last().unwrap(), "skyway    The Skyway        4");
+        let skyway = lines.iter().find(|line| line.starts_with("skyway "));
+        assert_eq!(skyway.unwrap(), "skyway    The Skyway        4");
     }
 
     /// The rules of a zipline, as the game's: a body `BODY_HEIGHT` tall (`PLAYER_HEIGHT`) and
