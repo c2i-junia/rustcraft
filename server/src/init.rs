@@ -380,6 +380,7 @@ fn run_with(
     // before the first chunk is asked for: the pools are made once, at their first use
     crate::world::pool::set_integrated(is_solo);
     let max_players = config.max_players;
+    let max_render_distance = config.max_render_distance;
     let new_world = config.new_world.clone();
     let config_auth = config.auth.clone();
     let content_source = config.content;
@@ -460,6 +461,11 @@ fn run_with(
         load_world(&world_name, &game_folder_paths, &new_world, ephemeral)?;
     if discarded() {
         return Ok(());
+    }
+    let mut world_map = world_map;
+    if ephemeral {
+        world_map.kept_at_spawn =
+            max_render_distance.min(crate::world::data::MOST_KEPT_AT_SPAWN) as i32;
     }
     app.insert_resource(world_map);
     app.insert_resource(seed);
@@ -637,6 +643,7 @@ fn load_world(
         // an ephemeral world generates every chunk, and reads nothing
         saved: (!ephemeral).then(|| world_dir.clone()),
         ephemeral,
+        kept_at_spawn: 0,
         numbers: Arc::new(SavedNumbers::open(
             world_data.block_names,
             world_data.item_names,

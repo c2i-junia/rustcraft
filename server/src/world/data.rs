@@ -125,6 +125,9 @@ pub struct ServerWorldMap {
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,
+    /// The render distance around `spawn` whose chunks the server makes as it starts and keeps
+    /// loaded with no player near (`spawn_reach`); 0 for none.
+    pub kept_at_spawn: i32,
     /// The tick the time of day stands still at, while `WorldRules::daylight_cycle` is off
     /// (`world::rules`); the clock of the server goes on (`ServerTime`).
     pub day_frozen_at: Option<u64>,
@@ -133,7 +136,26 @@ pub struct ServerWorldMap {
     pub day_time_asked: Option<u64>,
 }
 
+/// The most render distance around the spawn of an ephemeral world kept loaded
+/// (`ServerWorldMap::kept_at_spawn`): the network's lobbies and games give 8.
+pub const MOST_KEPT_AT_SPAWN: u32 = 12;
+
 impl ServerWorldMap {
+    /// The chunks around the spawn the server keeps loaded with no player near
+    /// (`kept_at_spawn`): those of an ephemeral world, the network's lobbies and games, made
+    /// again at each visit otherwise. A player who joined the lobby when no one was in it waited
+    /// for its chunks to be generated, about 200 a second, and its join generated those next to
+    /// it on the tick (300 ms).
+    pub fn spawn_reach(&self) -> Option<ChunkReach> {
+        (self.kept_at_spawn > 0).then(|| {
+            ChunkReach::new(
+                shared::world::world_position_to_chunk_position(self.spawn),
+                self.kept_at_spawn,
+                self.chunks.portals(),
+            )
+        })
+    }
+
     /// The tick whose time of day the world is at, the server's clock being at `now`: `now`,
     /// unless the day stands still.
     pub fn day_tick(&self, now: u64) -> u64 {

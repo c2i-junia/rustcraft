@@ -475,6 +475,7 @@ pub fn handle_player_inputs_system(
     let loader = loader.as_mut().unwrap();
     let mut rng = rand::thread_rng();
     let world_map = world_map.as_mut();
+    let spawn_reach = world_map.spawn_reach();
     let players = &mut world_map.players;
     let chunks = &mut world_map.chunks;
     let dropped_items = &mut world_map.dropped_items;
@@ -506,6 +507,9 @@ pub fn handle_player_inputs_system(
             )
         })
         .collect();
+    // The chunks around the spawn of an ephemeral world, made as it starts and kept: last, as
+    // if of the last player
+    around.extend(spawn_reach.map(|reach| (PlayerId::MAX, reach)));
     around.sort_by_key(|(id, _)| *id);
     {
         let kept: Vec<_> = around
@@ -1215,6 +1219,56 @@ mod tests {
         let player = &app.world().resource::<ServerWorldMap>().players[&1];
         assert!(player.is_burning());
         assert_eq!(player.health, MAX_HEALTH - 4);
+    }
+
+    /// The chunks around the spawn of an ephemeral world are made as it starts, with no player,
+    /// and those of another world only once one comes.
+    #[test]
+    fn the_chunks_around_the_spawn_of_an_ephemeral_world_are_made_with_no_player() {
+        for kept in [1, 0] {
+            let mut app = App::new();
+            app.insert_resource(ServerWorldMap {
+                spawn: Vec3::new(0.5, 70.0, 0.5),
+                kept_at_spawn: kept,
+                ..Default::default()
+            })
+            .insert_resource(WorldSeed(1))
+            .add_message::<PlayerInputsEvent>()
+            .add_systems(Update, handle_player_inputs_system);
+            let reach = ChunkReach::new(
+                shared::world::world_position_to_chunk_position(Vec3::new(0.5, 70.0, 0.5)),
+                1,
+                &default(),
+            );
+            let around: Vec<IVec3> = reach.offsets().iter().map(|o| reach.center + *o).collect();
+            let loaded = |app: &App| {
+                let map = app.world().resource::<ServerWorldMap>();
+                around
+                    .iter()
+                    .filter(|c| map.chunks.is_chunk_loaded(**c))
+                    .count()
+            };
+            // with none kept, a few ticks: what would be made would be by then
+            let started = std::time::Instant::now();
+            let mut ticks = 0;
+            while loaded(&app) < around.len()
+                && started.elapsed().as_secs() < 30
+                && (kept > 0 || ticks < 40)
+            {
+                app.update();
+                ticks += 1;
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let expected = if kept > 0 { around.len() } else { 0 };
+            assert_eq!(loaded(&app), expected, "kept at spawn {kept}");
+            assert!(
+                app.world()
+                    .resource::<ServerWorldMap>()
+                    .spawn_reach()
+                    .is_some()
+                    == (kept > 0)
+            );
+        }
     }
 
     #[test]

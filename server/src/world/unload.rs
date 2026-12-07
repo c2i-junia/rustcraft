@@ -59,6 +59,7 @@ pub(super) fn unload_far_chunks(world_map: &mut ServerWorldMap) -> usize {
             )
             .wells(world_map.chunks.wells())
         })
+        .chain(world_map.spawn_reach())
         .collect();
     let kept: Vec<_> = reaches
         .iter()
@@ -130,6 +131,23 @@ mod tests {
         let mut kept: Vec<i32> = (-KEPT..=KEPT).collect();
         kept.insert(0, unsaved.x);
         assert_eq!(loaded(&map), kept);
+    }
+
+    #[test]
+    fn the_chunks_around_the_spawn_of_an_ephemeral_world_are_kept_with_no_player() {
+        for kept_at_spawn in [DISTANCE, 0] {
+            let mut map = world(KEPT + 3);
+            map.players.clear();
+            map.spawn = Vec3::splat(0.5);
+            map.kept_at_spawn = kept_at_spawn;
+            unload_far_chunks(&mut map);
+            let kept: Vec<i32> = if kept_at_spawn > 0 {
+                (-KEPT..=KEPT).collect()
+            } else {
+                Vec::new()
+            };
+            assert_eq!(loaded(&map), kept);
+        }
     }
 
     /// The sky wells sink the reach of a player down their columns: their chunks are kept as
