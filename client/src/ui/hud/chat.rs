@@ -438,7 +438,7 @@ pub fn fade_chat_messages_system(
         || overlay_open(overlays)
         || dialogs
             .iter()
-            .any(|visibility| *visibility == Visibility::Visible);
+            .any(|visibility| *visibility != Visibility::Hidden);
     let now = Instant::now();
     for log in &logs {
         let recent = log.len().saturating_sub(CHAT_LOG_LINES);

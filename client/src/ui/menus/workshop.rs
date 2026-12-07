@@ -272,6 +272,7 @@ fn spawn_workshop(
                 tried: None,
             },
             UiDialog,
+            Visibility::Visible,
             AccessibilityNode(accesskit::Node::new(Role::Dialog)),
             AccessibleLabel::new(tr(WORKSHOP_TITLE)),
             Node {

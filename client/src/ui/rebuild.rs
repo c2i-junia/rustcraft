@@ -90,7 +90,7 @@ fn in_game_screens_at_rest(
         )>,
     >,
 ) -> bool {
-    overlays.is_empty() && dialogs.iter().all(|v| *v != Visibility::Visible)
+    overlays.is_empty() && dialogs.iter().all(|v| *v == Visibility::Hidden)
 }
 
 /// Rebuilds the in-game screens without leaving the world: the HUD (`respawn_hud`), then the

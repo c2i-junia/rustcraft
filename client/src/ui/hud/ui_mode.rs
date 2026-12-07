@@ -6,12 +6,13 @@ use bevy::{
     text::EditableText,
 };
 
-/// All UI dialogs toggling mouse visibility MUST use this in their bundle list\
-/// They must also possess the `visibility` attribute\
-/// Basically used to detect if multiple dialogs are open at once\
-/// For example, mouse visibility : must stay visible as long as at least one dialog is active\
-/// When the last active dialog is hidden, the mouse too\
+/// A dialog that frees the cursor while it shows: every screen of the game that takes clicks (a
+/// shop, the Workshop, the inventory...) has it on its root. A dialog shows unless its
+/// `Visibility` is `Hidden`: one spawned without a `Visibility` of its own (`Inherited`) shows
+/// too, which a screen that forgot `Visibility::Visible` once got wrong (the Workshop opened with
+/// the cursor locked). The cursor stays free as long as one dialog shows.
 #[derive(Component)]
+#[require(Visibility)]
 pub struct UiDialog;
 
 #[derive(PartialEq, Eq, Clone, Copy, Resource)]
@@ -33,11 +34,9 @@ pub fn set_ui_mode(
         *ui_mode = UIMode::Typing;
         return;
     }
-    for vis in visibility.iter() {
-        if vis == Visibility::Visible {
-            *ui_mode = UIMode::Opened;
-            return;
-        }
+    if visibility.iter().any(|vis| *vis != Visibility::Hidden) {
+        *ui_mode = UIMode::Opened;
+        return;
     }
     *ui_mode = UIMode::Closed;
 }
@@ -74,5 +73,27 @@ mod tests {
         app.world_mut().spawn((UiDialog, Visibility::Visible));
         app.update();
         assert!(mode(&app) == UIMode::Opened);
+    }
+
+    #[test]
+    fn a_dialog_without_a_visibility_of_its_own_frees_the_cursor_and_a_hidden_one_does_not() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<InputFocus>()
+            .insert_resource(UIMode::Closed)
+            .add_systems(Update, set_ui_mode);
+        let hidden = app.world_mut().spawn((UiDialog, Visibility::Hidden)).id();
+        app.update();
+        assert!(mode(&app) == UIMode::Closed);
+
+        // as the Workshop was spawned: no `Visibility` in its bundle
+        let screen = app.world_mut().spawn(UiDialog).id();
+        app.update();
+        assert!(mode(&app) == UIMode::Opened);
+
+        app.world_mut().despawn(screen);
+        app.world_mut().despawn(hidden);
+        app.update();
+        assert!(mode(&app) == UIMode::Closed);
     }
 }
