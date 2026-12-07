@@ -2,6 +2,7 @@
 //! server reads the commands in `server::network::commands`, whose tests check that it answers
 //! the usages of this module.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use rustcraft_protocol::cosmetics::CosmeticKind;
@@ -13,8 +14,11 @@ use crate::world::{Biomes, ItemId, BASE_NAMESPACE};
 /// them, and accepts them.
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug, Clone, Default)]
 pub struct ModNames {
-    /// Their commands, by name; their arguments are not known, so any is accepted.
+    /// Their commands, by name. Any argument is accepted: the mod checks them.
     pub commands: Vec<String>,
+    /// The usage each of them registered (`/play <floor|course>`), by name, from which the chat
+    /// shows their arguments and suggests their values (`mod_args`).
+    pub usages: BTreeMap<String, String>,
     /// Their places of `/locate`, such as `abyss`.
     pub places: Vec<String>,
     /// The items whose right clicks go to them (`registry.on-use-item`), in place of what the
@@ -352,6 +356,133 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
 ];
 
+/// An argument of a command of a mod, read from its usage (`/play <floor|course>`): how the usage
+/// shows it, and the values to suggest for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModArg {
+    pub placeholder: String,
+    pub values: Vec<String>,
+}
+
+/// The widest range of numbers of a usage (`<0-4|auto>`) whose numbers are suggested.
+const MAX_RANGE: u32 = 16;
+
+/// The words of `usage`, split on the spaces outside `<...>` and `[...]`: `[<course 0-80>|month]`
+/// is one word.
+fn usage_words(usage: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut depth = 0usize;
+    let mut start = None;
+    for (at, c) in usage.char_indices() {
+        match c {
+            '<' | '[' => depth += 1,
+            '>' | ']' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if c.is_whitespace() && depth == 0 {
+            if let Some(from) = start.take() {
+                words.push(&usage[from..at]);
+            }
+        } else if start.is_none() {
+            start = Some(at);
+        }
+    }
+    if let Some(from) = start {
+        words.push(&usage[from..]);
+    }
+    words
+}
+
+/// The parts of `inner` split on the `|` outside `<...>` and `[...]`.
+fn alternatives(inner: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0usize;
+    let mut from = 0;
+    for (at, c) in inner.char_indices() {
+        match c {
+            '<' | '[' => depth += 1,
+            '>' | ']' => depth = depth.saturating_sub(1),
+            '|' if depth == 0 => {
+                parts.push(&inner[from..at]);
+                from = at + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&inner[from..]);
+    parts
+}
+
+/// The values a word of a usage stands for: itself when it is a bare word (`buy`), the words of
+/// its choices between `<>` or `[]` (`<floor|course>`), each number of a short range (`0-4`),
+/// and none for a name of a value (`<offer>`, `[choice]`) or a choice that is one
+/// (`<course 0-80>`).
+fn usage_values(word: &str) -> Vec<String> {
+    let inner = word
+        .strip_prefix('<')
+        .and_then(|rest| rest.strip_suffix('>'))
+        .or_else(|| {
+            word.strip_prefix('[')
+                .and_then(|rest| rest.strip_suffix(']'))
+        });
+    let Some(inner) = inner else {
+        return vec![word.to_string()];
+    };
+    let choices = alternatives(inner);
+    if choices.len() < 2 {
+        // a name, such as `<offer>`; but a range alone is its numbers
+        return range(inner).unwrap_or_default();
+    }
+    let mut values = Vec::new();
+    for choice in choices {
+        if let Some(numbers) = range(choice) {
+            values.extend(numbers);
+        } else if !choice.is_empty()
+            && choice
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | ':' | '.'))
+        {
+            values.push(choice.to_lowercase());
+        }
+    }
+    values
+}
+
+/// The numbers of `a-b`, when it is a range of at most `MAX_RANGE` numbers.
+fn range(word: &str) -> Option<Vec<String>> {
+    let (low, high) = word.split_once('-')?;
+    let (low, high) = (low.parse::<u32>().ok()?, high.parse::<u32>().ok()?);
+    (low <= high && high - low < MAX_RANGE).then(|| (low..=high).map(|n| n.to_string()).collect())
+}
+
+/// The arguments of a command of a mod, read from its usage: `/play <floor|course>` has one,
+/// whose values are `floor` and `course`. The first word, the command, is not one.
+pub fn mod_args(usage: &str) -> Vec<ModArg> {
+    usage_words(usage)
+        .into_iter()
+        .skip(1)
+        .map(|word| ModArg {
+            placeholder: word.to_string(),
+            values: usage_values(word),
+        })
+        .collect()
+}
+
+impl ModNames {
+    /// The usage of the command of a mod `name`, word by word, and its arguments; only its name
+    /// when it registered no usage.
+    fn mod_usage(&self, name: &str) -> (Vec<String>, Vec<ModArg>) {
+        let args = self
+            .usages
+            .get(name)
+            .map_or_else(Vec::new, |usage| mod_args(usage));
+        let words = std::iter::once(format!("/{name}"))
+            .chain(args.iter().map(|arg| arg.placeholder.clone()))
+            .collect();
+        (words, args)
+    }
+}
+
 /// A value the word being typed may become.
 #[derive(Debug, PartialEq)]
 pub struct Suggestion {
@@ -382,8 +513,8 @@ pub struct Completion {
 }
 
 /// What to suggest for `line`, the text of the chat before the caret, or `None` when it is not a
-/// command. `mods` is what the mods of the server add: commands, whose arguments are not known,
-/// so any is accepted, and places of `/locate`.
+/// command. `mods` is what the mods of the server add: commands, whose arguments are suggested
+/// from their usage and never refused (the mod checks them), and places of `/locate`.
 pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     let mod_commands = &mods.commands[..];
     let typed = line.strip_prefix('/')?;
@@ -406,11 +537,10 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
                 let detail = command.usage_words()[1..].join(" ");
                 (command.name.to_string(), detail)
             })
-            .chain(
-                mod_commands
-                    .iter()
-                    .map(|name| (name.clone(), String::new())),
-            );
+            .chain(mod_commands.iter().map(|name| {
+                let (words, _) = mods.mod_usage(name);
+                (name.clone(), words[1..].join(" "))
+            }));
         completion.suggestions = suggest(word, names);
         // every command but one typed in full takes arguments
         completion.more = find(word).is_none_or(|command| !command.args.is_empty());
@@ -418,8 +548,10 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
             completion.usage = command.usage_words();
             completion.current = Some(0);
         } else if mod_commands.iter().any(|name| name == word) {
-            completion.usage = vec![format!("/{word}")];
+            let (words, args) = mods.mod_usage(word);
+            completion.usage = words;
             completion.current = Some(0);
+            completion.more = !args.is_empty();
         } else if completion.suggestions.is_empty() && !word.is_empty() {
             completion.error = Some(format!("Unknown command: /{word}"));
         }
@@ -427,7 +559,19 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     };
     let Some(command) = find(name) else {
         if mod_commands.iter().any(|mod_command| mod_command == name) {
-            completion.usage = vec![format!("/{name}")];
+            let (words, args) = mods.mod_usage(name);
+            completion.usage = words;
+            let index = typed_args.len();
+            if let Some(arg) = args.get(index) {
+                completion.current = Some(index + 1);
+                completion.more = index + 1 < args.len();
+                completion.suggestions = suggest(
+                    word,
+                    arg.values
+                        .iter()
+                        .map(|value| (value.clone(), String::new())),
+                );
+            }
         } else {
             completion.error = Some(format!("Unknown command: /{name}"));
         }
@@ -626,6 +770,61 @@ mod tests {
         let completion = complete("/tower 12 high", &mods).unwrap();
         assert_eq!(completion.error, None);
         assert_eq!(completion.usage, ["/tower"]);
+    }
+
+    #[test]
+    fn the_arguments_of_a_command_of_a_mod_come_from_its_usage() {
+        let mods = ModNames {
+            commands: vec![
+                "buy".to_string(),
+                "crystal".to_string(),
+                "play".to_string(),
+                "skyway".to_string(),
+            ],
+            usages: BTreeMap::from([
+                ("buy".to_string(), "/buy <offer>".to_string()),
+                ("crystal".to_string(), "/crystal <0-4|auto>".to_string()),
+                (
+                    "play".to_string(),
+                    "/play <floor|course|bedwars>".to_string(),
+                ),
+                (
+                    "skyway".to_string(),
+                    "/skyway [<course 0-80>|month]".to_string(),
+                ),
+            ]),
+            ..ModNames::default()
+        };
+        // the name, with its arguments beside it
+        let names = complete("/pl", &mods).unwrap();
+        assert_eq!(names.suggestions[0].text, "play");
+        assert_eq!(names.suggestions[0].detail, "<floor|course|bedwars>");
+        let completion = complete("/play", &mods).unwrap();
+        assert_eq!(completion.usage, ["/play", "<floor|course|bedwars>"]);
+        assert!(completion.more);
+        // the games, and those that match the word
+        let completion = complete("/play ", &mods).unwrap();
+        assert_eq!(texts(&completion), ["bedwars", "course", "floor"]);
+        assert_eq!(completion.current, Some(1));
+        assert!(!completion.more);
+        assert_eq!(texts(&complete("/play c", &mods).unwrap()), ["course"]);
+        // a word of no value is left to the mod
+        assert_eq!(complete("/play golf", &mods).unwrap().error, None);
+        // a range is its numbers, a name or a choice that is one none
+        assert_eq!(
+            texts(&complete("/crystal ", &mods).unwrap()),
+            ["0", "1", "2", "3", "4", "auto"]
+        );
+        assert!(texts(&complete("/buy ", &mods).unwrap()).is_empty());
+        assert_eq!(texts(&complete("/skyway ", &mods).unwrap()), ["month"]);
+        assert_eq!(
+            complete("/skyway ", &mods).unwrap().usage,
+            ["/skyway", "[<course 0-80>|month]"]
+        );
+        // past its arguments, nothing
+        let completion = complete("/play floor x", &mods).unwrap();
+        assert!(completion.suggestions.is_empty());
+        assert_eq!(completion.error, None);
     }
 
     #[test]

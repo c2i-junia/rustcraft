@@ -984,8 +984,15 @@ impl Mods {
             .collect();
         places.sort();
         places.dedup();
+        let usages = self
+            .packs
+            .iter()
+            .filter(|pack| !pack.disabled)
+            .flat_map(|pack| pack.usages.clone())
+            .collect();
         ModNames {
             commands: self.command_names(),
+            usages,
             places,
             used_items: self.used_items(),
         }

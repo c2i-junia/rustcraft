@@ -548,6 +548,8 @@ pub(crate) struct Pack {
     gameplay: Gameplay,
     /// The names of its commands.
     pub(super) commands: Vec<String>,
+    /// The usage of each of them, by name, as it registered it.
+    pub(super) usages: std::collections::BTreeMap<String, String>,
     /// Those of them that every player may run, operators or not.
     pub(super) open_commands: Vec<String>,
     /// Whether it gets the events of the players (`on-players`) and of the blocks
@@ -639,7 +641,8 @@ impl Pack {
 
         let registered = std::mem::take(&mut store.data_mut().registered);
         let mut commands = Vec::new();
-        for (command, _usage) in registered.commands {
+        let mut usages = std::collections::BTreeMap::new();
+        for (command, usage) in registered.commands {
             if COMMANDS.iter().any(|known| known.name == command)
                 || OPEN_COMMANDS.contains(&command.as_str())
             {
@@ -649,6 +652,7 @@ impl Pack {
                 return Err(format!("/{command} is a command of another mod"));
             }
             if !commands.contains(&command) {
+                usages.insert(command.clone(), usage);
                 commands.push(command);
             }
         }
@@ -722,6 +726,7 @@ impl Pack {
             store: SyncCell::new(store),
             gameplay,
             commands,
+            usages,
             open_commands,
             players: registered.players,
             blocks: registered.blocks,

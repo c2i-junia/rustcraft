@@ -17,8 +17,10 @@ use bevy::text::{
 use bevy::ui::widget::{scroll_editable_text, update_editable_text_layout, TextScroll};
 use bevy::ui::{UiGlobalTransform, UiSystems};
 use shared::commands::{complete, Completion, ModNames, Suggestion};
+use shared::messages::WaitingRoomView;
 
 use super::chat::ChatInput;
+use super::waiting_room::WaitingRoom;
 use crate::state::GameState;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::theme;
@@ -417,11 +419,18 @@ pub fn spawn_command_completion(
 fn follow_the_chat_field(
     mut fields: Query<(&EditableText, &mut CommandCompletion), Changed<EditableText>>,
     mod_commands: Option<Res<ModCommands>>,
+    room: Option<Res<WaitingRoom>>,
 ) {
     let none = ModNames::default();
     let mod_names = mod_commands.as_ref().map_or(&none, |commands| &commands.0);
     for (text, mut completion) in &mut fields {
         let value = text.value().to_string();
+        let with_options = value
+            .starts_with("/option ")
+            .then(|| room.as_ref().and_then(|room| room.0.as_ref()))
+            .flatten()
+            .map(|room| with_room_options(mod_names, room));
+        let mod_names = with_options.as_ref().unwrap_or(mod_names);
         let selection = text.editor().raw_selection();
         let line = (selection.is_collapsed() && !text.is_composing())
             .then(|| value.get(..selection.focus().index()))
@@ -437,6 +446,28 @@ fn follow_the_chat_field(
         }
     }
 }
+
+/// `names`, `/option` taking the ids of the options of the rules of `room` (`/option <match|hazards>
+/// [choice]`): the mini-games register it with a name for its argument only, the options being
+/// known only once in a room. Its choices are not sent to the client.
+pub fn with_room_options(names: &ModNames, room: &WaitingRoomView) -> ModNames {
+    let mut names = names.clone();
+    if !room.options.is_empty() && names.commands.iter().any(|name| name == OPTION_COMMAND) {
+        let ids: Vec<&str> = room
+            .options
+            .iter()
+            .map(|option| option.id.as_str())
+            .collect();
+        names.usages.insert(
+            OPTION_COMMAND.to_string(),
+            format!("/{OPTION_COMMAND} <{}> [choice]", ids.join("|")),
+        );
+    }
+    names
+}
+
+/// The command of the kit of the mini-games that changes an option of the rules.
+const OPTION_COMMAND: &str = "option";
 
 /// Replaces `text` with `value` unless it reads so already: a text written is measured again.
 fn write(text: &mut String, value: &str) {
@@ -756,6 +787,34 @@ mod tests {
         let edits = typed("/time set NI").take(0).unwrap();
         assert_eq!(edits.last(), Some(&TextEdit::Insert("night".into())));
         assert_eq!(edits.len(), 3);
+    }
+
+    #[test]
+    fn option_suggests_the_ids_of_the_options_of_the_room() {
+        use shared::messages::WaitingOptionView;
+        let names = ModNames {
+            commands: vec!["option".to_string()],
+            usages: [("option".to_string(), "/option <name> [choice]".to_string())].into(),
+            ..ModNames::default()
+        };
+        let option = |id: &str| WaitingOptionView {
+            id: id.to_string(),
+            label: String::new(),
+            value: String::new(),
+        };
+        let room = WaitingRoomView {
+            options: vec![option("match"), option("hazards")],
+            ..WaitingRoomView::default()
+        };
+        let names = with_room_options(&names, &room);
+        let completion = complete("/option ", &names).unwrap();
+        let texts: Vec<&str> = completion
+            .suggestions
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect();
+        assert_eq!(texts, ["hazards", "match"]);
+        assert_eq!(completion.usage, ["/option", "<match|hazards>", "[choice]"]);
     }
 
     #[test]
