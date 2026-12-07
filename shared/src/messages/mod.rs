@@ -891,8 +891,9 @@ pub struct ShopTabView {
 
 /// An offer of a shop: the id the mod knows it by, what it gives (its icon and how many), its
 /// name (the item's when its key is empty), what it costs (`cost_count` of `cost`; free at 0), a
-/// line under it (none when its key is empty), and whether it can be had now (an offer owned,
-/// at its last tier or locked is greyed).
+/// line under it (none when its key is empty), whether it can be had now (an offer owned, at its
+/// last tier or locked is greyed), and whether its goods are drawn enchanted (the gem and the
+/// tint of a slot: the knockback sword, an upgrade of a team's swords).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ShopOfferView {
     pub id: u32,
@@ -903,6 +904,7 @@ pub struct ShopOfferView {
     pub cost_count: u32,
     pub note: LangText,
     pub enabled: bool,
+    pub enchanted: bool,
 }
 
 /// The waiting room of a mini-game as one player sees it: the game, the players who wait and

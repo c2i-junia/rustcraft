@@ -1142,6 +1142,16 @@ impl Ware {
         }
     }
 
+    /// Whether the shop draws its goods enchanted: the wares that are an enchantment, of the
+    /// knockback sword and the bow of power, of the team's swords, armour and tools.
+    pub fn enchanted(self) -> bool {
+        use Ware::*;
+        matches!(
+            self,
+            KnockbackSword | PowerBow | Sharpness | Protection | Haste
+        )
+    }
+
     /// Its offer to a buyer holding `holding`.
     pub fn offer(self, holding: &Holding) -> Offer {
         use Resource::*;

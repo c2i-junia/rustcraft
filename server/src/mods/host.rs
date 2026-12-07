@@ -291,6 +291,7 @@ fn shop_view(shop: client::Shop) -> Option<ShopView> {
                         cost_count: offer.cost_count,
                         note: lang_text(offer.note),
                         enabled: offer.enabled,
+                        enchanted: offer.enchanted,
                     })
                 })
                 .collect(),

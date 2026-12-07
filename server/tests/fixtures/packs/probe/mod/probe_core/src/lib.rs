@@ -1016,6 +1016,7 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
                     cost_count: 1,
                     note: client::lang("", &[]),
                     enabled: id.is_multiple_of(2),
+                    enchanted: false,
                 };
                 let offers: u32 = number(offers)?;
                 let tabs = (0..number::<u32>(tabs)?)

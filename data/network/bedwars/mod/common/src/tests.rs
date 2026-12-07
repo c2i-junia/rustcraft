@@ -395,6 +395,21 @@ fn the_new_wares_sit_in_their_tabs_for_their_costs() {
 }
 
 #[test]
+fn the_shop_draws_enchanted_the_wares_that_enchant() {
+    let enchanted: Vec<Ware> = WARES.into_iter().filter(|w| w.enchanted()).collect();
+    assert_eq!(
+        enchanted,
+        [
+            Ware::KnockbackSword,
+            Ware::PowerBow,
+            Ware::Sharpness,
+            Ware::Protection,
+            Ware::Haste,
+        ]
+    );
+}
+
+#[test]
 fn every_ware_has_an_offer_and_a_tab_and_the_quick_buy_comes_first() {
     let holding = Holding::default();
     let mut ids = HashSet::new();

@@ -1151,6 +1151,7 @@ impl BedWars {
                 cost_count: offer.cost.1,
                 note: lang(note, &[arg]),
                 enabled: offer.enabled,
+                enchanted: ware.enchanted(),
             }
         };
         let tabs = Tab::ALL

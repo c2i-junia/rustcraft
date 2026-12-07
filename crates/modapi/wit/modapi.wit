@@ -681,7 +681,8 @@ interface client {
   /// An offer of a shop: `id`, the number the mod knows it by; what it gives, `goods-count` of
   /// `goods` (its icon), named by `name` (the item's own name when its key is empty); what it
   /// costs, `cost-count` of `cost` (free at 0); a line under it, `note` (none when its key is
-  /// empty: `Owned`, `Sharpness I`); and whether it can be had now, `enabled` (false greys it).
+  /// empty: `Owned`, `Sharpness I`); whether it can be had now, `enabled` (false greys it); and
+  /// whether its goods are drawn enchanted, `enchanted` (the gem and the tint of a slot).
   record shop-offer {
     id: u32,
     goods: item-id,
@@ -691,6 +692,7 @@ interface client {
     cost-count: u32,
     note: lang-text,
     enabled: bool,
+    enchanted: bool,
   }
   /// A tab of a shop: its name, the item drawn before it, and its offers (at most 27).
   record shop-tab { name: lang-text, icon: item-id, offers: list<shop-offer> }

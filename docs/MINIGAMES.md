@@ -799,7 +799,10 @@ the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fire
 bridge egg are items of the game made for it (`data/content/rustcraft/minigames.ron`, icons by
 `scripts/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
 food of its own (Regeneration II, crafted from an apple in eight gold ingots). The rift pearl is
-the game's tide pearl: the game's rift pearl would fly by itself.
+the game's tide pearl: the game's rift pearl would fly by itself. The shop draws enchanted
+(`Ware::enchanted`, the gem and the tint of a slot) the knockback sword, the bow of power and the
+upgrades of Sharpness, Protection and Haste; in the inventory, the hotbar and the hand, the items
+the mod enchants (`players::enchant`) show their gem and their glint as any enchanted item.
 
 ## The Skyway
 

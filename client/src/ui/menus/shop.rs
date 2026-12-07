@@ -41,7 +41,7 @@ use crate::ui::theme;
 use crate::ui::widgets::button::{ButtonVariant, ThemedButton};
 use crate::ui::widgets::focus::{keep_focus_inside, FocusRing};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
-use crate::ui::widgets::slot::{count_label, slot_node, ICON_SIZE};
+use crate::ui::widgets::slot::{count_label, slot_gem, slot_node, ENCHANTED_TINT, ICON_SIZE};
 use crate::ui::widgets::tabs::{spawn_tabs, TabChange, TabsOnArrows};
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
 use crate::world::MaterialResource;
@@ -308,7 +308,11 @@ fn text(content: impl Into<String>, size: f32, color: Color, font: &Handle<Font>
 }
 
 /// The icon of `item`, `size` wide, hidden when the atlas has none.
-fn item_icon(item: ItemId, size: f32, materials: &MaterialResource) -> impl Bundle {
+fn item_icon(
+    item: ItemId,
+    size: f32,
+    materials: &MaterialResource,
+) -> (ImageNode, Node, Visibility, Pickable) {
     let atlas = materials.items.as_ref();
     let sprite = atlas.and_then(|atlas| atlas.sprite(&format!("{item:?}")));
     let image = match (atlas, sprite.clone()) {
@@ -547,7 +551,8 @@ fn spawn_card(
     if !offer.enabled || !pays {
         commands.entity(card).insert(InteractionDisabled);
     }
-    // the icon in its slot, the count over it, the key in its corner
+    // the icon in its slot, the count over it, the key in its corner, and the gem of an
+    // enchanted item in the other, its icon tinted as in a slot of the inventory
     let count = if offer.goods_count > 1 {
         count_label(offer.goods_count)
     } else {
@@ -558,37 +563,47 @@ fn spawn_card(
     } else {
         String::new()
     };
-    commands.spawn((
-        Node {
-            flex_shrink: 0.0,
-            ..slot_node()
-        },
-        BackgroundColor(theme::slot()),
-        sunken_bevel(),
-        Pickable::IGNORE,
-        ChildOf(card),
-        children![
-            item_icon(offer.goods, ICON_SIZE, materials),
-            (
-                text(count, theme::font_s(), theme::text(), font),
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(theme::bevel_width()),
-                    bottom: px(theme::bevel_width()),
-                    ..default()
-                },
-            ),
-            (
-                text(key, theme::font_s(), GOLD, font),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(theme::bevel_width() + 1.0),
-                    top: px(theme::bevel_width()),
-                    ..default()
-                },
-            ),
-        ],
-    ));
+    let mut icon = item_icon(offer.goods, ICON_SIZE, materials);
+    if offer.enchanted {
+        icon.0.color = ENCHANTED_TINT;
+    }
+    let slot = commands
+        .spawn((
+            Node {
+                flex_shrink: 0.0,
+                ..slot_node()
+            },
+            BackgroundColor(theme::slot()),
+            sunken_bevel(),
+            Pickable::IGNORE,
+            ChildOf(card),
+            children![
+                icon,
+                (
+                    text(count, theme::font_s(), theme::text(), font),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: px(theme::bevel_width()),
+                        bottom: px(theme::bevel_width()),
+                        ..default()
+                    },
+                ),
+                (
+                    text(key, theme::font_s(), GOLD, font),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(theme::bevel_width() + 1.0),
+                        top: px(theme::bevel_width()),
+                        ..default()
+                    },
+                ),
+            ],
+        ))
+        .id();
+    if offer.enchanted {
+        let gem = commands.spawn((slot_gem(), ChildOf(slot))).id();
+        commands.entity(gem).insert(Visibility::Inherited);
+    }
     let words = commands
         .spawn((
             Node {
@@ -694,6 +709,7 @@ mod tests {
             cost_count,
             note: lang(""),
             enabled: true,
+            enchanted: false,
         }
     }
 
@@ -710,7 +726,10 @@ mod tests {
                         ..offer(1, ItemId::OrangeWool, ItemId::IronIngot, 4)
                     },
                     offer(2, ItemId::StoneSword, ItemId::IronIngot, 10),
-                    offer(3, ItemId::IronSword, ItemId::GoldIngot, 7),
+                    ShopOfferView {
+                        enchanted: true,
+                        ..offer(3, ItemId::IronSword, ItemId::GoldIngot, 7)
+                    },
                     ShopOfferView {
                         enabled: false,
                         note: lang("Owned"),
