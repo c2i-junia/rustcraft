@@ -38,6 +38,7 @@ async fn hourly(state: &AppState) -> Result<(), sqlx::Error> {
     let mut conn = state.db.acquire().await?;
     let signups = purge_signups(&mut conn, OffsetDateTime::now_utc()).await?;
     let sessions = sessions::purge_expired(&mut conn).await?;
+    let invites = crate::friends::purge_expired_invites(&mut conn).await?;
     state.logins.prune(Instant::now());
     state.admin_logins.prune(Instant::now());
     state.certificates.prune(Instant::now());
@@ -46,7 +47,8 @@ async fn hourly(state: &AppState) -> Result<(), sqlx::Error> {
     tracing::info!(
         signups,
         sessions,
-        "purged old sign-ups and expired sessions"
+        invites,
+        "purged old sign-ups, expired sessions and expired invites to play"
     );
     Ok(())
 }

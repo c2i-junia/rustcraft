@@ -33,16 +33,20 @@ CREATE TABLE friend_blocks (
 CREATE INDEX friend_blocks_blocked_idx ON friend_blocks (blocked_id);
 
 -- An invite to play: `from_id` asks its friend `to_id` to join it, until it expires. A new one
--- replaces the one before.
+-- replaces the one before. Sent from a hosted world, it names it: only there does the invite of
+-- its owner make the friend a member.
 CREATE TABLE friend_invites (
     from_id    uuid NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
     to_id      uuid NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    realm_id   uuid REFERENCES realms (id) ON DELETE CASCADE,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     expires_at timestamptz NOT NULL,
     PRIMARY KEY (from_id, to_id),
     CHECK (from_id <> to_id)
 );
 CREATE INDEX friend_invites_to_idx ON friend_invites (to_id);
+-- for the hourly purge of the expired ones
+CREATE INDEX friend_invites_expires_idx ON friend_invites (expires_at);
 
 -- What an account lets the others do; an account without a row has the defaults.
 CREATE TABLE friend_settings (

@@ -48,8 +48,8 @@ pub(crate) struct RealmPlace {
     pub slot: Option<i16>,
     /// Whether the one who looks owns it or is one of its members.
     pub viewer_member: bool,
-    /// Whether the friend owns it or is one of its operators: its invite makes a member.
-    pub friend_grants: bool,
+    /// Whether the friend owns it: its invite to this world makes a member.
+    pub friend_owns: bool,
 }
 
 /// Where a friend is, as the hub sees it.
@@ -66,8 +66,10 @@ pub(crate) enum Place {
         max: u32,
         room: bool,
     },
-    /// In the world of `host`, through the relay. `joinable_host` when the one who looks may
-    /// join `host` too: a friend of its, not appearing offline, whose session has room.
+    /// In the world of `host`, through the relay. `host_name` is told only when the one who
+    /// looks is a friend of `host` and `host` does not appear offline, empty otherwise: a block
+    /// or a hidden host never shows through its guests. `joinable_host` when the one who looks
+    /// may join `host` too: such a friend, and its session has room.
     Guest {
         host: Uuid,
         host_name: String,
@@ -99,7 +101,8 @@ pub(crate) enum Refusal {
     NotMember,
     /// The hub runs no relay.
     NoRelay,
-    /// In the world of `host`, whom the player may not join.
+    /// In the world of `host`, whom the player may not join: its name, empty when it is not
+    /// told.
     GuestOfStranger(String),
 }
 
@@ -123,6 +126,9 @@ impl Refusal {
                 format!("{friend} is in a hosted world you are not a member of.")
             }
             Refusal::NoRelay => "This hub cannot open worlds to friends.".into(),
+            Refusal::GuestOfStranger(host) if host.is_empty() => {
+                format!("{friend} is in the world of a player you cannot join.")
+            }
             Refusal::GuestOfStranger(host) => {
                 format!("{friend} is in the world of {host}, who would have to invite you.")
             }
@@ -144,11 +150,11 @@ impl Refusal {
             }
             Refusal::AlreadyThere => format!("{friend} is already with you."),
             Refusal::NotMember => {
-                "Only the owner or an operator of this world can invite players to it.".into()
+                "Only the owner of this world can invite players to it.".into()
             }
             Refusal::NoRelay => "This hub cannot open worlds to friends.".into(),
-            Refusal::GuestOfStranger(host) => {
-                format!("You are in {host}'s world: only {host} can invite players to it.")
+            Refusal::GuestOfStranger(_) => {
+                "You are in a friend's world: only its host can invite players to it.".into()
             }
         }
     }
@@ -168,12 +174,13 @@ pub(crate) struct Viewer {
 }
 
 /// What [`look`] found: the one who looks, the place of each friend looked at, and the friends
-/// whose invite to play it has not answered.
+/// whose invite to play it has not answered, each with the hosted world it was invited to, when
+/// the invite was sent from one.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Looked {
     pub viewer: Viewer,
     pub places: HashMap<Uuid, Place>,
-    pub invited_by: HashSet<Uuid>,
+    pub invited_by: HashMap<Uuid, Option<Uuid>>,
 }
 
 /// A row of `network_presence`, with the instance it names when that one starts or runs.
@@ -218,19 +225,18 @@ pub(crate) async fn look(
     friends: &[Uuid],
 ) -> Result<Looked, sqlx::Error> {
     let db = &state.db;
-    let relay = state.relay.snapshot();
-    let relay_up = state.relay.public().is_some();
     let mut accounts: Vec<Uuid> = friends.to_vec();
     accounts.push(viewer);
+    let relay_up = state.relay.public().is_some();
+    let relay = state.relay.friends_of(&accounts);
     // the hosts whose world a friend is in, whom the viewer may join too
     let hosts: Vec<Uuid> = relay
-        .sessions
         .iter()
         .filter(|session| {
             session
                 .guests
                 .iter()
-                .any(|guest| guest.arrived_secs.is_some() && friends.contains(&guest.account))
+                .any(|&(guest, arrived)| arrived && friends.contains(&guest))
         })
         .map(|session| session.host)
         .collect();
@@ -299,8 +305,8 @@ pub(crate) async fn look(
     .fetch_all(db)
     .await?;
 
-    let invited_by: HashSet<Uuid> = sqlx::query_scalar(
-        "SELECT from_id FROM friend_invites \
+    let invited_by: HashMap<Uuid, Option<Uuid>> = sqlx::query_as(
+        "SELECT from_id, realm_id FROM friend_invites \
          WHERE to_id = $1 AND from_id = ANY($2) AND expires_at > now()",
     )
     .bind(viewer)
@@ -351,16 +357,14 @@ pub(crate) async fn look(
                 .find(|realm| realm.connected.contains(&viewer))
                 .map(|realm| realm.id),
             guest_of: relay
-                .sessions
                 .iter()
-                .find(|session| session.guests.iter().any(|guest| guest.account == viewer))
+                .find(|session| session.guests.iter().any(|&(guest, _)| guest == viewer))
                 .map(|session| session.host),
         },
         places: HashMap::new(),
         invited_by,
     };
 
-    let max_guests = count(relay.max_guests);
     for &friend in friends {
         let place = if hidden.contains(&friend) {
             Place::Hidden
@@ -388,35 +392,30 @@ pub(crate) async fn look(
                 name: realm.name.clone(),
                 slot: realm.slot,
                 viewer_member: realm.owner_id == viewer || role(viewer).is_some(),
-                friend_grants: realm.owner_id == friend || role(friend) == Some("operator"),
+                friend_owns: realm.owner_id == friend,
             })
-        } else if let Some(session) = relay.sessions.iter().find(|s| s.host == friend) {
+        } else if let Some(session) = relay.iter().find(|s| s.host == friend) {
             Place::Hosting {
-                guests: count(
-                    session
-                        .guests
-                        .iter()
-                        .filter(|guest| guest.arrived_secs.is_some())
-                        .count(),
-                ),
-                max: max_guests,
-                room: relay_up && session.guests.len() < relay.max_guests,
+                guests: count(session.guests.iter().filter(|&&(_, came)| came).count()),
+                max: count(session.max),
+                room: relay_up && session.room,
             }
-        } else if let Some(session) = relay.sessions.iter().find(|session| {
+        } else if let Some(session) = relay.iter().find(|session| {
             session
                 .guests
                 .iter()
-                .any(|guest| guest.account == friend && guest.arrived_secs.is_some())
+                .any(|&(guest, came)| guest == friend && came)
         }) {
             let host = session.host;
+            // a host that blocked the viewer, or hides, is never named
+            let told = host == viewer || (host_friends.contains(&host) && !hidden.contains(&host));
             Place::Guest {
                 host,
-                host_name: host_names.get(&host).cloned().unwrap_or_default(),
-                joinable_host: relay_up
-                    && host != viewer
-                    && host_friends.contains(&host)
-                    && !hidden.contains(&host)
-                    && session.guests.len() < relay.max_guests,
+                host_name: match told {
+                    true => host_names.get(&host).cloned().unwrap_or_default(),
+                    false => String::new(),
+                },
+                joinable_host: relay_up && told && host != viewer && session.room,
             }
         } else if let Some((_, told, _, _)) = activity
             .iter()
@@ -489,9 +488,10 @@ impl Looked {
     }
 
     /// Whether the viewer may enter the hosted world `realm` where `friend` is: it is a member,
-    /// or the friend invited it and may make it one.
-    fn may_enter(&self, friend: Uuid, realm: &RealmPlace) -> bool {
-        realm.viewer_member || (realm.friend_grants && self.invited_by.contains(&friend))
+    /// or the friend owns it and invited it there.
+    pub fn may_enter(&self, friend: Uuid, realm: &RealmPlace) -> bool {
+        realm.viewer_member
+            || (realm.friend_owns && self.invited_by.get(&friend) == Some(&Some(realm.realm)))
     }
 
     /// Whether the viewer can join `friend` where it is now, and why not.

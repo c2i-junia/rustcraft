@@ -283,10 +283,14 @@ async fn a_block_ends_everything_and_is_never_told() {
     assert_eq!(names(&bea_view["blocked"]), ["alex"]);
     assert!(names(&view(&hub, &alex).await["friends"]).is_empty());
 
-    // alex's request seems sent, and never arrives
+    // alex's request is sent and waits as any other, and bea never sees it nor accepts it
     let (status, outcome) = ask(&hub, &alex, "bea").await;
     assert_eq!((status, outcome["outcome"].as_str()), (200, Some("sent")));
+    assert_eq!(names(&view(&hub, &alex).await["outgoing"]), ["bea"]);
     assert!(names(&view(&hub, &bea).await["incoming"]).is_empty());
+    let accept = format!("/v1/friends/requests/{}/accept", alex.id);
+    assert_eq!(call(&hub, &bea, "POST", &accept, None).await.0, 404);
+    assert!(names(&view(&hub, &bea).await["friends"]).is_empty());
     // bea must unblock first
     let (status, error) = ask(&hub, &bea, "alex").await;
     assert_eq!(status, 400);
@@ -297,9 +301,11 @@ async fn a_block_ends_everything_and_is_never_told() {
     let nobody = format!("/v1/friends/blocks/{}", Uuid::new_v4());
     assert_eq!(call(&hub, &bea, "PUT", &nobody, None).await.0, 404);
 
-    // unblocked: requests go again
+    // unblocked: the request held back is dropped as if declined, and requests go again
     assert_eq!(call(&hub, &bea, "DELETE", &path, None).await.0, 204);
     assert!(names(&view(&hub, &bea).await["blocked"]).is_empty());
+    assert!(names(&view(&hub, &alex).await["outgoing"]).is_empty());
+    assert!(names(&view(&hub, &bea).await["incoming"]).is_empty());
     let (_, outcome) = ask(&hub, &alex, "bea").await;
     assert_eq!(outcome["outcome"], "sent");
     assert_eq!(names(&view(&hub, &bea).await["incoming"]), ["alex"]);
@@ -563,20 +569,22 @@ async fn an_invite_of_a_realm_s_owner_makes_its_friend_a_member() {
     befriend(&hub, &alex, "alex", &bea, "bea").await;
     befriend(&hub, &alex, "alex", &carl, "carl").await;
     befriend(&hub, &bea, "bea", &carl, "carl").await;
-    // bea's world, where carl is a plain member, both in it
+    // bea's world, where carl is an operator, both in it
     let realm = running_realm(&hub, bea.id, "Castle", &[bea.id, carl.id]).await;
-    sqlx::query("INSERT INTO realm_members (realm_id, account_id, role) VALUES ($1, $2, 'member')")
-        .bind(realm)
-        .bind(carl.id)
-        .execute(&hub.state.db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO realm_members (realm_id, account_id, role) VALUES ($1, $2, 'operator')",
+    )
+    .bind(realm)
+    .bind(carl.id)
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
 
     // alex sees bea in a world it may not enter, without its name
     let seen = friend(&view(&hub, &alex).await, "bea").clone();
     assert_eq!(seen["presence"], json!({"state": "realm"}));
     assert_eq!(seen["joinable"], false);
-    // a plain member cannot invite to it
+    // an operator cannot invite to it: only the owner adds members
     let (status, error) = call(
         &hub,
         &carl,
@@ -588,7 +596,7 @@ async fn an_invite_of_a_realm_s_owner_makes_its_friend_a_member() {
     assert_eq!(status, 409);
     assert_eq!(
         error["message"],
-        "Only the owner or an operator of this world can invite players to it."
+        "Only the owner of this world can invite players to it."
     );
     // its owner can; an invite from the menus cannot be
     sync(&hub, &alex, "menus").await;
@@ -623,6 +631,45 @@ async fn an_invite_of_a_realm_s_owner_makes_its_friend_a_member() {
     assert_eq!(invite["place"], json!({"state": "realm", "name": "Castle"}));
     assert!((295..=300).contains(&invite["expires_secs"].as_u64().unwrap()));
     assert_eq!(friend(&alex_view, "bea")["joinable"], true);
+
+    // the invite is to Castle: with bea gone to another world of hers, it lets alex into neither
+    let keep = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO realms (id, owner_id, name, state, slot, connected, connected_at) \
+         VALUES ($1, $2, 'Keep', 'running', 2, $3, now())",
+    )
+    .bind(keep)
+    .bind(bea.id)
+    .bind(vec![bea.id])
+    .execute(&hub.state.db)
+    .await
+    .unwrap();
+    let set_connected = |id: Uuid, connected: Vec<Uuid>| {
+        sqlx::query("UPDATE realms SET connected = $2, connected_at = now() WHERE id = $1")
+            .bind(id)
+            .bind(connected)
+            .execute(&hub.state.db)
+    };
+    set_connected(realm, vec![carl.id]).await.unwrap();
+    let seen = friend(&view(&hub, &alex).await, "bea").clone();
+    assert_eq!(seen["presence"], json!({"state": "realm"}));
+    assert_eq!(seen["joinable"], false);
+    let join = format!("/v1/friends/{}/join", bea.id);
+    let (status, error) = call(&hub, &alex, "POST", &join, None).await;
+    assert_eq!(
+        (status, error["error"].as_str()),
+        (409, Some("not_joinable"))
+    );
+    let members: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM realm_members WHERE account_id = $1")
+            .bind(alex.id)
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap();
+    assert_eq!(members, 0);
+    // back in Castle
+    set_connected(keep, vec![]).await.unwrap();
+    set_connected(realm, vec![bea.id, carl.id]).await.unwrap();
 
     // joining answers the invite and makes alex a member
     let (status, ticket) = call(
@@ -664,17 +711,88 @@ async fn an_invite_of_a_realm_s_owner_makes_its_friend_a_member() {
     );
 
     // an invite declined is gone
-    call(
-        &hub,
-        &bea,
-        "POST",
-        &format!("/v1/friends/{}/invite", carl.id),
-        None,
-    )
-    .await;
+    let invite = format!("/v1/friends/{}/invite", alex.id);
+    assert_eq!(call(&hub, &bea, "POST", &invite, None).await.0, 204);
+    assert_eq!(names(&view(&hub, &alex).await["invites"]), ["bea"]);
     let path = format!("/v1/friends/invites/{}", bea.id);
-    assert_eq!(call(&hub, &carl, "DELETE", &path, None).await.0, 204);
-    assert_eq!(view(&hub, &carl).await["invites"], json!([]));
+    assert_eq!(call(&hub, &alex, "DELETE", &path, None).await.0, 204);
+    assert_eq!(view(&hub, &alex).await["invites"], json!([]));
+
+    // an invite of a friend who then appears offline ends: it would tell bea was just online
+    assert_eq!(call(&hub, &bea, "POST", &invite, None).await.0, 204);
+    let hidden = json!({"accept_requests": true, "appear_offline": true});
+    call(&hub, &bea, "PUT", "/v1/friends/settings", Some(hidden)).await;
+    assert_eq!(view(&hub, &alex).await["invites"], json!([]));
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM friend_invites WHERE from_id = $1")
+        .bind(bea.id)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// `host` opens its world to friends, and `guest` came in it (sent a packet).
+fn hosts_with_guest(hub: &TestHub, host: Uuid, guest: Uuid) {
+    use rustcraft_protocol::relay::{Packet, PacketKind};
+    let relay = &hub.state.relay;
+    let now = Instant::now();
+    let (code, host_token) = relay
+        .with_sessions(|s| s.open(host, &mut rand::rngs::OsRng, now, &mut Vec::new()))
+        .unwrap();
+    let from = |port| std::net::SocketAddr::from(([203, 0, 113, 9], port));
+    let hello = Packet::control(host_token, PacketKind::Hello)
+        .encode()
+        .unwrap();
+    relay.with_sessions(|s| s.route(from(1000), &hello, now));
+    let token = relay
+        .with_sessions(|s| s.join(&code, guest, &mut rand::rngs::OsRng, now))
+        .unwrap();
+    let data = Packet::data(token, &[1]).encode().unwrap();
+    relay.with_sessions(|s| s.route(from(2000), &data, now));
+}
+
+#[tokio::test]
+async fn a_guest_names_its_host_only_to_the_host_s_friends() {
+    let hub = TestHub::start_with_relay().await;
+    let alex = new_player(&hub, "alex").await;
+    let bea = new_player(&hub, "bea").await;
+    let carl = new_player(&hub, "carl").await;
+    befriend(&hub, &alex, "alex", &bea, "bea").await;
+    // bea is in carl's world; alex is no friend of carl's
+    hosts_with_guest(&hub, carl.id, bea.id);
+    let seen = friend(&view(&hub, &alex).await, "bea").clone();
+    assert_eq!(seen["presence"], json!({"state": "guest", "host": ""}));
+    assert_eq!(seen["joinable"], false);
+    let join = format!("/v1/friends/{}/join", bea.id);
+    let (status, error) = call(&hub, &alex, "POST", &join, None).await;
+    assert_eq!(status, 409);
+    assert_eq!(
+        error["message"],
+        "bea is in the world of a player you cannot join."
+    );
+
+    // friends with carl: named, and joined through bea
+    befriend(&hub, &alex, "alex", &carl, "carl").await;
+    let seen = friend(&view(&hub, &alex).await, "bea").clone();
+    assert_eq!(seen["presence"], json!({"state": "guest", "host": "carl"}));
+    assert_eq!(seen["joinable"], true);
+    let (status, ticket) = call(&hub, &alex, "POST", &join, None).await;
+    assert_eq!(status, 200, "{ticket}");
+    assert_eq!(ticket["host"], "carl");
+
+    // carl appearing offline is no longer named, nor joined
+    let hidden = json!({"accept_requests": true, "appear_offline": true});
+    call(&hub, &carl, "PUT", "/v1/friends/settings", Some(hidden)).await;
+    let seen = friend(&view(&hub, &alex).await, "bea").clone();
+    assert_eq!(seen["presence"], json!({"state": "guest", "host": ""}));
+    assert_eq!(seen["joinable"], false);
+    // nor is carl once he blocked alex
+    let visible = json!({"accept_requests": true, "appear_offline": false});
+    call(&hub, &carl, "PUT", "/v1/friends/settings", Some(visible)).await;
+    let block = format!("/v1/friends/blocks/{}", alex.id);
+    assert_eq!(call(&hub, &carl, "PUT", &block, None).await.0, 204);
+    let seen = friend(&view(&hub, &alex).await, "bea").clone();
+    assert_eq!(seen["presence"], json!({"state": "guest", "host": ""}));
 }
 
 #[tokio::test]

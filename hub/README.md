@@ -444,26 +444,31 @@ Two accounts are friends once one sent a request and the other accepted it. The 
   of the official network within 15 s (`lobby`, or `game` with the game's id and its phase); in a
   hosted world whose server listed it within 90 s (`realm`, named only to who may join it); in
   its world opened to friends (`hosting` with its guests and the most); a guest of a friend's
-  world (`guest` with the host's name); what the game said within 25 s; else `offline` with how
+  world (`guest` with the host's name, empty unless the host is a friend of the viewer too and
+  does not appear offline); what the game said within 25 s; else `offline` with how
   long ago it was last seen.
 - `POST /v1/friends/requests {"name"}` (any case): `{"outcome": "sent" | "friends", "player"}`.
   `friends` when they were friends already, or when the other had asked first. 404 for an
   unknown name, 400 for oneself or a player one blocked, 403 `requests_closed` when the other
   takes no requests, 409 `too_many_friends` at 200 friends on either side or 50 requests
-  unanswered. A request to a player who blocked the sender is answered `sent` and kept nowhere,
-  so that a block never shows. 20 requests per account in 10 minutes, then 429.
+  unanswered. A request to a player who blocked the sender is kept as any other, and never shown
+  to that player nor accepted by it, so that a block never shows; unblocking drops it as if
+  declined. 20 requests per account in 10 minutes, then 429. The caps hold under concurrent
+  requests: what binds an account changes under an advisory lock of its own.
 - `POST /v1/friends/requests/{account}/accept`: 204, friends (404 when it sent none);
   `DELETE /v1/friends/requests/{account}`: 204, declines its request or cancels the one sent to
   it. `DELETE /v1/friends/{account}`: 204, no longer friends, their invites gone.
 - `PUT /v1/friends/blocks/{account}`: 204, ends the friendship, the requests and the invites
   both ways (500 blocks at most); `DELETE /v1/friends/blocks/{account}`: 204, unblocks.
 - `PUT /v1/friends/settings {"accept_requests", "appear_offline"}`: answers them. A player that
-  appears offline still joins its friends, and cannot be joined nor invite.
+  appears offline still joins its friends, and cannot be joined nor invite; turning it on ends
+  the invites it sent.
 - `POST /v1/friends/{account}/invite`: 204, an invite to play for 5 minutes (a new one replaces
   the old), refused with 409 `not_joinable` and why when the friend could not join the inviter
   where it is (the menus, a solo world, a server of its own, a round under way, a hosted world
   where it is a plain member...). While both are on the official network it is also an invite
   into the inviter's group, which the friend sees in game. 30 invites per account in 10 minutes.
+  Only the owner of a hosted world invites to it. The expired invites are deleted every hour.
   `DELETE /v1/friends/invites/{account}`: 204, declines that friend's invite.
 - `POST /v1/friends/{account}/join` answers how to join the friend where it is, and answers its
   invite: 403 `not_friends`, 409 `not_joinable` with why (`joinable` in the view is true exactly
@@ -472,12 +477,14 @@ Two accounts are friends once one sent a request and the other accepted it. The 
     player on a server of the network already, which that server sends there at its next
     presence (as a group follows its leader: `network_party_moves`), else `{"kind": "network",
     "address"}` with its connect token. The place is counted at once, as the queue does.
-  - a hosted world the player owns or is a member of, or whose owner or an operator invited it:
+  - a hosted world the player owns or is a member of, or whose owner invited it from that world:
     `{"kind": "realm", "realm", "name", "address"}`. The invite makes it a `member` (audited
-    `realm_member_invited`).
+    `realm_member_invited`); an invite names the world it was sent from, and makes a member of
+    that one only.
   - its world opened to friends, or the world of a friend of both it is a guest of: `{"kind":
     "hosting", "host", "guest": {"guest_token", "relay"}}`, a guest token without the code
-    (`Sessions::join_host`), 503 `full` when the world has its 4 guests.
+    (`Sessions::join_host`), 503 `full` when the world has its 4 guests. A friend joining again
+    gets a new token in place of the one it had, taking no more room.
 - A deleted account's friends, requests, blocks, invites and settings are deleted with it; a
   suspended account is left out everywhere until it is back.
 

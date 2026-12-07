@@ -8,8 +8,8 @@
 //!   network already is moved by that server, as a group follows its leader
 //!   (`network_party_moves`): [`JoinTicket::Moving`]. Any other gets the address with its
 //!   connect token ([`JoinTicket::Network`]).
-//! - In a hosted world: its owner and its members join it as always; a player its owner or one
-//!   of its operators invited becomes a member first (audited `realm_member_invited`).
+//! - In a hosted world: its owner and its members join it as always; a player its owner invited
+//!   to that world becomes a member first (audited `realm_member_invited`).
 //! - In its world opened to friends, or as a guest of a friend's: a guest token of the relay,
 //!   without the code.
 //!
@@ -74,27 +74,9 @@ pub async fn join(state: &AppState, account: Uuid, friend: Uuid) -> Result<JoinT
             join_instance(state, account, &name, instance.realm, moving).await?
         }
         Some(Place::Realm(realm)) => {
-            let mut tx = state.db.begin().await?;
             if !realm.viewer_member {
-                // the invite of its owner or of an operator makes the player a member
-                sqlx::query(
-                    "INSERT INTO realm_members (realm_id, account_id, role) \
-                     VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING",
-                )
-                .bind(realm.realm)
-                .bind(account)
-                .execute(&mut *tx)
-                .await?;
-                audit::record(
-                    &mut tx,
-                    audit::SELF,
-                    "realm_member_invited",
-                    Some(account),
-                    json!({"realm_id": realm.realm.to_string(), "invited_by": friend.to_string()}),
-                )
-                .await?;
+                grant_membership(state, account, friend, &name, realm.realm).await?;
             }
-            tx.commit().await?;
             JoinTicket::Realm {
                 realm: realm.realm,
                 name: realm.name.clone(),
@@ -120,6 +102,59 @@ pub async fn join(state: &AppState, account: Uuid, friend: Uuid) -> Result<JoinT
     Ok(ticket)
 }
 
+/// Makes `account` a member of the hosted world `realm` on the invite of its owner `friend`,
+/// named `name`, in one statement that checks again that `friend` owns it and that its invite
+/// to that world still runs; audited `realm_member_invited`. `not_joinable` when it no longer
+/// holds (the invite was taken back or expired, the world changed hands).
+async fn grant_membership(
+    state: &AppState,
+    account: Uuid,
+    friend: Uuid,
+    name: &str,
+    realm: Uuid,
+) -> Result<(), AppError> {
+    let mut tx = state.db.begin().await?;
+    let granted = sqlx::query(
+        "INSERT INTO realm_members (realm_id, account_id, role) \
+         SELECT $1, $2, 'member' \
+         WHERE EXISTS (SELECT 1 FROM realms WHERE id = $1 AND owner_id = $3 \
+                           AND state <> 'archived') \
+             AND EXISTS (SELECT 1 FROM friend_invites WHERE from_id = $3 AND to_id = $2 \
+                             AND realm_id = $1 AND expires_at > now()) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(realm)
+    .bind(account)
+    .bind(friend)
+    .execute(&mut *tx)
+    .await?;
+    if granted.rows_affected() == 0 {
+        let member: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM realm_members WHERE realm_id = $1 AND account_id = $2)",
+        )
+        .bind(realm)
+        .bind(account)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !member {
+            return Err(not_joinable(format!(
+                "{name}'s invite to this world has ended. Ask them for a new one."
+            )));
+        }
+        return Ok(());
+    }
+    audit::record(
+        &mut tx,
+        audit::SELF,
+        "realm_member_invited",
+        Some(account),
+        json!({"realm_id": realm.to_string(), "invited_by": friend.to_string()}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// A guest token of the relay for `account` in the world of `host`, named `host_name`.
 fn guest_of(
     state: &AppState,
@@ -133,9 +168,12 @@ fn guest_of(
             "This hub cannot open worlds to friends.",
         )
     })?;
-    let joined = state
-        .relay
-        .with_sessions(|sessions| sessions.join_host(host, account, &mut OsRng, Instant::now()));
+    let mut out = Vec::new();
+    let joined = state.relay.with_sessions(|sessions| {
+        sessions.join_host(host, account, &mut OsRng, Instant::now(), &mut out)
+    });
+    // the token it had before dies
+    state.relay.send_now(&out);
     match joined {
         Ok(guest_token) => Ok(JoinTicket::Hosting {
             host: host_name,
@@ -209,7 +247,17 @@ async fn join_instance(
         port: hosting.game_port(slot),
         connect_token: netcode::token(hosting, &token_hash, slot, account),
     };
+    // a join asked again while its move waits is the same wait
+    let mut waiting_already = false;
     if moving {
+        waiting_already = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM network_party_moves \
+                 WHERE account_id = $1 AND realm_id = $2 AND NOT delivered)",
+        )
+        .bind(account)
+        .bind(realm)
+        .fetch_one(&mut *tx)
+        .await?;
         // counted in the instance's players until the player arrives
         parties::move_to(&mut tx, account, realm, &address).await?;
     } else if is_game {
@@ -218,7 +266,7 @@ async fn join_instance(
             .execute(&mut *tx)
             .await?;
     }
-    if is_game {
+    if is_game && !waiting_already {
         // the player waits for the round from now (`network::waits`)
         sqlx::query("UPDATE realms SET queued_at = queued_at || now() WHERE id = $1")
             .bind(realm)
@@ -247,21 +295,28 @@ pub async fn invite(state: &AppState, account: Uuid, friend: Uuid) -> Result<(),
         ));
     }
     drop(conn);
-    // where `account` is as the friend sees it, once invited
+    // where `account` is as the friend sees it, once invited there
     let mut looked = presence::look(state, friend, &[account]).await?;
-    looked.invited_by.insert(account);
+    let realm = match looked.places.get(&account) {
+        Some(Place::Realm(realm)) => Some(realm.realm),
+        _ => None,
+    };
+    looked.invited_by.insert(account, realm);
     looked
         .check(state, account)
         .map_err(|why| not_joinable(why.to_inviter(&name)))?;
+    // an invite from a hosted world is to that world only
     sqlx::query(
-        "INSERT INTO friend_invites (from_id, to_id, expires_at) \
-         VALUES ($1, $2, now() + $3 * interval '1 second') \
+        "INSERT INTO friend_invites (from_id, to_id, expires_at, realm_id) \
+         VALUES ($1, $2, now() + $3 * interval '1 second', $4) \
          ON CONFLICT (from_id, to_id) \
-         DO UPDATE SET created_at = clock_timestamp(), expires_at = EXCLUDED.expires_at",
+         DO UPDATE SET created_at = clock_timestamp(), expires_at = EXCLUDED.expires_at, \
+             realm_id = EXCLUDED.realm_id",
     )
     .bind(account)
     .bind(friend)
     .bind(INVITE_SECS as f64)
+    .bind(realm)
     .execute(&state.db)
     .await?;
     let both_on_network = matches!(looked.places.get(&account), Some(Place::Network(_)))

@@ -146,7 +146,9 @@ pub enum Presence {
     /// In its own world, opened to friends through the relay, with `guests` friends of at most
     /// `max`.
     Hosting { guests: u32, max: u32 },
-    /// In the world of `host`, opened to friends through the relay.
+    /// In the world of `host`, opened to friends through the relay. `host` is told only when it
+    /// is a friend of this player too and does not appear offline; it is empty otherwise, which
+    /// the game shows as "in a friend's world".
     Guest { host: String },
     /// On a server of its own (an address typed by hand).
     Elsewhere,
@@ -220,8 +222,8 @@ pub enum JoinTicket {
     /// friend within a few seconds (as a group follows its leader), and the game has nothing to
     /// do.
     Moving,
-    /// A hosted world this player may join (it is a member, or the invite of its owner or of an
-    /// operator made it one).
+    /// A hosted world this player may join (it is a member, or the invite of its owner to that
+    /// world made it one).
     Realm {
         realm: Uuid,
         name: String,

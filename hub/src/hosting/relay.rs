@@ -288,6 +288,19 @@ pub struct GuestSnapshot {
     pub arrived_secs: Option<u64>,
 }
 
+/// A session as the friends' lists read it ([`Sessions::friends_of`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FriendSession {
+    /// The account that opened it.
+    pub host: Uuid,
+    /// Its guests, with whether each came (sent a packet), tokens not used yet counted.
+    pub guests: Vec<(Uuid, bool)>,
+    /// Whether it takes one more guest.
+    pub room: bool,
+    /// The most guests it takes.
+    pub max: usize,
+}
+
 /// A session, as the web admin reads it: never its code nor its tokens.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct SessionSnapshot {
@@ -571,25 +584,62 @@ impl Sessions {
     }
 
     /// A guest token, for the account `guest`, for the session of the account `host`, without
-    /// its code: a friend joining a friend (`crate::friends`), whom the caller checked.
+    /// its code: a friend joining a friend (`crate::friends`), whom the caller checked. A guest
+    /// that has a token in that session already gets a new one in its place, which takes no
+    /// more room: the old one dies, and the host is told when its guest had come.
     pub fn join_host(
         &mut self,
         host: Uuid,
         guest: Uuid,
         rng: &mut impl RngCore,
         now: Instant,
+        out: &mut Vec<Outgoing>,
     ) -> Result<RelayToken, JoinError> {
-        if !self.sessions.contains_key(&host) {
+        let Some(session) = self.sessions.get_mut(&host) else {
             return Err(JoinError::NotHosting);
+        };
+        let before: Vec<RelayToken> = session
+            .guests
+            .iter()
+            .filter(|(_, known)| known.account == guest)
+            .map(|(&token, _)| token)
+            .collect();
+        for token in before {
+            if let Some(old) = session.guests.remove(&token) {
+                if let (Some(to), Some(_)) = (session.host, old.addr) {
+                    out.push(control(to, token, PacketKind::Close));
+                }
+            }
+            self.tokens.remove(&token);
+            self.generation += 1;
         }
         self.admit(host, guest, rng, now)
     }
 
-    /// Whether the session of `host` has room for one more guest; false when it has none.
-    pub fn has_room(&self, host: Uuid) -> bool {
+    /// Of the sessions where one of `accounts` is the host or a guest, what the friends' lists
+    /// read (`crate::friends::presence`): a few sessions at most, under the lock for as short as
+    /// it takes, where [`Sessions::snapshot`] would copy them all.
+    pub fn friends_of(&self, accounts: &[Uuid]) -> Vec<FriendSession> {
         self.sessions
-            .get(&host)
-            .is_some_and(|session| session.guests.len() < self.limits.max_guests)
+            .iter()
+            .filter(|(host, session)| {
+                accounts.contains(host)
+                    || session
+                        .guests
+                        .values()
+                        .any(|guest| accounts.contains(&guest.account))
+            })
+            .map(|(&host, session)| FriendSession {
+                host,
+                guests: session
+                    .guests
+                    .values()
+                    .map(|guest| (guest.account, guest.arrived.is_some()))
+                    .collect(),
+                room: session.guests.len() < self.limits.max_guests,
+                max: self.limits.max_guests,
+            })
+            .collect()
     }
 
     /// A guest token for `guest` in the session of `account`, which is open, within its most.
@@ -968,28 +1018,48 @@ mod tests {
     #[test]
     fn a_friend_joins_a_host_without_its_code_within_its_guests() {
         let mut world = World::new();
-        let (code, _) = world.open(1);
+        let (code, host_token) = world.open(1);
+        world.send(HOST, Packet::control(host_token, PacketKind::Hello), 0);
         let host = Uuid::from_u128(1);
+        let friend = Uuid::from_u128(7);
         let now = world.start;
-        assert!(world.sessions.has_room(host));
-        let token = world
-            .sessions
-            .join_host(host, GUEST, &mut world.rng, now)
-            .unwrap();
+        let mut out = Vec::new();
+        let join_host = |world: &mut World, account: Uuid, out: &mut Vec<Outgoing>| {
+            world
+                .sessions
+                .join_host(account, friend, &mut world.rng, now, out)
+        };
+        let first = join_host(&mut world, host, &mut out).unwrap();
         // the token is a guest's of that session, as one given for the code
-        assert_eq!(world.sessions.tokens.get(&token), Some(&host));
+        assert_eq!(world.sessions.tokens.get(&first), Some(&host));
+        world.send(2000, Packet::data(first, &[1]), 0);
+        // joining again replaces it, taking no more room; the host is told the old one ended
+        let second = join_host(&mut world, host, &mut out).unwrap();
+        assert_ne!(first, second);
+        assert!(!world.sessions.tokens.contains_key(&first));
+        assert_eq!(out, vec![close(HOST, first)]);
+        let seen = world.sessions.friends_of(&[friend]);
+        assert_eq!(seen.len(), 1);
+        assert_eq!(
+            (seen[0].host, seen[0].guests.clone()),
+            (host, vec![(friend, false)])
+        );
         for _ in 1..MAX_GUESTS {
             world.join(&code).unwrap();
         }
-        assert!(!world.sessions.has_room(host));
+        assert!(!world.sessions.friends_of(&[host])[0].room);
+        let stranger = Uuid::from_u128(8);
         assert_eq!(
-            world.sessions.join_host(host, GUEST, &mut world.rng, now),
+            world
+                .sessions
+                .join_host(host, stranger, &mut world.rng, now, &mut out),
             Err(JoinError::SessionFull)
         );
-        let nobody = Uuid::from_u128(2);
-        assert!(!world.sessions.has_room(nobody));
+        // the friend who is in already still gets a new token
+        assert!(join_host(&mut world, host, &mut out).is_ok());
+        assert!(world.sessions.friends_of(&[stranger]).is_empty());
         assert_eq!(
-            world.sessions.join_host(nobody, GUEST, &mut world.rng, now),
+            join_host(&mut world, Uuid::from_u128(2), &mut out),
             Err(JoinError::NotHosting)
         );
     }

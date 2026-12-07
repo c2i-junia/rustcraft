@@ -24,8 +24,8 @@ use tokio::net::UdpSocket;
 
 use crate::ratelimit::HostingJoinLimiter;
 pub use relay::{
-    ClosedSession, Flow, GuestSnapshot, Limits, Outgoing, Refusal, Refusals, RelaySnapshot,
-    SessionSnapshot, Sessions, Totals,
+    ClosedSession, Flow, FriendSession, GuestSnapshot, Limits, Outgoing, Refusal, Refusals,
+    RelaySnapshot, SessionSnapshot, Sessions, Totals,
 };
 pub use routes::routes;
 
@@ -106,6 +106,12 @@ impl Relay {
         let mut snapshot = self.with_sessions(|sessions| sessions.snapshot(Instant::now()));
         snapshot.enabled = self.public.is_some();
         snapshot
+    }
+
+    /// The sessions where one of `accounts` is the host or a guest, as the friends' lists read
+    /// them ([`Sessions::friends_of`]).
+    pub fn friends_of(&self, accounts: &[uuid::Uuid]) -> Vec<FriendSession> {
+        self.with_sessions(|sessions| sessions.friends_of(accounts))
     }
 
     /// Works on the sessions; never across an `await`.
