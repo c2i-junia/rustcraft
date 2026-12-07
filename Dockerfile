@@ -78,6 +78,13 @@ COPY --from=builder /content /usr/local/share/rustcraft/content
 # runs `network/<name>/` beside `content/` (`server/src/init.rs`, `network_folder`), as the realm
 # agent asks for a lobby or a game (`hub/realm-agent/src/spec.rs`)
 COPY --from=builder /network /usr/local/share/rustcraft/network
+# The mods compiled once, here, into the cache of compiled mods the server reads (read only at
+# run time): a world then loads them in milliseconds, where it compiled each one at its start
+# (the Abyss's worldgen took seconds on the one processor of a realm). The cache is keyed by
+# the bytes of each mod and the processor's features: a server on another processor compiles
+# them as before.
+ENV XDG_CACHE_HOME=/usr/local/share/rustcraft/cache
+RUN rustcraft-server --assets-folder-path /usr/local/share/rustcraft --precompile-mods
 
 USER rustcraft
 ENV HOME=/data

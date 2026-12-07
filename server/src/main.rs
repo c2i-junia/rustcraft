@@ -78,6 +78,12 @@ struct Args {
     #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = "")]
     check_content: Option<String>,
 
+    /// Compiles the mods of every pack of the data folder, of the content and of the official
+    /// network, into the cache of compiled mods (`$XDG_CACHE_HOME/rustcraft/wasm`), and exits:
+    /// the server image does it once, so that its worlds load their mods at once
+    #[arg(long, conflicts_with = "check_content")]
+    precompile_mods: bool,
+
     /// With `--check-content`: lists every note, not only how many there are
     #[arg(long, requires = "check_content")]
     verbose: bool,
@@ -272,8 +278,50 @@ fn check_content(
     Ok(lines)
 }
 
+/// `--precompile-mods`: the `gameplay.wasm` and `worldgen.wasm` of every pack of the content and
+/// of the official network, compiled into the cache. Returns how many.
+fn precompile_mods(assets: Option<String>) -> Result<usize, String> {
+    let paths = get_game_folder_paths(None, assets);
+    let folder = shared::content::folder(&paths.assets_folder_path);
+    let folder = shared::content::files_folder(&folder).unwrap_or(folder);
+    let packs = folder
+        .parent()
+        .ok_or("the content has no folder of packs")?;
+    let mut roots = vec![packs.to_path_buf()];
+    roots.extend(packs.parent().map(|data| data.join("network")));
+    let mut files = Vec::new();
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            for name in ["gameplay.wasm", "worldgen.wasm"] {
+                let file = entry.path().join(name);
+                if file.is_file() {
+                    files.push(file);
+                }
+            }
+        }
+    }
+    files.sort();
+    server::mods::warm_compiled(&files);
+    Ok(files.len())
+}
+
 fn main() -> ExitCode {
     let args = Args::parse();
+    if args.precompile_mods {
+        return match precompile_mods(args.assets_folder_path.clone()) {
+            Ok(count) => {
+                println!("{count} mods compiled");
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if let Some(folder) = &args.check_content {
         return match check_content(folder, args.assets_folder_path.clone(), args.verbose) {
             Ok(lines) => {
