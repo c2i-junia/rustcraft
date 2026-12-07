@@ -52,6 +52,21 @@ pub struct Panorama {
     pub yaw: f32,
 }
 
+/// A plain colour in place of the panorama, for the pictures of the tests: a test that shows the
+/// main menu, or a dialog over it, is about the menu, and its golden must not change with the
+/// pictures of the panorama. With it, the faces are never read and the background of the main menu
+/// is this colour. The game never has it; the e2e harness gives it to every client but those that
+/// look at the panorama itself (`Options::real_panorama`).
+#[derive(Resource, Clone, Copy)]
+pub struct PlainPanorama(pub Color);
+
+impl Default for PlainPanorama {
+    fn default() -> Self {
+        // a slate blue, neither black nor the dirt of the other menus
+        Self(Color::srgb_u8(0x3a, 0x4a, 0x5c))
+    }
+}
+
 /// The node that shows the panorama, once its cubemap is made.
 #[derive(Component)]
 pub struct PanoramaBackground;
@@ -95,12 +110,20 @@ pub fn panorama_plugin(app: &mut App) {
                 .chain()
                 .run_if(in_state(GameState::Menu)),
         )
+        .add_systems(
+            Update,
+            paint_the_plain_panorama.run_if(resource_exists::<PlainPanorama>),
+        )
         .add_systems(OnExit(GameState::Menu), forget_the_panorama);
 }
 
-/// Starts reading the faces, unless the cubemap is made.
-fn read_the_faces(assets: Res<AssetServer>, mut panorama: ResMut<Panorama>) {
-    if panorama.material.is_some() || !panorama.faces.is_empty() {
+/// Starts reading the faces, unless the cubemap is made or a plain colour stands for it.
+fn read_the_faces(
+    assets: Res<AssetServer>,
+    mut panorama: ResMut<Panorama>,
+    plain: Option<Res<PlainPanorama>>,
+) {
+    if plain.is_some() || panorama.material.is_some() || !panorama.faces.is_empty() {
         return;
     }
     panorama.faces = PANORAMA_FACES
@@ -200,6 +223,16 @@ fn show_the_panorama(
         commands
             .entity(background)
             .insert(MaterialNode(material.clone()));
+    }
+}
+
+/// Paints the background of the main menu with the plain colour that stands for the panorama.
+fn paint_the_plain_panorama(
+    plain: Res<PlainPanorama>,
+    mut backgrounds: Query<&mut BackgroundColor, Added<PanoramaBackground>>,
+) {
+    for mut background in &mut backgrounds {
+        background.0 = plain.0;
     }
 }
 

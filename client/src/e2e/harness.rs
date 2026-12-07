@@ -76,6 +76,10 @@ pub struct Options {
     /// whatever its game folder says; `None` keeps the saved setting. Off by default, for the
     /// requests and the work of a test to be only its own.
     pub preload: Option<bool>,
+    /// Whether the main menu shows its panorama; off by default, a plain colour standing for it
+    /// (`PlainPanorama`), so that the goldens of the menus do not change with its pictures. On
+    /// for the tests of the panorama itself, and the golden of the main menu.
+    pub real_panorama: bool,
 }
 
 impl Default for Options {
@@ -88,6 +92,7 @@ impl Default for Options {
             count_bolt_views: false,
             hub: None,
             preload: Some(false),
+            real_panorama: false,
         }
     }
 }
@@ -255,6 +260,7 @@ impl Harness {
             count_bolt_views,
             hub,
             preload,
+            real_panorama,
         } = options;
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
         // `BENCH_GPU` renders a benchmark on the GPU of the machine, compiling the pipelines
@@ -400,6 +406,9 @@ impl Harness {
         }
         if let Some(preload) = preload {
             app.world_mut().resource_mut::<GraphicsSettings>().preload = preload;
+        }
+        if !real_panorama {
+            app.init_resource::<crate::ui::menus::panorama::PlainPanorama>();
         }
         app.finish();
         // The texts of the game are spelt on the test's own thread, never by a thread of another

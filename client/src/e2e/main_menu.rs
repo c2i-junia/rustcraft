@@ -134,7 +134,12 @@ fn the_skin_shows_beside_the_buttons_and_fits_every_window() {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_panorama_turns_under_the_main_menu_only() {
-    let mut h = main_menu();
+    let options = Options {
+        real_panorama: true,
+        ..Options::default()
+    };
+    let mut h = Harness::start(GameFolder::new(), options);
+    h.wait_for(&L::text("Singleplayer"), STARTUP);
     h.wait_until("the panorama", STARTUP, |w| {
         let mut shown = w
             .try_query_filtered::<(), With<MaterialNode<PanoramaMaterial>>>()

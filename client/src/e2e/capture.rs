@@ -20,7 +20,9 @@ use image::RgbImage;
 use super::harness::{Harness, SCREEN, STARTUP};
 use super::locator::{is_shown, Locator};
 use crate::ui::golden::assert_image_matches;
-use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial, PanoramaTurns};
+use crate::ui::menus::panorama::{
+    Panorama, PanoramaBackground, PanoramaMaterial, PanoramaTurns, PlainPanorama,
+};
 use crate::ui::menus::skins::SkinPreviewModel;
 use crate::ui::widgets::focus::FocusRing;
 
@@ -146,7 +148,8 @@ impl Harness {
     }
 
     /// Holds still what turns on the main menu, for a golden: the model of the skin faces the
-    /// player, and the panorama behind looks where it starts, once it shows.
+    /// player, and the panorama behind looks where it starts, once it shows. A plain colour
+    /// standing for the panorama (`PlainPanorama`) is still already.
     pub fn hold_the_main_menu_still(&mut self) {
         let world = self.world_mut();
         let mut models = world.query_filtered::<(Entity, &mut Transform), With<SkinPreviewModel>>();
@@ -162,6 +165,9 @@ impl Harness {
         }
         for background in backgrounds {
             world.entity_mut(background).remove::<PanoramaTurns>();
+        }
+        if world.contains_resource::<PlainPanorama>() {
+            return;
         }
         world.resource_mut::<Panorama>().yaw = 0.0;
         self.wait_until("the panorama", STARTUP, |w| {
@@ -286,10 +292,16 @@ mod tests {
         );
     }
 
+    /// The one golden of the main menu with its real panorama: the only one to rewrite when the
+    /// panorama changes. The others show a plain colour behind the menus (`PlainPanorama`).
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
     fn the_main_menu_matches_its_golden() {
-        let mut h = Harness::start(GameFolder::new(), Options::default());
+        let options = Options {
+            real_panorama: true,
+            ..Options::default()
+        };
+        let mut h = Harness::start(GameFolder::new(), options);
         h.wait_for(&L::text("Multiplayer"), STARTUP);
         h.hold_the_main_menu_still();
         h.assert_screenshot("menu_main");

@@ -25,6 +25,7 @@ On Linux, the tests also draw the UI off screen and compare it with the golden s
 
 - A test without a golden writes it and fails: look at the image, then commit it.
 - After a deliberate change of the UI, rewrite the goldens of the tests that show it, and only those: `UPDATE_GOLDEN=1 cargo test -p client --lib -- --exact <full name of the test>` (one `--exact` name per test, as `ui::hud::inventory::goldens::the_inventory_crafts_in_a_2x2_grid`). A wide filter such as `golden` rewrites every golden that differs, those of other changes in progress included. Look at each image rewritten before committing it.
+- The end-to-end clients show a plain colour instead of the panorama of the main menu (`PlainPanorama`), so that the goldens of the menus do not change with its pictures. Only `menu_main` shows the real one (`Options::real_panorama`): it is the golden to rewrite when the panorama changes.
 - A change of content can move goldens far from it: an item more changes the item browser's count (`607 / 607`), and a texture more repacks the item atlas, which moves a pixel of icons drawn at 1.5 times their size. After adding an item or a texture, run `cargo test -p client --lib -- golden` (about a minute).
 - A test that fails writes `<name>.actual.png` and `<name>.diff.png`, with the differing pixels in red, next to the golden. The CI uploads them as the `golden-failures-*` artifacts (one per job of the client's tests).
 
