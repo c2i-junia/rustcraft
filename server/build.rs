@@ -1,15 +1,18 @@
-// Embeds the commit the build is made from, for the performance report and telemetry:
-// `RUSTCRAFT_COMMIT` (its short hash, `unknown` without git) and `RUSTCRAFT_DIRTY` (`1` when
-// tracked files differ from it, else `0`). Variables of the same names in the environment win,
-// for CI and Docker builds that have no `.git`.
+// Embeds the commit the build is made from, for the main menu, the performance report and
+// telemetry: `RUSTCRAFT_COMMIT` (its short hash, `unknown` without git), `RUSTCRAFT_DIRTY` (`1`
+// when tracked files differ from it, else `0`) and `RUSTCRAFT_BRANCH` (the branch checked out;
+// on a detached HEAD the tag it is on, else `detached`; `unknown` without git). Variables of the
+// same names in the environment win, for CI and Docker builds that have no `.git`; in GitHub
+// Actions, whose checkout is detached, the branch comes from `GITHUB_HEAD_REF` (a pull request)
+// or `GITHUB_REF_NAME`.
 //
 // It runs again only when HEAD, the branch HEAD points to or the index change, so that builds
 // stay incremental: an edit not staged yet leaves the dirty flag as it was until then.
 //
-// A dev build (the `dev` and `test` profiles) does not watch git at all and its commit is `dev`:
-// otherwise each commit, `git add` or checkout would rerun this, change the value and rebuild
-// `server`, `client` and every test binary for a hash nobody reads in dev. `play`, release, CI
-// and Docker builds still embed the hash.
+// A dev build (the `dev` and `test` profiles) does not watch git at all and its commit and branch
+// are `dev`: otherwise each commit, `git add` or checkout would rerun this, change the value and
+// rebuild `server`, `client` and every test binary for a hash nobody reads in dev. `play`,
+// release, CI and Docker builds still embed the hash and the branch.
 //
 // The client's `build.rs` includes this file.
 
@@ -19,11 +22,16 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_COMMIT");
     println!("cargo:rerun-if-env-changed=RUSTCRAFT_DIRTY");
+    println!("cargo:rerun-if-env-changed=RUSTCRAFT_BRANCH");
+    println!("cargo:rerun-if-env-changed=GITHUB_HEAD_REF");
+    println!("cargo:rerun-if-env-changed=GITHUB_REF_NAME");
     if std::env::var("PROFILE").as_deref() == Ok("debug") && from_env("RUSTCRAFT_COMMIT").is_none()
     {
         println!("cargo:rerun-if-changed=build.rs");
         println!("cargo:rustc-env=RUSTCRAFT_COMMIT=dev");
         println!("cargo:rustc-env=RUSTCRAFT_DIRTY=0");
+        let branch = from_env("RUSTCRAFT_BRANCH").unwrap_or_else(|| "dev".into());
+        println!("cargo:rustc-env=RUSTCRAFT_BRANCH={branch}");
         return;
     }
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));
@@ -52,8 +60,28 @@ fn main() {
             "0".into()
         }
     });
+    let branch = from_env("RUSTCRAFT_BRANCH")
+        .or_else(|| from_env("GITHUB_HEAD_REF"))
+        .or_else(|| from_env("GITHUB_REF_NAME"))
+        .or_else(|| branch(&manifest))
+        .unwrap_or_else(|| "unknown".into());
     println!("cargo:rustc-env=RUSTCRAFT_COMMIT={commit}");
     println!("cargo:rustc-env=RUSTCRAFT_DIRTY={dirty}");
+    println!("cargo:rustc-env=RUSTCRAFT_BRANCH={branch}");
+}
+
+/// The branch checked out in the checkout holding `dir`; on a detached HEAD (a release built from
+/// a tag) the tag HEAD is on, else `detached`. `None` without git.
+fn branch(dir: &Path) -> Option<String> {
+    let head = git(dir, &["rev-parse", "--abbrev-ref", "HEAD"]).filter(|b| !b.is_empty())?;
+    if head != "HEAD" {
+        return Some(head);
+    }
+    Some(
+        git(dir, &["describe", "--tags", "--exact-match", "HEAD"])
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| "detached".into()),
+    )
 }
 
 fn from_env(name: &str) -> Option<String> {

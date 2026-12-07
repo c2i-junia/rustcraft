@@ -73,7 +73,11 @@ jobs:
 
     - name: Build Docker image
       run: |
-        docker build --file Dockerfile $(for tag in ${{ env.image_tags }}; do echo "--tag $tag"; done) .
+        # the commit and the branch the server tells (`server/build.rs`): the image has no .git
+        docker build --file Dockerfile \
+          --build-arg "RUSTCRAFT_COMMIT=$(echo ${GITHUB_SHA} | cut -c1-8)" \
+          --build-arg "RUSTCRAFT_BRANCH=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" \
+          $(for tag in ${{ env.image_tags }}; do echo "--tag $tag"; done) .
 
     - name: Push Docker image
       run: |

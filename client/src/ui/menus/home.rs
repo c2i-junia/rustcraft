@@ -92,6 +92,33 @@ pub fn version_label(version: &str) -> String {
     format!("v{}", version.strip_suffix(".0").unwrap_or(version))
 }
 
+/// The longest branch name the main menu shows in full; a longer one keeps its start.
+const BRANCH_LABEL_CHARS: usize = 20;
+
+/// What the main menu says of the build (#226): its version, then `branch@hash` with a `*` when
+/// the tree it was built from had uncommitted changes, e.g. `v0.26 · main@3dd695b9*`. A dev build
+/// (commit `dev`) says `dev`, a build that knows no branch shows the hash alone, and a long branch
+/// name is cut to its first characters.
+pub fn build_label(version: &str, branch: &str, commit: &str, dirty: bool) -> String {
+    let version = version_label(version);
+    if commit == "dev" {
+        return format!("{version} · dev");
+    }
+    let mark = if dirty { "*" } else { "" };
+    let branch = branch.trim();
+    if branch.is_empty() || branch == "unknown" {
+        return format!("{version} · {commit}{mark}");
+    }
+    let branch = if branch.chars().count() > BRANCH_LABEL_CHARS {
+        let start: String = branch.chars().take(BRANCH_LABEL_CHARS - 2).collect();
+        // the font has no ellipsis
+        format!("{start}..")
+    } else {
+        branch.to_string()
+    };
+    format!("{version} · {branch}@{commit}{mark}")
+}
+
 pub fn side_gap() -> f32 {
     theme::space_xxl()
 }
@@ -309,7 +336,7 @@ pub fn home_setup(
         hint_bar(&MAIN_HINTS, font.clone(), glyph_font),
         ChildOf(root),
     ));
-    // the version, at the right end of the bar of the key hints
+    // the version and the build, at the right end of the bar of the key hints
     commands.spawn((
         Node {
             position_type: PositionType::Absolute,
@@ -322,7 +349,12 @@ pub fn home_setup(
         Pickable::IGNORE,
         ChildOf(root),
         children![(
-            Text(version_label(env!("CARGO_PKG_VERSION"))),
+            Text(build_label(
+                env!("CARGO_PKG_VERSION"),
+                crate::perf_report::info::BRANCH,
+                crate::perf_report::info::COMMIT,
+                crate::perf_report::info::dirty(),
+            )),
             TextFont {
                 font: font.into(),
                 font_size: px(theme::font_s()).into(),
@@ -424,7 +456,7 @@ fn open_quit_dialog(commands: &mut Commands, asset_server: &Res<AssetServer>, fo
 
 #[cfg(test)]
 mod version_tests {
-    use super::version_label;
+    use super::{build_label, version_label};
 
     #[test]
     fn the_version_reads_as_the_tag_of_its_release() {
@@ -433,6 +465,49 @@ mod version_tests {
         assert_eq!(version_label("1.0.0"), "v1.0");
         assert_eq!(version_label("0.26.1"), "v0.26.1");
         assert_eq!(version_label("0.27.0-rc1"), "v0.27.0-rc1");
+    }
+
+    #[test]
+    fn the_build_reads_as_its_branch_and_commit() {
+        assert_eq!(
+            build_label("0.26.0", "main", "3dd695b9", false),
+            "v0.26 · main@3dd695b9"
+        );
+        // uncommitted changes
+        assert_eq!(
+            build_label("0.26.0", "agent-3", "3dd695b9", true),
+            "v0.26 · agent-3@3dd695b9*"
+        );
+        // a release built from its tag
+        assert_eq!(
+            build_label("0.26.1", "v0.26.1", "3dd695b9", false),
+            "v0.26.1 · v0.26.1@3dd695b9"
+        );
+        assert_eq!(
+            build_label("0.26.0", "detached", "3dd695b9", false),
+            "v0.26 · detached@3dd695b9"
+        );
+        // no git and nothing in the environment
+        assert_eq!(
+            build_label("0.26.0", "unknown", "unknown", false),
+            "v0.26 · unknown"
+        );
+        assert_eq!(
+            build_label("0.26.0", "unknown", "3dd695b9", true),
+            "v0.26 · 3dd695b9*"
+        );
+        // a dev build reads nothing of git
+        assert_eq!(build_label("0.26.0", "dev", "dev", false), "v0.26 · dev");
+        // a long branch keeps its start
+        assert_eq!(
+            build_label(
+                "0.26.0",
+                "feature/a-very-long-branch-name",
+                "3dd695b9",
+                false
+            ),
+            "v0.26 · feature/a-very-lon..@3dd695b9"
+        );
     }
 }
 

@@ -14,6 +14,9 @@ use sysinfo::{
 
 /// The commit the game was built from (`build.rs`), and whether its tree had changes.
 pub const COMMIT: &str = env!("RUSTCRAFT_COMMIT");
+/// The branch the game was built from (`build.rs`): a tag or `detached` on a detached HEAD, `dev`
+/// in a dev build, `unknown` without git.
+pub const BRANCH: &str = env!("RUSTCRAFT_BRANCH");
 pub fn dirty() -> bool {
     env!("RUSTCRAFT_DIRTY") == "1"
 }
