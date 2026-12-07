@@ -219,6 +219,11 @@ pub struct ChunkShading {
     /// From 0 to 1, how much the night vision of the local player lights what is dark
     /// (`night_vision_system`).
     pub night_vision: f32,
+    /// The colour of the light of what nothing lights, as a factor of a cave's light per
+    /// channel, and the tint of the light of the blocks: those of the zone around the camera
+    /// (`zone_look`), a cave's and a flame's out of them.
+    pub dark_light: Vec4,
+    pub block_tint: Vec4,
 }
 
 impl ChunkShading {
@@ -240,6 +245,8 @@ impl ChunkShading {
             effects,
             liquid: liquid as u32,
             night_vision: 0.0,
+            dark_light: crate::world::zone_look::CAVE.extend(1.0),
+            block_tint: crate::world::zone_look::FLAME.extend(1.0),
         }
     }
 }

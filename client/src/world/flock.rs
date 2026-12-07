@@ -551,6 +551,7 @@ mod tests {
         surfaces[0] = -150;
         surfaces[(size * size - 1) as usize] = -60;
         SkyWell {
+            zones: Vec::new(),
             min: IVec2::new(-48, 16),
             size: IVec2::splat(size),
             surfaces,
@@ -742,6 +743,7 @@ mod tests {
             }
         }
         SkyWell {
+            zones: Vec::new(),
             min: IVec2::new(-208, -208),
             size: IVec2::splat(size),
             surfaces,

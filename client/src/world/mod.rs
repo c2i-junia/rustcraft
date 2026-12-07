@@ -26,6 +26,7 @@ pub mod sign_text;
 pub mod time;
 pub mod tnt;
 pub mod under_veil;
+pub mod zone_look;
 pub mod warm_up;
 pub mod weather;
 pub mod wind_rivers;
@@ -99,6 +100,7 @@ pub fn world_plugin(app: &mut App) {
         .add_plugins((
             wind_rivers::wind_rivers_plugin,
             under_veil::under_veil_plugin,
+            zone_look::zone_look_plugin,
             arrival::arrival_plugin,
             warm_up::warm_up_plugin,
             tnt::tnt_plugin,

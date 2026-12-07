@@ -34,6 +34,9 @@ pub struct ChunkMap {
     /// The chunk columns of the sky wells, where the reach of a player goes deeper
     /// (`ChunkReach::wells`): none until the server sets them.
     wells: WellColumns,
+    /// The zones the worldgen mods declare (`zones`): their gravity, read by
+    /// `crystals::select_gravity`. None until the server or the client sets them.
+    zones: crate::world::Zones,
     /// The cables strung between zipline posts, whose chunks need not be loaded.
     ziplines: Ziplines,
     /// The rising columns of the ether runes (`world::ether`), whose chunks need not be loaded.
@@ -232,6 +235,14 @@ impl ChunkMap {
 
     pub fn set_wells(&mut self, wells: WellColumns) {
         self.wells = wells;
+    }
+
+    pub fn zones(&self) -> &crate::world::Zones {
+        &self.zones
+    }
+
+    pub fn set_zones(&mut self, zones: crate::world::Zones) {
+        self.zones = zones;
     }
 
     pub fn ziplines(&self) -> &Ziplines {

@@ -397,7 +397,9 @@ pub fn load_generator(
     });
     if let Some(mods) = mods {
         mods.set_terrain(seed, Some(&generator));
-        chunks.set_wells(WellColumns::of(&mods.sky_wells()));
+        let wells = mods.sky_wells();
+        chunks.set_wells(WellColumns::of(&wells));
+        chunks.set_zones(shared::world::sky_wells::zones_of(&wells));
     }
     prepare_generation_threads(&generator);
     generator

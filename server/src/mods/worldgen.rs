@@ -15,8 +15,11 @@ use std::time::{Duration, Instant};
 use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use shared::content::content;
 use shared::world::liquid::{Liquid, FALLING_LEVEL};
+use shared::gravity::Gravity;
+use shared::world::crystals::Crystal;
 use shared::world::{
-    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, SKY_WELL_STEP,
+    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, Zone, ZoneLook,
+    SKY_WELL_STEP,
 };
 use shared::CHUNK_SIZE;
 use wasmtime::component::{HasSelf, Linker, ResourceTable};
@@ -47,7 +50,7 @@ mod bindings {
         },
     });
 }
-use bindings::{LiquidLevel, Worldgen, WorldgenPre};
+use bindings::{CellFacing, LiquidLevel, Way, Worldgen, WorldgenPre};
 
 /// The last id given to a component of a worldgen mod: each is unique in the process, so that
 /// an instance a thread keeps is never taken for one of another component, of a reload or of
@@ -363,6 +366,7 @@ impl WorldgenMods {
                             pack.name
                         ));
                     }
+                    write_facings(chunk, &answer.facings);
                 }
                 Err(err) => {
                     let panic = store.data_mut().last_error.take();
@@ -526,6 +530,8 @@ impl WorldgenMods {
             let (store, worldgen) = &mut instances[0];
             store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
             well.veil = ask_veil(worldgen, store)?;
+            store.set_epoch_deadline(STILL_RUNNING_EPOCHS);
+            well.zones = ask_zones(worldgen, store)?;
         }
         instances.truncate(crate::world::pool::generation_threads());
         pack.spares = Mutex::new(instances);
@@ -622,6 +628,7 @@ impl WorldgenMods {
                 size,
                 surfaces,
                 veil: None,
+                zones: Vec::new(),
             }))
     }
 
@@ -692,6 +699,48 @@ fn ask_veil(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Opt
         format!("its worldgen veil failed: {reason}")
     })?;
     Ok(veil.map(|veil| normalised(veil.top, veil.bottom, veil.flock)))
+}
+
+/// The zones of a worldgen that has a sky well (`Zone`), in its order, each with its heights in
+/// order.
+fn ask_zones(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Vec<Zone>, String> {
+    let zones = worldgen.call_zones(&mut *store).map_err(|err| {
+        let reason = reason_of(&err, store.data_mut().last_error.take());
+        format!("its worldgen zones failed: {reason}")
+    })?;
+    Ok(zones
+        .into_iter()
+        .map(|zone| Zone {
+            centre: IVec2::new(zone.x, zone.z),
+            radius: zone.radius,
+            bottom: zone.bottom.min(zone.top),
+            top: zone.bottom.max(zone.top),
+            gravity: zone.gravity.map(gravity_of),
+            reach: zone.reach,
+            look: zone.look.map(|look| ZoneLook {
+                light: ZoneLook::rgb(look.light),
+                brightness: if look.brightness.is_finite() {
+                    look.brightness.clamp(0.0, 8.0)
+                } else {
+                    1.0
+                },
+                above: ZoneLook::rgb(look.above),
+                below: ZoneLook::rgb(look.below),
+            }),
+        })
+        .collect())
+}
+
+/// The gravity that pulls `way`.
+fn gravity_of(way: Way) -> Gravity {
+    match way {
+        Way::Down => Gravity::Down,
+        Way::Up => Gravity::Up,
+        Way::North => Gravity::North,
+        Way::South => Gravity::South,
+        Way::East => Gravity::East,
+        Way::West => Gravity::West,
+    }
 }
 
 /// The veil a worldgen asks for, from `top` and `bottom` in either order, with `flock` birds,
@@ -778,6 +827,36 @@ fn write_back(chunk: &mut Chunk, cells: &[u16], answer: &[u16]) -> usize {
         }
     }
     unknown
+}
+
+/// Has each cell of `facings` face its way: a gravity crystal pulls toward the block that holds
+/// it (`Crystal::block`), another block faces the way if it is a side's, and keeps its front
+/// for up and down.
+fn write_facings(chunk: &mut Chunk, facings: &[CellFacing]) {
+    for &CellFacing { cell, facing } in facings {
+        let index = i32::from(cell);
+        if index >= CHUNK_SIZE.pow(3) {
+            continue;
+        }
+        let local = IVec3::new(
+            index / (CHUNK_SIZE * CHUNK_SIZE),
+            index / CHUNK_SIZE % CHUNK_SIZE,
+            index % CHUNK_SIZE,
+        );
+        let Some(block) = chunk.get(local).copied() else {
+            continue;
+        };
+        let gravity = gravity_of(facing);
+        let faced = if block.id.is_gravity_crystal() {
+            Crystal::block(gravity, block.id == BlockId::GravityCrystal)
+        } else {
+            match BlockDirection::toward(gravity.pull()) {
+                Some(direction) => BlockData { direction, ..block },
+                None => continue,
+            }
+        };
+        chunk.set(local, faced);
+    }
 }
 
 /// Gives the liquid of each cell of `levels` its level. Returns how many were of a cell of no

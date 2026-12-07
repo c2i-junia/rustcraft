@@ -757,6 +757,9 @@ pub fn establish_authenticated_connection_to_server(
                 world_map.blocks.set_underground(underground);
                 world_map
                     .blocks
+                    .set_zones(shared::world::sky_wells::zones_of(&message.sky_wells));
+                world_map
+                    .blocks
                     .set_wind_rivers(message.generation.wind_rivers(message.seed));
                 let lair = {
                     shared::perf_scope!("client.net.lair");

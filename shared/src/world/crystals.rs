@@ -102,7 +102,8 @@ pub fn crystals_near(map: &ChunkMap, point: Vec3) -> impl Iterator<Item = Crysta
 /// The gravity of a body whose centre is at `point` and whose gravity is `current`: `current`
 /// while a lit crystal pulling that way holds `point` in its field; else that of the nearest lit
 /// crystal whose field holds it, by the distance from `point` to the centre of its cell, the
-/// lowest cell by x, then y, then z, among those as near; else `Down`.
+/// lowest cell by x, then y, then z, among those as near; else that of the zone it is in
+/// (`Zones::gravity`), else `Down`.
 pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity {
     let mut nearest: Option<(f32, Crystal)> = None;
     for crystal in crystals_near(map, point) {
@@ -123,15 +124,18 @@ pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity 
             nearest = Some((distance, crystal));
         }
     }
-    nearest.map_or(Gravity::Down, |(_, crystal)| crystal.pull)
+    nearest.map_or_else(
+        || map.zones().gravity(point).unwrap_or(Gravity::Down),
+        |(_, crystal)| crystal.pull,
+    )
 }
 
 /// The gravity of a small body centred at `centre`, of half size `half_size`, that does not turn
 /// with it: a dropped item, an arrow, a mob. That of the nearest lit field holding its centre,
-/// with no sticky rule; `Down` outside every field, and in a liquid, which flows to the world's
-/// down as for a player.
+/// with no sticky rule; that of its zone outside every field (`Zones::gravity`), else `Down`;
+/// and `Down` in a liquid, which flows to the world's down as for a player.
 pub fn body_gravity(map: &ChunkMap, centre: Vec3, half_size: Vec3) -> Gravity {
-    if !map.has_crystals() {
+    if !map.has_crystals() && map.zones().is_empty() {
         return Gravity::Down;
     }
     match select_gravity(map, centre, Gravity::Down) {

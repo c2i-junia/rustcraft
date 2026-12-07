@@ -112,6 +112,7 @@ mod tests {
             .flat_map(|x| (0..size.y).map(move |_| if x == 19 { 80 } else { -200 }))
             .collect();
         SkyWell {
+            zones: Vec::new(),
             min: IVec2::ZERO,
             size,
             surfaces,

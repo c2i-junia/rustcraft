@@ -130,7 +130,8 @@ pub mod telemetry;
 /// 139: a line of `ModSidebar` may be a text of the language files (`\u{1F}key\u{1F}args…`),
 /// translated and cut to 40 characters by the client, and the answer of a mod's command may be
 /// such a line, translated by the client in the chat.
-pub const PROTOCOL_ID: u64 = 139;
+/// 140: zones declared by a worldgen (`Zone`), with their gravity, reach and look.
+pub const PROTOCOL_ID: u64 = 140;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

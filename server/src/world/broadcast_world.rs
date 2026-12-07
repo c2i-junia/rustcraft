@@ -2443,6 +2443,7 @@ mod tests {
         let mut surfaces = vec![SkyWell::KEEP; 4];
         surfaces[0] = -256;
         chunks.set_wells(WellColumns::of(&[SkyWell {
+            zones: Vec::new(),
             min: IVec2::ZERO,
             size: IVec2::new(2, 2),
             surfaces,

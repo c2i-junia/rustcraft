@@ -29,6 +29,8 @@ pub struct SkyWell {
     pub surfaces: Vec<i16>,
     /// The veil the pack lays over the cells whose surface is under its bottom, if any.
     pub veil: Option<Veil>,
+    /// The zones the pack declares (`zones`), in its order.
+    pub zones: Vec<crate::world::Zone>,
 }
 
 /// A band of clouds a worldgen lays in its well (its `veil`): the client draws a sea of clouds
@@ -77,6 +79,11 @@ pub fn well_surface(wells: &[SkyWell], x: i32, z: i32) -> Option<i32> {
     wells.iter().filter_map(|well| well.surface(x, z)).min()
 }
 
+/// The zones of all the wells, in their order (`Zones`).
+pub fn zones_of(wells: &[SkyWell]) -> crate::world::Zones {
+    crate::world::Zones::new(wells.iter().flat_map(|well| well.zones.iter().copied()).collect())
+}
+
 /// Whether the block `at` is under the veil of one of `wells`: in a well that has one, under the
 /// top of its clouds. A column of the well whose surface rises over them is not, at its
 /// surface. No weather comes through a veil: the lightning strikes nothing under it.
@@ -104,6 +111,10 @@ struct WellColumnsInner {
     /// The box of the columns, along x and z, in chunks.
     min: IVec2,
     max: IVec2,
+    /// The columns as a reach from inside the zones that reach (`Zone::reach`) sees them, those
+    /// of the zones down to their bottoms, and the highest chunk of those zones: the reach of a
+    /// player at or under it (`at_height`).
+    deep: Option<(i32, WellColumns)>,
 }
 
 impl WellColumns {
@@ -111,6 +122,33 @@ impl WellColumns {
     pub const TOP: i32 = HIGHEST_SURFACE.div_euclid(CHUNK_SIZE);
 
     pub fn of(wells: &[SkyWell]) -> Self {
+        let lowest = Self::lowest_of(wells);
+        let reaching: Vec<&crate::world::Zone> = wells
+            .iter()
+            .flat_map(|well| &well.zones)
+            .filter(|zone| zone.reach)
+            .collect();
+        let deep = (!reaching.is_empty()).then(|| {
+            let mut deeper = lowest.clone();
+            for zone in &reaching {
+                let floor = zone.bottom.div_euclid(CHUNK_SIZE);
+                for column in zone.chunk_columns() {
+                    let low = deeper.entry(column).or_insert(floor);
+                    *low = (*low).min(floor);
+                }
+            }
+            let top = reaching
+                .iter()
+                .map(|zone| zone.top.div_euclid(CHUNK_SIZE))
+                .max()
+                .expect("a zone at least");
+            (top, Self::from_lowest(deeper, None))
+        });
+        Self::from_lowest(lowest, deep)
+    }
+
+    /// The columns `wells` lowered, each with its lowest chunk.
+    fn lowest_of(wells: &[SkyWell]) -> HashMap<IVec2, i32> {
         let mut lowest: HashMap<IVec2, i32> = HashMap::new();
         for well in wells {
             for cx in 0..well.size.x {
@@ -131,11 +169,30 @@ impl WellColumns {
                 }
             }
         }
+        lowest
+    }
+
+    fn from_lowest(lowest: HashMap<IVec2, i32>, deep: Option<(i32, WellColumns)>) -> Self {
         let min = lowest.keys().copied().reduce(IVec2::min);
         let max = lowest.keys().copied().reduce(IVec2::max);
         match (min, max) {
-            (Some(min), Some(max)) => Self(Some(Arc::new(WellColumnsInner { lowest, min, max }))),
+            (Some(min), Some(max)) => Self(Some(Arc::new(WellColumnsInner {
+                lowest,
+                min,
+                max,
+                deep,
+            }))),
             _ => Self(None),
+        }
+    }
+
+    /// The columns as a reach centred at the height `chunk_y` (in chunks) sees them: those of
+    /// the zones that reach too, down to their bottoms, at or under the top of those zones
+    /// (`Zone::reach`); else the wells' alone.
+    pub fn at_height(&self, chunk_y: i32) -> WellColumns {
+        match self.0.as_ref().and_then(|inner| inner.deep.as_ref()) {
+            Some((top, deep)) if chunk_y <= *top => deep.clone(),
+            _ => self.clone(),
         }
     }
 
@@ -201,6 +258,7 @@ mod tests {
         let mut surfaces = vec![SkyWell::KEEP; 16];
         surfaces[2 * 4 + 1] = -256;
         let well = SkyWell {
+            zones: Vec::new(),
             min: IVec2::ZERO,
             size: IVec2::new(4, 4),
             surfaces,
@@ -224,9 +282,52 @@ mod tests {
     }
 
     #[test]
+    fn from_inside_a_zone_that_reaches_its_columns_reach_its_bottom() {
+        // the cell lowered to -256 in the chunk column (1, 0), and a zone that reaches from
+        // -816 to -392 round (16, 8), 12 wide: the chunk columns (0, 0) and (1, 0)
+        let mut surfaces = vec![SkyWell::KEEP; 16];
+        surfaces[2 * 4 + 1] = -256;
+        let zone = crate::world::Zone {
+            centre: IVec2::new(16, 8),
+            radius: 6,
+            bottom: -816,
+            top: -392,
+            gravity: None,
+            reach: true,
+            look: None,
+        };
+        let well = SkyWell {
+            zones: vec![zone],
+            min: IVec2::ZERO,
+            size: IVec2::new(4, 4),
+            surfaces,
+            veil: None,
+        };
+        let columns = WellColumns::of(&[well]);
+        // over the zone's top chunk (-25), the well's alone
+        for over in [columns.clone(), columns.at_height(-24), columns.at_height(10)] {
+            assert!(over.holds(IVec3::new(1, -16, 0)));
+            assert!(!over.holds(IVec3::new(1, -17, 0)));
+            assert_eq!(over, columns);
+        }
+        // at or under it, down to the zone's bottom chunk (-51) in its columns
+        let deep = columns.at_height(-25);
+        assert_ne!(deep, columns);
+        assert!(deep.holds(IVec3::new(1, -51, 0)));
+        assert!(!deep.holds(IVec3::new(1, -52, 0)));
+        assert!(deep.holds(IVec3::new(0, -51, 0)));
+        assert!(!deep.holds(IVec3::new(2, -51, 0)));
+        // the well's walls still reach the well's own lowest
+        assert!(deep.holds(IVec3::new(2, -16, 1)));
+        assert!(!deep.holds(IVec3::new(2, -17, 1)));
+        assert_eq!(columns.at_height(-40), deep);
+    }
+
+    #[test]
     fn what_lies_under_the_top_of_a_veil_in_its_well_is_under_it() {
         // a well of 2 by 1 cells: the first lowered to -200, the second keeping the engine's
         let well = |veil| SkyWell {
+            zones: Vec::new(),
             min: IVec2::ZERO,
             size: IVec2::new(2, 1),
             surfaces: vec![-200, SkyWell::KEEP],
@@ -251,6 +352,7 @@ mod tests {
     #[test]
     fn a_well_gives_the_surface_of_its_cells_and_none_outside_or_where_it_keeps() {
         let well = SkyWell {
+            zones: Vec::new(),
             min: IVec2::new(-16, 8),
             size: IVec2::new(2, 3),
             surfaces: vec![-256, SkyWell::KEEP, 65, -40, -41, -42],

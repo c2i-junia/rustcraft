@@ -52,6 +52,7 @@ mod utils;
 pub mod weather;
 pub mod wind;
 pub mod zipline;
+pub mod zones;
 
 pub use anvil::*;
 pub use biome::*;
@@ -86,3 +87,4 @@ pub use utils::*;
 pub use weather::*;
 pub use wind::{WindRiver, WindRivers};
 pub use zipline::{Zipline, Ziplines};
+pub use zones::{Zone, ZoneLook, Zones};

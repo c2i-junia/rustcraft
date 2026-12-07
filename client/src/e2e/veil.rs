@@ -42,6 +42,7 @@ fn a_sea_is_drawn_over_a_multisampled_view() {
     let cells = 32;
     let ground = player.y as i16;
     world.insert_resource(WorldSkyWells(Arc::from(vec![SkyWell {
+        zones: Vec::new(),
         min: player.xz().as_ivec2() - IVec2::splat(cells / 2 * SKY_WELL_STEP),
         size: IVec2::splat(cells),
         surfaces: vec![-200; (cells * cells) as usize],
@@ -107,6 +108,7 @@ fn veiled_wells(player: Vec3) -> WorldSkyWells {
     let cells = 32;
     let ground = player.y as i16;
     WorldSkyWells(Arc::from(vec![SkyWell {
+        zones: Vec::new(),
         min: player.xz().as_ivec2() - IVec2::splat(cells / 2 * SKY_WELL_STEP),
         size: IVec2::splat(cells),
         surfaces: vec![-200; (cells * cells) as usize],

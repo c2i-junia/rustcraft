@@ -271,9 +271,11 @@ impl ChunkReach {
 
     /// This reach, going as far up and down as along x and z in the columns of the sky wells
     /// `wells` (`WellColumns`), from their lowest chunk to their top: a shaft is seen from top to
-    /// bottom, while the ground elsewhere lies within a few chunks of height. Unchanged when no
+    /// bottom, while the ground elsewhere lies within a few chunks of height. From inside the
+    /// zones that reach, their columns too, down to their bottoms (`WellColumns::at_height`). Unchanged when no
     /// column is near or the render distance reaches no farther there.
     pub fn wells(mut self, wells: &WellColumns) -> Self {
+        let wells = &wells.at_height(self.center.y);
         let deeper = self.distance > vertical_render_distance(self.distance);
         self.wells = if deeper && wells.near(self.center, self.distance + MAX_REACH_MARGIN) {
             wells.clone()
@@ -1180,6 +1182,7 @@ mod tests {
         surfaces[0] = -256;
         surfaces[2 * 4] = -256;
         WellColumns::of(&[crate::world::SkyWell {
+            zones: Vec::new(),
             min: bevy::math::IVec2::ZERO,
             size: bevy::math::IVec2::new(4, 4),
             surfaces,

@@ -73,7 +73,8 @@ pub use shared::world::liquid::eye_in_liquid as eye_under_water;
 /// the edge of the chunks shown: it thickens over the last part of the render distance, and the
 /// world fades into the sky at its end: its colour is the one that shows as the sky once
 /// tonemapped (`sky_fog_color`). In rain, it closes in, and a flash of lightning
-/// lights it up. The fog is changed in place, as the sky changes every tick.
+/// lights it up. In a zone of the worldgen mods, the fog is the zone's (`zone_look`), and the
+/// sun and the moon are hidden. The fog is changed in place, as the sky changes every tick.
 pub fn underwater_fog_system(
     world_map: Res<ClientWorldMap>,
     time: Res<ClientTime>,
@@ -81,6 +82,7 @@ pub fn underwater_fog_system(
     weather: Option<Res<ClientWeather>>,
     lightning: Option<Res<Lightning>>,
     curve: Option<Res<ToneCurve>>,
+    zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
     render_distance: Res<RenderDistance>,
     server_limit: Option<Res<ServerRenderDistanceLimit>>,
     mut cameras: Query<
@@ -93,7 +95,10 @@ pub fn underwater_fog_system(
     let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref());
     for (entity, transform, mut camera, fog) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
-        let shown = if liquid.is_some() {
+        // in a zone of the worldgen mods (`zone_look`), its fog over the sky's
+        let zone_fog = zone.as_deref().and_then(|zone| Some((zone.fog()?, zone.amount)));
+        let in_zone = zone_fog.is_some_and(|(_, amount)| amount > 0.5);
+        let shown = if liquid.is_some() || in_zone {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -115,7 +120,16 @@ pub fn underwater_fog_system(
                     weather_sky_color(sky_tick(time.0, under_veil.as_deref()), overcast),
                     flash,
                 );
-                (sky_fog_color(sky, curve.as_deref()), sky, start, end)
+                let fog = sky_fog_color(sky, curve.as_deref());
+                match zone_fog {
+                    Some((zone, amount)) => (
+                        fog.mix(&zone, amount),
+                        sky.mix(&zone, amount),
+                        start,
+                        end,
+                    ),
+                    None => (fog, sky, start, end),
+                }
             }
         };
         let falloff = FogFalloff::Linear { start, end };
@@ -300,6 +314,7 @@ mod tests {
         .insert_resource(ClientTime(NOON_IN_DAY))
         .insert_resource(RenderDistance { distance: 16 })
         .insert_resource(WorldSkyWells(Arc::from(vec![SkyWell {
+            zones: Vec::new(),
             min: IVec2::ZERO,
             size: IVec2::ONE,
             surfaces: vec![-100],

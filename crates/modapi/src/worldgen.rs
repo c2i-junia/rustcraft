@@ -7,8 +7,8 @@ use std::{
     thread::LocalKey,
 };
 
-use crate::worldgen_bindings::{Generated, LiquidLevel};
-use crate::{BlockId, BlockPos, Region, Veil};
+use crate::worldgen_bindings::{CellFacing, Generated, LiquidLevel};
+use crate::{BlockId, BlockPos, Region, Veil, Way, Zone};
 
 /// The cells of a chunk: 16 by 16 by 16.
 pub const CHUNK_CELLS: usize = 4096;
@@ -27,6 +27,7 @@ pub const FALLING_LEVEL: u8 = 8;
 pub struct Cells {
     blocks: Box<[BlockId; CHUNK_CELLS]>,
     levels: Vec<LiquidLevel>,
+    facings: Vec<CellFacing>,
 }
 
 impl Cells {
@@ -35,6 +36,7 @@ impl Cells {
         Self {
             blocks,
             levels: Vec::new(),
+            facings: Vec::new(),
         }
     }
 
@@ -51,6 +53,18 @@ impl Cells {
         if level != 0 {
             self.levels.push(LiquidLevel { cell, level });
         }
+    }
+
+    /// Has the block of the cell `index` face `facing` (front unless given): a gravity crystal
+    /// faces the block that holds it, and pulls that way. The engine reads it once the chunk is
+    /// generated; the blocks that face no way leave it.
+    pub fn set_facing(&mut self, index: usize, facing: Way) {
+        let cell = u16::try_from(index)
+            .ok()
+            .filter(|&cell| usize::from(cell) < CHUNK_CELLS)
+            .unwrap_or_else(|| panic!("cell {index} of a chunk of {CHUNK_CELLS}"));
+        self.facings.retain(|f| f.cell != cell);
+        self.facings.push(CellFacing { cell, facing });
     }
 
     /// The level given to the cell `index`: 0, a source, unless `set_level` gave it another.
@@ -118,6 +132,12 @@ pub trait Worldgen: Sized + 'static {
     fn veil(&self) -> Option<Veil> {
         None
     }
+
+    /// The zones the mod declares, in order (see [`Zone`]): the server asks them once at load,
+    /// after `veil`, and sends them to the clients. None, by default.
+    fn zones(&self) -> Vec<Zone> {
+        Vec::new()
+    }
 }
 
 /// The value of the mod of a [`worldgen!`](crate::worldgen!), set by `init`.
@@ -152,6 +172,7 @@ pub fn generate<M: Worldgen>(
     changed.then(|| Generated {
         cells: Vec::from(cells.blocks as Box<[BlockId]>),
         levels: cells.levels,
+        facings: cells.facings,
     })
 }
 
@@ -163,6 +184,11 @@ pub fn surface<M: Worldgen>(slot: &'static Slot<M>, x: i32, z: i32) -> Option<i3
 /// The export `veil`.
 pub fn veil<M: Worldgen>(slot: &'static Slot<M>) -> Option<Veil> {
     slot.with_borrow(|value| value.as_ref().expect("init ran first").veil())
+}
+
+/// The export `zones`.
+pub fn zones<M: Worldgen>(slot: &'static Slot<M>) -> Vec<Zone> {
+    slot.with_borrow(|value| value.as_ref().expect("init ran first").zones())
 }
 
 /// Exports the [`Worldgen`] `$mod` as the pack's worldgen component.
@@ -196,6 +222,10 @@ macro_rules! worldgen {
 
                 fn veil() -> ::core::option::Option<$crate::Veil> {
                     $crate::__private::worldgen_veil(&MOD)
+                }
+
+                fn zones() -> ::std::vec::Vec<$crate::Zone> {
+                    $crate::__private::worldgen_zones(&MOD)
                 }
             }
 

@@ -1283,9 +1283,34 @@ world worldgen {
   /// for one that falls.
   record liquid-level { cell: u16, level: u8 }
 
-  /// What `generate` makes of a chunk: its cells, and the levels of those of a liquid that are
-  /// not sources (the others are).
-  record generated { cells: list<block-id>, levels: list<liquid-level> }
+  /// One of the six ways a block can face or a gravity can pull, named after the world's axes:
+  /// north is -z, east is +x.
+  enum way { down, up, north, south, east, west }
+
+  /// The way a block a mod put faces, by the index of its cell in its chunk: a gravity crystal
+  /// faces the block that holds it, and pulls that way. The other blocks face front.
+  record cell-facing { cell: u16, facing: way }
+
+  /// What `generate` makes of a chunk: its cells, the levels of those of a liquid that are not
+  /// sources (the others are), and the facings of those that do not face front.
+  record generated { cells: list<block-id>, levels: list<liquid-level>, facings: list<cell-facing> }
+
+  /// How a zone looks to a player inside it: the colour of the light of what nothing lights
+  /// (a cave's), its brightness as a share of a cave's (1.0 a cave's, more is brighter), and
+  /// the colours of the backdrop where no chunk is drawn, toward +y and toward -y, each `rgb`
+  /// as `0xRRGGBB`.
+  record zone-look { light: u32, brightness: f32, above: u32, below: u32 }
+
+  /// A zone the pack declares, a vertical cylinder of radius `radius` round the column
+  /// `(x, z)`, from `bottom` to `top` (heights in blocks, both included): its gravity where no
+  /// gravity crystal's field holds a body (none leaves it to the zones after it, then to the
+  /// world's down), whether the chunks in it are all seen from inside it (as in a sky well,
+  /// from its bottom to its top), and its look. For each of the three, the first zone of the
+  /// list holding a point that has one gives it.
+  record zone {
+    x: s32, z: s32, radius: u32, bottom: s32, top: s32,
+    gravity: option<way>, reach: bool, look: option<zone-look>,
+  }
 
   /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the
   /// engine's, as it generated them: returns them changed, or none to leave the chunk.
@@ -1295,4 +1320,6 @@ world worldgen {
   export surface: func(x: s32, z: s32) -> option<s32>;
   /// The veil the pack lays in its well, asked once at load after `surface`; none for none.
   export veil: func() -> option<veil>;
+  /// The zones the pack declares (`zone`), asked once at load after `veil`, in order.
+  export zones: func() -> list<zone>;
 }

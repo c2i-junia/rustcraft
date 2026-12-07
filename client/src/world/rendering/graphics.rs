@@ -207,9 +207,11 @@ pub fn apply_graphics_settings_system(
         let Some(current) = chunk_materials.get(handle).map(|m| m.extension.shading) else {
             continue;
         };
-        // The night vision is the player's, not a setting's
+        // The night vision is the player's, the light of the dark the zone's, not a setting's
         let shading = ChunkShading {
             night_vision: current.night_vision,
+            dark_light: current.dark_light,
+            block_tint: current.block_tint,
             ..ChunkShading::new(&settings, liquid)
         };
         if current != shading {

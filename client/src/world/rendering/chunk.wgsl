@@ -83,6 +83,10 @@ struct ChunkShading {
     liquid: u32,
     // From 0 to 1, how much night vision lights what is dark (`EffectKind::NightVision`)
     night_vision: f32,
+    // The light of what nothing lights, as a factor of a cave's per channel, and the tint of
+    // the light of the blocks: the zone's around the camera (`zone_look.rs`)
+    dark_light: vec4<f32>,
+    block_tint: vec4<f32>,
 }
 @group(#{MATERIAL_BIND_GROUP}) @binding(106) var<uniform> shading: ChunkShading;
 // At 107, the weather of the sky, `weather` of `rustcraft::sky`
@@ -1244,11 +1248,11 @@ fn fragment(
     );
     let block = level_brightness(block_level) * select(1.0, 0.0, block_level <= 0.0);
     let occlusion = 0.55 + 0.15 * light.b * 3.0;
-    let lit_by_blocks = pbr_input.material.base_color.rgb * block * BLOCK_LIGHT_COLOR
+    let lit_by_blocks = pbr_input.material.base_color.rgb * block * shading.block_tint.rgb
         * shading.block_light * BASE_EXPOSURE;
     // and nothing is darker than the darkest level under the light of a cave, by night too
     let lit_by_the_dark = pbr_input.material.base_color.rgb * level_brightness(0.0)
-        * CAVE_LIGHT_COLOR * CAVE_LIGHT * BASE_EXPOSURE;
+        * shading.dark_light.rgb * CAVE_LIGHT * BASE_EXPOSURE;
     out.color = vec4(
         max(max(out.color.rgb * sky, lit_by_blocks), lit_by_the_dark) * occlusion,
         out.color.a,

@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 
-use common::{Box3, Column, Palette, Shape};
+use common::{Box3, Cell, Column, Material, Palette, Pull, Shape};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::terrain;
 
@@ -274,6 +274,21 @@ impl Worldgen for Abyss {
         for (index, level) in levels {
             cells.set_level(index, level);
         }
+        // the gravity crystals of the deep face the blocks that hold them
+        if changed && chunk.y * 16 < common::FLOOR_Y {
+            let crystal = self.palette.gravity_crystal;
+            for index in 0..CHUNK_CELLS {
+                if cells[index] != crystal {
+                    continue;
+                }
+                let (x, y, z) = (index / 256, index / 16 % 16, index % 16);
+                if let Cell::Put(Material::GravityCrystal(pull)) =
+                    columns[x * 16 + z].cell(chunk.y * 16 + y as i32)
+                {
+                    cells.set_facing(index, way(pull));
+                }
+            }
+        }
         changed
     }
 
@@ -286,6 +301,63 @@ impl Worldgen for Abyss {
         }
         let ground = self.grounds.at(x, z);
         common::column(self.shape, x, z, ground).surface(ground)
+    }
+
+    /// The zones of the Forêt renversée (docs/design/inverted-forest.md): la Fenêtre's column,
+    /// where the gravity is the world's, then the cavern under la Dalle, where it pulls up, down
+    /// to la Ligne de partage; the cavern's look and reach down to the lake, and the drowned
+    /// caves' look.
+    fn zones(&self) -> Vec<Zone> {
+        let site = &self.shape.site;
+        let (wx, wz) = common::window_centre(site);
+        let look = |light: u32, brightness: f32, above: u32, below: u32| ZoneLook {
+            light,
+            brightness,
+            above,
+            below,
+        };
+        vec![
+            Zone {
+                x: wx,
+                z: wz,
+                radius: common::WINDOW_RADIUS as u32,
+                bottom: common::DIVIDE_Y,
+                top: common::SLAB_TOP,
+                gravity: Some(Way::Down),
+                reach: false,
+                look: None,
+            },
+            Zone {
+                x: site.x,
+                z: site.z,
+                radius: common::CAVERN_RADIUS as u32,
+                bottom: common::DIVIDE_Y,
+                top: common::SLAB_TOP,
+                gravity: Some(Way::Up),
+                reach: false,
+                look: None,
+            },
+            Zone {
+                x: site.x,
+                z: site.z,
+                radius: common::CAVERN_RADIUS as u32,
+                bottom: common::DEEP_FLOOR_Y,
+                top: common::SLAB_TOP,
+                gravity: None,
+                reach: true,
+                look: Some(look(0x5AA878, 1.6, 0x07170E, 0x9CEBD7)),
+            },
+            Zone {
+                x: site.x,
+                z: site.z,
+                radius: common::REACH as u32,
+                bottom: common::SLAB_TOP + 1,
+                top: common::FLOOR_Y - 1,
+                gravity: None,
+                reach: false,
+                look: Some(look(0x58B4B4, 1.3, 0x041518, 0x041518)),
+            },
+        ]
     }
 
     /// The Veil: the sea of clouds the engine draws over the void, and the birds over it.
@@ -304,6 +376,18 @@ fn reserved() -> Vec<Box3> {
         .iter()
         .map(|r| ([r.min.x, r.min.y, r.min.z], [r.max.x, r.max.y, r.max.z]))
         .collect()
+}
+
+/// The modapi's way of a crystal's pull.
+fn way(pull: Pull) -> Way {
+    match pull {
+        Pull::Down => Way::Down,
+        Pull::Up => Way::Up,
+        Pull::North => Way::North,
+        Pull::South => Way::South,
+        Pull::East => Way::East,
+        Pull::West => Way::West,
+    }
 }
 
 rustcraft_modapi::worldgen!(Abyss);

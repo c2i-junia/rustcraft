@@ -889,6 +889,7 @@ mod tests {
     fn a_sky_well_opens_the_prior_down_to_its_surface() {
         let noises = Arc::new(TerrainNoises::new(42));
         let well = SkyWell {
+            zones: Vec::new(),
             min: IVec2::ZERO,
             size: IVec2::new(2, 2),
             surfaces: vec![-256; 4],

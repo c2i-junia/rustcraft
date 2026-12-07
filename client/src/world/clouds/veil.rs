@@ -881,6 +881,7 @@ mod tests {
         surfaces[3 * 4] = -200;
         surfaces[0] = -60;
         SkyWell {
+            zones: Vec::new(),
             min: IVec2::new(-16, 8),
             size: IVec2::splat(4),
             surfaces,
@@ -896,6 +897,7 @@ mod tests {
         surfaces[2 * 3 + 1] = -60;
         surfaces[12 * 3 + 1] = 30;
         SkyWell {
+            zones: Vec::new(),
             min: IVec2::new(-16, 8),
             size: IVec2::new(16, 3),
             surfaces,

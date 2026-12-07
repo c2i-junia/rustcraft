@@ -106,6 +106,9 @@ impl Mods {
         world_map
             .chunks
             .set_wells(shared::world::WellColumns::of(&self.sky_wells));
+        world_map
+            .chunks
+            .set_zones(shared::world::sky_wells::zones_of(&self.sky_wells));
         let bottom = world_map.chunks.underground().bottom();
         let floor = self.lowest_floor(floor_of(&worldgen, bottom), bottom);
         world_map.chunks.set_floor(floor);
