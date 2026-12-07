@@ -124,6 +124,9 @@ pub struct ServerWorldMap {
     /// Who may hurt whom among the players: `WorldRules::pvp`, kept here by
     /// `world::rules::apply_rules_system`, and the teams of the mods (`players.set-team`).
     pub duels: crate::mob::combat::Duels,
+    /// The bots of the mods: players with no connection, moved as their mod orders (`bots`).
+    /// Not saved.
+    pub bots: crate::bots::Bots,
     /// Whether nothing of the world is written (`init::ServerOptions::ephemeral`): a player who
     /// joins is a new one, whatever was saved of it.
     pub ephemeral: bool,

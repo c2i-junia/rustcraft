@@ -221,6 +221,10 @@ pub fn queue_player_save(
     player: &Player,
     account: Option<&Uuid>,
 ) {
+    // a bot is no one's: nothing of it is kept
+    if crate::bots::is_bot(player.id) {
+        return;
+    }
     match player_file(player) {
         Ok(contents) => players_to_save.push((player_file_stem(player.id, account), contents)),
         Err(err) => error!(

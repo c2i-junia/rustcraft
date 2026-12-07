@@ -197,6 +197,29 @@ pub mod rules {
     ];
 }
 
+/// The bots: players with no connection that the mod adds to fill a game, and moves by giving
+/// them [`Orders`] ([`order`]): where to go, whom to strike, which block to break or where to lay
+/// one. The server finds their way and makes their inputs; [`status`] says how it goes.
+pub mod bots {
+    pub use crate::api::bots::{
+        all, is_bot, order, remove, spawn, status, BotOrders as Orders, BotStatus as Status,
+    };
+
+    /// The orders that stand still, to change a field of: `Orders { goal, ..standing() }`.
+    pub fn standing() -> Orders {
+        Orders {
+            goal: None,
+            sprint: false,
+            look_at: None,
+            attack: None,
+            mine: None,
+            place: None,
+            jump: false,
+            sneak: false,
+        }
+    }
+}
+
 /// The mobs of the world.
 pub mod mobs {
     pub use crate::api::mobs::{

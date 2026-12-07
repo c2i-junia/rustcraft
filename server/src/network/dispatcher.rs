@@ -145,6 +145,8 @@ pub fn register_systems(app: &mut App) {
             crate::content::reload_content_system,
             // after the content, whose new names the mods may use
             crate::mods::reload_mods_system,
+            // the inputs of the bots, with those of the clients
+            crate::bots::bots_system,
         )
             .chain()
             .in_set(ServerSet::Receive),

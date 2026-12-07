@@ -31,6 +31,10 @@ const LARGE_MESSAGE_SIZE: u64 = 10 * 1024;
 
 impl SendGameMessageExtension for RenetServer {
     fn send_game_message(&mut self, client_id: ClientId, message: ServerToClientMessage) {
+        // a bot has no connection: what is sent to a player reaches no one
+        if crate::bots::is_bot(client_id) {
+            return;
+        }
         let channel = message.get_channel_id();
         let mob = crate::perf::is_mob_message(&message);
         let payload = shared::game_message_to_payload(message);

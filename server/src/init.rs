@@ -676,6 +676,7 @@ fn load_world(
         mod_events: Default::default(),
         mod_spawns: HashMap::new(),
         duels: Default::default(),
+        bots: Default::default(),
         day_frozen_at: None,
         day_time_asked: None,
     };

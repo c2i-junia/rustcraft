@@ -377,6 +377,61 @@ interface players {
   unlock-accessories: func(player: player-id) -> bool;
 }
 
+/// The bots: players with no connection, which the mod adds to fill a game. A bot is a player
+/// as the others are (`players` reaches it, it has health, an inventory and a skin, it dies and
+/// respawns, the clients see it), with no account; nothing sent to it reaches anyone. The server
+/// moves it as its orders say: each tick it makes of them the input a client would send, along a
+/// way it searches with the pathfinding of the mobs. A dead bot respawns by itself after a
+/// second. Its name always starts with `Bot `.
+interface bots {
+  use types.{player-id, vec3, block-pos};
+
+  /// What a bot does, until it is told something else. All none and false stands still.
+  record bot-orders {
+    /// Where its feet go, along a way the server finds; none stands, but for `attack`.
+    goal: option<vec3>,
+    /// Whether it sprints on its way.
+    sprint: bool,
+    /// Where it looks when it neither strikes, breaks nor lays a block; none looks ahead.
+    look-at: option<vec3>,
+    /// The player it strikes once within 3 blocks, looking at it; without a goal it walks to it.
+    attack: option<player-id>,
+    /// The block it breaks, looking at it, its button held while within 4.5 blocks.
+    mine: option<block-pos>,
+    /// The empty cell it lays the block in its hand in, against a solid block next to it, once
+    /// within 4.5 blocks.
+    place: option<block-pos>,
+    /// Whether it jumps each time it stands on the ground.
+    jump: bool,
+    /// Whether it sneaks.
+    sneak: bool,
+  }
+
+  /// How the orders of a bot go.
+  record bot-status {
+    /// It has no goal, or stands at it.
+    arrived: bool,
+    /// It wants to move and has not, for half a second: it jumps and searches its way again.
+    stuck: bool,
+    /// The last search found no way to its goal: it walks to the nearest cell it found.
+    no-path: bool,
+  }
+
+  /// Adds a bot named `Bot <name>` (cut to 16 characters, with a number when the name is
+  /// taken) with its feet at `at`, in the game mode of the world: its id, or none past 64 bots.
+  spawn: func(name: string, at: vec3) -> option<player-id>;
+  /// Takes the bot away; false when `bot` is no bot.
+  remove: func(bot: player-id) -> bool;
+  /// Whether `player` is a bot.
+  is-bot: func(player: player-id) -> bool;
+  /// The bots of the server, in the order of their ids.
+  all: func() -> list<player-id>;
+  /// Gives the bot its orders; false when `bot` is no bot.
+  order: func(bot: player-id, orders: bot-orders) -> bool;
+  /// How the orders of the bot go; none when `bot` is no bot.
+  status: func(bot: player-id) -> option<bot-status>;
+}
+
 /// The mobs of the world.
 interface mobs {
   use types.{mob-id, mob-kind, player-id, vec3};
@@ -1093,6 +1148,7 @@ world gameplay {
   import registry;
   import %world;
   import players;
+  import bots;
   import mobs;
   import client;
   import rules;

@@ -18,8 +18,8 @@ use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 use super::network::{NetworkHandle, NetworkInstance};
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
-    client, content as wit_content, ghosts, log, mobs, network, players, registry, rules, terrain,
-    types, world,
+    bots, client, content as wit_content, ghosts, log, mobs, network, players, registry, rules,
+    terrain, types, world,
 };
 use super::runtime::{HostState, Outgoing, SharedImports};
 use super::{HallPlinth, HallSlot};
@@ -983,6 +983,56 @@ fn put_cell(chunks: &mut ChunkMap, pos: IVec3, block: Option<BlockData>) -> bool
     true
 }
 
+impl HostState {
+    /// Whether a message may go to `player`: never to a bot, which no one plays, and while the
+    /// quota of the messages of the tick lasts.
+    fn message_to(&mut self, player: PlayerId) -> bool {
+        !crate::bots::is_bot(player) && self.spent.spend(Quota::Messages)
+    }
+}
+
+impl bots::Host for HostState {
+    fn spawn(&mut self, name: String, at: WitVec3) -> Option<PlayerId> {
+        let feet = point(at)?;
+        crate::bots::spawn(&mut self.world, &name, feet)
+    }
+
+    fn remove(&mut self, bot: PlayerId) -> bool {
+        crate::bots::remove(&mut self.world, bot)
+    }
+
+    fn is_bot(&mut self, player: PlayerId) -> bool {
+        self.world.bots.contains(player)
+    }
+
+    fn all(&mut self) -> Vec<PlayerId> {
+        self.world.bots.ids()
+    }
+
+    fn order(&mut self, bot: PlayerId, orders: bots::BotOrders) -> bool {
+        let orders = crate::bots::BotOrders {
+            goal: orders.goal.and_then(point),
+            sprint: orders.sprint,
+            look_at: orders.look_at.and_then(point),
+            attack: orders.attack,
+            mine: orders.mine.map(clamped),
+            place: orders.place.map(clamped),
+            jump: orders.jump,
+            sneak: orders.sneak,
+        };
+        self.world.bots.order(bot, orders)
+    }
+
+    fn status(&mut self, bot: PlayerId) -> Option<bots::BotStatus> {
+        let status = self.world.bots.get(bot)?.status;
+        Some(bots::BotStatus {
+            arrived: status.arrived,
+            stuck: status.stuck,
+            no_path: status.no_path,
+        })
+    }
+}
+
 impl players::Host for HostState {
     fn all(&mut self) -> Vec<PlayerId> {
         let mut ids: Vec<PlayerId> = self.world.players.keys().copied().collect();
@@ -1066,7 +1116,7 @@ impl players::Host for HostState {
     }
 
     fn tell(&mut self, player: PlayerId, message: String) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::Tell {
                 player,
                 text: cut(message, TEXT_BYTES),
@@ -1228,7 +1278,7 @@ impl players::Host for HostState {
     }
 
     fn tell_lang(&mut self, player: PlayerId, text: types::LangText) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let text = lang_text(text);
             self.outbox.push(Outgoing::LangChat { player, text });
         }
@@ -1266,7 +1316,7 @@ impl players::Host for HostState {
             let end = self.now + u64::from(ticks);
             self.world.mod_cooldowns.insert((player, item), end);
         }
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::Cooldown {
                 player,
                 item,
@@ -1290,7 +1340,7 @@ impl players::Host for HostState {
                 .collect()
         });
         found.build_zones.clone_from(&zones);
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::BuildZones { player, zones });
         }
     }
@@ -1310,7 +1360,7 @@ impl players::Host for HostState {
         // as the client's camera turns: the yaw around y, then the pitch, a positive one down
         found.camera_transform.rotation =
             Quat::from_rotation_y(yaw) * Quat::from_rotation_x(-pitch);
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::Look { player, yaw, pitch });
         }
         true
@@ -1348,7 +1398,7 @@ impl players::Host for HostState {
             return;
         }
         found.hotbar_slot = u32::from(slot);
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::SelectSlot { player, slot });
         }
     }
@@ -1787,7 +1837,7 @@ impl client::Host for HostState {
     }
 
     fn show_title(&mut self, player: PlayerId, title: String, subtitle: String) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::Title {
                 player,
                 title: cut(title, TITLE_BYTES),
@@ -1797,7 +1847,7 @@ impl client::Host for HostState {
     }
 
     fn set_sidebar(&mut self, player: PlayerId, title: String, lines: Vec<String>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::Sidebar {
                 player,
                 title: markup_line(title, SIDEBAR_CHARS),
@@ -1811,7 +1861,7 @@ impl client::Host for HostState {
     }
 
     fn action_bar(&mut self, player: PlayerId, text: String) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::ActionBar {
                 player,
                 text: markup_line(text, ACTION_BAR_CHARS),
@@ -1820,7 +1870,7 @@ impl client::Host for HostState {
     }
 
     fn play_sound_for(&mut self, player: PlayerId, name: String, volume: f32, pitch: f32) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::SoundHere {
                 player,
                 name: cut(name, SOUND_NAME_BYTES),
@@ -1836,7 +1886,7 @@ impl client::Host for HostState {
         title: types::LangText,
         subtitle: types::LangText,
     ) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             self.outbox.push(Outgoing::LangTitle {
                 player,
                 title: lang_text(title),
@@ -1846,7 +1896,7 @@ impl client::Host for HostState {
     }
 
     fn action_bar_lang(&mut self, player: PlayerId, text: types::LangText) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let text = lang_text(text);
             self.outbox.push(Outgoing::LangActionBar { player, text });
         }
@@ -1862,7 +1912,7 @@ impl client::Host for HostState {
         room: Option<client::WaitingRoom>,
         options: Vec<client::WaitingOption>,
     ) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let room = room.map(|room| WaitingRoomView {
                 title: cut_chars(room.title, SIDEBAR_CHARS),
                 players: room
@@ -1891,7 +1941,7 @@ impl client::Host for HostState {
     }
 
     fn set_round_intro(&mut self, player: PlayerId, intro: Option<client::RoundIntro>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = intro.map(|intro| RoundIntroView {
                 title: cut_chars(intro.title, INTRO_CHARS),
                 goal: cut_chars(intro.goal, INTRO_CHARS),
@@ -1911,7 +1961,7 @@ impl client::Host for HostState {
     }
 
     fn set_round_hud(&mut self, player: PlayerId, hud: Option<client::RoundHud>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = hud.map(|hud| RoundHudView {
                 clock: cut_chars(hud.clock, HUD_CHARS),
                 urgent: hud.urgent,
@@ -1934,7 +1984,7 @@ impl client::Host for HostState {
     }
 
     fn set_round_series(&mut self, player: PlayerId, series: Option<client::RoundSeries>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = series.map(|series| RoundSeriesView {
                 best_of: series.best_of,
                 round: series.round,
@@ -1957,7 +2007,7 @@ impl client::Host for HostState {
     }
 
     fn set_round_results(&mut self, player: PlayerId, results: Option<client::RoundResults>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = results.map(|results| RoundResultsView {
                 title: cut_chars(results.title, SIDEBAR_CHARS),
                 verdict: match results.verdict {
@@ -1991,7 +2041,7 @@ impl client::Host for HostState {
     }
 
     fn set_boss_bar(&mut self, player: PlayerId, bar: Option<client::BossBar>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = bar.map(|bar| ModBossBarView {
                 title: lang_text(bar.title),
                 fraction: finite_or(bar.fraction, 0.0).clamp(0.0, 1.0),
@@ -2007,7 +2057,7 @@ impl client::Host for HostState {
     }
 
     fn set_spectating(&mut self, player: PlayerId, players: Option<Vec<client::WatchedPlayer>>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = players.map(|players| {
                 players
                     .into_iter()
@@ -2024,14 +2074,14 @@ impl client::Host for HostState {
     }
 
     fn set_camera_shot(&mut self, player: PlayerId, shot: Option<client::CameraShot>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = shot.and_then(camera_shot);
             self.outbox.push(Outgoing::CameraShot { player, view });
         }
     }
 
     fn set_shop(&mut self, player: PlayerId, shop: Option<client::Shop>) {
-        if self.spent.spend(Quota::Messages) {
+        if self.message_to(player) {
             let view = shop.and_then(shop_view);
             self.outbox.push(Outgoing::Shop { player, view });
         }

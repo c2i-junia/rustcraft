@@ -1,4 +1,5 @@
 pub mod bench;
+pub mod bots;
 mod clock;
 mod content;
 pub mod ghosts;

@@ -309,6 +309,12 @@ pub(super) fn auth_register_request(
         debug!("Ignoring a second authentication request from client {client_id}");
         return ControlFlow::Continue(());
     }
+    // the ids of the bots are theirs (`bots::BOT_IDS`)
+    if crate::bots::is_bot(client_id) {
+        warn!("Refusing client {client_id}: the id of a bot");
+        server.disconnect(client_id);
+        return ControlFlow::Break(());
+    }
     // In hub mode the player is the account of its certificate, whatever name it asks for
     let (username, certificate) = match join.auth {
         ServerAuth::Offline => {
