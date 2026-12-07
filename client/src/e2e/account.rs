@@ -20,6 +20,7 @@ use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::menus::account::{ACCOUNT_TITLE, RECOVERY_CODE_TITLE, RECOVER_TITLE};
 use crate::ui::menus::player_name::PLAYER_NAME_TITLE;
+use crate::ui::widgets::dialog::DialogPanel;
 use rustcraft_protocol::api::AccountSummary;
 use rustcraft_protocol::identity::player_id;
 use shared::players::Player;
@@ -79,12 +80,12 @@ fn button(label: &str, title: &str) -> L {
     L::role(Role::Button, label).within(dialog(title))
 }
 
-/// Checks the screen against the golden `name`, the main menu behind held still
-/// (`hold_the_main_menu_still`).
+/// Checks the panel of the dialog titled `title` against the golden `name`: the panel alone, not
+/// the main menu behind it nor the rest of the screen.
 #[track_caller]
-fn golden(h: &mut Harness, name: &str) {
+fn golden(h: &mut Harness, title: &str, name: &str) {
     h.hold_the_main_menu_still();
-    h.assert_screenshot(name);
+    h.assert_screenshot_of(&L::marker::<DialogPanel>().within(dialog(title)), name);
 }
 
 /// Opens the Account dialog from the name button, named `name`.
@@ -130,7 +131,7 @@ fn logging_in_makes_the_account_the_player_and_asks_for_a_certificate() {
     let hub = TestHub::start(vec![Canned::ok(SESSION), Canned::ok(&certificate_json())]);
     let mut h = client(logged_out_folder(), &hub.url);
     open_account(&mut h, "Alex");
-    golden(&mut h, "account_login");
+    golden(&mut h, ACCOUNT_TITLE, "account_login");
     let log_in = h.get(&button("Log in", ACCOUNT_TITLE));
     assert!(h.world().get::<InteractionDisabled>(log_in).is_some());
     assert!(h
@@ -271,7 +272,7 @@ fn creating_an_account_shows_the_recovery_code_until_it_is_written_down() {
     h.wait_for(&dialog(RECOVERY_CODE_TITLE), SCREEN);
     h.wait_for(&L::text("RCV-7K2QF-M9XWA-4HTPE"), SCREEN);
     h.frames(2);
-    golden(&mut h, "account_created");
+    golden(&mut h, RECOVERY_CODE_TITLE, "account_created");
     assert!(matches!(account(&h), Account::LoggedIn(_)));
     // the code is shown again until the button is pressed
     h.press(KeyCode::Escape);
@@ -383,7 +384,7 @@ fn the_signed_in_dialog_matches_its_golden() {
     );
     // no hub answers there: the profile on the official network is not known
     h.wait_for(&L::text("Official server: profile unavailable"), SCREEN);
-    golden(&mut h, "account_signed_in");
+    golden(&mut h, ACCOUNT_TITLE, "account_signed_in");
 }
 
 #[test]

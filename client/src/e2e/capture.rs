@@ -18,7 +18,7 @@ use bevy::{
 use image::RgbImage;
 
 use super::harness::{Harness, SCREEN, STARTUP};
-use super::locator::is_shown;
+use super::locator::{is_shown, Locator};
 use crate::ui::golden::assert_image_matches;
 use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial, PanoramaTurns};
 use crate::ui::menus::skins::SkinPreviewModel;
@@ -34,6 +34,16 @@ fn snapshot_path(test: &str, name: &str, width: u32, height: u32) -> PathBuf {
         .join("../target/ui-snapshots")
         .join(test.replace("::", "__"))
         .join(format!("{name}_{width}x{height}.png"))
+}
+
+/// The pixels of `shot` that `rect`, in physical pixels, covers, its edges rounded outward.
+fn cut(shot: &RgbImage, rect: Rect) -> RgbImage {
+    let (width, height) = shot.dimensions();
+    let x0 = (rect.min.x.floor().max(0.0) as u32).min(width);
+    let y0 = (rect.min.y.floor().max(0.0) as u32).min(height);
+    let x1 = (rect.max.x.ceil().max(0.0) as u32).clamp(x0, width);
+    let y1 = (rect.max.y.ceil().max(0.0) as u32).clamp(y0, height);
+    image::imageops::crop_imm(shot, x0, y0, x1 - x0, y1 - y0).to_image()
 }
 
 /// The visible controls that Tab reaches (`TabIndex >= 0`) but that never show the focus: neither
@@ -172,6 +182,18 @@ impl Harness {
         assert_image_matches(name, &shot);
     }
 
+    /// Checks the element `locator` finds against the golden `name`: only its frame, cut from the
+    /// screen, once the images of the UI are loaded. For a golden of a widget, a dialog or a
+    /// panel, which must not change with what is around it (the menu behind, the size of the
+    /// window).
+    #[track_caller]
+    pub fn assert_screenshot_of(&mut self, locator: &Locator, name: &str) {
+        self.wait_for_ui_images();
+        let rect = self.rect_of(locator);
+        let shot = self.screenshot();
+        assert_image_matches(name, &cut(&shot, rect));
+    }
+
     /// Saves the screen as `target/ui-snapshots/<test>/<name>_<width>x<height>.png` for a human to
     /// review, when `UI_SNAPSHOTS=1`. Each test has its own folder, as tests run in parallel.
     pub fn snapshot(&mut self, name: &str) {
@@ -243,12 +265,26 @@ mod tests {
     use bevy::input_focus::tab_navigation::TabIndex;
     use bevy::prelude::*;
 
-    use super::{controls_without_ring, snapshot_path};
+    use super::{controls_without_ring, cut, snapshot_path};
     use crate::e2e::harness::{Harness, Options, STARTUP};
     use crate::e2e::locator::Locator as L;
     use crate::e2e::seed::GameFolder;
     use crate::ui::menus::MenuState;
     use crate::ui::widgets::focus::FocusRing;
+
+    #[test]
+    fn a_cut_keeps_the_pixels_of_the_rectangle_rounded_outward() {
+        let mut shot = image::RgbImage::new(10, 8);
+        shot.put_pixel(2, 3, image::Rgb([255, 0, 0]));
+        let part = cut(&shot, Rect::new(2.4, 3.0, 5.2, 6.9));
+        assert_eq!(part.dimensions(), (4, 4));
+        assert_eq!(part.get_pixel(0, 0).0, [255, 0, 0]);
+        // a rectangle beyond the screen keeps what is on it
+        assert_eq!(
+            cut(&shot, Rect::new(-3.0, 6.0, 12.0, 20.0)).dimensions(),
+            (10, 2)
+        );
+    }
 
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
