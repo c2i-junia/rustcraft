@@ -15,6 +15,7 @@ use rustcraft_minigame_kit::{
     loadouts, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::players::Effect;
 use rustcraft_modapi::prelude::*;
 
 /// Where the sounds of the game are played from: over the platform, heard in the gallery too
@@ -305,6 +306,9 @@ impl TheWall {
                 }
                 Contact::Push(z) => {
                     ctx.host.teleport(player, vec3([feet[0], feet[1], z]));
+                    // caught, it no longer runs along the wall to its hole
+                    ctx.host
+                        .add_effect(player, Effect::Slowness, 1, common::PUSH_SLOW_TICKS);
                     client::play_sound("combat/sweep", vec3(feet), 0.8);
                 }
                 Contact::Crushed => self.knock_out(ctx, player, "wall.crushed"),

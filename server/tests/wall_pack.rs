@@ -322,12 +322,12 @@ fn a_duel_on_the_wall_from_the_waiting_to_the_lobby() {
         assert_eq!(game.world_map.players[&id].game_mode, GameMode::Adventure);
     }
 
-    // 3 s later the first wall comes from the north, a doorway four wide and three high
+    // 3 s later the first wall comes from the north, a doorway three wide and two high
     let (z, holes) = game.wall(4 * 20);
     assert!(z < -7, "it shows before the platform: {z}");
-    assert_eq!(holes.len(), 4, "{holes:?}");
+    assert_eq!(holes.len(), 3, "{holes:?}");
     // Ann stands in its doorway, Bob in a column of blocks
-    let door = holes[0] as f32 + 2.0;
+    let door = holes[0] as f32 + 1.5;
     let solid = (-4..=4)
         .find(|x| !holes.contains(x) && !holes.contains(&(x - 1)) && !holes.contains(&(x + 1)));
     let solid = solid.expect("a column of blocks away from the door") as f32 + 0.5;
@@ -335,7 +335,8 @@ fn a_duel_on_the_wall_from_the_waiting_to_the_lobby() {
     stand(&mut game.world_map, 2, Vec3::new(solid, 65.0, 0.5));
     // it goes by: Ann stays where she was, Bob is pushed ahead of it, off the platform's end
     let mut pushed = false;
-    for _ in 0..30 * 6 {
+    // the first wall goes by in 21 steps of 5 ticks, before the second comes
+    for _ in 0..22 * 5 {
         game.tick(1);
         let bob = feet(&game.world_map, 2);
         if bob.z > 0.5 {

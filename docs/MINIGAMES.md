@@ -472,9 +472,9 @@ catches is pushed ahead of it, off the end.
 | Item of `common` | What it is |
 |---|---|
 | `platform`, `half_width`, `start`, `cell`, `region()` | the platform (`FLOOR_Y` 64, 15 long on z), 9 wide for two, 13 for three or four, 17 for more (the worldgen lays the widest, the game narrows it at the start), the players' places across its middle, and the glass gallery east of it where they wait and those out watch |
-| `Pattern`, `Wall` | a wall is a slice of blocks 4 high across the platform (Braise `orange_concrete`, Givre `light_blue_concrete`), coming from off one end: doorways (`Doors`), a low gap over a trench the game digs along the platform (`Trench`), a high gap over a yellow step it lays (`Step`), small holes one block wide, a sliding door (`Moving`) and the Portcullis, whose door closes to the half under a Givre lintel past `PORTCULLIS_Z` |
-| `wave`, `trap`, `level`, `step_ticks` | wave by wave: wide doors first, then narrow ones, then every kind, from either end; a named trap every fourth wave from the fifth (the Portcullis, the Double Blade: two walls `BLADE_GAP` apart, the Bellows: two walls from both ends), about every 30 to 60 s. A step every 6 ticks (3.3 blocks a second), one fewer every four levels down to 3; each round starts two levels harder |
-| `contact`, `MARGIN` | what the walls do to a player's box (`PLAYER_HALF_WIDTH`, `PLAYER_HEIGHT`, as the server's): one that meets it pushes it ahead (`Push`), one that meets only its edge by up to `MARGIN` slides it into the hole (`Slide`), and a push into another wall crushes it (`Crushed`) |
+| `Pattern`, `Wall` | a wall is a slice of blocks 4 high across the platform (Braise `orange_concrete`, Givre `light_blue_concrete`), coming from off one end: doorways (`Doors`), a low gap over a trench the game digs along the platform (`Trench`), a high gap over a yellow step it lays (`Step`), small holes one block wide, a sliding door (`Moving`), the false opening (a slot 3 wide and a block high, over no trench, and the true hole a block wide at least 4 columns away) and the Portcullis, whose door closes to the half under a Givre lintel past `PORTCULLIS_Z` |
+| `wave`, `trap`, `level`, `step_ticks`, `reachable_apart` | wave by wave: doors 3 wide and 2 high for two waves, then narrow doors and trenches, then every kind, from either end, the false openings and the twin walls (two walls `TWIN_GAP` 4 apart, the colours of both, their doors 2 or 3 columns apart) from the ninth level; a named trap every third wave from the fourth (the Portcullis, the Double Blade: two walls `BLADE_GAP` 6 apart, their doors 4 columns apart or more, the Bellows: two walls from both ends), about every 15 to 40 s. A step every 5 ticks (4 blocks a second), 4 from the fourth level, 3 from the seventh, 2 (10 blocks a second, faster than a sprint) from the thirteenth; each round starts two levels harder. The doors of two walls in a row are never farther apart than a sprint covers between them (`reachable_apart`, 80 % of a sprint) |
+| `contact`, `MARGIN`, `PUSH_SLOW_TICKS` | what the walls do to a player's box (`PLAYER_HALF_WIDTH`, `PLAYER_HEIGHT`, as the server's): one that meets it pushes it ahead (`Push`) and slows it (Slowness I for `PUSH_SLOW_TICKS`, 15 ticks, at each step: caught, it no longer runs along the wall to the hole as fast as it could), one that meets only its edge by up to `MARGIN` slides it into the hole (`Slide`), and a push into another wall crushes it (`Crushed`) |
 | `Mode`, `Score`, `placements`, `decided`, `sidebar` | alone one endless round, scored by the walls passed (practice: no win); two, three rounds (two won take the game), ranked by the rounds won then the time survived; more, three rounds ranked by the time survived (`ROUND_CAP_SECS`, 120 s, ends a round nobody fell from) |
 
 The engine cannot push a player: at each step the walls move a block, and the game teleports each
@@ -484,10 +484,11 @@ along the whole platform when it comes and taken away once it is gone, and a pla
 is lifted onto it. A player whose feet go under `FALL_Y` is out of the round, to the gallery
 (`wall.out`, `wall.crushed`); before the walls come a fall only puts back at the place. Each wave
 warns in the action bar (`wall.incoming`, `wall.low`, `wall.high`, `wall.small`, `wall.moving`,
-`wall.trap.*`), each round counts down (`wall.round`, `wall.endless`) and ends with a title
-(`wall.round_won`, `wall.round_lost`, `wall.round_draw`). Its 9 native tests check, among others,
+`wall.decoy`, `wall.twin`, `wall.trap.*`), each round counts down (`wall.round`, `wall.endless`) and ends with a title
+(`wall.round_won`, `wall.round_lost`, `wall.round_draw`). Its 11 native tests check, among others,
 that every wall of the first 40 waves of each round, for every count of players and 40 seeds, lets
-a player's box through at every step of its way. Its ceremony: the card's goal and rules
+a player's box through at every step of its way, and that from a hole of a wall to the hole of the
+wall behind it a sprint gets there in time. Its ceremony: the card's goal and rules
 (`wall.intro.*`: the hole, the step and the trench, the fall), a bar of the time on the platform
 this round and of each player's score in its mode (the walls passed, the rounds won of two, the
 time survived; `wall.hud.solo`, `duel`, `melee`), and in the results the walls passed, the rounds
