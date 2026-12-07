@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy::render::render_resource::PipelineCache;
+use bevy::render::render_resource::{CachedPipeline, PipelineCache, PipelineDescriptor};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use shared::world::{vertical_render_distance, world_position_to_chunk_position};
 use shared::SPAWN_CHUNK_RADIUS;
@@ -119,12 +119,48 @@ impl RenderReadiness {
     }
 }
 
+/// The shaders of the pipelines the world is not waited for: those of the things in it (the
+/// players, the mobs, the items, the labels: Bevy's meshes, their shadows and their prepass),
+/// and of the gizmos and the interface, which show as soon as their pipelines are made, a
+/// fraction of a second after the world. The world shows once the terrain, the water, the sky
+/// and the effects can be drawn: in the lobby, the cover waited 0.3 to 1.2 s more for the
+/// pipelines of the other players and of the mobs.
+const NOT_WAITED_FOR: [&str; 5] = [
+    "embedded://bevy_pbr/render/mesh.wgsl",
+    "embedded://bevy_pbr/prepass/prepass.wgsl",
+    "embedded://bevy_gizmos_render/",
+    "embedded://bevy_ui_render/",
+    "embedded://bevy_sprite_render/",
+];
+
+/// Whether the world waits for `pipeline` to be made before it shows (`NOT_WAITED_FOR`).
+fn waited_for(pipeline: &CachedPipeline) -> bool {
+    let shader = match &pipeline.descriptor {
+        PipelineDescriptor::RenderPipelineDescriptor(descriptor) => &descriptor.vertex.shader,
+        PipelineDescriptor::ComputePipelineDescriptor(_) => return true,
+    };
+    let path = shader
+        .path()
+        .map(|path| path.to_string())
+        .unwrap_or_default();
+    !NOT_WAITED_FOR.iter().any(|prefix| path.starts_with(prefix))
+}
+
 /// Counts, in the renderer, the frames it drew and those of the last in a row it made no
-/// pipeline in.
+/// pipeline the world waits for in (`waited_for`).
 fn count_pipelines_made(cache: Res<PipelineCache>, readiness: Res<RenderReadiness>) {
     let readiness = &readiness.0;
     readiness.running.store(true, Ordering::Relaxed);
-    if cache.waiting_pipelines().next().is_some() {
+    let mut waiting = cache.waiting_pipelines().peekable();
+    let making = waiting.peek().is_some() && {
+        let pipelines: Vec<&CachedPipeline> = cache.pipelines().collect();
+        waiting.any(|id| {
+            pipelines
+                .get(id)
+                .is_none_or(|pipeline| waited_for(pipeline))
+        })
+    };
+    if making {
         readiness.quiet.store(0, Ordering::Relaxed);
     } else {
         readiness.quiet.fetch_add(1, Ordering::Relaxed);
