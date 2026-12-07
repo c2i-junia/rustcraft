@@ -16,6 +16,8 @@
 //! stuck (`unstick`): a player who fell off the plots, or who stays walled in, whatever walls it,
 //! is taken back onto its plot.
 
+mod bots;
+
 use common::{Colour, Plot, Row, Stage, Tally, MODELS, ROUNDS};
 use rustcraft_minigame_kit::hud::MAX_ENTRIES;
 use rustcraft_minigame_kit::sidebar::clock;
@@ -391,6 +393,14 @@ impl Replica {
 }
 
 impl Game for Replica {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(reg: &mut Registry) -> Self {
         reg.on_blocks();
         // nothing but the building: no blows, no hunger, no mob, nothing dropped (a block broken
