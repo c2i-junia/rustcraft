@@ -424,8 +424,10 @@ of the lobby of the server (the connected clients): nothing is sent to it (no me
 spends the tick's quota on it), it has no account, no file, and holds no place on the hub. It is
 moved by orders (`bots::Orders`, `Host::order_bot`), kept until the next: a `goal` its feet walk
 to along a way the server searches with the pathfinding of the mobs (`mob::path`: a step of a
-block jumped, a drop of three at most), `sprint`, `attack` (a player struck once within 3 blocks,
-walked to without a goal), `mine` (a block broken, the button held within 4.5 blocks), `place`
+block jumped, a drop of three at most), or straight at it (`direct`, for a course of jumps:
+`bot_ai::leap` jumps at the edges), `sprint`, `attack` (a player struck once within 3 blocks,
+walked to without a goal), `strike` (the button held at `look_at`, within 3 blocks: a mob
+there is struck), `mine` (a block broken, the button held within 4.5 blocks), `place`
 (a cell filled with the block in its hand, aimed against a solid block next to it), `look_at`,
 `jump` and `sneak`. Each tick the server makes of them the input a client would send, which the
 simulation of the players runs with theirs: a bot moves, falls, strikes, breaks and lays blocks
@@ -450,10 +452,23 @@ whose last player left takes its bots away, and ends.
 **A game's AI.** Each pack moves its bots in `mod/gameplay/src/bots.rs`, a module of its own
 plugged by two lines of its `Game` (`has_bots`, `bot_tick`). It reads the world through the mod
 API (`world::get_block`, `players::position`), the state of its round, and gives orders; a simple
-AI that a player believes is enough:
+AI that a player believes is enough. What they share is the kit's `bot_ai`: a little memory per
+bot kept by the kit (`BotMind`, `Ctx::mind`, `Ctx::set_mind`), a noise to vary them, and the
+usual orders (`go_to`, `hunt`, `leap`, `nearest`).
 
 | Game | Its bots |
 |---|---|
+| Collapse | Keep moving over snow still whole, a few blocks at a time, away from the crumbling and the edge; dig the snow under a player near them. |
+| The Cage | Walk to the pedestal of the blade or the shield while the kits are chosen; in the fight, go after the nearest player of another side and strike it, or hold the zone. |
+| The Wall | Walk to the hole of the next wall nearest across, down into its trench or up on its step. |
+| The Maze | Run the normal line of each section, platform after platform, jumping at the edges; a fall brings them back to their checkpoint. |
+| The Pass | Bridge the corridor with their wool in the lane of their start, then run over and drop into the other goal; strike a player of the other side at hand. |
+| Replica | Look at the model, then copy it a block at a time at a quick player's pace, from the bottom up, with a wrong colour now and then, put right at once. They lay their blocks through the game, not from an inventory. |
+| The Descent | Companions: keep by the nearest player, strike the mobs of the hall and the guardian in sight, and stand where their player stands at the camp. |
+
+The Skyway and Bed Wars have no bots yet: the Skyway's modules ask for the moves of the items
+(ice axes, grapple, wings), and Bed Wars, a game of an economy and a base to defend, was left for
+after its rework.
 
 ## The Maze
 
