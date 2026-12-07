@@ -6,8 +6,9 @@
 //! (a final kill). The forge of each base drops iron and gold, the islands of diamonds the
 //! diamonds of the team upgrades, the middle the crystals of the best wares; the shopkeeper of
 //! each base (a right click on him) sells blocks, weapons, armour, tools, bows, throws and the
-//! upgrades. The generators rise on a timeline, the beds all break at 9 minutes, and the round
-//! ends at 12, the last team standing first.
+//! upgrades. The generators rise on a timeline, the beds all break at 9 minutes, the void rises
+//! from 10:30 (the sudden death), and the round ends at 13 at the latest, the last team standing
+//! first.
 //!
 //! Two players play a duel, west against east; three to eight play in two to four teams
 //! (`common::Mode`).
@@ -15,8 +16,8 @@
 use std::collections::BTreeSet;
 
 use common::{
-    Event, Flight, Holding, Landing, Mode, Resource, Row, Tab, TeamScore, Trap, Upgrades, Ware,
-    BASES, TEAMS, TICKS_PER_SECOND,
+    Event, Flight, Holding, Landing, Mode, Resource, Row, Tab, TeamScore, TowerCell, Trap,
+    Upgrades, Ware, BASES, TEAMS, TICKS_PER_SECOND,
 };
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -27,6 +28,7 @@ use rustcraft_modapi::client::{HudEntry, RoundHud, Shop, ShopOffer, ShopTab};
 use rustcraft_modapi::network::QueueOutcome;
 use rustcraft_modapi::players::{Effect, Enchantment};
 use rustcraft_modapi::prelude::*;
+use rustcraft_modapi::scenery::{self, Label};
 
 /// The height of a player, its position being the middle of its body, and its eyes over it.
 const PLAYER_HEIGHT: f32 = 1.8;
@@ -97,6 +99,10 @@ struct Fighter {
     kills: u32,
     finals: u32,
     beds: u32,
+    /// Until when it cannot be hurt, back at its base (`SPAWN_SHIELD_SECS`), while it stays
+    /// there.
+    #[serde(default)]
+    shield_until: u64,
 }
 
 /// A team: its bed, when it was put out (0 while it stands), its upgrades and traps, and what
@@ -135,6 +141,14 @@ struct Bridge {
     cells: Vec<[i32; 3]>,
 }
 
+/// An instant tower rising: the wool of its team, its user, the cells still to lay.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Tower {
+    team: usize,
+    owner: PlayerId,
+    cells: Vec<TowerCell>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 struct Blocks {
     beds: Vec<BlockId>,
@@ -165,6 +179,9 @@ struct BedWars {
     /// The TNT lit and burning, which the mod blows up as their fuse ends.
     #[serde(default)]
     lit: Vec<LitTnt>,
+    /// The instant towers rising.
+    #[serde(default)]
+    towers: Vec<Tower>,
 }
 
 /// A TNT placed, which lit itself: the id of the primed TNT of the base game (`world::prime_tnt`)
@@ -198,6 +215,14 @@ impl BedWars {
 
     fn playing(&self) -> bool {
         matches!(self.step, Step::Playing { .. })
+    }
+
+    /// The ticks since the round started, 0 out of one.
+    fn elapsed(&self, ctx: &Ctx) -> u64 {
+        match self.step {
+            Step::Playing { start } => ctx.now().saturating_sub(start),
+            _ => 0,
+        }
     }
 
     /// The members of team `t` still in the round.
@@ -252,12 +277,19 @@ impl BedWars {
         if f.power {
             host.enchant(f.player, item("bow"), Enchantment::Power, 1);
         }
+        host.enchant(
+            f.player,
+            item(common::KNOCKBACK_SWORD),
+            Enchantment::Knockback,
+            common::KNOCKBACK_LEVEL,
+        );
     }
 
     /// The fighter `index` at its base, in survival, healed, with its kit: a wooden sword, its
-    /// tools, its armour, its team's upgrades.
-    fn send_home(&mut self, host: &mut dyn Host, index: usize) {
+    /// tools, its armour, its team's upgrades; shielded a few seconds while it stays there.
+    fn send_home(&mut self, host: &mut dyn Host, index: usize, now: u64) {
         self.fighters[index].back_at = None;
+        self.fighters[index].shield_until = now + common::SPAWN_SHIELD_SECS * TICKS_PER_SECOND;
         let f = self.fighters[index].clone();
         let base = BASES[f.team];
         host.teleport_facing(f.player, vec3(base.spawn()), base.spawn_yaw(), 0.0);
@@ -379,14 +411,19 @@ impl BedWars {
             }
         }
         self.bridges.clear();
+        self.towers.clear();
         self.lit.clear();
+        for id in Self::LABELS {
+            scenery::set_label(id, None);
+        }
         for player in host.connected() {
             host.set_shop(player, None);
         }
     }
 
-    /// The players back from the gallery whose time came, and those fallen into the void.
-    fn players(&mut self, ctx: &mut Ctx, now: u64) {
+    /// The players back from the gallery whose time came, and those fallen into the void (under
+    /// `void`, which rises in the sudden death).
+    fn players(&mut self, ctx: &mut Ctx, now: u64, void: f32) {
         for index in 0..self.fighters.len() {
             let fighter = &self.fighters[index];
             let player = fighter.player;
@@ -396,8 +433,9 @@ impl BedWars {
             }
             match fighter.back_at {
                 Some(when) if now >= when => {
-                    self.send_home(ctx.host, index);
+                    self.send_home(ctx.host, index, now);
                     ctx.host.action_bar_lang(player, &lang("bedwars.back", &[]));
+                    ctx.host.play_sound_for(player, "player/orb2", 0.7, 1.2);
                 }
                 Some(when) => {
                     if (when - now).is_multiple_of(TICKS_PER_SECOND) {
@@ -410,11 +448,27 @@ impl BedWars {
                     }
                 }
                 None => {
-                    let fell =
-                        Self::feet(ctx.host, player).is_some_and(|at| at[1] < common::FALL_Y);
-                    if fell {
-                        // the void kills: `on_death` then brings it back, or puts it out
+                    let Some(feet) = Self::feet(ctx.host, player) else {
+                        continue;
+                    };
+                    if feet[1] < void {
+                        // the void kills at once: `on_death` then brings it back, or puts it
+                        // out, the last who struck it credited
                         ctx.host.set_health(player, 0);
+                        continue;
+                    }
+                    // the shield of a spawn holds at the base only
+                    let home = BASES[fighter.team];
+                    if fighter.shield_until > now && !home.near(feet) {
+                        self.fighters[index].shield_until = 0;
+                    }
+                    // the rising void, close under the feet
+                    if void > common::FALL_Y
+                        && feet[1] - void < 4.0
+                        && now.is_multiple_of(TICKS_PER_SECOND)
+                    {
+                        ctx.host
+                            .action_bar_lang(player, &lang("bedwars.void_near", &[]));
                     }
                 }
             }
@@ -434,6 +488,12 @@ impl BedWars {
             };
             let before = std::mem::replace(&mut self.fighters[index].health, health);
             if health >= before {
+                continue;
+            }
+            if self.fighters[index].shield_until > now {
+                // shielded at its spawn: the blow takes nothing
+                self.fighters[index].health = before;
+                ctx.host.set_health(player, before);
                 continue;
             }
             let Some(at) = ctx.host.position(player).map(arr) else {
@@ -545,6 +605,7 @@ impl BedWars {
             }
         }
         self.pickups(ctx);
+        self.labels(ctx);
         // where each fighter stands
         let feet: Vec<Option<[f32; 3]>> = (0..self.fighters.len())
             .map(|i| {
@@ -571,6 +632,51 @@ impl BedWars {
             if let Some(i) = intruder {
                 self.spring(ctx, t, i, now);
             }
+        }
+    }
+
+    /// The labels over the generators of the middle and of the islands of diamonds.
+    const LABELS: [&'static str; 5] = ["gen.d0", "gen.d1", "gen.d2", "gen.d3", "gen.c"];
+
+    /// Over each generator of diamonds and of crystals, a label of its tier and the seconds to
+    /// its next drop, once a second.
+    fn labels(&self, ctx: &Ctx) {
+        let elapsed = self.elapsed(ctx);
+        let (diamond_tier, crystal_tier) = common::tiers(elapsed / TICKS_PER_SECOND);
+        let gens = [
+            (
+                "bedwars.label.diamond",
+                0x7FE8FF,
+                diamond_tier,
+                common::DIAMOND_TICKS[diamond_tier],
+            ),
+            (
+                "bedwars.label.crystal",
+                0x7BFF9E,
+                crystal_tier,
+                common::CRYSTAL_TICKS[crystal_tier],
+            ),
+        ];
+        let drops = common::diamond_drops();
+        for (k, id) in Self::LABELS.iter().enumerate() {
+            let (title, colour, tier, every) = gens[usize::from(k == 4)];
+            let at = if k == 4 {
+                common::CRYSTAL_DROP
+            } else {
+                drops[k]
+            };
+            let left = (every - elapsed % every)
+                .div_ceil(TICKS_PER_SECOND)
+                .to_string();
+            let label = Label {
+                pos: vec3([at[0], at[1] + 2.6, at[2]]),
+                text: lang(title, &[common::roman(tier as u32 + 1)]),
+                color: colour,
+                size: 0.45,
+                max_distance: 48.0,
+                subtitle: Some(lang("bedwars.label.next", &[&left])),
+            };
+            scenery::set_label(id, Some(&label));
         }
     }
 
@@ -690,9 +796,7 @@ impl BedWars {
                     break;
                 }
                 let cell = bridge.cells.remove(0);
-                let (low, high) = common::build_zone();
-                let inside = (0..3).all(|i| (low[i]..=high[i]).contains(&cell[i]));
-                if inside && !common::protected(cell) && world::get_block(pos(cell)) == AIR {
+                if Self::free(cell) {
                     world::set_block(pos(cell), wool);
                     self.placed.insert(cell);
                 }
@@ -703,6 +807,51 @@ impl BedWars {
         }
         for k in done.into_iter().rev() {
             self.bridges.remove(k);
+        }
+        self.raise_towers(ctx);
+    }
+
+    /// Whether a cell may take a block a throw or a tower lays: in the build zone, not
+    /// protected, and empty.
+    fn free(cell: [i32; 3]) -> bool {
+        let (low, high) = common::build_zone();
+        let inside = (0..3).all(|i| (low[i]..=high[i]).contains(&cell[i]));
+        inside && !common::protected(cell) && world::get_block(pos(cell)) == AIR
+    }
+
+    /// The towers rising: a few cells each a tick, their users lifted with their pillar.
+    fn raise_towers(&mut self, ctx: &mut Ctx) {
+        let mut done = Vec::new();
+        for k in 0..self.towers.len() {
+            let wool = block(TEAMS[self.towers[k].team].wool);
+            let owner = self.towers[k].owner;
+            for _ in 0..common::TOWER_CELLS_PER_TICK {
+                if self.towers[k].cells.is_empty() {
+                    break;
+                }
+                let TowerCell { at, lift } = self.towers[k].cells.remove(0);
+                if !Self::free(at) {
+                    continue;
+                }
+                // its user is lifted only while it stands in the column
+                let standing = Self::feet(ctx.host, owner)
+                    .is_some_and(|f| [f[0].floor() as i32, f[2].floor() as i32] == [at[0], at[2]]);
+                if lift && !standing {
+                    continue;
+                }
+                world::set_block(pos(at), wool);
+                self.placed.insert(at);
+                if lift {
+                    let feet = [at[0] as f32 + 0.5, (at[1] + 1) as f32, at[2] as f32 + 0.5];
+                    ctx.host.teleport(owner, vec3(feet));
+                }
+            }
+            if self.towers[k].cells.is_empty() {
+                done.push(k);
+            }
+        }
+        for k in done.into_iter().rev() {
+            self.towers.remove(k);
         }
     }
 
@@ -777,8 +926,8 @@ impl BedWars {
                 continue;
             };
             let foe = owner_team != Some(self.fighters[index].team);
-            if !own && !foe {
-                // a teammate is thrown, not hurt
+            if !own && !foe || self.fighters[index].shield_until > now {
+                // a teammate, or a player shielded at its spawn, is thrown, not hurt
                 continue;
             }
             if !own {
@@ -846,10 +995,16 @@ impl BedWars {
             _ => {}
         }
         let sub = format!("{}.sub", event.key());
+        let (sound, pitch) = match event {
+            Event::BedsGone | Event::SuddenDeath => ("weather/thunder_far1", 0.8),
+            _ => ("ui/boss_bar", 1.0),
+        };
         for player in ctx.connected() {
             ctx.host
                 .show_title_lang(player, &lang(event.key(), &[]), &lang(&sub, &[]));
-            ctx.host.play_sound_for(player, "ui/boss_bar", 1.0, 1.0);
+            ctx.host.play_sound_for(player, sound, 1.0, pitch);
+            ctx.host
+                .tell_lang(player, &lang(&format!("{}.chat", event.key()), &[]));
         }
     }
 
@@ -874,7 +1029,19 @@ impl BedWars {
         }
     }
 
-    /// A right click holding a fireball, a bridge egg or a rift pearl.
+    /// The items the mod takes the right clicks of: the throws, the golden apple, the feather of
+    /// the leap and the instant tower.
+    const USED: [&'static str; 6] = [
+        common::FIREBALL,
+        common::BRIDGE_EGG,
+        common::RIFT_PEARL,
+        common::GOLDEN_APPLE,
+        common::LEAP,
+        common::TOWER,
+    ];
+
+    /// A right click holding a fireball, a bridge egg, a rift pearl, a golden apple, a feather of
+    /// the leap or an instant tower.
     fn throw(&mut self, host: &mut dyn Host, ctx_alive: bool, player: PlayerId, used: ItemId) {
         if !self.playing() || !ctx_alive {
             return;
@@ -890,9 +1057,7 @@ impl BedWars {
         };
         let eyes = [body.x, body.y + EYES, body.z];
         let look = arr(look);
-        let name = [common::FIREBALL, common::BRIDGE_EGG, common::RIFT_PEARL]
-            .into_iter()
-            .find(|&name| item(name) == used);
+        let name = Self::USED.into_iter().find(|&name| item(name) == used);
         let Some(name) = name else {
             return;
         };
@@ -923,6 +1088,35 @@ impl BedWars {
                     cells,
                 });
                 client::play_sound("bow/loose", vec3(eyes), 0.8);
+            }
+            common::GOLDEN_APPLE => {
+                let health = players::health(player).unwrap_or(0);
+                let healed = (health + common::APPLE_HEAL).min(20);
+                self.fighters[index].health = healed;
+                host.set_health(player, healed);
+                host.add_effect(player, Effect::Regeneration, 2, common::APPLE_REGEN_TICKS);
+                host.set_cooldown(player, used, common::USE_COOLDOWN);
+                host.play_sound_for(player, "player/eat1", 1.0, 1.1);
+            }
+            common::LEAP => {
+                host.add_effect(
+                    player,
+                    Effect::JumpBoost,
+                    common::LEAP_LEVEL,
+                    common::LEAP_TICKS,
+                );
+                host.set_cooldown(player, used, common::USE_COOLDOWN);
+                host.play_sound_for(player, "player/bounce", 0.8, 1.2);
+            }
+            common::TOWER => {
+                let feet = [body.x, body.y - PLAYER_HEIGHT / 2.0, body.z];
+                self.towers.push(Tower {
+                    team: self.fighters[index].team,
+                    owner: player,
+                    cells: common::tower_cells(feet),
+                });
+                host.set_cooldown(player, used, common::USE_COOLDOWN);
+                client::play_sound("player/rising_column", vec3(eyes), 1.0);
             }
             _ => {
                 let at = [0, 1, 2].map(|i| eyes[i] + look[i] * 0.6);
@@ -1159,6 +1353,7 @@ impl Game for BedWars {
             flying: Vec::new(),
             bridges: Vec::new(),
             lit: Vec::new(),
+            towers: Vec::new(),
         }
     }
 
@@ -1197,15 +1392,23 @@ impl Game for BedWars {
                 kills: 0,
                 finals: 0,
                 beds: 0,
+                shield_until: 0,
             })
             .collect();
-        self.sides = (0..self.mode.teams)
-            .map(|_| Side {
+        let mode = self.mode;
+        // a team short of a player starts with its forge a level up
+        self.sides = (0..mode.teams)
+            .map(|t| Side {
                 bed: true,
+                upgrades: Upgrades {
+                    forge: u8::from(mode.short(t)),
+                    ..Upgrades::default()
+                },
                 ..Side::default()
             })
             .collect();
         self.lay_bases(ctx.host);
+        let now = ctx.now();
         for index in 0..self.fighters.len() {
             let Fighter { player, team, .. } = self.fighters[index];
             // a death comes back through the gallery
@@ -1213,15 +1416,17 @@ impl Game for BedWars {
                 .set_spawn(player, Some(vec3(common::WAITING_SPAWN)));
             ctx.host
                 .set_team(player, Some(&TEAMS[team].name["bedwars.team.".len()..]));
-            self.send_home(ctx.host, index);
+            self.send_home(ctx.host, index, now);
             ctx.host.show_title_lang(
                 player,
                 &lang("bedwars.you", &[TEAMS[team].name]),
                 &lang("bedwars.protect", &[]),
             );
+            if mode.short(team) {
+                ctx.host.tell_lang(player, &lang("bedwars.chat.short", &[]));
+            }
         }
         self.smiths = vec![None; self.mode.teams];
-        let now = ctx.now();
         self.upkeep(ctx, now);
         self.step = Step::Playing { start: now };
         let told = if self.mode.duel() {
@@ -1240,7 +1445,8 @@ impl Game for BedWars {
         };
         let now = ctx.now();
         let elapsed = now.saturating_sub(start);
-        self.players(ctx, now);
+        let void = common::void_y(elapsed / TICKS_PER_SECOND);
+        self.players(ctx, now, void);
         self.hits(ctx, now);
         self.generators(elapsed);
         self.flights(ctx, now);
@@ -1271,7 +1477,8 @@ impl Game for BedWars {
             .or(struck)
             .and_then(|by| self.index_of(by))
             .filter(|&k| self.fighters[k].team != team);
-        let fell = Self::feet(ctx.host, player).is_some_and(|at| at[1] < common::FALL_Y + 2.0);
+        let void = common::void_y(self.elapsed(ctx) / TICKS_PER_SECOND);
+        let fell = Self::feet(ctx.host, player).is_some_and(|at| at[1] < void + 2.0);
         let bed = self.sides[team].bed && self.playing();
         let f = &mut self.fighters[index];
         f.last_hit = None;
@@ -1285,15 +1492,22 @@ impl Game for BedWars {
                 let taken = players::take_item(player, id, u32::MAX);
                 if taken > 0 {
                     ctx.host.give_item(by, id, taken);
+                    let key = format!("bedwars.loot.{}", resource.key());
+                    ctx.host.tell_lang(by, &lang(&key, &[&taken.to_string()]));
                 }
             }
             if bed {
                 self.fighters[k].kills += 1;
+                ctx.host.play_sound_for(by, "bow/hit_player", 1.0, 1.0);
             } else {
                 self.fighters[k].finals += 1;
+                ctx.host.play_sound_for(by, "combat/critical", 1.0, 0.8);
+                ctx.host.show_title_lang(
+                    by,
+                    &lang("", &[]),
+                    &lang("bedwars.final_kill", &[&ctx.name(player)]),
+                );
             }
-            ctx.host
-                .play_sound_for(by, "bow/hit_player", 1.0, if bed { 1.0 } else { 0.7 });
         }
         let victim = ctx.name(player);
         let key = match (killer.is_some(), fell, bed) {
@@ -1555,6 +1769,7 @@ impl Game for BedWars {
                 Event::DiamondsIII => "Diamonds III",
                 Event::CrystalsIII => "Crystals III",
                 Event::BedsGone => "Beds gone",
+                Event::SuddenDeath => "Sudden death",
                 Event::End => "Game end",
             };
             (name, clock(left * TICKS_PER_SECOND))
@@ -1566,8 +1781,11 @@ impl Game for BedWars {
                 self.fighters[i].beds,
             ]
         });
+        let void = common::void_y(secs);
+        let rising = (void > common::FALL_Y).then_some(void as i32);
         common::sidebar(
             next.as_ref().map(|(name, clock)| (*name, clock.as_str())),
+            rising,
             &rows,
             counts,
         )
@@ -1611,7 +1829,7 @@ impl TheBedWars {
 impl Gameplay for TheBedWars {
     fn init(reg: &mut Registry) -> Self {
         let kit = <MiniGame<BedWars> as Gameplay>::init(reg);
-        for name in [common::FIREBALL, common::BRIDGE_EGG, common::RIFT_PEARL] {
+        for name in BedWars::USED {
             reg.on_use_item(item(name));
         }
         reg.on_use_mob(mob("smith"));

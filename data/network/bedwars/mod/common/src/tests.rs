@@ -277,15 +277,16 @@ fn the_timeline_rises_then_takes_the_beds_then_ends() {
     assert_eq!(tiers(500), (2, 2));
     assert_eq!(next_event(0), Some((Event::DiamondsII, 150)));
     assert_eq!(next_event(539), Some((Event::BedsGone, 1)));
-    assert_eq!(next_event(720), None);
-    // a duel lasts between eight and twelve minutes
+    assert_eq!(next_event(629), Some((Event::SuddenDeath, 1)));
+    assert_eq!(next_event(780), None);
+    // a round lasts thirteen minutes at most, the beds gone by the tenth
     let beds = TIMELINE
         .iter()
         .find(|(_, e)| *e == Event::BedsGone)
         .unwrap()
         .0;
     let end = TIMELINE.last().unwrap().0;
-    assert!((480..=600).contains(&beds) && end == 720);
+    assert!((480..=600).contains(&beds) && end == 780);
     // the generators give faster as they rise
     for ticks in [
         &IRON_TICKS[..],
@@ -295,6 +296,102 @@ fn the_timeline_rises_then_takes_the_beds_then_ends() {
     ] {
         assert!(ticks.windows(2).all(|w| w[0] > w[1]));
     }
+}
+
+#[test]
+fn the_void_rises_in_the_sudden_death_over_the_islands_and_every_tower() {
+    let start = TIMELINE
+        .iter()
+        .find(|(_, e)| *e == Event::SuddenDeath)
+        .unwrap()
+        .0;
+    let end = TIMELINE.last().unwrap().0;
+    assert_eq!(void_y(0), FALL_Y);
+    assert_eq!(void_y(start - 1), FALL_Y);
+    assert_eq!(void_y(start + VOID_RISE_SECS), FALL_Y + 1.0);
+    // under every bridge until then, a few blocks under the lowest
+    assert!(FALL_Y < BUILD_LOW as f32 && FALL_Y >= (BUILD_LOW - 8) as f32);
+    // over the islands within about a minute and a half, over the highest tower before the end
+    let islands = (start..end).find(|&s| void_y(s) > FEET_Y).unwrap();
+    assert!(islands - start <= 100, "{}", islands - start);
+    let towers = (start..end).find(|&s| void_y(s) >= VOID_TOP).unwrap();
+    assert!(void_y(towers) > (BUILD_HIGH + 1) as f32 && towers < end);
+}
+
+#[test]
+fn a_team_short_of_a_player_is_told_so() {
+    let five = Mode::of(5);
+    let short: Vec<usize> = (0..five.teams).filter(|&t| five.short(t)).collect();
+    assert_eq!(short.len(), 1);
+    assert_eq!(five.size(short[0]), 1);
+    for players in [2, 3, 4, 6, 8] {
+        let mode = Mode::of(players);
+        assert!((0..mode.teams).all(|t| !mode.short(t)), "{players}");
+    }
+    let seven = Mode::of(7);
+    assert_eq!((0..seven.teams).filter(|&t| seven.short(t)).count(), 1);
+}
+
+#[test]
+fn a_tower_rings_its_user_and_lifts_it_to_its_top() {
+    let feet = [-20.5, FEET_Y, 3.5];
+    let cells = tower_cells(feet);
+    let [x, y, z] = [-21, SURFACE_Y + 1, 3];
+    let lifts: Vec<[i32; 3]> = cells.iter().filter(|c| c.lift).map(|c| c.at).collect();
+    assert_eq!(lifts.len(), (TOWER_HEIGHT - 1) as usize);
+    assert!(lifts.iter().all(|&[lx, _, lz]| [lx, lz] == [x, z]));
+    assert_eq!(lifts[0][1], y, "the first lift at the feet");
+    // each lift comes after the ring of its level, so that the user rises inside walls
+    for lift in &lifts {
+        let at = cells.iter().position(|c| c.at == *lift).unwrap();
+        let ring = cells[..at]
+            .iter()
+            .filter(|c| c.at[1] == lift[1] && !c.lift)
+            .count();
+        assert_eq!(ring, 8);
+    }
+    // the merlons over the corners, nothing over the user's head
+    let top: Vec<[i32; 3]> = cells
+        .iter()
+        .filter(|c| c.at[1] == y + TOWER_HEIGHT)
+        .map(|c| c.at)
+        .collect();
+    assert_eq!(top.len(), 4);
+    assert!(top.iter().all(|&[tx, _, tz]| tx != x && tz != z));
+    let unique: HashSet<[i32; 3]> = cells.iter().map(|c| c.at).collect();
+    assert_eq!(unique.len(), cells.len());
+    // its top stays under the highest a block may go from the islands
+    assert!(y + TOWER_HEIGHT <= BUILD_HIGH);
+}
+
+#[test]
+fn the_new_wares_sit_in_their_tabs_for_their_costs() {
+    let holding = Holding::default();
+    let cases = [
+        (
+            Ware::KnockbackSword,
+            Tab::Melee,
+            KNOCKBACK_SWORD,
+            (Resource::Gold, 5),
+        ),
+        (
+            Ware::GoldenApple,
+            Tab::Utility,
+            GOLDEN_APPLE,
+            (Resource::Gold, 3),
+        ),
+        (Ware::Leap, Tab::Utility, LEAP, (Resource::Crystal, 1)),
+        (Ware::Tower, Tab::Utility, TOWER, (Resource::Iron, 24)),
+    ];
+    for (ware, tab, goods, cost) in cases {
+        let offer = ware.offer(&holding);
+        assert_eq!(ware.tab(), tab, "{ware:?}");
+        assert_eq!((offer.goods, offer.cost), (goods, cost), "{ware:?}");
+        assert!(!offer.note.0.is_empty(), "{ware:?} says what it does");
+    }
+    // the ids of the shop never change: the old ones are where they were
+    assert_eq!(Ware::Tnt.id(), 32);
+    assert_eq!(Ware::Tower.id(), 36);
 }
 
 #[test]
@@ -473,11 +570,15 @@ fn the_side_panel_shows_the_next_event_the_beds_and_the_counts() {
             mine: false,
         },
     ];
-    let lines = sidebar(Some(("Diamonds II", "2:30")), &rows, Some([3, 1, 1]));
+    let lines = sidebar(Some(("Diamonds II", "2:30")), None, &rows, Some([3, 1, 1]));
     assert_eq!(lines[0], "Diamonds II in {gold}2:30{/}");
-    assert!(lines[2].starts_with(">{ember}Braise{/}") && lines[2].contains("bed"));
-    assert!(lines[3].contains("out"));
+    assert!(lines[2].starts_with(">{ember}Braise{/}") && lines[2].contains("\u{2665}"));
+    assert!(lines[2].contains("(you)"));
+    assert!(lines[3].contains("out") && !lines[3].contains("(you)"));
     assert_eq!(lines.last().unwrap(), "Beds broken: 1");
+    // once the void rises, its height under the next event
+    let lines = sidebar(Some(("Game end", "1:00")), Some(60), &rows, None);
+    assert!(lines[1].contains("y 60"));
 }
 
 #[test]

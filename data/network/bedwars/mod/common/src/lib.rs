@@ -32,8 +32,9 @@ pub const DIAMOND_ISLAND_AT: i32 = 16;
 pub const DIAMOND_RADIUS: f32 = 3.2;
 /// The deepest the islands hang under their top.
 pub const DEPTH: i32 = 12;
-/// Feet under this height fell into the void.
-pub const FALL_Y: f32 = (SURFACE_Y - 24) as f32;
+/// Feet under this height fell into the void: a few blocks under the lowest bridge, so that a
+/// fall kills within a second.
+pub const FALL_Y: f32 = (SURFACE_Y - 16) as f32;
 /// The lowest and the highest cells the players build in: no towers to the sky, no bridges
 /// far under the islands.
 pub const BUILD_LOW: i32 = SURFACE_Y - 10;
@@ -90,6 +91,16 @@ impl Resource {
             Resource::Gold => "gold_ingot",
             Resource::Diamond => "diamond",
             Resource::Crystal => "crystal_shard",
+        }
+    }
+
+    /// Its name in the keys of the language files (`bedwars.loot.iron`).
+    pub fn key(self) -> &'static str {
+        match self {
+            Resource::Iron => "iron",
+            Resource::Gold => "gold",
+            Resource::Diamond => "diamond",
+            Resource::Crystal => "crystal",
         }
     }
 
@@ -687,6 +698,17 @@ impl Mode {
         (index * self.teams / self.players.max(1)).min(self.teams - 1)
     }
 
+    /// How many players team `t` has.
+    pub fn size(self, t: usize) -> usize {
+        (0..self.players).filter(|&i| self.team_of(i) == t).count()
+    }
+
+    /// Whether team `t` has fewer players than another (the lone team of five or seven): its
+    /// forge starts a level up, to make up for the hands it lacks.
+    pub fn short(self, t: usize) -> bool {
+        (0..self.teams).any(|other| self.size(other) > self.size(t))
+    }
+
     /// Whether it is a duel of one against one.
     pub fn duel(self) -> bool {
         self.teams == 2 && self.players <= 2
@@ -720,6 +742,9 @@ pub enum Event {
     CrystalsIII,
     /// Every bed still standing is broken: the next death is the last.
     BedsGone,
+    /// The void rises, a block every `VOID_RISE_SECS`, up the islands and over them: the last
+    /// standing on the highest ground wins.
+    SuddenDeath,
     /// The round ends: the teams standing are ranked.
     End,
 }
@@ -733,20 +758,41 @@ impl Event {
             Event::DiamondsIII => "bedwars.event.diamonds3",
             Event::CrystalsIII => "bedwars.event.crystals3",
             Event::BedsGone => "bedwars.event.beds_gone",
+            Event::SuddenDeath => "bedwars.event.sudden_death",
             Event::End => "bedwars.event.end",
         }
     }
 }
 
-/// The timeline, in seconds from the start: a duel lasts 8 to 12 minutes, the beds go at 9.
-pub const TIMELINE: [(u64, Event); 6] = [
+/// The timeline, in seconds from the start: the generators rise until 7 minutes, the beds go at
+/// 9, the void rises from 10:30 and has swallowed the islands by about 11:40 and every tower by
+/// 12:50; the round ends at 13 at the latest.
+pub const TIMELINE: [(u64, Event); 7] = [
     (150, Event::DiamondsII),
     (240, Event::CrystalsII),
     (330, Event::DiamondsIII),
     (420, Event::CrystalsIII),
     (540, Event::BedsGone),
-    (720, Event::End),
+    (630, Event::SuddenDeath),
+    (780, Event::End),
 ];
+
+/// The sudden death: the void rises a block every `VOID_RISE_SECS`, from `FALL_Y` up to
+/// `VOID_TOP`, over the highest block a player may place.
+pub const VOID_RISE_SECS: u64 = 4;
+pub const VOID_TOP: f32 = (BUILD_HIGH + 2) as f32;
+
+/// The height under which feet fell into the void, `secs` into the round.
+pub fn void_y(secs: u64) -> f32 {
+    let start = TIMELINE
+        .iter()
+        .find(|&&(_, e)| e == Event::SuddenDeath)
+        .map_or(u64::MAX, |&(at, _)| at);
+    if secs < start {
+        return FALL_Y;
+    }
+    (FALL_Y + ((secs - start) / VOID_RISE_SECS) as f32).min(VOID_TOP)
+}
 
 /// The tier (0 to 2) of the diamonds and of the crystals `secs` into the round.
 pub fn tiers(secs: u64) -> (usize, usize) {
@@ -860,10 +906,14 @@ pub enum Ware {
     Snare,
     Rally,
     Tnt,
+    KnockbackSword,
+    GoldenApple,
+    Leap,
+    Tower,
 }
 
 /// Every ware, in the order of their tabs.
-pub const WARES: [Ware; 32] = [
+pub const WARES: [Ware; 36] = [
     Ware::Wool,
     Ware::Clay,
     Ware::Glass,
@@ -874,6 +924,7 @@ pub const WARES: [Ware; 32] = [
     Ware::StoneSword,
     Ware::IronSword,
     Ware::DiamondSword,
+    Ware::KnockbackSword,
     Ware::BronzeArmour,
     Ware::IronArmour,
     Ware::DiamondArmour,
@@ -882,12 +933,15 @@ pub const WARES: [Ware; 32] = [
     Ware::Arrows,
     Ware::Bow,
     Ware::PowerBow,
+    Ware::GoldenApple,
     Ware::Healing,
     Ware::Swiftness,
+    Ware::Leap,
     Ware::Fireball,
+    Ware::Tnt,
+    Ware::Tower,
     Ware::BridgeEgg,
     Ware::RiftPearl,
-    Ware::Tnt,
     Ware::Sharpness,
     Ware::Protection,
     Ware::Haste,
@@ -898,18 +952,22 @@ pub const WARES: [Ware; 32] = [
     Ware::Rally,
 ];
 
-/// The quick buy, the first tab, whose first nine the keys 1 to 9 buy: what a duel buys most.
-pub const QUICK: [Ware; 12] = [
+/// The quick buy, the first tab, whose first nine the keys 1 to 9 buy: what a round buys most,
+/// in the order it buys it (blocks, a sword, armour, a pickaxe, then the fight).
+pub const QUICK: [Ware; 15] = [
     Ware::Wool,
     Ware::StoneSword,
-    Ware::IronSword,
     Ware::BronzeArmour,
-    Ware::IronArmour,
     Ware::Pickaxe,
+    Ware::GoldenApple,
     Ware::Fireball,
-    Ware::Healing,
     Ware::Clay,
+    Ware::IronSword,
+    Ware::Tnt,
+    Ware::IronArmour,
     Ware::Axe,
+    Ware::KnockbackSword,
+    Ware::Tower,
     Ware::Arrows,
     Ware::BridgeEgg,
 ];
@@ -1029,11 +1087,12 @@ impl Ware {
         use Ware::*;
         match self {
             Wool | Clay | Glass | Copper | Ladder | Planks | Obsidian => Tab::Blocks,
-            StoneSword | IronSword | DiamondSword => Tab::Melee,
+            StoneSword | IronSword | DiamondSword | KnockbackSword => Tab::Melee,
             BronzeArmour | IronArmour | DiamondArmour => Tab::Armour,
             Pickaxe | Axe => Tab::Tools,
             Arrows | Bow | PowerBow => Tab::Ranged,
-            Healing | Swiftness | Fireball | BridgeEgg | RiftPearl | Tnt => Tab::Utility,
+            GoldenApple | Healing | Swiftness | Leap | Fireball | Tnt | Tower | BridgeEgg
+            | RiftPearl => Tab::Utility,
             Sharpness | Protection | Haste | Forge | HealPool | Alarm | Snare | Rally => {
                 Tab::Upgrades
             }
@@ -1076,6 +1135,10 @@ impl Ware {
             Snare => "bedwars.ware.snare",
             Rally => "bedwars.ware.rally",
             Tnt => "bedwars.ware.tnt",
+            KnockbackSword => "bedwars.ware.knockback_sword",
+            GoldenApple => "bedwars.ware.golden_apple",
+            Leap => "bedwars.ware.leap",
+            Tower => "bedwars.ware.tower",
         }
     }
 
@@ -1160,6 +1223,22 @@ impl Ware {
             BridgeEgg => plain(BRIDGE_EGG, 1, (Crystal, 1)),
             RiftPearl => plain(RIFT_PEARL, 1, (Crystal, 4)),
             Tnt => plain(TNT, 1, (Gold, 4)),
+            KnockbackSword => Offer {
+                note: ("bedwars.note.knockback", String::new()),
+                ..plain(KNOCKBACK_SWORD, 1, (Gold, 5))
+            },
+            GoldenApple => Offer {
+                note: ("bedwars.note.apple", String::new()),
+                ..plain(GOLDEN_APPLE, 1, (Gold, 3))
+            },
+            Leap => Offer {
+                note: ("bedwars.note.leap", String::new()),
+                ..plain(LEAP, 1, (Crystal, 1))
+            },
+            Tower => Offer {
+                note: ("bedwars.note.tower", String::new()),
+                ..plain(TOWER, 1, (Iron, 24))
+            },
             Sharpness => Offer {
                 note: if up.sharpness {
                     ("bedwars.note.owned", String::new())
@@ -1212,6 +1291,23 @@ pub const BRIDGE_EGG: &str = "egg";
 pub const RIFT_PEARL: &str = "tide_pearl";
 /// The TNT of the base game, which lights itself once placed.
 pub const TNT: &str = "tnt";
+/// The sword of knockback, a golden sword with `KNOCKBACK_LEVEL` of Knockback: little damage,
+/// much push, to throw the others off the edge. Lost at a death, as the other swords.
+pub const KNOCKBACK_SWORD: &str = "golden_sword";
+pub const KNOCKBACK_LEVEL: u8 = 2;
+/// The golden apple, eaten at once by a right click (an apple of the game, taken by the mod):
+/// `APPLE_HEAL` at once and Regeneration II for `APPLE_REGEN_TICKS`.
+pub const GOLDEN_APPLE: &str = "apple";
+pub const APPLE_HEAL: u32 = 4;
+pub const APPLE_REGEN_TICKS: u32 = 100;
+/// The feather of the leap, used by a right click: Jump Boost III for `LEAP_TICKS`.
+pub const LEAP: &str = "feather";
+pub const LEAP_LEVEL: u8 = 3;
+pub const LEAP_TICKS: u32 = 30 * TICKS_PER_SECOND as u32;
+/// The instant tower, a chest used by a right click: it rises around its user (`tower_cells`).
+pub const TOWER: &str = "chest";
+/// The ticks between two uses of the apple, the feather or the tower.
+pub const USE_COOLDOWN: u32 = 20;
 
 /// What a respawn gives back of a player's tools: a tier of each fewer, never under the first
 /// once it had one.
@@ -1381,10 +1477,65 @@ pub fn egg_cells(feet: [f32; 3], look: [f32; 2]) -> Vec<[i32; 3]> {
     cells
 }
 
+/// The instant tower: a ring of wool `TOWER_HEIGHT` high around its user's column, a pillar in
+/// the column that lifts it as it rises, and a merlon on each corner over the ring.
+pub const TOWER_HEIGHT: i32 = 5;
+pub const TOWER_CELLS_PER_TICK: usize = 3;
+
+/// A cell of a tower, and whether laying it lifts the tower's user onto it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TowerCell {
+    pub at: [i32; 3],
+    pub lift: bool,
+}
+
+/// The cells of a tower raised by feet at `feet`, level by level from the feet's: the ring
+/// around the column, then the column's cell (but at the top), which lifts its user onto it. Its
+/// user ends standing `TOWER_HEIGHT - 1` up, the ring's top at its feet and the merlons at its
+/// head: a perch to shoot from, walled to the knee.
+pub fn tower_cells(feet: [f32; 3]) -> Vec<TowerCell> {
+    let [x, y, z] = [
+        feet[0].floor() as i32,
+        feet[1].floor() as i32,
+        feet[2].floor() as i32,
+    ];
+    let mut cells = Vec::new();
+    for level in 0..=TOWER_HEIGHT {
+        for (dx, dz) in [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+            (0, 1),
+            (-1, 1),
+            (-1, 0),
+        ] {
+            let corner = dx != 0 && dz != 0;
+            if level < TOWER_HEIGHT || corner {
+                cells.push(TowerCell {
+                    at: [x + dx, y + level, z + dz],
+                    lift: false,
+                });
+            }
+        }
+        if level < TOWER_HEIGHT - 1 {
+            cells.push(TowerCell {
+                at: [x, y + level, z],
+                lift: true,
+            });
+        }
+    }
+    cells
+}
+
 /// How long a dead player waits in the gallery before it comes back to its base, while its bed
-/// stands; and how long after a blow a death into the void is still the striker's kill.
-pub const RESPAWN_SECS: u64 = 4;
+/// stands; how long after a blow a death into the void is still the striker's kill; and how long
+/// a player back at its base cannot be hurt there (`SPAWN_SHIELD_SECS`, its shield gone once it
+/// leaves the base), so that nobody camps a spawn.
+pub const RESPAWN_SECS: u64 = 5;
 pub const LAST_HIT_SECS: u64 = 8;
+pub const SPAWN_SHIELD_SECS: u64 = 3;
 
 /// What the end of a round ranks a team by: whether a player of it is still in the round, when
 /// it was put out (the later the better), whether its bed stands, and its final kills.
@@ -1414,23 +1565,36 @@ pub struct Row<'a> {
     pub mine: bool,
 }
 
-/// The side panel: the next event, each team's bed and players, and the viewer's kills, final
-/// kills and beds broken.
-pub fn sidebar(next: Option<(&str, &str)>, rows: &[Row], counts: Option<[u32; 3]>) -> Vec<String> {
+/// The side panel: the next event (and the void's height once it rises), each team's bed and
+/// players (a green heart for a bed standing, a red cross for a bed broken, grey once out), and
+/// the viewer's kills, final kills and beds broken.
+pub fn sidebar(
+    next: Option<(&str, &str)>,
+    void: Option<i32>,
+    rows: &[Row],
+    counts: Option<[u32; 3]>,
+) -> Vec<String> {
     let mut lines = Vec::new();
     match next {
         Some((event, clock)) => lines.push(format!("{event} in {{gold}}{clock}{{/}}")),
         None => lines.push("Last stand".to_string()),
     }
+    if let Some(y) = void {
+        lines.push(format!("{{red}}The void rises{{/}}: y {y}"));
+    }
     lines.push(String::new());
     for row in rows {
         let mark = if row.mine { ">" } else { " " };
+        let you = if row.mine { " {grey}(you){/}" } else { "" };
         let state = match (row.players, row.bed) {
-            (0, _) => "{grey}out{/}".to_string(),
-            (n, true) => format!("{{green}}bed{{/}} {n}"),
-            (n, false) => format!("{{red}}no bed{{/}} {n}"),
+            (0, _) => "{grey}\u{d7} out{/}".to_string(),
+            (n, true) => format!("{{green}}\u{2665}{{/}} {n}"),
+            (n, false) => format!("{{red}}\u{d7}{{/}} {n}"),
         };
-        lines.push(format!("{mark}{{{}}}{}{{/}} {state}", row.tag, row.name));
+        lines.push(format!(
+            "{mark}{{{}}}{}{{/}} {state}{you}",
+            row.tag, row.name
+        ));
     }
     if let Some([kills, finals, beds]) = counts {
         lines.push(String::new());

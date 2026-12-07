@@ -378,6 +378,16 @@ const PICKAXE: u32 = 14;
 const SHARPNESS: u32 = 24;
 const ALARM: u32 = 29;
 const TNT: u32 = 32;
+const KNOCKBACK_SWORD: u32 = 33;
+const GOLDEN_APPLE: u32 = 34;
+const LEAP: u32 = 35;
+const TOWER: u32 = 36;
+
+/// The ticks a player waits in the gallery after a death while its bed stands
+/// (`common::RESPAWN_SECS`), and one more.
+fn common_respawn_ticks() -> u64 {
+    5 * 20 + 1
+}
 
 #[test]
 fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
@@ -503,7 +513,7 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     game.kill(2, DamageSource::Player(1));
     assert_eq!(game.feet(2), GALLERY);
     assert_eq!(game.count(1, iron), before + 5, "the killer takes the iron");
-    game.tick(4 * 20 + 1);
+    game.tick(common_respawn_ticks());
     assert_eq!(game.feet(2), east, "back at his base");
     assert_eq!(game.count(2, item("wooden_sword")), 1, "with his kit");
     assert_eq!(game.count(2, iron), 0);
@@ -600,7 +610,7 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     game.stand(3, Vec3::new(30.5, 30.0, 30.5));
     game.tick(3);
     assert_eq!(game.feet(3), GALLERY, "fallen");
-    game.tick(4 * 20 + 1);
+    game.tick(common_respawn_ticks());
     assert_eq!(game.feet(3), east);
 
     // the east's bed broken, Cid and Dan fall for good: the west wins
@@ -627,6 +637,8 @@ fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts
     let mut game = Game::start(content.path(), &hub, &[1, 2]);
     game.ready(&[1, 2]);
     let east = game.on_mark("spawn1");
+    // the shields of the spawns gone
+    game.tick(3 * 20);
 
     // bought for gold in the utility tab
     let (gold, tnt) = (item("gold_ingot"), item("tnt"));
@@ -678,4 +690,105 @@ fn a_tnt_bought_lights_itself_breaks_what_was_placed_and_the_enemy_bed_and_hurts
     assert_eq!(game.count(1, tnt), before + 1, "given back");
     assert_eq!(game.block(spawn_cell), None);
     assert!(game.world_map.tnt.primed.is_empty());
+}
+
+#[test]
+fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let west = game.on_mark("spawn0");
+    let health = |game: &Game, id| game.world_map.players[&id].health;
+
+    // back at its base, a player cannot be hurt for a few seconds
+    let hurt = |game: &mut Game, id: u64| {
+        // a blow, as the mod sees it: health lost
+        game.world_map.players.get_mut(&id).unwrap().health = 14;
+    };
+    hurt(&mut game, 2);
+    game.tick(1);
+    assert_eq!(health(&game, 2), 20, "shielded at its spawn");
+    game.tick(3 * 20);
+    hurt(&mut game, 2);
+    game.tick(1);
+    assert!(health(&game, 2) < 20, "the shield is gone");
+
+    // the new wares: a knockback sword, a golden apple, a feather, an instant tower
+    let (iron, gold, crystal) = (
+        item("iron_ingot"),
+        item("gold_ingot"),
+        item("crystal_shard"),
+    );
+    game.give(1, iron, 24);
+    game.give(1, gold, 8);
+    game.give(1, crystal, 1);
+    for ware in [KNOCKBACK_SWORD, GOLDEN_APPLE, LEAP, TOWER] {
+        game.buy(1, ware);
+    }
+    for (goods, n) in [
+        ("golden_sword", 1),
+        ("apple", 1),
+        ("feather", 1),
+        ("chest", 1),
+    ] {
+        assert_eq!(game.count(1, item(goods)), n, "{goods} bought");
+    }
+    assert_eq!(
+        game.count(1, item("wooden_sword")),
+        1,
+        "the knockback sword is a second one"
+    );
+    for spent in [iron, gold, crystal] {
+        assert_eq!(game.count(1, spent), 0);
+    }
+
+    // the apple heals at once, and is eaten
+    game.world_map.players.get_mut(&1).unwrap().health = 10;
+    game.tick(1);
+    game.use_item(1, item("apple"), None);
+    game.tick(1);
+    assert!(health(&game, 1) >= 14, "healed: {}", health(&game, 1));
+    assert_eq!(game.count(1, item("apple")), 0);
+    game.use_item(1, item("feather"), None);
+    game.tick(1);
+    assert_eq!(game.count(1, item("feather")), 0, "the leap used");
+
+    // the tower rises around Ann, on her island, and lifts her to its top
+    let feet = west + Vec3::new(3.0, 0.0, -3.0);
+    game.stand(1, feet);
+    game.use_item(1, item("chest"), None);
+    game.tick(25);
+    assert_eq!(game.count(1, item("chest")), 0);
+    let at = feet.floor().as_ivec3();
+    assert_eq!(game.feet(1).y, feet.y + 4.0, "on top of the pillar");
+    let wool = Some(block("orange_wool"));
+    for level in 0..5 {
+        assert_eq!(
+            game.block(at + IVec3::new(1, level, 0)),
+            wool,
+            "its ring at {level}"
+        );
+    }
+    assert_eq!(game.block(at + IVec3::new(1, 5, 1)), wool, "a merlon");
+    assert_eq!(
+        game.block(at + IVec3::new(0, 5, 0)),
+        None,
+        "nothing over her head"
+    );
+
+    // the sudden death: the void rises past Bob, hanging low, and he falls for good, Ann on her
+    // tower wins before the end of the round
+    game.stand(2, Vec3::new(0.5, 51.0, 20.5));
+    game.tick(600 * 20);
+    assert_ne!(
+        game.feet(2),
+        GALLERY,
+        "over the void until the sudden death"
+    );
+    game.tick(50 * 20);
+    let results = game.results(&hub);
+    assert_eq!(game.feet(2), GALLERY, "the void rose over him");
+    assert_eq!((of(&results, 1).placement, of(&results, 1).won), (1, true));
+    assert_eq!(of(&results, 2).placement, 2);
 }
