@@ -17,6 +17,10 @@ fail-fast = false
 slow-timeout = { period = "60s", terminate-after = 10 }
 failure-output = "immediate-final"
 
+# target/nextest/ci/junit.xml: the nightly run (nightly-e2e.yml) names the failed tests from it
+[profile.ci.junit]
+path = "junit.xml"
+
 # Known to be unsteady on the 4-core runners: the seas of clouds, whose views take long to hold
 # still under load (#233), and the portal seams, the longest scenes. Two more tries.
 [[profile.ci.overrides]]
@@ -31,3 +35,121 @@ retries = 2
 [[profile.default.overrides]]
 filter = "test(/^e2e::/)"
 threads-required = 2
+
+# The smoke tests (`--profile smoke`, `just test-smoke`): 101 of the end-to-end tests, at least
+# one per screen and per mode of the game, the shortest and widest of each: the harness itself,
+# the main menu, singleplayer, multiplayer and connecting, accounts, hosted worlds, the official
+# network and its hub, the mini-games and the bench, the settings, the pause menu, the HUD, the
+# inventory, crafting, the item browser, the chat and the Codex, survival (health, hunger, air,
+# death, experience, first steps, mobs), the player (hands, skin, moves), portals, rendering and
+# the widgets every screen is made of. The CI runs them at each push and pull request, beside
+# every test that is not end-to-end; all the end-to-end tests run each night (nightly-e2e.yml).
+# A new screen or mode of the game gets one here. See docs/TESTING.md, "Levels".
+[profile.smoke]
+default-filter = """
+test(=e2e::harness::the_client_starts_on_the_main_menu) |
+test(=e2e::locator::tests::a_widget_is_found_by_its_role_and_label) |
+test(=e2e::input::tests::clicking_a_widget_button_activates_it) |
+test(=e2e::capture::tests::the_main_menu_matches_its_golden) |
+test(=e2e::main_menu::the_main_menu_shows_the_version_and_the_key_hints) |
+test(=e2e::main_menu::the_keyboard_alone_opens_a_screen) |
+test(=e2e::main_menu::the_first_launch_asks_for_a_name_and_saves_it) |
+test(=e2e::main_menu::the_credits_open_from_the_main_menu_and_escape_leaves_them) |
+test(=e2e::main_menu::escape_asks_before_quitting_with_cancel_focused) |
+test(=e2e::main_menu::skin_opens_the_skin_screen) |
+test(=e2e::solo::the_world_list_matches_its_golden) |
+test(=e2e::solo::the_empty_world_list_matches_its_golden) |
+test(=e2e::solo::a_typed_name_and_create_add_a_world) |
+test(=e2e::solo::the_keyboard_alone_walks_the_worlds_and_plays_one) |
+test(=e2e::solo::delete_asks_first_and_the_focus_moves_to_the_next_world) |
+test(=e2e::solo::the_game_mode_and_the_difficulty_are_chosen_with_the_world) |
+test(=e2e::solo::back_and_escape_return_to_the_main_menu) |
+test(=e2e::preload::the_selected_world_loads_behind_the_screen_and_play_shows_it) |
+test(=e2e::multi::the_server_list_matches_its_golden) |
+test(=e2e::multi::the_keyboard_alone_adds_a_server_sees_it_online_and_joins) |
+test(=e2e::multi::a_new_server_is_listed_and_saved) |
+test(=e2e::multi::remove_asks_first_and_the_focus_moves_to_the_next_server) |
+test(=e2e::multi::the_default_server_list_shows_the_official_server_first) |
+test(=e2e::multi::back_and_escape_return_to_the_main_menu) |
+test(=e2e::connecting::the_connecting_card_shows_its_steps_and_cancel_returns_to_the_server) |
+test(=e2e::connecting::a_world_opens_once_the_chunks_around_the_player_are_loaded) |
+test(=e2e::connecting::a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_card) |
+test(=e2e::connecting::a_player_off_the_whitelist_or_kicked_is_told_why_on_the_error_card) |
+test(=e2e::plates::the_other_players_wear_plates_that_say_less_the_farther_they_are) |
+test(=e2e::account::a_logged_in_account_shows_its_hub_and_its_profile_and_logs_out) |
+test(=e2e::account::creating_an_account_shows_the_recovery_code_until_it_is_written_down) |
+test(=e2e::account::a_wrong_password_is_said_under_the_field_and_the_dialog_stays) |
+test(=e2e::account::the_signed_in_dialog_matches_its_golden) |
+test(=e2e::hosted::the_hosted_worlds_match_their_golden) |
+test(=e2e::hosted::join_starts_a_stopped_world_waits_for_it_then_joins_it) |
+test(=e2e::hosted::the_create_form_matches_its_golden_and_creates_the_world) |
+test(=e2e::official::the_official_server_waits_for_the_lobby_then_joins_it) |
+test(=e2e::official::a_logged_out_player_is_asked_to_log_in_first) |
+test(=e2e::transfer::a_transfer_in_the_official_network_is_followed_and_a_failed_one_goes_back_to_the_lobby) |
+test(=e2e::party::the_group_panel_shows_at_the_top_left_of_the_lobby) |
+test(=e2e::telemetry::on_a_stay_in_a_world_goes_to_the_hub_in_batches) |
+test(=e2e::waiting_room::the_waiting_room_shows_and_the_votes_of_both_players_start_the_round) |
+test(=e2e::round_ceremony::the_round_opens_with_its_card_ends_with_its_results_and_plays_again) |
+test(=e2e::game_night::the_standings_of_a_game_night_show_its_vote_then_its_podium) |
+test(=e2e::staging::the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the_results) |
+test(=e2e::boss_bar::the_bar_of_the_boss_of_a_mod_shows_its_title_and_its_health) |
+test(=e2e::bench_worlds::the_bench_lists_the_network_and_the_content_packs_apart) |
+test(=e2e::settings::the_tabs_show_their_content_and_back_returns_to_the_menu) |
+test(=e2e::settings::the_settings_match_their_golden) |
+test(=e2e::settings::the_video_screen_matches_its_golden) |
+test(=e2e::settings::the_audio_screen_matches_its_golden) |
+test(=e2e::settings::the_controls_match_their_golden) |
+test(=e2e::settings::the_keyboard_alone_walks_the_tabs) |
+test(=e2e::settings::a_key_pressed_after_clicking_a_slot_is_bound_and_saved_at_once) |
+test(=e2e::settings::the_shaders_are_chosen_and_saved_with_the_render_distance) |
+test(=e2e::settings::escape_leaves_the_settings_from_any_tab) |
+test(=e2e::shaders::the_shaders_change_in_game_as_soon_as_they_are_chosen) |
+test(=e2e::pause::the_pause_menu_resumes_saves_and_leaves) |
+test(=e2e::pause::the_keyboard_alone_drives_the_pause_menu) |
+test(=e2e::pause::the_pause_menu_of_a_server_disconnects_back_to_its_card) |
+test(=e2e::perf_report::the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving) |
+test(=e2e::game::the_hud_shows_and_f3_toggles_the_debug_overlay) |
+test(=e2e::game::the_inventory_opens_closes_and_moves_stacks) |
+test(=e2e::game::a_broken_block_drops_an_item_that_the_player_picks_up) |
+test(=e2e::game::a_chest_keeps_what_is_put_in_it) |
+test(=e2e::game::the_click_that_closes_a_ui_does_not_reach_the_world) |
+test(=e2e::hud::number_keys_the_trackpad_and_the_item_name_drive_the_hotbar) |
+test(=e2e::inventory::the_keyboard_alone_moves_stacks_in_the_inventory) |
+test(=e2e::inventory::shift_click_number_keys_and_tooltips_in_the_open_inventory) |
+test(=e2e::gestures::shift_click_on_the_result_crafts_a_stack_of_logs_into_planks) |
+test(=e2e::gestures::a_right_drag_drops_one_plank_in_each_cell_of_the_grid) |
+test(=e2e::drop::q_in_game_throws_an_item_ahead_that_is_not_picked_up_at_once) |
+test(=e2e::item_browser::the_item_browser_lists_searches_and_filters_the_items) |
+test(=e2e::item_browser::recipes_and_uses_open_from_the_browser_and_the_history_walks_back) |
+test(=e2e::item_browser::fill_grid_moves_a_recipe_into_the_grid) |
+test(=e2e::item_browser::creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack) |
+test(=e2e::furnace::a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does) |
+test(=e2e::chat::the_chat_sends_a_message_and_escape_closes_it) |
+test(=e2e::chat::commands_are_completed_as_they_are_typed) |
+test(=e2e::codex::f1_opens_the_codex_whose_links_lead_from_page_to_page) |
+test(=e2e::minimap::the_minimap_draws_the_world_top_right_and_its_key_opens_the_world_map) |
+test(=e2e::survival::a_deadly_fall_opens_the_death_screen_and_respawn_brings_the_player_back) |
+test(=e2e::survival::a_hungry_player_cannot_sprint_until_it_eats_and_its_drumsticks_fill) |
+test(=e2e::survival::a_player_with_its_head_under_water_sees_its_bubbles_go) |
+test(=e2e::death::a_starving_player_dies_leaves_its_inventory_where_it_died_and_respawns_fed) |
+test(=e2e::experience::the_bar_shows_the_saved_levels_under_the_hearts) |
+test(=e2e::progress::a_new_player_is_shown_the_first_steps_one_after_the_other) |
+test(=e2e::mobs::animals_live_in_a_new_world_and_stand_on_the_ground) |
+test(=e2e::mobs::a_spawn_egg_used_on_the_ground_hatches_its_animal_there) |
+test(=e2e::bow::a_bow_is_drawn_seen_drawn_and_its_arrow_flies_sticks_and_is_picked_up) |
+test(=e2e::armour::worn_armour_shows_in_its_slots_in_its_bar_and_on_the_model) |
+test(=e2e::player_model::in_third_person_the_player_is_a_body_that_walks) |
+test(=e2e::hand::the_player_sees_its_arm_and_the_item_it_holds_and_the_model_holds_it_too) |
+test(=e2e::skins::a_skin_chosen_on_the_skin_screen_is_kept_and_turns_in_the_preview) |
+test(=e2e::wings::the_wings_show_their_flaps_spread_to_glide_and_beat_on_a_flap) |
+test(=e2e::portals::walking_through_a_portal_is_seamless) |
+test(=e2e::veil::a_sea_is_drawn_over_a_multisampled_view) |
+test(=e2e::widgets::tab_and_shift_tab_move_the_focus_in_order) |
+test(=e2e::widgets::a_dialog_focuses_its_chosen_button_and_keeps_the_focus_inside) |
+test(=e2e::widgets::a_form_dialog_focuses_its_first_field_and_submits_once_per_enter) |
+test(=e2e::widgets::a_toast_shows_top_right_and_goes)
+"""
+retries = 1
+fail-fast = false
+slow-timeout = { period = "60s", terminate-after = 10 }
+failure-output = "immediate-final"

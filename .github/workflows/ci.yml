@@ -138,8 +138,10 @@ jobs:
           client/tests/golden/*.diff.png
         if-no-files-found: ignore
 
-  # The client's end-to-end tests, in 4 slices on 4 runners (about 9 minutes each instead of 34
-  # in one), each test in its own process (cargo-nextest), at most two drawing at once.
+  # The smoke tests of the end-to-end ones (profile `smoke` of .config/nextest.toml: about 100 of
+  # them, one per screen and per mode of the game), in 2 slices on 2 runners, each test in its own
+  # process (cargo-nextest), at most two drawing at once. All of them run each night
+  # (nightly-e2e.yml). See docs/TESTING.md, "Levels".
   client-e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -147,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
 
     steps:
     - name: Checkout code
@@ -166,10 +168,10 @@ jobs:
       with:
         tool: cargo-nextest
 
-    - name: Run the end-to-end tests of the client
+    - name: Run the smoke tests of the client
       run: >-
-        cargo nextest run -p client --lib --profile ci --no-fail-fast
-        -E 'test(/^e2e::/)' --partition count:${{ matrix.shard }}/4
+        cargo nextest run -p client --lib --profile smoke --no-fail-fast
+        --partition count:${{ matrix.shard }}/2
       env:
         RUST_BACKTRACE: 1
         LP_NUM_THREADS: 8

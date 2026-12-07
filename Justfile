@@ -231,6 +231,16 @@ test:
 test-fast:
     scripts/check.sh test-fast
 
+# Profile `smoke` of .config/nextest.toml; with `just test-fast`, what the CI holds a push on
+# (every end-to-end test runs each night). Needs cargo-nextest (`cargo install cargo-nextest
+# --locked`). Extra arguments go to nextest.
+# The client's smoke tests: ~100 end-to-end tests, one per screen and mode, as the CI at each push
+test-smoke *args:
+    #!/usr/bin/env bash
+    set -eu
+    scripts/build-mods.sh
+    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" cargo nextest run -p client --lib --profile smoke {{args}}
+
 # What the CI refuses first, in a minute or two: the formatting of the root and of the hub, and
 # clippy on what changed since origin/main (scripts/prepush.sh).
 prepush:

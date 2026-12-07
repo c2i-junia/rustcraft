@@ -559,7 +559,7 @@ Feel free to submit issues or open pull requests. If you want to know where to h
 ### Checks
 Run `just check` before committing: it checks the formatting (`cargo fmt`), runs clippy without any warning allowed, and runs the tests (`just test`). The CI runs the same three steps.
 
-`just test` runs every test, the client's beside the other crates' rather than after them: about 4 minutes on 32 threads. While working, `just test-fast` runs the tests without the end-to-end ones of `client/src/e2e/` ([docs/TESTING.md](./docs/TESTING.md)): about 10 s.
+`just test` runs every test, the client's beside the other crates' rather than after them: about 4 minutes on 32 threads. While working, `just test-fast` runs the tests without the end-to-end ones of `client/src/e2e/` ([docs/TESTING.md](./docs/TESTING.md)): about 10 s. `just test-smoke` runs the smoke tests, about 100 end-to-end tests that the CI runs at each push; all of them run each night ("Levels" in docs/TESTING.md).
 
 ### UI tests
 On Linux, the tests also draw the UI off screen and compare it with golden screenshots, and end-to-end tests drive the whole client like a player. How they work, how to write one and how to update the goldens: [docs/TESTING.md](./docs/TESTING.md).

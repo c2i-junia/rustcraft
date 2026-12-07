@@ -1,6 +1,24 @@
 # Testing the UI
 
-`just check` and `just test` run these tests with the rest of the suite; `just test-fast` leaves the end-to-end ones out. See "Checks" in the [README](../README.md#contributing).
+`just check` and `just test` run these tests with the rest of the suite; `just test-fast` leaves the end-to-end ones out, and `just test-smoke` runs only their smoke tests (see "Levels"). See "Checks" in the [README](../README.md#contributing).
+
+## Levels
+
+The tests run at three levels: what costs the most runs less often, never not at all.
+
+| When | What | Where | About |
+|---|---|---|---|
+| Before a commit, locally | The tests of what changed (`cargo test -p <crate> --lib -- <filter>`), `just test-fast` (everything but the end-to-end tests) when in doubt | your machine | 2 min |
+| Each push to `main` and each pull request (blocking) | fmt, clippy, every test of `shared`, the Codex and the server (unit and integration), every test of the client but the end-to-end ones (goldens included), and the **smoke tests**: about 100 end-to-end tests | `.github/workflows/ci.yml`, jobs side by side | 15 min |
+| Each night (02:00 UTC), or by hand | **every** end-to-end test, in 4 slices; a failure opens an issue (or comments the one open) instead of holding back the pushes | `.github/workflows/nightly-e2e.yml` | 15 min |
+
+- **Smoke tests**: the profile `smoke` of `.config/nextest.toml` lists them, by full name: at least one per screen and per mode of the game (menus, singleplayer, multiplayer, accounts, the hub and its network, mini-games, settings, pause, inventory, chat, survival, portals, widgets...), the shortest and widest of each. `just test-smoke` runs them locally (cargo-nextest). A new screen or mode gets one there; a new end-to-end test of an existing screen goes in the nightly run only, which needs nothing.
+- **cargo-nextest** runs the end-to-end tests in the CI, each in its own process, an end-to-end test taking two places (at most half the cores draw at once, as in one process). `cargo nextest run -p client --lib --profile smoke --partition count:1/2` runs one slice as the CI does.
+- **The server's machine** deploys a commit of `main` once the jobs of what it runs passed (`fmt`, `clippy`, `shared-server`): a red client never holds it back. Renaming one of these jobs or steps means renaming it in `CI_STEPS` of `hub/deploy/rustcraft-autoupdate.sh`.
+
+### Main stays green
+
+A CI that is always red no longer tells anything. A test red on `main` that is not fixed within the hour goes into quarantine: `#[ignore = "flaky/broken: #NNN"]`, with an issue (label `bug`) holding the failure of the CI, and is enabled again by the commit that fixes it. In the CI, nextest (profile `ci`, and `smoke`) runs a failing test once more and reports it FLAKY when it then passes, instead of failing the run; the seas of clouds and the portal seams get two more tries. A FLAKY in a run is still a bug to look at.
 
 ## UI screenshots
 On Linux, the tests also draw the UI off screen and compare it with the golden screenshots of `client/tests/golden/`. They draw with lavapipe, the software renderer of Mesa (`vulkan-swrast` on Arch, `mesa-vulkan-drivers` on Ubuntu/Debian and Fedora), so that every machine draws the same pixels.

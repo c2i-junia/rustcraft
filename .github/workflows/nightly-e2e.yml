@@ -1,0 +1,115 @@
+name: Nightly E2E
+
+# Every end-to-end test of the client, each night and by hand (Actions > Nightly E2E > Run
+# workflow): the CI of a push runs only their smoke tests (ci.yml, `client-e2e`). A failure opens
+# an issue, or comments the one still open, instead of holding back the pushes of the day. See
+# docs/TESTING.md, "Levels".
+on:
+  schedule:
+    # 02:00 UTC, before the Dev Build of 03:00
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-e2e
+  cancel-in-progress: false
+
+jobs:
+  # In 4 slices on 4 runners, each test in its own process (cargo-nextest), at most two drawing
+  # at once: about 9 minutes of tests each
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Set up the Rust build
+      uses: ./.github/actions/setup-rust
+      with:
+        cache-key: tests
+
+    - name: Build the mods
+      run: sh scripts/build-mods.sh
+
+    - name: Install cargo-nextest
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-nextest
+
+    - name: Run the end-to-end tests of the client
+      run: >-
+        cargo nextest run -p client --lib --profile ci --no-fail-fast
+        -E 'test(/^e2e::/)' --partition count:${{ matrix.shard }}/4
+      env:
+        RUST_BACKTRACE: 1
+        LP_NUM_THREADS: 8
+
+    - name: Upload the report of the tests
+      if: success() || failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: junit-${{ matrix.shard }}
+        path: target/nextest/ci/junit.xml
+        if-no-files-found: ignore
+
+    - name: Upload the UI screenshots that differ from their golden
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: golden-failures-e2e-${{ matrix.shard }}
+        path: |
+          client/tests/golden/*.actual.png
+          client/tests/golden/*.diff.png
+        if-no-files-found: ignore
+
+  # One issue for the failures of the nightly runs: opened by the first, commented by the next
+  # ones while it is open. Close it once main passes again.
+  report:
+    needs: e2e
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      issues: write
+      actions: read
+
+    steps:
+    - name: Download the reports of the tests
+      uses: actions/download-artifact@v7
+      with:
+        pattern: junit-*
+        path: junit
+
+    - name: Open or comment the issue of the nightly failures
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        title="Nightly end-to-end tests failed"
+        failed=$(python3 - <<'EOF'
+        import glob, xml.etree.ElementTree as ET
+        names = set()
+        for path in glob.glob("junit/*/junit.xml"):
+            for case in ET.parse(path).iter("testcase"):
+                if case.find("failure") is not None or case.find("error") is not None:
+                    names.add(case.get("name"))
+        print("\n".join(f"- `{name}`" for name in sorted(names)) or "- (no report: a slice failed before its tests, see the run)")
+        EOF
+        )
+        body=$(printf 'The nightly run of every end-to-end test failed on %s (%s).\n\nFailed tests:\n%s\n\nRun them with `cargo test -p client --lib -- --exact <name>`. A test that fails often goes into quarantine: `#[ignore = "flaky/broken: #NNN"]` with an issue (docs/TESTING.md, "Main stays green").\n' \
+          "${GITHUB_SHA:0:8}" "$RUN_URL" "$failed")
+        number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
+          --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+        if [ -n "$number" ]; then
+          gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
+        else
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --label bug --body "$body"
+        fi
