@@ -15,6 +15,8 @@
 //! more mob in each hall and in each escort per player past the first; a player alone strikes
 //! harder.
 
+mod bots;
+
 use common::{Outcome, Row, LEVELS, LEVEL_DEFS, TICKS_PER_SECOND};
 use rustcraft_minigame_kit::hud::GOLD;
 use rustcraft_minigame_kit::sidebar::clock;
@@ -577,6 +579,14 @@ impl Descent {
 }
 
 impl Game for Descent {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(_: &mut Registry) -> Self {
         // the guardians and the mobs do the harm: no fight between players, no hunger, no
         // mob but the run's, no drop, no harm from a fall
