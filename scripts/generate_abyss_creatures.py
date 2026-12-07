@@ -8,6 +8,12 @@ glow). Unlike the hostiles' parts, these hang from each other (a wing's outer ha
 half, a tail's tip from its root), so that a wing folds and a tail sways; a clip key may also
 scale a part (the parasol's bell pulses).
 
+Under the Veil, each built by a module of its own in `abyss_creatures/`: the Garden Tortoise
+(AbyssTortoise, voxel 1/6), the Weaver (AbyssWeaver, voxel 1/10), the Root Prowler (AbyssProwler,
+voxel 1/10), whose legs are set on the ground by a little two-joint solver, and, in the Veil, the
+Mist Snatcher (AbyssSnatcher, voxel 1/8), a mass of fog with six tendrils of three parts, and the
+Veil Serpent (AbyssSerpent, voxel 1/3), 36 long, a chain of segments each hanging from the one ahead.
+
 Each creature has a voxel size of its own, so that one unit of the model is one block: the
 wyvern 1/5, la Vieille 1/4, the parasol 1/8, the swift 1/16. They face -Y in Blender (+Z in
 glTF); their origin is the bottom of their box in the game, whose centre their body is on (their
@@ -18,7 +24,8 @@ polygons. All are our own designs.
 
 `--render DIR` draws each creature over its box (pink) against the sky, from the front, the side,
 above and below, and its clips at their most turned frame and their middle; a perched one on a
-floor at the bottom of its box.
+floor at the bottom of its box. A long one (`LONG`, the serpent) is drawn whole in wide pictures,
+its head up close and against white fog, and its clips' frames from above and the side.
 
 Usage:
   blender -b --factory-startup -t 16 --python scripts/generate_abyss_creatures.py -- [Name ...]
@@ -41,6 +48,11 @@ sys.path.insert(0, str(HERE / "abyss_life"))
 import generate_hostiles as h  # noqa: E402
 from creatures import lerp, spline  # noqa: E402
 from vox import Model  # noqa: E402
+from abyss_creatures.prowler import clips_prowler, prowler  # noqa: E402
+from abyss_creatures.snatcher import clips_snatcher, snatcher  # noqa: E402
+from abyss_creatures import serpent as serpent_mod  # noqa: E402
+from abyss_creatures import tortoise as tortoise_mod  # noqa: E402
+from abyss_creatures import weaver as weaver_mod  # noqa: E402
 
 PI = math.pi
 FPS = h.FPS
@@ -522,6 +534,11 @@ CREATURES = {
     "AbyssMatriarch": (lambda: wyvern(old=True), lambda: clips_wyvern(slow=1.3, perch=12.3), 0.9),
     "AbyssSwift": (swift, clips_swift, 0.15),
     "AbyssParasol": (parasol, clips_parasol, 0.6),
+    "AbyssProwler": (prowler, clips_prowler, 0.4),
+    "AbyssSnatcher": (snatcher, clips_snatcher, 0.8),
+    "AbyssSerpent": (serpent_mod.serpent, serpent_mod.clips, 1.0),
+    "AbyssTortoise": (tortoise_mod.tortoise, tortoise_mod.clips, 1.1),
+    "AbyssWeaver": (weaver_mod.weaver, weaver_mod.clips, 0.5),
 }
 
 
@@ -700,12 +717,66 @@ def ground_plane(coll, span):
 
 
 BOXES = {"AbyssWyvern": (2.4, 1.4, 2.4), "AbyssMatriarch": (3.2, 1.8, 3.2), "AbyssSwift": (0.5, 0.3, 0.5),
-         "AbyssParasol": (1.2, 1.2, 1.2)}
+         "AbyssParasol": (1.2, 1.2, 1.2),
+         "AbyssProwler": (0.9, 0.8, 0.9), "AbyssSnatcher": (1.6, 1.6, 1.6),
+         "AbyssSerpent": (3.0, 2.0, 3.0),
+         "AbyssTortoise": (2.6, 2.2, 2.6), "AbyssWeaver": (1.4, 1.0, 1.4)}
+
+
+# long creatures drawn whole: their frames (clip, frame, view) beside the usual views
+LONG = {"AbyssSerpent": [("Walk", f, "top") for f in (0, 24, 48, 72)] + [("Walk", 24, "front"), ("Walk", 48, "joint"),
+                                                                           ("Idle", 0, "top"), ("Idle", 72, "top")]
+        + [("Attack", f, v) for f in (14, 24, 31) for v in ("side", "rear")]}
+
+
+def previews_long(out, name):
+    """A long creature (the serpent) from far enough to see it whole, wide pictures centred on its
+    body; its head up close; against white fog; and its clips from above (the undulation) and from
+    the side (the rearing)."""
+    scene = sky_scene()
+    root, objects, sc = build(name, scene.collection)
+    box_outline(scene.collection, BOXES[name], CREATURES[name][2])
+    cells = np.array([c for part in sc.rig()[0].values() for c in part], float) * sc.vs
+    lo, hi = cells.min(0), cells.max(0) + sc.vs
+    mid = (lo + hi) / 2
+    length = hi[1] - lo[1]
+    W, H = 1200, 520
+    views = {"side": ((mid[0] + 60, mid[1], mid[2]), mid, length * 1.08),
+             "top": ((mid[0], mid[1], mid[2] + 60), mid, length * 1.08),
+             "front": ((-1.2 * length, mid[1] - 0.75 * length, 0.75 * length), mid, None),
+             "below": ((0.4 * length, mid[1] - 0.3 * length, -0.5 * length), mid, None),
+             "head": ((-9.0, -12.0, 4.5), (0, -1.6, 1.0), None),
+             "profile": ((60, -2.0, 1.2), (0, -2.0, 1.2), 11),
+             "rear": ((-13.0, -14.0, 8.0), (0, 1.5, 3.5), None),
+             "joint": ((-9, mid[1] - 10, 9), (0, mid[1] - 6, 1.0), None)}
+
+    def aim(view):
+        look(scene, *views[view])
+        if view == "top":  # the body across the picture
+            scene.camera.rotation_euler = (0, 0, math.pi / 2)
+
+    for view in ("side", "top", "front", "below", "head", "profile"):
+        aim(view)
+        h.render(scene, out / f"{name}_{view}.png", W, H)
+    bg = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
+    bg.inputs["Color"].default_value = (0.86, 0.88, 0.91, 1)
+    aim("front")
+    h.render(scene, out / f"{name}_fog.png", W, H)
+    bg.inputs["Color"].default_value = (0.55, 0.68, 0.85, 1)
+    clips = CREATURES[name][1]()
+    for clip_name, frame, view in LONG[name]:
+        rests = pose(objects, clips[clip_name], frame)
+        aim(view)
+        h.render(scene, out / f"{name}_{clip_name}_{frame}_{view}.png", W, H)
+        unpose(objects, rests)
 
 
 def previews(out, names):
     out.mkdir(parents=True, exist_ok=True)
     for name in names:
+        if name in LONG:
+            previews_long(out, name)
+            continue
         scene = sky_scene()
         root, objects, sc = build(name, scene.collection)
         box_outline(scene.collection, BOXES[name], CREATURES[name][2])
@@ -714,6 +785,8 @@ def previews(out, names):
         c = CREATURES[name][2]
         if name == "AbyssParasol":
             c = -0.9  # the middle of the bell and its threads
+        if name == "AbyssSnatcher":
+            c = -0.6  # the middle of the fog and its tendrils
         d = span * (1.0 if name in ("AbyssWyvern", "AbyssMatriarch") else 1.5)
         views = {"front": ((-0.75 * d, -0.8 * d, c + 0.4 * d), None),
                  "side": ((d, 0, c), span * 1.15), "top": ((0, 0, c + d), span * 1.15),
