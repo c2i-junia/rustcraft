@@ -327,7 +327,7 @@ fn a_staircase_of_brackets_goes_down_the_wall() {
     let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);
     let bracket = named("abyss_bracket");
-    for (dx, y, dz) in [(-81, 72, 171), (-81, -36, 184)] {
+    for (dx, y, dz) in [(-81, 72, 171), (-79, -26, 183)] {
         let shelf = centre + IVec3::new(dx, y, dz);
         assert!(near(&mut chunks, shelf, 3, bracket), "a bracket by {shelf}");
     }
@@ -514,11 +514,11 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     assert_eq!(wells.len(), 1);
     // 681 columns across, on the grid of 8
     assert_eq!(wells[0].size, IVec2::splat(86));
-    // the Veil, from y -40 down to -90, and its flock
+    // the Veil, from y -30 down to -90, and its flock
     assert_eq!(
         wells[0].veil,
         Some(Veil {
-            top: -40,
+            top: -30,
             bottom: -90,
             flock: 60
         })
@@ -918,7 +918,7 @@ fn creatures(world_map: &ServerWorldMap, name: &str) -> Vec<(Vec3, MobIntent)> {
 }
 
 /// The top of the Veil, the pack's `common::VEIL_TOP`.
-const VEIL_TOP: f32 = -40.0;
+const VEIL_TOP: f32 = -30.0;
 
 /// The first tick of the night of day 1, and of the day after it.
 const NIGHT: u64 = 24_000;
