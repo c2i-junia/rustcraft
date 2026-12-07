@@ -29,7 +29,7 @@ only="${1:-}"
 # components beside the pack's files.
 build() {
     mkdir -p "$3"
-    CARGO_TARGET_DIR="$3" cargo build --manifest-path "$1" \
+    CARGO_TARGET_DIR="$3" scripts/cargo.sh build --manifest-path "$1" \
         --target wasm32-wasip2 --profile "$profile" >"$3/build.log" 2>&1
     for wasm in "$3/wasm32-wasip2/$profile"/*.wasm; do
         [ -f "$wasm" ] || continue

@@ -10,7 +10,7 @@
 set -u
 export NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-16}"
 if cargo nextest --version >/dev/null 2>&1; then
-    exec cargo nextest run -p server --test it --no-fail-fast --cargo-quiet
+    exec "$(dirname "$0")/cargo.sh" nextest run -p server --test it --no-fail-fast --cargo-quiet
 fi
 echo "test-server-it: cargo-nextest is not installed, the files run one after the other" >&2
-exec cargo test -p server --test it
+exec "$(dirname "$0")/cargo.sh" test -p server --test it

@@ -29,11 +29,11 @@ fi
 
 if grep -qE '^(shared|server|client|crates)/|^Cargo\.(toml|lock)$|^\.cargo/|^rust-toolchain\.toml$' <<< "$changed"; then
     step "cargo clippy (root workspace)"
-    "${runner[@]}" cargo clippy --workspace --all-targets --quiet -- -D warnings || failed=1
+    "${runner[@]}" scripts/cargo.sh clippy --workspace --all-targets --quiet -- -D warnings || failed=1
 fi
 if grep -qE '^hub/.*\.(rs|toml)$|^hub/Cargo\.lock$' <<< "$changed"; then
     step "cargo clippy (hub)"
-    (cd hub && "${runner[@]}" cargo clippy --workspace --all-targets --quiet -- -D warnings) || failed=1
+    (cd hub && "${runner[@]}" ../scripts/cargo.sh clippy --workspace --all-targets --quiet -- -D warnings) || failed=1
 fi
 
 if [ "$failed" -ne 0 ]; then

@@ -467,7 +467,13 @@ To build and run this project, you need the following tools and dependencies ins
   ```
 > Note: You can also install Just using your system's package manager.
 
-### 3. **Dependencies**
+### 3. **cargo-gc** (recommended)
+- Without it, `target/` keeps every build it ever made (older `Cargo.lock`s, toolchains, flags) and grows by tens of GiB a month. With [cargo-gc](https://github.com/leostera/cargo-gc) installed, the recipes of the `Justfile` and the scripts remove the builds no recent command used (`scripts/cargo.sh`):
+  ```bash
+  cargo install cargo-gc --locked
+  ```
+
+### 4. **Dependencies**
 
 Install the required dependencies based on your operating system:
 

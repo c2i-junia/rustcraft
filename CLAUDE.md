@@ -70,8 +70,14 @@ So, to rebuild as little as possible:
   or rustflags along the way: Cranelift for our crates, LLVM for the dependencies, mold, and
   features unified over the workspace so that `-p client`, `-p server` and the tests share one
   build of Bevy.
-- Never `cargo clean`: it throws the dependencies away. A `target/` grown too large loses its
-  `target/debug/incremental` instead.
+- Never `cargo clean`: it throws the dependencies away.
+- Build, test, check and lint through `cargo gc` when cargo-gc is installed (`cargo gc test -p
+  server --lib <filter>`, `cargo gc clippy ...`), as the `Justfile` and the scripts do through
+  `scripts/cargo.sh`: after each command it removes from `target/` the builds no recent command
+  used, which plain Cargo keeps for good. `cargo run` stays plain. A `target/` that grew before
+  it: `touch shared/src/lib.rs crates/protocol/src/lib.rs` (a build that compiles nothing marks
+  no incremental cache as used), build through it each profile you use, then `cargo gc
+  --unused`.
 - `cargo clippy` does not reuse `cargo build` (about 30 s): run it at the end of a lot.
 
 Worktrees:

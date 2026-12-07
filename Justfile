@@ -20,10 +20,10 @@ create-game-folders:
     mkdir -p appdata/server appdata/server/saves
 
 debug: create-game-folders build-mods
-    cargo build
+    scripts/cargo.sh build
 
 release: create-game-folders build-mods
-    cargo build --release --no-default-features
+    scripts/cargo.sh build --release --no-default-features
 
 # Runs the client at release speed with a fast rebuild (the `play` profile). Extra arguments go
 # to the client.
@@ -55,7 +55,7 @@ server *args: create-game-folders build-mods
         --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server {{args}}
 
 generate-release-folder: build-mods
-    cargo build --release --no-default-features
+    scripts/cargo.sh build --release --no-default-features
 
     # create folder
     mkdir -p release
@@ -81,7 +81,7 @@ generate-release-folder: build-mods
     if [ "$(uname -s)" = Linux ]; then cp packaging/linux/rustcraft.desktop release/; fi
 
 generate-release-folder-server: build-mods
-    cargo build --release --no-default-features --bin server
+    scripts/cargo.sh build --release --no-default-features --bin server
 
     # create folder
     mkdir -p release
@@ -157,7 +157,7 @@ bench GAME N="1": create-game-folders
     fi
     # built first, so that the runs below only start them (the `play` profile links Bevy
     # dynamically: its binaries run through cargo)
-    cargo build --profile play --package server --bin server --package rustcraft-game --bin client
+    scripts/cargo.sh build --profile play --package server --bin server --package rustcraft-game --bin client
     trap 'kill 0' EXIT
     cargo run --profile play --package server --bin server -- --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server \
         --assets-folder-path {{justfile_directory()}}/data --network-pack {{GAME}} --bench &
@@ -173,7 +173,7 @@ bench GAME N="1": create-game-folders
 # with the abyss pack built, copied to OUT. The probe in it is off unless RUSTCRAFT_PERF is set.
 bench-build OUT:
     scripts/build-mods.sh abyss
-    cargo build --release --no-default-features -p rustcraft-game
+    scripts/cargo.sh build --release --no-default-features -p rustcraft-game
     mkdir -p "$(dirname {{OUT}})" && cp target/release/client {{OUT}}
 
 # The rim bench: `just bench-rim [-n RUNS] [-s "M64r J64 N64"] NAME A=BIN B=BIN`, with
@@ -214,17 +214,17 @@ test:
     #!/usr/bin/env bash
     set -u
     scripts/build-mods.sh || exit 1
-    cargo test --workspace --no-run --quiet || exit 1
+    scripts/cargo.sh test --workspace --no-run --quiet || exit 1
     others() {
         local status=0
-        cargo test --workspace --exclude client --exclude server || status=1
-        cargo test -p server --lib --bins || status=1
+        scripts/cargo.sh test --workspace --exclude client --exclude server || status=1
+        scripts/cargo.sh test -p server --lib --bins || status=1
         # beside the client's suite: fewer at once (test-server-it.sh)
         NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-8}" scripts/test-server-it.sh || status=1
         return $status
     }
     others & others=$!
-    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" cargo test -p client; client=$?
+    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" scripts/cargo.sh test -p client; client=$?
     wait $others; others=$?
     exit $(( client || others ))
 
@@ -239,7 +239,7 @@ test-smoke *args:
     #!/usr/bin/env bash
     set -eu
     scripts/build-mods.sh
-    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" cargo nextest run -p client --lib --profile smoke {{args}}
+    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" scripts/cargo.sh nextest run -p client --lib --profile smoke {{args}}
 
 # What the CI refuses first, in a minute or two: the formatting of the root and of the hub, and
 # clippy on what changed since origin/main (scripts/prepush.sh).
