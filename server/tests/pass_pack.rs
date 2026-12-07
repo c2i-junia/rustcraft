@@ -351,7 +351,7 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
     assert_eq!(game.block(0, 92, 16), named("glass"), "the gallery");
     let mut rules = WorldRules::default();
     game.mods.sync_rules(&mut rules);
-    for (rule, value) in [("pvp", true), ("hunger", false), ("fall_damage", false)] {
+    for (rule, value) in [("pvp", true), ("hunger", false), ("fall_damage", true)] {
         assert_eq!(rules.get(rule), Some(value), "{rule}");
     }
     for id in 1..=2 {
@@ -500,6 +500,19 @@ fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
     game.tick(2 * 20);
     assert_eq!(feet(&game.world_map, 2), bob);
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
+
+    // A fall that kills Bob, off a tower onto a bridge, pens him as a death, and counts as no
+    // kill
+    game.world_map
+        .players
+        .get_mut(&2)
+        .unwrap()
+        .hurt(100, DamageSource::Fall);
+    game.tick(2);
+    assert!(!game.world_map.players[&2].is_dead(), "brought back");
+    assert!(feet(&game.world_map, 2).y >= 90.0, "in the pen");
+    game.tick(2 * 20);
+    assert_eq!(feet(&game.world_map, 2), bob);
 
     // Everyone plays again, after a game ended by the clock
     game.tick(10 * 60 * 20);

@@ -306,13 +306,14 @@ impl Passes {
 impl Game for Passes {
     fn setup(_: &mut Registry) -> Self {
         // the players fight and build; no hunger, no mob, nothing dropped (the wool broken would
-        // pile up), no harm from a fall: the void is the danger
+        // pile up); a fall hurts, as in a fight: one from a tower onto a bridge may kill, and
+        // `on_death` pens its player as any death
         for (rule, value) in [
             ("pvp", true),
             ("hunger", false),
             ("mob_spawning", false),
             ("item_drops", false),
-            ("fall_damage", false),
+            ("fall_damage", true),
             ("daylight_cycle", false),
             ("weather", false),
             // the moves: the slide alone, as fair for all; nothing that saves a player knocked

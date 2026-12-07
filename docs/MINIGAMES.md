@@ -554,7 +554,8 @@ scores by building to the other base and dropping into its goal.
 A point puts each player at its start in survival with an `iron_sword` (slot 0), a stack of its
 side's wool (`orange_wool`, `light_blue_wool`, slot 1, selected), a `bow` (slot 2) and 3 `arrow`s
 (slot 8), and records its way (`ghosts::record_start`). The fight is on (`pvp`, the kit's teams
-keep a side from hurting itself), hunger, mobs, drops and fall damage off. A fall into the void or
+keep a side from hurting itself), and so is fall damage (a fall off a tower onto a bridge may
+kill: a death as any other), hunger, mobs and drops off. A fall into the void or
 a drop into one's own goal (`pass.fell`, `pass.own_goal`) puts the player in its pen for
 `RESPAWN_SECS` (2 s) with nothing in hand, in adventure, then back at its start armed again; a
 death does the same: `on_death` brings it back at once (`Host::respawn`) where it respawns, its
@@ -576,7 +577,7 @@ its symmetry, the goals and the falls, the corridor and its zones, the starts an
 scoring and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
 only pen, a goal that pens both and replays each player to each, the bridge cleared and the
 next point from the bases, five goals, the results and the way back to the lobby) and a game of
-two teams of two (a kill and its pen, the time limit and its draw, then played again on the
+two teams of two (a kill and its pen, a deadly fall and its pen, the time limit and its draw, then played again on the
 corridor cleared).
 
 ## The Cage
