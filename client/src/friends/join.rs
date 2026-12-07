@@ -1,5 +1,410 @@
-//! Joining a friend wherever it is, and inviting one.
+//! Joining a friend wherever it is, and inviting one to where the player is.
+//!
+//! [`JoinFriend`] asks the hub how (`POST /v1/friends/{account}/join`, which also accepts the
+//! friend's invite) on a thread, which also starts the bridge of a world opened through the
+//! relay. The answer joins the friend from the menus at once; during a game, the game is left
+//! first (saved, for a solo world), and the friend joined once the menus open. A player already
+//! on the official network has nothing to do: its server sends it to the friend.
+//!
+//! [`InviteFriend`] asks the hub to invite the friend; from a solo world not opened to friends,
+//! the world is opened first (`network::friends`), and the invite goes once it is.
 
+use std::time::{Duration, Instant};
+
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use rustcraft_protocol::api::RealmAddress;
+use rustcraft_protocol::friends::JoinTicket;
+use rustcraft_protocol::relay::bridge::GuestBridge;
+use uuid::Uuid;
 
-pub(super) fn plugin(_app: &mut App) {}
+use super::calls::{friends_error, FriendCalls};
+use super::Friends;
+use crate::account::hub::HubClient;
+use crate::account::Account;
+use crate::i18n::{tr, trf};
+use crate::network::address::AddressResolver;
+use crate::network::friends::{
+    join_through_relay, open_to_friends, start_guest_bridge, FriendsHosting,
+};
+use crate::network::hosted::{join_hosted_world, HostedJoin};
+use crate::network::leave::LeaveGame;
+use crate::network::official::join_network_at;
+use crate::network::session::{end_session, SessionOrigin};
+use crate::network::status::{InFlight, StatusProbe};
+use crate::network::{LocalServerAddress, TargetServer};
+use crate::state::GameState;
+use crate::ui::assets::load_font;
+use crate::ui::menus::account::end_revoked_session;
+use crate::ui::menus::MenuState;
+use crate::ui::widgets::toast::{show_toast, ToastKind};
+
+/// How long the hub and the relay may take to answer a join: the hub client gives up after
+/// 10 s, the relay's host is resolved within a few.
+const JOIN_DEADLINE: Duration = Duration::from_secs(40);
+
+/// Joins the friend `account` (`name`) where it is.
+#[derive(Event, Clone, Debug)]
+pub struct JoinFriend {
+    pub account: Uuid,
+    pub name: String,
+}
+
+/// Invites the friend `account` (`name`) to join the player where it is.
+#[derive(Event, Clone, Debug)]
+pub struct InviteFriend {
+    pub account: Uuid,
+    pub name: String,
+}
+
+/// Declines the invite of the friend `account` (`name`).
+#[derive(Event, Clone, Debug)]
+pub struct DeclineInvite {
+    pub account: Uuid,
+    pub name: String,
+}
+
+/// Where a friend is to be joined, as the hub said, the bridge of a world through the relay
+/// already started.
+enum Ready {
+    Network(RealmAddress),
+    Moving,
+    Realm { realm: Uuid, name: String },
+    Hosting { host: String, bridge: GuestBridge },
+}
+
+/// Why a join cannot be made.
+struct Refusal {
+    message: String,
+    /// The hub refused the session of the account.
+    unauthorized: bool,
+}
+
+/// The join of a friend under way: the hub, then the relay, are asked on a thread.
+#[derive(Resource)]
+pub struct FriendJoin {
+    name: String,
+    since: Instant,
+    answer: InFlight<Result<Ready, Refusal>>,
+}
+
+/// A join to make once the game is left, in the menus.
+#[derive(Resource)]
+struct JoinAfterLeaving {
+    name: String,
+    /// Taken by the join: its bridge moves into the session.
+    ready: Option<Ready>,
+}
+
+/// The friends to invite once the solo world is open to friends.
+#[derive(Resource, Default)]
+pub struct PendingInvites(Vec<(Uuid, String)>);
+
+pub(super) fn plugin(app: &mut App) {
+    app.init_resource::<PendingInvites>()
+        .add_observer(start_join)
+        .add_observer(invite)
+        .add_observer(decline)
+        .add_systems(
+            Update,
+            (
+                finish_join.run_if(resource_exists::<FriendJoin>),
+                join_after_leaving
+                    .run_if(in_state(GameState::Menu))
+                    .run_if(resource_exists::<JoinAfterLeaving>),
+                send_pending_invites.run_if(resource_exists::<FriendsHosting>),
+            ),
+        )
+        // an invite waiting for a world that is no longer played goes nowhere
+        .add_systems(
+            OnExit(GameState::Game),
+            |mut pending: ResMut<PendingInvites>| {
+                pending.0.clear();
+            },
+        );
+}
+
+/// Asks the hub how to join the friend, on a thread, and starts the bridge of a world through
+/// the relay.
+fn start_join(
+    join: On<JoinFriend>,
+    account: Res<Account>,
+    under_way: Option<Res<FriendJoin>>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    let font = load_font(&assets);
+    let Account::LoggedIn(file) = &*account else {
+        show_toast(&mut commands, tr("friends.log_in"), ToastKind::Info, font);
+        return;
+    };
+    if under_way.is_some() {
+        return;
+    }
+    let (client, hub, session, friend) = (
+        HubClient::new(&file.hub),
+        file.hub.clone(),
+        file.session.clone(),
+        join.account,
+    );
+    info!("Joining the friend {}", join.name);
+    show_toast(
+        &mut commands,
+        &trf("friends.join.asking", &[("name", &join.name)]),
+        ToastKind::Info,
+        font,
+    );
+    let lost = || Refusal {
+        message: tr("friends.failed").to_string(),
+        unauthorized: false,
+    };
+    commands.insert_resource(FriendJoin {
+        name: join.name.clone(),
+        since: Instant::now(),
+        answer: InFlight::spawn(Err(lost()), move || {
+            let ticket = client
+                .join_friend(&session, friend)
+                .map_err(|error| Refusal {
+                    message: friends_error(&error, &hub),
+                    unauthorized: error.is_unauthorized(),
+                })?;
+            Ok(match ticket {
+                JoinTicket::Network { address } => Ready::Network(address),
+                JoinTicket::Moving => Ready::Moving,
+                JoinTicket::Realm { realm, name, .. } => Ready::Realm { realm, name },
+                JoinTicket::Hosting { host, guest } => {
+                    let bridge = start_guest_bridge(&guest).map_err(|message| Refusal {
+                        message,
+                        unauthorized: false,
+                    })?;
+                    Ready::Hosting { host, bridge }
+                }
+            })
+        }),
+    });
+}
+
+/// What joining needs from the app.
+#[derive(SystemParam)]
+struct Entering<'w> {
+    account: Res<'w, Account>,
+    probe: Res<'w, StatusProbe>,
+    resolver: Res<'w, AddressResolver>,
+    target: ResMut<'w, TargetServer>,
+    game: ResMut<'w, NextState<GameState>>,
+    menu: ResMut<'w, NextState<MenuState>>,
+}
+
+impl Entering<'_> {
+    /// Joins the friend `name` at `ready`, from the menus.
+    fn enter(&mut self, name: &str, ready: Ready, commands: &mut Commands) {
+        let seams = (*self.probe, *self.resolver);
+        match ready {
+            Ready::Network(address) => join_network_at(
+                &address,
+                seams,
+                &mut self.target,
+                commands,
+                (&mut self.game, &mut self.menu),
+            ),
+            Ready::Moving => {}
+            Ready::Realm { realm, name } => {
+                let Account::LoggedIn(file) = &*self.account else {
+                    return;
+                };
+                join_hosted_world(
+                    &HostedJoin { realm, name },
+                    file,
+                    seams,
+                    &mut self.target,
+                    commands,
+                    (&mut self.game, &mut self.menu),
+                );
+            }
+            Ready::Hosting { host, bridge } => {
+                let world = trf("friends.join.world_of", &[("name", &host)]);
+                info!("Joining the world of {name} through the relay");
+                join_through_relay(
+                    bridge,
+                    world,
+                    &mut self.target,
+                    commands,
+                    (&mut self.game, &mut self.menu),
+                );
+            }
+        }
+    }
+}
+
+/// Joins the friend once the hub answered: from the menus at once, during a game once it is
+/// left; or says why not.
+#[allow(clippy::too_many_arguments)]
+fn finish_join(
+    join: Res<FriendJoin>,
+    mut entering: Entering,
+    state: Res<State<GameState>>,
+    origin: Option<Res<SessionOrigin>>,
+    mut friends: ResMut<Friends>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    let answer = match join.answer.take() {
+        Some(answer) => answer,
+        None if join.since.elapsed() > JOIN_DEADLINE => {
+            warn!("The join of a friend never came back, forgetting it");
+            commands.remove_resource::<FriendJoin>();
+            return;
+        }
+        None => return,
+    };
+    commands.remove_resource::<FriendJoin>();
+    let font = load_font(&assets);
+    let name = join.name.clone();
+    let ready = match answer {
+        Ok(ready) => ready,
+        Err(refusal) => {
+            warn!("Cannot join the friend {name}: {}", refusal.message);
+            if refusal.unauthorized {
+                if let Account::LoggedIn(file) = &*entering.account {
+                    end_revoked_session(&mut commands, file.account);
+                }
+                return;
+            }
+            show_toast(&mut commands, &refusal.message, ToastKind::Error, font);
+            // the friend may have moved: the screen shows where
+            friends.refresh();
+            return;
+        }
+    };
+    if matches!(ready, Ready::Moving) {
+        let text = trf("friends.join.moving", &[("name", &name)]);
+        show_toast(&mut commands, &text, ToastKind::Info, font);
+        return;
+    }
+    match state.get() {
+        GameState::Menu => entering.enter(&name, ready, &mut commands),
+        GameState::Game => {
+            info!("Leaving the game to join the friend {name}");
+            commands.insert_resource(JoinAfterLeaving {
+                name,
+                ready: Some(ready),
+            });
+            match origin.as_deref() {
+                Some(origin @ SessionOrigin::Server { .. }) => {
+                    end_session(&mut commands, &mut entering.game, origin, None);
+                }
+                // a world is saved first
+                _ => commands.trigger(LeaveGame),
+            }
+        }
+        // a session being opened: the player chose it last
+        GameState::PreGameLoading => {}
+    }
+}
+
+/// Joins the friend the game was left for, once the menus opened.
+fn join_after_leaving(
+    mut after: ResMut<JoinAfterLeaving>,
+    mut entering: Entering,
+    mut commands: Commands,
+) {
+    if !matches!(*entering.game, NextState::Unchanged) {
+        return;
+    }
+    commands.remove_resource::<JoinAfterLeaving>();
+    if let Some(ready) = after.ready.take() {
+        let name = after.name.clone();
+        entering.enter(&name, ready, &mut commands);
+    }
+}
+
+/// Invites the friend where the player is: a solo world not open to friends is opened first.
+#[allow(clippy::too_many_arguments)]
+fn invite(
+    invite: On<InviteFriend>,
+    account: Res<Account>,
+    state: Res<State<GameState>>,
+    origin: Option<Res<SessionOrigin>>,
+    hosting: Option<ResMut<FriendsHosting>>,
+    server: Option<Res<LocalServerAddress>>,
+    mut pending: ResMut<PendingInvites>,
+    mut calls: ResMut<FriendCalls>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    let Account::LoggedIn(file) = &*account else {
+        let font = load_font(&assets);
+        show_toast(&mut commands, tr("friends.log_in"), ToastKind::Info, font);
+        return;
+    };
+    let solo = *state.get() == GameState::Game
+        && matches!(origin.as_deref(), Some(SessionOrigin::World { .. }));
+    if let (true, Some(mut hosting)) = (solo, hosting) {
+        match &*hosting {
+            FriendsHosting::Open { .. } => {}
+            FriendsHosting::Opening(_) => {
+                pending.0.push((invite.account, invite.name.clone()));
+                return;
+            }
+            FriendsHosting::Closed => {
+                let Some(server) = server else {
+                    return;
+                };
+                info!("Opening the world to friends to invite {}", invite.name);
+                open_to_friends(&mut hosting, file, server.0);
+                pending.0.push((invite.account, invite.name.clone()));
+                return;
+            }
+        }
+    }
+    send_invite(&mut calls, file, invite.account, invite.name.clone());
+}
+
+/// Asks the hub to invite the friend `account`.
+fn send_invite(
+    calls: &mut FriendCalls,
+    file: &crate::account::file::AccountFile,
+    account: Uuid,
+    name: String,
+) {
+    calls.spawn(file, None, move |client, session| {
+        client
+            .invite_friend(session, account)
+            .map(|()| Some(trf("friends.invite.sent", &[("name", &name)])))
+    });
+}
+
+/// Sends the invites that waited for the world to open; drops them if it could not.
+fn send_pending_invites(
+    hosting: Res<FriendsHosting>,
+    account: Res<Account>,
+    mut pending: ResMut<PendingInvites>,
+    mut calls: ResMut<FriendCalls>,
+) {
+    if pending.0.is_empty() {
+        return;
+    }
+    match (&*hosting, &*account) {
+        (FriendsHosting::Open { .. }, Account::LoggedIn(file)) => {
+            for (friend, name) in std::mem::take(&mut pending.0) {
+                send_invite(&mut calls, file, friend, name);
+            }
+        }
+        // the world did not open: the game said why
+        (FriendsHosting::Closed, _) => pending.0.clear(),
+        _ => {}
+    }
+}
+
+/// Declines the invite of a friend.
+fn decline(decline: On<DeclineInvite>, account: Res<Account>, mut calls: ResMut<FriendCalls>) {
+    let Account::LoggedIn(file) = &*account else {
+        return;
+    };
+    let (friend, name) = (decline.account, decline.name.clone());
+    calls.spawn(file, None, move |client, session| {
+        client
+            .decline_invite(session, friend)
+            .map(|()| Some(trf("friends.invite.declined", &[("name", &name)])))
+    });
+}

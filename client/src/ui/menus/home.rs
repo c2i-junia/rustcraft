@@ -34,6 +34,8 @@ use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 pub enum MainMenuButton {
     Singleplayer,
     Multiplayer,
+    /// The friends of the account, with how many are online and how many requests wait.
+    Friends,
     /// The bench (`crate::bench`), shown when the data folder holds the sources of a game.
     Bench,
     Skin,
@@ -270,6 +272,8 @@ pub fn home_setup(
         tr("home.multiplayer"),
         MainMenuButton::Multiplayer,
     );
+    let friends = wide(&mut commands, tr("home.friends"), MainMenuButton::Friends);
+    commands.spawn((super::friends::friends_badge(), ChildOf(friends)));
     if crate::bench::bench_available(&paths.assets_folder_path) {
         wide(&mut commands, tr("home.bench"), MainMenuButton::Bench);
     }
@@ -385,6 +389,7 @@ pub fn activate_main_menu_button(
     match action {
         MainMenuButton::Singleplayer => menu_state.set(MenuState::Solo),
         MainMenuButton::Multiplayer => menu_state.set(MenuState::Multi),
+        MainMenuButton::Friends => menu_state.set(MenuState::Friends),
         MainMenuButton::Bench => menu_state.set(MenuState::Bench),
         MainMenuButton::Skin => menu_state.set(MenuState::Skins),
         MainMenuButton::Settings => menu_state.set(MenuState::Settings),

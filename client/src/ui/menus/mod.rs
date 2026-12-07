@@ -4,6 +4,7 @@ pub mod bench;
 pub mod connect_error;
 pub mod connecting;
 pub mod death;
+pub mod friends;
 pub mod game_night;
 pub mod home;
 pub mod hub_update;
@@ -57,6 +58,8 @@ pub enum MenuState {
     Skins,
     /// The games of the official network this computer can play (`crate::bench`).
     Bench,
+    /// The friends of the account (`friends`).
+    Friends,
     #[default]
     Disabled,
 }
@@ -114,6 +117,7 @@ pub fn menu_plugin(app: &mut App) {
     multi::multi_plugin(app);
     skins::skins_plugin(app);
     bench::bench_menu_plugin(app);
+    friends::plugin(app);
     crate::bench::bench_plugin(app);
     panorama::panorama_plugin(app);
     account::account_screen_plugin(app);
@@ -206,7 +210,8 @@ fn escape_button(
             | MenuState::Multi
             | MenuState::Hosted
             | MenuState::Skins
-            | MenuState::Bench => next_menu_state.set(MenuState::Main),
+            | MenuState::Bench
+            | MenuState::Friends => next_menu_state.set(MenuState::Main),
             // The settings close themselves
             _ => (),
         }

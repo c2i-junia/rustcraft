@@ -7,13 +7,12 @@ use bevy::{input_focus::InputFocus, prelude::*, text::EditableText};
 use rustcraft_protocol::relay::{bridge::GuestBridge, format_code, parse_code};
 
 use super::super::account::{NextDialog, Screen};
-use super::super::servers::ServerItem;
 use super::super::MenuState;
-use super::{cancel_join, join_server};
+use super::cancel_join;
 use crate::account::hub::HubClient;
 use crate::account::Account;
 use crate::i18n::{tr, trf};
-use crate::network::friends::{friends_message, FriendBridge};
+use crate::network::friends::{friends_message, join_through_relay, start_guest_bridge};
 use crate::network::status::InFlight;
 use crate::network::TargetServer;
 use crate::state::GameState;
@@ -157,10 +156,7 @@ fn join_code_on_submit(
             let guest = HubClient::new(&hub)
                 .join_hosting(&session, &typed)
                 .map_err(|e| friends_message(&e, &hub))?;
-            GuestBridge::start(&guest.relay, guest.guest_token).map_err(|e| {
-                warn!("Cannot reach the relay at {}: {e}", guest.relay);
-                trf("friends.no_relay", &[("relay", &guest.relay)])
-            })
+            start_guest_bridge(&guest)
         }),
     });
 }
@@ -181,23 +177,14 @@ fn finish_code_join(
         commands.entity(root).remove::<PendingCode>();
         match result {
             Ok(bridge) => {
-                let address = bridge.local_addr();
                 let name = trf("friends.world_name", &[("code", &format_code(&join.code))]);
-                info!("Joining a friend's world through the relay, at {address}");
                 close_dialog(&mut commands, root, false);
-                commands.insert_resource(FriendBridge(bridge));
-                // the bridge's address: never in servers.ron
-                let server = ServerItem {
+                join_through_relay(
+                    bridge,
                     name,
-                    ip: address.to_string(),
-                };
-                join_server(
-                    &server,
-                    address,
                     &mut target,
                     &mut commands,
-                    &mut game,
-                    &mut menu,
+                    (&mut game, &mut menu),
                 );
             }
             Err(message) => {

@@ -4,15 +4,15 @@
 //! when it cannot see it itself. What changed from one view to the next is told in toasts
 //! (`notify`), and an invite to play also in the chat during a game.
 //!
-//! The friends' screen of the menus and its panel over the game (`screen`), the calls that
-//! change the friends (`calls`), and joining a friend wherever it is (`join`) build on it. The
+//! The friends' screen of the menus and its panel over the game (`ui/menus/friends.rs`), the
+//! calls that change the friends (`calls`), and joining a friend wherever it is (`join`) build on
+//! it. The
 //! relay that opens a solo world to friends is `network::friends`.
 
 pub mod calls;
 pub mod join;
 pub mod notify;
 pub mod presence;
-pub mod screen;
 
 use std::time::{Duration, Instant};
 
@@ -60,6 +60,9 @@ pub struct Friends {
     /// Whether another sync goes as soon as the one under way is answered: what it answers may
     /// be older than a change just made.
     again: bool,
+    /// What the last sync told the hub the player does: another activity syncs at once, so that
+    /// friends see a world opened or left without waiting for the rhythm.
+    told: Option<Activity>,
 }
 
 /// The answer to a sync, with the account it was asked for.
@@ -197,7 +200,6 @@ pub fn plugin(app: &mut App) {
                 .run_if(resource_exists::<Account>),
         );
     join::plugin(app);
-    screen::plugin(app);
 }
 
 /// Asks the hub for the friends every `SYNC_SECS` while logged in, `SYNC_OPEN_SECS` while they
@@ -268,17 +270,17 @@ fn sync_friends(
     let (Some(file), None, Some(next)) = (file, &friends.sync, friends.next) else {
         return;
     };
-    if now < next {
+    let activity = whereabouts.activity();
+    if now < next && friends.told.as_ref() == Some(&activity) {
         return;
     }
+    friends.told = Some(activity.clone());
     let (client, session, asked) = (
         HubClient::new(&file.hub),
         file.session.clone(),
         file.account,
     );
-    let sync = FriendsSync {
-        activity: whereabouts.activity(),
-    };
+    let sync = FriendsSync { activity };
     friends.sync = Some((
         now,
         InFlight::spawn(

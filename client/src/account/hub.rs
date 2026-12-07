@@ -409,16 +409,6 @@ impl HubClient {
         )
     }
 
-    /// `GET /v1/friends`: the same view, without telling where the player is.
-    pub fn friends(&self, session: &str) -> Result<FriendsView, HubError> {
-        self.read(
-            self.agent
-                .get(self.url("/v1/friends"))
-                .header("Authorization", bearer(session))
-                .call(),
-        )
-    }
-
     /// `POST /v1/friends/requests`: asks the player of this name to be friends.
     pub fn send_friend_request(
         &self,

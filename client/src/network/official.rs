@@ -245,6 +245,46 @@ pub fn join_official_network(
     menu.set(MenuState::Disabled);
 }
 
+/// Opens a session of the official network on the server at `address`, with the connect token
+/// the hub gave with it (the lobby or the game of a friend, `JoinTicket::Network`): the
+/// connecting card shows while its status port is waited for, as after a transfer. Stands down
+/// when the game already leaves the menus this frame.
+pub fn join_network_at(
+    address: &RealmAddress,
+    seams: (StatusProbe, AddressResolver),
+    target: &mut TargetServer,
+    commands: &mut Commands,
+    (game, menu): (&mut NextState<GameState>, &mut NextState<MenuState>),
+) {
+    if !matches!(game, NextState::Unchanged) {
+        return;
+    }
+    let typed = typed_address(address);
+    info!("Joining the official network at {typed}");
+    let token = token_of(address).unwrap_or_else(|error| {
+        warn!("The hub sent a connect token that is not one: {error:?}");
+        None
+    });
+    let origin = SessionOrigin::Server {
+        name: crate::i18n::tr(OFFICIAL_SERVER).to_string(),
+        ip: String::new(),
+        address: SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)),
+        realm: None,
+        // the server joined counts as the lobby: a transfer that fails comes back to it
+        network: Some(NetworkSession {
+            host: String::new(),
+            lobby: String::new(),
+            hop: Hop::Opened,
+        }),
+    };
+    target.address = None;
+    target.state = TargetServerState::Initial;
+    commands.insert_resource(HostedStart::waiting(&typed, seams, START_TIMEOUT, token));
+    commands.insert_resource(origin);
+    game.set(GameState::PreGameLoading);
+    menu.set(MenuState::Disabled);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

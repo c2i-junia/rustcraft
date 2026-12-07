@@ -9,18 +9,22 @@
 use std::net::SocketAddr;
 
 use bevy::prelude::*;
-use rustcraft_protocol::api::{ErrorCode, HostingSession};
+use rustcraft_protocol::api::{ErrorCode, HostingGuest, HostingSession};
 use rustcraft_protocol::relay::bridge::{GuestBridge, HostBridge};
 use rustcraft_protocol::relay::format_code;
 
 use super::status::InFlight;
 use super::LocalSoloHost;
+use super::TargetServer;
 use crate::account::file::AccountFile;
 use crate::account::hub::{hub_message, HubClient, HubError};
 use crate::account::Account;
 use crate::i18n::{tr, trf};
 use crate::state::GameState;
 use crate::ui::assets::load_font;
+use crate::ui::menus::multi::join_server;
+use crate::ui::menus::servers::ServerItem;
+use crate::ui::menus::MenuState;
 use crate::ui::widgets::toast::{show_toast, ToastKind};
 
 /// The world of the session as its friends see it: closed, being opened, or open with its code.
@@ -67,6 +71,40 @@ pub fn friends_message(error: &HubError, hub: &str) -> String {
         },
         _ => hub_message(error, hub),
     }
+}
+
+/// Starts the bridge of a guest to the world of a friend through the relay, with the guest token
+/// the hub gave: by a code (`ui/menus/multi/friends.rs`) or by joining the friend
+/// (`crate::friends::join`). Blocks while the relay's host is resolved: call it from a thread.
+pub fn start_guest_bridge(guest: &HostingGuest) -> Result<GuestBridge, String> {
+    GuestBridge::start(&guest.relay, guest.guest_token).map_err(|e| {
+        warn!("Cannot reach the relay at {}: {e}", guest.relay);
+        trf("friends.no_relay", &[("relay", &guest.relay)])
+    })
+}
+
+/// Joins the friend's world behind `bridge`, as a server at the bridge's local address, named
+/// `name` on the connecting card; the session holds the bridge (`FriendBridge`), which stops
+/// with it. Stands down when the game already leaves the menus this frame.
+pub fn join_through_relay(
+    bridge: GuestBridge,
+    name: String,
+    target: &mut TargetServer,
+    commands: &mut Commands,
+    (game, menu): (&mut NextState<GameState>, &mut NextState<MenuState>),
+) {
+    if !matches!(game, NextState::Unchanged) {
+        return;
+    }
+    let address = bridge.local_addr();
+    info!("Joining a friend's world through the relay, at {address}");
+    commands.insert_resource(FriendBridge(bridge));
+    // the bridge's address: never in servers.ron
+    let server = ServerItem {
+        name,
+        ip: address.to_string(),
+    };
+    join_server(&server, address, target, commands, game, menu);
 }
 
 pub fn friends_plugin(app: &mut App) {

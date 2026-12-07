@@ -31,6 +31,10 @@ pub fn presence_line(presence: &Presence) -> String {
             "friends.presence.hosting",
             &[("guests", guests), ("max", max)],
         ),
+        // the hub hides the host from those it must not be shown to
+        Presence::Guest { host } if host.is_empty() => {
+            tr("friends.presence.guest_hidden").to_string()
+        }
         Presence::Guest { host } => trf("friends.presence.guest", &[("host", host)]),
         Presence::Elsewhere => tr("friends.presence.elsewhere").to_string(),
     }
@@ -161,6 +165,12 @@ mod tests {
                 host: "Robin".into()
             }),
             "In Robin's world"
+        );
+        assert_eq!(
+            line(Presence::Guest {
+                host: String::new()
+            }),
+            "In a friend's world"
         );
         assert_eq!(line(Presence::Menus), "In the menus");
         assert_eq!(line(Presence::Solo), "Playing alone");

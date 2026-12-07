@@ -291,6 +291,7 @@ fn the_keyboard_alone_opens_a_screen() {
     // the sources of the network's games, so the bench shows
     for (key, label) in [
         (KeyCode::ArrowDown, "Multiplayer"),
+        (KeyCode::ArrowDown, "Friends"),
         (KeyCode::ArrowDown, crate::i18n::tr("home.bench")),
         (KeyCode::ArrowDown, crate::i18n::tr(CREDITS_LABEL)),
         (KeyCode::ArrowDown, "Settings"),

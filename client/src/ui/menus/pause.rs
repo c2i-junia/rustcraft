@@ -107,6 +107,8 @@ pub enum PauseButton {
     Progress,
     Codex,
     Settings,
+    /// Opens the friends of the account over the game (`ui/menus/friends.rs`).
+    FriendsList,
     /// Opens the world to friends through the hub's relay, or closes it (`network::friends`).
     Friends,
     /// Copies the code of the world open to friends; shown while it is.
@@ -131,6 +133,7 @@ impl PauseButton {
             PauseButton::Progress => tr("progress.title"),
             PauseButton::Codex => tr("codex.title"),
             PauseButton::Settings => tr("settings.title"),
+            PauseButton::FriendsList => tr("pause.friends"),
             PauseButton::Friends => tr("friends.open"),
             PauseButton::CopyCode => tr("friends.copy"),
             PauseButton::PerfReport => tr("pause.perf_report"),
@@ -191,6 +194,7 @@ pub fn pause_buttons(origin: Option<&SessionOrigin>) -> &'static [PauseButton] {
             PauseButton::Progress,
             PauseButton::Codex,
             PauseButton::Settings,
+            PauseButton::FriendsList,
             PauseButton::Disconnect,
         ],
         Some(SessionOrigin::World { .. }) | None => &[
@@ -198,6 +202,7 @@ pub fn pause_buttons(origin: Option<&SessionOrigin>) -> &'static [PauseButton] {
             PauseButton::Progress,
             PauseButton::Codex,
             PauseButton::Settings,
+            PauseButton::FriendsList,
             PauseButton::Friends,
             PauseButton::SaveNow,
             PauseButton::SaveAndQuit,
@@ -297,6 +302,7 @@ pub type Overlays<'w, 's> = Query<
         With<crate::ui::menus::round_results::RoundResultsRoot>,
         With<crate::ui::menus::profile::ProfileRoot>,
         With<crate::ui::menus::workshop::WorkshopRoot>,
+        With<crate::ui::menus::friends::FriendsRoot>,
     )>,
 >;
 
@@ -323,6 +329,7 @@ pub(crate) fn toggle_pause_menu(
             With<CodexRoot>,
             With<crate::ui::menus::profile::ProfileRoot>,
             With<crate::ui::menus::workshop::WorkshopRoot>,
+            With<crate::ui::menus::friends::FriendsRoot>,
         )>,
     >,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
@@ -702,6 +709,11 @@ pub(crate) fn act_on_pause_button(
                 });
             }
         }
+        PauseButton::FriendsList => {
+            commands.trigger(crate::ui::menus::friends::OpenFriendsPanel {
+                opener: Some(event.entity),
+            });
+        }
         PauseButton::Settings => {
             if settings.is_empty() {
                 let opener = Some(event.entity);
@@ -1062,6 +1074,7 @@ mod tests {
             Progress,
             Codex,
             Settings,
+            FriendsList,
             Friends,
             SaveNow,
             SaveAndQuit,
@@ -1070,7 +1083,14 @@ mod tests {
         assert_eq!(pause_buttons(None), solo);
         assert_eq!(
             pause_buttons(Some(&server)),
-            [BackToGame, Progress, Codex, Settings, Disconnect]
+            [
+                BackToGame,
+                Progress,
+                Codex,
+                Settings,
+                FriendsList,
+                Disconnect
+            ]
         );
         let labels = [
             BackToGame,
@@ -1276,8 +1296,8 @@ mod tests {
             .iter(world)
             .map(|(&action, disabled)| (action, disabled))
             .collect();
-        // the 7 of a world, and Copy code, hidden while the world is not open to friends
-        assert_eq!(buttons.len(), 8);
+        // the 8 of a world, and Copy code, hidden while the world is not open to friends
+        assert_eq!(buttons.len(), 9);
         assert!(buttons.iter().all(|&(_, disabled)| disabled), "{buttons:?}");
         let leave = world
             .query::<(&PauseButton, &AccessibleLabel)>()
