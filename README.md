@@ -527,6 +527,7 @@ The commands are recipes of [just](https://github.com/casey/just) (`cargo instal
 
 ```sh
 just play                    # the client at release speed, quick to rebuild: to play and test
+just play-release            # the client as released, for the best frame rate: slow to rebuild
 
 just client                  # the client in debug, with the debug logs of the game
 just client 2                # a second client, with its own game folder and name

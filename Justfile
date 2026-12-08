@@ -33,6 +33,14 @@ play *args: create-game-folders (build-mods "--play")
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
 
+# The `release` profile, Bevy linked statically, no file watchers, the mods with their LTO. Slow
+# to rebuild (1 to 3 min after an edit): iterate with `just play`. Extra arguments go to the client.
+# Runs the client as the players get it, for the best frame rate.
+play-release *args: create-game-folders build-mods
+    cargo run --release --no-default-features --package rustcraft-game --bin client -- \
+        --game-folder-path {{justfile_directory()}}/appdata/client-1 \
+        --assets-folder-path {{justfile_directory()}}/data {{args}}
+
 # The cargo profile of `just client` and `just server`: `dev`, `play` (release speed, quick to
 # rebuild) or `release`, set before the recipe: `just profile=play client 2`.
 profile := "dev"
