@@ -556,7 +556,7 @@ fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
     });
     client.exit(server);
     let zones = &wells[0].zones;
-    assert_eq!(zones.len(), 4, "{zones:?}");
+    assert_eq!(zones.len(), 5, "{zones:?}");
     let (window, forest) = (zones[0], zones[1]);
     assert_eq!((window.gravity, window.radius), (Some(Gravity::Down), 30));
     assert_eq!((window.bottom, window.top), (-620, -392));
@@ -564,8 +564,10 @@ fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
         (forest.gravity, forest.centre),
         (Some(Gravity::Up), centre.xz())
     );
+    // the forest's look and reach, the hall's over la Fenêtre, and the caves'
     assert!(zones[2].reach && zones[2].look.is_some());
-    assert!(zones[3].look.is_some() && !zones[3].reach);
+    assert!(zones[3].reach && zones[3].look.is_some() && zones[3].centre == window.centre);
+    assert!(zones[4].look.is_some() && !zones[4].reach);
     // the crystals round the window's rim, on its side and under la Dalle
     let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);

@@ -1296,9 +1296,9 @@ world worldgen {
   record generated { cells: list<block-id>, levels: list<liquid-level>, facings: list<cell-facing> }
 
   /// How a zone looks to a player inside it: the colour of the light of what nothing lights
-  /// (a cave's), its brightness as a share of a cave's (1.0 a cave's, more is brighter), and
-  /// the colours of the backdrop where no chunk is drawn, toward +y and toward -y, each `rgb`
-  /// as `0xRRGGBB`.
+  /// (a cave's), its brightness as a share of a cave's (1.0 a cave's, more is brighter, 16 at
+  /// most), and the colours of the backdrop where no chunk is drawn, toward +y and toward -y,
+  /// each `rgb` as `0xRRGGBB`.
   record zone-look { light: u32, brightness: f32, above: u32, below: u32 }
 
   /// A zone the pack declares, a vertical cylinder of radius `radius` round the column

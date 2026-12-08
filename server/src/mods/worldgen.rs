@@ -720,7 +720,7 @@ fn ask_zones(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Ve
             look: zone.look.map(|look| ZoneLook {
                 light: ZoneLook::rgb(look.light),
                 brightness: if look.brightness.is_finite() {
-                    look.brightness.clamp(0.0, 8.0)
+                    look.brightness.clamp(0.0, 16.0)
                 } else {
                     1.0
                 },

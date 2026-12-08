@@ -305,9 +305,12 @@ impl Worldgen for Abyss {
 
     /// The zones of the Forêt renversée (docs/design/inverted-forest.md): la Fenêtre's column,
     /// where the gravity is the world's, then the cavern under la Dalle, where it pulls up, down
-    /// to la Ligne de partage; the cavern's look and reach down to the lake, and the drowned
-    /// caves' look.
+    /// to la Ligne de partage; the cavern's look and reach down to the lake, the Salle du Seuil's,
+    /// between the caves' and the forest's, which reaches the forest through la Fenêtre, and the
+    /// drowned caves' look.
     fn zones(&self) -> Vec<Zone> {
+        // over the hall's dome, about 40 high
+        const HALL_HIGH: i32 = 48;
         let site = &self.shape.site;
         let (wx, wz) = common::window_centre(site);
         let look = |light: u32, brightness: f32, above: u32, below: u32| ZoneLook {
@@ -345,7 +348,17 @@ impl Worldgen for Abyss {
                 top: common::SLAB_TOP,
                 gravity: None,
                 reach: true,
-                look: Some(look(0x5AA878, 5.0, 0x10301E, 0xB4F2D2)),
+                look: Some(look(0x5AA878, 9.0, 0x10301E, 0xB4F2D2)),
+            },
+            Zone {
+                x: wx,
+                z: wz,
+                radius: common::HALL_RADIUS as u32 + 2,
+                bottom: common::SLAB_TOP + 1,
+                top: common::SLAB_TOP + HALL_HIGH,
+                gravity: None,
+                reach: true,
+                look: Some(look(0x5FB09A, 12.0, 0x0A2226, 0x7FD8B8)),
             },
             Zone {
                 x: site.x,
@@ -355,7 +368,7 @@ impl Worldgen for Abyss {
                 top: common::FLOOR_Y - 1,
                 gravity: None,
                 reach: false,
-                look: Some(look(0x58B4B4, 3.0, 0x06222A, 0x06222A)),
+                look: Some(look(0x58B4B4, 12.0, 0x06222A, 0x06222A)),
             },
         ]
     }
