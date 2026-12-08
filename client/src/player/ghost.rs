@@ -335,6 +335,7 @@ pub fn move_ghosts(
             worn.set_if_neq(Worn {
                 armour: gear.worn,
                 wings: gear.wings,
+                cape: false,
             });
         }
         if let Some(mut flash) = flash.filter(|_| acts & GhostFrame::HURT != 0) {

@@ -84,6 +84,9 @@ Une règle par famille de mouvements, que les jeux du réseau officiel règlent 
 - *climbing* : les [[IceAxe|piolets]] mordent dans les murs. Coupée, ils ne mordent pas, et qui grimpe lâche prise.
 - *air_jumping* : la [[GustAnklet|chevillière de rafale]] saute une fois de plus en l’air. Coupée, un appui sur Sauter en l’air ne saute pas.
 - *rocketing* : les [[RocketBoots|bottes-fusées]] poussent tant que Sauter est tenu en l’air. Coupée, elles ne poussent rien.
+- *slow_falling* : la [[DownCape|cape de duvet]] retient une chute tant que Sauter est tenu. Coupée, elle ne retient rien.
+- *charged_jumping* : les [[SpringSoles|semelles-ressort]] chargent un saut tant que S’accroupir est tenu au sol, et relèvent un rebond. Coupée, le saut est ordinaire.
+- *slamming* : les [[AnvilHeels|talons d’enclume]] écrasent sur un appui de S’accroupir en l’air. Coupée, ils n’écrasent pas.
 
 ## /difficulty
 

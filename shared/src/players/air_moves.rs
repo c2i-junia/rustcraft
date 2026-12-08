@@ -5,19 +5,28 @@
 //! (`thrust`); a new press with no air jump left opens the wings, which the rockets then push
 //! forward while jump is held again (`glide_thrust`).
 //!
+//! And the body: the Down Cape, worn on the back in place of wings, holds a fall while jump is
+//! held and the rockets do not thrust (`cape`); the Spring Soles charge a jump while sneak is
+//! held on the ground (`charge_spring`, `spring_velocity`) and raise a bounce; the Anvil Heels
+//! drop the player straight down on a press of sneak in the air (`slam`), and their landing
+//! (`land_slam`) is told to the server, which hurts what is around.
+//!
 //! It is in the shared simulation, called by `movement::move_in_frame` in the frame of the
 //! player's gravity, so that the client predicts it: its state, the air jumps spent, the fuel
-//! spent and whether the boots thrust, is in the `Footwork` of the `MovementState`.
+//! spent and whether the boots thrust, the cape holds, the charge, the slam, is in the
+//! `Footwork` of the `MovementState`.
 
 use bevy::prelude::*;
 
 use super::accessories::AccessoryMove;
 use super::constants::{
-    AIR_JUMPS, ROCKET_ENGAGE, ROCKET_FUEL_MS, ROCKET_GLIDE_THRUST, ROCKET_REFUEL,
-    ROCKET_THERMAL_REFUEL_MS, ROCKET_THRUST,
+    AIR_JUMPS, CAPE_FALL, GRAVITY, ROCKET_ENGAGE, ROCKET_FUEL_MS, ROCKET_GLIDE_THRUST,
+    ROCKET_REFUEL, ROCKET_THERMAL_REFUEL_MS, ROCKET_THRUST, SLAM_BOUNCE_HEIGHT, SLAM_MIN_DROP,
+    SLAM_SPEED, SPRING_CHARGE_MS, SPRING_HEIGHT,
 };
+use super::effects::JUMP_BOOST_PER_LEVEL;
 use super::game_mode::impact_height;
-use super::movement::{jump_velocity, on_ladder, wished_direction};
+use super::movement::{jump_velocity, on_ladder, walking_speed, wished_direction};
 use super::thermal::thermal_under;
 use super::turned::Turned;
 use super::Player;
@@ -182,6 +191,124 @@ pub(super) fn refuel(player: &mut Player, world_map: &ChunkMap, column: f32, del
     };
     let footwork = &mut player.footwork;
     footwork.rocket_spent_ms = footwork.rocket_spent_ms.saturating_sub(refill);
+}
+
+/// One input of the Down Cape worn on the back: while jump is `held` by a player on foot
+/// falling, not gliding, flying, slamming nor `blocked` (in a liquid, on its chain, on a ladder or
+/// carried by a rising column), where the rockets did not thrust in this input (they go first),
+/// the fall is held to `CAPE_FALL`, and the horizontal velocity is the walk of the keys
+/// (`direction`): at the walking speed where they lead, or what the player carried, braked to
+/// it, with none held. It gains no speed. Its fall is the one its speed ends, a quarter block.
+/// Returns whether it held: the keys then walk no more on top of it.
+pub(super) fn cape(player: &mut Player, held: bool, blocked: bool, direction: Vec3) -> bool {
+    if !held
+        || blocked
+        || player.on_ground
+        || player.is_flying
+        || player.is_gliding
+        || player.footwork.slamming
+        || player.footwork.rocketing
+        || player.velocity.y > 0.0
+        || !player.may(AccessoryMove::SlowFall)
+    {
+        return false;
+    }
+    player.velocity.y = player.velocity.y.max(-CAPE_FALL);
+    let walk = walking_speed(player);
+    let wish = direction.xz().normalize_or_zero();
+    let across = if wish == Vec2::ZERO {
+        player.velocity.xz().clamp_length_max(walk)
+    } else {
+        wish * walk
+    };
+    player.velocity.x = across.x;
+    player.velocity.z = across.y;
+    player.fall_distance = impact_height(player.velocity.y);
+    player.footwork.caped = true;
+    true
+}
+
+/// Charges the Spring Soles of `player` by an input of `delta_ms`: while it sneaks on the
+/// ground, on foot, where they are worn and the rules let them
+/// (`Player::may(AccessoryMove::ChargedJump)`), up to `SPRING_CHARGE_MS`. Lost as soon as it
+/// lets go of sneak or leaves the ground.
+pub(super) fn charge_spring(player: &mut Player, delta_ms: u32) {
+    let charging = player.on_ground
+        && player.is_sneaking
+        && !player.is_flying
+        && player.may(AccessoryMove::ChargedJump);
+    let footwork = &mut player.footwork;
+    footwork.spring_ms = if charging {
+        (footwork.spring_ms + delta_ms).min(SPRING_CHARGE_MS)
+    } else {
+        0
+    };
+}
+
+/// The velocity a jump of `player` leaves the ground at with the Spring Soles fully charged
+/// (`charge_spring`): `SPRING_HEIGHT` high, more under a jump boost as a jump is. The charge is
+/// spent. None, and nothing changes, below the full charge: the jump is a plain one.
+pub(super) fn spring_velocity(player: &mut Player) -> Option<f32> {
+    let footwork = &mut player.footwork;
+    if footwork.spring_ms < SPRING_CHARGE_MS {
+        return None;
+    }
+    footwork.spring_ms = 0;
+    footwork.sprung = footwork.sprung.wrapping_add(1);
+    let height = SPRING_HEIGHT + JUMP_BOOST_PER_LEVEL * f32::from(player.jump_boost);
+    Some((2.0 * -GRAVITY * height).sqrt())
+}
+
+/// Whether `SLAM_MIN_DROP` blocks of air are under the feet of `player`, in the frame of its
+/// gravity.
+fn room_below(player: &Player, world_map: &Turned) -> bool {
+    let steps = (SLAM_MIN_DROP * 2.0).ceil() as u32;
+    (1..=steps).all(|step| {
+        let below = player.position - Vec3::Y * (SLAM_MIN_DROP * step as f32 / steps as f32);
+        !world_map.collides(&below, player)
+    })
+}
+
+/// One input of the slam of the Anvil Heels, after the first half of the gravity: a press of
+/// sneak (`tapped`) in the air by a player on foot, not gliding (the press dashes on the Storm
+/// Wings), flying nor `blocked` (on its chain, on a ladder or carried by a rising column), with
+/// `SLAM_MIN_DROP` blocks of air under its feet, where they are worn and the rules let them
+/// (`Player::may(AccessoryMove::Slam)`), starts a slam: it drops straight down at `SLAM_SPEED`,
+/// its velocity across dropped, until it lands (`land_slam`). The coyote time is over. Returns
+/// whether it slams in this input: the keys do not walk then.
+pub(super) fn slam(player: &mut Player, world_map: &Turned, tapped: bool, blocked: bool) -> bool {
+    if blocked || player.on_ground || player.is_flying || player.is_gliding {
+        player.footwork.slamming = false;
+        return false;
+    }
+    if !player.footwork.slamming {
+        if !tapped || !player.may(AccessoryMove::Slam) || !room_below(player, world_map) {
+            return false;
+        }
+        player.footwork.slamming = true;
+        player.footwork.coyote_ms = 0;
+    }
+    player.velocity = Vec3::new(0.0, -SLAM_SPEED, 0.0);
+    true
+}
+
+/// The landing of a slam of `player`, in the input it touched the ground: it hurts nothing of
+/// the player (its fall is the caller's to drop), is counted for the client (`Footwork::slams`),
+/// and gives back what the ground gives. A jump pressed in this input or within
+/// `JUMP_BUFFER_MS` before bounces `SLAM_BOUNCE_HEIGHT` high.
+pub(super) fn land_slam(player: &mut Player) {
+    give_air_jumps_back(player);
+    let footwork = &mut player.footwork;
+    footwork.slamming = false;
+    footwork.slams = footwork.slams.wrapping_add(1);
+    footwork.kicks = 0;
+    if footwork.jump_buffer_ms == 0 {
+        return;
+    }
+    footwork.jump_buffer_ms = 0;
+    footwork.jump_spent = true;
+    player.velocity.y = (2.0 * -GRAVITY * SLAM_BOUNCE_HEIGHT).sqrt();
+    player.on_ground = false;
 }
 
 #[cfg(test)]

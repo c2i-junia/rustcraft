@@ -112,6 +112,9 @@ pub struct PlayerUpdateEvent {
     /// The species of the wings the player wears on its back (`Inventory::wings`): the others
     /// see them on its model.
     pub wings: Option<crate::players::wings::WingKind>,
+    /// Whether the player wears a cape on its back (`Inventory::cape`): the others see it on its
+    /// model, spread while it holds a fall (`Footwork::caped`).
+    pub cape: bool,
     /// The item in the player's off hand (`Inventory::off_hand`): the others see it held in the
     /// left hand, and a torch there lights around it.
     pub off_hand: Option<Held>,

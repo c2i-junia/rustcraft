@@ -52,6 +52,8 @@ pub struct ActionsOutcome {
     pub crashed: Option<f32>,
     /// The ether rune cast, and the column it raised (`MovementOutcome::cast`).
     pub cast: Option<super::ether::Cast>,
+    /// Whether a slam of the Anvil Heels landed (`MovementOutcome::slammed`).
+    pub slammed: bool,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked (`BlockInteractions::used`).
@@ -117,6 +119,7 @@ pub fn simulate_player_actions(
         fallen: movement.fallen,
         crashed: movement.crashed,
         cast: movement.cast,
+        slammed: movement.slammed,
         shots: interactions.shots,
         used: interactions.used,
         used_items: interactions.used_items,

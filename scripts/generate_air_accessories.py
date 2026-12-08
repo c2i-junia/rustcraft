@@ -7,10 +7,14 @@ data/graphics/base_textures/items/ and a 9x9 HUD icon:
   each heel, a lick of flame under it.
 - hud/rocket_fuel.png: a flame, the fuel of the Rocket Boots on the HUD
   (`client/src/ui/hud/rocket_fuel.rs`), in the palette of hud/flap.png.
+- DownCape.png: a cape of cream wool on a leather collar, its hem fringed with feathers.
+- SpringSoles.png: the Crampon Soles' leather sole on two iron coil springs, a red pad of
+  bounce cap between them.
+- AnvilHeels.png: the Leather Boots of the pack, a block of dark iron under each heel.
 
 Pixel Perfection has none of them (Minecraft has none): the feather and the boots are derived
-from the pack's textures already here, the anklet drawn in the leather and rope palette of
-generate_body_accessories.py.
+from the pack's textures already here, the anklet and the cape drawn in the leather and rope
+palette of generate_body_accessories.py.
 
 Usage: python3 scripts/generate_air_accessories.py
 """
@@ -165,6 +169,109 @@ def fuel_icon():
     return from_rows(rows, FLAME)
 
 
+CAPE = {
+    "o": "#2b2f36",  # outline
+    "L": "#8a5a32",  # leather collar
+    "d": "#5e3b1f",  # leather, shaded
+    "w": "#ebe3cf",  # wool
+    "W": "#f8f3e6",  # wool, lit
+    "s": "#c9bfa6",  # wool, shaded fold
+    "f": "#ddcbc7",  # feather
+    "F": "#af8b8b",  # feather, shaded
+}
+
+
+def down_cape():
+    """A cape spread flat, seen from the back: a leather collar at the top, the wool falling
+    wider in folds, a fringe of feathers along the hem."""
+    rows = [
+        "................",
+        ".....oooooo.....",
+        "....oLLLLLdo....",
+        "...owdddddwWo...",
+        "...oWwwswwwwo...",
+        "..oWwwwswwswwo..",
+        "..oWwwwswwswwo..",
+        "..oWwwswwwswwo..",
+        ".oWwwwswwwwswwo.",
+        ".oWwwwswwwwswwo.",
+        ".oWwwswwwwwwsso.",
+        ".oWwwswwwwwwswo.",
+        "oWwwwswwwwwwswwo",
+        "ofFfFfFfFfFfFfFo",
+        ".FofoFofoFofoFo.",
+        "..o.o..o..o.o...",
+    ]
+    return from_rows(rows, CAPE)
+
+
+SPRING = {
+    "o": "#2b2f36",
+    "e": "#98a0aa",  # iron
+    "f": "#e4e8ec",  # iron, lit
+    "g": "#6d747e",  # iron, shaded
+    "r": "#c8352a",  # bounce cap
+    "R": "#8f2119",  # bounce cap, shaded
+}
+
+
+def spring_soles():
+    """The leather sole of the Crampon Soles, its spikes taken off, on two coil springs of iron,
+    one under the heel and one under the toes, a red pad of bounce cap between them."""
+    soles = Image.open(ITEMS / "CramponSoles.png").convert("RGBA")
+    out = Image.new("RGBA", soles.size, (0, 0, 0, 0))
+    # The sole, two pixels higher, to make room for the springs
+    for y in range(3, 10):
+        for x in range(16):
+            out.putpixel((x, y - 2), soles.getpixel((x, y)))
+    put = lambda x, y, key: out.putpixel((x, y), hex_rgba(SPRING[key]))
+    for left in (2, 10):
+        # A coil: three turns, lit on one side and shaded on the other
+        for y, (a, b) in zip(range(8, 14), [("f", "g"), ("g", "e"), ("f", "g"), ("g", "e"),
+                                             ("f", "g"), ("o", "o")]):
+            put(left, y, a)
+            put(left + 1, y, "e")
+            put(left + 2, y, b)
+        put(left - 1, 13, "o")
+        put(left + 3, 13, "o")
+    for x, y, key in [(6, 8, "r"), (7, 8, "r"), (8, 8, "R"), (6, 9, "R"), (7, 9, "R"), (8, 9, "o"),
+                      (5, 8, "o"), (5, 9, "o"), (9, 8, "o"), (6, 10, "o"), (7, 10, "o")]:
+        put(x, y, key)
+    return out
+
+
+ANVIL = {
+    "o": "#2b2f36",
+    "i": "#4a4f57",  # dark iron
+    "I": "#6d747e",  # dark iron, lit
+    "k": "#2f3339",  # dark iron, shaded
+}
+
+
+def anvil_heels():
+    """The Leather Boots of the pack, a heavy block of dark iron under each heel, flared at its
+    foot as an anvil is."""
+    boots = Image.open(ITEMS / "LeatherBoots.png").convert("RGBA")
+    out = boots.copy()
+    put = lambda x, y, key: out.putpixel((x, y), hex_rgba(ANVIL[key]))
+    for left in (1, 9):
+        # The heel: the back of the boot from the ankle down cased in iron
+        for y in range(9, 12):
+            put(left, y, "o")
+            put(left + 1, y, "I")
+            put(left + 2, y, "i")
+            put(left + 3, y, "k")
+        # Under it, the block standing out below the sole, flared at its foot
+        for x, key in zip(range(left, left + 4), "IiIk"):
+            put(x, 12, key)
+        for x, key in zip(range(left - 1, left + 5), "oIiiko"):
+            if 0 <= x < 16:
+                put(x, 13, key)
+        for x in range(max(left - 1, 0), min(left + 5, 16)):
+            put(x, 14, "o")
+    return out
+
+
 def write(path, image):
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path)
@@ -176,6 +283,9 @@ def main():
     write(ITEMS / "GustAnklet.png", gust_anklet())
     write(ITEMS / "RocketBoots.png", rocket_boots())
     write(HUD / "rocket_fuel.png", fuel_icon())
+    write(ITEMS / "DownCape.png", down_cape())
+    write(ITEMS / "SpringSoles.png", spring_soles())
+    write(ITEMS / "AnvilHeels.png", anvil_heels())
 
 
 if __name__ == "__main__":

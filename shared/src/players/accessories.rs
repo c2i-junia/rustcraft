@@ -94,11 +94,18 @@ pub enum AccessoryMove {
     AirJump,
     /// The thrust of a held jump in the air (the Rocket Boots).
     Rocket,
+    /// A fall held slow while jump is held (the Down Cape, in the back slot).
+    SlowFall,
+    /// A jump charged by holding sneak on the ground (the Spring Soles).
+    ChargedJump,
+    /// A drop straight down on a press of sneak in the air, which hurts around where it lands
+    /// (the Anvil Heels).
+    Slam,
 }
 
 impl AccessoryMove {
     /// Every move, in their order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 15] = [
         Self::Roll,
         Self::Slide,
         Self::Mantle,
@@ -111,6 +118,9 @@ impl AccessoryMove {
         Self::EtherBridge,
         Self::AirJump,
         Self::Rocket,
+        Self::SlowFall,
+        Self::ChargedJump,
+        Self::Slam,
     ];
 }
 
@@ -310,6 +320,18 @@ impl Inventory {
         self.inner.get(&ACTIVE_SLOT).map(|stack| stack.item_id)
     }
 
+    /// Whether the accessory worn on the back is a cape, one that holds a fall
+    /// (`AccessoryMove::SlowFall`, the Down Cape) rather than wings (`wings`): the others see it
+    /// on the model.
+    pub fn cape(&self) -> bool {
+        self.inner.get(&BACK_SLOT).is_some_and(|stack| {
+            stack
+                .item_id
+                .accessory()
+                .is_some_and(|accessory| accessory.grants.contains(&AccessoryMove::SlowFall))
+        })
+    }
+
     /// The first accessory slot that takes `item` and is empty, where a shift-click puts it:
     /// none while the slots are locked.
     pub fn free_accessory_slot(&self, item: ItemId) -> Option<u32> {
@@ -409,6 +431,9 @@ impl ForbiddenMoves {
             }
             AccessoryMove::AirJump => self.air_jumping,
             AccessoryMove::Rocket => self.rocketing,
+            AccessoryMove::SlowFall => self.slow_falling,
+            AccessoryMove::ChargedJump => self.charged_jumping,
+            AccessoryMove::Slam => self.slamming,
         }
     }
 }

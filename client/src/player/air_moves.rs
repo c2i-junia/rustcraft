@@ -2,42 +2,56 @@
 //! player from the state each shows: a ring of wind at the feet and a whoof on each air jump
 //! (`Footwork::air_jumped`), two flame jets at the heels while the Rocket Boots thrust
 //! (`Footwork::rocketing`), the pop of their burner as they catch fire again, and their cough
-//! as the fuel runs out (`Footwork::rocket_spent_ms`). The roar of the local player's boots is a
-//! loop of `audio::glide`.
+//! as the fuel runs out (`Footwork::rocket_spent_ms`); the creak of the Spring Soles as their
+//! charge fills (`Footwork::spring_ms`) and their twang on a charged jump (`Footwork::sprung`);
+//! a streak behind a slam of the Anvil Heels (`Footwork::slamming`), and a thud and a ring of
+//! dust where it lands (`Footwork::slams`). The roar of the local player's boots is a loop of
+//! `audio::glide`.
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 use rand::Rng;
 use shared::messages::PlayerId;
-use shared::players::constants::ROCKET_FUEL_MS;
+use shared::players::constants::{ROCKET_FUEL_MS, SPRING_CHARGE_MS};
 use shared::players::Player;
 
 use crate::audio::sounds::Sound;
 use crate::audio::PlaySound;
 use crate::portal::particles::spawn_particle;
 
-/// The mesh and the materials of the wind and the flames, made once.
+/// The mesh and the materials of the wind, the flames, the dust and the streak, made once.
 #[derive(Resource, Default)]
-pub struct AirAssets(
-    Option<(
-        Handle<Mesh>,
-        Handle<StandardMaterial>,
-        Handle<StandardMaterial>,
-        Handle<StandardMaterial>,
-    )>,
-);
+pub struct AirAssets(Option<Looks>);
 
-/// The wind of an air jump, and the flames of the boots, hot and hotter.
+#[derive(Clone)]
+struct Looks {
+    mesh: Handle<Mesh>,
+    wind: Handle<StandardMaterial>,
+    flame: Handle<StandardMaterial>,
+    core: Handle<StandardMaterial>,
+    dust: Handle<StandardMaterial>,
+    streak: Handle<StandardMaterial>,
+}
+
+/// The wind of an air jump, the flames of the boots, hot and hotter, the dust a slam throws up
+/// and the streak of air behind it.
 const WIND: Color = Color::srgba(0.86, 0.95, 1.0, 0.8);
 const FLAME: Color = Color::srgb(1.0, 0.45, 0.1);
 const CORE: Color = Color::srgb(1.0, 0.86, 0.45);
+const DUST: Color = Color::srgba(0.55, 0.5, 0.42, 0.85);
+const STREAK: Color = Color::srgba(0.92, 0.94, 1.0, 0.55);
 
 /// How many specks the ring of an air jump throws, and how fast out, in blocks/s.
 const RING_SPECKS: usize = 18;
 const RING_SPEED: f32 = 3.5;
 /// Flames a second out of each heel while the boots thrust.
 const FLAME_RATE: f32 = 70.0;
+/// How many specks of dust the landing of a slam throws, and how fast out, in blocks/s.
+const DUST_SPECKS: usize = 28;
+const DUST_SPEED: f32 = 6.0;
+/// Specks a second left behind a slam.
+const STREAK_RATE: f32 = 90.0;
 /// How far apart the heels are, from the middle of the body, in blocks.
 const HEEL_SPREAD: f32 = 0.12;
 /// How long the boots must have been cold, in seconds, for the pop of their burner to be heard
@@ -49,6 +63,9 @@ const COLD_SECONDS: f32 = 0.4;
 pub struct Seen {
     air_jumped: u8,
     rocket_spent_ms: u32,
+    spring_ms: u32,
+    sprung: u8,
+    slams: u8,
     /// Seconds since the boots last thrust.
     cold: f32,
 }
@@ -57,12 +74,7 @@ fn assets(
     air: &mut AirAssets,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-) -> (
-    Handle<Mesh>,
-    Handle<StandardMaterial>,
-    Handle<StandardMaterial>,
-    Handle<StandardMaterial>,
-) {
+) -> Looks {
     air.0
         .get_or_insert_with(|| {
             let glowing = |color: Color| StandardMaterial {
@@ -71,17 +83,23 @@ fn assets(
                 unlit: true,
                 ..default()
             };
-            (
-                meshes.add(Cuboid::from_length(1.0)),
+            let mut see_through = |color: Color| {
                 materials.add(StandardMaterial {
-                    base_color: WIND,
+                    base_color: color,
                     alpha_mode: AlphaMode::Blend,
                     unlit: true,
                     ..default()
-                }),
-                materials.add(glowing(FLAME)),
-                materials.add(glowing(CORE)),
-            )
+                })
+            };
+            let (wind, dust, streak) = (see_through(WIND), see_through(DUST), see_through(STREAK));
+            Looks {
+                mesh: meshes.add(Cuboid::from_length(1.0)),
+                wind,
+                flame: materials.add(glowing(FLAME)),
+                core: materials.add(glowing(CORE)),
+                dust,
+                streak,
+            }
         })
         .clone()
 }
@@ -102,31 +120,35 @@ pub fn show_air_moves(
     let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
         return;
     };
-    let (mesh, wind, flame, core) = assets(&mut air, &mut meshes, &mut materials);
+    let Looks {
+        mesh,
+        wind,
+        flame,
+        core,
+        dust,
+        streak,
+    } = assets(&mut air, &mut meshes, &mut materials);
     let mut rng = rand::thread_rng();
     seen.retain(|id, _| players.iter().any(|(player, _)| player.id == *id));
     for (player, drawn) in &players {
         let footwork = &player.footwork;
         let thrusting = footwork.rocketing && !player.is_dead();
         // A player first seen starts nothing
-        let before = seen.get(&player.id).copied().unwrap_or(Seen {
+        let now = Seen {
             air_jumped: footwork.air_jumped,
             rocket_spent_ms: footwork.rocket_spent_ms,
+            spring_ms: footwork.spring_ms,
+            sprung: footwork.sprung,
+            slams: footwork.slams,
             cold: 0.0,
-        });
+        };
+        let before = seen.get(&player.id).copied().unwrap_or(now);
         let cold = if thrusting {
             0.0
         } else {
             before.cold + time.delta_secs()
         };
-        seen.insert(
-            player.id,
-            Seen {
-                air_jumped: footwork.air_jumped,
-                rocket_spent_ms: footwork.rocket_spent_ms,
-                cold,
-            },
-        );
+        seen.insert(player.id, Seen { cold, ..now });
         let up = player.gravity.up();
         let feet = drawn.translation - up * (player.height / 2.0);
         if footwork.air_jumped != before.air_jumped {
@@ -152,6 +174,49 @@ pub fn show_air_moves(
         }
         if footwork.rocket_spent_ms == ROCKET_FUEL_MS && before.rocket_spent_ms < ROCKET_FUEL_MS {
             sounds.write(PlaySound::at(Sound::RocketCough, feet));
+        }
+        if footwork.spring_ms == SPRING_CHARGE_MS && before.spring_ms < SPRING_CHARGE_MS {
+            sounds.write(PlaySound::at(Sound::SpringCreak, feet));
+        }
+        if footwork.sprung != before.sprung {
+            sounds.write(PlaySound::at(Sound::SpringJump, feet));
+        }
+        if footwork.slams != before.slams {
+            sounds.write(PlaySound::at(Sound::SlamThud, feet));
+            // A ring of dust thrown out along the ground, a little up
+            for i in 0..DUST_SPECKS {
+                let angle = std::f32::consts::TAU * i as f32 / DUST_SPECKS as f32;
+                let out = player
+                    .gravity
+                    .to_world(Vec3::new(angle.cos(), 0.0, angle.sin()));
+                let speed = DUST_SPEED * rng.gen_range(0.7..1.0);
+                commands.queue(spawn_particle(
+                    mesh.clone(),
+                    dust.clone(),
+                    feet + out * 0.4 + up * 0.1,
+                    rng.gen_range(0.4..0.7),
+                    rng.gen_range(0.08..0.14),
+                    out * speed + up * rng.gen_range(0.5..2.0),
+                ));
+            }
+        }
+        if footwork.slamming && !player.is_dead() {
+            // Specks of air left behind along the drop
+            let specks = STREAK_RATE * time.delta_secs();
+            let count =
+                specks.floor() as usize + usize::from(rng.gen_range(0.0..1.0) < specks.fract());
+            for _ in 0..count {
+                let across = Vec3::new(rng.gen_range(-0.3..0.3), 0.0, rng.gen_range(-0.3..0.3));
+                let along = rng.gen_range(0.0..player.height);
+                commands.queue(spawn_particle(
+                    mesh.clone(),
+                    streak.clone(),
+                    feet + player.gravity.to_world(across) + up * along,
+                    rng.gen_range(0.15..0.3),
+                    rng.gen_range(0.04..0.07),
+                    Vec3::ZERO,
+                ));
+            }
         }
         if !thrusting {
             continue;

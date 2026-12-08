@@ -1,6 +1,6 @@
 //! What the stance of a player shows: a sneaking player crouches and the camera lowers its
-//! eyes with it, lower still while it slides, a sprinting one sees wider, and a zooming one
-//! narrower. A player whose gravity turned lies along it.
+//! eyes with it, lower as it charges the Spring Soles, lower still while it slides, a sprinting
+//! one sees wider, and a zooming one narrower. A player whose gravity turned lies along it.
 
 use bevy::prelude::*;
 use shared::gravity::Gravity;
@@ -16,8 +16,8 @@ use super::CurrentPlayerMarker;
 #[derive(Component)]
 pub struct PlayerBody;
 
-use shared::players::constants::SLIDE_BODY_SCALE;
 pub use shared::players::constants::SNEAK_BODY_SCALE;
+use shared::players::constants::{SLIDE_BODY_SCALE, SPRING_BODY_SCALE, SPRING_CHARGE_MS};
 
 /// Field of view of a sprinting player, relative to the one the player set.
 pub(crate) const SPRINT_FOV_SCALE: f32 = 1.1;
@@ -54,7 +54,9 @@ pub fn crouch_bodies_system(
         let target = if player.footwork.sliding {
             SLIDE_BODY_SCALE
         } else if player.is_sneaking {
-            SNEAK_BODY_SCALE
+            // Lower still as the Spring Soles charge
+            let charge = player.footwork.spring_ms as f32 / SPRING_CHARGE_MS as f32;
+            SNEAK_BODY_SCALE.lerp(SPRING_BODY_SCALE, charge)
         } else {
             1.0
         };

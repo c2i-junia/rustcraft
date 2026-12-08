@@ -227,6 +227,7 @@ pub fn player_plugin(app: &mut App) {
                 armour::track_the_local_armour,
                 armour::dress_models,
                 armour::spread_wings,
+                armour::spread_capes,
                 accessories::track_the_local_accessories,
                 accessories::dress_accessories,
             )

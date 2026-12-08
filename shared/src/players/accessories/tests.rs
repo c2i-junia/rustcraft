@@ -389,6 +389,9 @@ fn a_move_needs_its_accessory_and_its_rule() {
             EtherBridge,
             AirJump,
             Rocket,
+            SlowFall,
+            ChargedJump,
+            Slam,
         ]
         .into_iter()
         .filter(|&granted| forbidden.forbids(granted))
@@ -407,6 +410,9 @@ fn a_move_needs_its_accessory_and_its_rule() {
     );
     assert_eq!(rules(|f| f.air_jumping = true), [AirJump]);
     assert_eq!(rules(|f| f.rocketing = true), [Rocket]);
+    assert_eq!(rules(|f| f.slow_falling = true), [SlowFall]);
+    assert_eq!(rules(|f| f.charged_jumping = true), [ChargedJump]);
+    assert_eq!(rules(|f| f.slamming = true), [Slam]);
     player.forbidden_moves.mantling = true;
     assert!(!player.may(Mantle) && player.may(WallKick));
     // Out of Creative, the slots the buckles opened stay open; without them, the last two close

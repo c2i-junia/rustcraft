@@ -1152,6 +1152,7 @@ mod tests {
             worn: Default::default(),
             passives: Default::default(),
             wings: None,
+            cape: false,
             off_hand: None,
             effects: Default::default(),
             parries: 0,

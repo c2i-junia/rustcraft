@@ -2,7 +2,7 @@ use super::*;
 use crate::gravity::Gravity;
 use crate::players::accessories::{BACK_SLOT, BUCKLES, PASSIVE_SLOT_START};
 use crate::players::constants::{
-    GRAVITY, JUMP_VELOCITY, SPEED, SPRINT_SPEED_MULTIPLIER, VEIL_HOVER_MS,
+    GRAVITY, JUMP_VELOCITY, SPEED, SPRING_BOUNCE, SPRINT_SPEED_MULTIPLIER, VEIL_HOVER_MS,
 };
 use crate::players::game_mode::GameMode;
 use crate::players::grapple::Rope;
@@ -597,4 +597,375 @@ fn under_every_gravity_the_rockets_push_along_the_up_of_the_player() {
             .all(|pair| (pair[0] - pair[1]).abs() < 1e-3),
         "{climbs:?}"
     );
+}
+
+// The body: the Down Cape, the Spring Soles and the Anvil Heels
+
+const SNEAK: [NetworkAction; 1] = [NetworkAction::SneakOrFlyDown];
+
+fn down_cape() -> ItemId {
+    ItemId::from_name("down_cape").expect("the content defines the Down Cape")
+}
+
+fn soles() -> ItemId {
+    ItemId::from_name("spring_soles").expect("the content defines the Spring Soles")
+}
+
+fn heels() -> ItemId {
+    ItemId::from_name("anvil_heels").expect("the content defines the Anvil Heels")
+}
+
+/// A player wearing `passives` and the Down Cape on its back, `height` blocks over the floor,
+/// falling.
+fn caped(passives: &[ItemId], height: f32) -> Player {
+    let mut player = wearing(passives);
+    player.inventory.inner.insert(BACK_SLOT, one(down_cape()));
+    player.on_ground = false;
+    player.position.y = STANDING + height;
+    player
+}
+
+/// Runs `player` with `actions` held until it lands, and returns the blocks its landing fell
+/// (`MovementOutcome::fallen`) and the outcome of that input.
+fn land(player: &mut Player, world: &ChunkMap, actions: &[NetworkAction]) -> MovementOutcome {
+    for _ in 0..2000 {
+        let outcome = simulate_player_movement(player, world, &frame(actions));
+        if outcome.fallen.is_some() {
+            return outcome;
+        }
+    }
+    panic!("it never landed");
+}
+
+#[test]
+fn the_cape_holds_a_held_fall_to_4_blocks_a_second_and_its_landing_does_not_hurt() {
+    let world = flat_world();
+    let mut player = caped(&[], 30.0);
+    // Already fast, it is held at once
+    player.velocity.y = -20.0;
+    simulate(&mut player, &world, &HOLD, 1);
+    assert!(player.footwork.caped);
+    assert!(
+        player.velocity.y >= -CAPE_FALL - 0.5,
+        "{}",
+        player.velocity.y
+    );
+    let outcome = land(&mut player, &world, &HOLD);
+    let fallen = outcome.fallen.unwrap();
+    assert!(fallen < 1.0, "{fallen}");
+    assert_eq!(crate::players::game_mode::landing_damage(fallen, 0), 0);
+    // Let go, without the cape or where the rule forbids it, the fall goes on whole
+    let let_go = land(&mut caped(&[], 30.0), &world, &[]).fallen.unwrap();
+    let mut bare = caped(&[], 30.0);
+    bare.inventory.inner.remove(&BACK_SLOT);
+    let bare = land(&mut bare, &world, &HOLD).fallen.unwrap();
+    let mut forbidden = caped(&[], 30.0);
+    forbidden.forbidden_moves.slow_falling = true;
+    let forbidden = land(&mut forbidden, &world, &HOLD).fallen.unwrap();
+    for fallen in [let_go, bare, forbidden] {
+        assert!((fallen - 30.0).abs() < 0.5, "{fallen}");
+    }
+}
+
+#[test]
+fn the_cape_steers_at_a_walk_and_gains_no_speed() {
+    let world = flat_world();
+    let mut player = caped(&[], 30.0);
+    player.velocity = Vec3::new(0.0, -6.0, -12.0);
+    // Right is +X for the camera looking north
+    let right = [NetworkAction::JumpOrFlyUp, NetworkAction::MoveRight];
+    simulate(&mut player, &world, &right, 1);
+    let across = player.velocity.xz();
+    assert!((across - Vec2::new(SPEED, 0.0)).length() < 1e-3, "{across}");
+    // With no key held, what it carried is braked to a walk
+    let mut player = caped(&[], 30.0);
+    player.velocity = Vec3::new(0.0, -6.0, -12.0);
+    let z = player.position.z;
+    simulate(&mut player, &world, &HOLD, 1);
+    assert!(
+        (player.velocity.z + SPEED).abs() < 1e-3,
+        "{}",
+        player.velocity
+    );
+    assert!((z - player.position.z - SPEED * 0.016).abs() < 1e-3);
+}
+
+#[test]
+fn the_rockets_thrust_first_and_the_cape_holds_once_their_fuel_is_out() {
+    let world = flat_world();
+    let mut player = caped(&[boots()], 60.0);
+    player.velocity.y = -10.0;
+    simulate(&mut player, &world, &HOLD, 1);
+    assert!(player.footwork.rocketing && !player.footwork.caped);
+    // The fall braked, they hold a climb until the fuel is out; the cape holds the fall after
+    let mut caped_after = false;
+    for _ in 0..300 {
+        simulate(&mut player, &world, &HOLD, 1);
+        assert!(!(player.footwork.rocketing && player.footwork.caped));
+        if player.footwork.caped {
+            assert_eq!(player.footwork.rocket_spent_ms, ROCKET_FUEL_MS);
+            caped_after = true;
+            break;
+        }
+    }
+    assert!(caped_after);
+}
+
+#[test]
+fn the_cape_goes_on_the_back_and_opens_no_wings() {
+    let world = flat_world();
+    let mut player = wearing(&[]);
+    let cape = down_cape();
+    assert!(player.inventory.accessory_slot_takes(BACK_SLOT, cape));
+    assert_eq!(player.inventory.free_accessory_slot(cape), Some(BACK_SLOT));
+    assert!(!player
+        .inventory
+        .accessory_slot_takes(PASSIVE_SLOT_START, cape));
+    player.inventory.inner.insert(BACK_SLOT, one(cape));
+    assert!(player.inventory.cape() && player.inventory.wings().is_none());
+    assert!(!player.may(AccessoryMove::Glide));
+    to_the_top_of_a_jump(&mut player, &world);
+    simulate(&mut player, &world, &[], 5);
+    simulate(&mut player, &world, &PRESS, 1);
+    simulate(&mut player, &world, &HOLD, 5);
+    assert!(!player.is_gliding && player.footwork.caped);
+    // The wings are no cape
+    player
+        .inventory
+        .inner
+        .insert(BACK_SLOT, one(ItemId::Elytra));
+    assert!(!player.inventory.cape());
+}
+
+/// The highest the feet of `player` rise above the floor on a jump pressed with `actions`,
+/// until it lands.
+fn jump_peak(player: &mut Player, world: &ChunkMap, actions: &[NetworkAction]) -> f32 {
+    simulate(player, world, actions, 1);
+    let mut peak: f32 = 0.0;
+    for _ in 0..400 {
+        simulate(player, world, &SNEAK, 1);
+        peak = peak.max(feet(player) - FLOOR_TOP);
+        if player.on_ground {
+            break;
+        }
+    }
+    peak
+}
+
+#[test]
+fn sneak_held_600_ms_on_the_ground_charges_a_jump_of_3_5_blocks() {
+    let world = flat_world();
+    let jump = [
+        NetworkAction::SneakOrFlyDown,
+        NetworkAction::Glide,
+        NetworkAction::JumpOrFlyUp,
+    ];
+    let mut player = wearing(&[soles()]);
+    simulate(&mut player, &world, &SNEAK, 37);
+    assert_eq!(player.footwork.spring_ms, 37 * 16);
+    simulate(&mut player, &world, &SNEAK, 1);
+    assert_eq!(player.footwork.spring_ms, SPRING_CHARGE_MS);
+    let peak = jump_peak(&mut player, &world, &jump);
+    assert!((peak - SPRING_HEIGHT).abs() < 0.1, "{peak}");
+    assert_eq!(player.footwork.sprung, 1);
+    // Before the charge is full, a plain jump
+    let mut early = wearing(&[soles()]);
+    simulate(&mut early, &world, &SNEAK, 30);
+    let peak = jump_peak(&mut early, &world, &jump);
+    assert!((peak - 1.25).abs() < 0.05, "{peak}");
+    assert_eq!(early.footwork.sprung, 0);
+    // Without the soles, or where the rule forbids them, nothing charges
+    let mut forbidden = wearing(&[soles()]);
+    forbidden.forbidden_moves.charged_jumping = true;
+    for mut player in [wearing(&[]), forbidden] {
+        simulate(&mut player, &world, &SNEAK, 60);
+        assert_eq!(player.footwork.spring_ms, 0);
+        let peak = jump_peak(&mut player, &world, &jump);
+        assert!((peak - 1.25).abs() < 0.05, "{peak}");
+    }
+}
+
+#[test]
+fn the_charge_is_lost_letting_go_of_sneak_or_leaving_the_ground() {
+    let world = flat_world();
+    let mut player = wearing(&[soles()]);
+    simulate(&mut player, &world, &SNEAK, 40);
+    assert_eq!(player.footwork.spring_ms, SPRING_CHARGE_MS);
+    simulate(&mut player, &world, &[], 1);
+    assert_eq!(player.footwork.spring_ms, 0);
+    let peak = jump_peak(&mut player, &world, &PRESS);
+    assert!((peak - 1.25).abs() < 0.05, "{peak}");
+    // Off the ground, sneak held, it does not charge
+    let mut faller = wearing(&[soles()]);
+    faller.on_ground = false;
+    faller.position.y = STANDING + 20.0;
+    faller.footwork.spring_ms = SPRING_CHARGE_MS;
+    simulate(&mut faller, &world, &SNEAK, 1);
+    assert_eq!(faller.footwork.spring_ms, 0);
+}
+
+#[test]
+fn the_spring_soles_throw_30_percent_higher_off_a_bounce_cap() {
+    let mut world = flat_world();
+    world.fill_box(
+        IVec3::new(-2, 63, -2),
+        IVec3::new(2, 63, 2),
+        BlockId::BounceMushroomCap,
+    );
+    let bounce = |player: &mut Player| {
+        player.on_ground = false;
+        player.position.y = STANDING + 2.0;
+        land(player, &world, &[]);
+        let mut peak: f32 = 0.0;
+        for _ in 0..400 {
+            simulate(player, &world, &[], 1);
+            peak = peak.max(feet(player) - FLOOR_TOP);
+            if player.velocity.y < 0.0 {
+                break;
+            }
+        }
+        peak
+    };
+    let plain = bounce(&mut wearing(&[]));
+    let sprung = bounce(&mut wearing(&[soles()]));
+    assert!(plain > 10.0, "{plain}");
+    assert!(
+        (sprung / plain - SPRING_BOUNCE).abs() < 0.02,
+        "{plain} {sprung}"
+    );
+    let mut forbidden = wearing(&[soles()]);
+    forbidden.forbidden_moves.charged_jumping = true;
+    let off = bounce(&mut forbidden);
+    assert!((off - plain).abs() < 0.05, "{off}");
+}
+
+/// A player wearing the Anvil Heels `height` blocks over the floor, in the air, moving across.
+fn slammer(height: f32) -> Player {
+    let mut player = wearing(&[heels()]);
+    player.on_ground = false;
+    player.position.y = STANDING + height;
+    player.velocity = Vec3::new(3.0, 2.0, -4.0);
+    player
+}
+
+#[test]
+fn a_press_of_sneak_high_in_the_air_slams_straight_down_and_lands_unhurt() {
+    let world = flat_world();
+    let mut player = slammer(20.0);
+    let (x, z) = (player.position.x, player.position.z);
+    simulate(&mut player, &world, &SNEAK, 1);
+    assert!(player.footwork.slamming);
+    assert_eq!(player.velocity.xz(), Vec2::ZERO);
+    assert!(
+        (player.velocity.y + SLAM_SPEED).abs() < 0.5,
+        "{}",
+        player.velocity
+    );
+    let outcome = land(&mut player, &world, &[]);
+    assert_eq!(outcome.fallen, Some(0.0));
+    assert!(outcome.slammed);
+    assert_eq!((player.position.x, player.position.z), (x, z));
+    assert!(player.on_ground && !player.footwork.slamming);
+    assert_eq!(player.footwork.slams, 1);
+    // Sneak held on, the slam goes on
+    let mut held = slammer(20.0);
+    simulate(&mut held, &world, &SNEAK, 3);
+    assert!(held.footwork.slamming);
+
+    // Without the heels, or where the rule forbids them, a press of sneak drops nothing
+    let mut bare = slammer(20.0);
+    bare.inventory = Default::default();
+    let mut forbidden = slammer(20.0);
+    forbidden.forbidden_moves.slamming = true;
+    for mut player in [bare, forbidden] {
+        simulate(&mut player, &world, &SNEAK, 1);
+        assert!(!player.footwork.slamming);
+        let outcome = land(&mut player, &world, &[]);
+        assert!(!outcome.slammed && outcome.fallen.unwrap() > 15.0);
+    }
+}
+
+#[test]
+fn no_slam_without_3_blocks_of_air_below_nor_gliding() {
+    let world = flat_world();
+    let mut low = slammer(2.5);
+    low.velocity = Vec3::ZERO;
+    simulate(&mut low, &world, &SNEAK, 1);
+    assert!(!low.footwork.slamming);
+    let mut high = slammer(3.5);
+    high.velocity = Vec3::ZERO;
+    simulate(&mut high, &world, &SNEAK, 1);
+    assert!(high.footwork.slamming);
+    // Gliding, the press is the Storm Wings' dash
+    let mut glider = slammer(40.0);
+    glider
+        .inventory
+        .inner
+        .insert(BACK_SLOT, one(ItemId::StormWings));
+    glider.is_gliding = true;
+    glider.velocity = Vec3::new(0.0, -3.0, -10.0);
+    simulate(&mut glider, &world, &SNEAK, 1);
+    assert!(!glider.footwork.slamming && glider.is_gliding);
+    // On the ground, a sneak
+    let mut walker = wearing(&[heels()]);
+    simulate(&mut walker, &world, &SNEAK, 1);
+    assert!(!walker.footwork.slamming && walker.is_sneaking);
+}
+
+#[test]
+fn a_jump_pressed_just_before_a_slam_lands_bounces_2_blocks() {
+    let world = flat_world();
+    let slam = |press_at: Option<f32>| {
+        let mut player = slammer(20.0);
+        player
+            .inventory
+            .inner
+            .insert(BACK_SLOT, one(ItemId::Elytra));
+        player
+            .inventory
+            .inner
+            .insert(PASSIVE_SLOT_START + 1, one(anklet()));
+        simulate(&mut player, &world, &SNEAK, 1);
+        let mut pressed = false;
+        for _ in 0..200 {
+            let press = !pressed && press_at.is_some_and(|at| feet(&player) - FLOOR_TOP < at);
+            pressed |= press;
+            let actions: &[NetworkAction] = if press { &PRESS } else { &[] };
+            let outcome = simulate_player_movement(&mut player, &world, &frame(actions));
+            // The press neither opens the wings nor jumps in the air
+            assert!(!player.is_gliding && player.footwork.air_jumped == 0);
+            if outcome.slammed {
+                break;
+            }
+        }
+        let mut peak: f32 = 0.0;
+        for _ in 0..100 {
+            simulate(&mut player, &world, &[], 1);
+            peak = peak.max(feet(&player) - FLOOR_TOP);
+        }
+        peak
+    };
+    // 3 blocks up, about 85 ms before it lands
+    let bounced = slam(Some(3.0));
+    assert!((bounced - SLAM_BOUNCE_HEIGHT).abs() < 0.1, "{bounced}");
+    // Pressed too early, or not at all, it stays down
+    assert!(slam(Some(10.0)) < 0.01);
+    assert!(slam(None) < 0.01);
+}
+
+#[test]
+fn a_slam_onto_a_bounce_cap_lands_as_a_sneak() {
+    let mut world = flat_world();
+    world.fill_box(
+        IVec3::new(-2, 63, -2),
+        IVec3::new(2, 63, 2),
+        BlockId::BounceMushroomCap,
+    );
+    let mut player = slammer(20.0);
+    player.velocity = Vec3::ZERO;
+    simulate(&mut player, &world, &SNEAK, 1);
+    let outcome = land(&mut player, &world, &[]);
+    assert!(outcome.slammed);
+    simulate(&mut player, &world, &[], 10);
+    assert!(player.on_ground && player.footwork.bounce_ms == 0);
 }

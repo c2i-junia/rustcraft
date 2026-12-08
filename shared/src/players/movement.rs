@@ -5,7 +5,10 @@ use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         accessories::AccessoryMove,
-        air_moves::{air_jump, give_air_jumps_back, glide_thrust, refuel, thrust},
+        air_moves::{
+            air_jump, cape, charge_spring, give_air_jumps_back, glide_thrust, land_slam, refuel,
+            slam, spring_velocity, thrust,
+        },
         constants::{
             BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
             DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP,
@@ -16,7 +19,7 @@ use crate::{
             MANTLE_MS, MANTLE_RISE_SHARE, MAX_PITCH_DEGREES, MAX_UPWARD_VELOCITY, ROLL_ABSORBED,
             ROLL_IMPACT_SHARE, ROLL_MAX_GAIN, ROLL_MS, ROLL_WINDOW_MS, SLIDE_DOWNHILL,
             SLIDE_FRICTION, SLIDE_FRICTION_FLOOR, SLIDE_SLOPE_PROBE, SLIDE_START_BOOST,
-            SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED,
+            SLIDE_TOP_SPEED, SNEAK_GROUND_PROBE, SNEAK_SPEED_MULTIPLIER, SPEED, SPRING_BOUNCE,
             SPRINT_SPEED_MULTIPLIER, SWIM_DOWN_VELOCITY, SWIM_SPEED, SWIM_UP_VELOCITY,
             TERMINAL_VELOCITY, THERMAL_EASE, THERMAL_LIFT, THERMAL_RECHARGE_MS, THERMAL_RISE,
             WALL_KICKS, WALL_KICK_AWAY, WALL_KICK_MS, WALL_KICK_UP, WALL_REACH, WATER_DRAG,
@@ -104,6 +107,9 @@ pub struct MovementOutcome {
     /// The spell cast in this input (`spells::simulate_spells`): for the server to make it
     /// happen, and for the client to raise its updraft at once.
     pub spell: Option<super::spells::Casting>,
+    /// Whether a slam of the Anvil Heels landed in this input (`air_moves::land_slam`): for the
+    /// server to push and hurt what is around (`SLAM_RADIUS`).
+    pub slammed: bool,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -193,6 +199,17 @@ pub struct Footwork {
     pub rocket_spent_ms: u32,
     /// Whether the Rocket Boots thrust in this input: the client shows their flames.
     pub rocketing: bool,
+    /// Whether the Down Cape holds the fall in this input: the client spreads it.
+    pub caped: bool,
+    /// The charge of the Spring Soles, in ms of sneak held on the ground (`SPRING_CHARGE_MS`
+    /// is full): the client crouches the player lower, and creaks when it is full.
+    pub spring_ms: u32,
+    /// How many charged jumps the player made, wrapping: the client hears each one.
+    pub sprung: u8,
+    /// Whether the player slams with the Anvil Heels, until it lands (`air_moves::slam`).
+    pub slamming: bool,
+    /// How many slams landed, wrapping: the client hears and shows each one.
+    pub slams: u8,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -299,10 +316,12 @@ fn move_player(
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
 ) -> MovementOutcome {
-    // The Rocket Boots thrust in this input only if they do again
+    // The Rocket Boots thrust, and the Down Cape holds, in this input only if they do again
     player.footwork.rocketing = false;
+    player.footwork.caped = false;
     // A dead player waits for its respawn, its grapple let go
     if player.is_dead() {
+        player.footwork.slamming = false;
         player.footwork.rope = None;
         player.footwork.zip = None;
         player.footwork.cling = None;
@@ -340,6 +359,7 @@ fn move_player(
     };
     if let Some(mut outcome) = seated {
         player.footwork.sliding = false;
+        player.footwork.slamming = false;
         player.footwork.mantle = None;
         player.footwork.rope = None;
         player.footwork.zip = None;
@@ -361,6 +381,7 @@ fn move_player(
     // A player hanging from a zipline slides along it, until it lets go
     if let Some(outcome) = super::zipline::ride_zipline(player, world_map, action) {
         player.footwork.cling = None;
+        player.footwork.slamming = false;
         give_air_jumps_back(player);
         return MovementOutcome {
             regravitated,
@@ -416,6 +437,12 @@ pub(super) fn move_in_frame(
     if in_liquid || player.is_flying {
         player.fall_distance = 0.0;
     }
+    // A slam ends in a liquid, in flight and on the chain
+    if in_liquid || player.is_flying || roped {
+        player.footwork.slamming = false;
+    }
+    // A slam takes the presses of jump, for its bounce: no wall-kick, air jump nor wings
+    let slamming = player.footwork.slamming;
     // A mantle climbs on whatever the keys say, until it is over
     if player.footwork.mantle.is_some() {
         if !in_liquid && !player.is_flying {
@@ -436,6 +463,7 @@ pub(super) fn move_in_frame(
         delta_ms as u32,
     );
     if axes == Climb::Climbed {
+        player.footwork.slamming = false;
         give_air_jumps_back(player);
         count_footwork(player, action, false, delta_ms as u32);
         world_map.leave(player);
@@ -446,7 +474,7 @@ pub(super) fn move_in_frame(
     let kick = if axes == Climb::Kicked {
         None
     } else {
-        wall_kick_away(player, world_map, action, in_liquid || roped)
+        wall_kick_away(player, world_map, action, in_liquid || roped || slamming)
     };
     if let Some(away) = kick {
         wall_kick(player, away);
@@ -457,16 +485,18 @@ pub(super) fn move_in_frame(
     // Then a press in the air jumps again with the Gust Anklet, rather than open the wings
     let air_jumped = kick.is_none()
         && axes != Climb::Kicked
-        && air_jump(player, world_map, action, in_liquid || roped);
+        && air_jump(player, world_map, action, in_liquid || roped || slamming);
     update_glide(
         player,
         world_map,
         action,
         in_liquid,
-        kick.is_some() || air_jumped,
+        kick.is_some() || air_jumped || slamming,
     );
     let was_sprinting = player.is_sprinting;
     update_stance(player, action, in_liquid);
+    // Sneak held on the ground charges the Spring Soles
+    charge_spring(player, delta_ms as u32);
     count_footwork(player, action, slide_pressed, delta_ms as u32);
     let mut direction = wished_direction(player, action);
     // A jump out of a slide is a long jump, its key let go with the press or not
@@ -532,13 +562,19 @@ pub(super) fn move_in_frame(
         if !ladder {
             levitating = levitate(player, column, sneak_held, delta);
         }
-        thrust(
-            player,
-            action.is_pressed(NetworkAction::JumpOrFlyUp),
-            roped || ladder || levitating,
-            delta,
-            delta_ms as u32,
-        );
+        let blocked = roped || ladder || levitating;
+        let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
+        // A press of sneak in the air slams with the Anvil Heels; held jump thrusts with the
+        // Rocket Boots, then holds the fall with the Down Cape once they do not
+        if slam(player, world_map, sneak_tapped, blocked) {
+            // Straight down: the keys do not walk
+            direction *= Vec3::Y;
+        } else if !thrust(player, held, blocked, delta, delta_ms as u32)
+            && cape(player, held, blocked, direction)
+        {
+            // The cape steers at a walk: the keys walk no more on top of it
+            direction *= Vec3::Y;
+        }
     }
     reel(player, action, delta);
     hold_rope(player, delta);
@@ -557,14 +593,22 @@ pub(super) fn move_in_frame(
         // glider's, not as high as it swung from
         landed = landed.map(|_| impact_height(impact.min(0.0)));
     }
+    // The landing of a slam never hurts
+    let slammed = landed.is_some() && player.footwork.slamming;
+    if slammed {
+        landed = Some(0.0);
+    }
     // A bounce cap takes the fall, and throws a player that does not sneak back up, a glider
-    // with its wings still open
+    // with its wings still open; a slam lands on it as a sneak
     if landed.is_some() && lands_on(player, world_map, BlockId::bounces) {
-        if !player.is_sneaking && !player.forbidden_moves.bouncing {
+        if !player.is_sneaking && !slammed && !player.forbidden_moves.bouncing {
             bounce(player, landed.unwrap_or(0.0));
             player.is_gliding = gliding;
         }
         landed = Some(0.0);
+    }
+    if slammed {
+        land_slam(player);
     }
     let walks = !in_liquid && !player.is_flying;
     player.footwork.coyote_ms = match (walks, player.on_ground) {
@@ -632,13 +676,15 @@ pub(super) fn move_in_frame(
     world_map.leave(player);
     let turned = pass_through_portal(player, world_map, start);
     if turned.is_some() {
-        // A chain does not go through a portal
+        // A chain does not go through a portal, nor a slam
         player.footwork.rope = None;
+        player.footwork.slamming = false;
     }
     if walks
         && turned.is_none()
         && !player.on_ground
         && !player.is_gliding
+        && !player.footwork.slamming
         && player.may(AccessoryMove::Mantle)
     {
         // Into the frame again, exactly: swaps and sign flips
@@ -663,6 +709,7 @@ pub(super) fn move_in_frame(
         regravitated: None,
         cast,
         spell: None,
+        slammed,
     }
 }
 
@@ -1011,8 +1058,11 @@ fn apply_vertical_velocity(player: &mut Player, delta: f32, sliding: bool) -> bo
     let coyote = footwork.coyote_ms > 0 && player.velocity.y <= 0.0;
     let jumps = (player.on_ground || coyote) && footwork.jump_buffer_ms > 0;
     if jumps {
-        player.velocity.y = jump_velocity(player.jump_boost);
+        // Charged, the Spring Soles leave higher
+        player.velocity.y =
+            spring_velocity(player).unwrap_or_else(|| jump_velocity(player.jump_boost));
         player.on_ground = false;
+        let footwork = &mut player.footwork;
         footwork.coyote_ms = 0;
         footwork.jump_buffer_ms = 0;
         footwork.sliding = false;
@@ -1169,7 +1219,7 @@ fn brake_on_the_ground(player: &mut Player, direction: Vec3, delta: f32) {
 }
 
 /// The speed a player walks at under its effects, not sprinting: a slide ends below it.
-fn walking_speed(player: &Player) -> f32 {
+pub(super) fn walking_speed(player: &Player) -> f32 {
     SPEED * super::effects::StatusEffects::speed_factor_of(player.slowness, player.swiftness)
 }
 
@@ -1675,9 +1725,14 @@ fn lands_on(player: &Player, world_map: &Turned, kind: impl Fn(&BlockId) -> bool
 
 /// Throws `player`, which landed on a bounce cap from `fallen` blocks, back up along its up:
 /// `BOUNCE_HEIGHT` above the cap, `BOUNCE_GAIN` higher per block fallen, at most
-/// `BOUNCE_MAX_HEIGHT`. Its momentum across is kept, as in the air.
+/// `BOUNCE_MAX_HEIGHT`, and `SPRING_BOUNCE` times that with the Spring Soles. Its momentum across
+/// is kept, as in the air.
 fn bounce(player: &mut Player, fallen: f32) {
-    let height = (BOUNCE_HEIGHT + fallen * BOUNCE_GAIN).min(BOUNCE_MAX_HEIGHT);
+    let mut height = (BOUNCE_HEIGHT + fallen * BOUNCE_GAIN).min(BOUNCE_MAX_HEIGHT);
+    // The Spring Soles throw higher
+    if player.may(AccessoryMove::ChargedJump) {
+        height *= SPRING_BOUNCE;
+    }
     player.velocity.y = (2.0 * -GRAVITY * height).sqrt();
     player.on_ground = false;
     player.footwork.coyote_ms = 0;

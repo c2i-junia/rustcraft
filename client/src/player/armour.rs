@@ -5,7 +5,8 @@
 //! back slot are a pair of feathered wings on the back, folded along it, spread wide while the player
 //! glides and beating on each flap (`spread_wings`): the Ember Wings glowing at their tips, the
 //! Storm Wings dark and veined with lightning, the Veil Wings pale and translucent
-//! (`wing_look`).
+//! (`wing_look`). The Down Cape worn there instead hangs down the back from the shoulders, and
+//! billows out behind and up while it holds a fall (`spread_capes`).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::platform::collections::HashMap;
@@ -25,6 +26,8 @@ pub struct Worn {
     pub armour: WornArmour,
     /// The species of the wings on its back.
     pub wings: Option<WingKind>,
+    /// Whether a cape is on its back instead (`Inventory::cape`).
+    pub cape: bool,
 }
 
 /// A box of armour on a part of a model.
@@ -41,6 +44,37 @@ pub struct Wing {
     side: f32,
     spread: f32,
     stroke: f32,
+}
+
+/// The Down Cape on the back of the torso: its joint, at the top of the back, which turns it from
+/// hanging down the back, 0, to billowing out behind, 1, while it holds a fall.
+#[derive(Component, Debug)]
+pub struct Cape {
+    spread: f32,
+}
+
+/// Where the joint of the cape is on the torso, in pixels from the hips: at the top of the back,
+/// out past the chestplate. Its size, across, down and through; and its collar's.
+const CAPE_JOINT: Vec3 = Vec3::new(0.0, 12.0, 3.0);
+const CAPE_SIZE: Vec3 = Vec3::new(9.0, 17.0, 0.6);
+const COLLAR_SIZE: Vec3 = Vec3::new(9.5, 1.2, 1.4);
+/// The cream wool of the cape, its feathered hem, and its leather collar.
+const CAPE_WOOL: Color = Color::srgb(0.92, 0.89, 0.8);
+const CAPE_HEM: Color = Color::srgb(0.78, 0.74, 0.66);
+const CAPE_COLLAR: Color = Color::srgb(0.54, 0.35, 0.2);
+/// How far the cape turns out behind spread, in radians: past the horizontal, billowing up as
+/// the player sinks; and how much wider it opens.
+const CAPE_BILLOW: f32 = 1.9;
+const CAPE_WIDEN: f32 = 0.4;
+
+/// The rotation and the scale of the joint of a cape spread by `spread`: hanging, it lies a little
+/// out from the back; spread, its hem turns out behind (+Z) and up.
+fn cape_pose(spread: f32) -> (Quat, Vec3) {
+    let out = 0.08 + CAPE_BILLOW * spread;
+    (
+        Quat::from_rotation_x(-out),
+        Vec3::new(1.0 + CAPE_WIDEN * spread, 1.0, 1.0),
+    )
 }
 
 /// How a species of wings looks: its texture (`scripts/generate_ember_wings.py`), where feather
@@ -159,6 +193,7 @@ pub fn track_the_local_armour(
         worn.set_if_neq(Worn {
             armour: inventory.worn(),
             wings: inventory.wings(),
+            cape: inventory.cape(),
         });
     }
 }
@@ -197,6 +232,24 @@ pub fn dress_models(
                 })
                 .collect();
             (feathers, materials.add(material))
+        });
+        let cape = worn.cape.then(|| {
+            let plain = |color: Color| StandardMaterial {
+                base_color: color,
+                perceptual_roughness: 1.0,
+                cull_mode: None,
+                ..default()
+            };
+            (
+                meshes.add(Cuboid::from_size(CAPE_SIZE * scale)),
+                meshes.add(Cuboid::from_size(
+                    Vec3::new(CAPE_SIZE.x, 1.5, CAPE_SIZE.z + 0.2) * scale,
+                )),
+                meshes.add(Cuboid::from_size(COLLAR_SIZE * scale)),
+                materials.add(plain(CAPE_WOOL)),
+                materials.add(plain(CAPE_HEM)),
+                materials.add(plain(CAPE_COLLAR)),
+            )
         });
         let worn: Vec<(ItemId, Armour)> = worn
             .armour
@@ -261,6 +314,38 @@ pub fn dress_models(
                         }
                     }
                 }
+                if let (BodyPart::Torso, Some((cloth, hem, collar, wool, hem_wool, leather))) =
+                    (part, &cape)
+                {
+                    let (rotation, stretch) = cape_pose(0.0);
+                    let joint = commands
+                        .spawn((
+                            WornMesh,
+                            Cape { spread: 0.0 },
+                            Transform::from_translation(CAPE_JOINT * scale)
+                                .with_rotation(rotation)
+                                .with_scale(stretch),
+                            Visibility::default(),
+                            layers.clone(),
+                            ChildOf(entity),
+                        ))
+                        .id();
+                    // The cloth hangs from the joint, its hem at the bottom, the collar over it
+                    let pieces = [
+                        (cloth, wool, Vec3::new(0.0, -CAPE_SIZE.y / 2.0, 0.0)),
+                        (hem, hem_wool, Vec3::new(0.0, -CAPE_SIZE.y + 0.75, 0.0)),
+                        (collar, leather, Vec3::ZERO),
+                    ];
+                    for (mesh, material, at) in pieces {
+                        commands.spawn((
+                            Mesh3d(mesh.clone()),
+                            MeshMaterial3d(material.clone()),
+                            Transform::from_translation(at * scale),
+                            layers.clone(),
+                            ChildOf(joint),
+                        ));
+                    }
+                }
                 for (armour, material) in &clothes {
                     let on_part = boxes(armour.piece).into_iter().filter(|(p, ..)| p == part);
                     for (part, origin, inflate) in on_part {
@@ -318,6 +403,35 @@ pub fn spread_wings(
     }
 }
 
+/// Spreads the capes of the players whose cape holds a fall (`Footwork::caped`), and lets the
+/// others' hang.
+pub fn spread_capes(
+    time: Res<Time>,
+    players: Query<(Entity, &Player), With<Worn>>,
+    children: Query<&Children>,
+    mut capes: Query<(&mut Cape, &mut Transform)>,
+) {
+    let ease = 1.0 - (-time.delta_secs() * WING_EASING).exp();
+    for (entity, player) in &players {
+        let target = f32::from(u8::from(player.footwork.caped && !player.is_dead()));
+        for descendant in children.iter_descendants(entity) {
+            let Ok((mut cape, mut transform)) = capes.get_mut(descendant) else {
+                continue;
+            };
+            if cape.spread == target {
+                continue;
+            }
+            cape.spread += (target - cape.spread) * ease;
+            if (cape.spread - target).abs() < 1e-3 {
+                cape.spread = target;
+            }
+            let (rotation, stretch) = cape_pose(cape.spread);
+            transform.rotation = rotation;
+            transform.scale = stretch;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +462,14 @@ mod tests {
             assert!(tip(side, 0.75).z < rest - 0.3, "{side}");
             assert!(tip(side, 0.25).z > rest, "{side}");
         }
+    }
+
+    #[test]
+    fn the_cape_hangs_down_the_back_and_billows_out_behind_and_up() {
+        let hem = |spread: f32| cape_pose(spread).0 * Vec3::NEG_Y;
+        assert!(hem(0.0).y < -0.95 && hem(0.0).z > 0.0);
+        assert!(hem(1.0).z > 0.9 && hem(1.0).y > 0.0, "{}", hem(1.0));
+        assert!(cape_pose(1.0).1.x > cape_pose(0.0).1.x);
     }
 
     #[test]

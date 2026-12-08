@@ -182,3 +182,28 @@ goldens the lot changes; clippy on the edited crates; `cargo fmt`. No full `just
   climbed 4.9 blocks, more with longer inputs; held, it climbs the bench's 4.2 (5.4 with the
   anklet) on any input length, and the flames burn steadily. `ROCKET_TOP` (5 blocks/s) is never
   reached that way and is gone.
+- **B2.** In `shared::players::air_moves` too: `cape` (after the thrust, in the walker's branch
+  of `move_in_frame`: the rockets go first), `charge_spring` (after `update_stance`) and
+  `spring_velocity` (in `apply_vertical_velocity`), `slam` (before the thrust; it blocks it and
+  the cape) and `land_slam`; the `CAPE_*`, `SPRING_*` and `SLAM_*` constants. Their state in the
+  `Footwork`: `caped` (this input), `spring_ms`, `sprung` (a wrapping count), `slamming` and
+  `slams` (a wrapping count). The rules `slow_falling`, `charged_jumping` and `slamming`. The cape
+  is an item of the back slot that grants `SlowFall` and not `Glide`: the slot took any `Back`
+  accessory already (`accessory_slot_fits`, shift-click, `loadout_slots`), the chest-to-back
+  migration moves wings only, and `Inventory::wings()` stays the wings; `Inventory::cape()` tells
+  the others (`PlayerUpdateEvent::cape`). While the cape holds, the horizontal velocity is set to
+  the keys' direction at the walking speed (or what was carried, braked to it, with no key), and
+  the keys walk no more on top of it, so a sprint gains nothing. A slam takes the presses of jump
+  (no wall-kick, air jump nor wings during it), ends in a liquid, in flight, on the chain, on a
+  ladder, in a rising column, through a portal, on the ice axes or a zipline, and starts no
+  mantle. Its landing is `MovementOutcome::slammed` (and `ActionsOutcome::slammed`): the server
+  gathers the slams of the tick and applies each after the inputs (`mob::combat::slam`): every
+  player but the slammer within `SLAM_RADIUS` of the feet, measured to its box, that may be
+  fought (`Duels::may_hurt`) and is not invulnerable, takes `SLAM_DAMAGE` as a blow
+  (`DamageSource::Player`) and the blow's knockback; every mob but the tamed, the villagers, the
+  vehicles, the projectiles and those just hit is wounded with the blow's knockback, and one
+  killed leaves its loot and its orb and counts for the slammer. The client: the cape on the
+  model (`player::armour`, `spread_capes`), the lower crouch of a charge (`player::stance`), the
+  creak, the twang, the streak, the thud and the ring of dust (`player::air_moves`), the boxes of
+  the soles and the heels. Textures: `scripts/generate_air_accessories.py`; sounds:
+  `scripts/generate_feature_sounds.py`. Protocol 136 still.

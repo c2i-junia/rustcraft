@@ -135,6 +135,11 @@
         (out: "gust_anklet", pattern: ["LRL", " F "], key: {'L': "leather", 'R': "rope", 'F': "gust_feather"}),
         (out: "rocket_boots", pattern: ["ICI", "I I", "KCK"], key: {'I': "iron_ingot", 'C': "copper_ingot", 'K': "coal"}),
         (out: "rocket_boots", pattern: ["ICI", "I I", "KCK"], key: {'I': "iron_ingot", 'C': "copper_ingot", 'K': "charcoal"}),
+        // A cape of wool lined with feathers; leather soles on iron springs round a bounce cap;
+        // heavy iron heels on a leather strap
+        (out: "down_cape", pattern: ["WWW", "FFF", "FFF"], key: {'W': "#wool", 'F': "feather"}),
+        (out: "spring_soles", pattern: [" B ", "ILI"], key: {'B': "bounce_mushroom_cap", 'I': "iron_ingot", 'L': "leather"}),
+        (out: "anvil_heels", pattern: ["III", "ILI", " I "], key: {'I': "iron_ingot", 'L': "leather"}),
         // The harness buckles, each opening a passive accessory slot once used: an iron frame around
         // a leather strap, and a Mother's Ember set in one
         (out: "iron_buckle", pattern: [" I ", "ILI", " I "], key: {'I': "iron_ingot", 'L': "leather"}),

@@ -327,3 +327,29 @@ pub const ROCKET_THERMAL_REFUEL_MS: u32 = FLAPS as u32 * THERMAL_RECHARGE_MS;
 /// The push of the Rocket Boots along the look of a glider on the Ember or the Storm Wings, in
 /// blocks/s per second: a whole tank adds 8 blocks/s to a glide.
 pub const ROCKET_GLIDE_THRUST: f32 = 8.0;
+
+// The body of the air accessories (`air_moves`): the Down Cape's slow fall, the Spring Soles'
+// charged jump and the Anvil Heels' slam.
+/// The fastest the Down Cape lets a player fall, in blocks/s, while jump is held: its landing
+/// hurts as a fall of `impact_height(CAPE_FALL)`, a quarter block.
+pub const CAPE_FALL: f32 = 4.0;
+/// How long sneak is held on the ground with the Spring Soles worn before a jump is charged,
+/// in ms of input.
+pub const SPRING_CHARGE_MS: u32 = 600;
+/// How high a charged jump of the Spring Soles rises, in blocks: it leaves at 14.5 blocks/s.
+pub const SPRING_HEIGHT: f32 = 3.5;
+/// How much higher a bounce cap throws a player wearing the Spring Soles.
+pub const SPRING_BOUNCE: f32 = 1.3;
+/// How much lower a player charging the Spring Soles crouches than a sneak, at the full charge:
+/// the client shows it.
+pub const SPRING_BODY_SCALE: f32 = 0.65;
+/// The least air below the feet, in blocks, for a press of sneak to slam with the Anvil Heels.
+pub const SLAM_MIN_DROP: f32 = 3.0;
+/// How fast a slam drops the player straight down, in blocks/s.
+pub const SLAM_SPEED: f32 = 35.0;
+/// How far from where a slam lands, in blocks, the creatures and the other players are pushed
+/// back and hurt by `SLAM_DAMAGE` points (the server's `mob::combat::slam`).
+pub const SLAM_RADIUS: f32 = 3.0;
+pub const SLAM_DAMAGE: u32 = 4;
+/// How high a jump pressed as a slam lands bounces, in blocks.
+pub const SLAM_BOUNCE_HEIGHT: f32 = 2.0;

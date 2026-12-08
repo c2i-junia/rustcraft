@@ -20,7 +20,8 @@ roaring wind of a wind river, both seamless loops; and the ether runes: a blink,
 raised, an ether bridge opened and one of its slabs fading; and the ice axes biting into a
 wall, and the wingbeat of a ridden wyvern; and the air accessories: the whoof of an air jump,
 the Rocket Boots catching fire, their roar, a seamless loop, and their cough as the fuel runs
-out.
+out; the creak of the Spring Soles fully charged and the twang of their jump, and the thud of
+the Anvil Heels' slam.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -979,6 +980,43 @@ def build_rocket_cough(rng):
     return finish(outdoors(rng, sputter + puff * 0.3), -22)
 
 
+def build_spring_creak(rng):
+    """The Spring Soles fully charged: the iron springs creaking tight under the heels, and a
+    small click as they lock."""
+    d = 0.45
+    rate = curve(d, (0, 30), (0.3, 70), (d, 70))
+    phase = np.cumsum(rate) / 44100
+    ticks = np.diff(np.floor(phase), prepend=0.0) * rng.uniform(0.5, 1.0, n_of(d))
+    steel = modes(rng, 0.03, [(1150, 0.006, 1.0), (2900, 0.003, 0.5), (4700, 0.002, 0.3)])
+    strain = band(np.convolve(ticks, steel)[: n_of(d)], 600, 6000)
+    strain = strain * curve(d, (0, 0), (0.05, 0.6), (0.3, 1.0), (0.34, 0))
+    click = place_at(d, modes(rng, 0.05, [(3200, 0.004, 1.0), (5100, 0.002, 0.5)]), 0.34)
+    return finish(strain + click * 0.7, -24)
+
+
+def build_spring_jump(rng):
+    """A charged jump of the Spring Soles: the twang of the springs let go, ringing down, under a
+    thump of the push and a puff of air."""
+    d = 0.6
+    twang = sweep(d, 520, 260, 0.14) * curve(d, (0, 0), (0.01, 1), (0.15, 0.5), (0.5, 0))
+    wobble = 1 + 0.3 * np.sin(2 * np.pi * 30 * t_axis(d))
+    push = thump(rng, d, 140, 70, 0.04) * 0.7
+    puff = whoosh(rng, d, 250, 1600, 0.015, 0.08) * 0.3
+    return finish(outdoors(rng, push + twang * wobble * 0.5 + puff, 0.15), -19)
+
+
+def build_slam_thud(rng):
+    """The landing of a slam of the Anvil Heels: a deep heavy thud into the ground, the iron of
+    the heels ringing in it, and dust and grit thrown out."""
+    d = 0.9
+    boom = thump(rng, d, 90, 38, 0.12) * 1.0
+    knock = thump(rng, d, 260, 120, 0.025) * 0.6
+    ring = modes(rng, d, [(410, 0.25, 1.0), (1090, 0.12, 0.5), (2230, 0.06, 0.3)]) * 0.12
+    grit = rubble(rng, d, 12, 1500, 5000, 0.08) * 0.4
+    dust = whoosh(rng, d, 200, 1400, 0.02, 0.25) * 0.35
+    return finish(outdoors(rng, boom + knock + ring + grit + dust, 0.2), -15)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1308,6 +1346,9 @@ def main():
     write_ogg("player/rocket_ignite", build_rocket_ignite)
     write_ogg("player/rocket_roar", build_rocket_roar)
     write_ogg("player/rocket_cough", build_rocket_cough)
+    write_ogg("player/spring_creak", build_spring_creak)
+    write_ogg("player/spring_jump", build_spring_jump)
+    write_ogg("player/slam_thud", build_slam_thud)
 
 
 if __name__ == "__main__":

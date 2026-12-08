@@ -555,8 +555,10 @@ pub fn handle_player_inputs_system(
     }
     drop(ask_scope);
 
-    // The blows of the players on each other, landed once all the inputs are in
+    // The blows of the players on each other, landed once all the inputs are in, and the
+    // slams of the Anvil Heels, which reach the other players
     let mut blows = Vec::new();
+    let mut slams = Vec::new();
     for ev in events.read() {
         let foes = combat::foes(players.values(), ev.client_id, &ev.input);
         let Some(player) = players.get_mut(&ev.client_id) else {
@@ -751,6 +753,10 @@ pub fn handle_player_inputs_system(
         if let Some(glyph) = outcome.spells.learned {
             world_map.spells.learned.push((player.id, glyph));
         }
+        if outcome.slammed {
+            let feet = player.position - player.gravity.up() * (player.height / 2.0);
+            slams.push((player.id, feet));
+        }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }
@@ -781,6 +787,15 @@ pub fn handle_player_inputs_system(
             world_map.mod_events.push(ModEvent::Died {
                 player: blow.target,
                 killer: Some(blow.striker),
+            });
+        }
+    }
+
+    for (striker, at) in slams {
+        for player in combat::slam(world_map, striker, at, &mut rng) {
+            world_map.mod_events.push(ModEvent::Died {
+                player,
+                killer: Some(striker),
             });
         }
     }
@@ -984,6 +999,7 @@ pub fn broadcast_player_updates_system(
                     .inventory
                     .worn_passives(player.game_mode.is_creative()),
                 wings: player.inventory.wings(),
+                cape: player.inventory.cape(),
                 off_hand: player.inventory.off_hand(),
                 effects: player.effects.clone(),
                 parries: player.parries,

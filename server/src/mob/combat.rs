@@ -8,6 +8,7 @@ use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
     players::{
         blocks::{aim, held_item},
+        constants::{SLAM_DAMAGE, SLAM_RADIUS},
         game_mode::{DamageSource, MAX_HEALTH},
         hunger::BLOW_EXHAUSTION,
         melee::{self, Recharge, Strike, WeaponClass},
@@ -774,6 +775,82 @@ fn sweep_around(
             drop_loot(world.items, drops, position);
         }
     }
+}
+
+/// The landing of a slam of the Anvil Heels of `striker` (`MovementOutcome::slammed`), its feet
+/// at `at`: the creatures and the other players within `SLAM_RADIUS` of it, measured to their
+/// boxes, are hurt by `SLAM_DAMAGE` and thrown back away from it as by a blow (`wound`,
+/// `Player::knock_back`), each once. The players only where the world lets them fight
+/// (`Duels::may_hurt`) and not still invulnerable from a hit; the tamed animals, the villagers,
+/// the vehicles and the projectiles are spared, and a mob still invulnerable. Returns the
+/// players it killed, for the mods.
+pub fn slam(
+    map: &mut ServerWorldMap,
+    striker: PlayerId,
+    at: Vec3,
+    rng: &mut impl Rng,
+) -> Vec<PlayerId> {
+    let reaches = |hitbox: Aabb3d| {
+        let near = at.clamp(hitbox.min.into(), hitbox.max.into());
+        near.distance(at) <= SLAM_RADIUS
+    };
+    let away = |position: Vec3| (position - at).with_y(0.0).normalize_or_zero();
+    let mut killed = Vec::new();
+    for target in map.players.values_mut() {
+        if target.id == striker
+            || target.is_dead()
+            || !target.game_mode.takes_damage()
+            || target.invulnerable_ticks > 0
+            || !map.duels.may_hurt(striker, target.id)
+            || !reaches(Aabb3d::new(target.position, target.half_size()))
+        {
+            continue;
+        }
+        if target.hurt(SLAM_DAMAGE, DamageSource::Player(striker)) {
+            target.knock_back(away(target.position), PLAYER_KNOCK_BACK);
+            if target.is_dead() {
+                killed.push(target.id);
+            }
+        }
+    }
+    let struck: Vec<MobId> = map
+        .mobs
+        .iter()
+        .filter(|(_, mob)| {
+            mob.hurt_ticks == 0
+                && mob.owner.is_none()
+                && !mob.kind.is_projectile()
+                && !mob.kind.is_villager()
+                && !mob.kind.is_vehicle()
+                && reaches(Aabb3d::new(
+                    mob.position,
+                    Vec3::new(mob.width, mob.height, mob.depth) / 2.0,
+                ))
+        })
+        .map(|(&id, _)| id)
+        .collect();
+    for id in struck {
+        let Some(mob) = map.mobs.get_mut(&id) else {
+            continue;
+        };
+        let push = away(mob.position) * KNOCK_BACK_SPEED;
+        map.changed_mobs.insert(id);
+        if !wound(mob, striker, SLAM_DAMAGE, push) {
+            continue;
+        }
+        let Some(mob) = map.mobs.remove(&id) else {
+            continue;
+        };
+        if let Some(player) = map.players.get_mut(&striker) {
+            player.beat(mob.kind);
+        }
+        drop_loot(&mut map.dropped_items, loot(&mob, rng), mob.position);
+        map.dropped_items
+            .drop_orb(mob.experience(), mob.position, rng);
+        map.changed_mobs.remove(&id);
+        map.slain_mobs.insert(id);
+    }
+    killed
 }
 
 /// The points of health a blow that lands with the Thornwarden's blade gives back.
@@ -1563,7 +1640,11 @@ mod tests {
             drops(MobKind::Roller),
             [(ItemId::Cobblestone, (1, 2)), (ItemId::Flint, (1, 1))]
         );
-        assert_eq!(drops(MobKind::GustOwl), [(ItemId::Feather, (1, 3))]);
+        // Its feathers, and a gust feather one time in three
+        let gust = ItemId::from_name("gust_feather").unwrap();
+        let mut owl = vec![(ItemId::Feather, (1, 3)), (gust, (1, 1))];
+        owl.sort();
+        assert_eq!(drops(MobKind::GustOwl), owl);
         assert_eq!(
             drops(MobKind::Cinderling),
             [(ItemId::Coal, (1, 2)), (ItemId::Flint, (1, 1))]
@@ -1618,5 +1699,65 @@ mod tests {
             gold += nb(ItemId::GoldIngot);
         }
         assert!(gold > 0);
+    }
+
+    #[test]
+    fn a_slam_hurts_and_throws_back_what_is_within_3_blocks_only() {
+        use shared::players::game_mode::GameMode;
+        let mut map = ServerWorldMap::default();
+        // The slammer lands with its feet at the origin
+        let feet = Vec3::ZERO;
+        let player_at = |id: PlayerId, x: f32| {
+            let mut player = Player::new(id, format!("P{id}"), Vec3::ZERO, Transform::default());
+            player.game_mode = GameMode::Survival;
+            player.position = Vec3::new(x, player.half_size().y, 0.5);
+            player
+        };
+        for (id, x) in [(1, 0.5), (2, 2.5), (3, 6.0)] {
+            map.players.insert(id, player_at(id, x));
+        }
+        let mob_at = |x: f32| {
+            let kind = MobKind::Pig;
+            ServerMob::new(kind, Vec3::new(x, kind.size().y / 2.0, 0.5))
+        };
+        map.mobs.insert(1, mob_at(-2.5));
+        map.mobs.insert(2, mob_at(-7.0));
+        let mut tamed = mob_at(1.5);
+        tamed.owner = Some("P2".into());
+        map.mobs.insert(3, tamed);
+        let killed = slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
+        assert!(killed.is_empty());
+        // The near player and the near pig are hurt and thrown away; the slammer, the far ones
+        // and the tamed animal are not
+        let near = &map.players[&2];
+        assert_eq!(near.health, MAX_HEALTH - SLAM_DAMAGE);
+        assert!(near.velocity.x > 0.0, "{}", near.velocity);
+        assert_eq!(map.players[&1].health, MAX_HEALTH);
+        assert_eq!(map.players[&3].health, MAX_HEALTH);
+        let pig = &map.mobs[&1];
+        assert_eq!(pig.damage, SLAM_DAMAGE);
+        assert!(
+            pig.velocity.x < 0.0 && pig.velocity.y > 0.0,
+            "{}",
+            pig.velocity
+        );
+        assert!(map.changed_mobs.contains(&1));
+        assert_eq!(map.mobs[&2].damage, 0);
+        assert_eq!(map.mobs[&3].damage, 0);
+        // Without pvp the players are spared, the creatures not; a mob just hit is too
+        map.players.get_mut(&2).unwrap().invulnerable_ticks = 0;
+        map.duels.pvp = false;
+        slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
+        assert_eq!(map.players[&2].health, MAX_HEALTH - SLAM_DAMAGE);
+        assert_eq!(map.mobs[&1].damage, SLAM_DAMAGE);
+        map.mobs.get_mut(&1).unwrap().hurt_ticks = 0;
+        slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
+        assert_eq!(map.mobs[&1].damage, 2 * SLAM_DAMAGE);
+        // Slammed to death, it leaves its loot and is gone
+        let pig = map.mobs.get_mut(&1).unwrap();
+        pig.hurt_ticks = 0;
+        pig.damage = pig.max_health() - 1;
+        slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
+        assert!(!map.mobs.contains_key(&1) && map.slain_mobs.contains(&1));
     }
 }

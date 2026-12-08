@@ -1,8 +1,8 @@
 //! The accessories on the models of the players (`docs/design/accessories.md`): small boxes for
 //! the ones worn in the open passive slots, after the move each grants: pads on the knees,
 //! gloves on the hands, plates on the shins, soles under the feet, the ice axes hung at the back
-//! of the belt, a band round the ankles with a feather hanging from it, and iron boots on copper
-//! nozzles. The local player's are read
+//! of the belt, a band round the ankles with a feather hanging from it, iron boots on copper
+//! nozzles, soles on springs and iron heels. The local player's are read
 //! from its inventory, the others' are sent by the server (`PlayerUpdateEvent::passives`).
 
 use bevy::camera::visibility::RenderLayers;
@@ -118,7 +118,28 @@ fn pieces(granted: AccessoryMove) -> Vec<Piece> {
             on_legs(Vec3::new(0.0, -11.2, 3.3), Vec3::new(2.4, 1.6, 1.0), COPPER),
         ]
         .concat(),
+        // Leather soles under the feet, an iron spring under the heel of each
+        AccessoryMove::ChargedJump => [
+            on_legs(
+                Vec3::new(0.0, -12.1, -0.3),
+                Vec3::new(5.8, 1.0, 6.2),
+                LEATHER,
+            ),
+            on_legs(Vec3::new(0.0, -12.9, 1.4), Vec3::new(3.0, 1.2, 2.6), IRON),
+        ]
+        .concat(),
+        // A heavy iron heel at the back of each foot, strapped round the ankle
+        AccessoryMove::Slam => [
+            on_legs(Vec3::new(0.0, -11.4, 2.9), Vec3::new(4.8, 2.6, 1.8), IRON),
+            on_legs(
+                Vec3::new(0.0, -9.9, 0.0),
+                Vec3::new(5.9, 0.9, 5.9),
+                DARK_LEATHER,
+            ),
+        ]
+        .concat(),
         AccessoryMove::Glide
+        | AccessoryMove::SlowFall
         | AccessoryMove::Grapple
         | AccessoryMove::Blink
         | AccessoryMove::RisingColumn
@@ -213,8 +234,8 @@ mod tests {
         assert_eq!(parts(ItemId::GripGloves), [RightArm, LeftArm]);
         // The ice axes at the back of the belt, a haft and a head on each side
         assert_eq!(parts(ItemId::IceAxe), [Torso; 4]);
-        // The anklet and the rocket boots, two boxes on each leg
-        for item in ["gust_anklet", "rocket_boots"] {
+        // The anklet, the rocket boots, the spring soles and the anvil heels, two boxes on each leg
+        for item in ["gust_anklet", "rocket_boots", "spring_soles", "anvil_heels"] {
             let item = ItemId::from_name(item).unwrap();
             assert_eq!(parts(item), [RightLeg, LeftLeg, RightLeg, LeftLeg]);
         }

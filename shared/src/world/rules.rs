@@ -76,6 +76,15 @@ pub struct WorldRules {
     /// The players may thrust with the Rocket Boots worn (`players::air_moves`): off, a held
     /// jump in the air pushes nothing.
     pub rocketing: bool,
+    /// The players may fall slowly with the Down Cape worn (`players::air_moves`): off, a held
+    /// jump falling holds nothing.
+    pub slow_falling: bool,
+    /// The players may charge a jump with the Spring Soles worn (`players::air_moves`): off, a
+    /// jump out of a held sneak is a plain one, and a bounce is not raised.
+    pub charged_jumping: bool,
+    /// The players may slam with the Anvil Heels worn (`players::air_moves`): off, a press of
+    /// sneak in the air drops nothing.
+    pub slamming: bool,
     /// The points of health a rift pearl takes from its thrower where it lands
     /// (`pearl::PEARL_DAMAGE` by default).
     pub rift_pearl_damage: u32,
@@ -111,6 +120,12 @@ pub struct ForbiddenMoves {
     pub air_jumping: bool,
     /// The thrust of the Rocket Boots (`WorldRules::rocketing` off).
     pub rocketing: bool,
+    /// The slow fall of the Down Cape (`WorldRules::slow_falling` off).
+    pub slow_falling: bool,
+    /// The charged jump of the Spring Soles (`WorldRules::charged_jumping` off).
+    pub charged_jumping: bool,
+    /// The slam of the Anvil Heels (`WorldRules::slamming` off).
+    pub slamming: bool,
 }
 
 impl Default for WorldRules {
@@ -138,6 +153,9 @@ impl Default for WorldRules {
             rift_pearls: true,
             air_jumping: true,
             rocketing: true,
+            slow_falling: true,
+            charged_jumping: true,
+            slamming: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
         }
@@ -146,7 +164,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 22] = [
+    pub const NAMES: [&'static str; 25] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -169,6 +187,9 @@ impl WorldRules {
         "rift_pearls",
         "air_jumping",
         "rocketing",
+        "slow_falling",
+        "charged_jumping",
+        "slamming",
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
@@ -176,7 +197,7 @@ impl WorldRules {
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
-    pub const MOVE_NAMES: [&'static str; 13] = [
+    pub const MOVE_NAMES: [&'static str; 16] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -190,6 +211,9 @@ impl WorldRules {
         "rift_pearls",
         "air_jumping",
         "rocketing",
+        "slow_falling",
+        "charged_jumping",
+        "slamming",
     ];
 
     /// The moves these rules forbid.
@@ -208,6 +232,9 @@ impl WorldRules {
             rift_pearls: !self.rift_pearls,
             air_jumping: !self.air_jumping,
             rocketing: !self.rocketing,
+            slow_falling: !self.slow_falling,
+            charged_jumping: !self.charged_jumping,
+            slamming: !self.slamming,
         }
     }
 
@@ -236,6 +263,9 @@ impl WorldRules {
             "rift_pearls" => &mut self.rift_pearls,
             "air_jumping" => &mut self.air_jumping,
             "rocketing" => &mut self.rocketing,
+            "slow_falling" => &mut self.slow_falling,
+            "charged_jumping" => &mut self.charged_jumping,
+            "slamming" => &mut self.slamming,
             _ => return None,
         })
     }
@@ -322,6 +352,9 @@ mod tests {
                 rift_pearls: false,
                 air_jumping: false,
                 rocketing: false,
+                slow_falling: false,
+                charged_jumping: false,
+                slamming: false,
                 ..WorldRules::default()
             }
         );
@@ -350,6 +383,9 @@ mod tests {
                 forbidden.rift_pearls,
                 forbidden.air_jumping,
                 forbidden.rocketing,
+                forbidden.slow_falling,
+                forbidden.charged_jumping,
+                forbidden.slamming,
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }

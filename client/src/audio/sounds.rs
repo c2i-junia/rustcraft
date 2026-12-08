@@ -309,6 +309,12 @@ pub enum Sound {
     RocketRoar,
     /// The Rocket Boots out of fuel: a sputter and a puff.
     RocketCough,
+    /// The Spring Soles fully charged: the springs creaking tight and a click.
+    SpringCreak,
+    /// A charged jump of the Spring Soles: the twang of the springs let go.
+    SpringJump,
+    /// The landing of a slam of the Anvil Heels: a heavy thud and grit thrown out.
+    SlamThud,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -507,6 +513,9 @@ impl Sound {
                 Sound::RocketIgnite,
                 Sound::RocketRoar,
                 Sound::RocketCough,
+                Sound::SpringCreak,
+                Sound::SpringJump,
+                Sound::SlamThud,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -689,6 +698,9 @@ impl Sound {
             Sound::RocketIgnite => one("player/rocket_ignite"),
             Sound::RocketRoar => one("player/rocket_roar"),
             Sound::RocketCough => one("player/rocket_cough"),
+            Sound::SpringCreak => one("player/spring_creak"),
+            Sound::SpringJump => one("player/spring_jump"),
+            Sound::SlamThud => one("player/slam_thud"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

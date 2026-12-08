@@ -84,6 +84,9 @@ One rule per family of moves, which the games of the official network set for th
 - *climbing*: the [[IceAxe|ice axes]] bite into walls. Off, they do not, and a climber lets go.
 - *air_jumping*: the [[GustAnklet|Gust Anklet]] jumps once more in the air. Off, a press of Jump in the air does not.
 - *rocketing*: the [[RocketBoots|Rocket Boots]] thrust while Jump is held in the air. Off, they push nothing.
+- *slow_falling*: the [[DownCape|Down Cape]] holds a fall while Jump is held. Off, it holds nothing.
+- *charged_jumping*: the [[SpringSoles|Spring Soles]] charge a jump while Sneak is held on the ground, and raise a bounce. Off, the jump is a plain one.
+- *slamming*: the [[AnvilHeels|Anvil Heels]] slam down on a press of Sneak in the air. Off, they do not.
 
 ## /difficulty
 

@@ -180,10 +180,11 @@ pub mod rules {
     /// `grappling` (the chain grapple hooks), `ziplining` (the ziplines are ridden), `bouncing`
     /// (the bounce mushrooms throw back up), `blinking` (the ether runes) and `climbing` (the ice
     /// axes), `rift_pearls` (the rift pearls are thrown), `air_jumping` (the Gust Anklet's air
-    /// jump) and `rocketing` (the Rocket Boots' thrust). Off, the shared simulation never does the
-    /// move, for the client nor the server.
+    /// jump), `rocketing` (the Rocket Boots' thrust), `slow_falling` (the Down Cape's slow fall),
+    /// `charged_jumping` (the Spring Soles' charged jump) and `slamming` (the Anvil Heels' slam).
+    /// Off, the shared simulation never does the move, for the client nor the server.
     /// `flapping` holds the wingbeats of the flying mounts too.
-    pub const MOVES: [&str; 13] = [
+    pub const MOVES: [&str; 16] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -197,6 +198,9 @@ pub mod rules {
         "rift_pearls",
         "air_jumping",
         "rocketing",
+        "slow_falling",
+        "charged_jumping",
+        "slamming",
     ];
 }
 
