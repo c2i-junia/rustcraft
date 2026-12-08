@@ -259,7 +259,9 @@ off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
   tilt, fatigue; the kit's own bots have an average player's) and `Ctx::is_habitant`, and
   `bot_ai` turns it into the imperfections of a person's choices: `hesitation` (a pause before a
   jump or a fight), `blunders` (a wrong choice), `pick_target` (not always the nearest) and
-  `backs_off` (careful at low health), drawn with `bot_ai::roll` at the ticks the tactics think.
+  `backs_off` (careful at low health), drawn with `bot_ai::roll` at the ticks the tactics think;
+  `bot_ai::leaning(bot, salt)` is a bot's style, the same through the round (a favourite kit, a
+  habit of rushing).
 - **Speech.** The kit relays the hook `chat` (`MiniGame::chat`). Each person's line is classified
   for each habitant; one at most answers: the one it names, else one drawn among those it
   concerns. A second "are you a bot?" to the same habitant within five minutes becomes

@@ -189,6 +189,14 @@ pub fn roll(ctx: &Ctx, bot: PlayerId, salt: u64) -> f32 {
     chance(noise(bot) ^ tick ^ noise(salt))
 }
 
+/// A leaning of the bot `bot`, in `0.0..1.0`: the same for the whole round, whatever the tick,
+/// `salt` naming which (a taste for the blade, a habit of rushing...). Its style: two habitants
+/// of the same temper still play their own way, and one keeps its way from a decision to the
+/// next.
+pub fn leaning(bot: PlayerId, salt: u64) -> f32 {
+    chance(noise(bot ^ 0x4C45_414E_494E_4721) ^ noise(salt))
+}
+
 /// Whether the bot hesitates before a choice, and for how many ticks: a person stops a moment
 /// before a jump or a fight, the less sure of itself the more often and the longer, a careful
 /// one more than a rash one. None when it goes at once.

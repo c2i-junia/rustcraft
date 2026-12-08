@@ -3238,3 +3238,15 @@ fn the_option_bots_is_hidden_where_the_bots_are_habitants() {
     };
     assert_eq!((told(1), told(2)), (1, 0));
 }
+
+#[test]
+fn a_bot_keeps_its_leanings_and_two_bots_differ() {
+    use crate::bot_ai::leaning;
+    assert_eq!(leaning(7, 1), leaning(7, 1));
+    let first: Vec<f32> = (0..40).map(|bot| leaning(bot, 1)).collect();
+    // spread over 0..1, and another salt another leaning
+    assert!(first.iter().all(|l| (0.0..1.0).contains(l)));
+    assert!(first.iter().any(|&l| l < 0.25) && first.iter().any(|&l| l > 0.75));
+    let other: Vec<f32> = (0..40).map(|bot| leaning(bot, 2)).collect();
+    assert_ne!(first, other);
+}
