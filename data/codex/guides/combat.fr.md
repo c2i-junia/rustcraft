@@ -40,6 +40,35 @@ Un coup d’épée rechargé à 90 % au moins pendant que tu es **au sol** bala
 
 Chaque coup qui porte use une épée ou la masse de 1, et tout autre outil de 2 : une hache ou une pioche utilisée comme arme s’use deux fois plus vite. La lance et la hache de jet ne s’usent jamais. Répare les armes usées à l’[[Anvil|enclume]] (voir [[page:enchanting|enchantement et enclume]]).
 
+## Lames croisées
+
+La règle /gamerule combat choisit comment les joueurs se battent : **crossed** (par défaut) ou **classic**. Tout ce qui précède décrit les règles classiques ; sous les lames croisées, que chaque monde suit à moins qu’un opérateur ne choisisse classic, une arme se bat ainsi.
+
+### Cadence
+
+- Plus de coups précipités : un clic ne frappe qu’une fois l’arme rechargée, toujours à pleins dégâts. Un clic jusqu’à 0,15 s trop tôt est gardé et frappe dès qu’il le peut.
+- La jauge de recharge sous le viseur devient **dorée** une fois pleine, pendant 0,25 s : un coup dans cette fenêtre enchaîne. Le troisième coup enchaîné est un **coup final** : il s’arme pendant 0,12 s, ce que ton adversaire voit, projette deux fois plus loin et vers le haut, étourdit plus longtemps, et ton coup suivant attend 0,2 s de plus.
+- Un coup en l’air après 0,25 s de chute ou de saut est **aérien** : dégâts x1,25. Les coups critiques en sautant disparaissent.
+
+### Coup tenu
+
+Maintiens le bouton 0,17 s pour charger le coup tenu de ton arme ; la lame luit d’or pour tout le monde. Relâche après 0,35 s de charge et l’épée **fend** : une ruée de 3 blocs, puis un coup lourd (dégâts x1,35, projeté à 8 blocs par seconde, 65 de posture). Relâche plus tôt et seul le premier coup a frappé. Lever ta garde pendant la charge est une **feinte** : elle te coûte 15 de posture.
+
+### Garde et parade
+
+- Maintiens le bouton d’utilisation avec une épée, une hache, une lance ou la masse, sans bouclier dans la barre, pour lever ta **garde** : levée aussitôt, elle arrête tout coup venu de ta moitié avant, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
+- Une garde levée **0,17 s ou moins** avant un coup est une **parade parfaite** : aucun dégât, un éclat doré et un carillon, et ton assaillant chancelle 0,6 s. Ton coup suivant sur lui dans les 1,1 s est une **riposte** : dégâts x1,5.
+- Un bouclier se lève aussitôt lui aussi, et perd deux fois moins de posture. Sa parade parfaite ne fait chanceler personne, mais renvoie une flèche d’où elle vient.
+- La garde et le bouclier arrêtent les coups des créatures ; une parade parfaite fait attendre la créature avant qu’elle ne frappe de nouveau.
+
+### Posture
+
+Ta posture compte 100 points, montrés sous la jauge de recharge tant qu’elle n’est pas pleine. Chaque coup que ta garde arrête l’entame : 18 pour un coup simple, 30 pour un coup final, 65 pour un coup tenu, 40 pour un coup lourd de créature ; une hache entame 1,6 fois plus, un bouclier deux fois moins. Elle revient à 28 par seconde après 0,9 s hors de garde. À 0, ta **garde est brisée** : tu chancelles 0,95 s, un coup sur toi dans les 1,3 s est une riposte, et ta posture revient à 55. Cela remplace les 5 secondes pendant lesquelles un bouclier était renversé.
+
+### Étourdissement
+
+Un joueur frappé par un autre n’a plus de moment intouchable : il est **étourdi** à la place, 0,23 s après un coup simple, 0,52 s après un coup final et 0,48 s après un coup tenu. Étourdi ou chancelant, il ne peut ni frapper, ni garder, ni glisser, et se déplace lentement. Chaque coup d’un enchaînement fait 15 % de moins que le précédent (x0,85, x0,72...), jusqu’à ce que la cible soit de nouveau au sol et plus étourdie. Les coups des créatures, les chutes et le feu laissent toujours un moment intouchable.
+
 ## Armes à distance
 
 Maintiens le bouton d’utilisation (clic droit) pour bander, relâche-le pour tirer.

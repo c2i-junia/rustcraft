@@ -40,6 +40,35 @@ A sword blow at least 90% recharged while you stand **on the ground** also sweep
 
 Each blow that lands wears a sword or the mace by 1, and any other tool by 2: an axe or a pickaxe used as a weapon wears out twice as fast. The spear and the throwing axe never wear. Repair worn weapons at the [[Anvil]] (see [[page:enchanting|enchanting and the anvil]]).
 
+## Crossing blades
+
+The rule /gamerule combat chooses how players fight: **crossed** (the default) or **classic**. Everything above is the classic rules; under crossing blades, which every world uses unless an operator sets classic, a weapon fights as follows.
+
+### Cadence
+
+- There are no hurried blows: a click strikes only when the weapon has recharged, always for full damage. A click up to 0.15 s early is kept and strikes as soon as it can.
+- The recharge gauge under the crosshair turns **gold** once full, for 0.25 s: a blow in that window chains. The third blow chained is a **finisher**: it winds up for 0.12 s, which your foe sees, throws twice as far and up, stuns longer, and your next blow waits 0.2 s more.
+- A blow in the air after 0.25 s of falling or jumping is **aerial**: x1.25 damage. Jump crits are gone.
+
+### Held blow
+
+Hold the button 0.17 s to charge the held blow of your weapon; the blade glows gold for everyone. Let go after 0.35 s of charge and the sword **lunges**: a dash of 3 blocks, then a heavy blow (x1.35 damage, thrown 8 blocks a second, 65 posture). Let go earlier and only the first blow struck. Raising your guard while charging is a **feint**: it costs you 15 posture.
+
+### Guard and parry
+
+- Hold the use button with a sword, an axe, a spear or the mace and no shield on the hotbar to raise your **guard**: up at once, it stops every blow from the front half of you, and you walk at a third of your speed. It does not stop shots.
+- A guard raised **0.17 s or less** before a blow is a **perfect parry**: no damage, a golden flash and a chime, and your striker staggers for 0.6 s. Your next blow on it within 1.1 s is a **riposte**: x1.5 damage.
+- A shield rises at once too, and loses half as much posture. Its perfect parry staggers no one, but sends an arrow back the way it came.
+- The guard and the shield stop the blows of creatures; a perfect parry makes the creature wait before it strikes again.
+
+### Posture
+
+Your posture holds 100 points, shown under the recharge gauge while it is not full. Each blow your guard stops drains it: 18 for a plain blow, 30 for a finisher, 65 for a held blow, 40 for a heavy blow of a creature; an axe drains 1.6 times as much, and a shield half. It comes back at 28 a second after 0.9 s out of guard. At 0 your **guard breaks**: you stagger for 0.95 s, a blow on you within 1.3 s is a riposte, and your posture comes back to 55. This replaces the 5 seconds a shield was knocked down for.
+
+### Hitstun
+
+A player hit by another one has no moment untouchable: it is **stunned** instead, for 0.23 s after a plain blow, 0.52 s after a finisher and 0.48 s after a held blow. Stunned or staggered, it cannot strike, guard or slide, and moves slowly. Each blow of a chain does 15 % less than the one before (x0.85, x0.72...), until the target is back on the ground and no longer stunned. The blows of creatures, falls and fire still leave a moment untouchable.
+
 ## Ranged weapons
 
 Hold the use button (right click) to draw, release it to shoot.
