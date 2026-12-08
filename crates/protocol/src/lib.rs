@@ -127,7 +127,10 @@ pub mod telemetry;
 /// `bracer_heading`, `bracer_cooldown_ms`, `air_dashed`, `bracer_dashes`), their rules
 /// (`ForbiddenMoves::air_jumping`, `rocketing`, `slow_falling`, `charged_jumping`, `slamming`,
 /// `gusting`, `dashing`) and the cape on the back (`PlayerUpdateEvent::cape`).
-pub const PROTOCOL_ID: u64 = 138;
+/// 139: a line of `ModSidebar` may be a text of the language files (`\u{1F}key\u{1F}args…`),
+/// translated and cut to 40 characters by the client, and the answer of a mod's command may be
+/// such a line, translated by the client in the chat.
+pub const PROTOCOL_ID: u64 = 139;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
