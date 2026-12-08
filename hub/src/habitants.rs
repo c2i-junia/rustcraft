@@ -11,9 +11,13 @@ use std::{
 };
 
 use rustcraft_habitants::{population, Persona};
+use rustcraft_protocol::api::HabitantsPolicy;
 use sha2::{Digest, Sha256};
+use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::AppState;
 
 /// How long the habitants a server reported are kept without a new report: the servers report
 /// every 30 seconds (`server/src/mods/network.rs`).
@@ -51,6 +55,8 @@ pub struct Running {
 /// What one server reported last.
 #[derive(Debug)]
 struct Report {
+    /// The game of the instance, none for the lobby.
+    game: Option<String>,
     habitants: Vec<Running>,
     at: Instant,
 }
@@ -69,9 +75,17 @@ impl Habitants {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Keeps `personas` as those the realm `realm` runs now, the unknown ids and the repeated
-    /// ones left out. A habitant it ran already keeps its `since`.
-    pub fn report(&self, realm: Uuid, personas: &[u32], now: Instant, at: OffsetDateTime) {
+    /// Keeps `personas` as those the realm `realm`, an instance of `game` or the lobby (none),
+    /// runs now, the unknown ids and the repeated ones left out. A habitant it ran already
+    /// keeps its `since`.
+    pub fn report(
+        &self,
+        realm: Uuid,
+        game: Option<&str>,
+        personas: &[u32],
+        now: Instant,
+        at: OffsetDateTime,
+    ) {
         let mut reports = self.reports();
         reports.retain(|_, report| now.duration_since(report.at) < REPORT_TTL);
         let before = reports.remove(&realm).map(|report| report.habitants);
@@ -90,7 +104,14 @@ impl Habitants {
             habitants.push(Running { persona, since });
         }
         if !habitants.is_empty() {
-            reports.insert(realm, Report { habitants, at: now });
+            reports.insert(
+                realm,
+                Report {
+                    game: game.map(str::to_owned),
+                    habitants,
+                    at: now,
+                },
+            );
         }
     }
 
@@ -106,6 +127,22 @@ impl Habitants {
             .filter(|(_, report)| now.duration_since(report.at) < REPORT_TTL)
             .map(|(realm, report)| (*realm, report.habitants.clone()))
             .collect()
+    }
+
+    /// How many habitants the instances of each game run now, by game id.
+    pub fn by_game(&self, now: Instant) -> HashMap<String, u32> {
+        let mut games: HashMap<String, u32> = HashMap::new();
+        for report in self.reports().values() {
+            if now.duration_since(report.at) >= REPORT_TTL {
+                continue;
+            }
+            if let Some(game) = &report.game {
+                let n = u32::try_from(report.habitants.len()).unwrap_or(u32::MAX);
+                let count = games.entry(game.clone()).or_default();
+                *count = count.saturating_add(n);
+            }
+        }
+        games
     }
 
     /// The personas run by another realm than `realm`, now.
@@ -128,6 +165,41 @@ impl Habitants {
             .map(|(realm, habitants)| (realm, u32::try_from(habitants.len()).unwrap_or(u32::MAX)))
             .collect()
     }
+}
+
+/// The personas whose name an account has (in any state): never run, since a player of that
+/// name exists.
+pub async fn held_by_accounts(db: &PgPool) -> Result<Vec<u32>, sqlx::Error> {
+    let names: Vec<String> = population().iter().map(|p| p.name.clone()).collect();
+    let held: Vec<String> = sqlx::query_scalar(
+        "SELECT username::text FROM accounts WHERE username = ANY($1::text[]::citext[])",
+    )
+    .bind(&names)
+    .fetch_all(db)
+    .await?;
+    let mut ids: Vec<u32> = held
+        .iter()
+        .filter_map(|name| rustcraft_habitants::by_name(name))
+        .map(|persona| persona.id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+/// The policy of the realm `realm`: the admins' settings, and the personas it must not run,
+/// those another realm runs and those an account's name holds.
+pub async fn policy(state: &AppState, realm: Uuid) -> Result<HabitantsPolicy, sqlx::Error> {
+    let settings = crate::network::settings::habitants(&state.db).await?;
+    let mut excluded = state.habitants.elsewhere(realm, Instant::now());
+    excluded.extend(held_by_accounts(&state.db).await?);
+    excluded.sort_unstable();
+    excluded.dedup();
+    Ok(HabitantsPolicy {
+        enabled: settings.enabled,
+        population_factor: settings.population_factor as f32,
+        excluded,
+    })
 }
 
 #[cfg(test)]
@@ -153,9 +225,9 @@ mod tests {
         let t0 = Instant::now();
         let at0 = OffsetDateTime::UNIX_EPOCH;
         let at1 = at0 + time::Duration::minutes(1);
-        habitants.report(a, &[0, 1, 1, 99_999], t0, at0);
-        habitants.report(b, &[2], t0, at0);
-        habitants.report(a, &[1, 3], t0 + Duration::from_secs(30), at1);
+        habitants.report(a, Some("floor"), &[0, 1, 1, 99_999], t0, at0);
+        habitants.report(b, None, &[2], t0, at0);
+        habitants.report(a, Some("floor"), &[1, 3], t0 + Duration::from_secs(30), at1);
         let running = habitants.running(t0 + Duration::from_secs(30));
         assert_eq!(
             running[&a],
@@ -173,6 +245,10 @@ mod tests {
         assert_eq!(habitants.elsewhere(b, t0), [1, 3]);
         assert_eq!(habitants.elsewhere(a, t0), [2]);
         assert_eq!(habitants.counts(t0)[&a], 2);
+        assert_eq!(
+            habitants.by_game(t0),
+            HashMap::from([("floor".to_owned(), 2)])
+        );
         // b reported nothing for longer than the ttl
         let late = t0 + REPORT_TTL + Duration::from_secs(1);
         assert!(!habitants.running(late).contains_key(&b));
@@ -180,7 +256,7 @@ mod tests {
         habitants.forget(a);
         assert_eq!(habitants.running(t0).keys().collect::<Vec<_>>(), [&b]);
         // a report of none forgets the realm
-        habitants.report(b, &[], t0, at0);
+        habitants.report(b, None, &[], t0, at0);
         assert!(habitants.running(t0).is_empty());
     }
 }

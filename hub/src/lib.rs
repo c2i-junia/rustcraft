@@ -86,6 +86,8 @@ pub struct AppState {
     pub probe: Arc<machine::Probe>,
     /// The performance telemetry: its snapshots' folder and its limits.
     pub telemetry: Arc<telemetry::Telemetry>,
+    /// The habitants each server of the network runs, as they reported them.
+    pub habitants: Arc<habitants::Habitants>,
 }
 
 /// Connects to the database and applies the migrations.

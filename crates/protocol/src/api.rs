@@ -1068,6 +1068,40 @@ pub struct PartyPresence {
     pub accounts: Vec<Uuid>,
 }
 
+/// `PUT /v1/network/habitants`, by a server of the network every 30 seconds and when its
+/// habitants change (`docs/HABITANTS.md`): the personas it runs now (`crates/habitants`). The
+/// hub keeps them for a while, and answers the [`HabitantsPolicy`] of the server.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HabitantsReport {
+    pub habitants: Vec<u32>,
+}
+
+/// Whether, and how many, habitants a server of the network runs: the answer to
+/// [`HabitantsReport`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HabitantsPolicy {
+    /// The admins' switch: a server runs none while it is off.
+    pub enabled: bool,
+    /// What the number of habitants a server would run is multiplied by (1 by default).
+    pub population_factor: f32,
+    /// The personas the server must not run: those another server of the network runs, and
+    /// those whose name an account has.
+    #[serde(default)]
+    pub excluded: Vec<u32>,
+}
+
+impl Default for HabitantsPolicy {
+    /// The policy off the network, or before the hub answered: on, as many as the server would
+    /// run, none excluded.
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            population_factor: 1.0,
+            excluded: Vec::new(),
+        }
+    }
+}
+
 /// The answer to [`PartyPresence`]: the players that are in a group, are invited to one, have
 /// something to be told, or must follow their leader. The others are left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

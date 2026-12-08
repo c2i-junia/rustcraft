@@ -27,9 +27,9 @@ use bevy::math::{IVec2, IVec3, Vec3Swizzles};
 use bevy::prelude::{App, Res, ResMut, Resource, Transform, Update};
 use bevy_renet::RenetServer;
 use rustcraft_protocol::api::{
-    is_course_id, Credit, GameResult, GameStats, GhostRun, GhostSaved, GhostUpload, HallView,
-    NetworkGameInfo, NetworkPlace, NetworkProfile, PartyPresenceResponse, RealmAddress,
-    RealmConfig, RealmKind, ResultsRequest, ResultsResponse,
+    is_course_id, Credit, GameResult, GameStats, GhostRun, GhostSaved, GhostUpload,
+    HabitantsPolicy, HallView, NetworkGameInfo, NetworkPlace, NetworkProfile,
+    PartyPresenceResponse, RealmAddress, RealmConfig, RealmKind, ResultsRequest, ResultsResponse,
 };
 use shared::messages::{PlayerId, ServerToClientMessage};
 use shared::players::game_mode::GameMode;
@@ -367,6 +367,8 @@ impl HubState {
             }
             ("GET", ["v1", "network", "games"]) => json(&self.games()),
             ("PUT", ["v1", "network", "parties"]) => json(&PartyPresenceResponse::default()),
+            // the habitants of the bench: the default policy, none excluded
+            ("PUT", ["v1", "network", "habitants"]) => json(&HabitantsPolicy::default()),
             // the bench has no accounts to crown: the lobby's Hall stands empty
             ("GET", ["v1", "network", "hall"]) => json(&HallView::default()),
             ("PUT", ["v1", "network", "ghosts", course, account]) => {

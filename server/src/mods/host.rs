@@ -2203,15 +2203,19 @@ impl HostState {
         self.network.as_ref().ok_or_else(|| UNAVAILABLE.to_string())
     }
 
-    /// `set-phase` and `set-phase-max`: the phase, the players connected now and the most the
-    /// round takes, when the mod says.
+    /// `set-phase` and `set-phase-max`: the phase, the players connected now (no bot) and the
+    /// most the round takes, when the mod says.
     fn send_phase(&self, phase: network::Phase, max_players: Option<u32>) -> Result<(), String> {
         let phase = match phase {
             network::Phase::Waiting => NetworkPhase::Waiting,
             network::Phase::Playing => NetworkPhase::Playing,
             network::Phase::Ending => NetworkPhase::Ending,
         };
-        let players = u32::try_from(self.world.players.len()).unwrap_or(u32::MAX);
+        // the players, not the bots nor the habitants: the hub counts those apart
+        let humans = (self.world.players.keys())
+            .filter(|&&player| !crate::bots::is_bot(player))
+            .count();
+        let players = u32::try_from(humans).unwrap_or(u32::MAX);
         self.network()?.set_phase(phase, players, max_players)
     }
 
@@ -2422,6 +2426,29 @@ impl network::Host for HostState {
             week: season.week,
             featured: season.featured,
         })
+    }
+
+    fn habitants_policy(&mut self) -> network::HabitantPolicy {
+        let policy = self
+            .network
+            .as_ref()
+            .map(NetworkHandle::habitants_policy)
+            .unwrap_or_default();
+        network::HabitantPolicy {
+            enabled: policy.enabled,
+            population_factor: if policy.population_factor.is_finite() {
+                policy.population_factor.clamp(0.0, 3.0)
+            } else {
+                1.0
+            },
+            excluded: policy.excluded,
+        }
+    }
+
+    fn report_habitants(&mut self, ids: Vec<u32>) {
+        if let Some(network) = &self.network {
+            network.report_habitants(ids);
+        }
     }
 }
 

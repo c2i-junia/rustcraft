@@ -10,10 +10,11 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rustcraft_protocol::{
     api::{
-        ErrorCode, GhostRun, GhostSaved, GhostUpload, HallView, LobbyRequest, NetworkGameInfo,
-        NetworkPlace, NetworkProfile, NetworkStatus, PartyCommandRequest, PartyCommandResponse,
-        PartyPresence, PartyPresenceResponse, PhaseRequest, QueueRequest, RealmKind, ReportRequest,
-        ResultsRequest, ResultsResponse, WarningsDelivered, WorkshopRequest, WorkshopView,
+        ErrorCode, GhostRun, GhostSaved, GhostUpload, HabitantsPolicy, HabitantsReport, HallView,
+        LobbyRequest, NetworkGameInfo, NetworkPlace, NetworkProfile, NetworkStatus,
+        PartyCommandRequest, PartyCommandResponse, PartyPresence, PartyPresenceResponse,
+        PhaseRequest, QueueRequest, RealmKind, ReportRequest, ResultsRequest, ResultsResponse,
+        WarningsDelivered, WorkshopRequest, WorkshopView,
     },
     REALM_AUTH_SCHEME,
 };
@@ -42,6 +43,7 @@ pub fn routes() -> Router<AppState> {
         .route("/v1/network/reports", post(report))
         .route("/v1/network/warnings/delivered", post(warnings_delivered))
         .route("/v1/network/parties", put(party_presence))
+        .route("/v1/network/habitants", put(habitants))
         .route("/v1/network/parties/command", post(party_command))
         .route("/v1/network/workshop", post(workshop))
         .route("/v1/network/hall", get(hall_of_records))
@@ -135,7 +137,7 @@ async fn network(
     session: Session,
 ) -> Result<Json<NetworkStatus>, AppError> {
     let lobby = super::lobby_waited(&state, session.account_id).await?;
-    let games = super::games(&state.db).await?;
+    let games = super::games_shown(&state).await?;
     Ok(Json(NetworkStatus { lobby, games }))
 }
 
@@ -255,6 +257,28 @@ async fn party_presence(
     Ok(Json(
         parties::presence(&state, caller.id, &request.accounts).await?,
     ))
+}
+
+/// A server of the network tells which habitants it runs now, and learns how many it may run
+/// and which not (`crate::habitants`).
+async fn habitants(
+    State(state): State<AppState>,
+    caller: Caller,
+    ApiJson(request): ApiJson<HabitantsReport>,
+) -> Result<Json<HabitantsPolicy>, AppError> {
+    let before = state.habitants.counts(std::time::Instant::now());
+    state.habitants.report(
+        caller.id,
+        caller.game.as_deref(),
+        &request.habitants,
+        std::time::Instant::now(),
+        time::OffsetDateTime::now_utc(),
+    );
+    let after = state.habitants.counts(std::time::Instant::now());
+    if before != after {
+        state.notify(Topic::Habitants);
+    }
+    Ok(Json(crate::habitants::policy(&state, caller.id).await?))
 }
 
 /// A player of a server of the network runs `/party`.

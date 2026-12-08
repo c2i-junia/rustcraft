@@ -326,6 +326,20 @@ pub async fn games(db: &PgPool) -> Result<Vec<NetworkGame>, sqlx::Error> {
         .collect())
 }
 
+/// [`games`] as the players see them (the lobby's islands, the game's menu): with the habitants
+/// the instances of each game run (`crate::habitants`), which the web admin, the public status
+/// and the live feed leave out.
+pub async fn games_shown(state: &AppState) -> Result<Vec<NetworkGame>, sqlx::Error> {
+    let mut games = games(&state.db).await?;
+    let habitants = state.habitants.by_game(std::time::Instant::now());
+    for game in &mut games {
+        if let Some(&n) = habitants.get(&game.id) {
+            game.players = game.players.saturating_add(n);
+        }
+    }
+    Ok(games)
+}
+
 /// The rounds of each game reported in the last 7 days, by game id: those a game played.
 pub async fn rounds_week(db: &PgPool) -> Result<Vec<(String, u32)>, sqlx::Error> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
@@ -576,7 +590,7 @@ pub async fn to_lobby(state: &AppState, account: Uuid) -> Result<NetworkPlace, A
 /// The games of the catalogue the queue takes players to, with their instances now and their
 /// rounds of the week; those turned off are left out.
 pub async fn catalogue(state: &AppState) -> Result<Vec<NetworkGameInfo>, sqlx::Error> {
-    let live = games(&state.db).await?;
+    let live = games_shown(state).await?;
     let week = rounds_week(&state.db).await?;
     Ok(state
         .realms

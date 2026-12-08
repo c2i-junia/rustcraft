@@ -348,7 +348,8 @@ pub mod ghosts {
 /// later tick to [`Gameplay::queue_result`], [`Gameplay::profile_result`],
 /// [`Gameplay::games_result`], [`Gameplay::report_result`], [`Gameplay::ghost_saved`] or
 /// [`Gameplay::ghost_loaded`], with [`Registry::on_network`](crate::Registry::on_network). Off
-/// the network every call returns `Err("unavailable")`, and [`instance`] `None`.
+/// the network every call returns `Err("unavailable")`, and [`instance`] `None`;
+/// [`habitants_policy`] gives the default policy and [`report_habitants`] does nothing.
 ///
 /// [`Gameplay::queue_result`]: crate::Gameplay::queue_result
 /// [`Gameplay::profile_result`]: crate::Gameplay::profile_result
@@ -358,10 +359,11 @@ pub mod ghosts {
 /// [`Gameplay::ghost_loaded`]: crate::Gameplay::ghost_loaded
 pub mod network {
     pub use crate::api::network::{
-        bench, games, instance, load_ghost, open_screen, profile, queue, report, report_stats,
-        save_ghost, season, set_hall, set_phase, set_phase_max, start_night, to_lobby, Credit,
-        GameInfo, GameResult, GameStats, HallSlot, InstanceKind, LoadedGhost, NetworkProfile,
-        Phase, Plinth, QueueOutcome, RoundStat, SavedGhost, SeasonWeek,
+        bench, games, habitants_policy, instance, load_ghost, open_screen, profile, queue, report,
+        report_habitants, report_stats, save_ghost, season, set_hall, set_phase, set_phase_max,
+        start_night, to_lobby, Credit, GameInfo, GameResult, GameStats, HabitantPolicy, HallSlot,
+        InstanceKind, LoadedGhost, NetworkProfile, Phase, Plinth, QueueOutcome, RoundStat,
+        SavedGhost, SeasonWeek,
     };
 }
 

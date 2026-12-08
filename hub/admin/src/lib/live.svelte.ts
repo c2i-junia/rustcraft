@@ -11,7 +11,8 @@ export type Topic =
 	| 'accounts'
 	| 'update'
 	| 'config'
-	| 'invites';
+	| 'invites'
+	| 'habitants';
 
 export const TOPICS: readonly Topic[] = [
 	'pulse',
@@ -21,7 +22,8 @@ export const TOPICS: readonly Topic[] = [
 	'accounts',
 	'update',
 	'config',
-	'invites'
+	'invites',
+	'habitants'
 ];
 
 const STREAM = '/v1/admin/stream';

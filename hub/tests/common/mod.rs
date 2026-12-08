@@ -265,6 +265,7 @@ impl TestHub {
             telemetry: Arc::new(rustcraft_hub::telemetry::Telemetry::new(Some(
                 std::env::temp_dir().join(format!("{database}-telemetry")),
             ))),
+            habitants: Default::default(),
         };
         Self {
             app: router(state.clone()),

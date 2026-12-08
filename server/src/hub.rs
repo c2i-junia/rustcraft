@@ -13,11 +13,12 @@ use bevy::log::{info, warn};
 use ed25519_dalek::VerifyingKey;
 use rustcraft_protocol::api::HallView;
 use rustcraft_protocol::api::{
-    Credit, ErrorBody, ErrorCode, GhostRun, GhostSaved, GhostUpload, HubKey, LobbyRequest,
-    NetworkGameInfo, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
-    PartyCommandResponse, PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile,
-    QueueRequest, RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse,
-    Revoked, WarningsDelivered, WellKnown, WorkshopAction, WorkshopRequest, WorkshopView,
+    Credit, ErrorBody, ErrorCode, GhostRun, GhostSaved, GhostUpload, HabitantsPolicy,
+    HabitantsReport, HubKey, LobbyRequest, NetworkGameInfo, NetworkPlace, NetworkProfile,
+    PartyCommand, PartyCommandRequest, PartyCommandResponse, PartyPresence, PartyPresenceResponse,
+    PartyText, PhaseRequest, Profile, QueueRequest, RealmAddress, RealmConfig, ReportRequest,
+    ResultsRequest, ResultsResponse, Revoked, WarningsDelivered, WellKnown, WorkshopAction,
+    WorkshopRequest, WorkshopView,
 };
 use rustcraft_protocol::identity::key_from_hex;
 use rustcraft_protocol::{hub_base, REALM_AUTH_SCHEME};
@@ -566,6 +567,20 @@ pub fn party_presence(
     }
 }
 
+/// Tells the hub that `habitants` are the personas the server of the network `link` runs now
+/// (`PUT /v1/network/habitants`), and reads its policy for them. It blocks for as long as the
+/// call.
+pub fn report_habitants(link: &RealmLink, habitants: Vec<u32>) -> Result<HabitantsPolicy, String> {
+    let request = network_agent()
+        .put(format!("{}/v1/network/habitants", link.url))
+        .header("Authorization", realm_auth(link))
+        .send_json(HabitantsReport { habitants });
+    match network_call(request)? {
+        (200..=299, body) => serde_json::from_str(&body).map_err(|err| err.to_string()),
+        (status, body) => Err(error_text(status, &body).1),
+    }
+}
+
 /// Tells the hub that `accounts` are the players connected to the hosted world `link` now, and
 /// no other (`PUT /v1/realms/<id>/players`), for the web admin's Realms page. It blocks for as
 /// long as the call: never from a tick.
@@ -895,6 +910,45 @@ mod tests {
             realm_players(&link(&url), Vec::new()),
             Err("This is not the world's token.".into())
         );
+    }
+
+    #[test]
+    fn the_habitants_are_told_with_the_realm_token_and_the_policy_kept() {
+        use crate::mods::{NetworkHandle, NetworkInstance};
+        let policy = r#"{"enabled":false,"population_factor":0.5,"excluded":[7]}"#;
+        let (url, requests) = hub_recording(vec![("200 OK", policy.into())]);
+        let handle = NetworkHandle::new(
+            link(&url),
+            NetworkInstance::Game("floor".into()),
+            Duration::from_millis(10),
+        );
+        // the default until the hub answered
+        assert_eq!(handle.habitants_policy(), HabitantsPolicy::default());
+        handle.report_habitants(vec![4, 2, 2]);
+        let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(
+            request.starts_with("PUT /v1/network/habitants HTTP/1.1"),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_lowercase()
+                .contains("authorization: realm s3cret-token\r\n"),
+            "{request}"
+        );
+        let asked = std::time::Instant::now();
+        while handle.habitants_policy().enabled && asked.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            handle.habitants_policy(),
+            HabitantsPolicy {
+                enabled: false,
+                population_factor: 0.5,
+                excluded: vec![7],
+            }
+        );
+        assert!(report_habitants(&link(NOWHERE), vec![1]).is_err());
     }
 
     #[test]

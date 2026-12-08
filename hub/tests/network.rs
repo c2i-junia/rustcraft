@@ -2762,3 +2762,95 @@ async fn a_season_over_keeps_its_track_frozen_and_without_one_nothing_shows() {
     .await;
     assert_eq!(profile.get("season"), None, "{profile}");
 }
+
+#[tokio::test]
+async fn the_servers_report_their_habitants_and_learn_which_not_to_run() {
+    let hub = TestHub::start().await;
+    let alex = new_account(&hub, "Alex").await;
+    let account = account_id(&hub, "Alex").await;
+    network_status(&hub, &alex).await;
+    let lobby = starts(&hub)[0].0;
+    answer(&hub, lobby, 1).await;
+    let queue = json!({"account": account, "game": "floor"});
+    realm_call(&hub, "POST", "/v1/network/queue", lobby, Some(queue)).await;
+    let game = game_starts(&hub, "floor")[0];
+    answer(&hub, game, 1).await;
+    let report = |ids: &[u32]| Some(json!({ "habitants": ids }));
+
+    // the game runs two (an unknown id and a repeat left out): nothing excluded for it
+    let (status, policy) = realm_call(
+        &hub,
+        "PUT",
+        "/v1/network/habitants",
+        game,
+        report(&[3, 4, 4, 100_000]),
+    )
+    .await;
+    assert_eq!(status, 200, "{policy}");
+    assert_eq!(
+        policy,
+        json!({"enabled": true, "population_factor": 1.0, "excluded": []})
+    );
+    // the lobby must not run them; nor one whose name an account has
+    let held = &rustcraft_habitants::population()[7];
+    sqlx::query("INSERT INTO accounts (id, username, display_name) VALUES ($1, $2, $2)")
+        .bind(Uuid::new_v4())
+        .bind(held.name.to_uppercase())
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let (_, policy) = realm_call(&hub, "PUT", "/v1/network/habitants", lobby, report(&[5])).await;
+    assert_eq!(policy["excluded"], json!([3, 4, held.id]));
+    let (_, policy) = realm_call(&hub, "PUT", "/v1/network/habitants", game, report(&[3, 4])).await;
+    assert_eq!(policy["excluded"], json!([5, held.id]));
+
+    // the players see the habitants among the players of the games, the admin does not
+    let (_, games) = realm_call(&hub, "GET", "/v1/network/games", lobby, None).await;
+    assert_eq!(
+        (games[0]["id"].as_str(), games[0]["players"].as_u64()),
+        (Some("floor"), Some(3))
+    );
+    let (_, status) = network_status(&hub, &alex).await;
+    let floor = status["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|game| game["id"] == "floor")
+        .unwrap()
+        .clone();
+    assert_eq!(floor["players"], 3);
+    let humans = network::games(&hub.state.db).await.unwrap();
+    assert_eq!(humans.iter().find(|g| g.id == "floor").unwrap().players, 1);
+
+    // the admins' settings
+    let mut conn = hub.state.db.acquire().await.unwrap();
+    network::settings::set_habitants(
+        &mut conn,
+        "admin:test",
+        network::settings::HabitantsSettings {
+            enabled: false,
+            population_factor: 0.5,
+        },
+    )
+    .await
+    .unwrap();
+    let (_, policy) = realm_call(&hub, "PUT", "/v1/network/habitants", game, report(&[])).await;
+    assert_eq!(
+        policy,
+        json!({"enabled": false, "population_factor": 0.5, "excluded": [5, held.id]})
+    );
+    // none reported any more: the game's habitants are no longer counted
+    let (_, games) = realm_call(&hub, "GET", "/v1/network/games", lobby, None).await;
+    assert_eq!(games[0]["players"], 1);
+    // a session is no realm
+    let response = hub
+        .send(
+            "PUT",
+            "/v1/network/habitants",
+            PEER,
+            Some(&alex),
+            report(&[1]),
+        )
+        .await;
+    assert_eq!(response.status(), 401);
+}

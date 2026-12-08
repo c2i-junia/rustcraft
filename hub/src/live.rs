@@ -37,10 +37,12 @@ pub enum Topic {
     Config,
     /// The friend invites: one opened, ended, or a friend came or left; or their limits.
     Invites,
+    /// The habitants: which run where, as the servers report them, or their settings.
+    Habitants,
 }
 
 impl Topic {
-    pub const ALL: [Topic; 8] = [
+    pub const ALL: [Topic; 9] = [
         Topic::Pulse,
         Topic::Network,
         Topic::Realms,
@@ -49,6 +51,7 @@ impl Topic {
         Topic::Update,
         Topic::Config,
         Topic::Invites,
+        Topic::Habitants,
     ];
 
     /// Its name, the `event:` of the stream.
@@ -62,6 +65,7 @@ impl Topic {
             Topic::Update => "update",
             Topic::Config => "config",
             Topic::Invites => "invites",
+            Topic::Habitants => "habitants",
         }
     }
 }

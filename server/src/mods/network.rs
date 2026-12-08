@@ -9,6 +9,11 @@
 //! `profile-result`, `games-result`, `report-result`, `ghost-saved`, `ghost-loaded`). The ghosts
 //! saved and loaded have a thread each, as the profiles.
 //!
+//! The habitants (`docs/HABITANTS.md`) have a thread of their own, started by the first call of
+//! `habitants-policy` or `report-habitants`: it tells the hub the personas the server runs, at
+//! once and every [`HABITANTS_EVERY`] after, and keeps the policy the hub answers, which
+//! `habitants-policy` reads without waiting.
+//!
 //! An instance still starting (202) is asked again by the thread of the request, every
 //! `NetworkHandle::retry_every`, at most `PLACE_TRIES` times and for `PLACE_GIVE_UP`, while its
 //! player is connected.
@@ -20,15 +25,16 @@ use std::time::Duration;
 
 use bevy::log::{info, warn};
 use rustcraft_protocol::api::{
-    ghost_data, Credit, GameResult, GhostRun, GhostSaved, GhostUpload, NetworkGameInfo,
-    NetworkPhase, NetworkProfile, PhaseRequest, RealmConfig, RealmKind, ResultsRequest, SeasonWeek,
+    ghost_data, Credit, GameResult, GhostRun, GhostSaved, GhostUpload, HabitantsPolicy,
+    NetworkGameInfo, NetworkPhase, NetworkProfile, PhaseRequest, RealmConfig, RealmKind,
+    ResultsRequest, SeasonWeek,
 };
 use shared::messages::PlayerId;
 use uuid::Uuid;
 
 use crate::hub::{
-    load_ghost, network_games, network_profile, request_place, save_ghost, send_phase,
-    send_results, PlaceAnswer, RealmLink, ResultsAnswer,
+    load_ghost, network_games, network_profile, report_habitants, request_place, save_ghost,
+    send_phase, send_results, PlaceAnswer, RealmLink, ResultsAnswer,
 };
 
 /// How many times a place is asked while its instance starts (202), and how long between two
@@ -42,6 +48,10 @@ pub const PLACE_GIVE_UP: Duration = Duration::from_secs(60);
 /// How many times a phase, and the results, are sent while the hub cannot be reached.
 const PHASE_TRIES: u32 = 3;
 const RESULTS_TRIES: u32 = 5;
+/// How often the habitants a server runs are told to the hub, which forgets them after 90 s.
+pub const HABITANTS_EVERY: Duration = Duration::from_secs(30);
+/// The most habitants a report names: more than the population (`crates/habitants`).
+const MOST_HABITANTS: usize = 512;
 /// The most requests of the mods waiting for the hub at once (places, profiles, catalogues):
 /// past it, a call is refused.
 pub const REQUESTS_IN_FLIGHT: usize = 64;
@@ -126,6 +136,17 @@ struct Requests {
     last_ghost_request: u64,
 }
 
+/// The habitants of the server, as its mods told them, and the hub's policy for them.
+#[derive(Default)]
+struct Habitants {
+    /// The personas the server runs, as last reported by a mod.
+    running: Vec<u32>,
+    /// The hub's last answer; the default until it answers.
+    policy: HabitantsPolicy,
+    /// Wakes the thread of the habitants, once it runs, to report at once.
+    wake: Option<Sender<()>>,
+}
+
 struct Inner {
     link: RealmLink,
     instance: NetworkInstance,
@@ -138,6 +159,7 @@ struct Inner {
     season: Mutex<Option<SeasonWeek>>,
     /// Whether the hub is the bench's (`crate::bench`).
     bench: std::sync::atomic::AtomicBool,
+    habitants: Mutex<Habitants>,
 }
 
 /// The link of the mods to the hub of their server, shared by every instance of every pack, so
@@ -189,6 +211,7 @@ impl NetworkHandle {
             retry_every,
             season: Mutex::new(None),
             bench: std::sync::atomic::AtomicBool::new(false),
+            habitants: Mutex::new(Habitants::default()),
         });
         let worker = Arc::downgrade(&inner);
         std::thread::Builder::new()
@@ -224,6 +247,53 @@ impl NetworkHandle {
     /// Keeps the week of the season of the last config the hub sent.
     pub fn set_season(&self, season: Option<SeasonWeek>) {
         *self.0.season.lock().unwrap_or_else(PoisonError::into_inner) = season;
+    }
+
+    fn habitants(&self) -> std::sync::MutexGuard<'_, Habitants> {
+        self.0
+            .habitants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Starts the thread of the habitants, unless it runs: it reports at once.
+    fn watch_habitants(&self, habitants: &mut Habitants) {
+        if habitants.wake.is_some() {
+            return;
+        }
+        let (wake, woken) = channel();
+        habitants.wake = Some(wake);
+        let inner = Arc::downgrade(&self.0);
+        std::thread::Builder::new()
+            .name("mods habitants".to_string())
+            .spawn(move || run_habitants(&inner, &woken))
+            .expect("a thread for the habitants of the mods");
+    }
+
+    /// The hub's policy for the habitants of this server: the last it answered, the default
+    /// (on, a factor of 1, none excluded) until then.
+    pub(crate) fn habitants_policy(&self) -> HabitantsPolicy {
+        let mut habitants = self.habitants();
+        self.watch_habitants(&mut habitants);
+        habitants.policy.clone()
+    }
+
+    /// Keeps `personas` as the habitants this server runs, and tells the hub at once when they
+    /// changed.
+    pub(crate) fn report_habitants(&self, mut personas: Vec<u32>) {
+        personas.sort_unstable();
+        personas.dedup();
+        personas.truncate(MOST_HABITANTS);
+        let mut habitants = self.habitants();
+        let changed = habitants.running != personas;
+        habitants.running = personas;
+        if habitants.wake.is_none() {
+            self.watch_habitants(&mut habitants);
+        } else if changed {
+            if let Some(wake) = &habitants.wake {
+                let _ = wake.send(());
+            }
+        }
     }
 
     /// Starts a request of the pack `pack`: an error when too many wait already.
@@ -483,6 +553,42 @@ impl NetworkHandle {
 }
 
 /// Sends the phases and the results, in the order they were asked, until the handle is gone.
+/// Reports the habitants of the server to the hub, at once, then when woken and every
+/// [`HABITANTS_EVERY`], keeping the policy it answers, until the handle is gone.
+fn run_habitants(inner: &std::sync::Weak<Inner>, woken: &Receiver<()>) {
+    loop {
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        let running = inner
+            .habitants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .running
+            .clone();
+        match report_habitants(&inner.link, running) {
+            Ok(policy) => {
+                inner
+                    .habitants
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .policy = policy;
+            }
+            Err(err) => {
+                warn!("Could not tell the hub the habitants, keeping its last policy: {err}")
+            }
+        }
+        drop(inner);
+        match woken.recv_timeout(HABITANTS_EVERY) {
+            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                // the wakes of a burst make one report
+                while woken.try_recv().is_ok() {}
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
 fn run_jobs(inner: &std::sync::Weak<Inner>, work: &Receiver<Job>) {
     while let Ok(job) = work.recv() {
         let Some(inner) = inner.upgrade() else {

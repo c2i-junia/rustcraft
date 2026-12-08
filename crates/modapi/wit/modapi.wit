@@ -1070,6 +1070,16 @@ interface network {
     week: u32,
     featured: string,
   }
+  /// The hub's policy for the habitants of a server (`docs/HABITANTS.md`).
+  record habitant-policy {
+    /// The admins' switch: a server runs no habitant while it is off.
+    enabled: bool,
+    /// What the number of habitants the server would run is multiplied by (0 to 3, 1 by default).
+    population-factor: f32,
+    /// The personas (`crates/habitants`) the server must not run: those another server of the
+    /// network runs, and those whose name an account has.
+    excluded: list<u32>,
+  }
   /// A ghost of the hub, held by the server now (`ghosts`).
   record loaded-ghost {
     ghost: ghost-id,
@@ -1143,6 +1153,16 @@ interface network {
   /// same on the lobby and on every instance. None off the network, and while no
   /// season runs.
   season: func() -> option<season-week>;
+  /// The hub's policy for the habitants of this server, as it last answered (the server tells it
+  /// its habitants every 30 seconds and at each change, from the first call of this or of
+  /// `report-habitants`, and keeps its answer): it never waits. Until the hub answered, and off
+  /// the network, the default: enabled, a factor of 1, none excluded.
+  habitants-policy: func() -> habitant-policy;
+  /// Tells the hub the personas of the habitants this server runs now, all of them: at each
+  /// change (the server sends it at once, and again every 30 seconds). The hub counts them with
+  /// the players of the games the lobby shows (`games`), and excludes them from the other
+  /// servers' policy. Nothing off the network.
+  report-habitants: func(ids: list<u32>);
 }
 
 /// The saved maps of the pack: boxes of blocks kept in its folder as `maps/<name>.ron` (a room,
