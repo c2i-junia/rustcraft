@@ -177,7 +177,7 @@ fn draw_ink(
     mut glow: Gizmos<GlowGizmos>,
 ) {
     let seconds = time.delta_secs();
-    let released: Vec<Released> = trace.released.drain(..).collect();
+    let released: Vec<Released> = std::mem::take(&mut trace.released);
     inks.fading.extend(
         released
             .into_iter()

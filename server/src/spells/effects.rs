@@ -392,7 +392,7 @@ fn kindle(map: &mut ServerWorldMap, at: Vec3, reach: f32, chance: f64, rng: &mut
                 let cell = centre + IVec3::new(dx, dy, dz);
                 let here = map.chunks.get_block(cell).map(|b| b.id);
                 let below = map.chunks.get_block(cell - IVec3::Y).map(|b| b.id);
-                if here.is_none() && below.is_some_and(|id| solid(id)) {
+                if here.is_none() && below.is_some_and(solid) {
                     map.chunks
                         .set_block(cell, BlockData::new(BlockId::Fire, BlockDirection::Front));
                     break;
