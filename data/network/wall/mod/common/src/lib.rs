@@ -871,6 +871,18 @@ pub fn clock(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
 /// A player as the side panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -893,25 +905,41 @@ pub fn sidebar(
     let speed = speed_tenths(level);
     let mut lines = vec![
         match mode {
-            Mode::Solo => format!("Endless: wall {}", wave + 1),
-            _ => format!("Round {}/{ROUNDS}: wall {}", round + 1, wave + 1),
+            Mode::Solo => lang("wall.sidebar.endless", &[&(wave + 1).to_string()]),
+            _ => lang(
+                "wall.sidebar.round",
+                &[
+                    &(round + 1).to_string(),
+                    &ROUNDS.to_string(),
+                    &(wave + 1).to_string(),
+                ],
+            ),
         },
-        format!("Speed: {}.{} blocks/s", speed / 10, speed % 10),
+        lang(
+            "wall.sidebar.speed",
+            &[&format!("{}.{}", speed / 10, speed % 10)],
+        ),
     ];
     if mode == Mode::Solo {
         if let Some(row) = rows.first() {
             lines.push(String::new());
-            lines.push(format!("Walls passed: {}", row.score.walls));
-            lines.push(format!("Time: {}", clock(row.score.survived_ticks / 20)));
+            lines.push(lang("wall.sidebar.walls", &[&row.score.walls.to_string()]));
+            lines.push(lang(
+                "wall.sidebar.time",
+                &[&clock(row.score.survived_ticks / 20)],
+            ));
         }
         return lines;
     }
     let alive = rows.iter().filter(|row| !row.out).count();
-    lines.push(format!("On the platform: {alive} of {}", rows.len()));
+    lines.push(lang(
+        "wall.sidebar.standing",
+        &[&alive.to_string(), &rows.len().to_string()],
+    ));
     lines.push(String::new());
     lines.push(match mode {
-        Mode::Duel => format!("{:<18}{:>5}{:>6}", "Player", "Wins", "Time"),
-        _ => format!("{:<18}{:>11}", "Player", "Time"),
+        Mode::Duel => lang("wall.sidebar.header_duel", &[]),
+        _ => lang("wall.sidebar.header", &[]),
     });
     let scores: Vec<Score> = rows.iter().map(|row| row.score).collect();
     let places = placements(mode, &scores);
@@ -930,8 +958,11 @@ pub fn sidebar(
     }
     lines.push(String::new());
     lines.push(match viewer {
-        Some(index) => format!("You: place {} of {}", places[index], rows.len()),
-        None => "Spectating".to_string(),
+        Some(index) => lang(
+            "wall.sidebar.you",
+            &[&places[index].to_string(), &rows.len().to_string()],
+        ),
+        None => lang("minigame.spectating", &[]),
     });
     lines
 }
@@ -1384,15 +1415,15 @@ mod tests {
         assert_eq!(
             sidebar(Mode::Duel, 1, 6, 8, &rows, Some(0)),
             [
-                "Round 2/3: wall 7",
-                "Speed: 6.6 blocks/s",
-                "On the platform: 1 of 2",
-                "",
-                "Player             Wins  Time",
-                "Ann                   1  1:23",
-                "Bob x                 0  0:58",
-                "",
-                "You: place 2 of 2",
+                lang("wall.sidebar.round", &["2", "3", "7"]),
+                lang("wall.sidebar.speed", &["6.6"]),
+                lang("wall.sidebar.standing", &["1", "2"]),
+                String::new(),
+                lang("wall.sidebar.header_duel", &[]),
+                "Ann                   1  1:23".to_string(),
+                "Bob x                 0  0:58".to_string(),
+                String::new(),
+                lang("wall.sidebar.you", &["2", "2"]),
             ]
         );
         let solo = [Row {
@@ -1406,11 +1437,11 @@ mod tests {
         assert_eq!(
             sidebar(Mode::Solo, 0, 11, 11, &solo, Some(0)),
             [
-                "Endless: wall 12",
-                "Speed: 6.6 blocks/s",
-                "",
-                "Walls passed: 11",
-                "Time: 1:01"
+                lang("wall.sidebar.endless", &["12"]),
+                lang("wall.sidebar.speed", &["6.6"]),
+                String::new(),
+                lang("wall.sidebar.walls", &["11"]),
+                lang("wall.sidebar.time", &["1:01"]),
             ]
         );
         let many: Vec<Row> = (0..8)
@@ -1418,7 +1449,13 @@ mod tests {
             .collect();
         let lines = sidebar(Mode::Melee, 2, 99, 99, &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
-        assert!(lines.iter().all(|line| line.len() <= 40), "{lines:?}");
-        assert_eq!(lines.last().unwrap(), "Spectating");
+        assert!(
+            lines
+                .iter()
+                .filter(|line| !line.starts_with('\u{1F}'))
+                .all(|line| line.len() <= 40),
+            "{lines:?}"
+        );
+        assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
     }
 }

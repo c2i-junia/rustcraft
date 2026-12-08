@@ -514,6 +514,18 @@ pub fn won(placement: u32, places: &[u32]) -> bool {
     placement == 1 && places.iter().filter(|&&p| p == 1).count() == 1
 }
 
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
 /// A player as the side panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -539,7 +551,10 @@ pub fn sidebar(
     rows: &[Row],
     viewer: Option<usize>,
 ) -> Vec<String> {
-    let mut lines = vec![format!("Round {}, first to {} wins", round + 1, needed)];
+    let mut lines = vec![lang(
+        "arena.sidebar.round",
+        &[&(round + 1).to_string(), &needed.to_string()],
+    )];
     match mode {
         Mode::Duel | Mode::Teams => lines.push(format!(
             "{{ember}}{} {}{{/}} - {{frost}}{} {}",
@@ -562,10 +577,7 @@ pub fn sidebar(
     }
     lines.push(String::new());
     // as wide as the panel: 27 columns
-    lines.push(format!(
-        "{:<10}{:<7}{:>5}{:>5}",
-        "Player", "Kit", "%", "Outs"
-    ));
+    lines.push(lang("arena.sidebar.header", &[]));
     for row in rows.iter().take(8) {
         let name: String = row.name.chars().take(9).collect();
         let tag = if row.down {
@@ -573,17 +585,24 @@ pub fn sidebar(
         } else {
             SIDE_TAGS[row.side % 2]
         };
-        lines.push(format!(
-            "{tag}{name:<10}{{/}}{:<7}{:>4}%{:>5}",
-            row.kit.key(),
-            percent(row.hits),
-            row.outs
+        lines.push(lang(
+            "arena.sidebar.row",
+            &[
+                tag,
+                &format!("{name:<10}"),
+                &format!("arena.kit.{}", row.kit.key()),
+                &format!("{:>4}", percent(row.hits)),
+                &format!("{:>5}", row.outs),
+            ],
         ));
     }
     lines.push(String::new());
     lines.push(match viewer {
-        Some(index) => format!("Your kit: {}", rows[index].kit.key()),
-        None => "Spectating".to_string(),
+        Some(index) => lang(
+            "arena.sidebar.your_kit",
+            &[&format!("arena.kit.{}", rows[index].kit.key())],
+        ),
+        None => lang("minigame.spectating", &[]),
     });
     lines
 }
@@ -824,14 +843,20 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "Round 3, first to 4 wins",
-                "{ember}Braise 2{/} - {frost}0 Givre",
-                "",
-                "Player    Kit        % Outs",
-                "{ember}Ann       {/}frost    45%    1",
-                "{grey}Bob       {/}shield    0%    0",
-                "",
-                "Your kit: frost",
+                lang("arena.sidebar.round", &["3", "4"]),
+                "{ember}Braise 2{/} - {frost}0 Givre".to_string(),
+                String::new(),
+                lang("arena.sidebar.header", &[]),
+                lang(
+                    "arena.sidebar.row",
+                    &["{ember}", "Ann       ", "arena.kit.frost", "  45", "    1"]
+                ),
+                lang(
+                    "arena.sidebar.row",
+                    &["{grey}", "Bob       ", "arena.kit.shield", "   0", "    0"]
+                ),
+                String::new(),
+                lang("arena.sidebar.your_kit", &["arena.kit.frost"]),
             ]
         );
         let names: Vec<String> = (0..7).map(|i| format!("player_{i}")).collect();
@@ -840,7 +865,7 @@ mod tests {
             .collect();
         let lines = sidebar(Mode::Melee, 3, 0, &[1; 7], &names, &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
-        for line in &lines {
+        for line in lines.iter().filter(|line| !line.starts_with('\u{1F}')) {
             let tags: usize = ["{ember}", "{frost}", "{grey}", "{/}"]
                 .iter()
                 .map(|tag| line.matches(tag).count() * tag.len())

@@ -303,7 +303,7 @@ impl<G: Game> MiniGame<G> {
                 {
                     self.arrive(host, player, Role::Spectator);
                     make_spectator(host, &self.settings, player);
-                    host.tell(player, "This game is full: back to the lobby");
+                    host.tell_lang(player, &lang("minigame.chat.full", &[]));
                     self.send_to_lobby(host, player);
                     return;
                 }
@@ -548,12 +548,8 @@ impl<G: Game> MiniGame<G> {
             let ready = u64::from(READY_COUNTDOWN_SECS) * TICKS_PER_SECOND;
             if !self.state.voted {
                 for player in self.gathered() {
-                    host.tell(
-                        player,
-                        &format!(
-                            "Everyone is ready: the game starts in {READY_COUNTDOWN_SECS} seconds"
-                        ),
-                    );
+                    let secs = READY_COUNTDOWN_SECS.to_string();
+                    host.tell_lang(player, &lang("minigame.chat.all_ready", &[&secs]));
                 }
             }
             self.state.voted = true;
@@ -583,7 +579,8 @@ impl<G: Game> MiniGame<G> {
                 None => {
                     let secs = self.settings.countdown_secs;
                     for player in self.gathered() {
-                        host.tell(player, &format!("The game starts in {secs} seconds"));
+                        let secs = secs.to_string();
+                        host.tell_lang(player, &lang("minigame.chat.starts_in", &[&secs]));
                     }
                     u64::from(secs) * TICKS_PER_SECOND
                 }
@@ -764,10 +761,11 @@ impl<G: Game> MiniGame<G> {
             .filter_map(|standing| self.state.roster.get(standing.player))
             .map(|member| member.name.clone())
             .collect();
-        let mut podium = vec![match winners.len() {
-            0 => "Game over".to_string(),
-            _ => format!("Game over. Winner: {}", winners.join(", ")),
-        }];
+        let headline = match winners.len() {
+            0 => lang("minigame.over", &[]),
+            _ => lang("minigame.over.winner", &[&winners.join(", ")]),
+        };
+        let mut podium = Vec::new();
         for standing in &self.state.standings {
             if let Some(member) = self.state.roster.get(standing.player) {
                 podium.push(format!(
@@ -783,6 +781,7 @@ impl<G: Game> MiniGame<G> {
             }
             host.set_game_mode(player, self.settings.idle_mode);
             host.set_health(player, 20);
+            host.tell_lang(player, &headline);
             for line in &podium {
                 host.tell(player, line);
             }
@@ -875,10 +874,10 @@ impl<G: Game> MiniGame<G> {
             .filter_map(|&player| self.state.roster.get(player))
             .map(|member| member.name.clone())
             .collect();
-        let line = format!("Playing again: {}", names.join(", "));
+        let line = lang("minigame.chat.again", &[&names.join(", ")]);
         self.wait_again(host, &stayers, true);
         for &player in &stayers {
-            host.tell(player, &line);
+            host.tell_lang(player, &line);
         }
     }
 
@@ -1039,7 +1038,7 @@ impl<G: Game> MiniGame<G> {
             Ok(()) => self.leave_for_lobby(player),
             // off the network: there is no lobby to go to
             Err(why) if why == "unavailable" => {
-                host.tell(player, "There is no lobby to go back to");
+                host.tell_lang(player, &lang("minigame.chat.no_lobby", &[]));
             }
             Err(why) => {
                 host.log(&format!(
@@ -1074,7 +1073,7 @@ impl<G: Game> MiniGame<G> {
                     .get(player)
                     .is_some_and(|member| member.connected);
                 if connected {
-                    host.tell(player, "The lobby could not be reached: trying again");
+                    host.tell_lang(player, &lang("minigame.chat.lobby_retry", &[]));
                     self.retry_lobby(player);
                 }
             }
@@ -1097,7 +1096,8 @@ impl<G: Game> MiniGame<G> {
                         member.connected && member.account.as_deref() == Some(&credit.account)
                     });
                     if let Some(member) = member {
-                        host.tell(member.id, &format!("+{} shards", credit.coins));
+                        let coins = credit.coins.to_string();
+                        host.tell_lang(member.id, &lang("minigame.chat.shards", &[&coins]));
                     }
                 }
             }
@@ -1274,13 +1274,17 @@ impl<G: Game> MiniGame<G> {
             .iter()
             .filter(|&&player| self.state.ready.contains(&player) || self.is_bot(player))
             .count();
-        let line = if ready {
-            format!("{name} is ready ({count}/{}) — /start", gathered.len())
+        let key = if ready {
+            "minigame.chat.ready"
         } else {
-            format!("{name} is no longer ready ({count}/{})", gathered.len())
+            "minigame.chat.not_ready"
         };
+        let line = lang(
+            key,
+            &[&name, &count.to_string(), &gathered.len().to_string()],
+        );
         for &other in &gathered {
-            host.tell(other, &line);
+            host.tell_lang(other, &line);
         }
         self.update_countdown(host);
         Ok(String::new())
@@ -1375,19 +1379,17 @@ impl<G: Game> MiniGame<G> {
             .iter()
             .filter(|player| self.state.again.contains(player))
             .count();
-        let line = if chosen {
-            format!(
-                "{name} wants to play again ({count}/{}) — /again",
-                staying.len()
-            )
+        let key = if chosen {
+            "minigame.chat.wants_again"
         } else {
-            format!(
-                "{name} no longer wants to play again ({count}/{})",
-                staying.len()
-            )
+            "minigame.chat.not_again"
         };
+        let line = lang(
+            key,
+            &[&name, &count.to_string(), &staying.len().to_string()],
+        );
         for other in self.connected() {
-            host.tell(other, &line);
+            host.tell_lang(other, &line);
         }
         Ok(String::new())
     }

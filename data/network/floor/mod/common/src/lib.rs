@@ -241,12 +241,12 @@ impl Hazard {
         }
     }
 
-    /// Its name in the side panel.
+    /// The key of its name in the lang files, for the side panel and the chat.
     pub fn name(self) -> &'static str {
         match self {
-            Hazard::Colours => "Colours",
-            Hazard::Walls => "Walls",
-            Hazard::Embers => "Embers",
+            Hazard::Colours => "floor.sidebar.hazard.colours",
+            Hazard::Walls => "floor.sidebar.hazard.walls",
+            Hazard::Embers => "floor.sidebar.hazard.embers",
         }
     }
 }
@@ -279,11 +279,11 @@ impl Modifier {
         }
     }
 
-    /// Its name in the side panel.
+    /// The key of its name in the lang files, for the side panel and the chat.
     pub fn name(self) -> &'static str {
         match self {
-            Modifier::LowGravity => "Low gravity",
-            Modifier::Rockets => "Rocket shovels",
+            Modifier::LowGravity => "floor.sidebar.modifier.low_gravity",
+            Modifier::Rockets => "floor.sidebar.modifier.rockets",
         }
     }
 }
@@ -555,6 +555,18 @@ pub fn clock(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
 /// A player as the side panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -592,14 +604,27 @@ pub fn sidebar(mode: Mode, panel: Panel, rows: &[Row], viewer: Viewer) -> Vec<St
     let up = rows.iter().filter(|row| !row.out).count();
     let mut lines = vec![
         match panel.left_secs {
-            Some(secs) => format!("Round {}/{ROUNDS} - {} left", panel.round + 1, clock(secs)),
-            None => format!("Round {}/{ROUNDS}", panel.round + 1),
+            Some(secs) => lang(
+                "floor.sidebar.round_left",
+                &[
+                    &(panel.round + 1).to_string(),
+                    &ROUNDS.to_string(),
+                    &clock(secs),
+                ],
+            ),
+            None => lang(
+                "floor.sidebar.round",
+                &[&(panel.round + 1).to_string(), &ROUNDS.to_string()],
+            ),
         },
-        format!("{{red}}Hazard:{{/}} {}", panel.hazard.name()),
-        format!("{{gold}}Modifier:{{/}} {}", panel.modifier.name()),
-        format!("Standing: {up} of {}", rows.len()),
+        lang("floor.sidebar.hazard", &[panel.hazard.name()]),
+        lang("floor.sidebar.modifier", &[panel.modifier.name()]),
+        lang(
+            "floor.sidebar.standing",
+            &[&up.to_string(), &rows.len().to_string()],
+        ),
         String::new(),
-        format!("{:<20}{:>6}{:>6}", "Player", "Points", "Floor"),
+        lang("floor.sidebar.header", &[]),
     ];
     let scores: Vec<Score> = rows.iter().map(|row| row.score).collect();
     let places = placements(&scores);
@@ -626,13 +651,19 @@ pub fn sidebar(mode: Mode, panel: Panel, rows: &[Row], viewer: Viewer) -> Vec<St
         ));
     }
     if rows.len() > shown {
-        lines.push(format!("and {} more", rows.len() - shown));
+        lines.push(lang(
+            "minigame.sidebar.more",
+            &[&(rows.len() - shown).to_string()],
+        ));
     }
     lines.push(String::new());
     lines.push(match viewer {
-        Viewer::On(Some(floor)) => format!("You: floor {floor}/{}", FLOORS.len()),
-        Viewer::On(None) => "Falling!".to_string(),
-        Viewer::Spectating => "Spectating".to_string(),
+        Viewer::On(Some(floor)) => lang(
+            "floor.sidebar.you",
+            &[&floor.to_string(), &FLOORS.len().to_string()],
+        ),
+        Viewer::On(None) => lang("floor.sidebar.falling", &[]),
+        Viewer::Spectating => lang("minigame.spectating", &[]),
     });
     lines
 }
@@ -921,16 +952,19 @@ mod tests {
         assert_eq!(
             sidebar(Mode::Duel, panel, &rows, Viewer::On(Some(2))),
             [
-                "Round 2/3 - 1:05 left",
-                "{red}Hazard:{/} Walls",
-                "{gold}Modifier:{/} Low gravity",
-                "Standing: 1 of 2",
-                "",
-                "Player              Points Floor",
-                "{grey}Bob                 {/}    75     x",
-                "{ember}Ann                 {/}    40     2",
-                "",
-                "You: floor 2/3",
+                lang("floor.sidebar.round_left", &["2", "3", "1:05"]),
+                lang("floor.sidebar.hazard", &["floor.sidebar.hazard.walls"]),
+                lang(
+                    "floor.sidebar.modifier",
+                    &["floor.sidebar.modifier.low_gravity"]
+                ),
+                lang("floor.sidebar.standing", &["1", "2"]),
+                String::new(),
+                lang("floor.sidebar.header", &[]),
+                "{grey}Bob                 {/}    75     x".to_string(),
+                "{ember}Ann                 {/}    40     2".to_string(),
+                String::new(),
+                lang("floor.sidebar.you", &["2", "3"]),
             ]
         );
         // between two rounds, no time left to show
@@ -940,7 +974,7 @@ mod tests {
         };
         assert_eq!(
             sidebar(Mode::Duel, over, &rows, Viewer::Spectating)[0],
-            "Round 2/3"
+            lang("floor.sidebar.round", &["2", "3"])
         );
         let many: Vec<Row> = (0..12)
             .map(|i| {
@@ -954,7 +988,10 @@ mod tests {
             .collect();
         let lines = sidebar(Mode::Melee, panel, &many, Viewer::Spectating);
         assert!(lines.len() <= 15, "{lines:?}");
-        assert!(lines.contains(&"and 6 more".to_string()), "{lines:?}");
+        assert!(
+            lines.contains(&lang("minigame.sidebar.more", &["6"])),
+            "{lines:?}"
+        );
         let shown = |line: &str| {
             ["{grey}", "{ember}", "{frost}", "{red}", "{gold}", "{/}"]
                 .iter()
@@ -962,13 +999,20 @@ mod tests {
                 .chars()
                 .count()
         };
-        assert!(lines.iter().all(|line| shown(line) <= 40), "{lines:?}");
-        assert_eq!(lines.last().unwrap(), "Spectating");
+        // a line of the lang files is cut by each client once translated
+        assert!(
+            lines
+                .iter()
+                .filter(|line| !line.starts_with('\u{1F}'))
+                .all(|line| shown(line) <= 40),
+            "{lines:?}"
+        );
+        assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
         assert_eq!(
             sidebar(Mode::Melee, panel, &rows, Viewer::On(None))
                 .last()
                 .unwrap(),
-            "Falling!"
+            &lang("floor.sidebar.falling", &[])
         );
     }
 }

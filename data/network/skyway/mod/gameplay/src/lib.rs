@@ -274,12 +274,7 @@ impl Game for Skyway {
     fn on_start(&mut self, ctx: &mut Ctx) {
         let layout = common::round_layout(self.course.layout(), self.forced, layout_now());
         self.switch(ctx, layout);
-        self.race.start(
-            ctx,
-            &self.course,
-            "Run to the gold at the end: each checkpoint gives you a new piece of gear, and a \
-             fall takes you back to your last checkpoint with its gear",
-        );
+        self.race.start(ctx, &self.course, "skyway.chat.welcome");
         for player in ctx.alive() {
             self.give_kit(ctx, player, 0);
             Self::title(ctx, player, 0);

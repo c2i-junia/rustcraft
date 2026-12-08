@@ -348,10 +348,13 @@ impl TheWall {
         ctx.host.show_title(player, title, &common::clock(secs));
         client::play_sound("player/hurt", MIDDLE, 1.0);
         let name = ctx.name(player);
-        ctx.tell_all(&format!(
-            "{name} is out after {} and {} walls",
-            common::clock(secs),
-            self.waves.saturating_sub(1)
+        ctx.tell_all_lang(&client::lang(
+            "wall.chat.out",
+            &[
+                &name,
+                &common::clock(secs),
+                &self.waves.saturating_sub(1).to_string(),
+            ],
         ));
     }
 
@@ -389,11 +392,14 @@ impl TheWall {
                         };
                         ctx.host.show_title(player, title, &name);
                     }
-                    ctx.tell_all(&format!("Round {round}: {name} stays on the platform"));
+                    ctx.tell_all_lang(&client::lang(
+                        "wall.chat.round_won",
+                        &[&round.to_string(), &name],
+                    ));
                 }
                 None => {
                     ctx.title_all("wall.round_draw", "");
-                    ctx.tell_all(&format!("Round {round}: nobody wins it"));
+                    ctx.tell_all_lang(&client::lang("wall.chat.round_draw", &[&round.to_string()]));
                 }
             }
             client::play_sound("ui/victory", MIDDLE, 1.0);
@@ -501,11 +507,12 @@ impl Game for TheWall {
                 score: Score::default(),
             })
             .collect();
-        ctx.tell_all(match self.mode {
-            Mode::Solo => "Stay on the platform: find the hole in each wall. How many can you pass?",
-            Mode::Duel => "Stay on the platform: find the hole in each wall. Two rounds won take the game",
-            Mode::Melee => "Stay on the platform: find the hole in each wall. Three rounds, the longest on it wins",
-        });
+        let welcome = match self.mode {
+            Mode::Solo => "wall.chat.welcome.solo",
+            Mode::Duel => "wall.chat.welcome.duel",
+            Mode::Melee => "wall.chat.welcome.melee",
+        };
+        ctx.tell_all_lang(&client::lang(welcome, &[]));
         self.begin_round(ctx, 0);
     }
 

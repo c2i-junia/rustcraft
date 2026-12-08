@@ -334,12 +334,13 @@ impl Cages {
             Some(k) if self.fighters[k].side != self.fighters[index].side => {
                 self.fighters[k].outs += 1;
                 let by = self.fighters[k].player;
-                ctx.tell_all(&format!("{} knocked {name} out", ctx.name(by)));
+                let text = client::lang("arena.chat.knocked", &[&ctx.name(by), &name]);
+                ctx.tell_all_lang(&text);
                 ctx.host
                     .action_bar_lang(by, &client::lang("arena.knocked", &[&name]));
                 ctx.host.play_sound_for(by, "bow/hit_player", 1.0, 1.0);
             }
-            _ => ctx.tell_all(&format!("{name} is out")),
+            _ => ctx.tell_all_lang(&client::lang("arena.chat.out", &[&name])),
         }
         ctx.host.show_title_lang(
             player,
@@ -646,12 +647,13 @@ impl Game for Cages {
             let team = (self.mode != Mode::Melee).then(|| common::SIDE_NAMES[fighter.side]);
             ctx.host.set_team(fighter.player, team);
         }
-        let needed = self.needed;
-        ctx.tell_all(&match self.mode {
-            Mode::Duel => format!("Braise against Givre: choose a kit, knock the other off the cage or hold the centre. First to {needed} rounds"),
-            Mode::Teams => format!("Braise against Givre: choose your kits, knock them off or hold the centre. First team to {needed} rounds"),
-            Mode::Melee => format!("Each for themselves: choose a kit, be the last one standing or hold the centre. First to {needed} rounds"),
-        });
+        let welcome = match self.mode {
+            Mode::Duel => "arena.chat.welcome.duel",
+            Mode::Teams => "arena.chat.welcome.teams",
+            Mode::Melee => "arena.chat.welcome.melee",
+        };
+        let needed = self.needed.to_string();
+        ctx.tell_all_lang(&client::lang(welcome, &[&needed]));
         self.begin_round(ctx, 0);
     }
 

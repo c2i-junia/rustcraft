@@ -145,9 +145,52 @@ pub fn cut_visible(text: String, max: usize) -> String {
     out
 }
 
+/// What starts a line of the side panel that is a text of the language files, and parts its key
+/// from each of its arguments: `"\u{1F}bedwars.sidebar.kills\u{1F}3"` is the key
+/// `bedwars.sidebar.kills` with the argument `3`. Each client translates it in its language,
+/// an argument that is a key too translated as well; any other line is shown as it is.
+pub const LANG_MARK: char = '\u{1F}';
+
+/// The line of the side panel that is the text of `key`, its `{0}`, `{1}`... replaced by
+/// `args` (`LANG_MARK`).
+pub fn lang_line(key: &str, args: &[&str]) -> String {
+    let mut line =
+        String::with_capacity(1 + key.len() + args.iter().map(|a| a.len() + 1).sum::<usize>());
+    line.push(LANG_MARK);
+    line.push_str(key);
+    for arg in args {
+        line.push(LANG_MARK);
+        line.push_str(arg);
+    }
+    line
+}
+
+/// The key and the arguments of `line` when it is a text of the language files (`LANG_MARK`).
+pub fn parse_lang_line(line: &str) -> Option<(&str, Vec<&str>)> {
+    let rest = line.strip_prefix(LANG_MARK)?;
+    let mut parts = rest.split(LANG_MARK);
+    let key = parts.next().unwrap_or_default();
+    Some((key, parts.collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lang_line_gives_back_its_key_and_arguments() {
+        let line = lang_line("bedwars.sidebar.kills", &["3", "{red}x"]);
+        assert_eq!(
+            parse_lang_line(&line),
+            Some(("bedwars.sidebar.kills", vec!["3", "{red}x"]))
+        );
+        assert_eq!(parse_lang_line(&lang_line("k", &[])), Some(("k", vec![])));
+        assert_eq!(
+            parse_lang_line(&lang_line("k", &[""])),
+            Some(("k", vec![""]))
+        );
+        assert_eq!(parse_lang_line("Kills: 3"), None);
+    }
 
     #[test]
     fn the_tags_colour_what_follows_them_and_the_rest_is_text() {

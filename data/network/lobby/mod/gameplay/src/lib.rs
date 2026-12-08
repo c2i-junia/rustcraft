@@ -66,7 +66,7 @@ const PAD_SAFE_TICKS: u64 = 60;
 /// before it is pinned again) before it is brought back.
 const HOST_REACH: f32 = 0.5;
 /// The title of the side panel.
-const SIDEBAR_TITLE: &str = "Official server";
+const SIDEBAR_TITLE: &str = "home.official";
 /// The usage of `/play`, and of `/crystal`.
 const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
@@ -1077,34 +1077,28 @@ impl Gameplay for Lobby {
         let name = visitor
             .queued
             .as_deref()
-            .and_then(common::game_name)
-            .unwrap_or("the game");
+            .and_then(common::game_key)
+            .unwrap_or_else(|| "lobby.chat.the_game".to_string());
         match outcome {
             QueueOutcome::Sent => {
                 visitor.queued = None;
                 client::action_bar(player, "lobby.queue.sent");
-                players::tell(player, &format!("Off to {name}!"));
+                players::tell_lang(player, &client::lang("lobby.chat.sent", &[&name]));
             }
             QueueOutcome::Starting => {
                 visitor.starting = true;
                 client::action_bar(player, "lobby.queue.starting");
-                players::tell(
-                    player,
-                    &format!("A game of {name} is starting, please wait..."),
-                );
+                players::tell_lang(player, &client::lang("lobby.chat.starting", &[&name]));
             }
             QueueOutcome::Full => {
                 visitor.queued = None;
                 client::action_bar(player, "lobby.queue.full");
-                players::tell(
-                    player,
-                    &format!("Every game of {name} is full: try again in a moment"),
-                );
+                players::tell_lang(player, &client::lang("lobby.chat.full", &[&name]));
             }
             QueueOutcome::Failed(why) => {
                 visitor.queued = None;
                 client::action_bar(player, "lobby.queue.failed");
-                players::tell(player, &format!("No game of {name} could be joined: {why}"));
+                players::tell_lang(player, &client::lang("lobby.chat.failed", &[&name, &why]));
             }
         }
         if visitor.queued.is_none() {

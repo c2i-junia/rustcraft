@@ -314,6 +314,18 @@ pub enum Outcome {
     Wiped,
 }
 
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
 /// A player of the cordée as the side panel shows it.
 pub struct Row {
     pub name: String,
@@ -336,22 +348,32 @@ pub fn sidebar(
         format!("{{ember}}{}:{:02}{{/}}", seconds / 60, seconds % 60)
     };
     let mut lines = vec![
-        format!("Level {}/{LEVELS}: -{} m", level + 1, depth_m(level)),
-        format!("Ember: {ember}"),
-        format!("Loot: {{gold}}{loot}{{/}}"),
+        lang(
+            "descent.sidebar.level",
+            &[
+                &(level + 1).to_string(),
+                &LEVELS.to_string(),
+                &depth_m(level).to_string(),
+            ],
+        ),
+        lang("descent.sidebar.ember", &[&ember]),
+        lang("descent.sidebar.loot", &[&loot.to_string()]),
     ];
     if rows.len() > 1 {
-        lines.push(format!("A revive costs {}", revive_cost(loot)));
+        lines.push(lang(
+            "descent.sidebar.revive",
+            &[&revive_cost(loot).to_string()],
+        ));
     }
     lines.push(String::new());
     for (i, row) in rows.iter().enumerate() {
         let mark = if Some(i) == viewer { "> " } else { "" };
         let state = if row.fallen {
-            "{red}fallen{/}"
+            "descent.sidebar.fallen"
         } else {
-            "{green}up{/}"
+            "descent.sidebar.up"
         };
-        lines.push(format!("{mark}{}: {state}", row.name));
+        lines.push(lang("descent.sidebar.row", &[mark, &row.name, state]));
     }
     lines
 }
@@ -941,14 +963,30 @@ mod tests {
             },
         ];
         let lines = sidebar(2, 125 * 20, 9, &rows, Some(1));
-        assert_eq!(lines[0], "Level 3/5: -48 m");
-        assert_eq!(lines[1], "Ember: {ember}2:05{/}");
-        assert_eq!(lines[2], "Loot: {gold}9{/}");
-        assert_eq!(lines[3], "A revive costs 5");
-        assert_eq!(lines[5], "Ann: {green}up{/}");
-        assert_eq!(lines[6], "> Bob: {red}fallen{/}");
+        assert_eq!(lines[0], lang("descent.sidebar.level", &["3", "5", "48"]));
+        assert_eq!(lines[1], lang("descent.sidebar.ember", &["{ember}2:05{/}"]));
+        assert_eq!(lines[2], lang("descent.sidebar.loot", &["9"]));
+        assert_eq!(lines[3], lang("descent.sidebar.revive", &["5"]));
+        assert_eq!(
+            lines[5],
+            lang("descent.sidebar.row", &["", "Ann", "descent.sidebar.up"])
+        );
+        assert_eq!(
+            lines[6],
+            lang(
+                "descent.sidebar.row",
+                &["> ", "Bob", "descent.sidebar.fallen"]
+            )
+        );
         let alone = sidebar(0, 20 * 20, 0, &rows[..1], Some(0));
-        assert_eq!(alone[1], "Ember: {red}0:20{/}");
-        assert_eq!(alone[3..], ["", "> Ann: {green}up{/}"], "no revive alone");
+        assert_eq!(alone[1], lang("descent.sidebar.ember", &["{red}0:20{/}"]));
+        assert_eq!(
+            alone[3..],
+            [
+                String::new(),
+                lang("descent.sidebar.row", &["> ", "Ann", "descent.sidebar.up"])
+            ],
+            "no revive alone"
+        );
     }
 }

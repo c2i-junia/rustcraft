@@ -571,29 +571,61 @@ fn the_teams_are_ranked_by_standing_then_by_how_long_they_lasted() {
 fn the_side_panel_shows_the_next_event_the_beds_and_the_counts() {
     let rows = [
         Row {
-            name: "Braise",
+            name: "bedwars.team.braise",
             tag: "ember",
             bed: true,
             players: 1,
             mine: true,
         },
         Row {
-            name: "Givre",
+            name: "bedwars.team.givre",
             tag: "frost",
             bed: false,
             players: 0,
             mine: false,
         },
     ];
-    let lines = sidebar(Some(("Diamonds II", "2:30")), None, &rows, Some([3, 1, 1]));
-    assert_eq!(lines[0], "Diamonds II in {gold}2:30{/}");
-    assert!(lines[2].starts_with(">{ember}Braise{/}") && lines[2].contains("\u{2665}"));
-    assert!(lines[2].contains("(you)"));
-    assert!(lines[3].contains("out") && !lines[3].contains("(you)"));
-    assert_eq!(lines.last().unwrap(), "Beds broken: 1");
+    let next = event_key(Event::DiamondsII);
+    let lines = sidebar(Some((next, "2:30")), None, &rows, Some([3, 1, 1]));
+    assert_eq!(
+        lines[0],
+        lang("bedwars.sidebar.next", &["bedwars.event.diamonds2", "2:30"])
+    );
+    assert_eq!(
+        lines[2],
+        lang(
+            "bedwars.sidebar.team",
+            &[
+                ">",
+                "{ember}",
+                "bedwars.team.braise",
+                "{green}\u{2665}{/} 1",
+                "bedwars.sidebar.you"
+            ]
+        )
+    );
+    assert_eq!(
+        lines[3],
+        lang(
+            "bedwars.sidebar.team",
+            &[
+                " ",
+                "{frost}",
+                "bedwars.team.givre",
+                "bedwars.sidebar.out",
+                ""
+            ]
+        )
+    );
+    assert_eq!(lines.last().unwrap(), &lang("bedwars.sidebar.beds", &["1"]));
     // once the void rises, its height under the next event
-    let lines = sidebar(Some(("Game end", "1:00")), Some(60), &rows, None);
-    assert!(lines[1].contains("y 60"));
+    let lines = sidebar(Some((event_key(Event::End), "1:00")), Some(60), &rows, None);
+    assert_eq!(lines[1], lang("bedwars.sidebar.void", &["60"]));
+    // the last stand, no event left
+    assert_eq!(
+        sidebar(None, None, &[], None)[0],
+        lang("bedwars.sidebar.last_stand", &[])
+    );
 }
 
 #[test]

@@ -1759,13 +1759,12 @@ impl Game for BedWars {
             _ => 0,
         };
         let mine = self.team_of(viewer);
-        let names = ["Braise", "Givre", "Moss", "Amethyst"];
         let rows: Vec<Row> = self
             .sides
             .iter()
             .enumerate()
             .map(|(t, side)| Row {
-                name: names[t],
+                name: TEAMS[t].name,
                 tag: TEAMS[t].tag,
                 bed: side.bed,
                 players: self.standing(ctx, t),
@@ -1773,18 +1772,8 @@ impl Game for BedWars {
             })
             .collect();
         let secs = elapsed / TICKS_PER_SECOND;
-        let next = common::next_event(secs).map(|(event, left)| {
-            let name = match event {
-                Event::DiamondsII => "Diamonds II",
-                Event::CrystalsII => "Crystals II",
-                Event::DiamondsIII => "Diamonds III",
-                Event::CrystalsIII => "Crystals III",
-                Event::BedsGone => "Beds gone",
-                Event::SuddenDeath => "Sudden death",
-                Event::End => "Game end",
-            };
-            (name, clock(left * TICKS_PER_SECOND))
-        });
+        let next = common::next_event(secs)
+            .map(|(event, left)| (common::event_key(event), clock(left * TICKS_PER_SECOND)));
         let counts = self.index_of(viewer).map(|i| {
             [
                 self.fighters[i].kills,

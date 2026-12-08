@@ -1580,7 +1580,19 @@ pub fn placements(scores: &[TeamScore]) -> Vec<u32> {
         .collect()
 }
 
-/// A team as the side panel shows it.
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
+/// A team as the side panel shows it: `name` the key of its name in the lang files.
 pub struct Row<'a> {
     pub name: &'a str,
     pub tag: &'a str,
@@ -1589,9 +1601,22 @@ pub struct Row<'a> {
     pub mine: bool,
 }
 
-/// The side panel: the next event (and the void's height once it rises), each team's bed and
-/// players (a green heart for a bed standing, a red cross for a bed broken, grey once out), and
-/// the viewer's kills, final kills and beds broken.
+/// The key of the name of `event` in the side panel.
+pub fn event_key(event: Event) -> &'static str {
+    match event {
+        Event::DiamondsII => "bedwars.event.diamonds2",
+        Event::CrystalsII => "bedwars.event.crystals2",
+        Event::DiamondsIII => "bedwars.event.diamonds3",
+        Event::CrystalsIII => "bedwars.event.crystals3",
+        Event::BedsGone => "bedwars.sidebar.beds_gone",
+        Event::SuddenDeath => "bedwars.sidebar.sudden_death",
+        Event::End => "bedwars.event.end",
+    }
+}
+
+/// The side panel: the next event (its key, and the clock), the void's height once it rises,
+/// each team's bed and players (a green heart for a bed standing, a red cross for a bed broken,
+/// grey once out), and the viewer's kills, final kills and beds broken; lines of the lang files.
 pub fn sidebar(
     next: Option<(&str, &str)>,
     void: Option<i32>,
@@ -1600,31 +1625,32 @@ pub fn sidebar(
 ) -> Vec<String> {
     let mut lines = Vec::new();
     match next {
-        Some((event, clock)) => lines.push(format!("{event} in {{gold}}{clock}{{/}}")),
-        None => lines.push("Last stand".to_string()),
+        Some((event, clock)) => lines.push(lang("bedwars.sidebar.next", &[event, clock])),
+        None => lines.push(lang("bedwars.sidebar.last_stand", &[])),
     }
     if let Some(y) = void {
-        lines.push(format!("{{red}}The void rises{{/}}: y {y}"));
+        lines.push(lang("bedwars.sidebar.void", &[&y.to_string()]));
     }
     lines.push(String::new());
     for row in rows {
         let mark = if row.mine { ">" } else { " " };
-        let you = if row.mine { " {grey}(you){/}" } else { "" };
+        let you = if row.mine { "bedwars.sidebar.you" } else { "" };
         let state = match (row.players, row.bed) {
-            (0, _) => "{grey}\u{d7} out{/}".to_string(),
+            (0, _) => "bedwars.sidebar.out".to_string(),
             (n, true) => format!("{{green}}\u{2665}{{/}} {n}"),
             (n, false) => format!("{{red}}\u{d7}{{/}} {n}"),
         };
-        lines.push(format!(
-            "{mark}{{{}}}{}{{/}} {state}{you}",
-            row.tag, row.name
+        let tag = format!("{{{}}}", row.tag);
+        lines.push(lang(
+            "bedwars.sidebar.team",
+            &[mark, &tag, row.name, &state, you],
         ));
     }
     if let Some([kills, finals, beds]) = counts {
         lines.push(String::new());
-        lines.push(format!("Kills: {kills}"));
-        lines.push(format!("Final kills: {finals}"));
-        lines.push(format!("Beds broken: {beds}"));
+        lines.push(lang("bedwars.sidebar.kills", &[&kills.to_string()]));
+        lines.push(lang("bedwars.sidebar.final_kills", &[&finals.to_string()]));
+        lines.push(lang("bedwars.sidebar.beds", &[&beds.to_string()]));
     }
     lines
 }

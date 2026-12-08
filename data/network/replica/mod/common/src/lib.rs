@@ -671,6 +671,18 @@ pub enum Stage {
     Scores,
 }
 
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
 /// A player as the side panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -683,7 +695,7 @@ pub struct Row {
     pub done: bool,
 }
 
-/// The side panel of a round: the round and its model, the time, then the players by score with
+/// The side panel of a round: the round and its model (the key of its name), the time, then the players by score with
 /// their copy's accuracy (a `*` once it is perfect), and the viewer's place (`None` for a
 /// spectator).
 pub fn sidebar(
@@ -694,14 +706,17 @@ pub fn sidebar(
     viewer: Option<usize>,
 ) -> Vec<String> {
     let mut lines = vec![
-        format!("Round {}/{ROUNDS}: {model}", round + 1),
+        lang(
+            "replica.sidebar.round",
+            &[&(round + 1).to_string(), &ROUNDS.to_string(), model],
+        ),
         match stage {
-            Stage::Look(secs) => format!("Look! Build in {secs} s"),
-            Stage::Build(secs) => format!("Time left: {}", clock(secs)),
-            Stage::Scores => "Scores".to_string(),
+            Stage::Look(secs) => lang("replica.sidebar.look", &[&secs.to_string()]),
+            Stage::Build(secs) => lang("replica.sidebar.time_left", &[&clock(secs)]),
+            Stage::Scores => lang("replica.sidebar.scores", &[]),
         },
         String::new(),
-        format!("{:<16}{:>6}{:>7}", "Player", "Copy", "Score"),
+        lang("replica.sidebar.header", &[]),
     ];
     let mut order: Vec<usize> = (0..rows.len()).collect();
     order.sort_by_key(|&index| std::cmp::Reverse(rows[index].total));
@@ -716,38 +731,45 @@ pub fn sidebar(
     lines.push(match viewer {
         Some(index) => {
             let totals: Vec<u32> = rows.iter().map(|row| row.total).collect();
-            format!(
-                "You: place {} of {}",
-                placements(&totals)[index],
-                rows.len()
+            lang(
+                "replica.sidebar.you",
+                &[
+                    &placements(&totals)[index].to_string(),
+                    &rows.len().to_string(),
+                ],
             )
         }
-        None => "Spectating".to_string(),
+        None => lang("minigame.spectating", &[]),
     });
     lines
 }
 
+/// A text of the lang files: its key and its arguments.
+pub type Text = (&'static str, Vec<String>);
+
 /// The action bar of a player while it builds: the time left, and its copy's accuracy.
-pub fn action_bar(secs_left: u64, tally: &Tally) -> String {
-    format!(
-        "{}  -  {}/{} blocks  -  {}%",
-        clock(secs_left),
-        tally.correct,
-        tally.blocks(),
-        tally.accuracy()
+pub fn action_bar(secs_left: u64, tally: &Tally) -> Text {
+    (
+        "replica.bar.clock",
+        vec![
+            clock(secs_left),
+            tally.correct.to_string(),
+            tally.blocks().to_string(),
+            tally.accuracy().to_string(),
+        ],
     )
 }
 
 /// What a player is told over its hotbar when it put `placed` where `model` has `wanted` (none
 /// for a block taken away), its copy then at `tally`.
-pub fn feedback(wanted: Option<Colour>, placed: Option<Colour>, tally: &Tally) -> String {
+pub fn feedback(wanted: Option<Colour>, placed: Option<Colour>, tally: &Tally) -> Text {
     let what = match (wanted, placed) {
-        (_, None) => "Removed",
-        (Some(wanted), Some(placed)) if wanted == placed => "+1 correct",
-        (Some(_), Some(_)) => "Wrong colour",
-        (None, Some(_)) => "Not in the model",
+        (_, None) => "replica.bar.removed",
+        (Some(wanted), Some(placed)) if wanted == placed => "replica.bar.correct",
+        (Some(_), Some(_)) => "replica.bar.wrong",
+        (None, Some(_)) => "replica.bar.extra",
     };
-    format!("{what}  -  {}%", tally.accuracy())
+    (what, vec![tally.accuracy().to_string()])
 }
 
 #[cfg(test)]
@@ -1088,23 +1110,24 @@ mod tests {
                 done: true,
             },
         ];
-        let lines = sidebar(1, "Heart", Stage::Build(31), &rows, Some(0));
+        let heart = "replica.model.heart";
+        let lines = sidebar(1, heart, Stage::Build(31), &rows, Some(0));
         assert_eq!(
             lines,
             [
-                "Round 2/5: Heart",
-                "Time left: 0:31",
-                "",
-                "Player            Copy  Score",
-                "Ann              100%*    142",
-                "Bob               45%      98",
-                "",
-                "You: place 2 of 2",
+                lang("replica.sidebar.round", &["2", "5", heart]),
+                lang("replica.sidebar.time_left", &["0:31"]),
+                String::new(),
+                lang("replica.sidebar.header", &[]),
+                "Ann              100%*    142".to_string(),
+                "Bob               45%      98".to_string(),
+                String::new(),
+                lang("replica.sidebar.you", &["2", "2"]),
             ]
         );
         assert_eq!(
-            sidebar(0, "Flower", Stage::Look(3), &rows, None)[1],
-            "Look! Build in 3 s"
+            sidebar(0, "replica.model.flower", Stage::Look(3), &rows, None)[1],
+            lang("replica.sidebar.look", &["3"])
         );
         let many: Vec<Row> = (0..8)
             .map(|i| Row {
@@ -1114,24 +1137,43 @@ mod tests {
                 done: true,
             })
             .collect();
-        let lines = sidebar(4, "Lighthouse", Stage::Scores, &many, None);
+        let lines = sidebar(4, "replica.model.lighthouse", Stage::Scores, &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
-        assert!(lines.iter().all(|line| line.len() <= 40), "{lines:?}");
-        assert_eq!(lines.last().unwrap(), "Spectating");
+        assert!(
+            lines
+                .iter()
+                .filter(|line| !line.starts_with('\u{1F}'))
+                .all(|line| line.len() <= 40),
+            "{lines:?}"
+        );
+        assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
     }
 
     #[test]
     fn the_action_bar_tells_the_time_and_each_block() {
         let model = mushroom();
         let tally = compare(model, |at| (at[1] < 2).then(|| model.at(at)).flatten());
-        assert_eq!(action_bar(65, &tally), "1:05  -  2/11 blocks  -  18%");
+        let text = |key, args: &[&str]| (key, args.iter().map(|a| a.to_string()).collect());
+        assert_eq!(
+            action_bar(65, &tally),
+            text("replica.bar.clock", &["1:05", "2", "11", "18"])
+        );
         let red = Some(Colour::Red);
-        assert_eq!(feedback(red, red, &tally), "+1 correct  -  18%");
+        assert_eq!(
+            feedback(red, red, &tally),
+            text("replica.bar.correct", &["18"])
+        );
         assert_eq!(
             feedback(red, Some(Colour::White), &tally),
-            "Wrong colour  -  18%"
+            text("replica.bar.wrong", &["18"])
         );
-        assert_eq!(feedback(None, red, &tally), "Not in the model  -  18%");
-        assert_eq!(feedback(red, None, &tally), "Removed  -  18%");
+        assert_eq!(
+            feedback(None, red, &tally),
+            text("replica.bar.extra", &["18"])
+        );
+        assert_eq!(
+            feedback(red, None, &tally),
+            text("replica.bar.removed", &["18"])
+        );
     }
 }

@@ -2,17 +2,37 @@
 //! halfway down: a title over at most 15 lines, which the server cut to 40 characters
 //! (`ServerToClientMessage::ModSidebar`). It stays until the server changes it or takes it away,
 //! hidden while the waiting room of a mini-game shows in its place (`super::waiting_room`). A
-//! title that is a key of the language files, the name of a game, is translated. A line
-//! coloured with tags (`shared::markup`) is drawn in its parts.
+//! title that is a key of the language files, the name of a game, is translated, and so is a
+//! line that is a text of the language files (`shared::markup::LANG_MARK`), with its arguments,
+//! then cut to the 40 characters. A line coloured with tags (`shared::markup`) is drawn in its
+//! parts.
 
 use bevy::prelude::*;
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_lang};
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::markup::spawn_spans;
 use crate::ui::theme;
+
+/// The characters a line shows at most, as the server cuts a line of text.
+const LINE_CHARS: usize = 40;
+
+/// What `line` reads in the language of the game: a text of the language files translated with
+/// its arguments (each a key too, or a text) and cut to `LINE_CHARS`; any other as it is.
+pub fn shown_line(line: &str) -> String {
+    match shared::markup::parse_lang_line(line) {
+        Some((key, args)) => {
+            let text = shared::messages::LangText {
+                key: key.to_string(),
+                args: args.into_iter().map(str::to_string).collect(),
+            };
+            shared::markup::cut_visible(tr_lang(&text), LINE_CHARS)
+        }
+        None => line.to_string(),
+    }
+}
 
 /// How opaque the ground of the panel is: the world shows through, as behind the chat.
 const GROUND_ALPHA: f32 = 0.6;
@@ -128,10 +148,11 @@ pub fn draw_sidebar(
             coloured(&mut commands, entity, title, theme::accent());
         }
         for line in lines {
+            let line = shown_line(line);
             let entity = commands
-                .spawn((text(line, theme::text()), ChildOf(panel)))
+                .spawn((text(&line, theme::text()), ChildOf(panel)))
                 .id();
-            coloured(&mut commands, entity, line, theme::text());
+            coloured(&mut commands, entity, &line, theme::text());
         }
     }
 }
@@ -252,6 +273,31 @@ mod tests {
         send(&mut app, Some(("replica.name", &["d"])));
         assert_eq!(shown(&mut app), [tr("replica.name"), "d"]);
         assert_ne!(tr("replica.name"), "replica.name");
+    }
+
+    #[test]
+    fn a_line_of_the_language_files_is_translated_with_its_arguments_and_cut() {
+        use crate::i18n::{in_language, Language};
+        use shared::markup::lang_line;
+        in_language(Language::French, || {
+            // an argument that is a key is translated too
+            let line = lang_line("minigame.sidebar.team_alive", &["bedwars.team.braise", "2"]);
+            assert_eq!(shown_line(&line), "Braise : 2 en vie");
+            assert_eq!(
+                shown_line(&lang_line("minigame.spectating", &[])),
+                "Spectateur"
+            );
+            // a plain line stays as it is
+            assert_eq!(shown_line("Kills: 3"), "Kills: 3");
+            // cut to the 40 characters once translated, the colour tags not counted
+            let long = "x".repeat(60);
+            let shown = shown_line(&lang_line("minigame.sidebar.team_alive", &[&long, "1"]));
+            assert_eq!(shared::markup::plain(&shown).chars().count(), LINE_CHARS);
+        });
+        in_language(Language::English, || {
+            let line = lang_line("minigame.sidebar.team_alive", &["bedwars.team.braise", "2"]);
+            assert_eq!(shown_line(&line), "Braise: 2 alive");
+        });
     }
 
     #[test]

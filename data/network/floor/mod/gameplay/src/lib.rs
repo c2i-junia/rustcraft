@@ -228,12 +228,15 @@ impl Floor {
             ctx.host.show_title_lang(player, &title, &modifier);
             ctx.host.action_bar_lang(player, &hazard);
         }
-        ctx.tell_all(&format!(
-            "Round {}: {}, with {}",
-            round + 1,
-            self.hazard().name(),
-            self.modifier.name().to_lowercase()
-        ));
+        let told = client::lang(
+            "floor.chat.round",
+            &[
+                &(round + 1).to_string(),
+                self.hazard().name(),
+                self.modifier.name(),
+            ],
+        );
+        ctx.tell_all_lang(&told);
         client::play_sound("ui/enchant", MIDDLE, 1.0);
         let ready = ctx.elapsed_ticks() + common::READY_SECS * TICKS_PER_SECOND;
         self.step = Step::Ready(ready);
@@ -287,7 +290,10 @@ impl Floor {
         ctx.host.play_sound_for(player, "player/hurt", 1.0, 1.0);
         let name = ctx.name(player);
         let left = self.standing(ctx).len();
-        ctx.tell_all(&format!("{name} is out after {secs}! {left} left"));
+        ctx.tell_all_lang(&client::lang(
+            "floor.chat.out",
+            &[&name, &secs, &left.to_string()],
+        ));
     }
 
     /// Hurts `player` by an ember at `(x, z)`, and throws it away from it.
@@ -585,9 +591,12 @@ impl Floor {
         match winner {
             Some(winner) => {
                 let name = ctx.name(winner);
-                ctx.tell_all(&format!("Round {round}: {name} is the last one up"));
+                ctx.tell_all_lang(&client::lang(
+                    "floor.chat.last_up",
+                    &[&round.to_string(), &name],
+                ));
             }
-            None => ctx.tell_all(&format!("Round {round}: nobody is the last one up")),
+            None => ctx.tell_all_lang(&client::lang("floor.chat.nobody_up", &[&round.to_string()])),
         }
         self.step = if self.played >= common::ROUNDS {
             Step::Over
@@ -740,10 +749,11 @@ impl Game for Floor {
             ctx.host
                 .set_spawn(player, Some(vec3(common::SPECTATOR_SPAWN)));
         }
-        ctx.tell_all(match self.mode {
-            Mode::Duel => "Dig the snow under the other and stay up: three rounds of 90 s, a point a second up and 30 for the last one up",
-            Mode::Melee => "Dig the snow under the others and stay up: three rounds, a point a second up and 30 for the last one up",
-        });
+        let welcome = match self.mode {
+            Mode::Duel => "floor.chat.welcome.duel",
+            Mode::Melee => "floor.chat.welcome.melee",
+        };
+        ctx.tell_all_lang(&client::lang(welcome, &[]));
         self.begin_round(ctx, 0);
     }
 

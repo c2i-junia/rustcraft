@@ -25,8 +25,15 @@ player, is the vote of the waiting; in another phase, or from a spectator, it an
 The side panel of each player follows the phase: the players, those ready and the countdown while
 waiting,
 `Game::sidebar` during the round (by default the time, the players left, each team's, and
-"Spectating" for a spectator), the first three and the player's place on the podium. It is cut to
-15 lines of 40 characters and sent only when it changed. While waiting, each participant is also
+"Spectating" for a spectator), the first three and the player's place on the podium. A line is a
+text of the language files with its arguments, `sidebar::lang("bedwars.sidebar.kills", &["3"])`
+(the format of `client::lang_line`: `"\u{1F}key\u{1F}arg0..."`), which each client translates in
+its language, an argument that is a key too translated as well (a team's name, `bedwars.team.braise`),
+then cuts to 40 characters, its colour tags not counted; any other line is shown as it is. The kit
+writes every line of its own panels so, and the packs of the network too (their `common`, which
+has no kit, writes the same format with a `lang` of its own). The panel is cut to 15 lines, a plain
+line to 40 characters, and sent only when it changed. The kit's lines of the chat are texts of the
+language files as well (`Host::tell_lang`, `Ctx::tell_all_lang` for every connected player). While waiting, each participant is also
 sent its waiting room (`Host::set_waiting_room`, `client::set_waiting_room`): the game's name,
 the players and whether each is ready, whether it is, and the seconds of the countdown once it
 runs; the client shows it in place of the side panel, with a Ready button (`/start`, also a key,

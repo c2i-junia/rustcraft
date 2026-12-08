@@ -673,10 +673,11 @@ impl Game for Descent {
         for player in ctx.alive() {
             self.arm(ctx, player);
         }
-        ctx.tell_all(match self.cordee.len() {
-            1 => "Alone into the Abyss: you strike harder, but nobody can revive you",
-            _ => "Down together: a fallen partner waits by the brazier, and a revive costs half the loot",
-        });
+        let welcome = match self.cordee.len() {
+            1 => "descent.chat.welcome.alone",
+            _ => "descent.chat.welcome.together",
+        };
+        ctx.tell_all_lang(&client::lang(welcome, &[]));
         self.enter_level(ctx, 0);
     }
 

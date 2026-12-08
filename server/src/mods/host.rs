@@ -114,7 +114,8 @@ pub const TEAM_BYTES: usize = 64;
 pub const TITLE_BYTES: usize = 256;
 pub const SOUND_NAME_BYTES: usize = 64;
 /// The side panel of `set-sidebar`: its lines at most, and the characters of a line or of its
-/// title. The line of `action-bar`, in characters.
+/// title (a line of the language files is cut by each client once translated). The line of
+/// `action-bar`, in characters.
 pub const SIDEBAR_LINES: usize = 15;
 pub const SIDEBAR_CHARS: usize = 40;
 pub const ACTION_BAR_CHARS: usize = 80;
@@ -1611,6 +1612,16 @@ fn markup_line(text: String, chars: usize) -> String {
     shared::markup::cut_visible(cut(text, MARKUP_BYTES), chars)
 }
 
+/// A line of `set-sidebar` cut to `SIDEBAR_CHARS`; one that is a text of the language files
+/// (`shared::markup::LANG_MARK`) only to `MARKUP_BYTES`, each client cutting it once translated.
+fn sidebar_line(line: String) -> String {
+    if shared::markup::parse_lang_line(&line).is_some() {
+        cut(line, MARKUP_BYTES)
+    } else {
+        markup_line(line, SIDEBAR_CHARS)
+    }
+}
+
 /// Moves `player` so that its feet are at `feet`, still, as `/tp` does.
 fn teleport_feet(player: &mut Player, feet: Vec3) {
     player.set_movement_state(MovementState {
@@ -1856,7 +1867,7 @@ impl client::Host for HostState {
                 lines: lines
                     .into_iter()
                     .take(SIDEBAR_LINES)
-                    .map(|line| markup_line(line, SIDEBAR_CHARS))
+                    .map(sidebar_line)
                     .collect(),
             });
         }
@@ -2436,6 +2447,14 @@ mod tests {
         let mut state = HostState::new("probe", &ModLimits::default(), terrain);
         state.world.chunks = ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(31));
         state
+    }
+
+    #[test]
+    fn a_line_of_the_language_files_is_not_cut_to_the_characters_of_the_panel() {
+        let long = shared::markup::lang_line("a.key.longer.than.the.panel", &["an argument", "x"]);
+        assert_eq!(sidebar_line(long.clone()), long);
+        let plain = "a".repeat(SIDEBAR_CHARS + 5);
+        assert_eq!(sidebar_line(plain).chars().count(), SIDEBAR_CHARS);
     }
 
     fn number(id: BlockId) -> u16 {

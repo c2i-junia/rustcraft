@@ -3,7 +3,7 @@
 
 use rustcraft_modapi::client::{CameraOrbit, CameraSubject, IntroRule, RoundHud, Verdict};
 use rustcraft_modapi::network::{LoadedGhost, SavedGhost};
-use rustcraft_modapi::{BlockEvent, GameMode, ItemId, PlayerId, Registry, Vec3};
+use rustcraft_modapi::{BlockEvent, GameMode, ItemId, LangText, PlayerId, Registry, Vec3};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::host::Host;
@@ -400,6 +400,13 @@ impl Ctx<'_> {
     pub fn tell_all(&mut self, message: &str) {
         for player in self.connected() {
             self.host.tell(player, message);
+        }
+    }
+
+    /// Writes a text of the language files in the chat of every connected player.
+    pub fn tell_all_lang(&mut self, text: &LangText) {
+        for player in self.connected() {
+            self.host.tell_lang(player, text);
         }
     }
 

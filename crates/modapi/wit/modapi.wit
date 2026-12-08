@@ -506,7 +506,10 @@ interface client {
   /// is set again; no lines take it away. Sent only when it changed. A line colours its parts
   /// with tags: `{ember}`, `{gold}`, `{frost}`, `{green}`, `{red}`, `{grey}` and `{white}`
   /// colour what follows them, `{/}` goes back to the colour of the line; they are not counted
-  /// in the 40 characters.
+  /// in the 40 characters. A line that starts with U+001F is a text of the language files,
+  /// which each client shows in its language: `"\u{1F}key\u{1F}arg0\u{1F}arg1"` is the text of
+  /// `key`, its `{0}`, `{1}`... replaced by the arguments, each translated when it is a key too;
+  /// such a line is cut to 512 bytes here, and to the 40 characters by the client once translated.
   set-sidebar: func(player: player-id, title: string, lines: list<string>);
   /// Shows `text` over the hotbar of `player`, at most 80 characters, for a few seconds; an
   /// empty text takes it away. A text that is a key of the language files is translated. Its

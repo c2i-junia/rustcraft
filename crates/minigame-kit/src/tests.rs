@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use rustcraft_modapi::client::{
-    CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro, RoundResults,
-    RoundSeries, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
+    lang, lang_line, CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro,
+    RoundResults, RoundSeries, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
 };
 use rustcraft_modapi::network::{GameResult, Phase as NetworkPhase, QueueOutcome, RoundStat};
 use rustcraft_modapi::players::Effect;
@@ -106,6 +106,16 @@ impl FakeHost {
         self.positions[&player]
     }
 
+    /// The texts of the lang files told to `player`, in order.
+    fn told_lang_to(&self, player: PlayerId) -> Vec<LangText> {
+        self.told_lang
+            .iter()
+            .filter(|(id, _)| *id == player)
+            .map(|(_, text)| text.clone())
+            .collect()
+    }
+
+    #[allow(dead_code)]
     fn told_to(&self, player: PlayerId) -> Vec<&str> {
         self.told
             .iter()
@@ -1069,25 +1079,41 @@ fn the_side_panel_follows_the_phases_and_is_sent_when_it_changes() {
     round.ticks(1);
     let (_, title, lines) = round.host.sidebars.last().unwrap().clone();
     assert_eq!(title, "Last one standing");
-    assert_eq!(lines[0], "Players: 1/4");
+    assert_eq!(
+        lines[0],
+        lang_line("minigame.sidebar.players_of", &["1", "4"])
+    );
     round.ticks(50);
     // nothing changed: sent once
     assert_eq!(round.host.sidebars.len(), 1);
     round.join(2);
     round.ticks(1);
     let lines = &round.host.sidebars.last().unwrap().2;
-    assert!(lines.contains(&"Starting in 20s".to_string()), "{lines:?}");
+    assert!(
+        lines.contains(&lang_line("minigame.sidebar.starting_in", &["20"])),
+        "{lines:?}"
+    );
     round.ticks(20 * 20);
     let lines = &round.host.sidebars.last().unwrap().2;
-    assert_eq!(lines, &["Players: 2", "", "Get ready!"]);
+    assert_eq!(
+        lines,
+        &[
+            lang_line("minigame.sidebar.players", &["2"]),
+            String::new(),
+            lang_line("minigame.sidebar.get_ready", &[]),
+        ]
+    );
     round.ticks(INTRO);
     let lines = &round.host.sidebars.last().unwrap().2;
-    assert!(lines[0].starts_with("Time: 0:0"), "{lines:?}");
-    assert_eq!(lines[1], "Alive: 2");
+    assert!(
+        lines[0].starts_with(&lang_line("minigame.sidebar.time", &["0:0"])),
+        "{lines:?}"
+    );
+    assert_eq!(lines[1], lang_line("minigame.sidebar.alive", &["2"]));
     round.kit.player_died(&mut round.host, 1, None);
     round.ticks(1);
     let lines = &round.host.sidebars.last().unwrap().2;
-    assert_eq!(lines[0], "Game over");
+    assert_eq!(lines[0], lang_line("minigame.over", &[]));
     assert_eq!(lines[2], "1. P2 (0)");
     for (_, title, lines) in &round.host.sidebars {
         assert!(title.chars().count() <= 40 && lines.len() <= 15);
@@ -1119,7 +1145,10 @@ fn the_shards_are_told_to_their_players() {
         coins: 12,
     }];
     round.kit.report_result(&mut round.host, Ok(credits));
-    assert!(round.host.told.contains(&(2, "+12 shards".to_string())));
+    assert!(round
+        .host
+        .told_lang
+        .contains(&(2, lang("minigame.chat.shards", &["12"]))));
 }
 
 #[test]
@@ -1175,8 +1204,8 @@ fn start_marks_its_author_ready_and_again_takes_it_back() {
         assert!(
             round
                 .host
-                .told_to(player)
-                .contains(&"P1 is ready (1/3) — /start"),
+                .told_lang_to(player)
+                .contains(&lang("minigame.chat.ready", &["P1", "1", "3"])),
             "{player}"
         );
     }
@@ -1186,8 +1215,8 @@ fn start_marks_its_author_ready_and_again_takes_it_back() {
     assert!(round.kit.state().ready.is_empty());
     assert!(round
         .host
-        .told_to(2)
-        .contains(&"P1 is no longer ready (0/3)"));
+        .told_lang_to(2)
+        .contains(&lang("minigame.chat.not_ready", &["P1", "0", "3"])));
 }
 
 #[test]
@@ -1203,8 +1232,8 @@ fn everyone_ready_starts_the_round_in_three_seconds() {
     assert_eq!(round.countdown(), Some(READY_TICKS));
     assert!(round
         .host
-        .told_to(1)
-        .contains(&"Everyone is ready: the game starts in 3 seconds"));
+        .told_lang_to(1)
+        .contains(&lang("minigame.chat.all_ready", &["3"])));
     round.ticks(READY_TICKS - 1);
     assert!(matches!(round.kit.phase(), Phase::Waiting { .. }));
     round.ticks(1);
@@ -1433,9 +1462,9 @@ fn the_side_panel_counts_the_votes() {
     round.vote(1).unwrap();
     round.ticks(1);
     let lines = &round.host.sidebars.last().unwrap().2;
-    assert_eq!(lines[1], "Ready: 1/2");
+    assert_eq!(lines[1], lang_line("minigame.sidebar.ready", &["1", "2"]));
     assert!(
-        lines.contains(&"/start when ready".to_string()),
+        lines.contains(&lang_line("minigame.sidebar.start_hint", &[])),
         "{lines:?}"
     );
 }
@@ -1724,8 +1753,8 @@ fn play_again_keeps_those_who_chose_it_and_starts_a_second_round() {
     );
     assert!(round
         .host
-        .told_to(2)
-        .contains(&"P1 wants to play again (1/3) — /again"));
+        .told_lang_to(2)
+        .contains(&lang("minigame.chat.wants_again", &["P1", "1", "3"])));
     round.kit.command(&mut round.host, "again", &[], 3).unwrap();
     round.ticks(1);
     let results = round.host.results_of(1).0.unwrap();
@@ -1752,8 +1781,8 @@ fn play_again_keeps_those_who_chose_it_and_starts_a_second_round() {
         assert_eq!(round.host.spawns[&player], Some(WAITING));
         assert!(round
             .host
-            .told_to(player)
-            .contains(&"Playing again: P1, P3"));
+            .told_lang_to(player)
+            .contains(&lang("minigame.chat.again", &["P1, P3"])));
     }
     assert_eq!(
         round.kit.state().roster.get(2).unwrap().role,
@@ -1818,8 +1847,8 @@ fn again_takes_back_the_choice_and_is_refused_outside_the_results() {
     assert!(round.kit.state().again.is_empty());
     assert!(round
         .host
-        .told_to(2)
-        .contains(&"P1 no longer wants to play again (0/2)"));
+        .told_lang_to(2)
+        .contains(&lang("minigame.chat.not_again", &["P1", "0", "2"])));
     // no one chose: everyone goes back to the lobby, as before
     round.ticks(ENDING);
     assert_eq!(round.kit.phase(), Phase::Closed);
@@ -2127,7 +2156,14 @@ fn the_waiting_room_shows_the_options_and_a_click_changes_one_for_everyone() {
         round.host.options_of(2)[0],
         ("match", "minigame.option.match.bo3")
     );
-    let told: Vec<_> = round.host.told_lang.iter().map(|(p, t)| (*p, t)).collect();
+    // the other lines of the waiting room (the countdown) left aside
+    let told: Vec<_> = round
+        .host
+        .told_lang
+        .iter()
+        .filter(|(_, t)| t.key.starts_with("minigame.option"))
+        .map(|(p, t)| (*p, t))
+        .collect();
     assert_eq!(told.len(), 2);
     for (player, text) in told {
         assert!(player == 1 || player == 2);

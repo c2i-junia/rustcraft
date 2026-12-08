@@ -111,6 +111,14 @@ struct Replica {
     builders: Vec<Builder>,
 }
 
+/// A text of the lang files of `common`, to send.
+fn text((key, args): common::Text) -> LangText {
+    LangText {
+        key: key.to_string(),
+        args,
+    }
+}
+
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
     Vec3 { x, y, z }
 }
@@ -198,11 +206,15 @@ impl Replica {
                 ctx.host.clear_inventory(player);
             }
         }
-        let what = format!("Round {}/{ROUNDS}: {}", round + 1, model.name);
         ctx.title_all("replica.look", &model.key());
-        ctx.tell_all(&format!(
-            "{what}, {} blocks: look closely!",
-            model.blocks().len()
+        ctx.tell_all_lang(&client::lang(
+            "replica.chat.round",
+            &[
+                &(round + 1).to_string(),
+                &ROUNDS.to_string(),
+                &model.key(),
+                &model.blocks().len().to_string(),
+            ],
         ));
         client::play_sound("ui/enchant", MIDDLE, 1.0);
         self.step = Step::Look;
@@ -232,7 +244,7 @@ impl Replica {
     /// The copy of `player` became perfect: its round ends with its points and its bonus.
     fn finish(&mut self, ctx: &mut Ctx, player: PlayerId) {
         let secs_left = self.secs_left(ctx);
-        let name = self.model().name;
+        let name = self.model().key();
         let Some(builder) = self.builder(player) else {
             return;
         };
@@ -247,8 +259,9 @@ impl Replica {
             .show_title(player, "replica.perfect", &format!("+{points} points"));
         client::play_sound("ui/achievement", vec3(stand), 1.0);
         let who = ctx.name(player);
-        ctx.tell_all(&format!(
-            "{who} copied the {name} perfectly with {secs_left} s left (+{points})"
+        ctx.tell_all_lang(&client::lang(
+            "replica.chat.perfect",
+            &[&who, &name, &secs_left.to_string(), &points.to_string()],
         ));
         // the others hurry: they have `HURRY_SECS` at most
         let hurry = common::HURRY_SECS * TICKS_PER_SECOND;
@@ -266,7 +279,8 @@ impl Replica {
                     .show_title(other, "replica.hurry", &format!("{} s", common::HURRY_SECS));
             }
             if !building.is_empty() {
-                ctx.tell_all(&format!("{} s left for the others", common::HURRY_SECS));
+                let left = common::HURRY_SECS.to_string();
+                ctx.tell_all_lang(&client::lang("replica.chat.hurry", &[&left]));
             }
         }
     }
@@ -300,15 +314,21 @@ impl Replica {
             );
             // the clock of the round would stay over the hotbar
             let scored = builder.tally();
-            let text = format!(
-                "{}/{} blocks  -  +{points}",
-                scored.correct,
-                scored.blocks()
+            let text = client::lang(
+                "replica.bar.scored",
+                &[
+                    &scored.correct.to_string(),
+                    &scored.blocks().to_string(),
+                    &points.to_string(),
+                ],
             );
-            ctx.host.action_bar(player, &text);
+            ctx.host.action_bar_lang(player, &text);
             summary.push(format!("{} {accuracy}% (+{points})", ctx.name(player)));
         }
-        ctx.tell_all(&format!("Round {}: {}", self.round + 1, summary.join(", ")));
+        ctx.tell_all_lang(&client::lang(
+            "replica.chat.summary",
+            &[&(self.round + 1).to_string(), &summary.join(", ")],
+        ));
         client::play_sound("player/level_up", MIDDLE, 1.0);
         self.step = Step::Scores;
         self.until = ctx.elapsed_ticks() + common::SCORE_SECS * TICKS_PER_SECOND;
@@ -338,7 +358,7 @@ impl Replica {
             builder.feedback_until = now + FEEDBACK_TICKS;
         }
         ctx.host
-            .action_bar(player, &common::feedback(wanted, put, &tally));
+            .action_bar_lang(player, &text(common::feedback(wanted, put, &tally)));
         if tally.perfect() {
             self.finish(ctx, player);
         }
@@ -472,7 +492,7 @@ impl Game for Replica {
             let stand = vec3(builder.plot().stand());
             ctx.host.set_spawn(builder.player, Some(stand));
         }
-        ctx.tell_all("Copy the model on your grey pad, block for block: the closer and the faster, the better");
+        ctx.tell_all_lang(&client::lang("replica.chat.welcome", &[]));
         self.begin_round(ctx, 0);
     }
 
@@ -501,8 +521,8 @@ impl Game for Replica {
                 if now.is_multiple_of(10) {
                     for builder in &self.builders {
                         if building.contains(&builder.player) && now >= builder.feedback_until {
-                            let text = common::action_bar(secs_left, &builder.tally());
-                            ctx.host.action_bar(builder.player, &text);
+                            let bar = text(common::action_bar(secs_left, &builder.tally()));
+                            ctx.host.action_bar_lang(builder.player, &bar);
                         }
                     }
                 }
@@ -641,7 +661,7 @@ impl Game for Replica {
             .iter()
             .position(|b| b.player == viewer)
             .filter(|_| ctx.is_alive(viewer));
-        common::sidebar(self.round, self.model().name, stage, &rows, viewer)
+        common::sidebar(self.round, &self.model().key(), stage, &rows, viewer)
     }
 
     fn on_block_placed(&mut self, ctx: &mut Ctx, event: BlockEvent) {
@@ -659,7 +679,7 @@ impl Game for Replica {
                     ctx.host.give_item(event.player, self.item(colour), 1);
                 }
                 ctx.host
-                    .action_bar(event.player, "Build on the grey pad of your plot");
+                    .action_bar_lang(event.player, &client::lang("replica.pad_only", &[]));
             }
         }
     }

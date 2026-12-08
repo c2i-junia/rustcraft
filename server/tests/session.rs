@@ -4774,6 +4774,18 @@ fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
 }
 
 /// The next side panel `client` is shown whose lines hold `text`.
+/// Waits for a line of the chat of the lang files, `key` with `args`.
+fn received_lang_chat(client: &mut TestClient, key: &str, args: &[&str]) {
+    let wanted = shared::messages::LangText {
+        key: key.to_string(),
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    };
+    client.wait_for(key, |m| match m {
+        ServerToClientMessage::ModLangChat(text) if *text == wanted => Some(()),
+        _ => None,
+    });
+}
+
 fn sidebar_with(client: &mut TestClient, text: &str) -> Vec<String> {
     client.wait_for(text, |m| match m {
         ServerToClientMessage::ModSidebar { lines, .. }
@@ -4838,12 +4850,17 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         "{} instead of {centre}",
         update.movement.position
     );
-    let lines = sidebar_with(&mut alex, "Shards: 12");
+    // the lines of the panel are keys of the lang files, which each client translates
+    let line = shared::markup::lang_line;
+    let lines = sidebar_with(&mut alex, &line("lobby.sidebar.shards", &["12"]));
     assert!(
-        lines.contains(&"Wins: 3  Rounds: 5".to_string()),
+        lines.contains(&line("lobby.sidebar.wins", &["3", "5"])),
         "{lines:?}"
     );
-    sidebar_with(&mut alex, "floor     Collapse          7");
+    sidebar_with(
+        &mut alex,
+        &line("lobby.sidebar.game", &["floor     ", "floor.name", "7"]),
+    );
 
     // /play: the instance starts, a second ask waits for the answer, then the hub places it
     alex.send(chat_message("/play"));
@@ -4853,7 +4870,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     );
     alex.send(chat_message("/play course"));
     command_answer(&mut alex, "Looking for a game of The Maze...");
-    received_chat(&mut alex, "A game of The Maze is starting, please wait...");
+    received_lang_chat(&mut alex, "lobby.chat.starting", &["course.name"]);
     alex.send(chat_message("/play arena"));
     command_answer(
         &mut alex,
@@ -4884,7 +4901,10 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         _ => None,
     });
     assert_eq!(found, ["1", "12"]);
-    sidebar_with(&mut bob, "Embers: {ember}1/12");
+    sidebar_with(
+        &mut bob,
+        &shared::markup::lang_line("lobby.sidebar.embers", &["1", "12"]),
+    );
     let pad = LOBBY_FLOOR_PAD;
     bob.send(chat_message(&format!("/tp {} {} {}", pad.x, pad.y, pad.z)));
     in_adventure_at(&mut bob, pad);
@@ -4921,7 +4941,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     assert_eq!(queued.len(), 3, "{queued:?}");
     assert!(queued[2].contains(r#""floor""#), "{}", queued[2]);
     assert!(queued[2].contains(&BOB.to_string()), "{}", queued[2]);
-    received_chat(&mut bob, "Off to Collapse!");
+    received_lang_chat(&mut bob, "lobby.chat.sent", &["floor.name"]);
 }
 
 /// The items in the inventory of `client`'s own player, at its next update for which `pick`
@@ -5084,7 +5104,7 @@ fn the_skyway_portal_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     let queued = hub_api.requests("POST /v1/network/queue");
     assert_eq!(queued.len(), 1, "{queued:?}");
     assert!(queued[0].contains(r#""skyway""#), "{}", queued[0]);
-    received_chat(&mut alex, "Off to The Skyway!");
+    received_lang_chat(&mut alex, "lobby.chat.sent", &["skyway.name"]);
 }
 
 #[test]

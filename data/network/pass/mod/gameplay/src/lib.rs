@@ -250,7 +250,10 @@ impl Passes {
             ctx.host.play_sound_for(player, sound, 1.0, 1.0);
         }
         client::play_sound("ui/boss_bar", MIDDLE, 1.0);
-        ctx.tell_all(&format!("Goal by {name}: Braise {braise} - {givre} Givre"));
+        ctx.tell_all_lang(&client::lang(
+            "pass.chat.goal",
+            &[&name, &braise.to_string(), &givre.to_string()],
+        ));
     }
 
     /// The replay is over: its ghosts go, and the players have their eyes back.
@@ -407,10 +410,11 @@ impl Game for Passes {
             let you = client::lang(&format!("pass.you_{side}"), &[]);
             ctx.host.action_bar_lang(fighter.player, &you);
         }
-        ctx.tell_all(match self.mode {
-            Mode::Duel => "Braise against Givre: build to the other base and drop into its goal. First to 5 goals",
-            Mode::Teams => "Braise against Givre: build, defend, drop into the other goal. First side to 5 goals",
-        });
+        let welcome = match self.mode {
+            Mode::Duel => "pass.chat.welcome.duel",
+            Mode::Teams => "pass.chat.welcome.teams",
+        };
+        ctx.tell_all_lang(&client::lang(welcome, &[]));
         self.start_point(ctx);
     }
 

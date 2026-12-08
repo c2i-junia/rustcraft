@@ -149,12 +149,7 @@ impl Game for Maze {
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
-        self.race.start(
-            ctx,
-            &self.course,
-            "Run to the gold at the end: the purple line is harder but faster, and a fall takes \
-             you back to your last checkpoint",
-        );
+        self.race.start(ctx, &self.course, "course.chat.welcome");
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {

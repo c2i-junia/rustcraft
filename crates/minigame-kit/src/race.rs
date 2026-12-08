@@ -14,9 +14,9 @@
 //! [`Race::tick`] returns what happened to each runner ([`Moment`]), so that the game adds its
 //! own: The Maze its "Checkpoint!" title, The Skyway the title of the next section and its kit.
 
-use rustcraft_modapi::client::{HudEntry, RoundHud};
+use rustcraft_modapi::client::{lang, lang_line, HudEntry, RoundHud};
 use rustcraft_modapi::network::LoadedGhost;
-use rustcraft_modapi::{GameMode, PlayerId, Vec3};
+use rustcraft_modapi::{GameMode, LangText, PlayerId, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::game::{Ctx, ResultLine, Standing, TICKS_PER_SECOND};
@@ -49,13 +49,24 @@ pub enum Medal {
 impl Medal {
     pub const ALL: [Medal; 4] = [Medal::Ember, Medal::Gold, Medal::Silver, Medal::Bronze];
 
-    /// Its name in the side panel.
+    /// The key of its name in the lang files (`race.medal.<name>`), for the side panel and the
+    /// action bar.
     pub fn name(self) -> &'static str {
         match self {
-            Medal::Ember => "Ember",
-            Medal::Gold => "Gold",
-            Medal::Silver => "Silver",
-            Medal::Bronze => "Bronze",
+            Medal::Ember => "minigame.race.medal.ember",
+            Medal::Gold => "minigame.race.medal.gold",
+            Medal::Silver => "minigame.race.medal.silver",
+            Medal::Bronze => "minigame.race.medal.bronze",
+        }
+    }
+
+    /// The key of `, <name> medal` in the lang files, after a time in the chat.
+    fn chat_key(self) -> &'static str {
+        match self {
+            Medal::Ember => "minigame.race.chat.medal.ember",
+            Medal::Gold => "minigame.race.chat.medal.gold",
+            Medal::Silver => "minigame.race.chat.medal.silver",
+            Medal::Bronze => "minigame.race.chat.medal.bronze",
         }
     }
 
@@ -153,28 +164,41 @@ pub fn clock(ms: u64) -> String {
 }
 
 /// The text over the hotbar of a player of the round, `elapsed_ms` since the start: its time
-/// and its checkpoint, or its final time and its medal.
-pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> String {
+/// and its checkpoint, or its final time and its medal; a text of the lang files.
+pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> LangText {
     match run.finished_ms {
         Some(time) => match medals.of(time) {
-            Some(medal) => format!("Finished in {}: {} medal", clock(time), medal.name()),
-            None => format!("Finished in {}", clock(time)),
+            Some(medal) => lang("minigame.race.bar.medal", &[&clock(time), medal.name()]),
+            None => lang("minigame.race.bar.finished", &[&clock(time)]),
         },
-        None => format!(
-            "{}  |  Checkpoint {}/{}",
-            clock(elapsed_ms),
-            run.checkpoint,
-            FINISH - 1
+        None => lang(
+            "minigame.race.bar.checkpoint",
+            &[
+                &clock(elapsed_ms),
+                &run.checkpoint.to_string(),
+                &(FINISH - 1).to_string(),
+            ],
         ),
     }
 }
 
-/// How a run shows in the side panel: its time if it finished, else its checkpoint.
-fn progress(run: &Run) -> String {
-    match run.finished_ms {
-        Some(time) => clock(time),
-        None => format!("CP {}/{}", run.checkpoint, FINISH - 1),
-    }
+/// A line of the side panel with a run: `{key}_time` with its time if it finished, else
+/// `{key}_cp` with its checkpoint, after `args`.
+fn progress_line(key: &str, args: &[&str], run: &Run) -> String {
+    let mut all: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+    let key = match run.finished_ms {
+        Some(time) => {
+            all.push(clock(time));
+            format!("{key}_time")
+        }
+        None => {
+            all.push(run.checkpoint.to_string());
+            all.push((FINISH - 1).to_string());
+            format!("{key}_cp")
+        }
+    };
+    let all: Vec<&str> = all.iter().map(String::as_str).collect();
+    lang_line(&key, &all)
 }
 
 /// The next gate still open: its checkpoint, and how many of its places are left.
@@ -195,20 +219,29 @@ pub fn sidebar(
     viewer: Option<usize>,
 ) -> Vec<String> {
     let time = |medal| clock(medals.time(medal));
+    let medal_pair = |a: Medal, b: Medal| {
+        lang_line(
+            "minigame.race.sidebar.medals",
+            &[a.name(), &time(a), b.name(), &time(b)],
+        )
+    };
     let mut lines = vec![
-        format!("Time left: {}:{:02}", seconds_left / 60, seconds_left % 60),
-        format!("Ember {}  Gold {}", time(Medal::Ember), time(Medal::Gold)),
-        format!(
-            "Silver {}  Bronze {}",
-            time(Medal::Silver),
-            time(Medal::Bronze)
+        lang_line(
+            "minigame.race.sidebar.time_left",
+            &[&format!("{}:{:02}", seconds_left / 60, seconds_left % 60)],
         ),
+        medal_pair(Medal::Ember, Medal::Gold),
+        medal_pair(Medal::Silver, Medal::Bronze),
     ];
     if let Some(gate) = gate {
-        let places = if gate.left == 1 { "place" } else { "places" };
-        lines.push(format!(
-            "Gate {}: {} {places} left",
-            gate.checkpoint, gate.left
+        let key = if gate.left == 1 {
+            "minigame.race.sidebar.gate_one"
+        } else {
+            "minigame.race.sidebar.gate_many"
+        };
+        lines.push(lang_line(
+            key,
+            &[&gate.checkpoint.to_string(), &gate.left.to_string()],
         ));
     }
     lines.push(String::new());
@@ -221,15 +254,24 @@ pub fn sidebar(
     };
     for (name, run, placement) in &ranked[..shown] {
         let name: String = name.chars().take(16).collect();
-        lines.push(format!("{placement}. {name} {}", progress(run)));
+        lines.push(progress_line(
+            "minigame.race.sidebar.row",
+            &[&placement.to_string(), &name],
+            run,
+        ));
     }
     if shown < ranked.len() {
-        lines.push(format!("and {} more", ranked.len() - shown));
+        lines.push(lang_line(
+            "minigame.sidebar.more",
+            &[&(ranked.len() - shown).to_string()],
+        ));
     }
     lines.push(String::new());
     lines.push(match viewer.and_then(|index| ranked.get(index)) {
-        Some((_, run, placement)) => format!("You: #{placement}, {}", progress(run)),
-        None => "Spectating".to_string(),
+        Some((_, run, placement)) => {
+            progress_line("minigame.race.sidebar.you", &[&placement.to_string()], run)
+        }
+        None => lang_line("minigame.spectating", &[]),
     });
     lines
 }
@@ -490,10 +532,9 @@ impl Race {
             for &player in &behind {
                 ctx.eliminate(player);
             }
-            ctx.tell_all(&format!(
-                "Gate {} closed: {} out",
-                gate.checkpoint,
-                names.join(", ")
+            ctx.tell_all_lang(&lang(
+                "minigame.race.chat.gate_closed",
+                &[&gate.checkpoint.to_string(), &names.join(", ")],
             ));
         }
     }
@@ -517,7 +558,8 @@ impl Race {
 
     /// The round starts: every player on the start, in adventure, its spawn there, its run
     /// recorded, and its best asked of the hub when it has none here yet; each races a ghost.
-    /// `welcome` is told to everyone, then the gates of a race of three or more.
+    /// `welcome`, a key of the lang files, is told to everyone, then the gates of a race of
+    /// three or more.
     pub fn start(&mut self, ctx: &mut Ctx, track: &dyn Track, welcome: &str) {
         self.progress.clear();
         let players = ctx.alive();
@@ -544,12 +586,9 @@ impl Race {
             }
         }
         self.start_chases(ctx);
-        ctx.tell_all(welcome);
+        ctx.tell_all_lang(&lang(welcome, &[]));
         if let Some(places) = self.gates {
-            ctx.tell_all(&format!(
-                "Gates: only the first {} go on past checkpoint 1",
-                places[0]
-            ));
+            ctx.tell_all_lang(&lang("minigame.race.chat.gates", &[&places[0].to_string()]));
         }
     }
 
@@ -591,17 +630,24 @@ impl Race {
                         let medal = medals.of(now);
                         let title = medal.map_or("course.finished", |medal| medal.key());
                         ctx.host.show_title(player, title, &time);
-                        let medal = medal
-                            .map(|medal| format!(", {} medal", medal.name().to_lowercase()))
-                            .unwrap_or_default();
-                        ctx.tell_all(&format!("{name} finished in {time}{medal}{gap}"));
+                        let medal = medal.map_or("", Medal::chat_key);
+                        let text =
+                            lang("minigame.race.chat.finished", &[&name, &time, medal, &gap]);
+                        ctx.tell_all_lang(&text);
                         if let Some(run) = ctx.host.record_stop(player) {
                             self.keep(ctx, &track.ghost_course(), player, run, now);
                         }
                     } else {
-                        let of = format!("{index}/{}", FINISH - 1);
-                        ctx.host
-                            .tell(player, &format!("Checkpoint {of} at {}{gap}", clock(now)));
+                        let text = lang(
+                            "minigame.race.chat.checkpoint",
+                            &[
+                                &index.to_string(),
+                                &(FINISH - 1).to_string(),
+                                &clock(now),
+                                &gap,
+                            ],
+                        );
+                        ctx.host.tell_lang(player, &text);
                     }
                     moments.push(Moment::Reached {
                         player,
@@ -621,7 +667,7 @@ impl Race {
             }
             if show || changed {
                 let text = action_bar(now, &self.run(player), &medals);
-                ctx.host.action_bar(player, &text);
+                ctx.host.action_bar_lang(player, &text);
             }
         }
         self.close_gates(ctx);
@@ -875,7 +921,7 @@ mod tests {
         };
         assert_eq!(
             action_bar(61_250, &going, &medals),
-            "1:01.2  |  Checkpoint 2/3"
+            lang("minigame.race.bar.checkpoint", &["1:01.2", "2", "3"])
         );
         let done = Run {
             checkpoint: FINISH,
@@ -884,26 +930,48 @@ mod tests {
         };
         assert_eq!(
             action_bar(90_000, &done, &medals),
-            "Finished in 0:38.4: Gold medal"
+            lang(
+                "minigame.race.bar.medal",
+                &["0:38.4", "minigame.race.medal.gold"]
+            )
         );
         let slow = Run {
             finished_ms: Some(83_450),
             ..done
         };
-        assert_eq!(action_bar(90_000, &slow, &medals), "Finished in 1:23.4");
+        assert_eq!(
+            action_bar(90_000, &slow, &medals),
+            lang("minigame.race.bar.finished", &["1:23.4"])
+        );
 
         let ranked = vec![("ann".to_string(), done, 1), ("bob".to_string(), going, 2)];
         assert_eq!(
             sidebar(185, &medals, None, &ranked, Some(1)),
             [
-                "Time left: 3:05",
-                "Ember 0:30.0  Gold 0:40.0",
-                "Silver 0:55.0  Bronze 1:20.0",
-                "",
-                "1. ann 0:38.4",
-                "2. bob CP 2/3",
-                "",
-                "You: #2, CP 2/3"
+                lang_line("minigame.race.sidebar.time_left", &["3:05"]),
+                lang_line(
+                    "minigame.race.sidebar.medals",
+                    &[
+                        "minigame.race.medal.ember",
+                        "0:30.0",
+                        "minigame.race.medal.gold",
+                        "0:40.0"
+                    ]
+                ),
+                lang_line(
+                    "minigame.race.sidebar.medals",
+                    &[
+                        "minigame.race.medal.silver",
+                        "0:55.0",
+                        "minigame.race.medal.bronze",
+                        "1:20.0"
+                    ]
+                ),
+                String::new(),
+                lang_line("minigame.race.sidebar.row_time", &["1", "ann", "0:38.4"]),
+                lang_line("minigame.race.sidebar.row_cp", &["2", "bob", "2", "3"]),
+                String::new(),
+                lang_line("minigame.race.sidebar.you_cp", &["2", "2", "3"]),
             ]
         );
         let gate = Gate {
@@ -911,17 +979,27 @@ mod tests {
             left: 1,
         };
         let lines = sidebar(185, &medals, Some(gate), &ranked, Some(0));
-        assert_eq!(lines[3], "Gate 2: 1 place left");
+        assert_eq!(
+            lines[3],
+            lang_line("minigame.race.sidebar.gate_one", &["2", "1"])
+        );
         let many: Vec<(String, Run, u32)> = (0..16)
             .map(|i| (format!("a_rather_long_player_name_{i}"), going, i + 1))
             .collect();
         let lines = sidebar(0, &medals, Some(gate), &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
+        // a name keeps 16 characters, the client cutting the line to 40 once translated
         assert!(
-            lines.iter().all(|line| line.chars().count() <= 40),
+            lines.iter().all(|line| !line.contains("a_rather_long_pla")),
             "{lines:?}"
         );
-        assert!(lines.contains(&"and 9 more".to_string()), "{lines:?}");
-        assert_eq!(lines.last().unwrap(), "Spectating");
+        assert!(
+            lines.contains(&lang_line("minigame.sidebar.more", &["9"])),
+            "{lines:?}"
+        );
+        assert_eq!(
+            lines.last().unwrap(),
+            &lang_line("minigame.spectating", &[])
+        );
     }
 }

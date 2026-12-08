@@ -261,7 +261,25 @@ pub fn game_name(game: &str) -> Option<&'static str> {
     portal(game).map(|islet| islet.name)
 }
 
-/// The side panel of a player: its shards, wins and rounds (`record`, `None` until the hub told
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
+/// The key of the name of `game` in the lang files (`<game>.name`), if the lobby has a portal to
+/// it.
+pub fn game_key(game: &str) -> Option<String> {
+    portal(game).map(|islet| format!("{}.name", islet.game))
+}
+
+/// The side panel of a player, in lines of the lang files: its shards, wins and rounds (`record`, `None` until the hub told
 /// them, `Err` when it could not), its embers found, then where it is queued (`queued`: the game,
 /// and whether its instance starts) or a blank line, and every game, with the players `playing`
 /// it now. With all the games, it fits the lines the host shows of a panel (15).
@@ -272,28 +290,45 @@ pub fn sidebar(
     playing: impl Fn(&str) -> u32,
 ) -> Vec<String> {
     let mut lines = match record {
-        None => vec!["Shards: ...".to_string(), "Wins: ...".to_string()],
-        Some(Err(())) => vec!["Profile unavailable".to_string()],
+        None => vec![
+            lang("lobby.sidebar.shards", &["..."]),
+            lang("lobby.sidebar.wins_loading", &[]),
+        ],
+        Some(Err(())) => vec![lang("lobby.sidebar.unavailable", &[])],
         Some(Ok((coins, wins, played))) => vec![
-            format!("Shards: {coins}"),
-            format!("Wins: {wins}  Rounds: {played}"),
+            lang("lobby.sidebar.shards", &[&coins.to_string()]),
+            lang(
+                "lobby.sidebar.wins",
+                &[&wins.to_string(), &played.to_string()],
+            ),
         ],
     };
-    lines.push(format!("Embers: {{ember}}{embers}/{EMBERS}{{/}}"));
+    lines.push(lang(
+        "lobby.sidebar.embers",
+        &[&embers.to_string(), &EMBERS.to_string()],
+    ));
     lines.push(match queued {
         None => String::new(),
         Some((game, starting)) => {
-            let name = game_name(game).unwrap_or(game);
-            if starting {
-                format!("Starting {name}...")
+            let name = game_key(game).unwrap_or_else(|| game.to_string());
+            let key = if starting {
+                "lobby.sidebar.starting"
             } else {
-                format!("Looking for {name}...")
-            }
+                "lobby.sidebar.looking"
+            };
+            lang(key, &[&name])
         }
     });
-    lines.push("Games (/play <game>):".to_string());
-    for (game, name) in ISLETS.iter().map(|islet| (islet.game, islet.name)) {
-        lines.push(format!("{game:<10}{name:<16}{:>3}", playing(game)));
+    lines.push(lang("lobby.sidebar.games", &[]));
+    for islet in ISLETS {
+        lines.push(lang(
+            "lobby.sidebar.game",
+            &[
+                &format!("{:<10}", islet.game),
+                &format!("{}.name", islet.game),
+                &playing(islet.game).to_string(),
+            ],
+        ));
     }
     lines
 }
@@ -3964,22 +3999,30 @@ mod tests {
             for queued in [None, Some(("skyway", false)), Some(("course", true))] {
                 let lines = sidebar(record, 12, queued, |_| 999);
                 assert!(lines.len() <= SIDEBAR_LINES, "{lines:#?}");
+                // a line of the lang files is cut by each client once translated; its
+                // arguments here stay short
                 for line in &lines {
-                    assert!(line.chars().count() <= SIDEBAR_CHARS, "{line}");
+                    assert!(line.chars().count() <= 2 * SIDEBAR_CHARS, "{line}");
                 }
                 for game in &games {
-                    let named = lines
-                        .iter()
-                        .any(|line| line.starts_with(&format!("{game} ")));
+                    let named = lines.iter().any(|line| {
+                        *line
+                            == super::lang(
+                                "lobby.sidebar.game",
+                                &[&format!("{game:<10}"), &format!("{game}.name"), "999"],
+                            )
+                    });
                     assert!(named, "{game}: {lines:#?}");
                 }
                 let status = match queued {
                     None => None,
-                    Some(("skyway", false)) => Some("Looking for The Skyway..."),
-                    Some(_) => Some("Starting The Maze..."),
+                    Some(("skyway", false)) => {
+                        Some(super::lang("lobby.sidebar.looking", &["skyway.name"]))
+                    }
+                    Some(_) => Some(super::lang("lobby.sidebar.starting", &["course.name"])),
                 };
                 if let Some(status) = status {
-                    assert!(lines.iter().any(|line| line == status), "{lines:#?}");
+                    assert!(lines.contains(&status), "{lines:#?}");
                 }
             }
         }
@@ -3989,15 +4032,15 @@ mod tests {
         assert_eq!(
             lines[..5],
             [
-                "Shards: 12",
-                "Wins: 3  Rounds: 5",
-                "Embers: {ember}2/12{/}",
-                "Looking for The Skyway...",
-                "Games (/play <game>):",
+                super::lang("lobby.sidebar.shards", &["12"]),
+                super::lang("lobby.sidebar.wins", &["3", "5"]),
+                super::lang("lobby.sidebar.embers", &["2", "12"]),
+                super::lang("lobby.sidebar.looking", &["skyway.name"]),
+                super::lang("lobby.sidebar.games", &[]),
             ]
         );
-        let skyway = lines.iter().find(|line| line.starts_with("skyway "));
-        assert_eq!(skyway.unwrap(), "skyway    The Skyway        4");
+        let skyway = super::lang("lobby.sidebar.game", &["skyway    ", "skyway.name", "4"]);
+        assert!(lines.contains(&skyway), "{lines:#?}");
     }
 
     /// The rules of a zipline, as the game's: a body `BODY_HEIGHT` tall (`PLAYER_HEIGHT`) and

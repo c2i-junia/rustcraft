@@ -341,6 +341,18 @@ pub fn replay_from(point: u64) -> Option<i32> {
     (point < 6000).then(|| point.saturating_sub(replay) as i32)
 }
 
+/// A line of the side panel that each client shows in its language: the text of `key`, its
+/// `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the kit's
+/// `sidebar::lang`, which this crate, without the kit, writes the same way).
+pub fn lang(key: &str, args: &[&str]) -> String {
+    let mut line = format!("\u{1F}{key}");
+    for arg in args {
+        line.push('\u{1F}');
+        line.push_str(arg);
+    }
+    line
+}
+
 /// A player as the side panel lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -362,14 +374,14 @@ fn clock(ticks: u64) -> String {
 /// each line fits.
 pub fn sidebar(goals: [u32; 2], left: u64, rows: &[Row], viewer: Option<usize>) -> Vec<String> {
     let mut lines = vec![
-        format!("First to {GOALS_TO_WIN} goals wins"),
+        lang("pass.sidebar.first_to", &[&GOALS_TO_WIN.to_string()]),
         format!(
             "{{ember}}{} {}{{/}} - {{frost}}{} {}",
             SIDE_NAMES[0], goals[0], goals[1], SIDE_NAMES[1],
         ),
-        format!("Time left: {}", clock(left)),
+        lang("pass.sidebar.time_left", &[&clock(left)]),
         String::new(),
-        format!("{:<16}{:>6}{:>6}", "Player", "Goals", "Kills"),
+        lang("pass.sidebar.header", &[]),
     ];
     for row in rows.iter().take(8) {
         let name: String = row.name.chars().take(15).collect();
@@ -383,9 +395,9 @@ pub fn sidebar(goals: [u32; 2], left: u64, rows: &[Row], viewer: Option<usize>) 
     lines.push(match viewer {
         Some(index) => {
             let side = rows[index].side % 2;
-            format!("You: {}{}", SIDE_TAGS[side], SIDE_NAMES[side])
+            lang("pass.sidebar.you", &[SIDE_TAGS[side], SIDE_NAMES[side]])
         }
-        None => "Spectating".to_string(),
+        None => lang("minigame.spectating", &[]),
     });
     lines
 }
@@ -614,15 +626,15 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "First to 5 goals wins",
-                "{ember}Braise 3{/} - {frost}2 Givre",
-                "Time left: 2:05",
-                "",
-                "Player           Goals Kills",
-                "{ember}Ann             {/}     3     1",
-                "{frost}Bob             {/}     2     0",
-                "",
-                "You: {frost}Givre",
+                lang("pass.sidebar.first_to", &["5"]),
+                "{ember}Braise 3{/} - {frost}2 Givre".to_string(),
+                lang("pass.sidebar.time_left", &["2:05"]),
+                String::new(),
+                lang("pass.sidebar.header", &[]),
+                "{ember}Ann             {/}     3     1".to_string(),
+                "{frost}Bob             {/}     2     0".to_string(),
+                String::new(),
+                lang("pass.sidebar.you", &["{frost}", "Givre"]),
             ]
         );
         let many: Vec<Row> = (0..8)
@@ -630,13 +642,13 @@ mod tests {
             .collect();
         let lines = sidebar([0, 0], 0, &many, None);
         assert!(lines.len() <= 15, "{lines:?}");
-        for line in &lines {
+        for line in lines.iter().filter(|line| !line.starts_with('\u{1F}')) {
             let tags = ["{ember}", "{frost}", "{/}"]
                 .iter()
                 .map(|tag| line.matches(tag).count() * tag.len())
                 .sum::<usize>();
             assert!(line.chars().count() - tags <= 40, "{line}");
         }
-        assert_eq!(lines.last().unwrap(), "Spectating");
+        assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
     }
 }
