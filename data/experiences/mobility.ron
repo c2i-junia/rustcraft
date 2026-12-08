@@ -1,0 +1,21 @@
+// Movement first: wings, air accessories, grapples and ziplines, portals and gravity, down the
+// Abyss, without hunger.
+(
+    id: "mobility",
+    name: (en: "Mobility", fr: "Mobilité"),
+    summary: (
+        en: "Glide, grapple, zip and fall through portals, with no hunger to slow you down.",
+        fr: "Planer, s'agripper, filer et tomber dans les portails, sans faim pour ralentir.",
+    ),
+    order: 3,
+    enabled_modules: [
+        "rustcraft:core",
+        "rustcraft:survival",
+        "rustcraft:air_mobility",
+        "rustcraft:traversal",
+        "rustcraft:portals",
+        "rustcraft:gravity",
+    ],
+    enabled_packs: ["abyss"],
+    rule_overrides: {"hunger": "false"},
+)

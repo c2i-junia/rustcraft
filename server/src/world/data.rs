@@ -182,6 +182,8 @@ pub struct ServerWorldMap {
     /// The time of day a mod asked for (`world.set-time-of-day`), in ticks from the start of a
     /// day, until `world::rules::daylight_system` sets it.
     pub day_time_asked: Option<u64>,
+    /// What the world was made with (`WorldMeta::manifest`), saved again as it was loaded.
+    pub manifest: Option<shared::WorldManifest>,
 }
 
 /// The most render distance around the spawn of an ephemeral world kept loaded

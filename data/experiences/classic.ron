@@ -1,0 +1,15 @@
+// The classic game: the core and survival, the classic blows, none of the moves, magic, portals,
+// gravity or the Abyss. The fields are those of `ExperiencePreset` in
+// `shared/src/content/experiences.rs`.
+(
+    id: "classic",
+    name: (en: "Classic", fr: "Classique"),
+    summary: (
+        en: "Mine, craft and survive, with the classic combat and nothing more.",
+        fr: "Miner, fabriquer et survivre, avec le combat classique et rien de plus.",
+    ),
+    order: 0,
+    enabled_modules: ["rustcraft:core", "rustcraft:survival"],
+    enabled_packs: [],
+    rule_overrides: {"combat": "classic"},
+)

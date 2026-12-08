@@ -169,6 +169,7 @@ fn queue_save(
             ziplines: world_map.chunks.ziplines().iter().copied().collect(),
             mob_names: Some(world_map.saved_mob_names.clone()),
             orphaned_mobs: world_map.orphaned_mobs.clone(),
+            manifest: world_map.manifest.clone(),
             ..WorldMeta::new(
                 world_map.name.clone(),
                 seed,

@@ -1,0 +1,15 @@
+// The free choice: the player picks the modules and the packs; these are what the choice starts
+// with.
+(
+    id: "custom",
+    name: (en: "Custom", fr: "Personnalisé"),
+    summary: (
+        en: "Choose each module and pack yourself.",
+        fr: "Choisissez vous-même chaque module et chaque pack.",
+    ),
+    order: 5,
+    custom: true,
+    enabled_modules: ["rustcraft:core", "rustcraft:survival"],
+    enabled_packs: [],
+    rule_overrides: {},
+)

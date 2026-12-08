@@ -114,6 +114,12 @@ pub struct WorldMeta {
     /// when there are some, so a world without any reads the same in an older game.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub orphaned_mobs: Vec<OrphanedMob>,
+    /// What the world was made with: its experience, modules, packs and rules
+    /// (`WorldManifest`). Missing from the worlds made before the modules, which have everything
+    /// on (`ActiveFeatures::all_default`), and written only when there is one, so a world
+    /// without reads the same in an older game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manifest: Option<crate::features::WorldManifest>,
 }
 
 /// A mob of a kind of a pack that is not loaded (`MobKind::Pack`), kept aside rather than
@@ -149,6 +155,7 @@ impl WorldMeta {
             unborn: Vec::new(),
             ziplines: Vec::new(),
             orphaned_mobs: Vec::new(),
+            manifest: None,
         }
     }
 }

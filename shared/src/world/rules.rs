@@ -9,7 +9,11 @@ use serde::{Deserialize, Serialize};
 
 /// What the server lets happen in the world. Each rule on is the game as it always was; a rule
 /// off takes something away.
+///
+/// A rule a saved manifest leaves out (`WorldManifest::rules`, written by an older game) takes its
+/// default.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WorldRules {
     /// The players may hurt each other, by their blows and their arrows (`server::mob::combat`):
     /// off, they pass through each other's.
@@ -407,6 +411,46 @@ impl WorldRules {
         rules.rule_mut(name).map(|rule| *rule)
     }
 
+    /// The value of the rule `name` of any kind, by any name `/gamerule` and the mods give it
+    /// (`NAMES`, `NUMBER_NAMES`, `CHOICE_NAMES`), written as `set_by_name` reads it: `"true"`,
+    /// `"5"`, `"classic"`. `None` for a name of no rule.
+    pub fn get_by_name(&self, name: &str) -> Option<String> {
+        self.get(name)
+            .map(|value| value.to_string())
+            .or_else(|| self.get_number(name).map(|value| value.to_string()))
+            .or_else(|| self.get_choice(name).map(str::to_string))
+    }
+
+    /// Sets the rule `name` of any kind to `value`, as `get_by_name` writes it: `"true"` or
+    /// `"false"` for a switch, a whole number for a number, one of its words for a choice.
+    /// Fails, changing nothing, for a name of no rule or a value the rule cannot take.
+    pub fn set_by_name(&mut self, name: &str, value: &str) -> Result<(), String> {
+        if self.get(name).is_some() {
+            let value = value
+                .parse::<bool>()
+                .map_err(|_| format!("rule \"{name}\" is true or false, not \"{value}\""))?;
+            self.set(name, value);
+            Ok(())
+        } else if self.get_number(name).is_some() {
+            let value = value
+                .parse::<u32>()
+                .map_err(|_| format!("rule \"{name}\" is a whole number, not \"{value}\""))?;
+            self.set_number(name, value);
+            Ok(())
+        } else if let Some(choices) = Self::choices(name) {
+            if self.set_choice(name, value) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "rule \"{name}\" is one of {}, not \"{value}\"",
+                    choices.join(", ")
+                ))
+            }
+        } else {
+            Err(format!("no rule is named \"{name}\""))
+        }
+    }
+
     /// Sets the rule `name` to `value`. Returns whether `name` is a rule.
     pub fn set(&mut self, name: &str, value: bool) -> bool {
         match self.rule_mut(name) {
@@ -498,6 +542,38 @@ mod tests {
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }
         assert_eq!(rules.get("keep_inventory"), None);
+    }
+
+    #[test]
+    fn every_rule_is_read_and_set_by_its_name_as_a_word() {
+        let mut rules = WorldRules::default();
+        let all = WorldRules::NAMES
+            .iter()
+            .chain(&WorldRules::NUMBER_NAMES)
+            .chain(&WorldRules::CHOICE_NAMES);
+        for name in all {
+            let value = rules.get_by_name(name).unwrap();
+            rules.set_by_name(name, &value).unwrap();
+        }
+        assert_eq!(rules, WorldRules::default());
+        rules.set_by_name("hunger", "false").unwrap();
+        assert!(!rules.hunger);
+        rules.set_by_name("rift_pearl_damage", "7").unwrap();
+        assert_eq!(rules.get_by_name("rift_pearl_damage").as_deref(), Some("7"));
+        rules.set_by_name("combat", "classic").unwrap();
+        assert_eq!(rules.combat, CombatStyle::Classic);
+        let before = rules;
+        for (name, value) in [
+            ("hunger", "no"),
+            ("rift_pearl_damage", "-1"),
+            ("combat", "fencing"),
+            ("keep_inventory", "true"),
+        ] {
+            let err = rules.set_by_name(name, value).unwrap_err();
+            assert!(err.contains(name), "{err}");
+        }
+        assert_eq!(rules, before, "a refused value changes nothing");
+        assert_eq!(rules.get_by_name("keep_inventory"), None);
     }
 
     #[test]

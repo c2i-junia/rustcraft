@@ -1,0 +1,27 @@
+// Everything: every official module and the Abyss, the game as it was before the modules.
+(
+    id: "full",
+    name: (en: "Full Rustcraft", fr: "Rustcraft complet"),
+    summary: (
+        en: "Every module and the Abyss: the whole game.",
+        fr: "Tous les modules et l'Abysse : le jeu tout entier.",
+    ),
+    order: 2,
+    enabled_modules: [
+        "rustcraft:core",
+        "rustcraft:survival",
+        "rustcraft:magic",
+        "rustcraft:air_mobility",
+        "rustcraft:traversal",
+        "rustcraft:combat",
+        "rustcraft:engineering",
+        "rustcraft:enchanting",
+        "rustcraft:villages",
+        "rustcraft:bosses",
+        "rustcraft:portals",
+        "rustcraft:gravity",
+        "rustcraft:minigames",
+    ],
+    enabled_packs: ["abyss"],
+    rule_overrides: {},
+)

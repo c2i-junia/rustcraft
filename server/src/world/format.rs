@@ -80,6 +80,9 @@ pub struct WorldData {
     /// formats had none.
     #[serde(skip)]
     pub orphaned_mobs: Vec<OrphanedMob>,
+    /// What the world was made with (`WorldMeta::manifest`). The single-file formats had none.
+    #[serde(skip)]
+    pub manifest: Option<shared::WorldManifest>,
 }
 
 impl From<&WorldData> for WorldMeta {
@@ -98,6 +101,7 @@ impl From<&WorldData> for WorldMeta {
             ziplines: world.ziplines.clone(),
             mob_names: world.mob_names.clone(),
             orphaned_mobs: world.orphaned_mobs.clone(),
+            manifest: world.manifest.clone(),
             ..Self::new(
                 world.name.clone(),
                 world.seed,
@@ -129,6 +133,7 @@ impl From<WorldMeta> for WorldData {
             ziplines: meta.ziplines,
             mob_names: meta.mob_names,
             orphaned_mobs: meta.orphaned_mobs,
+            manifest: meta.manifest,
             ..Self::default()
         }
     }

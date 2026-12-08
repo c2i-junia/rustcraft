@@ -501,6 +501,13 @@ fn run_with(
         world_map.kept_at_spawn =
             max_render_distance.min(crate::world::data::MOST_KEPT_AT_SPAWN) as i32;
     }
+    // What the world has on, which each joining player is told; everything for a world made
+    // before the modules
+    let features = world_map.manifest.as_ref().map_or_else(
+        shared::ActiveFeatures::all_default,
+        shared::ActiveFeatures::from_manifest,
+    );
+    app.insert_resource(features);
     app.insert_resource(world_map);
     app.insert_resource(seed);
     app.insert_resource(generation);
@@ -516,7 +523,8 @@ fn run_with(
     // After the content, whose names their registrations are checked against
     let packs_dir = match &mods_source {
         ModSource::Off => None,
-        ModSource::Packs => {
+        // the mods of every pack run, the selection reading only their content
+        ModSource::Packs | ModSource::SelectedPacks(_) => {
             content_folder(&game_folder_paths).and_then(|base| Some(base.parent()?.to_path_buf()))
         }
         ModSource::Folder(dir) => Some(dir.clone()),
@@ -728,6 +736,7 @@ fn load_world(
         spells: Default::default(),
         day_frozen_at: None,
         day_time_asked: None,
+        manifest: world_data.manifest,
     };
     cleanup_all_players_from_world(&mut world_map);
 

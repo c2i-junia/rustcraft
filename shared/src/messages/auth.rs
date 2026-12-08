@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{ClientToServerMessage, PlayerSpawnEvent, ServerToClientMessage};
 use crate::players::skin::PlayerSkin;
-use crate::world::{BiomeDef, SkyWell, WeatherKind, WorldGenSettings};
+use crate::world::{BiomeDef, SkyWell, WeatherKind, WorldGenSettings, WorldRules};
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct AuthRegisterRequest {
@@ -71,6 +71,13 @@ pub struct AuthRegisterResponse {
     /// is generated the same way, by the same server. None for a solo world, which is on the
     /// player's disk already.
     pub world_cache: Option<u64>,
+    /// The modules and the packs the world has on (`crate::features`), which the client shows
+    /// and hides its features by.
+    #[serde(default)]
+    pub active_features: crate::features::ActiveFeatures,
+    /// The rules of the world at the time of the answer.
+    #[serde(default)]
+    pub rules: WorldRules,
 }
 
 impl From<AuthRegisterResponse> for ServerToClientMessage {

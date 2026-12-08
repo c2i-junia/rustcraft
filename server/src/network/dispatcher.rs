@@ -641,7 +641,12 @@ fn handle_client_messages_system(
         ResMut<Dismissals>,
         ResMut<ProfileLookups>,
     ),
-    (challenges, server_key, mut queues): (Res<Challenges>, Res<ServerKey>, ResMut<InputQueues>),
+    (challenges, server_key, mut queues, features): (
+        Res<Challenges>,
+        Res<ServerKey>,
+        ResMut<InputQueues>,
+        Option<Res<shared::ActiveFeatures>>,
+    ),
     mut content_files: Option<ResMut<ContentFiles>>,
     (mut commands, loaded, mut transfers, mut rules, mut chat_rate, realm, parties): (
         Commands,
@@ -749,6 +754,8 @@ fn handle_client_messages_system(
                             nonce: challenges.get(client_id),
                             server_key: &server_key.0,
                             world_cache,
+                            rules: *rules,
+                            features: features.as_deref(),
                         },
                     );
                     // The client was refused: drop the rest of its messages

@@ -1,0 +1,20 @@
+// The manifest of a game of the official network (`PackManifest`,
+// `shared/src/content/manifest.rs`): its mods are in `mod/`, built to `*.wasm`.
+(
+    schema: 1,
+    id: "skyblock",
+    version: "1.0.0",
+    name: (en: "Skyblock", fr: "Skyblock"),
+    summary: (
+        en: "Grow your island in the sky, the highest level wins.",
+        fr: "Faites grandir votre île dans le ciel, le plus haut niveau gagne.",
+    ),
+    category: Minigame,
+    modapi: ">=0.3",
+    default_enabled: false,
+    requires: [(id: "rustcraft", version: ">=1.0")],
+    optional: [],
+    conflicts: [],
+    capabilities: ["worldgen", "gameplay"],
+    features: ["minigame"],
+)

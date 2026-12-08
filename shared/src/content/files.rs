@@ -33,6 +33,7 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::Deserialize;
 
 use super::families::{FamilyDef, Replaced, Texts};
+use super::manifest::{PackManifest, PACK_FILE};
 use super::mobs::MobDef;
 use super::recipes::{CraftingDefs, FuelDef, RecipeDef, TagDef};
 use super::{
@@ -148,7 +149,9 @@ impl Content {
         folder: &Path,
         previous: Option<&Content>,
     ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
-        Self::load_files(folder, ron_files(folder)?, previous)
+        let manifest = folder_manifest(folder)?;
+        let paths = with_origins(ron_files(folder)?, &manifest);
+        Self::load_files(folder, paths, vec![manifest], previous)
     }
 
     /// `load_telling` over the files of `base`, then over those of each pack beside it
@@ -159,26 +162,60 @@ impl Content {
         base: &Path,
         previous: Option<&Content>,
     ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
-        let mut paths = ron_files(base)?;
-        for (_, folder) in super::pack_folders(base) {
-            paths.extend(ron_files(&folder)?);
-        }
-        Self::load_files(base, paths, previous)
+        Self::load_selected_packs(base, None, previous)
     }
 
-    /// `load_telling` over the files `paths`, read in this order, the errors that no file is
-    /// at fault for named after `folder`.
+    /// The content of the base game in `base` and of the packs beside it that `enabled_packs`
+    /// names, by their ids or their folders' names, as `load_packs` reads it; every pack when
+    /// `None`. The base game is always read.
+    pub fn load_packs_filtered(
+        base: &Path,
+        enabled_packs: Option<&[String]>,
+    ) -> Result<Content, String> {
+        Self::load_selected_packs(base, enabled_packs, None)
+            .map(|(content, ..)| content)
+            .map_err(|err| err.to_string())
+    }
+
+    /// `load_packs` over the packs `enabled_packs` names, every pack when `None`.
+    pub fn load_selected_packs(
+        base: &Path,
+        enabled_packs: Option<&[String]>,
+        previous: Option<&Content>,
+    ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
+        let manifest = folder_manifest(base)?;
+        let mut paths = with_origins(ron_files(base)?, &manifest);
+        let mut manifests = vec![manifest];
+        for (name, folder) in super::pack_folders(base) {
+            let manifest = folder_manifest(&folder)?;
+            let enabled = enabled_packs
+                .is_none_or(|enabled| enabled.iter().any(|id| *id == name || *id == manifest.id));
+            if enabled {
+                paths.extend(with_origins(ron_files(&folder)?, &manifest));
+                manifests.push(manifest);
+            }
+        }
+        Self::load_files(base, paths, manifests, previous)
+    }
+
+    /// `load_telling` over the files `paths`, read in this order, each with the module or the
+    /// pack it comes from, the errors that no file is at fault for named after `folder`.
+    /// `manifests` are those of the packs read.
     fn load_files(
         folder: &Path,
-        paths: Vec<PathBuf>,
+        paths: Vec<(PathBuf, String)>,
+        manifests: Vec<PackManifest>,
         previous: Option<&Content>,
     ) -> Result<(Content, Vec<NewName>, Vec<Replaced>), ContentError> {
         let in_folder = |reason: String| ContentError {
             file: folder.to_path_buf(),
             reason,
         };
+        // the module or the pack each file's definitions come from
+        let origins: HashMap<PathBuf, String> = paths.iter().cloned().collect();
+        let origin_of = |path: &&Path| origins.get(*path).cloned().unwrap_or_default();
         let mut files = Vec::with_capacity(paths.len());
-        for path in paths {
+        for (path, _) in paths {
             let fail = |reason: String| ContentError {
                 file: path.clone(),
                 reason,
@@ -301,11 +338,19 @@ impl Content {
             }
         }
         let mut item_props = Vec::with_capacity(item_names.len());
+        let mut item_origins = Vec::with_capacity(item_names.len());
         for (index, (name, item)) in item_names.iter().zip(items).enumerate() {
-            let defined_block = names
+            let block_file = names
                 .blocks
                 .get(name)
-                .is_some_and(|block| blocks[block.index()].is_some());
+                .and_then(|block| blocks[block.index()].as_ref())
+                .map(|(_, file)| *file);
+            let item_file = item.as_ref().map(|(_, file)| *file).or(block_file);
+            item_origins.push(match item_file {
+                Some(file) => origin_of(&file),
+                None => previous_origin(previous.map(|p| &p.item_origins), index),
+            });
+            let defined_block = block_file.is_some();
             let props = match item {
                 Some((props, _)) => props,
                 // the item of a block needs no entry
@@ -321,6 +366,23 @@ impl Content {
                 item_display.entry(index as u16).or_insert(display);
             }
         }
+        // where each recipe comes from: each definition of a file makes one, in their order
+        let recipe_origins: Vec<String> = crafting_defs
+            .iter()
+            .flat_map(|(file, defs)| std::iter::repeat_n(origin_of(file), defs.recipes.len()))
+            .collect();
+        // where each kind of mob comes from: its file, or the previous content for a kind
+        // of a pack the files no longer define
+        let mut mob_origins: Vec<String> = (0..kind_names.len())
+            .map(|index| previous_origin(previous.map(|p| &p.mob_origins), index))
+            .collect();
+        for (file, defs) in &mob_defs {
+            for (name, _) in &defs.0 {
+                if let Some(index) = kind_names.iter().position(|known| known == name) {
+                    mob_origins[index] = origin_of(file);
+                }
+            }
+        }
         let crafting = Crafting::build(crafting_defs, folder, &names, &item_props)?;
         let (mob_names, mobs) =
             super::mobs::build(mob_defs, kind_names, folder, &names, &item_props, previous)?;
@@ -328,6 +390,14 @@ impl Content {
             .as_ref()
             .map(|(props, _)| BlockProps::placeholder(props))
             .expect("an engine block");
+        let block_origins = blocks
+            .iter()
+            .enumerate()
+            .map(|(index, block)| match block {
+                Some((_, file)) => origin_of(file),
+                None => previous_origin(previous.map(|p| &p.block_origins), index),
+            })
+            .collect();
         let content = Content {
             generation: 0,
             block_idents: block_names.iter().map(|name| pascal_case(name)).collect(),
@@ -345,6 +415,11 @@ impl Content {
             crafting,
             mob_names,
             mobs,
+            block_origins,
+            item_origins,
+            mob_origins,
+            recipe_origins,
+            pack_manifests: manifests,
         };
         Ok((content, new_names, replaced))
     }
@@ -361,6 +436,11 @@ impl Content {
             && self.crafting == other.crafting
             && self.mob_names == other.mob_names
             && self.mobs == other.mobs
+            && self.block_origins == other.block_origins
+            && self.item_origins == other.item_origins
+            && self.mob_origins == other.mob_origins
+            && self.recipe_origins == other.recipe_origins
+            && self.pack_manifests == other.pack_manifests
     }
 
     /// Whether the chunks are drawn alike with `other`: no block changes the properties the
@@ -384,7 +464,8 @@ impl Content {
     }
 }
 
-/// The `*.ron` files of `folder`, in the order of their names.
+/// The content files of `folder`: its `*.ron` but its manifest (`PACK_FILE`), in the order of
+/// their names.
 fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
     let mut paths = std::fs::read_dir(folder)
         .map_err(|err| ContentError {
@@ -393,9 +474,51 @@ fn ron_files(folder: &Path) -> Result<Vec<PathBuf>, ContentError> {
         })?
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| path.extension().is_some_and(|ext| ext == "ron"))
+        .filter(|path| path.file_name().is_none_or(|name| name != PACK_FILE))
         .collect::<Vec<_>>();
     paths.sort();
     Ok(paths)
+}
+
+/// The manifest of the pack in `folder` (`PackManifest::load`), made up from its name when it
+/// has none: a folder of content files without one, as the tests make, is the base game's.
+fn folder_manifest(folder: &Path) -> Result<PackManifest, ContentError> {
+    let loaded = PackManifest::load(folder).map_err(|reason| ContentError {
+        file: folder.join(PACK_FILE),
+        reason,
+    })?;
+    Ok(loaded.unwrap_or_else(|| {
+        let name = folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        PackManifest::synthesized(&name)
+    }))
+}
+
+/// Each of `paths`, the files of the pack of `manifest`, with where its definitions come from
+/// (`PackManifest::origin_of_file`).
+fn with_origins(paths: Vec<PathBuf>, manifest: &PackManifest) -> Vec<(PathBuf, String)> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let origin = manifest.origin_of_file(&name);
+            (path, origin)
+        })
+        .collect()
+}
+
+/// The origin `previous` gives the entry `index`, empty when it has none: one the files no
+/// longer define, kept in its place.
+fn previous_origin(previous: Option<&Vec<String>>, index: usize) -> String {
+    previous
+        .and_then(|origins| origins.get(index))
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// The name of a block of the engine in the files: `oak_log` for `BlockId::OakLog`.

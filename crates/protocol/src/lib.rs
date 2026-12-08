@@ -147,7 +147,11 @@ pub mod telemetry;
 /// (`Rope`), how long the key of the accessory is held and the pull (`Footwork`).
 /// 145: the orb of ether (`MobKind::EtherOrb`), the ball of The Orb.
 /// 146: the ender chest (`BlockId::EnderChest`, `InventoryAction::OpenPack(ENDER_CHEST_PACK)`).
-pub const PROTOCOL_ID: u64 = 146;
+/// 147: the modules and the packs a world has on and its rules in the answer to a join
+/// (`AuthRegisterResponse::active_features`, `rules`), and where each block, item, mob and
+/// recipe comes from with the packs' manifests in the content (`Content::block_origins`,
+/// `pack_manifests`).
+pub const PROTOCOL_ID: u64 = 147;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

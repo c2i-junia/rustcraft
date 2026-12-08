@@ -1,0 +1,19 @@
+// The wizard's descent: spells and runes, enchanting and the bosses, and the Abyss.
+(
+    id: "magic_abyss",
+    name: (en: "Magic & Abyss", fr: "Magie et Abysse"),
+    summary: (
+        en: "Spells, enchanting and the guardians, and the Abyss below.",
+        fr: "Sorts, enchantements et gardiens, et l'Abysse en dessous.",
+    ),
+    order: 4,
+    enabled_modules: [
+        "rustcraft:core",
+        "rustcraft:survival",
+        "rustcraft:magic",
+        "rustcraft:enchanting",
+        "rustcraft:bosses",
+    ],
+    enabled_packs: ["abyss"],
+    rule_overrides: {},
+)

@@ -8,19 +8,26 @@
 //! `content()` once, so that it never reads some from one install and some from the next.
 
 mod blocks;
+pub mod experiences;
 mod families;
 mod files;
 mod items;
 mod look;
+pub mod manifest;
 mod mobs;
 mod recipes;
 
 pub(crate) use blocks::tool_bit;
 pub use blocks::BlockProps;
+pub use experiences::{builtin_experiences, load_experiences, ExperiencePreset};
 pub use families::Replaced;
 pub use files::{ContentError, NewName};
 pub use items::{DisplayName, ItemProps};
 pub use look::{Behaviour, BlockFlags, Look, Shape, Sway, Tint};
+pub use manifest::{
+    discover_pack_manifests, resolve_pack_order, DiscoveredPack, LocalizedText, ModuleDef,
+    PackAssetsDef, PackCategory, PackDep, PackIssue, PackManifest, SettingDef, SettingKind,
+};
 pub use mobs::{mob_name, Body, MobClip, MobProps};
 pub use recipes::{Crafting, Recipe, Tag};
 
@@ -70,9 +77,71 @@ pub struct Content {
     pub mob_names: Vec<String>,
     /// By `MobKind::index`: the numbers of each kind of mob, as `mob_names`.
     pub mobs: Vec<MobProps>,
+    /// By `BlockId::index`, the module of the base game (`rustcraft:magic`) or the pack
+    /// (`abyss`) whose file defines each block (`PackManifest::origin_of_file`); empty for a
+    /// placeholder. Read through `block_origin`.
+    pub block_origins: Vec<String>,
+    /// By `ItemId::index`, where each item comes from, as `block_origins`: the item of a block
+    /// comes from the block's file.
+    pub item_origins: Vec<String>,
+    /// By `MobKind::index`, where each kind of mob comes from, as `block_origins`.
+    pub mob_origins: Vec<String>,
+    /// By the index of `crafting.recipes`, where each recipe comes from, as `block_origins`.
+    pub recipe_origins: Vec<String>,
+    /// The manifests of the packs read: the base game's first, then those of the packs beside
+    /// it, in the order of their folders' names.
+    pub pack_manifests: Vec<PackManifest>,
+}
+
+/// How many blocks, items, kinds of mobs and recipes a module or a pack brings
+/// (`Content::module_content_counts`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModuleContentCounts {
+    pub blocks: usize,
+    pub items: usize,
+    pub mobs: usize,
+    pub recipes: usize,
 }
 
 impl Content {
+    /// The module of the base game or the pack the block `id` comes from (`block_origins`);
+    /// empty for a placeholder or a number the content does not define.
+    pub fn block_origin(&self, id: BlockId) -> &str {
+        origin_at(&self.block_origins, id.index())
+    }
+
+    /// Where the item `id` comes from, as `block_origin`.
+    pub fn item_origin(&self, id: ItemId) -> &str {
+        origin_at(&self.item_origins, id.index())
+    }
+
+    /// Where the kind of mob `kind` comes from, as `block_origin`.
+    pub fn mob_origin(&self, kind: MobKind) -> &str {
+        origin_at(&self.mob_origins, kind.index())
+    }
+
+    /// Where the recipe of index `index` of `crafting.recipes` comes from, as `block_origin`.
+    pub fn recipe_origin(&self, index: usize) -> &str {
+        origin_at(&self.recipe_origins, index)
+    }
+
+    /// How many blocks, items, kinds of mobs and recipes come from the module or the pack
+    /// `module_id`.
+    pub fn module_content_counts(&self, module_id: &str) -> ModuleContentCounts {
+        let count = |origins: &[String]| origins.iter().filter(|o| *o == module_id).count();
+        ModuleContentCounts {
+            blocks: count(&self.block_origins),
+            items: count(&self.item_origins),
+            mobs: count(&self.mob_origins),
+            recipes: count(&self.recipe_origins),
+        }
+    }
+
+    /// The manifests of the packs read, the base game's first (`pack_manifests`).
+    pub fn pack_manifests(&self) -> &[PackManifest] {
+        &self.pack_manifests
+    }
+
     /// The properties of the block `id`, those of `BlockId::Debug` for a number the content
     /// does not define, as one a server of other content may send.
     #[inline]
@@ -164,6 +233,8 @@ impl Content {
         let placeholder = BlockProps::placeholder(self.block(BlockId::Debug));
         for name in names {
             if self.block_named(&name).is_none() {
+                self.block_origins.resize(self.blocks.len(), String::new());
+                self.block_origins.push(String::new());
                 self.block_idents.push(crate::utils::pascal_case(&name));
                 self.block_names.push(name);
                 self.blocks.push(placeholder.clone());
@@ -177,6 +248,8 @@ impl Content {
     pub fn hold_item_places(&mut self, names: impl IntoIterator<Item = String>) {
         for name in names {
             if self.item_named(&name).is_none() {
+                self.item_origins.resize(self.items.len(), String::new());
+                self.item_origins.push(String::new());
                 self.item_idents.push(crate::utils::pascal_case(&name));
                 self.item_names.push(name);
                 self.items.push(ItemProps::PLACEHOLDER);
@@ -227,6 +300,11 @@ impl Content {
             .map(|index| ItemId::from_index(index as u16))
             .or_else(|| self.item_aliases.get(name).copied())
     }
+}
+
+/// The origin of the entry `index` of `origins`, empty when it has none.
+fn origin_at(origins: &[String], index: usize) -> &str {
+    origins.get(index).map_or("", String::as_str)
 }
 
 /// The content of the process: null until it starts (`start`, or the first read), then always a

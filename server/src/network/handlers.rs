@@ -74,6 +74,10 @@ pub(super) struct Join<'a> {
     pub server_key: &'a [u8; 32],
     /// The key under which clients keep the chunks of the world (`world_cache_key`).
     pub world_cache: Option<u64>,
+    /// The rules of the world now, which the player is told as it joins.
+    pub rules: shared::world::WorldRules,
+    /// What the world has on (`shared::ActiveFeatures`), everything when the server keeps none.
+    pub features: Option<&'a shared::ActiveFeatures>,
 }
 
 /// The key under which clients keep the chunks of this world (`AuthRegisterResponse::
@@ -445,6 +449,11 @@ pub(super) fn auth_register_request(
         weather: weather.kind,
         sky_wells: mods.sky_wells(),
         world_cache: join.world_cache,
+        active_features: join
+            .features
+            .cloned()
+            .unwrap_or_else(shared::ActiveFeatures::all_default),
+        rules: join.rules,
     };
     // a client that keeps chunks says which before it is sent any
     if join.world_cache.is_some() && auth_req.chunk_cache {

@@ -1,0 +1,21 @@
+// A rich survival: enchanting, the villages, the bosses and the engineering, without the
+// mobility, magic, portals, gravity or the Abyss.
+(
+    id: "survival",
+    name: (en: "Survival", fr: "Survie"),
+    summary: (
+        en: "A deeper survival: villages, enchanting, bosses and machines.",
+        fr: "Une survie plus riche : villages, enchantements, boss et machines.",
+    ),
+    order: 1,
+    enabled_modules: [
+        "rustcraft:core",
+        "rustcraft:survival",
+        "rustcraft:enchanting",
+        "rustcraft:villages",
+        "rustcraft:bosses",
+        "rustcraft:engineering",
+    ],
+    enabled_packs: [],
+    rule_overrides: {},
+)

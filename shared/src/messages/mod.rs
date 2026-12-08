@@ -1089,6 +1089,8 @@ mod tests {
             weather: WeatherKind::Clear,
             world_cache: None,
             sky_wells: vec![],
+            active_features: Default::default(),
+            rules: Default::default(),
         };
         let chat = FullChatMessage {
             content: String::new(),

@@ -12,6 +12,7 @@ pub mod codec;
 pub mod commands;
 pub mod constants;
 pub mod content;
+pub mod features;
 pub mod gravity;
 pub mod markup;
 pub mod messages;
@@ -25,6 +26,7 @@ pub mod world;
 pub use channels::*;
 pub use codec::*;
 pub use constants::*;
+pub use features::{ActiveFeatures, WorldManifest};
 pub use park::ServerPark;
 pub use paths::*;
 pub use rustcraft_protocol::status;
@@ -161,6 +163,11 @@ pub enum ModSource {
     /// The packs of this folder: for the tests that run a mod on a game whose assets they
     /// cannot add a pack to.
     Folder(std::path::PathBuf),
+    /// The packs beside the content files of the base game that a world's manifest turns on
+    /// (`ActiveFeatures::enabled_packs`), by id: their content is the one to read
+    /// (`Content::load_packs_filtered`). The server still runs the mods of every pack of the
+    /// folder, as `Packs`, until the mods are selected too.
+    SelectedPacks(Vec<String>),
 }
 
 /// Where a server takes the properties of its blocks and items from. The content is shared by
