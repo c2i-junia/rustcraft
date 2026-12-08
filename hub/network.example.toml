@@ -73,7 +73,8 @@ rewards = { participation = 2, win = 5, score = 1, score_cap = 60 }
 id = "bedwars"
 name = "Bed Wars"
 min_players = 2
-max_players = 8
+# eight teams of one or two, or four of three or four
+max_players = 16
 rewards = { participation = 2, win = 10 }
 
 [[games]]

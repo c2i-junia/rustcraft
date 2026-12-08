@@ -1082,3 +1082,68 @@ async fn skyblock_joins_the_configuration_of_the_database() {
         .unwrap();
     assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
 }
+
+/// The migration that lets Bed Wars take 16 players in a configuration already in the database:
+/// a new version with its `max_players` at 16, and the draft too. A configuration whose Bed Wars
+/// takes another count is left alone.
+#[tokio::test]
+async fn bed_wars_takes_sixteen_in_the_configuration_of_the_database() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    let migration = include_str!("../migrations/0037_bedwars_sixteen.sql");
+    sqlx::query("DELETE FROM network_config_versions")
+        .execute(db)
+        .await
+        .unwrap();
+    // as the live hub had it: Bed Wars at 8
+    let mut before = Catalogue::default();
+    let bedwars = before
+        .games
+        .iter_mut()
+        .find(|game| game.id == "bedwars")
+        .unwrap();
+    assert_eq!(bedwars.max_players, 16);
+    bedwars.max_players = 8;
+    sqlx::query(
+        "INSERT INTO network_config_versions (version, content, author) VALUES (1, $1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+    // the draft as an operator wrote it, in the form of the example file
+    let draft = include_str!("../network.example.toml").replace(
+        "id = \"bedwars\"\nname = \"Bed Wars\"\nmin_players = 2\n# eight teams of one or two, or four of three or four\nmax_players = 16\n",
+        "id = \"bedwars\"\nname = \"Bed Wars\"\nmin_players = 2\nmax_players = 8\n",
+    );
+    assert_ne!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+    sqlx::query(
+        "INSERT INTO network_config_draft (content, base_version, author) VALUES ($1, 1, 'hub')",
+    )
+    .bind(&draft)
+    .execute(db)
+    .await
+    .unwrap();
+
+    // twice: the second finds it at 16
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(db).await.unwrap();
+    }
+
+    let versions: Vec<(i32, String)> =
+        sqlx::query_as("SELECT version, content FROM network_config_versions ORDER BY version")
+            .fetch_all(db)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert_eq!(versions[1].0, 2);
+    assert_eq!(
+        Catalogue::parse(&versions[1].1).unwrap(),
+        Catalogue::default()
+    );
+    let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+}
