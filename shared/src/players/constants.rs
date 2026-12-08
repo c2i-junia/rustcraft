@@ -304,3 +304,26 @@ pub const CLIMB_SLIP_MS: u32 = 1500;
 /// A climber moving bites the wall anew every this many ms (and once as it catches it): the
 /// client hears and shows each bite, and each wears both axes a point.
 pub const CLIMB_BITE_MS: u32 = 500;
+
+// The air accessories (`air_moves`, `docs/design/air-accessories.md`): the Gust Anklet's air
+// jump and the Rocket Boots' thrust.
+/// How many air jumps the Gust Anklet gives before the player touches the ground again, or a
+/// wall-kick, a bounce, a ladder, a liquid, a hooked grapple, a zipline or the ice axes give
+/// them back.
+pub const AIR_JUMPS: u8 = 1;
+/// Below this vertical velocity, in blocks/s, a held jump in the air thrusts with the Rocket
+/// Boots, and they push no faster: rising faster, the jump carries the player on its own.
+pub const ROCKET_ENGAGE: f32 = 2.0;
+/// The push of the Rocket Boots, in blocks/s per second: 15 net of the gravity, which brakes a
+/// fall. A held sprint jump climbs to about 4.2 blocks on it.
+pub const ROCKET_THRUST: f32 = 45.0;
+/// The fuel of the Rocket Boots, in ms of thrust.
+pub const ROCKET_FUEL_MS: u32 = 1000;
+/// How many ms of fuel each ms on the ground gives back: full in half a second.
+pub const ROCKET_REFUEL: u32 = 2;
+/// How long the fuel takes to fill over a thermal or in a rising column, in ms of input: at the
+/// rate a thermal gives the flaps back, all of them in `FLAPS` times `THERMAL_RECHARGE_MS`.
+pub const ROCKET_THERMAL_REFUEL_MS: u32 = FLAPS as u32 * THERMAL_RECHARGE_MS;
+/// The push of the Rocket Boots along the look of a glider on the Ember or the Storm Wings, in
+/// blocks/s per second: a whole tank adds 8 blocks/s to a glide.
+pub const ROCKET_GLIDE_THRUST: f32 = 8.0;

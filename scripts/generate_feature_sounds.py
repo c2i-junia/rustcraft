@@ -18,7 +18,9 @@ bounce mushroom and the whirr of a zipline's pulley, a seamless loop; and the St
 the Veil Wings: an electric dash and the zap of a full charge, the soft hum of a hover, and the
 roaring wind of a wind river, both seamless loops; and the ether runes: a blink, a rising column
 raised, an ether bridge opened and one of its slabs fading; and the ice axes biting into a
-wall, and the wingbeat of a ridden wyvern.
+wall, and the wingbeat of a ridden wyvern; and the air accessories: the whoof of an air jump,
+the Rocket Boots catching fire, their roar, a seamless loop, and their cough as the fuel runs
+out.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -928,6 +930,55 @@ def build_mount_wingbeat(rng):
     return finish(outdoors(rng, beat + snap + thump_), -17)
 
 
+# --- the air accessories -----------------------------------------------------
+
+
+def build_air_jump(rng):
+    """An air jump of the Gust Anklet: a soft whoof of air pushed down under the feet, a breath
+    rising after it."""
+    d = 0.45
+    push = whoosh(rng, d, 160, 1100, 0.015, 0.07)
+    breath = band(colored(rng, d, 1), 700, 3500, order=2) * curve(d, (0, 0), (0.04, 0.5), (0.25, 0.15), (d, 0))
+    thump_ = thump(rng, d, 120, 60, 0.04) * 0.35
+    return finish(outdoors(rng, push + breath * 0.4 + thump_), -21)
+
+
+def rocket_rush(rng, d):
+    """The noise of a flame jet: a low rumble of burning under a rough hiss."""
+    rumble = band(colored(rng, d, 2), 50, 350, order=2)
+    hiss = band(colored(rng, d, 1), 900, 6000, order=2)
+    crackle = grains(rng, d, np.full(n_of(d), 60.0), 1500, 7000, (0.0002, 0.001), 1.0, bands=4)
+    return rumble * 1.0 + hiss * 0.35 + crackle * 0.25
+
+
+def build_rocket_ignite(rng):
+    """The Rocket Boots catching fire: a pop of the burner, and the jet swelling and fading."""
+    d = 0.6
+    pop = thump(rng, d, 180, 70, 0.03) * 0.7
+    jet = rocket_rush(rng, d) * curve(d, (0, 0), (0.03, 1), (0.3, 0.7), (d, 0))
+    return finish(outdoors(rng, pop + jet), -19)
+
+
+def build_rocket_roar(rng):
+    """Seamless 2 s loop of the Rocket Boots thrusting: the roar of their two jets, gusting a
+    little. The noise is crossfaded at the seam with equal power."""
+    d, xf = 2.0, 0.4
+    jet = rocket_rush(rng, d + xf)
+    jet = seam(jet * loop_swell(rng, d + xf, d, 0.2, (1, 2, 3)), d, xf)
+    return jet * 10 ** ((-22 - loudness(jet)) / 20)
+
+
+def build_rocket_cough(rng):
+    """The Rocket Boots out of fuel: two sputters of the dying flame and a puff of smoke."""
+    d = 0.6
+    sputter = sum(
+        place_at(d, band(colored(rng, 0.08, 1), 120, 2200, order=2) * env(0.08, 0.004, 0.025), at)
+        for at in (0.0, 0.13)
+    )
+    puff = whoosh(rng, d, 300, 1500, 0.04, 0.12) * curve(d, (0, 0), (0.2, 0), (0.25, 1), (d, 1))
+    return finish(outdoors(rng, sputter + puff * 0.3), -22)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1253,6 +1304,10 @@ def main():
     write_ogg("player/ether_slab_fade", build_ether_slab_fade)
     write_ogg("player/axe_bite", build_axe_bite)
     write_ogg("player/mount_wingbeat", build_mount_wingbeat)
+    write_ogg("player/air_jump", build_air_jump)
+    write_ogg("player/rocket_ignite", build_rocket_ignite)
+    write_ogg("player/rocket_roar", build_rocket_roar)
+    write_ogg("player/rocket_cough", build_rocket_cough)
 
 
 if __name__ == "__main__":

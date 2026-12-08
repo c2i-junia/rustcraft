@@ -120,7 +120,10 @@ pub mod telemetry;
 /// (`NetworkAction::Trace`), the spellbook in the movement state, the updraft's height
 /// (`EtherColumn::height`), the spells seen and their impacts, the glyphs learned, the death
 /// by a spell, and the hexes of the mobs (`ServerMob::hex`).
-pub const PROTOCOL_ID: u64 = 137;
+/// 138: the air accessories: the moves `AccessoryMove::AirJump` and `Rocket`, their state in
+/// the `Footwork` (`air_jumps`, `air_jumped`, `opening_held`, `rocket_spent_ms`, `rocketing`)
+/// and their rules (`ForbiddenMoves::air_jumping`, `rocketing`).
+pub const PROTOCOL_ID: u64 = 138;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

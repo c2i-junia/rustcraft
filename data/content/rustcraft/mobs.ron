@@ -304,6 +304,7 @@
             experience: 6,
             drops: [
                 (item: "feather", count: Range(1, 3)),
+                (item: "gust_feather", count: Odds(1, 3)),
             ],
             // Its talons are 7 voxels up
             lift: 0.4375,

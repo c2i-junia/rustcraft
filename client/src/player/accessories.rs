@@ -1,7 +1,8 @@
 //! The accessories on the models of the players (`docs/design/accessories.md`): small boxes for
 //! the ones worn in the open passive slots, after the move each grants: pads on the knees,
 //! gloves on the hands, plates on the shins, soles under the feet, the ice axes hung at the back
-//! of the belt. The local player's are read
+//! of the belt, a band round the ankles with a feather hanging from it, and iron boots on copper
+//! nozzles. The local player's are read
 //! from its inventory, the others' are sent by the server (`PlayerUpdateEvent::passives`).
 
 use bevy::camera::visibility::RenderLayers;
@@ -34,6 +35,9 @@ const LEATHER: Srgba = Srgba::rgb(0.54, 0.35, 0.2);
 const DARK_LEATHER: Srgba = Srgba::rgb(0.37, 0.23, 0.12);
 const IRON: Srgba = Srgba::rgb(0.6, 0.63, 0.67);
 const HAFT: Srgba = Srgba::rgb(0.42, 0.29, 0.17);
+const COPPER: Srgba = Srgba::rgb(0.72, 0.4, 0.23);
+/// The pale blue of a gust feather.
+const GUST: Srgba = Srgba::rgb(0.78, 0.9, 0.95);
 
 /// The boxes of an accessory granting `granted`, on both sides, from the skin out past the
 /// armour (`armour::boxes`: the boots stand 0.8 pixel out of the legs, the chestplate 0.8 out
@@ -98,6 +102,22 @@ fn pieces(granted: AccessoryMove) -> Vec<Piece> {
                 ]
             })
             .collect(),
+        // A band round each ankle, out past the boots, a gust feather hanging at its front
+        AccessoryMove::AirJump => [
+            on_legs(
+                Vec3::new(0.0, -10.2, 0.0),
+                Vec3::new(6.0, 1.2, 6.0),
+                LEATHER,
+            ),
+            on_legs(Vec3::new(0.0, -11.2, -3.2), Vec3::new(1.0, 2.2, 0.5), GUST),
+        ]
+        .concat(),
+        // Iron boots over the feet, out past the armour's, a copper nozzle at the back of each heel
+        AccessoryMove::Rocket => [
+            on_legs(Vec3::new(0.0, -10.5, 0.0), Vec3::new(5.8, 3.2, 5.8), IRON),
+            on_legs(Vec3::new(0.0, -11.2, 3.3), Vec3::new(2.4, 1.6, 1.0), COPPER),
+        ]
+        .concat(),
         AccessoryMove::Glide
         | AccessoryMove::Grapple
         | AccessoryMove::Blink
@@ -193,6 +213,11 @@ mod tests {
         assert_eq!(parts(ItemId::GripGloves), [RightArm, LeftArm]);
         // The ice axes at the back of the belt, a haft and a head on each side
         assert_eq!(parts(ItemId::IceAxe), [Torso; 4]);
+        // The anklet and the rocket boots, two boxes on each leg
+        for item in ["gust_anklet", "rocket_boots"] {
+            let item = ItemId::from_name(item).unwrap();
+            assert_eq!(parts(item), [RightLeg, LeftLeg, RightLeg, LeftLeg]);
+        }
         assert!(worn_pieces(WornPassives::default()).is_empty());
     }
 }

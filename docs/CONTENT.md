@@ -148,7 +148,7 @@ the `Tool` type, as in `tools.ron`; the loader does not enforce it.
 (`docs/design/accessories.md`): `(slot, grants)`, with `slot` the kind of slot it goes in
 (`Back`, `Active` or `Passive`) and `grants` the moves of the engine it gives while worn there
 (`Roll`, `Slide`, `Mantle`, `WallKick`, `Climb`, `Glide`, `Grapple`, `Blink`, `RisingColumn`,
-`EtherBridge`), at least one and each once. An accessory is worn alone: it needs `stack: 1`.
+`EtherBridge`, `AirJump`, `Rocket`), at least one and each once. An accessory is worn alone: it needs `stack: 1`.
 A pack declares its own accessories the same way, in its `.ron` (the probe pack's
 `probe_crampons`, `server/tests/fixtures/packs/probe/probe.ron`): worn, they grant the engine's
 moves as the game's do, and its mod may lend them (`players::lock_accessories`,

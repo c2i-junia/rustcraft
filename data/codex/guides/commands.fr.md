@@ -82,6 +82,8 @@ Une règle par famille de mouvements, que les jeux du réseau officiel règlent 
 - *bouncing* : les champignons rebondissants te renvoient en l’air. Coupée, leurs chapeaux ne font qu’amortir la chute.
 - *blinking* : les runes d’éther (le pas d’éther, la colonne ascendante et le pont d’éther). Coupée, aucune rune n’est lancée ; une colonne ou un pont déjà lancé va jusqu’au bout.
 - *climbing* : les [[IceAxe|piolets]] mordent dans les murs. Coupée, ils ne mordent pas, et qui grimpe lâche prise.
+- *air_jumping* : la [[GustAnklet|chevillière de rafale]] saute une fois de plus en l’air. Coupée, un appui sur Sauter en l’air ne saute pas.
+- *rocketing* : les [[RocketBoots|bottes-fusées]] poussent tant que Sauter est tenu en l’air. Coupée, elles ne poussent rien.
 
 ## /difficulty
 

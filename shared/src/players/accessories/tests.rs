@@ -387,6 +387,8 @@ fn a_move_needs_its_accessory_and_its_rule() {
             Blink,
             RisingColumn,
             EtherBridge,
+            AirJump,
+            Rocket,
         ]
         .into_iter()
         .filter(|&granted| forbidden.forbids(granted))
@@ -403,6 +405,8 @@ fn a_move_needs_its_accessory_and_its_rule() {
         rules(|f| f.blinking = true),
         [Blink, RisingColumn, EtherBridge]
     );
+    assert_eq!(rules(|f| f.air_jumping = true), [AirJump]);
+    assert_eq!(rules(|f| f.rocketing = true), [Rocket]);
     player.forbidden_moves.mantling = true;
     assert!(!player.may(Mantle) && player.may(WallKick));
     // Out of Creative, the slots the buckles opened stay open; without them, the last two close

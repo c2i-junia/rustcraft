@@ -594,16 +594,20 @@ mod tests {
                 },
             ]
         );
-        // charcoal makes torches, black dye and empty maps, then burns
+        // charcoal makes torches, rocket boots, black dye and empty maps, then burns
         let charcoal = cards(ItemId::Charcoal, RecipeTab::Uses);
+        let boots = ItemId::from_name("rocket_boots").unwrap();
         assert!(
-            matches!(charcoal[1], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::BlackDye)
+            matches!(charcoal[1], BrowserCard::Crafting(recipe) if recipe.output.item_id == boots)
         );
         assert!(
-            matches!(charcoal[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::EmptyMap)
+            matches!(charcoal[2], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::BlackDye)
+        );
+        assert!(
+            matches!(charcoal[3], BrowserCard::Crafting(recipe) if recipe.output.item_id == ItemId::EmptyMap)
         );
         assert_eq!(
-            charcoal[3..],
+            charcoal[4..],
             [BrowserCard::Fuel {
                 item: ItemId::Charcoal,
                 ticks: 1600

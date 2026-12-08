@@ -301,6 +301,14 @@ pub enum Sound {
     EtherBridge,
     /// A slab of an ether bridge fading: a faint high tinkle.
     EtherSlabFade,
+    /// An air jump of the Gust Anklet: a soft whoof of air under the feet.
+    AirJump,
+    /// The Rocket Boots catching fire: a pop and a swelling jet.
+    RocketIgnite,
+    /// The Rocket Boots of the local player thrusting: a roar, looped while they push.
+    RocketRoar,
+    /// The Rocket Boots out of fuel: a sputter and a puff.
+    RocketCough,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -495,6 +503,10 @@ impl Sound {
                 Sound::RisingColumn,
                 Sound::EtherBridge,
                 Sound::EtherSlabFade,
+                Sound::AirJump,
+                Sound::RocketIgnite,
+                Sound::RocketRoar,
+                Sound::RocketCough,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -673,6 +685,10 @@ impl Sound {
             Sound::RisingColumn => one("player/rising_column"),
             Sound::EtherBridge => one("player/ether_bridge"),
             Sound::EtherSlabFade => one("player/ether_slab_fade"),
+            Sound::AirJump => one("player/air_jump"),
+            Sound::RocketIgnite => one("player/rocket_ignite"),
+            Sound::RocketRoar => one("player/rocket_roar"),
+            Sound::RocketCough => one("player/rocket_cough"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

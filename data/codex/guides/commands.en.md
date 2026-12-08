@@ -82,6 +82,8 @@ One rule per family of moves, which the games of the official network set for th
 - *bouncing*: the bounce mushrooms throw you back up. Off, their caps only take the fall.
 - *blinking*: the ether runes (the ether step, the rising column and the ether bridge). Off, no rune is cast; a column or a bridge already cast runs its course.
 - *climbing*: the [[IceAxe|ice axes]] bite into walls. Off, they do not, and a climber lets go.
+- *air_jumping*: the [[GustAnklet|Gust Anklet]] jumps once more in the air. Off, a press of Jump in the air does not.
+- *rocketing*: the [[RocketBoots|Rocket Boots]] thrust while Jump is held in the air. Off, they push nothing.
 
 ## /difficulty
 

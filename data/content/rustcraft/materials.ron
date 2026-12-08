@@ -110,5 +110,7 @@
         "splash_slowness_potion": (stack: 1, category: Materials),
         "splash_weakness_potion": (stack: 1, category: Materials),
         "gnawer_fang": (category: Materials),
+        // Dropped by the Gust Owl, one time in three: the stuff of the Gust Anklet
+        "gust_feather": (category: Materials),
     },
 )

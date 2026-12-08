@@ -90,11 +90,15 @@ pub enum AccessoryMove {
     Blink,
     RisingColumn,
     EtherBridge,
+    /// One more jump in the air, on a press of jump (the Gust Anklet).
+    AirJump,
+    /// The thrust of a held jump in the air (the Rocket Boots).
+    Rocket,
 }
 
 impl AccessoryMove {
     /// Every move, in their order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Roll,
         Self::Slide,
         Self::Mantle,
@@ -105,6 +109,8 @@ impl AccessoryMove {
         Self::Blink,
         Self::RisingColumn,
         Self::EtherBridge,
+        Self::AirJump,
+        Self::Rocket,
     ];
 }
 
@@ -401,6 +407,8 @@ impl ForbiddenMoves {
             AccessoryMove::Blink | AccessoryMove::RisingColumn | AccessoryMove::EtherBridge => {
                 self.blinking
             }
+            AccessoryMove::AirJump => self.air_jumping,
+            AccessoryMove::Rocket => self.rocketing,
         }
     }
 }

@@ -5,6 +5,7 @@ use shared::players::{Inventory, Player, ViewMode};
 use crate::state::{GameSet, GameState};
 
 pub mod accessories;
+mod air_moves;
 pub mod armour;
 pub mod compass;
 mod controller;
@@ -47,6 +48,7 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<hand::ViewModelMaterials>()
         .init_resource::<eating::Crumbs>()
         .init_resource::<dust::Dust>()
+        .init_resource::<air_moves::AirAssets>()
         .init_resource::<embers::Embers>()
         .init_resource::<grapple::ChainAssets>()
         .init_resource::<ether::EtherLooks>()
@@ -244,6 +246,7 @@ pub fn player_plugin(app: &mut App) {
                 grapple::draw_chains,
                 zipline::draw_cables,
                 zipline::show_bounces,
+                air_moves::show_air_moves,
             )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),

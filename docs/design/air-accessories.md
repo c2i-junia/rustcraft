@@ -161,3 +161,24 @@ the wall-kick and the wings already are.
 Each lot: targeted tests in `shared` for every move with and without its accessory and with its
 rule off; the tests of the server for what it applies (shockwave, gust push, drop); the client
 goldens the lot changes; clippy on the edited crates; `cargo fmt`. No full `just check`.
+
+## As built
+
+- **B1.** `shared::players::air_moves`: `air_jump` (after the wall-kick, before the wings, in
+  `move_in_frame`), `thrust`, `glide_thrust` and `refuel`; `AIR_JUMPS` and the `ROCKET_*`
+  constants in `players::constants`. Their state is in the `Footwork`: `air_jumps` (spent),
+  `air_jumped` (a wrapping count the client shows), `opening_held` (the press that opened the
+  wings, which the glide push skips), `rocket_spent_ms` and `rocketing`. The rules
+  `air_jumping` and `rocketing` (`WorldRules`, `ForbiddenMoves`, the mod API's `rules::MOVES`).
+  The items are content only (`tools.ron`, `materials.ron`, `crafting.ron`, the Gust Owl's
+  drops in `mobs.ron`): no engine `ItemId`. The client: `player::air_moves` (the ring of wind,
+  the flame jets, the burner's pop and the cough, for every player), the roar of the local
+  player's boots in `audio::glide`, the gauge `ui::hud::rocket_fuel`, the boxes of the anklet
+  and the boots in `player::accessories`. Textures: `scripts/generate_air_accessories.py`;
+  sounds: `scripts/generate_feature_sounds.py`. Protocol 136.
+- The thrust is held to `ROCKET_ENGAGE`: an input pushes by `ROCKET_THRUST` at most, but not
+  past it, and burns the share of the input it pushed. Pushed whole whenever the velocity was
+  under it, the 16 ms inputs overshot it by up to a frame of thrust and a held sprint jump
+  climbed 4.9 blocks, more with longer inputs; held, it climbs the bench's 4.2 (5.4 with the
+  anklet) on any input length, and the flames burn steadily. `ROCKET_TOP` (5 blocks/s) is never
+  reached that way and is gone.

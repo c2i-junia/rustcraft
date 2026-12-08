@@ -70,6 +70,12 @@ pub struct WorldRules {
     /// The players may throw the rift pearls (`world::pearl`): off, a right click with one
     /// throws nothing; a pearl already in flight still lands.
     pub rift_pearls: bool,
+    /// The players may jump once more in the air with the Gust Anklet worn
+    /// (`players::air_moves`): off, a press of jump in the air jumps no more.
+    pub air_jumping: bool,
+    /// The players may thrust with the Rocket Boots worn (`players::air_moves`): off, a held
+    /// jump in the air pushes nothing.
+    pub rocketing: bool,
     /// The points of health a rift pearl takes from its thrower where it lands
     /// (`pearl::PEARL_DAMAGE` by default).
     pub rift_pearl_damage: u32,
@@ -101,6 +107,10 @@ pub struct ForbiddenMoves {
     pub climbing: bool,
     /// The rift pearls (`WorldRules::rift_pearls` off).
     pub rift_pearls: bool,
+    /// The air jump of the Gust Anklet (`WorldRules::air_jumping` off).
+    pub air_jumping: bool,
+    /// The thrust of the Rocket Boots (`WorldRules::rocketing` off).
+    pub rocketing: bool,
 }
 
 impl Default for WorldRules {
@@ -126,6 +136,8 @@ impl Default for WorldRules {
             climbing: true,
             blast_breaking: true,
             rift_pearls: true,
+            air_jumping: true,
+            rocketing: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
         }
@@ -134,7 +146,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 20] = [
+    pub const NAMES: [&'static str; 22] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -155,6 +167,8 @@ impl WorldRules {
         "climbing",
         "blast_breaking",
         "rift_pearls",
+        "air_jumping",
+        "rocketing",
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
@@ -162,7 +176,7 @@ impl WorldRules {
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
-    pub const MOVE_NAMES: [&'static str; 11] = [
+    pub const MOVE_NAMES: [&'static str; 13] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -174,6 +188,8 @@ impl WorldRules {
         "blinking",
         "climbing",
         "rift_pearls",
+        "air_jumping",
+        "rocketing",
     ];
 
     /// The moves these rules forbid.
@@ -190,6 +206,8 @@ impl WorldRules {
             blinking: !self.blinking,
             climbing: !self.climbing,
             rift_pearls: !self.rift_pearls,
+            air_jumping: !self.air_jumping,
+            rocketing: !self.rocketing,
         }
     }
 
@@ -216,6 +234,8 @@ impl WorldRules {
             "climbing" => &mut self.climbing,
             "blast_breaking" => &mut self.blast_breaking,
             "rift_pearls" => &mut self.rift_pearls,
+            "air_jumping" => &mut self.air_jumping,
+            "rocketing" => &mut self.rocketing,
             _ => return None,
         })
     }
@@ -300,6 +320,8 @@ mod tests {
                 climbing: false,
                 blast_breaking: false,
                 rift_pearls: false,
+                air_jumping: false,
+                rocketing: false,
                 ..WorldRules::default()
             }
         );
@@ -326,6 +348,8 @@ mod tests {
                 forbidden.blinking,
                 forbidden.climbing,
                 forbidden.rift_pearls,
+                forbidden.air_jumping,
+                forbidden.rocketing,
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }

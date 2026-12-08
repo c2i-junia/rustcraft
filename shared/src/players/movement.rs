@@ -5,6 +5,7 @@ use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         accessories::AccessoryMove,
+        air_moves::{air_jump, give_air_jumps_back, glide_thrust, refuel, thrust},
         constants::{
             BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
             DIVE_BONUS, DIVE_BURST_MS, DIVE_MAX_GAIN, DIVE_MIN_MS, DIVE_PULL_OUT, DIVE_STEEP,
@@ -180,6 +181,18 @@ pub struct Footwork {
     pub climb_spent_ms: u32,
     /// How many times the axes bit a wall, wrapping: the client hears and shows each bite.
     pub bites: u8,
+    /// The air jumps of the Gust Anklet spent since the player last touched the ground, or
+    /// what else gives them back (`AIR_JUMPS`, `air_moves`).
+    pub air_jumps: u8,
+    /// How many air jumps the player made, wrapping: the client hears and shows each one.
+    pub air_jumped: u8,
+    /// Whether the press of jump still held opened the wings: the Rocket Boots do not push a
+    /// glider on it (`air_moves::glide_thrust`).
+    pub opening_held: bool,
+    /// The fuel of the Rocket Boots spent, in ms (`ROCKET_FUEL_MS` in all): 0 is full.
+    pub rocket_spent_ms: u32,
+    /// Whether the Rocket Boots thrust in this input: the client shows their flames.
+    pub rocketing: bool,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -286,6 +299,8 @@ fn move_player(
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
 ) -> MovementOutcome {
+    // The Rocket Boots thrust in this input only if they do again
+    player.footwork.rocketing = false;
     // A dead player waits for its respawn, its grapple let go
     if player.is_dead() {
         player.footwork.rope = None;
@@ -346,6 +361,7 @@ fn move_player(
     // A player hanging from a zipline slides along it, until it lets go
     if let Some(outcome) = super::zipline::ride_zipline(player, world_map, action) {
         player.footwork.cling = None;
+        give_air_jumps_back(player);
         return MovementOutcome {
             regravitated,
             ..outcome
@@ -420,6 +436,7 @@ pub(super) fn move_in_frame(
         delta_ms as u32,
     );
     if axes == Climb::Climbed {
+        give_air_jumps_back(player);
         count_footwork(player, action, false, delta_ms as u32);
         world_map.leave(player);
         return MovementOutcome { cast, ..default() };
@@ -434,7 +451,20 @@ pub(super) fn move_in_frame(
     if let Some(away) = kick {
         wall_kick(player, away);
     }
-    update_glide(player, world_map, action, in_liquid, kick.is_some());
+    if roped {
+        give_air_jumps_back(player);
+    }
+    // Then a press in the air jumps again with the Gust Anklet, rather than open the wings
+    let air_jumped = kick.is_none()
+        && axes != Climb::Kicked
+        && air_jump(player, world_map, action, in_liquid || roped);
+    update_glide(
+        player,
+        world_map,
+        action,
+        in_liquid,
+        kick.is_some() || air_jumped,
+    );
     let was_sprinting = player.is_sprinting;
     update_stance(player, action, in_liquid);
     count_footwork(player, action, slide_pressed, delta_ms as u32);
@@ -490,15 +520,25 @@ pub(super) fn move_in_frame(
             rise_in_thermal(player, world_map.map, column, delta, delta_ms as u32);
             if kind.flaps() {
                 ember_dive(player, look, delta_ms as u32);
+                // The Veil Wings hover on a held jump: the boots push only the others
+                glide_thrust(player, look, held, delta, delta_ms as u32);
             }
             ride_wind(player, world_map.map, kind.glide(), delta);
         }
     } else {
         jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
-        if !on_ladder(player, world_map) {
+        let ladder = on_ladder(player, world_map);
+        if !ladder {
             levitating = levitate(player, column, sneak_held, delta);
         }
+        thrust(
+            player,
+            action.is_pressed(NetworkAction::JumpOrFlyUp),
+            roped || ladder || levitating,
+            delta,
+            delta_ms as u32,
+        );
     }
     reel(player, action, delta);
     hold_rope(player, delta);
@@ -534,7 +574,9 @@ pub(super) fn move_in_frame(
     };
     if player.on_ground || !walks {
         player.footwork.kicks = 0;
+        give_air_jumps_back(player);
     }
+    refuel(player, world_map.map, column, delta_ms as u32);
     if player.on_ground {
         player.footwork.flaps = 0;
         player.footwork.hover_ms = 0;
@@ -701,6 +743,7 @@ fn update_glide(
     if player.is_gliding && !was_gliding {
         player.footwork.jump_spent = true;
         player.footwork.jump_buffer_ms = 0;
+        player.footwork.opening_held = true;
     } else if player.is_gliding
         && action.is_pressed(NetworkAction::Glide)
         && !player.forbidden_moves.flapping
@@ -906,7 +949,7 @@ fn update_stance(player: &mut Player, action: &PlayerFrameInput, in_liquid: bool
 /// relative to the camera, and straight up or down for the fly keys. The horizontal part has
 /// length 1 or 0, so diagonals are not faster. A swimmer goes where the camera looks, up and
 /// down included, and the keys add no height.
-fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Vec3 {
+pub(super) fn wished_direction(player: &Player, action: &PlayerFrameInput) -> Vec3 {
     // A glider goes where it looks, not where the keys say
     if player.is_gliding {
         return Vec3::ZERO;
@@ -1004,6 +1047,7 @@ pub(super) fn count_footwork(
     footwork.bounce_ms = footwork.bounce_ms.saturating_sub(delta_ms);
     let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
     footwork.jump_spent &= held;
+    footwork.opening_held &= held;
     footwork.jump_buffer_ms = if held && !footwork.jump_spent {
         JUMP_BUFFER_MS
     } else {
@@ -1387,6 +1431,7 @@ fn climb_ledge(player: &mut Player, world_map: &Turned, delta_ms: u32) {
     player.velocity.z = mantle.exit.y;
     player.footwork.coyote_ms = COYOTE_MS;
     player.footwork.kicks = 0;
+    give_air_jumps_back(player);
 }
 
 /// Where a press of jump kicks `player` off a wall, away from it: in the air, out of the coyote
@@ -1437,6 +1482,7 @@ pub(super) fn wall_kick(player: &mut Player, away: Vec2) {
     footwork.jump_buffer_ms = 0;
     footwork.jump_spent = true;
     footwork.sliding = false;
+    give_air_jumps_back(player);
 }
 
 /// The velocity a jump leaves the ground at under a jump boost of `level`: each level raises
@@ -1453,6 +1499,7 @@ fn climb(player: &mut Player, world_map: &Turned, action: &PlayerFrameInput, dir
         return;
     }
     player.fall_distance = 0.0;
+    give_air_jumps_back(player);
     let ahead = player.position + direction.with_y(0.0) * 0.1;
     let climbs = action.is_pressed(NetworkAction::JumpOrFlyUp)
         || direction != Vec3::ZERO && world_map.collides(&ahead, player);
@@ -1635,6 +1682,7 @@ fn bounce(player: &mut Player, fallen: f32) {
     player.on_ground = false;
     player.footwork.coyote_ms = 0;
     player.footwork.bounce_ms = BOUNCE_SHOW_MS;
+    give_air_jumps_back(player);
 }
 
 /// Whether the centre of `player` goes, moving to `candidate`, into an open portal that lets it

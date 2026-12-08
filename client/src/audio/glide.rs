@@ -1,6 +1,7 @@
 //! The air around the local player, in loops of their own beside the weather's, on the channel
 //! of the effects: the wind of a glide on its wings, the louder as it goes faster; the hum of the
-//! Veil Wings while they hover; the roar of a wind river while the player is in one.
+//! Veil Wings while they hover; the roar of a wind river while the player is in one; the roar of
+//! the Rocket Boots while they thrust.
 
 use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
 use bevy::prelude::*;
@@ -21,6 +22,8 @@ const LOUDEST: f32 = 0.9;
 /// The volume of the hum of the Veil Wings' hover, and of a wind river at its strongest.
 const HOVER_LOUDNESS: f32 = 0.6;
 const RIVER_LOUDNESS: f32 = 0.8;
+/// The volume of the roar of the Rocket Boots.
+const ROCKET_LOUDNESS: f32 = 0.8;
 
 /// What a loop plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,16 +31,18 @@ enum Air {
     Glide,
     Hover,
     River,
+    Rocket,
 }
 
 impl Air {
-    const ALL: [Self; 3] = [Self::Glide, Self::Hover, Self::River];
+    const ALL: [Self; 4] = [Self::Glide, Self::Hover, Self::River, Self::Rocket];
 
     fn sound(self) -> Sound {
         match self {
             Self::Glide => Sound::Wind,
             Self::Hover => Sound::VeilHover,
             Self::River => Sound::WindRiver,
+            Self::Rocket => Sound::RocketRoar,
         }
     }
 }
@@ -122,6 +127,7 @@ fn play_glide_wind(
             Air::Glide => wind_volume(player.is_gliding, player.velocity.length()),
             Air::Hover => HOVER_LOUDNESS * f32::from(u8::from(player.footwork.hovering)),
             Air::River => RIVER_LOUDNESS * river,
+            Air::Rocket => ROCKET_LOUDNESS * f32::from(u8::from(player.footwork.rocketing)),
         });
         wind.volume = ease(wind.volume, target, time.delta_secs());
         let Some(mut sink) = sink else {

@@ -777,7 +777,8 @@ interface client {
 /// the Storm Wings' dash, the Veil Wings' hover), `grappling` (the chain grapple hooks),
 /// `ziplining` (the ziplines are ridden), `bouncing` (the bounce mushrooms throw back up),
 /// `blinking` (the ether runes: the ether step, the rising column, the ether bridge) and
-/// `climbing` (the ice axes bite the walls). `flapping` also holds the wingbeats of the flying
+/// `climbing` (the ice axes bite the walls), `air_jumping` (the Gust Anklet's air jump) and
+/// `rocketing` (the Rocket Boots' thrust). `flapping` also holds the wingbeats of the flying
 /// mounts, which then only glide down. Every rule is on when the server starts; they are not
 /// saved.
 interface rules {

@@ -10,7 +10,7 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 |---|---|---|
 | Back | One pair of wings | Jump while falling |
 | Active | A grapple or a rune | The accessory key (V) |
-| Passive, 4 | Knee pads, gloves, greaves, soles, ice axes | The keys you already use |
+| Passive, 4 | Knee pads, gloves, greaves, soles, ice axes, the anklet, the rocket boots | The keys you already use |
 
 - Two passive slots are open at the start; each harness buckle (below) opens one more, for good. In Creative, all four are open.
 - A slot takes only an accessory of its kind, and each accessory is worn once: no two of the same in the passive slots.
@@ -25,6 +25,8 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 | [[SlideGreaves]] | Passive | Slide, long jump | Slide / roll while sprinting; jump out of the slide | Iron and leather |
 | [[CramponSoles]] | Passive | Wall-kick | Jump in the air against a wall, twice | Iron and leather |
 | [[IceAxe]] | Passive | Climb any wall | In the air, hold Jump and press into a wall | Iron, a stick and leather; see [[guide:ice-axes|the ice axes]] |
+| [[GustAnklet]] | Passive | Air jump | Press Jump again in the air, once before landing | Leather, rope and a [[GustFeather|gust feather]] of the [[mob:GustOwl|Gust Owl]] |
+| [[RocketBoots]] | Passive | Rockets | Hold Jump in the air: up, or a fall braked; gliding, forward | Iron, copper and coal |
 | [[Elytra]] | Back | Glide, 3 flaps, ember dive | Jump while falling; jump to flap | The [[guide:ember-mother|Ember Mother]] |
 | [[StormWings]] | Back | Glide, storm dash | Jump while falling; sneak with a full charge | Lightning striking the Ember Wings |
 | [[VeilWings]] | Back | Slow glide, hover | Jump while falling; hold Jump to hover | The Old One of the Abyss |
@@ -44,6 +46,22 @@ The four of the body come early: the knee pads and the gloves need no iron.
 
 {{recipe CramponSoles}}
 
+## The jump key in the air
+
+The anklet, the rocket boots and the wings share the jump key, one rule for every combination:
+
+1. On the ground, or just off an edge: the jump.
+2. A press in the air with an air jump left: the air jump. One more whole jump from where you are, turned toward the keys you hold, never faster. It comes back on the ground, on a ladder, in water, when the grapple hooks, on a wall-kick, off a bounce mushroom, on a zipline and on the ice axes.
+3. Held in the air, rising slowly or falling: the rockets, while there is fuel. They hold a climb at 2 blocks a second, or brake a fall: braked well, a long fall lands softly. A held sprint jump climbs about 4 blocks, 5 with an air jump at the top.
+4. A new press while falling with no air jump left: the wings open, as always. With wings and an anklet, the first press in the air jumps, the next opens them.
+5. Held while gliding on the [[Elytra|Ember]] or the [[StormWings|Storm Wings]], but not the press that opened them: the rockets push you forward along your look. On the [[VeilWings|Veil Wings]], Jump still hovers.
+
+The fuel lasts a second of full thrust, a flame gauge on the left of the wing feathers over the hotbar. It comes back in half a second on the ground, and slowly while you fall or glide over a thermal or in a rising column.
+
+{{recipe GustAnklet}}
+
+{{recipe RocketBoots}}
+
 ## Harness buckles
 
 A buckle opens one more passive slot, for good: hold it and press the right button, and it is used up. The first one you use opens the third slot, the second the fourth, in any order. Each kind opens its slot once: a second buckle of a kind you used is refused, and kept. The tooltip of a closed slot names the buckles that would open it.
@@ -59,6 +77,6 @@ A buckle opens one more passive slot, for good: hold it and press the right butt
 
 ## Good to know
 
-- The others see what you wear: pads on the knees, gloves, plates on the shins, spiked soles, the ice axes at the belt, and your wings.
+- The others see what you wear: pads on the knees, gloves, plates on the shins, spiked soles, the ice axes at the belt, the anklet's band and feather, the rocket boots, and your wings. They see the ring of wind of your air jumps and the flames of your boots, and hear them.
 - The worn active accessory shows beside the hotbar with its key; a rune at rest darkens its slot under a bright line, which goes down until the rune can be cast again.
 - Servers and the games of the official network can turn moves off, whatever you wear: */gamerule* in the [[guide:commands|commands]].

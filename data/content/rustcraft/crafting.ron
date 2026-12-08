@@ -130,6 +130,11 @@
         (out: "grip_gloves", pattern: ["L L", "R R"], key: {'L': "leather", 'R': "rope"}),
         (out: "slide_greaves", pattern: ["I I", "L L"], key: {'I': "iron_ingot", 'L': "leather"}),
         (out: "crampon_soles", pattern: ["L L", "I I"], key: {'L': "leather", 'I': "iron_ingot"}),
+        // The air accessories: a leather band strung with rope and a gust feather; iron boots on
+        // copper nozzles, burning coal or charcoal
+        (out: "gust_anklet", pattern: ["LRL", " F "], key: {'L': "leather", 'R': "rope", 'F': "gust_feather"}),
+        (out: "rocket_boots", pattern: ["ICI", "I I", "KCK"], key: {'I': "iron_ingot", 'C': "copper_ingot", 'K': "coal"}),
+        (out: "rocket_boots", pattern: ["ICI", "I I", "KCK"], key: {'I': "iron_ingot", 'C': "copper_ingot", 'K': "charcoal"}),
         // The harness buckles, each opening a passive accessory slot once used: an iron frame around
         // a leather strap, and a Mother's Ember set in one
         (out: "iron_buckle", pattern: [" I ", "ILI", " I "], key: {'I': "iron_ingot", 'L': "leather"}),

@@ -52,6 +52,7 @@ pub mod party;
 pub mod progress;
 pub mod recharge;
 pub mod reticle;
+pub mod rocket_fuel;
 pub mod round_hud;
 pub mod round_intro;
 pub mod shot;
@@ -159,6 +160,7 @@ pub fn hud_plugin(app: &mut App) {
                 air::spawn_air_bar,
                 wings::spawn_flaps_bar,
                 stamina::spawn_stamina_gauge,
+                rocket_fuel::spawn_rocket_fuel_gauge,
                 active_accessory::spawn_active_accessory,
             )
                 .chain(),
@@ -323,6 +325,7 @@ pub fn hud_plugin(app: &mut App) {
             air::update_air_bar,
             wings::update_flaps_bar,
             stamina::update_stamina_gauge,
+            rocket_fuel::update_rocket_fuel_gauge,
             active_accessory::update_active_accessory,
             accessory_feedback::tell_new_moves,
             accessory_feedback::tell_buckles,
