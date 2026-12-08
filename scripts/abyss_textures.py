@@ -2,7 +2,8 @@
 (blocks/AbyssGlyph.png, an amber sign cut in our chiseled slate), and the textures of the life
 of the precipice: the bracket's sides and cap, the cliff beard, the leaning tree (log, heart,
 planks, leaves), the plume, the wyvern egg, the wyvern scale and the parasol silk; and those
-of the creatures under the Veil: the garden tortoise's egg, the weaver's web and its silk.
+of the creatures under the Veil: the garden tortoise's egg, the weaver's web and its silk, the
+root prowler's claw and the climbing claws, and the mist snatcher's veil jelly.
 Some are Pixel Perfection's (XSSheep's, kept up by Nova_Wostra,
 https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit), recoloured or put together here:
 their sources are fetched from its `assets/minecraft/textures/` into `/tmp/abyss_pp` (or
@@ -364,6 +365,64 @@ def weaver_web():
     (ITEMS / "AbyssWeaverSilk.png").write_bytes(png_of(silk))
 
 
+def prowler_claw():
+    """Pixel Perfection's goat horn as a hooked claw: dark bark-brown at its root, ivory at its
+    point (the horn's tip, at the lower right)."""
+    def claw(l, x, y):
+        tip = max(0.0, min(1.0, (x + y - 14) / 10)) ** 1.5
+        base = (14 + l * 0.42, 10 + l * 0.34, 8 + l * 0.3)
+        point = (170 + l * 0.34, 156 + l * 0.32, 122 + l * 0.3)
+        return tuple(base[i] + (point[i] - base[i]) * tip for i in range(3))
+
+    (ITEMS / "AbyssProwlerClaw.png").write_bytes(png_of(remap(pp("item/goat_horn.png"), claw)))
+
+
+# The climbing claws: a leather cuff, `L` its edge, `l` the leather, `m` its stitches, `b` a
+# bone buckle; three claws hang from it (drawn by `climbing_claws`).
+CUFF = [
+    "................",
+    "................",
+    "..LLLLLLLLLLLL..",
+    ".LllllllllllllL.",
+    ".LlmllmllmllmlL.",
+    ".LllllllbbllllL.",
+    ".LLLLLLLbbLLLLL.",
+]
+CUFF_KEY = {
+    "L": (74, 46, 28, 255),
+    "l": (128, 84, 50, 255),
+    "m": (176, 136, 92, 255),
+    "b": (214, 204, 176, 255),
+}
+
+
+def climbing_claws():
+    """Three of the prowler's claws on a leather cuff, hooked down and forward (drawn: Pixel
+    Perfection has nothing of the kind)."""
+    rows = drawn(CUFF, CUFF_KEY) + [[(0, 0, 0, 0)] * SIZE for _ in range(SIZE - len(CUFF))]
+    dark, mid, ivory = (40, 30, 26, 255), (88, 70, 56, 255), (206, 192, 160, 255)
+    for start in (3, 7, 11):
+        for k, shift in enumerate([0, 0, 0, 1, 1, 2, 2]):
+            y, x = 7 + k, start + shift
+            last = k == 6
+            rows[y][x] = ivory if last else dark
+            if not last and x + 1 < SIZE:
+                rows[y][x + 1] = ivory if k == 5 else mid
+    (ITEMS / "AbyssClimbingClaws.png").write_bytes(png(SIZE, SIZE, rows))
+
+
+def veil_jelly():
+    """Pixel Perfection's slime block turned the pale blue-white of the Veil, and see-through."""
+    jelly = remap(pp("block/slime_block.png"),
+                  lambda l, x, y: (128 + l * 0.52, 146 + l * 0.48, 168 + l * 0.42))
+    for y in range(SIZE):
+        for x in range(SIZE):
+            r, g, b, a = jelly.getpixel((x, y))
+            edge = min(x, y, SIZE - 1 - x, SIZE - 1 - y) == 0
+            jelly.putpixel((x, y), (r, g, b, a * (230 if edge else 170) // 255))
+    (BLOCKS / "AbyssVeilJelly.png").write_bytes(png_of(jelly))
+
+
 if __name__ == "__main__":
     glyph()
     bracket()
@@ -376,3 +435,6 @@ if __name__ == "__main__":
     copies()
     tortoise_egg()
     weaver_web()
+    prowler_claw()
+    climbing_claws()
+    veil_jelly()

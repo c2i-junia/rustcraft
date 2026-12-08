@@ -92,6 +92,16 @@ clock still runs; the Veil's creatures follow the world clock.
   (behind where it looks); within 7, while the player does not face it, it pounces (attack for
   about 2 s) and backs off; a player who faces it within 10 for more than a second makes it
   back away 12 blocks.
+- As built (`common::life::prowlers`): it sees within 24 and forgets past 32; it keeps to a
+  point on footing 8 behind the prey's look (turned up to a radian either way, or nearer, where
+  the roots give none) for 3 to 10 s, then creeps in; "faced" is within 35 degrees of the look,
+  horizontally, within 10: faced, it stops where it is, and faced 20 ticks it backs off. It
+  pounces for 40 ticks (2 s), then backs off 12 for up to 6 s, toward a point on footing away
+  from the prey, and stalks again. Hurt, it pounces at once at the nearest prey within 16. It
+  walks back to its home past 16 from it while it prowls, rests 40% of its turns of 10 s, and
+  takes where it is as its home 48 away from it. Its points are chosen only where the world
+  has footing (`deep::Probe`), so it never walks off a root on purpose; the engine walks
+  straight where its paths find no route.
 - Claws: two claws and leather make **Climbing Claws** (`abyss_climbing_claws`), an accessory
   that climbs as the ice axes do (`grants: [Climb]`).
 
@@ -114,13 +124,21 @@ clock still runs; the Veil's creatures follow the world clock.
   cell; a broken cell is mended. Up to about 150 cells.
 - A player who breaks a web cell within 16 of its home, or hurts it, angers it for 30 s: it
   attacks that player; otherwise it never does.
-- `abyss_web`: a see-through block that breaks a fall (`cushion`), slows who walks through it
-  if the engine has such a block, and drops one silk. Silk: a material (string where the game
+- `abyss_web`: a see-through block that breaks a fall (`cushion`), and drops one silk. It has
+  no collision and climbs (`climb: true`, the engine's climb-through block, as a ladder: it
+  holds who is in it and slows a fall), and its outline stays a full block, so it is still
+  aimed at and broken.
+- No web is doubled: the gameplay keeps the webs planned (their hubs and planes, saved with the
+  world, 256 at most). A weaver never appears within 48 of a web it knows; it appears instead
+  on a root 3 to 10 blocks from the hub of such a web, and adopts a known web within 12 of its
+  home if it still has a cell, rather than planning another. A record whose web is all gone is
+  dropped. Silk: a material (string where the game
   takes string, if a tag allows it).
 
 ### Mist Snatcher
 
-- Health 20, size about (1.6, 1.6, 1.6), walk speed 5, no strike of its own. Drops 1-2
+- Health 20, size about (1.6, 1.6, 1.6), walk speed 7 (5 was too slow for the drag, 20 blocks
+  in 3 s, to keep up with the prey), no strike of its own. Drops 1-2
   `abyss_veil_jelly`.
 - Lives in the Veil (y from the Veil's bottom to its top) at night only; at most 2 within 64 of
   a player who is in the Veil or within 30 blocks of it; sinks away and is removed by day.
@@ -128,6 +146,20 @@ clock still runs; the Veil's creatures follow the world clock.
   living amber, or any item of a block that gives light): flies at it; in reach it grabs it,
   hurts it for 2, and drags it down about 20 blocks over 3 s, then lets go and flees up into
   the fog for 20 s. A player holding a light keeps it at about 8 blocks: it circles.
+- As built (`common::life::snatchers`): it sees within 32, hangs 2.5 over the prey's centre and grabs
+  within 2 of that point;
+  the grab (2 damage, with a cry) moves the prey down by teleports, a step a think, 20 blocks
+  over 60 ticks, along its own column or one 1 to 3 aside where the body fits and is free 3
+  below (it pulls a prey off a ledge), stopping at the first block in the way. The engine's
+  teleport stills the body, so the drag adds no fall: the prey falls only from where it is let
+  go. It then flees for 400 ticks, rising 4 blocks a second to 6 under the Veil's top; it
+  circles 8 off and 1.5 over a player holding a light, a turn in 15 s. It drifts in the fog
+  at 1.5 blocks a second, turning back 4 from the Veil's top and bottom. Two never hold the
+  same prey. By day it sinks 3 blocks a second and is removed 4 under the Veil, after 400
+  ticks of day, or 96 from every player. "Light": an item whose block gives light (`content.item-light`, a new
+  import of the mod API), or the lantern fruit, in the main hand or the off hand
+  (`players.off-hand`, new too). It appears 20 to 40 from the player, 6 clear of any wall, at
+  most 2 within 64 of a player in the Veil or within 30 of it.
 - `abyss_veil_jelly`: placeable, a soft translucent pale block that breaks a fall (`cushion`).
 
 ### Veil Serpent

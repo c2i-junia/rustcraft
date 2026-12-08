@@ -36,3 +36,34 @@ stand -45 -238 -120
 summon abyss_weaver -57 -244 -122
 wait 220
 shot weaver_web_lagoon -33 -235 -127 -57 -236 -128
+
+# a root prowler on the roots round the grip of root bridge 4, summoned by a command (absolute:
+# the centre is at x -797.5, z 137.5) with its feet at (95, -125, 6) right before its first
+# shot, the player in Creative 4.5 off on the same roots (feet at (93, -127, 2)); then the
+# player is made a prey. The player looks north (-z) all along (the shots move the camera
+# only), so the prowler, south of it, is at its back: it pounces at once (and, the player never
+# turning, kills the player a shot or two later: a shot takes seconds)
+stand 93 -126.5 2
+command /summon abyss_prowler -702.5 -125 143.5
+wait 1.5
+shot prowler 87 -123 2 94.5 -125.5 5.5
+command /gamemode survival
+wait 0.3
+shot prowler_pounce_1 86.5 -123 1 91.5 -126.3 2.5
+wait 0.3
+shot prowler_pounce_2 86.5 -123 1 91.5 -126.3 2.5
+
+# mist snatchers at midnight in the open column (-30, -30) of the Veil (no cell but air within
+# 10): one summoned with its back out of the Veil's top (-30), seen from over it; one inside,
+# 10 east, seen from 5 off; one under its bottom (-90), seen from under it against the Veil
+time 0
+stand -30 -60 -22
+command /summon abyss_snatcher -827.5 -31 107.5
+wait 0.3
+shot snatcher_veil_top -24 -21 -36 -30 -30 -30
+command /summon abyss_snatcher -817.5 -46 107.5
+wait 0.3
+shot snatcher_in_veil -16 -45 -33.5 -20 -45.5 -30
+command /summon abyss_snatcher -827.5 -93 107.5
+wait 1
+shot snatcher_under_veil -24 -99 -37 -30 -92 -30

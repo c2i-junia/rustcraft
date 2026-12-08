@@ -6,9 +6,11 @@
 //! them (`mobs::tame`): it then waits where it is, out of the life of the precipice, and carries
 //! its owner, and anyone behind, as a flying mount of the engine (`mount: true`). Under the
 //! Veil (docs/design/abyss-creatures.md), the garden tortoises graze, give their garden to a
-//! right click once a day and lay their eggs, and the weavers weave their webs and attack only
-//! whoever breaks one or hurts them. `/summon` puts one of the pack's creatures at a point, for
-//! the pictures of the places (`mod/creatures.txt`).
+//! right click once a day and lay their eggs, the weavers weave their webs and attack only
+//! whoever breaks one or hurts them, the root prowlers stalk the players on the roots and pounce
+//! at a back turned, and at night the mist snatchers drag down into the Veil whoever holds no
+//! light (`players::held`, `players::off_hand`). `/summon` puts one of the pack's creatures at a
+//! point, for the pictures of the places (`mod/creatures.txt`).
 //!
 //! A creature a player put with a spawn egg (`mobs::hatched`) is out of that life: it lives
 //! around its egg point, anywhere in the world, and is never removed (the `think_hatched`s).
@@ -16,6 +18,8 @@
 
 use common::life::deep::Probe;
 use common::life::parasols::{self, Parasol};
+use common::life::prowlers::{self, Prowler};
+use common::life::snatchers::{self, Grab, Snatcher};
 use common::life::swifts::{self, Swift};
 use common::life::tortoises::{self, Tortoise};
 use common::life::weavers::{self, Spot, Weaver, Web};
@@ -23,7 +27,7 @@ use common::life::wyverns::{self, State, Wyvern};
 use common::life::{self, Order, Seen, View, P3};
 use common::{Band, Box3, Shape, REACH};
 use rustcraft_modapi::prelude::*;
-use rustcraft_modapi::terrain;
+use rustcraft_modapi::{content, terrain};
 
 /// The ticks between two looks at where the players are: for the titles of the bands and the
 /// creatures that appear around them.
@@ -35,13 +39,15 @@ const SHAFT_Y: f32 = 50.0;
 /// The lantern fruits a wyvern eats before it is tamed for the player who fed it the last.
 const TAME_FEEDS: u8 = 3;
 /// The creatures `/summon` puts in the world: the pack's kinds.
-const CREATURES: [&str; 6] = [
+const CREATURES: [&str; 8] = [
     "abyss_swift",
     "abyss_parasol",
     "abyss_wyvern",
     "abyss_matriarch",
     "abyss_tortoise",
     "abyss_weaver",
+    "abyss_prowler",
+    "abyss_snatcher",
 ];
 const SUMMON_USAGE: &str = "/summon <creature of the Abyss> <x> <y> <z>";
 
@@ -86,6 +92,15 @@ pub struct Abyss {
     weaver: MobKind,
     tortoises: Vec<(u128, Tortoise)>,
     weavers: Vec<(u128, Weaver)>,
+    /// The webs the weavers planned (`weavers::weave`): an orphaned one is the home of the
+    /// next weaver near it.
+    webs: Vec<Web>,
+    /// The root prowler and the mist snatcher, and what each remembers (never saved: a prowler
+    /// starts again round where it is, the snatchers go by day).
+    prowler: MobKind,
+    snatcher: MobKind,
+    prowlers: Vec<(u128, Prowler)>,
+    snatchers: Vec<(u128, Snatcher)>,
     deep: Deep,
     /// The kinds `/summon` knows, by name.
     creatures: Vec<(&'static str, MobKind)>,
@@ -128,6 +143,24 @@ impl Deep {
             ground: move |cell| block_at(cell) == self.root,
             air: move |cell| self.clear(cell),
         }
+    }
+
+    /// The world as a prowler stands on it: any block but air, the plants, the soft ones and
+    /// the webs, under the air.
+    fn ground(self) -> Probe<impl Fn([i32; 3]) -> bool, impl Fn([i32; 3]) -> bool> {
+        Probe {
+            ground: move |cell| {
+                let block = block_at(cell);
+                block != AIR && block != self.web && !self.soft.contains(&block)
+            },
+            air: move |cell| self.clear(cell),
+        }
+    }
+
+    /// Whether a player's body goes through the cell, dragged by a snatcher: air, a plant, a
+    /// web.
+    fn passed(self, cell: [i32; 3]) -> bool {
+        self.clear(cell) || block_at(cell) == self.web
     }
 
     /// The world as a weaver's web looks at it: any block but air, web and the soft ones holds a
@@ -183,6 +216,14 @@ struct SavedDeep {
     first: Saved,
     tortoises: Vec<SavedTortoise>,
     weavers: Vec<SavedWeaver>,
+}
+
+/// The state as it is saved since the webs are kept in mind: `SavedDeep`, then the webs, each
+/// its `flat` and its hub. A state saved before is read as `SavedDeep`, with no web.
+#[derive(Serialize, Deserialize)]
+struct SavedWebs {
+    deep: SavedDeep,
+    webs: Vec<(u8, [i32; 3])>,
 }
 
 /// A tortoise of `Abyss::tortoises` as it is saved: its id's two halves, then its `Tortoise`.
@@ -401,8 +442,46 @@ impl Abyss {
         for at in tortoises::spawns(&self.shape, now, &seen, count(tortoise), &deep.grass()) {
             mobs::spawn(tortoise, vec3(at));
         }
-        for at in weavers::spawns(&self.shape, now, &seen, count(weaver), &deep.roots()) {
+        let (roots, webs) = (deep.roots(), &self.webs);
+        for at in weavers::spawns(&self.shape, now, &seen, count(weaver), &roots, webs) {
             mobs::spawn(weaver, vec3(at));
+        }
+        let (prowler, snatcher) = (self.prowler, self.snatcher);
+        for at in prowlers::spawns(&self.shape, now, &seen, count(prowler), &roots) {
+            mobs::spawn(prowler, vec3(at));
+        }
+        for at in snatchers::spawns(&self.shape, now, &seen, count(snatcher), is_air) {
+            mobs::spawn(snatcher, vec3(at));
+        }
+    }
+
+    /// Whether `player` holds a light in either hand: an item whose block gives light (a
+    /// torch, a glowcap, living amber), or a lantern fruit.
+    fn holds_light(&self, player: PlayerId) -> bool {
+        [players::held(player), players::off_hand(player)]
+            .into_iter()
+            .flatten()
+            .any(|item| item == self.fruit || content::item_light(item) > 0)
+    }
+
+    /// What the snatchers do to the players they hold (`snatchers::think`): a grab hurts, with
+    /// a cry; a drag moves the player, still, so that no fall adds up.
+    fn hold(&self, grabs: &[Grab], players: &[PlayerId]) {
+        for grab in grabs {
+            let Some(&player) = players.get(grab.player as usize) else {
+                continue;
+            };
+            if grab.hurt > 0 {
+                if let Some(health) = players::health(player) {
+                    players::set_health(player, health.saturating_sub(grab.hurt));
+                }
+                if let Some(at) = players::position(player) {
+                    client::play_sound("mob/abyss_snatcher/cry1", at, 0.9);
+                }
+            }
+            if let Some(to) = grab.to {
+                players::teleport(player, vec3(to));
+            }
         }
     }
 
@@ -436,7 +515,10 @@ impl Abyss {
     /// The cells of web the weavers of `views` lay at `now` (`weavers::weave`).
     fn weave(&mut self, now: u64, views: &[View], players: &[Seen]) {
         let deep = self.deep;
-        let laid = weavers::weave(now, &mut self.weavers, views, players, |c| deep.spot(c));
+        let webs = &mut self.webs;
+        let laid = weavers::weave(now, &mut self.weavers, views, players, webs, |c| {
+            deep.spot(c)
+        });
         for [x, y, z] in laid {
             world::set_block(BlockPos { x, y, z }, deep.web);
         }
@@ -482,7 +564,10 @@ impl Gameplay for Abyss {
         let (swift, parasol) = (mob("abyss_swift"), mob("abyss_parasol"));
         let (wyvern, matriarch) = (mob("abyss_wyvern"), mob("abyss_matriarch"));
         let (tortoise, weaver) = (mob("abyss_tortoise"), mob("abyss_weaver"));
-        for kind in [swift, parasol, wyvern, matriarch, tortoise, weaver] {
+        let (prowler, snatcher) = (mob("abyss_prowler"), mob("abyss_snatcher"));
+        for kind in [
+            swift, parasol, wyvern, matriarch, tortoise, weaver, prowler, snatcher,
+        ] {
             reg.think(kind);
         }
         // a tortoise's right click is its harvest
@@ -517,6 +602,11 @@ impl Gameplay for Abyss {
             weaver,
             tortoises: Vec::new(),
             weavers: Vec::new(),
+            webs: Vec::new(),
+            prowler,
+            snatcher,
+            prowlers: Vec::new(),
+            snatchers: Vec::new(),
             deep: Deep {
                 plants: [block("tall_grass"), block("fern")],
                 grass: block("grass"),
@@ -600,6 +690,24 @@ impl Gameplay for Abyss {
         } else if kind == self.weaver {
             let orders = weavers::think(now, &mut self.weavers, &views, &seen, &players);
             self.weave(now, &views, &seen);
+            orders
+        } else if kind == self.prowler {
+            let looks: Vec<P3> = players
+                .iter()
+                .map(|&p| players::look(p).map_or([0.0; 3], |l| [l.x, l.y, l.z]))
+                .collect();
+            let probe = self.deep.ground();
+            let seen = (&seen[..], &looks[..], &players[..]);
+            prowlers::think(now, &mut self.prowlers, &views, seen, &probe)
+        } else if kind == self.snatcher {
+            let lit: Vec<bool> = players.iter().map(|&p| self.holds_light(p)).collect();
+            let deep = self.deep;
+            let world = (&seen[..], &lit[..], &players[..]);
+            let (orders, grabs) =
+                snatchers::think(&self.shape, now, &mut self.snatchers, &views, world, |c| {
+                    deep.passed(c)
+                });
+            self.hold(&grabs, &players);
             orders
         } else {
             return Vec::new();
@@ -778,19 +886,42 @@ impl Gameplay for Abyss {
                 anger: w.anger,
             })
             .collect();
-        state::to_bytes(&SavedDeep {
-            first,
-            tortoises,
-            weavers,
+        let webs = self
+            .webs
+            .iter()
+            .map(|web| (web.flat as u8, web.hub))
+            .collect();
+        state::to_bytes(&SavedWebs {
+            deep: SavedDeep {
+                first,
+                tortoises,
+                weavers,
+            },
+            webs,
         })
     }
 
     /// A state that does not decode, such as one saved before the creatures, leaves the
     /// default: the titles are shown again, and the creatures are remembered anew. One saved
-    /// before the creatures under the Veil is read without them (a warning in the log).
+    /// before the creatures under the Veil is read without them, one saved before the webs were
+    /// kept in mind without the webs (a warning in the log for each layout tried).
     fn load(&mut self, bytes: &[u8]) {
         let id = |(hi, lo)| id_of(MobId { hi, lo });
-        let saved = match state::from_bytes::<SavedDeep>(bytes) {
+        let deep = match state::from_bytes::<SavedWebs>(bytes) {
+            Some(saved) => {
+                self.webs = saved
+                    .webs
+                    .iter()
+                    .map(|&(flat, hub)| Web {
+                        flat: usize::from(flat),
+                        hub,
+                    })
+                    .collect();
+                Some(saved.deep)
+            }
+            None => state::from_bytes::<SavedDeep>(bytes),
+        };
+        let saved = match deep {
             Some(deep) => {
                 self.tortoises = deep
                     .tortoises

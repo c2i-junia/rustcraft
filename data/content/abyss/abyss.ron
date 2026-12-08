@@ -12,7 +12,9 @@
 // wall; parasols out of the Veil at night; a wyvern fed three lantern fruits is tamed, and
 // ridden. Under the Veil, garden tortoises graze the Lagoon and the wide terraces, a harvest on
 // their backs once a day and an egg laid beside them, and weavers string their webs between the
-// roots, angered only by whoever breaks one or hurts them. It also finds the shaft for `/locate
+// roots, angered only by whoever breaks one or hurts them; root prowlers stalk the players on
+// the roots and pounce at a back turned, and at night mist snatchers drag down into the Veil
+// whoever holds no light. It also finds the shaft for `/locate
 // abyss` and shows the titles of its bands. A block's texture is the one of its name.
 (
     blocks: {
@@ -169,14 +171,27 @@
             shape: Box,
             drops: [(1, "abyss_tortoise_egg", 1)],
         ),
-        // a weaver's web, strung between the roots: see-through, it breaks a fall
+        // a weaver's web, strung between the roots: see-through, walked through and climbed
+        // as a ladder (a fall into it is caught), it cushions a landing too; its outline is the
+        // whole cell, so that it is aimed at and broken
         "abyss_web": (
             name: (en: "Weaver Web", fr: "Toile de tisserande"),
             look: Transparent,
             hardness: 0.4,
             tools: [Sword],
+            collision: None,
+            outline: FullBlock,
+            climb: true,
             cushion: true,
             drops: [(1, "abyss_weaver_silk", 1)],
+        ),
+        // what a mist snatcher leaves: a soft, see-through pale block that breaks a fall
+        "abyss_veil_jelly": (
+            name: (en: "Veil Jelly", fr: "Gelée du Voile"),
+            look: Transparent,
+            hardness: 0.3,
+            cushion: true,
+            drops: [(1, "abyss_veil_jelly", 1)],
         ),
     },
     items: {
@@ -226,6 +241,19 @@
             name: (en: "Weaver Silk", fr: "Soie de tisserande"),
             category: Materials,
         ),
+        "abyss_prowler_claw": (
+            name: (en: "Prowler Claw", fr: "Griffe de rôdeur"),
+            category: Materials,
+        ),
+        // two claws and leather: a passive accessory that climbs any wall as the ice axes do
+        // (shared/src/players/ice_axes.rs)
+        "abyss_climbing_claws": (
+            name: (en: "Climbing Claws", fr: "Griffes d’escalade"),
+            stack: 1,
+            category: Tools,
+            accessory: (slot: Passive, grants: [Climb]),
+        ),
+        "abyss_veil_jelly": (category: Nature),
     },
     // The creatures of the precipice, driven by the pack's gameplay. Their boxes are smaller
     // than their models (a wyvern's wings span 13 blocks): each model's origin is the bottom of
@@ -292,6 +320,24 @@
             strike: (damage: 4, reach: 2.2, cooldown: 30, knock_back: 2.0),
             drops: [(item: "abyss_weaver_silk", count: Range(2, 4))],
         ),
+        "abyss_prowler": (
+            name: (en: "Root Prowler", fr: "Rôdeur des racines"),
+            health: 24, size: (1.2, 1.1, 1.2), walk_speed: 4.5,
+            model: "models/animated/AbyssProwler.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_prowler",
+            // the shove off a root is the danger, not the bite
+            strike: (damage: 3, reach: 1.6, cooldown: 30, knock_back: 9.0),
+            experience: 5,
+            drops: [(item: "abyss_prowler_claw", count: Range(1, 2))],
+        ),
+        // its tendrils hang 4 under its box; it strikes with none: the gameplay grabs and drags
+        "abyss_snatcher": (
+            name: (en: "Mist Snatcher", fr: "Happe-brume"),
+            health: 20, size: (1.6, 1.6, 1.6), walk_speed: 7.0, body: Flyer,
+            model: "models/animated/AbyssSnatcher.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_snatcher",
+            drops: [(item: "abyss_veil_jelly", count: Range(1, 2))],
+        ),
     },
     // a wood of the game: what takes planks takes these
     tags: {"planks": ["abyss_leaning_planks"]},
@@ -299,6 +345,7 @@
         (out: "abyss_leaning_planks", count: 4, pattern: ["L"], key: {'L': "abyss_leaning_log"}),
         // the game's string is its rope, which takes no tag: the silk makes it as fibre does
         (out: "rope", count: 2, pattern: ["S", "S", "S"], key: {'S': "abyss_weaver_silk"}),
+        (out: "abyss_climbing_claws", shapeless: ["abyss_prowler_claw", "abyss_prowler_claw", "leather"]),
     ],
     // it burns and smelts as the game's logs; its planks burn through the tag
     smelting: [("abyss_leaning_log", "charcoal")],

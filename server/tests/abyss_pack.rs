@@ -1331,9 +1331,12 @@ fn creatures_hatched_from_spawn_eggs_live_where_they_were_put() {
     assert!(mods.take_notices().is_empty());
 }
 
-/// The two creatures under the Veil walk, with the healths, boxes, speeds, strikes and drops
-/// of the spec, each its model, its three clips and its sounds. The web cushions a fall and
-/// gives a silk, three silks make two ropes as fibre does, and the tortoise's egg is a food.
+/// The creatures under the Veil, with the healths, boxes, speeds, strikes and drops of the
+/// spec, each its model, its three clips and its sounds: the tortoise, the weaver and the
+/// prowler walk, the snatcher flies. The web is passed through and climbed, cushions a fall,
+/// is aimed at as a whole cell and gives a silk; three silks make two ropes as fibre does, and
+/// the tortoise's egg is a food. Two claws and leather make the climbing claws, a passive
+/// accessory that climbs as the ice axes do; the snatcher's jelly cushions a fall.
 #[test]
 fn the_pack_defines_its_creatures_under_the_veil() {
     use shared::content::BlockFlags;
@@ -1346,14 +1349,22 @@ fn the_pack_defines_its_creatures_under_the_veil() {
         cooldown: 30,
         knock_back: 2.0,
     };
+    let shove = Strike {
+        damage: 3,
+        reach: 1.6,
+        cooldown: 30,
+        knock_back: 9.0,
+    };
     #[rustfmt::skip]
     let kinds = [
         ("abyss_tortoise", 80, [2.6, 2.2, 2.6], 0.8, None, (item("abyss_glowcap"), 2, 4), "AbyssTortoise"),
         ("abyss_weaver", 30, [1.4, 1.0, 1.4], 2.0, Some(strike), (item("abyss_weaver_silk"), 2, 4), "AbyssWeaver"),
+        ("abyss_prowler", 24, [1.2, 1.1, 1.2], 4.5, Some(shove), (item("abyss_prowler_claw"), 1, 2), "AbyssProwler"),
+        ("abyss_snatcher", 20, [1.6, 1.6, 1.6], 7.0, None, (item("abyss_veil_jelly"), 1, 2), "AbyssSnatcher"),
     ];
     for (name, health, size, speed, strike, (drop, min, max), model) in kinds {
         let props = content.mob(content.mob_named(name).expect(name));
-        assert!(!props.flies, "{name} walks");
+        assert_eq!(props.flies, name == "abyss_snatcher", "{name}");
         assert_eq!(props.health, health, "{name}");
         assert_eq!(props.size, size, "{name}");
         assert_eq!(props.walk_speed, speed, "{name}");
@@ -1370,7 +1381,37 @@ fn the_pack_defines_its_creatures_under_the_veil() {
         }
     }
     let web = content.block(content.block_named("abyss_web").expect("the web"));
-    assert!(web.flags.contains(BlockFlags::CUSHION));
+    assert!(web.flags.contains(BlockFlags::CUSHION) && web.flags.contains(BlockFlags::CLIMB));
+    assert_eq!(web.hitbox, shared::world::BlockHitbox::None);
+    assert_eq!(web.ray_hitbox, shared::world::BlockHitbox::FullBlock);
+    let jelly = content.block(content.block_named("abyss_veil_jelly").expect("the jelly"));
+    assert!(jelly.flags.contains(BlockFlags::CUSHION));
+    let claws = item("abyss_climbing_claws");
+    let accessory = content
+        .item(claws)
+        .accessory
+        .as_ref()
+        .expect("an accessory");
+    assert_eq!(
+        accessory.grants,
+        [shared::players::accessories::AccessoryMove::Climb]
+    );
+    let made = content
+        .crafting
+        .recipes
+        .iter()
+        .find(|r| r.output == claws)
+        .expect("the claws' recipe");
+    let used: Vec<_> = made.cells.iter().flatten().collect();
+    let (claw, leather) = (item("abyss_prowler_claw"), item("leather"));
+    assert_eq!(used.len(), 3, "{used:?}");
+    assert_eq!(
+        used.iter()
+            .filter(|i| ***i == Ingredient::Item(claw))
+            .count(),
+        2
+    );
+    assert!(used.contains(&&Ingredient::Item(leather)));
     let rope = content
         .crafting
         .recipes
@@ -1547,6 +1588,12 @@ fn a_weaver_weaves_and_attacks_only_who_breaks_its_web_or_hurts_it() {
     let (_tmp, _paths, mut mods, mut world_map, floor) = deep_world("abyss_root");
     let player = floor.as_vec3() + Vec3::new(0.5, 1.9, 0.5);
     put_in(&mut world_map, 1, player);
+    // the prowlers of the roots are another test's: none here
+    let run = |mods: &mut Mods, world_map: &mut ServerWorldMap, ticks| {
+        run(mods, world_map, ticks);
+        let prowler = content().mob_named("abyss_prowler").expect("the kind");
+        world_map.mobs.retain(|_, mob| mob.kind != prowler);
+    };
     run(&mut mods, &mut world_map, DAY..DAY + 200);
     let weavers = creature_ids(&world_map, "abyss_weaver");
     let [weaver] = weavers[..] else {
@@ -1608,6 +1655,148 @@ fn a_weaver_weaves_and_attacks_only_who_breaks_its_web_or_hurts_it() {
     run(&mut mods, &mut world_map, now + 680..now + 688);
     let (_, intent) = creatures(&world_map, "abyss_weaver")[0];
     assert_eq!(intent, MobIntent::Attack(1));
+    assert!(mods.take_notices().is_empty());
+}
+
+/// Under the Veil, on roots, one root prowler appears around a player, 24 to 48 from it, on a
+/// root, and no more come. Six behind a player whose back is to it, it pounces (told to attack
+/// it for 2 s), then backs off, away from it; faced within 10, it stops, and after a second
+/// backs off 12 farther; hurt, it pounces at the nearest prey at once.
+#[test]
+fn a_root_prowler_pounces_at_a_back_turned_and_backs_off_when_faced() {
+    let (_tmp, _paths, mut mods, mut world_map, floor) = deep_world("abyss_root");
+    // its look toward -z, the default camera's
+    let player = floor.as_vec3() + Vec3::new(0.5, 1.9, 0.5);
+    put_in(&mut world_map, 1, player);
+    run(&mut mods, &mut world_map, DAY..DAY + 200);
+    let prowlers = creatures(&world_map, "abyss_prowler");
+    let [(at, _)] = prowlers[..] else {
+        panic!("{prowlers:?}");
+    };
+    // the centre of a body 1.1 high whose feet are on the roots
+    assert_eq!(at.y, floor.y as f32 + 1.0 + 0.55, "{at}");
+    let aside = (at.xz() - player.xz()).length();
+    assert!((23.0..=49.0).contains(&aside), "{at} is {aside} aside");
+    run(&mut mods, &mut world_map, DAY + 200..DAY + 600);
+    let [prowler] = creature_ids(&world_map, "abyss_prowler")[..] else {
+        panic!("one prowler");
+    };
+    let intent = |world_map: &ServerWorldMap| world_map.mobs[&prowler].intent;
+    // six behind the player: it pounces, for 2 s
+    let behind = Vec3::new(player.x, at.y, player.z + 6.0);
+    world_map.mobs.get_mut(&prowler).unwrap().position = behind;
+    let now = DAY + 600;
+    run(&mut mods, &mut world_map, now..now + 8);
+    assert_eq!(intent(&world_map), MobIntent::Attack(1));
+    run(&mut mods, &mut world_map, now + 8..now + 36);
+    assert_eq!(intent(&world_map), MobIntent::Attack(1));
+    // then it backs off, 12 farther
+    run(&mut mods, &mut world_map, now + 36..now + 44);
+    let MobIntent::WalkTo(to) = intent(&world_map) else {
+        panic!("{:?}", intent(&world_map));
+    };
+    assert!(to.z > behind.z + 10.0, "{to}");
+    // the player turns to it: once it stalks again, it stops, then backs off 12 from where it
+    // is
+    world_map.players.get_mut(&1).unwrap().camera_transform =
+        Transform::default().looking_to(Vec3::Z, Vec3::Y);
+    run(&mut mods, &mut world_map, now + 44..now + 164);
+    assert_eq!(intent(&world_map), MobIntent::Stand);
+    run(&mut mods, &mut world_map, now + 164..now + 184);
+    let MobIntent::WalkTo(to) = intent(&world_map) else {
+        panic!("{:?}", intent(&world_map));
+    };
+    assert!((to.xz() - player.xz()).length() > 6.0 + 12.0 - 1.0, "{to}");
+    // hurt: at the player, at once
+    world_map.mobs.get_mut(&prowler).unwrap().damage += 5;
+    run(&mut mods, &mut world_map, now + 184..now + 192);
+    assert_eq!(intent(&world_map), MobIntent::Attack(1));
+    assert!(mods.take_notices().is_empty());
+}
+
+/// `abyss_world`, loaded 120 around the centre from y -150 to 0: the Veil, and under it, all
+/// air.
+fn veil_world() -> (
+    tempfile::TempDir,
+    shared::GameFolderPaths,
+    Mods,
+    ServerWorldMap,
+    IVec3,
+) {
+    let (tmp, paths, mods, mut world_map, centre) = abyss_world();
+    world_map.chunks = ChunkMap::with_loaded_region(
+        centre + IVec3::new(-120, -150, -120),
+        centre + IVec3::new(120, 0, 120),
+    );
+    (tmp, paths, mods, world_map, centre)
+}
+
+/// At night, around a player in the Veil, two mist snatchers appear in it, none by day. One
+/// over a player holding a torch in its off hand circles it 8 away; once the torch is gone, it
+/// grabs the player, hurts it for 2 and drags it down 20 blocks in 3 s, then flees up. By day
+/// they are told to sink, and are gone after 20 s.
+#[test]
+fn mist_snatchers_drag_down_who_holds_no_light_at_night_and_go_by_day() {
+    use shared::players::inventory::OFFHAND_SLOT;
+    use shared::world::ItemStack;
+    let (_tmp, _paths, mut mods, mut world_map, centre) = veil_world();
+    let player = centre.as_vec3() + Vec3::new(40.5, -60.0, 0.5);
+    put_in(&mut world_map, 1, player);
+    run(&mut mods, &mut world_map, DAY..DAY + 100);
+    assert_eq!(creatures(&world_map, "abyss_snatcher"), []);
+    run(&mut mods, &mut world_map, NIGHT..NIGHT + 100);
+    let snatchers = creatures(&world_map, "abyss_snatcher");
+    assert_eq!(snatchers.len(), 2, "{snatchers:?}");
+    for &(at, _) in &snatchers {
+        assert!((-90.0..=-29.0).contains(&at.y), "{at}");
+        let aside = (at.xz() - player.xz()).length();
+        assert!((19.0..=41.0).contains(&aside), "{at} is {aside} aside");
+    }
+    let ids = creature_ids(&world_map, "abyss_snatcher");
+    let (near, far) = (ids[0], ids[1]);
+    world_map.mobs.get_mut(&near).unwrap().position = player + Vec3::Y * 2.5;
+    world_map.mobs.get_mut(&far).unwrap().position = player + Vec3::X * 30.0;
+    let intent = |world_map: &ServerWorldMap| world_map.mobs[&near].intent;
+    // a torch in the off hand: it circles the player 8 away
+    let torch = content().item_named("torch").expect("the torch");
+    let stack = ItemStack {
+        item_id: torch,
+        item_type: torch.get_default_type(),
+        nb: 1,
+    };
+    let hands = &mut world_map.players.get_mut(&1).unwrap().inventory;
+    hands.inner.insert(OFFHAND_SLOT, stack);
+    let now = NIGHT + 100;
+    run(&mut mods, &mut world_map, now..now + 8);
+    let MobIntent::FlyTo(to) = intent(&world_map) else {
+        panic!("{:?}", intent(&world_map));
+    };
+    assert!(((to.xz() - player.xz()).length() - 8.0).abs() < 0.1, "{to}");
+    assert_eq!(world_map.players[&1].health, 20);
+    // the torch away: grabbed and hurt, then dragged down 20 in 3 s, held where it is meanwhile
+    let hands = &mut world_map.players.get_mut(&1).unwrap().inventory;
+    hands.inner.remove(&OFFHAND_SLOT);
+    run(&mut mods, &mut world_map, now + 8..now + 12);
+    assert_eq!(world_map.players[&1].health, 18);
+    run(&mut mods, &mut world_map, now + 12..now + 100);
+    let dragged = world_map.players[&1].position;
+    assert!((dragged.y - (player.y - 20.0)).abs() < 0.01, "{dragged}");
+    assert_eq!(dragged.xz(), player.xz());
+    assert_eq!(world_map.players[&1].health, 18);
+    let MobIntent::FlyTo(to) = intent(&world_map) else {
+        panic!("{:?}", intent(&world_map));
+    };
+    assert!(to.y > world_map.mobs[&near].position.y, "it flees up: {to}");
+    // by day: told to sink, gone after 20 s
+    run(&mut mods, &mut world_map, DAY..DAY + 8);
+    for (at, intent) in creatures(&world_map, "abyss_snatcher") {
+        let MobIntent::FlyTo(to) = intent else {
+            panic!("{at}: {intent:?}");
+        };
+        assert!(to.y < at.y && to.xz() == at.xz(), "{at} told to {to}");
+    }
+    run(&mut mods, &mut world_map, DAY + 8..DAY + 404);
+    assert_eq!(creatures(&world_map, "abyss_snatcher"), []);
     assert!(mods.take_notices().is_empty());
 }
 

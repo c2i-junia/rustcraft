@@ -18,6 +18,12 @@
 //! a piece and held, and a broken cell is mended. The weaver rests at its web: farther than `LEASH`
 //! from its home it walks back; there it rests, or wanders a little, in turns of `REST_TICKS`.
 //!
+//! The gameplay keeps in mind the webs planned (`weave`'s `webs`, saved): a weaver with no web
+//! adopts the one whose hub is within `ADOPT` of its home, while a cell of it is still there
+//! (one asleep and forgotten takes its own web back), and a weaver that is to appear within
+//! `WEB_NEAR` of a web appears on a root by it instead (`spawns`), and adopts it: webs never pile
+//! up.
+//!
 //! It never attacks unless angered: a player who breaks a web within `ANGER_NEAR` of its home
 //! (`web_broken`), or the nearest prey within `HURT_NEAR` when its health went down, angers it
 //! for `ANGER_TICKS`; it attacks that player meanwhile, while the player is a prey within
@@ -73,6 +79,14 @@ pub const ANGER_NEAR: f32 = 16.0;
 pub const HURT_NEAR: f32 = 16.0;
 pub const ANGER_TICKS: u64 = 600;
 pub const CHASE: f32 = 32.0;
+/// Webs: how near a web a weaver to appear appears by it instead (an orphaned web is the home
+/// of the next weaver, never a second web beside it), how near its home a weaver with no web
+/// adopts one, how far from the web's hub the root it appears on is looked for, and how many
+/// webs are kept in mind, at most.
+pub const WEB_NEAR: f32 = 48.0;
+pub const ADOPT: f32 = 12.0;
+pub const BY_WEB: (f32, f32) = (3.0, 10.0);
+pub const WEBS: usize = 256;
 /// The columns tried for a player in a call.
 const ATTEMPTS: u64 = 8;
 const SPAWN_SALT: u64 = 41;
@@ -206,6 +220,11 @@ impl Web {
             .filter(|(_, spot)| matches!(spot, Spot::Air | Spot::Web))
             .collect();
         (cells.len() >= MIN_CELLS).then_some(cells)
+    }
+
+    /// The centre of the hub's cell.
+    pub fn centre(self) -> P3 {
+        self.hub.map(|v| v as f32 + 0.5)
     }
 
     /// The eight cells around `cell` in the web's plane.
@@ -383,13 +402,16 @@ pub fn web_broken(weavers: &mut [(u128, Weaver)], at: [i32; 3], key: u64, now: u
 /// what `look` sees of the world: each calm one at its turn, once in `WEAVE_TICKS`, the first
 /// cell of its web (`Web::cells`) that is air, out of `CLEAR` of `players` and of its own body,
 /// and beside a cell of its web in the web's plane (by a face or an edge), or the web's first
-/// cell. A weaver with no web plans one every `REPLAN_TURNS` turns, a plane of `PLANES` a turn
-/// (`best_in`); one whose web no longer holds forgets it.
+/// cell. A weaver with no web adopts the one of `webs` within `ADOPT` of its home that has a
+/// cell of web left (`webs` forgets one with none), else plans one every `REPLAN_TURNS` turns, a
+/// plane of `PLANES` a turn (`best_in`), which `webs` keeps in mind; one whose web no longer
+/// holds forgets it, and so does `webs`.
 pub fn weave(
     now: u64,
     weavers: &mut [(u128, Weaver)],
     views: &[View],
     players: &[Seen],
+    webs: &mut Vec<Web>,
     look: impl Fn([i32; 3]) -> Spot,
 ) -> Vec<[i32; 3]> {
     let mut laid = Vec::new();
@@ -403,6 +425,25 @@ pub fn weave(
             continue;
         }
         let Some(web) = w.web else {
+            // a web of a weaver gone, or its own, forgotten while it slept
+            if w.search.is_none() {
+                let home = w.home;
+                let near = webs
+                    .iter()
+                    .position(|web| distance(web.centre(), home) <= ADOPT);
+                if let Some(at) = near {
+                    let web = webs[at];
+                    let woven = web
+                        .cells(&look)
+                        .is_some_and(|cells| cells.iter().any(|(_, spot)| *spot == Spot::Web));
+                    if woven {
+                        w.web = Some(web);
+                    } else {
+                        webs.remove(at);
+                    }
+                    continue;
+                }
+            }
             // a plane a turn, from every `REPLAN_TURNS`th
             let search = match w.search {
                 Some(search) => search,
@@ -420,11 +461,18 @@ pub fn weave(
                 });
             } else {
                 (w.web, w.search) = (best.map(|(_, web)| web), None);
+                if let Some(web) = w.web.filter(|web| !webs.contains(web)) {
+                    webs.push(web);
+                    if webs.len() > WEBS {
+                        webs.remove(0);
+                    }
+                }
             }
             continue;
         };
         let Some(cells) = web.cells(&look) else {
             w.web = None;
+            webs.retain(|kept| *kept != web);
             continue;
         };
         let woven: HashSet<[i32; 3]> = cells
@@ -450,28 +498,57 @@ pub fn weave(
 
 /// Where weavers are to appear at `now`: a spot for each of `players` under the Veil around
 /// which `count_near(point, radius)`, the weavers within `radius` of the point, counts fewer
-/// than `CAP` within `CAP_RADIUS`; `probe` tells the roots and the air.
+/// than `CAP` within `CAP_RADIUS`; `probe` tells the roots and the air. A spot within
+/// `WEB_NEAR` of one of `webs` gives way to a root `BY_WEB` from that web's hub, within `ADOPT`
+/// of it, where the weaver adopts it; none when there is no such root.
 pub fn spawns(
     shape: &Shape,
     now: u64,
     players: &[Seen],
     count_near: impl Fn(P3, f32) -> u32,
     probe: &Probe<impl Fn([i32; 3]) -> bool, impl Fn([i32; 3]) -> bool>,
+    webs: &[Web],
 ) -> Vec<P3> {
     players
         .iter()
         .enumerate()
         .filter(|(_, p)| deep::under_veil(shape, p.at) && count_near(p.at, CAP_RADIUS) < CAP)
-        .filter_map(|player| {
-            deep::spot(
+        .filter_map(|(n, player)| {
+            let at = deep::spot(
                 shape,
                 now,
-                player,
+                (n, player),
                 RING,
                 ATTEMPTS,
                 SPAWN_SALT,
                 FOOTING,
                 deep::under_veil,
+                probe,
+            )?;
+            let Some(web) = webs
+                .iter()
+                .find(|web| distance(web.centre(), at) <= WEB_NEAR)
+            else {
+                return Some(at);
+            };
+            let hub = web.centre();
+            let by = |shape: &Shape, at: P3| {
+                deep::under_veil(shape, at) && distance(at, hub) <= ADOPT - 1.0
+            };
+            let from = Seen {
+                at: hub,
+                prey: player.prey,
+            };
+            let (salt, footing) = (SPAWN_SALT, FOOTING);
+            deep::spot(
+                shape,
+                now,
+                (n, &from),
+                BY_WEB,
+                ATTEMPTS,
+                salt,
+                footing,
+                by,
                 probe,
             )
         })
@@ -514,20 +591,20 @@ mod tests {
         let probe = Probe { ground: grass, air };
         let player = prey([10.5, (FLOOR + 1) as f32, 10.5]);
         assert_eq!(
-            spawns(shape, NOW + 20, &[player], |_, _| 0, &probe).len(),
+            spawns(shape, NOW + 20, &[player], |_, _| 0, &probe, &[]).len(),
             1
         );
         let counted = |at: P3, radius: f32| {
             assert_eq!((at, radius), (player.at, CAP_RADIUS));
             CAP
         };
-        assert!(spawns(shape, NOW + 20, &[player], counted, &probe).is_empty());
+        assert!(spawns(shape, NOW + 20, &[player], counted, &probe, &[]).is_empty());
         for at in [
             [10.5, 60.0, 10.5],
             [10.5, -60.0, 10.5],
             [600.5, -200.0, 10.5],
         ] {
-            assert!(spawns(shape, NOW + 20, &[prey(at)], |_, _| 0, &probe).is_empty());
+            assert!(spawns(shape, NOW + 20, &[prey(at)], |_, _| 0, &probe, &[]).is_empty());
         }
         // on a root only, when the probe's ground is the roots
         let roots = Probe {
@@ -537,7 +614,7 @@ mod tests {
         let mut found = 0;
         for now in (NOW..NOW + 4000).step_by(20) {
             let near = prey([20.5, -150.0, 0.5]);
-            for at in spawns(shape, now, &[near], |_, _| 0, &roots) {
+            for at in spawns(shape, now, &[near], |_, _| 0, &roots, &[]) {
                 found += 1;
                 assert!(
                     root([at[0] as i32, at[1] as i32 - 1, at[2] as i32]),
@@ -624,7 +701,7 @@ mod tests {
         for k in 0..3000 {
             let now = NOW + k * THINK_TICKS;
             think(now, &mut weavers, &[me], &[player], &[7]);
-            let laid = weave(now, &mut weavers, &[me], &[player], look);
+            let laid = weave(now, &mut weavers, &[me], &[player], &mut Vec::new(), look);
             assert!(laid.len() <= 1);
             for at in laid {
                 turns += 1;
@@ -657,14 +734,14 @@ mod tests {
         webs.borrow_mut().remove(&broken);
         let mended = (0..2 * WEAVE_TICKS / THINK_TICKS).any(|k| {
             let now = NOW + 4000 + k * THINK_TICKS;
-            weave(now, &mut weavers, &[me], &[], look).contains(&broken)
+            weave(now, &mut weavers, &[me], &[], &mut Vec::new(), look).contains(&broken)
         });
         assert!(mended);
         // one cell a turn of `WEAVE_TICKS`
         let one_turn = (0..WEAVE_TICKS / THINK_TICKS)
             .map(|k| {
                 let now = NOW + 8000 + k * THINK_TICKS;
-                let laid = weave(now, &mut weavers, &[me], &[], |c| {
+                let laid = weave(now, &mut weavers, &[me], &[], &mut Vec::new(), |c| {
                     if frame(c) {
                         Spot::Anchor
                     } else {
@@ -695,8 +772,88 @@ mod tests {
         for k in 0..3000 {
             let now = NOW + k * THINK_TICKS;
             think(now, &mut weavers, &[me], &[], &[]);
-            assert!(weave(now, &mut weavers, &[me], &[], lone).is_empty());
+            assert!(weave(now, &mut weavers, &[me], &[], &mut Vec::new(), lone).is_empty());
         }
+    }
+
+    #[test]
+    fn a_web_is_kept_in_mind_adopted_and_never_doubled() {
+        let woven = RefCell::new(HashSet::<[i32; 3]>::new());
+        let look = |c: [i32; 3]| framed(&woven.borrow(), c);
+        // the first weaver plans its web: kept in mind once, whatever the turns after
+        let mut webs = Vec::new();
+        let mut weavers = Vec::new();
+        let me = view(HOME, 30);
+        let mut k = 0;
+        while weavers
+            .first()
+            .is_none_or(|(_, w): &(u128, Weaver)| w.web.is_none())
+        {
+            let now = NOW + k * THINK_TICKS;
+            think(now, &mut weavers, &[me], &[], &[]);
+            for at in weave(now, &mut weavers, &[me], &[], &mut webs, look) {
+                woven.borrow_mut().insert(at);
+            }
+            k += 1;
+            assert!(k < 10_000);
+        }
+        let web = weavers[0].1.web.expect("planned");
+        assert_eq!(webs, [web]);
+        for j in k..k + 400 {
+            let now = NOW + j * THINK_TICKS;
+            for at in weave(now, &mut weavers, &[me], &[], &mut webs, look) {
+                woven.borrow_mut().insert(at);
+            }
+        }
+        assert_eq!(webs, [web]);
+        assert!(!woven.borrow().is_empty());
+        // the weaver gone, another appears by its web, not 48 from it elsewhere on the roots
+        let shape = tested();
+        let roots = Probe {
+            ground: frame,
+            air: |c: [i32; 3]| !frame(c),
+        };
+        let near = prey([20.5, -150.0, 0.5]);
+        let mut found = 0;
+        for now in (NOW..NOW + 4000).step_by(20) {
+            let alone = spawns(shape, now, &[near], |_, _| 0, &roots, &[]);
+            let by_web = spawns(shape, now, &[near], |_, _| 0, &roots, &webs);
+            for at in by_web {
+                found += 1;
+                assert!(distance(at, web.centre()) <= ADOPT, "{at:?}");
+            }
+            // a web far away changes nothing
+            let far = Web {
+                hub: [web.hub[0] + 200, web.hub[1], web.hub[2]],
+                ..web
+            };
+            assert_eq!(spawns(shape, now, &[near], |_, _| 0, &roots, &[far]), alone);
+        }
+        assert!(found > 0);
+        // and adopts it at its first turn, with no plan of its own
+        let next = View {
+            id: 0x7EA7_E400_0000_0099,
+            at: [web.centre()[0] + 4.0, -149.5, 30.5],
+            health: 30,
+        };
+        let mut weavers = Vec::new();
+        for j in 0..WEAVE_TICKS / THINK_TICKS {
+            let now = NOW + j * THINK_TICKS;
+            think(now, &mut weavers, &[next], &[], &[]);
+            weave(now, &mut weavers, &[next], &[], &mut webs, look);
+        }
+        assert_eq!(weavers[0].1.web, Some(web));
+        assert_eq!(webs, [web]);
+        // a web all broken is forgotten, and the weaver by it plans one anew
+        woven.borrow_mut().clear();
+        let mut weavers = Vec::new();
+        for j in 0..WEAVE_TICKS / THINK_TICKS {
+            let now = NOW + j * THINK_TICKS;
+            think(now, &mut weavers, &[next], &[], &[]);
+            weave(now, &mut weavers, &[next], &[], &mut webs, look);
+        }
+        assert_eq!(weavers[0].1.web, None);
+        assert!(webs.is_empty());
     }
 
     #[test]
@@ -762,7 +919,15 @@ mod tests {
         assert!(weavers[0].1.web.is_some());
         assert!((0..WEAVE_TICKS / THINK_TICKS).all(|k| {
             let now = NOW + k * THINK_TICKS;
-            weave(now, &mut weavers, &[view(HOME, 30)], &[], frame).is_empty()
+            weave(
+                now,
+                &mut weavers,
+                &[view(HOME, 30)],
+                &[],
+                &mut Vec::new(),
+                frame,
+            )
+            .is_empty()
         }));
         // the breaker gone, out of reach or no prey (creative): calm at once
         for (players, keys) in [

@@ -13,6 +13,8 @@
 pub mod clock;
 pub mod deep;
 pub mod parasols;
+pub mod prowlers;
+pub mod snatchers;
 pub mod swifts;
 pub mod tortoises;
 pub mod weavers;
@@ -79,6 +81,9 @@ pub fn split(views: &[View], egg: impl Fn(u128) -> Option<P3>) -> (Vec<View>, Ve
     }
     (wild, hatched)
 }
+
+/// Half the height of a player: its centre (`Seen::at`) over its feet.
+pub const PLAYER_HALF_HEIGHT: f32 = 0.9;
 
 /// The ticks between two calls of `think`, and the seconds.
 pub const THINK_TICKS: u64 = 4;
@@ -354,10 +359,96 @@ mod tests {
                     (view.id, weaver)
                 })
                 .collect();
+            let finite_or_not = |draws: &mut Draws| match draws.next() % 3 {
+                0 => f32::from_bits(draws.next() as u32),
+                _ => draws.range(-1000.0, 1000.0),
+            };
+            let mut prowlers: Vec<(u128, prowlers::Prowler)> = views
+                .iter()
+                .map(|view| {
+                    let prey = draws.next() % 4;
+                    let to = [0; 3].map(|_| finite_or_not(&mut draws));
+                    let mode = match draws.next() % 4 {
+                        0 => prowlers::Mode::Prowl,
+                        1 => prowlers::Mode::Stalk {
+                            prey,
+                            since: draws.next(),
+                            faced: Some(draws.next()),
+                        },
+                        2 => prowlers::Mode::Pounce {
+                            prey,
+                            until: draws.next(),
+                        },
+                        _ => prowlers::Mode::BackOff {
+                            prey,
+                            to,
+                            until: draws.next(),
+                        },
+                    };
+                    let prowler = prowlers::Prowler {
+                        home: point(&mut draws),
+                        health: (draws.next() % 30) as u32,
+                        mode,
+                    };
+                    (view.id, prowler)
+                })
+                .collect();
+            let mut snatchers: Vec<(u128, snatchers::Snatcher)> = views
+                .iter()
+                .map(|view| {
+                    let mode = match draws.next() % 4 {
+                        0 => snatchers::Mode::Drift,
+                        1 => snatchers::Mode::Drag {
+                            prey: draws.next() % 4,
+                            column: [finite_or_not(&mut draws), finite_or_not(&mut draws)],
+                            feet: finite_or_not(&mut draws),
+                            since: draws.next(),
+                        },
+                        2 => snatchers::Mode::Flee {
+                            until: draws.next(),
+                        },
+                        _ => snatchers::Mode::Sink {
+                            since: draws.next(),
+                        },
+                    };
+                    (view.id, snatchers::Snatcher { mode })
+                })
+                .collect();
+            let looks: Vec<P3> = (0..players.len())
+                .map(|_| [0; 3].map(|_| finite_or_not(&mut draws)))
+                .collect();
+            let lit: Vec<bool> = (0..players.len()).map(|_| draws.next() % 2 == 0).collect();
+            let open = draws.next();
+            let clear = |[x, y, z]: [i32; 3]| (x ^ y ^ z) as u64 % 5 != open % 5;
+            let ground = deep::Probe {
+                ground: |[x, y, z]: [i32; 3]| (x ^ y ^ z) as u64 % 5 == open % 5,
+                air: clear,
+            };
+            let (snatched, grabs) = snatchers::think(
+                shape,
+                now,
+                &mut snatchers,
+                &views,
+                (&players, &lit, &keys),
+                clear,
+            );
+            let grabbed = grabs.iter().filter_map(|g| g.to);
+            assert!(
+                grabbed.clone().all(|p| p.iter().all(|v| v.is_finite())),
+                "{now}: {grabs:?}"
+            );
             let orders = swifts::think(shape, now, &mut swifts, &views)
                 .into_iter()
                 .chain(tortoises::think(now, &mut tortoises, &views))
                 .chain(weavers::think(now, &mut weavers, &views, &players, &keys))
+                .chain(prowlers::think(
+                    now,
+                    &mut prowlers,
+                    &views,
+                    (&players, &looks, &keys),
+                    &ground,
+                ))
+                .chain(snatched)
                 .chain(parasols::think(shape, now, &mut parasols, &views, &players))
                 .chain(wyverns::think(
                     shape,
@@ -396,6 +487,12 @@ mod tests {
             );
             // ground under every cell where a draw says so, air over it
             let solid = draws.next();
+            let webs: Vec<weavers::Web> = (0..draws.next() % 3)
+                .map(|_| weavers::Web {
+                    flat: if draws.next() % 2 == 0 { 0 } else { 2 },
+                    hub: point(&mut draws).map(|v| v as i32),
+                })
+                .collect();
             let probe = deep::Probe {
                 ground: |[x, y, z]: [i32; 3]| (x ^ y ^ z) as u64 % 7 == solid % 7,
                 air: |[x, y, z]: [i32; 3]| (x ^ y ^ z) as u64 % 7 != solid % 7,
@@ -404,7 +501,16 @@ mod tests {
                 .into_iter()
                 .chain(parasols::spawns(shape, now, &players, |_, _| 0, |_| true))
                 .chain(tortoises::spawns(shape, now, &players, |_, _| 0, &probe))
-                .chain(weavers::spawns(shape, now, &players, |_, _| 0, &probe))
+                .chain(weavers::spawns(
+                    shape,
+                    now,
+                    &players,
+                    |_, _| 0,
+                    &probe,
+                    &webs,
+                ))
+                .chain(prowlers::spawns(shape, now, &players, |_, _| 0, &probe))
+                .chain(snatchers::spawns(shape, now, &players, |_, _| 0, |_| true))
                 .chain(
                     wyverns::spawns(
                         shape,

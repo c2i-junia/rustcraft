@@ -142,6 +142,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    garden tortoise's egg icon (items/AbyssTortoiseEgg), its item/turtle_egg as it is. The egg's
    block (blocks/AbyssTortoiseEgg), cream speckled with moss, is our own, drawn by the same
    script.
+   The root prowler's claw (items/AbyssProwlerClaw), its item/goat_horn darkened to the root's
+   brown with an ivory tip; the Veil jelly (blocks/AbyssVeilJelly), its block/slime_block turned
+   a pale blue-white and see-through. The Climbing Claws (items/AbyssClimbingClaws), a leather
+   cuff with three claws, are our own, drawn by the same script.
 -> The fishing, the cooking and the farm, from Pixel Perfection CE (CC BY-SA 4.0), made by
    scripts/generate_farm_items.py: the fishing rod, the egg, the apple, the bowl and the soups
    (items/FishingRod.png, Egg.png, Apple.png, Bowl.png, MushroomSoup.png, Stew.png, BerrySalad.png,
