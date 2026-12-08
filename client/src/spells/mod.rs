@@ -139,10 +139,18 @@ fn kick_fov(
             _ => 0.97,
         };
     }
-    let rest = if trace.active && trace.grand { 0.95 } else { 1.0 };
+    let rest = if trace.active && trace.grand {
+        0.95
+    } else {
+        1.0
+    };
     let t = 1.0 - (-time.delta_secs() * 5.0).exp();
     let eased = fov.0 + (rest - fov.0) * t;
     if (eased - fov.0).abs() > 1e-5 {
-        fov.0 = if (eased - rest).abs() < 1e-4 { rest } else { eased };
+        fov.0 = if (eased - rest).abs() < 1e-4 {
+            rest
+        } else {
+            eased
+        };
     }
 }

@@ -14,9 +14,7 @@ use bevy::window::PrimaryWindow;
 use shared::messages::NetworkAction;
 use shared::players::blocks::held_item;
 use shared::players::spells::glyphs::{self, Reading};
-use shared::players::spells::{
-    is_staff, target, Glyph, Spell, SpellCast, GRAND_REACH, REACH,
-};
+use shared::players::spells::{is_staff, target, Glyph, Spell, SpellCast, GRAND_REACH, REACH};
 use shared::players::Player;
 
 use super::glyph_sound;
@@ -313,7 +311,11 @@ pub fn trace_glyphs(
             recast: false,
         });
         trace.last = Some((glyph, grand, reading.precision));
-        play(&mut sounds, glyph_sound(glyph), if grand { 1.0 } else { 0.8 });
+        play(
+            &mut sounds,
+            glyph_sound(glyph),
+            if grand { 1.0 } else { 0.8 },
+        );
         trace.released.push(Released {
             stroke,
             release: Release::Cast(glyph),

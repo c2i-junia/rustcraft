@@ -264,7 +264,11 @@ fn show_casts(
         // the bolt leaves from a little before the eyes
         let start = from + (to - from).normalize_or_zero() * 0.6;
         let sphere = looks.sphere(&mut meshes);
-        let spawn_bolt = |commands: &mut Commands, bolt: Bolt, size: Vec3, material, light: (LinearRgba, f32, f32)| {
+        let spawn_bolt = |commands: &mut Commands,
+                          bolt: Bolt,
+                          size: Vec3,
+                          material,
+                          light: (LinearRgba, f32, f32)| {
             let mesh = sphere.clone();
             commands.spawn((
                 bolt,
@@ -286,8 +290,7 @@ fn show_casts(
         };
         match (spell, grand) {
             (Spell::Spark, _) => {
-                let material =
-                    looks.glow("spark", &mut materials, glyph_colour(None), 6.0, false);
+                let material = looks.glow("spark", &mut materials, glyph_colour(None), 6.0, false);
                 spawn_bolt(
                     &mut commands,
                     bolt(BoltKind::Spark, total),
@@ -317,14 +320,31 @@ fn show_casts(
                 sounds.write(sound("spells/rune_circle", to, 1.0));
                 later.0.push((
                     METEOR_SHOWS_MS as f32 / 1000.0,
-                    LaterFx::Meteor { at: to, from, power },
+                    LaterFx::Meteor {
+                        at: to,
+                        from,
+                        power,
+                    },
                 ));
-                spawn_beam(&mut commands, &mut looks, &mut meshes, &mut materials, Glyph::Fire, to, total, 1.6);
+                spawn_beam(
+                    &mut commands,
+                    &mut looks,
+                    &mut meshes,
+                    &mut materials,
+                    Glyph::Fire,
+                    to,
+                    total,
+                    1.6,
+                );
             }
             (Spell::Glyph(Glyph::Frost), _) => {
                 let colour = glyph_colour(Some(Glyph::Frost));
                 let material = looks.glow("frost", &mut materials, colour, 5.0, false);
-                let gather = if grand { GRAND_GATHER_MS as f32 / 1000.0 } else { 0.0 };
+                let gather = if grand {
+                    GRAND_GATHER_MS as f32 / 1000.0
+                } else {
+                    0.0
+                };
                 spawn_bolt(
                     &mut commands,
                     bolt(BoltKind::Frost, total - gather),
@@ -334,13 +354,26 @@ fn show_casts(
                 );
                 sounds.write(sound("spells/frost_cast", from, 0.9));
                 if grand {
-                    spawn_beam(&mut commands, &mut looks, &mut meshes, &mut materials, Glyph::Frost, to, total, 1.2);
+                    spawn_beam(
+                        &mut commands,
+                        &mut looks,
+                        &mut meshes,
+                        &mut materials,
+                        Glyph::Frost,
+                        to,
+                        total,
+                        1.2,
+                    );
                 }
             }
             (Spell::Glyph(Glyph::Bloom), _) => {
                 let colour = glyph_colour(Some(Glyph::Bloom));
                 let material = looks.glow("bloom", &mut materials, colour, 4.0, false);
-                let gather = if grand { GRAND_GATHER_MS as f32 / 1000.0 } else { 0.0 };
+                let gather = if grand {
+                    GRAND_GATHER_MS as f32 / 1000.0
+                } else {
+                    0.0
+                };
                 spawn_bolt(
                     &mut commands,
                     bolt(BoltKind::Bloom, total - gather),
@@ -349,7 +382,16 @@ fn show_casts(
                     (colour, 1.2e6, 8.0),
                 );
                 if grand {
-                    spawn_beam(&mut commands, &mut looks, &mut meshes, &mut materials, Glyph::Bloom, to, total, 1.2);
+                    spawn_beam(
+                        &mut commands,
+                        &mut looks,
+                        &mut meshes,
+                        &mut materials,
+                        Glyph::Bloom,
+                        to,
+                        total,
+                        1.2,
+                    );
                 }
             }
             (Spell::Glyph(Glyph::Storm), _) => {
@@ -368,23 +410,54 @@ fn show_casts(
                     Transform::from_translation(to),
                     DespawnOnExit(GameState::Game),
                 ));
-                sounds.write(sound("spells/storm_charge", to, if grand { 1.0 } else { 0.8 }));
+                sounds.write(sound(
+                    "spells/storm_charge",
+                    to,
+                    if grand { 1.0 } else { 0.8 },
+                ));
                 if grand {
-                    spawn_beam(&mut commands, &mut looks, &mut meshes, &mut materials, Glyph::Storm, to, lasts, 1.4);
+                    spawn_beam(
+                        &mut commands,
+                        &mut looks,
+                        &mut meshes,
+                        &mut materials,
+                        Glyph::Storm,
+                        to,
+                        lasts,
+                        1.4,
+                    );
                 }
             }
             (Spell::Glyph(Glyph::Blink), _) => {
                 // the caster goes up in shadow where it stood, and trails it to the spot
-                let shadow = looks.dull("shadow", &mut materials, Color::srgba(0.12, 0.04, 0.2, 0.75));
-                let violet = looks.glow("blink", &mut materials, glyph_colour(Some(Glyph::Blink)), 4.0, false);
+                let shadow = looks.dull(
+                    "shadow",
+                    &mut materials,
+                    Color::srgba(0.12, 0.04, 0.2, 0.75),
+                );
+                let violet = looks.glow(
+                    "blink",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Blink)),
+                    4.0,
+                    false,
+                );
                 let cube = looks.cube(&mut meshes);
                 let feet = from - Vec3::Y * 1.0;
                 for i in 0..36 {
-                    let material = if i % 3 == 0 { violet.clone() } else { shadow.clone() };
+                    let material = if i % 3 == 0 {
+                        violet.clone()
+                    } else {
+                        shadow.clone()
+                    };
                     commands.queue(spawn_particle(
                         cube.clone(),
                         material,
-                        feet + Vec3::new(rng.gen_range(-0.4..0.4), rng.gen_range(0.0..1.8), rng.gen_range(-0.4..0.4)),
+                        feet + Vec3::new(
+                            rng.gen_range(-0.4..0.4),
+                            rng.gen_range(0.0..1.8),
+                            rng.gen_range(-0.4..0.4),
+                        ),
                         rng.gen_range(0.4..0.9),
                         rng.gen_range(0.12..0.3),
                         random_dir(&mut rng, -0.2, 1.0) * rng.gen_range(0.5..2.5),
@@ -439,7 +512,13 @@ fn spawn_beam(
         Glyph::Bloom => "beam_bloom",
         _ => "beam",
     };
-    let material = looks.glow(name, materials, scale(glyph_colour(Some(glyph)), 0.6), 2.0, true);
+    let material = looks.glow(
+        name,
+        materials,
+        scale(glyph_colour(Some(glyph)), 0.6),
+        2.0,
+        true,
+    );
     commands.spawn((
         Beam {
             age: 0.0,
@@ -474,7 +553,11 @@ fn show_impacts(
         } = *impact;
         let distance = eye.map_or(0.0, |eye| eye.distance(at));
         let cube = looks.cube(&mut meshes);
-        let light = |commands: &mut Commands, colour: LinearRgba, intensity: f32, range: f32, lasts: f32| {
+        let light = |commands: &mut Commands,
+                     colour: LinearRgba,
+                     intensity: f32,
+                     range: f32,
+                     lasts: f32| {
             commands.spawn((
                 FadingLight {
                     age: 0.0,
@@ -493,12 +576,12 @@ fn show_impacts(
             ));
         };
         let burst = |commands: &mut Commands,
-                         material: &Handle<StandardMaterial>,
-                         count: usize,
-                         speed: (f32, f32),
-                         size: (f32, f32),
-                         life: (f32, f32),
-                         rng: &mut rand::rngs::ThreadRng| {
+                     material: &Handle<StandardMaterial>,
+                     count: usize,
+                     speed: (f32, f32),
+                     size: (f32, f32),
+                     life: (f32, f32),
+                     rng: &mut rand::rngs::ThreadRng| {
             for _ in 0..count {
                 let out = random_dir(rng, -0.3, 1.2);
                 commands.queue(spawn_particle(
@@ -514,7 +597,15 @@ fn show_impacts(
         match impact {
             Impact::Spark => {
                 let violet = looks.glow("spark", &mut materials, glyph_colour(None), 6.0, false);
-                burst(&mut commands, &violet, 12, (2.0, 6.0), (0.05, 0.12), (0.15, 0.4), &mut rng);
+                burst(
+                    &mut commands,
+                    &violet,
+                    12,
+                    (2.0, 6.0),
+                    (0.05, 0.12),
+                    (0.15, 0.4),
+                    &mut rng,
+                );
                 light(&mut commands, glyph_colour(None), 8.0e5, 6.0, 0.25);
                 sounds.write(PlayNamedSound {
                     pitch: Some(rng.gen_range(0.85..1.2)),
@@ -522,26 +613,120 @@ fn show_impacts(
                 });
             }
             Impact::Firebolt => {
-                let fire = looks.glow("fire", &mut materials, glyph_colour(Some(Glyph::Fire)), 6.0, false);
-                let ember = looks.glow("ember", &mut materials, LinearRgba::rgb(1.0, 0.85, 0.3), 8.0, false);
-                let smoke = looks.dull("smoke", &mut materials, Color::srgba(0.25, 0.22, 0.2, 0.75));
-                burst(&mut commands, &fire, 30, (4.0, 11.0), (0.15, 0.4), (0.25, 0.55), &mut rng);
-                burst(&mut commands, &ember, 16, (6.0, 14.0), (0.06, 0.12), (0.3, 0.8), &mut rng);
-                burst(&mut commands, &smoke, 18, (1.5, 4.0), (0.4, 0.8), (0.8, 1.6), &mut rng);
-                light(&mut commands, glyph_colour(Some(Glyph::Fire)), 2.0e7, 16.0, 0.45);
+                let fire = looks.glow(
+                    "fire",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Fire)),
+                    6.0,
+                    false,
+                );
+                let ember = looks.glow(
+                    "ember",
+                    &mut materials,
+                    LinearRgba::rgb(1.0, 0.85, 0.3),
+                    8.0,
+                    false,
+                );
+                let smoke =
+                    looks.dull("smoke", &mut materials, Color::srgba(0.25, 0.22, 0.2, 0.75));
+                burst(
+                    &mut commands,
+                    &fire,
+                    30,
+                    (4.0, 11.0),
+                    (0.15, 0.4),
+                    (0.25, 0.55),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &ember,
+                    16,
+                    (6.0, 14.0),
+                    (0.06, 0.12),
+                    (0.3, 0.8),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &smoke,
+                    18,
+                    (1.5, 4.0),
+                    (0.4, 0.8),
+                    (0.8, 1.6),
+                    &mut rng,
+                );
+                light(
+                    &mut commands,
+                    glyph_colour(Some(Glyph::Fire)),
+                    2.0e7,
+                    16.0,
+                    0.45,
+                );
                 shake.trauma = (shake.trauma + 0.5 * shake_of(distance, 2.0 * power)).min(1.0);
                 sounds.write(sound("spells/firebolt_impact", at, 1.0));
             }
             Impact::Meteor => {
-                let fire = looks.glow("fire", &mut materials, glyph_colour(Some(Glyph::Fire)), 6.0, false);
-                let ember = looks.glow("ember", &mut materials, LinearRgba::rgb(1.0, 0.85, 0.3), 8.0, false);
-                let smoke = looks.dull("smoke", &mut materials, Color::srgba(0.25, 0.22, 0.2, 0.75));
+                let fire = looks.glow(
+                    "fire",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Fire)),
+                    6.0,
+                    false,
+                );
+                let ember = looks.glow(
+                    "ember",
+                    &mut materials,
+                    LinearRgba::rgb(1.0, 0.85, 0.3),
+                    8.0,
+                    false,
+                );
+                let smoke =
+                    looks.dull("smoke", &mut materials, Color::srgba(0.25, 0.22, 0.2, 0.75));
                 let rock = looks.dull("rock", &mut materials, Color::srgba(0.18, 0.12, 0.1, 1.0));
-                burst(&mut commands, &fire, 110, (8.0, 26.0), (0.4, 1.2), (0.4, 1.1), &mut rng);
-                burst(&mut commands, &ember, 60, (12.0, 30.0), (0.1, 0.25), (0.6, 1.6), &mut rng);
-                burst(&mut commands, &smoke, 70, (3.0, 9.0), (1.0, 2.6), (1.6, 3.4), &mut rng);
-                burst(&mut commands, &rock, 40, (10.0, 24.0), (0.25, 0.6), (0.8, 1.6), &mut rng);
-                light(&mut commands, glyph_colour(Some(Glyph::Fire)), 3.0e8, 60.0, 1.4);
+                burst(
+                    &mut commands,
+                    &fire,
+                    110,
+                    (8.0, 26.0),
+                    (0.4, 1.2),
+                    (0.4, 1.1),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &ember,
+                    60,
+                    (12.0, 30.0),
+                    (0.1, 0.25),
+                    (0.6, 1.6),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &smoke,
+                    70,
+                    (3.0, 9.0),
+                    (1.0, 2.6),
+                    (1.6, 3.4),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &rock,
+                    40,
+                    (10.0, 24.0),
+                    (0.25, 0.6),
+                    (0.8, 1.6),
+                    &mut rng,
+                );
+                light(
+                    &mut commands,
+                    glyph_colour(Some(Glyph::Fire)),
+                    3.0e8,
+                    60.0,
+                    1.4,
+                );
                 shake.trauma = (shake.trauma + shake_of(distance, 8.0)).min(1.0);
                 sounds.write(PlayNamedSound {
                     volume: (1.0 - distance / 200.0).clamp(0.35, 1.0),
@@ -550,49 +735,155 @@ fn show_impacts(
             }
             Impact::Rime { radius } => {
                 spawn_wave(&mut commands, at, radius, 16.0, true);
-                let frost = looks.glow("frost", &mut materials, glyph_colour(Some(Glyph::Frost)), 5.0, false);
+                let frost = looks.glow(
+                    "frost",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Frost)),
+                    5.0,
+                    false,
+                );
                 let snow = looks.dull("snow", &mut materials, Color::srgba(0.92, 0.96, 1.0, 0.9));
-                burst(&mut commands, &frost, 24, (3.0, 8.0), (0.1, 0.25), (0.3, 0.7), &mut rng);
-                burst(&mut commands, &snow, 30, (1.0, 4.0), (0.15, 0.35), (0.8, 1.6), &mut rng);
-                light(&mut commands, glyph_colour(Some(Glyph::Frost)), 6.0e6, radius * 2.5, 0.8);
-                sounds.write(sound("spells/frost_burst", at, if radius > 6.0 { 1.0 } else { 0.85 }));
+                burst(
+                    &mut commands,
+                    &frost,
+                    24,
+                    (3.0, 8.0),
+                    (0.1, 0.25),
+                    (0.3, 0.7),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &snow,
+                    30,
+                    (1.0, 4.0),
+                    (0.15, 0.35),
+                    (0.8, 1.6),
+                    &mut rng,
+                );
+                light(
+                    &mut commands,
+                    glyph_colour(Some(Glyph::Frost)),
+                    6.0e6,
+                    radius * 2.5,
+                    0.8,
+                );
+                sounds.write(sound(
+                    "spells/frost_burst",
+                    at,
+                    if radius > 6.0 { 1.0 } else { 0.85 },
+                ));
             }
             Impact::Lightning { greatest } => {
-                let storm = looks.glow("storm", &mut materials, glyph_colour(Some(Glyph::Storm)), 8.0, false);
-                burst(&mut commands, &storm, if greatest { 60 } else { 26 }, (4.0, 14.0), (0.05, 0.14), (0.2, 0.6), &mut rng);
-                light(&mut commands, LinearRgba::rgb(0.8, 0.8, 1.0), if greatest { 6.0e7 } else { 1.5e7 }, if greatest { 40.0 } else { 20.0 }, 0.35);
+                let storm = looks.glow(
+                    "storm",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Storm)),
+                    8.0,
+                    false,
+                );
+                burst(
+                    &mut commands,
+                    &storm,
+                    if greatest { 60 } else { 26 },
+                    (4.0, 14.0),
+                    (0.05, 0.14),
+                    (0.2, 0.6),
+                    &mut rng,
+                );
+                light(
+                    &mut commands,
+                    LinearRgba::rgb(0.8, 0.8, 1.0),
+                    if greatest { 6.0e7 } else { 1.5e7 },
+                    if greatest { 40.0 } else { 20.0 },
+                    0.35,
+                );
                 let strength = if greatest { 6.0 } else { 2.5 };
                 shake.trauma = (shake.trauma + 0.7 * shake_of(distance, strength)).min(1.0);
             }
             Impact::Bloom { radius } => {
                 spawn_wave(&mut commands, at, radius, 11.0, false);
-                let green = looks.glow("bloom", &mut materials, glyph_colour(Some(Glyph::Bloom)), 4.0, false);
-                let petal = looks.glow("petal", &mut materials, LinearRgba::rgb(1.0, 0.55, 0.8), 2.0, false);
-                burst(&mut commands, &green, 30, (1.5, 5.0), (0.06, 0.14), (0.8, 1.6), &mut rng);
-                burst(&mut commands, &petal, 20, (1.0, 3.5), (0.08, 0.16), (1.0, 2.0), &mut rng);
-                light(&mut commands, glyph_colour(Some(Glyph::Bloom)), 4.0e6, radius * 2.5, 1.0);
-                let name = if radius > 8.0 { "spells/bloom_grand" } else { "spells/bloom" };
+                let green = looks.glow(
+                    "bloom",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Bloom)),
+                    4.0,
+                    false,
+                );
+                let petal = looks.glow(
+                    "petal",
+                    &mut materials,
+                    LinearRgba::rgb(1.0, 0.55, 0.8),
+                    2.0,
+                    false,
+                );
+                burst(
+                    &mut commands,
+                    &green,
+                    30,
+                    (1.5, 5.0),
+                    (0.06, 0.14),
+                    (0.8, 1.6),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &petal,
+                    20,
+                    (1.0, 3.5),
+                    (0.08, 0.16),
+                    (1.0, 2.0),
+                    &mut rng,
+                );
+                light(
+                    &mut commands,
+                    glyph_colour(Some(Glyph::Bloom)),
+                    4.0e6,
+                    radius * 2.5,
+                    1.0,
+                );
+                let name = if radius > 8.0 {
+                    "spells/bloom_grand"
+                } else {
+                    "spells/bloom"
+                };
                 sounds.write(sound(name, at, 1.0));
             }
             Impact::Gust { toward, reach } => {
                 let wind = looks.dull("wind", &mut materials, Color::srgba(0.9, 0.97, 1.0, 0.45));
                 let toward = toward.normalize_or(Vec3::X);
                 for _ in 0..(reach * 5.0) as usize {
-                    let spread = (random_dir(&mut rng, -0.5, 0.5) * 0.45 + toward).normalize_or(toward);
+                    let spread =
+                        (random_dir(&mut rng, -0.5, 0.5) * 0.45 + toward).normalize_or(toward);
                     commands.queue(spawn_particle(
                         cube.clone(),
                         wind.clone(),
-                        at + random_dir(&mut rng, -1.0, 1.0) * 0.6 + toward * rng.gen_range(0.5..2.0),
+                        at + random_dir(&mut rng, -1.0, 1.0) * 0.6
+                            + toward * rng.gen_range(0.5..2.0),
                         rng.gen_range(0.4..0.8),
                         rng.gen_range(0.05..0.14),
                         spread * reach * rng.gen_range(1.6..3.0),
                     ));
                 }
-                sounds.write(sound("spells/gust", at, if reach > 12.0 { 1.0 } else { 0.8 }));
+                sounds.write(sound(
+                    "spells/gust",
+                    at,
+                    if reach > 12.0 { 1.0 } else { 0.8 },
+                ));
             }
             Impact::Shadow => {
-                let violet = looks.glow("blink", &mut materials, glyph_colour(Some(Glyph::Blink)), 4.0, false);
-                let shadow = looks.dull("shadow", &mut materials, Color::srgba(0.12, 0.04, 0.2, 0.75));
+                let violet = looks.glow(
+                    "blink",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Blink)),
+                    4.0,
+                    false,
+                );
+                let shadow = looks.dull(
+                    "shadow",
+                    &mut materials,
+                    Color::srgba(0.12, 0.04, 0.2, 0.75),
+                );
                 for i in 0..72 {
                     let angle = i as f32 / 72.0 * std::f32::consts::TAU;
                     let out = Vec3::new(angle.cos(), rng.gen_range(0.0..0.2), angle.sin());
@@ -606,15 +897,43 @@ fn show_impacts(
                         out * rng.gen_range(10.0..16.0),
                     ));
                 }
-                light(&mut commands, glyph_colour(Some(Glyph::Blink)), 6.0e6, 14.0, 0.5);
+                light(
+                    &mut commands,
+                    glyph_colour(Some(Glyph::Blink)),
+                    6.0e6,
+                    14.0,
+                    0.5,
+                );
                 shake.trauma = (shake.trauma + 0.5 * shake_of(distance, 3.0)).min(1.0);
                 sounds.write(sound("spells/blink_in", at, 1.0));
             }
             Impact::Rise => {
                 let dust = looks.dull("dust", &mut materials, Color::srgba(0.55, 0.5, 0.45, 0.7));
-                let gold = looks.glow("rune", &mut materials, glyph_colour(Some(Glyph::Wall)), 4.0, false);
-                burst(&mut commands, &dust, 10, (1.0, 3.0), (0.2, 0.45), (0.6, 1.2), &mut rng);
-                burst(&mut commands, &gold, 4, (1.0, 3.0), (0.05, 0.1), (0.4, 0.9), &mut rng);
+                let gold = looks.glow(
+                    "rune",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Wall)),
+                    4.0,
+                    false,
+                );
+                burst(
+                    &mut commands,
+                    &dust,
+                    10,
+                    (1.0, 3.0),
+                    (0.2, 0.45),
+                    (0.6, 1.2),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &gold,
+                    4,
+                    (1.0, 3.0),
+                    (0.05, 0.1),
+                    (0.4, 0.9),
+                    &mut rng,
+                );
                 sounds.write(PlayNamedSound {
                     pitch: Some(rng.gen_range(0.85..1.1)),
                     ..sound("spells/wall_rise", at, 0.55)
@@ -623,8 +942,24 @@ fn show_impacts(
             Impact::Crumble => {
                 let dust = looks.dull("dust", &mut materials, Color::srgba(0.55, 0.5, 0.45, 0.7));
                 let stone = looks.dull("stone", &mut materials, Color::srgba(0.42, 0.4, 0.42, 1.0));
-                burst(&mut commands, &dust, 14, (0.8, 2.5), (0.25, 0.5), (0.8, 1.5), &mut rng);
-                burst(&mut commands, &stone, 8, (1.5, 4.0), (0.1, 0.2), (0.4, 0.8), &mut rng);
+                burst(
+                    &mut commands,
+                    &dust,
+                    14,
+                    (0.8, 2.5),
+                    (0.25, 0.5),
+                    (0.8, 1.5),
+                    &mut rng,
+                );
+                burst(
+                    &mut commands,
+                    &stone,
+                    8,
+                    (1.5, 4.0),
+                    (0.1, 0.2),
+                    (0.4, 0.8),
+                    &mut rng,
+                );
                 sounds.write(PlayNamedSound {
                     pitch: Some(rng.gen_range(0.85..1.1)),
                     ..sound("spells/wall_crumble", at, 0.6)
@@ -744,7 +1079,9 @@ fn fly_bolts(
         let direction = (bolt.to - bolt.from).normalize_or(Vec3::X);
         let arc = match bolt.kind {
             // a seed of bloom arcs up and down
-            BoltKind::Bloom => Vec3::Y * (std::f32::consts::PI * t).sin() * bolt.from.distance(bolt.to) * 0.12,
+            BoltKind::Bloom => {
+                Vec3::Y * (std::f32::consts::PI * t).sin() * bolt.from.distance(bolt.to) * 0.12
+            }
             _ => Vec3::ZERO,
         };
         let at = bolt.from.lerp(bolt.to, t) + arc;
@@ -759,12 +1096,36 @@ fn fly_bolts(
             let name = materials_of[i % 2];
             let material = match name {
                 "spark" => looks.glow("spark", &mut materials, glyph_colour(None), 6.0, false),
-                "fire" => looks.glow("fire", &mut materials, glyph_colour(Some(Glyph::Fire)), 6.0, false),
+                "fire" => looks.glow(
+                    "fire",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Fire)),
+                    6.0,
+                    false,
+                ),
                 "smoke" => looks.dull("smoke", &mut materials, Color::srgba(0.25, 0.22, 0.2, 0.75)),
-                "frost" => looks.glow("frost", &mut materials, glyph_colour(Some(Glyph::Frost)), 5.0, false),
+                "frost" => looks.glow(
+                    "frost",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Frost)),
+                    5.0,
+                    false,
+                ),
                 "snow" => looks.dull("snow", &mut materials, Color::srgba(0.92, 0.96, 1.0, 0.9)),
-                "bloom" => looks.glow("bloom", &mut materials, glyph_colour(Some(Glyph::Bloom)), 4.0, false),
-                _ => looks.glow("petal", &mut materials, LinearRgba::rgb(1.0, 0.55, 0.8), 2.0, false),
+                "bloom" => looks.glow(
+                    "bloom",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Bloom)),
+                    4.0,
+                    false,
+                ),
+                _ => looks.glow(
+                    "petal",
+                    &mut materials,
+                    LinearRgba::rgb(1.0, 0.55, 0.8),
+                    2.0,
+                    false,
+                ),
             };
             let size = match bolt.kind {
                 BoltKind::Spark => 0.06,
@@ -803,7 +1164,13 @@ fn fall_meteors(
     let seconds = time.delta_secs();
     let mut rng = rand::thread_rng();
     let cube = looks.cube(&mut meshes);
-    let fire = looks.glow("fire", &mut materials, glyph_colour(Some(Glyph::Fire)), 6.0, false);
+    let fire = looks.glow(
+        "fire",
+        &mut materials,
+        glyph_colour(Some(Glyph::Fire)),
+        6.0,
+        false,
+    );
     let smoke = looks.dull("smoke", &mut materials, Color::srgba(0.25, 0.22, 0.2, 0.75));
     for (entity, mut meteor, mut transform) in &mut meteors {
         meteor.age += seconds;
@@ -815,11 +1182,16 @@ fn fall_meteors(
         transform.rotate_local_y(seconds * 3.0);
         let back = (meteor.sky - meteor.at).normalize_or(Vec3::Y);
         for i in 0..14 {
-            let material = if i % 3 == 0 { smoke.clone() } else { fire.clone() };
+            let material = if i % 3 == 0 {
+                smoke.clone()
+            } else {
+                fire.clone()
+            };
             commands.queue(spawn_particle(
                 cube.clone(),
                 material,
-                at + back * rng.gen_range(0.5..4.0) + random_dir(&mut rng, -1.0, 1.0) * 1.2 * meteor.power,
+                at + back * rng.gen_range(0.5..4.0)
+                    + random_dir(&mut rng, -1.0, 1.0) * 1.2 * meteor.power,
                 rng.gen_range(0.4..1.2),
                 rng.gen_range(0.4..1.2) * meteor.power,
                 random_dir(&mut rng, -1.0, 1.0) * 2.0 + back * 6.0,
@@ -846,7 +1218,13 @@ fn crackle(
     let seconds = time.delta_secs();
     let mut rng = rand::thread_rng();
     let cube = looks.cube(&mut meshes);
-    let storm = looks.glow("storm", &mut materials, glyph_colour(Some(Glyph::Storm)), 8.0, false);
+    let storm = looks.glow(
+        "storm",
+        &mut materials,
+        glyph_colour(Some(Glyph::Storm)),
+        8.0,
+        false,
+    );
     let cloud = looks.dull("cloud", &mut materials, Color::srgba(0.2, 0.2, 0.28, 0.6));
     for (entity, mut crackle) in &mut crackles {
         crackle.age += seconds;
@@ -854,14 +1232,22 @@ fn crackle(
         let count = if crackle.grand { 8 } else { 4 };
         for _ in 0..count {
             let foot = crackle.at
-                + Vec3::new(rng.gen_range(-spread..spread), 0.1, rng.gen_range(-spread..spread));
+                + Vec3::new(
+                    rng.gen_range(-spread..spread),
+                    0.1,
+                    rng.gen_range(-spread..spread),
+                );
             commands.queue(spawn_particle(
                 cube.clone(),
                 storm.clone(),
                 foot,
                 rng.gen_range(0.15..0.4),
                 rng.gen_range(0.04..0.1),
-                Vec3::new(rng.gen_range(-1.0..1.0), rng.gen_range(4.0..10.0), rng.gen_range(-1.0..1.0)),
+                Vec3::new(
+                    rng.gen_range(-1.0..1.0),
+                    rng.gen_range(4.0..10.0),
+                    rng.gen_range(-1.0..1.0),
+                ),
             ));
         }
         // a dark cloud gathers overhead
@@ -869,7 +1255,11 @@ fn crackle(
         commands.queue(spawn_particle(
             cube.clone(),
             cloud.clone(),
-            over + Vec3::new(rng.gen_range(-spread..spread) * 1.5, rng.gen_range(-1.0..1.0), rng.gen_range(-spread..spread) * 1.5),
+            over + Vec3::new(
+                rng.gen_range(-spread..spread) * 1.5,
+                rng.gen_range(-1.0..1.0),
+                rng.gen_range(-spread..spread) * 1.5,
+            ),
             rng.gen_range(0.8..1.6),
             rng.gen_range(1.5..3.5),
             Vec3::ZERO,
@@ -900,13 +1290,31 @@ fn spread_waves(
         let radius = (wave.age * wave.speed).min(wave.radius);
         let (a, b) = if wave.frost {
             (
-                looks.glow("frost", &mut materials, glyph_colour(Some(Glyph::Frost)), 5.0, false),
+                looks.glow(
+                    "frost",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Frost)),
+                    5.0,
+                    false,
+                ),
                 looks.dull("snow", &mut materials, Color::srgba(0.92, 0.96, 1.0, 0.9)),
             )
         } else {
             (
-                looks.glow("bloom", &mut materials, glyph_colour(Some(Glyph::Bloom)), 4.0, false),
-                looks.glow("petal", &mut materials, LinearRgba::rgb(1.0, 0.55, 0.8), 2.0, false),
+                looks.glow(
+                    "bloom",
+                    &mut materials,
+                    glyph_colour(Some(Glyph::Bloom)),
+                    4.0,
+                    false,
+                ),
+                looks.glow(
+                    "petal",
+                    &mut materials,
+                    LinearRgba::rgb(1.0, 0.55, 0.8),
+                    2.0,
+                    false,
+                ),
             )
         };
         let count = (radius * 3.0) as usize + 4;
@@ -946,7 +1354,11 @@ fn fade_lights(
 }
 
 /// Widens each column of light as its spell gathers, then thins it out.
-fn fade_beams(mut commands: Commands, time: Res<Time>, mut beams: Query<(Entity, &mut Beam, &mut Transform)>) {
+fn fade_beams(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut beams: Query<(Entity, &mut Beam, &mut Transform)>,
+) {
     for (entity, mut beam, mut transform) in &mut beams {
         beam.age += time.delta_secs();
         let width = if beam.age < beam.lasts {

@@ -227,7 +227,11 @@ pub fn tell_learned(
     for LearnedGlyph(glyph) in learned.read() {
         title.0 = Some((
             tr("spells.learned").to_string(),
-            format!("{} · {}", glyph_name(*glyph, false), glyph_name(*glyph, true)),
+            format!(
+                "{} · {}",
+                glyph_name(*glyph, false),
+                glyph_name(*glyph, true)
+            ),
         ));
         sounds.write(PlayNamedSound {
             name: "spells/learn".into(),

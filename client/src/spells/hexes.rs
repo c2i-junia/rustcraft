@@ -113,14 +113,22 @@ pub fn show_hexes(
                         rng.gen_range(-0.5..0.3) * size.y,
                         rng.gen_range(-0.5..0.5) * size.z,
                     );
-                let material = if i % 4 == 3 { smoke.clone() } else { flame.clone() };
+                let material = if i % 4 == 3 {
+                    smoke.clone()
+                } else {
+                    flame.clone()
+                };
                 commands.queue(spawn_particle(
                     cube.clone(),
                     material,
                     spot,
                     rng.gen_range(0.3..0.6),
                     rng.gen_range(0.08..0.2),
-                    Vec3::new(rng.gen_range(-0.3..0.3), rng.gen_range(1.5..3.0), rng.gen_range(-0.3..0.3)),
+                    Vec3::new(
+                        rng.gen_range(-0.3..0.3),
+                        rng.gen_range(1.5..3.0),
+                        rng.gen_range(-0.3..0.3),
+                    ),
                 ));
             }
         }

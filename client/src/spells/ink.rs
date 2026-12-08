@@ -134,12 +134,10 @@ fn take_casts(
             });
         }
         if cast.grand {
-            let lasts = shared::players::spells::travel_ms(
-                cast.spell,
-                true,
-                cast.from.distance(cast.to),
-            ) as f32
-                / 1000.0;
+            let lasts =
+                shared::players::spells::travel_ms(cast.spell, true, cast.from.distance(cast.to))
+                    as f32
+                    / 1000.0;
             let (centre, radius) = match glyph {
                 Glyph::Fire => (cast.to, 9.0),
                 Glyph::Storm => (cast.to, 9.0),
@@ -171,8 +169,11 @@ fn draw_ink(
 ) {
     let seconds = time.delta_secs();
     let released: Vec<Released> = trace.released.drain(..).collect();
-    inks.fading
-        .extend(released.into_iter().map(|released| Fading { released, age: 0.0 }));
+    inks.fading.extend(
+        released
+            .into_iter()
+            .map(|released| Fading { released, age: 0.0 }),
+    );
     let (Ok((camera, transform)), Ok(window)) = (camera.single(), windows.single()) else {
         return;
     };
@@ -353,8 +354,7 @@ fn draw_world_runes(mut inks: ResMut<Inks>, time: Res<Time>, mut runes: Gizmos<R
             .ideal()
             .into_iter()
             .map(|p| {
-                circle.centre
-                    + turn * Vec3::new((p.x - 0.5) * r * 0.5, 0.0, (p.y - 0.5) * r * 0.5)
+                circle.centre + turn * Vec3::new((p.x - 0.5) * r * 0.5, 0.0, (p.y - 0.5) * r * 0.5)
             })
             .collect();
         runes.linestrip(glyph_points, c(1.2));

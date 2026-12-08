@@ -1068,6 +1068,7 @@ mod tests {
 
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
+            .add_message::<crate::spells::LocalCast>()
             .add_message::<crate::world::BlockChanged>()
             .init_resource::<ClientWorldMap>()
             .init_resource::<PlayerTickInputsBuffer>()
@@ -1189,6 +1190,7 @@ mod tests {
     fn a_predicted_crossing_turns_the_camera() {
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
+            .add_message::<crate::spells::LocalCast>()
             .add_message::<crate::world::BlockChanged>()
             .insert_resource(ClientWorldMap {
                 blocks: portal_world(),
@@ -1264,6 +1266,7 @@ mod tests {
         });
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
+            .add_message::<crate::spells::LocalCast>()
             .add_message::<crate::world::BlockChanged>()
             .insert_resource(ClientWorldMap {
                 blocks: world,
@@ -1390,6 +1393,7 @@ mod tests {
             let mut app = App::new();
             app.add_message::<PlayerUpdateEvent>()
                 .add_message::<LocalPlayerMoved>()
+                .add_message::<crate::spells::LocalCast>()
                 .add_message::<crate::world::BlockChanged>()
                 .insert_resource(ClientWorldMap {
                     blocks: flat_world(),
