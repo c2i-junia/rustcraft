@@ -1008,7 +1008,6 @@
     "bedwars.chat.final": "{0} was finished by {1}. FINAL KILL!",
     "bedwars.chat.final_death": "{0} died. FINAL KILL!",
     "bedwars.chat.kill": "{0} was slain by {1}",
-    "bedwars.chat.short": "Your team is a player short: your forge starts at level I",
     "bedwars.chat.team_out": "{0} is out of the game",
     "bedwars.chat.teams": "Protect your bed, break the others': while it stands, you come back. Iron and gold drop on your forge, diamonds on the side islands, crystals at the middle: right click your shopkeeper to buy. A sword breaks beds too. The beds break at 9:00, the void rises at 10:30",
     "bedwars.chat.upgrade": "{0} bought {1} for the team",

@@ -337,24 +337,21 @@ fn the_void_rises_in_the_sudden_death_over_the_islands_and_every_tower() {
 }
 
 #[test]
-fn a_team_short_of_a_player_is_told_so() {
-    let five = Mode::of(5, 2);
-    let short: Vec<usize> = (0..five.teams).filter(|&t| five.short(t)).collect();
-    assert_eq!(short.len(), 1);
-    assert_eq!(five.size(short[0]), 1);
+fn a_lone_player_stays_alone() {
+    // two a team, an odd count leaves one player alone (and no forge a level up: the gameplay
+    // starts every side with the same upgrades)
+    let sizes = |players| {
+        let mode = Mode::of(players, 2);
+        (0..mode.teams).map(|t| mode.size(t)).collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(3), [2, 1]);
+    assert_eq!(sizes(5), [2, 2, 1]);
+    assert_eq!(sizes(7), [2, 2, 2, 1]);
     for players in [2, 4, 6, 8] {
         let mode = Mode::of(players, 2);
-        assert!((0..mode.teams).all(|t| !mode.short(t)), "{players}");
+        let first = mode.size(0);
+        assert!((0..mode.teams).all(|t| mode.size(t) == first), "{players}");
     }
-    for players in 2..=4 {
-        let mode = Mode::of(players, 1);
-        assert!((0..mode.teams).all(|t| !mode.short(t)), "{players}");
-    }
-    // three two a team: the lone one is short
-    let three = Mode::of(3, 2);
-    assert!(three.short(1) && !three.short(0));
-    let seven = Mode::of(7, 2);
-    assert_eq!((0..seven.teams).filter(|&t| seven.short(t)).count(), 1);
 }
 
 #[test]

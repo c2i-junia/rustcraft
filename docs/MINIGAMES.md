@@ -832,8 +832,8 @@ start then (`Mode::of(players, per_team)`), two teams at least and four at most:
 a duel, 3 and 4 as many alone; two per team, 2 a duel; 3, two against one; 4, two against two; 5,
 three teams (2, 2, 1); 6, three teams of two; 7 and 8, four teams. The players are dealt in
 blocks of their order of arrival, so that two who came together play together. A team a player
-short (the lone one of three, five or seven, `Mode::short`) starts with its Forge at level I, and
-is told so. The option Bots fills a round to 4 one per team, to 8 two per team.
+short (the lone one of three, five or seven) plays alone, with no head start: its forge starts at
+level 0 as the others'. The option Bots fills a round to 4 one per team, to 8 two per team.
 
 **Economy.** The forge of a base drops an iron every second and a gold every 8 s (faster with
 its Forge upgrade: iron every 0.7, 0.55, 0.45 s, gold every 5.5, 4.25, 3.5 s; at Forge III a

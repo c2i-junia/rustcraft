@@ -1008,7 +1008,6 @@
     "bedwars.chat.final": "{0} a été achevé par {1}. ÉLIMINATION !",
     "bedwars.chat.final_death": "{0} est mort. ÉLIMINATION !",
     "bedwars.chat.kill": "{0} a été tué par {1}",
-    "bedwars.chat.short": "Il manque un joueur à ton équipe : ta forge commence au niveau I",
     "bedwars.chat.team_out": "{0} est hors du jeu",
     "bedwars.chat.teams": "Protège ton lit, casse ceux des autres : tant qu'il tient, tu reviens. Le fer et l'or tombent sur ta forge, les diamants sur les îles des côtés, les cristaux au milieu : clic droit sur ton marchand pour acheter. L'épée casse aussi les lits. Les lits cassent à 9:00, le vide monte à 10:30",
     "bedwars.chat.upgrade": "{0} a acheté {1} pour l'équipe",

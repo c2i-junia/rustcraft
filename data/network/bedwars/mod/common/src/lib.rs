@@ -721,12 +721,6 @@ impl Mode {
         (0..self.players).filter(|&i| self.team_of(i) == t).count()
     }
 
-    /// Whether team `t` has fewer players than another (the lone team of five or seven): its
-    /// forge starts a level up, to make up for the hands it lacks.
-    pub fn short(self, t: usize) -> bool {
-        (0..self.teams).any(|other| self.size(other) > self.size(t))
-    }
-
     /// Whether it is a duel of one against one.
     pub fn duel(self) -> bool {
         self.teams == 2 && self.players <= 2

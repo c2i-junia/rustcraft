@@ -1434,14 +1434,10 @@ impl Game for BedWars {
             })
             .collect();
         let mode = self.mode;
-        // a team short of a player starts with its forge a level up
+        // a team short of a player (the lone one of three, five or seven) starts as the others
         self.sides = (0..mode.teams)
-            .map(|t| Side {
+            .map(|_| Side {
                 bed: true,
-                upgrades: Upgrades {
-                    forge: u8::from(mode.short(t)),
-                    ..Upgrades::default()
-                },
                 ..Side::default()
             })
             .collect();
@@ -1460,9 +1456,6 @@ impl Game for BedWars {
                 &lang("bedwars.you", &[TEAMS[team].name]),
                 &lang("bedwars.protect", &[]),
             );
-            if mode.short(team) {
-                ctx.host.tell_lang(player, &lang("bedwars.chat.short", &[]));
-            }
         }
         self.smiths = vec![None; self.mode.teams];
         self.upkeep(ctx, now);
