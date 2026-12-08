@@ -144,16 +144,18 @@ pub fn toward(base: usize) -> i32 {
     }
 }
 
-/// The five kits, each chosen on its pedestal before a round.
+/// The five kits, each chosen on its pedestal before a round. Their weapons are the arsenal of
+/// crossing blades (`docs/design/combat.md`): the sword's tempo, the dagger to flank, the spear
+/// to hold the distance, the axe to break guards, the sword and shield to hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kit {
     /// An iron sword and speed.
     Blade,
-    /// A bow and arrows, a wooden sword.
+    /// A bow and arrows, a dagger.
     Bow,
-    /// A stone sword and the frost shard, whose burst slows the players in front.
+    /// A spear and the frost shard, whose burst slows the players in front.
     Frost,
-    /// A stone sword and the ember, whose dash throws its player ahead and burns those near.
+    /// A stone axe and the ember, whose dash throws its player ahead and burns those near.
     Ember,
     /// A shield and a stone sword, an iron chestplate worn; its blows count twice toward the
     /// knock back of the hit.
@@ -189,9 +191,9 @@ impl Kit {
     pub fn items(self) -> &'static [(u8, &'static str, u32)] {
         match self {
             Kit::Blade => &[(0, "iron_sword", 1)],
-            Kit::Bow => &[(0, "bow", 1), (1, "wooden_sword", 1), (8, "arrow", 16)],
-            Kit::Frost => &[(0, "stone_sword", 1), (1, FROST_ITEM, 1)],
-            Kit::Ember => &[(0, "stone_sword", 1), (1, EMBER_ITEM, 1)],
+            Kit::Bow => &[(0, "bow", 1), (1, "dagger", 1), (8, "arrow", 16)],
+            Kit::Frost => &[(0, "spear", 1), (1, FROST_ITEM, 1)],
+            Kit::Ember => &[(0, "stone_axe", 1), (1, EMBER_ITEM, 1)],
             Kit::Shield => &[(0, "stone_sword", 1), (1, "shield", 1)],
         }
     }
@@ -488,8 +490,32 @@ pub fn outcome(
 }
 
 /// The rounds a side must win in a short game (the option Length, Short), whatever the mode: 2
-/// of a best of 3.
+/// of a best of 3. A game of the rules Duel is always that short.
 pub const SHORT_WINS: u32 = 2;
+
+/// The round's outcome under the rules Duel, where the fighters fight to the death without the
+/// knock back of the hits nor the centre: the one still standing wins it; at the time `up`, the
+/// one with more health (`health`, each side's), else it is a draw.
+pub fn duel_outcome(standing: &[usize], health: &[u32], up: bool) -> Option<Outcome> {
+    let left: Vec<usize> = (0..standing.len()).filter(|&s| standing[s] > 0).collect();
+    match left[..] {
+        [] => return Some(Outcome::Draw),
+        [side] => return Some(Outcome::Won(side)),
+        _ => {}
+    }
+    if !up {
+        return None;
+    }
+    let most = left.iter().map(|&side| health[side]).max().unwrap_or(0);
+    let ahead: Vec<usize> = left
+        .into_iter()
+        .filter(|&side| health[side] == most)
+        .collect();
+    Some(match ahead[..] {
+        [side] => Outcome::Won(side),
+        _ => Outcome::Draw,
+    })
+}
 
 /// Whether the game of `mode` is over after `played` rounds, the rounds won by each side `wins`.
 pub fn decided(mode: Mode, played: u32, wins: &[u32]) -> bool {
@@ -824,6 +850,34 @@ mod tests {
         assert!(!won(1, &placements(&[3, 3])));
         assert_eq!(Mode::Melee.side_of(4), 4);
         assert_eq!(Mode::Teams.side_of(3), 1);
+    }
+
+    #[test]
+    fn a_duel_round_goes_to_the_last_standing_else_to_more_health_at_the_time() {
+        assert_eq!(duel_outcome(&[1, 1], &[20, 4], false), None);
+        assert_eq!(
+            duel_outcome(&[1, 0], &[3, 20], false),
+            Some(Outcome::Won(0))
+        );
+        assert_eq!(duel_outcome(&[0, 0], &[0, 0], false), Some(Outcome::Draw));
+        assert_eq!(duel_outcome(&[1, 1], &[7, 12], true), Some(Outcome::Won(1)));
+        assert_eq!(duel_outcome(&[1, 1], &[9, 9], true), Some(Outcome::Draw));
+    }
+
+    #[test]
+    fn the_kits_hold_the_weapons_of_crossing_blades() {
+        let weapon = |kit: Kit| {
+            kit.items()
+                .iter()
+                .find(|(slot, ..)| *slot <= 1)
+                .map(|i| i.1)
+        };
+        assert_eq!(weapon(Kit::Blade), Some("iron_sword"));
+        assert_eq!(Kit::Bow.items()[1].1, "dagger");
+        assert_eq!(weapon(Kit::Frost), Some("spear"));
+        assert_eq!(weapon(Kit::Ember), Some("stone_axe"));
+        assert_eq!(weapon(Kit::Shield), Some("stone_sword"));
+        assert_eq!(Kit::Shield.items()[1].1, "shield");
     }
 
     #[test]

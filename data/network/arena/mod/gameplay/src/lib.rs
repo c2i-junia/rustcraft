@@ -11,6 +11,12 @@
 //! rounds; an even count from four, two teams to 3 rounds won; an odd count, each for itself.
 //! The option Length of the waiting room makes it short: 2 rounds won, whatever the count.
 //!
+//! The option Rules of the waiting room plays a Duel instead (`docs/design/combat.md`, F4): two
+//! players under crossing blades, the best of 3 rounds, each fought to the death on the same
+//! cage with the same kits, without the knock back of the hits nor the centre; at the time, the
+//! one with more health takes the round. The side panel keeps the duels each player won on this
+//! server, from a game to the next.
+//!
 //! The frost's shard and the ember are the game's own: a right click with one (`reg.on_use_item`,
 //! which the kit does not pass on: the mod is a `Cage` around the `MiniGame<Cages>`) bursts or
 //! dashes.
@@ -20,8 +26,8 @@ mod bots;
 use common::{Capture, Kit, Mode, Outcome, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    loadouts, rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
-    Standing, COLOURS, TICKS_PER_SECOND,
+    loadouts, options, rule, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine,
+    Settings, Standing, COLOURS, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud};
 use rustcraft_modapi::network::{Credit, QueueOutcome};
@@ -89,6 +95,13 @@ struct Cages {
     /// The bots' grudges, (bot, who put it out last), kept from a round to the next of a game.
     #[serde(default)]
     grudges: Vec<(PlayerId, PlayerId)>,
+    /// Whether the game is played under the rules Duel (the option Rules).
+    #[serde(default)]
+    duel: bool,
+    /// The duels each player won on this server, by name, kept from a game to the next: the hub
+    /// ranks the games of the Cage, not the duels alone.
+    #[serde(default)]
+    duels_won: Vec<(String, u32)>,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
@@ -311,6 +324,11 @@ impl Cages {
             let foe = self.nearest_foe(ctx, side, at);
             let weight = foe.map_or(1, |(i, _)| self.fighters[i].kit.weight());
             let by = foe.map(|(i, _)| self.fighters[i].player);
+            if self.duel {
+                // a duel's blows throw as crossing blades do, no farther
+                self.fighters[index].hit_by = by;
+                continue;
+            }
             let fighter = &mut self.fighters[index];
             fighter.hits += weight;
             fighter.hit_by = by;
@@ -375,7 +393,7 @@ impl Cages {
                 self.to_gallery(ctx.host, index);
                 continue;
             }
-            if common::feet_in_zone(feet) {
+            if common::feet_in_zone(feet) && !self.duel {
                 sides_in.push(side);
             }
         }
@@ -453,11 +471,50 @@ impl Cages {
                 ctx.host.clear_inventory(fighter.player);
             }
         }
-        self.step = if common::decided_at(self.needed, self.played, &self.wins) {
+        let decided = common::decided_at(self.needed, self.played, &self.wins);
+        if decided && self.duel {
+            self.count_duel_won(ctx);
+        }
+        self.step = if decided {
             Step::Over
         } else {
             Step::Between(ctx.now() + common::BETWEEN_SECS * TICKS_PER_SECOND)
         };
+    }
+
+    /// The duel decided: its winner, if one, adds one to its duels won.
+    fn count_duel_won(&mut self, ctx: &Ctx) {
+        let places = common::placements(&self.wins);
+        let Some(side) = (0..self.sides()).find(|&side| common::won(places[side], &places)) else {
+            return;
+        };
+        for fighter in self.fighters.iter().filter(|f| f.side == side) {
+            let name = ctx.name(fighter.player);
+            match self.duels_won.iter_mut().find(|(won, _)| *won == name) {
+                Some((_, count)) => *count += 1,
+                None => self.duels_won.push((name, 1)),
+            }
+        }
+    }
+
+    /// The duels won by `player` on this server.
+    fn duels_won_by(&self, ctx: &Ctx, player: PlayerId) -> u32 {
+        let name = ctx.name(player);
+        self.duels_won
+            .iter()
+            .find(|(won, _)| *won == name)
+            .map_or(0, |(_, count)| *count)
+    }
+
+    /// The health of each side's players still standing.
+    fn health(&self, ctx: &Ctx) -> Vec<u32> {
+        let mut health = vec![0; self.sides()];
+        for fighter in &self.fighters {
+            if ctx.is_alive(fighter.player) && !fighter.down {
+                health[fighter.side] += fighter.health;
+            }
+        }
+        health
     }
 
     /// A right click with the frost's shard: those of another side in front are slowed.
@@ -592,6 +649,8 @@ impl Game for Cages {
             capture: Capture::default(),
             fighters: Vec::new(),
             grudges: Vec::new(),
+            duel: false,
+            duels_won: Vec::new(),
         }
     }
 
@@ -611,26 +670,58 @@ impl Game for Cages {
         settings
     }
 
+    /// Rules: the Cage, or a Duel of two to the death under crossing blades, the best of 3.
     /// Length: the usual game (the best of 7 in a duel, 3 rounds won in a group), or a short
     /// one of 2 rounds won.
     fn options(&self) -> Vec<GameOption> {
-        vec![GameOption::new(
-            "length",
-            "arena.option.length",
-            &[
-                ("normal", "arena.option.length.normal"),
-                ("short", "arena.option.length.short"),
-            ],
-        )]
+        vec![
+            GameOption::new(
+                "rules",
+                "arena.option.rules",
+                &[
+                    ("cage", "arena.option.rules.cage"),
+                    ("duel", "arena.option.rules.duel"),
+                ],
+            ),
+            GameOption::new(
+                "length",
+                "arena.option.length",
+                &[
+                    ("normal", "arena.option.length.normal"),
+                    ("short", "arena.option.length.short"),
+                ],
+            ),
+        ]
+    }
+
+    /// A Duel takes two players, and has a card of its own.
+    fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
+        if options::choice(choices, "rules") == "duel" {
+            settings.max_players = 2;
+            settings.intro_goal = "arena.intro.duel.goal".to_string();
+            settings.intro_rules = vec![
+                rule(common::Kit::Frost.pedestal(), "arena.intro.kits"),
+                rule("iron_sword", "arena.intro.duel.fight"),
+                rule("shield", "arena.intro.duel.time"),
+            ];
+        }
+        settings
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
         let players = ctx.alive();
         self.mode = Mode::of(players.len());
+        self.duel = ctx.option("rules") == "duel" && self.mode == Mode::Duel;
         self.needed = match ctx.option("length") {
+            _ if self.duel => common::SHORT_WINS,
             "short" => common::SHORT_WINS,
             _ => self.mode.wins_needed(),
         };
+        // a duel is fought under crossing blades, and its wounds stay
+        if self.duel {
+            rules::set_choice("combat", "crossed");
+        }
+        rules::set("natural_regen", !self.duel);
         self.played = 0;
         self.grudges.clear();
         self.wins = vec![0; self.mode.sides(players.len())];
@@ -660,6 +751,7 @@ impl Game for Cages {
             ctx.host.set_team(fighter.player, team);
         }
         let welcome = match self.mode {
+            Mode::Duel if self.duel => "arena.chat.welcome.duel_rules",
             Mode::Duel => "arena.chat.welcome.duel",
             Mode::Teams => "arena.chat.welcome.teams",
             Mode::Melee => "arena.chat.welcome.melee",
@@ -687,7 +779,12 @@ impl Game for Cages {
                 let captured = self.watch(ctx);
                 let up = self.left(now) == 0;
                 let standing = self.standing(ctx);
-                if let Some(outcome) = common::outcome(&standing, captured, up, &self.capture) {
+                let outcome = if self.duel {
+                    common::duel_outcome(&standing, &self.health(ctx), up)
+                } else {
+                    common::outcome(&standing, captured, up, &self.capture)
+                };
+                if let Some(outcome) = outcome {
                     self.end_round(ctx, outcome, captured.is_some());
                 }
             }
@@ -793,6 +890,7 @@ impl Game for Cages {
             }
             let f = &self.fighters[i];
             let value = match self.mode {
+                _ if self.duel => format!("{} HP", f.health),
                 Mode::Melee => format!("{} · {}%", self.wins[f.side], common::percent(f.hits)),
                 _ => format!("{}%", common::percent(f.hits)),
             };
@@ -807,6 +905,7 @@ impl Game for Cages {
         let left = self.left(ctx.now());
         let objective = match self.step {
             Step::Choose(_) => "arena.hud.choose",
+            _ if self.duel => "arena.hud.duel",
             _ => "arena.hud.objective",
         };
         Some(RoundHud {
@@ -852,7 +951,7 @@ impl Game for Cages {
             .collect();
         let names: Vec<String> = rows.iter().map(|row| row.name.clone()).collect();
         let viewer = self.index_of(viewer).filter(|_| ctx.is_alive(viewer));
-        common::sidebar(
+        let mut lines = common::sidebar(
             self.mode,
             self.needed,
             self.round,
@@ -860,7 +959,16 @@ impl Game for Cages {
             &names,
             &rows,
             viewer,
-        )
+        );
+        if self.duel {
+            lines.push(String::new());
+            for fighter in &self.fighters {
+                let won = self.duels_won_by(ctx, fighter.player).to_string();
+                let name: String = ctx.name(fighter.player).chars().take(12).collect();
+                lines.push(common::lang("arena.sidebar.duels_won", &[&name, &won]));
+            }
+        }
+        lines
     }
 }
 

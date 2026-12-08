@@ -269,9 +269,10 @@ impl Game {
     /// Ticks until the fight of the round, `player` armed.
     fn fight(&mut self, player: u64) {
         self.until("the fight", 12 * 20, |game| {
-            game.count(player, ItemId::from_name("iron_sword").unwrap())
-                + game.count(player, ItemId::from_name("stone_sword").unwrap())
-                + game.count(player, ItemId::from_name("wooden_sword").unwrap())
+            ["iron_sword", "stone_sword", "spear", "stone_axe", "dagger"]
+                .iter()
+                .map(|name| game.count(player, ItemId::from_name(name).unwrap()))
+                .sum::<u32>()
                 > 0
         });
     }
@@ -405,10 +406,10 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
     game.tick(1);
     assert_eq!(feet(&game.world_map, 2), BOB_START, "held in his base");
 
-    // The fight: Ann the frost (a stone sword and the shard), Bob the blade (an iron sword, swift)
+    // The fight: Ann the frost (a spear and the shard), Bob the blade (an iron sword, swift)
     game.fight(1);
     let item = |name| ItemId::from_name(name).unwrap();
-    assert_eq!(game.count(1, item("stone_sword")), 1);
+    assert_eq!(game.count(1, item("spear")), 1);
     assert_eq!(game.count(1, item("snowball")), 1);
     assert_eq!(game.count(2, item("iron_sword")), 1);
     assert!(game.world_map.players[&2]
@@ -451,10 +452,10 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
     game.tick(4 * 20);
     stand(&mut game.world_map, 2, Vec3::new(1.5, 65.0, 1.5));
     game.tick(20);
-    assert!(game.count(1, item("stone_sword")) == 1, "the round goes on");
+    assert!(game.count(1, item("spear")) == 1, "the round goes on");
     stand(&mut game.world_map, 2, BOB_START);
     game.tick(4 * 20 + 1);
-    assert_eq!(game.count(1, item("stone_sword")), 0, "the round is over");
+    assert_eq!(game.count(1, item("spear")), 0, "the round is over");
 
     // The next round, 4 s later, from the bases, the kits chosen again: Ann keeps the frost
     game.until("the next round", 5 * 20, |game| {
@@ -466,7 +467,7 @@ fn a_duel_in_the_cage_where_each_hit_throws_farther_and_the_centre_takes_a_round
     stand(&mut game.world_map, 2, FALLEN);
     game.tick(1);
     assert_eq!(feet(&game.world_map, 2), GALLERY, "out, he watches");
-    assert_eq!(game.count(1, item("stone_sword")), 0, "the round is over");
+    assert_eq!(game.count(1, item("spear")), 0, "the round is over");
 
     // Two more falls: four rounds take the best of seven
     for _ in 0..2 {
@@ -562,4 +563,64 @@ fn three_players_fight_each_for_themselves_to_three_rounds() {
     for standing in &standings[1..] {
         assert_eq!((standing.1, standing.2, standing.3), (2, false, 0));
     }
+}
+
+/// The rules Duel: two players under crossing blades, the best of 3 rounds, each to the death
+/// without the knock back of the hits; at the time, more health takes the round.
+#[test]
+fn a_duel_under_crossing_blades_is_fought_to_the_death_in_the_best_of_three() {
+    use shared::world::CombatStyle;
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann"), (2, "bob")]);
+    let chose = game
+        .mods
+        .run_command("option rules duel", 1, &mut game.world_map);
+    assert!(chose.is_some(), "the option is taken");
+    game.ready(&[1, 2]);
+    let mut rules = WorldRules::default();
+    game.mods.sync_rules(&mut rules);
+    assert_eq!(rules.combat, CombatStyle::Crossed);
+    assert_eq!(rules.get("natural_regen"), Some(false), "wounds stay");
+    let sword = ItemId::from_name("iron_sword").unwrap();
+
+    // A hit throws no farther than the blow did: no knock back of the Cage
+    game.fight(1);
+    stand(&mut game.world_map, 1, Vec3::new(2.5, 65.0, 0.5));
+    stand(&mut game.world_map, 2, Vec3::new(4.5, 65.0, 0.5));
+    assert_eq!(game.hit(1, 2, 4), Vec3::ZERO);
+    assert_eq!(game.world_map.players[&2].health, 16, "the wound stays");
+    // Holding the centre takes nothing
+    stand(&mut game.world_map, 2, CENTRE);
+    game.tick(9 * 20);
+    assert_eq!(game.count(2, sword), 1, "the round goes on");
+    // Ann kills Bob, past the moment the hit left him untouchable: the round is hers
+    let bob = game.world_map.players.get_mut(&2).unwrap();
+    bob.invulnerable_ticks = 0;
+    bob.hurt(100, DamageSource::Player(1));
+    game.tick(2);
+    assert_eq!(game.count(1, sword), 0, "the round is over");
+
+    // The second round, healed: at the time, Ann has more health and takes it, and the duel
+    game.until("the next round", 6 * 20, |game| {
+        feet(&game.world_map, 2) == BOB_START
+    });
+    assert_eq!(game.world_map.players[&2].health, 20);
+    game.fight(1);
+    game.hit(1, 2, 5);
+    let standings = game.results(&hub, 91 * 20);
+    assert_eq!(
+        standings,
+        [
+            (account(1).to_string(), 1, true, 2),
+            (account(2).to_string(), 2, false, 0),
+        ]
+    );
+    assert_eq!(
+        stats(&hub),
+        [
+            serde_json::json!({"kills": 1, "rounds_won": 2}),
+            serde_json::json!({"kills": 0, "rounds_won": 0}),
+        ]
+    );
 }
