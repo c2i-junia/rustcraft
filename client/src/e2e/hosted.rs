@@ -801,6 +801,11 @@ fn a_realm_says_which_friends_are_in_it_and_the_members_follow_the_friends() {
     assert!(h
         .find(&L::role(Role::Button, "Kim").within(members()))
         .is_empty());
+    // the keyboard on Robin's chip stays on it as the friends change
+    let robin = h.get(&L::role(Role::Button, "Robin").within(members()));
+    h.world_mut()
+        .resource_mut::<bevy::input_focus::InputFocus>()
+        .set(robin, bevy::input_focus::FocusCause::Navigated);
     let mut kim = view.friends[0].clone();
     kim.account = Uuid::from_u128(0x41);
     kim.name = "Kim".into();
@@ -812,4 +817,5 @@ fn a_realm_says_which_friends_are_in_it_and_the_members_follow_the_friends() {
     assert!(h
         .find(&L::role(Role::Button, "Casey").within(members()))
         .is_empty());
+    assert_eq!(h.focus_label().as_deref(), Some("Robin"));
 }

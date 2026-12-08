@@ -310,6 +310,13 @@ fn finish_join(
         }
     };
     if matches!(ready, Ready::Moving) {
+        // the hub still sees the player on the network, which it has left: nothing would come
+        if *state.get() == GameState::Menu {
+            warn!("The hub would move {name}'s friend, who is in the menus: try again");
+            show_toast(&mut commands, tr("friends.failed"), ToastKind::Error, font);
+            friends.refresh();
+            return;
+        }
         let text = trf("friends.join.moving", &[("name", &name)]);
         show_toast(&mut commands, &text, ToastKind::Info, font);
         return;

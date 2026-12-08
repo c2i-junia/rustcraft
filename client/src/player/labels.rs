@@ -603,9 +603,9 @@ pub fn label_friends_system(
             continue;
         }
         if friend {
-            commands.entity(plate).insert(FriendPlate);
+            commands.entity(plate).try_insert(FriendPlate);
         } else {
-            commands.entity(plate).remove::<FriendPlate>();
+            commands.entity(plate).try_remove::<FriendPlate>();
         }
         if let Ok(mut base) = texts.get_mut(parts.name) {
             let colour = if friend { theme::ok() } else { theme::text() };

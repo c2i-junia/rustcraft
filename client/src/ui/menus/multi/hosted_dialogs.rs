@@ -149,6 +149,12 @@ enum MemberChange {
     Add,
 }
 
+/// What a button of the Members dialog does, whatever the role it gives: the button of a
+/// member made an operator is still its button of the role.
+fn kind(change: MemberChange) -> std::mem::Discriminant<MemberChange> {
+    std::mem::discriminant(&change)
+}
+
 pub(super) fn plugin(app: &mut App) {
     app.add_observer(change_member);
 }
@@ -585,7 +591,9 @@ fn spawn_friend_picker(
 }
 
 /// Shows the members of `realms` again in the Members dialogs open on them, once they were
-/// listed again. A button that goes with its row leaves the focus on the field.
+/// listed again. The focus stays on the button of the same player that does the same, built
+/// again (a friend to add, the role or the removal of a member); one that went leaves it on the
+/// field.
 pub(super) fn refill_members(
     commands: &mut Commands,
     realms: &[Realm],
@@ -607,7 +615,9 @@ pub(super) fn refill_members(
             })
             .collect();
         let focused = world.resource::<InputFocus>().get();
-        let on_a_row = focused.is_some_and(|entity| world.get::<MemberAction>(entity).is_some());
+        let on_a_row = focused
+            .and_then(|entity| world.get::<MemberAction>(entity))
+            .map(|action| (action.realm, action.username.clone(), kind(action.change)));
         let mut commands = world.commands();
         for (id, rows, busy, friends) in open {
             let Some(realm) = realms.iter().find(|realm| realm.id == id) else {
@@ -624,16 +634,24 @@ pub(super) fn refill_members(
             );
         }
         world.flush();
-        if on_a_row {
-            if let Some(input) = world
-                .query::<&MembersDialog>()
-                .iter(world)
-                .find_map(|dialog| dialog.input)
-            {
-                world
-                    .resource_mut::<InputFocus>()
-                    .set(input, FocusCause::Navigated);
-            }
+        let Some((realm, username, was)) = on_a_row else {
+            return;
+        };
+        let same = world
+            .query::<(Entity, &MemberAction)>()
+            .iter(world)
+            .find(|(_, action)| {
+                action.realm == realm && action.username == username && kind(action.change) == was
+            })
+            .map(|(entity, _)| entity);
+        let field = world
+            .query::<&MembersDialog>()
+            .iter(world)
+            .find_map(|dialog| dialog.input);
+        if let Some(focus) = same.or(field) {
+            world
+                .resource_mut::<InputFocus>()
+                .set(focus, FocusCause::Navigated);
         }
     });
 }

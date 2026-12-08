@@ -72,26 +72,33 @@ pub fn pane_friends(place: Place) -> impl Bundle {
 }
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(Update, show_friends_here);
+    // after what spawned the spots, and before the layout: they show filled in their first frame,
+    // and the buttons under them never jump
+    app.add_systems(
+        PostUpdate,
+        show_friends_here.before(bevy::ui::UiSystems::Prepare),
+    );
 }
 
 /// Shows which friends are in each place, once one shows or the view changed.
 fn show_friends_here(
     friends: Res<Friends>,
     mut spots: Query<(Entity, &mut FriendsHere, &mut Node)>,
-    mut seen: Local<Option<u64>>,
+    mut seen: Local<Option<(u64, bool)>>,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
     // a spot just spawned has shown nothing yet
     let fresh = spots.iter().any(|(_, here, _)| here.shown.is_none());
-    if *seen == Some(friends.revision()) && !fresh {
+    // a view gone stale says nothing more, without waiting for an answer of the hub
+    let key = (friends.revision(), friends.current().is_some());
+    if *seen == Some(key) && !fresh {
         return;
     }
-    *seen = Some(friends.revision());
+    *seen = Some(key);
     let font: Handle<Font> = assets.load(FONT_PATH);
     for (entity, mut here, mut node) in &mut spots {
-        let found = match (friends.view(), &here.place) {
+        let found = match (friends.current(), &here.place) {
             (None, _) => Vec::new(),
             (Some(view), Place::Official) => on_official(view),
             (Some(view), Place::Realm { name, listed }) => {

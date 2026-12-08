@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rustcraft_protocol::friends::{
-    Activity, FriendsSync, FriendsView, INVITE_SECS, SYNC_OPEN_SECS, SYNC_SECS,
+    Activity, FriendsSync, FriendsView, INVITE_SECS, ONLINE_SECS, SYNC_OPEN_SECS, SYNC_SECS,
 };
 use uuid::Uuid;
 
@@ -101,6 +101,15 @@ impl Friends {
     /// The friends, requests and invites, once the hub told them.
     pub fn view(&self) -> Option<&FriendsView> {
         self.view.as_ref()
+    }
+
+    /// The view while it tells where the friends are now: none while the hub cannot be asked, nor
+    /// once it is older than `ONLINE_SECS`. What says who is where shows nothing rather than a
+    /// guess; the friends themselves (`view`) do not change in a few seconds.
+    pub fn current(&self) -> Option<&FriendsView> {
+        self.view
+            .as_ref()
+            .filter(|_| self.error.is_none() && self.age_secs() <= ONLINE_SECS)
     }
 
     /// Why the hub could not be asked, while it cannot.
@@ -654,6 +663,27 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(other.take(view(126), true, later).len(), 1);
+    }
+
+    #[test]
+    fn where_the_friends_are_is_told_only_from_a_fresh_view() {
+        let mut friends = Friends::default();
+        assert!(friends.current().is_none());
+        let now = Instant::now();
+        friends.take(
+            with(vec![friend(1, Presence::Lobby)], Vec::new()),
+            true,
+            now,
+        );
+        assert!(friends.current().is_some());
+        // the hub cannot be asked: the view stays, but says nothing of where they are now
+        friends.error = Some("down".into());
+        assert!(friends.view().is_some() && friends.current().is_none());
+        friends.error = None;
+        // too old, without a new answer
+        friends.received = now.checked_sub(Duration::from_secs(ONLINE_SECS + 5));
+        assert!(friends.received.is_some());
+        assert!(friends.current().is_none());
     }
 
     #[test]
