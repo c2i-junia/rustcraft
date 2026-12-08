@@ -64,6 +64,8 @@ mod mods_mobs;
 mod mods_reload;
 #[path = "mods_worldgen.rs"]
 mod mods_worldgen;
+#[path = "netcode_v2.rs"]
+mod netcode_v2;
 #[path = "new_block_live.rs"]
 mod new_block_live;
 #[path = "new_world.rs"]

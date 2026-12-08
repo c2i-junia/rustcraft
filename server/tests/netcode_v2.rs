@@ -1,0 +1,1080 @@
+//! Netcode v2 (`docs/design/netcode-v2.md`): a deterministic simulator of a network path
+//! (`NetPipe`) and the baselines that Phases 1 to 5 tighten.
+//!
+//! `NetPipe` carries packets one way with a one-way delay, a seeded jitter, a seeded loss and,
+//! when allowed, reordering, either as renet's `Unreliable` (a lost packet is gone) or as its
+//! `ReliableOrdered` (a lost packet is sent again after a resend time, and the ones after it wait
+//! for it: head-of-line blocking). The same seed always gives the same run.
+//!
+//! The scenarios drive a server without a network (`server::testing`) through two pipes, the
+//! client's inputs going up and the server's states coming down, as today's protocol sends them:
+//! inputs and player states on reliable ordered channels, at 20 Hz. The client side is mirrored
+//! here, from the code of `client` (which the server's tests cannot depend on): its estimate of
+//! the server's clock (`RemoteClock`), its interpolation of a remote player (`RemoteMotion`) and
+//! its prediction, which runs the very `simulate_player_movement` the server runs.
+//!
+//! What a scenario measures today is printed. Its assertions hold on the current `main`: they
+//! check the harness and guard the baseline against getting worse. The phases of the design turn
+//! the measures marked `Phase N` into strict assertions as they land.
+
+use std::collections::VecDeque;
+
+use bevy::math::bounding::Aabb3d;
+use bevy::math::{IVec3, Vec3};
+use bevy::prelude::{App, Transform};
+use rand::{rngs::StdRng, Rng, SeedableRng};
+use server::testing::{send_input, tick_app};
+use server::{ServerTime, ServerWorldMap};
+use shared::messages::{NetworkAction, PlayerFrameInput};
+use shared::players::constants::EYE_HEIGHT;
+use shared::players::game_mode::MAX_HEALTH;
+use shared::players::melee::REACH;
+use shared::players::movement::simulate_player_movement;
+use shared::players::{MovementState, Player, PLAYER_HEIGHT};
+use shared::world::{aabb_ray_hit, BlockId, ChunkMap, ItemId, ItemStack, WorldRules};
+
+/// The ms of a tick of the server, and of a frame of the simulated clients.
+const TICK_MS: f64 = 1000.0 / shared::TICKS_PER_SECOND as f64;
+/// How far behind the server a client draws the others (`INTERPOLATION_DELAY`), in ms.
+const INTERPOLATION_DELAY_MS: f64 = 2.0 * TICK_MS;
+/// renet's resend time of today's reliable channels (`shared::channels`), in ms.
+const CURRENT_RESEND_MS: f64 = 300.0;
+
+// ---------------------------------------------------------------------------------------------
+// The network path
+// ---------------------------------------------------------------------------------------------
+
+/// How a pipe treats a lost packet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Delivery {
+    /// renet's `SendType::Unreliable`: a lost packet is gone.
+    Unreliable,
+    /// renet's `SendType::ReliableOrdered`: a lost packet is sent again `resend_ms` later, and
+    /// each packet sent after it is delivered after it.
+    ReliableOrdered { resend_ms: f64 },
+}
+
+/// One way of a network path.
+#[derive(Clone, Copy, Debug)]
+struct PipeConfig {
+    /// The base one-way delay, in ms.
+    owd_ms: f64,
+    /// The most a packet is late beyond `owd_ms`, in ms: each packet draws its delay evenly
+    /// within it.
+    jitter_ms: f64,
+    /// The share of the packets lost, each send of a reliable packet drawn again, in percent.
+    loss_pct: f64,
+    /// Whether a packet may overtake one sent before it. Without it, a late packet holds those
+    /// after it (FIFO). A reliable ordered pipe never reorders.
+    reorder: bool,
+    delivery: Delivery,
+}
+
+impl PipeConfig {
+    /// A path without delay, jitter nor loss.
+    const CLEAN: Self = Self {
+        owd_ms: 0.0,
+        jitter_ms: 0.0,
+        loss_pct: 0.0,
+        reorder: false,
+        delivery: Delivery::Unreliable,
+    };
+
+    fn unreliable(owd_ms: f64, jitter_ms: f64, loss_pct: f64) -> Self {
+        Self {
+            owd_ms,
+            jitter_ms,
+            loss_pct,
+            reorder: true,
+            delivery: Delivery::Unreliable,
+        }
+    }
+
+    /// A reliable ordered channel as today's (`CURRENT_RESEND_MS`).
+    fn reliable(owd_ms: f64, jitter_ms: f64, loss_pct: f64) -> Self {
+        Self {
+            owd_ms,
+            jitter_ms,
+            loss_pct,
+            reorder: false,
+            delivery: Delivery::ReliableOrdered {
+                resend_ms: CURRENT_RESEND_MS,
+            },
+        }
+    }
+}
+
+/// What a pipe did so far.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct PipeStats {
+    /// The packets handed to the pipe.
+    sent: u64,
+    /// The sends lost: a reliable packet lost twice counts twice.
+    lost: u64,
+    delivered: u64,
+    /// The packets delivered after one sent later than them.
+    reordered: u64,
+}
+
+/// A deterministic one-way network path carrying packets of type `T`.
+struct NetPipe<T> {
+    config: PipeConfig,
+    rng: StdRng,
+    next_id: u64,
+    /// The packets on their way: when each is delivered, its order of sending, and itself.
+    in_flight: Vec<(f64, u64, T)>,
+    /// When the last packet of an ordered pipe is delivered: none is delivered before.
+    last_delivery: f64,
+    highest_delivered: Option<u64>,
+    stats: PipeStats,
+}
+
+impl<T> NetPipe<T> {
+    fn new(config: PipeConfig, seed: u64) -> Self {
+        Self {
+            config,
+            rng: StdRng::seed_from_u64(seed),
+            next_id: 0,
+            in_flight: Vec::new(),
+            last_delivery: f64::NEG_INFINITY,
+            highest_delivered: None,
+            stats: PipeStats::default(),
+        }
+    }
+
+    /// Hands `payload` to the pipe at `now_ms`. Returns when it will be delivered, or None when
+    /// it is lost for good.
+    fn send(&mut self, now_ms: f64, payload: T) -> Option<f64> {
+        self.stats.sent += 1;
+        let id = self.next_id;
+        self.next_id += 1;
+        let mut departs = now_ms;
+        // Every send draws its loss then its jitter, whatever the outcome: a seed always gives
+        // the same run
+        let arrives = loop {
+            let lost = self.rng.gen::<f64>() * 100.0 < self.config.loss_pct;
+            let jitter = if self.config.jitter_ms > 0.0 {
+                self.rng.gen_range(0.0..self.config.jitter_ms)
+            } else {
+                0.0
+            };
+            if !lost {
+                break departs + self.config.owd_ms + jitter;
+            }
+            self.stats.lost += 1;
+            match self.config.delivery {
+                Delivery::Unreliable => return None,
+                Delivery::ReliableOrdered { resend_ms } => departs += resend_ms,
+            }
+        };
+        let ordered = !self.config.reorder
+            || matches!(self.config.delivery, Delivery::ReliableOrdered { .. });
+        let at = if ordered {
+            arrives.max(self.last_delivery)
+        } else {
+            arrives
+        };
+        self.last_delivery = self.last_delivery.max(at);
+        self.in_flight.push((at, id, payload));
+        Some(at)
+    }
+
+    /// The packets delivered by `now_ms`, in their order of delivery, each with its time.
+    fn recv(&mut self, now_ms: f64) -> Vec<(f64, T)> {
+        let (mut due, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.in_flight)
+            .into_iter()
+            .partition(|(at, _, _)| *at <= now_ms);
+        self.in_flight = kept;
+        due.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, id, _) in &due {
+            if self.highest_delivered.is_some_and(|highest| *id < highest) {
+                self.stats.reordered += 1;
+            }
+            self.highest_delivered = self.highest_delivered.max(Some(*id));
+        }
+        self.stats.delivered += due.len() as u64;
+        due.into_iter()
+            .map(|(at, _, payload)| (at, payload))
+            .collect()
+    }
+}
+
+/// The value below which `q` (0 to 1) of `values` are.
+fn quantile(values: &[f64], q: f64) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    sorted[((sorted.len() - 1) as f64 * q).round() as usize]
+}
+
+#[test]
+fn a_clean_pipe_delivers_every_packet_after_the_one_way_delay_in_order() {
+    let mut pipe = NetPipe::new(
+        PipeConfig {
+            owd_ms: 40.0,
+            ..PipeConfig::CLEAN
+        },
+        1,
+    );
+    for i in 0..100u32 {
+        assert_eq!(pipe.send(i as f64 * 10.0, i), Some(i as f64 * 10.0 + 40.0));
+    }
+    assert!(pipe.recv(39.9).is_empty());
+    let first = pipe.recv(40.0);
+    assert_eq!(first, vec![(40.0, 0)]);
+    let rest: Vec<u32> = pipe.recv(1e9).into_iter().map(|(_, i)| i).collect();
+    assert_eq!(rest, (1..100).collect::<Vec<_>>());
+    assert_eq!(
+        pipe.stats,
+        PipeStats {
+            sent: 100,
+            lost: 0,
+            delivered: 100,
+            reordered: 0
+        }
+    );
+}
+
+#[test]
+fn the_same_seed_gives_the_same_losses_and_arrivals() {
+    let run = |seed| {
+        let mut pipe = NetPipe::new(PipeConfig::unreliable(30.0, 25.0, 15.0), seed);
+        let arrivals: Vec<Option<f64>> = (0..500).map(|i| pipe.send(i as f64 * 5.0, i)).collect();
+        (arrivals, pipe.recv(1e9), pipe.stats)
+    };
+    assert_eq!(run(7), run(7));
+    assert_ne!(run(7).0, run(8).0);
+}
+
+#[test]
+fn loss_drops_close_to_the_configured_share() {
+    for loss_pct in [0.0, 2.0, 10.0, 30.0] {
+        let mut pipe = NetPipe::new(PipeConfig::unreliable(20.0, 0.0, loss_pct), 3);
+        let sent = 20_000;
+        for i in 0..sent {
+            pipe.send(i as f64, ());
+        }
+        let delivered = pipe.recv(1e9).len();
+        let lost = 100.0 * (sent - delivered) as f64 / sent as f64;
+        println!("loss {loss_pct} %: {lost:.2} % lost");
+        assert!((lost - loss_pct).abs() < 1.0, "{loss_pct} %: {lost} % lost");
+        assert_eq!(pipe.stats.lost as usize, sent - delivered);
+    }
+}
+
+#[test]
+fn jitter_stays_within_its_bound_and_reorders_only_when_allowed() {
+    let (owd, jitter) = (40.0, 30.0);
+    for reorder in [true, false] {
+        let mut pipe = NetPipe::new(
+            PipeConfig {
+                reorder,
+                ..PipeConfig::unreliable(owd, jitter, 0.0)
+            },
+            5,
+        );
+        // At 60 Hz, a jitter of 30 ms is nearly two packets
+        let period = 1000.0 / 60.0;
+        let mut delays = Vec::new();
+        for i in 0..2000 {
+            let now = i as f64 * period;
+            let at = pipe.send(now, now).unwrap();
+            delays.push(at - now);
+        }
+        let delivered = pipe.recv(1e9);
+        let order: Vec<f64> = delivered.iter().map(|(_, sent)| *sent).collect();
+        let in_order = order.windows(2).all(|w| w[0] <= w[1]);
+        println!(
+            "reorder {reorder}: delay p50 {:.1} ms, p99 {:.1} ms, {} reordered",
+            quantile(&delays, 0.5),
+            quantile(&delays, 0.99),
+            pipe.stats.reordered
+        );
+        if reorder {
+            assert!(delays.iter().all(|d| (owd..owd + jitter).contains(d)));
+            assert!(pipe.stats.reordered > 100, "{:?}", pipe.stats);
+            assert!(!in_order);
+        } else {
+            // a late packet holds the next ones: never earlier than its own delay
+            assert!(delays.iter().all(|d| *d >= owd && *d < owd + 2.0 * jitter));
+            assert_eq!(pipe.stats.reordered, 0);
+            assert!(in_order);
+        }
+    }
+}
+
+#[test]
+fn a_reliable_ordered_pipe_loses_nothing_but_stalls_behind_each_loss() {
+    let owd = 40.0;
+    let mut pipe = NetPipe::new(PipeConfig::reliable(owd, 5.0, 2.0), 9);
+    let period = TICK_MS;
+    let mut sent_at = Vec::new();
+    for i in 0..4000u32 {
+        let now = i as f64 * period;
+        pipe.send(now, i);
+        sent_at.push(now);
+    }
+    let delivered = pipe.recv(1e9);
+    let ids: Vec<u32> = delivered.iter().map(|(_, i)| *i).collect();
+    assert_eq!(ids, (0..4000).collect::<Vec<_>>());
+    let delays: Vec<f64> = delivered
+        .iter()
+        .map(|(at, i)| at - sent_at[*i as usize])
+        .collect();
+    let stalled = delays.iter().filter(|d| **d > owd + 5.0).count();
+    println!(
+        "reliable ordered at 2 % loss: delay p50 {:.0} ms, p99 {:.0} ms, max {:.0} ms; {} of \
+         {} packets held behind a loss ({} resends)",
+        quantile(&delays, 0.5),
+        quantile(&delays, 0.99),
+        quantile(&delays, 1.0),
+        stalled,
+        delays.len(),
+        pipe.stats.lost
+    );
+    // Each loss holds the packets of a whole resend time behind it, not only itself
+    assert!(stalled as u64 > pipe.stats.lost);
+    assert!(quantile(&delays, 1.0) >= owd + CURRENT_RESEND_MS);
+}
+
+/// A model of Phase 1's `InputPacket`: each 60 Hz tick sends the inputs of its sequence and of
+/// the `REDUNDANCY` before it on an unreliable channel. Compared with one input per packet,
+/// unreliable, and with today's reliable ordered channel.
+#[test]
+fn redundant_unreliable_inputs_cover_losses_without_head_of_line_blocking() {
+    const REDUNDANCY: u32 = 4;
+    const TICKS: u32 = 6000;
+    let period = 1000.0 / 60.0;
+    let (owd, jitter, loss) = (40.0, 10.0, 10.0);
+    let mut redundant = NetPipe::new(PipeConfig::unreliable(owd, jitter, loss), 21);
+    let mut single = NetPipe::new(PipeConfig::unreliable(owd, jitter, loss), 21);
+    let mut reliable = NetPipe::new(PipeConfig::reliable(owd, jitter, loss), 21);
+    for seq in 0..TICKS {
+        let now = seq as f64 * period;
+        let window: Vec<u32> = (seq.saturating_sub(REDUNDANCY)..=seq).collect();
+        redundant.send(now, window);
+        single.send(now, vec![seq]);
+        reliable.send(now, vec![seq]);
+    }
+    // When each input first reaches the server, after it was taken
+    let first_arrivals = |pipe: &mut NetPipe<Vec<u32>>| {
+        let mut first = vec![None; TICKS as usize];
+        for (at, seqs) in pipe.recv(1e9) {
+            for seq in seqs {
+                let slot: &mut Option<f64> = &mut first[seq as usize];
+                if slot.is_none_or(|t| at < t) {
+                    *slot = Some(at - seq as f64 * period);
+                }
+            }
+        }
+        let missing = first.iter().filter(|t| t.is_none()).count();
+        let delays: Vec<f64> = first.into_iter().flatten().collect();
+        (missing, quantile(&delays, 0.99))
+    };
+    let (redundant_missing, redundant_p99) = first_arrivals(&mut redundant);
+    let (single_missing, single_p99) = first_arrivals(&mut single);
+    let (reliable_missing, reliable_p99) = first_arrivals(&mut reliable);
+    println!(
+        "inputs at {loss} % loss: redundant x{} {redundant_missing} missing, p99 \
+         {redundant_p99:.0} ms; single {single_missing} missing, p99 {single_p99:.0} ms; \
+         reliable ordered {reliable_missing} missing, p99 {reliable_p99:.0} ms",
+        REDUNDANCY + 1
+    );
+    // Five copies: one input in 10^5 lost at 10 % loss
+    assert!(redundant_missing <= 1);
+    assert!(single_missing as f64 > 0.08 * TICKS as f64);
+    assert_eq!(reliable_missing, 0);
+    // A lost copy is made up by the next packet, a tick later, not a resend time later
+    assert!(redundant_p99 < owd + jitter + REDUNDANCY as f64 * period);
+    assert!(reliable_p99 >= owd + CURRENT_RESEND_MS);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The client side, mirrored from `client/src/player/interpolation.rs`
+// ---------------------------------------------------------------------------------------------
+
+/// `RemoteClock`, in ms: the local time the server's tick 0 would have arrived at with the
+/// shortest delay seen; an update later than expected drags it 2 % of the way per tick.
+#[derive(Default)]
+struct ClientClock {
+    offset: Option<f64>,
+    last_tick: u64,
+}
+
+impl ClientClock {
+    fn observe(&mut self, now: f64, tick: u64) {
+        let sample = now - tick as f64 * TICK_MS;
+        self.offset = match self.offset {
+            None => Some(sample),
+            Some(offset) if sample < offset || sample - offset > 1000.0 => Some(sample),
+            Some(offset) if tick > self.last_tick => Some(offset + (sample - offset) * 0.02),
+            Some(offset) => Some(offset),
+        };
+        self.last_tick = self.last_tick.max(tick);
+    }
+
+    /// The time drawn at `now`, in ticks of the server.
+    fn render_tick(&self, now: f64) -> Option<f64> {
+        Some((now - self.offset? - INTERPOLATION_DELAY_MS) / TICK_MS)
+    }
+}
+
+/// `RemoteMotion`: the states a client has of a remote player's box middle, and where it draws
+/// it at a time: between the two around it, or ahead of the last one by a tick at most.
+#[derive(Default)]
+struct Track(VecDeque<(u64, Vec3)>);
+
+impl Track {
+    /// Takes a state, unless it is older than the last one (an unreliable channel reorders).
+    fn push(&mut self, tick: u64, position: Vec3) {
+        if self.0.back().is_some_and(|(last, _)| *last >= tick) {
+            return;
+        }
+        self.0.push_back((tick, position));
+        if self.0.len() > 32 {
+            self.0.pop_front();
+        }
+    }
+
+    fn sample(&self, render_tick: f64) -> Option<Vec3> {
+        let &(first_tick, first) = self.0.front()?;
+        let &(last_tick, last) = self.0.back()?;
+        if render_tick <= first_tick as f64 {
+            return Some(first);
+        }
+        if render_tick >= last_tick as f64 {
+            let Some(&(before_tick, before)) = self.0.len().checked_sub(2).map(|i| &self.0[i])
+            else {
+                return Some(last);
+            };
+            let velocity = (last - before) / (last_tick - before_tick).max(1) as f32;
+            let ahead = (render_tick - last_tick as f64).min(1.0);
+            return Some(last + velocity * ahead as f32);
+        }
+        let after = self.0.iter().position(|(t, _)| *t as f64 > render_tick)?;
+        let (from, to) = (self.0[after - 1], self.0[after]);
+        let t = ((render_tick - from.0 as f64) / (to.0 - from.0) as f64) as f32;
+        Some(from.1.lerp(to.1, t))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The server side
+// ---------------------------------------------------------------------------------------------
+
+fn standing(x: f32, z: f32) -> Vec3 {
+    Vec3::new(x, 1.0 + PLAYER_HEIGHT / 2.0, z)
+}
+
+fn stack(item_id: ItemId, nb: u32) -> ItemStack {
+    ItemStack {
+        item_id,
+        item_type: item_id.get_default_type(),
+        nb,
+    }
+}
+
+/// A server whose world is a stone floor with its top at y = 1 over the cells `min..=max` (x and
+/// z), with `players` on it, no creature and no fall damage.
+fn arena(min: IVec3, max: IVec3, players: Vec<Player>) -> App {
+    let mut chunks = ChunkMap::with_loaded_region(min.with_y(-16), max.with_y(15));
+    chunks.set_underground(shared::world::depths::Underground::Shallow);
+    chunks.fill_box(min.with_y(-16), max.with_y(0), BlockId::Stone);
+    chunks.take_changed_blocks();
+    let mut world_map = ServerWorldMap {
+        name: "netcode".into(),
+        chunks,
+        ..Default::default()
+    };
+    for player in players {
+        world_map.players.insert(player.id, player);
+    }
+    let mut app = tick_app(world_map, 1000);
+    let mut rules = WorldRules::default();
+    rules.set("mob_spawning", false);
+    rules.set("fall_damage", false);
+    rules.set("natural_regen", false);
+    app.insert_resource(rules);
+    app
+}
+
+fn player(app: &App, id: u64) -> &Player {
+    &app.world().resource::<ServerWorldMap>().players[&id]
+}
+
+fn player_mut(app: &mut App, id: u64) -> &mut Player {
+    app.world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .into_inner()
+        .players
+        .get_mut(&id)
+        .unwrap()
+}
+
+fn tick_of(app: &App) -> u64 {
+    app.world().resource::<ServerTime>().0
+}
+
+// ---------------------------------------------------------------------------------------------
+// Hit registration over the pipes
+// ---------------------------------------------------------------------------------------------
+
+const STRIKER: u64 = 1;
+const TARGET: u64 = 2;
+/// The frames between two clicks: the sword recharged and the target's invulnerability over.
+const CLICK_EVERY: u64 = 16;
+
+/// How the target moves in a duel.
+#[derive(Clone, Copy, Debug)]
+enum Target {
+    /// Strafes left and right in front of the striker, switching every 3 to 8 ticks, and
+    /// sometimes jumps, keeping 1.7 to 2.3 blocks from it.
+    Strafe,
+    /// Stands, and is thrown by each blow: the striker sprints after it (a knockback combo).
+    Thrown,
+}
+
+/// A striker whose client sees the target through `down` and clicks through `up`, as today's
+/// client does: the target drawn at the time of its `ClientClock`, the striker's own move
+/// predicted, each blow aimed at a point of the box drawn.
+struct Duel {
+    app: App,
+    target: Target,
+    up: NetPipe<(PlayerFrameInput, bool)>,
+    down: NetPipe<(u64, Vec3)>,
+    clock: ClientClock,
+    track: Track,
+    /// The striker as its client predicts it, in its copy of the world.
+    me: Player,
+    world: ChunkMap,
+    moves: StdRng,
+    aim: StdRng,
+    strafe_left: bool,
+    strafe_ticks: u32,
+    frame: u64,
+    last_click: u64,
+    /// The blows clicked on what the striker's screen showed, and those the server refused.
+    seen: usize,
+    refused: usize,
+}
+
+impl Duel {
+    fn new(target: Target, up: PipeConfig, down: PipeConfig, seed: u64) -> Self {
+        let (min, max, target_at) = match target {
+            Target::Strafe => (
+                IVec3::new(-48, 0, -48),
+                IVec3::new(47, 0, 47),
+                standing(0.5, -1.5),
+            ),
+            // Thrown north blow after blow, chased north
+            Target::Thrown => (
+                IVec3::new(-32, 0, -320),
+                IVec3::new(31, 0, 31),
+                standing(0.5, -1.5),
+            ),
+        };
+        let mut striker = Player::new(
+            STRIKER,
+            "striker".into(),
+            standing(0.5, 0.5),
+            Transform::default(),
+        );
+        striker
+            .inventory
+            .inner
+            .insert(0, stack(ItemId::IronSword, 1));
+        let target_player = Player::new(TARGET, "target".into(), target_at, Transform::default());
+        let me = striker.clone();
+        let mut app = arena(min, max, vec![striker, target_player]);
+        let world = app.world().resource::<ServerWorldMap>().chunks.clone();
+        // On their feet
+        for _ in 0..10 {
+            app.update();
+        }
+        let me = Player {
+            position: player(&app, STRIKER).position,
+            ..me
+        };
+        Self {
+            app,
+            target,
+            up: NetPipe::new(up, seed),
+            down: NetPipe::new(down, seed ^ 0x5eed),
+            clock: ClientClock::default(),
+            track: Track::default(),
+            me,
+            world,
+            moves: StdRng::seed_from_u64(seed ^ 0x6a17),
+            aim: StdRng::seed_from_u64(seed ^ 0xa1),
+            strafe_left: true,
+            strafe_ticks: 0,
+            frame: 0,
+            last_click: 0,
+            seen: 0,
+            refused: 0,
+        }
+    }
+
+    /// The target's input of this tick, sent straight to the server.
+    fn target_input(&mut self, time_ms: u64) -> PlayerFrameInput {
+        let target = player(&self.app, TARGET);
+        let striker = player(&self.app, STRIKER).position;
+        let eye = target.position + Vec3::Y * EYE_HEIGHT;
+        let camera = Transform::from_translation(eye).looking_at(striker.with_y(eye.y), Vec3::Y);
+        let mut inputs = Vec::new();
+        if let Target::Strafe = self.target {
+            if self.strafe_ticks == 0 {
+                self.strafe_ticks = self.moves.gen_range(3..=8);
+                self.strafe_left = self.moves.gen_bool(0.5);
+            }
+            self.strafe_ticks -= 1;
+            inputs.push(if self.strafe_left {
+                NetworkAction::MoveLeft
+            } else {
+                NetworkAction::MoveRight
+            });
+            let distance = (striker - target.position).with_y(0.0).length();
+            if distance > 2.3 {
+                inputs.push(NetworkAction::MoveForward);
+            } else if distance < 1.7 {
+                inputs.push(NetworkAction::MoveBackward);
+            }
+            if self.moves.gen_bool(0.1) {
+                inputs.push(NetworkAction::JumpOrFlyUp);
+            }
+        }
+        PlayerFrameInput {
+            time_ms,
+            delta_ms: TICK_MS as u64,
+            inputs: inputs.into_iter().collect(),
+            camera,
+            ..Default::default()
+        }
+    }
+
+    /// One tick of the server, and the frame of the striker's client `phase` ms before it.
+    fn step(&mut self, phase: f64) {
+        let tick = tick_of(&self.app);
+        // The client's frame, between the last tick and this one
+        let t = (tick - 1) as f64 * TICK_MS + phase;
+        self.frame += 1;
+        for (_, (sent_tick, centre)) in self.down.recv(t) {
+            self.clock.observe(t, sent_tick);
+            self.track.push(sent_tick, centre);
+        }
+        let render_tick = self.clock.render_tick(t);
+        let drawn = render_tick.and_then(|tick| self.track.sample(tick));
+        let eye = self.me.position + Vec3::Y * EYE_HEIGHT;
+        let half = player(&self.app, TARGET).half_size();
+        let aimed_at = drawn.map(|centre| {
+            centre
+                + Vec3::new(
+                    self.aim.gen_range(-0.75..0.75) * half.x,
+                    self.aim.gen_range(-0.75..0.75) * half.y,
+                    self.aim.gen_range(-0.75..0.75) * half.z,
+                )
+        });
+        let look = aimed_at.map_or(Vec3::NEG_Z, |at| (at - eye).normalize());
+        let within = drawn.is_some_and(|centre| {
+            aabb_ray_hit(&Aabb3d::new(centre, half), &eye, &look, &(1.0 / look))
+                .is_some_and(|(hit, _)| hit.distance(eye) <= REACH)
+        });
+        let clicks = within && self.frame - self.last_click >= CLICK_EVERY;
+        if clicks {
+            self.last_click = self.frame;
+        }
+        let mut inputs: Vec<NetworkAction> = clicks
+            .then_some(NetworkAction::LeftClick)
+            .into_iter()
+            .collect();
+        if let (Target::Thrown, Some(centre)) = (self.target, drawn) {
+            if (centre - self.me.position).with_y(0.0).length() > 2.0 {
+                inputs.extend([NetworkAction::MoveForward, NetworkAction::Sprint]);
+            }
+        }
+        let input = PlayerFrameInput {
+            time_ms: t as u64 + 1,
+            delta_ms: TICK_MS as u64,
+            inputs: inputs.into_iter().collect(),
+            camera: Transform::from_translation(eye).looking_to(look, Vec3::Y),
+            remote_tick: render_tick,
+            ..Default::default()
+        };
+        // The client predicts its own move
+        simulate_player_movement(&mut self.me, &self.world, &input);
+        self.up.send(t, (input, clicks));
+
+        // The tick: the target moves, then the striker's inputs that arrived strike
+        let target_input = self.target_input(tick * TICK_MS as u64);
+        send_input(&mut self.app, TARGET, target_input);
+        let mut struck = false;
+        for (_, (input, clicked)) in self.up.recv(tick as f64 * TICK_MS) {
+            send_input(&mut self.app, STRIKER, input);
+            struck |= clicked;
+        }
+        self.app.update();
+        let target = player_mut(&mut self.app, TARGET);
+        if struck {
+            self.seen += 1;
+            if target.health == MAX_HEALTH {
+                self.refused += 1;
+            }
+        }
+        target.health = MAX_HEALTH;
+        let centre = target.position;
+        self.down.send(tick as f64 * TICK_MS, (tick, centre));
+    }
+
+    /// Steps until `blows` blows were clicked, or `max_ticks` ticks. Returns the share refused.
+    fn run(&mut self, blows: usize, max_ticks: u32, phase: f64) -> f64 {
+        for _ in 0..max_ticks {
+            if self.seen >= blows {
+                break;
+            }
+            self.step(phase);
+        }
+        self.refused as f64 / self.seen.max(1) as f64
+    }
+}
+
+/// Phase 4 tightens it: a strafing target, both ways jittered and lossy, blows refused under
+/// 3 % at every ping. Today, inputs go on a reliable ordered channel whose losses stall the
+/// clicks behind them a resend time, past the rewind's cap.
+#[test]
+fn strafing_hitreg_under_jitter_and_loss_is_measured() {
+    let mut rates = Vec::new();
+    for (ping, jitter, loss) in [
+        (0.0, 0.0, 0.0),
+        (60.0, 10.0, 0.0),
+        (100.0, 20.0, 1.0),
+        (150.0, 30.0, 2.0),
+    ] {
+        let owd = ping / 2.0;
+        let (mut seen, mut refused) = (0, 0);
+        for (i, phase) in [8.0, 23.0, 41.0].into_iter().enumerate() {
+            let mut duel = Duel::new(
+                Target::Strafe,
+                PipeConfig::reliable(owd, jitter, loss),
+                PipeConfig::reliable(owd, jitter, loss),
+                31 + i as u64,
+            );
+            duel.run(40, 2000, phase);
+            seen += duel.seen;
+            refused += duel.refused;
+        }
+        let rate = refused as f64 / seen as f64;
+        println!(
+            "strafing, ping {ping} ms, jitter {jitter} ms, loss {loss} %: {:.1} % refused \
+             ({refused}/{seen})",
+            rate * 100.0
+        );
+        assert_eq!(seen, 120, "the striker found the target on its screen");
+        rates.push(rate);
+    }
+    // The baseline (0, 0, 0.8 and 7.5 % on main): the rewind keeps a clean path fair, and a
+    // lossy one gets no worse than today
+    assert!(rates[0] < 0.03, "a clean path: {:.1} %", rates[0] * 100.0);
+    assert!(
+        rates.iter().all(|rate| *rate < 0.15),
+        "refused: {rates:?} (baseline)"
+    );
+}
+
+/// Phase 4 tightens it: during a knockback combo (the target thrown at each blow, the striker
+/// sprinting after it), the blows seen on screen are refused under 3 %. Today the client draws a
+/// thrown target from 20 Hz states and the server rewinds 20 Hz boxes.
+#[test]
+fn knockback_combo_hitreg_is_measured() {
+    let mut rates = Vec::new();
+    for (ping, jitter) in [(0.0, 0.0), (60.0, 10.0), (150.0, 20.0)] {
+        let owd = ping / 2.0;
+        let mut duel = Duel::new(
+            Target::Thrown,
+            PipeConfig::reliable(owd, jitter, 0.0),
+            PipeConfig::reliable(owd, jitter, 0.0),
+            47,
+        );
+        let rate = duel.run(30, 3000, 23.0);
+        let thrown = player(&duel.app, TARGET).position.z;
+        println!(
+            "knockback combo, ping {ping} ms, jitter {jitter} ms: {:.1} % refused ({}/{}), \
+             target thrown {:.0} blocks",
+            rate * 100.0,
+            duel.refused,
+            duel.seen,
+            -thrown
+        );
+        assert_eq!(duel.seen, 30, "the striker kept up with the target");
+        assert!(thrown < -10.0, "the blows threw the target");
+        rates.push(rate);
+    }
+    // The baseline: none refused on main
+    assert!(
+        rates.iter().all(|rate| *rate < 0.1),
+        "refused: {rates:?} (baseline)"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Movement reconciliation and block edits over the pipes
+// ---------------------------------------------------------------------------------------------
+
+const WALKER: u64 = 1;
+
+/// A player whose client predicts its moves and sends them through `up`, the server sending back
+/// through `down` the state after the last input it simulated, as `PlayerUpdate` does
+/// (`last_ack_time`, `movement`). The client reconciles as `reconcile_prediction` does: an
+/// acknowledged state equal to its prediction keeps the prediction, any other one is taken and
+/// the inputs not acknowledged yet are replayed on top of it.
+struct Walker {
+    app: App,
+    up: NetPipe<PlayerFrameInput>,
+    down: NetPipe<(u64, MovementState)>,
+    me: Player,
+    world: ChunkMap,
+    /// The inputs sent and not acknowledged yet, with the state predicted after each.
+    unacknowledged: VecDeque<PlayerFrameInput>,
+    acks: usize,
+    /// The acknowledgements whose state differed from the prediction (`!=`, as today).
+    mismatches: usize,
+    /// The farthest a prediction was from the server's state, in blocks.
+    worst_error: f32,
+}
+
+impl Walker {
+    fn new(up: PipeConfig, down: PipeConfig, seed: u64) -> Self {
+        let mut walker = Player::new(
+            WALKER,
+            "walker".into(),
+            standing(0.5, 0.5),
+            Transform::default(),
+        );
+        walker.inventory.inner.insert(0, stack(ItemId::Dirt, 64));
+        let mut app = arena(IVec3::new(-64, 0, -64), IVec3::new(63, 0, 63), vec![walker]);
+        let world = app.world().resource::<ServerWorldMap>().chunks.clone();
+        for _ in 0..10 {
+            app.update();
+        }
+        let me = player(&app, WALKER).clone();
+        Self {
+            app,
+            up: NetPipe::new(up, seed),
+            down: NetPipe::new(down, seed ^ 0x5eed),
+            me,
+            world,
+            unacknowledged: VecDeque::new(),
+            acks: 0,
+            mismatches: 0,
+            worst_error: 0.0,
+        }
+    }
+
+    /// The client's frame at `t`: it takes what came down, then predicts and sends `input`.
+    fn frame(&mut self, t: f64, mut input: PlayerFrameInput) {
+        for (_, (acked, state)) in self.down.recv(t) {
+            self.reconcile(acked, state);
+        }
+        simulate_player_movement(&mut self.me, &self.world, &input);
+        input.predicted = self.me.movement_state();
+        self.unacknowledged.push_back(input.clone());
+        self.up.send(t, input);
+    }
+
+    fn reconcile(&mut self, acked: u64, state: MovementState) {
+        let Some(index) = self
+            .unacknowledged
+            .iter()
+            .position(|input| input.time_ms == acked)
+        else {
+            return;
+        };
+        self.acks += 1;
+        let predicted = self.unacknowledged[index].predicted;
+        self.unacknowledged.drain(..=index);
+        self.worst_error = self
+            .worst_error
+            .max(predicted.position.distance(state.position));
+        if predicted == state {
+            return;
+        }
+        self.mismatches += 1;
+        self.me.set_movement_state(state);
+        for input in &mut self.unacknowledged {
+            simulate_player_movement(&mut self.me, &self.world, input);
+            input.predicted = self.me.movement_state();
+        }
+    }
+
+    /// The server's tick at `tick`: the inputs that arrived, then the state sent back.
+    fn tick(&mut self) {
+        let tick = tick_of(&self.app);
+        for (_, input) in self.up.recv(tick as f64 * TICK_MS) {
+            send_input(&mut self.app, WALKER, input);
+        }
+        self.app.update();
+        let walker = player(&self.app, WALKER);
+        let update = (walker.last_input_processed, walker.movement_state());
+        self.down.send(tick as f64 * TICK_MS, update);
+    }
+
+    /// Frames and ticks until every input sent was acknowledged.
+    fn drain(&mut self, phase: f64) {
+        for _ in 0..200 {
+            if self.unacknowledged.is_empty() {
+                return;
+            }
+            let tick = tick_of(&self.app);
+            let t = (tick - 1) as f64 * TICK_MS + phase;
+            for (_, (acked, state)) in self.down.recv(t) {
+                self.reconcile(acked, state);
+            }
+            self.tick();
+        }
+    }
+}
+
+/// Walking, sprinting, strafing and jumping on a flat floor, every acknowledged state matches
+/// the prediction exactly, at every network condition: it holds on main, and Phases 2 and 3 (the
+/// fixed 60 Hz step, `ClientInputQueue`, `MovementState::approx_eq`) must keep it.
+#[test]
+fn movement_reconciliation_over_the_pipes_is_measured() {
+    for (ping, jitter, loss) in [(0.0, 0.0, 0.0), (80.0, 15.0, 1.0), (200.0, 40.0, 3.0)] {
+        let owd = ping / 2.0;
+        let mut walker = Walker::new(
+            PipeConfig::reliable(owd, jitter, loss),
+            PipeConfig::reliable(owd, jitter, loss),
+            61,
+        );
+        let mut rng = StdRng::seed_from_u64(62);
+        let mut yaw = 0.0f32;
+        let mut keys = Vec::new();
+        let phase = 23.0;
+        for frame in 0..600u32 {
+            let tick = tick_of(&walker.app);
+            let t = (tick - 1) as f64 * TICK_MS + phase;
+            if frame % 10 == 0 {
+                keys = [
+                    NetworkAction::MoveForward,
+                    NetworkAction::MoveLeft,
+                    NetworkAction::MoveRight,
+                    NetworkAction::MoveBackward,
+                    NetworkAction::Sprint,
+                ]
+                .into_iter()
+                .filter(|_| rng.gen_bool(0.4))
+                .collect();
+            }
+            yaw += rng.gen_range(-0.2..0.2);
+            let mut inputs: Vec<NetworkAction> = keys.clone();
+            if rng.gen_bool(0.08) {
+                inputs.push(NetworkAction::JumpOrFlyUp);
+            }
+            let eye = walker.me.position + Vec3::Y * EYE_HEIGHT;
+            let look = Vec3::new(yaw.sin(), -0.2, -yaw.cos()).normalize();
+            let input = PlayerFrameInput {
+                time_ms: t as u64 + 1,
+                delta_ms: TICK_MS as u64,
+                inputs: inputs.into_iter().collect(),
+                camera: Transform::from_translation(eye).looking_to(look, Vec3::Y),
+                ..Default::default()
+            };
+            walker.frame(t, input);
+            walker.tick();
+        }
+        walker.drain(phase);
+        let at = walker.me.position;
+        let server_at = player(&walker.app, WALKER).position;
+        println!(
+            "walking, ping {ping} ms, jitter {jitter} ms, loss {loss} %: {} acks, {} \
+             mispredicted ({:.1} %), worst error {:.4} blocks, end drift {:.4} blocks",
+            walker.acks,
+            walker.mismatches,
+            100.0 * walker.mismatches as f64 / walker.acks.max(1) as f64,
+            walker.worst_error,
+            at.distance(server_at)
+        );
+        assert!(walker.unacknowledged.is_empty(), "every input acknowledged");
+        assert!(walker.acks > 0);
+        assert_eq!(
+            walker.mismatches, 0,
+            "a prediction on a flat floor never misses"
+        );
+        // Whatever the mispredictions, the reconciliation brings the client to the server
+        assert!(at.distance(server_at) < 1e-3, "{at} against {server_at}");
+    }
+}
+
+/// Phase 5 tightens it: a block placed then broken is confirmed by the ledger keyed by
+/// `InputSeq` in a round trip, with no ghost block. Today the client learns of the server's
+/// edit from the state that comes back, a round trip and a tick after its click.
+#[test]
+fn block_edits_over_the_pipes_are_measured() {
+    for (ping, jitter, loss) in [(0.0, 0.0, 0.0), (100.0, 20.0, 2.0)] {
+        let owd = ping / 2.0;
+        let mut walker = Walker::new(
+            PipeConfig::reliable(owd, jitter, loss),
+            PipeConfig::reliable(owd, jitter, loss),
+            71,
+        );
+        let placed = IVec3::new(0, 1, -2);
+        let phase = 23.0;
+        let mut clicked_at = None;
+        let mut confirmed_at = None;
+        let mut broken_at = None;
+        // The server's view of the cell, sent with each tick as the block updates are
+        let mut cell = NetPipe::new(PipeConfig::reliable(owd, jitter, loss), 72);
+        for frame in 0..400u32 {
+            let tick = tick_of(&walker.app);
+            let t = (tick - 1) as f64 * TICK_MS + phase;
+            let eye = walker.me.position + Vec3::Y * EYE_HEIGHT;
+            let (aim, button) = if confirmed_at.is_none() {
+                // the top face of the floor cell under the new block
+                (Vec3::new(0.5, 1.0, -1.5), NetworkAction::RightClick)
+            } else {
+                // the face of the new block toward the player
+                (Vec3::new(0.5, 1.5, -1.0), NetworkAction::LeftClick)
+            };
+            let press = frame >= 5 && (confirmed_at.is_some() || clicked_at.is_none());
+            if press && clicked_at.is_none() {
+                clicked_at = Some(t);
+            }
+            let input = PlayerFrameInput {
+                time_ms: t as u64 + 1,
+                delta_ms: TICK_MS as u64,
+                inputs: press.then_some(button).into_iter().collect(),
+                camera: Transform::from_translation(eye).looking_at(aim, Vec3::Y),
+                ..Default::default()
+            };
+            walker.frame(t, input);
+            for (at, id) in cell.recv(t) {
+                match (confirmed_at, id) {
+                    (None, Some(BlockId::Dirt)) => confirmed_at = Some(at),
+                    (Some(_), None) if broken_at.is_none() => broken_at = Some(at),
+                    _ => {}
+                }
+            }
+            if broken_at.is_some() {
+                break;
+            }
+            walker.tick();
+            let id = walker
+                .app
+                .world()
+                .resource::<ServerWorldMap>()
+                .chunks
+                .get_block(placed)
+                .map(|block| block.id);
+            cell.send(tick as f64 * TICK_MS, id);
+        }
+        let clicked = clicked_at.expect("the walker clicked");
+        let confirmed = confirmed_at.expect("the server placed the block");
+        let broken = broken_at.expect("the server broke the block");
+        println!(
+            "block edits, ping {ping} ms, jitter {jitter} ms, loss {loss} %: placement \
+             confirmed {:.0} ms after the click, broken {:.0} ms after it was confirmed",
+            confirmed - clicked,
+            broken - confirmed
+        );
+        // Today's floor: the click waits for the next tick, and the confirmation a round trip
+        assert!(confirmed - clicked >= ping);
+    }
+}
