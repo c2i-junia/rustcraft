@@ -51,7 +51,7 @@ const SITES: [Site; 6] = [
         turn: 5.5,
     },
 ];
-const SLICES: [i32; 9] = [-254, -262, -270, -282, -300, -316, -330, -350, -366];
+const SLICES: [i32; 10] = [-252, -254, -262, -270, -282, -300, -316, -330, -350, -366];
 const HALF: i32 = 300;
 const TOP: i32 = WATER_TOP + 8;
 const BOTTOM: i32 = SLAB_TOP - 6;

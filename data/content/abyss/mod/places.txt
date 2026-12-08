@@ -158,16 +158,20 @@ shot life_night -60 60 80 -130 15 175
 shot life_night_stair -60 30 110 -132 15 175
 
 # The deep under the Lagoon (docs/design/inverted-forest.md), at noon: la Fenêtre's centre is
-# at (-38, -46) from the centre, the hall's door at (-8, -10), the biggest eye at (37, 169), the
-# cathedral of the drowned caves at (-99, -306, 90). The forest's shots are upside down, as its
-# player sees it (`up -1`): la Dalle's underside under the feet, the lake overhead.
+# at (-38, -46) from the centre, the hall's door at (-8, -10), one of the biggest eyes at
+# (-46, 174), a gallery between the eyes' chambers at (-66, -273, 31), the cathedral of the
+# drowned caves at (125, -334, -30). The forest's shots are upside down, as its player sees it
+# (`up -1`): la Dalle's underside under the feet, the lake overhead.
 time 12
 # the biggest eye in the Lagoon's floor, a blue hole rimmed with travertine
-stand 37 -251 150
-shot deep_eye 30 -232 140 37 -262 167
+stand -46 -251 157
+shot deep_eye -53 -232 145 -46 -262 172
+# a gallery between two eyes' chambers, half drowned: its air over the water, swum along
+stand -66 -271 31
+shot deep_gallery -72 -269 33 -40 -272 25
 # the cathedral, from its bell's air: the teal spires, the amber of the air
-stand -99 -297 90
-shot deep_cathedral -99 -294 116 -99 -306 80
+stand 125 -327 -30
+shot deep_cathedral 125 -324 -4 125 -336 -40
 # la Salle du Seuil from its door: la Fenêtre, the flume and the fall of light, the forest under
 stand -14 -391 -18
 shot deep_hall -14 -378 -18 -40 -405 -50

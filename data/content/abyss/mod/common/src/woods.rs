@@ -72,12 +72,17 @@ mod tests {
     #[test]
     fn the_plunge_pool_is_four_deep_on_grass() {
         use {Cell::*, Material::*};
-        // a column of the plunge pool where no needle stands
+        // a column of the plunge pool open to the sky, off its eye, where no needle stands in
+        // its water
         let shape = tested();
         let (x, z) = (-34..=34)
             .flat_map(|x| (-34..=34).map(move |z| (x, z)))
             .filter(|&(x, z)| x * x + z * z < 35 * 35)
-            .find(|&(x, z)| column(shape, x, z, TEST_GROUND).needles.is_empty())
+            .filter(|&(x, z)| !drowned::near_eye(shape, (x as f32, z as f32), 0.0))
+            .find(|&(x, z)| {
+                let c = column(shape, x, z, TEST_GROUND);
+                (-255..=-251).all(|y| matches!(c.cell(y), Cell::Air | Cell::Put(Material::Water)))
+            })
             .expect("a column of the plunge pool where no needle stands");
         let c = column(shape, x, z, TEST_GROUND);
         assert_eq!(
@@ -99,8 +104,10 @@ mod tests {
                 let own = wall_radius(shape, -254, c.angle);
                 let here = c.cell(-254);
                 if c.r < own {
+                    // (an eye's rim is of travertine)
                     assert!(
-                        matches!(here, Put(Water | Grass | Moss | Dirt | Rootstone)),
+                        matches!(here, Put(Water | Grass | Moss | Dirt | Rootstone))
+                            || here == Put(Travertine) && drowned::on_rim(shape, x, z),
                         "({x}, -254, {z}): {here:?}"
                     );
                 } else if c.r < own + SKIN as f32 {

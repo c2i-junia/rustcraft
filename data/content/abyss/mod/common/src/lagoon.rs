@@ -219,7 +219,7 @@ fn relief(site: &Site, x: i32, z: i32) -> f32 {
 /// radius at `TALUS_Y` is `wall`.
 fn ground_of(shape: &Shape, x: i32, z: i32, r: f32, angle: f32, wall: f32) -> i32 {
     if r < POOL + POOL_WAVER * shape.lagoon.pool.at(angle) {
-        return FLOOR_Y;
+        return crate::drowned::eye_ground(shape, x, z, FLOOR_Y);
     }
     let n = relief(&shape.site, x, z);
     let t = ((r - (wall - TALUS_WIDTH)) / TALUS_WIDTH).clamp(0.0, 1.0);
@@ -743,7 +743,8 @@ mod tests {
             for x in -36..=36 {
                 for z in -36..=36 {
                     let c = column(shape, x, z, TEST_GROUND);
-                    if c.r >= 36.0 {
+                    // (its eye, down into the caves, is theirs)
+                    if c.r >= 36.0 || drowned::near_eye(shape, (x as f32, z as f32), 1.0) {
                         continue;
                     }
                     let air = (WATER_TOP + 1..VEIL_BOTTOM).all(|y| c.cell(y) == Air);

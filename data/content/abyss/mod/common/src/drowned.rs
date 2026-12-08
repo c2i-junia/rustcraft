@@ -1,15 +1,17 @@
 //! The drowned caves, under the Lagoon down to la Dalle (`SLAB_TOP` < y < `FLOOR_Y`): les Yeux,
-//! three blue holes in the Lagoon's floor, open on a network of flooded galleries lit by light
-//! crystals, with air bells; the last bell's dry passage leads down to the Salle du Seuil's door
-//! (`crate::hall_door`).
+//! a blue hole in each of the Lagoon's bodies of water (its pools, its channels, the plunge
+//! pool: `bodies`), open on a network of flooded caves lit by light crystals, with air bells;
+//! the last bell's dry passage leads down to the Salle du Seuil's door (`crate::hall_door`).
 //!
-//! The plan (`plan`) is drawn once from the site, as stations strung on routes: under each eye a
-//! water chamber with a bell (a dome of air over a flat water line) on its far side, then
-//! winding tunnels and bell chambers down to the cathedral (the hero: a hall 55 to 65 across,
-//! its upper third air over a lake, crystal spires rising out of it, stalactites over it), then
-//! down to the last bell, whose beach leads by the dry passage to the door. A bell is never more
-//! than about 34 blocks of swimming from the next (`plan::MAX_LEG`): the air lasts 15 s. Short
-//! side branches end in grottos of violet crystals.
+//! The plan (`plan`) is drawn once from the site. Under each eye, a shaft down into a water
+//! chamber with domes of air (bells: air over a flat water line); the chambers, all at one water
+//! line, are joined in a tree by galleries half drowned at that line, so that between the eyes
+//! the way is all along an air's surface. From the tree, routes of winding tunnels and bell
+//! chambers lead down to the cathedral (the hero: a hall 55 to 65 across, its upper third air
+//! over a lake, crystal spires rising out of it, stalactites over it), then down to the last
+//! bell, whose beach leads by the dry passage to the door. A bell is never more than about 34
+//! blocks of swimming from the next (`plan::MAX_LEG`): the air lasts 15 s. Short side branches
+//! end in grottos of violet crystals.
 //!
 //! Every form is a blob (an ellipsoid with a wobbly outline and a flat, bumpy floor: chambers,
 //! domes, the eyes' discs), a bead (a sphere: the tunnels are strings of them) or the dry
@@ -18,6 +20,7 @@
 //! surface layer (crystals, glowmoss) and its skin of gloomrock, 4 thick, between the carved
 //! cells and the engine's bedrock.
 
+mod bodies;
 mod plan;
 
 use std::f32::consts::TAU;
@@ -187,7 +190,12 @@ impl Eye {
 
     /// How far from its centre the eye changes the Lagoon's floor: its hole, rim and apron.
     pub(crate) fn outer(&self) -> f32 {
-        self.r * (1.0 + plan::WOBBLE_MOST) + RIM + APRON
+        self.lip() + APRON
+    }
+
+    /// How far from its centre its hole and rim reach at most.
+    pub(crate) fn lip(&self) -> f32 {
+        self.r * (1.0 + plan::WOBBLE_MOST) + RIM
     }
 }
 
@@ -293,9 +301,11 @@ fn wobble(values: &[f32; WOBBLE], angle: f32) -> f32 {
 }
 
 /// The Lagoon's ground at the column `(x, z)` with les Yeux: in a hole, under `FLOOR_Y` (its
-/// water goes on down); on its rim, under the water's top by a block; on its apron, sloping down
-/// to the rim from the ground `g`, never higher than it.
+/// water goes on down); on a rim, under the water's top by a block; on aprons, sloping down to
+/// their rim from the ground `g`, never higher than it (the lowest of the aprons it is on).
 pub(crate) fn eye_ground(shape: &Shape, x: i32, z: i32, g: i32) -> i32 {
+    let mut ground = g;
+    let mut rim = false;
     for eye in &shape.drowned.eyes {
         let (dx, dz) = (x as f32 - eye.x, z as f32 - eye.z);
         let outer = eye.outer();
@@ -311,19 +321,22 @@ pub(crate) fn eye_ground(shape: &Shape, x: i32, z: i32, g: i32) -> i32 {
             return FLOOR_Y - 1;
         }
         if d < hole + RIM {
-            return WATER_TOP - 1;
+            rim = true;
+            continue;
         }
         let t = ((d - hole - RIM) / APRON).clamp(0.0, 1.0);
         let low = (WATER_TOP - 2) as f32;
-        // (never at the water's top, as the Lagoon's ground never is: a column is wet or dry)
-        let ground = g.min((low + (g as f32 - low) * t).round() as i32);
-        return if ground == WATER_TOP {
-            WATER_TOP - 1
-        } else {
-            ground
-        };
+        ground = ground.min((low + (g as f32 - low) * t).round() as i32);
     }
-    g
+    if rim {
+        return WATER_TOP - 1;
+    }
+    // (never at the water's top, as the Lagoon's ground never is: a column is wet or dry)
+    if ground == WATER_TOP && ground != g {
+        WATER_TOP - 1
+    } else {
+        ground
+    }
 }
 
 /// Whether the column `(x, z)` is on an eye's rim of travertine.
@@ -782,19 +795,39 @@ pub(super) mod tests {
         })
     }
 
-    /// Whether the hall's door is reached from the eye `(x, z, radius)` with never more than
-    /// `most` of swim between two airs: a search over the open cells where a cell's cost is the
-    /// swim since the last air (26 neighbours, a step its length), air setting it back to 0.
-    fn swim_to_door(scan: &Scan, eye: (f32, f32, f32), door: (i32, i32), most: f32) -> bool {
-        let reached = swim_reach(scan, eye, most);
-        (SLAB_TOP + 1..=SLAB_TOP + 2).any(|y| reached.contains_key(&(door.0, y, door.1)))
+    /// Which of les Yeux `(x, z, radius)` the hall's door reaches with never more than `most` of
+    /// swim between two airs (a way swims the same either way).
+    fn eyes_from_door(
+        scan: &Scan,
+        eyes: &[(f32, f32, f32)],
+        door: (i32, i32),
+        most: f32,
+    ) -> Vec<bool> {
+        let starts: Vec<_> = (SLAB_TOP + 1..=SLAB_TOP + 2)
+            .map(|y| (door.0, y, door.1))
+            .filter(|&(x, y, z)| scan.at(x, y, z) == Cell::Air)
+            .collect();
+        let reached = swim_reach(scan, starts, most);
+        eyes.iter()
+            .map(|&(ex, ez, er)| {
+                let r = er as i32 + 1;
+                (ex as i32 - r..=ex as i32 + r).any(|x| {
+                    (ez as i32 - r..=ez as i32 + r).any(|z| {
+                        (x as f32 + 0.5 - ex).hypot(z as f32 + 0.5 - ez) < er
+                            && reached.contains_key(&(x, WATER_TOP, z))
+                    })
+                })
+            })
+            .collect()
     }
 
-    /// The cells reached from the eye `(x, z, radius)` with never more than `most` of swim
-    /// between two airs, with the swim since the last air at each.
+    /// The cells reached from the cells of air `starts` with never more than `most` of swim
+    /// between two airs, with the swim since the last air at each: a search over the open cells
+    /// where a cell's cost is the swim since the last air (26 neighbours, a step its length), air
+    /// setting it back to 0.
     pub(super) fn swim_reach(
         scan: &Scan,
-        eye: (f32, f32, f32),
+        starts: Vec<(i32, i32, i32)>,
         most: f32,
     ) -> HashMap<(i32, i32, i32), f32> {
         #[derive(PartialEq)]
@@ -812,21 +845,10 @@ pub(super) mod tests {
         }
         let mut best: HashMap<(i32, i32, i32), f32> = HashMap::new();
         let mut heap = BinaryHeap::new();
-        let (ex, ez, er) = eye;
-        let r = er as i32;
-        for x in ex as i32 - r..=ex as i32 + r {
-            for z in ez as i32 - r..=ez as i32 + r {
-                let at = (x, WATER_TOP + 1, z);
-                if scan.at(x, WATER_TOP, z) == Cell::Put(Material::Water)
-                    && scan.at(x, WATER_TOP + 1, z) == Cell::Air
-                    && (x as f32 - ex).hypot(z as f32 - ez) < er
-                {
-                    best.insert(at, 0.0);
-                    heap.push(State(0.0, at));
-                }
-            }
+        for at in starts {
+            best.insert(at, 0.0);
+            heap.push(State(0.0, at));
         }
-        assert!(!heap.is_empty(), "no air over the eye at {eye:?}");
         while let Some(State(cost, (x, y, z))) = heap.pop() {
             if best.get(&(x, y, z)).is_some_and(|&b| b < cost) {
                 continue;
@@ -872,18 +894,25 @@ pub(super) mod tests {
     fn from_each_eye_the_way_swims_to_the_door_never_40_from_air() {
         for (shape, scan) in scans() {
             let site = shape.site;
-            let layout = drowned_layout(shape);
-            assert_eq!(layout.eyes.len(), 3, "{site:?}");
+            let eyes = &drowned_layout(shape).eyes;
             let door = hall_door(&site);
-            for &eye in &layout.eyes {
-                // the least swim between two airs the way needs, of a few
-                let needs = [24.0, 28.0, 32.0, 36.0, 40.0, 50.0, 70.0, 100.0, 1000.0]
-                    .into_iter()
-                    .find(|&most| swim_to_door(scan, eye, door, most));
-                println!("{site:?}: from the eye {eye:?}, a swim of {needs:?} at most");
+            // the least swim between two airs the way from each eye needs, of a few
+            let mut needs: Vec<Option<f32>> = vec![None; eyes.len()];
+            for most in [24.0, 28.0, 32.0, 36.0, 40.0, 50.0, 70.0] {
+                let reached = eyes_from_door(scan, eyes, door, most);
+                for (need, reached) in needs.iter_mut().zip(reached) {
+                    if need.is_none() && reached {
+                        *need = Some(most);
+                    }
+                }
+            }
+            for (eye, need) in eyes.iter().zip(&needs) {
+                println!("{site:?}: from the eye {eye:?}, a swim of {need:?} at most");
+            }
+            for (eye, need) in eyes.iter().zip(needs) {
                 assert!(
-                    needs.is_some_and(|n| n <= 40.0),
-                    "{site:?}: from {eye:?} to the door {door:?}: {needs:?}"
+                    need.is_some_and(|n| n <= 40.0),
+                    "{site:?}: from {eye:?} to the door {door:?}: {need:?}"
                 );
             }
         }
@@ -964,7 +993,8 @@ pub(super) mod tests {
             for (&(x, z), cells) in &scan.cells {
                 for (i, &cell) in cells.iter().enumerate() {
                     let y = SCAN_LO + i as i32;
-                    if y >= FLOOR_Y || cell != Cell::Put(Material::Water) {
+                    // (la Dalle's top row is the hall's and la Fenêtre's, `threshold`)
+                    if y >= FLOOR_Y || y <= SLAB_TOP || cell != Cell::Put(Material::Water) {
                         continue;
                     }
                     for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)] {
@@ -1003,13 +1033,16 @@ pub(super) mod tests {
                 "{layout:?}"
             );
             for bell in &layout.bells {
-                let (x, z) = (bell.x.round() as i32, bell.z.round() as i32);
                 // over its centre, air over the line and water under it (the hall, below, is
-                // not looked at)
-                let line = (bell.wl - 16..FLOOR_Y)
-                    .find(|&y| {
-                        scan.at(x, y, z) == Cell::Put(Material::Water)
-                            && scan.at(x, y + 1, z) == Cell::Air
+                // not looked at); else, a spire standing there, a little aside
+                let line = [(0.0, 0.0), (2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)]
+                    .into_iter()
+                    .find_map(|(dx, dz)| {
+                        let (x, z) = ((bell.x + dx).round() as i32, (bell.z + dz).round() as i32);
+                        (bell.wl - 16..FLOOR_Y).find(|&y| {
+                            scan.at(x, y, z) == Cell::Put(Material::Water)
+                                && scan.at(x, y + 1, z) == Cell::Air
+                        })
                     })
                     .unwrap_or_else(|| panic!("{:?}: no water line in {bell:?}", shape.site));
                 assert_eq!(line, bell.wl, "{:?}: {bell:?}", shape.site);
@@ -1125,34 +1158,37 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn the_eyes_keep_clear_of_the_pool_the_needles_and_each_other_and_the_trees_of_them() {
+    fn every_body_of_the_lagoons_water_has_an_eye_clear_of_the_needles_and_the_others() {
         for site in SITES {
             let shape = Shape::new(site, &|_, _| TEST_GROUND);
             let eyes = &shape.drowned.eyes;
-            assert_eq!(eyes.len(), 3, "{site:?}");
+            for body in bodies::bodies(&shape).iter().filter(|b| b.cells >= 100) {
+                let has = body.inner.iter().any(|&(x, z, _)| {
+                    eyes.iter()
+                        .any(|e| (x as f32 + 0.5 - e.x).hypot(z as f32 + 0.5 - e.z) < 1.0)
+                });
+                let at = (body.inner[0].0, body.inner[0].1);
+                assert!(has, "{site:?}: the body of {} at {at:?}", body.cells);
+            }
             for (i, eye) in eyes.iter().enumerate() {
                 let what = format!("{site:?}: {eye:?}");
-                assert!((7.0..=14.0).contains(&eye.r), "{what}");
-                let r = (eye.x - site.x as f32).hypot(eye.z - site.z as f32);
-                assert!(r - eye.outer() >= 48.0, "{what}: {r} from the centre");
+                assert!((2.0..=14.0).contains(&eye.r), "{what}");
                 for p in &shape.needles.plans {
-                    let (ax, az) = p.axis(FLOOR_Y + 1);
-                    let d = (eye.x - ax).hypot(eye.z - az);
                     assert!(
-                        d > p.most(FLOOR_Y + 1) + eye.outer(),
-                        "{what}: {d} from a needle"
+                        !plan::near_needle(&shape, p, (eye.x, eye.z), eye.lip() + 2.0),
+                        "{what}: near a needle"
                     );
                 }
                 for other in &eyes[i + 1..] {
                     let d = (eye.x - other.x).hypot(eye.z - other.z);
                     assert!(
-                        d > eye.outer() + other.outer() + 20.0,
+                        d > eye.lip() + other.lip() + 3.0,
                         "{what}: {d} from {other:?}"
                     );
                 }
                 // a hole, its rim of travertine under a block of water, its water down into
                 // the caves
-                let (x, z) = (eye.x.round() as i32, eye.z.round() as i32);
+                let (x, z) = (eye.x.floor() as i32, eye.z.floor() as i32);
                 let c = column(&shape, x, z, TEST_GROUND);
                 for y in FLOOR_Y - 6..=WATER_TOP {
                     assert_eq!(c.cell(y), Cell::Put(Material::Water), "{what}: at {y}");
@@ -1181,11 +1217,15 @@ pub(super) mod tests {
     fn the_surface_of_an_eye_is_its_bottom() {
         let shape = tested();
         for eye in &shape.drowned.eyes {
-            let (x, z) = (eye.x.round() as i32, eye.z.round() as i32);
+            let (x, z) = (eye.x.floor() as i32, eye.z.floor() as i32);
             let c = column(shape, x, z, TEST_GROUND);
-            let surface = c.surface(TEST_GROUND).expect("a surface");
-            assert!(surface < FLOOR_Y - 10, "{eye:?}: {surface}");
-            assert_eq!(Some(surface), c.scanned_surface(TEST_GROUND));
+            let surface = c.surface(TEST_GROUND);
+            // (or what stands over the Lagoon's water there: a basin, the wall bellying out)
+            assert!(
+                surface.is_none_or(|s| !(FLOOR_Y - 10..=WATER_TOP).contains(&s)),
+                "{eye:?}: {surface:?}"
+            );
+            assert_eq!(surface, c.scanned_surface(TEST_GROUND));
         }
     }
 }

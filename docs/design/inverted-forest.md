@@ -10,8 +10,8 @@ voxel prototype in Blender, are in `inverted-forest/`: `eye.webp` (a blue hole i
 
 ## Intent
 
-Under the Lagoon's water, much more depth. Three blue holes, les Yeux, open on a network of
-flooded caves lit by light crystals. After a swim through them, the player comes out in a dry
+Under the Lagoon's water, much more depth. Blue holes, les Yeux, one in each of the Lagoon's
+bodies of water, open on a network of flooded caves lit by light crystals. After a swim through them, the player comes out in a dry
 hall, la Salle du Seuil, standing on a slab of rock, la Dalle, pierced by a hole 60 blocks wide,
 la Fenêtre. Gravity crystals round its rim turn the player from the hall's floor down the hole's
 side and onto la Dalle's underside: from there the gravity pulls up, and a dark, deep green,
@@ -29,6 +29,27 @@ falls through la Fenêtre all the way down to the lake: seen from the forest, a 
 | D4 | The crystals | Colour code (teal way, amber air, violet dead end), breakable |
 | D5 | Light colour | One tint per zone, not coloured light per block |
 | D6 | Creatures | After the landscape: not in this work |
+| D7 | Les Yeux (asked after a first look, 2026-12-08: "les caves d'eau sont beaucoup trop serrées") | One eye in each body of water of the Lagoon (pools, channels, the plunge pool), all joined to the caves, which are wider |
+
+## The drowned caves' network
+
+- The bodies of water (`drowned/bodies.rs`): the Lagoon's wet columns that no needle's rock or
+  basin hides, joined along x and z, each column with its distance to the shore. A body of 20
+  columns or more gets an eye where it is deepest from its shore, a bigger one one more per 9000
+  columns, 70 apart; the hole as wide as the water round it allows (radius 2 to 14), clear of the
+  needles, the curtains, the basins, the aerial roots, the wall and the other eyes.
+- Under each eye a shaft, straight down a while then leaning, into a water chamber at y -287 whose
+  flat ceiling is the eyes' one water line (-273), with up to six domes of air over that line. An
+  eye near the chamber of the eye it joins opens into that chamber, with a dome by its shaft.
+- The chambers are joined in a tree (nearest first, from the cathedral) by galleries 11 to 15
+  wide, centred on the water line: water under it, air over it, so that between the eyes the way
+  is along an air's surface. A gallery swerves round the shafts it would pass under; where its air
+  would still come near a shaft's water, it dips under the line.
+- One eye, at least 170 away and not on the last bell's side, joins the cathedral (y -334): a
+  route of bell chambers and tunnels 11 to 15 wide going down; a route is drawn again, bowing
+  aside and with more stations, while a leg would swim too long. The cathedral joins the last bell
+  the same way, then the dry passage leads to the door.
+- The plan takes about 110 ms natively (the bodies about 100 of it), once per site.
 
 ## The layout
 
