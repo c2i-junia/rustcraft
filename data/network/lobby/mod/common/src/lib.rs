@@ -25,12 +25,14 @@
 //! read the same constants, so the zones are where the frames stand.
 //!
 //! The Heart's top is at `SURFACE_Y`, the height of the block a new player of a void world
-//! stands on (`server::world::generation::VOID_SPAWN_HEIGHT`). Pure, with no dependency: tested
-//! natively.
+//! stands on (`server::world::generation::VOID_SPAWN_HEIGHT`). The plans of the habitants who
+//! live in the lobby walk its ways (`habitants`). Pure, with no dependency but the habitants'
+//! crate (`rustcraft-habitants`) and `serde`: tested natively.
 
 use std::sync::OnceLock;
 
 mod ecole;
+pub mod habitants;
 
 pub use ecole::{
     ecole_door, ecole_sign_at, gear_at, in_ecole, loadout, zipline_posts, Gear, Station, BODY,
@@ -2960,45 +2962,43 @@ fn small_tree(x: i32, h: i32, z: i32) -> Option<Cell> {
     None
 }
 
+/// Whether a body may not be in the cell: anything with a collision.
+pub fn blocks_body(cell: Cell) -> bool {
+    !matches!(
+        cell,
+        Cell::Keep
+            | Cell::Flower(_)
+            | Cell::CrystalCluster
+            | Cell::Water
+            | Cell::PressurePlate
+            | Cell::CaveVine
+    )
+}
+
+/// Whether a player may stand on the cell: a full block.
+pub fn supports(cell: Cell) -> bool {
+    blocks_body(cell)
+        && !matches!(
+            cell,
+            Cell::Fence
+                | Cell::Lantern
+                | Cell::HangingLantern
+                | Cell::ColouredLantern(_)
+                | Cell::HangingColouredLantern(_)
+                | Cell::Bedroll(_)
+        )
+}
+
+/// Whether a player may stand with its feet in the cell `(x, y, z)`: ground under it, and
+/// room for its body.
+pub fn standable(x: i32, y: i32, z: i32) -> bool {
+    supports(cell(x, y - 1, z)) && !blocks_body(cell(x, y, z)) && !blocks_body(cell(x, y + 1, z))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{HashSet, VecDeque};
-
-    /// Whether a body may not be in the cell: anything with a collision.
-    fn blocks_body(cell: Cell) -> bool {
-        !matches!(
-            cell,
-            Cell::Keep
-                | Cell::Flower(_)
-                | Cell::CrystalCluster
-                | Cell::Water
-                | Cell::PressurePlate
-                | Cell::CaveVine
-        )
-    }
-
-    /// Whether a player may stand on the cell: a full block.
-    fn supports(cell: Cell) -> bool {
-        blocks_body(cell)
-            && !matches!(
-                cell,
-                Cell::Fence
-                    | Cell::Lantern
-                    | Cell::HangingLantern
-                    | Cell::ColouredLantern(_)
-                    | Cell::HangingColouredLantern(_)
-                    | Cell::Bedroll(_)
-            )
-    }
-
-    /// Whether a player may stand with its feet in the cell `(x, y, z)`: ground under it, and
-    /// room for its body.
-    fn standable(x: i32, y: i32, z: i32) -> bool {
-        supports(cell(x, y - 1, z))
-            && !blocks_body(cell(x, y, z))
-            && !blocks_body(cell(x, y + 1, z))
-    }
 
     fn feet_cell(feet: [f32; 3]) -> (i32, i32, i32) {
         cell_of(feet)
@@ -3176,7 +3176,7 @@ mod tests {
         seen
     }
 
-    fn reached() -> &'static HashSet<(i32, i32, i32)> {
+    pub(crate) fn reached() -> &'static HashSet<(i32, i32, i32)> {
         static REACHED: OnceLock<HashSet<(i32, i32, i32)>> = OnceLock::new();
         REACHED.get_or_init(reachable_from_spawn)
     }
