@@ -26,6 +26,9 @@ import numpy as np
 from scipy.io import wavfile
 from scipy.signal import butter, fftconvolve, sosfilt
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sound_master  # noqa: E402
+
 SR = 44100
 ROOT = Path(__file__).resolve().parent.parent
 ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
@@ -323,9 +326,10 @@ def reverb(x, rng, wet):
     return x * (1 - wet * 0.5) + tail * wet * 2.0
 
 
-def master(x, lufs=-20.0):
+def master(x, name, lufs=-20.0):
     """Cleans the lows, sets an even loudness across pieces, keeps the peaks below -1 dBFS,
-    and trims the silence at the end."""
+    and trims the silence at the end; then masters it as every generated sound
+    (`sound_master.py`): -23 LUFS integrated, under -3 dBTP."""
     x = highpass(x, 35)
     loud = x[:, np.abs(x).max(axis=0) > 1e-3]
     level = 20 * np.log10(np.sqrt(np.mean(loud**2)) + 1e-12)
@@ -334,7 +338,8 @@ def master(x, lufs=-20.0):
     if peak > 10 ** (-1 / 20):
         x = np.tanh(x / peak * 1.2) / np.tanh(1.2) * 10 ** (-1 / 20)
     audible = np.nonzero(np.abs(x).max(axis=0) > 10 ** (-70 / 20))[0]
-    return x[:, : audible[-1] + 1]
+    # Then the music's own loudness and ceiling (`sound_master.MUSIC`), under the effects
+    return sound_master.master(f"music/{name}", x[:, : audible[-1] + 1])
 
 
 PIECES = [
@@ -358,7 +363,7 @@ def write_ogg(piece):
     if not piece.name.startswith(ONLY):
         return
     rng = np.random.default_rng([SEED, zlib.crc32(piece.name.encode())])
-    x = master(compose(piece, rng))
+    x = master(compose(piece, rng), piece.name)
     path = OUT / f"{piece.name}.ogg"
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:

@@ -5,7 +5,7 @@ data/sounds/mob/, as variations of the voices of the earlier creatures, as
 `generate_bestiary_sounds.py` does: each is pitched and sped by a factor, and coloured by a
 filter.
 
-Requirements: ffmpeg built with libvorbis.
+Requirements: numpy, scipy, and ffmpeg built with libvorbis.
 Usage: python3 scripts/generate_guardian_sounds.py [guardian ...]  (all of them by default)
 """
 

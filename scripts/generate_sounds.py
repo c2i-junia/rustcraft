@@ -27,6 +27,9 @@ import numpy as np
 from scipy.io import wavfile
 from scipy.signal import butter, fftconvolve, lfilter, sosfilt
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sound_master import master  # noqa: E402
+
 SR = 44100
 ROOT = Path(__file__).resolve().parent.parent
 ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
@@ -186,7 +189,8 @@ def loudness(x):
 
 def finish(x, lufs):
     """Removes DC, trims the silent tail, fades the ends, and sets the loudness to `lufs`
-    (never above -1 dBFS peak)."""
+    (never above -1 dBFS peak). `lufs` is the level the sound is designed at, against the
+    others: `sound_master.master` brings each family down to its own level when it is written."""
     x = band(x, low=30)
     audible = np.nonzero(np.abs(x) > np.max(np.abs(x)) * 10 ** (-60 / 20))[0]
     x = x[: audible[-1] + 1] if len(audible) else x
@@ -404,16 +408,17 @@ def build_land(rng):
     return finish(outdoors(rng, body + cloth * 0.06 + grit * 0.04), -19)
 
 
-def build_hurt(rng):
-    """A punch to the body and a short grunt: a glottal buzz through the formants of 'uh'."""
+def build_hurt(rng, pitch=1.0, vowel=1.0, length=1.0):
+    """A punch to the body and a short grunt: a glottal buzz through the formants of 'uh'.
+    The variants move the voice's pitch, its formants (`vowel`) and the grunt's length."""
     d = 0.35
     punch = thump(rng, d, 170, 60, 0.05) + band(colored(rng, d, 2), high=900) * env(d, 0.001, 0.025) * 0.6
     t = t_axis(d)
-    f0 = 135 - 30 * t / d
+    f0 = (135 - 30 * t / d) * pitch
     phase = np.cumsum(f0) / SR
     buzz = (phase % 1.0) * 2 - 1 + white(rng, d) * 0.15
-    voice = sum(band(buzz, f * 0.88, f * 1.12) * g for f, g in ((620, 1.0), (1150, 0.5), (2400, 0.2)))
-    voice *= env(d, 0.02, 0.07)
+    voice = sum(band(buzz, f * 0.88 * vowel, f * 1.12 * vowel) * g for f, g in ((620, 1.0), (1150, 0.5), (2400, 0.2)))
+    voice *= env(d, 0.02, 0.07 * length)
     return finish(mix(punch, place_at(d, voice * 0.6, 0.01)), -14)
 
 
@@ -1403,16 +1408,25 @@ HOSTILES = {
 # --- output -----------------------------------------------------------------
 
 
+STEPS = 6
+DIGS = 6
+PLACES = 6
+# The player's grunts: (pitch, formants, length) of each
+HURTS = [(1.0, 1.0, 1.0), (1.09, 1.05, 0.85), (0.92, 0.96, 1.15), (1.16, 1.08, 0.8)]
+
+
 def rng_for(name):
     """Each file has its own seed, so changing one sound leaves the others as they are."""
     return np.random.default_rng([SEED, zlib.crc32(name.encode())])
 
 
-def write_ogg(name, build, *args):
+def write_ogg(name, build, *args, seed=None):
+    """Writes `build(rng, *args)`, mastered (`sound_master.master`), to `<name>.ogg`. `seed` is the
+    name whose seed it is built with, when it is not `name`: a file renamed keeps its sound."""
     if not name.startswith(ONLY):
         return
     path = OUT / f"{name}.ogg"
-    x = build(rng_for(name), *args)
+    x = master(name, build(rng_for(seed or name), *args))
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
         wavfile.write(tmp.name, SR, (np.clip(x, -1, 1) * 32767).astype(np.int16))
@@ -1424,16 +1438,22 @@ def write_ogg(name, build, *args):
 
 
 def main():
+    # Six variants of what repeats the most, so that a run or a wall does not sound like a loop
     for material in WALKABLE:
-        for i in range(1, 5):
+        for i in range(1, STEPS + 1):
             write_ogg(f"step/{material}{i}", build_step, material)
     for material in CONTACTS:
-        for i in range(1, 4):
+        for i in range(1, DIGS + 1):
             write_ogg(f"dig/{material}{i}", build_hit, material)
+        for i in range(1, 4):
             write_ogg(f"break/{material}{i}", build_break, material)
-        write_ogg(f"place/{material}", build_place, material)
+        for i in range(1, PLACES + 1):
+            # The first keeps the seed of the single `place/<material>` it replaces
+            write_ogg(f"place/{material}{i}", build_place, material, seed=f"place/{material}" if i == 1 else None)
     write_ogg("player/land", build_land)
-    write_ogg("player/hurt", build_hurt)
+    # `player/hurt` stays the first (the mods play it by that name); the others vary the voice
+    for i, (pitch, vowel, length) in enumerate(HURTS):
+        write_ogg("player/hurt" if i == 0 else f"player/hurt{i + 1}", build_hurt, pitch, vowel, length)
     write_ogg("player/pickup", build_pickup)
     for animal in ANIMALS:
         for i in range(1, 3):

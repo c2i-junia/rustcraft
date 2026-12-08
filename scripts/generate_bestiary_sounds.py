@@ -3,13 +3,20 @@
 as variations of the voices of the earlier creatures (themselves synthesised by
 `generate_sounds.py` and `generate_feature_sounds.py`): each is pitched and sped by a factor,
 and coloured by a filter, so that it sounds of a piece with the others and is still its own.
+Then it is mastered as every generated sound is (`sound_master.py`).
 
-Requirements: ffmpeg built with libvorbis.
+Requirements: numpy, scipy, and ffmpeg built with libvorbis.
 Usage: python3 scripts/generate_bestiary_sounds.py
 """
 
 import subprocess
+import sys
 from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sound_master import master  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 MOB = ROOT / "data" / "sounds" / "mob"
@@ -38,10 +45,16 @@ def vary(source: Path, out: Path, factor: float, colour: str) -> None:
     # a voice slowed down or echoing would outlast 3 s: it fades out and stops at 2.9 s
     chain = (f"asetrate={round(RATE * factor)},aresample={RATE},{colour},"
              "afade=t=out:st=2.6:d=0.3,atrim=end=2.9")
+    raw = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-nostdin", "-i", str(source), "-af", chain,
+         "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+        capture_output=True, check=True,
+    ).stdout
+    x = master(out.relative_to(MOB.parent).with_suffix("").as_posix(), np.frombuffer(raw, dtype=np.float32))
     subprocess.run(
-        ["ffmpeg", "-y", "-loglevel", "error", "-i", str(source), "-af", chain,
-         "-ac", "1", "-c:a", "libvorbis", "-q:a", "4", str(out)],
-        check=True,
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-",
+         "-c:a", "libvorbis", "-q:a", "4", str(out)],
+        input=np.clip(x, -1, 1).astype(np.float32).tobytes(), check=True,
     )
     print(f"wrote {out.relative_to(ROOT)}")
 
