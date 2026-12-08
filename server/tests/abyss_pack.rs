@@ -548,7 +548,7 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
 fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
     use shared::gravity::Gravity;
     use shared::world::crystals::Crystal;
-    let (_tmp, paths, centre) = fresh_abyss();
+    let (_tmp, paths, centre) = abyss();
     let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
     let wells = client.wait_for("the answer to the join", |m| match m {
         ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
