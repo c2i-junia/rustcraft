@@ -107,7 +107,8 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::FurnaceMinecart
         | MobKind::Bobber
         | MobKind::ThrownPotion
-        | MobKind::ThrownPearl => 0.0,
+        | MobKind::ThrownPearl
+        | MobKind::TrainingDummy => 0.0,
         // Never struck
         MobKind::Farmer
         | MobKind::Smith
@@ -510,6 +511,10 @@ fn act(
 ) -> Option<ServerMob> {
     if mob.kind.is_scripted() {
         super::scripted::act(mob, chunks, players, delta, rng, pathing);
+        return None;
+    }
+    // A training dummy stands where it was put (`dummy::training_dummy_system`)
+    if mob.kind.is_dummy() {
         return None;
     }
     if mob.kind.is_hostile() {

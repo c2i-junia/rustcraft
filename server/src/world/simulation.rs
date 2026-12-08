@@ -606,6 +606,7 @@ pub fn handle_player_inputs_system(
             scripted_uses: &mut world_map.mod_mob_uses,
             shockwaves: &mut plunges,
             shots: &mut born,
+            reports: &mut world_map.training_reports,
         };
         let rest = combat::interact(player, &ev.input, mob_world, &mut rng);
         let input = rest.as_ref().unwrap_or(&ev.input);

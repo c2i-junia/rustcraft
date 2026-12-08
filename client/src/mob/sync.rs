@@ -201,7 +201,8 @@ fn scale_of(server: &ServerMob) -> f32 {
 pub(super) fn model_transform(kind: MobKind, scale: f32, sitting: bool) -> Transform {
     let standing = Transform::from_xyz(0.0, -(kind.size().y / 2.0 + model_lift(kind)) * scale, 0.0)
         .with_scale(Vec3::splat(scale));
-    if !sitting {
+    // A training dummy's flag says it spars (`server::mob::dummy::spars`): it never sits
+    if !sitting || !kind.sits() {
         return standing;
     }
     // The model faces -Z: raising its front turns it about +X, pivoting on its hind feet

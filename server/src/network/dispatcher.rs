@@ -322,6 +322,7 @@ pub fn register_systems(app: &mut App) {
                 crate::mods::think_system,
                 crate::mob::villager::villager_day_system,
                 mob_behavior_system,
+                crate::mob::dummy::training_dummy_system,
                 crate::mob::leash::leash_system,
                 crate::mob::cinder::cinder_system,
                 crate::mob::arrow::arrow_system,

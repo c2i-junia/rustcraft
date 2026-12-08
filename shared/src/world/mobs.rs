@@ -123,10 +123,14 @@ pub enum MobKind {
     /// A rift pearl in flight (`ServerMob::pearl`): a projectile, which takes its thrower where
     /// it lands (`crate::world::pearl`). After `Pack`, as the variants are the wire format.
     ThrownPearl,
+    /// A training dummy (`is_dummy`): a sack of straw on a post that never dies, tells who
+    /// strikes it each blow and its timing, and, set to spar, strikes slowly back
+    /// (`server::mob::dummy`).
+    TrainingDummy,
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 55] = [
+    pub const ALL: [MobKind; 56] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -182,6 +186,7 @@ impl MobKind {
         MobKind::IronCastellan,
         MobKind::Tidecaller,
         MobKind::ThrownPearl,
+        MobKind::TrainingDummy,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -245,6 +250,7 @@ impl MobKind {
             MobKind::IronCastellan => 52,
             MobKind::Tidecaller => 53,
             MobKind::ThrownPearl => 54,
+            MobKind::TrainingDummy => 55,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -374,6 +380,12 @@ impl MobKind {
         )
     }
 
+    /// Whether mobs of this kind are training dummies: they stand where they were put, never
+    /// die, and tell who strikes them how its blows went.
+    pub fn is_dummy(self) -> bool {
+        self == MobKind::TrainingDummy
+    }
+
     /// Whether mobs of this kind are villagers: they trade (`trade::offers`), live in a house,
     /// and nothing hurts them.
     pub fn is_villager(self) -> bool {
@@ -468,6 +480,7 @@ impl MobKind {
             && !self.is_projectile()
             && !self.is_villager()
             && !self.is_vehicle()
+            && !self.is_dummy()
             && !self.is_scripted()
     }
 
@@ -549,6 +562,7 @@ impl MobKind {
             MobKind::IronCastellan => "Iron Castellan",
             MobKind::Tidecaller => "Tidecaller",
             MobKind::ThrownPearl => "Rift Pearl",
+            MobKind::TrainingDummy => "Training Dummy",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {

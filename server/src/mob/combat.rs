@@ -94,6 +94,8 @@ pub struct MobWorld<'a> {
     /// What the players threw by their blows (`fencing::Blow::Throw`: a dagger), to be added to
     /// the world.
     pub shots: &'a mut Vec<ServerMob>,
+    /// What the training dummies tell the players who strike them (`dummy`).
+    pub reports: &'a mut Vec<(PlayerId, shared::messages::LangText)>,
 }
 
 /// A player another one may strike: its id, its box as the striker saw it (`rewind`), which the
@@ -479,8 +481,12 @@ fn land_crossed(
 }
 
 /// Sends each blow of the players on each other of the tick (`ServerWorldMap::player_strikes`)
-/// to the players within `STRUCK_SEEN` blocks of its target.
+/// to the players within `STRUCK_SEEN` blocks of its target, and what the training dummies told
+/// the players (`ServerWorldMap::training_reports`) over their hotbars.
 pub fn send_strikes_system(mut world_map: ResMut<ServerWorldMap>, mut server: ResMut<RenetServer>) {
+    for (player, report) in std::mem::take(&mut world_map.training_reports) {
+        server.send_game_message(player, ServerToClientMessage::ModLangActionBar(report));
+    }
     if world_map.player_strikes.is_empty() {
         return;
     }
@@ -773,6 +779,8 @@ pub fn interact(
     rng: &mut impl Rng,
 ) -> Option<PlayerFrameInput> {
     let right = input.is_pressed(NetworkAction::RightClick);
+    // The rhythm before this input, which a training dummy tells
+    let cadence = player.fencing.cadence();
     // Every input counts toward the recharge, whatever the player aims at
     let swing = swing_of(player, input, &mut world);
     // A throw and a quake strike no one target
@@ -820,6 +828,29 @@ pub fn interact(
         world.scripted_uses.push((player.id, id));
     }
     let right = right && !scripted;
+    // A right click sneaking sets a training dummy to spar, or to rest: a plain one raises the
+    // guard against it
+    if right && !left && player.is_sneaking && mob.kind.is_dummy() {
+        let mut rest = input.clone();
+        rest.inputs.remove(&NetworkAction::RightClick);
+        if pressed {
+            super::dummy::toggle(mob);
+            world.changed.insert(id);
+            let key = if super::dummy::spars(mob) {
+                "dummy.spars"
+            } else {
+                "dummy.rests"
+            };
+            world.reports.push((
+                player.id,
+                shared::messages::LangText {
+                    key: key.to_string(),
+                    args: Vec::new(),
+                },
+            ));
+        }
+        return Some(rest);
+    }
     // An animal held its food is fed, rather than the player eating it
     let feeds = right && held.is_some_and(|item| mob.kind.eats(item));
     let shears = right
@@ -1079,8 +1110,25 @@ pub fn interact(
                     weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
                 });
                 let dies = wound(mob, player.id, damage, push);
+                // A training dummy tells the blow, and is healed and still at once
+                let dies = if mob.kind.is_dummy() {
+                    let blow = swing.crossed.map(|crossed| crossed.blow);
+                    let chain = player.fencing.chain();
+                    let report = super::dummy::blow_report(damage, blow, chain, cadence);
+                    world.reports.push((player.id, report));
+                    mob.damage = 0;
+                    mob.hurt_ticks = super::dummy::HURT_TICKS;
+                    mob.velocity = Vec3::ZERO;
+                    (mob.action, mob.target) = (MobAction::Idle, MobTarget::None);
+                    false
+                } else {
+                    dies
+                };
                 // Under crossing blades the blow throws it: into a wall fast enough, it splats
-                mob.thrown = swing.crossed.is_some() && !mob.kind.is_boss() && !mob.pinned;
+                mob.thrown = swing.crossed.is_some()
+                    && !mob.kind.is_boss()
+                    && !mob.pinned
+                    && !mob.kind.is_dummy();
                 if life_steal > 0 && damage > 0 {
                     // At least a point of health for a blow that hurt
                     let healed = (damage * life_steal / 100).max(1);
@@ -1790,6 +1838,7 @@ mod tests {
         scripted_uses: Vec<(PlayerId, MobId)>,
         shockwaves: Vec<(PlayerBlow, Vec3)>,
         shots: Vec<ServerMob>,
+        reports: Vec<(PlayerId, shared::messages::LangText)>,
         rng: StdRng,
     }
 
@@ -1810,6 +1859,7 @@ mod tests {
                 scripted_uses: Vec::new(),
                 shockwaves: Vec::new(),
                 shots: Vec::new(),
+                reports: Vec::new(),
                 rng: StdRng::seed_from_u64(1),
             }
         }
@@ -1838,6 +1888,7 @@ mod tests {
                 scripted_uses: &mut self.scripted_uses,
                 shockwaves: &mut self.shockwaves,
                 shots: &mut self.shots,
+                reports: &mut self.reports,
             };
             interact(player, &input, world, &mut self.rng);
             for mob in self.mobs.values_mut() {
@@ -2408,6 +2459,40 @@ mod tests {
         arena.tick(&mut player, &NetworkAction::RightClick, true);
         assert!(arena.scripted_uses.is_empty());
         assert!(arena.trades.open.contains_key(&1));
+    }
+
+    #[test]
+    fn a_training_dummy_tells_each_blow_never_falls_and_spars_on_a_right_click_sneaking() {
+        let mut arena = Arena::with(ServerMob::new(MobKind::TrainingDummy, AHEAD));
+        let mut player = fighter(1, ItemId::from_name("iron_sword"));
+        for _ in 0..30 {
+            arena.click(&mut player, NetworkAction::LeftClick, 1);
+        }
+        let dummy = &arena.mobs[&7];
+        assert_eq!(dummy.damage, 0, "healed at once");
+        assert!(arena.slain.is_empty());
+        assert_eq!(dummy.velocity, Vec3::ZERO, "thrown nowhere");
+        // more blows of an iron sword than its 100 points of health take, each told
+        assert!(arena.reports.len() > 20, "{}", arena.reports.len());
+        assert!(arena
+            .reports
+            .iter()
+            .all(|(id, text)| *id == 1 && text.key.starts_with("dummy.blow")));
+        // A plain right click is the guard; sneaking, it sets the dummy to spar, and back
+        arena.reports.clear();
+        arena.click(&mut player, NetworkAction::RightClick, 1);
+        assert!(!super::super::dummy::spars(&arena.mobs[&7]));
+        player.is_sneaking = true;
+        arena.click(&mut player, NetworkAction::RightClick, 1);
+        assert!(super::super::dummy::spars(&arena.mobs[&7]));
+        arena.click(&mut player, NetworkAction::RightClick, 1);
+        assert!(!super::super::dummy::spars(&arena.mobs[&7]));
+        let told: Vec<&str> = arena
+            .reports
+            .iter()
+            .map(|(_, text)| text.key.as_str())
+            .collect();
+        assert_eq!(told, ["dummy.spars", "dummy.rests"]);
     }
 
     #[test]

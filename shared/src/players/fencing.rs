@@ -651,6 +651,17 @@ impl Fencing {
         (f32::from(self.rest_ms) / f32::from(self.recharge_ms)).min(1.0)
     }
 
+    /// The blows of the chain under way, the last included (a finisher ends it at 0).
+    pub fn chain(&self) -> u8 {
+        self.chain
+    }
+
+    /// How long since the last blow and how long its weapon recharged for, in ms: when the next
+    /// blow chains (`GOLDEN_MS`). None before any blow.
+    pub fn cadence(&self) -> Option<(u32, u32)> {
+        (self.rest_ms != MOST_MS).then(|| (u32::from(self.rest_ms), u32::from(self.recharge_ms)))
+    }
+
     /// What is left of the golden window, from 1 as it opens to 0 as it closes; none outside
     /// of it, before any blow, or while a blow is under way.
     pub fn golden(&self, held: Option<ItemId>) -> Option<f32> {

@@ -62,6 +62,8 @@
         "dunecaller_spawn_egg": (spawned_mob: Dunecaller, category: Mobs),
         "iron_castellan_spawn_egg": (spawned_mob: IronCastellan, category: Mobs),
         "tidecaller_spawn_egg": (spawned_mob: Tidecaller, category: Mobs),
+        // the training dummy: put down where the egg is used, it stands there for good
+        "training_dummy_spawn_egg": (spawned_mob: TrainingDummy, category: Mobs),
     },
     mobs: {
         "fox": (
@@ -846,6 +848,19 @@
             model: "models/animated/Tidecaller.glb",
             clips: [Attack, Idle, Walk],
             sounds: "tidecaller",
+        ),
+        // A sack of straw on a post (`server/src/mob/dummy.rs`): it never dies (a hurt is healed
+        // at once), never moves, and, set to spar by a right click, strikes slowly back
+        "training_dummy": (
+            // healed at once: only a hundred points in one tick fell it
+            health: 100,
+            // `scripts/generate_training_dummy.py`: 8 voxels wide, 31 tall
+            size: (0.6, 1.95, 0.6),
+            walk_speed: 0.0,
+            model: "models/animated/TrainingDummy.glb",
+            // it sways, stands, and raises its arm half a second before its blow
+            clips: [Attack, Idle, Walk],
+            sounds: "training_dummy",
         ),
     },
 )

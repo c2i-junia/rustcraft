@@ -60,6 +60,7 @@ EGGS = {
     "AbyssMatriarch": ("#3e3a36", "#e8dcc0"),
     "AbyssSwift": ("#4a4a52", "#e9e4d8"),
     "AbyssParasol": ("#e7d9f0", "#8fd0c8"),
+    "TrainingDummy": ("#d9b45a", "#c33a2c"),
 }
 CENTRE_X, CENTRE_Y = 7.5, 8.5
 

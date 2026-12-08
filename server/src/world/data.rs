@@ -134,6 +134,9 @@ pub struct ServerWorldMap {
     /// The blows of the players on each other of the tick, until they are sent to the players
     /// near (`combat::send_strikes_system`).
     pub player_strikes: Vec<shared::messages::PlayerStruck>,
+    /// What the training dummies told the players who struck them or met their blows this tick
+    /// (`mob::dummy`), sent over their hotbars with the blows (`send_strikes_system`).
+    pub training_reports: Vec<(shared::messages::PlayerId, shared::messages::LangText)>,
     /// The bots of the mods: players with no connection, moved as their mod orders (`bots`).
     /// Not saved.
     pub bots: crate::bots::Bots,

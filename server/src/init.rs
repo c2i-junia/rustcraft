@@ -683,6 +683,7 @@ fn load_world(
         duels: Default::default(),
         boxes: Default::default(),
         player_strikes: Vec::new(),
+        training_reports: Vec::new(),
         bots: Default::default(),
         spells: Default::default(),
         day_frozen_at: None,
