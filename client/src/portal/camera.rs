@@ -30,9 +30,11 @@ use crate::state::GameState;
 use crate::world::clouds::veil_render::VeilView;
 use crate::world::overcast::Overcast;
 use crate::world::precipitation::render::PrecipitationView;
+use crate::world::render_scale::scaled_size;
 use crate::world::weather::ClientWeather;
 use crate::world::{
-    granted_render_distance, ClientWorldMap, RenderDistance, ServerRenderDistanceLimit,
+    granted_render_distance, ClientWorldMap, GraphicsSettings, RenderDistance,
+    ServerRenderDistanceLimit,
 };
 
 /// An image a portal camera can draw into and a material can read, `size` in pixels. In 16-bit
@@ -57,6 +59,15 @@ pub(super) fn portal_image(size: UVec2) -> Image {
     image.texture_descriptor.usage =
         TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
     image
+}
+
+/// The size of the images of the portal cameras for `window`: that of the picture of the
+/// player's camera, the window's at the render scale of `graphics` (`render_scale.rs`).
+pub(super) fn portal_image_size(window: &Window, graphics: Option<&GraphicsSettings>) -> UVec2 {
+    let window = window.physical_size().max(UVec2::ONE);
+    graphics
+        .and_then(|graphics| scaled_size(window, graphics.render_scale))
+        .unwrap_or(window)
 }
 
 /// Spawns the camera of `level` of `portal`, drawing into `image`. It starts inactive:
@@ -369,10 +380,11 @@ pub(super) fn place_portal_cameras(
     }
 }
 
-/// Gives the open portals new images when the size of the window changed, to their cameras
-/// and the surfaces showing their views.
+/// Gives the open portals new images when the size of the window or the render scale changed,
+/// to their cameras and the surfaces showing their views.
 pub(super) fn resize_portal_images(
     windows: Query<&Window, With<PrimaryWindow>>,
+    graphics: Option<Res<GraphicsSettings>>,
     mut drawn: ResMut<DrawnPortals>,
     mut targets: Query<&mut RenderTarget, With<PortalCamera>>,
     mut images: ResMut<Assets<Image>>,
@@ -381,7 +393,7 @@ pub(super) fn resize_portal_images(
     let Ok(window) = windows.single() else {
         return;
     };
-    let size = window.physical_size().max(UVec2::ONE);
+    let size = portal_image_size(window, graphics.as_deref());
     for views in drawn
         .0
         .values_mut()

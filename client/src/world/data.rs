@@ -1,4 +1,5 @@
 use super::rendering::meshing::LiquidFaces;
+use super::rendering::render::fast;
 use bevy::prelude::*;
 use shared::world::{BlockData, ChunkMap};
 use std::hash::Hash;
@@ -7,7 +8,7 @@ use std::time::Instant;
 use bevy::math::IVec3;
 use bevy::prelude::Resource;
 use shared::CHUNK_SIZE;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 #[derive(Debug, Hash, Eq, PartialEq, Clone, Copy)]
 pub enum GlobalMaterial {
@@ -63,11 +64,60 @@ pub fn group_chunks(group: IVec3) -> impl Iterator<Item = IVec3> {
     })
 }
 
+/// The chunks of a group (`group_of`) that are loaded, a bit for each of its
+/// `GROUP_WIDTH`³ chunks: no set of its own on the heap for each of the tens of thousands of
+/// groups of a large render distance.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GroupChunks {
+    /// The first chunk of the group, set by the first chunk inserted.
+    first: IVec3,
+    bits: u8,
+}
+
+const _: () = assert!(GROUP_WIDTH * GROUP_WIDTH * GROUP_WIDTH <= u8::BITS as i32);
+
+impl GroupChunks {
+    /// The bit of the chunk at `chunk_pos` in its group.
+    fn bit(chunk_pos: IVec3) -> u8 {
+        let at = chunk_pos.rem_euclid(IVec3::splat(GROUP_WIDTH));
+        1 << (at.x + GROUP_WIDTH * (at.y + GROUP_WIDTH * at.z))
+    }
+
+    pub fn insert(&mut self, chunk_pos: IVec3) {
+        self.first = group_of(chunk_pos) * GROUP_WIDTH;
+        self.bits |= Self::bit(chunk_pos);
+    }
+
+    pub fn remove(&mut self, chunk_pos: IVec3) {
+        if group_of(chunk_pos) * GROUP_WIDTH == self.first {
+            self.bits &= !Self::bit(chunk_pos);
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.bits == 0
+    }
+
+    pub fn len(&self) -> usize {
+        self.bits.count_ones() as usize
+    }
+
+    /// The chunks loaded.
+    pub fn iter(&self) -> impl Iterator<Item = IVec3> + '_ {
+        let width = GROUP_WIDTH;
+        (0..width * width * width)
+            .filter(|index| self.bits & (1 << index) != 0)
+            .map(move |index| {
+                self.first + IVec3::new(index % width, index / width % width, index / width / width)
+            })
+    }
+}
+
 /// What the renderer keeps about a group of chunks (`group_of`) of which some are loaded.
 #[derive(Clone, Debug)]
 pub struct ChunkRender {
     /// The loaded chunks of the group.
-    pub chunks: HashSet<IVec3>,
+    pub chunks: GroupChunks,
     /// The entities of the solid faces, by bucket (`meshing::BUCKETS`).
     pub entities: [Option<Entity>; super::meshing::BUCKETS],
     /// How the solid entities are shown (`SolidView`), as they were last put on their layers.
@@ -96,7 +146,7 @@ pub struct ChunkRender {
 impl ChunkRender {
     pub fn new() -> Self {
         Self {
-            chunks: HashSet::new(),
+            chunks: GroupChunks::default(),
             entities: Default::default(),
             view: Default::default(),
             liquid: None,
@@ -137,9 +187,9 @@ pub struct LiquidRender {
 pub struct ClientWorldMap {
     pub blocks: ChunkMap,
     /// The render bookkeeping of each group of chunks (`group_of`) of which some are loaded
-    pub render: HashMap<IVec3, ChunkRender>,
+    pub render: fast::HashMap<IVec3, ChunkRender>,
     /// The groups of liquids (`liquid_group_of`) that hold liquid faces, or held some
-    pub liquids: HashMap<IVec2, LiquidRender>,
+    pub liquids: fast::HashMap<IVec2, LiquidRender>,
     /// The groups of liquids whose faces changed since they were last drawn
     pub stale_liquids: HashSet<IVec2>,
 }
@@ -169,7 +219,7 @@ impl ClientWorldMap {
         let Some(render) = self.render.get_mut(&group) else {
             return;
         };
-        render.chunks.remove(&chunk_pos);
+        render.chunks.remove(chunk_pos);
         if render.chunks.is_empty() {
             for entity in render.solid_entities() {
                 commands.entity(entity).despawn();
@@ -244,7 +294,8 @@ mod tests {
         map.unload_chunk(IVec3::new(7, 7, 7), &mut commands);
         queue.apply(&mut world);
         assert!(!map.blocks.is_chunk_loaded(first));
-        assert_eq!(map.render[&group_of(first)].chunks, HashSet::from([second]));
+        let chunks: Vec<IVec3> = map.render[&group_of(first)].chunks.iter().collect();
+        assert_eq!(chunks, [second]);
         assert!(world.get_entity(group.unwrap()).is_ok());
         assert!(map.stale_liquids.is_empty());
 
@@ -260,6 +311,31 @@ mod tests {
         );
         assert!(map.blocks.is_chunk_loaded(other));
         assert!(world.get_entity(kept.unwrap()).is_ok());
+    }
+
+    #[test]
+    fn the_chunks_of_a_group_are_kept_one_bit_each() {
+        for group in [IVec3::ZERO, IVec3::new(-3, 5, -1)] {
+            let mut chunks = GroupChunks::default();
+            assert!(chunks.is_empty());
+            let all: Vec<IVec3> = group_chunks(group).collect();
+            for &chunk in &all {
+                chunks.insert(chunk);
+            }
+            assert_eq!(chunks.len(), all.len());
+            let mut held: Vec<IVec3> = chunks.iter().collect();
+            held.sort_by_key(|chunk| chunk.to_array());
+            let mut expected = all.clone();
+            expected.sort_by_key(|chunk| chunk.to_array());
+            assert_eq!(held, expected);
+            // A chunk of another group is not one of these
+            chunks.remove(all[0] + IVec3::X * GROUP_WIDTH);
+            assert_eq!(chunks.len(), all.len());
+            for &chunk in &all {
+                chunks.remove(chunk);
+            }
+            assert!(chunks.is_empty());
+        }
     }
 
     #[test]

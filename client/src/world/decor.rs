@@ -13,7 +13,7 @@ use shared::world::{BannerPatterns, BlockDirection, DecorKind, Decorations, Show
 
 use crate::dropped_items::mesh::{ItemLook, ItemLooks};
 use crate::state::GameState;
-use crate::world::{ClientWorldMap, MaterialResource};
+use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap, MaterialResource};
 
 /// The cloth of a banner, in pixels: the part of its cell the patterns are drawn on.
 pub const CLOTH_WIDTH: u32 = 12;
@@ -114,8 +114,17 @@ fn spawn_look(commands: &mut Commands, look: &ItemLook, transforms: &[Transform]
     root.id()
 }
 
+/// What `place_decorations` saw when it last looked: the number of chunks loaded, and whether an
+/// item it was to draw had no look yet.
+#[derive(Default)]
+struct LastLook {
+    chunks: usize,
+    retry: bool,
+}
+
 /// Draws what each frame and pot shows and the patterns of each banner, again where it
-/// changed, and takes away what is no longer there.
+/// changed, and takes away what is no longer there. Only when something it reads changed: what
+/// the server says, a block, the chunks loaded, or an item with no look the last time.
 #[allow(clippy::too_many_arguments)]
 fn place_decorations(
     mut commands: Commands,
@@ -129,7 +138,21 @@ fn place_decorations(
     entities: Query<(), With<DecorEntity>>,
     mut drawn: Local<HashMap<IVec3, (Drawn, Entity)>>,
     mut cloth: Local<Option<Handle<Mesh>>>,
+    mut changes: MessageReader<BlockChanged>,
+    mut loads: MessageReader<ChunkLoadEvent>,
+    mut last: Local<LastLook>,
 ) {
+    let moved = !changes.is_empty() || !loads.is_empty();
+    changes.clear();
+    loads.clear();
+    let chunks = world.blocks.chunk_count();
+    if !decorations.is_changed() && !moved && !last.retry && last.chunks == chunks {
+        return;
+    }
+    *last = LastLook {
+        chunks,
+        retry: false,
+    };
     let kind_at = |at: IVec3| {
         world
             .blocks
@@ -170,6 +193,7 @@ fn place_decorations(
         let entity = match what {
             Drawn::Shown(shown, kind, direction) => {
                 let Some(look) = looks.get(shown.item, &materials, &mut meshes, &images) else {
+                    last.retry = true;
                     continue;
                 };
                 let cube = matches!(look, ItemLook::Cube(..));

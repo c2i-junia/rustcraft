@@ -16,7 +16,7 @@ use shared::world::{BlockDirection, BlockId, SIGN};
 
 use super::decor::ClientDecorations;
 use crate::state::GameState;
-use crate::world::ClientWorldMap;
+use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap};
 
 /// The pixels of the picture of a sign's text for a sixteenth of a block: the board is 14
 /// sixteenths wide and 7 high.
@@ -132,7 +132,8 @@ pub fn text_transform(direction: BlockDirection) -> Transform {
 struct SignText;
 
 /// Draws the text of each sign whose block is there, again when it changed, and takes away the
-/// text of a sign broken, emptied, or out of the chunks loaded.
+/// text of a sign broken, emptied, or out of the chunks loaded. Only when something it reads
+/// changed: what the server says, a block, or the chunks loaded.
 #[allow(clippy::too_many_arguments)]
 fn place_sign_texts(
     mut commands: Commands,
@@ -144,7 +145,18 @@ fn place_sign_texts(
     texts: Query<(), With<SignText>>,
     mut drawn: Local<HashMap<IVec3, (BlockDirection, [String; SIGN_LINES], Entity)>>,
     mut board: Local<Option<Handle<Mesh>>>,
+    mut changes: MessageReader<BlockChanged>,
+    mut loads: MessageReader<ChunkLoadEvent>,
+    mut chunks_seen: Local<usize>,
 ) {
+    let moved = !changes.is_empty() || !loads.is_empty();
+    changes.clear();
+    loads.clear();
+    let chunks = world.blocks.chunk_count();
+    if !decorations.is_changed() && !moved && *chunks_seen == chunks {
+        return;
+    }
+    *chunks_seen = chunks;
     let Some(font) = FONT.as_ref() else {
         return;
     };

@@ -48,8 +48,6 @@ use crate::camera::{underwater_fog_system, CameraController};
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot, SkyLight};
-use crate::world::clouds::cloud_uniforms_system;
-use crate::world::clouds::material::CloudMaterial;
 use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::weather::ClientWeather;
@@ -226,7 +224,6 @@ pub fn shaders_plugin(app: &mut App) {
                 follow_camera_with_horizon,
                 apply_water_features,
                 sky_fog.after(underwater_fog_system),
-                brighten_clouds.after(cloud_uniforms_system),
                 scale_sky_light
                     .after(celestial_light_system)
                     .after(daylight_ambient_system),
@@ -831,6 +828,9 @@ fn follow_cameras_with_haze(
     let density = 0.008 * 1f32.lerp(0.12, ((sun_height - 0.1) / 0.4).clamp(0., 1.));
     // No rays of light under an overcast sky: unlit, the haze would only darken the sky
     let density = density * Overcast::current(weather.as_deref()).celestial_visibility();
+    // Without rays, no layer: Bevy would still march the haze over the whole screen, for nothing.
+    // The layers come back when the sky clears.
+    let cameras = if density > 0. { cameras } else { Vec::new() };
     let mut followed = Vec::new();
     for (volume, haze, mut transform, mut global, mut fog) in &mut volumes {
         let Some((_, at, portal)) = cameras.iter().find(|(camera, ..)| *camera == haze.camera)
@@ -1020,26 +1020,6 @@ pub(crate) fn cloud_brightness(graphics: Option<&GraphicsSettings>) -> f32 {
         CLOUD_BRIGHTNESS
     } else {
         1.
-    }
-}
-
-/// With the physical sky, the clouds of the sky are as bright as the sky around them
-/// (`cloud_brightness`). The seas of the veils are brightened by their own uniforms
-/// (`veil_uniforms_system`).
-pub(crate) fn brighten_clouds(
-    graphics: Res<GraphicsSettings>,
-    clouds: Query<&MeshMaterial3d<CloudMaterial>>,
-    materials: Option<ResMut<Assets<CloudMaterial>>>,
-) {
-    let brightness = cloud_brightness(Some(&graphics));
-    let (true, Some(mut materials)) = (brightness != 1., materials) else {
-        return;
-    };
-    for material in &clouds {
-        if let Some(mut material) = materials.get_mut(material) {
-            let tint = material.params.tint;
-            material.params.tint = (tint.truncate() * brightness).extend(tint.w);
-        }
     }
 }
 

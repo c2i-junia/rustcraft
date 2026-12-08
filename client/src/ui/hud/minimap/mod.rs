@@ -560,6 +560,11 @@ fn follow_the_world(
     let started = || measuring.then(Instant::now);
     let elapsed = |at: Option<Instant>| at.map_or(0., |at| at.elapsed().as_secs_f32() * 1e3);
 
+    // What changes beyond the columns the minimap can show does not draw it again
+    let near = player
+        .single()
+        .map(|transform| column_of(transform.translation).div_euclid(IVec2::splat(16)))
+        .unwrap_or_default();
     let start = started();
     for change in chunk_loads.read() {
         match *change {
@@ -569,7 +574,7 @@ fn follow_the_world(
             }
             ChunkLoadEvent::Unloaded { chunk, .. } => {
                 work.unloads += u32::from(measuring);
-                surface.chunk_unloaded(chunk);
+                surface.chunk_unloaded(chunk, near, SHOWN_COLUMNS);
             }
         }
     }
@@ -577,17 +582,14 @@ fn follow_the_world(
 
     let start = started();
     for change in block_changes.read() {
-        let rescanned = surface.block_changed(&world_map.blocks, change.position);
+        let rescanned =
+            surface.block_changed(&world_map.blocks, change.position, near, SHOWN_COLUMNS);
         work.block_changes += u32::from(measuring);
         work.cells_rescanned += u32::from(measuring && rescanned);
     }
     work.block_changes_ms = elapsed(start);
 
     if surface.has_dirty() {
-        let near = player
-            .single()
-            .map(|transform| column_of(transform.translation).div_euclid(IVec2::splat(16)))
-            .unwrap_or_default();
         if measuring {
             work.dirty_before = surface.dirty_count() as u32;
             let start = Instant::now();

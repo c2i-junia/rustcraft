@@ -648,8 +648,8 @@ fn group_blocks(map: &ClientWorldMap) -> Option<serde_json::Value> {
     let group = IVec3::new(parts.next()??, parts.next()??, parts.next()??);
     let render = map.render.get(&group)?;
     let mut counts: std::collections::BTreeMap<String, u64> = Default::default();
-    for chunk_pos in &render.chunks {
-        let Some(chunk) = map.blocks.chunk(*chunk_pos) else {
+    for chunk_pos in render.chunks.iter() {
+        let Some(chunk) = map.blocks.chunk(chunk_pos) else {
             *counts.entry("<not loaded>".into()).or_default() += 1;
             continue;
         };

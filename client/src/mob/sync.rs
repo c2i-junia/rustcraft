@@ -23,6 +23,10 @@ use crate::state::GameState;
 const CATCH_UP_RATE: f32 = 15.0;
 /// A mob farther than this from where it is drawn jumps there, in blocks.
 const JUMP_DISTANCE: f32 = 4.0;
+/// How near, in blocks, and how close in rotation, quaternion component by component, a mob
+/// drawn is put right where the server says: too little to be seen.
+const SETTLED_DISTANCE: f32 = 1e-4;
+const SETTLED_ROTATION: f32 = 1e-5;
 /// How long a mob takes to go from one clip to the next.
 const CLIP_TRANSITION: Duration = Duration::from_millis(250);
 
@@ -466,17 +470,34 @@ pub fn scale_mob_models(
     }
 }
 
-/// Moves each mob drawn toward where the server last said it is.
+/// Moves each mob drawn toward where the server last said it is. A mob that caught up is put
+/// right there, then left alone: its transform is not marked changed again each frame.
 pub fn smooth_mob_motion(time: Res<Time>, mut mobs: Query<(&Mob, &mut Transform)>) {
     shared::perf_scope!("client.mobs.smooth_motion");
     let catch_up = 1.0 - (-CATCH_UP_RATE * time.delta_secs()).exp();
     for (mob, mut transform) in &mut mobs {
-        if transform.translation.distance(mob.position) > JUMP_DISTANCE {
-            transform.translation = mob.position;
+        let distance = transform.translation.distance(mob.position);
+        let translation = if distance > JUMP_DISTANCE || distance < SETTLED_DISTANCE {
+            mob.position
         } else {
-            transform.translation = transform.translation.lerp(mob.position, catch_up);
+            transform.translation.lerp(mob.position, catch_up)
+        };
+        // A quaternion and its opposite are the same rotation
+        let settled = transform
+            .rotation
+            .abs_diff_eq(mob.rotation, SETTLED_ROTATION)
+            || transform
+                .rotation
+                .abs_diff_eq(-mob.rotation, SETTLED_ROTATION);
+        let rotation = if settled {
+            mob.rotation
+        } else {
+            transform.rotation.slerp(mob.rotation, catch_up)
+        };
+        if transform.translation != translation || transform.rotation != rotation {
+            transform.translation = translation;
+            transform.rotation = rotation;
         }
-        transform.rotation = transform.rotation.slerp(mob.rotation, catch_up);
     }
 }
 

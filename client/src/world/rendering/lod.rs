@@ -15,8 +15,6 @@
 //! ever: the near view is unchanged. The camera stands on the side of the finer groups, the
 //! nearer: from there the coarse ground is closed.
 
-use std::collections::HashMap;
-
 use bevy::math::IVec3;
 use shared::{
     world::{BlockData, BlockDirection, BlockId, BlockTransparency, Chunk, ChunkMap},
@@ -128,14 +126,17 @@ pub(crate) fn coarse_group(
     let first = group * cells;
     let low = first - IVec3::ONE;
     let high = first + IVec3::splat(cells + 1);
-    let mut chunks: HashMap<IVec3, Chunk> = HashMap::new();
-    let size = IVec3::splat(CHUNK_SIZE);
+    // The cells, x major then y then z, read by the light without looking through the chunks
+    let span = high - low;
+    let index = |cell: IVec3| {
+        let at = cell - low;
+        ((at.x * span.y + at.y) * span.z + at.z) as usize
+    };
+    let mut cells_of: Vec<Option<BlockData>> = vec![None; (span.x * span.y * span.z) as usize];
     for x in low.x..high.x {
         for y in low.y..high.y {
             for z in low.z..high.z {
                 let cell = IVec3::new(x, y, z);
-                let chunk_pos = cell.div_euclid(size);
-                let chunk = chunks.entry(chunk_pos).or_default();
                 let skirted = (0..3).any(|axis| {
                     let side = if cell[axis] < first[axis] {
                         axis * 2 + 1
@@ -146,22 +147,45 @@ pub(crate) fn coarse_group(
                     };
                     skirts & 1 << side != 0
                 });
-                if skirted {
-                    continue;
+                if !skirted {
+                    cells_of[index(cell)] = coarse_cell(fine, cell, k);
                 }
-                if let Some(block) = coarse_cell(fine, cell, k) {
-                    chunk.set(cell - chunk_pos * CHUNK_SIZE, block);
+            }
+        }
+    }
+    // Every coarse chunk the cells reach, empty or not, as the mesher reads them
+    let size = IVec3::splat(CHUNK_SIZE);
+    let first_chunk = low.div_euclid(size);
+    let chunks_span = (high - IVec3::ONE).div_euclid(size) - first_chunk + IVec3::ONE;
+    let chunk_index = |chunk_pos: IVec3| {
+        let at = chunk_pos - first_chunk;
+        ((at.x * chunks_span.y + at.y) * chunks_span.z + at.z) as usize
+    };
+    let mut chunks: Vec<Chunk> = (0..chunks_span.x * chunks_span.y * chunks_span.z)
+        .map(|_| Chunk::default())
+        .collect();
+    for x in low.x..high.x {
+        for y in low.y..high.y {
+            for z in low.z..high.z {
+                let cell = IVec3::new(x, y, z);
+                if let Some(block) = cells_of[index(cell)] {
+                    let chunk_pos = cell.div_euclid(size);
+                    chunks[chunk_index(chunk_pos)].set(cell - chunk_pos * CHUNK_SIZE, block);
                 }
             }
         }
     }
     let mut map = ChunkMap::default();
-    for (chunk_pos, chunk) in chunks {
-        map.insert_chunk(chunk_pos, chunk);
+    for (at, chunk) in chunks.into_iter().enumerate() {
+        let at = at as i32;
+        let local = IVec3::new(
+            at / (chunks_span.y * chunks_span.z),
+            at / chunks_span.z % chunks_span.y,
+            at % chunks_span.z,
+        );
+        map.insert_chunk(first_chunk + local, chunk);
     }
-    let light = LightVolume::coarse(light, (low, high - low), k, |cell| {
-        map.get_block(cell).copied()
-    });
+    let light = LightVolume::coarse(light, (low, span), k, |cell| cells_of[index(cell)]);
     let chunk = first.div_euclid(size);
     let local = first - chunk * CHUNK_SIZE;
     CoarseGroup {

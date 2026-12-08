@@ -411,13 +411,23 @@ pub fn display_inventory_system(
 
     for (mut is_selected, cell, mut tooltip, children) in &mut cells {
         is_selected.set_if_neq(SlotSelected(selected == Some(cell.id)));
+        // The cells of a closed inventory have no tooltip, and only those of the hotbar are
+        // shown: no need to update the others
+        if !is_open && cell.id >= MAX_HOTBAR_SLOTS {
+            tooltip.set_if_neq(Tooltip::default());
+            continue;
+        }
         let planned = plan.as_ref().and_then(|plan| {
             let (_, stack) = plan.slots.iter().find(|(slot, _)| *slot == cell.id)?;
             Some(*stack)
         });
         let stack = planned.or_else(|| stack_in(cell.id, &inventory, &world_map));
         let takes_enchantments = stack.is_some_and(|stack| stack.item_id.is_enchantable());
-        let hint = if inventory.accessories_locked()
+        // Only the tooltip of a stack, while the inventory is open and nothing is held, shows
+        // a hint (`tooltip_of`)
+        let hint = if !is_open || stack.is_none() || inventory.floating.is_some() {
+            ""
+        } else if inventory.accessories_locked()
             && shared::players::accessories::AccessorySlot::of(cell.id).is_some()
         {
             crate::i18n::tr("inventory.accessory.locked")
@@ -463,10 +473,6 @@ pub fn display_inventory_system(
         tooltip.set_if_neq(
             closed.unwrap_or_else(|| tooltip_of(stack, hint, is_open, &inventory, &keys)),
         );
-        // The cells of a closed inventory are not shown: no need to update them
-        if cell.id >= MAX_HOTBAR_SLOTS && !is_open {
-            continue;
-        }
         let color = if planned.is_some() {
             theme::accent()
         } else {
@@ -672,6 +678,8 @@ pub fn display_crafting_system(
     mut counts: SlotCounts,
     mut icons: Query<(&mut ImageNode, &mut Visibility), (With<SlotIcon>, Without<InventoryRoot>)>,
     mut bars: DurabilityBars,
+    content: Option<Res<crate::world::content::ContentGeneration>>,
+    mut made_of: Local<Option<(CraftingKey, Option<ItemStack>)>>,
 ) {
     // The server checks that the table, the chest or the furnace is still within reach; the
     // dialog follows its updates
@@ -758,7 +766,24 @@ pub fn display_crafting_system(
         }
     }
 
-    let made = craft_result(&inventory, grid_in_use(&inventory));
+    // The recipes are looked through again only when the grid or the content changed
+    let key = CraftingKey {
+        grid: std::array::from_fn(|index| {
+            let row = index as u32 / CRAFTING_GRID_SIZE;
+            let col = index as u32 % CRAFTING_GRID_SIZE;
+            inventory.inner.get(&grid_slot(row, col)).copied()
+        }),
+        size,
+        content: content.map_or(0, |content| content.0),
+    };
+    let made = match &*made_of {
+        Some((made_for, made)) if *made_for == key => *made,
+        _ => {
+            let made = craft_result(&inventory, size);
+            *made_of = Some((key, made));
+            made
+        }
+    };
     let is_open = inventory_root
         .single()
         .is_ok_and(|visibility| *visibility == Visibility::Visible);
@@ -780,6 +805,15 @@ pub fn display_crafting_system(
             &pictures,
         );
     }
+}
+
+/// What the result of the crafting grid is made of: the stacks of the cells of the largest grid,
+/// row by row, the size of the grid in use, and the generation of the content of the recipes.
+#[derive(PartialEq)]
+pub struct CraftingKey {
+    grid: [Option<ItemStack>; (CRAFTING_GRID_SIZE * CRAFTING_GRID_SIZE) as usize],
+    size: u32,
+    content: u32,
 }
 
 /// The tooltip of a slot holding `stack`: nothing while the inventory is closed, while the cursor
@@ -817,6 +851,10 @@ fn can_wear(stack: &ItemStack, inventory: &Inventory, creative: bool) -> bool {
     }
     if item.accessory().is_none() {
         return false;
+    }
+    // The inventory is copied only to be read as in the game mode the player is in
+    if inventory.in_creative == creative {
+        return inventory.free_accessory_slot(item).is_some();
     }
     let mut as_applied = inventory.clone();
     as_applied.in_creative = creative;

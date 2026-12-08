@@ -2028,7 +2028,7 @@ one sample per square misses the air beside a wall), tops stepping
 by 2 within 6 blocks of its top, sides down to a lower neighbour or to the bottom, a flat
 underside. The `Transform` of a sea is the middle of its well, its mesh laid out around it, so
 that culling and sorting see where it is. Its uniforms (`veil_uniforms_system`) take the tint of
-the sky clouds, brightened as `brighten_clouds` brightens theirs under the physical sky, at
+the sky clouds, brightened by `cloud_brightness` under the physical sky, at
 0.96 opacity, fading out over the last tenth of the render distance; the clouds of the sky
 leave them alone (`VeilDrawing`). A camera inside a sea keeps the sky's fog: its clouds part
 around the player's camera instead, in a bubble that only shows where it meets them

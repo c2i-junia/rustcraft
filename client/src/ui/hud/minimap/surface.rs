@@ -113,8 +113,9 @@ impl MinimapSurface {
         self.dirty.insert(column);
     }
 
-    /// A chunk went: its column is scanned again, or forgotten with its last chunk.
-    pub fn chunk_unloaded(&mut self, chunk: IVec3) {
+    /// A chunk went: its column is scanned again, or forgotten with its last chunk. A column
+    /// forgotten within `reach` columns of the column `near` moves `near_revision` too.
+    pub fn chunk_unloaded(&mut self, chunk: IVec3, near: IVec2, reach: i32) {
         let column = chunk.xz();
         let Some(tile) = self.tiles.get_mut(&column) else {
             return;
@@ -124,15 +125,24 @@ impl MinimapSurface {
             self.tiles.remove(&column);
             self.dirty.remove(&column);
             self.revision += 1;
-            self.near_revision += 1;
+            if (column - near).abs().max_element() <= reach {
+                self.near_revision += 1;
+            }
         } else {
             self.dirty.insert(column);
         }
     }
 
     /// The block at `position` changed in `map`: its cell is scanned again, unless its whole
-    /// column is about to be.
-    pub fn block_changed(&mut self, map: &ChunkMap, position: IVec3) -> bool {
+    /// column is about to be. A cell changed within `reach` columns of the column `near` moves
+    /// `near_revision` too.
+    pub fn block_changed(
+        &mut self,
+        map: &ChunkMap,
+        position: IVec3,
+        near: IVec2,
+        reach: i32,
+    ) -> bool {
         let (column, cell) = split(position.x, position.z);
         if self.dirty.contains(&column) {
             return false;
@@ -145,7 +155,9 @@ impl MinimapSurface {
         if tile.cells[cell] != surface {
             tile.cells[cell] = surface;
             self.revision += 1;
-            self.near_revision += 1;
+            if (column - near).abs().max_element() <= reach {
+                self.near_revision += 1;
+            }
         }
         true
     }
@@ -326,7 +338,7 @@ mod tests {
         map.set_block(IVec3::new(0, 11, 0), block(BlockId::Cobblestone));
         // changed in the map but not told: the other cell keeps what was scanned
         map.set_block(IVec3::new(1, 11, 0), block(BlockId::Cobblestone));
-        surface.block_changed(&map, IVec3::new(0, 11, 0));
+        surface.block_changed(&map, IVec3::new(0, 11, 0), IVec2::ZERO, i32::MAX);
         assert_eq!(surface.get(0, 0), solid(BlockId::Cobblestone, 11));
         assert_eq!(surface.get(1, 0), solid(BlockId::Grass, 10));
         assert!(surface.revision > revision);
@@ -334,7 +346,7 @@ mod tests {
         // a change under the surface changes nothing
         let revision = surface.revision;
         map.set_block(IVec3::new(0, 2, 0), block(BlockId::Stone));
-        surface.block_changed(&map, IVec3::new(0, 2, 0));
+        surface.block_changed(&map, IVec3::new(0, 2, 0), IVec2::ZERO, i32::MAX);
         assert_eq!(surface.revision, revision);
     }
 
@@ -348,7 +360,7 @@ mod tests {
         assert_eq!(surface.get(0, 0), solid(BlockId::Snow, 20));
 
         map.remove_chunk(IVec3::new(0, 1, 0));
-        surface.chunk_unloaded(IVec3::new(0, 1, 0));
+        surface.chunk_unloaded(IVec3::new(0, 1, 0), IVec2::ZERO, i32::MAX);
         // shown until the column is scanned again
         assert!(surface.has_dirty());
         surface.scan_dirty(&map, IVec2::ZERO, i32::MAX, 1);
@@ -356,7 +368,7 @@ mod tests {
 
         let revision = surface.revision;
         map.remove_chunk(IVec3::ZERO);
-        surface.chunk_unloaded(IVec3::ZERO);
+        surface.chunk_unloaded(IVec3::ZERO, IVec2::ZERO, i32::MAX);
         assert_eq!(surface.get(0, 0), None);
         assert!(surface.revision > revision);
         assert!(!surface.has_dirty());
@@ -380,7 +392,7 @@ mod tests {
     fn a_column_beyond_the_reach_moves_the_revision_but_not_the_near_one() {
         let far = IVec3::new(5 * CHUNK_SIZE, 0, 0);
         let near = IVec3::new(CHUNK_SIZE, 0, 0);
-        let map = map_of(&[(far, BlockId::Stone), (near, BlockId::Stone)]);
+        let mut map = map_of(&[(far, BlockId::Stone), (near, BlockId::Stone)]);
         let mut surface = MinimapSurface::of(&map);
 
         surface.scan_dirty(&map, IVec2::ZERO, 2, 1);
@@ -389,5 +401,22 @@ mod tests {
         surface.scan_dirty(&map, IVec2::ZERO, 2, 1);
         assert!(surface.revision > revision);
         assert_eq!(surface.near_revision, near_revision);
+
+        // Nor does a block changed there, nor its column forgotten
+        let revision = surface.revision;
+        map.set_block(far + IVec3::Y, block(BlockId::Stone));
+        surface.block_changed(&map, far + IVec3::Y, IVec2::ZERO, 2);
+        assert!(surface.revision > revision);
+        let revision = surface.revision;
+        surface.chunk_unloaded(IVec3::new(5, 0, 0), IVec2::ZERO, 2);
+        assert!(surface.revision > revision);
+        assert_eq!(surface.near_revision, near_revision);
+        // Near the player, both move it
+        map.set_block(near + IVec3::Y, block(BlockId::Stone));
+        surface.block_changed(&map, near + IVec3::Y, IVec2::ZERO, 2);
+        assert!(surface.near_revision > near_revision);
+        let near_revision = surface.near_revision;
+        surface.chunk_unloaded(IVec3::new(1, 0, 0), IVec2::ZERO, 2);
+        assert!(surface.near_revision > near_revision);
     }
 }

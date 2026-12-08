@@ -26,7 +26,7 @@ use super::voxel::{BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
 /// The buffers of a chunk mesh while its faces are added one by one. The normals, the tiles
 /// and the lights are held in the formats of `NORMAL`, `TILE` and `LIGHT`, a fraction of
 /// Bevy's: the meshes of a large render distance are hundreds of MiB to send to the GPU.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct MeshCreator {
     vertices: Vec<[f32; 3]>,
     indices: Vec<u32>,
@@ -1526,7 +1526,7 @@ pub(crate) fn turned_away(bucket: usize, group: IVec3, eye: IVec3) -> bool {
 /// The liquid faces of a group of chunks, placed from its origin. A liquid is blended, drawn
 /// sorted, one draw for each mesh, which costs the CPU of the render far more than the opaque
 /// meshes drawn many at once: they are drawn by a mesh for many groups (`liquid_mesh`).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LiquidFaces(MeshCreator);
 
 impl LiquidFaces {

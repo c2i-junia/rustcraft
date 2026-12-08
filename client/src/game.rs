@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use bevy::prelude::*;
 use shared::world::ChunkMap;
 use shared::TICKS_PER_SECOND;
@@ -158,8 +156,8 @@ fn clear_resources(
         commands.entity(entity).try_despawn();
     }
     world_map.blocks = ChunkMap::default();
-    world_map.render = HashMap::new();
-    world_map.liquids = HashMap::new();
+    world_map.render = Default::default();
+    world_map.liquids = Default::default();
     world_map.stale_liquids.clear();
     decoding.clear();
     *weather = ClientWeather::default();

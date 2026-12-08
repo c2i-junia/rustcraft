@@ -87,14 +87,22 @@ pub(crate) fn glint_color(seconds: f32) -> Color {
     Color::linear_rgb(tint.x, tint.y, tint.z)
 }
 
-/// Colours the glints for this frame.
+/// Colours the glints drawn this frame, once every glint spawned this frame is in the world:
+/// with none drawn, no material is touched, nor sent again to the GPU.
 pub(super) fn shimmer(
     time: Res<Time>,
-    glints: Res<Glints>,
+    drawn: Query<&MeshMaterial3d<StandardMaterial>, With<Glint>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut coloured: Local<Vec<AssetId<StandardMaterial>>>,
 ) {
     let color = glint_color(time.elapsed_secs());
-    for handle in glints.0.values() {
+    coloured.clear();
+    for handle in &drawn {
+        // The glints of a texture share their material
+        if coloured.contains(&handle.id()) {
+            continue;
+        }
+        coloured.push(handle.id());
         if let Some(mut material) = materials.get_mut(handle) {
             material.base_color = color;
         }

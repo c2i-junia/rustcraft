@@ -318,14 +318,18 @@ pub fn update_celestial_materials(
     under_veil: Option<Res<UnderVeil>>,
     weather: Option<Res<ClientWeather>>,
     graphics: Res<GraphicsSettings>,
-    bodies: Query<(&MeshMaterial3d<CelestialMaterial>, Has<Stars>)>,
+    mut bodies: Query<(
+        &MeshMaterial3d<CelestialMaterial>,
+        Has<Stars>,
+        Option<&mut Visibility>,
+    )>,
     mut materials: ResMut<Assets<CelestialMaterial>>,
 ) {
     let tick = sky_tick(time.0, under_veil.as_deref());
     let height = sun_height(tick);
     let physical_sky = graphics.shaders != ShaderQuality::Off;
     let visibility = Overcast::current(weather.as_deref()).celestial_visibility();
-    for (handle, stars) in &bodies {
+    for (handle, stars, shown) in &mut bodies {
         let Some(material) = materials.get(handle) else {
             continue;
         };
@@ -339,6 +343,15 @@ pub fn update_celestial_materials(
         params.visibility = visibility;
         if stars {
             params.visibility *= 1. - smoothstep(-0.25, 0.05, height);
+            // Unseen by day, the sphere of the stars is not drawn at all: it spans the screen
+            let wanted = if params.visibility > 0. {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if let Some(mut shown) = shown {
+                shown.set_if_neq(wanted);
+            }
         } else if params.kind == CelestialKind::Sun as u32 {
             params.color = sun_color(height).extend(1.);
             params.glow = if physical_sky { 0.3 } else { 1. };

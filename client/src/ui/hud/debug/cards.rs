@@ -144,8 +144,11 @@ pub fn write_performance(
             Some(ms) => (graph_bar_height(ms), fps_color(1000.0 / ms as f64)),
             None => (0.0, theme::text()),
         };
-        node.height = px(height);
-        color.0 = bar_color;
+        // A write marks the node changed, which lays the UI out again: only on a change
+        if node.height != px(height) {
+            node.height = px(height);
+        }
+        color.set_if_neq(BackgroundColor(bar_color));
     }
 }
 
@@ -224,7 +227,7 @@ pub fn write_world(
 ) {
     let (day, hours, minutes) = clock(time.0);
     let (kind, levels) = weather_words(&weather);
-    let chunks = world_map.blocks.chunk_positions().count();
+    let chunks = world_map.blocks.chunk_count();
     write(&mut texts, |field| match field {
         Field::Day => Some(format!("day {day}")),
         Field::Clock => Some(format!("{hours:02}:{minutes:02}")),
@@ -236,11 +239,18 @@ pub fn write_world(
         _ => None,
     });
     let phase = (time.0 % DAY_DURATION_IN_TICKS) as f32 / DAY_DURATION_IN_TICKS as f32;
+    // A write marks the node changed, which lays the UI out again: only on a change
+    let left = percent(phase * 100.0);
     for mut node in &mut marker {
-        node.left = percent(phase * 100.0);
+        if node.left != left {
+            node.left = left;
+        }
     }
+    let width = percent(weather.rain.clamp(0.0, 1.0) * 100.0);
     for mut node in &mut rain {
-        node.width = percent(weather.rain.clamp(0.0, 1.0) * 100.0);
+        if node.width != width {
+            node.width = width;
+        }
     }
 }
 

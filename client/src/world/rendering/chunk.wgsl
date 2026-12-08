@@ -848,22 +848,39 @@ fn veil_sun(p: vec3<f32>) -> f32 {
     return mix(veil.shade.z, 1.0, thin * veil.shade.w) * mix(1.0, map.y, over);
 }
 
-// The light of the sun, or of the moon, that a surface of normal `N` at `in` reflects toward
-// the eye along `V`, as a lobe of `shininess`, shadowed, on screen.
-fn sun_lobe(in: VertexOutput, N: vec3<f32>, V: vec3<f32>, shininess: f32) -> vec3<f32> {
+// How much of the light of the sun, or of the moon, a surface of normal `N` reflects toward
+// the eye along `V`, as a lobe of `shininess`, unshadowed: 0 without a light.
+fn sun_lobe(N: vec3<f32>, V: vec3<f32>, shininess: f32) -> f32 {
     if lights.n_directional_lights == 0u {
-        return vec3(0.0);
+        return 0.0;
     }
-    let light = lights.directional_lights[0];
-    let L = light.direction_to_light;
+    let L = lights.directional_lights[0].direction_to_light;
     let H = normalize(L + V);
-    let lobe = (shininess + 8.0) / 25.13 * pow(max(dot(N, H), 0.0), shininess) * max(dot(N, L), 0.0);
+    return (shininess + 8.0) / 25.13 * pow(max(dot(N, H), 0.0), shininess) * max(dot(N, L), 0.0);
+}
+
+// Below this, a lobe (`sun_lobe`) adds nothing that shows: its shadow is not fetched.
+const SUN_LOBE_SHOWN: f32 = 1e-4;
+
+// How much of the light of the sun, or of the moon, reaches the face at `in` of normal `N`:
+// its shadow, and that of the veil. Only once a lobe shows, which says there is a light.
+fn sun_shadow(in: VertexOutput, N: vec3<f32>) -> f32 {
+    let light = lights.directional_lights[0];
     var shadow = 1.0;
     if (light.flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
         let view_z = position_world_to_view(in.world_position.xyz).z;
         shadow = fetch_directional_shadow(0u, in.world_position, N, view_z, in.position.xy);
     }
-    return light.color.rgb * view.exposure * lobe * shadow * veil_sun(in.world_position.xyz);
+    return shadow * veil_sun(in.world_position.xyz);
+}
+
+// The light of the sun, or of the moon, reflected toward the eye as `lobe` (`sun_lobe`), shadowed
+// as `shadow` (`sun_shadow`), on screen.
+fn sun_light(lobe: f32, shadow: f32) -> vec3<f32> {
+    if lobe < SUN_LOBE_SHOWN {
+        return vec3(0.0);
+    }
+    return lights.directional_lights[0].color.rgb * view.exposure * lobe * shadow;
 }
 
 // How far under the veil around the camera `p` is: 0 over its bottom, or without one, 1 under
@@ -975,7 +992,17 @@ fn wet_color(
     let sky = sky_radiance(R, roughness) * sky_level * above;
     let alpha = roughness * roughness;
     let shininess = clamp(2.0 / (alpha * alpha) - 2.0, 8.0, 400.0);
-    let sun = sun_lobe(in, N, V, shininess) * sky_level;
+    let sheen_lobe = sun_lobe(N, V, shininess);
+    var glint_lobe = 0.0;
+    if wet.puddle > 0.0 {
+        glint_lobe = sun_lobe(normalize(mix(N, wet.normal, 0.35)), V, 900.0);
+    }
+    // One shadow for the sheen and the glint of the puddle, fetched only where either shows
+    var shadow = 0.0;
+    if max(sheen_lobe, glint_lobe) >= SUN_LOBE_SHOWN {
+        shadow = sun_shadow(in, N);
+    }
+    let sun = sun_light(sheen_lobe, shadow) * sky_level;
     // The water lies in the cracks between the stones, and the tops of the stones dry first:
     // the sheen follows the pixels
     let sheen = fresnel * wet.response.z * wet.amount * clamp(1.0 + 1.5 * wet.relief, 0.2, 2.0);
@@ -984,7 +1011,7 @@ fn wet_color(
         let water_facing = max(dot(wet.normal, V), 0.0);
         let water_fresnel = WET_F0 + (1.0 - WET_F0) * pow(1.0 - water_facing, 5.0);
         let mirror = sky_radiance(reflect(-V, wet.normal), 0.0) * sky_level;
-        let glint = sun_lobe(in, normalize(mix(N, wet.normal, 0.35)), V, 900.0) * sky_level;
+        let glint = sun_light(glint_lobe, shadow) * sky_level;
         // The shallow edge shows more of the ground than the middle
         let reflected = water_fresnel * mix(0.65, 1.0, wet.deep);
         let water = mix(lit, mirror, reflected) + glint * reflected;
@@ -1276,8 +1303,11 @@ fn fragment(
         let to = in.world_position.xyz - view.world_position;
         let distance = length(to);
         let amount = smoothstep(fog.be.x, fog.be.y, distance);
-        let sky_color = sky_radiance(horizon_direction(to / distance), 0.0);
-        out.color = vec4(mix(out.color.rgb, sky_color, amount), out.color.a);
+        // Nearer than the fog, the sky is not looked up
+        if amount > 0.0 {
+            let sky_color = sky_radiance(horizon_direction(to / distance), 0.0);
+            out.color = vec4(mix(out.color.rgb, sky_color, amount), out.color.a);
+        }
     }
 #endif
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);

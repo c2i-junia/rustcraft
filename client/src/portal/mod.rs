@@ -32,8 +32,8 @@ use shared::world::{global_block_to_chunk_pos, Portal, PortalColor, PORTAL_HEIGH
 use crate::state::{GameSet, GameState};
 use crate::world::{ChunkLoadEvent, ClientWorldMap, WorldRenderRequestUpdateEvent};
 use camera::{
-    hide_portals_beyond_the_fog, place_portal_cameras, portal_image, resize_portal_images,
-    spawn_portal_camera,
+    hide_portals_beyond_the_fog, place_portal_cameras, portal_image, portal_image_size,
+    resize_portal_images, spawn_portal_camera,
 };
 use held::{track_held_areas, HeldAreas};
 use material::{portal_material_plugin, PortalLook, PortalMaterial};
@@ -268,6 +268,7 @@ fn sync_portals(
     shown: Res<ShownPortals>,
     mut drawn: ResMut<DrawnPortals>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    graphics: Option<Res<crate::world::GraphicsSettings>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<PortalMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -295,9 +296,9 @@ fn sync_portals(
         unchanged
     });
 
-    let size = windows
-        .single()
-        .map_or(UVec2::ONE, |window| window.physical_size().max(UVec2::ONE));
+    let size = windows.single().map_or(UVec2::ONE, |window| {
+        portal_image_size(window, graphics.as_deref())
+    });
     for portal in portals.iter() {
         if drawn.0.contains_key(&(portal.owner, portal.color)) {
             continue;
@@ -1032,7 +1033,7 @@ mod tests {
     }
 
     #[test]
-    fn the_image_of_a_portal_camera_follows_the_size_of_the_window() {
+    fn the_image_of_a_portal_camera_follows_the_size_of_the_window_and_the_render_scale() {
         let mut app = app();
         let window = app
             .world_mut()
@@ -1076,6 +1077,14 @@ mod tests {
             .set_physical_resolution(640, 360);
         app.update();
         assert_eq!(size(&mut app), UVec2::new(640, 360));
+
+        // At the render scale, the size of the picture of the player's camera
+        app.insert_resource(crate::world::GraphicsSettings {
+            render_scale: 50,
+            ..default()
+        });
+        app.update();
+        assert_eq!(size(&mut app), UVec2::new(320, 180));
     }
 
     /// An orange portal facing the blue one, 15 blocks south of it.

@@ -4,13 +4,13 @@ use std::iter;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     time::{Duration, Instant},
 };
 
 /// Hash maps faster than the std ones, for the chunks looked up in each frame, each with a
 /// hasher of its own: a map filled from another with the same hasher crowds its entries.
-mod fast {
+pub(crate) mod fast {
     use bevy::platform::hash::RandomState;
     pub type HashMap<K, V> = bevy::platform::collections::HashMap<K, V, RandomState>;
     pub type HashSet<T> = bevy::platform::collections::HashSet<T, RandomState>;
@@ -159,7 +159,7 @@ impl QueuedMeshes {
 /// (`shadow_casters_system`), and every solid entity is on the layer `view` gives it
 /// (`portal_chunks_layers_system`). Its liquid faces are kept, to be drawn with those of its
 /// group of liquids (`draw_stale_liquids`): returns whether that group has to be drawn again, as
-/// the group has or had some.
+/// the group has or had some, and they changed.
 pub(super) fn update_chunk(
     chunk: &mut ChunkRender,
     origin: IVec3,
@@ -195,7 +195,8 @@ pub(super) fn update_chunk(
             meshes,
         );
     }
-    let liquids_change = chunk.liquid.is_some() || new_meshes.liquid.is_some();
+    // A group meshed again for its solid faces only leaves its group of liquids as drawn
+    let liquids_change = chunk.liquid != new_meshes.liquid;
     chunk.liquid = new_meshes.liquid;
     liquids_change
 }
@@ -591,7 +592,7 @@ fn chunks_to_mesh(world_map: &ClientWorldMap, group: IVec3) -> impl Iterator<Ite
         .render
         .get(&group)
         .into_iter()
-        .flat_map(|render| render.chunks.iter().copied())
+        .flat_map(|render| render.chunks.iter())
         .filter(|chunk_pos| {
             world_map
                 .blocks
@@ -1123,7 +1124,7 @@ pub fn world_render_system(
         // The groups gone want no mesh, nor those shown with a mesh requested after this one,
         // which it must not replace
         let request_ts = task.mesh_request_ts;
-        let wanted = |render: &HashMap<IVec3, ChunkRender>, group: &IVec3| {
+        let wanted = |render: &fast::HashMap<IVec3, ChunkRender>, group: &IVec3| {
             render
                 .get(group)
                 .is_some_and(|chunk| chunk.is_newer_than_displayed(request_ts))
@@ -1396,7 +1397,7 @@ fn held_chunks(world_map: &ClientWorldMap, group: IVec3) -> Vec<IVec3> {
         .render
         .get(&group)
         .into_iter()
-        .flat_map(|render| render.chunks.iter().copied())
+        .flat_map(|render| render.chunks.iter())
         .filter(|chunk_pos| {
             world_map
                 .blocks
@@ -1866,8 +1867,8 @@ pub(crate) fn respawn_every_group(
             commands.entity(entity).despawn();
         }
         chunk.entities = Default::default();
-        for pos in &chunk.chunks {
-            ev_writer.write(WorldRenderRequestUpdateEvent::ChunkToReload(*pos));
+        for pos in chunk.chunks.iter() {
+            ev_writer.write(WorldRenderRequestUpdateEvent::ChunkToReload(pos));
         }
     }
 }
@@ -1882,6 +1883,7 @@ mod tests {
     use bevy::mesh::PrimitiveTopology;
     use shared::world::{BlockData, BlockDirection, BlockId, Chunk, BREAK_PROGRESS_FULL};
     use shared::CHUNK_SIZE;
+    use std::collections::HashMap;
 
     /// The chunks a remesh is asked for after the block at (5, 5, 5) goes from `before` to
     /// `after`, as told by a `BlockChanged`.
@@ -3308,6 +3310,25 @@ mod tests {
             queue.apply(&mut world);
             assert!(changed);
             solid = render.entities[ANY_BUCKET];
+            // Meshed again with the same liquid faces, its group of liquids is left as drawn
+            let again = GroupMeshes {
+                solid: any_bucket(empty_mesh()),
+                liquid: Some(LiquidFaces::square()),
+                ambient: Vec::new(),
+            };
+            let mut queue = CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, &world);
+            let changed = update_chunk(
+                &mut render,
+                group_origin(group),
+                &materials(),
+                &mut commands,
+                &mut meshes,
+                again,
+                (ShadowRole::Own, SolidView::default()),
+            );
+            queue.apply(&mut world);
+            assert!(!changed);
             map.liquids
                 .entry(liquid_group_of(group))
                 .or_default()

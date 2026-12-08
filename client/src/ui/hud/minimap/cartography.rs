@@ -42,7 +42,7 @@ use crate::ui::widgets::dialog::{
 use crate::ui::widgets::hints::Hint;
 use crate::ui::widgets::raised_bevel;
 use crate::ui::widgets::text_field::{spawn_text_field, value_of, TextField};
-use crate::world::ClientWorldMap;
+use crate::world::{BlockChanged, ChunkLoadEvent, ClientWorldMap};
 
 /// The colour of the paper, where its holders never went.
 const PAPER: [u8; 3] = [0xD8, 0xC6, 0x9C];
@@ -392,8 +392,16 @@ struct FramedPicture {
     id: MapId,
 }
 
+/// What `place_framed_maps` saw when it last looked: the revision of the frames and the number
+/// of chunks loaded.
+#[derive(Default)]
+struct FramesSeen {
+    revision: u64,
+    chunks: usize,
+}
+
 /// Puts the picture of its map on the front of each frame, and takes away those of the frames
-/// gone.
+/// gone. Only when something it reads changed: the frames, a block, or the chunks loaded.
 #[allow(clippy::too_many_arguments)]
 fn place_framed_maps(
     mut commands: Commands,
@@ -404,7 +412,25 @@ fn place_framed_maps(
     mut materials: ResMut<Assets<StandardMaterial>>,
     pictures: Query<(Entity, &FramedPicture)>,
     mut mesh: Local<Option<Handle<Mesh>>>,
+    (mut changes, mut loads): (MessageReader<BlockChanged>, MessageReader<ChunkLoadEvent>),
+    mut seen: Local<FramesSeen>,
 ) {
+    let moved = !changes.is_empty() || !loads.is_empty();
+    changes.clear();
+    loads.clear();
+    let chunks = world.blocks.chunk_count();
+    // A new game's cartography starts again from revision 0
+    if !cartography.is_added()
+        && !moved
+        && seen.revision == cartography.revision
+        && seen.chunks == chunks
+    {
+        return;
+    }
+    *seen = FramesSeen {
+        revision: cartography.revision,
+        chunks,
+    };
     let framed: Vec<(IVec3, MapId, IVec3)> = cartography
         .frames
         .iter()
@@ -413,13 +439,11 @@ fn place_framed_maps(
             (block.id == BlockId::MapFrame).then(|| (at, id, block.direction.offset()))
         })
         .collect();
-    let mut shown = Vec::new();
+    let wanted: HashSet<(IVec3, MapId)> = framed.iter().map(|&(at, id, _)| (at, id)).collect();
+    let mut shown = HashSet::new();
     for (entity, picture) in &pictures {
-        if framed
-            .iter()
-            .any(|&(at, id, _)| at == picture.at && id == picture.id)
-        {
-            shown.push((picture.at, picture.id));
+        if wanted.contains(&(picture.at, picture.id)) {
+            shown.insert((picture.at, picture.id));
         } else {
             commands.entity(entity).despawn();
         }

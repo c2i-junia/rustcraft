@@ -13,7 +13,7 @@ use crate::portal::approach::Approach;
 use crate::state::{GameSet, GameState};
 use crate::world::celestial::{smoothstep, sun_height};
 use crate::world::overcast::Overcast;
-use crate::world::shaders::ShaderFeatures;
+use crate::world::shaders::{cloud_brightness, ShaderFeatures};
 use crate::world::time::ClientTime;
 use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
@@ -303,10 +303,15 @@ pub(crate) fn cloud_uniforms_system(
     let tick = sky_tick(time.0, under_veil.as_deref());
     let overcast = Overcast::current(weather.as_deref());
     let reach = current_reach(&render_distance, server_limit) * overcast.fog_end();
-    let physical_sky = graphics.is_some_and(|graphics| ShaderFeatures::of(graphics.shaders).sky);
+    let physical_sky = graphics
+        .as_deref()
+        .is_some_and(|graphics| ShaderFeatures::of(graphics.shaders).sky);
     let grey = overcast_cloud_color(overcast, sun_height(tick), physical_sky);
+    // With the physical sky, the clouds are as bright as the sky around them
+    let tint = cloud_tint(tick).to_linear().to_vec4();
+    let brightness = cloud_brightness(graphics.as_deref());
     let params = CloudParams {
-        tint: cloud_tint(tick).to_linear().to_vec4(),
+        tint: (tint.truncate() * brightness).extend(tint.w),
         opacity: OPACITY.lerp(RAIN_OPACITY, overcast.level),
         fade_start: FADE_START * reach,
         fade_end: reach,
