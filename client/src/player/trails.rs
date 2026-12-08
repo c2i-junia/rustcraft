@@ -48,7 +48,7 @@ pub const NEUTRAL: u32 = 0xE8EEF5;
 /// The colours of the teams the games name (as `minigame-kit`'s `COLOURS`): Braise and Givre,
 /// then jade, amethyst, copper and bone.
 const PALETTE: [u32; 6] = [0xFF6A1A, 0x5FE1FF, 0x4ED69A, 0xB07CFF, 0xD4874A, 0xF3E9DC];
-const NAMED: [(&str, u32); 7] = [
+const NAMED: [(&str, u32); 11] = [
     ("braise", 0xFF6A1A),
     ("givre", 0x5FE1FF),
     ("jade", 0x4ED69A),
@@ -56,6 +56,11 @@ const NAMED: [(&str, u32); 7] = [
     ("amethyst", 0xB07CFF),
     ("copper", 0xD4874A),
     ("bone", 0xF3E9DC),
+    // the four more teams of Bed Wars (its `common::TEAMS`)
+    ("garnet", 0xE8344A),
+    ("amber", 0xFFD23F),
+    ("pearl", 0xF2F2F2),
+    ("coral", 0xFF7FB2),
 ];
 
 /// The colour of the team named `team`, as `0xRRGGBB`: that of its name in the games (Braise,
@@ -330,6 +335,7 @@ mod tests {
         assert_eq!(team_colour("Braise"), 0xFF6A1A);
         assert_eq!(team_colour("givre"), 0x5FE1FF);
         assert_eq!(team_colour("bedwars.team.amethyst"), 0xB07CFF);
+        assert_eq!(team_colour("coral"), 0xFF7FB2);
     }
 
     #[test]
