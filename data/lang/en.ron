@@ -2626,7 +2626,7 @@
     "spells.glyph.Bloom": "Bloom",
     "spells.glyph.Lift": "Updraft",
     "spells.glyph.Gust": "Gust",
-    "spells.hint": "Hold right-click and trace a glyph · Tap it: the last one again · Left-click: spark",
+    "spells.hint": "Hold right-click and trace a glyph · A quick right-click: the same again · Left-click: spark",
     "spells.learned": "Glyph learned",
     "spells.no_ether": "Not enough ether",
     "spells.unknown": "{glyph}: you do not know this glyph yet",

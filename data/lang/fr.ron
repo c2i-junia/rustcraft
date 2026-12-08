@@ -2626,7 +2626,7 @@
     "spells.glyph.Bloom": "Floraison",
     "spells.glyph.Lift": "Ascendant",
     "spells.glyph.Gust": "Bourrasque",
-    "spells.hint": "Maintiens le clic droit et trace un glyphe · Touche-le : le dernier à nouveau · Clic gauche : étincelle",
+    "spells.hint": "Maintiens le clic droit et trace un glyphe · Clic droit bref : le même à nouveau · Clic gauche : étincelle",
     "spells.learned": "Glyphe appris",
     "spells.no_ether": "Pas assez d’éther",
     "spells.unknown": "{glyph} : tu ne connais pas encore ce glyphe",
