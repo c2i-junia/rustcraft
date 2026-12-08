@@ -5,8 +5,8 @@
 use bevy::math::{IVec3, Vec3};
 
 use crate::world::{
-    global_block_to_chunk_pos, BlockData, BlockDirection, BlockId, BlockTransparency, ChunkMap,
-    SIX_OFFSETS,
+    global_block_to_chunk_pos, to_local_pos, BlockData, BlockDirection, BlockId, BlockTransparency,
+    ChunkMap, SIX_OFFSETS,
 };
 
 /// Level of a source.
@@ -67,12 +67,29 @@ pub fn eye_liquid(world_map: &ChunkMap, eye: Vec3) -> Option<BlockId> {
 /// of its cells is under more liquid. Two cells that share a corner give it the same height, so
 /// the surface has no steps.
 pub fn corner_heights(world_map: &ChunkMap, pos: IVec3) -> Option<[f32; 4]> {
+    corner_heights_by(
+        |pos| {
+            world_map
+                .chunk(global_block_to_chunk_pos(&pos))
+                .map(|chunk| chunk.get(to_local_pos(&pos)))
+        },
+        pos,
+    )
+}
+
+/// `corner_heights`, reading each cell with `cell`: `None` in a chunk that is not loaded, else
+/// the block there, `None` for air. The meshing reads the chunks around the one it meshes once,
+/// rather than looking up the chunk of each cell in the map.
+pub fn corner_heights_by<'a>(
+    cell: impl Fn(IVec3) -> Option<Option<&'a BlockData>>,
+    pos: IVec3,
+) -> Option<[f32; 4]> {
     // The cell and the eight around it, by x then z from -1 to 1
-    let liquid = world_map.get_block(pos)?.id;
+    let liquid = cell(pos).flatten()?.id;
     let cells: [[CornerCell; 3]; 3] = std::array::from_fn(|x| {
         std::array::from_fn(|z| {
             corner_cell(
-                world_map,
+                &cell,
                 pos + IVec3::new(x as i32 - 1, 0, z as i32 - 1),
                 liquid,
             )
@@ -99,17 +116,21 @@ enum CornerCell {
 }
 
 /// What the cell at `pos` adds to a corner of a surface of `liquid`.
-fn corner_cell(world_map: &ChunkMap, pos: IVec3, liquid: BlockId) -> CornerCell {
-    if !world_map.is_chunk_loaded(global_block_to_chunk_pos(&pos)) {
+fn corner_cell<'a>(
+    cell: &impl Fn(IVec3) -> Option<Option<&'a BlockData>>,
+    pos: IVec3,
+    liquid: BlockId,
+) -> CornerCell {
+    let Some(block) = cell(pos) else {
         return CornerCell::Wall;
-    }
-    let Some(block) = world_map.get_block(pos) else {
+    };
+    let Some(block) = block else {
         return CornerCell::Open;
     };
     match block.id.get_visibility() {
         BlockTransparency::Liquid if block.id == liquid => {
-            let under_liquid = world_map
-                .get_block(pos + IVec3::Y)
+            let under_liquid = cell(pos + IVec3::Y)
+                .flatten()
                 .is_some_and(|above| above.id == liquid);
             CornerCell::Liquid {
                 ninths: if under_liquid {

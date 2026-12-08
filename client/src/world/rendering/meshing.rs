@@ -10,7 +10,7 @@ use bevy::{
 };
 use shared::{
     world::{
-        liquid::{corner_heights, FALLING_LEVEL, WATER},
+        liquid::{corner_heights_by, FALLING_LEVEL, WATER},
         to_global_pos, BlockData, BlockDirection, BlockId, BlockTransparency, Chunk, ChunkMap,
         MAX_BREAKING_LEVEL, SIX_OFFSETS,
     },
@@ -265,6 +265,18 @@ impl MeshCreator {
             .extend(face.vertices.iter().map(|_| tile(look.tile, code)));
     }
 
+    /// Makes room for the faces of each of `others`.
+    fn reserve<'a>(&mut self, others: impl Iterator<Item = &'a MeshCreator> + Clone) {
+        let vertices = others.clone().map(|other| other.vertices.len()).sum();
+        self.vertices.reserve(vertices);
+        self.normals.reserve(vertices);
+        self.uvs.reserve(vertices);
+        self.tiles.reserve(vertices);
+        self.lights.reserve(vertices);
+        self.indices
+            .reserve(others.map(|other| other.indices.len()).sum());
+    }
+
     /// Appends the faces of `other`, moved by `offset`.
     fn append(&mut self, other: MeshCreator, offset: Vec3) {
         self.append_copy(&other, offset);
@@ -307,7 +319,9 @@ impl MeshCreator {
             let corners =
                 [0, 1, 2].map(|corner| Vec3::from(self.vertices[triangle[corner] as usize]));
             let tile = self.tiles[triangle[0] as usize][0];
-            let bucket = if looks.has_holes(tile) || under_overlays.contains(&bounds(corners)) {
+            let under_overlay =
+                !under_overlays.is_empty() && under_overlays.contains(&bounds(corners));
+            let bucket = if looks.has_holes(tile) || under_overlay {
                 CUTOUT_BUCKET
             } else {
                 self.bucket_of(triangle, corners, size)
@@ -584,8 +598,16 @@ struct Neighbourhood {
 const STRIDES: [usize; 3] = [(SIDE * SIDE) as usize, SIDE as usize, 1];
 
 impl Neighbourhood {
-    fn new(world_map: &ChunkMap, chunk: &Chunk, chunk_pos: IVec3, unshown: &Unshown) -> Self {
-        let mut cells = vec![None; (SIDE * SIDE * SIDE) as usize];
+    /// The neighbourhood of `chunk`, held in `cells`, a buffer of an earlier one.
+    fn new(
+        world_map: &ChunkMap,
+        chunk: &Chunk,
+        chunk_pos: IVec3,
+        unshown: &Unshown,
+        mut cells: Vec<Option<Kind>>,
+    ) -> Self {
+        cells.clear();
+        cells.resize((SIDE * SIDE * SIDE) as usize, None);
         let unshown = SIX_OFFSETS.map(|offset| {
             let neighbour = chunk_pos + offset;
             group_of(neighbour) != group_of(chunk_pos) && unshown.contains(&neighbour)
@@ -1030,6 +1052,15 @@ impl FaceLayers {
         }
     }
 
+    /// Empties the layers merged (`merge_into`) for the faces of another chunk, keeping their
+    /// buffers. Merging leaves no face on a cell.
+    fn clear(&mut self) {
+        debug_assert!(self.cells.iter().all(|cell| *cell == 0));
+        self.used = [false; CUBE_FACES * CHUNK_SIZE as usize];
+        self.looks.clear();
+        self.ids.clear();
+    }
+
     /// Lays the face `face_index` of `CUBE` of the block at `local`, which looks like `look` as
     /// all the faces of `block_id` that are at that index, that `height` and that light do.
     fn add(
@@ -1074,7 +1105,7 @@ impl FaceLayers {
     /// solid or the liquid faces. A rectangle grows along v first, then along u as long as the
     /// next row matches.
     fn merge_into<O: FaceObserver>(
-        mut self,
+        &mut self,
         solid: &mut MeshCreator,
         liquid: &mut MeshCreator,
         chunk_pos: IVec3,
@@ -1576,7 +1607,9 @@ pub(crate) fn packed_square() -> Option<(Mesh, Aabb)> {
 pub(crate) fn liquid_mesh<'a>(
     parts: impl IntoIterator<Item = (&'a LiquidFaces, Vec3)>,
 ) -> Option<Mesh> {
+    let parts: Vec<_> = parts.into_iter().collect();
     let mut liquid = MeshCreator::default();
+    liquid.reserve(parts.iter().map(|(faces, _)| &faces.0));
     for (faces, offset) in parts {
         liquid.append_copy(&faces.0, offset);
     }
@@ -1650,8 +1683,12 @@ fn group_faces(
     chunks: impl IntoIterator<Item = (IVec3, ChunkFaces)>,
     origin: IVec3,
 ) -> (MeshCreator, MeshCreator, Vec<AmbientBlocks>) {
+    let chunks: Vec<_> = chunks.into_iter().collect();
     let mut solid = MeshCreator::default();
     let mut liquid = MeshCreator::default();
+    // At once, rather than growing chunk after chunk
+    solid.reserve(chunks.iter().map(|(_, ChunkFaces(faces, _, _))| faces));
+    liquid.reserve(chunks.iter().map(|(_, ChunkFaces(_, faces, _))| faces));
     let mut ambient = Vec::new();
     for (chunk_pos, ChunkFaces(chunk_solid, chunk_liquid, chunk_ambient)) in chunks {
         let offset = (chunk_pos * CHUNK_SIZE - origin).as_vec3();
@@ -1718,16 +1755,22 @@ fn chunk_faces<O: FaceObserver>(
         Merge::On if lighting.merge_dark => Merge::DarkAlike,
         merge => merge,
     };
-    let blocks = Neighbourhood::new(world_map, chunk, *chunk_pos, unshown);
-    let mut lowered_shapes: bevy::platform::collections::HashMap<
-        (BlockId, bool, [u32; 4]),
-        VoxelShape,
-    > = default();
+    // The buffers of the chunk meshed last on this thread; new ones if it panicked
+    let mut scratch = SCRATCH.take().unwrap_or_default();
+    let Scratch {
+        cells,
+        lowered_shapes,
+        layers,
+        lights,
+    } = &mut *scratch;
+    let blocks = Neighbourhood::new(world_map, chunk, *chunk_pos, unshown, std::mem::take(cells));
+    lowered_shapes.clear();
+    layers.clear();
     let mut solid = MeshCreator::default();
     let mut liquid = MeshCreator::default();
-    let mut layers = FaceLayers::new();
-    let mut lights = Vec::new();
     let mut ambient = AmbientCount::default();
+    // Read once a liquid of the chunk is drawn
+    let mut around: Option<AroundLiquid> = None;
 
     for local_block_pos in chunk_positions() {
         if local_block_pos.cmplt(first).any() || local_block_pos.cmpge(end).any() {
@@ -1775,7 +1818,13 @@ fn chunk_faces<O: FaceObserver>(
         let look = looks.of(block);
         // The water around a plant of the sea is under more water: whole
         let corners = (visibility == BlockTransparency::Liquid && !block.id.is_submerged())
-            .then(|| corner_heights(world_map, to_global_pos(chunk_pos, &local_block_pos)))
+            .then(|| {
+                let around = around.get_or_insert_with(|| AroundLiquid::new(world_map, *chunk_pos));
+                corner_heights_by(
+                    |pos| around.cell(pos),
+                    to_global_pos(chunk_pos, &local_block_pos),
+                )
+            })
             .flatten();
         // Most of the surface of a liquid is level: its blocks share a few shapes
         let shape = match corners {
@@ -1829,7 +1878,7 @@ fn chunk_faces<O: FaceObserver>(
             if covered_by_portal(world_map, chunk_pos, local_block_pos, side) {
                 continue;
             }
-            lighting.light_face(face, block_pos, side, turned, &mut lights);
+            lighting.light_face(face, block_pos, side, turned, lights);
             // A swaying face moves at each of its corners: it cannot stretch over several
             let lit_alike = face.sway == Sway::None
                 && (matches!(merge, Merge::IgnoreLight | Merge::GeometryOnly)
@@ -1872,7 +1921,7 @@ fn chunk_faces<O: FaceObserver>(
                     block_id: block.id,
                     triangles: face.indices.len() / 3 * copies,
                     vertices: face.vertices.len() * copies,
-                    lights: &lights,
+                    lights,
                     blended,
                     unmerged,
                     covers_side: side.is_some_and(|normal| {
@@ -1892,15 +1941,91 @@ fn chunk_faces<O: FaceObserver>(
                 layers.add(cube_face, local_block_pos, block.id, look, merge);
                 continue;
             }
-            mesh_creator.push_face(face, tile, *overlay, origin, &block.direction, &lights);
+            mesh_creator.push_face(face, tile, *overlay, origin, &block.direction, lights);
             if let Some(cracks) = cracks {
-                mesh_creator.push_face(face, cracks, None, origin, &block.direction, &lights);
+                mesh_creator.push_face(face, cracks, None, origin, &block.direction, lights);
             }
         }
     }
 
     layers.merge_into(&mut solid, &mut liquid, *chunk_pos, observer);
+    *cells = blocks.cells;
+    SCRATCH.set(Some(scratch));
     (solid, liquid, ambient)
+}
+
+/// The buffers `chunk_faces` needs for a chunk but does not return, kept for the next chunk
+/// meshed on the same thread rather than allocated anew: the meshing threads mesh chunk after
+/// chunk. Taken out while a chunk is meshed, so that a panic leaves none half-filled behind.
+struct Scratch {
+    /// Of the `Neighbourhood`.
+    cells: Vec<Option<Kind>>,
+    /// The shapes of the liquids whose top is lowered, by block, falling, and the heights of
+    /// their corners: most of the surface of a liquid is level, and its blocks share a few.
+    lowered_shapes: bevy::platform::collections::HashMap<(BlockId, bool, [u32; 4]), VoxelShape>,
+    layers: FaceLayers,
+    /// Of the face being lit.
+    lights: Vec<[u8; 4]>,
+}
+
+impl Default for Scratch {
+    fn default() -> Self {
+        Self {
+            cells: Vec::new(),
+            lowered_shapes: default(),
+            layers: FaceLayers::new(),
+            lights: Vec::new(),
+        }
+    }
+}
+
+thread_local! {
+    static SCRATCH: std::cell::Cell<Option<Box<Scratch>>> = const { std::cell::Cell::new(None) };
+}
+
+/// The chunks the surface of a liquid of a chunk reads (`corner_heights_by`): those beside it
+/// and across its vertical edges, at its level and the level above, looked up in the map once
+/// for the chunk rather than for each cell of each liquid block.
+struct AroundLiquid<'a> {
+    /// By x, y then z from the chunk at `origin` / `CHUNK_SIZE` + (-1, 0, -1).
+    chunks: [Option<&'a Chunk>; 18],
+    /// The first block of the chunk meshed, in the world.
+    origin: IVec3,
+}
+
+impl<'a> AroundLiquid<'a> {
+    fn new(world_map: &'a ChunkMap, chunk_pos: IVec3) -> Self {
+        Self {
+            chunks: std::array::from_fn(|index| {
+                let offset = IVec3::new(
+                    index as i32 / 6 - 1,
+                    index as i32 / 3 % 2,
+                    index as i32 % 3 - 1,
+                );
+                world_map.chunk(chunk_pos + offset)
+            }),
+            origin: chunk_pos * CHUNK_SIZE,
+        }
+    }
+
+    /// The cell at `pos` in the world, as `corner_heights_by` reads it: `None` in a chunk not
+    /// loaded, else its block, `None` for air.
+    fn cell(&self, pos: IVec3) -> Option<Option<&'a BlockData>> {
+        let local = pos - self.origin;
+        // By axis: `IVec3::div_euclid` is not always inlined, and this runs for each cell
+        let chunk = IVec3::new(
+            local.x.div_euclid(CHUNK_SIZE),
+            local.y.div_euclid(CHUNK_SIZE),
+            local.z.div_euclid(CHUNK_SIZE),
+        );
+        let local = local - chunk * CHUNK_SIZE;
+        debug_assert!(
+            chunk.x.abs() <= 1 && (0..=1).contains(&chunk.y) && chunk.z.abs() <= 1,
+            "{pos} is out of the chunks read around a liquid"
+        );
+        let index = ((chunk.x + 1) * 6 + chunk.y * 3 + chunk.z + 1) as usize;
+        self.chunks[index].map(|chunk| chunk.get(local))
+    }
 }
 
 /// The four corners of a square split in two triangles by `indices`, in the order they go
@@ -3310,6 +3435,88 @@ mod tests {
             assert_eq!(height, vertex.y, "two heights at {corner:?}");
         }
         assert!(heights[&[3, 3]] > heights[&[1, 1]]);
+    }
+
+    /// The corners of the surface of a liquid read from the chunks around its chunk are those
+    /// `corner_heights` reads from the map, to the bit: in flows, sources, falls, lava, against
+    /// air, plants, blocks and chunks not loaded, on the faces, the edges and the corners of
+    /// chunks at positive and negative positions.
+    #[test]
+    fn the_corners_of_a_liquid_read_around_its_chunk_are_those_read_from_the_map() {
+        use shared::world::liquid::corner_heights;
+
+        let decoration = BlockId::ENGINE
+            .into_iter()
+            .find(|id| id.get_visibility() == BlockTransparency::Decoration)
+            .expect("a decoration");
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = move |below: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % below
+        };
+        let mut world = ChunkMap::default();
+        for x in -2..=1 {
+            for y in -1..=1 {
+                for z in -2..=1 {
+                    let chunk_pos = IVec3::new(x, y, z);
+                    // Chunks not loaded across an edge, beside and above the chunks tested
+                    if [
+                        IVec3::new(1, 0, 1),
+                        IVec3::new(0, 1, -1),
+                        IVec3::new(-2, -1, -1),
+                    ]
+                    .contains(&chunk_pos)
+                    {
+                        continue;
+                    }
+                    let mut chunk = Chunk::new();
+                    for local in chunk_positions() {
+                        let block = match random(16) {
+                            0..=5 => Some(BlockData {
+                                level: random(9) as u8,
+                                ..BlockData::new(BlockId::Water, BlockDirection::Front)
+                            }),
+                            6 => Some(BlockData {
+                                level: random(9) as u8,
+                                ..BlockData::new(BlockId::Lava, BlockDirection::Front)
+                            }),
+                            7 | 8 => Some(BlockData::new(BlockId::Stone, BlockDirection::Front)),
+                            9 => Some(BlockData::new(decoration, BlockDirection::Front)),
+                            _ => None,
+                        };
+                        if let Some(block) = block {
+                            chunk.set(local, block);
+                        }
+                    }
+                    world.insert_chunk(chunk_pos, chunk);
+                }
+            }
+        }
+        let (mut liquids, mut whole, mut sloped) = (0, 0, 0);
+        for chunk_pos in [IVec3::ZERO, IVec3::NEG_ONE] {
+            let around = AroundLiquid::new(&world, chunk_pos);
+            for local in chunk_positions() {
+                let pos = to_global_pos(&chunk_pos, &local);
+                let read = corner_heights_by(|pos| around.cell(pos), pos);
+                let expected = corner_heights(&world, pos);
+                assert_eq!(
+                    read.map(|corners| corners.map(f32::to_bits)),
+                    expected.map(|corners| corners.map(f32::to_bits)),
+                    "at {pos}"
+                );
+                if let Some(corners) = read {
+                    liquids += 1;
+                    whole += corners.iter().filter(|c| **c == 1.).count();
+                    sloped += corners.iter().any(|c| *c != corners[0]) as usize;
+                }
+            }
+        }
+        assert!(
+            liquids > 3000 && whole > 1000 && sloped > 1000,
+            "{liquids} {whole} {sloped}"
+        );
     }
 
     #[test]
