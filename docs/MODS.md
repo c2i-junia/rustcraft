@@ -323,7 +323,8 @@ tags, and a cut never splits a tag.
 
 **Texts of the language files.** `client::lang(key, &[args])` makes a `LangText`: a key of the
 game's language files (`data/lang/*.ron`) and its arguments, which each client shows in its own
-language, its `{0}`, `{1}`... replaced by the arguments in order. `show_title_lang`,
+language, its `{0}`, `{1}`... replaced by the arguments in order (`{0:<8}` pads the value with
+spaces to 8 characters, `{0:>8}` before it, to align a column). `show_title_lang`,
 `action_bar_lang` and `players::tell_lang` take them (the action bar's colour tags work in a
 translated text too). A key the files do not have shows as it is, its arguments put in. The
 mini-games' keys are added to the files of the game, in English and French.

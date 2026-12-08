@@ -298,7 +298,10 @@ pub fn tr_system(text: &shared::messages::LangText) -> String {
     trf(&text.key, &args)
 }
 
-/// `template` with its parameters `{name}` replaced by their values; an unknown one stays.
+/// `template` with its parameters `{name}` replaced by their values; an unknown one stays. A
+/// parameter `{name:<N}` or `{name:>N}` is its value padded with spaces to `N` characters, on
+/// the right or on the left, its colour tags not counted (`shared::markup`): the columns of a
+/// side panel, aligned in each language once translated.
 pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut out = String::with_capacity(template.len() + 16);
     let mut rest = template;
@@ -307,9 +310,28 @@ pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
         let after = &rest[open + 1..];
         match after.find('}') {
             Some(close) => {
-                let name = &after[..close];
+                let (name, width) = parameter(&after[..close]);
                 match args.iter().find(|(n, _)| *n == name) {
-                    Some((_, value)) => out.push_str(&value.to_string()),
+                    Some((_, value)) => {
+                        let value = value.to_string();
+                        let padding = match width {
+                            Some((_, width)) => {
+                                width.saturating_sub(shared::markup::plain(&value).chars().count())
+                            }
+                            None => 0,
+                        };
+                        let spaces = " ".repeat(padding);
+                        match width {
+                            Some(('>', _)) => {
+                                out.push_str(&spaces);
+                                out.push_str(&value);
+                            }
+                            _ => {
+                                out.push_str(&value);
+                                out.push_str(&spaces);
+                            }
+                        }
+                    }
                     None => out.push_str(&rest[open..open + close + 2]),
                 }
                 rest = &after[close + 1..];
@@ -322,6 +344,19 @@ pub fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The name of a parameter `name`, `name:<N` or `name:>N`, and its alignment and width.
+fn parameter(inside: &str) -> (&str, Option<(char, usize)>) {
+    if let Some((name, spec)) = inside.split_once(':') {
+        let mut chars = spec.chars();
+        if let Some(align @ ('<' | '>')) = chars.next() {
+            if let Ok(width) = chars.as_str().parse() {
+                return (name, Some((align, width)));
+            }
+        }
+    }
+    (inside, None)
 }
 
 /// The name of `item` in the language of the game.
@@ -593,10 +628,12 @@ mod tests {
             .collect()
     }
 
+    /// The names of the parameters of `text`, without their widths: a language may give a
+    /// column another width (`{2:<9}`).
     fn parameters(text: &str) -> BTreeSet<&str> {
         text.split('{')
             .skip(1)
-            .filter_map(|part| part.split_once('}').map(|(name, _)| name))
+            .filter_map(|part| part.split_once('}').map(|(inside, _)| parameter(inside).0))
             .collect()
     }
 
@@ -707,6 +744,21 @@ mod tests {
             assert_eq!(tr("no.such.key"), "no.such.key");
         });
         assert_eq!(fill("{a} and {b}", &[("a", &1)]), "1 and {b}");
+    }
+
+    #[test]
+    fn a_parameter_with_a_width_is_padded_without_its_colour_tags() {
+        assert_eq!(fill("[{0:<5}]", &[("0", &"ab")]), "[ab   ]");
+        assert_eq!(fill("[{0:>4}]", &[("0", &7)]), "[   7]");
+        // a value longer than the width stays whole
+        assert_eq!(fill("[{0:<2}]", &[("0", &"abcd")]), "[abcd]");
+        // the tags of colour take no column
+        assert_eq!(
+            fill("[{0:<4}]", &[("0", &"{ember}ab{/}")]),
+            "[{ember}ab{/}  ]"
+        );
+        // an unknown one, or a tag, stays as it is
+        assert_eq!(fill("{x:<3}{ember}", &[]), "{x:<3}{ember}");
     }
 
     #[test]

@@ -29,7 +29,10 @@ waiting,
 text of the language files with its arguments, `sidebar::lang("bedwars.sidebar.kills", &["3"])`
 (the format of `client::lang_line`: `"\u{1F}key\u{1F}arg0..."`), which each client translates in
 its language, an argument that is a key too translated as well (a team's name, `bedwars.team.braise`),
-then cuts to 40 characters, its colour tags not counted; any other line is shown as it is. The kit
+then cuts to 40 characters, its colour tags not counted; any other line is shown as it is. A
+column stays aligned in every language when the text pads its parameter, `{1:<10}` (to 10
+characters, on the right) or `{3:>4}` (on the left), once translated: the panels of the lobby and
+of The Cage do so, each language giving its columns their widths. The kit
 writes every line of its own panels so, and the packs of the network too (their `common`, which
 has no kit, writes the same format with a `lang` of its own). The panel is cut to 15 lines, a plain
 line to 40 characters, and sent only when it changed. The kit's lines of the chat are texts of the

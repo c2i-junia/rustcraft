@@ -301,6 +301,48 @@ mod tests {
     }
 
     #[test]
+    fn the_columns_of_the_lobby_and_of_the_cage_stay_aligned_in_each_language() {
+        use crate::i18n::{in_language, Language};
+        use shared::markup::{lang_line, plain};
+        for language in Language::ALL {
+            in_language(language, || {
+                // the lobby: the count of players ends at the same column for every game
+                let ends: std::collections::BTreeSet<usize> =
+                    ["floor", "bedwars", "skyway", "arena"]
+                        .iter()
+                        .map(|game| {
+                            let line = lang_line(
+                                "lobby.sidebar.game",
+                                &[game, &format!("{game}.name"), "12"],
+                            );
+                            plain(&shown_line(&line)).chars().count()
+                        })
+                        .collect();
+                assert_eq!(ends.len(), 1, "{language:?}: {ends:?}");
+                // The Cage: each row as wide as the header, whatever the kit
+                let header = plain(&shown_line(&lang_line("arena.sidebar.header", &[])));
+                for kit in ["blade", "bow", "ember", "frost", "shield"] {
+                    let row = lang_line(
+                        "arena.sidebar.row",
+                        &["{ember}", "Ann", &format!("arena.kit.{kit}"), "45", "1"],
+                    );
+                    let row = plain(&shown_line(&row));
+                    assert_eq!(
+                        row.chars().count(),
+                        header.chars().count(),
+                        "{language:?}: {row:?} under {header:?}"
+                    );
+                    // the column of the kit starts under its title
+                    assert_eq!(
+                        row.find(tr(&format!("arena.kit.{kit}"))),
+                        header.find("Kit")
+                    );
+                }
+            });
+        }
+    }
+
+    #[test]
     fn a_line_of_colour_tags_is_drawn_in_its_coloured_parts() {
         let mut app = sidebar_app();
         send(

@@ -4859,7 +4859,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     );
     sidebar_with(
         &mut alex,
-        &line("lobby.sidebar.game", &["floor     ", "floor.name", "7"]),
+        &line("lobby.sidebar.game", &["floor", "floor.name", "7"]),
     );
 
     // /play: the instance starts, a second ask waits for the answer, then the hub places it

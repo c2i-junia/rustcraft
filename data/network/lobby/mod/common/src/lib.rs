@@ -324,7 +324,7 @@ pub fn sidebar(
         lines.push(lang(
             "lobby.sidebar.game",
             &[
-                &format!("{:<10}", islet.game),
+                islet.game,
                 &format!("{}.name", islet.game),
                 &playing(islet.game).to_string(),
             ],
@@ -4009,7 +4009,7 @@ mod tests {
                         *line
                             == super::lang(
                                 "lobby.sidebar.game",
-                                &[&format!("{game:<10}"), &format!("{game}.name"), "999"],
+                                &[game, &format!("{game}.name"), "999"],
                             )
                     });
                     assert!(named, "{game}: {lines:#?}");
@@ -4039,7 +4039,7 @@ mod tests {
                 super::lang("lobby.sidebar.games", &[]),
             ]
         );
-        let skyway = super::lang("lobby.sidebar.game", &["skyway    ", "skyway.name", "4"]);
+        let skyway = super::lang("lobby.sidebar.game", &["skyway", "skyway.name", "4"]);
         assert!(lines.contains(&skyway), "{lines:#?}");
     }
 

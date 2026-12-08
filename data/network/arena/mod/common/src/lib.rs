@@ -576,7 +576,8 @@ pub fn sidebar(
         }
     }
     lines.push(String::new());
-    // as wide as the panel: 27 columns
+    // the columns, aligned by each client once translated: the widths are those of the
+    // header and of the row in the lang files (`{1:<10}`)
     lines.push(lang("arena.sidebar.header", &[]));
     for row in rows.iter().take(8) {
         let name: String = row.name.chars().take(9).collect();
@@ -589,10 +590,10 @@ pub fn sidebar(
             "arena.sidebar.row",
             &[
                 tag,
-                &format!("{name:<10}"),
+                &name,
                 &format!("arena.kit.{}", row.kit.key()),
-                &format!("{:>4}", percent(row.hits)),
-                &format!("{:>5}", row.outs),
+                &percent(row.hits).to_string(),
+                &row.outs.to_string(),
             ],
         ));
     }
@@ -849,11 +850,11 @@ mod tests {
                 lang("arena.sidebar.header", &[]),
                 lang(
                     "arena.sidebar.row",
-                    &["{ember}", "Ann       ", "arena.kit.frost", "  45", "    1"]
+                    &["{ember}", "Ann", "arena.kit.frost", "45", "1"]
                 ),
                 lang(
                     "arena.sidebar.row",
-                    &["{grey}", "Bob       ", "arena.kit.shield", "   0", "    0"]
+                    &["{grey}", "Bob", "arena.kit.shield", "0", "0"]
                 ),
                 String::new(),
                 lang("arena.sidebar.your_kit", &["arena.kit.frost"]),
