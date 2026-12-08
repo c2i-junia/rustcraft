@@ -10,7 +10,7 @@ use shared::messages::FullChatMessage;
 use shared::utils::unix_time_ms;
 use shared::world::ItemId;
 
-use super::game::{enter_world, enter_world_with, slot};
+use super::game::{enter_world, enter_world_with, hold_click_at, slot};
 use super::harness::{Harness, Options, SCREEN, SERVER};
 use super::locator::{is_inside, Locator as L};
 use super::seed::GameFolder;
@@ -486,7 +486,8 @@ fn clicking_outside_the_chat_closes_it() {
     let mut h = enter_world(GameFolder::new().with_world("Outside"), "Outside");
     h.press(KeyCode::KeyT);
     h.type_text("draft");
-    h.click(&L::marker::<Hotbar>());
+    // a click on the world: one on a button of the interface (the hotbar's) leaves the chat open
+    hold_click_at(&mut h, Vec2::new(200., 150.), MouseButton::Right, 6);
     assert!(!h.is_visible(&L::marker::<ChatRoot>()));
     assert!(*h.world().resource::<UIMode>() == UIMode::Closed);
 
