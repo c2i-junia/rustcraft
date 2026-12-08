@@ -71,7 +71,8 @@ const HOST_REACH: f32 = 0.5;
 /// The title of the side panel.
 const SIDEBAR_TITLE: &str = "home.official";
 /// The usage of `/play`, and of `/crystal`.
-const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>";
+const PLAY_USAGE: &str =
+    "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway|skyblock>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
 
 /// The answer of a command used wrong: its usage, in the language of each client.
@@ -95,6 +96,7 @@ fn card_rule(game: &str) -> (&'static str, &'static str) {
         "skyway" => ("ice_axe", "skyway.intro.kit"),
         "descent" => ("campfire", "descent.intro.revive"),
         "bedwars" => ("bedroll", "bedwars.intro.bed"),
+        "skyblock" => ("cobblestone", "skyblock.intro.generator"),
         _ => ("iron_sword", "arena.intro.knock"),
     }
 }

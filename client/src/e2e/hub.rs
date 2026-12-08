@@ -110,43 +110,48 @@ fn snapshot_the_hub() {
         ),
         (
             "hub_floor",
-            Vec3::new(-32.1, 91., -38.3),
-            Vec3::new(-57.9, 85., -68.9),
+            Vec3::new(-29.4, 91., -40.5),
+            Vec3::new(-52.9, 85., -72.8),
         ),
         (
             "hub_course",
-            Vec3::new(-49.2, 98., -8.7),
-            Vec3::new(-88.6, 92., -15.6),
+            Vec3::new(-47.6, 98., -15.5),
+            Vec3::new(-85.6, 92., -27.8),
         ),
         (
             "hub_wall",
-            Vec3::new(-43.3, 93., 25.0),
-            Vec3::new(-77.9, 87., 45.0),
+            Vec3::new(-47.6, 93., 15.5),
+            Vec3::new(-85.6, 87., 27.8),
         ),
         (
             "hub_pass",
-            Vec3::new(-17.1, 88., 47.0),
-            Vec3::new(-30.8, 82., 84.6),
+            Vec3::new(-29.4, 88., 40.5),
+            Vec3::new(-52.9, 82., 72.8),
         ),
         (
             "hub_arena",
-            Vec3::new(17.1, 94., 47.0),
-            Vec3::new(30.8, 88., 84.6),
+            Vec3::new(0.0, 94., 50.0),
+            Vec3::new(0.0, 88., 90.0),
         ),
         (
             "hub_skyway",
-            Vec3::new(43.3, 89., 25.0),
-            Vec3::new(77.9, 83., 45.0),
+            Vec3::new(29.4, 89., 40.5),
+            Vec3::new(52.9, 83., 72.8),
         ),
         (
             "hub_descent",
-            Vec3::new(49.2, 97., -8.7),
-            Vec3::new(88.6, 91., -15.6),
+            Vec3::new(47.6, 97., 15.5),
+            Vec3::new(85.6, 91., 27.8),
         ),
         (
             "hub_bedwars",
-            Vec3::new(32.1, 93., -38.3),
-            Vec3::new(57.9, 87., -68.9),
+            Vec3::new(47.6, 93., -15.5),
+            Vec3::new(85.6, 87., -27.8),
+        ),
+        (
+            "hub_skyblock",
+            Vec3::new(29.4, 92., -40.5),
+            Vec3::new(52.9, 86., -72.8),
         ),
         // the portal of Replica from its plaza
         (
@@ -161,8 +166,8 @@ fn snapshot_the_hub() {
         ),
         (
             "hub_falls",
-            Vec3::new(44., 60., 48.),
-            Vec3::new(22., 52., 26.),
+            Vec3::new(20., 60., 62.),
+            Vec3::new(10.5, 52., 32.),
         ),
         (
             "hub_voie",
@@ -171,8 +176,8 @@ fn snapshot_the_hub() {
         ),
         (
             "hub_hall",
-            Vec3::new(-8., 68., -4.),
-            Vec3::new(-21., 67., -11.),
+            Vec3::new(-13., 68., 7.),
+            Vec3::new(-26., 67., 0.),
         ),
         (
             "hub_below",
@@ -388,8 +393,8 @@ fn snapshot_the_hall() {
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
 
-    // at the entrance of the Hall (centre -21, -11), looking down its aisle to the west
-    h.command("/tp -12.5 65 -10.5");
+    // at the entrance of the Hall (centre -26, 0), looking down its aisle to the west
+    h.command("/tp -17.5 65 0.5");
     h.frames(120);
     let world = h.world_mut();
     let mut cameras = world.query::<&mut CameraController>();
@@ -397,9 +402,8 @@ fn snapshot_the_hall() {
     camera.angle_x = FRAC_PI_2;
     camera.angle_y = -0.08;
 
-    // the plinths of the lobby (`common::hall_plinths`): a row of five records and a row of
-    // four, the crowned
-    let holders: [(&str, &str, &str, RecordView); 9] = [
+    // the plinths of the lobby (`common::hall_plinths`): two rows of five records, the crowned
+    let holders: [(&str, &str, &str, RecordView); 10] = [
         ("Miner", "Camille", "floor", RecordView::Score(48)),
         ("Sailor", "Audran", "course", RecordView::Time(61_300)),
         ("Ranger", "Bea", "arena", RecordView::Wins(12)),
@@ -409,6 +413,7 @@ fn snapshot_the_hall() {
         ("Ranger", "Dani", "skyway", RecordView::Time(88_400)),
         ("Scholar", "Bea", "descent", RecordView::Score(42)),
         ("Smith", "Camille", "bedwars", RecordView::Wins(9)),
+        ("Gardener", "Bea", "skyblock", RecordView::Score(23)),
     ];
     let mut figures: Vec<_> = holders
         .into_iter()
@@ -416,9 +421,9 @@ fn snapshot_the_hall() {
         .map(|(i, (skin, name, game, record))| {
             // the back row looks south, the front row north
             let (x, z, yaw) = if i < 5 {
-                (-24.5 + 2.0 * i as f32, -12.5, PI)
+                (-29.5 + 2.0 * i as f32, -1.5, PI)
             } else {
-                (-23.5 + 2.0 * (i - 5) as f32, -8.5, 0.0)
+                (-29.5 + 2.0 * (i - 5) as f32, 2.5, 0.0)
             };
             FigureView {
                 at: Vec3::new(x, 66.0, z),
@@ -433,7 +438,7 @@ fn snapshot_the_hall() {
         })
         .collect();
     figures.push(FigureView {
-        at: Vec3::new(-25.5, 66.0, -10.5),
+        at: Vec3::new(-30.5, 66.0, 0.5),
         yaw: 3.0 * FRAC_PI_2,
         skin: PlayerSkin::BuiltIn("Gardener".into()),
         name: "Audran".into(),
@@ -444,7 +449,7 @@ fn snapshot_the_hall() {
     h.snapshot("hall_statues");
 
     // in the aisle, before the record of The Cage: the statue looked at says who it is
-    h.command("/tp -20.5 65 -10.2");
+    h.command("/tp -25.5 65 0.8");
     h.frames(60);
     let world = h.world_mut();
     let mut cameras = world.query::<&mut CameraController>();

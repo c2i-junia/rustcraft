@@ -1,11 +1,11 @@
 //! The map of Le Brasier, the hub of the official network, shared by the lobby's two mods: a green
 //! island floating in the morning light over a sea of clouds, the Heart, and around it a ring of
-//! nine high islands (`ISLETS`), one per mode, each a district of its mode, with floating motes of
+//! ten high islands (`ISLETS`), one per mode, each a district of its mode, with floating motes of
 //! land between and beyond them (`MOTES`). At the centre of the Heart grows the Heartcrystal,
 //! taller with the rounds of the week (`crystal_stage`), under its monument (`monument`): a crown
 //! of obelisks, three halos of light floating one over the other, and over them the Star of the
 //! Heart, a great gem of glass and light seen from every islet. The spawn faces it from the south,
-//! under the great halo. The Heart's meadows hold nine gates of the colours of the islets on the
+//! under the great halo. The Heart's meadows hold ten gates of the colours of the islets on the
 //! paths to their pads, the host of Game Night, the board of the daily challenges with its Herald,
 //! the Hall of Records, the Workshop, the Fisher's Pontoon and the Trial Forge, two waterfalls
 //! pouring off its edge, three great trees, and along its west cliffs La Voie du Vertige, a secret
@@ -17,7 +17,8 @@
 //! enough to be read from the spawn: a half-built giant for Replica, crumbling floors floating one
 //! over the other for Collapse, a parkour winding up into the air for The Maze, a great wall with
 //! shaped holes, a pitch under a giant ball, a domed cage, a ramp under hoops toward a sky tower,
-//! a shaft glowing under rings of light, islets with beds. Beside The Maze's frame, a terrace of
+//! a shaft glowing under rings of light, islets with beds, a small floating island with its tree
+//! and its cobblestone generator. Beside The Maze's frame, a terrace of
 //! its islet holds the École de l'Élan of The Skyway (`ecole`). Jump pads (`pads`) link the Heart
 //! and each islet, and each islet and its two neighbours, both ways; their flights are clear of
 //! every block. `worldgen` lays the map into the chunks (`Column`), `gameplay` tests the players
@@ -118,6 +119,7 @@ const LIGHT_BLUE: u8 = 3;
 const YELLOW: u8 = 4;
 const LIME: u8 = 5;
 const PINK: u8 = 6;
+const CYAN: u8 = 9;
 const PURPLE: u8 = 10;
 const BLUE: u8 = 11;
 const BROWN: u8 = 12;
@@ -176,8 +178,8 @@ const fn islet(
 }
 
 /// The islets, by their slot on the ring: the first north, behind the crystal as the spawn sees
-/// it, then every 40 degrees towards the west, the south and the east.
-pub const ISLETS: [Islet; 9] = [
+/// it, then every `SLOT_DEGREES` towards the west, the south and the east.
+pub const ISLETS: [Islet; 10] = [
     islet(
         "replica",
         "Replica",
@@ -251,7 +253,21 @@ pub const ISLETS: [Islet; 9] = [
         "smith",
         11,
     ),
+    islet(
+        "skyblock",
+        "Skyblock",
+        CYAN,
+        0x46E0B4,
+        Film::Verdant,
+        "farmer",
+        10,
+    ),
 ];
+
+/// The angle between two islets of the ring, in degrees: the islets share it evenly.
+const SLOT_DEGREES: f32 = 360.0 / ISLETS.len() as f32;
+/// The angle of the first slot, north of the Heart, in degrees from +x towards +z.
+const FIRST_SLOT_DEGREES: f32 = 270.0;
 
 /// The islet of `game`, if the hub has one.
 pub fn portal(game: &str) -> Option<&'static Islet> {
@@ -337,7 +353,7 @@ pub fn sidebar(
 
 /// The angle of the slot `slot` of the ring, in radians, from +x towards +z.
 fn slot_angle(slot: usize) -> f32 {
-    (270.0 - 40.0 * slot as f32).to_radians()
+    (FIRST_SLOT_DEGREES - SLOT_DEGREES * slot as f32).to_radians()
 }
 
 /// The way from the centre towards the angle `angle`, as a unit step on x or z: the axis the
@@ -962,7 +978,7 @@ pub fn place_near(feet: [f32; 3]) -> Option<Place> {
 }
 
 /// Where the feet of the host of Game Night stand, south-west of the crystal, on her stage.
-pub const NIGHT_HOST: [f32; 3] = [-11.5, (SURFACE_Y + 1) as f32, 14.5];
+pub const NIGHT_HOST: [f32; 3] = [-5.5, (SURFACE_Y + 1) as f32, 19.5];
 /// The kind of mob of the host of Game Night.
 pub const NIGHT_HOST_KIND: &str = "librarian";
 /// Where the feet of the Artisan stand, the host of the Workshop: behind its counter, beside the
@@ -1002,15 +1018,16 @@ pub enum HallSlot {
 }
 
 /// The games of the plinths of the Hall: the back row (north, five) first, from the west, then
-/// the front row (south, four).
-pub const HALL_GAMES: [&str; 9] = [
+/// the front row (south, five).
+pub const HALL_GAMES: [&str; 10] = [
     "floor", "course", "arena", "replica", "wall", "pass", "skyway", "descent", "bedwars",
+    "skyblock",
 ];
 
 /// The columns of the plinths of the records, from the Hall's centre: the back row, then the
 /// front one.
 const HALL_BACK_XS: [i32; 5] = [-4, -2, 0, 2, 4];
-const HALL_FRONT_XS: [i32; 4] = [-3, -1, 1, 3];
+const HALL_FRONT_XS: [i32; 5] = [-4, -2, 0, 2, 4];
 /// The column of the plinth of the crowned, on the aisle (`z = 0`).
 const HALL_CROWN: i32 = -5;
 
@@ -1042,20 +1059,21 @@ pub fn hall_plinths() -> Vec<([f32; 3], f32, HallSlot)> {
     plinths
 }
 
-/// The centres of the Hall of Records (north-west), of the Workshop (east), of the board of the
-/// challenges (south-east, near the spawn) and of the Trial Forge (north-east), on the Heart.
-const HALL: (i32, i32) = (-21, -11);
-const WORKSHOP: (i32, i32) = (21, 4);
-const BOARD: (i32, i32) = (12, 15);
-const TRIAL: (i32, i32) = (17, -11);
+/// The centres of the Hall of Records (west, its aisle along the way out), of the Workshop
+/// (east), of the board of the challenges (east, facing the spawn) and of the Trial Forge
+/// (north-east), on the Heart: each between two paths to the islets.
+const HALL: (i32, i32) = (-26, 0);
+const WORKSHOP: (i32, i32) = (21, 0);
+const BOARD: (i32, i32) = (16, 12);
+const TRIAL: (i32, i32) = (15, -11);
 /// The angle of the Fisher's Pontoon, out over the north-east edge, and how far its platform is
 /// from the centre.
-const PONTOON_ANGLE: f32 = 290.0;
+const PONTOON_ANGLE: f32 = 288.0;
 const PONTOON_END: f32 = 39.0;
 /// The great trees of the Heart: the cells of the west-north corner of their trunks.
-const TREES: [(i32, i32); 3] = [(-9, -22), (-24, 3), (-18, 21)];
+const TREES: [(i32, i32); 3] = [(-8, -22), (-20, -15), (-23, 16)];
 /// The ponds whose streams pour off the edge, by their angle and their distance from the centre.
-const PONDS: [(f32, f32); 2] = [(50.0, 25.0), (330.0, 26.0)];
+const PONDS: [(f32, f32); 2] = [(72.0, 25.0), (324.0, 26.0)];
 /// How far across from its middle a stream and its fall go: three blocks wide.
 const FALL_HALF: f32 = 1.6;
 const POND: f32 = 2.6;
@@ -1214,6 +1232,10 @@ pub enum Cell {
     ZiplinePost,
     /// The cap of a bounce mushroom, which throws who lands on it high up.
     BounceCap,
+    Stone,
+    Cobblestone,
+    Lava,
+    Chest,
 }
 
 impl Cell {
@@ -1262,6 +1284,10 @@ impl Cell {
             }
             Cell::ZiplinePost => "zipline_post".into(),
             Cell::BounceCap => "bounce_mushroom_cap".into(),
+            Cell::Stone => "stone".into(),
+            Cell::Cobblestone => "cobblestone".into(),
+            Cell::Lava => "lava".into(),
+            Cell::Chest => "chest".into(),
         })
     }
 }
@@ -1349,7 +1375,7 @@ pub struct Ledge {
 }
 
 /// The angles La Voie du Vertige runs between, in degrees, from its start north-west by the
-/// path to Replica, round the west, to its end south by the path to The Pass.
+/// path to Replica, round the west, to its end south by the path to The Cage.
 const VOIE_FROM: f32 = 262.0;
 const VOIE_TO: f32 = 99.0;
 /// The height of its lowest ledges.
@@ -1485,7 +1511,9 @@ impl Column {
         let distance = (fx * fx + fz * fz).sqrt();
         let angle = fz.atan2(fx);
         let degrees = angle.to_degrees().rem_euclid(360.0);
-        let slot = ((270.0 - degrees) / 40.0).round().rem_euclid(9.0) as usize;
+        let slot = ((FIRST_SLOT_DEGREES - degrees) / SLOT_DEGREES)
+            .round()
+            .rem_euclid(ISLETS.len() as f32) as usize;
         // the terrace of The Maze's islet reaches past the angle of its slot
         let (along, across) = ISLETS[ECOLE_SLOT].local(x, z);
         let terrace = ecole::terrace_rim(along, across);
@@ -1690,7 +1718,7 @@ impl Column {
         if along > PLAZA_RING && across.abs() <= 1.1 {
             return Cell::Planks;
         }
-        let paved = [(HALL, 7, 5), (WORKSHOP, 3, 3), (TRIAL, 4, 1), (BOARD, 2, 3)]
+        let paved = [(HALL, 6, 4), (WORKSHOP, 3, 3), (TRIAL, 4, 1), (BOARD, 2, 3)]
             .iter()
             .any(|&((cx, cz), rx, rz)| (x - cx).abs() <= rx && (z - cz).abs() <= rz);
         if paved {
@@ -1731,10 +1759,10 @@ impl Column {
         if self.in_flight(y) {
             return None;
         }
-        // the lantern posts of the plaza's ring, between the paths, but the one behind the spawn
+        // the lantern posts of the plaza's ring, between the paths, but one by the spawn
         let spawn = (SPAWN[0].floor() as i32, SPAWN[2].floor() as i32);
         for post in 0..ISLETS.len() {
-            let angle = slot_angle(post) + 20f32.to_radians();
+            let angle = slot_angle(post) + (SLOT_DEGREES / 2.0).to_radians();
             let (px, pz) = (
                 (PLAZA_RING * angle.cos()).floor() as i32,
                 (PLAZA_RING * angle.sin()).floor() as i32,
@@ -2106,7 +2134,9 @@ fn monument(x: i32, h: i32, z: i32) -> Option<Cell> {
         if (r - radius).abs() > width {
             continue;
         }
-        let stud = (degrees - 20.0).rem_euclid(40.0) < 3.6;
+        // a stud of light between two islets' lanterns
+        let stud =
+            (degrees - FIRST_SLOT_DEGREES - SLOT_DEGREES / 2.0).rem_euclid(SLOT_DEGREES) < 3.6;
         if h == level {
             return Some(match index {
                 _ if stud => Cell::Glowcrystal,
@@ -2474,6 +2504,7 @@ fn signature(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32) -> 
         "skyway" => skyway(a, c, h),
         "descent" => descent(a, c, h),
         "bedwars" => bedwars(a, c, h),
+        "skyblock" => skyblock(a, c, h),
         _ => None,
     }
 }
@@ -2883,6 +2914,54 @@ fn bedwars(a0: i32, c0: i32, h: i32) -> Option<Cell> {
     None
 }
 
+/// The height of the grass of Skyblock's floating island over its islet.
+const SKYBLOCK_H: i32 = 12;
+
+/// Whether the column `(a, c)`, from the corner of Skyblock's island, is in its L: a long arm
+/// along its way and a short one across, toward the Heart's side.
+fn skyblock_l(a: i32, c: i32) -> bool {
+    ((-5..=4).contains(&a) && (-5..=-2).contains(&c))
+        || ((1..=4).contains(&a) && (-1..=5).contains(&c))
+}
+
+/// Skyblock: the L of grass a round begins on, floating over the islet on its dirt with a point
+/// of stone under it, a little oak on the long arm with a chest beside it, and on the short arm
+/// the cobblestone generator in its trough of stone, lava and water each side of the block it
+/// makes, one more standing on it, `(a, c)` from the corner of the L.
+fn skyblock(a: i32, c: i32, h: i32) -> Option<Cell> {
+    let above = h - SKYBLOCK_H;
+    if let Some(cell) = small_tree(a + 3, above, c + 4) {
+        return Some(cell);
+    }
+    if !skyblock_l(a, c) {
+        return None;
+    }
+    // the generator: water, the cobblestone it makes, lava, along the short arm
+    let trough = a == 3 && (1..=3).contains(&c);
+    let rim = (2..=4).contains(&a) && (0..=4).contains(&c) && !trough;
+    match above {
+        1 if (a, c) == (3, 2) => Some(Cell::Cobblestone),
+        1 if (a, c) == (-1, -3) => Some(Cell::Chest),
+        0 if (a, c) == (3, 1) => Some(Cell::Water),
+        0 if (a, c) == (3, 2) => Some(Cell::Cobblestone),
+        0 if (a, c) == (3, 3) => Some(Cell::Lava),
+        0 if rim => Some(Cell::Stone),
+        0 => Some(Cell::Grass),
+        -1 | -2 if trough || rim => Some(Cell::Stone),
+        -1 | -2 => Some(Cell::Dirt),
+        // its point, narrower as it goes down, lit at its tip
+        -3 if (-4..=3).contains(&a) && (-4..=4).contains(&c) => Some(Cell::Stone),
+        -4 if (-2..=3).contains(&a) && (-3..=0).contains(&c) => Some(Cell::Stone),
+        -5 if (a, c) == (1, -2) => Some(Cell::Glowcrystal),
+        -6 | -7
+            if (a, c) == (1, -2) && !hash(a, c, (h as u32).wrapping_add(5)).is_multiple_of(3) =>
+        {
+            Some(Cell::CaveVine)
+        }
+        _ => None,
+    }
+}
+
 /// A mote of land floating off the islands: what stands on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Crest {
@@ -2893,29 +2972,31 @@ enum Crest {
 }
 
 /// The motes, by the angle (in degrees) and the distance of their centre from the Heart's, the
-/// height of their top over the Heart's, their radius and their crest: nine between the islets,
-/// two over the Heart's edge, nine beyond the islets. None lies under a flight of the pads.
-const MOTES: [(f32, f32, i32, f32, Crest); 20] = [
-    (290.0, 58.0, 14, 4.5, Crest::Tree),
-    (250.0, 60.0, 20, 3.5, Crest::Crystal),
-    (210.0, 56.0, 9, 5.0, Crest::Arch),
-    (170.0, 60.0, 17, 3.5, Crest::Tree),
-    (130.0, 57.0, 11, 4.5, Crest::Fall),
-    (90.0, 62.0, 22, 3.0, Crest::Crystal),
-    (50.0, 58.0, 8, 4.5, Crest::Arch),
-    (10.0, 60.0, 18, 4.0, Crest::Fall),
-    (330.0, 56.0, 12, 3.5, Crest::Tree),
-    (290.0, 45.0, 30, 2.5, Crest::Crystal),
-    (170.0, 45.0, 26, 2.5, Crest::Tree),
+/// height of their top over the Heart's, their radius and their crest: ten between the islets,
+/// two over the Heart's edge, ten beyond the islets. None lies under a flight of the pads.
+const MOTES: [(f32, f32, i32, f32, Crest); 22] = [
+    (288.0, 58.0, 14, 4.5, Crest::Tree),
+    (252.0, 60.0, 20, 3.5, Crest::Crystal),
+    (216.0, 56.0, 9, 5.0, Crest::Arch),
+    (180.0, 60.0, 17, 3.5, Crest::Tree),
+    (144.0, 57.0, 11, 4.5, Crest::Fall),
+    (108.0, 62.0, 22, 3.0, Crest::Crystal),
+    (72.0, 58.0, 8, 4.5, Crest::Arch),
+    (36.0, 60.0, 18, 4.0, Crest::Fall),
+    (0.0, 57.0, 15, 3.5, Crest::Tree),
+    (324.0, 56.0, 12, 3.5, Crest::Crystal),
+    (288.0, 45.0, 30, 2.5, Crest::Crystal),
+    (180.0, 45.0, 26, 2.5, Crest::Tree),
     (270.0, 117.0, 30, 5.5, Crest::Crystal),
-    (230.0, 116.0, 20, 4.0, Crest::Tree),
-    (190.0, 118.0, 32, 4.5, Crest::Arch),
-    (150.0, 117.0, 24, 5.0, Crest::Fall),
-    (110.0, 118.0, 18, 4.0, Crest::Crystal),
-    (70.0, 116.0, 30, 4.5, Crest::Tree),
-    (30.0, 118.0, 22, 5.0, Crest::Arch),
-    (350.0, 117.0, 26, 4.0, Crest::Fall),
-    (310.0, 118.0, 34, 5.0, Crest::Crystal),
+    (234.0, 116.0, 20, 4.0, Crest::Tree),
+    (198.0, 118.0, 32, 4.5, Crest::Arch),
+    (162.0, 117.0, 24, 5.0, Crest::Fall),
+    (126.0, 118.0, 18, 4.0, Crest::Crystal),
+    (90.0, 116.0, 30, 4.5, Crest::Tree),
+    (54.0, 118.0, 22, 5.0, Crest::Arch),
+    (18.0, 117.0, 26, 4.0, Crest::Fall),
+    (342.0, 118.0, 34, 5.0, Crest::Crystal),
+    (306.0, 117.0, 28, 4.5, Crest::Tree),
 ];
 
 /// The centre of the mote `index`, in blocks, and the height of its top.
@@ -2970,6 +3051,7 @@ pub fn blocks_body(cell: Cell) -> bool {
             | Cell::Flower(_)
             | Cell::CrystalCluster
             | Cell::Water
+            | Cell::Lava
             | Cell::PressurePlate
             | Cell::CaveVine
     )
@@ -3111,7 +3193,7 @@ mod tests {
             games,
             [
                 "replica", "floor", "course", "wall", "pass", "arena", "skyway", "descent",
-                "bedwars"
+                "bedwars", "skyblock"
             ]
         );
         let mut sorted = HALL_GAMES.to_vec();
@@ -3351,10 +3433,10 @@ mod tests {
     #[test]
     fn the_pad_of_collapse_to_the_heart_lands_where_the_server_tests_wait_for_it() {
         // `LOBBY_FLOOR_PAD` and `LOBBY_FLOOR_PAD_LANDING` of `server/tests/session.rs`
-        let pad = pad_at([-48.5, 74.0, -57.5]).unwrap();
+        let pad = pad_at([-44.5, 74.0, -60.5]).unwrap();
         assert_eq!((pad.on, pad.to), (Isle::Islet(1), Isle::Heart));
-        assert_eq!(pad.start_feet(), [-48.5, 74.0, -57.5]);
-        assert_eq!(pad.landing_feet(), [-12.5, 65.0, -14.5]);
+        assert_eq!(pad.start_feet(), [-44.5, 74.0, -60.5]);
+        assert_eq!(pad.landing_feet(), [-11.5, 65.0, -15.5]);
     }
 
     #[test]
@@ -3742,9 +3824,9 @@ mod tests {
         assert_eq!(game_name("course"), Some("The Maze"));
         assert_eq!(game_name("trapline"), None);
         assert_eq!(game_name("nope"), None);
-        // its portal, east of the Heart (`server/tests/session.rs`), and its host
-        assert_eq!(portal_at([76.5, 72.0, 44.5]), Some(skyway));
-        assert_eq!(skyway.host_feet(), [73.5, 72.0, 54.5]);
+        // its portal, south-east of the Heart (`server/tests/session.rs`), and its host
+        assert_eq!(portal_at([52.5, 72.0, 71.5]), Some(skyway));
+        assert_eq!(skyway.host_feet(), [42.5, 72.0, 68.5]);
         // the École is the Maze's, walked to from its frame along the terrace, where the
         // Skyway's gate stood, and no portal's
         let maze = &ISLETS[ECOLE_SLOT];
@@ -3767,6 +3849,122 @@ mod tests {
         let door = ecole_door();
         assert_eq!(portal_at(door), None);
         assert!(in_ecole(door));
+    }
+
+    #[test]
+    fn the_ring_shares_its_turn_evenly_and_its_islets_stand_apart() {
+        // every islet `SLOT_DEGREES` from the last, the first north of the Heart
+        assert_eq!(SLOT_DEGREES * ISLETS.len() as f32, 360.0);
+        assert_eq!(ISLETS[0].centre(), (0, -(RING as i32)));
+        let colours: HashSet<u8> = ISLETS.iter().map(|islet| islet.colour).collect();
+        let rgbs: HashSet<u32> = ISLETS.iter().map(|islet| islet.rgb).collect();
+        assert_eq!(
+            colours.len(),
+            ISLETS.len(),
+            "a colour of its own for each islet"
+        );
+        assert_eq!(rgbs.len(), ISLETS.len());
+        for (slot, islet) in ISLETS.iter().enumerate() {
+            let next = &ISLETS[(slot + 1) % ISLETS.len()];
+            let ((ax, az), (bx, bz)) = (islet.centre(), next.centre());
+            let apart = (((ax - bx).pow(2) + (az - bz).pow(2)) as f32).sqrt();
+            // their widest edges and a gap a pad's flight crosses
+            assert!(
+                apart - 2.0 * (ISLET + 1.6) > 10.0,
+                "{} and {}: {apart}",
+                islet.game,
+                next.game
+            );
+            // each column is the islet of its angle
+            let (cx, cz) = islet.centre();
+            assert_eq!(Column::at(cx, cz).islet, islet, "{}", islet.game);
+            assert_eq!(Column::at(cx, cz).area, Area::Islet, "{}", islet.game);
+        }
+    }
+
+    #[test]
+    fn the_paths_of_the_heart_to_the_pads_are_clear_of_its_places() {
+        for slot in 0..ISLETS.len() {
+            let angle = slot_angle(slot);
+            for step in 0..=(HEART_PAD as i32 - PLAZA_RING as i32) * 2 {
+                let along = PLAZA_RING + 0.5 * step as f32;
+                for across in [-1.0f32, 0.0, 1.0] {
+                    let (sin, cos) = angle.sin_cos();
+                    let (x, z) = (
+                        (along * cos - across * sin).floor() as i32,
+                        (along * sin + across * cos).floor() as i32,
+                    );
+                    for y in SURFACE_Y + 1..=SURFACE_Y + 2 {
+                        assert!(
+                            !blocks_body(cell(x, y, z)),
+                            "the path to {} at ({x}, {y}, {z}): {:?}",
+                            ISLETS[slot].game,
+                            cell(x, y, z)
+                        );
+                    }
+                    assert!(supports(cell(x, SURFACE_Y, z)), "({x}, {z})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn skyblock_has_an_islet_with_its_floating_island_and_its_generator() {
+        let skyblock = portal("skyblock").unwrap();
+        assert_eq!(skyblock.name, "Skyblock");
+        assert_eq!(skyblock.host, "farmer");
+        assert_eq!(game_name("skyblock"), Some("Skyblock"));
+        assert_eq!(game_key("skyblock").as_deref(), Some("skyblock.name"));
+        // its signature: grass, a tree, the generator's water, cobblestone and lava, a chest
+        let mut found = HashSet::new();
+        for along in SIG - 8..=SIG + 8 {
+            for across in -8..=8 {
+                let (x, z) = skyblock.world(along, across);
+                for y in skyblock.top() + 1..=skyblock.top() + SKYBLOCK_H + 9 {
+                    found.insert(cell(x, y, z));
+                }
+            }
+        }
+        for wanted in [
+            Cell::Grass,
+            Cell::Dirt,
+            Cell::Log,
+            Cell::Leaves,
+            Cell::Water,
+            Cell::Cobblestone,
+            Cell::Lava,
+            Cell::Stone,
+            Cell::Chest,
+        ] {
+            assert!(found.contains(&wanted), "{wanted:?}");
+        }
+        // the lava and the water are walled in: nothing of them flows off the island
+        for along in SIG - 8..=SIG + 8 {
+            for across in -8..=8 {
+                let (x, z) = skyblock.world(along, across);
+                let y = skyblock.top() + SKYBLOCK_H;
+                if matches!(cell(x, y, z), Cell::Lava | Cell::Water) {
+                    for (dx, dy, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)] {
+                        assert!(
+                            blocks_body(cell(x + dx, y + dy, z + dz)),
+                            "beside the fluid at ({x}, {y}, {z})"
+                        );
+                    }
+                }
+            }
+        }
+        let (en, fr) = (lang("en"), lang("fr"));
+        for key in [
+            "lobby.card.skyblock.two",
+            "lobby.card.skyblock.six",
+            "lobby.portal.skyblock",
+            "lobby.queue.skyblock",
+        ] {
+            assert!(
+                en.contains(&format!("\"{key}\":")) && fr.contains(&format!("\"{key}\":")),
+                "{key}"
+            );
+        }
     }
 
     /// The lines of a language file, `data/lang/<language>.ron`.

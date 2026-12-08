@@ -90,6 +90,7 @@ The **Official server**, at the top of the *Servers* tab, is the public server o
 | The Cage | Knock the other off, or hold the centre; best of 7 rounds. |
 | The Descent | Go down into the Abyss together and climb back with the loot. |
 | Bed Wars | Guard your bed, buy at your shopkeeper, bridge over and break theirs; a duel base against base. |
+| Skyblock | Grow your island from an L of grass over the void: the generator's cobblestone, challenges and the sky's orders; the highest level wins. |
 
 ## Running your own server
 

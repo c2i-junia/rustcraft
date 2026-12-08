@@ -1073,7 +1073,7 @@ medals.
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
 and not a game: its gameplay is a plain `Gameplay`, without the kit. Its map is a green island
-floating in a golden late morning over a sea of clouds, the Heart, and a ring of nine islets, one
+floating in a golden late morning over a sea of clouds, the Heart, and a ring of ten islets, one
 per mode, each a district of its mode, all laid by its worldgen over the void; The Maze's
 islet also holds the École de l'Élan of The Skyway on a terrace. Jump pads link the
 Heart and each islet, and each islet and its two neighbours, both ways: no bridge, the pads are
@@ -1086,10 +1086,10 @@ frames stand:
 | `SPAWN` (`[0.5, 65.0, 12.5]`), `SPAWN_YAW` | the feet of the arrivals, on the gold block of the plaza south of the crystal, facing it (north) and the islet of Replica beyond |
 | `MORNING` (15700) | the time of day the lobby holds (`world::set_time_of_day` at its first tick, the day cycle off): a golden late morning |
 | `VEIL_TOP`, `VEIL_BOTTOM`, `FALL_Y` | the sea of clouds under the islands (the worldgen's `veil`), and the height under which a player fell: back to `SPAWN` |
-| `ISLETS`, `Islet` | the nine islets by their slot, every 40 degrees from the north through the west: `replica`, `floor` (Collapse), `course` (The Maze), `wall`, `pass`, `arena` (The Cage), `skyway` (The Skyway), `descent`, `bedwars`; each with its colour (`colour`, `rgb`), the style of its portal's film (`film`), the kind of its host and its height. Its game id is the hub catalogue's |
+| `ISLETS`, `Islet` | the ten islets by their slot, every `SLOT_DEGREES` (360 over their count: 36) from the north through the west: `replica`, `floor` (Collapse), `course` (The Maze), `wall`, `pass`, `arena` (The Cage), `skyway` (The Skyway), `descent`, `bedwars`, `skyblock`; the angles, the motes between them and the lanterns of the halo follow from their count; each with its colour (`colour`, `rgb`), the style of its portal's film (`film`), the kind of its host and its height. Its game id is the hub catalogue's |
 | `Islet::sill`, `zone_holds`, `portal_at(feet)`, `portal(game)` | the frame of each portal on the Heart's side of its islet (`FRAME_ALONG`): a round arch of white stone three blocks deep, its keystone of gold, round an opening of 7 by 9 trimmed in the mode's colour with a sunburst of gold and colour over it, a beacon of the mode's colour on each side and a glowing gem floating over the arch; its zone is the opening and the row just past it |
 | `Islet::film_box`, `title_at`, `host_feet` | the box of the opening the portal's film fills, where the islet's title floats (36 blocks over its signature, readable from the spawn and over the Heart's horizon), and where its host stands, on gold between two lanterns of its colour, beside the plaza before the frame, clear of the pads |
-| `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the 36 jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet (27 blocks from the centre, at the end of its path) and one back on each islet, one on each islet toward each neighbour; each throws its player (`players::launch`), from its centre, to its landing on the other island, rising higher for the longer flights |
+| `pads()`, `Pad`, `pad_at(feet)`, `Pad::launch`, `launch_velocity` | the 40 jump pads: a gold block in a ring of the colour of where it sends, glowing corners; one on the Heart toward each islet (27 blocks from the centre, at the end of its path) and one back on each islet, one on each islet toward each neighbour; each throws its player (`players::launch`), from its centre, to its landing on the other island, rising higher for the longer flights |
 | `Pad::steer(feet, elapsed)`, `Steer`, `start_feet`, `landing_feet` | what the lobby does each tick for a player in a pad's flight: nothing while it flies on its way; put back on it (`Correct`: its feet where they should be at how far across they went, at the flight's velocity there) when the keys pushed it more than 0.6 of a block across or its height strayed; `Landed` once it came down at the landing; `Land` (put on the landing) when it came down elsewhere or flew 1.5 s past its time. Its way is told from where it is across, not from the time, so the lag of its inputs never counts as straying |
 | `crystal_stage(rounds)`, `CRYSTAL_STAGES`, `crystal_cells(stage)`, `crystal_label_at` | the Heartcrystal at the centre, glowcrystal under a shell of ice and snow: 5 stages from the rounds of the week (0, 1, 10, 30, 80), 9 to 25 blocks tall, laid again cell by cell when the stage changes |
 | `voie()`, `embers()`, `ember_at(feet)`, `EMBERS` | La Voie du Vertige: mossy stepping stones floating along the Heart's west cliffs, from the north-west round the west to the south, down under the edge and back up, with 12 embers (orange lanterns) to find |
@@ -1098,19 +1098,20 @@ frames stand:
 | `maze_steps()` | the steps of the parkour of The Maze's islet, checked jump by jump; over them, platforms floating up into the sky |
 | `game_name(game)` | the English name of the game of a portal |
 | `Station`, `gear_at(feet)`, `in_ecole(feet)`, `ecole_door()`, `zipline_posts()` | the École de l'Élan, on a terrace The Maze's islet grows to the right of its frame: a path with no clock and nine stations, each with its sign (`lobby.ecole.<station>` and `_hint`) and a gold block to reach: a trench of four for the slide-jump, a wall of two to mantle, a drop of five off the belvedere to roll, a chimney of four to kick up, a wall of ice six high, an anchor over a trench of five, a bounce mushroom up onto the belvedere, a zipline from it down over the terrace (13 blocks at about 17 degrees, between two masts of posts, its cable just over the head of a player at the belvedere's edge beside the top one, so that a press of use there catches it, and the ride stopping a block or two over its gold, at the end of a branch of the path), and a small tower to glide off; the stations of the ice axes, the grapple and the wings hand them |
-| `MOTES` | the 20 motes of land floating between and round the islands, each with a tree, a crystal spire, an arch or a waterfall on it |
+| `MOTES` | the 22 motes of land floating between and round the islands, each with a tree, a crystal spire, an arch or a waterfall on it |
 | `Column::at(x, z).cell(y)`, `cell(x, y, z)`, `Cell::name`, `region()` | the whole map, which the worldgen lays a column at a time (each `Cell` is a block by its name) and the native tests check; whatever would stand in a pad's flight is left out of it |
 
 The Heart: the crystal on its dais at the centre, and high over it the monument seen from every
 islet: two flat halos (gold rimmed with snow, then ice, studded with light, a lantern of each
 islet's colour hanging from the first toward it) round the Star, a great gem of two points, snow
 ribbed with gold above and ice below, lit at both tips; a plaza of white stone with rays of gold to the
-nine paths, the paths of white stone and gold with lantern posts of each islet's colour, meadows
+ten paths, the paths of white stone and gold with lantern posts of each islet's colour, meadows
 of grass and flowers with glowing crystals here and there, three great trees with lanterns under
 their crowns, two ponds whose streams pour off the edge as waterfalls into the clouds, the board
-and its Herald south-east of the spawn, the stage of Game Night south-west, the Workshop east, the
-Hall of Records (a temple of white stone under a roof of glass) north-west, the Trial Forge
-north-east and the Fisher's Pontoon out over the north-east edge. Under it a great cone of
+and its Herald east of the spawn, facing it, the stage of Game Night south-west, the Workshop east,
+the Hall of Records (a temple of white stone under a roof of glass, its aisle along the way out)
+west, the Trial Forge north-east and the Fisher's Pontoon out over the north-east edge: each place
+stands between two paths, where no pad's flight passes. Under it a great cone of
 limestone, moss and glowing crystal goes down into the clouds, vines hanging from its rim.
 Motes of land float about, between the islets and beyond them.
 
@@ -1126,7 +1127,9 @@ The Cage a ring of bars under a dome of arches crowned with light; The Skyway a 
 into a ramp under floating hoops toward a sky tower of white and magenta; The Descent a shaft into the island, a stair down its wall to a floor of
 glowing crystal, four obelisks of purple glass and glowing rings rising over it; Bed Wars four
 small islets floating high over it, a great bed and a generator on each, bridged to the middle one
-with its diamonds.
+with its diamonds; Skyblock the L of grass a round starts on, floating high over it on its dirt and
+stone, a little oak with a chest beside it, and a cobblestone generator, lava and water walled in
+stone each side of the block they make.
 
 Over the world, the lobby sets things only the clients draw (`scenery`, lot X's interface): the
 title of each islet (`<game>.name`, in its colour, readable from 256 blocks) with its players

@@ -90,6 +90,7 @@ Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le serveur public
 | La Cage | Faites tomber l’autre, ou tenez le centre ; au meilleur des 7 manches. |
 | La Descente | Descendez ensemble dans l’Abîme et remontez avec le butin. |
 | Guerre des lits | Gardez votre lit, achetez chez votre marchand, construisez un pont et cassez le sien ; un duel base contre base. |
+| Skyblock | Faites grandir votre île à partir d’un L d’herbe au-dessus du vide : la pierre du générateur, les défis et les commandes du ciel ; le plus haut niveau gagne. |
 
 ## Faire tourner ton propre serveur
 

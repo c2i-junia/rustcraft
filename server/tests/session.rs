@@ -4704,32 +4704,32 @@ impl TestServer {
 
 /// The feet of the players of the lobby pack's spawn (`common::SPAWN`), on the gold block south
 /// of the crystal; those of a player in the zone of its portal to `floor`, in the opening of the
-/// frame on the islet north-west of the Heart; on the jump pad of that islet back to the Heart;
+/// frame on the islet north-north-west of the Heart; on the jump pad of that islet back to the Heart;
 /// and at the first ember of La Voie du Vertige (`common::embers`).
 const LOBBY_SPAWN: Vec3 = Vec3::new(0.5, 65.0, 12.5);
-const LOBBY_FLOOR_PORTAL: &str = "-56.5 74 -66.5";
-const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-48.5, 74.0, -57.5);
+const LOBBY_FLOOR_PORTAL: &str = "-51.5 74 -70.5";
+const LOBBY_FLOOR_PAD: Vec3 = Vec3::new(-44.5, 74.0, -60.5);
 /// The feet of a player on the landing of that pad's flight, on the Heart (`Pad::landing_feet`).
-const LOBBY_FLOOR_PAD_LANDING: Vec3 = Vec3::new(-12.5, 65.0, -14.5);
+const LOBBY_FLOOR_PAD_LANDING: Vec3 = Vec3::new(-11.5, 65.0, -15.5);
 const LOBBY_FIRST_EMBER: &str = "-11.5 61 -36.5";
-/// The feet of a player in the zone of the portal of the Skyway's islet, east of the Heart; on
+/// The feet of a player in the zone of the portal of the Skyway's islet, south-east of the Heart; on
 /// The Maze's islet (`common::ecole`): on its terrace before the École, at the École's stations
 /// of the ice axes, the grapple and the wings, at the École's door, and under the École, fallen
 /// into the clouds.
-const LOBBY_SKYWAY_PORTAL: &str = "76.5 72 44.5";
-const LOBBY_ECOLE_FRONT: Vec3 = Vec3::new(-84.5, 81.0, -35.5);
-const LOBBY_ECOLE_AXES: Vec3 = Vec3::new(-97.5, 81.0, -45.5);
-const LOBBY_ECOLE_GRAPPLE: Vec3 = Vec3::new(-82.5, 81.0, -49.5);
-const LOBBY_ECOLE_WINGS: Vec3 = Vec3::new(-92.5, 87.0, -50.5);
-const LOBBY_ECOLE_DOOR: Vec3 = Vec3::new(-92.5, 81.0, -28.5);
-const LOBBY_ECOLE_UNDER: &str = "-92.5 30 -50.5";
+const LOBBY_SKYWAY_PORTAL: &str = "52.5 72 71.5";
+const LOBBY_ECOLE_FRONT: Vec3 = Vec3::new(-81.5, 81.0, -47.5);
+const LOBBY_ECOLE_AXES: Vec3 = Vec3::new(-94.5, 81.0, -57.5);
+const LOBBY_ECOLE_GRAPPLE: Vec3 = Vec3::new(-79.5, 81.0, -61.5);
+const LOBBY_ECOLE_WINGS: Vec3 = Vec3::new(-89.5, 87.0, -62.5);
+const LOBBY_ECOLE_DOOR: Vec3 = Vec3::new(-89.5, 81.0, -40.5);
+const LOBBY_ECOLE_UNDER: &str = "-89.5 30 -62.5";
 /// The zipline of the École (`common::zipline_posts`): its top post, on a mast on the belvedere,
 /// its bottom one, the feet of a player standing at the edge of the belvedere beside the top
 /// post, and the station's gold block, under the end of the ride.
-const LOBBY_ZIP_TOP: IVec3 = IVec3::new(-99, 88, -34);
-const LOBBY_ZIP_BOTTOM: IVec3 = IVec3::new(-99, 84, -21);
-const LOBBY_ZIP_BELVEDERE: Vec3 = Vec3::new(-97.5, 86.0, -33.5);
-const LOBBY_ZIP_GOLD: IVec3 = IVec3::new(-99, 80, -22);
+const LOBBY_ZIP_TOP: IVec3 = IVec3::new(-96, 88, -46);
+const LOBBY_ZIP_BOTTOM: IVec3 = IVec3::new(-96, 84, -33);
+const LOBBY_ZIP_BELVEDERE: Vec3 = Vec3::new(-94.5, 86.0, -45.5);
+const LOBBY_ZIP_GOLD: IVec3 = IVec3::new(-96, 80, -34);
 
 /// Waits until `client`'s own player is in adventure, standing where `feet` are.
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
@@ -4842,7 +4842,7 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
         &mut alex,
         &line(
             "minigame.command.usage",
-            &["/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>"],
+            &["/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway|skyblock>"],
         ),
     );
     alex.send(chat_message("/play course"));
@@ -5349,59 +5349,67 @@ fn each_host_of_the_lobby_shows_the_card_of_its_own_islet() {
     let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
     in_adventure_at(&mut alex, LOBBY_SPAWN);
 
-    // two islets share the mason and the cartographer, the shepherd the Workshop's Artisan, the
-    // librarian the hosts of Game Night and of the Hall: each shows its own mode, with the rule of
-    // that mode first; Alex comes from the plaza before the frame, where the host faces
+    // two islets share the mason, the cartographer and the farmer, the shepherd the Workshop's
+    // Artisan, the librarian the hosts of Game Night and of the Hall: each shows its own mode,
+    // with the rule of that mode first; Alex comes from the plaza before the frame, where the
+    // host faces
     let mut time_ms = 1;
     for (game, kind, host, plaza, rule) in [
         (
             "replica",
             "mason",
             [8.5, 79.0, -79.5],
-            [0.5, -85.5],
+            [0.5, -84.5],
             "replica.intro.copy",
         ),
         (
             "pass",
             "mason",
-            [-21.5, 71.0, 75.5],
-            [-30.5, 80.5],
+            [-61.5, 71.0, 68.5],
+            [-51.5, 68.5],
             "pass.intro.goal_hole",
         ),
         (
             "course",
             "cartographer",
-            [-78.5, 81.0, -6.5],
-            [-84.5, -15.5],
+            [-75.5, 81.0, -18.5],
+            [-80.5, -26.5],
             "course.intro.checkpoints",
         ),
         (
             "descent",
             "cartographer",
-            [79.5, 80.0, -6.5],
-            [84.5, -15.5],
+            [76.5, 80.0, 19.5],
+            [81.5, 27.5],
             "descent.intro.revive",
         ),
         (
             "wall",
             "shepherd",
-            [-72.5, 76.0, 34.5],
-            [-73.5, 44.5],
+            [-75.5, 76.0, 19.5],
+            [-80.5, 27.5],
             "wall.intro.holes",
         ),
         (
             "skyway",
             "librarian",
-            [73.5, 72.0, 54.5],
-            [73.5, 44.5],
+            [42.5, 72.0, 68.5],
+            [52.5, 68.5],
             "skyway.intro.kit",
         ),
         (
             "bedwars",
             "smith",
-            [67.5, 76.0, -63.5],
-            [57.5, -64.5],
+            [76.5, 76.0, -18.5],
+            [81.5, -26.5],
             "bedwars.intro.bed",
+        ),
+        (
+            "skyblock",
+            "farmer",
+            [62.5, 75.0, -67.5],
+            [52.5, -67.5],
+            "skyblock.intro.generator",
         ),
     ] {
         let kind = MobKind::named(kind).unwrap();
@@ -6127,7 +6135,7 @@ fn the_lobby_tells_the_featured_mode_of_the_season_to_every_arrival_and_by_its_b
     assert_eq!(told, ["arena.name", "1", "3"]);
     // the board of the Heart says it
     in_adventure_at(&mut alex, LOBBY_SPAWN);
-    alex.send(chat_message("/tp 11.5 65 18.5"));
+    alex.send(chat_message("/tp 15.5 65 15.5"));
     let board = alex.wait_for("the board's line", |m| match m {
         ServerToClientMessage::ModLangActionBar(text) if text.key == "lobby.place.board_season" => {
             Some(text.args.clone())
