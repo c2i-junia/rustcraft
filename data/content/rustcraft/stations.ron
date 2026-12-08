@@ -7,7 +7,7 @@
     blocks: {
         "crafting_table": (hardness: 2.5, tools: [Axe], usable: true, faces: (top: "CraftingTableTop", bottom: "CraftingTableBottom", back: "CraftingTableSide2", left: "CraftingTableSide1", right: "CraftingTableSide")),
         "furnace": (hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, faces: (top: "FurnaceTop", bottom: "FurnaceBottom", sides: "FurnaceSide", front: "Furnace"), behaviour: Furnace(lit: false)),
-        "chest": (hardness: 2.5, tools: [Axe], usable: true, container: true, faces: (top: "ChestTop", bottom: "ChestTop")),
+        "chest": (hardness: 2.5, tools: [Axe], usable: true, container: true, faces: (top: "ChestTop", bottom: "ChestTop", sides: "ChestSide", front: "Chest")),
         "lit_furnace": (light: 13, hardness: 3.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), drops: [(1, "furnace", 1)], usable: true, faces: (top: "FurnaceTop", bottom: "FurnaceBottom", sides: "FurnaceSide", front: "LitFurnace"), behaviour: Furnace(lit: true)),
         "bedroll": (look: Decoration, hardness: 0.2, collision: Aabb((min: (0, 0, 0), max: (1, 0.5625, 1))), usable: true, shape: Box),
         "barrel": (hardness: 2.5, tools: [Axe], usable: true, container: true, faces: (top: "BarrelTop", bottom: "BarrelTop")),

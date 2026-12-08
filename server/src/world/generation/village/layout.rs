@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use shared::world::orders::ORDER_BOARD;
 use shared::world::trade::{workstation, PROFESSIONS};
 use shared::world::{
-    BlockData, BlockDirection, BlockId, ColumnShape, Container, MobKind, ServerMob, TerrainNoises,
-    VillageStyle, Villager,
+    decor::BED_HEAD, BlockData, BlockDirection, BlockId, ColumnShape, Container, MobKind,
+    ServerMob, TerrainNoises, VillageStyle, Villager,
 };
 
 #[cfg(test)]
@@ -459,10 +459,11 @@ impl Builder<'_> {
                 }
                 _ => material(style, role),
             };
-            self.block(
-                pos,
-                Some(BlockData::new(id, rotate_direction(direction, turns))),
-            );
+            let mut block = BlockData::new(id, rotate_direction(direction, turns));
+            if role == Role::BedHead {
+                block.level = BED_HEAD;
+            }
+            self.block(pos, Some(block));
             if id.is_container() {
                 self.containers
                     .push((pos, loot::container(self.seed, pos, piece.kind)));

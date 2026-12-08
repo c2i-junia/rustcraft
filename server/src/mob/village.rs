@@ -9,7 +9,9 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use rand::Rng;
 use shared::world::trade::{market_day, profession_at};
-use shared::world::{hostiles::is_night, ChunkMap, MobId, MobKind, ServerMob, Villager};
+use shared::world::{
+    decor::BED_HEAD, hostiles::is_night, ChunkMap, MobId, MobKind, ServerMob, Villager,
+};
 
 use super::villager::can_stand;
 use crate::init::ServerTime;
@@ -121,7 +123,8 @@ fn free_bed(
                 let Some(block) = chunks.get_block(at) else {
                     continue;
                 };
-                if block.id.is_bedroll() {
+                // a bed of two blocks is one bed, at its foot
+                if block.id.is_bedroll() && block.level & BED_HEAD == 0 {
                     beds.push(at);
                 } else if let Some(kind) = profession_at(block.id) {
                     stations.push((kind, at));

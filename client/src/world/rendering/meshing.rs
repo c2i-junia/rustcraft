@@ -2537,9 +2537,9 @@ mod tests {
                 "ChestInside",
                 "ChestTop",
                 "Chest",
-                "Chest",
-                "Chest",
-                "Chest"
+                "ChestSide",
+                "ChestSide",
+                "ChestSide"
             ]
         );
         assert_eq!(
@@ -2548,9 +2548,9 @@ mod tests {
                 "ChestTop",
                 "ChestLidInside",
                 "Chest",
-                "Chest",
-                "Chest",
-                "Chest"
+                "ChestSide",
+                "ChestSide",
+                "ChestSide"
             ]
         );
         assert_eq!(heights(&body), (0., CHEST_LID_BOTTOM));
@@ -2640,7 +2640,14 @@ mod tests {
     /// of the blocks around it toward it.
     #[test]
     fn a_chest_drawn_open_is_left_out_of_the_chunk_mesh() {
-        let looks = engine_looks();
+        // the blocks' textures, and the sides of a chest, which are not named after a block
+        let tiles: HashMap<String, u32> = BlockId::ENGINE
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .chain(["ChestSide".to_string()])
+            .zip(0..)
+            .collect();
+        let looks = BlockLooks::new(&tiles).with_opaque_textures(vec![true; tiles.len()]);
         let mut chunk = Chunk::new();
         let chest = IVec3::new(4, 4, 4);
         chunk.set(chest, BlockData::new(BlockId::Chest, BlockDirection::Front));

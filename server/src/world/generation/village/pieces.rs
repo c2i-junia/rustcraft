@@ -49,6 +49,9 @@ pub enum Role {
     /// The workstation of the villager of the house (`trade::workstation`); a crafting table
     /// when the content has none.
     Workstation,
+    /// The head of a bed (`decor::BED_HEAD`), one cell behind its foot, a `Fixed(Bedroll)`
+    /// turned alike: the foot faces the front, the head the back.
+    BedHead,
 }
 
 /// The blocks of a style for each role.
@@ -80,6 +83,7 @@ pub fn material(style: VillageStyle, role: Role) -> BlockId {
         (Role::DoorTop, _) => BlockId::DoorTop,
         (Role::Fence, _) => BlockId::Fence,
         (Role::Workstation, _) => BlockId::CraftingTable,
+        (Role::BedHead, _) => BlockId::Bedroll,
     }
 }
 
@@ -115,7 +119,9 @@ pub fn cell(c: char) -> Cell {
         'o' => fixed(BlockId::TilledSoil),
         'y' => fixed(BlockId::RipeRye),
         'Y' => fixed(BlockId::YoungRye),
+        // a bed: its foot, and its head one row farther back
         'B' => fixed(BlockId::Bedroll),
+        'b' => block(Role::BedHead),
         'C' => fixed(BlockId::Chest),
         'A' => fixed(BlockId::Barrel),
         'K' => fixed(BlockId::CraftingTable),
@@ -213,7 +219,7 @@ pub const PIECES: [Piece; 6] = [
         kind: PieceKind::SmallHouse,
         layers: &[
             &["SSSSS", "SFFFS", "SFFFS", "SFFFS", "SSSSS"],
-            &["PWDWP", "W..JW", "W...W", "WB.KW", "PWWWP"],
+            &["PWDWP", "W..JW", "WB..W", "Wb.KW", "PWWWP"],
             &["PWdWP", "W...W", "G...G", "W...W", "PWGWP"],
             &["PWWWP", "W...W", "W.H.W", "W...W", "PWWWP"],
             &["RRRRR", "RRRRR", "RRRRR", "RRRRR", "RRRRR"],
@@ -249,7 +255,7 @@ pub const PIECES: [Piece; 6] = [
                 "WFFFFXW", "PWWWWWP",
             ],
             &[
-                "PWGWGWP", "W.....W", "W.....W", "WB....W", "W.....W", "WB....W", "W.....W",
+                "PWGWGWP", "W.....W", "WB....W", "Wb....W", "W.....W", "WB....W", "Wb....W",
                 "W.....W", "PWWWWWP",
             ],
             &[
@@ -417,6 +423,32 @@ mod tests {
                 assert_eq!(top, b'd', "{:?}", piece.kind);
             }
         }
+    }
+
+    /// A bed is of two blocks, as a player places one: its foot (`B`), and its head (`b`) right
+    /// behind it, toward the back, where `decor::bed_head_step` looks for it.
+    #[test]
+    fn every_bed_has_its_head_behind_its_foot() {
+        let mut beds = 0;
+        for piece in PIECES.iter() {
+            let at = |x: i32, y: i32, z: i32| {
+                let row = piece.layers[y as usize].get(z as usize)?;
+                row.as_bytes().get(x as usize).copied()
+            };
+            for ((x, y, z), _) in piece.cells() {
+                match at(x, y, z) {
+                    Some(b'B') => {
+                        beds += 1;
+                        let step = shared::world::decor::bed_head_step(BlockDirection::Front);
+                        let head = at(x + step.x, y, z + step.z);
+                        assert_eq!(head, Some(b'b'), "{:?} at {x} {y} {z}", piece.kind);
+                    }
+                    Some(b'b') => assert_eq!(at(x, y, z - 1), Some(b'B'), "{:?}", piece.kind),
+                    _ => {}
+                }
+            }
+        }
+        assert!(beds > 0);
     }
 
     #[test]

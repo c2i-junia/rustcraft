@@ -1543,7 +1543,8 @@ fn place_block(
         block_id
     };
 
-    // A vine is turned toward the block it is placed against, a furnace toward the player
+    // A vine is turned toward the block it is placed against, a furnace or a chest toward the
+    // player
     let direction = match block_id {
         BlockId::Vine | BlockId::Ladder | BlockId::WallTorch => {
             let Some(toward) = BlockDirection::toward(-target.face.to_ivec3()) else {
@@ -1551,9 +1552,12 @@ fn place_block(
             };
             toward
         }
-        BlockId::Furnace | BlockId::Door | BlockId::Bedroll | BlockId::Sign | BlockId::MapFrame => {
-            facing(&action.camera)
-        }
+        BlockId::Furnace
+        | BlockId::Chest
+        | BlockId::Door
+        | BlockId::Bedroll
+        | BlockId::Sign
+        | BlockId::MapFrame => facing(&action.camera),
         id if id.form().is_some_and(Form::faces_placer) => facing(&action.camera),
         // A frame, a canvas or a banner hangs on the wall it is placed against
         id if id.decor_kind().is_some_and(DecorKind::on_wall) => {
@@ -2859,7 +2863,7 @@ mod tests {
     }
 
     #[test]
-    fn a_furnace_faces_the_player_who_placed_it_and_other_blocks_the_north() {
+    fn a_furnace_or_a_chest_faces_the_player_who_placed_it() {
         let stone = IVec3::new(0, 0, -3);
         for (side, toward_the_player) in [
             (IVec3::Z, BlockDirection::Back),
@@ -2876,7 +2880,7 @@ mod tests {
             let (world, _) = place_against(ItemId::Chest, stone, side);
             assert_eq!(
                 world.get_block(stone + side).copied(),
-                Some(BlockData::new(BlockId::Chest, BlockDirection::Front)),
+                Some(BlockData::new(BlockId::Chest, toward_the_player)),
                 "{side}"
             );
         }

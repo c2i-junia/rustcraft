@@ -1304,7 +1304,11 @@ mod tests {
         let shape = shape_of(BlockId::Chest);
         assert_eq!(shape.faces[TOP].texture, "ChestTop");
         assert_eq!(shape.faces[BOTTOM].texture, "ChestTop");
+        // the latch on its front only, the other sides plain
         assert_eq!(shape.faces[2].texture, "Chest");
+        for side in &shape.faces[3..6] {
+            assert_eq!(side.texture, "ChestSide");
+        }
     }
 
     /// Two chests joined side by side are drawn as one chest two blocks wide, whatever way they
