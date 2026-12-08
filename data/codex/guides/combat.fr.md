@@ -4,7 +4,7 @@ Un coup ne fait tous ses dégâts que lorsque ton arme a fini de recharger. Atte
 
 ## Mêlée
 
-Clic gauche sur une créature à portée pour la frapper. Les dégâts d’un coup se calculent en quatre étapes :
+Clic gauche sur une créature à portée pour la frapper. Une épée, une [[Spear|lance]], la masse et une [[Dagger|dague]] ne font que frapper : elles ne cassent aucun bloc, sauf un lit. Les dégâts d’un coup se calculent en quatre étapes :
 
 1. **Les dégâts de l’arme** : 1 à mains nues ou avec tout ce qui n’est pas une arme, plus 1 par niveau de Tranchant.
 2. **Les effets** : [[effect:Strength|Force]] ajoute 3 par niveau, [[effect:Weakness|Faiblesse]] en retire 2 par niveau, sans jamais descendre sous 1.
@@ -52,7 +52,9 @@ La règle /gamerule combat choisit comment les joueurs se battent : **crossed** 
 
 ### Coup tenu
 
-Maintiens le bouton 0,17 s pour charger le coup tenu de ton arme ; la lame luit d’or pour tout le monde. Relâche après 0,35 s de charge et il frappe, une fois l’arme rechargée (voir Arsenal plus bas ; l’épée **fend** : une ruée de 3 blocs, puis un coup lourd, dégâts x1,35, projeté à 8 blocs par seconde, 45 de posture). Relâche plus tôt et seul le premier coup a frappé. Lever ta garde pendant la charge est une **feinte** : elle te coûte 15 de posture.
+Maintiens le bouton 0,26 s pour charger le coup tenu de ton arme ; la lame luit d’or pour tout le monde. Relâche après 0,44 s de charge, 0,7 s de maintien en tout, et il frappe, une fois l’arme rechargée (voir Arsenal plus bas ; l’épée **fend** : un pas d’escrimeur d’un bloc et demi le long du sol, puis un coup lourd, dégâts x1,35, projeté à 8 blocs par seconde, 45 de posture ; relâchée en l’air, la fente est abandonnée). Relâche plus tôt et seul le premier coup a frappé. Lever ta garde pendant la charge est une **feinte** : elle te coûte 15 de posture.
+
+Pendant que tu charges, tu marches à environ deux tiers de ta vitesse, sauf avec une lance. Ton arme se ramène en arrière dans ta main et la jauge sous le viseur se remplit d’ambre ; la charge pleine, la jauge passe à l’or, l’arme tremble et un déclic retentit. Tant que ton clic casse le bloc visé, comme une hache sur un arbre, tu mines et rien ne se charge.
 
 ### Garde et parade
 
@@ -78,7 +80,7 @@ Un joueur frappé par un autre n’a plus de moment intouchable : il est **étou
 
 ### Coups d’élan
 
-- **Élan** : un coup porté en courant vers ton adversaire frappe plus fort et projette plus loin, jusqu’à 30 % de plus : rien au pas, d’autant plus que tu vas vite vers lui, tout à partir de 16 blocs par seconde (une glissade en descente, une ruée des Ailes d’Orage, un balancement du grappin). Un coup moins de 0,4 s après un saut contre un mur gagne au moins 15 %. Un coup qui gagne 10 % ou plus éclate en braises chaudes avec un choc plus lourd. La fente de l’épée est son propre élan et ne gagne rien de plus.
+- **Élan** : un coup porté en courant vers ton adversaire frappe plus fort et projette plus loin, jusqu’à 30 % de plus : rien au pas, d’autant plus que tu vas vite vers lui, tout à partir de 16 blocs par seconde (une glissade en descente, une ruée des Ailes d’Orage, un balancement du grappin). Un coup moins de 0,4 s après un saut contre un mur gagne au moins 15 %. Un coup qui gagne 10 % ou plus éclate en braises chaudes avec un choc plus lourd. La fente de l’épée est son propre pas et ne gagne rien de plus.
 - **Esquive** : au sol avec une épée, une hache, une lance, la masse ou une dague, la touche de glissade et de roulade te fait faire un pas de 3 blocs (2 avec une dague) du côté que tu tiens, ou en arrière si tu ne tiens rien, et aucun coup d’un joueur ne te touche pendant 0,15 s. Tu peux esquiver depuis ta garde, pas quand tu es étourdi, et une fois toutes les 0,65 s. En sprintant, la touche fait toujours glisser, si tu portes les jambières de glisse. Aucun accessoire requis ; là où les glissades sont interdites, l’esquive l’est aussi.
 - **Fauchage** : glisser dans un joueur le fauche, une fois par glissade : 2 points de dégâts, soulevé et étourdi 0,4 s.
 - **Plongeon** : en l’air, à au moins un bloc et demi du sol, tiens la touche pour t’accroupir et clique avec une arme de mêlée : tu plonges droit vers le bas à 24 blocs par seconde. Là où tu atterris, une onde de choc secoue joueurs et créatures à moins de 2,8 blocs : x1,2 les dégâts de ton arme (7 avec une épée en fer), 40 de posture à une garde, 0,56 s d’étourdissement, projetés en haut et au loin. Aucune garde ne le pare parfaitement. Tu récupères ensuite 0,26 s, sans pouvoir frapper, te garder ni esquiver. Un saut depuis un sol plat est trop bas pour plonger.

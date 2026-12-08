@@ -27,7 +27,7 @@ use bevy::{
 use shared::players::bow::{full_draw_ms, power_of};
 use shared::players::hands::Hand;
 use shared::players::{Held, Inventory, Player, ViewMode};
-use shared::world::{ItemId, ItemStack};
+use shared::world::{CombatStyle, ItemId, ItemStack};
 
 use crate::camera::{CameraController, FOV_DEGREES};
 use crate::dropped_items::glint::Glints;
@@ -270,6 +270,33 @@ pub fn hold_the_chain() -> HandOffset {
     HandOffset {
         translation: Vec3::new(-0.35, 0.55, -0.25),
         rotation: Quat::from_rotation_x(0.45),
+    }
+}
+
+/// Where the hand goes as the held blow of the duel charges, `progress` of the way: drawn back
+/// toward the eye, up and out, the weapon reared to thrust or chop; once `charged` it trembles
+/// at `elapsed` seconds, as a bow fully drawn.
+pub fn charge_melee(progress: f32, charged: bool, elapsed: f32) -> HandOffset {
+    // Quick at first: the coil shows as soon as the charge starts
+    let left = 1.0 - progress.clamp(0.0, 1.0);
+    let coiled = 1.0 - left * left;
+    let tremble = if charged {
+        (elapsed * 45.0).sin() * 0.012
+    } else {
+        0.0
+    };
+    HandOffset {
+        translation: Vec3::new(0.25, 0.28, 0.5) * coiled + Vec3::Y * tremble,
+        rotation: Quat::from_rotation_z(-0.35 * coiled) * Quat::from_rotation_x(0.55 * coiled),
+    }
+}
+
+/// Where the hand goes as it raises the guard of its weapon: up and toward the middle of the
+/// screen, the weapon turned across it.
+pub fn guard_melee() -> HandOffset {
+    HandOffset {
+        translation: Vec3::new(-0.65, 0.1, 0.0),
+        rotation: Quat::from_rotation_y(0.9) * Quat::from_rotation_x(0.25),
     }
 }
 
@@ -704,6 +731,18 @@ pub fn move_the_hand(
             Some(_) => offset.then(draw_bow(power(player, motion.shown), time.elapsed_secs())),
             None => offset,
         };
+        let fencing = &player.fencing;
+        let offset = match player.combat {
+            CombatStyle::Crossed if fencing.charging() && draw.is_none() => {
+                offset.then(charge_melee(
+                    fencing.charge_progress(),
+                    fencing.charged(),
+                    time.elapsed_secs(),
+                ))
+            }
+            CombatStyle::Crossed if fencing.guard_ms > 0 => offset.then(guard_melee()),
+            _ => offset,
+        };
         // The grapple is worn, not held: the hand follows its chain whatever it holds
         let offset = if player.footwork.rope.is_some() {
             offset.then(hold_the_chain())
@@ -1013,6 +1052,49 @@ mod tests {
     }
 
     #[test]
+    fn a_held_blow_coils_the_hand_back_up_and_out_and_trembles_once_charged() {
+        assert!(close(charge_melee(0.0, false, 1.0), HandOffset::NONE));
+        let half = charge_melee(0.5, false, 1.0);
+        let full = charge_melee(1.0, false, 1.0);
+        for (from, to) in [(HandOffset::NONE, half), (half, full)] {
+            let moved = to.translation - from.translation;
+            assert!(moved.x > 0.0 && moved.y > 0.0 && moved.z > 0.0, "{moved}");
+        }
+        // Well on its way at half the charge, and the head of the weapon reared up
+        assert!(half.translation.z > 0.7 * full.translation.z);
+        assert!((full.rotation * Vec3::NEG_Z).y > 0.4);
+        // Still until charged, then trembling
+        assert_eq!(full, charge_melee(1.0, false, 2.0));
+        assert_ne!(
+            charge_melee(1.0, true, 1.0).translation,
+            charge_melee(1.0, true, 1.07).translation
+        );
+        assert!((charge_melee(1.0, true, 1.0).translation - full.translation).length() < 0.02);
+    }
+
+    #[test]
+    fn a_guard_brings_the_weapon_up_and_across_the_screen() {
+        let guard = guard_melee();
+        assert!(guard.translation.x < -0.5 && guard.translation.y > 0.0);
+        // The blade, which points ahead of the fist, turns across to the left
+        let sprite = ItemLook::Sprite(Handle::default(), Handle::default());
+        let held = grip_transform(Grip::FirstPerson, ItemId::IronSword, &sprite, Hand::Main);
+        let blade = held.rotation * Vec3::new(1.0, 1.0, 0.0).normalize();
+        let guarded = guard.rotation * blade;
+        assert!(guarded.x < -0.6 && guarded.y > 0.4, "{guarded}");
+    }
+
+    /// The moves of the held blow and of the guard, as far as they take the hand.
+    fn fencing_moves() -> [HandOffset; 3] {
+        [
+            charge_melee(0.5, false, 0.0),
+            // At the top of its tremble
+            charge_melee(1.0, true, FRAC_PI_2 / 45.0),
+            guard_melee(),
+        ]
+    }
+
+    #[test]
     fn the_view_model_stays_nearer_to_the_eye_than_a_wall_can_be() {
         // A wall is at least half the width of a player from its eye
         let wall = shared::players::PLAYER_WIDTH / 2.0;
@@ -1020,7 +1102,8 @@ mod tests {
         let arm = arm_transform();
         let shoulder = arm.transform_point(Vec3::new(0.0, 2.0, 0.0) * pixel());
         for t in [0.0, 0.25, 0.5, 0.75] {
-            for offset in [strike(t), push(t), bob(t * TAU, 1.0)] {
+            let moves = [strike(t), push(t), bob(t * TAU, 1.0)];
+            for offset in moves.into_iter().chain(fencing_moves()) {
                 let root = view_model_transform(offset);
                 for point in [Vec3::ZERO, shoulder, Vec3::new(-0.4, 0.5, -0.3)] {
                     let seen = root.transform_point(point);
@@ -1036,7 +1119,10 @@ mod tests {
         let arm = arm_transform();
         for step in 0..=40 {
             let t = step as f32 / 40.0;
-            for offset in [strike(t), push(t), bob(t * TAU, 1.0)] {
+            let moves = [strike(t), push(t), bob(t * TAU, 1.0)];
+            // The poses of the duel are held while walking too
+            let fencing = fencing_moves().map(|pose| bob(t * TAU, 1.0).then(pose));
+            for offset in moves.into_iter().chain(fencing) {
                 let root = view_model_transform(offset);
                 for (x, z) in [(-2.0, -2.0), (-2.0, 2.0), (2.0, -2.0), (2.0, 2.0)] {
                     let corner = arm.transform_point(Vec3::new(x, 2.0, z) * pixel());

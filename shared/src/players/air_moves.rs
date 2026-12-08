@@ -31,6 +31,7 @@ use super::constants::{
     SLAM_SPEED, SPRING_CHARGE_MS, SPRING_HEIGHT,
 };
 use super::effects::JUMP_BOOST_PER_LEVEL;
+use super::fencing::LUNGE_SPEED;
 use super::game_mode::impact_height;
 use super::movement::{jump_velocity, on_ladder, walking_speed, wished_direction};
 use super::thermal::thermal_under;
@@ -388,8 +389,8 @@ pub(super) fn count_down_dash(player: &mut Player, delta_ms: u32) {
 
 /// Starts a dash of the Dash Bracer, on a press of the key of the accessory (`tapped`) by
 /// `player`, in the frame of its gravity: on foot, not gliding (the Storm Wings dash their own
-/// way), flying, mantling, climbing, slamming, already dashing nor `blocked` (in a liquid or on
-/// its chain), its cooldown over (`DASH_COOLDOWN_MS`), on the ground or with its air dash left,
+/// way), flying, mantling, climbing, slamming, already dashing, lunging (`fencing::step_player`)
+/// nor `blocked` (in a liquid or on its chain), its cooldown over (`DASH_COOLDOWN_MS`), on the ground or with its air dash left,
 /// where it is worn and the rules let it (`Player::may(AccessoryMove::Dash)`). It goes toward
 /// the keys (`direction`), or the heading of the look (`look`, `top`) when none is held, for
 /// `DASH_MS` (`dash`). A slide ends in it. Returns whether it started.
@@ -411,6 +412,7 @@ pub(super) fn start_dash(
         || footwork.slamming
         || footwork.bracer_ms > 0
         || footwork.bracer_cooldown_ms > 0
+        || player.fencing.lunging()
         || !player.on_ground && footwork.air_dashed
         || !player.may(AccessoryMove::Dash)
     {
@@ -439,22 +441,32 @@ pub(super) fn start_dash(
 /// player goes across at `DASH_SPEED` in its heading, level, the gravity off (on the ground,
 /// only the half that keeps it there, so that it steps up and goes off an edge), and in the
 /// input the dash ends in, the rest of the input at `DASH_EXIT`: it goes 5 blocks whatever the
-/// inputs. Returns whether it dashes: the keys, the jump and the gravity then do nothing.
+/// inputs. The step of a lunge of the duel (`Fencing::lunging`) goes at `fencing::LUNGE_SPEED`
+/// instead, the rest of its last input standing, and falls off an edge. Returns whether it
+/// dashes: the keys, the jump and the gravity then do nothing.
 pub(super) fn dash(player: &mut Player, delta: f32, delta_ms: u32) -> bool {
+    let lunging = player.fencing.lunging();
     let footwork = &mut player.footwork;
     if footwork.bracer_ms == 0 {
         return false;
     }
+    let (speed, exit) = if lunging {
+        (LUNGE_SPEED, 0.0)
+    } else {
+        (DASH_SPEED, DASH_EXIT)
+    };
     let left = footwork.bracer_ms.min(delta_ms);
     footwork.bracer_ms -= left;
     let speed = if delta_ms == 0 {
-        DASH_SPEED
+        speed
     } else {
-        (DASH_SPEED * left as f32 + DASH_EXIT * (delta_ms - left) as f32) / delta_ms as f32
+        (speed * left as f32 + exit * (delta_ms - left) as f32) / delta_ms as f32
     };
     let across = footwork.bracer_heading * speed;
     let down = if player.on_ground {
         GRAVITY * delta / 2.0
+    } else if lunging {
+        player.velocity.y + GRAVITY * delta
     } else {
         0.0
     };
@@ -464,7 +476,8 @@ pub(super) fn dash(player: &mut Player, delta: f32, delta_ms: u32) -> bool {
 
 /// After the move of an input of a dash: a dash over leaves the player at `DASH_EXIT` in its
 /// heading; one `stopped` by a wall ends there, with what the wall left of its speed, no more
-/// than `DASH_EXIT`. A dodge of the duel (`Fencing::dodging`) stops where it ends.
+/// than `DASH_EXIT`. A dodge of the duel and the step of a lunge (`Fencing::dodging`) stop where
+/// they end.
 pub(super) fn end_dash(player: &mut Player, stopped: bool) {
     let footwork = &mut player.footwork;
     let across = if stopped {

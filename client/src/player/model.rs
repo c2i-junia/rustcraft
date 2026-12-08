@@ -268,6 +268,9 @@ pub struct PlayerAnimation {
     pub use_swings: [Option<f32>; 2],
     /// The uses of the hands of the player last seen (`Player::hand_uses`).
     pub uses_seen: Option<HandUses>,
+    /// The blows of the duel last seen (`Fencing::blows`): a blow struck after the button was let
+    /// go (a held blow, a lunge or a finisher) still swings the arm.
+    pub blows_seen: Option<u8>,
     /// Which hands (`Hand::index`) were used since the frame before.
     pub used: [bool; 2],
     /// From 0, standing, to 1, lying flat to swim.
@@ -504,6 +507,14 @@ impl PlayerAnimation {
     pub fn see_uses(&mut self, uses: HandUses) -> [bool; 2] {
         let seen = self.uses_seen.replace(uses);
         Hand::BOTH.map(|hand| seen.is_some_and(|seen| uses.used_since(seen, hand)))
+    }
+
+    /// Takes the blow counter of the player's fencing this frame (`Fencing::blows`), and gives
+    /// whether a blow was struck since the last (false the first time it is seen).
+    pub fn see_blow(&mut self, blows: u8) -> bool {
+        self.blows_seen
+            .replace(blows)
+            .is_some_and(|seen| seen != blows)
     }
 
     /// Moves the animation `delta` seconds forward for a player doing `motion`, and gives its
@@ -908,11 +919,19 @@ pub fn animate_players_system(
                 shown.map_or(player.camera_transform.rotation, |shown| shown.orientation),
             ),
         };
-        let is_swinging = if local {
-            *ui_mode == UIMode::Closed && mouse.pressed(MouseButton::Left) && !player.is_dead()
-        } else {
-            player.is_swinging
-        };
+        let struck = animation.see_blow(player.fencing.blows)
+            && player.combat == shared::world::CombatStyle::Crossed
+            && !player.is_dead();
+        let is_swinging = struck
+            || if local {
+                // A held blow charging is no swing of the arm (`fencing`)
+                *ui_mode == UIMode::Closed
+                    && mouse.pressed(MouseButton::Left)
+                    && !player.is_dead()
+                    && !player.fencing.charging()
+            } else {
+                player.is_swinging
+            };
         let motion = Motion {
             look,
             velocity: animation.measure(position, gravity, delta),
@@ -1507,5 +1526,25 @@ mod tests {
         );
         let pose = walk(&mut animation, Motion::default(), 0.3);
         assert!(pose.right_arm.x > -0.5, "{pose:?}");
+    }
+
+    #[test]
+    fn a_fencing_blow_struck_on_release_starts_a_swing_once() {
+        let mut animation = PlayerAnimation::default();
+        // First time seen: no phantom swing
+        assert!(!animation.see_blow(3));
+        assert!(!animation.see_blow(3));
+        // A held blow or finisher increments the counter: starts a strike
+        assert!(animation.see_blow(4));
+        animation.advance(
+            Motion {
+                is_swinging: true,
+                ..default()
+            },
+            0.05,
+            0.05,
+        );
+        assert!(animation.swing.is_some());
+        assert!(!animation.see_blow(4));
     }
 }

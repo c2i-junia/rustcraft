@@ -4,7 +4,7 @@ A blow does its full damage only once your weapon has recharged. Wait between sw
 
 ## Melee
 
-Left click a creature within reach to hit it. The damage of a blow is built in four steps:
+Left click a creature within reach to hit it. A sword, a [[Spear]], the mace and a [[Dagger]] only strike: they break no block but a bed. The damage of a blow is built in four steps:
 
 1. **The weapon's damage**: 1 bare-handed or with anything that is not a weapon, plus 1 per level of Sharpness.
 2. **Effects**: [[effect:Strength]] adds 3 per level, [[effect:Weakness]] takes 2 per level away, never below 1.
@@ -52,7 +52,9 @@ The rule /gamerule combat chooses how players fight: **crossed** (the default) o
 
 ### Held blow
 
-Hold the button 0.17 s to charge the held blow of your weapon; the blade glows gold for everyone. Let go after 0.35 s of charge and it strikes, once the weapon has recharged (see Arsenal below; the sword **lunges**: a dash of 3 blocks, then a heavy blow, x1.35 damage, thrown 8 blocks a second, 45 posture). Let go earlier and only the first blow struck. Raising your guard while charging is a **feint**: it costs you 15 posture.
+Hold the button 0.26 s to charge the held blow of your weapon; the blade glows gold for everyone. Let go after 0.44 s of charge, 0.7 s held in all, and it strikes, once the weapon has recharged (see Arsenal below; the sword **lunges**: a fencer's step of a block and a half along the ground, then a heavy blow, x1.35 damage, thrown 8 blocks a second, 45 posture; let go in the air, the lunge is dropped). Let go earlier and only the first blow struck. Raising your guard while charging is a **feint**: it costs you 15 posture.
+
+While you charge, you walk at about two thirds of your speed, except with a spear. Your weapon draws back in your hand and the gauge under the crosshair fills in amber; once charged, the gauge turns gold, the weapon trembles and a click sounds. While your click breaks the block you aim at, as an axe on a tree, you mine and nothing charges.
 
 ### Guard and parry
 
@@ -78,7 +80,7 @@ A player hit by another one has no moment untouchable: it is **stunned** instead
 
 ### Momentum strikes
 
-- **Momentum**: a blow struck running at your foe hits harder and throws farther, by up to 30 %: nothing at a walk, more the faster you go toward it, all of it from 16 blocks a second (a slide downhill, a dash of the Storm Wings, a swing of the grapple). A blow within 0.4 s of a wall-kick gains 15 % at least. A blow that gains 10 % or more bursts into warm embers with a heavier thud. The sword's lunge is its own dash and gains nothing more.
+- **Momentum**: a blow struck running at your foe hits harder and throws farther, by up to 30 %: nothing at a walk, more the faster you go toward it, all of it from 16 blocks a second (a slide downhill, a dash of the Storm Wings, a swing of the grapple). A blow within 0.4 s of a wall-kick gains 15 % at least. A blow that gains 10 % or more bursts into warm embers with a heavier thud. The sword's lunge is its own step and gains nothing more.
 - **Dodge**: on the ground with a sword, an axe, a spear, the mace or a dagger, the slide and roll key steps 3 blocks (2 with a dagger) the way you hold, or back if you hold nothing, and no blow of a player touches you for 0.15 s. You can dodge out of your guard, not while stunned, and once every 0.65 s. Sprinting into the key still slides, when you wear the Slide Greaves. No accessory needed; where slides are forbidden, so is the dodge.
 - **Sweep**: sliding into a player sweeps it off its feet, once a slide: 2 damage, lifted up and stunned for 0.4 s.
 - **Plunge**: in the air, at least a block and a half above the ground, hold sneak and click with a melee weapon: you dive straight down at 24 blocks a second. Where you land a shockwave shakes every player and creature within 2.8 blocks: x1.2 your weapon's damage (7 with an iron sword), 40 posture from a guard, 0.56 s of stun, thrown up and away. No guard parries it perfectly. You then recover for 0.26 s, unable to strike, guard or dodge. A jump from flat ground is too low to plunge.

@@ -1377,6 +1377,8 @@
     "hud.posture": "Posture",
     "hud.posture.label": "Posture : {percent} %",
     "hud.recharge": "Recharge du coup",
+    "hud.recharge.charged": "Coup : relâchez",
+    "hud.recharge.charging": "Coup : chargé à {percent} %",
     "hud.recharge.golden": "Coup : enchaînez",
     "hud.recharge.label": "Coup : rechargé à {percent} %",
     "hud.sleep": "Sommeil",

@@ -7,6 +7,7 @@ use crate::{
         hands::Hand,
         hunger::{EAT_MS, MAX_FOOD},
         inventory::OFFHAND_SLOT,
+        melee::WeaponClass,
         movement::MAX_FRAME_DELTA_MS,
         sitting, Player, ViewMode,
     },
@@ -317,10 +318,11 @@ pub fn simulate_player_block_interactions(
             ),
             // A hit puts out the fire aimed at, whatever is held, before it reaches a block
             NetworkAction::LeftClick if put_out_fire(player, world_map, action) => continue,
-            // A sword strikes the mobs and players only: it starts no break, nor its cracks, but
-            // on a bed, which it breaks as a hand would (the beds of Bed Wars)
+            // A sword, a spear, a mace or a dagger strikes the mobs and players only: it starts no
+            // break, nor its cracks, but on a bed, which it breaks as a hand would (the beds of
+            // Bed Wars)
             NetworkAction::LeftClick
-                if held_tool(player, action).is_some_and(|tool| !tool.breaks_blocks())
+                if !WeaponClass::of(held_item(player, action)).breaks_blocks()
                     && !aims_at_bed(player, world_map, action) =>
             {
                 continue
@@ -905,13 +907,8 @@ pub fn held_item(player: &Player, action: &PlayerFrameInput) -> Option<ItemId> {
     Some(player.inventory.inner.get(&action.hotbar_slot)?.item_id)
 }
 
-/// The tool in the selected hotbar slot, if it holds one.
 /// Whether the player aims at a bed, which even a sword breaks.
-pub(crate) fn aims_at_bed(
-    player: &Player,
-    world_map: &ChunkMap,
-    action: &PlayerFrameInput,
-) -> bool {
+fn aims_at_bed(player: &Player, world_map: &ChunkMap, action: &PlayerFrameInput) -> bool {
     aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
         target.position
     })
@@ -920,6 +917,37 @@ pub(crate) fn aims_at_bed(
     .is_some_and(|block| block.id.is_bedroll())
 }
 
+/// Whether a left click of `player` in `action` breaks the block it aims at, or cracks it: one
+/// within reach, where it may build, that the held item breaks (a sword, a spear, a mace or a
+/// dagger only a bed, `WeaponClass::breaks_blocks`) and that breaks at all. The held blow of the
+/// duel does not charge on it (`fencing::Hands::breaks`): an axe held on a tree chops the tree.
+pub(crate) fn aims_at_breakable(
+    player: &Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+) -> bool {
+    if !player.game_mode.may_build() {
+        return false;
+    }
+    let Ok(target) = aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
+        target.position
+    }) else {
+        return false;
+    };
+    let Some(block) = world_map.get_block(target.position) else {
+        return false;
+    };
+    if !player.may_build_at(target.position)
+        || !WeaponClass::of(held_item(player, action)).breaks_blocks() && !block.id.is_bedroll()
+    {
+        return false;
+    }
+    let tool = held_tool(player, action);
+    let speed = tool.map_or(1, |tool| held_speed(player, action, tool));
+    block.id.break_hits(tool, speed).is_some()
+}
+
+/// The tool in the selected hotbar slot, if it holds one.
 fn held_tool(player: &Player, action: &PlayerFrameInput) -> Option<Tool> {
     held_item(player, action)?.tool()
 }
@@ -3199,53 +3227,147 @@ mod tests {
         }
     }
 
+    /// The weapons that strike only: they break nothing but the beds.
+    const BLADES: [ItemId; 4] = [
+        ItemId::IronSword,
+        ItemId::Spear,
+        ItemId::Mace,
+        ItemId::Dagger,
+    ];
+
     #[test]
-    fn a_sword_breaks_no_block_nor_starts_its_cracks() {
-        for mode in [GameMode::Survival, GameMode::Creative] {
-            for block in [BlockId::OakLeaves, BlockId::Stone] {
-                let (mut player, mut world, input) = left_click_on(block);
-                player.game_mode = mode;
-                player
-                    .inventory
-                    .inner
-                    .insert(input.hotbar_slot, stack(ItemId::IronSword, 1));
-                for _ in 0..=hand_hits(block) {
-                    let done = simulate_player_block_interactions(
-                        &mut player,
-                        &mut world,
-                        &input,
-                        CallerType::Server,
+    fn a_sword_a_spear_a_mace_or_a_dagger_breaks_no_block_nor_starts_its_cracks() {
+        for item in BLADES {
+            for mode in [GameMode::Survival, GameMode::Creative] {
+                for block in [BlockId::OakLeaves, BlockId::Stone, BlockId::OakLog] {
+                    let (mut player, mut world, input) = left_click_on(block);
+                    player.game_mode = mode;
+                    let held = stack(item, 1);
+                    player.inventory.inner.insert(input.hotbar_slot, held);
+                    assert!(!aims_at_breakable(&player, &world, &input), "{item:?}");
+                    for _ in 0..=hand_hits(block) {
+                        let done = simulate_player_block_interactions(
+                            &mut player,
+                            &mut world,
+                            &input,
+                            CallerType::Server,
+                        );
+                        assert!(done.broken.is_empty(), "{item:?} on {block:?} in {mode:?}");
+                    }
+                    let left = world.get_block(TARGET).copied();
+                    assert_eq!(
+                        left.map(|b| (b.id, b.breaking_progress)),
+                        Some((block, 0)),
+                        "{item:?}"
                     );
-                    assert!(done.broken.is_empty(), "{block:?} in {mode:?}");
+                    assert_eq!(player.inventory.inner[&input.hotbar_slot], held);
                 }
-                let left = world.get_block(TARGET).copied();
-                assert_eq!(left.map(|b| (b.id, b.breaking_progress)), Some((block, 0)));
-                let sword = player.inventory.inner[&input.hotbar_slot];
-                assert_eq!(sword.item_type, ItemType::Tool { wear: 0 });
             }
         }
     }
 
     #[test]
-    fn a_sword_breaks_a_bed() {
-        let (mut player, mut world, input) = left_click_on(BlockId::Bedroll);
-        player
-            .inventory
-            .inner
-            .insert(input.hotbar_slot, stack(ItemId::IronSword, 1));
-        let mut broken = Vec::new();
-        for _ in 0..=hand_hits(BlockId::Bedroll) {
-            broken.extend(
-                simulate_player_block_interactions(
-                    &mut player,
-                    &mut world,
-                    &input,
-                    CallerType::Server,
-                )
-                .broken,
-            );
+    fn a_sword_a_spear_a_mace_or_a_dagger_breaks_a_bed() {
+        for item in BLADES {
+            let (mut player, mut world, input) = left_click_on(BlockId::Bedroll);
+            player
+                .inventory
+                .inner
+                .insert(input.hotbar_slot, stack(item, 1));
+            assert!(aims_at_breakable(&player, &world, &input), "{item:?}");
+            let mut broken = Vec::new();
+            for _ in 0..=hand_hits(BlockId::Bedroll) {
+                broken.extend(
+                    simulate_player_block_interactions(
+                        &mut player,
+                        &mut world,
+                        &input,
+                        CallerType::Server,
+                    )
+                    .broken,
+                );
+            }
+            assert!(!broken.is_empty(), "{item:?}");
         }
-        assert!(!broken.is_empty());
+    }
+
+    #[test]
+    fn an_axe_still_breaks_blocks_and_a_throwing_axe_as_a_hand() {
+        for (item, block) in [
+            (ItemId::IronAxe, BlockId::OakLog),
+            (ItemId::IronAxe, BlockId::Stone),
+            (ItemId::ThrowingAxe, BlockId::OakLeaves),
+        ] {
+            let (mut player, mut world, input) = left_click_on(block);
+            player
+                .inventory
+                .inner
+                .insert(input.hotbar_slot, stack(item, 1));
+            assert!(aims_at_breakable(&player, &world, &input), "{item:?}");
+            let mut broken = Vec::new();
+            for _ in 0..=hand_hits(block) {
+                broken.extend(
+                    simulate_player_block_interactions(
+                        &mut player,
+                        &mut world,
+                        &input,
+                        CallerType::Server,
+                    )
+                    .broken,
+                );
+            }
+            assert!(!broken.is_empty(), "{item:?} on {block:?}");
+        }
+    }
+
+    #[test]
+    fn the_held_blow_charges_on_no_block_its_click_would_break() {
+        use crate::players::fencing::{Fencing, Hands};
+        // `held` held 800 ms on `block` (none: on the air) by a player in `mode`: whether the
+        // hands break, and whether the held blow charged
+        let hold = |held: ItemId, block: Option<BlockId>, mode: GameMode| {
+            let (mut player, mut world, mut input) = left_click_on(BlockId::Stone);
+            if block.is_none() {
+                world.remove_block(TARGET);
+            } else if let Some(block) = block.filter(|&block| block != BlockId::Stone) {
+                world.fill_box(TARGET, TARGET, block);
+            }
+            player.game_mode = mode;
+            player.on_ground = true;
+            player
+                .inventory
+                .inner
+                .insert(input.hotbar_slot, stack(held, 1));
+            input.delta_ms = 10;
+            let mut fencing = Fencing::default();
+            let mut breaks = false;
+            for _ in 0..80 {
+                let hands = Hands::of(&player, &input, &world);
+                breaks |= hands.breaks;
+                fencing.step(&hands);
+            }
+            (breaks, fencing.charging())
+        };
+        let (axe, sword) = (ItemId::IronAxe, ItemId::IronSword);
+        let log = Some(BlockId::OakLog);
+        // An axe on a tree chops the tree, in survival and in creative
+        assert_eq!(hold(axe, log, GameMode::Survival), (true, false));
+        assert_eq!(hold(axe, log, GameMode::Creative), (true, false));
+        // On the air, or where it may not build (an arena), it charges its chop
+        assert_eq!(hold(axe, None, GameMode::Survival), (false, true));
+        assert_eq!(hold(axe, log, GameMode::Adventure), (false, true));
+        // A sword charges its lunge on the floor or a wall, but not on a bed, which it breaks
+        let stone = Some(BlockId::Stone);
+        assert_eq!(hold(sword, stone, GameMode::Survival), (false, true));
+        assert_eq!(hold(sword, log, GameMode::Creative), (false, true));
+        let bed = Some(BlockId::Bedroll);
+        assert_eq!(hold(sword, bed, GameMode::Survival), (true, false));
+        assert_eq!(hold(ItemId::Mace, stone, GameMode::Survival), (false, true));
+        // A pickaxe has no held blow: it mines
+        assert_eq!(
+            hold(ItemId::IronPickaxe, stone, GameMode::Survival),
+            (false, false)
+        );
     }
 
     #[test]

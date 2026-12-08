@@ -10,8 +10,9 @@
 //!   the air is an **aerial** one (`AERIAL_FACTOR`) once the striker has been off the ground for
 //!   `AERIAL_AFTER_MS`.
 //! - **Held blow.** The button held `HOLD_MS` after its press charges the held blow of the weapon
-//!   (`WeaponClass::held_blow`; the sword's lunge, a dash and a heavy blow), let go after
-//!   `CHARGED_MS` of charge to strike it. Raising the guard while charging is a **feint**: the
+//!   (`WeaponClass::held_blow`; the sword's lunge, a step along the ground and a heavy blow),
+//!   let go after `CHARGED_MS` of charge to strike it. Charging slows the walk to
+//!   `CHARGE_SPEED`, but a spear's. Raising the guard while charging is a **feint**: the
 //!   charge is dropped, for `FEINT_POSTURE`.
 //! - **Guard.** The right button with a melee weapon and no shield raises a frontal guard at once,
 //!   which slows the walk to `GUARD_SPEED`. Raised `PERFECT_MS` or less before a blow, it parries
@@ -67,16 +68,20 @@ pub const RECOVERY_MS: u32 = 200;
 pub const AERIAL_AFTER_MS: u32 = 250;
 /// What an aerial blow multiplies the damage by.
 pub const AERIAL_FACTOR: f32 = 1.25;
-/// How long the button stays down after its press before the held blow charges, in ms.
-pub const HOLD_MS: u32 = 170;
-/// How long the held blow charges before it strikes when the button is let go, in ms.
-pub const CHARGED_MS: u32 = 350;
+/// How long the button stays down after its press before the held blow charges, in ms, and how
+/// long it then charges before it strikes when the button is let go: 700 ms held in all, which no
+/// clumsy click reaches.
+pub const HOLD_MS: u32 = 260;
+pub const CHARGED_MS: u32 = 440;
+/// The speed of a player against its walk while its held blow charges, but a spear's, whose
+/// charge gains from the run (`charge_gain`).
+pub const CHARGE_SPEED: f32 = 0.65;
 /// What a feint costs of posture.
 pub const FEINT_POSTURE: f32 = 15.0;
-/// How long a lunge dashes before its blow, in ms: 3 blocks at `LUNGE_SPEED`.
-pub const LUNGE_MS: u32 = 120;
-/// How fast a lunge dashes, in blocks/s (the Dash Bracer's speed, `constants::DASH_SPEED`).
-pub const LUNGE_SPEED: f32 = super::constants::DASH_SPEED;
+/// How long the step of a lunge lasts before its blow, in ms, and how fast it goes, in blocks/s:
+/// a fencer's step of 1.5 blocks along the ground, which stops where it ends.
+pub const LUNGE_MS: u32 = 85;
+pub const LUNGE_SPEED: f32 = 18.0;
 /// A guard raised this long or less before a blow parries it perfectly, in ms.
 pub const PERFECT_MS: u32 = 170;
 /// The speed of a player against its walk while its guard is up.
@@ -133,8 +138,8 @@ pub const KICK_MOMENTUM_MS: u32 = 400;
 pub const KICK_MOMENTUM: f32 = 0.15;
 /// The least momentum a blow gains for the players near to be shown it (`StruckKind::Momentum`).
 pub const SHOWN_MOMENTUM: f32 = 0.1;
-/// How long the dash of a dodge lasts, in ms: 3 blocks at `LUNGE_SPEED`; how long its player is
-/// untouchable, and how long before the next one.
+/// How long the dash of a dodge lasts, in ms: 3 blocks at `constants::DASH_SPEED`; how long its
+/// player is untouchable, and how long before the next one.
 pub const DODGE_MS: u32 = 120;
 pub const DODGE_UNTOUCHABLE_MS: u32 = 150;
 pub const DODGE_COOLDOWN_MS: u32 = 650;
@@ -149,7 +154,7 @@ pub const PLUNGE_RADIUS: f32 = 2.8;
 pub const PLUNGE_RECOVERY_MS: u32 = 260;
 /// The damage of the sweep of a slide into a player.
 pub const SWEEP_DAMAGE: u32 = 2;
-/// How long the dash of a dodge with a dagger lasts, in ms: 2 blocks at `LUNGE_SPEED`.
+/// How long the dash of a dodge with a dagger lasts, in ms: 2 blocks at `constants::DASH_SPEED`.
 pub const DAGGER_DODGE_MS: u32 = 80;
 /// How long an axe's hook keeps the guard of its target down, in ms, and how long before the
 /// axe hooks again.
@@ -333,8 +338,8 @@ pub struct Hands {
     pub hook: bool,
     /// Whether a shield is up.
     pub shield: bool,
-    /// Whether the player aims at a bed, which its blade breaks: the button held breaks it, and
-    /// charges nothing.
+    /// Whether the button breaks the block aimed at (`blocks::aims_at_breakable`): held, it
+    /// mines, and charges nothing.
     pub breaks: bool,
     pub on_ground: bool,
     pub falling: bool,
@@ -359,8 +364,8 @@ impl Hands {
         let guard = right && class.guards();
         let hook = right && class.hooks();
         let breaks = attack
-            && WeaponClass::of(held).held_blow().is_some()
-            && super::blocks::aims_at_bed(player, world, action);
+            && class.held_blow().is_some()
+            && super::blocks::aims_at_breakable(player, world, action);
         let flies_or_swims = player.is_flying || player.is_swimming;
         // The air under the feet is looked at only on a press
         let plunge = attack
@@ -460,8 +465,8 @@ pub struct Fencing {
     pub dodge_cooldown_ms: u16,
     /// How many dodges the player made, wrapping: the others hear each one.
     pub dodges: u8,
-    /// Whether the dash under way is a dodge's, which stops where it ends
-    /// (`air_moves::end_dash`).
+    /// Whether the dash under way is a dodge's or the step of a lunge, which stop where they end
+    /// (`air_moves::end_dash`), not a dash of the Dash Bracer's.
     pub dodging: bool,
     /// What is left of the time a blow gains `KICK_MOMENTUM` after a wall-kick, in ms.
     kicked_ms: u16,
@@ -556,10 +561,11 @@ impl Fencing {
     }
 
     /// Whether the player may dodge now (`dodge`): the last one cooled down, neither stunned,
-    /// thrown, diving nor recovering from a plunge.
+    /// thrown, lunging, diving nor recovering from a plunge.
     pub fn may_dodge(&self) -> bool {
         self.dodge_cooldown_ms == 0
             && !self.stunned()
+            && !self.lunging()
             && !self.thrown
             && !self.plunging
             && self.recovery_ms == 0
@@ -625,6 +631,11 @@ impl Fencing {
         self.charge_ms > 0
     }
 
+    /// How far the held blow has charged, from 0 to 1 (charged): 0 while it does not.
+    pub fn charge_progress(&self) -> f32 {
+        (f32::from(self.charge_ms) / CHARGED_MS as f32).clamp(0.0, 1.0)
+    }
+
     /// Whether the held blow is charged: let go, it strikes.
     pub fn charged(&self) -> bool {
         u32::from(self.charge_ms) >= CHARGED_MS
@@ -635,7 +646,7 @@ impl Fencing {
         matches!(self.pending, Some((Blow::Finisher, _)))
     }
 
-    /// Whether a lunge dashes.
+    /// Whether a lunge steps (`step_player`).
     pub fn lunging(&self) -> bool {
         matches!(self.pending, Some((Blow::Lunge, _)))
     }
@@ -910,10 +921,11 @@ impl Fencing {
             return stepped;
         }
         let wanted = if released && charged {
-            // A quake shakes the ground under its striker: in the air it is dropped
+            // A quake shakes the ground under its striker, and a lunge steps along it: in the
+            // air they are dropped
             class
                 .held_blow()
-                .filter(|&blow| blow != Blow::Quake || hands.on_ground)
+                .filter(|&blow| !matches!(blow, Blow::Quake | Blow::Lunge) || hands.on_ground)
         } else if pressed {
             Some(class.tap_blow())
         } else {
@@ -935,6 +947,8 @@ impl Fencing {
             (None, None) => (hands.attack && class.held_blow().is_none()).then(|| class.tap_blow()),
         };
         match blow {
+            // Nor one kept for its recharge, let go on the ground and struck in the air
+            Some(Blow::Quake | Blow::Lunge) if !hands.on_ground => {}
             Some(Blow::Lunge) => {
                 self.chain = 0;
                 self.pending = Some((Blow::Lunge, LUNGE_MS as u16));
@@ -952,15 +966,38 @@ impl Fencing {
 }
 
 /// Steps the fencing of `player` by `action` under crossing blades (`Fencing::step`), and starts
-/// the dash of a lunge. Returns the blow struck. Nothing under the classic rules, nor for a dead
-/// player.
+/// the step of a lunge on the ground: a dash (`Footwork::bracer_ms`) at `LUNGE_SPEED` while the
+/// lunge is under way (`air_moves::dash`), which ends with it, struck or dropped. Returns the blow
+/// struck. Nothing under the classic rules, nor for a dead player.
 pub fn step_player(player: &mut Player, action: &PlayerFrameInput, world: &ChunkMap) -> Stepped {
     if player.combat != CombatStyle::Crossed || player.is_dead() {
         return Stepped::default();
     }
     let hands = Hands::of(player, action, world);
+    let (lunged, stunned) = (player.fencing.lunging(), player.fencing.stunned());
     let stepped = player.fencing.step(&hands);
-    if stepped.lunges && !player.is_flying && !player.is_gliding && !player.is_swimming {
+    if (lunged || stunned)
+        && !player.fencing.lunging()
+        && player.fencing.dodging
+        && player.footwork.bracer_ms > 0
+    {
+        // The lunge struck before its step was over, or was dropped (another item, a blow taken
+        // since the last input): the step ends where it is, else the rest of it would go on at
+        // the speed of a dash. A blow taken keeps the throw it gave.
+        player.footwork.bracer_ms = 0;
+        player.fencing.dodging = false;
+        if !stunned {
+            let frame = player.gravity;
+            let velocity = frame.to_local(player.velocity);
+            player.velocity = frame.to_world(Vec3::new(0.0, velocity.y, 0.0));
+        }
+    }
+    if stepped.lunges
+        && player.on_ground
+        && !player.is_flying
+        && !player.is_gliding
+        && !player.is_swimming
+    {
         let look = player.gravity.to_local(action.camera.forward().as_vec3());
         let heading = Vec2::new(look.x, look.z)
             .try_normalize()
@@ -969,7 +1006,7 @@ pub fn step_player(player: &mut Player, action: &PlayerFrameInput, world: &Chunk
         footwork.bracer_ms = LUNGE_MS;
         footwork.bracer_heading = heading;
         footwork.sliding = false;
-        player.fencing.dodging = false;
+        player.fencing.dodging = true;
     }
     if stepped.plunges {
         player.footwork.sliding = false;
@@ -978,8 +1015,8 @@ pub fn step_player(player: &mut Player, action: &PlayerFrameInput, world: &Chunk
     stepped
 }
 
-/// How much the fencing of `player` slows its walk: its guard, a stagger, a hitstun or the
-/// recovery of a plunge; a splat stops it.
+/// How much the fencing of `player` slows its walk: its guard, a stagger, a hitstun, the
+/// recovery of a plunge or the charge of a held blow but a spear's; a splat stops it.
 pub fn speed_factor(player: &Player) -> f32 {
     let fencing = &player.fencing;
     if fencing.splat_ms > 0 {
@@ -990,6 +1027,10 @@ pub fn speed_factor(player: &Player) -> f32 {
         GUARD_SPEED
     } else if fencing.stagger_ms > 0 || fencing.recovery_ms > 0 {
         STAGGER_SPEED
+    } else if fencing.charging()
+        && WeaponClass::of(fencing.held()).held_blow() != Some(Blow::Charge)
+    {
+        CHARGE_SPEED
     } else {
         1.0
     }
@@ -1193,24 +1234,94 @@ mod tests {
     #[test]
     fn the_button_held_charges_the_lunge_let_go_early_it_strikes_nothing_more() {
         let mut fencing = Fencing::default();
-        // The press strikes a light blow, then the hold charges
-        assert_eq!(run(&mut fencing, SWORD, true, 170), [(10, Blow::Light)]);
+        // The press strikes a light blow, then the hold charges after 260 ms
+        assert_eq!(run(&mut fencing, SWORD, true, 260), [(10, Blow::Light)]);
         assert!(!fencing.charging());
+        assert_eq!(fencing.charge_progress(), 0.0);
         run(&mut fencing, SWORD, true, 20);
         assert!(fencing.charging());
-        // Let go 300 ms into the charge: dropped
-        run(&mut fencing, SWORD, true, 280);
+        // Let go 400 ms into the charge: dropped
+        run(&mut fencing, SWORD, true, 380);
         assert!(!fencing.charged());
+        assert!((fencing.charge_progress() - 400.0 / 440.0).abs() < 1e-5);
         assert!(run(&mut fencing, SWORD, false, 600).is_empty());
-        // Held past 350 ms of charge: let go, it dashes 120 ms and strikes
-        run(&mut fencing, SWORD, true, 530);
+        assert_eq!(fencing.charge_progress(), 0.0);
+        // Held 700 ms, 440 of charge: let go, it steps 85 ms and strikes
+        run(&mut fencing, SWORD, true, 690);
+        assert!(!fencing.charged());
+        run(&mut fencing, SWORD, true, 10);
         assert!(fencing.charged());
+        assert_eq!(fencing.charge_progress(), 1.0);
+        run(&mut fencing, SWORD, true, 500);
+        assert_eq!(fencing.charge_progress(), 1.0, "no more than charged");
         let stepped = fencing.step(&hands(SWORD, false, 10));
         assert!(stepped.lunges && stepped.swing.is_none());
         assert!(fencing.lunging());
-        assert_eq!(run(&mut fencing, SWORD, false, 120), [(120, Blow::Lunge)]);
-        // A dash of 3 blocks
-        assert!((LUNGE_SPEED * LUNGE_MS as f32 / 1000.0 - 3.0).abs() < 1e-3);
+        assert_eq!(run(&mut fencing, SWORD, false, 90), [(90, Blow::Lunge)]);
+        assert!(!fencing.lunging());
+        // A step of 1.5 blocks
+        let step = LUNGE_SPEED * LUNGE_MS as f32 / 1000.0;
+        assert!((1.45..1.6).contains(&step), "{step}");
+    }
+
+    #[test]
+    fn a_lunge_or_a_quake_let_go_in_the_air_is_dropped_even_one_kept_for_its_recharge() {
+        // A lunge charged in the air, let go there: nothing, not even later on the ground
+        let air = |attack| Hands {
+            on_ground: false,
+            ..hands(SWORD, attack, 10)
+        };
+        let mut fencing = Fencing::default();
+        for _ in 0..80 {
+            fencing.step(&air(true));
+        }
+        assert!(fencing.charged());
+        let stepped = fencing.step(&air(false));
+        assert!(!stepped.lunges && stepped.swing.is_none());
+        assert!(!fencing.lunging());
+        assert!(run(&mut fencing, SWORD, false, 300).is_empty());
+        // A quake let go on the ground before the recharge of the mace's tap is kept for it;
+        // struck once in the air, it is dropped
+        let mace = Some(ItemId::Mace);
+        let mut fencing = Fencing::default();
+        run(&mut fencing, mace, true, 710);
+        assert!(fencing.charged() && fencing.recharge(mace) < 1.0);
+        fencing.step(&hands(mace, false, 10));
+        let mut struck = Vec::new();
+        for _ in 0..100 {
+            let air = Hands {
+                on_ground: false,
+                ..hands(mace, false, 10)
+            };
+            struck.extend(fencing.step(&air).swing);
+        }
+        assert!(struck.is_empty(), "{struck:?}");
+        assert_eq!(fencing.recharge(mace), 1.0);
+    }
+
+    #[test]
+    fn a_charge_slows_the_walk_but_a_spears_and_guard_and_stun_slow_it_more() {
+        let charging = |held: Option<ItemId>| {
+            let mut player = Player::new(1, "fencer".into(), Vec3::ZERO, Default::default());
+            run(&mut player.fencing, held, true, 300);
+            assert!(player.fencing.charging(), "{held:?}");
+            player
+        };
+        for held in [SWORD, AXE, Some(ItemId::Mace), Some(ItemId::Dagger)] {
+            assert_eq!(speed_factor(&charging(held)), CHARGE_SPEED, "{held:?}");
+        }
+        // The spear's charge gains from the run: it walks on at full speed
+        assert_eq!(speed_factor(&charging(Some(ItemId::Spear))), 1.0);
+        // Before the hold charges, nothing
+        let mut player = Player::new(1, "fencer".into(), Vec3::ZERO, Default::default());
+        run(&mut player.fencing, SWORD, true, 260);
+        assert_eq!(speed_factor(&player), 1.0);
+        // A stagger or a hitstun weigh more
+        let mut player = charging(SWORD);
+        player.fencing.stagger_ms = 100;
+        assert_eq!(speed_factor(&player), STAGGER_SPEED);
+        player.fencing.hitstun_ms = 100;
+        assert_eq!(speed_factor(&player), HITSTUN_SPEED);
     }
 
     #[test]
@@ -1543,17 +1654,18 @@ mod tests {
         assert_eq!(held_blow(AXE, true, 1200), [Blow::Chop]);
         assert_eq!(held_blow(Some(ItemId::Spear), true, 900), [Blow::Charge]);
         assert_eq!(held_blow(Some(ItemId::Mace), true, 1500), [Blow::Quake]);
-        assert_eq!(held_blow(Some(ItemId::Dagger), true, 600), [Blow::Throw]);
+        assert_eq!(held_blow(Some(ItemId::Dagger), true, 800), [Blow::Throw]);
         // A quake let go in the air shakes nothing
         assert!(held_blow(Some(ItemId::Mace), false, 1500).is_empty());
         // Let go before the charge, nothing more than the tap
         assert!(held_blow(AXE, true, 400).is_empty());
-        // A held blow charged waits for the recharge of the tap: an axe held 600 ms chops 1 s
+        assert!(held_blow(Some(ItemId::Dagger), true, 690).is_empty());
+        // A held blow charged waits for the recharge of the tap: an axe held 800 ms chops 1 s
         // after its tap
         let mut fencing = Fencing::default();
-        run(&mut fencing, AXE, true, 600);
+        run(&mut fencing, AXE, true, 800);
         assert!(fencing.charged());
-        assert_eq!(run(&mut fencing, AXE, false, 500), [(410, Blow::Chop)]);
+        assert_eq!(run(&mut fencing, AXE, false, 500), [(210, Blow::Chop)]);
         for held in [None, Some(ItemId::Shield), Some(ItemId::IronPickaxe)] {
             assert_eq!(WeaponClass::of(held).held_blow(), None, "{held:?}");
         }
@@ -1659,7 +1771,7 @@ mod tests {
         assert!(!fencing.armoured());
         // Charging its quake
         run(&mut fencing, mace, false, 1500);
-        run(&mut fencing, mace, true, 200);
+        run(&mut fencing, mace, true, 300);
         assert!(fencing.charging() && fencing.armoured());
         // A sword has none
         let mut fencing = Fencing::default();
@@ -1701,7 +1813,7 @@ mod tests {
                 .map(|(t, b)| (t + 300, b)),
         );
         assert_eq!(struck, [(10, Blow::Light), (310, Blow::Light)]);
-        let blocks = |ms: u32| LUNGE_SPEED * ms as f32 / 1000.0;
+        let blocks = |ms: u32| super::super::constants::DASH_SPEED * ms as f32 / 1000.0;
         assert!((blocks(WeaponClass::Dagger.dodge_ms()) - 2.0).abs() < 1e-3);
         assert!((blocks(WeaponClass::Sword.dodge_ms()) - 3.0).abs() < 1e-3);
         assert!(WeaponClass::Dagger.melee() && !WeaponClass::Shield.melee());

@@ -102,6 +102,13 @@ impl WeaponClass {
         self == Self::Axe
     }
 
+    /// Whether a left click with the weapon breaks the blocks it aims at: a sword, a spear, a mace
+    /// and a dagger only strike, and break nothing but the beds (`blocks::aims_at_breakable`);
+    /// an axe chops wood, and the rest break as a hand does.
+    pub fn breaks_blocks(self) -> bool {
+        !matches!(self, Self::Sword | Self::Spear | Self::Mace | Self::Dagger)
+    }
+
     /// Whether the weapon fights at close quarters, under crossing blades (`fencing`): the slide
     /// and roll key dodges with it and it plunges from the air.
     pub fn melee(self) -> bool {

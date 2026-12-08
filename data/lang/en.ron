@@ -1377,6 +1377,8 @@
     "hud.posture": "Posture",
     "hud.posture.label": "Posture: {percent} %",
     "hud.recharge": "Blow recharge",
+    "hud.recharge.charged": "Blow: release now",
+    "hud.recharge.charging": "Blow: {percent} % charged",
     "hud.recharge.golden": "Blow: chain now",
     "hud.recharge.label": "Blow: {percent} % recharged",
     "hud.sleep": "Sleep",

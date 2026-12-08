@@ -353,7 +353,7 @@ fn a_dagger_held_then_let_go_is_thrown_and_falls_back_as_itself() {
             (MATE, ItemId::Stick),
         ],
     );
-    held_blow(&mut fight, 12, &[]);
+    held_blow(&mut fight, 14, &[]);
     assert!(
         fight.player(STRIKER).inventory.inner.get(&0).is_none(),
         "out of the hand"

@@ -106,11 +106,29 @@ step per client input (`delta_ms`), so windows finer than a tick are fine.
 - **Jump crits go.** In `Crossed`, a falling blow is an **aerial** blow: ×1.25, and only if
   the striker has been airborne ≥ 250 ms (no hop-crit metronome); the plunge (E3) is the real
   aerial attack.
-- **C2 Held blow.** Holding the left button ≥ 170 ms charges the weapon's held blow (sword:
-  lunge, a 3-block dash ending in a heavy blow, base ×1.35, knockback 8, posture damage 65);
-  release after ≥ 350 ms of charge fires it, earlier release makes a light blow. Raising the
-  guard while charging cancels it: a **feint**, costing 15 posture. The charge glows (others see
-  it). Weapon-specific held blows beyond the sword are lot 6.
+- **C2 Held blow.** Holding the left button ≥ 260 ms charges the weapon's held blow (sword:
+  lunge, a step of 1.5 blocks along the ground ending in a heavy blow, base ×1.35, knockback 8,
+  posture damage 45); release after ≥ 440 ms of charge (700 ms held in all) fires it, earlier
+  release adds nothing to the light blow of the press. Charging slows the walk to 0.65, but a
+  spear's. Raising the guard while charging cancels it: a **feint**, costing 15 posture. The
+  charge glows (others see it). Weapon-specific held blows beyond the sword are lot 6.
+
+Reworked after lot 7, from a first build of 170 + 350 ms and a lunge dashing 3 blocks:
+
+- Timings: `fencing::HOLD_MS` 260 then `CHARGED_MS` 440. `CHARGE_SPEED` 0.65 while charging, with
+  every weapon but the spear, whose charge gains from the run.
+- The lunge: on the ground only (let go in the air, it is dropped), `LUNGE_MS` 85 at
+  `LUNGE_SPEED` 18 b/s, about 1.5 blocks, which stops where it ends: no air dash, and no Dash
+  Bracer dash starts during it. It has no streak nor whoosh of the bracer; the swing of its blow
+  is heard as it strikes.
+- Mining: a sword, a spear, a mace and a dagger break no block but a bed
+  (`WeaponClass::breaks_blocks`). While the button breaks the block aimed at
+  (`blocks::aims_at_breakable`), nothing charges: an axe held on a tree fells it, and charges
+  its chop on air or where it may not build.
+- Feedback: in first person the weapon coils back, up and out as the blow charges and trembles
+  once charged (`hand::charge_melee`), and the guard raises it across the screen
+  (`hand::guard_melee`); the gauge under the crosshair fills with the charge in amber, then
+  turns gold; a click sounds as the blow is charged, where its player is.
 - **C3 Guard and perfect parry.** Right button with a melee weapon (no shield available): a
   frontal guard (180° as today), up at once, walking at 0.35. A guard raised **≤ 170 ms before
   the hit** is a **perfect parry**: no damage, the striker staggers 600 ms (no attack, no guard,
@@ -167,7 +185,7 @@ riposte window is 1.1 s. A mob splats only while flung faster than it runs.
 As built in lot 5: the momentum is the striker's pace toward the target across (the way the last
 input moved it, `Player::pace`, so a walk counts as much as a velocity), +0 at 5 b/s up to +30 %
 at 16 b/s and beyond (`fencing::momentum`), +15 % at least within 400 ms of a wall-kick; the
-lunge gains none (its dash is its own); a blow gaining 10 % or more is told `Momentum` (warm
+lunge gains none (its step is its own); a blow gaining 10 % or more is told `Momentum` (warm
 embers and a thud over the impact; no word on screen). The dodge reuses the lunge's dash
 (`Footwork::bracer_ms`, 120 ms at 25 b/s) but stops where it ends (3 to 3.3 blocks); it needs a
 sword, axe, spear or mace, no accessory, `WorldRules::sliding` on, and a sprint into the key
@@ -182,7 +200,7 @@ on both sides of the prediction: pulling a hooked player is left out.
 
 | Weapon | Role | Tap | Hold | In the air | Right button | Signature |
 |---|---|---|---|---|---|---|
-| Sword | Tempo | Cadence light, light, finisher | Lunge: 3-block dash | Plunging cut | Guard, perfect parry | Sweep hits players too, at a third |
+| Sword | Tempo | Cadence light, light, finisher | Lunge: 1.5-block step | Plunging cut | Guard, perfect parry | Sweep hits players too, at a third |
 | Axe | Breaks guards | Two heavy blows | Chop: drains posture | Ground smash | Hook: pulls a shield aside 1.5 s | The only weapon that breaks a full guard in two blows |
 | Spear | Holds distance | Thrust at 5 blocks | Sprint charge: damage by speed | Dive | Long guard that pushes back | Keeps the foe out of sword reach |
 | Mace | Punishes from above | Slow blow, knockback ×2.2 | Ground shockwave, radius 3 | Plunge: damage by height, capped | No guard | Does not stagger during its swing |

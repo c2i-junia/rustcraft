@@ -1303,3 +1303,125 @@ fn a_dash_out_of_a_slide_but_not_gliding_in_flight_in_a_liquid_nor_mantling() {
     });
     assert!(!dashes(&mut climber, &world));
 }
+
+/// A player standing on the floor with a sword in hand, under crossing blades.
+fn fencer() -> Player {
+    let mut player = wearing(&[]);
+    player.combat = crate::world::CombatStyle::Crossed;
+    player.inventory.inner.insert(0, one(ItemId::IronSword));
+    player
+}
+
+/// Holds the left button of `player` until its lunge is charged (700 ms), then lets it go: the
+/// lunge starts, if it may.
+fn charge_and_let_go(player: &mut Player, world: &ChunkMap) {
+    simulate(player, world, &[NetworkAction::LeftClick], 44);
+    assert!(player.fencing.charged());
+    simulate(player, world, &[], 1);
+}
+
+#[test]
+fn a_lunge_steps_a_block_and_a_half_along_the_ground_and_stops_there() {
+    let world = flat_world();
+    let mut player = fencer();
+    simulate(&mut player, &world, &[NetworkAction::LeftClick], 44);
+    assert!(player.fencing.charged());
+    let start = player.position;
+    // Let go: the step starts, at 18 blocks a second along the look, here north
+    simulate(&mut player, &world, &[], 1);
+    assert!(player.fencing.lunging() && player.footwork.bracer_ms > 0);
+    assert!(
+        (player.velocity.xz() - Vec2::new(0.0, -crate::players::fencing::LUNGE_SPEED)).length()
+            < 1e-3,
+        "{}",
+        player.velocity
+    );
+    let mut struck = None;
+    for _ in 0..10 {
+        let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+        struck = struck.or(outcome.swing.map(|swing| swing.blow));
+    }
+    assert_eq!(struck, Some(crate::players::fencing::Blow::Lunge));
+    let gone = player.position - start;
+    assert!(
+        (gone.z + 1.53).abs() < 0.02 && gone.x.abs() < 1e-4,
+        "{gone}"
+    );
+    // Stopped where it ended: no exit speed of a dash, still on the ground
+    assert_eq!(player.velocity.xz(), Vec2::ZERO);
+    assert!(player.on_ground && (player.position.y - start.y).abs() < 0.01);
+    assert_eq!(player.footwork.bracer_ms, 0);
+    assert!(!player.fencing.dodging && !player.fencing.lunging());
+    assert_eq!(player.footwork.bracer_dashes, 0, "no dash of the bracer");
+}
+
+#[test]
+fn a_lunge_let_go_in_the_air_does_not_step() {
+    let world = flat_world();
+    let mut player = fencer();
+    player.on_ground = false;
+    player.position.y = STANDING + 40.0;
+    let start = player.position;
+    charge_and_let_go(&mut player, &world);
+    assert!(!player.on_ground);
+    assert!(!player.fencing.lunging());
+    assert_eq!(player.footwork.bracer_ms, 0);
+    simulate(&mut player, &world, &[], 10);
+    assert!((player.position - start).xz().length() < 1e-4);
+}
+
+#[test]
+fn a_blow_taken_in_the_step_of_a_lunge_ends_it_there() {
+    let world = flat_world();
+    let mut player = fencer();
+    charge_and_let_go(&mut player, &world);
+    simulate(&mut player, &world, &[], 1);
+    assert!(player.footwork.bracer_ms > 0);
+    // The server stuns it between two inputs, and its throw sets the velocity
+    player.fencing.stun(300);
+    player.velocity = Vec3::new(8.0, 0.0, 0.0);
+    player.fencing.thrown = true;
+    simulate(&mut player, &world, &[], 1);
+    assert_eq!(player.footwork.bracer_ms, 0);
+    assert!(!player.fencing.dodging);
+    // The throw goes on, braked by the ground; nothing of the lunge is left
+    assert!(
+        player.velocity.x > 0.0 && player.velocity.z == 0.0,
+        "{}",
+        player.velocity
+    );
+}
+
+#[test]
+fn no_dash_of_the_bracer_nor_dodge_starts_while_a_lunge_is_under_way() {
+    let world = flat_world();
+    let mut player = fencer();
+    player
+        .inventory
+        .inner
+        .insert(crate::players::accessories::ACTIVE_SLOT, one(bracer()));
+    simulate(&mut player, &world, &[NetworkAction::LeftClick], 44);
+    // Let go in a long input: the step, counted from it, is over before the blow, counted
+    // from the next ones
+    let long = PlayerFrameInput {
+        delta_ms: 50,
+        ..frame(&[])
+    };
+    simulate_player_movement(&mut player, &world, &long);
+    simulate(&mut player, &world, &[], 3);
+    assert!(player.fencing.lunging() && player.footwork.bracer_ms == 0);
+    simulate(&mut player, &world, &USE, 1);
+    assert_eq!(player.footwork.bracer_dashes, 0);
+    assert!(!player.fencing.may_dodge());
+    // Struck, the bracer dashes again, as far as ever
+    for _ in 0..10 {
+        if !player.fencing.lunging() {
+            break;
+        }
+        simulate(&mut player, &world, &[], 1);
+    }
+    assert!(!player.fencing.lunging());
+    simulate(&mut player, &world, &[], 1);
+    let gone = dash_through(&mut player, &world, &[]);
+    assert!((gone - 5.0).abs() < 0.1, "{gone}");
+}

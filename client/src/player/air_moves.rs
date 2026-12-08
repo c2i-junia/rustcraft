@@ -9,7 +9,8 @@
 //! of the Gust Bellows on each gust (`Footwork::gusts`); a whoosh on each dash of the Dash
 //! Bracer (`Footwork::bracer_dashes`) and a streak behind it while it goes
 //! (`Footwork::bracer_ms`), which a dodge of the duel shows too, with its whoosh
-//! (`Fencing::dodges`); the plunge of the duel as a slam: a streak behind its dive
+//! (`Fencing::dodges`), but not the step of a lunge (`Fencing::lunging`), heard as the swing of
+//! its blow; a click as a held blow of the duel is charged (`Fencing::charged`); the plunge of the duel as a slam: a streak behind its dive
 //! (`Fencing::plunging`), a thud and a ring of dust where it lands (`Fencing::plunges`). The
 //! roar of the local player's boots is a loop of `audio::glide`.
 
@@ -20,6 +21,7 @@ use rand::Rng;
 use shared::messages::PlayerId;
 use shared::players::constants::{ROCKET_FUEL_MS, SPRING_CHARGE_MS};
 use shared::players::Player;
+use shared::world::CombatStyle;
 
 use crate::audio::sounds::Sound;
 use crate::audio::PlaySound;
@@ -66,6 +68,8 @@ const PUFF_SPREAD: f32 = 0.45;
 const DASH_STREAK_RATE: f32 = 160.0;
 /// How far apart the heels are, from the middle of the body, in blocks.
 const HEEL_SPREAD: f32 = 0.12;
+/// The pitch of the click of a held blow charged: higher than the reel's it is taken from.
+const CHARGED_PITCH: f32 = 1.3;
 /// How long the boots must have been cold, in seconds, for the pop of their burner to be heard
 /// again: their thrust comes and goes as they hold a climb.
 const COLD_SECONDS: f32 = 0.4;
@@ -82,6 +86,7 @@ pub struct Seen {
     bracer_dashes: u8,
     plunges: u8,
     dodges: u8,
+    charged: bool,
     /// Seconds since the boots last thrust.
     cold: f32,
 }
@@ -149,6 +154,7 @@ pub fn show_air_moves(
     for (player, drawn) in &players {
         let footwork = &player.footwork;
         let thrusting = footwork.rocketing && !player.is_dead();
+        let charged = player.combat == CombatStyle::Crossed && player.fencing.charged();
         // A player first seen starts nothing
         let now = Seen {
             air_jumped: footwork.air_jumped,
@@ -160,6 +166,7 @@ pub fn show_air_moves(
             bracer_dashes: footwork.bracer_dashes,
             plunges: player.fencing.plunges,
             dodges: player.fencing.dodges,
+            charged,
             cold: 0.0,
         };
         let before = seen.get(&player.id).copied().unwrap_or(now);
@@ -245,7 +252,14 @@ pub fn show_air_moves(
         {
             sounds.write(PlaySound::at(Sound::DashWhoosh, drawn.translation));
         }
-        if footwork.bracer_ms > 0 && !player.is_dead() {
+        if charged && !before.charged && !player.is_dead() {
+            sounds.write(PlaySound {
+                speed: Some(CHARGED_PITCH),
+                ..PlaySound::at(Sound::GrappleReel, drawn.translation)
+            });
+        }
+        // The step of a lunge is a dash too, but not the bracer's
+        if footwork.bracer_ms > 0 && !player.is_dead() && !player.fencing.lunging() {
             // Specks of air left behind along the body as it goes
             let specks = DASH_STREAK_RATE * time.delta_secs();
             let count =
@@ -307,5 +321,101 @@ pub fn show_air_moves(
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use shared::players::fencing::{Hands, CHARGED_MS, HOLD_MS, LUNGE_MS};
+    use shared::world::ItemId;
+
+    use super::*;
+    use crate::portal::particles::Particle;
+
+    /// Steps the fencing of `player` for `ms` with a sword on the ground, the button down or not.
+    fn hold(player: &mut Player, attack: bool, ms: u32) {
+        for _ in 0..ms.div_ceil(10) {
+            player.fencing.step(&Hands {
+                held: Some(ItemId::IronSword),
+                attack,
+                on_ground: true,
+                delta_ms: 10,
+                ..Default::default()
+            });
+        }
+    }
+
+    fn fencer() -> Player {
+        let mut player = Player::new(1, "fencer".into(), Vec3::ZERO, Transform::default());
+        player.combat = CombatStyle::Crossed;
+        player
+    }
+
+    /// An app showing the air moves of `player`, and its entity.
+    fn app(player: Player) -> (App, Entity) {
+        let mut app = App::new();
+        app.init_resource::<Time>()
+            .init_resource::<AirAssets>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<StandardMaterial>>()
+            .add_message::<PlaySound>()
+            .add_systems(Update, show_air_moves);
+        app.world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(100));
+        let entity = app.world_mut().spawn((player, Transform::default())).id();
+        (app, entity)
+    }
+
+    /// The sounds of a frame of `app`, the player changed by `change` first.
+    fn frame(app: &mut App, entity: Entity, change: impl FnOnce(&mut Player)) -> Vec<Sound> {
+        change(&mut app.world_mut().get_mut::<Player>(entity).unwrap());
+        app.update();
+        app.world_mut()
+            .resource_mut::<Messages<PlaySound>>()
+            .drain()
+            .map(|play| play.sound)
+            .collect()
+    }
+
+    #[test]
+    fn a_held_blow_clicks_once_as_it_is_charged() {
+        let (mut app, me) = app(fencer());
+        assert!(frame(&mut app, me, |_| {}).is_empty());
+        let charging = frame(&mut app, me, |p| hold(p, true, HOLD_MS + CHARGED_MS / 2));
+        assert!(charging.is_empty(), "{charging:?}");
+        let charged = frame(&mut app, me, |p| hold(p, true, CHARGED_MS));
+        assert_eq!(charged, [Sound::GrappleReel]);
+        assert!(frame(&mut app, me, |p| hold(p, true, 100)).is_empty());
+    }
+
+    #[test]
+    fn a_player_first_seen_with_its_blow_charged_clicks_nothing() {
+        let mut player = fencer();
+        hold(&mut player, true, HOLD_MS + CHARGED_MS + 100);
+        assert!(player.fencing.charged());
+        let (mut app, me) = app(player);
+        assert!(frame(&mut app, me, |_| {}).is_empty());
+    }
+
+    #[test]
+    fn the_step_of_a_lunge_leaves_no_streak_of_the_bracer() {
+        let (mut app, me) = app(fencer());
+        let specks = |app: &mut App| {
+            let world = app.world_mut();
+            world.query::<&Particle>().iter(world).count()
+        };
+        frame(&mut app, me, |p| {
+            hold(p, true, HOLD_MS + CHARGED_MS + 100);
+            hold(p, false, 10);
+            assert!(p.fencing.lunging());
+            p.footwork.bracer_ms = LUNGE_MS;
+        });
+        assert_eq!(specks(&mut app), 0);
+        // The same dash, the bracer's
+        frame(&mut app, me, |p| p.fencing = Default::default());
+        assert!(specks(&mut app) > 0);
     }
 }

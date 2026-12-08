@@ -5,7 +5,8 @@
 //!
 //! Under crossing blades the gauge follows the fencing the movement predicts (`fencing`), and
 //! once full it stays a moment in gold, draining, through the golden window in which the next
-//! blow chains. Below it, the posture of the local player shows while it is not full.
+//! blow chains. While a held blow charges it fills with the charge instead, in amber, then in
+//! gold once charged. Below it, the posture of the local player shows while it is not full.
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -37,6 +38,8 @@ const POSTURE_BELOW: f32 = 24.0;
 /// The colour of the gauge through the golden window, and of the posture, which turns red when
 /// little is left.
 const GOLDEN: Color = Color::srgb(1.0, 0.82, 0.25);
+/// The colour of the gauge while a held blow charges; once charged it is `GOLDEN`.
+const CHARGING: Color = Color::srgb(0.95, 0.58, 0.22);
 const POSTURE: Color = Color::srgb(0.95, 0.72, 0.3);
 const POSTURE_LOW: Color = Color::srgb(0.95, 0.3, 0.22);
 /// The posture under which its gauge turns red.
@@ -113,6 +116,38 @@ pub fn crossed_gauge(player: &Player, held: Option<ItemId>) -> (f32, Option<f32>
         .then(|| player.fencing.golden(held))
         .flatten();
     (player.fencing.recharge(held), golden)
+}
+
+/// What the fill of the gauge shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GaugeShows {
+    /// The recharge of the blow, or the cooldown of the item held.
+    Recharge,
+    /// What is left of the golden window.
+    Golden,
+    /// How far the held blow has charged.
+    Charging,
+    /// The held blow charged: let go, it strikes.
+    Charged,
+}
+
+/// What the gauge of `player` shows, and how full, from 0 to 1: the charge of its held blow
+/// while it charges under crossing blades; else what is left of the golden window `golden` once
+/// `charge`, the recharge and the cooldowns of the item held, is full; else `charge`.
+pub fn gauge_shows(player: &Player, charge: f32, golden: Option<f32>) -> (GaugeShows, f32) {
+    let fencing = &player.fencing;
+    if player.combat == CombatStyle::Crossed && fencing.charging() {
+        let shows = if fencing.charged() {
+            GaugeShows::Charged
+        } else {
+            GaugeShows::Charging
+        };
+        return (shows, fencing.charge_progress());
+    }
+    match golden.filter(|_| charge >= 1.0) {
+        Some(left) => (GaugeShows::Golden, left),
+        None => (GaugeShows::Recharge, charge),
+    }
 }
 
 pub fn spawn_recharge_gauge(mut commands: Commands) {
@@ -206,7 +241,8 @@ pub fn track_recharge(
 }
 
 /// Fills the gauge with the recharge of the item held, shown while it is not full and the
-/// reticle shows; under crossing blades, golden and draining through the golden window.
+/// reticle shows; under crossing blades, golden and draining through the golden window, and
+/// filling with the charge of a held blow (`gauge_shows`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_recharge_gauge(
     frame: Res<CurrentFrameInputs>,
@@ -215,7 +251,7 @@ pub fn update_recharge_gauge(
     reticle: Query<&Visibility, (With<Reticle>, Without<RechargeGauge>)>,
     mut gauge: Query<(Entity, &mut Visibility), With<RechargeGauge>>,
     mut fill: Query<(&mut Node, &mut BackgroundColor), With<RechargeFill>>,
-    mut shown: Local<Option<(Entity, u32, bool)>>,
+    mut shown: Local<Option<(Entity, u32, GaugeShows)>>,
     mut commands: Commands,
 ) {
     let (Ok(player), Ok((entity, mut visibility))) = (player.single(), gauge.single_mut()) else {
@@ -229,31 +265,34 @@ pub fn update_recharge_gauge(
     let charge = charge
         .min(cooldowns.charge(held, time.elapsed_secs_f64()))
         .min(pearl_charge(player, held));
-    let golden = golden.filter(|_| charge >= 1.0);
+    let (shows, filled) = gauge_shows(player, charge, golden);
     let reticle_shown = reticle.iter().all(|v| *v != Visibility::Hidden);
-    let wanted = if (charge < 1.0 || golden.is_some()) && reticle_shown && !player.is_dead() {
+    let full = shows == GaugeShows::Recharge && filled >= 1.0;
+    let wanted = if !full && reticle_shown && !player.is_dead() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
     };
     visibility.set_if_neq(wanted);
-    let percent_full = (golden.unwrap_or(charge) * 100.0).round() as u32;
+    let percent_full = (filled * 100.0).round() as u32;
     // The gauge of another session, or of a HUD spawned again, starts afresh
-    if *shown == Some((entity, percent_full, golden.is_some())) {
+    if *shown == Some((entity, percent_full, shows)) {
         return;
     }
-    *shown = Some((entity, percent_full, golden.is_some()));
+    *shown = Some((entity, percent_full, shows));
     if let Ok((mut node, mut colour)) = fill.single_mut() {
         node.width = percent(percent_full as f32);
-        colour.0 = if golden.is_some() {
-            GOLDEN
-        } else {
-            theme::reticle()
+        colour.0 = match shows {
+            GaugeShows::Recharge => theme::reticle(),
+            GaugeShows::Charging => CHARGING,
+            GaugeShows::Golden | GaugeShows::Charged => GOLDEN,
         };
     }
-    let label = match golden {
-        Some(_) => tr("hud.recharge.golden").to_owned(),
-        None => recharge_label(charge),
+    let label = match shows {
+        GaugeShows::Recharge => recharge_label(filled),
+        GaugeShows::Golden => tr("hud.recharge.golden").to_owned(),
+        GaugeShows::Charging => trf("hud.recharge.charging", &[("percent", &percent_full)]),
+        GaugeShows::Charged => tr("hud.recharge.charged").to_owned(),
     };
     commands.entity(entity).insert(AccessibleLabel::new(label));
 }
@@ -328,6 +367,45 @@ mod tests {
         assert_eq!(cooldowns.charge(None, 10.0), 1.0);
         cooldowns.start(ItemId::Stick, 0, 10.5);
         assert_eq!(cooldowns.charge(stick, 10.5), 1.0);
+    }
+
+    #[test]
+    fn under_crossing_blades_the_gauge_fills_with_the_charge_of_a_held_blow_until_it_is_charged() {
+        let mut player = Player::new(1, "fencer".into(), Vec3::ZERO, Transform::default());
+        player.combat = CombatStyle::Crossed;
+        let hold = |player: &mut Player, ms: u32| {
+            for _ in 0..ms / 10 {
+                player.fencing.step(&fencing::Hands {
+                    held: Some(ItemId::IronSword),
+                    attack: true,
+                    on_ground: true,
+                    delta_ms: 10,
+                    ..Default::default()
+                });
+            }
+        };
+        // Not before the hold, whatever the recharge shows
+        hold(&mut player, fencing::HOLD_MS);
+        assert_eq!(gauge_shows(&player, 0.5, None), (GaugeShows::Recharge, 0.5));
+        // The charge, over the recharge not yet full
+        hold(&mut player, fencing::CHARGED_MS / 2);
+        assert_eq!(gauge_shows(&player, 0.9, None), (GaugeShows::Charging, 0.5));
+        hold(&mut player, fencing::CHARGED_MS / 2);
+        assert_eq!(gauge_shows(&player, 1.0, None), (GaugeShows::Charged, 1.0));
+        // Under the classic rules, only the recharge
+        player.combat = CombatStyle::Classic;
+        assert_eq!(gauge_shows(&player, 1.0, None), (GaugeShows::Recharge, 1.0));
+        // The golden window once recharged, and no charge
+        player.combat = CombatStyle::Crossed;
+        player.fencing = default();
+        assert_eq!(
+            gauge_shows(&player, 1.0, Some(0.4)),
+            (GaugeShows::Golden, 0.4)
+        );
+        assert_eq!(
+            gauge_shows(&player, 0.4, Some(0.4)),
+            (GaugeShows::Recharge, 0.4)
+        );
     }
 
     #[test]
