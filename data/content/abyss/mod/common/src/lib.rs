@@ -620,103 +620,110 @@ mod tests {
             })
             .flat_map(|(a, b, c)| [(a, b, c), (-a, -b, -c)])
             .collect();
-        let shapes: [(Shape, fn(i32, i32) -> i32); 2] = [
-            (test_shape(), |_, _| TEST_GROUND),
-            (sloped_shape(), sloped_ground),
-        ];
+        // the grounds of `test_shape` and `sloped_shape`, each shape made and checked on a thread
+        // of its own
+        let grounds: [fn(i32, i32) -> i32; 2] = [|_, _| TEST_GROUND, sloped_ground];
         // a column's air (lianas and shrubs hang in it), from FLOOR_Y - 4 to REGION_TOP + 4
         let below = FLOOR_Y - LIQUID_MARGIN;
-        for (n, (shape, ground)) in shapes.iter().enumerate() {
-            let mut airs: HashMap<(i32, i32), Vec<bool>> = HashMap::new();
-            let mut air_of = |x: i32, z: i32| -> Vec<bool> {
-                airs.entry((x, z))
-                    .or_insert_with(|| {
-                        let c = column(shape, x, z, ground(x, z));
-                        (below..=REGION_TOP + LIQUID_MARGIN)
-                            .map(|y| {
-                                matches!(
-                                    c.cell(y),
-                                    Cell::Air | Cell::Put(Material::Liana | Material::OakLeaves)
-                                ) && (y > GALLERY_TOP || c.r < wall_radius(shape, y, c.angle))
+        std::thread::scope(|scope| {
+            for (n, ground) in grounds.into_iter().enumerate() {
+                let steps = &steps;
+                scope.spawn(move || {
+                    let shape = &Shape::new(TEST_SITE, &ground);
+                    let mut airs: HashMap<(i32, i32), Vec<bool>> = HashMap::new();
+                    let mut air_of = |x: i32, z: i32| -> Vec<bool> {
+                        airs.entry((x, z))
+                            .or_insert_with(|| {
+                                let c = column(shape, x, z, ground(x, z));
+                                (below..=REGION_TOP + LIQUID_MARGIN)
+                                    .map(|y| {
+                                        matches!(
+                                            c.cell(y),
+                                            Cell::Air
+                                                | Cell::Put(Material::Liana | Material::OakLeaves)
+                                        ) && (y > GALLERY_TOP
+                                            || c.r < wall_radius(shape, y, c.angle))
+                                    })
+                                    .collect()
                             })
-                            .collect()
-                    })
-                    .clone()
-            };
-            let mut columns: Vec<(i32, i32)> = Vec::new();
-            for k in 0..24 {
-                let angle = k as f32 * std::f32::consts::TAU / 24.0;
-                for r in 150..=300 {
-                    columns.push((
-                        (r as f32 * angle.cos()).round() as i32,
-                        (r as f32 * angle.sin()).round() as i32,
-                    ));
-                }
-            }
-            // across the rivers: from inside the curtain, then every 4 blocks of the centre
-            // line, out to 12 beyond the water on either side
-            for p in &shape.rivers.plans {
-                let (a, b) = (p.line[0], p.line[1]);
-                let inner = (a.0.hypot(a.1), b.0.hypot(b.1));
-                let lip = ((p.river.curtain - 4.0) as i32..inner.1 as i32)
-                    .step_by(2)
-                    .map(|r| {
-                        let t = (r as f32 - inner.0) / (inner.1 - inner.0);
-                        (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
-                    });
-                let points: Vec<(f32, f32)> = lip
-                    .chain(p.line.iter().skip(1).step_by(4).copied())
-                    .collect();
-                for (x, z) in points {
-                    let r = x.hypot(z);
-                    let (across_x, across_z) = (-z / r, x / r);
-                    let wide = (p.half + 12.0) as i32;
-                    for side in -wide..=wide {
-                        let column = (
-                            (x + side as f32 * across_x).round() as i32,
-                            (z + side as f32 * across_z).round() as i32,
-                        );
-                        if !columns.contains(&column) {
-                            columns.push(column);
+                            .clone()
+                    };
+                    let mut columns: Vec<(i32, i32)> = Vec::new();
+                    for k in 0..24 {
+                        let angle = k as f32 * std::f32::consts::TAU / 24.0;
+                        for r in 150..=300 {
+                            columns.push((
+                                (r as f32 * angle.cos()).round() as i32,
+                                (r as f32 * angle.sin()).round() as i32,
+                            ));
                         }
                     }
-                }
-            }
-            // across the Vire, every 3 arc blocks, from 6 inside its reach to 6 beyond it
-            let start = vire(shape).start;
-            for (k, b) in shape.traces.vire.blocks.iter().enumerate().step_by(3) {
-                let angle = start + (k as f32 + 0.5) / 200.0;
-                for t in (b.inner - 6.0) as i32..=(b.outer + 6.0) as i32 {
-                    let column = (
-                        (t as f32 * angle.cos()).round() as i32,
-                        (t as f32 * angle.sin()).round() as i32,
-                    );
-                    if !columns.contains(&column) {
-                        columns.push(column);
+                    // across the rivers: from inside the curtain, then every 4 blocks of the centre
+                    // line, out to 12 beyond the water on either side
+                    for p in &shape.rivers.plans {
+                        let (a, b) = (p.line[0], p.line[1]);
+                        let inner = (a.0.hypot(a.1), b.0.hypot(b.1));
+                        let lip = ((p.river.curtain - 4.0) as i32..inner.1 as i32)
+                            .step_by(2)
+                            .map(|r| {
+                                let t = (r as f32 - inner.0) / (inner.1 - inner.0);
+                                (a.0 + t * (b.0 - a.0), a.1 + t * (b.1 - a.1))
+                            });
+                        let points: Vec<(f32, f32)> = lip
+                            .chain(p.line.iter().skip(1).step_by(4).copied())
+                            .collect();
+                        for (x, z) in points {
+                            let r = x.hypot(z);
+                            let (across_x, across_z) = (-z / r, x / r);
+                            let wide = (p.half + 12.0) as i32;
+                            for side in -wide..=wide {
+                                let column = (
+                                    (x + side as f32 * across_x).round() as i32,
+                                    (z + side as f32 * across_z).round() as i32,
+                                );
+                                if !columns.contains(&column) {
+                                    columns.push(column);
+                                }
+                            }
+                        }
                     }
-                }
-            }
-            for (x, z) in columns {
-                let c = column(shape, x, z, ground(x, z));
-                let near: HashMap<(i32, i32), Vec<bool>> = steps
-                    .iter()
-                    .map(|&(dx, _, dz)| ((dx, dz), air_of(x + dx, z + dz)))
-                    .collect();
-                for y in FLOOR_Y..=REGION_TOP {
-                    if c.cell(y) != Cell::Keep {
-                        continue;
+                    // across the Vire, every 3 arc blocks, from 6 inside its reach to 6 beyond it
+                    let start = vire(shape).start;
+                    for (k, b) in shape.traces.vire.blocks.iter().enumerate().step_by(3) {
+                        let angle = start + (k as f32 + 0.5) / 200.0;
+                        for t in (b.inner - 6.0) as i32..=(b.outer + 6.0) as i32 {
+                            let column = (
+                                (t as f32 * angle.cos()).round() as i32,
+                                (t as f32 * angle.sin()).round() as i32,
+                            );
+                            if !columns.contains(&column) {
+                                columns.push(column);
+                            }
+                        }
                     }
-                    for &(dx, dy, dz) in &steps {
-                        assert!(
-                            !near[&(dx, dz)][(y + dy - below) as usize],
-                            "shape {n}: ({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
-                            x + dx,
-                            y + dy,
-                            z + dz
-                        );
+                    for (x, z) in columns {
+                        let c = column(shape, x, z, ground(x, z));
+                        let near: HashMap<(i32, i32), Vec<bool>> = steps
+                            .iter()
+                            .map(|&(dx, _, dz)| ((dx, dz), air_of(x + dx, z + dz)))
+                            .collect();
+                        for y in FLOOR_Y..=REGION_TOP {
+                            if c.cell(y) != Cell::Keep {
+                                continue;
+                            }
+                            for &(dx, dy, dz) in steps {
+                                assert!(
+                                    !near[&(dx, dz)][(y + dy - below) as usize],
+                                    "shape {n}: ({x}, {y}, {z}) is kept, and ({}, {}, {}) is air",
+                                    x + dx,
+                                    y + dy,
+                                    z + dz
+                                );
+                            }
+                        }
                     }
-                }
+                });
             }
-        }
+        });
     }
 }

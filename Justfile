@@ -25,9 +25,10 @@ debug: create-game-folders build-mods
 release: create-game-folders build-mods
     scripts/cargo.sh build --release --no-default-features
 
-# Runs the client at release speed with a fast rebuild (the `play` profile). Extra arguments go
-# to the client.
-play *args: create-game-folders build-mods
+# Runs the client at release speed with a fast rebuild (the `play` profile), the mods built
+# without their LTO (`mod-play`): an edit of a mod or of the SDK rebuilds in seconds. Extra
+# arguments go to the client.
+play *args: create-game-folders (build-mods "--play")
     cargo run --profile play --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/appdata/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
@@ -131,7 +132,8 @@ check-content *args:
         --assets-folder-path {{justfile_directory()}}/data --check-content {{args}}
 
 # Builds the mods of the packs to wasm: `<pack>/<crate>.wasm` from each `<pack>/mod/`. `--dev`
-# builds them quicker to rebuild; a pack's name builds that one only.
+# builds them quicker to rebuild, `--play` without the release's LTO; a pack's name builds that
+# one only.
 build-mods *args:
     scripts/build-mods.sh {{args}}
 

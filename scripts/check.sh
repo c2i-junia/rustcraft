@@ -78,49 +78,68 @@ for manifest in crates/modapi/Cargo.toml crates/minigame-kit/Cargo.toml \
     CARGO_TARGET_DIR="$target" scripts/cargo.sh clippy --manifest-path "$manifest" \
         --target wasm32-wasip2 --release -- -D warnings
 done
-# The shaft of the shaft pack, a plain library of its mods, tested natively (never in `dev`, which the
-# guests cannot build in)
-CARGO_TARGET_DIR=target/mods/shaft scripts/cargo.sh test --manifest-path server/tests/fixtures/packs/shaft/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The shape of the Abyss, the plain library of its mods, tested natively in the same way
-CARGO_TARGET_DIR=target/mods/abyss scripts/cargo.sh test --manifest-path data/content/abyss/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The map, the hazards, the modifiers and the scoring of Collapse, the plain library of its mods,
-# likewise
-CARGO_TARGET_DIR=target/mods/network-floor scripts/cargo.sh test --manifest-path data/network/floor/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The layouts of The Maze, their jumps checked against the player's physics, likewise
-CARGO_TARGET_DIR=target/mods/network-course scripts/cargo.sh test --manifest-path data/network/course/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The map of the network's lobby, the plain library of its mods, tested natively in the same way
-CARGO_TARGET_DIR=target/mods/network-lobby scripts/cargo.sh test --manifest-path data/network/lobby/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The map, the kits, the knock back and the rules of play of The Cage, likewise
-CARGO_TARGET_DIR=target/mods/network-arena scripts/cargo.sh test --manifest-path data/network/arena/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The plots, the models and the scoring of Replica, likewise
-CARGO_TARGET_DIR=target/mods/network-replica scripts/cargo.sh test --manifest-path data/network/replica/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The platform, the walls and their holes, the waves and the scoring of The Wall, likewise
-CARGO_TARGET_DIR=target/mods/network-wall scripts/cargo.sh test --manifest-path data/network/wall/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The map, the goals, the corridor and its zones, the starts and the scoring of The Pass, likewise
-CARGO_TARGET_DIR=target/mods/network-pass scripts/cargo.sh test --manifest-path data/network/pass/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The course of The Skyway, its modules and their saved files, the kit of each checkpoint, likewise
-CARGO_TARGET_DIR=target/mods/network-skyway scripts/cargo.sh test --manifest-path data/network/skyway/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
-# the revives, likewise
-CARGO_TARGET_DIR=target/mods/network-descent scripts/cargo.sh test --manifest-path data/network/descent/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The map and its saved file, the bases, their beds, forges and stalls, the modes, the timeline,
-# the shop, the throws and the scoring of Bed Wars, likewise
-CARGO_TARGET_DIR=target/mods/network-bedwars scripts/cargo.sh test --manifest-path data/network/bedwars/mod/Cargo.toml \
-    -p common --target x86_64-unknown-linux-gnu --release
-# The kit of the network's mini-games, its rounds played natively against a fake host
-CARGO_TARGET_DIR=target/mods/minigame-kit scripts/cargo.sh test --manifest-path crates/minigame-kit/Cargo.toml \
-    --target x86_64-unknown-linux-gnu --release
+# The plain libraries of the mods and the kit of the network's mini-games, tested natively (never
+# in `dev`, which the guests cannot build in), each in the target of its workspace, all at once:
+# with the profile `mod-test` (no LTO) of their workspace, in `release` for one without it. Each
+# run writes to `<target>/native-test.log`, printed when it fails. Each entry: the target, the
+# manifest and the arguments.
+native=(
+    # The shaft of the shaft pack
+    "target/mods/shaft server/tests/fixtures/packs/shaft/mod/Cargo.toml -p common"
+    # The shape of the Abyss
+    "target/mods/abyss data/content/abyss/mod/Cargo.toml -p common"
+    # The map, the hazards, the modifiers and the scoring of Collapse
+    "target/mods/network-floor data/network/floor/mod/Cargo.toml -p common"
+    # The layouts of The Maze, their jumps checked against the player's physics
+    "target/mods/network-course data/network/course/mod/Cargo.toml -p common"
+    # The map of the network's lobby
+    "target/mods/network-lobby data/network/lobby/mod/Cargo.toml -p common"
+    # The map, the kits, the knock back and the rules of play of The Cage
+    "target/mods/network-arena data/network/arena/mod/Cargo.toml -p common"
+    # The plots, the models and the scoring of Replica
+    "target/mods/network-replica data/network/replica/mod/Cargo.toml -p common"
+    # The platform, the walls and their holes, the waves and the scoring of The Wall
+    "target/mods/network-wall data/network/wall/mod/Cargo.toml -p common"
+    # The map, the goals, the corridor and its zones, the starts and the scoring of The Pass
+    "target/mods/network-pass data/network/pass/mod/Cargo.toml -p common"
+    # The course of The Skyway, its modules and their saved files, the kit of each checkpoint
+    "target/mods/network-skyway data/network/skyway/mod/Cargo.toml -p common"
+    # The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
+    # the revives
+    "target/mods/network-descent data/network/descent/mod/Cargo.toml -p common"
+    # The map and its saved file, the bases, their beds, forges and stalls, the modes, the
+    # timeline, the shop, the throws and the scoring of Bed Wars
+    "target/mods/network-bedwars data/network/bedwars/mod/Cargo.toml -p common"
+    # The kit of the network's mini-games, its rounds played against a fake host
+    "target/mods/minigame-kit crates/minigame-kit/Cargo.toml"
+)
+# Runs the native tests of the workspace `$2` in the target folder `$1`, with the arguments after.
+native_test() {
+    local target="$1" manifest="$2"
+    shift 2
+    local profile=(--release)
+    if grep -q '^\[profile\.mod-test\]' "$manifest"; then
+        profile=(--profile mod-test)
+    fi
+    CARGO_TARGET_DIR="$target" scripts/cargo.sh test --manifest-path "$manifest" "$@" \
+        --target x86_64-unknown-linux-gnu "${profile[@]}" >"$target/native-test.log" 2>&1
+}
+echo "check: the native tests of ${#native[@]} workspaces"
+jobs=()
+for entry in "${native[@]}"; do
+    read -r target manifest args <<<"$entry"
+    native_test "$target" "$manifest" $args &
+    jobs+=("$!:$target")
+done
+failed=
+for job in "${jobs[@]}"; do
+    if ! wait "${job%%:*}"; then
+        echo "check: the native tests in ${job#*:} failed:" >&2
+        cat "${job#*:}/native-test.log" >&2
+        failed=1
+    fi
+done
+[ -z "$failed" ]
 scripts/cargo.sh clippy --workspace --all-targets -- -D warnings
 # The sums of the perf viewer (tools/perf-viewer/), under node
 node --test tools/perf-viewer/

@@ -36,6 +36,20 @@ codegen-units = 256
 incremental = true
 strip = false
 
+# Built by `just play` (`scripts/build-mods.sh --play`): the release's code without its LTO, so
+# that an edit of a mod or of the SDK rebuilds in seconds.
+[profile.mod-play]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+[profile.mod-play.package.common]
+opt-level = 3
+
+[profile.mod-play.package.worldgen]
+opt-level = 3
+
 # The native tests of `common` while they are iterated on: `--profile mod-test` rebuilds after an
 # edit in seconds, where `release` (LTO, one codegen unit) takes about 40 s.
 [profile.mod-test]

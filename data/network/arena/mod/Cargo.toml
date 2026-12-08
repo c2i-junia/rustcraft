@@ -29,3 +29,20 @@ lto = false
 codegen-units = 256
 incremental = true
 strip = false
+
+# Built by `just play` (`scripts/build-mods.sh --play`): the release's code without its LTO, so
+# that an edit of a mod or of the SDK rebuilds in seconds.
+[profile.mod-play]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+# The native tests of `common` (`scripts/check.sh`, or `--profile mod-test` while they are
+# iterated on): no LTO, as for `mod-play`.
+[profile.mod-test]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false
