@@ -8,8 +8,8 @@ use shared::GameFolderPaths;
 use super::{spawn_settings_on, SettingsRoot, SettingsTab};
 use crate::i18n::{set_language, Language};
 use crate::ui::settings::{
-    write_interface_settings, FpsCounterChoice, HintsChoice, InterfaceSettings, MinimapChoice,
-    UiScaleChoice,
+    write_interface_settings, FpsCounterChoice, GrapplePreviewChoice, HintsChoice,
+    InterfaceSettings, MinimapChoice, UiScaleChoice,
 };
 use crate::ui::theme;
 use crate::ui::widgets::scale::ui_scale_for;
@@ -61,8 +61,8 @@ pub(super) fn spawn_row(
     row
 }
 
-/// Spawns the UI scale control and its note, then the FPS counter, the minimap and the hints controls,
-/// under `panel`.
+/// Spawns the UI scale control and its note, then the FPS counter, the minimap, the hints and
+/// the grapple's trajectory controls, under `panel`.
 pub fn spawn_interface_tab(
     commands: &mut Commands,
     panel: Entity,
@@ -172,11 +172,28 @@ pub fn spawn_interface_tab(
         options: &labels,
         selected,
     };
-    let group = spawn_segmented(commands, &segmented, font);
+    let group = spawn_segmented(commands, &segmented, font.clone());
     commands
         .entity(group)
         .insert(ChildOf(row))
         .observe(choose_hints);
+
+    let row = spawn_row(commands, panel, tr("interface.grapple_preview"), &font);
+    let labels = GrapplePreviewChoice::ALL.map(GrapplePreviewChoice::label);
+    let selected = GrapplePreviewChoice::ALL
+        .iter()
+        .position(|&choice| choice == settings.grapple_preview)
+        .unwrap_or_default();
+    let segmented = Segmented {
+        label: tr("interface.grapple_preview"),
+        options: &labels,
+        selected,
+    };
+    let group = spawn_segmented(commands, &segmented, font);
+    commands
+        .entity(group)
+        .insert(ChildOf(row))
+        .observe(choose_grapple_preview);
 }
 
 /// Applies and saves the chosen language, and spawns the settings again in it, on this tab. The
@@ -243,6 +260,16 @@ fn choose_hints(
     paths: Res<GameFolderPaths>,
 ) {
     settings.hints = HintsChoice::ALL[change.index];
+    write_interface_settings(&settings, &paths);
+}
+
+/// Applies and saves whether the way off the grapple's chain is drawn.
+fn choose_grapple_preview(
+    change: On<SegmentChange>,
+    mut settings: ResMut<InterfaceSettings>,
+    paths: Res<GameFolderPaths>,
+) {
+    settings.grapple_preview = GrapplePreviewChoice::ALL[change.index];
     write_interface_settings(&settings, &paths);
 }
 

@@ -27,6 +27,11 @@ pub(crate) const SPRINT_FOV_SCALE: f32 = 1.1;
 const GLIDE_FOV_SCALE: f32 = 1.25;
 const GLIDE_FOV_SPEED: f32 = 50.0;
 
+/// Field of view of a player on the grapple's chain at `ROPE_FOV_SPEED` and faster: it widens
+/// with the speed of the swing and of the pull.
+const ROPE_FOV_SCALE: f32 = 1.15;
+const ROPE_FOV_SPEED: f32 = 24.0;
+
 /// How fast the body and the field of view follow the stance: the share of the way left that
 /// is covered in a second, as an exponential decay rate.
 const STANCE_EASING: f32 = 15.0;
@@ -134,8 +139,8 @@ pub fn turn_bodies_to_their_gravity(
     }
 }
 
-/// Widens the field of view of the camera while the local player sprints, and narrows it while
-/// they zoom, from the one the player set (`ViewSettings::fov`).
+/// Widens the field of view of the camera while the local player sprints, glides or swings,
+/// and narrows it while they zoom, from the one the player set (`ViewSettings::fov`).
 pub fn fov_system(
     time: Res<Time>,
     (zoom, settings, wobble, spell): (
@@ -153,6 +158,9 @@ pub fn fov_system(
     let scale = if player.is_gliding {
         let speed = (player.velocity.length() / GLIDE_FOV_SPEED).min(1.0);
         1.0 + (GLIDE_FOV_SCALE - 1.0) * speed
+    } else if player.footwork.rope.is_some() {
+        let speed = (player.velocity.length() / ROPE_FOV_SPEED).min(1.0);
+        1.0 + (ROPE_FOV_SCALE - 1.0) * speed
     } else if player.is_sprinting {
         SPRINT_FOV_SCALE
     } else {

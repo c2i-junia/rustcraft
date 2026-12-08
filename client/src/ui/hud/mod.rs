@@ -42,7 +42,7 @@ pub mod experience;
 pub mod first_steps;
 pub mod food;
 pub mod fps_counter;
-pub mod grapple_hint;
+pub mod grapple_mark;
 pub mod health;
 pub mod highlights;
 pub mod hit_marker;
@@ -120,7 +120,7 @@ pub fn hud_plugin(app: &mut App) {
             SpawnHud,
             (
                 spawn_reticle,
-                grapple_hint::spawn_grapple_hint,
+                grapple_mark::spawn_grapple_mark,
                 recharge::spawn_recharge_gauge,
                 // The column first, then what it holds, in order from the top
                 spawn_top_left_column,
@@ -359,12 +359,20 @@ pub fn hud_plugin(app: &mut App) {
             active_accessory::update_active_accessory,
             accessory_feedback::tell_new_moves,
             accessory_feedback::tell_buckles,
-            grapple_hint::show_grapple_hint,
             burning::update_burning_flames,
             sleep::update_sleep_veil,
         )
             .chain()
             .after(GameSet::Reconciliation)
+            .run_if(in_state(GameState::Game)),
+    );
+    // Once the camera moved, and before the layout: the mark stays on its point as it turns
+    grapple_mark::grapple_mark_plugin(app);
+    app.add_systems(
+        PostUpdate,
+        grapple_mark::show_grapple_mark
+            .before(bevy::ui::UiSystems::Prepare)
+            .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .run_if(in_state(GameState::Game)),
     );
     app.init_resource::<depths::DepthReached>().add_systems(

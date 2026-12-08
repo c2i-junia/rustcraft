@@ -47,7 +47,7 @@ Every rune, and the [[LightTether]], is made from [[EtherShard|ether shards]]: f
 
 {{recipe LightTether}}
 
-The [[ChainGrapple|chain grapple]] remade in light. It is worn in the active slot, thrown and held the same way, with the accessory key (see [[guide:controls|the controls]]), but its beam catches up to **28 blocks** away, against 18 for the chain, and Move forward reels you in at 14 blocks a second, against 8.
+The [[ChainGrapple|chain grapple]] remade in light. It is worn in the active slot, thrown and used the same way, with the accessory key (see [[guide:controls|the controls]]), under the same rules, but its beam catches up to **28 blocks** away, against 18 for the chain. It pulls as fast as the chain does.
 
 ## Good to know
 

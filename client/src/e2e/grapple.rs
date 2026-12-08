@@ -1,7 +1,8 @@
 //! The chain grapple, worn in the active slot and shown beside the hotbar: aimed at an
-//! overhang, the reticle shows it would catch; a press of the key of the accessory (V) throws the
-//! hook, which catches and draws its chain from the hand; forward reels the player up off the
-//! ground; the key released, the chain is gone. It never wears.
+//! overhang, a mark on the point says it would catch there; a press of the key of the accessory
+//! (V) throws the hook, which catches and draws its chain from the hand, and holds on its own;
+//! the key held pulls the player up off the ground; a press of jump lets go and the chain is
+//! gone. It never wears.
 
 use bevy::prelude::*;
 use shared::players::accessories::ACTIVE_SLOT;
@@ -16,7 +17,7 @@ use crate::camera::CameraController;
 use crate::player::grapple::{ChainLink, GrappleHook};
 use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::active_accessory::ActiveAccessorySlot;
-use crate::ui::hud::grapple_hint::GrappleHint;
+use crate::ui::hud::grapple_mark::{GrappleMark, MarkLook};
 use crate::world::ClientWorldMap;
 
 /// A command of the probe's mod (`e2e::seed::GameFolder::with_probe`): a stone roof 5 wide, 7
@@ -28,6 +29,14 @@ fn player(w: &World) -> Player {
         .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
         .unwrap();
     players.single(w).unwrap().clone()
+}
+
+/// What the mark of the grapple shows.
+fn mark(w: &World) -> MarkLook {
+    let Some(mut query) = w.try_query_filtered::<&MarkLook, With<GrappleMark>>() else {
+        return MarkLook::Hidden;
+    };
+    query.iter(w).next().copied().unwrap_or_default()
 }
 
 /// How many of `M` are shown.
@@ -43,7 +52,7 @@ fn shown<M: Component>(w: &World) -> usize {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
+fn the_grapple_hooks_an_overhang_draws_its_chain_pulls_and_lets_go() {
     let folder = GameFolder::new()
         .with_peaceful_world("Grapple")
         .with_items(
@@ -78,38 +87,41 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     });
     let anchor = cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
     h.aim_at(anchor, cell);
-    h.wait_until("the hint on the reticle", SCREEN, |w| {
-        shown::<GrappleHint>(w) == 1
+    h.wait_until("the mark on the point", SCREEN, |w| {
+        shown::<GrappleMark>(w) == 1 && mark(w) == MarkLook::Catch { ledge: false }
     });
     h.snapshot("aimed");
 
-    // The key of the accessory throws the hook: it catches under the roof, and the chain shows
+    // A press of the key of the accessory throws the hook: it catches under the roof, the chain
+    // shows, and holds the key let go
+    let standing = player(h.world()).position.y;
     h.key_down(KeyCode::KeyV);
     h.wait_until("the hook caught", SERVER, |w| {
         player(w).footwork.rope.is_some()
     });
+    h.key_up(KeyCode::KeyV);
     let rope = player(h.world()).footwork.rope.unwrap();
     assert_eq!(rope.block, cell);
     assert!((rope.anchor.y - cell.y as f32).abs() < 1e-3, "{rope:?}");
     h.wait_until("the chain drawn", SCREEN, |w| {
         shown::<ChainLink>(w) > 40 && shown::<GrappleHook>(w) == 1
     });
-    // No hint while the chain is out
-    assert_eq!(shown::<GrappleHint>(h.world()), 0);
+    h.frames(20);
+    assert!(player(h.world()).footwork.rope.is_some());
     h.snapshot("hooked");
-    // Forward reels it in, all the way: off the ground, up under the roof, where the swing meets
-    // no ledge to climb (a mantle lets the chain go) however long the frames are under load
-    let ground = player(h.world()).position.y;
-    h.key_down(KeyCode::KeyW);
-    h.wait_until("reeled up", SERVER, |w| {
+    // Held, the key pulls it in, all the way: off the ground, up under the roof, where no ledge
+    // sets the player down however long the frames are under load. Above where it stood, not
+    // where the press finds it: the chain's lift may have raised it a few blocks already
+    h.key_down(KeyCode::KeyV);
+    h.wait_until("pulled up", SERVER, |w| {
         let player = player(w);
-        let reeled = player
+        let pulled = player
             .footwork
             .rope
             .is_some_and(|rope| rope.length <= ROPE_MIN_LENGTH);
-        reeled && !player.on_ground && player.position.y > ground + 2.0
+        pulled && !player.on_ground && player.position.y > standing + 3.0
     });
-    h.key_up(KeyCode::KeyW);
+    h.key_up(KeyCode::KeyV);
 
     // Hanging, seen from the side in third person: the arm up the chain. The camera turns, not
     // the player, which a turned look does not move
@@ -126,9 +138,10 @@ fn the_grapple_hooks_an_overhang_draws_its_chain_reels_and_lets_go() {
     assert!(hanging.footwork.rope.is_some(), "{:?}", hanging.footwork);
     h.snapshot("hanging");
 
-    // Let go: the chain is gone, and the player falls
-    h.key_up(KeyCode::KeyV);
+    // A press of jump lets go: the chain is gone, and the player falls
+    h.key_down(KeyCode::Space);
     h.wait_until("let go", SERVER, |w| player(w).footwork.rope.is_none());
+    h.key_up(KeyCode::Space);
     h.wait_until("the chain gone", SCREEN, |w| {
         shown::<ChainLink>(w) == 0 && shown::<GrappleHook>(w) == 0
     });

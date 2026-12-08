@@ -280,7 +280,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   - A zipline whose posts' chunks are unloaded when `/skyway` clears its module may stay drawn:
     the server cuts a cable only when a loaded post is broken.
   - A ghost loading when the course changes is dropped and not let go of.
-  - The grapple's reel is never asked for: every anchor is reached by a swing.
+  - The grapple's pull is never asked for: every anchor is reached by a swing.
   - `common::physics` is a copy of the game's numbers: when the game's change, these follow.
 
 ### Lot 3

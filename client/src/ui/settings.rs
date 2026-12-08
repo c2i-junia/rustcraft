@@ -123,6 +123,27 @@ impl HintsChoice {
     }
 }
 
+/// Whether the way a press of jump would let the grapple's chain go along is drawn while the
+/// player hangs from it (`hud::grapple_mark`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GrapplePreviewChoice {
+    Off,
+    #[default]
+    On,
+}
+
+impl GrapplePreviewChoice {
+    pub const ALL: [GrapplePreviewChoice; 2] =
+        [GrapplePreviewChoice::Off, GrapplePreviewChoice::On];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GrapplePreviewChoice::Off => tr("common.off"),
+            GrapplePreviewChoice::On => tr("common.on"),
+        }
+    }
+}
+
 /// Whether the Mouse Tweaks gestures work in the inventory: Shift+drag quick-moves every cell
 /// the pointer enters, and a notch of the wheel over a stack moves one item of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +175,8 @@ pub struct InterfaceSettings {
     pub hints: HintsChoice,
     /// Chosen on the Controls tab.
     pub inventory_tweaks: InventoryTweaksChoice,
+    /// Whether the way a jump would let go along shows on the grapple's chain.
+    pub grapple_preview: GrapplePreviewChoice,
     /// The language of the game; that of the system until the player chooses one.
     pub language: Option<Language>,
     /// Whether a friend coming online goes without a toast; chosen in the settings of the
@@ -219,6 +242,7 @@ mod tests {
             minimap: MinimapChoice::Off,
             hints: HintsChoice::Off,
             inventory_tweaks: InventoryTweaksChoice::Off,
+            grapple_preview: GrapplePreviewChoice::Off,
             language: Some(Language::French),
             mute_friends_online: true,
         };

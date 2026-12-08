@@ -29,7 +29,7 @@ use crate::{
         effects::JUMP_BOOST_PER_LEVEL,
         ether::{cast_rune, column_lift, levitate},
         game_mode::{impact_height, landing_damage, SAFE_FALL_DISTANCE},
-        grapple::{hold_rope, pump, reel, tighten_rope, update_grapple},
+        grapple::{hold_rope, reel, swing, tighten_rope, update_grapple, vault},
         hunger::{JUMP_EXHAUSTION, SPRINT_EXHAUSTION, SPRINT_JUMP_EXHAUSTION, SWIM_EXHAUSTION},
         ice_axes::Climb,
         thermal::thermal_under,
@@ -166,12 +166,17 @@ pub struct Footwork {
     pub dive_ms: u32,
     /// Left of the burst of the last ember dive (`DIVE_BURST_MS`).
     pub burst_ms: u32,
-    /// The chain of the grapple whose hook caught (`grapple`), while the key of the accessory
-    /// holds it.
+    /// The chain of the grapple whose hook caught (`grapple`), until a press of jump lets it go.
     pub rope: Option<super::grapple::Rope>,
-    /// Whether the press of the key of the accessory still held threw the hook: it throws again
-    /// once let go.
-    pub grapple_spent: bool,
+    /// How long the key of the accessory has been held, in ms of input: past `GRAPPLE_HOLD_MS`,
+    /// the chain pulls.
+    pub grapple_held_ms: u32,
+    /// How long the chain has pulled, in ms of input: the pull gathers speed
+    /// (`GRAPPLE_PULL_RAMP_MS`).
+    pub pull_ms: u32,
+    /// Whether the chain pulled the player in, in the last input: once it stops, it holds the
+    /// player where it is (`grapple::hold_rope`).
+    pub pulling: bool,
     /// Left of the last throw of the hook (`GRAPPLE_THROW_MS`), caught or missed: the client
     /// shows it fly.
     pub throw_ms: u32,
@@ -508,8 +513,9 @@ pub(super) fn move_in_frame(
     player.footwork.accessory_key_held = use_key;
     count_down_dash(player, action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32);
     // The hook is thrown from the eyes and caught in the world, before the player turns into
-    // its frame, which takes the anchor of the chain with it
-    update_grapple(player, world_map, action);
+    // its frame, which takes the anchor of the chain with it; a press of jump that lets the chain
+    // go is spent on it
+    let let_go = update_grapple(player, world_map, action, use_tapped);
     let roped = player.footwork.rope.is_some();
 
     let world_map = &Turned::new(world_map, player.gravity);
@@ -540,7 +546,8 @@ pub(super) fn move_in_frame(
     // A slam takes the presses of jump, for its bounce, and a dash, which goes level, and a
     // plunge, which dives, and a player splatted against a wall stays down (`fencing`): no
     // wall-kick, air jump nor wings
-    let jump_taken = player.footwork.slamming
+    let jump_taken = let_go
+        || player.footwork.slamming
         || player.fencing.plunging
         || player.footwork.bracer_ms > 0
         || player.fencing.splat_ms > 0;
@@ -641,14 +648,21 @@ pub(super) fn move_in_frame(
         // A slide goes on by its speed, the keys do not walk
         direction *= Vec3::Y;
     } else if roped && !player.on_ground && !in_liquid {
-        // Hanging, the keys do not walk: forward reels in, the strafe keys pump the swing
-        let right = world_map
-            .to_local(action.camera.right().as_vec3())
-            .with_y(0.0)
-            .normalize_or_zero();
+        // Hanging, the keys do not walk: forward and the strafe keys push the swing along its
+        // arc toward where they lead, back calms it
+        let across = |v: Vec3| world_map.to_local(v).with_y(0.0).normalize_or_zero();
+        let ahead = f32::from(action.is_pressed(NetworkAction::MoveForward));
         let side = f32::from(action.is_pressed(NetworkAction::MoveRight))
             - f32::from(action.is_pressed(NetworkAction::MoveLeft));
-        pump(player, right * side, delta);
+        let push = (across(action.camera.forward().as_vec3()) * ahead
+            + across(action.camera.right().as_vec3()) * side)
+            .normalize_or_zero();
+        swing(
+            player,
+            push,
+            action.is_pressed(NetworkAction::MoveBackward),
+            delta,
+        );
         direction *= Vec3::Y;
     } else if player.footwork.kick_ms > 0 {
         // Just kicked off a wall, the keys do not pull the player back to it
@@ -709,8 +723,8 @@ pub(super) fn move_in_frame(
             direction *= Vec3::Y;
         }
     }
-    reel(player, action, delta);
-    hold_rope(player, delta);
+    let pull = reel(player, world_map, action, delta, delta_ms as u32);
+    hold_rope(player, delta, pull);
     let impact = player.velocity.y;
     let mut landed = move_vertically(player, world_map, delta);
     player.dragged_ms = player.dragged_ms.saturating_sub(delta_ms as u32);
@@ -839,6 +853,8 @@ pub(super) fn move_in_frame(
         player.fencing.thrown = false;
     }
     tighten_rope(player, world_map);
+    // A pull that reached a ledge the hook holds sets the player down on it
+    vault(player, world_map);
     // The way and the speed the input moved the player, which a blow carries (`fencing`)
     if delta > 0.0 {
         player.pace = (player.position - start).xz() / delta;
@@ -856,6 +872,7 @@ pub(super) fn move_in_frame(
     if walks
         && turned.is_none()
         && !player.on_ground
+        && player.footwork.mantle.is_none()
         && !player.is_gliding
         && !player.footwork.slamming
         && !player.fencing.plunging
@@ -6911,11 +6928,16 @@ mod tests {
             },
         );
         let hook = gravity.to_world(Vec3::new(4.5, 10.0, 0.5));
-        let mut input = frame(&[NetworkAction::UseAccessory]);
-        input.camera = Transform::default().looking_to(hook - player.eye_position(), gravity.up());
+        // A press throws the hook, which holds on its own
+        let mut press = frame(&[NetworkAction::UseAccessory]);
+        press.camera = Transform::default().looking_to(hook - player.eye_position(), gravity.up());
+        let hang = PlayerFrameInput {
+            inputs: Default::default(),
+            ..press.clone()
+        };
         let mut path = Vec::new();
-        for _ in 0..90 {
-            move_in_frame(&mut player, &world, &input);
+        for i in 0..90 {
+            move_in_frame(&mut player, &world, if i == 0 { &press } else { &hang });
             let rope = player.footwork.rope.expect("hooked");
             // The anchor of the chain stays in the world
             assert!(rope.anchor.distance(hook) < 1e-3, "{gravity:?}: {rope:?}");

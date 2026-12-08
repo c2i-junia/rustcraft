@@ -33,7 +33,7 @@ Son infobulle nomme le mouvement qu’il donne et comment le faire, et la premi�
 | [[Elytra|Ailes de Braise]] | Dos | Vol plané, 3 battements, piqué de braise | Sauter en tombant ; sauter pour battre | La [[guide:ember-mother|Mère des Braises]] |
 | [[StormWings|Ailes d’Orage]] | Dos | Vol plané, ruée d’orage | Sauter en tombant ; s’accroupir chargées à bloc | La foudre qui frappe les Ailes de Braise |
 | [[VeilWings|Ailes du Voile]] | Dos | Vol plané lent, surplace | Sauter en tombant ; garder Sauter enfoncé pour le surplace | La Vieille de l’Abysse |
-| [[ChainGrapple|Grappin à chaîne]] | Actif | Grappin, 18 blocs | Appuyer sur V pour lancer le crochet, la garder enfoncée pour rester accroché | Fer et corde |
+| [[ChainGrapple|Grappin à chaîne]] | Actif | Grappin, 18 blocs | Appuyer sur V pour lancer le crochet, qui tient tout seul ; garder V pour te hisser, Sauter lâche | Fer et corde |
 | [[LightTether|Lien de lumière]] | Actif | Grappin, 28 blocs | Comme le grappin à chaîne | Éclats d’éther ; voir [[guide:runes|les runes]] |
 | [[EtherStepRune|Rune du Pas d’éther]] | Actif | Pas d’éther | Appuyer sur V | Éclats d’éther ; voir [[guide:runes|les runes]] |
 | [[RisingColumnRune|Rune de la Colonne ascendante]] | Actif | Colonne ascendante | Appuyer sur V | Éclats d’éther |

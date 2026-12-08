@@ -47,7 +47,7 @@ Chaque rune, et le [[LightTether|lien de lumière]], se fabrique avec des [[Ethe
 
 {{recipe LightTether}}
 
-Le [[ChainGrapple|grappin à chaîne]] refait en lumière. Il se porte dans l’emplacement actif, se lance et se tient de même, avec la touche d’accessoire (voir [[guide:controls|les commandes]]), mais son rayon s’accroche jusqu’à **28 blocs**, contre 18 pour la chaîne, et Avancer te hisse à 14 blocs par seconde, contre 8.
+Le [[ChainGrapple|grappin à chaîne]] refait en lumière. Il se porte dans l’emplacement actif, se lance et s’utilise de même, avec la touche d’accessoire (voir [[guide:controls|les commandes]]), selon les mêmes règles, mais son rayon s’accroche jusqu’à **28 blocs**, contre 18 pour la chaîne. Il hisse aussi vite que la chaîne.
 
 ## Bon à savoir
 

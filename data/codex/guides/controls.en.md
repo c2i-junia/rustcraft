@@ -92,11 +92,14 @@ but Esc can be changed in the settings, and each action can have two keys.
   beside the hotbar with its key: a grapple or a rune. A grapple, a rune or the ice axes held in
   the hand do nothing; the right button puts one in its slot, if that slot is free.
 - **Chain grapple**: wearing a [[ChainGrapple]] in the active slot, Use accessory throws its hook
-  along your look; it catches on the first solid block within 18 blocks, and the four corners lit
-  around the cross tell you it would. Hold the key to hang from it and swing; Move forward
-  reels you in, Move left and right push the swing. Let go and you fly on with the speed of the
-  swing, and can open your wings from there. The [[LightTether]], its later tier, reaches 28
-  blocks and reels you in nearly twice as fast.
+  along your look; it catches on the first solid block within 18 blocks (or, if your look catches
+  nothing, on the nearest point just beside it), and a mark with its distance sits on the point
+  it would catch. The hook holds on its own, and you swing under it. Hold the key and the chain
+  pulls you in; let go of the key and the chain holds you where you are. Move forward, left and
+  right push the swing toward where they lead, Move back calms it, Sneak lets the chain out.
+  Jump lets go, with a small hop, and you fly on with the speed of the swing, and can open
+  your wings from there. The [[LightTether]], its later tier, follows the same rules and
+  reaches 28 blocks.
 - **Runes**: wearing an ether rune in the active slot, Use accessory casts it, and its slot
   beside the hotbar shows it resting: the [[EtherStepRune]] steps you 5
   blocks along your look, the [[RisingColumnRune]] raises a column of light that lifts you, the

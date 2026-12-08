@@ -83,7 +83,7 @@ Moves now gated:
 - glide and the species' moves: wings in the back slot instead of the chest slot (`gliding`,
   `flapping`); `Inventory::glides_on` reads the back slot;
 - grapple and tether: the active slot and `V` instead of the use button with the tool in hand:
-  press throws, hold stays hooked, release lets go (`grappling`);
+  press throws and the hook holds on its own, hold pulls, jump lets go (`grappling`, `grapple.md`);
 - runes: the active slot and a press of `V` (`blinking`).
 
 The wall-kick, the climb and the wings keep their order in `move_in_frame`; what changes is only
@@ -169,8 +169,8 @@ engine moves (`accessory` in the content registry).
   (`PlayerUpdateEvent::passives`).
 - **A3.** The wings on the back (`Inventory::wings`); a save's wings in the chest slot move there at
   load (`wings_to_the_back`); no wear, no repair.
-- **A4.** The active slot on `V` (`NetworkAction::UseAccessory`): a press throws the grapple, held
-  it stays hooked, a press casts a rune; the ice axes from a passive slot, biting a wall in the air
+- **A4.** The active slot on `V` (`NetworkAction::UseAccessory`): a press throws the grapple (it holds
+  on its own; held, it pulls; jump lets go, see `grapple.md`), a press casts a rune; the ice axes from a passive slot, biting a wall in the air
   with jump held; nothing wears; the HUD's slot right of the hotbar shows the active accessory and
   a rune's rest. An accessory used in the hand goes to its free slot.
 - **A5.** The buckles (`Inventory::buckles`, `use_buckle`), the move tooltips, the new-move toast

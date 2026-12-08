@@ -102,10 +102,21 @@ pub fn raycast_colliding(
     direction: Vec3,
     reach: f32,
 ) -> Option<(IVec3, Vec3)> {
+    raycast_colliding_face(world_map, origin, direction, reach)
+        .map(|(cell, point, _)| (cell, point))
+}
+
+/// `raycast_colliding`, and the face of the box the ray hits.
+pub fn raycast_colliding_face(
+    world_map: &ChunkMap,
+    origin: Vec3,
+    direction: Vec3,
+    reach: f32,
+) -> Option<(IVec3, Vec3, FaceDirection)> {
     let direction = direction.normalize_or_zero();
     let hit = traverse(world_map, origin, direction, Stop::Colliding, reach)?;
-    let (point, _) = aabb_ray_hit(&hit.bbox, &origin, &direction, &(1.0 / direction))?;
-    Some((hit.position, point))
+    let (point, face) = aabb_ray_hit(&hit.bbox, &origin, &direction, &(1.0 / direction))?;
+    Some((hit.position, point, face))
 }
 
 /// `raycast`, but the ray also stops at the source of a liquid, water or lava, which it hits as

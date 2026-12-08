@@ -172,20 +172,47 @@ pub const THERMAL_FADE: f32 = 16.0;
 /// How long a glider rides a thermal for each flap it gives back, in ms of input.
 pub const THERMAL_RECHARGE_MS: u32 = 800;
 
-// The chain grapple (`grapple`): a hook thrown along the look, a chain that holds the player
-// within its length of it. The study's prototype: 18 blocks of reach, reeled at 9 blocks/s to
-// 1.5, pumped at 11 blocks/s².
+// The chain grapple (`grapple`, `docs/design/grapple.md`): a press of the key of the accessory
+// throws a hook along the look, which holds on its own; held, the chain pulls the player in.
 /// How far the hook reaches from the eyes, in blocks.
 pub const GRAPPLE_REACH: f32 = 18.0;
-/// The shortest the chain is reeled in to, from the hook to the centre of the body, in blocks:
+/// The shortest the chain is pulled in to, from the hook to the centre of the body, in blocks:
 /// the head stays clear of a ceiling the hook holds.
 pub const ROPE_MIN_LENGTH: f32 = 1.5;
-/// How fast forward reels the chain in, in blocks/s.
-pub const ROPE_REEL: f32 = 8.0;
-/// The fastest the chain pulls back a player beyond its length, in blocks/s.
+/// How long the key of the accessory is held before the chain pulls, in ms of input: a tap only
+/// throws.
+pub const GRAPPLE_HOLD_MS: u32 = 160;
+/// How fast a held key pulls the chain in, in blocks/s: from the first speed to the top one over
+/// `GRAPPLE_PULL_RAMP_MS` of pulling, as a winch gathering speed.
+pub const GRAPPLE_PULL_START: f32 = 10.0;
+pub const GRAPPLE_PULL_TOP: f32 = 24.0;
+pub const GRAPPLE_PULL_RAMP_MS: u32 = 350;
+/// How fast a chain caught too long for its swing takes itself in to the length that passes over
+/// the blocks (`grapple::swing_length`), in blocks/s: a hook thrown from the ground lifts.
+pub const GRAPPLE_LIFT: f32 = 14.0;
+/// How far over the blocks a swing keeps the feet, in blocks.
+pub const GRAPPLE_CLEARANCE: f32 = 1.0;
+/// The shortest chain a swing takes itself in to, in blocks: under a hook lower than that, the
+/// swing goes as it is.
+pub const GRAPPLE_MIN_SWING: f32 = 2.5;
+/// The fastest the chain pulls back a player beyond its length, in blocks/s, but for a pull.
 pub const ROPE_MAX_PULL: f32 = 12.0;
-/// How hard the strafe keys pump a swing, in blocks/s per second: a little.
-pub const GRAPPLE_PUMP: f32 = 6.0;
+/// How hard the movement keys push a swing along its arc, in blocks/s per second.
+pub const GRAPPLE_PUMP: f32 = 11.0;
+/// The share of its speed along the arc a swing loses per second, the back key held.
+pub const GRAPPLE_STEADY: f32 = 2.5;
+/// How fast sneak lets the chain out in the air, in blocks/s, up to the reach of its grapple.
+pub const GRAPPLE_LET_OUT: f32 = 6.0;
+/// The speed up a press of jump lets the chain go with, in the air, in blocks/s: about a third
+/// of a jump's height.
+pub const GRAPPLE_HOP: f32 = 5.5;
+/// How near the hook a pull sets the player down on the ledge the hook holds, in blocks.
+pub const GRAPPLE_VAULT_REACH: f32 = 2.4;
+/// How far under the top of its block's column a hook on the side of a block still holds a
+/// ledge, in blocks.
+pub const GRAPPLE_LEDGE_LIP: f32 = 2.5;
+/// The speed onto the ledge a vault ends with, in blocks/s.
+pub const GRAPPLE_VAULT_EXIT: f32 = 2.0;
 /// How long a throw shows, in ms: the hook flies out, or falls back from a miss (the client's).
 pub const GRAPPLE_THROW_MS: u32 = 250;
 
@@ -279,10 +306,8 @@ pub const BRIDGE_SLAB_MS: u32 = 3000;
 /// How far above the top of its level a caster's feet may be for its bridge to lay a slab under
 /// them, in blocks, beyond the fall of the input: a jump lands back on the bridge.
 pub const BRIDGE_CATCH: f32 = 0.1;
-/// The light tether (`grapple::GrappleTier`): the chain grapple's later tier, reaching further
-/// and reeling faster.
+/// The light tether (`grapple::GrappleTier`): the chain grapple's later tier, reaching further.
 pub const TETHER_REACH: f32 = 28.0;
-pub const TETHER_REEL: f32 = 14.0;
 
 // The ice axes (`ice_axes`): any wall climbed with an axe in each hand, on a stamina that only
 // the ground gives back. A ladder is climbed at 3 blocks/s; a wall bitten into is slower up and

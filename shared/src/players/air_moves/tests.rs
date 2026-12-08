@@ -251,12 +251,13 @@ fn the_air_jump_comes_back_on_the_ground_a_wall_kick_a_bounce_and_a_hooked_grapp
     );
     let block = IVec3::new(30, 80, 30);
     world.set_block(block, BlockData::new(BlockId::Stone, BlockDirection::Front));
-    hanging.footwork.rope = Some(Rope {
-        anchor: Vec3::new(30.5, 80.0, 30.5),
+    hanging.footwork.rope = Some(Rope::new(
+        Vec3::new(30.5, 80.0, 30.5),
         block,
-        length: 5.0,
-        light: false,
-    });
+        IVec3::NEG_Y,
+        5.0,
+        false,
+    ));
     simulate(&mut hanging, &world, &[NetworkAction::UseAccessory], 1);
     assert!(hanging.footwork.rope.is_some());
     assert_eq!(hanging.footwork.air_jumps, 0);

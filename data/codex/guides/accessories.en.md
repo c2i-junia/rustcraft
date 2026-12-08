@@ -33,7 +33,7 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 | [[Elytra]] | Back | Glide, 3 flaps, ember dive | Jump while falling; jump to flap | The [[guide:ember-mother|Ember Mother]] |
 | [[StormWings]] | Back | Glide, storm dash | Jump while falling; sneak with a full charge | Lightning striking the Ember Wings |
 | [[VeilWings]] | Back | Slow glide, hover | Jump while falling; hold Jump to hover | The Old One of the Abyss |
-| [[ChainGrapple]] | Active | Grapple, 18 blocks | Press V to throw the hook, hold it to hang on | Iron and rope |
+| [[ChainGrapple]] | Active | Grapple, 18 blocks | Press V to throw the hook, which holds on its own; hold V to pull in, Jump lets go | Iron and rope |
 | [[LightTether]] | Active | Grapple, 28 blocks | As the chain grapple | Ether shards; see [[guide:runes|the runes]] |
 | [[EtherStepRune]] | Active | Ether step | Press V | Ether shards; see [[guide:runes|the runes]] |
 | [[RisingColumnRune]] | Active | Rising column | Press V | Ether shards |

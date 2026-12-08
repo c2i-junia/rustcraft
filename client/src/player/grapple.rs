@@ -55,8 +55,10 @@ const FLIGHT_SECONDS: f32 = 0.12;
 const MISS_SECONDS: f32 = 0.16;
 /// The most a slack chain hangs in its middle, in blocks.
 const MOST_SAG: f32 = 3.0;
-/// How many blocks of chain reeled in make a click of the reel.
+/// How many blocks of chain reeled in make a click of the reel, and the least time between two,
+/// in seconds: a pull takes in up to 24 blocks a second.
 const CLICK_EVERY: f32 = 0.6;
+const CLICK_SECONDS: f32 = 0.07;
 /// How thick the beam of a light tether is, and how large its tip, in blocks; and its light.
 const BEAM_WIDTH: f32 = 0.05;
 const TIP_SIZE: f32 = 0.16;
@@ -79,8 +81,12 @@ const ARM: f32 = 0.65;
 pub struct Seen {
     throw_ms: u32,
     roped: bool,
-    /// The length of the chain at the last click of the reel.
+    /// The length of the chain at the last click of the reel, and when it was, in seconds of
+    /// `Time::elapsed`.
     clicked: f32,
+    clicked_at: f32,
+    /// Where its hook holds: a hook caught elsewhere on the chain is heard.
+    anchor: Option<Vec3>,
     /// When the last throw was seen, in seconds of `Time::elapsed`, along what, and with which
     /// grapple.
     thrown: Option<(f32, Vec3, GrappleTier)>,
@@ -284,6 +290,8 @@ pub fn draw_chains(
             throw_ms: footwork.throw_ms,
             roped: rope.is_some(),
             clicked: rope.map_or(0.0, |rope| rope.length),
+            clicked_at: now,
+            anchor: rope.map(|rope| rope.anchor),
             thrown: None,
         });
         let body = drawn.translation;
@@ -294,23 +302,37 @@ pub fn draw_chains(
                 now_seen.thrown = Some((now, look, tier));
                 sounds.write(PlaySound::at(Sound::GrappleThrow, body));
             }
+            let elsewhere = |rope: &shared::players::grapple::Rope| {
+                now_seen
+                    .anchor
+                    .is_some_and(|anchor| anchor.distance(rope.anchor) > 0.5)
+            };
             match (now_seen.roped, rope) {
                 (false, Some(rope)) => {
+                    sounds.write(PlaySound::at(Sound::GrappleHook, rope.anchor));
+                    now_seen.clicked = rope.length;
+                }
+                (true, Some(rope)) if elsewhere(&rope) => {
                     sounds.write(PlaySound::at(Sound::GrappleHook, rope.anchor));
                     now_seen.clicked = rope.length;
                 }
                 (true, None) => {
                     sounds.write(PlaySound::at(Sound::GrappleRelease, body));
                 }
-                (true, Some(rope)) if rope.length < now_seen.clicked - CLICK_EVERY => {
+                (true, Some(rope))
+                    if rope.length < now_seen.clicked - CLICK_EVERY
+                        && now - now_seen.clicked_at >= CLICK_SECONDS =>
+                {
                     sounds.write(PlaySound::at(Sound::GrappleReel, body));
                     now_seen.clicked = rope.length;
+                    now_seen.clicked_at = now;
                 }
                 _ => {}
             }
         }
         now_seen.throw_ms = footwork.throw_ms;
         now_seen.roped = rope.is_some();
+        now_seen.anchor = rope.map(|rope| rope.anchor);
         seen.insert(player.id, now_seen);
 
         // From the hand: the view model's in first person, else at the end of the arm the model

@@ -194,12 +194,13 @@ and the thermals are scanned in the world (`Turned::map`), up the world's column
 ### 4. Chain grapple
 
 - Iron tool (recipe in `data/content/rustcraft/`). Use it to throw a hook along the look: a ray to
-  the first solid block within 18 blocks. Hold to stay attached, release to let go.
-- Rope constraint in the shared simulation: pendulum swing, forward reels in, release keeps the
-  velocity (fling). The rope breaks if the block goes.
+  the first solid block within 18 blocks. The hook holds on its own; held, the chain pulls the
+  player in; jump lets go (grapple v2, `grapple.md`, which replaces the first version below).
+- Rope constraint in the shared simulation: pendulum swing, the movement keys push the swing,
+  letting go keeps the velocity (fling). The rope breaks if the block goes.
 - The client draws the rope and the hook, with sounds; the item wears per throw.
 
-As built: the item is `chain_grapple` (`ItemId::ChainGrapple`, appended), 250 uses, crafted from
+As first built (the controls below are those of the first version: held to stay hooked, forward reeled in, four corners around the reticle; grapple v2 changed them, see `grapple.md`): the item is `chain_grapple` (`ItemId::ChainGrapple`, appended), 250 uses, crafted from
 three iron ingots and two ropes; its texture is drawn by `scripts/generate_grapple.py` (Pixel
 Perfection has no grapple). The throw and the swing are in `shared/src/players/grapple.rs`, with
 the state in `Footwork`: `rope` (`Rope { anchor, block, length }`), `grapple_spent` and `throw_ms`.
@@ -226,15 +227,15 @@ through `Player::grappling_forbidden` as with gliding (lot 6 generalises it into
 rules).
 Since the accessories (`accessories.md`, lot A4), the grapple is worn in the active slot and
 thrown by its key (`NetworkAction::UseAccessory`, V by default), not by the right button with it
-in hand: a press throws, held it stays hooked, released it lets go, and taking it out of the slot
-lets go too; `Player::may(AccessoryMove::Grapple)` gates it. Neither it nor the tether wears any
+in hand: a press throws, and taking it out of the slot
+lets go (in v2 the hook holds on its own, held pulls, jump lets go); `Player::may(AccessoryMove::Grapple)` gates it. Neither it nor the tether wears any
 more (no durability, no `hooked` outcome).
 The client (`client/src/player/grapple.rs`) draws for every player a chain of links turned a
 quarter from each other from the hand to the hook, sagging by its slack (a parabola, at most 3
 blocks), the hook flying out over 0.12 s and a miss going out and falling back; it raises the
 right arm toward the hook (`Motion::reach`) in third person and holds the item up
-(`hold_the_chain`) in first person. Four small squares around the reticle show where the hook
-would catch (`client/src/ui/hud/grapple_hint.rs`). Sounds `player/grapple_throw`,
+(`hold_the_chain`) in first person. A mark on the point where the hook would catch, with its distance
+(`client/src/ui/hud/grapple_hint.rs`), replaced the four corners of the first version. Sounds `player/grapple_throw`,
 `grapple_hook`, `grapple_reel` (a click every 0.6 blocks reeled) and `grapple_release` are
 synthesised by `scripts/generate_feature_sounds.py`.
 
@@ -447,7 +448,7 @@ would climb over, and Collapse's floors would be climbed back to. The Descent is
   in it.
 - **Rune of the ether bridge**: while sprinting over the void, each step lays an ephemeral light
   slab that fades behind the player. The server places and removes them.
-- **Light tether**: the grapple's later tier, with longer reach and faster reel.
+- **Light tether**: the grapple's later tier, with a longer reach (28), the same rules and the same pull.
 
 As built: the runes are tools of data (`data/content/rustcraft/runes.ron`) with engine ids
 (`ItemId::EtherStepRune`, `RisingColumnRune`, `EtherBridgeRune`, `LightTether`, appended), each a
@@ -501,8 +502,8 @@ used in the hand goes to its slot when it is free.
   update says the cell is empty. Under a turned gravity, neither the column nor the bridge is
   cast (they stand along the world's up), and the rune does not rest.
 - **Light tether**: `GrappleTier` (`shared::players::grapple`) gives each grapple its reach and
-  reel: the chain `GRAPPLE_REACH` 18 and `ROPE_REEL` 8, the tether `TETHER_REACH` 28 and
-  `TETHER_REEL` 14 blocks/s, 400 uses. `Rope::light` says which tier holds the rope (a grapple of
+  reach: the chain `GRAPPLE_REACH` 18, the tether `TETHER_REACH` 28 (the first version also gave
+  them a reel, 8 and 14 blocks/s; v2 pulls at the same speed for both), 400 uses. `Rope::light` says which tier holds the rope (a grapple of
   the other tier taken in hand lets it go). The client draws a light rope as a straight emissive
   beam with a glowing tip instead of the links and the hook.
 
