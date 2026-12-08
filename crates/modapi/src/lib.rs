@@ -344,9 +344,9 @@ pub mod ghosts {
 pub mod network {
     pub use crate::api::network::{
         bench, games, instance, load_ghost, open_screen, profile, queue, report, report_stats,
-        save_ghost, season, set_hall, set_phase, set_phase_max, start_night, to_lobby, Credit, GameInfo,
-        GameResult, GameStats, HallSlot, InstanceKind, LoadedGhost, NetworkProfile, Phase, Plinth,
-        QueueOutcome, RoundStat, SavedGhost, SeasonWeek,
+        save_ghost, season, set_hall, set_phase, set_phase_max, start_night, to_lobby, Credit,
+        GameInfo, GameResult, GameStats, HallSlot, InstanceKind, LoadedGhost, NetworkProfile,
+        Phase, Plinth, QueueOutcome, RoundStat, SavedGhost, SeasonWeek,
     };
 }
 
