@@ -294,7 +294,7 @@ impl Archetype {
                 _ => 8,
             },
         };
-        w.max(2)
+        w.max(6)
     }
 
     /// Its displayed level in the week of the epoch, as a range, and its gain in hundredths of a
@@ -655,7 +655,7 @@ mod tests {
 
     /// The fingerprint of the population: a change here renames or redraws habitants, whose
     /// names players know. Change it only on purpose, with a new [`POPULATION_SEED`] or tables.
-    const POPULATION_FINGERPRINT: u64 = 0xda8a_8496_eef5_dfd0;
+    const POPULATION_FINGERPRINT: u64 = 0x4b90_85ae_b465_6b2a;
 
     #[test]
     fn the_population_does_not_change() {

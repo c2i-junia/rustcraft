@@ -5,9 +5,13 @@
 pub mod clock;
 pub mod names;
 pub mod persona;
+pub mod presence;
 pub mod rng;
 
 pub use persona::{
     by_id, by_name, is_habitant_name, population, Archetype, ChatStyle, Habits, Lang, Persona,
     Traits, BUILT_IN_SKIN_COUNT, POPULATION_SEED, POPULATION_SIZE,
+};
+pub use presence::{
+    is_afk, next_change, online_now, population_target, session_at, Change, Session,
 };
