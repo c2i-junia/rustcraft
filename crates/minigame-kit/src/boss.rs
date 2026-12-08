@@ -316,7 +316,7 @@ mod tests {
         fn show_title(&mut self, _: PlayerId, _: &str, _: &str) {}
         fn action_bar(&mut self, _: PlayerId, _: &str) {}
         fn set_sidebar(&mut self, _: PlayerId, _: &str, _: &[String]) {}
-        fn set_phase(&mut self, _: Phase) -> Result<(), String> {
+        fn set_phase(&mut self, _: Phase, _: u32) -> Result<(), String> {
             Ok(())
         }
         fn report(&mut self, _: &[GameResult]) -> Result<(), String> {

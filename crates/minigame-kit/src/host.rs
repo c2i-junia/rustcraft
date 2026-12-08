@@ -135,8 +135,10 @@ pub trait Host {
     fn set_camera_shot(&mut self, player: PlayerId, shot: Option<&CameraShot>) {
         let _ = (player, shot);
     }
-    /// Tells the hub the phase of this instance, with its players now.
-    fn set_phase(&mut self, phase: Phase) -> Result<(), String>;
+    /// Tells the hub the phase of this instance, with its players now and the most its round
+    /// takes (`Settings::max_players`, which the options chosen may change): the queue sends
+    /// no more there.
+    fn set_phase(&mut self, phase: Phase, max_players: u32) -> Result<(), String>;
     /// Sends the results of the round to the hub, once per round: a round begins with the start
     /// of the server, and again with the phase `Waiting` after a report.
     fn report(&mut self, results: &[GameResult]) -> Result<(), String>;
@@ -610,8 +612,8 @@ impl Host for ModHost {
         rustcraft_modapi::client::set_camera_shot(player, shot);
     }
 
-    fn set_phase(&mut self, phase: Phase) -> Result<(), String> {
-        rustcraft_modapi::network::set_phase(phase)
+    fn set_phase(&mut self, phase: Phase, max_players: u32) -> Result<(), String> {
+        rustcraft_modapi::network::set_phase_max(phase, max_players)
     }
 
     fn report(&mut self, results: &[GameResult]) -> Result<(), String> {

@@ -56,7 +56,13 @@ key of the language files, and a default). An option may change the settings of 
 (`Game::settings_with`, given the choices, read with `options::choice`): Bed Wars takes 4
 players at most one per team, 8 two per team. The arrivals past that maximum, the countdown, the
 bots and the side panel follow it, and a choice whose maximum is below the players waiting (the
-bots aside, which make room) is refused (`minigame.command.too_many`). A click on one, its key (Y, U, I, K and
+bots aside, which make room) is refused (`minigame.command.too_many`). The hub is told the
+maximum with each phase (`network::set_phase_max`), at once when a choice changes it: its queue,
+the moves of a Game Night and the joins of a friend send no more players there than the lower of
+it and the catalogue's `max_players`, and a player or a group it leaves no room for goes to
+another instance, or to a new one, which takes the catalogue's until a choice lowers it. A
+player who gets in all the same (a choice made while on the way) is sent back to the lobby, as
+any arrival past the maximum. A click on one, its key (Y, U, I, K and
 H by default for the first five, in Controls), or `/option <id> [choice]`, from any participant
 gives it its next choice (or that one): everyone is
 told who changed what (`minigame.option.changed`), and the votes are taken back, the rules having

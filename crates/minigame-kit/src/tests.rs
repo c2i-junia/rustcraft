@@ -35,6 +35,8 @@ struct FakeHost {
     spawns: HashMap<PlayerId, Option<(f32, f32, f32)>>,
     modes: HashMap<PlayerId, GameMode>,
     phases: Vec<NetworkPhase>,
+    /// The most players told with each phase.
+    max_players: Vec<u32>,
     reports: Vec<Vec<GameResult>>,
     /// The stats sent with each report.
     stats: Vec<Vec<RoundStat>>,
@@ -373,8 +375,9 @@ impl Host for FakeHost {
         self.spectating.push((player, players.map(<[_]>::to_vec)));
     }
 
-    fn set_phase(&mut self, phase: NetworkPhase) -> Result<(), String> {
+    fn set_phase(&mut self, phase: NetworkPhase, max_players: u32) -> Result<(), String> {
         self.phases.push(phase);
+        self.max_players.push(max_players);
         Ok(())
     }
 
@@ -2304,11 +2307,20 @@ fn an_option_sets_the_players_a_round_takes_and_its_bots_follow() {
         ..Last::default()
     });
     round.join(1);
+    assert_eq!(
+        round.host.max_players.last(),
+        Some(&4),
+        "the hub is told the most"
+    );
     round.option(1, &["bots", "max"]).unwrap();
     round.ticks(1);
     assert_eq!(round.host.bots.len(), 3, "a round of four");
-    // a round of two: its bots make room
+    // a round of two: its bots make room, and the hub is told at once, still waiting
+    let told = round.host.phases.len();
     round.option(1, &["size", "small"]).unwrap();
+    assert!(round.host.phases.len() > told);
+    assert_eq!(round.host.phases.last(), Some(&NetworkPhase::Waiting));
+    assert_eq!(round.host.max_players.last(), Some(&2));
     round.ticks(1);
     assert_eq!(round.kit.settings().max_players, 2);
     assert_eq!(round.kit.state().roster.members.len(), 2);
@@ -2328,6 +2340,7 @@ fn an_option_sets_the_players_a_round_takes_and_its_bots_follow() {
     assert_eq!(reloaded.settings().max_players, 2);
     // back to four; then three players waiting do not fit in a round of two
     round.option(1, &["size", "big"]).unwrap();
+    assert_eq!(round.host.max_players.last(), Some(&4));
     round.join(4);
     assert_eq!(
         round.option(1, &["size", "small"]),
@@ -2674,4 +2687,23 @@ fn bots_get_teams_and_a_round_left_by_its_last_player_ends() {
         Phase::Ending { .. } | Phase::Closed
     ));
     assert_eq!(round.host.bots_removed.len(), 3);
+}
+
+#[test]
+fn the_hub_is_told_at_once_the_players_a_round_takes() {
+    let mut round = Round::new(Last {
+        sized: true,
+        ..Last::default()
+    });
+    round.join(1);
+    assert_eq!(round.host.max_players.last(), Some(&4));
+    let told = round.host.phases.len();
+    // no bot leaves: the kit itself tells the hub, which then sends no one past 2
+    round.option(1, &["size", "small"]).unwrap();
+    assert_eq!(round.host.phases.len(), told + 1);
+    assert_eq!(round.host.phases.last(), Some(&NetworkPhase::Waiting));
+    assert_eq!(round.host.max_players.last(), Some(&2));
+    // a choice that keeps the most tells nothing
+    round.option(1, &["size", "small"]).unwrap();
+    assert_eq!(round.host.phases.len(), told + 1);
 }

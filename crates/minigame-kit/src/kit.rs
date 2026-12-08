@@ -604,7 +604,7 @@ impl<G: Game> MiniGame<G> {
             Phase::Ending { .. } | Phase::Closed => NetworkPhase::Ending,
         };
         // off the network it is `unavailable`, and the hub logs its own failures
-        let _ = host.set_phase(phase);
+        let _ = host.set_phase(phase, self.settings.max_players);
     }
 
     /// The countdown is over: the teams are made, and told to the server, whose players of a
@@ -1355,6 +1355,7 @@ impl<G: Game> MiniGame<G> {
                 &[spec.label_of(&choice), &settings.max_players.to_string()],
             ));
         }
+        let max_changed = settings.max_players != self.settings.max_players;
         self.state.options = choices;
         self.settings = settings;
         self.state.ready.clear();
@@ -1363,6 +1364,10 @@ impl<G: Game> MiniGame<G> {
         }
         self.update_countdown(host);
         self.sync_bots(host);
+        // the queue sends no more players than the round now takes
+        if max_changed {
+            self.tell_phase(host);
+        }
         Ok(String::new())
     }
 
