@@ -387,8 +387,10 @@ interface players {
 /// as the others are (`players` reaches it, it has health, an inventory and a skin, it dies and
 /// respawns, the clients see it), with no account; nothing sent to it reaches anyone. The server
 /// moves it as its orders say: each tick it makes of them the input a client would send, along a
-/// way it searches with the pathfinding of the mobs. A dead bot respawns by itself after a
-/// second. Its name always starts with `Bot `.
+/// way it searches with the pathfinding of the mobs. Between its orders and its input stands a
+/// hand like a person's (`bot-style`): it reacts after a while, its camera turns, goes past its
+/// target and corrects, its keys go unevenly, it fidgets when idle; a dead bot respawns by itself
+/// after one to three seconds and a half. Its name always starts with `Bot `.
 interface bots {
   use types.{player-id, vec3, block-pos};
 
@@ -417,6 +419,40 @@ interface bots {
     sneak: bool,
   }
 
+  /// How a bot plays: the speed and the precision of its hand. A new bot plays as an average
+  /// player (`style-of-skill(0.5)`); a field out of sense is brought back within it.
+  record bot-style {
+    /// No hand at all: the orders take effect at once, the camera looks straight where it is
+    /// told, the keys follow the way exactly, no gesture, a respawn after a second. For a game
+    /// that needs a machine.
+    exact: bool,
+    /// Its skill, from 0 (a beginner) to 1 (a very good player): how often its fingers slip off
+    /// the keys of the moves.
+    skill: f32,
+    /// Its median reaction time, in milliseconds: another target, block, action or slot, or a
+    /// goal or a point to look at that jumps more than a few blocks, takes effect after a time
+    /// drawn around it (a log-normal law). A goal or a point that moves a little, and the keys
+    /// `jump`, `sneak`, `sprint` and `direct`, take effect at once.
+    reaction-ms: f32,
+    /// How far beside a new target it aims first, in degrees; the hand corrects it in about a
+    /// third of a second.
+    aim-error: f32,
+    /// How far past the point it turns to the camera goes, as a share of the turn (0.1: 10 %).
+    overshoot: f32,
+    /// The milliseconds the camera takes to settle on the point it turns to.
+    settle-ms: f32,
+    /// The fastest the camera turns, in degrees per second.
+    turn-speed: f32,
+    /// How much the camera shakes, in degrees: a smooth noise, never still.
+    shake: f32,
+    /// The idle gestures it makes in a minute, standing with nothing to do: it looks around,
+    /// hops, crouches, scrolls the hotbar and back.
+    fidget: f32,
+    /// The bounds of the time it takes to respawn, in milliseconds, the short ones likelier.
+    respawn-min-ms: u32,
+    respawn-max-ms: u32,
+  }
+
   /// How the orders of a bot go.
   record bot-status {
     /// It has no goal, or stands at it.
@@ -440,6 +476,12 @@ interface bots {
   order: func(bot: player-id, orders: bot-orders) -> bool;
   /// How the orders of the bot go; none when `bot` is no bot.
   status: func(bot: player-id) -> option<bot-status>;
+  /// Sets how the bot plays; false when `bot` is no bot.
+  set-style: func(bot: player-id, style: bot-style) -> bool;
+  /// The style of a player of `skill`, from 0 (a beginner) to 1 (a very good player); 0.5 is
+  /// an average one: a reaction in 260 ms, an aim 3.75 degrees off at first, 10 % past its
+  /// target and settled in 185 ms. `exact` is false.
+  style-of-skill: func(skill: f32) -> bot-style;
 }
 
 /// The mobs of the world.

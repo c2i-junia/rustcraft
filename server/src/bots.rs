@@ -10,9 +10,16 @@
 //! makes of them the input a client would have sent, which goes through the simulation of the
 //! players (`handle_player_inputs_system`) with theirs. The way to a goal is found with the
 //! pathfinding of the mobs (`mob::path`), searched again as it moves or when it is stuck. A dead
-//! bot comes back where it respawns after `RESPAWN_TICKS`, as a player would click Respawn.
+//! bot comes back where it respawns after a while, as a player would click Respawn.
+//!
+//! Between its orders and its input stands its hand (`hand`, its `BotStyle`): an order takes
+//! effect after a reaction time, the camera turns at a person's speed, goes past its target and
+//! corrects, the keys go down unevenly, an idle bot fidgets. `BotStyle::exact` takes the hand
+//! away, for the tests and the games that need a machine.
 
-use std::collections::BTreeMap;
+mod hand;
+
+use std::collections::{BTreeMap, VecDeque};
 
 use bevy::math::{IVec3, Vec2};
 use bevy::prelude::*;
@@ -31,6 +38,9 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 use crate::world::simulation::PlayerInputsEvent;
 
+pub use hand::BotStyle;
+use hand::Hand;
+
 /// The ids of the bots: `BOT_IDS` and the next `MOST_BOTS_EVER` numbers. A client whose id is
 /// one of them is refused (`network::handlers`).
 pub const BOT_IDS: PlayerId = 0xB07B_0700_0000_0000;
@@ -39,7 +49,8 @@ const MOST_BOTS_EVER: PlayerId = 1 << 32;
 pub const MOST_BOTS: usize = 64;
 /// The longest name of a bot, in characters, its `Bot ` included.
 pub const NAME_CHARS: usize = 16;
-/// The ticks a dead bot waits before it respawns.
+/// The ticks a dead bot waits before it respawns, with an exact style (`BotStyle::exact`); the
+/// others draw theirs between `BotStyle::respawn_min_ms` and `respawn_max_ms`.
 pub const RESPAWN_TICKS: u32 = TICKS_PER_SECOND as u32;
 /// How near to its goal a bot stops, in blocks, across.
 pub const ARRIVE_DISTANCE: f32 = 0.35;
@@ -62,6 +73,12 @@ const WALKER: Walker = Walker {
 };
 /// The render distance of a bot: the chunks around it are loaded, and no more.
 const RENDER_DISTANCE: u32 = 2;
+/// A goal or a point to look at that moves less than this, in blocks, is followed at once: only
+/// a change of mind waits for the reaction of the bot (`Bots::order`).
+const SAME_GOAL: f32 = 3.0;
+const SAME_LOOK: f32 = 2.0;
+/// The most changes of mind a bot holds before it reacts to them.
+const MOST_PENDING: usize = 32;
 
 /// Whether `id` is the id of a bot.
 pub fn is_bot(id: PlayerId) -> bool {
@@ -106,11 +123,56 @@ pub struct BotStatus {
     pub no_path: bool,
 }
 
+/// Whether `to` is a change of mind from `from`, which waits for the bot's reaction: another
+/// target, block, action or slot, a goal or a point to look at that jumps far or comes or goes.
+/// The rest (a goal or a point that moves a little, the keys `jump`, `sneak`, `sprint`,
+/// `direct`) is the hand's, at once.
+fn changes_mind(from: &BotOrders, to: &BotOrders) -> bool {
+    let far = |a: Option<Vec3>, b: Option<Vec3>, most: f32| match (a, b) {
+        (Some(a), Some(b)) => a.distance(b) > most,
+        (a, b) => a.is_some() != b.is_some(),
+    };
+    from.attack != to.attack
+        || from.mine != to.mine
+        || from.place != to.place
+        || from.strike != to.strike
+        || far(from.goal, to.goal, SAME_GOAL)
+        || far(from.look_at, to.look_at, SAME_LOOK)
+}
+
+/// The orders `acting` with what of `latest` needs no reaction (`changes_mind`).
+fn with_reflexes(mut acting: BotOrders, latest: &BotOrders) -> BotOrders {
+    let near = |a: Option<Vec3>, b: Option<Vec3>, most: f32| match (a, b) {
+        (Some(a), Some(b)) => a.distance(b) <= most,
+        (a, b) => a.is_none() && b.is_none(),
+    };
+    if near(acting.goal, latest.goal, SAME_GOAL) {
+        acting.goal = latest.goal;
+    }
+    if near(acting.look_at, latest.look_at, SAME_LOOK) {
+        acting.look_at = latest.look_at;
+    }
+    acting.direct = latest.direct;
+    acting.sprint = latest.sprint;
+    acting.jump = latest.jump;
+    acting.sneak = latest.sneak;
+    acting
+}
+
 /// A bot: its orders and how they go.
 #[derive(Clone, Debug, Default)]
 pub struct Bot {
+    /// The last orders its mod gave.
     pub orders: BotOrders,
     pub status: BotStatus,
+    /// How it plays.
+    pub style: BotStyle,
+    /// The orders it follows: `orders` once it reacted to them (`Bots::order`).
+    acting: BotOrders,
+    /// The changes of mind it has yet to react to, each with the tick it does.
+    pending: VecDeque<(u64, BotOrders)>,
+    /// Its hand, between its orders and its input.
+    hand: Hand,
     /// The cells its feet go through to its goal, the next first.
     path: Vec<IVec3>,
     /// The cell of the goal the way was searched for.
@@ -120,8 +182,6 @@ pub struct Bot {
     /// Where it was at the last tick, and the ticks it has not moved while it wanted to.
     last_position: Vec3,
     still_ticks: u32,
-    /// The ticks it has been dead.
-    dead_ticks: u32,
 }
 
 /// The bots of the server, by id, and what the clients are still to be told of them.
@@ -130,6 +190,8 @@ pub struct Bots {
     bots: BTreeMap<PlayerId, Bot>,
     /// The number of the next bot.
     next: PlayerId,
+    /// The server's tick of the last `step`.
+    now: u64,
     /// The bots added, and those removed, since the clients were last told (`bots_system`).
     pub(crate) added: Vec<PlayerId>,
     pub(crate) removed: Vec<PlayerId>,
@@ -157,8 +219,11 @@ impl Bots {
         self.bots.get(&id)
     }
 
-    /// Gives the bot `id` its orders; false when there is no such bot.
+    /// Gives the bot `id` its orders; false when there is no such bot. A change of mind
+    /// (`changes_mind`) takes effect after a reaction time of its style, the rest at once; with
+    /// an exact style, all of it at once.
     pub fn order(&mut self, id: PlayerId, orders: BotOrders) -> bool {
+        let now = self.now;
         let Some(bot) = self.bots.get_mut(&id) else {
             return false;
         };
@@ -166,7 +231,36 @@ impl Bots {
             bot.status.arrived = orders.goal.is_none();
             bot.status.stuck = false;
         }
+        if bot.style.exact {
+            bot.pending.clear();
+            bot.acting = orders.clone();
+        } else {
+            let decided = bot.pending.back().map_or(&bot.acting, |(_, orders)| orders);
+            if changes_mind(decided, &orders) {
+                // in the order they came, the last not before the one before it
+                let after = bot.pending.back().map_or(now, |&(at, _)| at);
+                let at = (now + bot.hand.reaction_ticks(&bot.style)).max(after);
+                if bot.pending.len() >= MOST_PENDING {
+                    bot.pending.pop_front();
+                }
+                bot.pending.push_back((at, orders.clone()));
+            }
+        }
         bot.orders = orders;
+        true
+    }
+
+    /// Sets how the bot `id` plays (kept within sense, `BotStyle::sanitized`); false when there
+    /// is no such bot. An exact style follows the last orders at once.
+    pub fn set_style(&mut self, id: PlayerId, style: BotStyle) -> bool {
+        let Some(bot) = self.bots.get_mut(&id) else {
+            return false;
+        };
+        bot.style = style.sanitized();
+        if bot.style.exact {
+            bot.pending.clear();
+            bot.acting = bot.orders.clone();
+        }
         true
     }
 }
@@ -240,6 +334,7 @@ pub fn spawn(world_map: &mut ServerWorldMap, name: &str, feet: Vec3) -> Option<P
                 arrived: true,
                 ..Default::default()
             },
+            hand: Hand::seeded(id),
             ..Default::default()
         },
     );
@@ -337,7 +432,8 @@ pub(crate) fn input_of(
     time_ms: u64,
     nodes_left: &mut usize,
 ) -> PlayerFrameInput {
-    let orders = bot.orders.clone();
+    let orders = bot.acting.clone();
+    let style = bot.style;
     let half = player.height / 2.0;
     let feet = player.position - Vec3::Y * half;
     let feet_cell = (feet + Vec3::Y * 0.01).floor().as_ivec3();
@@ -469,20 +565,47 @@ pub(crate) fn input_of(
         orders.look_at
     };
     let ahead = player.camera_transform.forward().as_vec3();
-    let look = match (look_point, wish) {
-        (Some(point), _) => point - eyes,
-        (None, Some(wish)) => Vec3::new(wish.x, 0.0, wish.y),
-        (None, None) => ahead,
+    // an idle bot fidgets, a busy one never
+    let busy = wish.is_some()
+        || left
+        || right
+        || orders.attack.is_some()
+        || orders.mine.is_some()
+        || orders.place.is_some()
+        || orders.strike;
+    let fidget = if style.exact {
+        hand::Fidget::default()
+    } else {
+        bot.hand.fidget(&style, !busy, player.hotbar_slot)
     };
-    let camera = camera_at(eyes, look, ahead);
+    let fidget_look = fidget
+        .look
+        .map(|(yaw, pitch)| hand::rotation_of(yaw, pitch) * Vec3::NEG_Z);
+    let look = match (look_point, wish) {
+        (Some(point), _) => Some(point - eyes),
+        (None, Some(wish)) => Some(Vec3::new(wish.x, 0.0, wish.y)),
+        (None, None) => fidget_look,
+    };
+    let camera = if style.exact {
+        camera_at(eyes, look.unwrap_or(ahead), ahead)
+    } else {
+        let quick = look_point.is_none() && wish.is_some();
+        bot.hand
+            .aim(&style, eyes, &player.camera_transform, look, quick)
+    };
     // a block is laid only where the ray of the camera puts it: through a bed or another block
     // in the way, the click would go there (and a bed used asks the button let go before the
     // next block). Sneaking, as a player does, lays against a block that is used otherwise.
-    let mut sneak = orders.sneak;
+    let mut sneak = orders.sneak || fidget.sneak;
     if let (true, Some(cell)) = (right, orders.place) {
         let hit = raycast::raycast(chunks, &camera, &player.position, ViewMode::FirstPerson);
         right = hit.is_some_and(|hit| hit.position + hit.face.to_ivec3() == cell);
         sneak |= right;
+    }
+    // a hand that turns breaks only once its ray meets the block, not those it sweeps over
+    if let (true, Some(cell), false) = (left, orders.mine, style.exact) {
+        let hit = raycast::raycast(chunks, &camera, &player.position, ViewMode::FirstPerson);
+        left = hit.is_some_and(|hit| hit.position == cell);
     }
 
     let mut inputs = bevy::platform::collections::HashSet::default();
@@ -490,21 +613,30 @@ pub(crate) fn input_of(
         let forward = Vec2::new(camera.forward().x, camera.forward().z).normalize_or_zero();
         let side = Vec2::new(camera.right().x, camera.right().z).normalize_or_zero();
         let (ahead, aside) = (wish.dot(forward), wish.dot(side));
-        if ahead > 0.38 {
+        let [forward, backward, rightward, leftward] = if style.exact {
+            [ahead > 0.38, ahead < -0.38, aside > 0.38, aside < -0.38]
+        } else {
+            let running = orders.sprint || orders.direct;
+            bot.hand.keys(&style, ahead, aside, running)
+        };
+        if forward {
             inputs.insert(NetworkAction::MoveForward);
             if orders.sprint && !orders.sneak {
                 inputs.insert(NetworkAction::Sprint);
             }
-        } else if ahead < -0.38 {
+        } else if backward {
             inputs.insert(NetworkAction::MoveBackward);
         }
-        if aside > 0.38 {
+        if rightward {
             inputs.insert(NetworkAction::MoveRight);
-        } else if aside < -0.38 {
+        } else if leftward {
             inputs.insert(NetworkAction::MoveLeft);
         }
+    } else if !style.exact {
+        // the keys let go
+        bot.hand.keys(&style, 0.0, 0.0, false);
     }
-    if jump && player.on_ground {
+    if (jump || fidget.jump) && player.on_ground {
         inputs.insert(NetworkAction::JumpOrFlyUp);
     }
     if sneak {
@@ -521,7 +653,7 @@ pub(crate) fn input_of(
         delta_ms: 1000 / TICKS_PER_SECOND,
         inputs,
         camera,
-        hotbar_slot: player.hotbar_slot,
+        hotbar_slot: fidget.slot.unwrap_or(player.hotbar_slot),
         ..Default::default()
     }
 }
@@ -577,25 +709,37 @@ pub fn bots_system(
 /// `RESPAWN_TICKS`, and the inputs of the living ones, by id.
 pub fn step(world_map: &mut ServerWorldMap, now: u64) -> Vec<(PlayerId, PlayerFrameInput)> {
     let time_ms = now * 1000 / TICKS_PER_SECOND;
+    world_map.bots.now = now;
     let mut nodes_left = path::TICK_NODES;
     let mut inputs = Vec::new();
     for id in world_map.bots.ids() {
         let Some(player) = world_map.players.get(&id) else {
             continue;
         };
+        let bot = world_map.bots.bots.get_mut(&id).expect("listed");
+        // the changes of mind it reacted to by now, with what needs no reaction
+        while bot.pending.front().is_some_and(|&(at, _)| at <= now) {
+            if let Some((_, orders)) = bot.pending.pop_front() {
+                bot.acting = orders;
+            }
+        }
+        bot.acting = with_reflexes(std::mem::take(&mut bot.acting), &bot.orders);
         if player.is_dead() {
-            let bot = world_map.bots.bots.get_mut(&id).expect("listed");
-            bot.dead_ticks += 1;
-            if bot.dead_ticks >= RESPAWN_TICKS {
-                bot.dead_ticks = 0;
+            let wait = if bot.style.exact {
+                RESPAWN_TICKS
+            } else {
+                bot.hand.respawn_ticks(&bot.style)
+            };
+            bot.hand.dead_ticks += 1;
+            if bot.hand.dead_ticks >= wait {
+                bot.hand.respawned();
                 bot.path.clear();
                 crate::world::home::respawn(world_map, id);
             }
             continue;
         }
-        let bot = world_map.bots.bots.get_mut(&id).expect("listed");
-        bot.dead_ticks = 0;
-        let target = bot.orders.attack.and_then(|id| world_map.players.get(&id));
+        bot.hand.respawned();
+        let target = bot.acting.attack.and_then(|id| world_map.players.get(&id));
         inputs.push((
             id,
             input_of(
@@ -607,6 +751,10 @@ pub fn step(world_map: &mut ServerWorldMap, now: u64) -> Vec<(PlayerId, PlayerFr
                 &mut nodes_left,
             ),
         ));
+        // a goal it has yet to react to is not reached
+        if bot.acting.goal != bot.orders.goal && bot.orders.goal.is_some() {
+            bot.status.arrived = false;
+        }
     }
     inputs
 }
@@ -820,7 +968,8 @@ mod tests {
                 ..Default::default()
             },
         );
-        ticks(&mut app, 10);
+        // a reaction, the turn of the camera, then the click
+        ticks(&mut app, 30);
         assert_eq!(
             map(&mut app).chunks.get_block(cell).map(|block| block.id),
             Some(BlockId::Cobblestone)
@@ -834,14 +983,20 @@ mod tests {
                 ..Default::default()
             },
         );
-        ticks(&mut app, 200);
-        assert!(map(&mut app).chunks.get_block(cell).is_none());
+        let mut took = 0;
+        while map(&mut app).chunks.get_block(cell).is_some() && took < 600 {
+            ticks(&mut app, 1);
+            took += 1;
+        }
+        // cobblestone by hand, after a reaction and a turn of the camera
+        assert!(took < 260, "broken in {took} ticks");
     }
 
     #[test]
     fn a_dead_bot_comes_back_where_it_respawns() {
         let mut app = app();
         let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        map(&mut app).bots.set_style(bot, BotStyle::exact());
         map(&mut app)
             .mod_spawns
             .insert(bot, Vec3::new(5.5, 1.0, 5.5));
@@ -859,5 +1014,182 @@ mod tests {
         assert!(!map(&mut app).players[&bot].is_dead());
         let at = feet(&mut app, bot);
         assert!(at.distance(Vec3::new(5.5, 1.0, 5.5)) < 0.1, "{at}");
+    }
+
+    /// Kills the bot `bot`.
+    fn kill(app: &mut App, bot: PlayerId) {
+        let mut map = map(app);
+        let player = map.players.get_mut(&bot).unwrap();
+        player.hurt(
+            player.health,
+            shared::players::game_mode::DamageSource::Void,
+        );
+    }
+
+    /// The angle, in degrees, between where `bot` looks and the point `at`.
+    fn off_by(app: &mut App, bot: PlayerId, at: Vec3) -> f32 {
+        let player = &map(app).players[&bot];
+        let look = player.camera_transform.forward().as_vec3();
+        look.angle_between(at - player.standing_eyes()).to_degrees()
+    }
+
+    #[test]
+    fn a_human_bot_respawns_after_one_to_three_seconds_and_a_half() {
+        let mut app = app();
+        let mut waits = Vec::new();
+        for n in 0..6 {
+            let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(n as f32, 1.0, 0.5)).unwrap();
+            kill(&mut app, bot);
+            let mut dead = 0;
+            while map(&mut app).players[&bot].is_dead() {
+                ticks(&mut app, 1);
+                dead += 1;
+                assert!(dead < 100, "never back");
+            }
+            waits.push(dead);
+            remove(&mut map(&mut app), bot);
+        }
+        assert!(
+            waits.iter().all(|wait| (20..=72).contains(wait)),
+            "{waits:?}"
+        );
+        // not all alike
+        assert!(waits.iter().any(|&wait| wait != waits[0]), "{waits:?}");
+    }
+
+    #[test]
+    fn a_human_bot_turns_to_what_it_looks_at_over_a_few_ticks() {
+        let mut app = app();
+        let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        ticks(&mut app, 1);
+        // a point to its side
+        let at = Vec3::new(8.5, 1.6, 0.5);
+        let before = off_by(&mut app, bot, at);
+        assert!(before > 60.0, "{before}");
+        map(&mut app).bots.order(
+            bot,
+            BotOrders {
+                look_at: Some(at),
+                ..Default::default()
+            },
+        );
+        ticks(&mut app, 2);
+        // it has not reacted yet
+        assert!(off_by(&mut app, bot, at) > 60.0);
+        ticks(&mut app, 8);
+        let turning = off_by(&mut app, bot, at);
+        ticks(&mut app, 30);
+        let settled = off_by(&mut app, bot, at);
+        assert!(
+            turning < before && settled < 3.0,
+            "{before} {turning} {settled}"
+        );
+        // never quite still
+        let mut looks = Vec::new();
+        for _ in 0..10 {
+            ticks(&mut app, 1);
+            looks.push(map(&mut app).players[&bot].camera_transform.rotation);
+        }
+        assert!(looks.windows(2).any(|pair| pair[0] != pair[1]));
+    }
+
+    #[test]
+    fn an_order_takes_effect_after_a_reaction_and_an_exact_bot_at_once() {
+        let mut map = ServerWorldMap::default();
+        let human = spawn(&mut map, "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        let exact = spawn(&mut map, "Bob", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        map.bots.set_style(exact, BotStyle::exact());
+        let mut prey = Player::new(
+            5,
+            "prey".into(),
+            Vec3::new(0.5, 1.0 + PLAYER_HEIGHT / 2.0, 1.5),
+            Transform::default(),
+        );
+        prey.game_mode = GameMode::Survival;
+        map.players.insert(5, prey);
+        let attack = BotOrders {
+            attack: Some(5),
+            ..Default::default()
+        };
+        map.bots.order(human, attack.clone());
+        map.bots.order(exact, attack);
+        let strikes = |inputs: &[(PlayerId, PlayerFrameInput)], id: PlayerId| {
+            inputs
+                .iter()
+                .any(|(bot, input)| *bot == id && input.is_pressed(NetworkAction::LeftClick))
+        };
+        let mut first_strike = None;
+        for now in 0..30 {
+            let inputs = step(&mut map, now);
+            if now == 0 {
+                assert!(strikes(&inputs, exact), "at once");
+            }
+            if first_strike.is_none() && strikes(&inputs, human) {
+                first_strike = Some(now);
+            }
+        }
+        // 260 ms is about 5 ticks
+        let first = first_strike.expect("it struck");
+        assert!((2..=12).contains(&first), "{first}");
+    }
+
+    #[test]
+    fn the_hand_of_a_bot_does_the_same_on_every_run() {
+        let run = || {
+            let mut app = app();
+            let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+            let mut looks = Vec::new();
+            for goal in [Vec3::new(6.5, 1.0, 2.5), Vec3::new(-4.5, 1.0, -5.5)] {
+                map(&mut app).bots.order(
+                    bot,
+                    BotOrders {
+                        goal: Some(goal),
+                        ..Default::default()
+                    },
+                );
+                for _ in 0..60 {
+                    ticks(&mut app, 1);
+                    let player = &map(&mut app).players[&bot];
+                    looks.push((player.position, player.camera_transform.rotation));
+                }
+            }
+            looks
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn an_idle_bot_fidgets_and_takes_back_its_slot() {
+        let mut app = app();
+        let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        map(&mut app).players.get_mut(&bot).unwrap().hotbar_slot = 2;
+        let mut gestures = 0;
+        let mut last = map(&mut app).players[&bot].clone();
+        for _ in 0..(TICKS_PER_SECOND * 90) {
+            ticks(&mut app, 1);
+            let now = map(&mut app).players[&bot].clone();
+            let turned = last
+                .camera_transform
+                .forward()
+                .angle_between(*now.camera_transform.forward());
+            if turned > 0.05
+                || now.hotbar_slot != last.hotbar_slot
+                || (now.position.y - last.position.y).abs() > 0.05
+            {
+                gestures += 1;
+            }
+            last = now;
+        }
+        assert!(gestures > 0, "it never moved");
+        // given something to do, it holds its own slot again
+        map(&mut app).bots.order(
+            bot,
+            BotOrders {
+                goal: Some(Vec3::new(5.5, 1.0, 5.5)),
+                ..Default::default()
+            },
+        );
+        ticks(&mut app, 20);
+        assert_eq!(map(&mut app).players[&bot].hotbar_slot, 2);
     }
 }

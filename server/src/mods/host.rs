@@ -1042,6 +1042,40 @@ impl bots::Host for HostState {
             no_path: status.no_path,
         })
     }
+
+    fn set_style(&mut self, bot: PlayerId, style: bots::BotStyle) -> bool {
+        let style = crate::bots::BotStyle {
+            exact: style.exact,
+            skill: style.skill,
+            reaction_ms: style.reaction_ms,
+            aim_error: style.aim_error,
+            overshoot: style.overshoot,
+            settle_ms: style.settle_ms,
+            turn_speed: style.turn_speed,
+            shake: style.shake,
+            fidget: style.fidget,
+            respawn_min_ms: style.respawn_min_ms,
+            respawn_max_ms: style.respawn_max_ms,
+        };
+        self.world.bots.set_style(bot, style)
+    }
+
+    fn style_of_skill(&mut self, skill: f32) -> bots::BotStyle {
+        let style = crate::bots::BotStyle::of_skill(skill);
+        bots::BotStyle {
+            exact: style.exact,
+            skill: style.skill,
+            reaction_ms: style.reaction_ms,
+            aim_error: style.aim_error,
+            overshoot: style.overshoot,
+            settle_ms: style.settle_ms,
+            turn_speed: style.turn_speed,
+            shake: style.shake,
+            fidget: style.fidget,
+            respawn_min_ms: style.respawn_min_ms,
+            respawn_max_ms: style.respawn_max_ms,
+        }
+    }
 }
 
 impl players::Host for HostState {

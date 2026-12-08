@@ -215,11 +215,21 @@ pub mod rules {
 
 /// The bots: players with no connection that the mod adds to fill a game, and moves by giving
 /// them [`Orders`] ([`order`]): where to go, whom to strike, which block to break or where to lay
-/// one. The server finds their way and makes their inputs; [`status`] says how it goes.
+/// one. The server finds their way and makes their inputs through a hand like a person's, of the
+/// bot's [`Style`] ([`set_style`], [`style_of_skill`]); [`status`] says how it goes.
 pub mod bots {
     pub use crate::api::bots::{
-        all, is_bot, order, remove, spawn, status, BotOrders as Orders, BotStatus as Status,
+        all, is_bot, order, remove, set_style, spawn, status, style_of_skill, BotOrders as Orders,
+        BotStatus as Status, BotStyle as Style,
     };
+
+    /// The style of a machine: no hand at all, the orders followed at once and exactly.
+    pub fn exact() -> Style {
+        Style {
+            exact: true,
+            ..style_of_skill(0.5)
+        }
+    }
 
     /// The orders that stand still, to change a field of: `Orders { goal, ..standing() }`.
     pub fn standing() -> Orders {
