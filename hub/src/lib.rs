@@ -11,6 +11,7 @@ pub mod error;
 pub mod feed;
 pub mod friends;
 pub mod github;
+pub mod habitants;
 pub mod hosting;
 pub mod live;
 pub mod machine;

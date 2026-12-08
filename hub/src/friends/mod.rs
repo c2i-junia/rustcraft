@@ -18,6 +18,12 @@
 //! requests of the blocked one without telling it, so that a block never shows. Only active
 //! accounts count anywhere: a suspended friend is out of the list until it is back, and a
 //! deleted account's rows are removed with it ([`forget`]).
+//!
+//! A habitant of the official network (`crate::habitants`) has no account, but a request to
+//! one is taken as one to a player that never answers: kept (`habitant_friend_requests`),
+//! shown among those sent with an account id drawn for it, cancelled as any; it is never
+//! accepted, and no friendship ever comes of it. The name of an account comes first: a
+//! habitant whose name an account has is never run (`network::habitants`).
 
 pub mod join;
 pub mod presence;
@@ -275,6 +281,79 @@ async fn unfriend(conn: &mut PgConnection, a: Uuid, b: Uuid) -> Result<(), sqlx:
     Ok(())
 }
 
+/// The persona `persona` as `habitant_friend_requests` keeps it.
+fn persona_key(persona: u32) -> i32 {
+    i32::try_from(persona).unwrap_or(i32::MAX)
+}
+
+/// The habitant named `name`, as a player: its name and the account id drawn for it.
+fn habitant_named(state: &AppState, name: &str) -> Option<(u32, Player)> {
+    let persona = rustcraft_habitants::by_name(name.trim())?;
+    Some((
+        persona.id,
+        Player {
+            account: crate::habitants::account_of(&state.ip_secret, persona.id),
+            name: persona.name.clone(),
+        },
+    ))
+}
+
+/// The requests `account` sent that wait for an answer: to active accounts and to habitants.
+async fn outgoing_count(conn: &mut PgConnection, account: Uuid) -> Result<usize, sqlx::Error> {
+    let n: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM friend_requests r JOIN accounts a ON a.id = r.to_id \
+                 WHERE r.from_id = $1 AND a.status = 'active') \
+             + (SELECT count(*) FROM habitant_friend_requests WHERE from_id = $1)",
+    )
+    .bind(account)
+    .fetch_one(conn)
+    .await?;
+    Ok(count(n))
+}
+
+fn too_many_outgoing() -> AppError {
+    AppError::new(
+        ErrorCode::TooManyFriends,
+        format!(
+            "You have {MAX_OUTGOING} friend requests waiting for an answer. Cancel some first."
+        ),
+    )
+}
+
+/// `account` asks the habitant `persona`, `other`, to be friends: as a player that takes
+/// requests and never answers them. The same refusals as [`send_request`]'s on the side of
+/// `account`.
+async fn send_to_habitant(
+    state: &AppState,
+    account: Uuid,
+    persona: u32,
+    other: Player,
+) -> Result<FriendRequestOutcome, AppError> {
+    let mut tx = state.db.begin().await?;
+    lock_accounts(&mut tx, account, account).await?;
+    let sent: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM habitant_friend_requests WHERE from_id = $1 AND persona = $2)",
+    )
+    .bind(account)
+    .bind(persona_key(persona))
+    .fetch_one(&mut *tx)
+    .await?;
+    if sent {
+        return Ok(FriendRequestOutcome::Sent { player: other });
+    }
+    check_room(&mut tx, account, None).await?;
+    if outgoing_count(&mut tx, account).await? >= MAX_OUTGOING {
+        return Err(too_many_outgoing());
+    }
+    sqlx::query("INSERT INTO habitant_friend_requests (from_id, persona) VALUES ($1, $2)")
+        .bind(account)
+        .bind(persona_key(persona))
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(FriendRequestOutcome::Sent { player: other })
+}
+
 /// `account` asks the player named `name` to be friends.
 ///
 /// An unknown name is 404, the player itself 400. Already friends, or the other had asked
@@ -282,16 +361,34 @@ async fn unfriend(conn: &mut PgConnection, a: Uuid, b: Uuid) -> Result<(), sqlx:
 /// other is answered and kept as any request, which the other never sees nor accepts
 /// ([`view`], [`accept`]), so that its sender can tell nothing; one that blocked the other must
 /// unblock it first. [`MAX_FRIENDS`] on either side, or [`MAX_OUTGOING`] requests
-/// unanswered: `too_many_friends`.
+/// unanswered: `too_many_friends`. A habitant without an account of its name takes the request
+/// and never answers it.
 pub async fn send_request(
     state: &AppState,
     account: Uuid,
     name: &str,
 ) -> Result<FriendRequestOutcome, AppError> {
     let mut tx = state.db.begin().await?;
-    let other = player_named(&mut tx, name)
-        .await?
-        .ok_or_else(no_such_player)?;
+    let other = match player_named(&mut tx, name).await? {
+        Some(other) => other,
+        None => {
+            // an account of that name, even suspended, hides the habitant (which never runs)
+            let held: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM accounts WHERE username = $1::citext)",
+            )
+            .bind(name.trim())
+            .fetch_one(&mut *tx)
+            .await?;
+            let habitant = if held {
+                None
+            } else {
+                habitant_named(state, name)
+            };
+            let (persona, other) = habitant.ok_or_else(no_such_player)?;
+            drop(tx);
+            return send_to_habitant(state, account, persona, other).await;
+        }
+    };
     if other.account == account {
         return Err(AppError::new(
             ErrorCode::InvalidRequest,
@@ -340,20 +437,8 @@ pub async fn send_request(
     }
     check_room(&mut tx, account, None).await?;
     check_room(&mut tx, other.account, Some(&other.name)).await?;
-    let outgoing: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM friend_requests r JOIN accounts a ON a.id = r.to_id \
-         WHERE r.from_id = $1 AND a.status = 'active'",
-    )
-    .bind(account)
-    .fetch_one(&mut *tx)
-    .await?;
-    if count(outgoing) >= MAX_OUTGOING {
-        return Err(AppError::new(
-            ErrorCode::TooManyFriends,
-            format!(
-                "You have {MAX_OUTGOING} friend requests waiting for an answer. Cancel some first."
-            ),
-        ));
+    if outgoing_count(&mut tx, account).await? >= MAX_OUTGOING {
+        return Err(too_many_outgoing());
     }
     sqlx::query("INSERT INTO friend_requests (from_id, to_id) VALUES ($1, $2)")
         .bind(account)
@@ -398,6 +483,14 @@ pub async fn accept(state: &AppState, account: Uuid, from: Uuid) -> Result<Playe
 /// Drops the requests between `account` and `other`: declines the one `other` sent, or cancels
 /// the one `account` sent. Nothing to drop is no error.
 pub async fn drop_requests(state: &AppState, account: Uuid, other: Uuid) -> Result<(), AppError> {
+    if let Some(persona) = crate::habitants::persona_of(&state.ip_secret, other) {
+        sqlx::query("DELETE FROM habitant_friend_requests WHERE from_id = $1 AND persona = $2")
+            .bind(account)
+            .bind(persona_key(persona.id))
+            .execute(&state.db)
+            .await?;
+        return Ok(());
+    }
     sqlx::query(
         "DELETE FROM friend_requests \
          WHERE (from_id = $1 AND to_id = $2) OR (from_id = $2 AND to_id = $1)",
@@ -495,6 +588,7 @@ pub async fn forget(conn: &mut PgConnection, account: Uuid) -> Result<(), sqlx::
     for sql in [
         "DELETE FROM friendships WHERE account_a = $1 OR account_b = $1",
         "DELETE FROM friend_requests WHERE from_id = $1 OR to_id = $1",
+        "DELETE FROM habitant_friend_requests WHERE from_id = $1",
         "DELETE FROM friend_blocks WHERE blocker_id = $1 OR blocked_id = $1",
         "DELETE FROM friend_invites WHERE from_id = $1 OR to_id = $1",
         "DELETE FROM friend_settings WHERE account_id = $1",
@@ -605,6 +699,31 @@ pub async fn view(state: &AppState, account: Uuid) -> Result<FriendsView, AppErr
          WHERE r.from_id = $1 AND a.status = 'active' ORDER BY r.created_at DESC, a.id",
     )
     .await?;
+    // those to habitants among them, by when they were sent, as one list
+    let to_habitants: Vec<(i32, i64)> = sqlx::query_as(
+        "SELECT persona, floor(extract(epoch FROM now() - created_at))::bigint \
+         FROM habitant_friend_requests WHERE from_id = $1",
+    )
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    let mut outgoing = outgoing;
+    for (persona, ago) in to_habitants {
+        let Some(persona) = u32::try_from(persona)
+            .ok()
+            .and_then(rustcraft_habitants::by_id)
+        else {
+            continue;
+        };
+        outgoing.push(FriendRequest {
+            player: Player {
+                account: crate::habitants::account_of(&state.ip_secret, persona.id),
+                name: persona.name.clone(),
+            },
+            sent_secs: secs(ago),
+        });
+    }
+    outgoing.sort_by_key(|request| (request.sent_secs, request.player.account));
 
     // the invites of friends only (an invite ends with the friendship), and of friends that do
     // not appear offline

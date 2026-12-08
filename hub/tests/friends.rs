@@ -814,3 +814,76 @@ async fn requests_are_limited_per_account() {
     assert_eq!(response.status(), 429);
     assert!(response.headers().contains_key("retry-after"));
 }
+
+#[tokio::test]
+async fn a_request_to_a_habitant_waits_as_one_to_a_player_that_never_answers() {
+    let hub = TestHub::start().await;
+    let alex = new_player(&hub, "alex").await;
+    let bea = new_player(&hub, "bea").await;
+    let habitant = rustcraft_habitants::population()[0].name.clone();
+
+    // sent, in any case of its name, with an account id as any player's
+    let (status, outcome) = ask(&hub, &alex, &habitant.to_uppercase()).await;
+    assert_eq!(status, 200, "{outcome}");
+    assert_eq!(outcome["outcome"], "sent");
+    assert_eq!(outcome["player"]["name"], habitant.as_str());
+    let account: Uuid = outcome["player"]["account"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(account.get_version_num(), 4);
+    // sent again: still one, the same id; shown among those sent, the latest first
+    let (_, again) = ask(&hub, &alex, &habitant).await;
+    assert_eq!(again, outcome);
+    ask(&hub, &alex, "bea").await;
+    let view_alex = view(&hub, &alex).await;
+    assert_eq!(names(&view_alex["outgoing"]), ["bea", habitant.as_str()]);
+    assert_eq!(
+        view_alex["outgoing"][1]["player"]["account"],
+        account.to_string()
+    );
+    assert!(names(&view_alex["friends"]).is_empty());
+    // another sees the same id for it
+    let (_, from_bea) = ask(&hub, &bea, &habitant).await;
+    assert_eq!(from_bea["player"]["account"], account.to_string());
+
+    // never accepted: no relation, nothing to accept from it
+    let accept = format!("/v1/friends/requests/{account}/accept");
+    assert_eq!(call(&hub, &alex, "POST", &accept, None).await.0, 404);
+    let friendships: i64 = sqlx::query_scalar("SELECT count(*) FROM friendships")
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(friendships, 0);
+
+    // cancelled by its sender, as any
+    let path = format!("/v1/friends/requests/{account}");
+    assert_eq!(call(&hub, &alex, "DELETE", &path, None).await.0, 204);
+    assert_eq!(names(&view(&hub, &alex).await["outgoing"]), ["bea"]);
+    assert_eq!(
+        names(&view(&hub, &bea).await["outgoing"]),
+        [habitant.as_str()]
+    );
+
+    // an account of a habitant's name, made before the names were kept, is the one asked
+    let other = rustcraft_habitants::population()[1].name.clone();
+    let held = Uuid::new_v4();
+    sqlx::query("INSERT INTO accounts (id, username, display_name) VALUES ($1, $2, $2)")
+        .bind(held)
+        .bind(&other)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let (status, outcome) = ask(&hub, &alex, &other).await;
+    assert_eq!(status, 200, "{outcome}");
+    assert_eq!(outcome["player"]["account"], held.to_string());
+    // and suspended, it hides the habitant
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id = $1")
+        .bind(held)
+        .execute(&hub.state.db)
+        .await
+        .unwrap();
+    let (status, _) = ask(&hub, &bea, &other).await;
+    assert_eq!(status, 404);
+}
