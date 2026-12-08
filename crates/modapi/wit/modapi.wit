@@ -290,6 +290,17 @@ interface players {
   respawn: func(player: player-id) -> bool;
   /// `tell`, a text of the language files with its parameters.
   tell-lang: func(player: player-id, text: lang-text);
+  /// Sets the glyphs of the wizards `player` knows, by their names (`fire`, `wall`, `frost`,
+  /// `storm`, `blink`, `bloom`, `lift`, `gust`), in place of those it learned: a staff in its
+  /// hand casts them, and its spell wheel shows them unlocked. The novice glyphs, fire and gust,
+  /// are always known. Saved with the player, as a glyph learned from a tablet: a game gives
+  /// its glyphs for a round, then an empty list takes back every glyph learned. False, and
+  /// nothing changes, for a player not connected or a name that is no glyph.
+  set-glyphs: func(player: player-id, glyphs: list<string>) -> bool;
+  /// Sets the ether of `player`, from 0 to 150 (the most the Ember Sceptre holds; a plain staff
+  /// fills it up to 100 only), its staff rested. False for a player not connected, or an ether
+  /// that is not a number.
+  set-ether: func(player: player-id, ether: f32) -> bool;
   /// Adds `velocity`, in blocks per second, to that of `player`: a launch pad, a knock back.
   /// The server moves the players, and its client follows. The velocity it ends with is at
   /// most 50 blocks per second; its horizontal part is kept through the air and lost on
@@ -554,6 +565,10 @@ interface mobs {
   health: func(mob: mob-id) -> option<mob-health>;
   /// Where the centre of the body of `mob` is; none once it is gone.
   position: func(mob: mob-id) -> option<vec3>;
+  /// Who last touched the orb of ether `mob` (the kind `ether_orb`): the player whose spell,
+  /// blow or body pushed it, and how many ticks ago. None for a mob not there, of another
+  /// kind, or that no player touched yet.
+  touched-by: func(mob: mob-id) -> option<tuple<player-id, u32>>;
   /// Pins `mob` where it stands (`pinned: true`), as a host or a shopkeeper of a mod: it no
   /// longer walks, wanders, falls or flees, the players and the other mobs do not push it, a
   /// blow does not knock it back, and it only turns to face the nearest player within 8 blocks.

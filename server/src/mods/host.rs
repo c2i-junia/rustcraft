@@ -1630,6 +1630,38 @@ impl players::Host for HostState {
         true
     }
 
+    fn set_glyphs(&mut self, player: PlayerId, glyphs: Vec<String>) -> bool {
+        use shared::players::spells::{Glyph, GlyphSet};
+        let Some(glyphs) = glyphs
+            .iter()
+            .map(|name| Glyph::from_name(name))
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return false;
+        };
+        let mut known = GlyphSet::default();
+        for glyph in glyphs {
+            known.insert(glyph);
+        }
+        player.spellbook.known = known;
+        true
+    }
+
+    fn set_ether(&mut self, player: PlayerId, ether: f32) -> bool {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return false;
+        };
+        if !ether.is_finite() {
+            return false;
+        }
+        player.spellbook.ether = ether.clamp(0.0, shared::players::spells::SCEPTRE_ETHER);
+        player.spellbook.rest_ms = 0;
+        true
+    }
+
     fn lock_accessories(&mut self, player: PlayerId, loadout: Vec<u16>) -> bool {
         let Some(player) = self.world.players.get_mut(&player) else {
             return false;
@@ -1838,6 +1870,11 @@ impl mobs::Host for HostState {
             y: at.y,
             z: at.z,
         })
+    }
+
+    fn touched_by(&mut self, mob: types::MobId) -> Option<(PlayerId, u32)> {
+        let mob = self.world.mobs.get(&mob_id(mob))?;
+        mob.touched.filter(|_| mob.kind.is_orb())
     }
 
     fn pin(&mut self, mob: types::MobId, pinned: bool) -> bool {

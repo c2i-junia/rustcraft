@@ -157,9 +157,9 @@ pub mod players {
         accessories, account, add_effect, all, clear_effects, clear_inventory, count_item, enchant,
         equip, give_item, health, held, launch, lock_accessories, look, mode, name, nearest,
         off_hand, open_trade, position, respawn, select_slot, set_accessory, set_build_zones,
-        set_cooldown, set_damage_immune, set_game_mode, set_health, set_hunger, set_slot,
-        set_spawn, set_team, take_item, team, teleport, teleport_facing, tell, tell_lang,
-        unlock_accessories, Effect, Enchantment, TradeOffer, WornAccessories,
+        set_cooldown, set_damage_immune, set_ether, set_game_mode, set_glyphs, set_health,
+        set_hunger, set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing,
+        tell, tell_lang, unlock_accessories, Effect, Enchantment, TradeOffer, WornAccessories,
     };
 
     /// The slot of the off hand, the left one, for [`set_slot`]: after the 36 of the inventory.
@@ -260,7 +260,7 @@ pub mod bots {
 pub mod mobs {
     pub use crate::api::mobs::{
         count, fireball, hatched, health, launch_fireball, owner, pin, position, remove, ride,
-        spawn, summon_boss, tame, FireballFlight, MobHealth,
+        spawn, summon_boss, tame, touched_by, FireballFlight, MobHealth,
     };
 }
 

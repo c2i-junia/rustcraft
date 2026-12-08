@@ -84,6 +84,19 @@ pub trait Host {
         let _ = player;
         false
     }
+    /// Sets the glyphs of the wizards `player` knows, by their names, the novice ones always
+    /// known (`players::set_glyphs`); an empty list takes back those learned. False when it
+    /// could not, and by default.
+    fn set_glyphs(&mut self, player: PlayerId, glyphs: &[&str]) -> bool {
+        let _ = (player, glyphs);
+        false
+    }
+    /// Sets the ether of `player`, 0 to 150 (`players::set_ether`). False when it could not, and
+    /// by default.
+    fn set_ether(&mut self, player: PlayerId, ether: f32) -> bool {
+        let _ = (player, ether);
+        false
+    }
     /// Brings `player`, dead, back where it respawns (`players::respawn`); false when it could
     /// not, and by default.
     fn respawn(&mut self, player: PlayerId) -> bool {
@@ -421,6 +434,18 @@ pub trait Host {
         let _ = mob;
         None
     }
+    /// The centre of the body of `mob` (`mobs::position`); none once it is gone, and by
+    /// default.
+    fn mob_position(&self, mob: MobId) -> Option<Vec3> {
+        let _ = mob;
+        None
+    }
+    /// Who last touched the orb of ether `mob`, and how many ticks ago (`mobs::touched_by`);
+    /// none for no such orb or no touch yet, and by default.
+    fn touched_by(&self, mob: MobId) -> Option<(PlayerId, u32)> {
+        let _ = mob;
+        None
+    }
     /// Summons the Ember Mother standing at `at` (`mobs::summon_boss`): her id, none when she
     /// could not come, and by default.
     fn summon_boss(&mut self, at: Vec3) -> Option<MobId> {
@@ -639,6 +664,15 @@ impl Host for ModHost {
 
     fn unlock_accessories(&mut self, player: PlayerId) -> bool {
         rustcraft_modapi::players::unlock_accessories(player)
+    }
+
+    fn set_glyphs(&mut self, player: PlayerId, glyphs: &[&str]) -> bool {
+        let glyphs: Vec<String> = glyphs.iter().map(|glyph| glyph.to_string()).collect();
+        rustcraft_modapi::players::set_glyphs(player, &glyphs)
+    }
+
+    fn set_ether(&mut self, player: PlayerId, ether: f32) -> bool {
+        rustcraft_modapi::players::set_ether(player, ether)
     }
 
     fn respawn(&mut self, player: PlayerId) -> bool {
@@ -914,6 +948,14 @@ impl Host for ModHost {
 
     fn mob_health(&self, mob: MobId) -> Option<MobHealth> {
         rustcraft_modapi::mobs::health(mob)
+    }
+
+    fn mob_position(&self, mob: MobId) -> Option<Vec3> {
+        rustcraft_modapi::mobs::position(mob)
+    }
+
+    fn touched_by(&self, mob: MobId) -> Option<(PlayerId, u32)> {
+        rustcraft_modapi::mobs::touched_by(mob)
     }
 
     fn summon_boss(&mut self, at: Vec3) -> Option<MobId> {
