@@ -154,7 +154,9 @@ pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
         (
-            look.before(crate::camera::camera_control_system),
+            // the camera's set, not `camera_control_system`: the loading card runs a second instance of
+            // it, and a system added twice cannot be ordered against
+            look.before(crate::state::GameSet::Camera),
             raise_render_distance,
             walk,
         ),
