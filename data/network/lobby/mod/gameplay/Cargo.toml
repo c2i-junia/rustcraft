@@ -8,5 +8,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 common.workspace = true
+rustcraft-habitants.workspace = true
 rustcraft-modapi.workspace = true
 serde.workspace = true

@@ -36,7 +36,10 @@
 
 use std::collections::BTreeMap;
 
+mod habitants;
+
 use common::{Film, Gear, Isle, Islet, Pad, Place, Station, EMBERS, ISLETS};
+use rustcraft_modapi::bots;
 use rustcraft_modapi::client::{lang, lang_line, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
@@ -204,6 +207,9 @@ pub struct Lobby {
     /// The subtitles of the labels set, by their id, to set again only those that change.
     #[serde(skip)]
     subtitles: BTreeMap<String, Option<rustcraft_modapi::LangText>>,
+    /// The habitants who live in the lobby (`habitants`).
+    #[serde(default)]
+    habitants: habitants::Habitants,
 }
 
 /// A position as the API takes it.
@@ -341,6 +347,20 @@ fn steer_flight(player: PlayerId, visitor: &mut Visitor, feet: [f32; 3], now: u6
                 ..flight
             });
             false
+        }
+    }
+}
+
+/// Steers `player`, of `visitor`, at `feet`, in the flight of a pad, or launches it from the pad
+/// it stepped on.
+fn fly(player: PlayerId, visitor: &mut Visitor, feet: [f32; 3], now: u64) {
+    if !steer_flight(player, visitor, feet, now) {
+        if let Some(pad) = common::pad_at(feet) {
+            if now >= visitor.pad_ready {
+                visitor.pad_ready = now + PAD_TICKS;
+                launch(player, visitor, pad, now);
+                client::play_sound("ui/enchant", vec3(feet), 0.6);
+            }
         }
     }
 }
@@ -569,15 +589,7 @@ impl Lobby {
             self.refresh(player);
             return;
         }
-        if !steer_flight(player, visitor, feet, now) {
-            if let Some(pad) = common::pad_at(feet) {
-                if now >= visitor.pad_ready {
-                    visitor.pad_ready = now + PAD_TICKS;
-                    launch(player, visitor, pad, now);
-                    client::play_sound("ui/enchant", vec3(feet), 0.6);
-                }
-            }
-        }
+        fly(player, visitor, feet, now);
         if let Some(number) = common::ember_at(feet) {
             self.take_ember(player, number, feet);
         }
@@ -596,6 +608,36 @@ impl Lobby {
                 visitor.card = None;
                 client::set_round_intro(player, None);
             }
+        }
+    }
+
+    /// Watches the bot `player` (a habitant), its feet at `feet`, as a person but for what an
+    /// account has: a fall puts it back (on the landing of a pad's flight, else at the spawn),
+    /// the pads launch it, and its habitant is told of the portal it steps into and the ember it
+    /// comes on (`habitants`); it is queued for nothing, takes no ember that counts, is lent
+    /// nothing by the École, and is shown no line nor panel.
+    fn watch_bot(&mut self, player: PlayerId, feet: [f32; 3], now: u64) {
+        let visitor = self.visitors.entry(player).or_default();
+        if common::fallen(feet) {
+            let flight = visitor.flight.take();
+            let recent = flight.filter(|f| f.landed.is_none_or(|at| now < at + PAD_SAFE_TICKS));
+            match recent.as_ref().and_then(PadFlight::pad) {
+                Some(pad) => {
+                    players::teleport(player, vec3(pad.landing_feet()));
+                }
+                None => {
+                    to_spawn(player);
+                    self.habitants.fell(player, now);
+                }
+            }
+            return;
+        }
+        fly(player, visitor, feet, now);
+        if let Some(islet) = common::portal_at(feet) {
+            self.habitants.entered(player, islet.slot(), now);
+        }
+        if let Some(number) = common::ember_at(feet) {
+            self.habitants.ember(player, number, feet, now);
         }
     }
 
@@ -909,6 +951,7 @@ impl Gameplay for Lobby {
     fn init(reg: &mut Registry) -> Self {
         reg.on_players();
         reg.on_network();
+        reg.on_chat();
         reg.every(1);
         reg.command_for_all("play", PLAY_USAGE);
         reg.command("crystal", CRYSTAL_USAGE);
@@ -1008,14 +1051,37 @@ impl Gameplay for Lobby {
             self.lay_crystal();
         }
         self.string_zipline(now);
+        let mut people = Vec::new();
         for player in players::all() {
             // one there before a reload that lost the state is known from now on
             self.visitors.entry(player).or_default();
+            if bots::is_bot(player) {
+                if let Some(at) = players::position(player) {
+                    self.watch_bot(player, feet(at), now);
+                }
+                continue;
+            }
             if let Some(at) = players::position(player) {
                 self.watch(player, feet(at), now);
+                people.push((player, feet(at)));
             }
             self.refresh(player);
         }
+        let visitors = &self.visitors;
+        let flight = |bot: PlayerId| {
+            let flight = visitors.get(&bot)?.flight?;
+            Some(match flight.landed {
+                None => habitants::Flight::Air,
+                Some(_) => habitants::Flight::Landed,
+            })
+        };
+        for bot in self.habitants.tick(now, &people, flight) {
+            self.visitors.remove(&bot);
+        }
+    }
+
+    fn chat(&mut self, player: PlayerId, message: &str) {
+        self.habitants.heard(player, message, world::now());
     }
 
     fn use_mob(&mut self, event: MobUseEvent) {
