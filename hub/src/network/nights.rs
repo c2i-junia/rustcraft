@@ -1006,7 +1006,7 @@ pub async fn place(state: &AppState, party: Uuid) -> Result<(), AppError> {
     let instances: Vec<super::InstanceRow> = sqlx::query_as(
         "SELECT r.id, r.state, r.slot, \
              r.players + (SELECT count(*) FROM network_party_moves m WHERE m.realm_id = r.id)::int, \
-             r.phase, r.token_hash FROM realms r \
+             r.phase, r.token_hash, r.max_players FROM realms r \
          WHERE r.kind = 'game' AND r.game = $1 AND r.state IN ('starting', 'running') \
              AND r.slot IS NOT NULL AND r.token_hash IS NOT NULL",
     )
@@ -1016,17 +1016,20 @@ pub async fn place(state: &AppState, party: Uuid) -> Result<(), AppError> {
     let waiting = |phase: &Option<String>| phase.as_deref().is_none_or(|phase| phase == "waiting");
     let candidates: Vec<parties::Candidate> = instances
         .iter()
-        .map(|(id, state, slot, players, phase, _)| parties::Candidate {
-            open: state == "running" && waiting(phase),
-            players: u32::try_from(*players).unwrap_or(u32::MAX),
-            members_there: movers
-                .iter()
-                .filter(|member| member.realm == Some(*id))
-                .count() as u32,
-            slot: *slot,
-        })
+        .map(
+            |(id, state, slot, players, phase, _, told)| parties::Candidate {
+                open: state == "running" && waiting(phase),
+                players: u32::try_from(*players).unwrap_or(u32::MAX),
+                members_there: movers
+                    .iter()
+                    .filter(|member| member.realm == Some(*id))
+                    .count() as u32,
+                slot: *slot,
+                max_players: told.and_then(|told| u32::try_from(told).ok()),
+            },
+        )
         .collect();
-    if let Some((id, _, slot, _, _, token_hash)) =
+    if let Some((id, _, slot, _, _, token_hash, _)) =
         parties::choose_instance(&candidates, size, max_players).map(|at| &instances[at])
     {
         for member in movers.iter().filter(|member| member.realm != Some(*id)) {
@@ -1047,7 +1050,7 @@ pub async fn place(state: &AppState, party: Uuid) -> Result<(), AppError> {
     }
     if instances
         .iter()
-        .any(|(_, state, _, _, phase, _)| state == "starting" && waiting(phase))
+        .any(|(_, state, _, _, phase, _, _)| state == "starting" && waiting(phase))
     {
         return Ok(());
     }

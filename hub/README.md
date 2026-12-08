@@ -586,8 +586,12 @@ their realm token (`Authorization: Realm <token>`, which names the realm; a host
   else gets 409 `not_leader`, a group bigger than the game 400.
 - `POST /v1/network/lobby {"account"}`: a lobby for a player back from a game, answered the
   same way (200, 202, 503 `full`), the one where the most members of its group are first.
-- `PUT /v1/network/phase {"phase", "players"}`, by a game instance (a lobby gets 403): its
-  phase, `waiting`, `playing` or `ending`, and its players now. Each start begins with no phase.
+- `PUT /v1/network/phase {"phase", "players", "max_players"}`, by a game instance (a lobby gets
+  403): its phase, `waiting`, `playing` or `ending`, its players now and, optional, the most
+  players its round takes now (an option of its waiting room may lower it). The queue, the moves
+  of a game night and the joins of a friend send no more there than the lower of it and the
+  catalogue's `max_players`; a group it leaves no room for goes elsewhere or to a new instance.
+  Without it (an older server), the catalogue's. Each start begins with no phase and no maximum.
 - `POST /v1/network/results {"results": [{"account", "placement", "won", "score", "time_ms",
   "stats"}]}`,
   by a game instance, once per start of it (the start is that of its realm token): a second

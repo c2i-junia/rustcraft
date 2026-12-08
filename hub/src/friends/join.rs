@@ -209,7 +209,7 @@ async fn join_instance(
         "SELECT r.kind, r.game, r.phase, r.slot, \
                  r.players + (SELECT count(*) FROM network_party_moves m \
                               WHERE m.realm_id = r.id AND m.account_id <> $2)::int, \
-                 r.token_hash FROM realms r \
+                 r.token_hash, r.max_players FROM realms r \
              WHERE r.id = $1 AND r.state = 'running' AND r.slot IS NOT NULL \
                  AND r.token_hash IS NOT NULL",
     )
@@ -217,7 +217,7 @@ async fn join_instance(
     .bind(account)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((kind, game, phase, slot, players, token_hash)) = found else {
+    let Some((kind, game, phase, slot, players, token_hash, told)) = found else {
         return Err(not_joinable(format!(
             "{name} just left that server. Try again in a moment."
         )));
@@ -233,7 +233,8 @@ async fn join_instance(
                 "{name} is in the middle of a game of {game}."
             )));
         }
-        game.is_some_and(|game| players < game.max_players)
+        let told = told.and_then(|told| u32::try_from(told).ok());
+        game.is_some_and(|game| players < parties::room(game.max_players, told))
     } else {
         players < hosting.lobby_players
     };
@@ -338,5 +339,13 @@ pub async fn decline(state: &AppState, account: Uuid, friend: Uuid) -> Result<()
 }
 
 /// An instance of the network as the join reads it: its kind, game, phase, slot, players
-/// (counting those on their way) and the hash of its token.
-type InstanceRow = (String, Option<String>, Option<String>, i16, i32, Vec<u8>);
+/// (counting those on their way), the hash of its token and the most players its server told.
+type InstanceRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    i16,
+    i32,
+    Vec<u8>,
+    Option<i32>,
+);

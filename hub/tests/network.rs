@@ -538,6 +538,26 @@ async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
     )
     .await;
     assert_eq!(place["port"], second_port);
+    // A round its server says takes fewer than the catalogue (an option of its waiting room)
+    // is full at that: 5 there and 5 at most, the player goes to the other one
+    let lowered = json!({"phase": "waiting", "players": 5, "max_players": 5});
+    realm_call(&hub, "PUT", "/v1/network/phase", second, Some(lowered)).await;
+    let told: Option<i32> = sqlx::query_scalar("SELECT max_players FROM realms WHERE id = $1")
+        .bind(second)
+        .fetch_one(&hub.state.db)
+        .await
+        .unwrap();
+    assert_eq!(told, Some(5));
+    let (_, place) = realm_call(
+        &hub,
+        "POST",
+        "/v1/network/queue",
+        lobby,
+        Some(queue("floor")),
+    )
+    .await;
+    assert_eq!(place["port"], first_port);
+    // a server that does not say (an older one) leaves the catalogue's
     let full = json!({"phase": "waiting", "players": 12});
     realm_call(&hub, "PUT", "/v1/network/phase", second, Some(full)).await;
     let (_, place) = realm_call(

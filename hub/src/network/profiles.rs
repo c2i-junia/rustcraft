@@ -16,21 +16,27 @@ use super::progression::{self, TROPHIES};
 use super::{hall, seasons, workshop, Catalogue};
 use crate::{error::AppError, feed, AppState};
 
-/// Records the phase of the game instance `realm` and its players. The queue sends players to an
-/// instance only while it is `waiting` and not full.
+/// Records the phase of the game instance `realm`, its players and the most its round takes now
+/// (none: the catalogue's). The queue sends players to an instance only while it is `waiting`
+/// and not full (`super::room`).
 pub async fn set_phase(
     db: &PgPool,
     realm: Uuid,
     phase: NetworkPhase,
     players: u32,
+    max_players: Option<u32>,
 ) -> Result<(), AppError> {
     let mut tx = db.begin().await?;
-    sqlx::query("UPDATE realms SET phase = $2, players = $3 WHERE id = $1 AND kind = 'game'")
-        .bind(realm)
-        .bind(phase.name())
-        .bind(i32::try_from(players).unwrap_or(i32::MAX))
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE realms SET phase = $2, players = $3, max_players = $4 \
+         WHERE id = $1 AND kind = 'game'",
+    )
+    .bind(realm)
+    .bind(phase.name())
+    .bind(i32::try_from(players).unwrap_or(i32::MAX))
+    .bind(max_players.map(|max| i32::try_from(max.max(1)).unwrap_or(i32::MAX)))
+    .execute(&mut *tx)
+    .await?;
     if phase.name() == "playing" {
         super::waits::round_began(&mut tx, realm).await?;
     }

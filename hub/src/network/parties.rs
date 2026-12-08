@@ -114,19 +114,33 @@ pub struct Candidate {
     /// The players of the group already in it.
     pub members_there: u32,
     pub slot: i16,
+    /// The most players its round takes now, as its server last told (`realms.max_players`):
+    /// none for a server that does not tell, or before it told.
+    pub max_players: Option<u32>,
+}
+
+/// The most players an instance of a game takes: the catalogue's `max_players`, lowered by the
+/// one its server last told, which an option of its waiting room may lower (one player per team
+/// in Bed Wars). A server that does not tell it leaves the catalogue's.
+pub fn room(catalogue: u32, told: Option<u32>) -> u32 {
+    told.filter(|&told| told > 0)
+        .map_or(catalogue, |told| told.min(catalogue))
 }
 
 /// Of `candidates`, the instance a group of `size` players (1 for a player alone) goes to: one
 /// that is open and has room for the whole group, the one with the most of the group there
 /// already, then with the most players, then the lowest slot. None when none has room: the
-/// group is never split.
+/// group is never split. An instance takes `max_players`, the catalogue's, or fewer when its
+/// server said so ([`room`]): a group too big for all of them gets a new instance, which takes
+/// the catalogue's until an option chosen there lowers it.
 pub fn choose_instance(candidates: &[Candidate], size: u32, max_players: u32) -> Option<usize> {
     candidates
         .iter()
         .enumerate()
         .filter(|(_, candidate)| {
             let needed = size.saturating_sub(candidate.members_there);
-            candidate.open && candidate.players.saturating_add(needed) <= max_players
+            let room = room(max_players, candidate.max_players);
+            candidate.open && candidate.players.saturating_add(needed) <= room
         })
         .max_by_key(|(_, candidate)| (candidate.members_there, candidate.players, -candidate.slot))
         .map(|(at, _)| at)
@@ -962,6 +976,7 @@ mod tests {
             players,
             members_there,
             slot,
+            max_players: None,
         }
     }
 
@@ -1002,5 +1017,26 @@ mod tests {
             choose_instance(&[open(3, 0, 1), open(4, 0, 0)], 1, 8),
             Some(1)
         );
+    }
+
+    #[test]
+    fn an_instance_takes_no_more_than_its_server_told() {
+        // one player per team in Bed Wars: 4 at most, though the catalogue says 8
+        let solo = |players, slot| Candidate {
+            max_players: Some(4),
+            ..open(players, 0, slot)
+        };
+        // 4 there already: full, the player goes to the other instance
+        assert_eq!(choose_instance(&[solo(4, 0), open(1, 0, 1)], 1, 8), Some(1));
+        // 3 there: a player fits, a pair does not, and gets a new instance
+        assert_eq!(choose_instance(&[solo(3, 0)], 1, 8), Some(0));
+        assert_eq!(choose_instance(&[solo(3, 0)], 2, 8), None);
+        // a group of 5 never goes to a round of 4, even an empty one
+        assert_eq!(choose_instance(&[solo(0, 0)], 5, 8), None);
+        // what the server tells never raises the catalogue's, and 0 is taken as nothing told
+        assert_eq!(room(8, Some(12)), 8);
+        assert_eq!(room(8, Some(0)), 8);
+        assert_eq!(room(8, None), 8);
+        assert_eq!(room(8, Some(4)), 4);
     }
 }

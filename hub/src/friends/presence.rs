@@ -32,6 +32,8 @@ pub(crate) struct Instance {
     pub token_hash: Option<Vec<u8>>,
     /// Its players, with the places kept for those on their way there.
     pub players: u32,
+    /// The most players a game's round takes now, as its server told (`parties::room`).
+    pub max_players: Option<u32>,
 }
 
 impl Instance {
@@ -197,6 +199,7 @@ struct NetworkRow {
     slot: Option<i16>,
     token_hash: Option<Vec<u8>>,
     players: Option<i32>,
+    max_players: Option<i32>,
 }
 
 /// A hosted world that runs with some of the accounts looked at.
@@ -258,7 +261,7 @@ pub(crate) async fn look(
              floor(extract(epoch FROM now() - p.seen_at))::bigint AS seen_secs, \
              r.id AS realm, r.kind, r.game, r.phase, r.state, r.slot, r.token_hash, \
              (r.players + (SELECT count(*) FROM network_party_moves m \
-                           WHERE m.realm_id = r.id))::int AS players \
+                           WHERE m.realm_id = r.id))::int AS players, r.max_players \
          FROM network_presence p \
          LEFT JOIN realms r ON r.id = p.realm_id AND r.kind <> 'hosted' \
              AND r.state IN ('starting', 'running') \
@@ -381,6 +384,7 @@ pub(crate) async fn look(
                 slot: row.slot,
                 token_hash: row.token_hash.clone(),
                 players: u32::try_from(row.players.unwrap_or(0)).unwrap_or(0),
+                max_players: row.max_players.and_then(|max| u32::try_from(max).ok()),
             })
         } else if let Some(realm) = realms
             .iter()
@@ -529,7 +533,12 @@ impl Looked {
                     return Err(Refusal::Playing(name));
                 }
                 match game {
-                    Some(game) if instance.players < game.max_players => Ok(()),
+                    Some(game)
+                        if instance.players
+                            < parties::room(game.max_players, instance.max_players) =>
+                    {
+                        Ok(())
+                    }
                     _ => Err(Refusal::Full),
                 }
             }

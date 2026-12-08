@@ -200,7 +200,8 @@ pub(crate) async fn claim(
     sqlx::query(
         "UPDATE realms SET state = 'starting', slot = $2, token_hash = $3, players = 0, \
              state_changed_at = $4, last_empty_at = NULL, failed_reason = NULL, phase = NULL, \
-             idle_stopped_after = NULL, connected = '{}', connected_at = NULL, queued_at = '{}' \
+             max_players = NULL, idle_stopped_after = NULL, connected = '{}', connected_at = NULL, \
+             queued_at = '{}' \
          WHERE id = $1",
     )
     .bind(id)

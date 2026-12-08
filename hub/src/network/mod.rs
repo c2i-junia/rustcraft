@@ -388,7 +388,7 @@ pub(crate) async fn check_account(db: &PgPool, account: Uuid) -> Result<(), AppE
 
 /// An instance of a game as `queue` reads it: its id, state, slot, players with the places kept
 /// for the members on their way there, phase and token hash.
-type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>);
+type InstanceRow = (Uuid, String, i16, i32, Option<String>, Vec<u8>, Option<i32>);
 
 /// A place for `account` in an instance of `game`: the running instance waiting for players
 /// with the most of them but full ones, which counts the player at once, so that the next one
@@ -487,7 +487,7 @@ async fn queue_once(state: &AppState, account: Uuid, game: &str) -> Result<Netwo
     let instances: Vec<InstanceRow> = sqlx::query_as(
         "SELECT r.id, r.state, r.slot, \
              r.players + (SELECT count(*) FROM network_party_moves m WHERE m.realm_id = r.id)::int, \
-             r.phase, r.token_hash FROM realms r \
+             r.phase, r.token_hash, r.max_players FROM realms r \
          WHERE r.kind = 'game' AND r.game = $1 AND r.state IN ('starting', 'running') \
              AND r.slot IS NOT NULL AND r.token_hash IS NOT NULL",
     )
@@ -497,15 +497,18 @@ async fn queue_once(state: &AppState, account: Uuid, game: &str) -> Result<Netwo
     let waiting = |phase: &Option<String>| phase.as_deref().is_none_or(|phase| phase == "waiting");
     let candidates: Vec<parties::Candidate> = instances
         .iter()
-        .map(|(id, state, slot, players, phase, _)| parties::Candidate {
-            open: state == "running" && waiting(phase),
-            players: u32::try_from(*players).unwrap_or(u32::MAX),
-            members_there: group.there(*id),
-            slot: *slot,
-        })
+        .map(
+            |(id, state, slot, players, phase, _, told)| parties::Candidate {
+                open: state == "running" && waiting(phase),
+                players: u32::try_from(*players).unwrap_or(u32::MAX),
+                members_there: group.there(*id),
+                slot: *slot,
+                max_players: told.and_then(|told| u32::try_from(told).ok()),
+            },
+        )
         .collect();
     let chosen = parties::choose_instance(&candidates, size, max_players);
-    if let Some((id, _, slot, _, _, token_hash)) = chosen.map(|at| &instances[at]) {
+    if let Some((id, _, slot, _, _, token_hash, _)) = chosen.map(|at| &instances[at]) {
         // the players placed, the leader and those who follow it there, wait from now
         // (`waits`)
         let placed = i32::try_from(size.saturating_sub(group.there(*id)).max(1)).unwrap_or(1);
@@ -531,7 +534,7 @@ async fn queue_once(state: &AppState, account: Uuid, game: &str) -> Result<Netwo
     };
     if instances
         .iter()
-        .any(|(_, state, _, _, phase, _)| state == "starting" && waiting(phase))
+        .any(|(_, state, _, _, phase, _, _)| state == "starting" && waiting(phase))
     {
         return Ok(pending);
     }

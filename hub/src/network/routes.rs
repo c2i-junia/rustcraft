@@ -191,7 +191,14 @@ async fn phase(
     ApiJson(request): ApiJson<PhaseRequest>,
 ) -> Result<StatusCode, AppError> {
     caller.game()?;
-    profiles::set_phase(&state.db, caller.id, request.phase, request.players).await?;
+    profiles::set_phase(
+        &state.db,
+        caller.id,
+        request.phase,
+        request.players,
+        request.max_players,
+    )
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
