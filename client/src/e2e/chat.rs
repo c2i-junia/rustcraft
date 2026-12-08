@@ -141,10 +141,10 @@ fn the_chat_sends_a_message_and_escape_or_a_click_outside_closes_it() {
     assert!(h.chat_shows("ensuite"));
     assert!(!h.is_visible(&L::text_containing("brouillon")));
 
-    // A click outside the chat closes it too, and leaves no key to the field
+    // A click outside the chat (on the world, not on a button of the hotbar) closes it too
     h.press(KeyCode::KeyT);
     h.type_text("draft");
-    h.click(&L::marker::<Hotbar>());
+    hold_click_at(&mut h, Vec2::new(200., 150.), MouseButton::Right, 6);
     assert!(!h.is_visible(&L::marker::<ChatRoot>()));
     assert!(*h.world().resource::<UIMode>() == UIMode::Closed);
     h.press(KeyCode::KeyE);
@@ -487,21 +487,6 @@ fn typing_in_the_chat_keeps_the_game_keys_quiet() {
     h.press(KeyCode::Escape);
     h.press(KeyCode::F3);
     assert!(h.is_visible(&L::marker::<HudRoot>()));
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn clicking_outside_the_chat_closes_it() {
-    let mut h = enter_world(GameFolder::new().with_world("Outside"), "Outside");
-    h.press(KeyCode::KeyT);
-    h.type_text("draft");
-    // a click on the world: one on a button of the interface (the hotbar's) leaves the chat open
-    hold_click_at(&mut h, Vec2::new(200., 150.), MouseButton::Right, 6);
-    assert!(!h.is_visible(&L::marker::<ChatRoot>()));
-    assert!(*h.world().resource::<UIMode>() == UIMode::Closed);
-
-    h.press(KeyCode::KeyE);
-    assert!(h.is_visible(&L::marker::<InventoryRoot>()));
 }
 
 impl Harness {
