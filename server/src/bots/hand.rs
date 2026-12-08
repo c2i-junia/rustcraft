@@ -252,9 +252,9 @@ impl Hand {
         let mut dice = Dice::seeded(id);
         let mut press = [0.0; 4];
         let mut release = [0.0; 4];
-        for key in 0..4 {
-            press[key] = dice.between(0.28, 0.48);
-            release[key] = press[key] - dice.between(0.08, 0.2);
+        for (press, release) in press.iter_mut().zip(&mut release) {
+            *press = dice.between(0.28, 0.48);
+            *release = *press - dice.between(0.08, 0.2);
         }
         Self {
             dice,
