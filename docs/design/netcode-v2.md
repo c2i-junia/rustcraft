@@ -61,6 +61,33 @@ pub const TICKS_PER_SECOND: u64 = WORLD_TPS;            // kept: every *_TICKS c
   draws `prev.lerp(curr, alpha)` with `alpha = Time<Fixed>::overstep_fraction()`. The camera
   turns at render rate; only the body's position is interpolated.
 
+### As built (amended with the 60/20 Hz lot)
+
+- Names: `REALTIME_TICKS_PER_SECOND = 60`, `WORLD_TICKS_PER_SECOND = 20`, `WORLD_TICK_RATIO = 3`,
+  `REALTIME_TICK` (16 666 667 ns), `REALTIME_TICK_SECS`; `TICKS_PER_SECOND` stays the world rate.
+- No `ServerSet::Realtime`/`World` split and no `WorldTime`: the server's `FixedUpdate` runs at
+  60 Hz, `RealtimeTick` counts its ticks, and the world systems take `run_if(on_world_tick)`
+  (one tick in 3, the first). `ServerTime` keeps counting world ticks, so every `*_TICKS`
+  constant, the day and the mods keep their meaning. At 60 Hz: input intake, players' movement,
+  fencing, combat, `BoxHistory`, the arrows and the pearls, the player states (snapshot) and the
+  saves asked as the app exits. Mobs, their AI and motion included, the minecarts and the dropped
+  items stay at 20 Hz. `Time<Virtual>`'s max delta
+  bounds the catch-up after a stall.
+- `delta_ms` stays on the wire, derived from the number of the input alone
+  (`fixed_step_ms(seq)`: 16, 17, 17 ms, 50 ms every 3 steps): the server never takes a client's
+  word for it.
+- The client steps its prediction in `Update` with its own accumulator (`SimClock`, at most 6
+  steps a frame), not `FixedUpdate`, so that the keys and clicks of a frame that runs no step are
+  latched (`LatchedInput`) and pressed for the next step instead of lost. The render alpha is
+  `SimClock::alpha()`; the body is drawn `StepBack * (1 - alpha)` behind its last step, on top of
+  `VisualErrorOffset`, both cleared by a `teleport_epoch` change. The packet of a frame carries
+  the inputs of its steps and the last `INPUT_REDUNDANCY` unacknowledged before them: one upload
+  a frame, not one a step.
+- Sub-tick: `PlayerFrameInput::subtick_frac: u8` (0: no action). `remote_tick` is taken at the
+  frame that runs the step; the server judges a blow at `remote_tick - (1 - subtick_frac / 256)`
+  (`action_remote_tick`). Placing the ray between the previous and the current camera is not
+  built: the ray is the input's camera.
+
 ## 2. Transport on renet (Phase 1)
 
 renet (`bevy_renet` 5.0, renet 2.0) channels, by priority. `ConnectionConfig` lists the
@@ -165,6 +192,14 @@ Per client, a jitter buffer of inputs by `InputSeq` (`server/src/network/input_q
 - Target depth `INPUT_BUFFER_TARGET = 2` ticks, plus the measured jitter. The snapshot's
   `input_buffer_margin = depth - target`; the client shifts its fixed clock by ±1 % until the
   margin is 0 (it never jumps). Queue cap: 16 ticks; over it, the oldest are dropped.
+- As built (the 60/20 Hz lot): the target is a fixed 2 ticks, no measured jitter on top. The
+  cap is `MAX_BUFFERED_INPUTS = 10`. A missing input is made up for `MAX_COAST_TICKS = 3` ticks,
+  then the client stops until its next input. A dropped input (late, or over the cap) is not
+  lost whole: its presses (glide, fly), clicks, inventory actions, cast and the `remote_tick`
+  of its first action ride the next input taken. The clock runs 1.5 % faster under a negative
+  margin and 1.5 % slower from a margin of 2, else at 1: the network's jitter moves the margin
+  by one without a nudge. Unnumbered inputs (`seq` 0, the tests') are taken at the pace of real
+  time. `OwnMotion::input_buffer_margin: i8` carries the margin.
 
 ### Symmetric simulation
 
@@ -227,6 +262,11 @@ Replaces `BoxHistory` (`server/src/mob/rewind.rs`).
   (50 ms) the strafing scenario's refusals at 150 ms rise from 7.5 % (300 ms cap) to 21.7 %;
   at 60 Hz (Phase 2) the wait falls to 17 ms. If Phase 4 still misses its 3 %, add one tick to
   the cap or raise its top to 300 ms.
+- Settled with the input queue: the cap adds the wait in it, `INPUT_BUFFER_TARGET` real-time
+  ticks (33 ms): `(RTT + interpolation delay + 33 ms + 30 ms).clamp(100 ms, 250 ms)`. The duels
+  over the queue measure 0 % refused at every row, 150 ms with 30 ms of jitter and 2 % loss
+  included. `BoxHistory` keeps 30 real-time ticks (500 ms); a box that moves more than
+  100 / 60 blocks in a tick is a teleport.
 - Projectiles fired by a lagged client are fast-forwarded by its one-way delay (capped like the
   rewind) at spawn.
 - `PRESENT_LEEWAY = 1.0` goes. The ray starts at the server-computed eye (`standing_eyes()` of
