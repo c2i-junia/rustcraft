@@ -1,8 +1,9 @@
 //! What a special blow looks like (`melee::Strike`): a critical one bursts into golden sparks
 //! over the mob, a sweep leaves a pale arc across it, as seen from the eye. A blow of a player
 //! on another (`PlayerStruck`) bursts on the side of the player struck facing its striker: white
-//! sparks, golden ones for a critical or a killing blow, blue ones when a shield stopped it, and
-//! wooden shards when it knocked the shield down.
+//! sparks, golden ones for a critical or a killing blow, a riposte, a held blow or a perfect
+//! parry, blue ones when a guard stopped it, wooden shards when it knocked a shield down, and
+//! steel shards when it broke a guard.
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -21,8 +22,11 @@ const CRITICAL_SPARKS: usize = 12;
 const PLAIN_SPARKS: usize = 7;
 const KILL_SPARKS: usize = 18;
 const PARRIED_SPARKS: usize = 9;
-/// Shards of a shield knocked down.
+/// Shards of a shield knocked down, or of a guard broken.
 const SHARDS: usize = 8;
+/// Sparks of a perfect parry, and of a finisher.
+const PERFECT_SPARKS: usize = 16;
+const FINISHER_SPARKS: usize = 10;
 /// Specks of the arc of a sweep.
 const SWEEP_SPECKS: usize = 11;
 /// How wide the arc of a sweep spreads to each side, in radians.
@@ -34,6 +38,8 @@ const SWEEP_WHITE: Color = Color::srgb(0.92, 0.94, 1.0);
 const PARRIED_BLUE: Color = Color::srgb(0.45, 0.7, 1.0);
 /// The planks of a shield.
 const SHARD_WOOD: Color = Color::srgb(0.55, 0.38, 0.2);
+/// The steel of a guard broken.
+const SHARD_STEEL: Color = Color::srgb(0.78, 0.82, 0.88);
 
 /// The mesh and the materials of the sparks, made with the first.
 #[derive(Resource, Default)]
@@ -46,6 +52,7 @@ struct SparkLooks {
     white: Handle<StandardMaterial>,
     blue: Handle<StandardMaterial>,
     wood: Handle<StandardMaterial>,
+    steel: Handle<StandardMaterial>,
 }
 
 /// Where the specks of the arc of a sweep on a mob at `at`, seen from `eye`, start, and how they
@@ -94,6 +101,12 @@ fn materials_of(
                 wood: materials.add(StandardMaterial {
                     base_color: SHARD_WOOD,
                     perceptual_roughness: 1.0,
+                    ..default()
+                }),
+                steel: materials.add(StandardMaterial {
+                    base_color: SHARD_STEEL,
+                    metallic: 0.8,
+                    perceptual_roughness: 0.35,
                     ..default()
                 }),
                 mesh: meshes.add(Cuboid::from_length(1.0)),
@@ -180,9 +193,10 @@ fn arc(
 }
 
 /// Shows each blow of a player on another on the player struck, where it is drawn (the server's
-/// box when it is not), on the side facing its striker: white sparks where it was hurt, golden
-/// for a critical or a killing blow, blue when its shield stopped it, and wooden shards when the
-/// shield was knocked down. The local player struck in first person sees none: they would burst
+/// box when it is not), on the side facing its striker: white sparks where it was hurt, more for
+/// a finisher, golden for a critical, killing or held blow, a riposte or a perfect parry, blue
+/// when its guard stopped it, wooden shards when a shield was knocked down and steel shards when
+/// a guard broke. The local player struck in first person sees none: they would burst
 /// in its eyes, and the hit marker and the camera tell it.
 #[allow(clippy::too_many_arguments)]
 pub fn show_player_strikes(
@@ -216,17 +230,20 @@ pub fn show_player_strikes(
         let looks = materials_of(&mut sparks, &mut meshes, &mut materials);
         let (material, count) = match blow.kind {
             StruckKind::Plain => (&looks.white, PLAIN_SPARKS),
-            StruckKind::Critical => (&looks.gold, CRITICAL_SPARKS),
+            StruckKind::Finisher => (&looks.white, FINISHER_SPARKS),
+            StruckKind::Critical | StruckKind::Riposte | StruckKind::Held => {
+                (&looks.gold, CRITICAL_SPARKS)
+            }
             StruckKind::Kill => (&looks.gold, KILL_SPARKS),
+            StruckKind::PerfectParry => (&looks.gold, PERFECT_SPARKS),
             StruckKind::Parried => (&looks.blue, PARRIED_SPARKS),
-            StruckKind::ShieldDown => {
-                shards(
-                    &mut commands,
-                    &mut rng,
-                    (&looks.mesh, &looks.wood),
-                    point,
-                    SHARDS,
-                );
+            StruckKind::ShieldDown | StruckKind::GuardBroken => {
+                let shard = if blow.kind == StruckKind::ShieldDown {
+                    &looks.wood
+                } else {
+                    &looks.steel
+                };
+                shards(&mut commands, &mut rng, (&looks.mesh, shard), point, SHARDS);
                 (&looks.blue, PARRIED_SPARKS)
             }
         };

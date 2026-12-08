@@ -36,6 +36,8 @@ mod chunk_cache;
 mod content_reload;
 #[path = "course_pack.rs"]
 mod course_pack;
+#[path = "crossed_blades.rs"]
+mod crossed_blades;
 #[path = "data_block.rs"]
 mod data_block;
 #[path = "descent_pack.rs"]

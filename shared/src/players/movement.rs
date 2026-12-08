@@ -114,6 +114,9 @@ pub struct MovementOutcome {
     /// Where the player looked, a direction of the world, when it blew the Gust Bellows in this
     /// input (`air_moves::gust`): for the server to push what is before it (`GUST_RANGE`).
     pub gusted: Option<Vec3>,
+    /// The blow struck in this input under crossing blades (`fencing::step_player`): for the
+    /// client to swing at once.
+    pub swing: Option<super::fencing::Swing>,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -328,8 +331,16 @@ pub fn simulate_player_movement(
 ) -> MovementOutcome {
     // The spell of the input is cast before the move, as a shadow step moves the player
     let spell = super::spells::simulate_spells(player, world_map, action);
+    // The blows of the duel, and the dash of a lunge, before the move; on the server, the
+    // input's blow already stepped them
+    let swing = if std::mem::take(&mut player.fencing_stepped) {
+        None
+    } else {
+        super::fencing::step_player(player, action, world_map).swing
+    };
     MovementOutcome {
         spell,
+        swing,
         ..move_player(player, world_map, action)
     }
 }
@@ -442,7 +453,8 @@ pub(super) fn move_in_frame(
     player.footwork.sneak_held = sneak_held;
     // The slide and roll key, which sneak never stands for: sneaking stays safe at an edge
     let slide_key = action.is_pressed(NetworkAction::SlideOrRoll);
-    let slide_pressed = slide_key && !player.footwork.slide_key_held;
+    // Stunned by a blow under crossing blades, the player dodges nothing (`fencing`)
+    let slide_pressed = slide_key && !player.footwork.slide_key_held && !player.fencing.stunned();
     player.footwork.slide_key_held = slide_key;
     // The key of the accessory, a press of which blows the bellows or dashes with the bracer
     let use_key = action.is_pressed(NetworkAction::UseAccessory);
@@ -771,6 +783,7 @@ pub(super) fn move_in_frame(
         spell: None,
         slammed,
         gusted,
+        swing: None,
     }
 }
 
@@ -1048,6 +1061,8 @@ fn update_stance(player: &mut Player, action: &PlayerFrameInput, in_liquid: bool
         && !player.is_sneaking
         && player.bow_draw_ms == 0
         && player.shield_ms == 0
+        && player.fencing.guard_ms == 0
+        && !player.fencing.stunned()
         && player.may_sprint()
         && (player.is_sprinting || action.is_pressed(NetworkAction::Sprint));
     player.is_swimming = in_liquid && player.is_sprinting;
@@ -1823,6 +1838,8 @@ fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
     } else {
         1.0
     };
+    // and the guard, the stagger or the hitstun of the duel
+    let held_back = held_back * super::fencing::speed_factor(player);
     let drawing = held_back
         * super::effects::StatusEffects::speed_factor_of(player.slowness, player.swiftness);
     let speed = if player.is_flying {

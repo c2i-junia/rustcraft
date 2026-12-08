@@ -907,7 +907,11 @@ pub fn held_item(player: &Player, action: &PlayerFrameInput) -> Option<ItemId> {
 
 /// The tool in the selected hotbar slot, if it holds one.
 /// Whether the player aims at a bed, which even a sword breaks.
-fn aims_at_bed(player: &Player, world_map: &ChunkMap, action: &PlayerFrameInput) -> bool {
+pub(crate) fn aims_at_bed(
+    player: &Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+) -> bool {
     aimed_block(player, world_map, action, INTERACTION_DISTANCE, |target| {
         target.position
     })

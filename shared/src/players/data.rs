@@ -497,6 +497,21 @@ pub struct Player {
     /// saved.
     #[serde(skip)]
     pub parries: u8,
+    /// The cadence, the guard, the posture and the stun of the player under crossing blades
+    /// (`fencing`). Part of the `MovementState`: the others see the guard and the charge. Not
+    /// saved.
+    #[serde(skip)]
+    pub fencing: super::fencing::Fencing,
+    /// Whether the fencing of the player was already stepped by its input, by the server before
+    /// the input's blow (`fencing::step_player`): the movement of the input does not step it
+    /// again. Never set on a client.
+    #[serde(skip)]
+    pub fencing_stepped: bool,
+    /// How many hits of players the player took in the chain under way, which scale the next
+    /// (`fencing::chained_damage`): back to 0 once it is on the ground and out of hitstun. Only
+    /// the server counts it. Not saved.
+    #[serde(skip)]
+    pub chain_hits: u8,
     /// How many times each hand of the player was used by a right click, wrapping: the clients
     /// swing the hand used (`hands`). Not saved.
     #[serde(skip)]
@@ -564,6 +579,8 @@ pub struct MovementState {
     pub shield_ms: u32,
     /// `Player::shield_disabled_ms`.
     pub shield_disabled_ms: u32,
+    /// `Player::fencing`: the others see the guard, the charge and the wind-up.
+    pub fencing: super::fencing::Fencing,
     /// `Player::sitting`: the others see the player seated.
     pub sitting: Option<super::sitting::Seat>,
     /// `Player::sleeping`: the others see the player lying in its bed.
@@ -625,6 +642,7 @@ impl Player {
             jump_boost: self.jump_boost,
             shield_ms: self.shield_ms,
             shield_disabled_ms: self.shield_disabled_ms,
+            fencing: self.fencing,
             sitting: self.sitting,
             sleeping: self.sleeping,
             spellbook: self.spellbook,
@@ -657,6 +675,7 @@ impl Player {
         self.jump_boost = state.jump_boost;
         self.shield_ms = state.shield_ms;
         self.shield_disabled_ms = state.shield_disabled_ms;
+        self.fencing = state.fencing;
         self.sitting = state.sitting;
         self.sleeping = state.sleeping;
         self.spellbook = state.spellbook;
@@ -894,6 +913,9 @@ impl Player {
             shield_ms: 0,
             shield_disabled_ms: 0,
             parries: 0,
+            fencing: Default::default(),
+            fencing_stepped: false,
+            chain_hits: 0,
             hand_uses: Default::default(),
             mount_blows: 0,
             build_zones: None,

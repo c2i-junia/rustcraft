@@ -29,7 +29,7 @@ use shared::messages::{
 };
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
 use shared::players::{Player, ViewMode, PLAYER_HEIGHT};
-use shared::world::{raycast, BlockHitbox, ChunkMap, FaceDirectionExt, PortalColor};
+use shared::world::{raycast, BlockHitbox, ChunkMap, CombatStyle, FaceDirectionExt, PortalColor};
 use shared::TICKS_PER_SECOND;
 
 use crate::init::{ServerLobby, ServerTime};
@@ -835,7 +835,12 @@ pub(crate) fn input_of(
     if sneak {
         inputs.insert(NetworkAction::SneakOrFlyDown);
     }
-    if left {
+    // Under crossing blades a held button no longer strikes again: a bot that fights clicks
+    // again in time for its next blow, as a hand does (one that mines holds on)
+    let clicks_again = orders.mine.is_none()
+        && player.combat == CombatStyle::Crossed
+        && player.fencing.wants_release();
+    if left && !clicks_again {
         inputs.insert(NetworkAction::LeftClick);
     }
     if right {

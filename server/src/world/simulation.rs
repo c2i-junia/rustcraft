@@ -564,12 +564,23 @@ pub fn handle_player_inputs_system(
     let mut slams = Vec::new();
     let mut gusts = Vec::new();
     for ev in events.read() {
-        let foes = combat::foes(players.values(), ev.client_id, &ev.input, &world_map.boxes);
+        let armed = players
+            .get(&ev.client_id)
+            .is_some_and(|player| player.fencing.may_strike());
+        let foes = combat::foes(
+            players.values(),
+            ev.client_id,
+            &ev.input,
+            &world_map.boxes,
+            armed,
+        );
         let Some(player) = players.get_mut(&ev.client_id) else {
             warn!("Ignoring inputs from unknown player {}", ev.client_id);
             continue;
         };
 
+        // How the player fights, which its input's blow already follows
+        player.combat = rules.combat;
         let mob_world = MobWorld {
             mobs: &mut world_map.mobs,
             changed: &mut world_map.changed_mobs,
@@ -618,9 +629,12 @@ pub fn handle_player_inputs_system(
         player.forbidden_moves = rules.forbidden_moves();
         player.pearl_cooldown_ms =
             rules.rift_pearl_cooldown * 1000 / shared::TICKS_PER_SECOND as u32;
-        player.combat = rules.combat;
         player.in_storm = storm;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
+        // A chain of hits ends once its target is back on the ground and out of its hitstun
+        if player.on_ground && player.fencing.hitstun_ms == 0 {
+            player.chain_hits = 0;
+        }
         crate::mob::pack::take_back(
             pack,
             &mut world_map.mobs,

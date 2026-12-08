@@ -1,7 +1,8 @@
 //! The sounds of the blows between players, in layers (`docs/design/combat.md`, B3): the whoosh
 //! of each swing of a weapon, the local player's at its click and the others' as their arm
 //! strikes; then, once the server confirms it (`PlayerStruck`), the impact on the armour the
-//! target wears, the clash of a guard that stopped the blow, or the crack of one knocked down.
+//! target wears, the clash of a guard that stopped the blow, or the crack of one knocked down
+//! or broken, and the chime of a perfect parry.
 //! The others' are heard where they are.
 
 use bevy::prelude::*;
@@ -23,8 +24,11 @@ use crate::portal::PortalCamera;
 pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item = Sound> {
     let (sound, over) = match kind {
         StruckKind::Parried => (Sound::GuardClash, None),
-        StruckKind::ShieldDown => (Sound::GuardBreak, None),
-        StruckKind::Critical => (Sound::Impact(armour), Some(Sound::CriticalHit)),
+        StruckKind::PerfectParry => (Sound::GuardClash, Some(Sound::ParryChime)),
+        StruckKind::ShieldDown | StruckKind::GuardBroken => (Sound::GuardBreak, None),
+        StruckKind::Critical | StruckKind::Riposte | StruckKind::Finisher | StruckKind::Held => {
+            (Sound::Impact(armour), Some(Sound::CriticalHit))
+        }
         StruckKind::Plain | StruckKind::Kill => (Sound::Impact(armour), None),
     };
     std::iter::once(sound).chain(over)
@@ -128,5 +132,20 @@ mod tests {
             [Sound::Impact(armour), Sound::CriticalHit]
         );
         assert_eq!(sounds(StruckKind::Kill), [Sound::Impact(armour)]);
+    }
+
+    #[test]
+    fn a_perfect_parry_chimes_over_the_clash_and_a_broken_guard_cracks() {
+        let armour = ImpactArmour::Flesh;
+        let sounds = |kind| blow_sounds(kind, armour).collect::<Vec<_>>();
+        assert_eq!(
+            sounds(StruckKind::PerfectParry),
+            [Sound::GuardClash, Sound::ParryChime]
+        );
+        assert_eq!(sounds(StruckKind::GuardBroken), [Sound::GuardBreak]);
+        assert_eq!(
+            sounds(StruckKind::Riposte),
+            [Sound::Impact(armour), Sound::CriticalHit]
+        );
     }
 }

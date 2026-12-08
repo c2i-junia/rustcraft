@@ -506,6 +506,8 @@ pub enum Sound {
     GuardClash,
     /// A guard knocked down: its planks cracking.
     GuardBreak,
+    /// A perfect parry: a clean clash opening into a clear chime.
+    ParryChime,
     /// A crossbow is loaded: its string cranked back to the latch.
     CrossbowLoad,
     /// A loaded crossbow shoots: the latch let go and the string's snap.
@@ -629,7 +631,7 @@ impl Sound {
 
     /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 65] = [
+    pub const FEATURES: [Sound; 66] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -673,6 +675,7 @@ impl Sound {
         Sound::Impact(ImpactArmour::Diamond),
         Sound::GuardClash,
         Sound::GuardBreak,
+        Sound::ParryChime,
         Sound::CrossbowLoad,
         Sound::CrossbowShot,
         Sound::FishingCast,
@@ -844,6 +847,7 @@ impl Sound {
             Sound::Impact(armour) => one(&format!("combat/impact_{}", armour.file_name())),
             Sound::GuardClash => one("combat/guard_clash"),
             Sound::GuardBreak => one("combat/guard_break"),
+            Sound::ParryChime => one("combat/parry_chime"),
             Sound::CrossbowLoad => one("combat/crossbow_load"),
             Sound::CrossbowShot => one("combat/crossbow_shot"),
             Sound::FishingCast => one("fishing/cast"),

@@ -5,7 +5,8 @@ the breeding and the taming, a mob falling into water, and the stings of the pro
 reached, an achievement, a boss, the victory, the credits, a skin imported), and the critical
 blows and the sweeps of the melee, and the mounts: a saddle put on, a boat's oars and a blow on its
 hull, and the shield's parry and the crossbow's loading and shot, and the weight of the blows: the
-swing of each weapon, a blow landing on each armour, a guard's clash and a guard broken, and the fishing: a rod cast,
+swing of each weapon, a blow landing on each armour, a guard's clash, a guard broken and the chime of a
+perfect parry, and the fishing: a rod cast,
 a bite and the line drawn in; and the creatures of the seas and the deep caves: the fish, the
 Mossback, the Shardling and the Slagcrawler; and the companions: horse armour put on, a lead
 tied, a chest strapped on a donkey and a wolf's bite; and the furniture: a chair sat on, and an item
@@ -577,6 +578,16 @@ def build_guard_break(rng):
     planks = modes(rng, d, [(210, 0.08, 1.0), (370, 0.05, 0.6), (620, 0.04, 0.4)], 0.02)
     splinters = rubble(rng, d, 7, 900, 2200, 0.08)
     return finish(outdoors(rng, blow + crack * 0.6 + planks * 0.4 + splinters * 0.4, 0.15), -16)
+
+
+def build_parry_chime(rng):
+    """A perfect parry: the blade caught clean, a short bright clash that opens into a clear high
+    chime, two small bells a fifth apart ringing on."""
+    d = 0.9
+    clash = band(white(rng, d), 3000, 13000) * env(d, 0.0002, 0.003)
+    chime = bell(rng, d, 1568, 0.45, (1.0, 2.0, 3.0, 4.2), 0.45)
+    fifth = place_at(d, bell(rng, d - 0.03, 2349, 0.35, (1.0, 2.0, 3.0), 0.35), 0.03)[: n_of(d)]
+    return finish(outdoors(rng, clash * 0.35 + chime * 0.5 + fifth * 0.3), -17)
 
 
 def build_crossbow_load(rng):
@@ -1384,6 +1395,7 @@ def main():
         write_ogg(f"combat/impact_{armour}", build_impact, armour)
     write_ogg("combat/guard_clash", build_guard_clash)
     write_ogg("combat/guard_break", build_guard_break)
+    write_ogg("combat/parry_chime", build_parry_chime)
     write_ogg("fishing/cast", build_fishing_cast)
     write_ogg("fishing/bite", build_fishing_bite)
     write_ogg("fishing/reel", build_fishing_reel)

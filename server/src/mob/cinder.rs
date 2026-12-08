@@ -189,7 +189,7 @@ fn hit(
     };
     let damage = thrower.strike().map_or(1, |strike| strike.damage);
     let damage = difficulty.strike_damage(strengthened(damage, tier));
-    if player.parry(from, damage, false).is_some() {
+    if player.parry_shot(from, damage).is_some() {
         return;
     }
     let landed = player.hurt(damage, DamageSource::Mob(thrower));

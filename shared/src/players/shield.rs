@@ -6,17 +6,22 @@
 //!
 //! The raise is part of the movement the client predicts and replays
 //! (`MovementState::shield_ms`), as it slows the player and the others see it.
+//!
+//! Under crossing blades (`CombatStyle::Crossed`) the shield is up at once and no blow knocks it
+//! down: it guards as the guard of a melee weapon does (`fencing`), taking half the posture, and
+//! a perfect parry with it stops a blow whole or sends an arrow back.
 
 use bevy::math::Vec3;
 
 use super::blocks::held_item;
+use super::fencing;
 use super::inventory::OFFHAND_SLOT;
 use super::melee::WeaponClass;
 use super::movement::MAX_FRAME_DELTA_MS;
 use super::Player;
 use crate::{
     messages::{NetworkAction, PlayerFrameInput},
-    world::ItemId,
+    world::{CombatStyle, ItemId},
     HOTBAR_SLOTS,
 };
 
@@ -31,13 +36,25 @@ pub const SHIELD_DURABILITY: u32 = 336;
 /// The cosine of the widest angle from the look of the player a parried hit comes from.
 const FRONT_COS: f32 = 0.0;
 
-/// What a raised shield made of a hit.
+/// What a raised shield, or a guard under crossing blades, made of a hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Parry {
     /// It stopped it.
     Blocked,
     /// It stopped it, but was knocked down for `DISABLED_MS`.
     KnockedDown,
+    /// Raised just before (`fencing::PERFECT_MS`), it stopped it whole, with a `shield` or the
+    /// guard of a weapon.
+    Perfect { shield: bool },
+    /// It stopped it, but the posture is spent and the guard broke (`Fencing::drain`).
+    Broken,
+}
+
+/// What hits a guard: a blow that drains `posture` from it, or a shot, which a shield only stops.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Hit {
+    Blow { posture: f32 },
+    Shot,
 }
 
 /// The hotbar slot of the shield `player` raises with the hotbar slot `selected`: that slot if it
@@ -82,6 +99,7 @@ pub fn raise_shield(player: &mut Player, action: &PlayerFrameInput) {
         && !action.is_pressed(NetworkAction::LowerBow)
         && player.bow_draw_ms == 0
         && player.shield_disabled_ms == 0
+        && !(player.combat == CombatStyle::Crossed && player.fencing.stunned())
         && player.riding.is_none()
         && (raised_ms > 0 || player.place_wait_ms == 0)
         && shield_slot(player, action.hotbar_slot).is_some()
@@ -94,9 +112,12 @@ pub fn raise_shield(player: &mut Player, action: &PlayerFrameInput) {
     };
 }
 
-/// Whether the shield of `player` is up, and parries.
+/// Whether the shield of `player` is up, and parries: under crossing blades, at once.
 pub fn is_raised(player: &Player) -> bool {
-    player.shield_ms >= RAISE_MS
+    match player.combat {
+        CombatStyle::Classic => player.shield_ms >= RAISE_MS,
+        CombatStyle::Crossed => player.shield_ms > 0,
+    }
 }
 
 /// Whether a hit from `from` comes from the front of a player at `at` looking along `look`, on
@@ -110,8 +131,18 @@ pub fn in_front(look: Vec3, at: Vec3, from: Vec3) -> bool {
 impl Player {
     /// The raised shield of the player meets a hit of `damage` points coming from `from`: it
     /// parries it if it comes from the front, and wears by it; one that `knocks_down` also
-    /// knocks it down. Returns `None` when the hit is not parried, and is to land.
+    /// knocks it down. Returns `None` when the hit is not parried, and is to land. Under
+    /// crossing blades the hit is a creature's blow on the guard (`Player::guard`), a heavy one
+    /// when it `knocks_down`.
     pub fn parry(&mut self, from: Vec3, damage: u32, knocks_down: bool) -> Option<Parry> {
+        if self.combat == CombatStyle::Crossed {
+            let posture = if knocks_down {
+                fencing::HEAVY_CREATURE_POSTURE
+            } else {
+                fencing::CREATURE_POSTURE
+            };
+            return self.guard(from, damage, Hit::Blow { posture });
+        }
         if self.is_dead() || !is_raised(self) {
             return None;
         }
@@ -129,6 +160,61 @@ impl Player {
         }
         Some(Parry::Blocked)
     }
+
+    /// A shot coming from `from` meets the raised shield of the player (`parry`); under crossing
+    /// blades a perfect parry sends it back (`Parry::Perfect`).
+    pub fn parry_shot(&mut self, from: Vec3, damage: u32) -> Option<Parry> {
+        match self.combat {
+            CombatStyle::Classic => self.parry(from, damage, false),
+            CombatStyle::Crossed => self.guard(from, damage, Hit::Shot),
+        }
+    }
+
+    /// Under crossing blades, the guard of the player meets `hit` of `damage` points coming
+    /// from `from`: its shield, up, or else the guard of its weapon (`Fencing::guard_ms`), which
+    /// stops no shot. From the front only, it stops the hit, whole when raised just before
+    /// (`fencing::is_perfect`); else a blow drains the posture, half of it from a shield, and
+    /// may break the guard (`Fencing::drain`). A shield wears by what it stops. Returns `None`
+    /// when the hit is not stopped, and is to land.
+    pub fn guard(&mut self, from: Vec3, damage: u32, hit: Hit) -> Option<Parry> {
+        if self.is_dead() {
+            return None;
+        }
+        let shield = is_raised(self)
+            .then(|| shield_slot(self, self.hotbar_slot))
+            .flatten();
+        let raised_ms = match shield {
+            Some(_) => self.shield_ms,
+            None if hit == Hit::Shot => return None,
+            None => u32::from(self.fencing.guard_ms),
+        };
+        let look = self.camera_transform.forward().as_vec3();
+        if raised_ms == 0 || !in_front(look, self.position, from) {
+            return None;
+        }
+        if let Some(slot) = shield {
+            self.wear_tool(slot, damage.max(1));
+        }
+        self.parries = self.parries.wrapping_add(1);
+        if fencing::is_perfect(raised_ms) {
+            return Some(Parry::Perfect {
+                shield: shield.is_some(),
+            });
+        }
+        let Hit::Blow { posture } = hit else {
+            return Some(Parry::Blocked);
+        };
+        let posture = if shield.is_some() {
+            posture * fencing::SHIELD_POSTURE
+        } else {
+            posture
+        };
+        if self.fencing.drain(posture) {
+            self.shield_ms = 0;
+            return Some(Parry::Broken);
+        }
+        Some(Parry::Blocked)
+    }
 }
 
 #[cfg(test)]
@@ -137,8 +223,10 @@ mod tests {
     use crate::world::{ItemStack, ItemType};
     use bevy::prelude::Transform;
 
+    /// A player holding `items`, under the classic rules, which these tests pin.
     fn guard(items: &[(u32, ItemId)]) -> Player {
         let mut player = Player::new(1, "guard".into(), Vec3::ZERO, Transform::default());
+        player.combat = CombatStyle::Classic;
         // Looking along -Z
         player.camera_transform = Transform::default().looking_to(Vec3::NEG_Z, Vec3::Y);
         for &(slot, item_id) in items {
@@ -233,5 +321,79 @@ mod tests {
         assert!(!is_raised(&player), "still down");
         hold_right(&mut player, 0, DISABLED_MS as u64);
         assert!(is_raised(&player));
+    }
+
+    /// A shield raised by `ms` of the right button under crossing blades, toward -Z.
+    fn crossed(items: &[(u32, ItemId)]) -> Player {
+        let mut player = guard(items);
+        player.combat = CombatStyle::Crossed;
+        player
+    }
+
+    #[test]
+    fn under_crossing_blades_the_shield_is_up_at_once_and_its_perfect_parry_stops_all() {
+        let ahead = Vec3::new(0.0, 0.0, -2.0);
+        let mut player = crossed(&[(0, ItemId::Shield)]);
+        hold_right(&mut player, 0, 50);
+        assert!(is_raised(&player));
+        let blow = Hit::Blow { posture: 30.0 };
+        assert_eq!(
+            player.guard(ahead, 4, blow),
+            Some(Parry::Perfect { shield: true })
+        );
+        assert_eq!(player.fencing.posture, fencing::MAX_POSTURE);
+        // Up 200 ms: a plain block, which takes half the posture
+        hold_right(&mut player, 0, 150);
+        assert_eq!(player.guard(ahead, 4, blow), Some(Parry::Blocked));
+        assert_eq!(player.fencing.posture, fencing::MAX_POSTURE - 15.0);
+        // An axe's blow knocks nothing down: the shield stays up
+        assert_eq!(player.parry(ahead, 4, true), Some(Parry::Blocked));
+        assert!(is_raised(&player));
+        assert_eq!(
+            player.guard(Vec3::new(0.0, 0.0, 2.0), 4, blow),
+            None,
+            "behind"
+        );
+        // A shot raised against just before
+        player.shield_ms = 0;
+        hold_right(&mut player, 0, 50);
+        assert_eq!(
+            player.parry_shot(ahead, 4),
+            Some(Parry::Perfect { shield: true })
+        );
+    }
+
+    #[test]
+    fn under_crossing_blades_a_spent_posture_breaks_the_shield_guard() {
+        let ahead = Vec3::new(0.0, 0.0, -2.0);
+        let mut player = crossed(&[(0, ItemId::Shield)]);
+        hold_right(&mut player, 0, 300);
+        player.fencing.posture = 10.0;
+        let blow = Hit::Blow { posture: 30.0 };
+        assert_eq!(player.guard(ahead, 4, blow), Some(Parry::Broken));
+        assert!(!is_raised(&player));
+        assert!(player.fencing.stunned());
+        assert_eq!(player.fencing.posture, fencing::BROKEN_POSTURE);
+        // Staggered, it cannot raise it again
+        hold_right(&mut player, 0, 300);
+        assert!(!is_raised(&player));
+    }
+
+    #[test]
+    fn the_guard_of_a_sword_stops_blows_but_not_shots() {
+        let ahead = Vec3::new(0.0, 0.0, -2.0);
+        let mut player = crossed(&[(0, ItemId::IronSword)]);
+        player.fencing.guard_ms = 100;
+        assert_eq!(player.parry_shot(ahead, 4), None);
+        let blow = Hit::Blow { posture: 18.0 };
+        assert_eq!(
+            player.guard(ahead, 4, blow),
+            Some(Parry::Perfect { shield: false })
+        );
+        player.fencing.guard_ms = 400;
+        assert_eq!(player.guard(ahead, 4, blow), Some(Parry::Blocked));
+        assert_eq!(player.fencing.posture, fencing::MAX_POSTURE - 18.0);
+        player.fencing.guard_ms = 0;
+        assert_eq!(player.guard(ahead, 4, blow), None, "lowered");
     }
 }

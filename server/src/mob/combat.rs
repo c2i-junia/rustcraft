@@ -12,16 +12,18 @@ use shared::{
         constants::{
             GUST_CONE_DEGREES, GUST_LIFT, GUST_PUSH, GUST_RANGE, SLAM_DAMAGE, SLAM_RADIUS,
         },
+        fencing::{self, Swing},
         game_mode::{DamageSource, MAX_HEALTH},
         hunger::BLOW_EXHAUSTION,
         melee::{self, Recharge, Strike, WeaponClass},
         progress::Achievement,
-        shield, Player, ViewMode,
+        shield::{self, Hit, Parry},
+        Player, ViewMode,
     },
     world::{
-        aabb_ray_hit, depths::DepthTier, DroppedItem, Enchantment, FaceDirectionExt, ItemId,
-        ItemStack, Leash, MobAction, MobId, MobKind, MobTarget, ServerMob, KNOCKBACK_PER_LEVEL,
-        LIFE_STEAL_PER_LEVEL, PLUNDER_PER_LEVEL,
+        aabb_ray_hit, depths::DepthTier, CombatStyle, DroppedItem, Enchantment, FaceDirectionExt,
+        ItemId, ItemStack, Leash, MobAction, MobId, MobKind, MobTarget, ServerMob,
+        KNOCKBACK_PER_LEVEL, LIFE_STEAL_PER_LEVEL, PLUNDER_PER_LEVEL,
     },
 };
 
@@ -98,14 +100,16 @@ pub struct Foe {
 
 /// The players but `striker` that a blow may meet: those alive, each with its box where the
 /// input of `striker` saw it (`BoxHistory::seen_box`). Empty while the input of `striker` does
-/// not press the left button, which spares the work.
+/// not press the left button, which spares the work, unless it is `armed`: a blow of the duel
+/// may strike with the button up (`Fencing::may_strike`).
 pub fn foes<'a>(
     players: impl IntoIterator<Item = &'a Player>,
     striker: PlayerId,
     input: &PlayerFrameInput,
     history: &super::rewind::BoxHistory,
+    armed: bool,
 ) -> Vec<Foe> {
-    if !input.is_pressed(NetworkAction::LeftClick) {
+    if !armed && !input.is_pressed(NetworkAction::LeftClick) {
         return Vec::new();
     }
     players
@@ -226,10 +230,15 @@ pub struct PlayerBlow {
     /// it is thrown away from the striker. And how fast, in blocks per second.
     pub away: Vec3,
     pub strength: f32,
-    /// Whether it knocks down the shield that parries it: an axe's.
+    /// Whether it knocks down the shield that parries it: an axe's. Under crossing blades, it
+    /// drains the posture of a guard faster instead (`fencing::AXE_POSTURE`).
     pub breaks_shields: bool,
-    /// Whether it is a critical blow (`melee::is_critical`), which the players near see.
+    /// Whether it is a critical blow (`melee::is_critical`), or an aerial one under crossing
+    /// blades, which the players near see.
     pub critical: bool,
+    /// The blow of the duel it is under crossing blades (`fencing::Swing`); none under the
+    /// classic rules.
+    pub swing: Option<Swing>,
     /// The hotbar slot of the weapon, and the weapon, which a blow that lands wears.
     pub slot: u32,
     pub held: Option<ItemId>,
@@ -238,12 +247,10 @@ pub struct PlayerBlow {
 }
 
 /// Lands `blow` of `striker` on `target`, judged at present. Nothing happens unless the world
-/// lets them fight (`Duels::may_hurt`), or to a target dead, that takes no damage, or still
-/// invulnerable from a hit (`INVULNERABILITY_TICKS`, as for the mobs: the blow swings for
-/// nothing). A shield raised toward the striker parries it, and an axe knocks the shield down;
-/// else the target is hurt as by a mob (its armour takes its share, `Player::hurt`) and thrown
-/// back, and the weapon wears, gives back health, and the striker tires. Returns what the blow
-/// did, which the players near are shown (`PlayerStruck`); none when it did nothing.
+/// lets them fight (`Duels::may_hurt`), or to a target dead or that takes no damage. Then the
+/// classic rules (`land_classic`) or the duel's under crossing blades (`land_crossed`). Returns
+/// what the blow did, which the players near are shown (`PlayerStruck`); none when it did
+/// nothing.
 pub fn land(
     blow: &PlayerBlow,
     striker: &mut Player,
@@ -254,44 +261,148 @@ pub fn land(
         || striker.is_dead()
         || target.is_dead()
         || !target.game_mode.takes_damage()
-        || target.invulnerable_ticks > 0
     {
         return None;
     }
-    // Away from the striker; straight ahead of it when they stand in each other
-    let away = (target.position - striker.position)
+    match blow.swing {
+        Some(swing) => land_crossed(blow, swing, striker, target),
+        None => land_classic(blow, striker, target),
+    }
+}
+
+/// Where `blow` of `striker` throws `target`: away from the striker; straight ahead of it when
+/// they stand in each other.
+fn away_from(blow: &PlayerBlow, striker: &Player, target: &Player) -> Vec3 {
+    (target.position - striker.position)
         .with_y(0.0)
         .try_normalize()
-        .unwrap_or(blow.away);
-    let wear = |striker: &mut Player| {
-        if let Some(item) = blow.held {
-            striker.wear_tool(blow.slot, item.blow_wear());
-        }
-    };
+        .unwrap_or(blow.away)
+}
+
+/// What a blow of `damage` that landed gives its striker: the weapon wears and gives back health,
+/// and the striker tires.
+fn strike_back(blow: &PlayerBlow, striker: &mut Player, damage: u32) {
+    striker.exhaust(BLOW_EXHAUSTION);
+    if let Some(item) = blow.held {
+        striker.wear_tool(blow.slot, item.blow_wear());
+    }
+    if blow.life_steal > 0 {
+        let healed = (damage * blow.life_steal / 100).max(1);
+        striker.health = (striker.health + healed).min(MAX_HEALTH);
+    }
+    if blow.held.is_some_and(drinks_blood) {
+        striker.health = (striker.health + DRAINED_HEALTH).min(MAX_HEALTH);
+    }
+}
+
+/// `land` under the classic rules: a target still invulnerable from a hit
+/// (`INVULNERABILITY_TICKS`, as for the mobs) takes nothing, the blow swings for nothing. A
+/// shield raised toward the striker parries it, and an axe knocks the shield down; else the
+/// target is hurt as by a mob (its armour takes its share, `Player::hurt`) and thrown back.
+fn land_classic(
+    blow: &PlayerBlow,
+    striker: &mut Player,
+    target: &mut Player,
+) -> Option<StruckKind> {
+    if target.invulnerable_ticks > 0 {
+        return None;
+    }
+    let away = away_from(blow, striker, target);
     if let Some(parry) = target.parry(striker.position, blow.damage, blow.breaks_shields) {
         // The shield takes the push, a little of it
         target.knock_back(away, blow.strength * 0.3);
-        wear(striker);
+        if let Some(item) = blow.held {
+            striker.wear_tool(blow.slot, item.blow_wear());
+        }
         return Some(match parry {
-            shield::Parry::Blocked => StruckKind::Parried,
-            shield::Parry::KnockedDown => StruckKind::ShieldDown,
+            Parry::KnockedDown => StruckKind::ShieldDown,
+            _ => StruckKind::Parried,
         });
     }
     if !target.hurt(blow.damage, DamageSource::Player(striker.id)) {
         return None;
     }
     target.knock_back(away, blow.strength);
-    striker.exhaust(BLOW_EXHAUSTION);
-    wear(striker);
-    if blow.life_steal > 0 {
-        let healed = (blow.damage * blow.life_steal / 100).max(1);
-        striker.health = (striker.health + healed).min(MAX_HEALTH);
-    }
-    if blow.held.is_some_and(drinks_blood) {
-        striker.health = (striker.health + DRAINED_HEALTH).min(MAX_HEALTH);
-    }
+    strike_back(blow, striker, blow.damage);
     Some(if target.is_dead() {
         StruckKind::Kill
+    } else if blow.critical {
+        StruckKind::Critical
+    } else {
+        StruckKind::Plain
+    })
+}
+
+/// `land` under crossing blades (`fencing`). The guard of the target toward the striker, its
+/// shield's or its weapon's, stops the blow: raised just before, whole, and the striker of a
+/// weapon's guard staggers and takes ripostes; else the guard loses posture, and breaks when it
+/// has none left. Else the blow hurts the target with no moment untouchable after (its hitstun
+/// stands for it; the moment a creature or a fall gave stays): half as much again for a
+/// riposte, less for each hit already taken in the chain (`fencing::chained_damage`), and the
+/// target is stunned and thrown back, by a finisher higher.
+fn land_crossed(
+    blow: &PlayerBlow,
+    swing: Swing,
+    striker: &mut Player,
+    target: &mut Player,
+) -> Option<StruckKind> {
+    let away = away_from(blow, striker, target);
+    let posture = fencing::posture_damage(swing.blow, blow.breaks_shields, false);
+    if let Some(parry) = target.guard(striker.position, blow.damage, Hit::Blow { posture }) {
+        if let Some(item) = blow.held {
+            striker.wear_tool(blow.slot, item.blow_wear());
+        }
+        return Some(match parry {
+            Parry::Perfect { shield } => {
+                if !shield {
+                    striker
+                        .fencing
+                        .stagger(fencing::PARRIED_STAGGER_MS, fencing::PARRIED_RIPOSTE_MS);
+                }
+                StruckKind::PerfectParry
+            }
+            Parry::Broken => {
+                target.knock_back(away, blow.strength * 0.3);
+                StruckKind::GuardBroken
+            }
+            Parry::Blocked | Parry::KnockedDown => {
+                // The guard takes the push, a little of it
+                target.knock_back(away, blow.strength * 0.3);
+                StruckKind::Parried
+            }
+        });
+    }
+    let riposte = target.fencing.take_riposte();
+    let damage = fencing::chained_damage(blow.damage, target.chain_hits);
+    let damage = if riposte {
+        (damage as f32 * fencing::RIPOSTE_FACTOR).round() as u32
+    } else {
+        damage
+    };
+    let untouchable = std::mem::take(&mut target.invulnerable_ticks);
+    let hurt = target.hurt(damage, DamageSource::Player(striker.id));
+    target.invulnerable_ticks = untouchable;
+    if !hurt {
+        return None;
+    }
+    target.chain_hits = target.chain_hits.saturating_add(1);
+    target.fencing.stun(swing.blow.hitstun_ms());
+    target.knock_back(away, blow.strength);
+    if let (Some(lift), false) = (swing.blow.knock_back().1, target.is_flying) {
+        let frame = target.gravity;
+        let mut velocity = frame.to_local(target.velocity);
+        velocity.y = velocity.y.max(lift);
+        target.velocity = frame.to_world(velocity);
+    }
+    strike_back(blow, striker, damage);
+    Some(if target.is_dead() {
+        StruckKind::Kill
+    } else if riposte {
+        StruckKind::Riposte
+    } else if swing.blow == fencing::Blow::Lunge {
+        StruckKind::Held
+    } else if swing.blow == fencing::Blow::Finisher {
+        StruckKind::Finisher
     } else if blow.critical {
         StruckKind::Critical
     } else {
@@ -315,21 +426,84 @@ pub fn send_strikes_system(mut world_map: ResMut<ServerWorldMap>, mut server: Re
     }
 }
 
+/// A swing of a player's weapon: how far it was recharged, and under crossing blades which blow
+/// of the duel it is (`fencing::Swing`), always full.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swung {
+    pub charge: f32,
+    pub crossed: Option<Swing>,
+}
+
+impl Swung {
+    /// Whether the swing of `player` is a critical blow (`melee::is_critical`), or an aerial one
+    /// under crossing blades.
+    fn critical(self, player: &Player) -> bool {
+        match self.crossed {
+            Some(swing) => swing.aerial,
+            None => melee::is_critical(
+                self.charge,
+                player.on_ground,
+                -player.velocity.y,
+                player.is_flying || player.is_swimming,
+            ),
+        }
+    }
+
+    /// The damage of the swing for a weapon of `base` points.
+    fn damage(self, base: u32, critical: bool) -> u32 {
+        match self.crossed {
+            Some(swing) => swing.damage(base),
+            None => melee::blow_damage(base, self.charge, critical),
+        }
+    }
+
+    /// What the swing multiplies the throw back by: a finisher's and a lunge's throw further.
+    fn knock_back(self) -> f32 {
+        self.crossed.map_or(1.0, |swing| swing.blow.knock_back().0)
+    }
+}
+
+/// The swing of `player` in `input`, if it makes one: under crossing blades the blow of its
+/// fencing (`fencing::step_player`, which the move of the input then does not step again), else
+/// that of the recharge of the classic rules, which every input counts toward.
+fn swing_of(player: &mut Player, input: &PlayerFrameInput, world: &mut MobWorld) -> Option<Swung> {
+    if player.combat == CombatStyle::Crossed {
+        player.fencing_stepped = true;
+        let swing = fencing::step_player(player, input, world.chunks).swing?;
+        return Some(Swung {
+            charge: 1.0,
+            crossed: Some(swing),
+        });
+    }
+    let left = input.is_pressed(NetworkAction::LeftClick);
+    let charge = world.recharges.entry(player.id).or_default().step(
+        held_item(player, input),
+        left && !player.is_dead(),
+        input.delta_ms,
+    )?;
+    Some(Swung {
+        charge,
+        crossed: None,
+    })
+}
+
 /// The blow of `player` on the player `target` with the swing `swing`, if it made one, into
 /// `blows`; the click is taken out of the input, as on a mob.
 fn strike_foe(
     player: &mut Player,
     input: &PlayerFrameInput,
     held: Option<ItemId>,
-    swing: Option<f32>,
+    swing: Option<Swung>,
     target: PlayerId,
     blows: &mut Vec<PlayerBlow>,
 ) -> PlayerFrameInput {
     let mut rest = input.clone();
     rest.inputs.remove(&NetworkAction::LeftClick);
-    let Some(charge) = swing else {
+    let Some(swing) = swing else {
         return rest;
     };
+    let charge = swing.charge;
+
     let class = WeaponClass::of(held);
     let weapon = player
         .inventory
@@ -339,26 +513,23 @@ fn strike_foe(
     let base = held.map_or(1, |item| item.attack_damage())
         + weapon.map_or(0, |weapon| weapon.bonus_blow_damage());
     let base = player.effects.weakened(base);
-    let critical = melee::is_critical(
-        charge,
-        player.on_ground,
-        -player.velocity.y,
-        player.is_flying || player.is_swimming,
-    );
+    let critical = swing.critical(player);
     let knockback = weapon.map_or(0, |weapon| {
         weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
     });
     blows.push(PlayerBlow {
         striker: player.id,
         target,
-        damage: melee::blow_damage(base, charge, critical),
+        damage: swing.damage(base, critical),
         away: input.camera.forward().as_vec3(),
         strength: PLAYER_KNOCK_BACK
             * (0.5 + 0.5 * charge)
             * class.knock_back()
+            * swing.knock_back()
             * (1.0 + knockback as f32 / 100.0),
         breaks_shields: class.breaks_shields(),
         critical,
+        swing: swing.crossed,
         slot: input.hotbar_slot,
         held,
         life_steal: weapon.map_or(0, |weapon| {
@@ -376,14 +547,11 @@ pub fn interact(
     mut world: MobWorld,
     rng: &mut impl Rng,
 ) -> Option<PlayerFrameInput> {
-    let left = input.is_pressed(NetworkAction::LeftClick);
     let right = input.is_pressed(NetworkAction::RightClick);
     // Every input counts toward the recharge, whatever the player aims at
-    let swing = world.recharges.entry(player.id).or_default().step(
-        held_item(player, input),
-        left && !player.is_dead(),
-        input.delta_ms,
-    );
+    let swing = swing_of(player, input, &mut world);
+    // A blow of the duel may strike with the button up: kept, wound up or charged
+    let left = input.is_pressed(NetworkAction::LeftClick) || swing.is_some();
     let feed_wait = world.feed_waits.entry(player.id).or_default();
     *feed_wait = if right {
         feed_wait.saturating_sub(input.delta_ms.min(100))
@@ -606,7 +774,8 @@ pub fn interact(
     if left {
         rest.inputs.remove(&NetworkAction::LeftClick);
         // A blow on a mob still invulnerable swings for nothing
-        if let (Some(charge), false) = (swing, villager) {
+        if let (Some(swing), false) = (swing, villager) {
+            let charge = swing.charge;
             let class = WeaponClass::of(held);
             let guarded = mob.kind.guards()
                 && mob.guard_down == 0
@@ -635,14 +804,9 @@ pub fn interact(
                 let base = mob.kind.blow_damage(held)
                     + sharpness.map_or(0, |weapon| weapon.bonus_blow_damage());
                 let base = player.effects.weakened(base);
-                let critical = melee::is_critical(
-                    charge,
-                    player.on_ground,
-                    -player.velocity.y,
-                    player.is_flying || player.is_swimming,
-                );
+                let critical = swing.critical(player);
                 let sweeps = melee::sweeps(class, charge, player.on_ground);
-                let damage = melee::blow_damage(base, charge, critical);
+                let damage = swing.damage(base, critical);
                 // A hurried blow throws the mob back less far
                 let knockback = weapon.map_or(0, |weapon| {
                     weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
@@ -651,6 +815,7 @@ pub fn interact(
                     * KNOCK_BACK_SPEED
                     * (0.5 + 0.5 * charge)
                     * class.knock_back()
+                    * swing.knock_back()
                     * (1.0 + knockback as f32 / 100.0);
                 let life_steal = weapon.map_or(0, |weapon| {
                     weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
@@ -1310,7 +1475,7 @@ mod tests {
                 remote_tick: self.seen,
                 ..Default::default()
             };
-            self.arena.foes = foes([&self.target], self.striker.id, &input, &self.history);
+            self.arena.foes = foes([&self.target], self.striker.id, &input, &self.history, true);
             self.arena
                 .tick(&mut self.striker, &NetworkAction::LeftClick, pressed);
             let mut died = false;
@@ -1389,6 +1554,7 @@ mod tests {
             strength: 1.0,
             breaks_shields: false,
             critical,
+            swing: None,
             slot: 0,
             held: Some(ItemId::IronSword),
             life_steal: 0,
@@ -1466,13 +1632,21 @@ mod tests {
         assert_eq!(duel.duels.team(1), None);
     }
 
+    /// `player` under the classic rules (`CombatStyle::Classic`), which the tests of today's
+    /// blows pin.
+    fn classic(mut player: Player) -> Player {
+        player.combat = CombatStyle::Classic;
+        player
+    }
+
     #[test]
     fn a_player_hit_ignores_blows_for_ten_ticks() {
         let mut duel = Duel::new(None);
+        duel.striker = classic(fighter(1, None));
         duel.tick(true);
         assert_eq!(duel.target.health, MAX_HEALTH - 1);
         // Another player's blow, the very next tick and in the ninth, lands nothing
-        duel.striker = fighter(3, None);
+        duel.striker = classic(fighter(3, None));
         duel.tick(true);
         for _ in 0..INVULNERABILITY_TICKS - 3 {
             duel.tick(false);
@@ -1480,7 +1654,7 @@ mod tests {
         duel.tick(true);
         assert_eq!(duel.target.health, MAX_HEALTH - 1);
         // Ten ticks after the first, a fourth player's lands
-        duel.striker = fighter(4, None);
+        duel.striker = classic(fighter(4, None));
         duel.tick(true);
         assert_eq!(duel.target.health, MAX_HEALTH - 2);
     }
@@ -1526,7 +1700,7 @@ mod tests {
     #[test]
     fn a_full_blow_while_falling_is_critical_and_a_hurried_one_weak() {
         let mut arena = Arena::with(ServerMob::new(MobKind::Drowner, AHEAD));
-        let mut player = fighter(1, Some(ItemId::IronAxe));
+        let mut player = classic(fighter(1, Some(ItemId::IronAxe)));
         (player.velocity.y, player.on_ground) = (-3.0, false);
         arena.tick(&mut player, &NetworkAction::LeftClick, true);
         let damage = ItemId::IronAxe.attack_damage();
@@ -1544,6 +1718,34 @@ mod tests {
             melee::blow_damage(damage, charge, false)
         );
         assert_eq!(arena.mobs[&7].struck, None);
+    }
+
+    #[test]
+    fn under_crossing_blades_a_blow_in_the_air_is_aerial_after_a_quarter_of_a_second() {
+        let mut arena = Arena::with(ServerMob::new(MobKind::Drowner, AHEAD));
+        let mut player = fighter(1, Some(ItemId::IronAxe));
+        (player.velocity.y, player.on_ground) = (-3.0, false);
+        // A hop: 50 ms off the ground, no more than a light blow
+        arena.tick(&mut player, &NetworkAction::LeftClick, true);
+        let damage = ItemId::IronAxe.attack_damage();
+        assert_eq!(arena.mobs[&7].damage, damage);
+        assert_eq!(arena.mobs[&7].struck, None);
+        // Pressed again before the axe recharged: nothing, no hurried blow
+        for _ in 0..MOB_INVULNERABILITY_TICKS {
+            arena.tick(&mut player, &NetworkAction::LeftClick, false);
+        }
+        arena.tick(&mut player, &NetworkAction::LeftClick, true);
+        assert_eq!(arena.mobs[&7].damage, damage);
+        // Recharged, still falling: an aerial blow
+        for _ in 0..MOB_INVULNERABILITY_TICKS {
+            arena.tick(&mut player, &NetworkAction::LeftClick, false);
+        }
+        arena.mobs.get_mut(&7).unwrap().damage = 0;
+        arena.tick(&mut player, &NetworkAction::LeftClick, true);
+        let aerial = (damage as f32 * fencing::AERIAL_FACTOR).round() as u32;
+        assert!(aerial > damage);
+        assert_eq!(arena.mobs[&7].damage, aerial);
+        assert_eq!(arena.mobs[&7].struck, Some(Strike::Critical));
     }
 
     #[test]
@@ -1607,10 +1809,11 @@ mod tests {
         assert_eq!(arena.mobs[&7].velocity, Vec3::ZERO);
     }
 
-    /// What `clicks` clicks of `action` do to a sheep two blocks ahead.
+    /// What `clicks` clicks of `action` do to a sheep two blocks ahead, at the pace of the
+    /// classic rules.
     fn click(action: NetworkAction, clicks: u32) -> (HashMap<MobId, ServerMob>, Vec<ItemId>) {
         let mut arena = Arena::with(ServerMob::new(MobKind::Sheep, AHEAD));
-        arena.click(&mut fighter(1, None), action, clicks);
+        arena.click(&mut classic(fighter(1, None)), action, clicks);
         let dropped = arena.dropped();
         (arena.mobs, dropped)
     }
@@ -1628,7 +1831,7 @@ mod tests {
     #[test]
     fn a_mob_killed_is_told_slain_and_one_only_hurt_is_not() {
         let mut arena = Arena::with(ServerMob::new(MobKind::Sheep, AHEAD));
-        let mut player = fighter(1, None);
+        let mut player = classic(fighter(1, None));
         arena.click(&mut player, NetworkAction::LeftClick, 7);
         assert!(arena.slain.is_empty());
         arena.click(&mut player, NetworkAction::LeftClick, 1);

@@ -85,6 +85,7 @@ pub fn simulate_player_actions(
     if player.is_dead() {
         player.bow_draw_ms = 0;
         player.shield_ms = 0;
+        player.fencing_stepped = false;
         return ActionsOutcome::default();
     }
     let interactions = simulate_player_block_interactions(player, world_map, action, caller_type);
@@ -95,6 +96,8 @@ pub fn simulate_player_actions(
     // prediction
     lay_bridge(player, world_map, action);
     let movement = simulate_player_movement(player, world_map, action);
+    // A held blow charging is no swing of the arm (`fencing`)
+    player.is_swinging &= !player.fencing.charging();
     let exhaustion = movement.exhaustion + interactions.broken.len() as f32 * BREAK_EXHAUSTION;
     ActionsOutcome {
         broken: interactions.broken,

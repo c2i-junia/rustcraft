@@ -20,6 +20,7 @@ use shared::{
         effects::EffectKind,
         game_mode::DamageSource,
         movement::is_terrain_loaded,
+        shield::Parry,
     },
     world::{
         alchemy, crystals::body_gravity, hostiles::is_prey, ArrowFlight, BlockHitbox,
@@ -265,9 +266,20 @@ fn fly(
         }
         if let Some(player) = struck {
             let source = DamageSource::Arrow(flight.shooter);
-            let parried = player
-                .parry(at - direction * 2.0, flight.shot.damage, false)
-                .is_some();
+            let parry = player.parry_shot(at - direction * 2.0, flight.shot.damage);
+            if let Some(Parry::Perfect { .. }) = parry {
+                // A shield raised just before sends it back the way it came, its own now
+                arrow.position = at;
+                arrow.velocity = -arrow.velocity;
+                arrow.rotation = pointing(-direction);
+                arrow.action_ticks = ARROW_LIFE_TICKS;
+                arrow.arrow = Some(ArrowFlight {
+                    shooter: player.id,
+                    ..flight
+                });
+                return true;
+            }
+            let parried = parry.is_some();
             if !parried && player.hurt(flight.shot.damage, source) {
                 player.knock_back(push, push.length());
                 // A burning arrow sets the player burning, for longer at each level

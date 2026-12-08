@@ -107,7 +107,13 @@ pub fn mark_hits(
             striker: Some(blow.striker),
             from: striker.map_or(blow.at, |striker| striker.position),
             elapsed: 0.0,
-            guarded: matches!(blow.kind, StruckKind::Parried | StruckKind::ShieldDown),
+            guarded: matches!(
+                blow.kind,
+                StruckKind::Parried
+                    | StruckKind::ShieldDown
+                    | StruckKind::PerfectParry
+                    | StruckKind::GuardBroken
+            ),
         };
     }
 }

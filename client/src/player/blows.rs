@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 use shared::players::melee::{Recharge, StruckKind, WeaponClass};
 use shared::players::{melee, Player};
-use shared::world::ItemId;
+use shared::world::{CombatStyle, ItemId};
 
 use super::hand::HeldItem;
 use super::CurrentPlayerMarker;
@@ -22,12 +22,17 @@ use crate::mob::strikes::PlayerStruckSeen;
 use crate::mob::{Mob, MobHold, MobHurt};
 
 /// How long a blow on a player of `kind` holds the picture, in ms: a light one briefly, a
-/// critical one longer, a shield knocked down longer still, and a killing blow longest.
+/// critical one or a finisher longer, a held blow, a riposte or a guard knocked down or broken
+/// longer still, a perfect parry more, and a killing blow longest.
 pub fn hold_ms(kind: StruckKind) -> u32 {
     match kind {
         StruckKind::Plain | StruckKind::Parried => 55,
-        StruckKind::Critical => 95,
-        StruckKind::ShieldDown => 115,
+        StruckKind::Critical | StruckKind::Finisher => 95,
+        StruckKind::ShieldDown
+        | StruckKind::GuardBroken
+        | StruckKind::Held
+        | StruckKind::Riposte => 115,
+        StruckKind::PerfectParry => 140,
         StruckKind::Kill => 170,
     }
 }
@@ -121,9 +126,10 @@ pub struct Swung {
 }
 
 /// The swings of another player as its arm shows them: a press of its button, and each full
-/// recharge while it stays down, as `melee::Recharge` counts the local player's.
+/// recharge while it stays down, as `melee::Recharge` counts the local player's; under crossing
+/// blades, each blow its fencing counts (`Fencing::blows`).
 #[derive(Component, Clone, Copy, Debug, Default)]
-pub struct SeenSwings(Recharge);
+pub struct SeenSwings(Recharge, Option<u8>);
 
 /// When the local player last swung, in seconds of the game's clock, whatever it held.
 #[derive(Resource, Default, Debug)]
@@ -161,9 +167,14 @@ pub fn see_swings(
                 commands.entity(entity).insert(SeenSwings::default());
                 continue;
             };
-            seen.0
-                .step(held, player.is_swinging, delta_ms)
-                .map(|_| held)
+            let classic = seen.0.step(held, player.is_swinging, delta_ms).is_some();
+            let blows = player.fencing.blows;
+            let struck = seen.1.replace(blows).is_some_and(|before| before != blows);
+            let swung = match player.combat {
+                CombatStyle::Classic => classic,
+                CombatStyle::Crossed => struck,
+            };
+            swung.then_some(held)
         };
         if let Some(weight) = swing.and_then(|held| SwingWeight::of(WeaponClass::of(held))) {
             swung.write(Swung {
@@ -407,6 +418,9 @@ mod tests {
         assert_eq!(hold_ms(StruckKind::Kill), 170);
         assert!(hold_ms(StruckKind::Parried) < hold_ms(StruckKind::ShieldDown));
         assert!(hold_ms(StruckKind::ShieldDown) < hold_ms(StruckKind::Kill));
+        assert_eq!(hold_ms(StruckKind::Finisher), 95);
+        assert_eq!(hold_ms(StruckKind::Held), 115);
+        assert_eq!(hold_ms(StruckKind::PerfectParry), 140);
         // A mob's are short
         assert!(mob_hold_ms(true) < hold_ms(StruckKind::Critical));
         assert!(mob_hold_ms(false) < mob_hold_ms(true));

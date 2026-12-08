@@ -89,9 +89,22 @@ impl WeaponClass {
     }
 
     /// Whether a blow knocks down the shield it meets for a while (`shield::Parry`), or the
-    /// bark of a Stumpling.
+    /// bark of a Stumpling. Under crossing blades, it drains the posture of a guard faster
+    /// (`fencing::AXE_POSTURE`) instead.
     pub fn breaks_shields(self) -> bool {
         self == Self::Axe
+    }
+
+    /// Whether the right button raises a guard with the weapon, under crossing blades
+    /// (`fencing`): a melee weapon.
+    pub fn guards(self) -> bool {
+        matches!(self, Self::Sword | Self::Axe | Self::Spear | Self::Mace)
+    }
+
+    /// The blow the weapon strikes when its button is held, then let go, under crossing blades
+    /// (`fencing`): the sword's lunge. The other weapons' come later.
+    pub fn held_blow(self) -> Option<super::fencing::Blow> {
+        (self == Self::Sword).then_some(super::fencing::Blow::Lunge)
     }
 }
 
@@ -211,8 +224,7 @@ pub enum Strike {
 
 /// What a blow of a player on another did, which the players near see and hear
 /// (`messages::PlayerStruck`). Append only: network messages carry the position of the variant.
-/// The duel's outcomes (a riposte, a perfect parry, a guard broken, a momentum blow, a wall
-/// splat) come after these.
+/// The duel's outcomes of the next lots (a momentum blow, a wall splat) come after these.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StruckKind {
     /// A blow that hurt.
@@ -225,6 +237,18 @@ pub enum StruckKind {
     ShieldDown,
     /// The blow that killed its target.
     Kill,
+    /// A blow on a player who takes ripostes (`fencing::RIPOSTE_FACTOR`): staggered by a
+    /// perfect parry or a guard broken.
+    Riposte,
+    /// A blow a guard raised just before stopped (`fencing::PERFECT_MS`): its striker staggers,
+    /// unless the guard was a shield's.
+    PerfectParry,
+    /// A blow that took the last of the posture of the guard it met, which broke.
+    GuardBroken,
+    /// The third blow of a chain (`fencing::Blow::Finisher`), which throws far.
+    Finisher,
+    /// A held blow (`fencing::Blow::Lunge`).
+    Held,
 }
 
 #[cfg(test)]

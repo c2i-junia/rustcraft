@@ -20,6 +20,7 @@ use shared::{
     players::{
         effects::EffectKind,
         game_mode::{DamageSource, SAFE_FALL_DISTANCE},
+        shield::Parry,
         Player,
     },
     world::{
@@ -268,11 +269,12 @@ fn circle_and_dive(
             mob.position = moved;
         }
         let reached = distance(mob, player) <= strike.reach;
-        if reached {
-            strike_player(mob, player, &strike, along);
-        }
+        let parried = reached && strike_player(mob, player, &strike, along) == MobBlow::Parried;
         if reached || blocked || mob.action_ticks == 0 {
             mob.attack_wait = strike.cooldown;
+            if parried {
+                mob.attack_wait += PARRIED_STAGGER_TICKS;
+            }
             (mob.action, mob.action_ticks) = (MobAction::Chase, 0);
         }
         return;
@@ -466,21 +468,38 @@ pub(super) fn face(mob: &mut ServerMob, target: Vec3) {
     }
 }
 
+/// The ticks a mob whose blow a weapon's guard parried perfectly waits more before the next, under
+/// crossing blades (`shield::Parry::Perfect`): it staggers.
+pub const PARRIED_STAGGER_TICKS: u32 = 12;
+
+/// What a blow of a mob on a player did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MobBlow {
+    /// It hurt the player.
+    Landed,
+    /// A guard stopped it, or the player was still invulnerable.
+    Stopped,
+    /// The guard of a weapon raised just before stopped it: the mob staggers
+    /// (`PARRIED_STAGGER_TICKS`).
+    Parried,
+}
+
 /// `mob` strikes `player` (`Player::hurt`, which its invulnerability may ignore), and knocks it
 /// away from itself; a Drowner's grab drags it down (`Player::drag`). A shield raised toward
-/// `mob` parries the blow, but a Roller's charge knocks it down. A blow that lands may leave its
-/// effect (`inflicted_effect`).
-fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Vec3) -> bool {
+/// `mob` parries the blow, but a Roller's charge knocks it down; under crossing blades the guard
+/// of a weapon parries it too (`Player::guard`). A blow that lands may leave its effect
+/// (`inflicted_effect`).
+fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Vec3) -> MobBlow {
     let knocks_down = mob.kind == MobKind::Roller;
-    if player
-        .parry(mob.position, strike.damage, knocks_down)
-        .is_some()
-    {
+    if let Some(parry) = player.parry(mob.position, strike.damage, knocks_down) {
+        if parry == (Parry::Perfect { shield: false }) {
+            return MobBlow::Parried;
+        }
         // The shield takes the push, a little of it
         if strike.knock_back > 0.0 {
             player.knock_back(away, strike.knock_back * 0.3);
         }
-        return false;
+        return MobBlow::Stopped;
     }
     // A rider's steed takes half the blow, its armour sparing it a part (`companions`)
     let damage = match player.riding.filter(|riding| riding.kind.is_steed()) {
@@ -501,7 +520,11 @@ fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Ve
     if let (true, Some((kind, level, seconds))) = (landed, inflicted_effect(mob.kind)) {
         player.give_effect(kind, level, seconds);
     }
-    landed
+    if landed {
+        MobBlow::Landed
+    } else {
+        MobBlow::Stopped
+    }
 }
 
 /// A blow of `mob` landed on a wearer of thorns: it takes them back, but never its last point
@@ -523,10 +546,14 @@ pub fn inflicted_effect(kind: MobKind) -> Option<(EffectKind, u8, u32)> {
 pub(super) fn strike_in_reach(mob: &mut ServerMob, player: &mut Player, strike: &Strike) -> bool {
     if distance(mob, player) <= strike.reach && mob.attack_wait == 0 {
         let away = player.position - mob.position;
-        if strike_player(mob, player, strike, away) {
+        let blow = strike_player(mob, player, strike, away);
+        if blow == MobBlow::Landed {
             prick(mob, player);
         }
         mob.attack_wait = strike.cooldown;
+        if blow == MobBlow::Parried {
+            mob.attack_wait += PARRIED_STAGGER_TICKS;
+        }
         mob.action = MobAction::Attack;
         mob.action_ticks = ATTACK_SHOW_TICKS;
         return true;
@@ -853,8 +880,9 @@ fn roll(
                 is_prey(player) && body.intersects(&Aabb3d::new(player.position, half_box(player)))
             });
             if let Some(player) = hit {
-                strike_player(mob, player, &strike, direction);
-                (mob.action, mob.action_ticks) = (MobAction::Idle, ROLL_REST_TICKS);
+                let parried = strike_player(mob, player, &strike, direction) == MobBlow::Parried;
+                let rest = ROLL_REST_TICKS + if parried { PARRIED_STAGGER_TICKS } else { 0 };
+                (mob.action, mob.action_ticks) = (MobAction::Idle, rest);
                 return;
             }
             mob.action_ticks = mob.action_ticks.saturating_sub(1);

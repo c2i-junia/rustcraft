@@ -12,6 +12,7 @@ pub mod effects;
 pub mod enchanting;
 pub mod ether;
 pub mod experience;
+pub mod fencing;
 pub mod fire;
 pub mod game_mode;
 pub mod grapple;
