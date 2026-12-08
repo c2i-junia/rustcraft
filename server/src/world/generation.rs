@@ -452,23 +452,22 @@ fn carved_block(y: i32, underground: Underground) -> Option<BlockData> {
 }
 
 /// Writes `block`, turned to `direction`, at a world position if it falls inside the chunk and
-/// does not displace a block of higher or equal rank.
+/// does not displace a block of higher or equal rank. `cells` are those of the chunk
+/// (`Chunk::cells_mut`).
 fn place(
-    chunk: &mut Chunk,
+    cells: &mut [Option<BlockData>],
     chunk_origin: IVec3,
     world_pos: IVec3,
     block: BlockId,
     direction: BlockDirection,
 ) {
-    let local = world_pos - chunk_origin;
-    if !Chunk::contains(local) {
+    let Some(index) = Chunk::index(world_pos - chunk_origin) else {
         return;
-    }
-    let outranked = chunk
-        .get(local)
-        .is_some_and(|existing| precedence(existing.id) >= precedence(block));
+    };
+    let cell = &mut cells[index];
+    let outranked = cell.is_some_and(|existing| precedence(existing.id) >= precedence(block));
     if !outranked {
-        chunk.set(local, BlockData::new(block, direction));
+        *cell = Some(BlockData::new(block, direction));
     }
 }
 
@@ -477,7 +476,7 @@ fn place(
 /// and no vine hangs in the mouth of a cave. The columns of the cells inside the chunk, the only
 /// ones placed, are all in `columns`.
 fn place_structure_block(
-    chunk: &mut Chunk,
+    cells: &mut [Option<BlockData>],
     chunk_origin: IVec3,
     columns: &ChunkColumns,
     (pos, block, direction): (IVec3, BlockId, BlockDirection),
@@ -489,7 +488,7 @@ fn place_structure_block(
     {
         return;
     }
-    place(chunk, chunk_origin, pos, block, direction);
+    place(cells, chunk_origin, pos, block, direction);
 }
 
 fn random_of(seed: u32, column: &Column) -> ColumnRandom {
@@ -747,6 +746,7 @@ fn cactus_blocks(root: IVec3, random: &ColumnRandom, blocks: &mut Blocks) {
 
 /// Every block, in world coordinates, of everything rooted on the column. Chunk bounds and
 /// ranks are applied later by [`place`].
+#[cfg(test)]
 fn column_blocks(seed: u32, column: &Column) -> Blocks {
     let random = random_of(seed, column);
     let root = IVec3::new(column.x, column.height + 1, column.z);
@@ -802,6 +802,11 @@ fn decoration_blocks(
 struct ChunkColumns {
     /// Indexed by `(dz + STRUCTURE_MARGIN) * MARGIN_SIDE + dx + STRUCTURE_MARGIN`.
     columns: Vec<Column>,
+    /// What is rooted on each of `columns` (`column_decorations`), one after the other: those
+    /// of the column of index `i` are `decorations[decoration_starts[i]..decoration_starts[i +
+    /// 1]]`. Decided once here, for every chunk of the column of chunks.
+    decorations: Vec<Decoration>,
+    decoration_starts: Vec<u32>,
     /// The highest surface of the columns of the chunk.
     top: i32,
     /// The highest block of the ground of all of them or of anything rooted on them or in the
@@ -820,9 +825,32 @@ struct ChunkColumns {
 const MARGIN_SIDE: i32 = CHUNK_SIZE + 2 * STRUCTURE_MARGIN;
 
 impl ChunkColumns {
-    fn at(&self, dx: i32, dz: i32) -> &Column {
-        &self.columns[((dz + STRUCTURE_MARGIN) * MARGIN_SIDE + dx + STRUCTURE_MARGIN) as usize]
+    fn index(dx: i32, dz: i32) -> usize {
+        ((dz + STRUCTURE_MARGIN) * MARGIN_SIDE + dx + STRUCTURE_MARGIN) as usize
     }
+
+    fn at(&self, dx: i32, dz: i32) -> &Column {
+        &self.columns[Self::index(dx, dz)]
+    }
+
+    /// What is rooted on the column `at(dx, dz)`.
+    fn decorations_at(&self, dx: i32, dz: i32) -> &[Decoration] {
+        let index = Self::index(dx, dz);
+        let (start, end) = (
+            self.decoration_starts[index],
+            self.decoration_starts[index + 1],
+        );
+        &self.decorations[start as usize..end as usize]
+    }
+}
+
+/// The highest block above the surface of a column that `decorations` rooted on it may reach.
+fn tallest(decorations: &[Decoration]) -> i32 {
+    decorations
+        .iter()
+        .map(Decoration::height)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Columns of chunks whose `ChunkColumns` a generator keeps, twice over: a dozen chunks of
@@ -862,6 +890,40 @@ struct ColumnsCache {
 /// others waiting for it: a column's chunks, one above the other, are made together on the
 /// threads of the generation pool.
 type ColumnsCell = Arc<OnceLock<Arc<ChunkColumns>>>;
+
+/// The shapes of the columns of a column of chunks, `CHUNK_SIZE` by `CHUNK_SIZE`, row by row
+/// along x, as `TerrainNoises::column_shapes` gives them.
+type ShapeTile = Arc<[ColumnShape]>;
+
+/// The `ShapeTile`s of the columns of chunks whose `ChunkColumns` were computed last, as
+/// `ColumnsCache`: the margin of a column of chunks is made of the edges of its neighbours,
+/// which need not be computed again once those are.
+#[derive(Default)]
+struct ShapesCache {
+    recent: HashMap<IVec2, ShapeTile>,
+    older: HashMap<IVec2, ShapeTile>,
+}
+
+impl ShapesCache {
+    fn get(&mut self, chunk_column: IVec2) -> Option<ShapeTile> {
+        if let Some(tile) = self.recent.get(&chunk_column) {
+            return Some(tile.clone());
+        }
+        let tile = self.older.remove(&chunk_column)?;
+        self.insert(chunk_column, tile.clone());
+        Some(tile)
+    }
+
+    fn insert(&mut self, chunk_column: IVec2, tile: ShapeTile) {
+        if self.recent.len() >= KEPT_CHUNK_COLUMNS {
+            self.older = std::mem::take(&mut self.recent);
+        }
+        self.recent.insert(chunk_column, tile);
+    }
+}
+
+/// The columns of chunks around one, its own among them, by `(dx + 1) + 3 * (dz + 1)`.
+type TilesAround = [Option<ShapeTile>; 9];
 
 /// How the world being played is generated beyond its seed: its settings, saved with it, and
 /// its biomes, those of the base game and of the mods. It stays the same while the server runs.
@@ -906,6 +968,7 @@ pub struct WorldGenerator {
     caves: Caves,
     bed_patches: Noise3,
     columns: Mutex<ColumnsCache>,
+    shapes: Mutex<ShapesCache>,
     /// Whether the world has villages (`WorldGenSettings::villages`).
     villages: bool,
     /// The village of each region laid out so far, or `None` for a region without one.
@@ -950,6 +1013,7 @@ impl WorldGenerator {
             underground,
             bed_patches: Noise3::new(seed, SALT_BED_PATCHES, BED_PATCH_WAVELENGTH, 1.0),
             columns: Mutex::default(),
+            shapes: Mutex::default(),
             villages: settings.villages && !void,
             plans: OnceMap::default(),
             dungeons: settings.dungeons && !void,
@@ -1273,18 +1337,26 @@ impl WorldGenerator {
         // outermost ones
         let ring = STRUCTURE_MARGIN + 1;
         let side = CHUNK_SIZE + 2 * ring;
-        let shapes = self
-            .terrain
-            .column_shapes((origin.x - ring, origin.y - ring), side, side);
+        let (shapes, tiles) = self.shapes_around(chunk_column, ring);
         let shape_at = |dx: i32, dz: i32| shapes[((dz + ring) * side + dx + ring) as usize];
-        // The rare shapes the giants need beyond them come from the noise
+        // The rare shapes the giants need beyond them come from the neighbours computed, or
+        // from the noise
         let in_grid = |d: i32| (-ring..CHUNK_SIZE + ring).contains(&d);
         let shape_of = |x: i32, z: i32| {
             let (dx, dz) = (x - origin.x, z - origin.y);
             if in_grid(dx) && in_grid(dz) {
-                shape_at(dx, dz)
-            } else {
-                self.terrain.column_shape(x, z)
+                return shape_at(dx, dz);
+            }
+            let (tx, tz) = (dx.div_euclid(CHUNK_SIZE), dz.div_euclid(CHUNK_SIZE));
+            let tile = ((-1..=1).contains(&tx) && (-1..=1).contains(&tz))
+                .then(|| tiles[(tx + 1 + 3 * (tz + 1)) as usize].as_ref())
+                .flatten();
+            match tile {
+                Some(tile) => {
+                    let (lx, lz) = (dx.rem_euclid(CHUNK_SIZE), dz.rem_euclid(CHUNK_SIZE));
+                    tile[(lz * CHUNK_SIZE + lx) as usize]
+                }
+                None => self.terrain.column_shape(x, z),
             }
         };
         // Where the giants root, up to `GIANT_MARGIN` columns from the chunk
@@ -1365,17 +1437,20 @@ impl WorldGenerator {
             .map(|(dx, dz)| shape_at(dx, dz).height)
             .max()
             .unwrap();
+        let mut decorations = Vec::new();
+        let mut decoration_starts = Vec::with_capacity(columns.len() + 1);
+        for column in &columns {
+            decoration_starts.push(decorations.len() as u32);
+            decorations.extend(column_decorations(column, &random_of(self.seed, column)));
+        }
+        decoration_starts.push(decorations.len() as u32);
+        let decorations_of = |index: usize| {
+            &decorations[decoration_starts[index] as usize..decoration_starts[index + 1] as usize]
+        };
         let highest = columns
             .iter()
-            .map(|column| {
-                let decorations = column_decorations(column, &random_of(self.seed, column));
-                column.height
-                    + decorations
-                        .iter()
-                        .map(Decoration::height)
-                        .max()
-                        .unwrap_or(0)
-            })
+            .enumerate()
+            .map(|(index, column)| column.height + tallest(decorations_of(index)))
             .chain(
                 ring_giants
                     .iter()
@@ -1387,12 +1462,106 @@ impl WorldGenerator {
             .unwrap();
         ChunkColumns {
             columns,
+            decorations,
+            decoration_starts,
             top,
             highest,
             ring_giants,
             villages,
             surface,
         }
+    }
+
+    /// The shapes of the columns of the column of chunks `chunk_column` and of the `ring`
+    /// columns around it, `CHUNK_SIZE + 2 * ring` along each side, row by row along x; and the
+    /// shapes of the columns of chunks around, its own among them, those known. Those of
+    /// `chunk_column` are kept, and the edges of its neighbours whose shapes are kept are not
+    /// computed again. `ring` is at most `CHUNK_SIZE`.
+    fn shapes_around(&self, chunk_column: IVec2, ring: i32) -> (Vec<ColumnShape>, TilesAround) {
+        let origin = chunk_column * CHUNK_SIZE;
+        let side = CHUNK_SIZE + 2 * ring;
+        let mut tiles = TilesAround::default();
+        {
+            let mut cache = self.shapes.lock().unwrap();
+            for (i, tile) in tiles.iter_mut().enumerate() {
+                let offset = IVec2::new(i as i32 % 3 - 1, i as i32 / 3 - 1);
+                *tile = cache.get(chunk_column + offset);
+            }
+        }
+        let shapes = if tiles.iter().all(Option::is_none) {
+            // nothing around is known: all at once, which shares the climate of their corners
+            self.terrain
+                .column_shapes((origin.x - ring, origin.y - ring), side, side)
+        } else {
+            // along each axis, the ring before the column of chunks, its own, the ring after
+            let parts = [(-ring, 0), (0, CHUNK_SIZE), (CHUNK_SIZE, CHUNK_SIZE + ring)];
+            let mut shapes = Vec::with_capacity((side * side) as usize);
+            for (tz, &(z0, z1)) in parts.iter().enumerate() {
+                let tile = |tx: usize| tiles[tx + 3 * tz].as_ref();
+                // the runs of unknown tiles of the row, each computed at once: its first column,
+                // and its shapes, by the index of its run for each tile
+                let mut runs: Vec<(i32, Vec<ColumnShape>)> = Vec::new();
+                let mut run_of = [0; 3];
+                let mut tx = 0;
+                while tx < 3 {
+                    if tile(tx).is_some() {
+                        tx += 1;
+                        continue;
+                    }
+                    let first = tx;
+                    while tx < 3 && tile(tx).is_none() {
+                        tx += 1;
+                    }
+                    let (x0, x1) = (parts[first].0, parts[tx - 1].1);
+                    let run = self.terrain.column_shapes(
+                        (origin.x + x0, origin.y + z0),
+                        x1 - x0,
+                        z1 - z0,
+                    );
+                    run_of[first..tx].fill(runs.len());
+                    runs.push((x0, run));
+                }
+                for dz in z0..z1 {
+                    for (tx, &(x0, x1)) in parts.iter().enumerate() {
+                        match tile(tx) {
+                            Some(tile) => {
+                                let lz = dz - (tz as i32 - 1) * CHUNK_SIZE;
+                                let row = (lz * CHUNK_SIZE) as usize;
+                                let lx0 = x0 - (tx as i32 - 1) * CHUNK_SIZE;
+                                let lx1 = x1 - (tx as i32 - 1) * CHUNK_SIZE;
+                                shapes.extend_from_slice(
+                                    &tile[row + lx0 as usize..row + lx1 as usize],
+                                );
+                            }
+                            None => {
+                                let (run_x0, run) = &runs[run_of[tx]];
+                                let width = run.len() as i32 / (z1 - z0);
+                                let row = ((dz - z0) * width) as usize;
+                                shapes.extend_from_slice(
+                                    &run[row + (x0 - run_x0) as usize
+                                        ..row + (x1 - run_x0) as usize],
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            shapes
+        };
+        if tiles[4].is_none() {
+            let own: ShapeTile = (0..CHUNK_SIZE)
+                .flat_map(|dz| {
+                    let row = ((dz + ring) * side + ring) as usize;
+                    shapes[row..row + CHUNK_SIZE as usize].iter().copied()
+                })
+                .collect();
+            self.shapes
+                .lock()
+                .unwrap()
+                .insert(chunk_column, own.clone());
+            tiles[4] = Some(own);
+        }
+        (shapes, tiles)
     }
 
     /// A chunk below the lowest surface less the depth of the sub-surface blocks: the rock
@@ -1467,6 +1636,7 @@ impl WorldGenerator {
         let seed = self.seed;
         let chunk_origin = chunk_pos * CHUNK_SIZE;
 
+        // written cell by cell through `cells_mut`, then packed once
         let mut chunk = Chunk::new();
 
         // only a chunk that holds ground above the floor of the caves may be carved
@@ -1497,8 +1667,9 @@ impl WorldGenerator {
                         };
                         let mut blocks = Vec::new();
                         jungle::giant_tree_blocks(root, &random, &mut blocks);
+                        let cells = chunk.cells_mut();
                         for block in blocks {
-                            place_structure_block(&mut chunk, chunk_origin, columns, block);
+                            place_structure_block(cells, chunk_origin, columns, block);
                         }
                     }
                     continue;
@@ -1506,19 +1677,20 @@ impl WorldGenerator {
                 let column = columns.at(dx, dz);
 
                 if chunk_range.contains(&dx) && chunk_range.contains(&dz) {
+                    let cells = chunk.cells_mut();
                     for y in chunk_origin.y..chunk_origin.y + CHUNK_SIZE {
                         let local = IVec3::new(dx, y - chunk_origin.y, dz);
                         let carved = y <= column.cave_ceiling
                             && caves.as_ref().is_some_and(|caves| caves.contains(local));
                         if carved {
                             if let Some(block) = carved_block(y, self.underground) {
-                                chunk.set(local, block);
+                                cells[Chunk::index(local).expect("in the chunk")] = Some(block);
                             }
                             continue;
                         }
                         if let Some(block) = terrain_block(y, column, seed, self.underground) {
                             place(
-                                &mut chunk,
+                                cells,
                                 chunk_origin,
                                 IVec3::new(column.x, y, column.z),
                                 block,
@@ -1529,19 +1701,32 @@ impl WorldGenerator {
                     self.seas.decorate(&mut chunk, chunk_origin, column);
                 }
 
-                // decorations only grow upwards from the surface, but a giant's sunk trunk
+                // decorations only grow upwards from the surface, but a giant's sunk trunk, and
+                // no higher than their height
+                let decorations = columns.decorations_at(dx, dz);
                 let sunk = if column.giant == Some(GiantTrunk::Root) {
                     GIANT_SINK
                 } else {
                     0
                 };
-                if column.height + 1 - sunk < chunk_origin.y + CHUNK_SIZE {
-                    for block in column_blocks(seed, column) {
-                        place_structure_block(&mut chunk, chunk_origin, columns, block);
+                if !decorations.is_empty()
+                    && column.height + 1 - sunk < chunk_origin.y + CHUNK_SIZE
+                    && column.height + tallest(decorations) >= chunk_origin.y
+                {
+                    let random = random_of(seed, column);
+                    let root = IVec3::new(column.x, column.height + 1, column.z);
+                    let mut blocks = Vec::new();
+                    for &decoration in decorations {
+                        decoration_blocks(decoration, root, &random, &mut blocks);
+                    }
+                    let cells = chunk.cells_mut();
+                    for block in blocks {
+                        place_structure_block(cells, chunk_origin, columns, block);
                     }
                 }
             }
         }
+        chunk.pack();
         // the villages replace whatever stands where they are built
         for plan in &columns.villages {
             plan.place_blocks(&mut chunk, chunk_pos);
@@ -2016,6 +2201,54 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_shapes_around_a_column_of_chunks_are_the_noise_s_whatever_is_kept() {
+        let ring = STRUCTURE_MARGIN + 1;
+        let side = CHUNK_SIZE + 2 * ring;
+        // the plains, and the jungle
+        for chunk_column in [IVec2::new(-27, 27), IVec2::new(-77, -5)] {
+            let terrain = &WorldGenerator::new(42).terrain;
+            let origin = chunk_column * CHUNK_SIZE;
+            let expected = terrain.column_shapes((origin.x - ring, origin.y - ring), side, side);
+            for (i, shape) in expected.iter().enumerate() {
+                let (dx, dz) = (i as i32 % side - ring, i as i32 / side - ring);
+                assert_eq!(*shape, terrain.column_shape(origin.x + dx, origin.y + dz));
+            }
+            // the neighbours kept, by `(dx + 1) + 3 * (dz + 1)`
+            let kept: [&[usize]; 8] = [
+                &[],
+                &[4],
+                &[3],
+                &[0],
+                &[3, 5],
+                &[0, 1, 2],
+                &[0, 1, 2, 3, 5, 6, 7, 8],
+                &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+            ];
+            for kept in kept {
+                let generator = WorldGenerator::new(42);
+                let offset = |i: usize| IVec2::new(i as i32 % 3 - 1, i as i32 / 3 - 1);
+                for &i in kept {
+                    generator.shapes_around(chunk_column + offset(i), ring);
+                }
+                let (shapes, tiles) = generator.shapes_around(chunk_column, ring);
+                assert!(shapes == expected, "{chunk_column} keeping {kept:?}");
+                for (i, tile) in tiles.iter().enumerate() {
+                    assert_eq!(tile.is_some(), i == 4 || kept.contains(&i));
+                    if let Some(tile) = tile {
+                        let tile_origin = (chunk_column + offset(i)) * CHUNK_SIZE;
+                        let noise = terrain.column_shapes(
+                            (tile_origin.x, tile_origin.y),
+                            CHUNK_SIZE,
+                            CHUNK_SIZE,
+                        );
+                        assert!(**tile == *noise, "{chunk_column} tile {i}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Chunks around the surface (heights 32 to 127) on the land west of the origin, the last
     /// ones in a jungle, then around the root of a giant tree.
     fn sample_chunks() -> Vec<IVec3> {
@@ -2075,7 +2308,7 @@ mod tests {
             origin + IVec3::new(0, 0, CHUNK_SIZE),
         ] {
             place(
-                &mut chunk,
+                chunk.cells_mut(),
                 origin,
                 outside,
                 BlockId::Stone,
@@ -2293,18 +2526,22 @@ mod tests {
         let underground = generator.underground();
         let lava_level = underground.lava_level();
         let (mut lava, mut air) = (0, 0);
-        for x in (-768..-256).step_by(16) {
-            for z in (256..768).step_by(16) {
-                let column = generator.column(x, z);
+        // every column of chunks spread over the land west of the origin
+        for cx in (-48..-16).step_by(8) {
+            for cz in (16..48).step_by(8) {
+                let columns = generator.chunk_columns(IVec2::new(cx, cz));
                 for cy in layers.clone() {
-                    let chunk_pos =
-                        IVec3::new(x, cy * CHUNK_SIZE, z).div_euclid(IVec3::splat(CHUNK_SIZE));
+                    let chunk_pos = IVec3::new(cx, cy, cz);
                     let chunk = generator.generate_chunk(chunk_pos);
                     let caves = generator.caves.carve(chunk_pos * CHUNK_SIZE);
-                    let (lx, lz) = (x.rem_euclid(CHUNK_SIZE), z.rem_euclid(CHUNK_SIZE));
-                    for ly in 0..CHUNK_SIZE {
-                        let y = cy * CHUNK_SIZE + ly;
-                        let local = IVec3::new(lx, ly, lz);
+                    for index in 0..CHUNK_SIZE.pow(3) {
+                        let local = IVec3::new(
+                            index / CHUNK_SIZE.pow(2),
+                            index / CHUNK_SIZE % CHUNK_SIZE,
+                            index % CHUNK_SIZE,
+                        );
+                        let column = columns.at(local.x, local.z);
+                        let (x, y, z) = (column.x, cy * CHUNK_SIZE + local.y, column.z);
                         let block = chunk.get(local);
                         if y <= lava_level {
                             assert!(block.is_some(), "air at ({x}, {y}, {z})");
@@ -2413,18 +2650,25 @@ mod tests {
     fn caves_open_underground_and_at_the_surface_but_leave_the_bottom_whole() {
         let generator = WorldGenerator::new(42);
         let (mut underground, mut openings) = (0, 0);
-        // over the land west of the origin
-        for x in (-768..-256).step_by(32) {
-            for z in (256..768).step_by(32) {
-                let column = generator.column(x, z);
-                for cy in -5..=column.height / CHUNK_SIZE {
-                    let chunk_pos =
-                        IVec3::new(x, cy * CHUNK_SIZE, z).div_euclid(IVec3::splat(CHUNK_SIZE));
-                    let chunk = generator.generate_chunk(chunk_pos);
-                    let (lx, lz) = (x.rem_euclid(CHUNK_SIZE), z.rem_euclid(CHUNK_SIZE));
-                    for ly in 0..CHUNK_SIZE {
-                        let y = cy * CHUNK_SIZE + ly;
-                        if y > column.height || chunk.get(IVec3::new(lx, ly, lz)).is_some() {
+        // every column of chunks spread over the land west of the origin
+        for cx in (-48..-16).step_by(8) {
+            for cz in (16..48).step_by(8) {
+                let columns = generator.chunk_columns(IVec2::new(cx, cz));
+                let top = (0..CHUNK_SIZE * CHUNK_SIZE)
+                    .map(|i| columns.at(i % CHUNK_SIZE, i / CHUNK_SIZE).height)
+                    .max()
+                    .unwrap();
+                for cy in -5..=top.div_euclid(CHUNK_SIZE) {
+                    let chunk = generator.generate_chunk(IVec3::new(cx, cy, cz));
+                    for index in 0..CHUNK_SIZE.pow(3) {
+                        let local = IVec3::new(
+                            index / CHUNK_SIZE.pow(2),
+                            index / CHUNK_SIZE % CHUNK_SIZE,
+                            index % CHUNK_SIZE,
+                        );
+                        let column = columns.at(local.x, local.z);
+                        let (x, y, z) = (column.x, cy * CHUNK_SIZE + local.y, column.z);
+                        if y > column.height || chunk.get(local).is_some() {
                             continue;
                         }
                         let floor = generator.underground().cave_floor();
@@ -3029,7 +3273,7 @@ mod tests {
                 let mut chunk = Chunk::new();
                 let pos = IVec3::new(column.x, y, column.z);
                 let vine = (pos, BlockId::Vine, BlockDirection::Left);
-                place_structure_block(&mut chunk, origin, &columns, vine);
+                place_structure_block(chunk.cells_mut(), origin, &columns, vine);
                 let local = pos - origin;
                 if !Chunk::contains(local) {
                     continue;
@@ -3096,7 +3340,13 @@ mod tests {
                 for order in [[low, high], [high, low]] {
                     let mut chunk = Chunk::new();
                     for block in order {
-                        place(&mut chunk, IVec3::ZERO, cell, *block, BlockDirection::Front);
+                        place(
+                            chunk.cells_mut(),
+                            IVec3::ZERO,
+                            cell,
+                            *block,
+                            BlockDirection::Front,
+                        );
                     }
                     assert_eq!(
                         chunk.get(cell).unwrap().id,

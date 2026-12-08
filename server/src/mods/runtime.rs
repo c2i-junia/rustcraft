@@ -970,11 +970,14 @@ fn mob_named_by_think(number: u16) -> Result<Kind, String> {
 /// A hash of the bytes of a `gameplay.wasm` or a `worldgen.wasm`, to tell whether it changed.
 /// The compiled code of the components compiled in this process, by [`compiled_key`]: a server
 /// started again (a world opened again, a game of the bench) does not compile its mods again.
-/// The oldest first, at most [`CACHED_FILES`].
+/// The oldest first, at most [`CACHED_IN_MEMORY`].
 static COMPILED: std::sync::Mutex<Vec<(u64, Arc<[u8]>)>> = std::sync::Mutex::new(Vec::new());
 /// The most compiled components the folder of the cache keeps, the oldest removed past it: each
-/// save of a mod while it is worked on is a new one.
-const CACHED_FILES: usize = 48;
+/// save of a mod while it is worked on is a new one. The folder is shared by the checkouts of
+/// this computer, each with its own build of every mod (a checkout has dozens of them).
+const CACHED_FILES: usize = 256;
+/// The most compiled components a process keeps in memory, the oldest dropped past it.
+const CACHED_IN_MEMORY: usize = 48;
 
 /// Compiles the component `bytes` for `engine`, or takes its code compiled earlier, by this
 /// process or by another on this computer (`~/.cache/rustcraft/wasm`): compiling the Abyss's
@@ -1029,14 +1032,14 @@ fn compiled_key(engine: &Engine, bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
-/// Keeps `code` in memory as the last used, past the oldest beyond [`CACHED_FILES`].
+/// Keeps `code` in memory as the last used, past the oldest beyond [`CACHED_IN_MEMORY`].
 fn remember(key: u64, code: Arc<[u8]>) {
     let mut compiled = COMPILED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     compiled.retain(|(known, _)| *known != key);
     compiled.push((key, code));
-    let over = compiled.len().saturating_sub(CACHED_FILES);
+    let over = compiled.len().saturating_sub(CACHED_IN_MEMORY);
     compiled.drain(..over);
 }
 
