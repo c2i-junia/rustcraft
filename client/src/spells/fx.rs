@@ -38,6 +38,7 @@ pub fn fx_plugin(app: &mut App) {
                 spread_waves,
                 fade_lights,
                 fade_beams,
+                show_tracers,
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),
@@ -1424,5 +1425,47 @@ fn fade_beams(
         };
         transform.scale.x = width;
         transform.scale.z = width;
+    }
+}
+
+/// Motes of ether swirl before each other wizard while it traces a glyph, its staff raised.
+fn show_tracers(
+    mut commands: Commands,
+    players: Query<(&shared::players::Player, &Transform), Without<CurrentPlayerMarker>>,
+    time: Res<Time>,
+    mut looks: ResMut<FxLooks>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let mut tracing = players
+        .iter()
+        .filter(|(player, _)| player.spellbook.tracing && !player.is_dead())
+        .peekable();
+    if tracing.peek().is_none() {
+        return;
+    }
+    let mut rng = rand::thread_rng();
+    let cube = looks.cube(&mut meshes);
+    let ether = looks.glow("spark", &mut materials, glyph_colour(None), 6.0, false);
+    let elapsed = time.elapsed_secs();
+    let count = (40.0 * time.delta_secs()).ceil() as usize;
+    for (player, transform) in tracing {
+        let forward = (transform.rotation * Vec3::NEG_Z)
+            .with_y(0.0)
+            .normalize_or(Vec3::NEG_Z);
+        let side = forward.cross(Vec3::Y);
+        let centre = player.position + Vec3::Y * 0.5 + forward * 0.8;
+        for i in 0..count {
+            let angle = elapsed * 4.0 + i as f32 * 2.1 + rng.gen_range(0.0..0.6);
+            let at = centre + side * angle.cos() * 0.45 + Vec3::Y * angle.sin() * 0.45;
+            commands.queue(spawn_particle(
+                cube.clone(),
+                ether.clone(),
+                at,
+                rng.gen_range(0.3..0.6),
+                rng.gen_range(0.03..0.06),
+                Vec3::Y * 0.3,
+            ));
+        }
     }
 }
