@@ -6,10 +6,12 @@
 //! tells that time (`PlayerFrameInput::remote_tick`). The server keeps the box of each player at
 //! the end of each of the last `HISTORY_TICKS` ticks (`BoxHistory`), the very states it sent,
 //! and tests a blow against the target's box between the two around that time, as the client
-//! drew it. A claim older than `REWIND_CAP_TICKS` is taken at that limit. Only the hit test goes
-//! back: the target's shield, its invulnerability and its death are judged at present
-//! (`combat::land`), and its present box must still be within reach of the striker, by
-//! `PRESENT_LEEWAY` more, with nothing solid between them (`combat::interact`).
+//! drew it. A claim older than the cap of its client (`rewind_cap_ticks`, from its round trip) is
+//! taken at that limit, and none goes back across a teleport of the target (`teleport_epoch`).
+//! Only the hit test goes back (the geometry favours the striker): the target's defences (its
+//! guard, its shield, a dodge, a spawn shield), its invulnerability and its death are judged at
+//! present (`combat::land`, the defences favour the defender), and the only present test of the
+//! blow is a wall between the striker and where the target is now (`combat::strike`).
 
 use std::collections::VecDeque;
 
@@ -19,41 +21,65 @@ use bevy::prelude::*;
 use shared::messages::PlayerId;
 use shared::players::Player;
 
+use bevy_renet::RenetServer;
+
 use crate::init::ServerTime;
 use crate::world::data::ServerWorldMap;
 
 /// The ticks of boxes kept of each player: 500 ms.
 pub const HISTORY_TICKS: usize = 10;
-/// How far behind the present a blow is judged at most, in ticks: 300 ms. A client draws the
-/// others `INTERPOLATION_DELAY` (100 ms) and half its ping behind the server, and its click
-/// takes the other half of its ping and up to a tick more to be read: 250 to 300 ms at 150 ms
-/// of ping. The design's 200 ms refused a third of the blows seen on screen at that ping
-/// (`server/tests/fair_hits.rs`).
-pub const REWIND_CAP_TICKS: f64 = 6.0;
-/// How much farther than its reach the striker may be from the target's present box, in blocks.
-pub const PRESENT_LEEWAY: f32 = 1.0;
+/// How far behind the server a client draws the others (the client's `INTERPOLATION_DELAY`), in
+/// seconds.
+const INTERPOLATION_DELAY_SECS: f64 = 2.0 / shared::TICKS_PER_SECOND as f64;
+/// What a cap allows beyond the round trip and the interpolation delay, in seconds: the jitter.
+const REWIND_MARGIN_SECS: f64 = 0.03;
+/// The least and the most a blow is judged behind the present, in seconds.
+const MIN_REWIND_SECS: f64 = 0.10;
+const MAX_REWIND_SECS: f64 = 0.25;
+
+/// How far behind the present a blow of a client of round trip `rtt_secs` is judged at most, in
+/// seconds: a client draws the others `INTERPOLATION_DELAY` and half its round trip behind the
+/// server, and its click takes the other half to come; with the jitter's margin, between
+/// `MIN_REWIND_SECS` and `MAX_REWIND_SECS` (`docs/design/netcode-v2.md`, §4). A client whose
+/// round trip is not known (a bot, a server without a network) gets the most.
+pub fn rewind_cap_secs(rtt_secs: Option<f64>) -> f64 {
+    rtt_secs
+        .filter(|rtt| rtt.is_finite() && *rtt >= 0.0)
+        .map_or(MAX_REWIND_SECS, |rtt| {
+            (rtt + INTERPOLATION_DELAY_SECS + REWIND_MARGIN_SECS)
+                .clamp(MIN_REWIND_SECS, MAX_REWIND_SECS)
+        })
+}
+
+/// `rewind_cap_secs`, in ticks.
+pub fn rewind_cap_ticks(rtt_secs: Option<f64>) -> f64 {
+    rewind_cap_secs(rtt_secs) * shared::TICKS_PER_SECOND as f64
+}
 /// How fast a player may go before a move between two ticks is a teleport, which the clients
 /// draw at once (`player::interpolation::TELEPORT_SPEED`), in blocks per tick: 100 blocks/s.
 const TELEPORT_PER_TICK: f32 = 100.0 / shared::TICKS_PER_SECOND as f32;
 /// The ticks between two states that the teleport speed counts at most, as the clients do.
 const TELEPORT_GAP_TICKS: u64 = 4;
 
-/// The box of a player at the end of a tick: its middle and its half size.
+/// The box of a player at the end of a tick: its middle and its half size, and the count of its
+/// teleports (`Player::teleport_epoch`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Sample {
     tick: u64,
     centre: Vec3,
     half: Vec3,
+    epoch: u16,
 }
 
 impl Sample {
-    /// Whether going from `self` to `to` is too fast to be a move, as a client tells it.
+    /// Whether going from `self` to `to` is a teleport: the player counted one, or went too fast
+    /// for a move, as a client tells it.
     fn teleports_to(&self, to: &Sample) -> bool {
         let ticks = to
             .tick
             .saturating_sub(self.tick)
             .clamp(1, TELEPORT_GAP_TICKS);
-        self.centre.distance(to.centre) > TELEPORT_PER_TICK * ticks as f32
+        self.epoch != to.epoch || self.centre.distance(to.centre) > TELEPORT_PER_TICK * ticks as f32
     }
 }
 
@@ -78,6 +104,7 @@ impl BoxHistory {
                 tick,
                 centre: player.position,
                 half: player.half_size(),
+                epoch: player.teleport_epoch,
             });
             while samples.len() > HISTORY_TICKS {
                 samples.pop_front();
@@ -86,27 +113,29 @@ impl BoxHistory {
         self.boxes.retain(|id, _| here.contains(id));
     }
 
-    /// The box of the player `id` as a client that drew the others at the tick `seen` saw it,
-    /// its present box being of middle `centre` and half size `half`: between the boxes of the
-    /// ticks around `seen`, taken no further back than `REWIND_CAP_TICKS`, nor after the
-    /// present. A teleport is seen at once, as the clients draw it. The present box without
-    /// `seen`, or without a box kept.
-    pub fn seen_box(&self, id: PlayerId, centre: Vec3, half: Vec3, seen: Option<f64>) -> Aabb3d {
+    /// The box of `player` as a client that drew the others at the tick `seen` saw it: between
+    /// the boxes of the ticks around `seen`, taken no further back than `cap_ticks`
+    /// (`rewind_cap_ticks`), nor after the present. A teleport is seen at once, as the clients
+    /// draw it: nothing before it is judged. The present box without `seen`, or without a box
+    /// kept.
+    pub fn seen_box(&self, player: &Player, seen: Option<f64>, cap_ticks: f64) -> Aabb3d {
+        let (centre, half) = (player.position, player.half_size());
         let present = Aabb3d::new(centre, half);
         let (Some(last), Some(seen), Some(kept)) = (
             self.last,
             seen.filter(|seen| seen.is_finite()),
-            self.boxes.get(&id),
+            self.boxes.get(&player.id),
         ) else {
             return present;
         };
         let now = last + 1;
-        let at = seen.clamp(now as f64 - REWIND_CAP_TICKS, now as f64);
+        let at = seen.clamp(now as f64 - cap_ticks.max(0.0), now as f64);
         let mut samples: Vec<Sample> = kept.iter().copied().filter(|s| s.tick < now).collect();
         samples.push(Sample {
             tick: now,
             centre,
             half,
+            epoch: player.teleport_epoch,
         });
         // What came before the last teleport is not drawn
         if let Some(teleport) = samples
@@ -126,10 +155,38 @@ impl BoxHistory {
                     tick: from.tick,
                     centre: from.centre.lerp(to.centre, t),
                     half: from.half.lerp(to.half, t),
+                    epoch: to.epoch,
                 }
             }
         };
         Aabb3d::new(sample.centre, sample.half)
+    }
+}
+
+/// The round trip of each client, in seconds, as renet measures it (`record_round_trips_system`),
+/// which the cap of the rewind of its blows follows (`rewind_cap_ticks`). None for a bot, nor
+/// for a client renet has not measured yet.
+#[derive(Resource, Default, Debug)]
+pub struct RoundTrips(pub HashMap<PlayerId, f64>);
+
+impl RoundTrips {
+    pub fn of(&self, id: PlayerId) -> Option<f64> {
+        self.0.get(&id).copied().filter(|&rtt| rtt > 0.0)
+    }
+}
+
+/// Keeps the round trip of each player's client renet measured, before its inputs are read.
+/// One without a connection (a bot) keeps none, or the one it was given.
+pub fn record_round_trips_system(
+    server: Res<RenetServer>,
+    world_map: Res<ServerWorldMap>,
+    mut trips: ResMut<RoundTrips>,
+) {
+    trips.0.retain(|id, _| world_map.players.contains_key(id));
+    for &id in world_map.players.keys() {
+        if let Ok(info) = server.network_info(id) {
+            trips.0.insert(id, info.rtt);
+        }
     }
 }
 
@@ -165,10 +222,32 @@ mod tests {
         history
     }
 
+    /// The cap of a client whose round trip is not known: 5 ticks.
+    fn cap() -> f64 {
+        rewind_cap_ticks(None)
+    }
+
     fn seen_x(history: &BoxHistory, present: f32, seen: Option<f64>) -> f32 {
-        let seen = history.seen_box(1, Vec3::new(present, 0.0, 0.0), HALF, seen);
+        let seen = history.seen_box(&at(present), seen, cap());
         assert!(Vec3::from(seen.half_size()).abs_diff_eq(HALF, 1e-5));
         seen.center().x
+    }
+
+    #[test]
+    fn the_cap_is_the_round_trip_and_the_interpolation_delay_within_its_bounds() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        // 100 ms of interpolation and 30 ms of jitter over the round trip
+        assert!(close(rewind_cap_secs(Some(0.05)), 0.18));
+        assert!(close(rewind_cap_secs(Some(0.1)), 0.23));
+        // At most 250 ms, which a round trip not known gets
+        assert!(close(rewind_cap_secs(Some(0.15)), 0.25));
+        assert!(close(rewind_cap_secs(Some(2.0)), 0.25));
+        assert!(close(rewind_cap_secs(None), 0.25));
+        assert!(close(rewind_cap_secs(Some(f64::NAN)), 0.25));
+        assert!(close(rewind_cap_ticks(None), 5.0));
+        // A blow of a close client is judged at most 130 ms back
+        assert!(close(rewind_cap_secs(Some(0.0)), 0.13));
+        assert!(rewind_cap_secs(Some(0.0)) >= MIN_REWIND_SECS);
     }
 
     #[test]
@@ -187,10 +266,10 @@ mod tests {
         let xs: Vec<f32> = (0..10).map(|i| i as f32).collect();
         // Ticks 10 to 19 recorded; the present, tick 20, at x = 10
         let history = history(&xs);
-        let limit = 10.0 - REWIND_CAP_TICKS as f32;
+        let limit = 10.0 - cap() as f32;
         assert!((seen_x(&history, 10.0, Some(2.0)) - limit).abs() < 1e-5);
         // A claim within the limit is taken as it is
-        let within = 20.0 - REWIND_CAP_TICKS + 0.5;
+        let within = 20.0 - cap() + 0.5;
         assert!((seen_x(&history, 10.0, Some(within)) - (limit + 0.5)).abs() < 1e-5);
         assert_eq!(seen_x(&history, 10.0, Some(25.0)), 10.0);
         // No time seen, or none that is a number: the present
@@ -220,5 +299,23 @@ mod tests {
         let fall = shared::players::constants::TERMINAL_VELOCITY / 20.0;
         let falling = history(&[0.0, fall]);
         assert!((seen_x(&falling, 2.0 * fall, Some(10.5)) - fall * 0.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn no_blow_goes_back_across_a_teleport_the_player_counted_however_short() {
+        // A pearl two blocks away at tick 12: slower than a fall, but counted
+        let mut history = BoxHistory::default();
+        let mut player = at(0.0);
+        for tick in 10..12 {
+            history.record(tick, [&player]);
+        }
+        player.teleport(Vec3::new(2.0, 0.0, 0.0), Default::default());
+        for tick in 12..14 {
+            history.record(tick, [&player]);
+        }
+        let seen = |seen: f64| history.seen_box(&player, Some(seen), cap()).center().x;
+        assert_eq!(seen(11.0), 2.0);
+        assert_eq!(seen(11.5), 2.0);
+        assert_eq!(seen(13.0), 2.0);
     }
 }

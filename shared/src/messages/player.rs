@@ -71,6 +71,9 @@ pub struct PlayerUpdateEvent {
     /// between the states of the ticks around it, and drop a state older than the last one.
     pub tick: u64,
     pub last_ack_time: u64,
+    /// The number of the last input of the player the server simulated
+    /// (`PlayerFrameInput::seq`): the client's reconciliation is keyed by it, never by a clock.
+    pub last_ack_seq: u32,
     /// The inventory of the player, sent to that player only: the others never show it.
     pub inventory: Option<Inventory>,
     /// What the chest `inventory.open_chest` holds once the server has simulated the input
@@ -127,9 +130,10 @@ pub struct PlayerUpdateEvent {
     pub hand_uses: crate::players::hands::HandUses,
 }
 
-/// A blow of a player on another that landed or was parried (`melee::StruckKind`), or what the
-/// throw of such a blow ended in (a wall splat, a tech), sent to the players within
-/// `STRUCK_SEEN` blocks of the target: they show it on the target.
+/// A blow of a player on another that landed, or that a defence stopped (parried, dodged,
+/// shielded: no blow the server judged is ever silent, `melee::StruckKind`), or what the throw of
+/// such a blow ended in (a wall splat, a tech), sent to the players within `STRUCK_SEEN` blocks of
+/// the target: they show it on the target.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct PlayerStruck {
     pub striker: PlayerId,
@@ -144,6 +148,11 @@ pub const STRUCK_SEEN: f32 = 64.0;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct PlayerFrameInput {
+    /// The number of the input, from 1, one more for each input the client simulates (`InputSeq`
+    /// of `docs/design/netcode-v2.md`): the server drops one not after the last it simulated, and
+    /// acknowledges by it (`PlayerUpdateEvent::last_ack_seq`). 0 for an input of no client (a
+    /// bot's, a test's), which is never dropped.
+    pub seq: u32,
     pub time_ms: u64,
     pub delta_ms: u64,
     pub inputs: HashSet<NetworkAction>,

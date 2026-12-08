@@ -345,12 +345,11 @@ fn in_hand(player: &Player, action: &PlayerFrameInput) -> Option<ItemId> {
     Some(player.inventory.inner.get(&action.hotbar_slot)?.item_id)
 }
 
-/// Reads the tablet in the hand of `player` by a right click of `action`: its glyph is learned
-/// and the tablet crumbles. The server's alone, as the inventory is.
+/// Reads the tablet in the hand of `player` by a press of the right button in `action` (down,
+/// and up in the input before, `Spellbook::right_held`, which `simulate_spells` keeps after it):
+/// its glyph is learned and the tablet crumbles. The server's alone, as the inventory is.
 pub fn read_tablet(player: &mut Player, action: &PlayerFrameInput) -> Option<Glyph> {
-    let right = action.is_pressed(NetworkAction::RightClick);
-    let pressed = right && !player.spellbook.right_held;
-    player.spellbook.right_held = right;
+    let pressed = action.is_pressed(NetworkAction::RightClick) && !player.spellbook.right_held;
     if !pressed || player.is_dead() {
         return None;
     }
@@ -375,6 +374,9 @@ pub fn simulate_spells(
     action: &PlayerFrameInput,
 ) -> Option<Casting> {
     let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
+    // The right button, for the press that reads a tablet (`read_tablet`), here where the
+    // client's prediction keeps it too
+    player.spellbook.right_held = action.is_pressed(NetworkAction::RightClick);
     let held = in_hand(player, action);
     count_down(&mut player.spellbook, delta_ms, held);
     let staff = held.is_some_and(is_staff);

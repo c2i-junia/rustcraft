@@ -6,7 +6,7 @@ use rustcraft_protocol::api::{PartyCommand, WorkshopAction};
 use rustcraft_protocol::cosmetics::CosmeticKind;
 use shared::commands::Coordinate;
 use shared::players::game_mode::GameMode;
-use shared::players::{MovementState, Player, PLAYER_HEIGHT};
+use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::hostiles::Difficulty;
 use shared::world::{ItemId, ItemStack, WeatherKind};
 use shared::{DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
@@ -477,11 +477,10 @@ pub fn run_command(
                 return format!("Too far: the world ends {extent} blocks from the origin");
             }
             // still, so that it does not take the fall it was in with it
-            player.set_movement_state(MovementState {
-                position: to + Vec3::Y * PLAYER_HEIGHT / 2.0,
-                is_flying: player.is_flying,
-                ..Default::default()
-            });
+            player.teleport(
+                to + Vec3::Y * PLAYER_HEIGHT / 2.0,
+                shared::gravity::Gravity::Down,
+            );
             format!("Teleported to {:.1} {:.1} {:.1}", to.x, to.y, to.z)
         }
         // run by the handler

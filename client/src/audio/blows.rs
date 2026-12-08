@@ -23,7 +23,8 @@ use crate::portal::PortalCamera;
 /// stops a blow also knocks, as each parry of a shield does (`Player::parries`). A wall splat
 /// thuds, a tech whooshes; a momentum blow thuds over its impact, a plunge's shockwave cracks
 /// over it, and a sweep whooshes over it. A stab in the back cracks as a critical blow, a hook
-/// clashes and whooshes the guard aside, and a shove thuds.
+/// clashes and whooshes the guard aside, and a shove thuds. A blow dodged whooshes past, and one
+/// on a spawn shield clashes.
 pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item = Sound> {
     let (sound, over) = match kind {
         StruckKind::Parried => (Sound::GuardClash, None),
@@ -45,6 +46,8 @@ pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item
         StruckKind::Sweep => (Sound::Impact(armour), Some(Sound::DashWhoosh)),
         StruckKind::Hooked => (Sound::GuardClash, Some(Sound::DashWhoosh)),
         StruckKind::Shove => (Sound::SlamThud, None),
+        StruckKind::Dodged => (Sound::DashWhoosh, None),
+        StruckKind::Shielded => (Sound::GuardClash, None),
     };
     std::iter::once(sound).chain(over)
 }

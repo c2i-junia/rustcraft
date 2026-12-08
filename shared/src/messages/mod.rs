@@ -1141,6 +1141,7 @@ mod tests {
             movement: Default::default(),
             orientation: Default::default(),
             last_ack_time: 0,
+            last_ack_seq: 0,
             inventory: Default::default(),
             open_chest: None,
             open_furnace: None,
@@ -1403,6 +1404,35 @@ mod tests {
             ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
+        }
+    }
+
+    #[test]
+    fn the_kinds_of_the_blows_are_pinned() {
+        use crate::players::melee::StruckKind;
+        for (kind, expected) in [
+            (StruckKind::Plain, 0),
+            (StruckKind::Critical, 1),
+            (StruckKind::Parried, 2),
+            (StruckKind::ShieldDown, 3),
+            (StruckKind::Kill, 4),
+            (StruckKind::Riposte, 5),
+            (StruckKind::PerfectParry, 6),
+            (StruckKind::GuardBroken, 7),
+            (StruckKind::Finisher, 8),
+            (StruckKind::Held, 9),
+            (StruckKind::Splat, 10),
+            (StruckKind::Tech, 11),
+            (StruckKind::Momentum, 12),
+            (StruckKind::Plunge, 13),
+            (StruckKind::Sweep, 14),
+            (StruckKind::Backstab, 15),
+            (StruckKind::Hooked, 16),
+            (StruckKind::Shove, 17),
+            (StruckKind::Dodged, 18),
+            (StruckKind::Shielded, 19),
+        ] {
+            assert_eq!(variant_index(&kind), expected, "{ENCODING_WARNING}");
         }
     }
 

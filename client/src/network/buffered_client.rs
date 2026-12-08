@@ -7,6 +7,18 @@ use shared::{
 #[derive(Debug, Default, Resource)]
 pub struct PlayerTickInputsBuffer {
     pub buffer: Vec<PlayerFrameInput>,
+    /// The number of the last input queued (`PlayerFrameInput::seq`). It only grows, from one
+    /// session to the next too: no server takes a new input for one it simulated.
+    pub last_seq: u32,
+}
+
+impl PlayerTickInputsBuffer {
+    /// Queues `input` for the server, numbered after the one before.
+    pub fn queue(&mut self, mut input: PlayerFrameInput) {
+        self.last_seq = self.last_seq.wrapping_add(1).max(1);
+        input.seq = self.last_seq;
+        self.buffer.push(input);
+    }
 }
 
 #[derive(Resource, Default)]
@@ -22,6 +34,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
     fn reset(&mut self, new_time: u64, new_delta: u64) {
         let pending_actions = std::mem::take(&mut self.0.inventory_actions);
         self.0 = PlayerFrameInput {
+            seq: 0,
             time_ms: new_time,
             delta_ms: new_delta,
             inputs: HashSet::default(),

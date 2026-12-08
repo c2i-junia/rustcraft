@@ -1,17 +1,21 @@
+use std::borrow::Cow;
+
 use bevy::math::IVec3;
 
 use crate::{
     messages::{NetworkAction, PlayerFrameInput},
     players::{
         blocks::{
-            simulate_player_block_interactions, BrokenBlock, CallerType, PortalShot, SpawnedMob,
-            UsedBlock, UsedItem,
+            simulate_player_block_interactions, BlockInteractions, BrokenBlock, CallerType,
+            PortalShot, SpawnedMob, UsedBlock, UsedItem,
         },
         bow::{shoot_bow, BowShot},
         ether::lay_bridge,
+        fencing::Swing,
         hunger::BREAK_EXHAUSTION,
-        inventory::simulate_inventory_actions,
-        movement::simulate_player_movement,
+        inventory::{simulate_inventory_actions, InventoryActionOutcome},
+        movement::{finish_move, start_move, MoveStart},
+        spells::Glyph,
         Player,
     },
     world::{ChunkMap, ItemId, ItemStack},
@@ -79,6 +83,33 @@ pub struct ActionsOutcome {
     pub exhaustion: f32,
 }
 
+/// The clicks of an input that went to what stands in front of the block aimed at (a player, a
+/// creature) or that were used on a creature (`server::mob::combat::interact`): the block does
+/// not get them. The rest of the input does: the bow, the shield, the fencing and the move see
+/// the input as it was received, as the client's prediction simulates it.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TakenClicks {
+    pub left: bool,
+    pub right: bool,
+}
+
+impl TakenClicks {
+    /// `action` without the clicks taken, for the blocks.
+    pub fn spare(self, action: &PlayerFrameInput) -> Cow<'_, PlayerFrameInput> {
+        if !self.left && !self.right {
+            return Cow::Borrowed(action);
+        }
+        let mut spared = action.clone();
+        if self.left {
+            spared.inputs.remove(&NetworkAction::LeftClick);
+        }
+        if self.right {
+            spared.inputs.remove(&NetworkAction::RightClick);
+        }
+        Cow::Owned(spared)
+    }
+}
+
 /// Applies one input of `player`. A dead player does nothing.
 pub fn simulate_player_actions(
     player: &mut Player,
@@ -86,65 +117,135 @@ pub fn simulate_player_actions(
     action: &PlayerFrameInput,
     caller_type: CallerType,
 ) -> ActionsOutcome {
-    player.is_swinging = !player.is_dead() && action.is_pressed(NetworkAction::LeftClick);
+    start_player_actions(
+        player,
+        world_map,
+        action,
+        TakenClicks::default(),
+        caller_type,
+    )
+    .finish(player, world_map, action)
+}
+
+/// What `start_player_actions` did, which `ActionsStarted::finish` completes.
+pub struct ActionsStarted {
+    /// None for a dead player, who does nothing.
+    done: Option<Started>,
+}
+
+struct Started {
+    interactions: BlockInteractions,
+    arrow: Option<BowShot>,
+    learned: Option<Glyph>,
+    inventory: Vec<InventoryActionOutcome>,
+    start: MoveStart,
+}
+
+/// The first part of `simulate_player_actions`, up to the move: the clicks on the blocks (but
+/// those `taken`), the bow, the tablet, the inventory, the slabs of an open ether bridge under
+/// the feet (as in the client's prediction), then the spell and the blows of the duel
+/// (`movement::start_move`). The server lands the blow of the input from where the player stands
+/// (`ActionsStarted::swing`) before it finishes the input with the move.
+pub fn start_player_actions(
+    player: &mut Player,
+    world_map: &mut ChunkMap,
+    action: &PlayerFrameInput,
+    taken: TakenClicks,
+    caller_type: CallerType,
+) -> ActionsStarted {
+    let spared = taken.spare(action);
+    player.is_swinging = !player.is_dead() && spared.is_pressed(NetworkAction::LeftClick);
     player.hotbar_slot = action.hotbar_slot;
     if player.is_dead() {
         player.bow_draw_ms = 0;
         player.shield_ms = 0;
-        player.fencing_stepped = false;
-        return ActionsOutcome::default();
+        return ActionsStarted { done: None };
     }
-    let interactions = simulate_player_block_interactions(player, world_map, action, caller_type);
+    let interactions = simulate_player_block_interactions(player, world_map, &spared, caller_type);
     let arrow = shoot_bow(player, action);
-    let learned = super::spells::read_tablet(player, action);
+    let learned = super::spells::read_tablet(player, &spared);
     let inventory = simulate_inventory_actions(player, world_map, action, caller_type);
-    // The slabs of an open ether bridge are under the feet before the move, as in the client's
-    // prediction
     lay_bridge(player, world_map, action);
-    let movement = simulate_player_movement(player, world_map, action);
-    // A held blow charging is no swing of the arm (`fencing`)
-    player.is_swinging &= !player.fencing.charging();
-    let exhaustion = movement.exhaustion + interactions.broken.len() as f32 * BREAK_EXHAUSTION;
-    ActionsOutcome {
-        broken: interactions.broken,
-        spawned: interactions.spawned,
-        dropped: interactions
-            .dropped
-            .into_iter()
-            .chain(inventory.iter().flat_map(|o| o.dropped.iter().copied()))
-            .collect(),
-        signs: interactions.signs,
-        bedrolls: interactions.bedrolls,
-        frames: interactions.frames,
-        displays: interactions.displays,
-        banners: interactions.banners,
-        drawn_maps: interactions.drawn_maps,
-        fertilized: interactions.fertilized,
-        placed: interactions.placed,
-        placed_at: interactions.placed_at,
-        thrown: inventory
-            .iter()
-            .filter_map(|outcome| outcome.thrown)
-            .collect(),
-        smelted: inventory.iter().filter_map(|o| o.smelted).collect(),
-        fallen: movement.fallen,
-        crashed: movement.crashed,
-        cast: movement.cast,
-        slammed: movement.slammed,
-        teched: movement.teched,
-        splatted: movement.splatted,
-        plunged: movement.plunged,
-        gusted: movement.gusted,
-        shots: interactions.shots,
-        used: interactions.used,
-        used_items: interactions.used_items,
-        arrow,
-        spells: super::spells::SpellOutcome {
-            cast: movement.spell,
+    let start = start_move(player, world_map, action);
+    ActionsStarted {
+        done: Some(Started {
+            interactions,
+            arrow,
             learned,
-        },
-        pearl: interactions.pearl,
-        exhaustion,
+            inventory,
+            start,
+        }),
+    }
+}
+
+impl ActionsStarted {
+    /// The blow struck in this input under crossing blades (`MovementOutcome::swing`).
+    pub fn swing(&self) -> Option<Swing> {
+        self.done.as_ref().and_then(|done| done.start.swing)
+    }
+
+    /// The move of the input (`movement::finish_move`), and what the whole input did.
+    pub fn finish(
+        self,
+        player: &mut Player,
+        world_map: &mut ChunkMap,
+        action: &PlayerFrameInput,
+    ) -> ActionsOutcome {
+        let Some(Started {
+            interactions,
+            arrow,
+            learned,
+            inventory,
+            start,
+        }) = self.done
+        else {
+            return ActionsOutcome::default();
+        };
+        let movement = finish_move(player, world_map, action, start);
+        // A held blow charging is no swing of the arm (`fencing`)
+        player.is_swinging &= !player.fencing.charging();
+        let exhaustion = movement.exhaustion + interactions.broken.len() as f32 * BREAK_EXHAUSTION;
+        ActionsOutcome {
+            broken: interactions.broken,
+            spawned: interactions.spawned,
+            dropped: interactions
+                .dropped
+                .into_iter()
+                .chain(inventory.iter().flat_map(|o| o.dropped.iter().copied()))
+                .collect(),
+            signs: interactions.signs,
+            bedrolls: interactions.bedrolls,
+            frames: interactions.frames,
+            displays: interactions.displays,
+            banners: interactions.banners,
+            drawn_maps: interactions.drawn_maps,
+            fertilized: interactions.fertilized,
+            placed: interactions.placed,
+            placed_at: interactions.placed_at,
+            thrown: inventory
+                .iter()
+                .filter_map(|outcome| outcome.thrown)
+                .collect(),
+            smelted: inventory.iter().filter_map(|o| o.smelted).collect(),
+            fallen: movement.fallen,
+            crashed: movement.crashed,
+            cast: movement.cast,
+            slammed: movement.slammed,
+            teched: movement.teched,
+            splatted: movement.splatted,
+            plunged: movement.plunged,
+            gusted: movement.gusted,
+            shots: interactions.shots,
+            used: interactions.used,
+            used_items: interactions.used_items,
+            arrow,
+            spells: super::spells::SpellOutcome {
+                cast: movement.spell,
+                learned,
+            },
+            pearl: interactions.pearl,
+            exhaustion,
+        }
     }
 }
 
@@ -238,6 +339,53 @@ mod tests {
         press(&mut player, &mut world, false, 16);
         assert_eq!(press(&mut player, &mut world, true, 16), None);
         assert_eq!(player.inventory.inner[&0].nb, 1);
+    }
+
+    /// The server simulates an input with all of `simulate_player_actions`, the client's
+    /// prediction with the move alone (`movement::simulate_player_movement`): the clicks leave
+    /// the same movement state on both, the blows and the guard of the fencing, stepped at the
+    /// same point of the input, and the right button kept for the tablets among it.
+    #[test]
+    fn the_clicks_leave_the_same_state_on_the_server_and_in_the_prediction() {
+        use NetworkAction::{LeftClick, RightClick};
+        let mut server = Player::new(1, "fencer".into(), Vec3::ZERO, Transform::default());
+        server.combat = crate::world::CombatStyle::Crossed;
+        server.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: ItemId::IronSword,
+                item_type: ItemId::IronSword.get_default_type(),
+                nb: 1,
+            },
+        );
+        let mut client = server.clone();
+        let mut world = ChunkMap::default();
+        let clicks: [&[NetworkAction]; 9] = [
+            &[LeftClick],
+            &[],
+            &[RightClick],
+            &[RightClick],
+            &[],
+            &[LeftClick, RightClick],
+            &[LeftClick],
+            &[LeftClick],
+            &[],
+        ];
+        for (i, pressed) in clicks.into_iter().enumerate() {
+            let input = PlayerFrameInput {
+                delta_ms: 50,
+                inputs: pressed.iter().cloned().collect(),
+                ..Default::default()
+            };
+            simulate_player_actions(&mut server, &mut world, &input, CallerType::Server);
+            crate::players::movement::simulate_player_movement(&mut client, &world, &input);
+            assert_eq!(
+                client.movement_state(),
+                server.movement_state(),
+                "after the input {i}"
+            );
+            assert_eq!(server.spellbook.right_held, pressed.contains(&RightClick));
+        }
     }
 
     #[test]

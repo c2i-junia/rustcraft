@@ -41,7 +41,7 @@ use shared::players::game_mode::{DamageSource, GameMode, MAX_HEALTH};
 use shared::players::hunger::MAX_FOOD;
 use shared::players::inventory::OFFHAND_SLOT;
 use shared::players::skin::PlayerSkin;
-use shared::players::{MovementState, Player, PLAYER_HEIGHT};
+use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::WorldRules;
 
 /// The number of air in the contract.
@@ -1717,11 +1717,10 @@ fn sidebar_line(line: String) -> String {
 
 /// Moves `player` so that its feet are at `feet`, still, as `/tp` does.
 fn teleport_feet(player: &mut Player, feet: Vec3) {
-    player.set_movement_state(MovementState {
-        position: feet + Vec3::Y * PLAYER_HEIGHT / 2.0,
-        is_flying: player.is_flying,
-        ..Default::default()
-    });
+    player.teleport(
+        feet + Vec3::Y * PLAYER_HEIGHT / 2.0,
+        shared::gravity::Gravity::Down,
+    );
 }
 
 impl rules::Host for HostState {

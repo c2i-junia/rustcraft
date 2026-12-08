@@ -21,6 +21,7 @@ mod hand;
 
 use std::collections::{BTreeMap, VecDeque};
 
+use bevy::math::bounding::BoundingVolume;
 use bevy::math::{IVec3, Vec2};
 use bevy::prelude::*;
 use bevy_renet::RenetServer;
@@ -34,6 +35,7 @@ use shared::TICKS_PER_SECOND;
 
 use crate::init::{ServerLobby, ServerTime};
 use crate::mob::path::{self, Walker};
+use crate::mob::rewind::BoxHistory;
 use crate::network::broadcast_chat::{system_line, tell_players};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
@@ -585,13 +587,34 @@ fn camera_at(eyes: Vec3, look: Vec3, yaw_hint: Vec3) -> Transform {
     Transform::from_translation(eyes).looking_to(look, Vec3::Y)
 }
 
+/// A living player a bot attacks, as the bot sees it: where it was `BotStyle::perception_ms`
+/// ago (`BoxHistory::seen_box`), as a player's eyes see the others late.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Seen {
+    pub position: Vec3,
+    pub height: f32,
+}
+
+impl Seen {
+    /// `target` as a bot of `style` sees it at the tick `now`, from the boxes the players were
+    /// at (`history`).
+    fn of(target: &Player, style: &BotStyle, history: &BoxHistory, now: u64) -> Self {
+        let late = f64::from(style.perception_ms()) * TICKS_PER_SECOND as f64 / 1000.0;
+        let seen = history.seen_box(target, Some(now as f64 - late), late);
+        Self {
+            position: seen.center().into(),
+            height: target.height,
+        }
+    }
+}
+
 /// The input of the bot `bot`, whose player is `player`, at `time_ms`: where it goes, along the
 /// way it searches when it has to (spending the nodes of `nodes_left`), what it looks at, and
 /// whether it strikes, breaks or lays a block. `target` is the player it attacks, if any.
 pub(crate) fn input_of(
     bot: &mut Bot,
     player: &Player,
-    target: Option<&Player>,
+    target: Option<Seen>,
     chunks: &ChunkMap,
     time_ms: u64,
     nodes_left: &mut usize,
@@ -601,7 +624,6 @@ pub(crate) fn input_of(
     let half = player.height / 2.0;
     let feet = player.position - Vec3::Y * half;
     let feet_cell = (feet + Vec3::Y * 0.01).floor().as_ivec3();
-    let target = target.filter(|target| !target.is_dead());
     let goal = orders
         .goal
         .or_else(|| target.map(|target| target.position - Vec3::Y * target.height / 2.0));
@@ -956,7 +978,13 @@ pub fn step(world_map: &mut ServerWorldMap, now: u64) -> Vec<(PlayerId, PlayerFr
             continue;
         }
         bot.hand.respawned();
-        let target = bot.acting.attack.and_then(|id| world_map.players.get(&id));
+        // its target where it saw it, a moment ago
+        let target = bot
+            .acting
+            .attack
+            .and_then(|id| world_map.players.get(&id))
+            .filter(|target| !target.is_dead())
+            .map(|target| Seen::of(target, &bot.style, &world_map.boxes, now));
         inputs.push((
             id,
             input_of(
@@ -982,6 +1010,29 @@ mod tests {
     use crate::world::simulation::{handle_player_inputs_system, tick_damage_timers_system};
     use shared::players::game_mode::{GameMode, MAX_HEALTH};
     use shared::world::{BlockId, WorldSeed};
+
+    /// A bot sees the player it attacks where it was a moment ago, as a player's eyes do: an
+    /// average hand 117 ms late, between 100 ms (a very good one) and 150 ms (a beginner); a
+    /// machine sees it where it is.
+    #[test]
+    fn a_bot_sees_its_target_where_it_was_a_moment_ago() {
+        assert_eq!(BotStyle::of_skill(0.5).perception_ms(), 117.0);
+        assert_eq!(BotStyle::of_skill(1.0).perception_ms(), 100.0);
+        assert!((BotStyle::of_skill(0.0).perception_ms() - 148.5).abs() < 1e-3);
+        assert_eq!(BotStyle::exact().perception_ms(), 0.0);
+        // A target running a block a tick east, at the ticks 10 to 19; the present is tick 20
+        let mut target = Player::new(9, "target".into(), Vec3::ZERO, Transform::default());
+        let mut history = BoxHistory::default();
+        for tick in 10..20 {
+            target.position.x = tick as f32;
+            history.record(tick, [&target]);
+        }
+        target.position.x = 20.0;
+        let seen = |style: BotStyle| Seen::of(&target, &style, &history, 20).position.x;
+        assert!((seen(BotStyle::of_skill(0.5)) - (20.0 - 2.34)).abs() < 1e-3);
+        assert!((seen(BotStyle::of_skill(1.0)) - 18.0).abs() < 1e-3);
+        assert_eq!(seen(BotStyle::exact()), 20.0);
+    }
 
     /// A floor of stone at y = 0 over x, z in -12..12, loaded around, and the bots' systems.
     fn app() -> App {

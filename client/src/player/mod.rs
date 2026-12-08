@@ -30,6 +30,7 @@ pub mod model;
 pub mod off_hand;
 mod pick;
 pub mod skin;
+pub mod smoothing;
 mod stance;
 mod trails;
 mod update;
@@ -77,20 +78,32 @@ pub fn player_plugin(app: &mut App) {
             OnEnter(GameState::PreGameLoading),
             killcam::forget_the_killcam,
         )
+        .init_resource::<smoothing::DrawnVisualError>()
         // The camera drawn held and kicked by the blows is given back before the others drawn
-        // in `Update` are (`camera::spawn`), and before the roll of a hurt is taken off
+        // in `Update` are (`camera::spawn`), and before the roll of a hurt is taken off; then
+        // the gap of a correction, drawn under the hold
         .add_systems(
             First,
-            blows::give_the_held_view_back
-                .before(untilt_camera)
-                .before(crate::camera::staging::give_the_staged_eye_back),
+            (
+                blows::give_the_held_view_back
+                    .before(untilt_camera)
+                    .before(crate::camera::staging::give_the_staged_eye_back),
+                smoothing::give_the_visual_error_back
+                    .after(blows::give_the_held_view_back)
+                    .before(crate::camera::staging::give_the_staged_eye_back),
+            ),
         )
         .add_systems(
             PostUpdate,
-            blows::draw_the_held_view
-                .after(tilt_camera)
-                .before(bevy::transform::TransformSystems::Propagate)
-                .run_if(in_state(GameState::Game)),
+            (
+                smoothing::draw_the_visual_error
+                    .before(blows::draw_the_held_view)
+                    .run_if(in_state(GameState::Game)),
+                blows::draw_the_held_view
+                    .after(tilt_camera)
+                    .run_if(in_state(GameState::Game)),
+            )
+                .before(bevy::transform::TransformSystems::Propagate),
         )
         .insert_resource(ViewMode::FirstPerson)
         .insert_resource(Inventory::new())

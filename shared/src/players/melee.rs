@@ -370,12 +370,22 @@ pub enum StruckKind {
     /// A shove of a bare hand or a bash of a shield (`fencing::Blow::Shove`, `Bash`): little
     /// damage, a big push.
     Shove,
+    /// A blow that met its target untouchable, in a dodge or just up from a tech
+    /// (`fencing::Fencing::untouchable_ms`): no damage, no push.
+    Dodged,
+    /// A blow on a target that takes none (`Player::damage_immune`: a game's spawn shield): no
+    /// damage, no push, no hitstun.
+    Shielded,
 }
 
 impl StruckKind {
-    /// Whether it is a blow, not what a throw ended in (a splat, a tech) nor a hook.
+    /// Whether it is a blow that met its target: not what a throw ended in (a splat, a tech),
+    /// nor a hook, nor a blow that met nothing to touch (dodged, shielded).
     pub fn is_blow(self) -> bool {
-        !matches!(self, Self::Splat | Self::Tech | Self::Hooked)
+        !matches!(
+            self,
+            Self::Splat | Self::Tech | Self::Hooked | Self::Dodged | Self::Shielded
+        )
     }
 }
 

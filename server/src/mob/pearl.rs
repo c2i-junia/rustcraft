@@ -129,20 +129,13 @@ fn land(map: &mut ServerWorldMap, thrower: PlayerId, at: Vec3, hit: PearlHit, da
     player.hurt(damage, DamageSource::Fall);
 }
 
-/// Moves `player` so that its box is centred on `centre`, still and with no fall, as `/tp` does:
-/// the server's acknowledgement carries it, and the client resumes its prediction from there.
-/// The rest of its movement state, the wait before the next pearl among it, stays.
+/// Moves `player` so that its box is centred on `centre`, still and with no fall, as `/tp` does
+/// (`Player::teleport`), in its gravity: the server's acknowledgement carries it, and the client
+/// resumes its prediction from there. The rest of its movement state, the wait before the next
+/// pearl among it, stays.
 pub fn teleport(player: &mut Player, centre: Vec3) {
-    let mut state = player.movement_state();
-    state.position = centre;
-    state.velocity = Vec3::ZERO;
-    state.fall_distance = 0.0;
-    state.on_ground = false;
-    state.portal_rest = None;
-    state.footwork = Default::default();
-    state.riding = None;
-    state.sitting = None;
-    player.set_movement_state(state);
+    let gravity = player.gravity;
+    player.teleport(centre, gravity);
 }
 
 #[cfg(test)]

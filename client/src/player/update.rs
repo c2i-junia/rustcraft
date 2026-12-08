@@ -13,6 +13,7 @@ use crate::{
         model::{skin_material, spawn_player_model, PlayerAnimation},
         off_hand::OffHandItem,
         skin::skin_texture,
+        smoothing::VisualErrorOffset,
         spawn_plate, BodyTurn, PlayerLabel,
     },
     state::GameState,
@@ -104,7 +105,7 @@ pub fn spawn_players_system(
 
         if is_current_player {
             target_server.state = TargetServerState::FullyReady;
-            entity.insert(CurrentPlayerMarker {});
+            entity.insert((CurrentPlayerMarker {}, VisualErrorOffset::default()));
 
             for (mut transform, mut controller) in camera_query.iter_mut() {
                 *transform = event.data.camera_transform;
@@ -161,6 +162,7 @@ pub fn update_players_system(
         Option<&mut WornAccessories>,
         Option<&mut OffHandItem>,
         Option<&mut RemoteMotion>,
+        Option<&mut VisualErrorOffset>,
     )>,
     (real_time, mut remote_clock): (Option<Res<Time<Real>>>, Option<ResMut<RemoteClock>>),
     mut ev_player_update: MessageReader<PlayerUpdateEvent>,
@@ -177,9 +179,10 @@ pub fn update_players_system(
     };
 
     for event in ev_player_update.read() {
-        let Some((mut player, mut transform, held, worn, passives, off_hand, remote)) = players
-            .iter_mut()
-            .find(|(player, ..)| player.id == event.id)
+        let Some((mut player, mut transform, held, worn, passives, off_hand, remote, error)) =
+            players
+                .iter_mut()
+                .find(|(player, ..)| player.id == event.id)
         else {
             continue;
         };
@@ -236,6 +239,7 @@ pub fn update_players_system(
             continue;
         }
 
+        let before = (player.position, player.teleport_epoch);
         let laid = reconcile_prediction(
             &mut player,
             event,
@@ -243,6 +247,10 @@ pub fn update_players_system(
             &mut tick_buffer.buffer,
             &mut world_map.blocks,
         );
+        // A correction is drawn away smoothly, from where the player was drawn
+        if let Some(mut offset) = error {
+            offset.absorb(before, (player.position, player.teleport_epoch));
+        }
         block_changes.write_batch(laid.into_iter().map(|position| BlockChanged {
             position,
             before: None,
@@ -279,7 +287,7 @@ pub fn update_players_system(
             .0
             .iter()
             .chain(tick_buffer.buffer.iter())
-            .filter(|input| input.time_ms > event.last_ack_time);
+            .filter(|input| input.seq > event.last_ack_seq);
         for input in not_applied {
             simulate_inventory_actions(
                 &mut player,
@@ -296,10 +304,12 @@ pub fn update_players_system(
     }
 }
 
-/// Compares what the client predicted after the input `update` acknowledges with what the
-/// server computed. When they differ, the prediction resumes from the server's state: every
-/// input the server has not simulated yet is replayed on top of it, after the slabs of an open
-/// ether bridge it lays (`ether::lay_bridge`), as live. Returns the slabs it laid anew.
+/// Compares what the client predicted after the input `update` acknowledges (by its number,
+/// `PlayerFrameInput::seq`, never by its time, which a clock may set back) with what the server
+/// computed. When they differ by more than the float noise of two machines
+/// (`MovementState::approx_eq`), the prediction resumes from the server's state: every input
+/// the server has not simulated yet is replayed on top of it, after the slabs of an open ether
+/// bridge it lays (`ether::lay_bridge`), as live. Returns the slabs it laid anew.
 fn reconcile_prediction(
     player: &mut Player,
     update: &PlayerUpdateEvent,
@@ -307,27 +317,27 @@ fn reconcile_prediction(
     not_uploaded_inputs: &mut [PlayerFrameInput],
     blocks: &mut ChunkMap,
 ) -> Vec<IVec3> {
-    let acknowledged = update.last_ack_time;
+    let acknowledged = update.last_ack_seq;
     let predicted = unacknowledged_inputs
         .iter()
-        .find(|input| input.time_ms == acknowledged)
+        .find(|input| input.seq == acknowledged)
         .map(|input| input.predicted);
 
     if predicted.is_none() && !unacknowledged_inputs.is_empty() && acknowledged != 0 {
         // The server acknowledged an input we do not know: forget the inputs it cannot
         // have taken into account.
         warn!(
-            "No matching input for last ack time {acknowledged}, resyncing on the server state. Unacknowledged inputs: {:?}",
+            "No matching input for the last input acknowledged {acknowledged}, resyncing on the server state. Unacknowledged inputs: {:?}",
             unacknowledged_inputs
                 .iter()
-                .map(|input| input.time_ms)
+                .map(|input| input.seq)
                 .collect::<Vec<_>>()
         );
         unacknowledged_inputs.clear();
     }
-    unacknowledged_inputs.retain(|input| input.time_ms >= acknowledged);
+    unacknowledged_inputs.retain(|input| input.seq >= acknowledged);
 
-    if predicted == Some(update.movement) {
+    if predicted.is_some_and(|predicted| predicted.approx_eq(&update.movement)) {
         return Vec::new();
     }
     // A passenger is carried by the server, which no prediction foresees, nor that the server
@@ -341,7 +351,7 @@ fn reconcile_prediction(
         });
     if let Some(predicted) = predicted.filter(|_| !carried) {
         warn!(
-            "Player position mismatch: Client({predicted:?}) != Server({:?}) at t={acknowledged} (id={})",
+            "Player position mismatch: Client({predicted:?}) != Server({:?}) at input {acknowledged} (id={})",
             update.movement, player.id
         );
     }
@@ -353,11 +363,11 @@ fn reconcile_prediction(
     let remaining_inputs = unacknowledged_inputs
         .iter_mut()
         .chain(not_uploaded_inputs.iter_mut())
-        .filter(|input| input.time_ms >= acknowledged);
+        .filter(|input| input.seq >= acknowledged);
     let mut laid = Vec::new();
     for input in remaining_inputs {
         // The acknowledged input is only given the state the server sent
-        if input.time_ms > acknowledged {
+        if input.seq > acknowledged {
             laid.extend(lay_bridge(player, blocks, input));
             simulate_player_movement(player, blocks, input);
         }
@@ -439,6 +449,7 @@ mod tests {
 
     fn input(time_ms: u64) -> PlayerFrameInput {
         PlayerFrameInput {
+            seq: time_ms as u32,
             time_ms,
             ..default()
         }
@@ -502,6 +513,7 @@ mod tests {
                 movement: MovementState::default(),
                 orientation: Quat::IDENTITY,
                 last_ack_time: 0,
+                last_ack_seq: 0,
                 inventory: None,
                 open_chest: None,
                 open_furnace: None,
@@ -546,7 +558,8 @@ mod tests {
         client.on_ground = true;
         let mut server = client.clone();
         let start = client.position;
-        let frame = |time_ms| PlayerFrameInput {
+        let frame = |time_ms: u64| PlayerFrameInput {
+            seq: time_ms as u32,
             time_ms,
             delta_ms: 50,
             ..default()
@@ -561,12 +574,13 @@ mod tests {
         // The server simulated the first, then a mob knocked the player back
         simulate_player_movement(&mut server, &blocks, &sent[0]);
         server.knock_back(Vec3::X, 6.0);
-        let update = |server: &Player, last_ack_time| PlayerUpdateEvent {
+        let update = |server: &Player, last_ack_time: u64| PlayerUpdateEvent {
             id: PLAYER_ID,
             tick: 0,
             movement: server.movement_state(),
             orientation: Quat::IDENTITY,
             last_ack_time,
+            last_ack_seq: last_ack_time as u32,
             inventory: None,
             open_chest: None,
             open_furnace: None,
@@ -646,7 +660,8 @@ mod tests {
         client.on_ground = false;
         let mut server = client.clone();
         // The player holds jump all along, to swim up
-        let frame = |time_ms| PlayerFrameInput {
+        let frame = |time_ms: u64| PlayerFrameInput {
+            seq: time_ms as u32,
             time_ms,
             delta_ms: 50,
             inputs: [NetworkAction::JumpOrFlyUp].into(),
@@ -667,6 +682,7 @@ mod tests {
             movement: server.movement_state(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: None,
             open_chest: None,
             open_furnace: None,
@@ -729,7 +745,8 @@ mod tests {
         );
         let mut server = Player::new(PLAYER_ID, "me".into(), Vec3::new(0.5, 4.9, 0.5), default());
         server.on_ground = true;
-        let sprint = |time_ms| PlayerFrameInput {
+        let sprint = |time_ms: u64| PlayerFrameInput {
+            seq: time_ms as u32,
             time_ms,
             delta_ms: 50,
             inputs: [NetworkAction::MoveForward, NetworkAction::Sprint].into(),
@@ -747,6 +764,7 @@ mod tests {
             movement: server.movement_state(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: None,
             open_chest: None,
             open_furnace: None,
@@ -777,6 +795,153 @@ mod tests {
         assert!(!client.is_sprinting, "the replay sprinted on");
     }
 
+    /// The state the server sends for the input `seq`, which it says it simulated at
+    /// `time_ms`.
+    fn acknowledging(server: &Player, seq: u32, time_ms: u64) -> PlayerUpdateEvent {
+        PlayerUpdateEvent {
+            id: PLAYER_ID,
+            tick: 0,
+            movement: server.movement_state(),
+            orientation: Quat::IDENTITY,
+            last_ack_time: time_ms,
+            last_ack_seq: seq,
+            inventory: None,
+            open_chest: None,
+            open_furnace: None,
+            open_chest_half: None,
+            health: server.health,
+            air: server.air,
+            food: server.food,
+            experience: Default::default(),
+            burning_ticks: server.burning_ticks,
+            game_mode: server.game_mode,
+            death_cause: None,
+            swinging: false,
+            eat_ms: 0,
+            held: None,
+            worn: Default::default(),
+            passives: Default::default(),
+            wings: None,
+            cape: false,
+            off_hand: None,
+            effects: Default::default(),
+            parries: 0,
+            hand_uses: Default::default(),
+        }
+    }
+
+    /// The inputs are acknowledged by their numbers: a clock set back between two of them, which
+    /// gives the later one an earlier time, neither keeps an input the server simulated nor
+    /// replays it again.
+    #[test]
+    fn the_inputs_are_acknowledged_by_number_whatever_their_clock_says() {
+        let mut blocks = flat_world();
+        let spawn = Vec3::new(0.5, 64.9, 0.5);
+        let mut client = Player::new(PLAYER_ID, "me".into(), spawn, default());
+        client.on_ground = true;
+        let mut server = client.clone();
+        let walk = |seq: u32, time_ms: u64| PlayerFrameInput {
+            seq,
+            time_ms,
+            delta_ms: 50,
+            inputs: [NetworkAction::MoveForward].into(),
+            ..default()
+        };
+        // The clock went 10 s back between the second input and the third
+        let mut sent = vec![
+            walk(1, 20_000),
+            walk(2, 20_050),
+            walk(3, 10_000),
+            walk(4, 10_050),
+        ];
+        for input in &mut sent {
+            simulate_player_movement(&mut client, &blocks, input);
+            input.predicted = client.movement_state();
+        }
+        let predicted = client.movement_state();
+        for input in &sent[..3] {
+            simulate_player_movement(&mut server, &blocks, input);
+        }
+        reconcile_prediction(
+            &mut client,
+            &acknowledging(&server, 3, 10_000),
+            &mut sent,
+            &mut [],
+            &mut blocks,
+        );
+        assert_eq!(
+            sent.iter().map(|input| input.seq).collect::<Vec<_>>(),
+            [3, 4]
+        );
+        assert_eq!(client.movement_state(), predicted, "nothing corrected");
+
+        // The server pushed the player meanwhile: the last input is replayed once on its state
+        server.knock_back(Vec3::X, 6.0);
+        let mut expected = server.clone();
+        simulate_player_movement(&mut expected, &blocks, &sent[1]);
+        reconcile_prediction(
+            &mut client,
+            &acknowledging(&server, 3, 10_000),
+            &mut sent,
+            &mut [],
+            &mut blocks,
+        );
+        assert_eq!(client.movement_state(), expected.movement_state());
+    }
+
+    /// The server and the client compute the same move apart from float noise: a state within
+    /// a millimetre of the prediction leaves it as it is, one farther is taken.
+    #[test]
+    fn a_server_within_a_millimetre_of_the_prediction_corrects_nothing() {
+        let mut blocks = flat_world();
+        let spawn = Vec3::new(0.5, 64.9, 0.5);
+        let mut client = Player::new(PLAYER_ID, "me".into(), spawn, default());
+        client.on_ground = true;
+        let mut sent = vec![PlayerFrameInput {
+            seq: 1,
+            time_ms: 10,
+            delta_ms: 50,
+            ..default()
+        }];
+        simulate_player_movement(&mut client, &blocks, &sent[0]);
+        sent[0].predicted = client.movement_state();
+        let predicted = client.movement_state();
+        let mut server = client.clone();
+
+        server.position.x += 4e-4;
+        let update = acknowledging(&server, 1, 10);
+        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &mut blocks);
+        assert_eq!(client.movement_state(), predicted);
+
+        server.position.x += 2e-3;
+        let update = acknowledging(&server, 1, 10);
+        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &mut blocks);
+        assert_eq!(client.position, server.position);
+    }
+
+    /// A correction takes the simulated player to the server's state at once, and the body
+    /// drawn from where it was (`VisualErrorOffset`).
+    #[test]
+    fn a_correction_is_drawn_from_where_the_player_was() {
+        let (mut app, player) = app_with_player();
+        app.world_mut()
+            .entity_mut(player)
+            .insert((CurrentPlayerMarker {}, VisualErrorOffset::default()));
+        let mut server = Player::new(PLAYER_ID, "me".into(), Vec3::ZERO, Transform::default());
+        server.position.x = 0.25;
+        app.world_mut()
+            .write_message(acknowledging(&server, 20, 20));
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Player>(player).unwrap().position.x, 0.25);
+        assert_eq!(world.get::<Transform>(player).unwrap().translation.x, 0.25);
+        let offset = world.get::<VisualErrorOffset>(player).unwrap().0;
+        assert!(
+            offset.abs_diff_eq(Vec3::new(-0.25, 0.0, 0.0), 1e-6),
+            "{offset}"
+        );
+    }
+
     #[test]
     fn an_ack_matching_no_pending_input_resyncs_on_the_server_position() {
         let (mut app, player) = app_with_player();
@@ -791,6 +956,7 @@ mod tests {
             },
             orientation: Quat::IDENTITY,
             last_ack_time: 15,
+            last_ack_seq: 15,
             inventory: Some(Inventory::new()),
             open_chest: None,
             open_furnace: None,
@@ -846,6 +1012,7 @@ mod tests {
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: Some(server_inventory),
             open_chest: None,
             open_furnace: None,
@@ -897,6 +1064,7 @@ mod tests {
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: Some(Inventory::new()),
             open_chest: None,
             open_furnace: None,
@@ -958,6 +1126,7 @@ mod tests {
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: Some(server_inventory),
             open_chest: Some(Box::new(server_chest)),
             open_furnace: None,
@@ -1030,6 +1199,7 @@ mod tests {
             movement: MovementState::default(),
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: Some(server_inventory),
             open_chest: None,
             open_furnace: Some(Box::new(server_furnace)),
@@ -1079,6 +1249,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
             .add_message::<crate::spells::LocalCast>()
+            .add_message::<crate::player::blows::LocalSwing>()
             .add_message::<crate::world::BlockChanged>()
             .init_resource::<ClientWorldMap>()
             .init_resource::<PlayerTickInputsBuffer>()
@@ -1201,6 +1372,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
             .add_message::<crate::spells::LocalCast>()
+            .add_message::<crate::player::blows::LocalSwing>()
             .add_message::<crate::world::BlockChanged>()
             .insert_resource(ClientWorldMap {
                 blocks: portal_world(),
@@ -1277,6 +1449,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
             .add_message::<crate::spells::LocalCast>()
+            .add_message::<crate::player::blows::LocalSwing>()
             .add_message::<crate::world::BlockChanged>()
             .insert_resource(ClientWorldMap {
                 blocks: world,
@@ -1327,6 +1500,7 @@ mod tests {
         // Walking north: the client predicted the player further from the portal than the
         // server has it, and did not cross; replayed from the server's state, it crosses
         let walking = |time_ms: u64| PlayerFrameInput {
+            seq: time_ms as u32,
             time_ms,
             delta_ms: 16,
             inputs: [NetworkAction::MoveForward].into_iter().collect(),
@@ -1346,6 +1520,7 @@ mod tests {
             movement: server,
             orientation: Quat::IDENTITY,
             last_ack_time: 10,
+            last_ack_seq: 10,
             inventory: None,
             open_chest: None,
             open_furnace: None,
@@ -1388,7 +1563,7 @@ mod tests {
         /// Inputs and updates in flight, with the tick they arrive at.
         to_server: VecDeque<(u32, PlayerFrameInput)>,
         to_client: VecDeque<(u32, PlayerUpdateEvent)>,
-        uploaded_until: u64,
+        uploaded_until: u32,
         time_ms: u64,
         frame: u32,
         /// Whether the server sends each of its updates twice.
@@ -1405,6 +1580,7 @@ mod tests {
             app.add_message::<PlayerUpdateEvent>()
                 .add_message::<LocalPlayerMoved>()
                 .add_message::<crate::spells::LocalCast>()
+                .add_message::<crate::player::blows::LocalSwing>()
                 .add_message::<crate::world::BlockChanged>()
                 .insert_resource(ClientWorldMap {
                     blocks: flat_world(),
@@ -1500,6 +1676,7 @@ mod tests {
                 CallerType::Server,
             );
             self.server_player.last_input_processed = input.time_ms;
+            self.server_player.last_input_seq = input.seq;
         }
 
         /// One tick of the server: the inputs that arrived are simulated, then answered.
@@ -1514,6 +1691,7 @@ mod tests {
                 movement: self.server_player.movement_state(),
                 orientation: Quat::IDENTITY,
                 last_ack_time: self.server_player.last_input_processed,
+                last_ack_seq: self.server_player.last_input_seq,
                 inventory: Some(Inventory::new()),
                 open_chest: None,
                 open_furnace: None,
@@ -1556,11 +1734,11 @@ mod tests {
                 .resource::<UnacknowledgedInputs>()
                 .0
                 .iter()
-                .find(|input| input.time_ms == update.last_ack_time)
+                .find(|input| input.seq == update.last_ack_seq)
                 .map(|input| input.predicted);
             if let Some(predicted) = predicted {
                 self.checked_updates += 1;
-                self.corrections += u32::from(predicted != update.movement);
+                self.corrections += u32::from(!predicted.approx_eq(&update.movement));
             }
             self.app.world_mut().write_message(update);
         }
@@ -1593,11 +1771,11 @@ mod tests {
                 .resource::<UnacknowledgedInputs>()
                 .0
                 .iter()
-                .filter(|input| input.time_ms > self.uploaded_until)
+                .filter(|input| input.seq > self.uploaded_until)
                 .cloned()
                 .collect();
             for input in uploaded {
-                self.uploaded_until = input.time_ms;
+                self.uploaded_until = input.seq;
                 self.to_server.push_back((tick + LATENCY_TICKS, input));
             }
         }

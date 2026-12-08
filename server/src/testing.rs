@@ -92,6 +92,15 @@ pub fn tick_app_with_mods(
 }
 
 /// Hands `input` of the player `id` to the next tick, as if its client had sent it.
+/// Gives the client of the player `id` a round trip of `rtt_secs`, as renet measures one
+/// (`rewind::RoundTrips`): the cap of the rewind of its blows follows it.
+pub fn set_round_trip(app: &mut App, id: PlayerId, rtt_secs: f64) {
+    app.world_mut()
+        .resource_mut::<crate::mob::rewind::RoundTrips>()
+        .0
+        .insert(id, rtt_secs);
+}
+
 pub fn send_input(app: &mut App, id: PlayerId, input: PlayerFrameInput) {
     app.world_mut().write_message(PlayerInputsEvent {
         client_id: id,

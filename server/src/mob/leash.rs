@@ -145,34 +145,37 @@ fn snap(
 }
 
 /// A right click of `player` on a fence post within reach ties to it the animals it leads.
-/// Returns the input without the click when it tied one, as `combat::interact` does.
+/// Returns whether it tied one: the click then does not go to the post as to a block, as
+/// `combat::interact` tells of a click on a creature.
 pub fn tie_to_post(
     player: &Player,
     input: &PlayerFrameInput,
     mobs: &mut HashMap<MobId, ServerMob>,
     changed: &mut HashSet<MobId>,
     chunks: &ChunkMap,
-) -> Option<PlayerFrameInput> {
+) -> bool {
     if !input.is_pressed(NetworkAction::RightClick) || player.is_dead() {
-        return None;
+        return false;
     }
     let led = Leash::Player(player.name.clone());
     if !mobs.values().any(|mob| mob.leash.as_ref() == Some(&led)) {
-        return None;
+        return false;
     }
-    let target = aim(
+    let Some(target) = aim(
         chunks,
         &input.camera,
         &player.position,
         input.view_mode,
         None,
-    )?;
+    ) else {
+        return false;
+    };
     let post = target.position;
     let is_fence = chunks
         .get_block(post)
         .is_some_and(|block| block.id == BlockId::Fence);
     if !is_fence || (post.as_vec3() + 0.5).distance(player.position) > POST_REACH {
-        return None;
+        return false;
     }
     for (id, mob) in mobs.iter_mut() {
         if mob.leash.as_ref() == Some(&led) {
@@ -180,9 +183,7 @@ pub fn tie_to_post(
             changed.insert(*id);
         }
     }
-    let mut rest = input.clone();
-    rest.inputs.remove(&NetworkAction::RightClick);
-    Some(rest)
+    true
 }
 
 #[cfg(test)]

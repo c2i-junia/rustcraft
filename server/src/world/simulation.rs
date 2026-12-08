@@ -13,7 +13,7 @@ use shared::{
         melee::StruckKind,
         movement::fall_limit,
         progress::Achievement,
-        simulation::simulate_player_actions,
+        simulation::start_player_actions,
         Player,
     },
     world::{
@@ -451,11 +451,12 @@ pub fn handle_player_inputs_system(
     generation: Option<Res<WorldGeneration>>,
     mut loader: Local<Option<ChunkLoader>>,
     mut loaded_around: Local<LoadedAround>,
-    (mods, loaded, rules, weather): (
+    (mods, loaded, rules, weather, trips): (
         Option<ResMut<Mods>>,
         Option<Res<LoadedGenerator>>,
         Option<Res<WorldRules>>,
         Option<Res<super::weather::ServerWeather>>,
+        Option<Res<crate::mob::rewind::RoundTrips>>,
     ),
 ) {
     let rules = super::rules::rules_of(rules.as_deref());
@@ -577,21 +578,28 @@ pub fn handle_player_inputs_system(
                     ))
                     .hooks()
         });
+        // A blow goes back no further than the round trip of its client allows; a client whose
+        // round trip is not measured yet, or a bot, gets the most
+        let rtt = trips.as_deref().and_then(|trips| trips.of(ev.client_id));
         let foes = combat::foes(
             players.values(),
             ev.client_id,
             &ev.input,
-            &world_map.boxes,
+            (&world_map.boxes, crate::mob::rewind::rewind_cap_ticks(rtt)),
             armed,
         );
         let Some(player) = players.get_mut(&ev.client_id) else {
             warn!("Ignoring inputs from unknown player {}", ev.client_id);
             continue;
         };
+        // An input already simulated, sent again, is not simulated twice
+        if ev.input.seq != 0 && ev.input.seq <= player.last_input_seq {
+            continue;
+        }
 
         // How the player fights, which its input's blow already follows
         player.combat = rules.combat;
-        let mob_world = MobWorld {
+        let mut mob_world = MobWorld {
             mobs: &mut world_map.mobs,
             changed: &mut world_map.changed_mobs,
             slain: &mut world_map.slain_mobs,
@@ -608,29 +616,31 @@ pub fn handle_player_inputs_system(
             shots: &mut born,
             reports: &mut world_map.training_reports,
         };
-        let rest = combat::interact(player, &ev.input, mob_world, &mut rng);
-        let input = rest.as_ref().unwrap_or(&ev.input);
-        let tied = crate::mob::leash::tie_to_post(
+        // What the input aims at is judged as it comes; its clicks there are not for the block
+        // behind, and the rest of the input sees them all, as the client's prediction does
+        let aim = combat::Aim::of(player, &ev.input, &mob_world);
+        let mut taken = combat::interact(player, &ev.input, &aim, &mut mob_world, &mut rng);
+        taken.right |= crate::mob::leash::tie_to_post(
             player,
-            input,
-            &mut world_map.mobs,
-            &mut world_map.changed_mobs,
-            chunks,
+            &taken.spare(&ev.input),
+            mob_world.mobs,
+            mob_world.changed,
+            mob_world.chunks,
         );
-        let input = tied.as_ref().unwrap_or(input);
         crate::mob::fishing::use_rod(
             &mut world_map.fishing,
             player,
-            input,
-            &mut world_map.mobs,
-            &mut world_map.changed_mobs,
-            dropped_items,
+            &taken.spare(&ev.input),
+            mob_world.mobs,
+            mob_world.changed,
+            mob_world.items,
             &mut rng,
         );
+        let input = &ev.input;
         // The shots of the input are aimed before its move
         let (eyes, eyes_gravity) = (player.standing_eyes(), player.gravity);
         // The chest on the back of a donkey the player uses is lent to the map meanwhile
-        let pack = crate::mob::pack::lend(player, input, &world_map.mobs, chunks);
+        let pack = crate::mob::pack::lend(player, input, mob_world.mobs, mob_world.chunks);
         // The items whose clicks go to the mods, as the clients are told them
         if player.scripted_items != world_map.mod_events.items {
             player
@@ -643,7 +653,18 @@ pub fn handle_player_inputs_system(
         player.pearl_cooldown_ms =
             rules.rift_pearl_cooldown * 1000 / shared::TICKS_PER_SECOND as u32;
         player.in_storm = storm;
-        let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
+        let started =
+            start_player_actions(player, mob_world.chunks, input, taken, CallerType::Server);
+        // The blow strikes once the fencing stepped, before the move
+        combat::strike(
+            player,
+            input,
+            &aim,
+            started.swing(),
+            &mut mob_world,
+            &mut rng,
+        );
+        let outcome = started.finish(player, mob_world.chunks, input);
         // A chain of hits ends once its target is back on the ground and out of its hitstun
         if player.on_ground && player.fencing.hitstun_ms == 0 {
             player.chain_hits = 0;
@@ -821,6 +842,7 @@ pub fn handle_player_inputs_system(
         }
 
         player.last_input_processed = ev.input.time_ms;
+        player.last_input_seq = player.last_input_seq.max(ev.input.seq);
 
         // The simulation holds a player still while its chunk or the one below is missing, and
         // a falling player can cross a chunk within one batch of inputs. The chunks next to
@@ -926,14 +948,11 @@ pub fn fell_out(y: f32, floor: i32) -> bool {
     y < fall_limit(floor)
 }
 
-/// A player who `fell_out` is taken back to `spawn`, and dies on the way in survival.
+/// A player who `fell_out` is taken back to `spawn`, and dies on the way in survival: a
+/// teleport (`Player::teleport`), which keeps what the rules and the game gave it.
 fn fall_out_of_the_world(player: &mut Player, spawn: Vec3) {
     player.hurt(player.health, DamageSource::Void);
-    player.set_movement_state(shared::players::MovementState {
-        position: spawn,
-        is_flying: player.is_flying,
-        ..Default::default()
-    });
+    player.teleport(spawn, shared::gravity::Gravity::Down);
 }
 
 /// Counts down the invulnerability of each player after a hit, and its memory of the last mob
@@ -1072,6 +1091,7 @@ pub fn broadcast_player_updates_system(
                 orientation: player.camera_transform.rotation,
                 tick: time.0,
                 last_ack_time: player.last_input_processed,
+                last_ack_seq: player.last_input_seq,
                 inventory,
                 open_chest,
                 open_chest_half,

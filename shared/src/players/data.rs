@@ -361,6 +361,12 @@ pub struct Player {
     pub height: f32,
     pub width: f32,
     pub last_input_processed: u64,
+    /// The number of the last input of the player simulated (`PlayerFrameInput::seq`), which
+    /// the server acknowledges (`PlayerUpdateEvent::last_ack_seq`); an input numbered at or below
+    /// it is a copy, dropped. 0 before the first numbered input. Not saved: a client numbers the
+    /// inputs of each session from 1.
+    #[serde(skip)]
+    pub last_input_seq: u32,
     /// Time the left button was held that did not add up to a mining hit yet, in ms.
     #[serde(skip)]
     pub mining_carry_ms: u64,
@@ -502,11 +508,6 @@ pub struct Player {
     /// saved.
     #[serde(skip)]
     pub fencing: super::fencing::Fencing,
-    /// Whether the fencing of the player was already stepped by its input, by the server before
-    /// the input's blow (`fencing::step_player`): the movement of the input does not step it
-    /// again. Never set on a client.
-    #[serde(skip)]
-    pub fencing_stepped: bool,
     /// How many hits of players the player took in the chain under way, which scale the next
     /// (`fencing::chained_damage`): back to 0 once it is on the ground and out of hitstun. Only
     /// the server counts it. Not saved.
@@ -550,6 +551,16 @@ pub struct Player {
     /// its mods, the client from what the server tells it (`ModNames::used_items`).
     #[serde(skip)]
     pub scripted_items: Vec<ItemId>,
+    /// How many times the player was teleported (`MovementState::teleported`) or went through a
+    /// portal, wrapping. Part of the `MovementState`: a change of it is a jump the clients draw at
+    /// once, and that no blow is judged across. Not saved.
+    #[serde(skip)]
+    pub teleport_epoch: u16,
+    /// Whether the blows of the other players do nothing to the player (a game's spawn shield):
+    /// each one is told `Shielded` (`StruckKind`), with no damage, no push and no hitstun. Only
+    /// the server sets it. Not saved.
+    #[serde(skip)]
+    pub damage_immune: bool,
 }
 
 /// What the movement simulation carries over from one input to the next. The server sends it
@@ -605,6 +616,73 @@ pub struct MovementState {
     pub sleeping: Option<super::sleeping::Rest>,
     /// `Player::spellbook`: the others see the staff raised to trace.
     pub spellbook: super::spells::Spellbook,
+    /// `Player::teleport_epoch`.
+    pub teleport_epoch: u16,
+}
+
+/// How far apart a continuous value of two movement states may be for them to be the same
+/// (`MovementState::approx_eq`): a millimetre, a millimetre a second, far below what a player
+/// sees and far above the float noise of a replay.
+pub const STATE_EPSILON: f32 = 1e-3;
+
+impl MovementState {
+    /// Whether `self` and `other` are the same state: their continuous values (the position, the
+    /// velocity, the fall, the ether, the posture, the length of the chain of a grapple) within
+    /// `STATE_EPSILON` of each other, and every other field (the flags, the timers, the states of
+    /// the moves, `teleport_epoch`) equal. The reconciliation compares the prediction with the
+    /// server's state by it.
+    pub fn approx_eq(&self, other: &Self) -> bool {
+        let near = |a: f32, b: f32| (a - b).abs() <= STATE_EPSILON;
+        let ropes_near = match (self.footwork.rope, other.footwork.rope) {
+            (Some(mine), Some(theirs)) => near(mine.length, theirs.length),
+            (mine, theirs) => mine.is_none() && theirs.is_none(),
+        };
+        let continuous_near = self.position.abs_diff_eq(other.position, STATE_EPSILON)
+            && self.velocity.abs_diff_eq(other.velocity, STATE_EPSILON)
+            && near(self.fall_distance, other.fall_distance)
+            && near(self.spellbook.ether, other.spellbook.ether)
+            && near(self.fencing.posture, other.fencing.posture)
+            && ropes_near;
+        if !continuous_near {
+            return false;
+        }
+        // The rest is compared exactly: `other` with the continuous values of `self`
+        let mut aligned = *other;
+        aligned.position = self.position;
+        aligned.velocity = self.velocity;
+        aligned.fall_distance = self.fall_distance;
+        aligned.spellbook.ether = self.spellbook.ether;
+        aligned.fencing.posture = self.fencing.posture;
+        if let (Some(mine), Some(theirs)) = (self.footwork.rope, aligned.footwork.rope.as_mut()) {
+            theirs.length = mine.length;
+        }
+        *self == aligned
+    }
+
+    /// The state moved by a teleport to `position`, the middle of its box along `gravity` (`/tp`,
+    /// a mod, the void, a respawn, a rift pearl): still, in the air, with no fall, off any mount,
+    /// seat or bed, its footwork, its glide, its drag and its rest on a portal forgotten. The rest
+    /// stays: what the rules give the player (`forbidden_moves`, `combat`, `in_storm`,
+    /// `pearl_cooldown_ms`), its wizardry (`spellbook`), its fencing and its waits, so that the
+    /// client's prediction resumes from it as the server goes on. `teleport_epoch` goes up by one.
+    pub fn teleported(self, position: Vec3, gravity: Gravity) -> Self {
+        Self {
+            position,
+            velocity: Vec3::ZERO,
+            on_ground: false,
+            is_gliding: false,
+            fall_distance: 0.0,
+            gravity,
+            portal_rest: None,
+            dragged_ms: 0,
+            footwork: Footwork::default(),
+            riding: None,
+            sitting: None,
+            sleeping: None,
+            teleport_epoch: self.teleport_epoch.wrapping_add(1),
+            ..self
+        }
+    }
 }
 
 /// The fastest a launch of a mod (`Player::launch`) leaves a player, in blocks/s.
@@ -664,6 +742,7 @@ impl Player {
             sitting: self.sitting,
             sleeping: self.sleeping,
             spellbook: self.spellbook,
+            teleport_epoch: self.teleport_epoch,
         }
     }
 
@@ -697,6 +776,12 @@ impl Player {
         self.sitting = state.sitting;
         self.sleeping = state.sleeping;
         self.spellbook = state.spellbook;
+        self.teleport_epoch = state.teleport_epoch;
+    }
+
+    /// Moves the player by a teleport (`MovementState::teleported`).
+    pub fn teleport(&mut self, position: Vec3, gravity: Gravity) {
+        self.set_movement_state(self.movement_state().teleported(position, gravity));
     }
 
     /// The half size, in the world, of the collision box of the player: `width` across and
@@ -866,13 +951,31 @@ impl Player {
         }
     }
 
-    /// Brings a dead player back to life at `spawn`, standing still, in full health and fed.
+    /// Brings a dead player back to life at `spawn`, standing still, in full health and fed:
+    /// teleported there upright (`MovementState::teleported`), out of every move, its bow, its
+    /// shield, its fencing and its staff at rest and its ether full. What the rules give it and
+    /// the glyphs it learned stay.
     pub fn respawn(&mut self, spawn: Vec3) {
+        let state = self.movement_state().teleported(spawn, Gravity::Down);
         self.set_movement_state(MovementState {
-            position: spawn,
             on_ground: true,
             is_flying: self.is_flying && self.game_mode.can_fly(),
-            ..Default::default()
+            is_sprinting: false,
+            is_sneaking: false,
+            is_swimming: false,
+            bow_draw_ms: 0,
+            pearl_wait_ms: 0,
+            slowness: 0,
+            swiftness: 0,
+            jump_boost: 0,
+            shield_ms: 0,
+            shield_disabled_ms: 0,
+            fencing: Default::default(),
+            spellbook: super::spells::Spellbook {
+                known: state.spellbook.known,
+                ..Default::default()
+            },
+            ..state
         });
         self.health = MAX_HEALTH;
         self.armour_carry = 0;
@@ -924,6 +1027,7 @@ impl Player {
             height: PLAYER_HEIGHT,
             width: PLAYER_WIDTH,
             last_input_processed: 0,
+            last_input_seq: 0,
             mining_carry_ms: 0,
             mining_at: None,
             mining_carry_steps: 0,
@@ -961,7 +1065,6 @@ impl Player {
             shield_disabled_ms: 0,
             parries: 0,
             fencing: Default::default(),
-            fencing_stepped: false,
             chain_hits: 0,
             thrower: None,
             steer: Vec2::ZERO,
@@ -971,6 +1074,8 @@ impl Player {
             mount_blows: 0,
             build_zones: None,
             scripted_items: Vec::new(),
+            teleport_epoch: 0,
+            damage_immune: false,
         }
     }
 }
@@ -1224,6 +1329,100 @@ mod tests {
             player.death_cause,
             Some(DeathCause::ThrownOff(MobKind::Wolf))
         );
+    }
+
+    /// A player under the rules of a game, who learned a glyph, in the middle of its moves.
+    fn player_in_a_game() -> Player {
+        use crate::players::spells::Glyph;
+        use crate::world::CombatStyle;
+        let mut player = survivor();
+        player.forbidden_moves.sliding = true;
+        player.combat = CombatStyle::Classic;
+        player.in_storm = true;
+        player.pearl_cooldown_ms = 9_000;
+        player.spellbook.known.insert(Glyph::Blink);
+        player.spellbook.ether = 3.0;
+        player.velocity = Vec3::new(4.0, -12.0, 0.0);
+        player.fall_distance = 20.0;
+        player.footwork.coyote_ms = 80;
+        player
+    }
+
+    #[test]
+    fn a_teleport_keeps_the_rules_and_the_wizardry_and_counts_the_jump() {
+        let mut player = player_in_a_game();
+        let before = player.movement_state();
+        player.teleport(Vec3::new(10.0, 70.0, 10.0), Gravity::Down);
+        let after = player.movement_state();
+        assert_eq!(after.position, Vec3::new(10.0, 70.0, 10.0));
+        assert_eq!(after.velocity, Vec3::ZERO);
+        assert_eq!(after.fall_distance, 0.0);
+        assert_eq!(after.footwork, Footwork::default());
+        assert!(!after.on_ground);
+        assert_eq!(after.teleport_epoch, before.teleport_epoch + 1);
+        // What the rules and the wizardry give it stays, as the server's next input has it
+        assert_eq!(after.forbidden_moves, before.forbidden_moves);
+        assert_eq!(after.combat, before.combat);
+        assert!(after.in_storm);
+        assert_eq!(after.pearl_cooldown_ms, 9_000);
+        assert_eq!(after.spellbook, before.spellbook);
+        // The count wraps
+        player.teleport_epoch = u16::MAX;
+        player.teleport(Vec3::ZERO, Gravity::Down);
+        assert_eq!(player.teleport_epoch, 0);
+    }
+
+    #[test]
+    fn a_respawn_keeps_the_rules_and_the_glyphs_learned_and_counts_the_jump() {
+        use crate::players::spells::{Glyph, MAX_ETHER};
+        let mut player = player_in_a_game();
+        let before = player.movement_state();
+        player.hurt(MAX_HEALTH, DamageSource::Void);
+        player.respawn(Vec3::ONE);
+        let after = player.movement_state();
+        assert_eq!(after.position, Vec3::ONE);
+        assert!(after.on_ground);
+        assert_eq!(after.velocity, Vec3::ZERO);
+        assert_eq!(after.teleport_epoch, before.teleport_epoch + 1);
+        assert_eq!(after.forbidden_moves, before.forbidden_moves);
+        assert_eq!(after.combat, before.combat);
+        assert!(after.in_storm);
+        assert_eq!(after.pearl_cooldown_ms, 9_000);
+        assert!(after.spellbook.known.contains(Glyph::Blink));
+        // the ether full again
+        assert_eq!(after.spellbook.ether, MAX_ETHER);
+    }
+
+    #[test]
+    fn states_within_a_millimetre_are_the_same_and_any_discrete_difference_is_not() {
+        let state = player_in_a_game().movement_state();
+        let mut close = state;
+        close.position += Vec3::splat(9e-4);
+        close.velocity -= Vec3::X * 9e-4;
+        close.fall_distance += 9e-4;
+        close.spellbook.ether -= 9e-4;
+        assert!(state.approx_eq(&close) && close.approx_eq(&state));
+        assert_ne!(state, close, "not equal bit for bit");
+
+        let mut far = state;
+        far.position.y += 2e-3;
+        assert!(!state.approx_eq(&far));
+        let mut far = state;
+        far.velocity.z += 2e-3;
+        assert!(!state.approx_eq(&far));
+        // A flag, a timer or a teleport is never near another
+        let mut other = close;
+        other.on_ground = !other.on_ground;
+        assert!(!state.approx_eq(&other));
+        let mut other = close;
+        other.footwork.coyote_ms += 1;
+        assert!(!state.approx_eq(&other));
+        let mut other = close;
+        other.teleport_epoch += 1;
+        assert!(!state.approx_eq(&other));
+        let mut nan = state;
+        nan.position.x = f32::NAN;
+        assert!(!nan.approx_eq(&nan));
     }
 
     #[test]

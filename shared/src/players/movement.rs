@@ -339,18 +339,44 @@ pub fn simulate_player_movement(
     world_map: &ChunkMap,
     action: &PlayerFrameInput,
 ) -> MovementOutcome {
-    // The spell of the input is cast before the move, as a shadow step moves the player
+    let start = start_move(player, world_map, action);
+    finish_move(player, world_map, action, start)
+}
+
+/// What an input does before it moves the player (`start_move`).
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct MoveStart {
+    /// `MovementOutcome::spell`.
+    pub spell: Option<super::spells::Casting>,
+    /// `MovementOutcome::swing`.
+    pub swing: Option<super::fencing::Swing>,
+}
+
+/// The first part of `simulate_player_movement`, in one order on the client and the server
+/// (`docs/design/netcode-v2.md`, symmetric simulation): the spell of the input is cast, as a
+/// shadow step moves the player, then the blows of the duel and the dash of a lunge are stepped
+/// (`fencing::step_player`). The server lands the input's blow between it and the move
+/// (`finish_move`), from where the player stood.
+pub fn start_move(
+    player: &mut Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+) -> MoveStart {
     let spell = super::spells::simulate_spells(player, world_map, action);
-    // The blows of the duel, and the dash of a lunge, before the move; on the server, the
-    // input's blow already stepped them
-    let swing = if std::mem::take(&mut player.fencing_stepped) {
-        None
-    } else {
-        super::fencing::step_player(player, action, world_map).swing
-    };
+    let swing = super::fencing::step_player(player, action, world_map).swing;
+    MoveStart { spell, swing }
+}
+
+/// The rest of `simulate_player_movement` after `start_move`: the move.
+pub fn finish_move(
+    player: &mut Player,
+    world_map: &ChunkMap,
+    action: &PlayerFrameInput,
+    start: MoveStart,
+) -> MovementOutcome {
     MovementOutcome {
-        spell,
-        swing,
+        spell: start.spell,
+        swing: start.swing,
         ..move_player(player, world_map, action)
     }
 }
@@ -1134,6 +1160,8 @@ fn pass_through_portal(player: &mut Player, world_map: &Turned, from: Vec3) -> O
     // The speed goes through, not the height: a fall into a floor portal does not hurt out of
     // a wall
     player.fall_distance = 0.0;
+    // A jump the clients draw at once, as a teleport
+    player.teleport_epoch = player.teleport_epoch.wrapping_add(1);
 
     let camera = &mut player.camera_transform;
     let level = through.transform_vector3(eyes.with_y(0.0)).with_y(0.0);
@@ -3708,6 +3736,8 @@ mod tests {
         // The camera the player came in with went through with it
         let forward = player.camera_transform.forward();
         assert!(forward.distance(Vec3::NEG_X) < 1e-4, "{forward:?}");
+        // A jump drawn at once, as a teleport, on the client and the server alike
+        assert_eq!(player.teleport_epoch, 1);
     }
 
     #[test]

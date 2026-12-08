@@ -25,10 +25,11 @@ use crate::mob::{Mob, MobHold, MobHurt};
 /// critical one or a finisher longer, a held blow, a riposte or a guard knocked down or broken
 /// longer still, a perfect parry more, and a killing blow longest. A momentum blow and a wall
 /// splat hold as a critical blow, a plunge's shockwave and a stab in the back as a held blow, a
-/// sweep, a hook and a shove a little more than a light blow; a tech holds nothing.
+/// sweep, a hook and a shove a little more than a light blow; a tech, and a blow dodged or on a
+/// shielded target, which met nothing, hold nothing.
 pub fn hold_ms(kind: StruckKind) -> u32 {
     match kind {
-        StruckKind::Tech => 0,
+        StruckKind::Tech | StruckKind::Dodged | StruckKind::Shielded => 0,
         StruckKind::Plain | StruckKind::Parried => 55,
         StruckKind::Sweep | StruckKind::Hooked | StruckKind::Shove => 75,
         StruckKind::Critical | StruckKind::Finisher | StruckKind::Splat | StruckKind::Momentum => {

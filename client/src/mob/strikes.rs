@@ -310,7 +310,9 @@ pub fn show_player_strikes(
                 (&looks.blue, PLAIN_SPARKS)
             }
             StruckKind::PerfectParry => (&looks.gold, PERFECT_SPARKS),
-            StruckKind::Parried => (&looks.blue, PARRIED_SPARKS),
+            StruckKind::Parried | StruckKind::Shielded => (&looks.blue, PARRIED_SPARKS),
+            // A blow dodged meets nothing: its whoosh is all
+            StruckKind::Dodged => continue,
             StruckKind::ShieldDown | StruckKind::GuardBroken => {
                 let shard = if blow.kind == StruckKind::ShieldDown {
                     &looks.wood

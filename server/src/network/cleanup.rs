@@ -10,6 +10,7 @@ use crate::world::{
 pub fn cleanup_all_players_from_world(world_map: &mut ServerWorldMap) {
     for p in world_map.players.values_mut() {
         p.last_input_processed = 0;
+        p.last_input_seq = 0;
     }
     world_map.sent_chunks.clear();
     world_map.sent_items.clear();

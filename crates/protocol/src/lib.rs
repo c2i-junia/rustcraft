@@ -135,7 +135,11 @@ pub mod telemetry;
 /// client drew the others at in each input (`PlayerFrameInput::remote_tick`) and the blows of
 /// the players on each other (`ServerToClientMessage::PlayerStruck`).
 /// 142: a zone's gravity may pull away from its axis (`ZoneGravity::Outward`).
-pub const PROTOCOL_ID: u64 = 142;
+/// 143: netcode v2 (`docs/design/netcode-v2.md`): the number of each input
+/// (`PlayerFrameInput::seq`) and the last one acknowledged (`PlayerUpdateEvent::last_ack_seq`),
+/// the teleports counted in the movement state (`MovementState::teleport_epoch`), and the blows
+/// dodged or shielded (`StruckKind::Dodged`, `Shielded`).
+pub const PROTOCOL_ID: u64 = 143;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
@@ -232,6 +236,11 @@ pub const REALM_AUTH_SCHEME: &str = "Realm";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_protocol_is_netcode_v2() {
+        assert_eq!(PROTOCOL_ID, 143);
+    }
 
     #[test]
     fn addresses_are_normalized_to_one_form() {

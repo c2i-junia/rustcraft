@@ -90,6 +90,7 @@ pub fn setup_resources_and_events(app: &mut App) {
         .init_resource::<AuthTimeout>()
         // a server replaces it with the one of its file (`init::run`)
         .init_resource::<ServerKey>()
+        .init_resource::<crate::mob::rewind::RoundTrips>()
         .add_observer(buffer_server_event);
 
     setup_chat_resources(app);
@@ -147,6 +148,8 @@ pub fn register_systems(app: &mut App) {
             crate::mods::reload_mods_system,
             // the inputs of the bots, with those of the clients
             crate::bots::bots_system,
+            // the round trips the blows of the inputs are judged by
+            crate::mob::rewind::record_round_trips_system,
         )
             .chain()
             .in_set(ServerSet::Receive),
@@ -260,8 +263,13 @@ pub fn register_systems(app: &mut App) {
             // the boxes the players were sent at, which their blows on each other are judged on
             crate::mob::rewind::record_boxes_system,
             (
-                broadcast_player_updates_system,
-                crate::mob::combat::send_strikes_system,
+                // the blows of the tick after the states they changed, in the same order at
+                // every tick
+                (
+                    broadcast_player_updates_system,
+                    crate::mob::combat::send_strikes_system,
+                )
+                    .chain(),
                 broadcast_world_state,
                 world::portals::broadcast_portals_system,
                 world::ziplines::broadcast_ziplines_system,

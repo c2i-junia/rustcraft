@@ -35,6 +35,10 @@ const SHAKE_SECONDS: f32 = 0.25;
 /// bounds it is kept within, in milliseconds.
 const REACTION_SPREAD: f32 = 0.22;
 const REACTION_MS: (f32, f32) = (120.0, 900.0);
+/// The share of its reaction a hand takes to see where the others are (`BotStyle::perception_ms`),
+/// and the bounds of that time, in milliseconds.
+const PERCEPTION_SHARE: f32 = 0.45;
+const PERCEPTION_MS: (f32, f32) = (100.0, 150.0);
 /// The ticks a bot stands idle before it starts its gestures.
 const IDLE_TICKS: u32 = 30;
 
@@ -99,6 +103,17 @@ impl BotStyle {
             respawn_min_ms: 1000,
             respawn_max_ms: 3500,
         }
+    }
+
+    /// How late the bot sees where the others are, in milliseconds: the eyes and the mind of a
+    /// player see a move about that long after it is made, a share of its reaction, from 100 ms
+    /// (a very good player) to 150 ms (a beginner). A machine (`exact`) sees it at once.
+    pub fn perception_ms(&self) -> f32 {
+        if self.exact {
+            return 0.0;
+        }
+        (self.reaction_ms * PERCEPTION_SHARE)
+            .clamp(PERCEPTION_MS.0.min(self.reaction_ms), PERCEPTION_MS.1)
     }
 
     /// A machine: no hand at all (`exact`).

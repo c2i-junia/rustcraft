@@ -531,6 +531,19 @@ enum Target {
     Strafe,
     /// Stands, and is thrown by each blow: the striker sprints after it (a knockback combo).
     Thrown,
+    /// Sprints away once the striker comes within 2.5 blocks, and is thrown by each blow: the
+    /// striker sprints after it.
+    Retreat,
+}
+
+/// How far back the server judges a blow of a client of round trip `ping_ms` at most, in ticks:
+/// the round trip, the interpolation delay and 30 ms of jitter, between 100 and 250 ms; 250 ms
+/// for a round trip not known (§4).
+fn cap_ticks(ping_ms: Option<f64>) -> f64 {
+    let ms = ping_ms.map_or(250.0, |ping| {
+        (ping + INTERPOLATION_DELAY_MS + 30.0).clamp(100.0, 250.0)
+    });
+    ms / TICK_MS
 }
 
 /// A striker whose client sees the target through `down` and clicks through `up`, as today's
@@ -555,6 +568,13 @@ struct Duel {
     /// The blows clicked on what the striker's screen showed, and those the server refused.
     seen: usize,
     refused: usize,
+    /// Those of them whose target was, as the tick that judged them began, more than a block
+    /// past the reach of the striker's eyes (which `PRESENT_LEEWAY` refused before Phase 1).
+    far: usize,
+    /// How far back the server judges a blow at most, in ticks (`rewind_cap_ticks`), and the
+    /// blows whose click came later, judged at that limit.
+    cap_ticks: f64,
+    late: usize,
 }
 
 impl Duel {
@@ -566,7 +586,7 @@ impl Duel {
                 standing(0.5, -1.5),
             ),
             // Thrown north blow after blow, chased north
-            Target::Thrown => (
+            Target::Thrown | Target::Retreat => (
                 IVec3::new(-32, 0, -320),
                 IVec3::new(31, 0, 31),
                 standing(0.5, -1.5),
@@ -611,6 +631,9 @@ impl Duel {
             last_click: 0,
             seen: 0,
             refused: 0,
+            far: 0,
+            cap_ticks: cap_ticks(None),
+            late: 0,
         }
     }
 
@@ -619,8 +642,16 @@ impl Duel {
         let target = player(&self.app, TARGET);
         let striker = player(&self.app, STRIKER).position;
         let eye = target.position + Vec3::Y * EYE_HEIGHT;
-        let camera = Transform::from_translation(eye).looking_at(striker.with_y(eye.y), Vec3::Y);
+        let mut camera =
+            Transform::from_translation(eye).looking_at(striker.with_y(eye.y), Vec3::Y);
         let mut inputs = Vec::new();
+        if let Target::Retreat = self.target {
+            // It runs off north, away from the striker, once the striker is near
+            camera = Transform::from_translation(eye).looking_to(Vec3::NEG_Z, Vec3::Y);
+            if (striker - target.position).with_y(0.0).length() < 2.5 {
+                inputs.extend([NetworkAction::MoveForward, NetworkAction::Sprint]);
+            }
+        }
         if let Target::Strafe = self.target {
             if self.strafe_ticks == 0 {
                 self.strafe_ticks = self.moves.gen_range(3..=8);
@@ -686,7 +717,7 @@ impl Duel {
             .then_some(NetworkAction::LeftClick)
             .into_iter()
             .collect();
-        if let (Target::Thrown, Some(centre)) = (self.target, drawn) {
+        if let (Target::Thrown | Target::Retreat, Some(centre)) = (self.target, drawn) {
             if (centre - self.me.position).with_y(0.0).length() > 2.0 {
                 inputs.extend([NetworkAction::MoveForward, NetworkAction::Sprint]);
             }
@@ -704,10 +735,22 @@ impl Duel {
         self.up.send(t, (input, clicks));
 
         // The tick: the target moves, then the striker's inputs that arrived strike
+        let far = {
+            let eye = player(&self.app, STRIKER).eye_position();
+            let target = player(&self.app, TARGET);
+            let (centre, half) = (target.position, target.half_size());
+            let reach = shared::players::melee::reach(Some(ItemId::IronSword));
+            eye.clamp(centre - half, centre + half).distance(eye) > reach + 1.0
+        };
         let target_input = self.target_input(tick * TICK_MS as u64);
         send_input(&mut self.app, TARGET, target_input);
         let mut struck = false;
+        let mut late = false;
         for (_, (input, clicked)) in self.up.recv(tick as f64 * TICK_MS) {
+            late |= clicked
+                && input
+                    .remote_tick
+                    .is_some_and(|seen| tick as f64 - seen > self.cap_ticks);
             send_input(&mut self.app, STRIKER, input);
             struck |= clicked;
         }
@@ -715,6 +758,8 @@ impl Duel {
         let target = player_mut(&mut self.app, TARGET);
         if struck {
             self.seen += 1;
+            self.far += usize::from(far);
+            self.late += usize::from(late);
             if target.health == MAX_HEALTH {
                 self.refused += 1;
             }
@@ -722,6 +767,22 @@ impl Duel {
         target.health = MAX_HEALTH;
         let centre = target.position;
         self.down.send(tick as f64 * TICK_MS, (tick, centre));
+    }
+
+    /// Gives the striker's client a round trip of `ping_ms`, as renet would measure it: the cap of
+    /// the rewind of its blows follows it.
+    fn measure_ping(&mut self, ping_ms: f64) {
+        server::testing::set_round_trip(&mut self.app, STRIKER, ping_ms / 1000.0);
+        self.cap_ticks = cap_ticks(Some(ping_ms));
+    }
+
+    /// Gives the striker `sword` in hand, on the server and in its client's copy.
+    fn arm(&mut self, sword: ItemStack) {
+        player_mut(&mut self.app, STRIKER)
+            .inventory
+            .inner
+            .insert(0, sword);
+        self.me.inventory.inner.insert(0, sword);
     }
 
     /// Steps until `blows` blows were clicked, or `max_ticks` ticks. Returns the share refused.
@@ -770,13 +831,16 @@ fn strafing_hitreg_under_jitter_and_loss_is_measured() {
         assert_eq!(seen, 120, "the striker found the target on its screen");
         rates.push(rate);
     }
-    // The baseline (0, 0, 0.8 and 7.5 % on main): the rewind keeps a clean path fair, and a
-    // lossy one gets no worse than today
+    // The baseline (0, 0, 4.2 and 21.7 %): the rewind keeps a clean path fair. Phase 1 caps it
+    // at 250 ms (§4, against 300 ms and 0, 0, 0.8 and 7.5 % before): at 150 ms of ping with
+    // 30 ms of jitter, the clicks that the jitter delays, and those stalled behind a loss of the
+    // reliable channel, go past it, until Phase 4 sends the inputs unreliable and redundant
     assert!(rates[0] < 0.03, "a clean path: {:.1} %", rates[0] * 100.0);
     assert!(
-        rates.iter().all(|rate| *rate < 0.15),
+        rates[..3].iter().all(|rate| *rate < 0.05),
         "refused: {rates:?} (baseline)"
     );
+    assert!(rates[3] < 0.25, "refused: {rates:?} (baseline)");
 }
 
 /// Phase 4 tightens it: during a knockback combo (the target thrown at each blow, the striker
@@ -814,27 +878,88 @@ fn knockback_combo_hitreg_is_measured() {
     );
 }
 
+/// Phase 1: a blow is judged where its striker saw it (the geometry favours the striker), and
+/// nothing at present refuses it but a wall: no `PRESENT_LEEWAY`. A sword of Knockback II throws
+/// the target farther than the reach before the next blow, and a target sprinting away is a
+/// block or more from where the striker sees it. At 100 ms of ping no blow seen on screen is
+/// refused. The cap of the rewind its round trip gives (230 and 250 ms) leaves out the wait of
+/// an input for the next tick, up to 50 ms (Phase 2's 60 Hz step shortens it): most clicks come
+/// a little later than the cap and are judged at it, a fraction of a tick ahead of where they
+/// were seen, which a target thrown by Knockback II at 150 ms may already have left.
+#[test]
+fn knockback_two_and_a_sprinting_retreat_are_struck_where_they_are_seen() {
+    use shared::world::Enchantment;
+    let sword = stack(ItemId::IronSword, 1);
+    let knockback_two = sword
+        .enchanted(Enchantment::Knockback)
+        .and_then(|sword| sword.enchanted(Enchantment::Knockback))
+        .expect("a sword takes Knockback II");
+    assert_eq!(knockback_two.enchantment_level(Enchantment::Knockback), 2);
+    for (target, held, ping) in [
+        (Target::Thrown, knockback_two, 100.0),
+        (Target::Thrown, knockback_two, 150.0),
+        (Target::Retreat, sword, 100.0),
+        (Target::Retreat, sword, 150.0),
+    ] {
+        let owd = ping / 2.0;
+        let mut duel = Duel::new(
+            target,
+            PipeConfig::reliable(owd, 10.0, 0.0),
+            PipeConfig::reliable(owd, 10.0, 0.0),
+            53,
+        );
+        duel.arm(held);
+        duel.measure_ping(ping);
+        let rate = duel.run(30, 3000, 23.0);
+        let ran = player(&duel.app, TARGET).position.z;
+        println!(
+            "{target:?}, ping {ping} ms: {:.1} % refused ({}/{}), {} out of reach at present, \
+             {} judged at the cap, target {:.0} blocks north",
+            rate * 100.0,
+            duel.refused,
+            duel.seen,
+            duel.far,
+            duel.late,
+            -ran
+        );
+        assert_eq!(duel.seen, 30, "the striker kept up with the target");
+        assert!(ran < -10.0, "the target went off");
+        if ping <= 100.0 {
+            assert_eq!(duel.refused, 0, "{target:?} at {ping} ms");
+        } else {
+            assert!(
+                rate < 0.05,
+                "{target:?} at {ping} ms: {:.1} %",
+                rate * 100.0
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // Movement reconciliation and block edits over the pipes
 // ---------------------------------------------------------------------------------------------
 
 const WALKER: u64 = 1;
 
-/// A player whose client predicts its moves and sends them through `up`, the server sending back
-/// through `down` the state after the last input it simulated, as `PlayerUpdate` does
-/// (`last_ack_time`, `movement`). The client reconciles as `reconcile_prediction` does: an
-/// acknowledged state equal to its prediction keeps the prediction, any other one is taken and
-/// the inputs not acknowledged yet are replayed on top of it.
+/// A player whose client predicts its moves and sends them through `up`, numbered
+/// (`PlayerFrameInput::seq`), the server sending back through `down` the state after the last
+/// input it simulated, as `PlayerUpdate` does (`last_ack_seq`, `movement`). The client
+/// reconciles as `reconcile_prediction` does: an acknowledged state within float noise of its
+/// prediction (`MovementState::approx_eq`) keeps the prediction, any other one is taken and the
+/// inputs not acknowledged yet are replayed on top of it.
 struct Walker {
     app: App,
     up: NetPipe<PlayerFrameInput>,
-    down: NetPipe<(u64, MovementState)>,
+    down: NetPipe<(u32, MovementState)>,
     me: Player,
     world: ChunkMap,
+    /// The number of the last input sent.
+    seq: u32,
     /// The inputs sent and not acknowledged yet, with the state predicted after each.
     unacknowledged: VecDeque<PlayerFrameInput>,
     acks: usize,
-    /// The acknowledgements whose state differed from the prediction (`!=`, as today).
+    /// The acknowledgements whose state differed from the prediction (`approx_eq`).
     mismatches: usize,
     /// The farthest a prediction was from the server's state, in blocks.
     worst_error: f32,
@@ -861,6 +986,7 @@ impl Walker {
             down: NetPipe::new(down, seed ^ 0x5eed),
             me,
             world,
+            seq: 0,
             unacknowledged: VecDeque::new(),
             acks: 0,
             mismatches: 0,
@@ -873,17 +999,19 @@ impl Walker {
         for (_, (acked, state)) in self.down.recv(t) {
             self.reconcile(acked, state);
         }
+        self.seq += 1;
+        input.seq = self.seq;
         simulate_player_movement(&mut self.me, &self.world, &input);
         input.predicted = self.me.movement_state();
         self.unacknowledged.push_back(input.clone());
         self.up.send(t, input);
     }
 
-    fn reconcile(&mut self, acked: u64, state: MovementState) {
+    fn reconcile(&mut self, acked: u32, state: MovementState) {
         let Some(index) = self
             .unacknowledged
             .iter()
-            .position(|input| input.time_ms == acked)
+            .position(|input| input.seq == acked)
         else {
             return;
         };
@@ -893,7 +1021,7 @@ impl Walker {
         self.worst_error = self
             .worst_error
             .max(predicted.position.distance(state.position));
-        if predicted == state {
+        if predicted.approx_eq(&state) {
             return;
         }
         self.mismatches += 1;
@@ -912,7 +1040,7 @@ impl Walker {
         }
         self.app.update();
         let walker = player(&self.app, WALKER);
-        let update = (walker.last_input_processed, walker.movement_state());
+        let update = (walker.last_input_seq, walker.movement_state());
         self.down.send(tick as f64 * TICK_MS, update);
     }
 
@@ -933,8 +1061,9 @@ impl Walker {
 }
 
 /// Walking, sprinting, strafing and jumping on a flat floor, every acknowledged state matches
-/// the prediction exactly, at every network condition: it holds on main, and Phases 2 and 3 (the
-/// fixed 60 Hz step, `ClientInputQueue`, `MovementState::approx_eq`) must keep it.
+/// the prediction, at every network condition: it holds on main, and Phases 2 and 3 (the fixed
+/// 60 Hz step, `ClientInputQueue`) must keep it. Halfway, the client's clock is set back 10 s:
+/// the inputs are acknowledged by their numbers (Phase 1), whatever their times say.
 #[test]
 fn movement_reconciliation_over_the_pipes_is_measured() {
     for (ping, jitter, loss) in [(0.0, 0.0, 0.0), (80.0, 15.0, 1.0), (200.0, 40.0, 3.0)] {
@@ -970,8 +1099,9 @@ fn movement_reconciliation_over_the_pipes_is_measured() {
             }
             let eye = walker.me.position + Vec3::Y * EYE_HEIGHT;
             let look = Vec3::new(yaw.sin(), -0.2, -yaw.cos()).normalize();
+            let set_back = if frame >= 300 { 10_000 } else { 0 };
             let input = PlayerFrameInput {
-                time_ms: t as u64 + 1,
+                time_ms: t as u64 + 1 - set_back,
                 delta_ms: TICK_MS as u64,
                 inputs: inputs.into_iter().collect(),
                 camera: Transform::from_translation(eye).looking_to(look, Vec3::Y),

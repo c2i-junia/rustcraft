@@ -420,6 +420,7 @@ fn bench_player_updates() {
             movement: player.movement_state(),
             orientation: player.camera_transform.rotation,
             last_ack_time: 1234,
+            last_ack_seq: 1234,
             inventory,
             open_chest: None,
             open_furnace: None,

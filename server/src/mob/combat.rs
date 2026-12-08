@@ -19,6 +19,7 @@ use shared::{
         melee::{self, Recharge, Strike, WeaponClass},
         progress::Achievement,
         shield::{self, Hit, Parry},
+        simulation::TakenClicks,
         Player, ViewMode,
     },
     world::{
@@ -108,14 +109,15 @@ pub struct Foe {
 }
 
 /// The players but `striker` that a blow may meet: those alive, each with its box where the
-/// input of `striker` saw it (`BoxHistory::seen_box`). Empty while the input of `striker` does
-/// not press the left button, which spares the work, unless it is `armed`: a blow of the duel
-/// may strike with the button up (`Fencing::may_strike`).
+/// input of `striker` saw it (`BoxHistory::seen_box`), no further back than `cap_ticks`, the
+/// cap of its client (`rewind::rewind_cap_ticks`). Empty while the input of `striker` does not
+/// press the left button, which spares the work, unless it is `armed`: a blow of the duel may
+/// strike with the button up (`Fencing::may_strike`).
 pub fn foes<'a>(
     players: impl IntoIterator<Item = &'a Player>,
     striker: PlayerId,
     input: &PlayerFrameInput,
-    history: &super::rewind::BoxHistory,
+    (history, cap_ticks): (&super::rewind::BoxHistory, f64),
     armed: bool,
 ) -> Vec<Foe> {
     if !armed && !input.is_pressed(NetworkAction::LeftClick) {
@@ -124,13 +126,10 @@ pub fn foes<'a>(
     players
         .into_iter()
         .filter(|player| player.id != striker && !player.is_dead())
-        .map(|player| {
-            let half = player.half_size();
-            Foe {
-                id: player.id,
-                hitbox: history.seen_box(player.id, player.position, half, input.remote_tick),
-                present: Aabb3d::new(player.position, half),
-            }
+        .map(|player| Foe {
+            id: player.id,
+            hitbox: history.seen_box(player, input.remote_tick, cap_ticks),
+            present: Aabb3d::new(player.position, player.half_size()),
         })
         .collect()
 }
@@ -261,10 +260,11 @@ pub struct PlayerBlow {
 }
 
 /// Lands `blow` of `striker` on `target`, judged at present. Nothing happens unless the world
-/// lets them fight (`Duels::may_hurt`), or to a target dead or that takes no damage. Then the
-/// classic rules (`land_classic`) or the duel's under crossing blades (`land_crossed`). Returns
-/// what the blow did, which the players near are shown (`PlayerStruck`); none when it did
-/// nothing.
+/// lets them fight (`Duels::may_hurt`), or to a target dead or that takes no damage. A target
+/// under a spawn shield (`Player::damage_immune`) takes nothing, not even a push or a stun, and
+/// the players near see the blow stopped (`StruckKind::Shielded`). Then the classic rules
+/// (`land_classic`) or the duel's under crossing blades (`land_crossed`). Returns what the blow
+/// did, which the players near are shown (`PlayerStruck`); none when it did nothing.
 pub fn land(
     blow: &PlayerBlow,
     striker: &mut Player,
@@ -277,6 +277,9 @@ pub fn land(
         || !target.game_mode.takes_damage()
     {
         return None;
+    }
+    if target.damage_immune {
+        return Some(StruckKind::Shielded);
     }
     match blow.swing {
         Some(swing) => land_crossed(blow, swing, striker, target),
@@ -347,8 +350,9 @@ fn land_classic(
     })
 }
 
-/// `land` under crossing blades (`fencing`). A target just up from a tech is untouchable: the
-/// blow swings for nothing. An axe's hook pulls the raised guard of a target it faces aside
+/// `land` under crossing blades (`fencing`). A target dodging or just up from a tech is
+/// untouchable: the blow swings for nothing, which the players near see
+/// (`StruckKind::Dodged`). An axe's hook pulls the raised guard of a target it faces aside
 /// (`Fencing::hook`), and hurts not. The guard of the target toward the striker, its shield's or
 /// its weapon's, stops the blow: raised just before, whole, and the striker of a weapon's guard
 /// staggers and takes ripostes; else the guard loses posture, and breaks when it has none left,
@@ -368,7 +372,7 @@ fn land_crossed(
     target: &mut Player,
 ) -> Option<StruckKind> {
     if target.fencing.untouchable_ms > 0 {
-        return None;
+        return Some(StruckKind::Dodged);
     }
     let look = target.camera_transform.forward().as_vec3();
     if swing.blow == Blow::Hook {
@@ -537,20 +541,24 @@ impl Swung {
     }
 }
 
-/// The swing of `player` in `input`, if it makes one: under crossing blades the blow of its
-/// fencing (`fencing::step_player`, which the move of the input then does not step again), else
-/// that of the recharge of the classic rules, which every input counts toward.
-fn swing_of(player: &mut Player, input: &PlayerFrameInput, world: &mut MobWorld) -> Option<Swung> {
+/// The swing of `player` in `input`, if it makes one: under crossing blades the blow its fencing
+/// stepped to as the move of the input began (`stepped`: `fencing::step_player` in
+/// `movement::start_move`, where the client's prediction steps it too), else that of the
+/// recharge of the classic rules, which every input counts toward.
+fn swing_of(
+    player: &Player,
+    input: &PlayerFrameInput,
+    stepped: Option<Swing>,
+    recharges: &mut Recharges,
+) -> Option<Swung> {
     if player.combat == CombatStyle::Crossed {
-        player.fencing_stepped = true;
-        let swing = fencing::step_player(player, input, world.chunks).swing?;
-        return Some(Swung {
+        return stepped.map(|swing| Swung {
             charge: 1.0,
             crossed: Some(swing),
         });
     }
     let left = input.is_pressed(NetworkAction::LeftClick);
-    let charge = world.recharges.entry(player.id).or_default().step(
+    let charge = recharges.entry(player.id).or_default().step(
         held_item(player, input),
         left && !player.is_dead(),
         input.delta_ms,
@@ -562,24 +570,18 @@ fn swing_of(player: &mut Player, input: &PlayerFrameInput, world: &mut MobWorld)
 }
 
 /// The blow of `player` on the player `target`, seen with its middle at `at`, with the swing
-/// `swing`, if it made one, into `blows`; the click is taken out of the input, as on a mob (and
-/// the right one for an axe's hook). Under crossing blades a blow but a lunge (whose dash is its
-/// own) gains the momentum of the player toward the target (`fencing::momentum`): that much more
-/// damage and throw; a spear's charge gains by that speed instead (`fencing::charge_gain`). A
-/// full blow of a sword on the ground sweeps the other players beside the target
-/// (`sweep_foes`).
+/// `swing`, into `blows`. Under crossing blades a blow but a lunge (whose dash is its own) and
+/// a hook gains the momentum of the player toward the target (`fencing::momentum`): that much
+/// more damage and throw; a spear's charge gains by that speed instead
+/// (`fencing::charge_gain`). A full blow of a sword on the ground sweeps the other players
+/// beside the target (`sweep_foes`).
 fn strike_foe(
     player: &mut Player,
     input: &PlayerFrameInput,
-    swing: Option<Swung>,
+    swing: Swung,
     (target, at): (PlayerId, Vec3),
     (foes, blows): (&[Foe], &mut Vec<PlayerBlow>),
-) -> PlayerFrameInput {
-    let mut rest = input.clone();
-    rest.inputs.remove(&NetworkAction::LeftClick);
-    let Some(swing) = swing else {
-        return rest;
-    };
+) {
     let mut blow = blow_of(player, input, swing, target);
     if let Some(crossed) = swing.crossed {
         let toward = player
@@ -589,11 +591,7 @@ fn strike_foe(
             .normalize_or_zero();
         let speed = player.pace.dot(toward);
         let gained = match crossed.blow {
-            Blow::Lunge => 0.0,
-            Blow::Hook => {
-                rest.inputs.remove(&NetworkAction::RightClick);
-                0.0
-            }
+            Blow::Lunge | Blow::Hook => 0.0,
             Blow::Charge => fencing::charge_gain(speed),
             _ => fencing::momentum(speed, player.fencing.kick_momentum()),
         };
@@ -603,7 +601,6 @@ fn strike_foe(
     }
     blows.push(blow);
     sweep_foes(player, input, swing, (Some(target), at), foes, blows);
-    rest
 }
 
 /// Under crossing blades, the sweep of a full blow of a sword of `player` on the ground
@@ -770,23 +767,62 @@ fn blow_of(
     }
 }
 
-/// Runs the clicks of `input` on the mob the player aims at, if any, and takes them out of the
-/// input: they are not for the block behind it, whose state is told again to the client.
+/// What the input of a player aims at, judged as it comes, before the input does anything: the
+/// player its blow would strike, where the striker saw it (`Foe::hitbox`: the geometry favours
+/// the striker) but only with nothing solid between them now, and the nearest mob, each within
+/// its reach and before any block; the player only when nearer than the mob. And the rhythm of
+/// its blows before the input, which a training dummy tells.
+pub struct Aim {
+    foe: Option<(PlayerId, Vec3)>,
+    mob: Option<MobId>,
+    held: Option<ItemId>,
+    cadence: Option<(u32, u32)>,
+}
+
+impl Aim {
+    pub fn of(player: &Player, input: &PlayerFrameInput, world: &MobWorld) -> Self {
+        let held = held_item(player, input);
+        let mut aim = Self {
+            foe: None,
+            mob: None,
+            held,
+            cadence: player.fencing.cadence(),
+        };
+        if player.is_dead() {
+            return aim;
+        }
+        let Some(reach) = Reach::of(player, input, held, world.chunks) else {
+            return aim;
+        };
+        let mob = aimed_mob(player, &reach, world.mobs);
+        aim.foe = world
+            .foes
+            .iter()
+            .filter(|foe| reach.in_sight(&foe.present, world.chunks))
+            .filter_map(|foe| Some((foe, reach.hit(&foe.hitbox)?)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|&(_, d)| mob.is_none_or(|(_, mob)| d < mob))
+            .map(|(foe, _)| (foe.id, Vec3::from(foe.hitbox.center())));
+        aim.mob = mob.map(|(id, _)| id);
+        aim
+    }
+}
+
+/// Runs the right click of `input` on the mob the player aims at (`Aim`), if any: feeding,
+/// shearing, trading, riding... And tells which clicks go to what the player aims at, which the
+/// block behind it does not get, whose state is told again to the client (`TakenClicks`): the
+/// left one, which strikes it (`strike`), the right one an axe's hook (which strikes too) and
+/// what the right click did to the mob. The fencing, the bow, the shield and the move still see
+/// both, as the client's prediction does.
 pub fn interact(
     player: &mut Player,
     input: &PlayerFrameInput,
-    mut world: MobWorld,
+    aim: &Aim,
+    world: &mut MobWorld,
     rng: &mut impl Rng,
-) -> Option<PlayerFrameInput> {
+) -> TakenClicks {
+    let left = input.is_pressed(NetworkAction::LeftClick);
     let right = input.is_pressed(NetworkAction::RightClick);
-    // The rhythm before this input, which a training dummy tells
-    let cadence = player.fencing.cadence();
-    // Every input counts toward the recharge, whatever the player aims at
-    let swing = swing_of(player, input, &mut world);
-    // A throw and a quake strike no one target
-    let swing = swing.filter(|&swing| !strike_around(player, input, swing, &mut world));
-    // A blow of the duel may strike with the button up: kept, wound up or charged
-    let left = input.is_pressed(NetworkAction::LeftClick) || swing.is_some();
     let feed_wait = world.feed_waits.entry(player.id).or_default();
     *feed_wait = if right {
         feed_wait.saturating_sub(input.delta_ms.min(100))
@@ -796,32 +832,21 @@ pub fn interact(
     // A trade opens on a press, not while the button stays held after another click
     let pressed = world.trades.press(player.id, right);
     if player.is_dead() || !(left || right) {
-        return None;
+        return TakenClicks::default();
     }
-    let held = held_item(player, input);
-    let reach = Reach::of(player, input, held, world.chunks)?;
-    let aimed = aimed_mob(player, &reach, world.mobs);
-    // A player before the mob takes the blow, where the striker saw it, while it is still near
-    let foe = world
-        .foes
-        .iter()
-        .filter(|_| left)
-        .filter(|foe| reach.still_near(&foe.present, world.chunks))
-        .filter_map(|foe| Some((foe, reach.hit(&foe.hitbox)?)))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .filter(|&(_, d)| aimed.is_none_or(|(_, mob)| d < mob));
-    if let Some((foe, _)) = foe {
-        let target = (foe.id, Vec3::from(foe.hitbox.center()));
-        return Some(strike_foe(
-            player,
-            input,
-            swing,
-            target,
-            (world.foes, world.blows),
-        ));
+    let held = aim.held;
+    // An axe's hook, on the right button, strikes as a blow does
+    let hooks = right && player.combat == CombatStyle::Crossed && WeaponClass::of(held).hooks();
+    // A player before the mob takes the blow
+    if aim.foe.is_some() && (left || hooks) {
+        return TakenClicks { left, right: hooks };
     }
-    let (id, _) = aimed?;
-    let mob = world.mobs.get_mut(&id)?;
+    let Some(id) = aim.mob else {
+        return TakenClicks::default();
+    };
+    let Some(mob) = world.mobs.get_mut(&id) else {
+        return TakenClicks::default();
+    };
     // A right click on a mob of a kind of the mods is theirs, in place of the rest
     let scripted = right && world.scripted.contains(&mob.kind);
     if scripted && pressed {
@@ -831,8 +856,6 @@ pub fn interact(
     // A right click sneaking sets a training dummy to spar, or to rest: a plain one raises the
     // guard against it
     if right && !left && player.is_sneaking && mob.kind.is_dummy() {
-        let mut rest = input.clone();
-        rest.inputs.remove(&NetworkAction::RightClick);
         if pressed {
             super::dummy::toggle(mob);
             world.changed.insert(id);
@@ -849,7 +872,10 @@ pub fn interact(
                 },
             ));
         }
-        return Some(rest);
+        return TakenClicks {
+            left: false,
+            right: true,
+        };
     }
     // An animal held its food is fed, rather than the player eating it
     let feeds = right && held.is_some_and(|item| mob.kind.eats(item));
@@ -921,14 +947,14 @@ pub fn interact(
         && !held.is_some_and(|i| i.spawned_mob().is_some())
         && super::riding::free_seat(mob, &player.name).is_some();
     let tends = leashes || unleashes || armours || chests || sits || fuels;
-    if !left && !shears && !feeds && !trades && !saddles && !mounts && !milks && !tends {
-        return scripted.then(|| {
-            let mut rest = input.clone();
-            rest.inputs.remove(&NetworkAction::RightClick);
-            rest
-        });
+    if !left && !hooks && !shears && !feeds && !trades && !saddles && !mounts && !milks && !tends {
+        return TakenClicks {
+            left: false,
+            right: scripted,
+        };
     }
-    let target = aim(
+    // The block behind is told again to the client
+    let target = shared::players::blocks::aim(
         world.chunks,
         &input.camera,
         &player.position,
@@ -941,21 +967,13 @@ pub fn interact(
             .chunks
             .touch_block(target.position + target.face.to_ivec3());
     }
-    let mut rest = input.clone();
-    if scripted {
-        rest.inputs.remove(&NetworkAction::RightClick);
-    }
     let mut drops = Vec::new();
-    if shears {
-        rest.inputs.remove(&NetworkAction::RightClick);
-        if !mob.sheared {
-            mob.sheared = true;
-            world.changed.insert(id);
-            drops.push((ItemId::Wool, rng.gen_range(1..=2)));
-        }
+    if shears && !mob.sheared {
+        mob.sheared = true;
+        world.changed.insert(id);
+        drops.push((ItemId::Wool, rng.gen_range(1..=2)));
     }
     if feeds {
-        rest.inputs.remove(&NetworkAction::RightClick);
         if let (0, Some(item)) = (*feed_wait, held) {
             *feed_wait = FEED_MS;
             let wild = mob.owner.is_none();
@@ -970,80 +988,103 @@ pub fn interact(
             }
         }
     }
-    if trades {
-        rest.inputs.remove(&NetworkAction::RightClick);
-        if pressed {
-            world.trades.open.insert(player.id, id);
-        }
+    if trades && pressed {
+        world.trades.open.insert(player.id, id);
     }
-    if saddles {
-        rest.inputs.remove(&NetworkAction::RightClick);
-        if pressed {
-            mob.saddled = true;
-            player
-                .inventory
-                .remove_item_from_stack(input.hotbar_slot, 1);
-            world.changed.insert(id);
-        }
+    if saddles && pressed {
+        mob.saddled = true;
+        player
+            .inventory
+            .remove_item_from_stack(input.hotbar_slot, 1);
+        world.changed.insert(id);
     }
-    if tends {
-        rest.inputs.remove(&NetworkAction::RightClick);
-        if pressed {
-            let slot = input.hotbar_slot;
-            if leashes {
-                // One from its post is taken back in hand, the lead it wears with it
-                if mob.leash.is_none() {
-                    player.inventory.remove_item_from_stack(slot, 1);
-                }
-                mob.leash = Some(led.clone());
-            } else if unleashes {
-                mob.leash = None;
-                give(player, ItemId::Lead, &mut drops);
-            } else if armours {
-                if let Some(worn) = mob.horse_armour.take() {
-                    give(player, worn, &mut drops);
-                }
-                mob.horse_armour = held;
+    if tends && pressed {
+        let slot = input.hotbar_slot;
+        if leashes {
+            // One from its post is taken back in hand, the lead it wears with it
+            if mob.leash.is_none() {
                 player.inventory.remove_item_from_stack(slot, 1);
-            } else if chests {
-                mob.pack = Some(Box::default());
-                player.inventory.remove_item_from_stack(slot, 1);
-            } else if sits {
-                super::companions::toggle_sit(mob);
-            } else if let (true, Some(fuel)) = (fuels, held) {
-                stoke(mob, player.position, fuel);
-                player.inventory.remove_item_from_stack(slot, 1);
-                if let Some(remains) = shared::world::fuel_remains(fuel) {
-                    give(player, remains, &mut drops);
-                }
             }
-            world.changed.insert(id);
+            mob.leash = Some(led.clone());
+        } else if unleashes {
+            mob.leash = None;
+            give(player, ItemId::Lead, &mut drops);
+        } else if armours {
+            if let Some(worn) = mob.horse_armour.take() {
+                give(player, worn, &mut drops);
+            }
+            mob.horse_armour = held;
+            player.inventory.remove_item_from_stack(slot, 1);
+        } else if chests {
+            mob.pack = Some(Box::default());
+            player.inventory.remove_item_from_stack(slot, 1);
+        } else if sits {
+            super::companions::toggle_sit(mob);
+        } else if let (true, Some(fuel)) = (fuels, held) {
+            stoke(mob, player.position, fuel);
+            player.inventory.remove_item_from_stack(slot, 1);
+            if let Some(remains) = shared::world::fuel_remains(fuel) {
+                give(player, remains, &mut drops);
+            }
         }
+        world.changed.insert(id);
     }
-    if milks {
-        rest.inputs.remove(&NetworkAction::RightClick);
-        if pressed {
-            milk(player, input.hotbar_slot, &mut drops);
-        }
+    if milks && pressed {
+        milk(player, input.hotbar_slot, &mut drops);
     }
-    if mounts {
-        rest.inputs.remove(&NetworkAction::RightClick);
-        if pressed {
-            super::riding::mount(player, id, mob, rng);
-            world.changed.insert(id);
-        }
+    if mounts && pressed {
+        super::riding::mount(player, id, mob, rng);
+        world.changed.insert(id);
     }
-    let position = mob.position;
-    let mut sweep = None;
-    let mut rallies = false;
-    // An axe's hook knocks the guard of a Stumpling aside, and hurts not
-    let hook = swing
-        .and_then(|swing| swing.crossed)
-        .map(|crossed| crossed.blow)
-        == Some(Blow::Hook);
-    if left && hook {
-        rest.inputs.remove(&NetworkAction::LeftClick);
-        rest.inputs.remove(&NetworkAction::RightClick);
+    drop_loot(world.items, drops, mob.position);
+    TakenClicks {
+        left,
+        right: scripted
+            || shears
+            || feeds
+            || trades
+            || saddles
+            || tends
+            || milks
+            || mounts
+            || hooks,
+    }
+}
+
+/// The blow of `player` in `input`, once its fencing stepped as its move began (`stepped`): its
+/// swing (`swing_of`) strikes the player it aims at (`Aim`) where it saw it, into
+/// `world.blows` (`strike_foe`), else the mob it aims at, at once. A throw and a quake strike
+/// no one target (`strike_around`). An axe's hook knocks the guard of a Stumpling aside, and
+/// hurts not; a blow on a mob still invulnerable swings for nothing, the bark of a Stumpling
+/// parries all but an axe's, and nothing hurts a villager.
+pub fn strike(
+    player: &mut Player,
+    input: &PlayerFrameInput,
+    aim: &Aim,
+    stepped: Option<Swing>,
+    world: &mut MobWorld,
+    rng: &mut impl Rng,
+) {
+    // Every input counts toward the recharge, whatever the player aims at
+    let swing = swing_of(player, input, stepped, world.recharges);
+    // A throw and a quake strike no one target
+    let Some(swing) = swing.filter(|&swing| !strike_around(player, input, swing, world)) else {
+        return;
+    };
+    if player.is_dead() {
+        return;
+    }
+    if let Some(target) = aim.foe {
+        strike_foe(player, input, swing, target, (world.foes, world.blows));
+        return;
+    }
+    let Some(id) = aim.mob else {
+        return;
+    };
+    let Some(mob) = world.mobs.get_mut(&id) else {
+        return;
+    };
+    if swing.crossed.map(|crossed| crossed.blow) == Some(Blow::Hook) {
         if mob.kind.guards()
             && mob.guard_down == 0
             && shield::in_front(mob.rotation * Vec3::Z, mob.position, player.position)
@@ -1052,110 +1093,112 @@ pub fn interact(
             mob.parries = mob.parries.wrapping_add(1);
             world.changed.insert(id);
         }
+        return;
     }
-    if left && !hook {
-        rest.inputs.remove(&NetworkAction::LeftClick);
-        // A blow on a mob still invulnerable swings for nothing
-        if let (Some(swing), false) = (swing, villager) {
-            let charge = swing.charge;
-            let class = WeaponClass::of(held);
-            let guarded = mob.kind.guards()
-                && mob.guard_down == 0
-                && shield::in_front(mob.rotation * Vec3::Z, mob.position, player.position);
-            if guarded && mob.hurt_ticks == 0 && !class.breaks_shields() {
-                // Its bark parries the blow
-                mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
+    let held = aim.held;
+    let position = mob.position;
+    let mut drops = Vec::new();
+    let mut sweep = None;
+    let mut rallies = false;
+    if !mob.kind.is_villager() {
+        let charge = swing.charge;
+        let class = WeaponClass::of(held);
+        let guarded = mob.kind.guards()
+            && mob.guard_down == 0
+            && shield::in_front(mob.rotation * Vec3::Z, mob.position, player.position);
+        if guarded && mob.hurt_ticks == 0 && !class.breaks_shields() {
+            // Its bark parries the blow
+            mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
+            mob.parries = mob.parries.wrapping_add(1);
+            world.changed.insert(id);
+            if let Some(item) = held {
+                player.wear_tool(input.hotbar_slot, item.blow_wear());
+            }
+        } else if mob.hurt_ticks == 0 {
+            if guarded {
+                // An axe knocks the guard aside, and the blow lands
+                mob.guard_down = GUARD_DOWN_TICKS;
                 mob.parries = mob.parries.wrapping_add(1);
-                world.changed.insert(id);
-                if let Some(item) = held {
-                    player.wear_tool(input.hotbar_slot, item.blow_wear());
-                }
-            } else if mob.hurt_ticks == 0 {
-                if guarded {
-                    // An axe knocks the guard aside, and the blow lands
-                    mob.guard_down = GUARD_DOWN_TICKS;
-                    mob.parries = mob.parries.wrapping_add(1);
-                }
-                player.exhaust(BLOW_EXHAUSTION);
-                let away = (mob.position - player.position)
-                    .with_y(0.0)
-                    .try_normalize()
-                    .unwrap_or_else(|| input.camera.forward().with_y(0.0).normalize_or_zero());
-                let weapon = player.inventory.inner.get(&input.hotbar_slot);
-                let sharpness = weapon.filter(|_| held.is_some());
-                let base = mob.kind.blow_damage(held)
-                    + sharpness.map_or(0, |weapon| weapon.bonus_blow_damage());
-                let base = player.effects.weakened(base);
-                let critical = swing.critical(player);
-                let sweeps = melee::sweeps(class, charge, player.on_ground);
-                let damage = swing.damage(base, critical);
-                // Splatted against a wall, the mob takes a riposte (`behavior::splat`)
-                let riposte = std::mem::take(&mut mob.exposed_ticks) > 0;
-                let damage = if riposte {
-                    (damage as f32 * fencing::RIPOSTE_FACTOR).round() as u32
-                } else {
-                    damage
-                };
-                // A hurried blow throws the mob back less far
-                let knockback = weapon.map_or(0, |weapon| {
-                    weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
-                });
-                let push = away
-                    * KNOCK_BACK_SPEED
-                    * (0.5 + 0.5 * charge)
-                    * class.knock_back()
-                    * swing.knock_back()
-                    * (1.0 + knockback as f32 / 100.0);
-                let life_steal = weapon.map_or(0, |weapon| {
-                    weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
-                });
-                let dies = wound(mob, player.id, damage, push);
-                // A training dummy tells the blow, and is healed and still at once
-                let dies = if mob.kind.is_dummy() {
-                    let blow = swing.crossed.map(|crossed| crossed.blow);
-                    let chain = player.fencing.chain();
-                    let report = super::dummy::blow_report(damage, blow, chain, cadence);
-                    world.reports.push((player.id, report));
-                    mob.damage = 0;
-                    mob.hurt_ticks = super::dummy::HURT_TICKS;
-                    mob.velocity = Vec3::ZERO;
-                    (mob.action, mob.target) = (MobAction::Idle, MobTarget::None);
-                    false
-                } else {
-                    dies
-                };
-                // Under crossing blades the blow throws it: into a wall fast enough, it splats
-                mob.thrown = swing.crossed.is_some()
-                    && !mob.kind.is_boss()
-                    && !mob.pinned
-                    && !mob.kind.is_dummy();
-                if life_steal > 0 && damage > 0 {
-                    // At least a point of health for a blow that hurt
-                    let healed = (damage * life_steal / 100).max(1);
-                    player.health = (player.health + healed).min(MAX_HEALTH);
-                }
-                if held.is_some_and(drinks_blood) {
-                    player.health = (player.health + DRAINED_HEALTH).min(MAX_HEALTH);
-                }
-                mob.struck = if critical || riposte {
-                    Some(Strike::Critical)
-                } else if sweeps {
-                    Some(Strike::Sweep)
-                } else {
-                    None
-                };
-                if sweeps {
-                    sweep = Some(melee::sweep_damage(damage));
-                }
-                world.changed.insert(id);
-                if let Some(item) = held {
-                    player.wear_tool(input.hotbar_slot, item.blow_wear());
-                }
-                if dies {
-                    defeat(player, id, &mut world, rng, &mut drops);
-                } else {
-                    rallies = true;
-                }
+            }
+            player.exhaust(BLOW_EXHAUSTION);
+            let away = (mob.position - player.position)
+                .with_y(0.0)
+                .try_normalize()
+                .unwrap_or_else(|| input.camera.forward().with_y(0.0).normalize_or_zero());
+            let weapon = player.inventory.inner.get(&input.hotbar_slot);
+            let sharpness = weapon.filter(|_| held.is_some());
+            let base = mob.kind.blow_damage(held)
+                + sharpness.map_or(0, |weapon| weapon.bonus_blow_damage());
+            let base = player.effects.weakened(base);
+            let critical = swing.critical(player);
+            let sweeps = melee::sweeps(class, charge, player.on_ground);
+            let damage = swing.damage(base, critical);
+            // Splatted against a wall, the mob takes a riposte (`behavior::splat`)
+            let riposte = std::mem::take(&mut mob.exposed_ticks) > 0;
+            let damage = if riposte {
+                (damage as f32 * fencing::RIPOSTE_FACTOR).round() as u32
+            } else {
+                damage
+            };
+            // A hurried blow throws the mob back less far
+            let knockback = weapon.map_or(0, |weapon| {
+                weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
+            });
+            let push = away
+                * KNOCK_BACK_SPEED
+                * (0.5 + 0.5 * charge)
+                * class.knock_back()
+                * swing.knock_back()
+                * (1.0 + knockback as f32 / 100.0);
+            let life_steal = weapon.map_or(0, |weapon| {
+                weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
+            });
+            let dies = wound(mob, player.id, damage, push);
+            // A training dummy tells the blow, and is healed and still at once
+            let dies = if mob.kind.is_dummy() {
+                let blow = swing.crossed.map(|crossed| crossed.blow);
+                let chain = player.fencing.chain();
+                let report = super::dummy::blow_report(damage, blow, chain, aim.cadence);
+                world.reports.push((player.id, report));
+                mob.damage = 0;
+                mob.hurt_ticks = super::dummy::HURT_TICKS;
+                mob.velocity = Vec3::ZERO;
+                (mob.action, mob.target) = (MobAction::Idle, MobTarget::None);
+                false
+            } else {
+                dies
+            };
+            // Under crossing blades the blow throws it: into a wall fast enough, it splats
+            mob.thrown = swing.crossed.is_some()
+                && !mob.kind.is_boss()
+                && !mob.pinned
+                && !mob.kind.is_dummy();
+            if life_steal > 0 && damage > 0 {
+                // At least a point of health for a blow that hurt
+                let healed = (damage * life_steal / 100).max(1);
+                player.health = (player.health + healed).min(MAX_HEALTH);
+            }
+            if held.is_some_and(drinks_blood) {
+                player.health = (player.health + DRAINED_HEALTH).min(MAX_HEALTH);
+            }
+            mob.struck = if critical || riposte {
+                Some(Strike::Critical)
+            } else if sweeps {
+                Some(Strike::Sweep)
+            } else {
+                None
+            };
+            if sweeps {
+                sweep = Some(melee::sweep_damage(damage));
+            }
+            world.changed.insert(id);
+            if let Some(item) = held {
+                player.wear_tool(input.hotbar_slot, item.blow_wear());
+            }
+            if dies {
+                defeat(player, id, world, rng, &mut drops);
+            } else {
+                rallies = true;
             }
         }
     }
@@ -1164,9 +1207,9 @@ pub fn interact(
     if rallies {
         super::companions::rally(world.mobs, &player.name, id);
     }
-    if let (Some(damage), Some(swing)) = (sweep, swing) {
+    if let Some(damage) = sweep {
         let forward = input.camera.forward().as_vec3();
-        sweep_around(player, id, position, forward, damage, &mut world, rng);
+        sweep_around(player, id, position, forward, damage, world, rng);
         sweep_foes(
             player,
             input,
@@ -1176,7 +1219,6 @@ pub fn interact(
             world.blows,
         );
     }
-    Some(rest)
 }
 
 /// Puts one `item` into the inventory of `player`, or into `drops` without room.
@@ -1517,7 +1559,10 @@ pub fn sweep_sliders(map: &mut ServerWorldMap) -> Vec<PlayerStruck> {
         let Some(kind) = land(&blow, slider, other, &map.duels) else {
             continue;
         };
-        slider.swept = true;
+        // A sweep dodged or shielded is not spent
+        if !matches!(kind, StruckKind::Dodged | StruckKind::Shielded) {
+            slider.swept = true;
+        }
         struck.push(PlayerStruck {
             striker: id,
             target,
@@ -1709,6 +1754,12 @@ fn kind_loot(mob: &ServerMob, rng: &mut impl Rng) -> Vec<(ItemId, u32)> {
     roll_loot(mob.kind.loot(), state, rng)
 }
 
+/// How far the eye a client tells may be from where the server has the player's, in blocks:
+/// the camera of a client follows the stance of the body as it is drawn (sneaking, sliding) and
+/// the smoothing of its position. An eye told farther is taken that far along: no blow reaches
+/// past an eye moved forward.
+pub const EYE_LEEWAY: f32 = 0.5;
+
 /// The ray of the eyes of a player, and how far along it the player reaches: its reach
 /// (`melee::reach`), and not past the first block.
 struct Reach {
@@ -1720,21 +1771,26 @@ struct Reach {
 }
 
 impl Reach {
-    /// The ray of `player` holding `held`, as its input says it looks; none for a camera too
-    /// far from the player, which came from the network.
+    /// The ray of `player` holding `held`, along the look its input tells: from its eyes where
+    /// the server has them, moved toward the camera its input tells by `EYE_LEEWAY` at most in
+    /// first person, and from its middle in third person; none for a camera that is no place.
     fn of(
         player: &Player,
         input: &PlayerFrameInput,
         held: Option<ItemId>,
         chunks: &ChunkMap,
     ) -> Option<Self> {
-        let origin = match input.view_mode {
-            ViewMode::FirstPerson => input.camera.translation,
-            ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => player.position,
-        };
-        if !origin.is_finite() || origin.distance(player.position) > 3.0 {
+        let told = input.camera.translation;
+        if !told.is_finite() {
             return None;
         }
+        let origin = match input.view_mode {
+            ViewMode::FirstPerson => {
+                let eyes = player.eye_position();
+                eyes + (told - eyes).clamp_length_max(EYE_LEEWAY)
+            }
+            ViewMode::ThirdPerson | ViewMode::ThirdPersonFront => player.position,
+        };
         let direction = input.camera.forward().as_vec3();
         let mut reach = Self {
             origin,
@@ -1743,15 +1799,13 @@ impl Reach {
             reach: melee::reach(held),
             block: f32::INFINITY,
         };
-        reach.block = aim(
-            chunks,
-            &input.camera,
-            &player.position,
-            input.view_mode,
-            None,
-        )
-        .and_then(|target| reach.distance(&target.bbox))
-        .unwrap_or(f32::INFINITY);
+        let camera = Transform {
+            translation: origin,
+            ..input.camera
+        };
+        reach.block = aim(chunks, &camera, &player.position, input.view_mode, None)
+            .and_then(|target| reach.distance(&target.bbox))
+            .unwrap_or(f32::INFINITY);
         Some(reach)
     }
 
@@ -1766,18 +1820,16 @@ impl Reach {
             .filter(|&d| d <= self.reach && d < self.block)
     }
 
-    /// Whether the present box of a player struck where it was seen is still within the reach,
-    /// by `rewind::PRESENT_LEEWAY` more, with nothing solid between it and the eye: no blow
-    /// lands on a player already gone behind a wall.
-    fn still_near(&self, present: &Aabb3d, chunks: &ChunkMap) -> bool {
+    /// Whether nothing solid stands between the eye and the present box of a player struck
+    /// where it was seen: no blow lands on a player already gone behind a wall. The only test of
+    /// a blow at present; how far the player went since is not one.
+    fn in_sight(&self, present: &Aabb3d, chunks: &ChunkMap) -> bool {
         let (centre, half) = (
             Vec3::from(present.center()),
             Vec3::from(present.half_size()),
         );
         let nearest = self.origin.clamp(centre - half, centre + half);
-        self.origin.distance(nearest) <= self.reach + super::rewind::PRESENT_LEEWAY
-            && (line_of_sight(chunks, self.origin, centre)
-                || line_of_sight(chunks, self.origin, nearest))
+        line_of_sight(chunks, self.origin, centre) || line_of_sight(chunks, self.origin, nearest)
     }
 }
 
@@ -1873,7 +1925,7 @@ mod tests {
                 camera: player.camera_transform,
                 ..Default::default()
             };
-            let world = MobWorld {
+            let mut world = MobWorld {
                 mobs: &mut self.mobs,
                 changed: &mut self.changed,
                 slain: &mut self.slain,
@@ -1890,7 +1942,11 @@ mod tests {
                 shots: &mut self.shots,
                 reports: &mut self.reports,
             };
-            interact(player, &input, world, &mut self.rng);
+            let aim = Aim::of(player, &input, &world);
+            interact(player, &input, &aim, &mut world, &mut self.rng);
+            // The fencing steps as the move of the input begins (`movement::start_move`)
+            let stepped = fencing::step_player(player, &input, world.chunks).swing;
+            strike(player, &input, &aim, stepped, &mut world, &mut self.rng);
             for mob in self.mobs.values_mut() {
                 mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
             }
@@ -1950,7 +2006,8 @@ mod tests {
                 remote_tick: self.seen,
                 ..Default::default()
             };
-            self.arena.foes = foes([&self.target], self.striker.id, &input, &self.history, true);
+            let rewind = (&self.history, super::super::rewind::rewind_cap_ticks(None));
+            self.arena.foes = foes([&self.target], self.striker.id, &input, rewind, true);
             self.arena
                 .tick(&mut self.striker, &NetworkAction::LeftClick, pressed);
             let mut died = false;
@@ -1992,7 +2049,7 @@ mod tests {
     }
 
     #[test]
-    fn a_blow_on_a_player_is_judged_where_the_striker_saw_it_while_it_is_still_near() {
+    fn a_blow_on_a_player_is_judged_where_the_striker_saw_it_unless_a_wall_stands_between() {
         // Struck where it was seen, a block and a half from where it is
         let mut duel = moved_aside(1.5);
         duel.tick(true);
@@ -2002,10 +2059,10 @@ mod tests {
         duel.seen = None;
         duel.tick(true);
         assert_eq!(duel.target.health, MAX_HEALTH);
-        // Gone out of reach since, by more than a block
+        // Gone out of reach since: struck all the same, the striker's screen is the judge
         let mut duel = moved_aside(5.0);
         duel.tick(true);
-        assert_eq!(duel.target.health, MAX_HEALTH);
+        assert!(duel.target.health < MAX_HEALTH);
         // Gone behind a wall since, which the blow where it was seen does not cross
         let mut duel = moved_aside(1.5);
         duel.arena.chunks.fill_box(
@@ -2056,6 +2113,95 @@ mod tests {
             land(&blow(false, MAX_HEALTH), &mut striker, &mut target, &duels),
             Some(StruckKind::Kill)
         );
+    }
+
+    /// A blow is aimed from the striker's eyes where the server has them: the camera an input
+    /// tells is taken at most `EYE_LEEWAY` (half a block) away from them.
+    #[test]
+    fn an_eye_told_more_than_half_a_block_away_is_taken_half_a_block_along() {
+        let eyes = fighter(1, None).eye_position();
+        // The target's front 4.1 blocks ahead of the eyes, out of reach, and a camera told two
+        // blocks ahead of them, which would reach it
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        duel.target.position.z = eyes.z - 4.1 - 0.4;
+        duel.striker.camera_transform = Transform::from_translation(eyes - Vec3::Z * 2.0);
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH, "the spoofed eye was taken");
+        // 3.3 blocks ahead, the eyes told 0.4 blocks ahead of where they are reach it
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        duel.target.position.z = eyes.z - 3.3 - 0.4;
+        duel.striker.camera_transform = Transform::from_translation(eyes - Vec3::Z * 0.4);
+        duel.tick(true);
+        assert!(duel.target.health < MAX_HEALTH, "an eye within the leeway");
+        // and those told where they are do not
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        duel.target.position.z = eyes.z - 3.3 - 0.4;
+        duel.striker.camera_transform = Transform::from_translation(eyes);
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH);
+    }
+
+    /// A blow on a player dodging (or just up from a tech) under crossing blades, or under a
+    /// spawn shield (`Player::damage_immune`), does nothing to it, not even a push: the players
+    /// near are told it was dodged, or shielded.
+    #[test]
+    fn a_blow_on_a_player_dodging_or_shielded_is_told_and_does_nothing() {
+        let mut striker = fighter(1, Some(ItemId::IronSword));
+        let mut target = Player::new(2, "target".into(), AHEAD, Transform::default());
+        let blow = |swing| PlayerBlow {
+            striker: 1,
+            target: 2,
+            damage: 4,
+            away: Vec3::NEG_Z,
+            strength: PLAYER_KNOCK_BACK,
+            breaks_shields: false,
+            critical: false,
+            swing,
+            slot: 0,
+            held: Some(ItemId::IronSword),
+            life_steal: 0,
+            momentum: false,
+            swept: false,
+        };
+        let crossed = Some(Swing {
+            blow: Blow::Light,
+            aerial: false,
+        });
+        let duels = Duels::default();
+        let untouched = |target: &Player| {
+            target.health == MAX_HEALTH
+                && target.velocity == Vec3::ZERO
+                && target.fencing.hitstun_ms == 0
+                && target.chain_hits == 0
+        };
+        target.fencing.dodge();
+        assert_eq!(
+            land(&blow(crossed), &mut striker, &mut target, &duels),
+            Some(StruckKind::Dodged)
+        );
+        assert!(untouched(&target));
+        target.fencing.untouchable_ms = 0;
+        target.damage_immune = true;
+        for swing in [None, crossed] {
+            assert_eq!(
+                land(&blow(swing), &mut striker, &mut target, &duels),
+                Some(StruckKind::Shielded)
+            );
+        }
+        assert!(untouched(&target));
+        // The striker's weapon is not worn by a blow that met nothing
+        assert_eq!(
+            striker.inventory.inner[&0].item_type,
+            ItemId::IronSword.get_default_type()
+        );
+        // Out of them, the blow hurts and throws
+        target.damage_immune = false;
+        assert_eq!(
+            land(&blow(crossed), &mut striker, &mut target, &duels),
+            Some(StruckKind::Plain)
+        );
+        assert!(target.health < MAX_HEALTH);
+        assert!(target.velocity.z < 0.0);
     }
 
     #[test]

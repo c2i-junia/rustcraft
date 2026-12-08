@@ -255,7 +255,7 @@ pub fn player_movement_system(
         to: frame_inputs.0.predicted,
         through_portal: outcome.turned.is_some(),
     });
-    tick_buffer.buffer.push(frame_inputs.0.clone());
+    tick_buffer.queue(frame_inputs.0.clone());
     frame_inputs.0.inventory_actions.clear();
 
     player_transform.translation = player.position;
