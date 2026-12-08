@@ -473,7 +473,8 @@ again) or found `no_path`. A bot may speak (`bots.say`, a line of the chat as a 
 mod hears the chat (`registry.on-chat`, the export `chat`) to make its bots answer. A habitant
 (`bots.spawn-habitant`) is a bot with an account's name and no `Bot ` prefix, a level and a
 title over its head, that joins and leaves in the chat and shows in `/list`: a player cannot
-tell it from another; it is a bot still to the rules (no account, no reward). Why a player of the server and not a mob with a skin: every rule of
+tell it from another; it is a bot still to the rules (no account, no reward). On the official
+network the kit's bots are habitants (below). Why a player of the server and not a mob with a skin: every rule of
 every game (teams, blows, knock back, placing in build zones, the void, the replays and the
 ghosts, the camera of the spectators) already holds for the players, and none would for a mob.
 
@@ -489,12 +490,25 @@ would be sent to the lobby, at the end of the results or of the series (it stays
 a series to the next), never sent to the hub; the next waiting fills the round again. A round
 whose last player left takes its bots away, and ends.
 
+**Habitants.** On the official network (`Host::habitants`: `network::instance` is some, the bench
+aside) the bots are habitants (`docs/HABITANTS.md`, In the mini-games): personas of
+`rustcraft-habitants` online now, under their own names, with their skin and level. They come to
+the waiting room one at a time, some late, say they are ready in their time (soon once every
+person is), choose to play again on the results or leave after their losses, feel their rounds,
+are set to the people's level between rounds, and talk in the chat (the kit relays the hook
+`chat`). The waiting room does not show the option Bots there, and `/option` does not name it;
+the command still takes it, for the tests. Off the network, the bots stay the kit's own.
+
 **A game's AI.** Each pack moves its bots in `mod/gameplay/src/bots.rs`, a module of its own
 plugged by two lines of its `Game` (`has_bots`, `bot_tick`). It reads the world through the mod
 API (`world::get_block`, `players::position`), the state of its round, and gives orders; a simple
 AI that a player believes is enough. What they share is the kit's `bot_ai`: a little memory per
 bot kept by the kit (`BotMind`, `Ctx::mind`, `Ctx::set_mind`), a noise to vary them, and the
-usual orders (`go_to`, `hunt`, `leap`, `nearest`).
+usual orders (`go_to`, `hunt`, `leap`, `nearest`). A tactic may play as the bot feels: its
+temper (`Ctx::temper`: skill, caution, confidence, tilt, fatigue; a habitant's from its level and
+mood, an average player's otherwise), and the imperfections of a person's choices drawn from it,
+`hesitation`, `blunders`, `pick_target` (not always the nearest) and `backs_off`, each drawn with
+`bot_ai::roll` at the ticks it thinks.
 
 | Game | Its bots |
 |---|---|

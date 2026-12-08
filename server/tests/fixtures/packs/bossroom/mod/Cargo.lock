@@ -165,9 +165,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustcraft-habitants"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "rustcraft-minigame-kit"
 version = "0.1.0"
 dependencies = [
+ "rustcraft-habitants",
  "rustcraft-modapi",
  "serde",
 ]

@@ -9,7 +9,7 @@ who it is, when it is online, how it feels, what it says.
 The crate `crates/habitants/` (`rustcraft-habitants`) holds the data and the decisions of that
 rest. It calls nothing of the game: the kit of the mini-games, the lobby's mod (both built for
 `wasm32-wasip2`) and the hub (native) ask it who a habitant is and what it would do or say, and
-act on the answer. It depends on `serde` only, and is a workspace of its own, outside the root
+act on the answer (the kit already does: "In the mini-games" below). It depends on `serde` only, and is a workspace of its own, outside the root
 one, as `crates/minigame-kit`.
 
 ## The layers
@@ -187,6 +187,60 @@ plans (`common::habitants`: `choose` weighs the activities, `plan` lays their st
   of Records. People's rewards do not change.
 - **Names.** The hub refuses a habitant's name to a new account (`is_habitant_name`), and a server
   knows a player of such a name without an account is a habitant.
+
+## In the mini-games
+
+The kit of the mini-games (`crates/minigame-kit`, `kit/habitants.rs` and `kit/speech.rs`) makes
+habitants of the bots that fill a round wherever `Host::habitants` says so: on the official
+network (`network::instance` is some), its bench aside. Elsewhere, on a server of one's own or
+off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
+(`docs/MINIGAMES.md`, Bots).
+
+- **Who.** Each habitant is a persona drawn among the first 24 of `online_now` at the hour of the
+  server (its clock, `Host::unix_time_ms`), with a seed of the instance so that two games do not
+  draw the same ones; never one already on the server, on its way to it, gone from it in its last
+  twelve departures, or named as a player connected. It joins through
+  `bots.spawn-habitant` with its skin and `level_at(now)`; a name the server finds taken gives
+  way to another persona (eight tries), and any other refusal to the kit's own bot.
+- **Arrivals and departures.** In a waiting room they come one at a time: the first 1 to 4 s
+  after the person, the next 1.5 to 5 s apart, a late one (`habits.late_to_waiting_room`) 5 to 15
+  s later still. Each says it is ready (`/start`, told to the room as a person's) after 1 to 22 s,
+  the patient later, and within 1 to 4 s once every person is ready. A person who comes to a full
+  room takes the place of the last habitant come, who leaves as a player (the chat says so). On
+  the results each habitant feels its win or its loss, then chooses to play again, after 1 to 5 s
+  one time in `habits.replays_at_once`, else after 5 to 11 s; or it leaves, 2 to 10 s into the
+  results, after its last line: once `habits.leaves_after_losses` losses in a row, or on the
+  chance of `Mood::leave_chance` (tired, bored, tilted, a rage quit). The results wait for a
+  habitant about to choose. Habitants never play again among themselves: with no person staying,
+  they all go. The next waiting room fills the places left, as before.
+- **Level.** At the start of each round, never during one, each habitant's level is
+  `SkillTuner::skill(0.5, 0.8, persona.skill_at(now), rank)`, its rank among the habitants of the
+  round: the kit does not know the people's level, 0.5 and 0.8 are its guesses of their median and
+  90th percentile, and the tuner corrects them after each round from the duels (a person placed
+  before the habitant won one). The hand plays at that level times `Mood::skill_factor`
+  (`bots.set-style(style-of-skill(..))`).
+- **Mood.** A death (a silly one when no player killed it), a kill, a win, a loss, the start of a
+  round, each minute (and each minute waiting, as boredom), a mockery, a greeting and a "gg" move
+  it. The games read it as `Ctx::temper(bot)` (`bot_ai::Temper`: skill, caution, confidence,
+  tilt, fatigue; the kit's own bots have an average player's) and `Ctx::is_habitant`, and
+  `bot_ai` turns it into the imperfections of a person's choices: `hesitation` (a pause before a
+  jump or a fight), `blunders` (a wrong choice), `pick_target` (not always the nearest) and
+  `backs_off` (careful at low health), drawn with `bot_ai::roll` at the ticks the tactics think.
+- **Speech.** The kit relays the hook `chat` (`MiniGame::chat`). Each person's line is classified
+  for each habitant; one at most answers: the one it names, else one drawn among those it
+  concerns. A second "are you a bot?" to the same habitant within five minutes becomes
+  `InsistedIfBot`. The lines of `compose` wait in the habitant's queue and go through `bots.say`
+  after their delays, in ticks. A habitant also reacts to its round: its arrival, the start, a
+  win, a loss (naming the winner), a death (naming the killer), a silly death, a kill (naming the
+  victim) and its leaving; two habitants at most speak on the start or the end of a round. They
+  speak less as the chat of the last minute is busy, never answer their own lines, and answer
+  another habitant's one time in twelve at most.
+- **The option.** Where the bots are habitants the waiting room does not show the option Bots and
+  `/option` does not name it: the round fills with them by default (`max`). The command still
+  takes it, for the server's tests and the operators, and tells its change to its author alone.
+
+What the kit keeps of each habitant (`Habitant`: persona, mood, tuner, level, its arrival, its
+coming votes and departure, its queued lines) is in `KitState::habitants`, saved with the round.
 
 ## Using the crate
 
