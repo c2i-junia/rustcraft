@@ -145,7 +145,7 @@ fn a_deadly_fall_opens_the_death_screen_and_respawn_brings_the_player_back() {
     h.snapshot("death_screen");
 
     // Respawn: the screen goes once the server brings the player back to the spawn
-    h.click(&L::text(crate::i18n::tr(RESPAWN)));
+    h.click(&L::text(&format!("[G] {}", crate::i18n::tr(RESPAWN))));
     h.wait_until("the respawn", SERVER, |w| !player(w).is_dead());
     h.frames(5);
     assert!(h.find(&L::marker::<DeathScreen>()).is_empty());
