@@ -110,39 +110,60 @@ impl<G: Game> MiniGame<G> {
             }
             return;
         }
-        let at = self.settings.waiting_spawn;
         for _ in bots.len()..wanted {
-            let taken: Vec<String> = self
-                .state
-                .roster
-                .members
-                .iter()
-                .map(|member| member.name.clone())
-                .collect();
-            let name = BOT_NAMES
-                .iter()
-                .find(|name| !taken.iter().any(|taken| taken == &format!("Bot {name}")))
-                .unwrap_or(&BOT_NAMES[0]);
-            let Some(bot) = host.spawn_bot(name, at) else {
+            if self.add_bot(host).is_none() {
                 break;
-            };
-            self.arrive(host, bot, Role::Participant);
-            if let Some(member) = self.state.roster.get_mut(bot) {
-                member.bot = true;
-                // never on the hub, whatever the server says
-                member.account = None;
             }
-            reset(host, &self.settings, bot);
-            host.teleport(bot, at);
-            host.set_spawn(bot, Some(at));
         }
         self.update_countdown(host);
         self.tell_phase(host);
     }
 
+    /// Adds a bot to the waiting room: a habitant on the official network, else (or when the
+    /// server refuses one) a bot of the kit, `Bot` and a name of [`BOT_NAMES`].
+    pub(super) fn add_bot(&mut self, host: &mut dyn Host) -> Option<PlayerId> {
+        let at = self.settings.waiting_spawn;
+        let habitant = if host.habitants() {
+            self.spawn_habitant(host, at)
+        } else {
+            None
+        };
+        let bot = match habitant {
+            Some(bot) => bot,
+            None => {
+                let taken: Vec<String> = self
+                    .state
+                    .roster
+                    .members
+                    .iter()
+                    .map(|member| member.name.clone())
+                    .collect();
+                let name = BOT_NAMES
+                    .iter()
+                    .find(|name| !taken.iter().any(|taken| taken == &format!("Bot {name}")))
+                    .unwrap_or(&BOT_NAMES[0]);
+                host.spawn_bot(name, at)?
+            }
+        };
+        self.arrive(host, bot, Role::Participant);
+        if let Some(member) = self.state.roster.get_mut(bot) {
+            member.bot = true;
+            // never on the hub, whatever the server says
+            member.account = None;
+        }
+        if habitant.is_some() {
+            self.tune_habitants(host);
+        }
+        reset(host, &self.settings, bot);
+        host.teleport(bot, at);
+        host.set_spawn(bot, Some(at));
+        Some(bot)
+    }
+
     /// Takes the bot `bot` away from the server, and out of the round as a player who left.
     pub(super) fn remove_bot(&mut self, host: &mut dyn Host, bot: PlayerId) {
         host.remove_bot(bot);
+        self.forget_habitant(bot);
         self.player_left(host, bot);
         // a bot is not waited for: it is forgotten at once
         self.state.roster.members.retain(|member| member.id != bot);

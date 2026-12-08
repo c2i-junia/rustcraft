@@ -23,6 +23,7 @@ use crate::sidebar;
 use crate::sidebar::lang as answer;
 
 pub mod bots;
+pub mod habitants;
 
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
@@ -87,6 +88,9 @@ pub struct KitState {
     /// The ticks the results of this round show in all ([`Phase::Ending`] counts them down).
     #[serde(default)]
     pub ending_ticks: u64,
+    /// The habitants among the bots, on the official network (`docs/HABITANTS.md`).
+    #[serde(default)]
+    pub habitants: habitants::Habitants,
 }
 
 /// The last seconds of a round as ghosts: the tick they end at, the ghost of each participant
@@ -127,6 +131,7 @@ impl Default for KitState {
             options: Vec::new(),
             series: None,
             ending_ticks: 0,
+            habitants: Default::default(),
         }
     }
 }
@@ -293,6 +298,7 @@ impl<G: Game> MiniGame<G> {
                 dead: false,
                 bot: false,
                 mind: Default::default(),
+                temper: None,
             }),
         }
     }
@@ -646,6 +652,7 @@ impl<G: Game> MiniGame<G> {
         }
         self.state.roster.elapsed = 0;
         self.state.roster.outs = 0;
+        self.tune_habitants(host);
         if !next_in_series {
             self.open_series(host);
         }
@@ -734,6 +741,7 @@ impl<G: Game> MiniGame<G> {
         }
         self.end_series_if_deserted();
         self.state.standings = standings;
+        self.habitants_after_round();
         self.play_the_replay(host);
         let full = self.full_ending_ticks();
         self.state.ending_ticks = if self.series_goes_on() {

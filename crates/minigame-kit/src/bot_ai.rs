@@ -21,6 +21,36 @@ pub struct BotMind {
     pub step: u32,
 }
 
+/// How a bot feels and plays now, which the tactics of a game may follow
+/// ([`Ctx::temper`](crate::Ctx::temper)): a habitant's comes from its level for the round and its
+/// mood (`docs/HABITANTS.md`); a bot of the kit has the default, an average player at ease.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Temper {
+    /// How well it plays, 0 a beginner, 0.5 an average player, 1 a very good one: its level for
+    /// the round times what its mood lets it show.
+    pub skill: f32,
+    /// How carefully it plays, 0–1: fleeing at low health, keeping off the edges.
+    pub caution: f32,
+    /// How sure of itself it is, 0–1.
+    pub confidence: f32,
+    /// How annoyed it is, 0–1: rash, it takes worse decisions.
+    pub tilt: f32,
+    /// How tired it is, 0–1.
+    pub fatigue: f32,
+}
+
+impl Default for Temper {
+    fn default() -> Self {
+        Self {
+            skill: 0.5,
+            caution: 0.5,
+            confidence: 0.5,
+            tilt: 0.0,
+            fatigue: 0.0,
+        }
+    }
+}
+
 /// A number from `seed`, the same for the same seed (splitmix64): to vary the bots without a
 /// state.
 pub fn noise(seed: u64) -> u64 {

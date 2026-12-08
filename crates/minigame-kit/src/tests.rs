@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use rustcraft_modapi::bots::{HabitantLook, Style as BotStyle};
 use rustcraft_modapi::client::{
     lang, lang_line, CameraOrbit, CameraShot, CameraSubject, HudEntry, RoundHud, RoundIntro,
     RoundResults, RoundSeries, Verdict, WaitingOption, WaitingPlayer, WaitingRoom, WatchedPlayer,
@@ -90,6 +91,18 @@ struct FakeHost {
     bots: Vec<PlayerId>,
     bots_removed: Vec<PlayerId>,
     orders: HashMap<PlayerId, rustcraft_modapi::bots::Orders>,
+    /// Whether the bots are habitants here, and the clock of the world outside.
+    habitants: bool,
+    unix_ms: u64,
+    /// The names of the habitants, and their looks; the names the server says are taken; why
+    /// it refuses any habitant, if it does.
+    names: HashMap<PlayerId, String>,
+    looks: HashMap<PlayerId, HabitantLook>,
+    taken: Vec<String>,
+    habitant_error: Option<String>,
+    /// The lines the bots said, and the skill of the last style each was given.
+    said: Vec<(PlayerId, String)>,
+    styles: HashMap<PlayerId, f32>,
 }
 
 /// The id of the first bot of the fake server.
@@ -187,7 +200,12 @@ impl Host for FakeHost {
     }
 
     fn name(&self, player: PlayerId) -> Option<String> {
-        Some(format!("P{player}"))
+        Some(
+            self.names
+                .get(&player)
+                .cloned()
+                .unwrap_or_else(|| format!("P{player}")),
+        )
     }
 
     fn account(&self, player: PlayerId) -> Option<String> {
@@ -422,6 +440,61 @@ impl Host for FakeHost {
     fn order_bot(&mut self, bot: PlayerId, orders: &rustcraft_modapi::bots::Orders) -> bool {
         self.orders.insert(bot, *orders);
         true
+    }
+
+    fn habitants(&self) -> bool {
+        self.habitants
+    }
+
+    fn unix_time_ms(&self) -> u64 {
+        self.unix_ms
+    }
+
+    fn spawn_habitant(
+        &mut self,
+        name: &str,
+        at: Vec3,
+        look: &HabitantLook,
+        _: bool,
+    ) -> Result<PlayerId, String> {
+        if let Some(why) = &self.habitant_error {
+            return Err(why.clone());
+        }
+        let taken = self.online.iter().filter_map(|&id| self.name(id));
+        let taken: Vec<String> = taken.chain(self.taken.iter().cloned()).collect();
+        if taken.iter().any(|taken| taken.eq_ignore_ascii_case(name)) {
+            return Err("the name is taken".into());
+        }
+        let bot = self.spawn_bot(name, at).unwrap();
+        self.names.insert(bot, name.to_string());
+        self.looks.insert(bot, look.clone());
+        Ok(bot)
+    }
+
+    fn say(&mut self, bot: PlayerId, text: &str) -> bool {
+        self.said.push((bot, text.to_string()));
+        true
+    }
+
+    fn set_style(&mut self, bot: PlayerId, style: &BotStyle) -> bool {
+        self.styles.insert(bot, style.skill);
+        true
+    }
+
+    fn style_of_skill(&self, skill: f32) -> Option<BotStyle> {
+        Some(BotStyle {
+            exact: false,
+            skill,
+            reaction_ms: 260.0,
+            aim_error: 3.75,
+            overshoot: 0.1,
+            settle_ms: 185.0,
+            turn_speed: 600.0,
+            shake: 0.2,
+            fidget: 0.5,
+            respawn_min_ms: 1000,
+            respawn_max_ms: 3500,
+        })
     }
 
     fn ghost_time_near(&self, ghost: u64, _: Vec3) -> Option<u32> {
@@ -2706,4 +2779,102 @@ fn the_hub_is_told_at_once_the_players_a_round_takes() {
     // a choice that keeps the most tells nothing
     round.option(1, &["size", "small"]).unwrap();
     assert_eq!(round.host.phases.len(), told + 1);
+}
+
+/// 2026-12-08, 21:00 in Paris: an evening, many personas in a session.
+const EVENING_MS: u64 = 1_796_760_000_000;
+
+/// A game with bots on the official network: its bots are habitants.
+fn with_habitants() -> Round {
+    let mut round = Round::new(Last {
+        bots: true,
+        ..Default::default()
+    });
+    round.host.habitants = true;
+    round.host.unix_ms = EVENING_MS;
+    round
+}
+
+/// The habitants of the round, in the order they came.
+fn habitants_of(round: &Round) -> Vec<PlayerId> {
+    round
+        .kit
+        .state()
+        .habitants
+        .people
+        .iter()
+        .map(|habitant| habitant.id)
+        .collect()
+}
+
+#[test]
+fn habitants_fill_the_round_as_personas_of_their_own_each_once() {
+    let mut round = with_habitants();
+    round.join(1);
+    round.ticks(30 * 20);
+    let habitants = habitants_of(&round);
+    assert_eq!(habitants.len(), 3, "a round of four");
+    let mut names = Vec::new();
+    for &bot in &habitants {
+        let name = round.host.names[&bot].clone();
+        assert!(!name.starts_with("Bot"), "{name}");
+        let persona = rustcraft_habitants::by_name(&name).expect("a persona");
+        assert!(!names.contains(&name), "{name} twice");
+        names.push(name);
+        let look = &round.host.looks[&bot];
+        assert_eq!(look.skin, u32::from(persona.skin));
+        assert_eq!(look.level, persona.level_at(EVENING_MS / 1000));
+        // a level set, as a person's, and shown to the games
+        let skill = round.host.styles[&bot];
+        assert!((0.02..=0.8).contains(&skill), "{skill}");
+        let member = round.kit.state().roster.get(bot).unwrap();
+        assert!(member.bot && member.account.is_none());
+        assert!(member.temper.is_some());
+    }
+}
+
+#[test]
+fn a_habitant_named_as_a_player_or_refused_gives_way_to_another_then_to_a_bot() {
+    let mut round = with_habitants();
+    // the server finds every first choice taken: the kit tries another persona
+    round.host.taken = rustcraft_habitants::population()
+        .iter()
+        .take(200)
+        .map(|persona| persona.name.clone())
+        .collect();
+    round.join(1);
+    round.ticks(30 * 20);
+    for bot in habitants_of(&round) {
+        let name = &round.host.names[&bot];
+        assert!(!round.host.taken.contains(name), "{name}");
+    }
+
+    // a server that takes no habitant: the kit's own bots
+    let mut round = with_habitants();
+    round.host.habitant_error = Some("no more bots".into());
+    round.join(1);
+    round.ticks(30 * 20);
+    assert!(habitants_of(&round).is_empty());
+    assert_eq!(round.host.bots.len(), 3);
+}
+
+#[test]
+fn the_level_of_a_habitant_follows_the_results_between_rounds() {
+    let mut round = with_habitants();
+    round.join(1);
+    round.option(1, &["bots", "min"]).unwrap();
+    round.ticks(20);
+    let bot = habitants_of(&round)[0];
+    let before = round.kit.state().habitants.people[0].tuner.offset;
+    round.vote(1).unwrap();
+    round.ticks(60 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    let style = round.host.styles[&bot];
+    // the player falls: the habitant won, the people were too weak for it
+    round.kit.player_died(&mut round.host, 1, None);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    let after = round.kit.state().habitants.people[0].tuner.offset;
+    assert!(after < before, "{after} after {before}");
+    // its level is not changed in the middle of a round: only when the next begins
+    assert_eq!(round.host.styles[&bot], style);
 }

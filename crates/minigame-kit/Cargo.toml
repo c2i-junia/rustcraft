@@ -10,5 +10,6 @@ description = "The rounds of the official network's mini-games: phases, teams, s
 [workspace]
 
 [dependencies]
+rustcraft-habitants = { path = "../habitants" }
 rustcraft-modapi = { path = "../modapi" }
 serde = { version = "1", features = ["derive"] }

@@ -1,7 +1,9 @@
 //! What the kit asks of the server, behind a trait: [`ModHost`] calls the imports of the mod
 //! API, and the tests put a fake in its place.
 
-use rustcraft_modapi::bots::{Orders as BotOrders, Status as BotStatus};
+use rustcraft_modapi::bots::{
+    HabitantLook, Orders as BotOrders, Status as BotStatus, Style as BotStyle,
+};
 use rustcraft_modapi::client::{
     BossBar, CameraShot, RoundHud, RoundIntro, RoundResults, RoundSeries, Shop, WaitingOption,
     WaitingRoom, WatchedPlayer,
@@ -480,6 +482,47 @@ pub trait Host {
         let _ = bot;
         None
     }
+    /// Whether the bots of the kit are habitants here ([`spawn_habitant`](Host::spawn_habitant),
+    /// `docs/HABITANTS.md`): on the official network, its bench aside. False by default: the
+    /// bots are then the kit's `Bot` ones, and the option Bots shows.
+    fn habitants(&self) -> bool {
+        false
+    }
+    /// The time of the world outside, in milliseconds since 1970 (UTC): the hour of the
+    /// habitants' sessions and the level they show. 0 by default.
+    fn unix_time_ms(&self) -> u64 {
+        0
+    }
+    /// Adds a habitant named `name` exactly, its feet at `at`, looking as `look` says; the chat
+    /// says it joined unless `quiet` (`bots::spawn_habitant`). Its id, or why not; by default
+    /// `unsupported`.
+    fn spawn_habitant(
+        &mut self,
+        name: &str,
+        at: Vec3,
+        look: &HabitantLook,
+        quiet: bool,
+    ) -> Result<PlayerId, String> {
+        let _ = (name, at, look, quiet);
+        Err("unsupported".into())
+    }
+    /// Makes the bot `bot` say `text` in the chat, as a player who typed it (`bots::say`); false
+    /// when it could not, and by default.
+    fn say(&mut self, bot: PlayerId, text: &str) -> bool {
+        let _ = (bot, text);
+        false
+    }
+    /// Sets how the bot `bot` plays (`bots::set_style`); false when it could not, and by default.
+    fn set_style(&mut self, bot: PlayerId, style: &BotStyle) -> bool {
+        let _ = (bot, style);
+        false
+    }
+    /// The style of a player of `skill`, 0 a beginner, 0.5 an average player, 1 a very good one
+    /// (`bots::style_of_skill`); none by default.
+    fn style_of_skill(&self, skill: f32) -> Option<BotStyle> {
+        let _ = skill;
+        None
+    }
 }
 
 /// The server itself, through the imports of the mod API.
@@ -876,5 +919,38 @@ impl Host for ModHost {
 
     fn bot_status(&self, bot: PlayerId) -> Option<BotStatus> {
         rustcraft_modapi::bots::status(bot)
+    }
+
+    fn habitants(&self) -> bool {
+        rustcraft_modapi::network::instance().is_some() && !rustcraft_modapi::network::bench()
+    }
+
+    fn unix_time_ms(&self) -> u64 {
+        // the clock of WASI, the server's
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis() as u64)
+    }
+
+    fn spawn_habitant(
+        &mut self,
+        name: &str,
+        at: Vec3,
+        look: &HabitantLook,
+        quiet: bool,
+    ) -> Result<PlayerId, String> {
+        rustcraft_modapi::bots::spawn_habitant(name, at, look, quiet)
+    }
+
+    fn say(&mut self, bot: PlayerId, text: &str) -> bool {
+        rustcraft_modapi::bots::say(bot, text)
+    }
+
+    fn set_style(&mut self, bot: PlayerId, style: &BotStyle) -> bool {
+        rustcraft_modapi::bots::set_style(bot, *style)
+    }
+
+    fn style_of_skill(&self, skill: f32) -> Option<BotStyle> {
+        Some(rustcraft_modapi::bots::style_of_skill(skill))
     }
 }

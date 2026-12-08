@@ -199,6 +199,10 @@ pub struct Member {
     /// What the bot remembers from a tick to the next ([`Ctx::mind`]).
     #[serde(default)]
     pub mind: crate::bot_ai::BotMind,
+    /// How a habitant feels and plays now ([`Ctx::temper`]); none for a player or a bot of the
+    /// kit's own.
+    #[serde(default)]
+    pub temper: Option<crate::bot_ai::Temper>,
 }
 
 impl Member {
@@ -318,6 +322,22 @@ impl Ctx<'_> {
         if let Some(member) = self.roster.get_mut(bot) {
             member.mind = mind;
         }
+    }
+
+    /// Whether `player` is a habitant: a bot that plays as a person (`docs/HABITANTS.md`).
+    pub fn is_habitant(&self, player: PlayerId) -> bool {
+        self.roster
+            .get(player)
+            .is_some_and(|member| member.temper.is_some())
+    }
+
+    /// How the bot `bot` feels and plays now: a habitant's level and mood, the default (an
+    /// average player at ease) for a bot of the kit or a player not met.
+    pub fn temper(&self, bot: PlayerId) -> crate::bot_ai::Temper {
+        self.roster
+            .get(bot)
+            .and_then(|member| member.temper)
+            .unwrap_or_default()
     }
 
     /// The participants not out that are not bots: the players the bots play against.
