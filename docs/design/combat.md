@@ -1,0 +1,204 @@
+# Crossing blades: melee and PvP combat
+
+Design of the combat overhaul ("Croiser le fer"), from the study artifact of 2026-12-08
+(<https://claude.ai/artifact/8xyZh1CRKaQPNz5ABhoD27>, built on main adae27ce9). The owner said
+"implement it" with the study's recommendations, so every decision below is the recommended one.
+
+Goal: close combat, PvP above all, that is fair over the network, has weight, and has a duel
+language (rhythm, reads, parries, posture, knockback, momentum) deep enough that two strong
+players are a show to watch. No new key: left button (tap or hold), right button (guard), and
+the slide/roll key that already exists (`GameAction::SlideOrRoll`, default Z) for the dodge
+while a weapon is held.
+
+## What is wrong today (findings)
+
+1. **Jump-crit is the only answer.** A full blow while falling is ×1.5 (`melee::is_critical`);
+   a jump descends for 0.29 s and lasts 0.58 s, about the sword's 0.5 s recharge. Jumping in a
+   loop makes every blow critical.
+2. **0.5 s of invulnerability kills combos and teamwork.** `INVULNERABILITY_TICKS` = 10 = the
+   sword's recharge; a team mate's blow in that window does nothing.
+3. **The server judges a position the striker never saw.** Remote players are drawn
+   `INTERPOLATION_DELAY` (100 ms) plus half the ping behind; `combat::foes` takes their
+   present box. At 60 ms of ping, 1 to 2.5 blocks of error on a moving target.
+4. **Any axe tap knocks a shield down for 5 s** (`shield::DISABLED_MS`), whatever its charge.
+5. **Knockback overwrites momentum.** `Player::knock_back` replaces the horizontal velocity;
+   sneaking halves it, unseen.
+6. **A blow on a player barely shows.** Sparks and the sweep arc exist only on mobs.
+
+What we keep: the shared recharge (`melee::Recharge::step`, counted alike by client and
+server), the weapon classes (`WeaponClass`), the predicted shield raise
+(`MovementState::shield_ms`), the whole mobility socket (momentum, roll, slide, wall kick,
+Storm dash, grapple), and the Brasier staging (spectator camera, slow-mo, ghosts, kit).
+
+## Decisions (D1–D8, all as recommended)
+
+| # | Question | Decision |
+|---|---|---|
+| D1 | Keep the per-weapon recharge? | Yes, with cadence (C1). Only the hurried 20 % blow goes. |
+| D2 | Parry for every melee weapon or the shield only? | Every melee weapon (C3). The shield guards more but its perfect parry reflects projectiles instead of staggering. |
+| D3 | Does posture replace the 5 s shield knock-down? | Yes (C4). |
+| D4 | Hitstop: image only, or frozen simulation? | Image only (B1). The simulation never freezes. |
+| D5 | Rewind cap | 200 ms. |
+| D6 | Against mobs too? | Yes for B (feel), C3 (guard and parry against mob attacks) and D3 (wall splat). Cadence chains and posture are for players first. |
+| D7 | World rule classic / crossing blades? | Yes: `WorldRules::combat`, **Crossing blades by default**, Classic for servers that want it. |
+| D8 | A new weapon, the dagger? | Yes, in lot 6. |
+
+## The rule: `WorldRules::combat`
+
+`shared::world::WorldRules` gains `combat: CombatStyle` with `CombatStyle::{Classic, Crossed}`,
+default `Crossed`, saved, sent to the clients with the other rules (the client predicts with it),
+settable by `/gamerule` (or whatever sets the other rules) and by the minigame kit / mods like
+the move rules. `Classic` is today's rules exactly: recharge with hurried blows, jump crits,
+10 i-frame ticks, overwriting knockback, 5 s shield knock-down. Lots 1 (netcode) and 2 (feel)
+apply under both rules. Lots 3 to 6 change the rules under `Crossed` only. Existing tests that
+pin today's behaviour set `Classic` rather than being deleted, unless the behaviour is a bug
+under both (the netcode).
+
+## Families and numbers
+
+The numbers are starting values, tuned in the sandbox of the study; lots may retune them, with
+a reason in the commit. Times in ms; the server ticks at 20 Hz but the movement and the recharge
+step per client input (`delta_ms`), so windows finer than a tick are fine.
+
+### A. Fair hits (lot 1)
+
+- **A1 Rewind.** Each `PlayerFrameInput` carries the server tick the client was drawing remote
+  players at (`RemoteClock::render_tick`, rounded or as fixed-point). The server keeps the last
+  ~10 ticks (500 ms) of each player's box and, for a blow on a player, tests the ray against the
+  target's box **as the striker saw it**, interpolated at that tick, capped to 200 ms behind
+  the present (older claims are clamped to now − 200 ms). Only the hit test rewinds; the target's
+  guard, dodge and invulnerability are judged at present (no being hit behind a wall you already
+  ducked behind: also require the present box to be within reach + 1 block and a clear line).
+  Mobs may use the same history later; not required.
+- **A2 Predicted swing, confirmed impact.** The client plays the swing, whoosh and trail at the
+  click (it already knows the recharge); the impact (hitstop, impact sound, sparks) waits for a
+  new server message `PlayerStruck { striker, target, kind, at }` (kind: plain, critical,
+  riposte, parried, perfect parry, guard broken, momentum, splat…), sent to everyone near, like
+  `mob.struck` for mobs.
+- **A3 Fairness bench.** A test with simulated ping (0, 60, 150 ms) and a sliding / strafing
+  target: the rate of blows "seen on screen but refused" must be < 3 % with rewind (measure it
+  without, too, and report both).
+
+### B. Weight (lot 2) — client mostly, both rules
+
+- **B1 Hitstop**, image only: on a confirmed impact the struck and striking bodies' drawn pose
+  and the local camera hold 50–130 ms (light 55, finisher 95, charged 115, perfect parry 140,
+  kill 170 plus a short 0.25 slow-down for the local player only). Never the simulation.
+- **B2 Impacts** per weapon and outcome: white sparks, gold for critical/riposte, blue for a
+  blocked blow, cube shards on guard break; a small camera kick in the direction of the blow
+  received and a directional hit marker. Reuse the mob sparks (`client/src/mob/strikes.rs`) for
+  players.
+- **B3 Layered sounds**: whoosh by weapon, impact by armour worn (none, leather, iron, diamond),
+  guard clash, guard break crack, a clear chime for a perfect parry; spatial for the others too.
+  New SFX through the existing sound generators in `scripts/` (see the better-sounds work).
+- **B4 Weapon trails**: an arc in the team colour (or a neutral one) follows the blade during the
+  swing, seen by everyone (remote swings need the swing to be visible to others: the existing
+  arm swing animation, plus the trail); a charged blow glows while charging.
+
+### C. The duel language (lot 3) — `Crossed` only
+
+- **C1 Cadence.** The recharge stays. A press before the recharge is full is **buffered 150 ms**
+  instead of making a hurried blow (no more 20 % blows). A blow struck within the **golden
+  window** (recharge end + 250 ms) chains: light, light, **finisher**. The finisher throws back
+  (knockback ×2, up 6.5) and staggers longer, but it leaves with a 120 ms wind-up that the
+  opponent can read (its glow/animation shows), and its recovery is longer (the next blow waits
+  +200 ms). Out of the window the chain restarts. The recharge HUD shows the golden window.
+- **Jump crits go.** In `Crossed`, a falling blow is an **aerial** blow: ×1.25, and only if
+  the striker has been airborne ≥ 250 ms (no hop-crit metronome); the plunge (E3) is the real
+  aerial attack.
+- **C2 Held blow.** Holding the left button ≥ 170 ms charges the weapon's held blow (sword:
+  lunge, a 3-block dash ending in a heavy blow, base ×1.35, knockback 8, posture damage 65);
+  release after ≥ 350 ms of charge fires it, earlier release makes a light blow. Raising the
+  guard while charging cancels it: a **feint**, costing 15 posture. The charge glows (others see
+  it). Weapon-specific held blows beyond the sword are lot 6.
+- **C3 Guard and perfect parry.** Right button with a melee weapon (no shield available): a
+  frontal guard (180° as today), up at once, walking at 0.35. A guard raised **≤ 170 ms before
+  the hit** is a **perfect parry**: no damage, the striker staggers 600 ms (no attack, no guard,
+  slowed) and its next hit taken within 1.1 s is a **riposte** ×1.5. A plain guard blocks the
+  damage but takes posture (C4) and a small push. With a shield the guard is the shield's (as
+  today, but up at once in `Crossed` instead of `RAISE_MS`), it takes half the posture damage,
+  and its perfect parry reflects arrows and spells instead of staggering. Against mobs: the
+  guard blocks their melee and a perfect parry staggers them (D6).
+- **C4 Posture.** 100 points, shown in the HUD when below full (and to others on the duel
+  bars). Each blocked blow drains it (light 18, finisher 30, held 65, plunge 40; axe ×1.6); it
+  regenerates 28/s once out of guard for 900 ms. At 0 the guard **breaks**: stagger 950 ms,
+  riposte window 1.3 s, posture back to 55. Replaces the 5 s shield knock-down (the axe's role
+  becomes draining posture fast).
+- **C5 Hitstun and scaling instead of invulnerability.** In `Crossed`, a player hit by a player
+  gets no i-frames; it gets **hitstun** (light 230, finisher 520, held 480, plunge 560): no
+  attack, no guard, no dodge, movement input weak; and the damage of each further hit in the
+  same chain (target not yet back on the ground and recovered) scales ×0.85ⁿ. Touching the
+  ground after the stun, or a tech (D2), resets the chain. Environmental / mob damage keeps
+  today's i-frames.
+
+### D. Living knockback (lot 4) — `Crossed` only (D3 against mobs too)
+
+- **D1 Impulse and influence.** Knockback **adds** an impulse to the velocity (the movement's
+  air/ground friction eats it) instead of overwriting it. The target holding a direction bends
+  it ±20 % (away: farther, toward: shorter). Sneak no longer halves it.
+- **D2 Tech.** Thrown, pressing the roll key within 220 ms before landing gets up in a roll at
+  once, briefly untouchable (220 ms), chain reset. Reuses the roll of the movement
+  (`ROLL_WINDOW_MS`).
+- **D3 Wall splat.** Thrown at > 6.5 b/s horizontally into a full block: splat, 650 ms down, the
+  next hit taken is a riposte. Works against mobs (players throwing mobs into walls).
+
+### E. Momentum strikes (lot 5) — `Crossed` only
+
+- **E1 Momentum damage.** Speed toward the target adds up to +30 % damage and knockback
+  (scaled from walking speed to ~16 b/s); out of a slide, Storm dash, wall kick or grapple.
+  Shown as "momentum" on the impact (`PlayerStruck` kind).
+- **E2 Armed dodge.** On the ground with a melee weapon held, the slide/roll key makes a 3-block
+  dodge step in the held direction (backwards if none), untouchable 150 ms, cooldown 650 ms.
+  Usable out of guard. Sprinting into the key keeps the slide (the slide stays the sprint's).
+- **E3 Movement strikes.** Sliding into a player lifts it (a sweep); **plunge**: down (sneak) +
+  attack in the air dives at 24 b/s and lands with a shockwave (radius 2.8, plunge damage, can't
+  be perfect-parried, 260 ms recovery); a blow right after a wall kick is a momentum blow; the
+  grapple pulls a hooked player 3 blocks (cooldown).
+
+### F. Weapons (lot 6) — `Crossed` only
+
+| Weapon | Role | Tap | Hold | In the air | Right button | Signature |
+|---|---|---|---|---|---|---|
+| Sword | Tempo | Cadence light, light, finisher | Lunge: 3-block dash | Plunging cut | Guard, perfect parry | Sweep hits players too, at a third |
+| Axe | Breaks guards | Two heavy blows | Chop: drains posture | Ground smash | Hook: pulls a shield aside 1.5 s | The only weapon that breaks a full guard in two blows |
+| Spear | Holds distance | Thrust at 5 blocks | Sprint charge: damage by speed | Dive | Long guard that pushes back | Keeps the foe out of sword reach |
+| Mace | Punishes from above | Slow blow, knockback ×2.2 | Ground shockwave, radius 3 | Plunge: damage by height, capped | No guard | Does not stagger during its swing |
+| Dagger (new) | Flanking | Quick, recharge 300 ms | Throw | Backstab ×2 | Shorter dodge | Rewards getting behind the foe |
+| Shield | Holding | Shield bash: pushes, staggers 250 ms | — | — | Full guard, double posture | Perfect parry reflects arrows and spells |
+| Fist | Ring out | Shove: 1 point, big knockback | — | — | — | Useful at the edge of the void, in the Cage |
+
+The dagger is content (`data/content/rustcraft/*.ron`: item, recipe, texture from Pixel
+Perfection or drawn) plus a `WeaponClass::Dagger`; the backstab tests the striker behind the
+target's look (back 120°).
+
+### F. For the audience (lot 7)
+
+- **F1 Duel bars**: two players fighting alone within 8 blocks for 3 s get health and posture
+  bars at the top of the screen and a chain counter, for them and for spectators.
+- **F2 Duel camera**: the spectator camera frames both fighters from the side, closes in on a
+  perfect parry, slows the decisive blow (the winner slow-mo exists: Brasier staging D1).
+- **F3 Killcam and highlight feed**: 3 s from the winner's view through the replayed ghosts,
+  and a feed of icons (parry → riposte, splat, plunge, ring out).
+- **F4 Training room and Duel mode**: a dummy that shows the windows (parry, cadence) and the
+  damage, chain challenges; a Duel mode, best of 3 rounds, with a ranking on the hub; the Cage's
+  kits revised.
+
+## Lots
+
+Each lot ships alone, playable, on `feat/combat` (worktree `../combat`). After each lot the
+branch is rebased onto `origin/main`. `PROTOCOL_ID` is bumped once for the branch (main's + 1
+when it is merged).
+
+| Lot | Name | Content | Rule |
+|---|---|---|---|
+| 1 | Fair hits | A1–A3, `WorldRules::combat` added | both |
+| 2 | Weight | B1–B4 | both |
+| 3 | The duel | C1–C5 | `Crossed` |
+| 4 | Living knockback | D1–D3 | `Crossed` (D3 mobs too) |
+| 5 | Momentum strikes | E1–E3 | `Crossed` |
+| 6 | Arsenal | weapons table, dagger | `Crossed` |
+| 7 | For the audience | F1–F4 | both (F4 Duel sets `Crossed`) |
+
+Each lot: shared logic with unit tests in `shared` (pure functions where possible, as `melee.rs`
+does), server tests in `server/tests/` or `server/src/mob/combat.rs` tests, a `CHANGELOG.txt`
+entry, Codex/wiki text if a page covers combat, and FR/EN strings in `data/lang/`.
