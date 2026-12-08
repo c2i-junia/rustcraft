@@ -2181,6 +2181,12 @@ impl Round {
         self.kit.command(&mut self.host, "option", &args, player)
     }
 
+    /// `player`, an operator, runs `/seats` with `choice`.
+    fn seats(&mut self, player: PlayerId, choice: &str) -> Result<String, String> {
+        self.kit
+            .command(&mut self.host, crate::SEATS, &[choice.to_string()], player)
+    }
+
     /// The players of a duel gather and choose `choice` of Match, then the intro runs out.
     fn series(choice: &str, game: Last) -> Self {
         let mut round = Self::new(game);
@@ -2889,7 +2895,7 @@ fn a_habitant_named_as_a_player_or_refused_gives_way_to_another_then_to_a_bot() 
 fn the_level_of_a_habitant_follows_the_results_between_rounds() {
     let mut round = with_habitants(2);
     round.join(1);
-    round.option(1, &["bots", "min"]).unwrap();
+    round.seats(1, "min").unwrap();
     round.ticks(20);
     let bot = habitants_of(&round)[0];
     let before = round.kit.state().habitants.people[0].tuner.offset;
@@ -2967,7 +2973,7 @@ fn habitants_say_they_are_ready_in_their_time_and_one_leaves_its_place_to_a_play
 fn habitants_play_again_with_the_players_or_leave_after_their_losses() {
     let mut round = with_habitants(2);
     round.join(1);
-    round.option(1, &["bots", "min"]).unwrap();
+    round.seats(1, "min").unwrap();
     gather(&mut round, 1);
     let bot = habitants_of(&round)[0];
     round.vote(1).unwrap();
@@ -3014,7 +3020,7 @@ fn habitants_play_again_with_the_players_or_leave_after_their_losses() {
 fn habitants_do_not_play_again_among_themselves() {
     let mut round = with_habitants(2);
     round.join(1);
-    round.option(1, &["bots", "min"]).unwrap();
+    round.seats(1, "min").unwrap();
     gather(&mut round, 1);
     let bot = habitants_of(&round)[0];
     round.vote(1).unwrap();
@@ -3030,7 +3036,7 @@ fn habitants_do_not_play_again_among_themselves() {
 fn a_habitant_feels_the_round_and_the_games_see_it() {
     let mut round = with_habitants(2);
     round.join(1);
-    round.option(1, &["bots", "min"]).unwrap();
+    round.seats(1, "min").unwrap();
     gather(&mut round, 1);
     let bot = habitants_of(&round)[0];
     round.vote(1).unwrap();
@@ -3205,8 +3211,21 @@ fn the_option_bots_is_hidden_where_the_bots_are_habitants() {
     let usage = round.option(1, &[]).unwrap_err();
     assert!(!usage.contains("bots"), "{usage}");
     gather(&mut round, 2);
-    // still there for the tests and the operators: told to its author alone
-    round.option(1, &["bots", "off"]).unwrap();
+    // unknown to a person, who would see every habitant leave at once
+    let before = habitants_of(&round);
+    assert!(!before.is_empty());
+    let unknown = round.option(1, &["bots", "off"]).unwrap_err();
+    assert_eq!(
+        unknown,
+        round
+            .option(1, &["nothing", "off"])
+            .unwrap_err()
+            .replace("nothing", "bots")
+    );
+    round.ticks(1);
+    assert_eq!(habitants_of(&round), before);
+    // still there for the operators and the tests (`/seats`): told to its author alone
+    round.seats(1, "off").unwrap();
     round.ticks(1);
     assert!(habitants_of(&round).is_empty());
     let told = |player| {

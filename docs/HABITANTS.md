@@ -270,8 +270,9 @@ off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
   speak less as the chat of the last minute is busy, never answer their own lines, and answer
   another habitant's one time in twelve at most.
 - **The option.** Where the bots are habitants the waiting room does not show the option Bots and
-  `/option` does not name it: the round fills with them by default (`max`). The command still
-  takes it, for the server's tests and the operators, and tells its change to its author alone.
+  `/option` does not know it (`/option bots off` is answered as an unknown option): the round
+  fills with them by default (`max`). The operators and the server's tests set it with `/seats
+  off|min|max`, an operator's command, told to its author alone.
 
 What the kit keeps of each habitant (`Habitant`: persona, mood, tuner, level, its arrival, its
 coming votes and departure, its queued lines) is in `KitState::habitants`, saved with the round.

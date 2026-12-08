@@ -435,7 +435,8 @@ and its side panel are in English, as the server's other messages.
 ## Bots
 
 A player alone, or a few friends, can fill a round with bots: the option **Bots** of the
-waiting room (`minigame.option.bots`, `/option bots off|min|max`, shown after Match and the
+waiting room (`minigame.option.bots`, `/option bots off|min|max` or the operators' `/seats
+off|min|max`, shown after Match and the
 game's own options, `max` by default) asks for none, enough to start (`min`: `min_players`, at
 least two and one per team) or a full round (`max`, "Fill the game"), the players counted first:
 a player alone in a waiting room finds a full round, and a player who comes takes a bot's place. Only a game that
@@ -496,8 +497,11 @@ aside) the bots are habitants (`docs/HABITANTS.md`, In the mini-games): personas
 the waiting room one at a time, some late, say they are ready in their time (soon once every
 person is), choose to play again on the results or leave after their losses, feel their rounds,
 are set to the people's level between rounds, and talk in the chat (the kit relays the hook
-`chat`). The waiting room does not show the option Bots there, and `/option` does not name it;
-the command still takes it, for the tests. Off the network, the bots stay the kit's own.
+`chat`). The waiting room does not show the option Bots there, and `/option` does not know it
+(`/option bots off` is answered as an unknown option: a person who turned it off would see every
+habitant leave at once). The operators, and the server's tests of the network packs, set it with
+`/seats off|min|max` (`kit::SEATS`), an operator's command of every game of the kit, told to its
+author alone. Off the network, the bots stay the kit's own.
 
 **A game's AI.** Each pack moves its bots in `mod/gameplay/src/bots.rs`, a module of its own
 plugged by two lines of its `Game` (`has_bots`, `bot_tick`). It reads the world through the mod

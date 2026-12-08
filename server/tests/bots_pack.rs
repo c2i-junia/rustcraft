@@ -247,7 +247,7 @@ fn results(hub: &testing::FakeHub) -> Vec<Vec<(String, u64, bool)>> {
 /// her; the round then begins.
 fn fill_and_start(app: &mut App, bots_choice: &str, expected: usize) {
     assert_eq!(
-        command(app, &format!("option bots {bots_choice}")),
+        command(app, &format!("seats {bots_choice}")),
         Some(String::new())
     );
     until(app, 60 * 20, "the habitants", |app| {

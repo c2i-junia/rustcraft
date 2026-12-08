@@ -27,6 +27,10 @@ pub mod bots;
 pub mod habitants;
 pub mod speech;
 
+/// `/seats <off|min|max>`, an operator's command: the option Bots, which `/option` does not know
+/// where the bots are habitants (the server's tests of the network packs set it so).
+pub const SEATS: &str = "seats";
+
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
 
@@ -1273,7 +1277,14 @@ impl<G: Game> MiniGame<G> {
             return self.choose_again(host, player);
         }
         if name == "option" {
-            return self.set_option(host, player, args);
+            return self.set_option(host, player, args, false);
+        }
+        if name == SEATS {
+            // the option Bots, for the operators: where the bots are habitants `/option` does
+            // not know it
+            let mut args = args.to_vec();
+            args.insert(0, bots::BOTS.to_string());
+            return self.set_option(host, player, &args, true);
         }
         let (game, mut ctx) = self.parts(host);
         let answer = game.command(&mut ctx, name, args, player);
@@ -1329,12 +1340,16 @@ impl<G: Game> MiniGame<G> {
 
     /// `/option <id> [choice]`: `player` gives the option `id` its next choice, or `choice`,
     /// while the players wait. Everyone is told who changed what, and no one is ready any more:
-    /// the rules changed. The answer is empty, since its author is told with them.
+    /// the rules changed. The answer is empty, since its author is told with them. Where the bots
+    /// are habitants ([`Host::habitants`]) the option Bots is unknown to it, as to the waiting
+    /// room, unless `operator` (`/seats`, an operator's command): a person who turned it off
+    /// would see every habitant leave at once.
     fn set_option(
         &mut self,
         host: &mut dyn Host,
         player: PlayerId,
         args: &[String],
+        operator: bool,
     ) -> Result<String, String> {
         if !matches!(self.state.phase, Phase::Waiting { .. }) {
             return Err(answer("minigame.command.rules_set", &[]));
@@ -1346,9 +1361,10 @@ impl<G: Game> MiniGame<G> {
             return Err(answer("minigame.command.only_players_rules", &[]));
         }
         let name = member.name.clone();
-        // the option Bots is not named where the bots are habitants, nor its change told to
-        // others than its author: it stays for the tests and the operators
-        let hidden = host.habitants();
+        // the option Bots is unknown where the bots are habitants, but to the operators' /seats,
+        // and its change is told to its author alone
+        let habitants = host.habitants();
+        let hidden = habitants && !operator;
         let ids: Vec<&str> = self
             .options
             .iter()
@@ -1361,7 +1377,11 @@ impl<G: Game> MiniGame<G> {
                 &[&format!("/option <{}> [choice]", ids.join("|"))],
             ));
         };
-        let Some(spec) = self.options.iter().find(|option| option.id == *id) else {
+        let Some(spec) = self
+            .options
+            .iter()
+            .find(|option| option.id == *id && !(hidden && option.id == bots::BOTS))
+        else {
             return Err(answer("minigame.command.no_option", &[id, &ids.join(", ")]));
         };
         let current = self.option(id).to_string();
@@ -1402,7 +1422,7 @@ impl<G: Game> MiniGame<G> {
         self.state.options = choices;
         self.settings = settings;
         self.state.ready.clear();
-        if hidden && id == bots::BOTS {
+        if habitants && id == bots::BOTS {
             host.tell_lang(player, &line);
         } else {
             for other in self.connected() {

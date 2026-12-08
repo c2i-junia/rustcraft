@@ -68,7 +68,8 @@ pub use host::{Host, ModHost};
 pub use kit::bots::{bots_option, BOTS, BOT_NAMES};
 pub use kit::habitants::{Habitant, Habitants, HUMAN_MEDIAN_SKILL, HUMAN_P90_SKILL};
 pub use kit::{
-    KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SERIES_RESULTS_SECS,
+    KitState, MiniGame, GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SEATS,
+    SERIES_RESULTS_SECS,
 };
 pub use options::{GameOption, Series};
 
@@ -100,6 +101,8 @@ impl<G: Game> Gameplay for MiniGame<G> {
         reg.command_for_all("start", "/start");
         reg.command_for_all("again", "/again");
         reg.command_for_all("option", "/option <name> [choice]");
+        // the option Bots for the operators, and the server's tests (`kit::SEATS`)
+        reg.command(SEATS, "/seats <off|min|max>");
         let kit = MiniGame::new(G::setup(reg));
         if let Some(compass) = kit.settings().return_compass {
             reg.on_use_item(compass);

@@ -185,7 +185,7 @@ impl Game {
         mods.events(&mut world_map);
         // players only: the option Bots fills a round by default
         if let Some(&(first, _)) = players.first() {
-            mods.run_command("option bots off", first, &mut world_map);
+            mods.run_command("seats off", first, &mut world_map);
         }
         assert!(mods.take_notices().is_empty(), "the pack still runs");
         Game {

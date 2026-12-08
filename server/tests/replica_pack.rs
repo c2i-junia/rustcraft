@@ -287,7 +287,7 @@ fn a_game_of_replica_from_the_waiting_to_the_lobby() {
     }
     mods.events(&mut world_map);
     // players only: the option Bots fills a round by default
-    mods.run_command("option bots off", 1, &mut world_map);
+    mods.run_command("seats off", 1, &mut world_map);
     assert!(mods.take_notices().is_empty(), "the pack still runs");
     for id in 1..=2 {
         assert_eq!(world_map.players[&id].game_mode, GameMode::Adventure);
@@ -516,7 +516,7 @@ fn alone_replica_starts_on_start_and_wins_nothing() {
     world_map.mod_events.push(ModEvent::Joined(1));
     mods.events(&mut world_map);
     // players only: the option Bots fills a round by default
-    mods.run_command("option bots off", 1, &mut world_map);
+    mods.run_command("seats off", 1, &mut world_map);
     let answer = mods.run_command("start", 1, &mut world_map);
     assert_eq!(answer.as_deref(), Some(""), "Ann was told");
     let mut now = 0;
@@ -571,7 +571,7 @@ fn alone_replica_plays_again_on_cleared_plots_and_both_games_are_reported() {
     world_map.mod_events.push(ModEvent::Joined(1));
     mods.events(&mut world_map);
     // players only: the option Bots fills a round by default
-    mods.run_command("option bots off", 1, &mut world_map);
+    mods.run_command("seats off", 1, &mut world_map);
     let mut now = 0;
     let mut tick = |ticks: u64, mods: &mut Mods, world_map: &mut ServerWorldMap| {
         for _ in 0..ticks {
@@ -672,7 +672,7 @@ fn replica_takes_back_a_player_fallen_into_a_hollow_build() {
     world_map.mod_events.push(ModEvent::Joined(1));
     mods.events(&mut world_map);
     // players only: the option Bots fills a round by default
-    mods.run_command("option bots off", 1, &mut world_map);
+    mods.run_command("seats off", 1, &mut world_map);
     assert_eq!(
         mods.run_command("start", 1, &mut world_map).as_deref(),
         Some("")
