@@ -51,7 +51,10 @@ pub fn liquid_flow_system(mut flow: ResMut<LiquidFlow>, mut world_map: ResMut<Se
 }
 
 impl LiquidFlow {
-    fn tick(&mut self, chunks: &mut ChunkMap) {
+    /// One tick of `liquid_flow_system` on `chunks`: the tests of the packs run the flow by hand
+    /// (Skyblock's stone generator). The changed blocks are read, not taken: whoever broadcasts
+    /// them takes them after.
+    pub fn tick(&mut self, chunks: &mut ChunkMap) {
         self.water.tick(chunks);
         self.lava.tick(chunks);
 
