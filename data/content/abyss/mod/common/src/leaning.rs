@@ -432,11 +432,8 @@ mod tests {
     use crate::*;
     use {Cell::*, Material::*};
 
-    fn shapes() -> Vec<Shape> {
-        SITES
-            .iter()
-            .map(|&site| Shape::new(site, &|_, _| TEST_GROUND))
-            .collect()
+    fn shapes() -> &'static [Shape] {
+        site_shapes()
     }
 
     /// The world angle of a point of `shape`.
@@ -448,18 +445,18 @@ mod tests {
     fn twelve_leaning_trees_lean_over_the_void() {
         for shape in shapes() {
             let site = shape.site;
-            let trees = leaning_trees(&shape);
+            let trees = leaning_trees(shape);
             assert_eq!(trees.len(), 12, "{site:?}");
-            let bornes: Vec<f32> = bornes(&shape)
+            let bornes: Vec<f32> = bornes(shape)
                 .iter()
-                .map(|b| angle_of(&shape, b.x as f32 + 1.0, b.z as f32 + 1.0))
+                .map(|b| angle_of(shape, b.x as f32 + 1.0, b.z as f32 + 1.0))
                 .collect();
-            let avoid: Vec<(&str, f32)> = rivers(&shape)
+            let avoid: Vec<(&str, f32)> = rivers(shape)
                 .iter()
                 .map(|r| ("a river", r.angle))
                 .chain(bornes.iter().map(|&a| ("a Borne", a)))
-                .chain([("the Vire's start", vire(&shape).start)])
-                .chain(staircases(&shape).iter().map(|s| ("a staircase", s.angle)))
+                .chain([("the Vire's start", vire(shape).start)])
+                .chain(staircases(shape).iter().map(|s| ("a staircase", s.angle)))
                 .collect();
             for (i, t) in trees.iter().enumerate() {
                 for u in &trees[i + 1..] {
@@ -470,10 +467,10 @@ mod tests {
                     assert!(off >= 0.1, "{site:?}: {t:?} {off} from {what}");
                 }
                 let [x, y, z] = t.root;
-                let root = angle_of(&shape, x as f32 + 0.5, z as f32 + 0.5);
+                let root = angle_of(shape, x as f32 + 0.5, z as f32 + 0.5);
                 assert!(apart(root, t.angle) < 0.01, "{site:?}: {t:?} off its angle");
                 // on the ground, a log
-                let c = column(&shape, x, z, TEST_GROUND);
+                let c = column(shape, x, z, TEST_GROUND);
                 assert_eq!(y, TEST_GROUND + 1, "{site:?}: {t:?}");
                 assert_ne!(c.cell(y - 1), Air, "{site:?}: {t:?} over the air");
                 assert!(
@@ -483,7 +480,7 @@ mod tests {
                 );
                 // 2 by 2 for its first blocks: a square of 4 logs about its root
                 let log = |x: i32, z: i32| {
-                    let cell = column(&shape, x, z, TEST_GROUND).cell(y);
+                    let cell = column(shape, x, z, TEST_GROUND).cell(y);
                     matches!(cell, Fill(LeaningLog) | Put(LeaningLog))
                 };
                 let square = [(-1, -1), (-1, 1), (1, -1), (1, 1)]
@@ -508,9 +505,9 @@ mod tests {
                 );
                 assert!((3.5..=5.0).contains(&t.crown), "{site:?}: {t:?}");
                 // its crown over the shaft's air, leaves at its centre
-                let wall = wall_radius(&shape, ty.floor() as i32, angle_of(&shape, tx, tz));
+                let wall = wall_radius(shape, ty.floor() as i32, angle_of(shape, tx, tz));
                 assert!(from(tx, tz) < wall, "{site:?}: {t:?}, the wall at {wall}");
-                let centre = column(&shape, tx.floor() as i32, tz.floor() as i32, TEST_GROUND)
+                let centre = column(shape, tx.floor() as i32, tz.floor() as i32, TEST_GROUND)
                     .cell(ty.floor() as i32);
                 assert!(
                     matches!(centre, Put(LeaningLeaves | LeaningLog)),
@@ -526,11 +523,11 @@ mod tests {
         for shape in shapes() {
             let site = shape.site;
             let (mut put, mut filled) = (0, 0);
-            for t in leaning_trees(&shape) {
+            for t in leaning_trees(shape) {
                 let [x, y, z] = t.root;
                 for x in x - 20..=x + 20 {
                     for z in z - 20..=z + 20 {
-                        let c = column(&shape, x, z, TEST_GROUND);
+                        let c = column(shape, x, z, TEST_GROUND);
                         for y in y - 2..=y + 22 {
                             match c.cell(y) {
                                 Put(LeaningLog | LeaningLeaves) => {

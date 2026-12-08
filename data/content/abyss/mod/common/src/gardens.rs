@@ -812,13 +812,13 @@ mod tests {
 
     #[test]
     fn five_islands_stand_clear_of_the_needles_the_void_and_the_rivers() {
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            let all = islands(&shape);
+        for shape in site_shapes() {
+            let site = shape.site;
+            let all = islands(shape);
             assert_eq!(all.len(), 5, "{site:?}");
             assert!(islands(&Shape::for_life(site, &|_, _| TEST_GROUND)).is_empty());
             let plans = &shape.needles.plans;
-            let first = needles(&shape).len();
+            let first = needles(shape).len();
             assert_eq!(plans.len(), first + 5, "{site:?}");
             for (i, p) in plans[first..].iter().enumerate() {
                 let n = &p.needle;
@@ -829,7 +829,7 @@ mod tests {
                     let (ax, az) = p.axis(y);
                     let (dx, dz) = (ax - site.x as f32, az - site.z as f32);
                     let r = dx.hypot(dz);
-                    let wall = wall_radius(&shape, y, dz.atan2(dx));
+                    let wall = wall_radius(shape, y, dz.atan2(dx));
                     assert!(
                         r >= 100.0 && r <= wall - 30.0,
                         "{what}: r {r} at y {y}, wall {wall}"
@@ -849,7 +849,7 @@ mod tests {
                     }
                 }
                 let angle = (n.z - site.z as f32).atan2(n.x - site.x as f32);
-                for river in rivers(&shape) {
+                for river in rivers(shape) {
                     let off = crate::wall::apart(angle, river.angle);
                     assert!(off >= 0.35, "{what}: {off} rad from a river");
                 }
@@ -857,9 +857,9 @@ mod tests {
                 let (x, z) = (n.x.round() as i32, n.z.round() as i32);
                 let top = (FLOOR_Y..=n.top)
                     .rev()
-                    .find(|&y| column(&shape, x, z, TEST_GROUND).cell(y) == Put(Grass));
+                    .find(|&y| column(shape, x, z, TEST_GROUND).cell(y) == Put(Grass));
                 assert!(top.is_some_and(|t| t >= n.top - 2), "{what}: {top:?}");
-                let c = column(&shape, x, z, TEST_GROUND);
+                let c = column(shape, x, z, TEST_GROUND);
                 let t = top.expect("a top");
                 assert_eq!([c.cell(t - 1), c.cell(t - 3)], [Put(Dirt); 2], "{what}");
             }
@@ -869,8 +869,8 @@ mod tests {
     #[test]
     fn terraces_stand_25_apart_on_the_needles_and_the_islands() {
         let mut counts = Vec::new();
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+        for shape in site_shapes() {
+            let site = shape.site;
             assert!(terraces(&Shape::for_life(site, &|_, _| TEST_GROUND)).is_empty());
             let (mut on_needles, mut on_islands) = (0, 0);
             for p in &shape.needles.plans {

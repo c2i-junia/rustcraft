@@ -498,11 +498,8 @@ mod tests {
     use crate::*;
     use {Cell::*, Material::*};
 
-    fn shapes() -> Vec<Shape> {
-        SITES
-            .iter()
-            .map(|&site| Shape::new(site, &|_, _| TEST_GROUND))
-            .collect()
+    fn shapes() -> &'static [Shape] {
+        site_shapes()
     }
 
     /// The angle of a world point of `shape`.
@@ -529,17 +526,17 @@ mod tests {
     fn six_staircases_apart_from_each_other_and_the_curtains() {
         for shape in shapes() {
             let site = shape.site;
-            let list = staircases(&shape);
+            let list = staircases(shape);
             assert_eq!(list.len(), 6, "{site:?}");
             for (i, a) in list.iter().enumerate() {
                 for b in &list[i + 1..] {
                     assert!(apart(a.angle, b.angle) >= 0.5, "{site:?}: {a:?} and {b:?}");
                 }
-                for river in rivers(&shape) {
+                for river in rivers(shape) {
                     let off = apart(a.angle, river.angle);
                     assert!(off >= 0.15, "{site:?}: {} from a curtain", off);
                 }
-                let off = apart(a.angle, vire(&shape).start);
+                let off = apart(a.angle, vire(shape).start);
                 assert!(off >= 0.15, "{site:?}: {off} from the Vire's start");
             }
         }
@@ -549,7 +546,7 @@ mod tests {
     fn each_staircase_reaches_the_veil() {
         for shape in shapes() {
             let site = shape.site;
-            for s in staircases(&shape) {
+            for s in staircases(shape) {
                 let (first, last) = (s.shelves[0], s.shelves[s.shelves.len() - 1]);
                 assert_eq!(first.y, LIP_REF - 6, "{site:?}");
                 assert_eq!(first.radius, 3.5, "{site:?}");
@@ -563,9 +560,9 @@ mod tests {
                     let (a, b) = (w[0], w[1]);
                     assert!((4..=8).contains(&(a.y - b.y)), "{site:?}: {a:?} then {b:?}");
                     assert!((2.0..=3.5).contains(&b.radius), "{site:?}: {b:?}");
-                    let (ta, tb) = (angle_of(&shape, a.x, a.z), angle_of(&shape, b.x, b.z));
+                    let (ta, tb) = (angle_of(shape, a.x, a.z), angle_of(shape, b.x, b.z));
                     let turn = (tb - ta + PI).rem_euclid(TAU) - PI;
-                    let along = turn * wall_radius(&shape, b.y, ta);
+                    let along = turn * wall_radius(shape, b.y, ta);
                     assert!(
                         (1.5 - 1e-3..=4.0 + 1e-3).contains(&along.abs()),
                         "{site:?}: {along} along from {a:?} to {b:?}"
@@ -576,7 +573,7 @@ mod tests {
                     );
                     side = turn;
                     // on the wall's point
-                    let rw = wall_radius(&shape, b.y, tb);
+                    let rw = wall_radius(shape, b.y, tb);
                     let r = (b.x - site.x as f32).hypot(b.z - site.z as f32);
                     assert!(
                         (r - rw).abs() < 1e-2,
@@ -593,16 +590,16 @@ mod tests {
         // the wall lands on it
         for shape in shapes() {
             let site = shape.site;
-            for s in staircases(&shape) {
+            for s in staircases(shape) {
                 for shelf in &s.shelves {
-                    let cells = shelf_cells(&shape, shelf);
+                    let cells = shelf_cells(shape, shelf);
                     let mut lands = false;
                     for &(x, z) in &cells {
-                        let c = column(&shape, x, z, TEST_GROUND);
+                        let c = column(shape, x, z, TEST_GROUND);
                         for y in shelf.y + 1..=shelf.y + 4 {
                             assert_eq!(c.cell(y), Air, "{site:?}: ({x}, {y}, {z}) over {shelf:?}");
                         }
-                        lands |= c.r < wall_radius(&shape, shelf.y + 1, c.angle) - 0.5;
+                        lands |= c.r < wall_radius(shape, shelf.y + 1, c.angle) - 0.5;
                     }
                     assert!(
                         lands,
@@ -617,11 +614,11 @@ mod tests {
     fn the_beard_hangs_under_the_shelves() {
         for shape in shapes() {
             let site = shape.site;
-            for s in staircases(&shape) {
+            for s in staircases(shape) {
                 for shelf in &s.shelves {
                     let mut beards = 0;
-                    for (x, z) in shelf_cells(&shape, shelf) {
-                        let c = column(&shape, x, z, TEST_GROUND);
+                    for (x, z) in shelf_cells(shape, shelf) {
+                        let c = column(shape, x, z, TEST_GROUND);
                         let long = (1..=12)
                             .take_while(|&d| c.cell(shelf.y - d) == Put(CliffBeard))
                             .count() as i32;

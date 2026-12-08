@@ -317,11 +317,8 @@ mod tests {
     use Cell::*;
     use Material::{Grass, JungleLog, OakLog, Water, WyvernEgg};
 
-    fn shapes() -> Vec<Shape> {
-        SITES
-            .iter()
-            .map(|&site| Shape::new(site, &|_, _| TEST_GROUND))
-            .collect()
+    fn shapes() -> &'static [Shape] {
+        site_shapes()
     }
 
     #[test]
@@ -356,13 +353,13 @@ mod tests {
     fn nests_on_the_highest_needles() {
         for shape in shapes() {
             let site = shape.site;
-            let list = nests(&shape);
+            let list = nests(shape);
             assert!((2..=6).contains(&list.len()), "{site:?}: {list:?}");
             assert!(list[0].matriarch, "{site:?}: {list:?}");
-            assert_eq!(needle_of(&shape, &list[0]).top, DOIGT_TOP, "{site:?}");
+            assert_eq!(needle_of(shape, &list[0]).top, DOIGT_TOP, "{site:?}");
             let mut last = DOIGT_TOP;
             for (i, nest) in list.iter().enumerate() {
-                let n = needle_of(&shape, nest);
+                let n = needle_of(shape, nest);
                 let what = format!("{site:?}: {nest:?}");
                 if i > 0 {
                     assert!(!nest.matriarch, "{what}");
@@ -370,7 +367,7 @@ mod tests {
                     assert!(n.top <= last, "{what}: not the highest first");
                     last = n.top;
                     assert!(
-                        list[..i].iter().all(|m| needle_of(&shape, m) != n),
+                        list[..i].iter().all(|m| needle_of(shape, m) != n),
                         "{what}: two on a needle"
                     );
                 }
@@ -378,7 +375,7 @@ mod tests {
                 for dx in -4..=4_i32 {
                     for dz in -4..=4_i32 {
                         let (x, z) = (nest.x + dx, nest.z + dz);
-                        let c = column(&shape, x, z, TEST_GROUND);
+                        let c = column(shape, x, z, TEST_GROUND);
                         let d = ((dx * dx + dz * dz) as f32).sqrt();
                         let at = |y: i32| c.cell(y);
                         let cells: Vec<i32> = (nest.y - 3..=nest.y + 4)
@@ -420,17 +417,17 @@ mod tests {
                 assert_eq!(ring, 20, "{what}");
             }
             // le Doigt's pool keeps clear of the nest, and still holds water
-            let doigt = needle_of(&shape, &list[0]);
+            let doigt = needle_of(shape, &list[0]);
             let (cx, cz) = (doigt.x.round() as i32, doigt.z.round() as i32);
             let water = (cx - 20..=cx + 20)
                 .flat_map(|x| (cz - 20..=cz + 20).map(move |z| (x, z)))
                 .filter(|&(x, z)| {
-                    column(&shape, x, z, TEST_GROUND).cell(doigt.top - 1) == Put(Water)
+                    column(shape, x, z, TEST_GROUND).cell(doigt.top - 1) == Put(Water)
                 })
                 .count();
             assert!(water >= 20, "{site:?}: {water} cells of le Doigt's pool");
             // up to 5 more than le Doigt's, on each needle 20 over the Veil but where none fits
-            let high = needles(&shape)
+            let high = needles(shape)
                 .iter()
                 .filter(|n| n.top >= VEIL_TOP + 20 && n.top < DOIGT_TOP)
                 .count();

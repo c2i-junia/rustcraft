@@ -1588,11 +1588,8 @@ pub(crate) mod tests {
         (cells, lo, hi)
     }
 
-    pub(super) fn shapes() -> Vec<Shape> {
-        SITES
-            .iter()
-            .map(|&site| Shape::new(site, &|_, _| TEST_GROUND))
-            .collect()
+    pub(super) fn shapes() -> &'static [Shape] {
+        site_shapes()
     }
 
     #[test]
@@ -1608,10 +1605,10 @@ pub(crate) mod tests {
                 .basins
                 .plans
                 .is_empty());
-            let all = basins(&shape);
+            let all = basins(shape);
             let mut sides = 0;
             let mut stairs = Vec::new();
-            for (k, river) in rivers(&shape).iter().enumerate() {
+            for (k, river) in rivers(shape).iter().enumerate() {
                 let tiers: Vec<&Basin> =
                     all.iter().filter(|b| b.river == k && b.side == 0).collect();
                 assert!(tiers.len() >= 6, "{site:?}: river {k}: {tiers:?}");
@@ -1643,7 +1640,7 @@ pub(crate) mod tests {
             // the flowering trees on some lips, their trunks on the travertine
             let trees = &shape.basins.trees;
             for t in trees {
-                let c = column(&shape, t.x, t.z, TEST_GROUND);
+                let c = column(shape, t.x, t.z, TEST_GROUND);
                 assert!(
                     matches!(c.cell(t.base - 1), Put(Travertine | Moss)),
                     "{site:?}: {t:?}"
@@ -1668,7 +1665,7 @@ pub(crate) mod tests {
         // notch; each notch spills into a fall; nothing is within r 90
         for shape in shapes() {
             let site = shape.site;
-            let (cells, lo, hi) = basin_cells(&shape);
+            let (cells, lo, hi) = basin_cells(shape);
             let plans = &shape.basins.plans;
             let at = |x: i32, y: i32, z: i32| -> Cell {
                 if y < lo || y > hi {
@@ -1716,7 +1713,7 @@ pub(crate) mod tests {
                         let floor = y - deep as i32 - 1;
                         let sill = plans.iter().any(|p| p.basin.top + 1 == floor);
                         let notch = || {
-                            let c = crate::column(&shape, x, z, TEST_GROUND);
+                            let c = crate::column(shape, x, z, TEST_GROUND);
                             c.basin_hits().iter().any(|h| h.notch && h.top == y)
                         };
                         if y > WATER_TOP
@@ -1761,10 +1758,10 @@ pub(crate) mod tests {
         // shell's travertine (or the rock it meets), and none where the drips gather
         for shape in shapes() {
             let site = shape.site;
-            let (cells, ..) = basin_cells(&shape);
+            let (cells, ..) = basin_cells(shape);
             let (mut lianas, mut columns) = (0, 0);
             for &(x, z) in cells.keys() {
-                let c = column(&shape, x, z, TEST_GROUND);
+                let c = column(shape, x, z, TEST_GROUND);
                 for h in c.basin_hits() {
                     let Some((lo, hi)) = h.liana else { continue };
                     columns += 1;
@@ -1806,9 +1803,9 @@ pub(crate) mod tests {
                 let (x, z) = (x.round() as i32, z.round() as i32);
                 let (x, z) = (-2..=2)
                     .flat_map(|dx| (-2..=2).map(move |dz| (x + dx, z + dz)))
-                    .find(|&(x, z)| column(&shape, x, z, TEST_GROUND).cell(top) == Put(Falls))
+                    .find(|&(x, z)| column(shape, x, z, TEST_GROUND).cell(top) == Put(Falls))
                     .unwrap_or_else(|| panic!("{what}: no fall at the notch"));
-                let c = column(&shape, x, z, TEST_GROUND);
+                let c = column(shape, x, z, TEST_GROUND);
                 let fall: Vec<i32> = (crate::FLOOR_Y..=top)
                     .rev()
                     .take_while(|&y| c.cell(y) == Put(Falls))
@@ -1853,7 +1850,7 @@ pub(crate) mod tests {
                 for (x, z) in p.points(&site, 1.0) {
                     let uv = p.local_of(&site, (x, z));
                     if p.over_water(uv) {
-                        let g = floor_ground(&shape, x.round() as i32, z.round() as i32);
+                        let g = floor_ground(shape, x.round() as i32, z.round() as i32);
                         assert!(g < p.basin.top, "{site:?}: {:?} over {g}", p.basin);
                     }
                 }
@@ -1903,7 +1900,7 @@ pub(crate) mod tests {
     fn basins_keep_clear_of_the_gardens_and_the_mouths() {
         // no cell of a basin's plan, sheet or tree's room is a needle's or an island's, of a
         // terrace, or near a cradle's box
-        for shape in &shapes() {
+        for shape in shapes() {
             let site = shape.site;
             let needles = &shape.needles;
             for p in &shape.basins.plans {

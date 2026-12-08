@@ -303,15 +303,15 @@ mod tests {
 
     #[test]
     fn eight_colonies_on_the_wall_clear_of_the_curtains() {
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+        for shape in site_shapes() {
+            let site = shape.site;
             let colonies = shape.colonies();
             assert_eq!(colonies.len(), COLONIES, "{site:?}");
             for (k, c) in colonies.iter().enumerate() {
                 assert!((10.0..=60.0).contains(&c.y));
-                let (angle, r) = polar(&shape, c.at);
-                assert!((r - wall_at(&shape, c.y, angle)).abs() < 0.1);
-                for river in rivers(&shape) {
+                let (angle, r) = polar(shape, c.at);
+                assert!((r - wall_at(shape, c.y, angle)).abs() < 0.1);
+                for river in rivers(shape) {
                     assert!(turn(c.angle, river.angle) >= COLONY_CLEAR);
                 }
                 for other in &colonies[..k] {
@@ -329,8 +329,8 @@ mod tests {
 
     #[test]
     fn swifts_loop_in_front_of_their_colony_by_day_and_roost_at_night() {
-        for site in SITES {
-            loop_and_roost(&Shape::new(site, &|_, _| TEST_GROUND));
+        for shape in site_shapes() {
+            loop_and_roost(shape);
         }
     }
 

@@ -321,9 +321,9 @@ mod tests {
 
     #[test]
     fn a_cradle_of_roots_holds_each_gallery_s_mouth() {
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            let all = cradles(&shape);
+        for shape in site_shapes() {
+            let site = shape.site;
+            let all = cradles(shape);
             assert_eq!(all.len(), 12, "{site:?}");
             assert!(Shape::for_life(site, &|_, _| TEST_GROUND)
                 .cradles
@@ -333,11 +333,11 @@ mod tests {
                 let what = format!("{site:?}: {c:?}");
                 assert!((7.0..=10.0).contains(&c.along) && (6.0..=9.0).contains(&c.out));
                 let (cos, sin) = (c.angle.cos(), c.angle.sin());
-                let wall = wall_radius(&shape, c.y, c.angle);
+                let wall = wall_radius(shape, c.y, c.angle);
                 // halfway out on the ray: grass on its soil, the shaft's air or a plant over it
                 let t = wall - c.out / 2.0;
                 let (x, z) = ((t * cos).round() as i32, (t * sin).round() as i32);
-                let col = column(&shape, x, z, TEST_GROUND);
+                let col = column(shape, x, z, TEST_GROUND);
                 assert_eq!(col.cell(c.y), Put(Grass), "{what}");
                 assert!(matches!(col.cell(c.y - 1), Put(Dirt | Root)), "{what}");
                 assert!(
@@ -351,7 +351,7 @@ mod tests {
                 let mut soil = Vec::new();
                 for x in c.x - span..=c.x + span {
                     for z in c.z - span..=c.z + span {
-                        let col = column(&shape, x, z, TEST_GROUND);
+                        let col = column(shape, x, z, TEST_GROUND);
                         for y in c.y - 12..=c.y + 8 {
                             let here = col.cell(y);
                             cells.insert((x, y, z), here);

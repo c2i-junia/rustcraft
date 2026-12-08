@@ -1439,12 +1439,12 @@ pub(crate) mod tests {
         // the axis column of a needle: grass on top, 3 of dirt, then the bed's stone; a pool's,
         // its water open to the sky, 3 of dirt under it, then the bed's stone, and grass on
         // its rim
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            assert_eq!(needles(&shape).len(), 11, "{site:?}");
-            for (i, n) in needles(&shape).iter().enumerate() {
+        for shape in site_shapes() {
+            let site = shape.site;
+            assert_eq!(needles(shape).len(), 11, "{site:?}");
+            for (i, n) in needles(shape).iter().enumerate() {
                 let (x, z) = at(n.x, n.z);
-                let c = column(&shape, x, z, TEST_GROUND);
+                let c = column(shape, x, z, TEST_GROUND);
                 let cells: Vec<Cell> = (n.top - 8..=n.top + 1).map(|y| c.cell(y)).collect();
                 let of = |y: i32| cells[(y - n.top + 8) as usize];
                 let what = format!("{site:?}, needle {i} at ({x}, {z}): {cells:?}");
@@ -1456,7 +1456,7 @@ pub(crate) mod tests {
                         let a = k as f32 * TAU / 64.0;
                         (2..12).any(|t| {
                             let (x, z) = at(n.x + t as f32 * a.cos(), n.z + t as f32 * a.sin());
-                            let c = column(&shape, x, z, TEST_GROUND);
+                            let c = column(shape, x, z, TEST_GROUND);
                             [n.top, n.top - 1].iter().any(|&y| c.cell(y) == Put(Grass))
                         })
                     });
@@ -1470,7 +1470,7 @@ pub(crate) mod tests {
                 for y in ground - 3..ground {
                     assert_eq!(of(y), Put(Dirt), "{what}: y {y}");
                 }
-                let stone = bed_stone(&shape, ground - 4, c.angle);
+                let stone = bed_stone(shape, ground - 4, c.angle);
                 assert_eq!(of(ground - 4), Put(Stone(stone)), "{what}");
             }
         }
@@ -1519,8 +1519,8 @@ pub(crate) mod tests {
         // a pool's water, at its top under the notch, meets the first fall of its chain; each
         // cell of the chain is laid as planned, and its lowest fall lands in the Lagoon's water
         // or on its ground, in the last vasque
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+        for shape in site_shapes() {
+            let site = shape.site;
             let plans: Vec<&super::NeedlePlan> = shape
                 .needles
                 .plans
@@ -1532,7 +1532,7 @@ pub(crate) mod tests {
                 let n = &p.needle;
                 let what = format!("{site:?}, the pool of {n:?}");
                 let (x, z) = at(n.x, n.z);
-                let c = column(&shape, x, z, TEST_GROUND);
+                let c = column(shape, x, z, TEST_GROUND);
                 assert_eq!(
                     [c.cell(n.top - 2), c.cell(n.top - 1)],
                     [Put(Water); 2],
@@ -1542,16 +1542,16 @@ pub(crate) mod tests {
                 let spills = (x - 30..=x + 30).any(|x| {
                     (z - 30..=z + 30).any(|z| {
                         let meets = |(dx, dz): &(i32, i32)| {
-                            column(&shape, x + dx, z + dz, TEST_GROUND).cell(y) == Put(Falls)
+                            column(shape, x + dx, z + dz, TEST_GROUND).cell(y) == Put(Falls)
                         };
-                        column(&shape, x, z, TEST_GROUND).cell(y) == Put(Water)
+                        column(shape, x, z, TEST_GROUND).cell(y) == Put(Water)
                             && [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(meets)
                     })
                 });
                 assert!(spills, "{what}: no water meets the chain");
                 let mut lowest: Option<(i32, i32, i32)> = None;
                 for (&(x, z), cells) in &p.chain.columns {
-                    let c = column(&shape, x, z, TEST_GROUND);
+                    let c = column(shape, x, z, TEST_GROUND);
                     for &(y, material) in cells {
                         assert_eq!(c.cell(y), Put(material), "{what}: ({x}, {y}, {z})");
                         if material == Falls && lowest.is_none_or(|l| y < l.1) {
@@ -1560,8 +1560,8 @@ pub(crate) mod tests {
                     }
                 }
                 let (x, y, z) = lowest.expect("a fall");
-                let under = column(&shape, x, z, TEST_GROUND).cell(y - 1);
-                let ground = floor_ground(&shape, x, z);
+                let under = column(shape, x, z, TEST_GROUND).cell(y - 1);
+                let ground = floor_ground(shape, x, z);
                 assert!(
                     y - 1 <= ground.max(WATER_TOP) + 1
                         && matches!(under, Put(Water | Travertine | Grass | Moss | Dirt)),
@@ -1584,23 +1584,23 @@ pub(crate) mod tests {
                 Air | Put(Liana | OakLeaves | JungleLeaves | Leaves | HangingRoots)
             )
         };
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            let pools: Vec<&Needle> = needles(&shape).iter().filter(|n| n.pool).collect();
+        for shape in site_shapes() {
+            let site = shape.site;
+            let pools: Vec<&Needle> = needles(shape).iter().filter(|n| n.pool).collect();
             assert_eq!(pools.len(), 3, "{site:?}");
             for n in pools {
                 let mut water = 0;
                 let (x0, z0) = at(n.x, n.z);
                 for x in x0 - 24..=x0 + 24 {
                     for z in z0 - 24..=z0 + 24 {
-                        let c = column(&shape, x, z, TEST_GROUND);
+                        let c = column(shape, x, z, TEST_GROUND);
                         for y in n.top - 4..=n.top + 1 {
                             if c.cell(y) != Put(Water) {
                                 continue;
                             }
                             water += 1;
                             for (dx, dy, dz) in near {
-                                let cell = column(&shape, x + dx, z + dz, TEST_GROUND).cell(y + dy);
+                                let cell = column(shape, x + dx, z + dz, TEST_GROUND).cell(y + dy);
                                 assert!(
                                     !open(cell),
                                     "{site:?}: the water at ({x}, {y}, {z}) meets {cell:?} at \

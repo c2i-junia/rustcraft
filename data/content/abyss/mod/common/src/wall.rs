@@ -1085,12 +1085,12 @@ mod tests {
 
     #[test]
     fn the_wall_recedes_under_the_lip() {
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+        for shape in site_shapes() {
+            let site = shape.site;
             let mean = (0..360)
                 .map(|i| {
                     let angle = i as f32 * TAU / 360.0;
-                    wall_radius(&shape, -60, angle) - wall_radius(&shape, 78, angle)
+                    wall_radius(shape, -60, angle) - wall_radius(shape, 78, angle)
                 })
                 .sum::<f32>()
                 / 360.0;

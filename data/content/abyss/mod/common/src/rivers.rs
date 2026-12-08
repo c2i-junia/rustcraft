@@ -460,15 +460,15 @@ pub(crate) mod tests {
         // basin's water (or the Lagoon's ground or water, for a river without basins), but
         // where a cradle or the rock of a needle is in the way, and that water (or the
         // Lagoon's ground or water) is under it
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            assert_eq!(rivers(&shape).len(), 3, "{site:?}");
-            for (k, river) in rivers(&shape).iter().enumerate() {
+        for shape in site_shapes() {
+            let site = shape.site;
+            assert_eq!(rivers(shape).len(), 3, "{site:?}");
+            for (k, river) in rivers(shape).iter().enumerate() {
                 let what = format!("{site:?}, {river:?}");
                 let stop = shape.rivers.plans[k].stop;
                 let mut columns: Vec<(i32, i32)> = Vec::new();
-                for (x, z) in footprint(&shape, k, 1.0, river.curtain - 2.0) {
-                    let c = column(&shape, x, z, TEST_GROUND);
+                for (x, z) in footprint(shape, k, 1.0, river.curtain - 2.0) {
+                    let c = column(shape, x, z, TEST_GROUND);
                     if c.cell(river.level) != Put(Falls) {
                         continue;
                     }
@@ -476,7 +476,7 @@ pub(crate) mod tests {
                     let floor = if stop > WATER_TOP {
                         stop
                     } else {
-                        floor_ground(&shape, x, z).max(WATER_TOP)
+                        floor_ground(shape, x, z).max(WATER_TOP)
                     };
                     for y in floor + 1..=river.level {
                         if !of_the_woods(&c, y) {
@@ -513,7 +513,7 @@ pub(crate) mod tests {
         let bumpy = |x: i32, z: i32| {
             (74.0 + 4.0 * (x as f32 / 9.0).sin() + 3.0 * (z as f32 / 11.0).cos()).round() as i32
         };
-        type Ground<'a> = &'a dyn Fn(i32, i32) -> i32;
+        type Ground<'a> = &'a (dyn Fn(i32, i32) -> i32 + Sync);
         let grounds: [(&str, Ground); 3] = [
             ("flat", &|_, _| TEST_GROUND),
             ("sloped", &sloped_ground),
@@ -525,61 +525,70 @@ pub(crate) mod tests {
                 Air | Put(Liana | OakLeaves | JungleLeaves | Leaves | HangingRoots)
             )
         };
-        let mut falls = 0;
-        for s in 0..24 {
-            let site = hashed_site(s);
-            for &(name, ground) in &grounds {
-                let shape = Shape::new(site, ground);
-                for (n, river) in rivers(&shape).iter().enumerate() {
-                    let what = format!("site {s}, {name}, river {n}");
-                    let mut neighbours = HashMap::new();
-                    let mut fall = 0;
-                    for (x, z) in footprint(&shape, n, 2.0, 0.0) {
-                        let c = column(&shape, x, z, ground(x, z));
-                        let stop = shape.rivers.plans[n].stop;
-                        let mut under = c.cell(stop - 1);
-                        for y in stop..=river.level {
-                            let cell = c.cell(y);
-                            if cell == Put(Falls) {
-                                fall += 1;
-                                assert!(
-                                    under != Air,
-                                    "{what}: the fall at ({x}, {y}, {z}) is over the air"
-                                );
+        // each site and ground on a thread of its own: the cells of falls it counted
+        let falls: usize = std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..24)
+                .flat_map(|s| grounds.iter().map(move |&g| (s, g)))
+                .map(|(s, (name, ground))| {
+                    scope.spawn(move || {
+                        let shape = Shape::new(hashed_site(s), ground);
+                        let mut falls = 0;
+                        for (n, river) in rivers(&shape).iter().enumerate() {
+                            let what = format!("site {s}, {name}, river {n}");
+                            let mut neighbours = HashMap::new();
+                            let mut fall = 0;
+                            for (x, z) in footprint(&shape, n, 2.0, 0.0) {
+                                let c = column(&shape, x, z, ground(x, z));
+                                let stop = shape.rivers.plans[n].stop;
+                                let mut under = c.cell(stop - 1);
+                                for y in stop..=river.level {
+                                    let cell = c.cell(y);
+                                    if cell == Put(Falls) {
+                                        fall += 1;
+                                        assert!(
+                                            under != Air,
+                                            "{what}: the fall at ({x}, {y}, {z}) is over the air"
+                                        );
+                                    }
+                                    under = cell;
+                                }
+                                if s >= 4 {
+                                    continue;
+                                }
+                                for y in river.level - 2..=river.level {
+                                    if c.cell(y) != Put(Water) {
+                                        continue;
+                                    }
+                                    for (dx, dy, dz) in
+                                        [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)]
+                                    {
+                                        let (nx, nz) = (x + dx, z + dz);
+                                        let neighbour = if dx == 0 && dz == 0 {
+                                            &c
+                                        } else {
+                                            neighbours.entry((nx, nz)).or_insert_with(|| {
+                                                column(&shape, nx, nz, ground(nx, nz))
+                                            })
+                                        };
+                                        let cell = neighbour.cell(y + dy);
+                                        assert!(
+                                            !open(cell),
+                                            "{what}: the water at ({x}, {y}, {z}) meets {cell:?}"
+                                        );
+                                    }
+                                }
                             }
-                            under = cell;
+                            assert!(fall > 0, "{what}: no fall");
+                            falls += fall;
                         }
-                        if s >= 4 {
-                            continue;
-                        }
-                        for y in river.level - 2..=river.level {
-                            if c.cell(y) != Put(Water) {
-                                continue;
-                            }
-                            for (dx, dy, dz) in
-                                [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)]
-                            {
-                                let (nx, nz) = (x + dx, z + dz);
-                                let neighbour = if dx == 0 && dz == 0 {
-                                    &c
-                                } else {
-                                    neighbours
-                                        .entry((nx, nz))
-                                        .or_insert_with(|| column(&shape, nx, nz, ground(nx, nz)))
-                                };
-                                let cell = neighbour.cell(y + dy);
-                                assert!(
-                                    !open(cell),
-                                    "{what}: the water at ({x}, {y}, {z}) meets {cell:?}"
-                                );
-                            }
-                        }
-                    }
-                    assert!(fall > 0, "{what}: no fall");
-                    falls += fall;
-                }
-            }
-        }
+                        falls
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .sum()
+        });
         assert!(falls >= 10_000, "{falls} cells of falls");
     }
 

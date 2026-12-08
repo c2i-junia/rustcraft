@@ -428,6 +428,24 @@ pub(crate) fn tested() -> &'static Shape {
     static SHAPE: std::sync::OnceLock<Shape> = std::sync::OnceLock::new();
     SHAPE.get_or_init(test_shape)
 }
+/// The shapes of `SITES` over the flat test ground, in their order, made once for every test
+/// that looks at them (each on a thread of its own).
+#[cfg(test)]
+pub(crate) fn site_shapes() -> &'static [Shape] {
+    static SHAPES: std::sync::OnceLock<Vec<Shape>> = std::sync::OnceLock::new();
+    SHAPES.get_or_init(|| {
+        std::thread::scope(|scope| {
+            let built: Vec<_> = SITES
+                .iter()
+                .map(|&site| scope.spawn(move || Shape::new(site, &|_, _| TEST_GROUND)))
+                .collect();
+            built
+                .into_iter()
+                .map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+                .collect()
+        })
+    })
+}
 /// Sites of assorted phases and turns, centred on the origin.
 #[cfg(test)]
 pub(crate) const SITES: [Site; 6] = [

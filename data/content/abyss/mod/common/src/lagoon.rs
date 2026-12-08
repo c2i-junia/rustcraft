@@ -722,12 +722,12 @@ mod tests {
     fn the_plunge_pool_is_open_from_the_veil_and_four_deep() {
         // within 36 of the centre, out of the needles' feet: the air from the Veil's bottom to
         // over the water, 4 of water, grass under it
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+        for shape in site_shapes() {
+            let site = shape.site;
             let (mut open, mut feet) = (0, 0);
             for x in -36..=36 {
                 for z in -36..=36 {
-                    let c = column(&shape, x, z, TEST_GROUND);
+                    let c = column(shape, x, z, TEST_GROUND);
                     if c.r >= 36.0 {
                         continue;
                     }
@@ -865,9 +865,9 @@ mod tests {
 
     #[test]
     fn trees_stand_on_the_dry_floor_clear_of_the_needles() {
-        for site in SITES {
-            let shape = Shape::new(site, &|_, _| TEST_GROUND);
-            let trees = floor_trees(&shape);
+        for shape in site_shapes() {
+            let site = shape.site;
+            let trees = floor_trees(shape);
             let count = |k: TreeKind| trees.iter().filter(|t| t.kind == k).count();
             println!(
                 "{site:?}: {} trees, {} jungle, {} broad oaks, {} flowering",
@@ -890,7 +890,7 @@ mod tests {
                 let what = format!("{site:?}: {t:?}");
                 let side = if t.trunk > 16 { 2 } else { 1 };
                 for (x, z) in (0..side).flat_map(|a| (0..side).map(move |b| (t.x + a, t.z + b))) {
-                    let c = column(&shape, x, z, TEST_GROUND);
+                    let c = column(shape, x, z, TEST_GROUND);
                     let g = c.floor().ground;
                     assert!(g > WATER_TOP && g < t.base, "{what}");
                     assert!(matches!(c.cell(g), Put(Grass | Moss)), "{what}");
@@ -900,7 +900,7 @@ mod tests {
                 }
                 // its crown over the shaft's air: leaves over the trunk's top, its own or those
                 // of a crown it meets
-                let c = column(&shape, t.x, t.z, TEST_GROUND);
+                let c = column(shape, t.x, t.z, TEST_GROUND);
                 assert!(
                     matches!(
                         c.cell(t.base + t.trunk),

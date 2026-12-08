@@ -1708,11 +1708,8 @@ mod tests {
     use Cell::*;
     use Material::{Amber, Dirt, Glowcap, Grass, HangingRoots, Moss, Stone};
 
-    fn shapes() -> Vec<Shape> {
-        SITES
-            .iter()
-            .map(|&site| Shape::new(site, &|_, _| TEST_GROUND))
-            .collect()
+    fn shapes() -> &'static [Shape] {
+        site_shapes()
     }
 
     /// Every planted run of the roots of `shape`: its column and span.
@@ -1787,7 +1784,7 @@ mod tests {
     #[test]
     fn no_root_stands_in_the_void_or_the_veil() {
         for shape in shapes() {
-            for ((x, z), s) in runs(&shape) {
+            for ((x, z), s) in runs(shape) {
                 let (r, _) = centre_polar(&shape.site, x, z);
                 assert!(
                     r >= VOID_RADIUS as f32,
@@ -1863,7 +1860,7 @@ mod tests {
         for shape in shapes() {
             let site = shape.site;
             let needles = &shape.needles;
-            let wrapping: Vec<&Root> = roots(&shape)
+            let wrapping: Vec<&Root> = roots(shape)
                 .iter()
                 .filter(|r| matches!(r.kind, RootKind::Wrapping { .. }))
                 .collect();
@@ -1902,12 +1899,12 @@ mod tests {
                     let toward = (1..=((r + 1.0) * 2.0) as i32).any(|k| {
                         let t = k as f32 * 0.5;
                         let (cx, cz) = (x + dx / len * t, z + dz / len * t);
-                        solid(needles, &shape, p, cx.floor() as i32, yi, cz.floor() as i32)
+                        solid(needles, shape, p, cx.floor() as i32, yi, cz.floor() as i32)
                     });
                     let under = (1..=(r + 2.0) as i32).any(|k| {
                         solid(
                             needles,
-                            &shape,
+                            shape,
                             p,
                             x.floor() as i32,
                             yi - k,
@@ -1920,8 +1917,8 @@ mod tests {
                     // over or under a terrace, or into its soil: none of its cells taken
                     for t in &p.terraces {
                         let (cx, cz) = (x.floor() as i32, z.floor() as i32);
-                        if let Some((lo, hi)) = t.rows(&shape, cx, cz) {
-                            let c = column(&shape, cx, cz, TEST_GROUND);
+                        if let Some((lo, hi)) = t.rows(shape, cx, cz) {
+                            let c = column(shape, cx, cz, TEST_GROUND);
                             for y in lo..=hi {
                                 assert_ne!(c.cell(y), Put(Material::Root), "{what}: in a terrace");
                             }
@@ -1938,7 +1935,7 @@ mod tests {
         let mut counts = Vec::new();
         for shape in shapes() {
             let site = shape.site;
-            let bridges = root_bridges(&shape);
+            let bridges = root_bridges(shape);
             counts.push((
                 bridges.len(),
                 bridges.iter().filter(|b| b.cradle.is_some()).count(),
@@ -1970,7 +1967,7 @@ mod tests {
                 assert_eq!(b.cradle.is_some(), b.sag > 30.0, "{what}");
                 if let Some(c) = b.cradle {
                     // grass on its soil, in the middle
-                    let col = column(&shape, c.x.floor() as i32, c.z.floor() as i32, TEST_GROUND);
+                    let col = column(shape, c.x.floor() as i32, c.z.floor() as i32, TEST_GROUND);
                     assert_eq!(col.cell(c.y), Put(Grass), "{what}");
                     assert!(matches!(col.cell(c.y - 1), Put(Dirt)), "{what}");
                 }
@@ -2001,8 +1998,8 @@ mod tests {
         };
         for shape in shapes() {
             let site = shape.site;
-            for (b, bridge) in root_bridges(&shape).iter().enumerate() {
-                let main = roots(&shape)
+            for (b, bridge) in root_bridges(shape).iter().enumerate() {
+                let main = roots(shape)
                     .iter()
                     .find(|r| {
                         r.kind
@@ -2030,7 +2027,7 @@ mod tests {
                             .ends
                             .iter()
                             .any(|e| (e[0] - x).hypot(e[2] - z) < MAIN.0 + FLARE.0 + 2.0);
-                        let c = column(&shape, at.0, at.1, TEST_GROUND);
+                        let c = column(shape, at.0, at.1, TEST_GROUND);
                         if near_end || bare_cell(&c, y.round() as i32) != Air {
                             continue;
                         }
@@ -2065,12 +2062,12 @@ mod tests {
     fn two_aerial_roots_hang_clear_of_all() {
         for shape in shapes() {
             let site = shape.site;
-            let mains: Vec<&Root> = roots(&shape)
+            let mains: Vec<&Root> = roots(shape)
                 .iter()
                 .filter(|r| matches!(r.kind, RootKind::Aerial { prop: None, .. }))
                 .collect();
             assert_eq!(mains.len(), 2, "{site:?}");
-            let props = roots(&shape)
+            let props = roots(shape)
                 .iter()
                 .filter(|r| matches!(r.kind, RootKind::Aerial { prop: Some(_), .. }))
                 .count();
@@ -2091,7 +2088,7 @@ mod tests {
                     }
                 }
                 assert!(!crate::basins::near(
-                    &shape,
+                    shape,
                     (x, z),
                     (FLOOR_Y, VEIL_BOTTOM),
                     20.0

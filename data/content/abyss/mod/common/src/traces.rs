@@ -979,12 +979,15 @@ pub(crate) mod tests {
 
     type Ground = fn(i32, i32) -> i32;
 
-    /// The flat test shape and the sloped one, with their grounds.
-    fn shapes() -> [(Shape, Ground); 2] {
-        [
-            (test_shape(), |_, _| TEST_GROUND),
-            (sloped_shape(), sloped_ground),
-        ]
+    /// The flat test shape and the sloped one, with their grounds, made once for the tests.
+    fn shapes() -> &'static [(Shape, Ground); 2] {
+        static SHAPES: std::sync::OnceLock<[(Shape, Ground); 2]> = std::sync::OnceLock::new();
+        SHAPES.get_or_init(|| {
+            [
+                (test_shape(), |_, _| TEST_GROUND),
+                (sloped_shape(), sloped_ground),
+            ]
+        })
     }
 
     /// The column `t` out on the ray of `angle`, of the shape centred on the origin.
