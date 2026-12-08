@@ -55,7 +55,7 @@ pub struct HurtVignette;
 
 /// The roll added to the camera for the frame being drawn, taken off at the start of the next.
 #[derive(Resource, Default)]
-struct CameraTilt(f32);
+pub(crate) struct CameraTilt(f32);
 
 pub fn hurt_plugin(app: &mut App) {
     app.add_message::<LocalPlayerHurt>()
@@ -153,7 +153,7 @@ pub fn update_hurt_vignette(
 
 /// Rolls the camera with the feedback, for the frame being drawn only: the inputs and the aim
 /// read the camera before it.
-fn tilt_camera(
+pub(crate) fn tilt_camera(
     feedback: Res<HurtFeedback>,
     mut tilt: ResMut<CameraTilt>,
     mut camera: Query<&mut Transform, With<Camera3d>>,
@@ -169,7 +169,10 @@ fn tilt_camera(
 }
 
 /// Takes off the roll `tilt_camera` added for the last frame.
-fn untilt_camera(mut tilt: ResMut<CameraTilt>, mut camera: Query<&mut Transform, With<Camera3d>>) {
+pub(crate) fn untilt_camera(
+    mut tilt: ResMut<CameraTilt>,
+    mut camera: Query<&mut Transform, With<Camera3d>>,
+) {
     if tilt.0 == 0.0 {
         return;
     }

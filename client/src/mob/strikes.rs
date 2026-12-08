@@ -1,22 +1,28 @@
 //! What a special blow looks like (`melee::Strike`): a critical one bursts into golden sparks
 //! over the mob, a sweep leaves a pale arc across it, as seen from the eye. A blow of a player
-//! on another (`PlayerStruck`) shows the same on the player struck: pale sparks, golden ones
-//! for a critical or a killing blow, and a pale arc when a shield stopped it.
+//! on another (`PlayerStruck`) bursts on the side of the player struck facing its striker: white
+//! sparks, golden ones for a critical or a killing blow, blue ones when a shield stopped it, and
+//! wooden shards when it knocked the shield down.
 
 use bevy::prelude::*;
 use rand::Rng;
 use shared::messages::PlayerStruck;
 use shared::players::melee::{Strike, StruckKind};
-use shared::players::{Player, PLAYER_HEIGHT};
+use shared::players::{Player, ViewMode, PLAYER_HEIGHT, PLAYER_WIDTH};
 
 use super::MobHurt;
+use crate::player::CurrentPlayerMarker;
 use crate::portal::particles::spawn_particle;
 use crate::portal::PortalCamera;
 
 /// Sparks of a critical blow.
 const CRITICAL_SPARKS: usize = 12;
-/// Sparks of a plain blow on a player.
+/// Sparks of a plain blow on a player, of a killing blow, and of a blow a shield stopped.
 const PLAIN_SPARKS: usize = 7;
+const KILL_SPARKS: usize = 18;
+const PARRIED_SPARKS: usize = 9;
+/// Shards of a shield knocked down.
+const SHARDS: usize = 8;
 /// Specks of the arc of a sweep.
 const SWEEP_SPECKS: usize = 11;
 /// How wide the arc of a sweep spreads to each side, in radians.
@@ -25,16 +31,22 @@ const SWEEP_SPREAD: f32 = 1.1;
 const SWEEP_RADIUS: f32 = 1.2;
 const CRITICAL_GOLD: Color = Color::srgb(1.0, 0.82, 0.25);
 const SWEEP_WHITE: Color = Color::srgb(0.92, 0.94, 1.0);
+const PARRIED_BLUE: Color = Color::srgb(0.45, 0.7, 1.0);
+/// The planks of a shield.
+const SHARD_WOOD: Color = Color::srgb(0.55, 0.38, 0.2);
 
-/// The mesh and the two materials of the sparks, made with the first.
+/// The mesh and the materials of the sparks, made with the first.
 #[derive(Resource, Default)]
-pub struct StrikeSparks(
-    Option<(
-        Handle<Mesh>,
-        Handle<StandardMaterial>,
-        Handle<StandardMaterial>,
-    )>,
-);
+pub struct StrikeSparks(Option<SparkLooks>);
+
+#[derive(Clone)]
+struct SparkLooks {
+    mesh: Handle<Mesh>,
+    gold: Handle<StandardMaterial>,
+    white: Handle<StandardMaterial>,
+    blue: Handle<StandardMaterial>,
+    wood: Handle<StandardMaterial>,
+}
 
 /// Where the specks of the arc of a sweep on a mob at `at`, seen from `eye`, start, and how they
 /// fly: across the mob, from one side to the other, flat, bending around it.
@@ -58,32 +70,43 @@ pub fn sweep_arc(at: Vec3, eye: Vec3) -> Vec<(Vec3, Vec3)> {
 #[derive(Message, Debug, Clone, Copy)]
 pub struct PlayerStruckSeen(pub PlayerStruck);
 
-/// The mesh and the gold and white materials of the sparks, made the first time.
+/// The mesh and the materials of the sparks, made the first time.
 fn materials_of(
     sparks: &mut StrikeSparks,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
-) -> (
-    Handle<Mesh>,
-    Handle<StandardMaterial>,
-    Handle<StandardMaterial>,
-) {
+) -> SparkLooks {
     sparks
         .0
         .get_or_insert_with(|| {
-            let unlit = |color: Color| StandardMaterial {
-                base_color: color,
-                emissive: color.to_linear() * 2.0,
-                unlit: true,
-                ..default()
+            let mut unlit = |color: Color| {
+                materials.add(StandardMaterial {
+                    base_color: color,
+                    emissive: color.to_linear() * 2.0,
+                    unlit: true,
+                    ..default()
+                })
             };
-            (
-                meshes.add(Cuboid::from_length(1.0)),
-                materials.add(unlit(CRITICAL_GOLD)),
-                materials.add(unlit(SWEEP_WHITE)),
-            )
+            SparkLooks {
+                gold: unlit(CRITICAL_GOLD),
+                white: unlit(SWEEP_WHITE),
+                blue: unlit(PARRIED_BLUE),
+                wood: materials.add(StandardMaterial {
+                    base_color: SHARD_WOOD,
+                    perceptual_roughness: 1.0,
+                    ..default()
+                }),
+                mesh: meshes.add(Cuboid::from_length(1.0)),
+            }
         })
         .clone()
+}
+
+/// Where the sparks of a blow on a player whose middle is at `at` burst: on the side of its body
+/// facing its striker at `from`, at its chest.
+pub fn impact_point(at: Vec3, from: Vec3) -> Vec3 {
+    let toward = (from - at).with_y(0.0).normalize_or_zero();
+    at + Vec3::Y * PLAYER_HEIGHT * 0.2 + toward * PLAYER_WIDTH * 0.5
 }
 
 /// `count` sparks of `material` bursting up and out of `from`.
@@ -111,6 +134,32 @@ fn burst(
     }
 }
 
+/// `count` shards of `material` thrown out of `from` every way, larger than sparks and slower to
+/// go.
+fn shards(
+    commands: &mut Commands,
+    rng: &mut impl Rng,
+    (mesh, material): (&Handle<Mesh>, &Handle<StandardMaterial>),
+    from: Vec3,
+    count: usize,
+) {
+    for _ in 0..count {
+        let out = Vec3::new(
+            rng.gen_range(-1.0..1.0),
+            rng.gen_range(-0.6..0.6),
+            rng.gen_range(-1.0..1.0),
+        );
+        commands.queue(spawn_particle(
+            mesh.clone(),
+            material.clone(),
+            from,
+            rng.gen_range(0.5..0.8),
+            rng.gen_range(0.07..0.12),
+            out * 3.0,
+        ));
+    }
+}
+
 /// The pale arc of a sweep across what stands at `at`, seen from `eye`.
 fn arc(
     commands: &mut Commands,
@@ -131,44 +180,63 @@ fn arc(
 }
 
 /// Shows each blow of a player on another on the player struck, where it is drawn (the server's
-/// box when it is not): sparks where it was hurt, golden for a critical or a killing blow, and
-/// the arc of a blow turned aside when its shield stopped it.
+/// box when it is not), on the side facing its striker: white sparks where it was hurt, golden
+/// for a critical or a killing blow, blue when its shield stopped it, and wooden shards when the
+/// shield was knocked down. The local player struck in first person sees none: they would burst
+/// in its eyes, and the hit marker and the camera tell it.
+#[allow(clippy::too_many_arguments)]
 pub fn show_player_strikes(
     mut commands: Commands,
     mut struck: MessageReader<PlayerStruckSeen>,
     mut sparks: ResMut<StrikeSparks>,
     meshes: Option<ResMut<Assets<Mesh>>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
-    players: Query<(&Player, &Transform)>,
-    cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
+    players: Query<(&Player, &Transform, Has<CurrentPlayerMarker>)>,
+    view_mode: Option<Res<ViewMode>>,
 ) {
     let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
         struck.clear();
         return;
     };
-    let eye = cameras.iter().next().map(GlobalTransform::translation);
+    let first_person = view_mode.is_none_or(|mode| *mode == ViewMode::FirstPerson);
     let mut rng = rand::thread_rng();
     for PlayerStruckSeen(blow) in struck.read() {
-        let (mesh, gold, white) = materials_of(&mut sparks, &mut meshes, &mut materials);
-        let at = players
-            .iter()
-            .find(|(player, _)| player.id == blow.target)
-            .map_or(blow.at, |(_, transform)| transform.translation);
-        let top = at + Vec3::Y * PLAYER_HEIGHT * 0.3;
-        match blow.kind {
-            StruckKind::Plain => burst(&mut commands, &mut rng, (&mesh, &white), top, PLAIN_SPARKS),
-            StruckKind::Critical | StruckKind::Kill => burst(
-                &mut commands,
-                &mut rng,
-                (&mesh, &gold),
-                top,
-                CRITICAL_SPARKS,
-            ),
-            StruckKind::Parried | StruckKind::ShieldDown => {
-                let eye = eye.unwrap_or(at + Vec3::Z * 3.0);
-                arc(&mut commands, (&mesh, &white), at, eye);
-            }
+        let drawn = |id| {
+            players
+                .iter()
+                .find(|(player, ..)| player.id == id)
+                .map(|(_, transform, local)| (transform.translation, local))
+        };
+        let (at, local) = drawn(blow.target).unwrap_or((blow.at, false));
+        if local && first_person {
+            continue;
         }
+        let from = drawn(blow.striker).map_or(at, |(from, _)| from);
+        let point = impact_point(at, from);
+        let looks = materials_of(&mut sparks, &mut meshes, &mut materials);
+        let (material, count) = match blow.kind {
+            StruckKind::Plain => (&looks.white, PLAIN_SPARKS),
+            StruckKind::Critical => (&looks.gold, CRITICAL_SPARKS),
+            StruckKind::Kill => (&looks.gold, KILL_SPARKS),
+            StruckKind::Parried => (&looks.blue, PARRIED_SPARKS),
+            StruckKind::ShieldDown => {
+                shards(
+                    &mut commands,
+                    &mut rng,
+                    (&looks.mesh, &looks.wood),
+                    point,
+                    SHARDS,
+                );
+                (&looks.blue, PARRIED_SPARKS)
+            }
+        };
+        burst(
+            &mut commands,
+            &mut rng,
+            (&looks.mesh, material),
+            point,
+            count,
+        );
     }
 }
 
@@ -190,7 +258,9 @@ pub fn show_strikes(
         let Some(strike) = hurt.struck else {
             continue;
         };
-        let (mesh, gold, white) = materials_of(&mut sparks, &mut meshes, &mut materials);
+        let SparkLooks {
+            mesh, gold, white, ..
+        } = materials_of(&mut sparks, &mut meshes, &mut materials);
         let size = hurt.kind.size();
         match strike {
             Strike::Critical => {
@@ -223,5 +293,16 @@ mod tests {
         // From one side of the mob to the other, at its height
         assert!(first.x * last.x < 0.0, "{first} {last}");
         assert!(arc.iter().all(|(p, _)| p.y == at.y && p.distance(at) < 2.0));
+    }
+
+    #[test]
+    fn a_blow_on_a_player_bursts_on_the_side_facing_its_striker() {
+        let at = Vec3::new(10.0, 64.0, 10.0);
+        let east = impact_point(at, at + Vec3::new(3.0, 0.0, 0.0));
+        let west = impact_point(at, at + Vec3::new(-3.0, 0.5, 0.0));
+        assert!(east.x > at.x && west.x < at.x, "{east} {west}");
+        assert!(east.y > at.y && east.y < at.y + PLAYER_HEIGHT / 2.0);
+        // A striker standing in the target bursts in its middle
+        assert_eq!(impact_point(at, at).xz(), at.xz());
     }
 }

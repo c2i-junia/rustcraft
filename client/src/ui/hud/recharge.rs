@@ -12,6 +12,7 @@ use shared::TICKS_PER_SECOND;
 use super::reticle::Reticle;
 use crate::i18n::{tr, trf};
 use crate::network::buffered_client::CurrentFrameInputs;
+use crate::player::blows::LocalSwing;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::theme;
@@ -108,20 +109,23 @@ pub fn spawn_recharge_gauge(mut commands: Commands) {
     ));
 }
 
-/// Counts the frame's input toward the recharge, as the server will.
+/// Counts the frame's input toward the recharge, as the server will, and tells of the swing it
+/// makes (`LocalSwing`).
 pub fn track_recharge(
     frame: Res<CurrentFrameInputs>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
     mut recharge: ResMut<LocalRecharge>,
+    mut swings: MessageWriter<LocalSwing>,
 ) {
     let Ok(player) = player.single() else {
         return;
     };
     let input = &frame.0;
     let pressed = input.is_pressed(shared::messages::NetworkAction::LeftClick);
-    recharge
-        .0
-        .step(held_item(player, input), pressed, input.delta_ms);
+    let held = held_item(player, input);
+    if recharge.0.step(held, pressed, input.delta_ms).is_some() {
+        swings.write(LocalSwing { held });
+    }
 }
 
 /// Fills the gauge with the recharge of the item held, shown while it is not full and the

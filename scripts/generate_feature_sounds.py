@@ -4,7 +4,8 @@ bow and its arrows, the experience, the engraving table, the anvil, the trade an
 the breeding and the taming, a mob falling into water, and the stings of the progress (a depth
 reached, an achievement, a boss, the victory, the credits, a skin imported), and the critical
 blows and the sweeps of the melee, and the mounts: a saddle put on, a boat's oars and a blow on its
-hull, and the shield's parry and the crossbow's loading and shot, and the fishing: a rod cast,
+hull, and the shield's parry and the crossbow's loading and shot, and the weight of the blows: the
+swing of each weapon, a blow landing on each armour, a guard's clash and a guard broken, and the fishing: a rod cast,
 a bite and the line drawn in; and the creatures of the seas and the deep caves: the fish, the
 Mossback, the Shardling and the Slagcrawler; and the companions: horse armour put on, a lead
 tied, a chest strapped on a donkey and a wolf's bite; and the furniture: a chair sat on, and an item
@@ -511,6 +512,71 @@ def build_shield_block(rng):
     crack = band(white(rng, d), 800, 4000) * env(d, 0.0003, 0.008)
     rim = clinks(rng, d, [0.005], 1900, 2600, 0.03)
     return finish(outdoors(rng, knock * 0.9 + planks * 0.5 + crack * 0.35 + rim * 0.2), -17)
+
+
+# The swing of each weapon class: the band of its air, how fast it swells and dies, its
+# loudness, and how much of a low body of air it pushes. A sword cuts high and quick, an axe
+# and a mace push heavier air, slower; a spear thrusts, short and thin.
+SWINGS = {
+    "sword": (1100, 7000, 0.05, 0.045, -21, 0.2),
+    "axe": (450, 3200, 0.07, 0.06, -20, 0.5),
+    "spear": (1600, 8000, 0.03, 0.035, -22, 0.1),
+    "mace": (160, 1600, 0.09, 0.08, -19, 0.8),
+}
+
+
+def build_swing(rng, weapon):
+    """A weapon swung: the air cut by its blade or its head, in its own band."""
+    low, high, attack, tau, lufs, weight = SWINGS[weapon]
+    d = 0.35
+    air = whoosh(rng, d, low, high, attack, tau)
+    edge = band(white(rng, d), high * 0.6, min(high * 1.6, 15000)) * env(d, attack, tau * 0.6) * 0.25
+    body = whoosh(rng, d, 90, 500, attack * 1.2, tau * 1.3) * weight
+    return finish(outdoors(rng, air + edge + body), lufs)
+
+
+def build_impact(rng, armour):
+    """A blow landing on a player, as what it wears sounds: a dull thud on the body, the slap
+    of leather over it, the rattle of iron or bronze links, or the hard glassy ring of
+    diamond."""
+    d = 0.4
+    thud = thump(rng, d, 190, 70, 0.04)
+    slap = band(white(rng, d), 400, 3000) * env(d, 0.0004, 0.012)
+    if armour == "flesh":
+        x = thud * 0.9 + slap * 0.5
+    elif armour == "leather":
+        hide = band(colored(rng, d, 1), 700, 4500) * env(d, 0.0003, 0.02)
+        x = thud * 0.8 + slap * 0.3 + hide * 0.6
+    elif armour == "mail":
+        links = clinks(rng, d, [0.0, 0.012, 0.025, 0.04, 0.06], 2200, 4200, 0.025)
+        ring = modes(rng, d, [(1900, 0.06, 1.0), (1900 * 2.37, 0.04, 0.5)], 0.01)
+        x = thud * 0.7 + slap * 0.2 + links * 0.5 + ring * 0.2
+    else:
+        ring = modes(rng, d, [(2900, 0.09, 1.0), (2900 * 2.21, 0.06, 0.6), (2900 * 3.53, 0.04, 0.4)], 0.003)
+        tick = band(white(rng, d), 5000, 14000) * env(d, 0.0002, 0.002)
+        x = thud * 0.6 + ring * 0.35 + tick * 0.4
+    return finish(outdoors(rng, x), -17)
+
+
+def build_guard_clash(rng):
+    """A blow stopped by a guard: steel meeting the rim of a shield, a bright clash that rings
+    on over the knock of the wood."""
+    d = 0.6
+    crack = band(white(rng, d), 2000, 12000) * env(d, 0.0002, 0.004)
+    ring = modes(rng, d, [(1480, 0.16, 1.0), (1480 * 1.73, 0.12, 0.7), (1480 * 2.81, 0.08, 0.5), (1480 * 4.07, 0.05, 0.3)], 0.006)
+    knock = thump(rng, d, 220, 110, 0.03) * 0.5
+    return finish(outdoors(rng, crack * 0.5 + ring * 0.4 + knock), -18)
+
+
+def build_guard_break(rng):
+    """A guard knocked down: a heavy blow on the shield, its planks cracking and splinters
+    flying off."""
+    d = 0.7
+    blow = thump(rng, d, 160, 55, 0.07)
+    crack = band(white(rng, d), 600, 5000) * env(d, 0.0003, 0.02)
+    planks = modes(rng, d, [(210, 0.08, 1.0), (370, 0.05, 0.6), (620, 0.04, 0.4)], 0.02)
+    splinters = rubble(rng, d, 7, 900, 2200, 0.08)
+    return finish(outdoors(rng, blow + crack * 0.6 + planks * 0.4 + splinters * 0.4, 0.15), -16)
 
 
 def build_crossbow_load(rng):
@@ -1312,6 +1378,12 @@ def main():
     write_ogg("combat/shield_block", build_shield_block)
     write_ogg("combat/crossbow_load", build_crossbow_load)
     write_ogg("combat/crossbow_shot", build_crossbow_shot)
+    for weapon in SWINGS:
+        write_ogg(f"combat/swing_{weapon}", build_swing, weapon)
+    for armour in ("flesh", "leather", "mail", "diamond"):
+        write_ogg(f"combat/impact_{armour}", build_impact, armour)
+    write_ogg("combat/guard_clash", build_guard_clash)
+    write_ogg("combat/guard_break", build_guard_break)
     write_ogg("fishing/cast", build_fishing_cast)
     write_ogg("fishing/bite", build_fishing_bite)
     write_ogg("fishing/reel", build_fishing_reel)

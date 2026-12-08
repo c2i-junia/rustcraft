@@ -33,6 +33,7 @@ Un coup d’épée rechargé à 90 % au moins pendant que tu es **au sol** bala
 - Un coup complet repousse la créature à 6 blocs par seconde, un coup précipité à moitié moins. La masse repousse 2,2 fois plus loin.
 - Une créature que tu touches ne peut plus être blessée pendant 0,5 s, et un animal que tu touches s’enfuit pendant 5 s.
 - Un coup sur un autre joueur est jugé là où ton écran le montrait, jusqu’à 300 ms en arrière : ton ping ne te fait pas manquer un joueur que tu touches à l’écran. S’il est blessé, paré par un bouclier ou encore à l’abri d’un coup se juge tel que c’est maintenant, et un joueur passé derrière un mur ou hors de portée depuis n’est pas touché.
+- Un coup que le serveur confirme fige l’image un instant, plus longtemps pour un coup critique, un bouclier renversé ou un coup fatal, et jette des étincelles du côté touché : blanches, dorées pour un coup critique, bleues pour un coup arrêté par un bouclier, des éclats de bois pour un bouclier renversé. Un coup que tu reçois montre son côté par une marque rouge autour du viseur. Chaque arme siffle quand elle frappe et laisse une traînée de sa lame, à la couleur de ton équipe, et un coup sonne selon l’armure qu’il touche.
 - L’aboiement du [[mob:Stumpling|Souchon]] pare les coups de face. Une hache écarte sa garde pendant 4 secondes, et les haches lui infligent 1,5 fois leurs dégâts.
 
 ### Usure des armes

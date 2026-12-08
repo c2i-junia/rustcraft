@@ -5,7 +5,8 @@
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use shared::content::{content, Content};
-use shared::players::armour::ArmourMaterial;
+use shared::players::armour::{ArmourMaterial, ArmourPiece, WornArmour};
+use shared::players::melee::WeaponClass;
 use shared::world::{BlockId, MobKind};
 
 use super::settings::Channel;
@@ -254,6 +255,80 @@ fn creature_folder(kind: MobKind) -> &'static str {
     &kind.props().sounds
 }
 
+/// How a weapon cuts the air when it is swung (`melee::WeaponClass`): a sword high and quick, an
+/// axe and a mace heavier, a spear short and thin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SwingWeight {
+    Sword,
+    Axe,
+    Spear,
+    Mace,
+}
+
+impl SwingWeight {
+    /// The swing of a weapon of `class`; none for a hand or a tool, which mine more than they
+    /// fight, and would whoosh at every block.
+    pub fn of(class: WeaponClass) -> Option<Self> {
+        match class {
+            WeaponClass::Sword => Some(Self::Sword),
+            WeaponClass::Axe => Some(Self::Axe),
+            WeaponClass::Spear => Some(Self::Spear),
+            WeaponClass::Mace => Some(Self::Mace),
+            WeaponClass::Hand | WeaponClass::Tool => None,
+        }
+    }
+
+    fn file_name(self) -> &'static str {
+        match self {
+            Self::Sword => "sword",
+            Self::Axe => "axe",
+            Self::Spear => "spear",
+            Self::Mace => "mace",
+        }
+    }
+}
+
+/// What a blow on a player sounds of, by the armour it wears (`ImpactArmour::worn`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ImpactArmour {
+    /// No armour: a thud on the body.
+    Flesh,
+    Leather,
+    /// Bronze or iron: a rattle of links.
+    Mail,
+    /// Diamond, or emberforged: a hard glassy ring.
+    Diamond,
+}
+
+impl ImpactArmour {
+    /// The sound of a blow on a player wearing `worn`: that of its chestplate, which takes most
+    /// blows, or else of the hardest piece it wears.
+    pub fn worn(worn: WornArmour) -> Self {
+        let material = |item: Option<shared::world::ItemId>| Some(item?.armour()?.material);
+        let chest = material(worn.0[ArmourPiece::Chestplate as usize]);
+        let hardest = worn
+            .0
+            .into_iter()
+            .filter_map(material)
+            .max_by_key(|m| *m as u8);
+        match chest.or(hardest) {
+            None => Self::Flesh,
+            Some(ArmourMaterial::Leather) => Self::Leather,
+            Some(ArmourMaterial::Bronze | ArmourMaterial::Iron) => Self::Mail,
+            Some(ArmourMaterial::Diamond) => Self::Diamond,
+        }
+    }
+
+    fn file_name(self) -> &'static str {
+        match self {
+            Self::Flesh => "flesh",
+            Self::Leather => "leather",
+            Self::Mail => "mail",
+            Self::Diamond => "diamond",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sound {
     Step(SoundMaterial),
@@ -423,6 +498,14 @@ pub enum Sound {
     BoatHit,
     /// A shield, or a Stumpling's bark, parries a blow or a shot: a dull wooden knock.
     ShieldBlock,
+    /// A weapon swung: the air its blade or its head cuts.
+    Swing(SwingWeight),
+    /// A blow lands on a player: a thud, and the sound of the armour it wears.
+    Impact(ImpactArmour),
+    /// A blow stopped by a guard: steel meeting the rim of a shield.
+    GuardClash,
+    /// A guard knocked down: its planks cracking.
+    GuardBreak,
     /// A crossbow is loaded: its string cranked back to the latch.
     CrossbowLoad,
     /// A loaded crossbow shoots: the latch let go and the string's snap.
@@ -546,7 +629,7 @@ impl Sound {
 
     /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
-    pub const FEATURES: [Sound; 55] = [
+    pub const FEATURES: [Sound; 65] = [
         Sound::BowLoose,
         Sound::ArmourBreak,
         Sound::BowDraw,
@@ -580,6 +663,16 @@ impl Sound {
         Sound::BoatPaddle,
         Sound::BoatHit,
         Sound::ShieldBlock,
+        Sound::Swing(SwingWeight::Sword),
+        Sound::Swing(SwingWeight::Axe),
+        Sound::Swing(SwingWeight::Spear),
+        Sound::Swing(SwingWeight::Mace),
+        Sound::Impact(ImpactArmour::Flesh),
+        Sound::Impact(ImpactArmour::Leather),
+        Sound::Impact(ImpactArmour::Mail),
+        Sound::Impact(ImpactArmour::Diamond),
+        Sound::GuardClash,
+        Sound::GuardBreak,
         Sound::CrossbowLoad,
         Sound::CrossbowShot,
         Sound::FishingCast,
@@ -747,6 +840,10 @@ impl Sound {
             Sound::BoatPaddle => one("boat/paddle"),
             Sound::BoatHit => one("boat/hit"),
             Sound::ShieldBlock => one("combat/shield_block"),
+            Sound::Swing(weight) => one(&format!("combat/swing_{}", weight.file_name())),
+            Sound::Impact(armour) => one(&format!("combat/impact_{}", armour.file_name())),
+            Sound::GuardClash => one("combat/guard_clash"),
+            Sound::GuardBreak => one("combat/guard_break"),
             Sound::CrossbowLoad => one("combat/crossbow_load"),
             Sound::CrossbowShot => one("combat/crossbow_shot"),
             Sound::FishingCast => one("fishing/cast"),

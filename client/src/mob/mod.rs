@@ -55,6 +55,7 @@ pub fn mob_plugin(app: &mut App) {
                 show_saddles,
                 setup_mob_animators,
                 play_mob_clips,
+                hold_struck_mobs,
                 fishing::show_bites,
                 potions::show_bursts,
                 fishing::draw_lines,

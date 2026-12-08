@@ -43,6 +43,7 @@ pub mod food;
 pub mod fps_counter;
 pub mod grapple_hint;
 pub mod health;
+pub mod hit_marker;
 pub mod hotbar;
 pub mod inventory;
 pub mod item_browser;
@@ -128,6 +129,7 @@ pub fn hud_plugin(app: &mut App) {
                 .chain(),
         )
         .init_resource::<recharge::LocalRecharge>()
+        .add_message::<crate::player::blows::LocalSwing>()
         .init_resource::<recharge::ModCooldowns>()
         .add_systems(
             OnEnter(GameState::Game),
@@ -169,6 +171,14 @@ pub fn hud_plugin(app: &mut App) {
         .add_systems(SpawnHud, burning::spawn_burning_flames)
         .add_systems(SpawnHud, sleep::spawn_sleep_veil)
         .add_systems(SpawnHud, mount::spawn_mount_line)
+        .add_systems(SpawnHud, hit_marker::spawn_hit_marks)
+        .add_systems(
+            Update,
+            (hit_marker::mark_hits, hit_marker::show_hit_marks)
+                .chain()
+                .after(GameSet::Reconciliation)
+                .run_if(in_state(GameState::Game)),
+        )
         .add_systems(
             Update,
             effects::update_effects_column

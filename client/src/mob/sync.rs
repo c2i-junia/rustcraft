@@ -580,6 +580,39 @@ pub fn play_mob_clips(
     }
 }
 
+/// A mob the local player just struck, whose clip holds still a moment (`player::blows`): the
+/// seconds left.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct MobHold(pub f32);
+
+/// Holds the clips of the mobs struck while their `MobHold` lasts, and lets them go on after.
+pub fn hold_struck_mobs(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut holds: Query<(Entity, &mut MobHold)>,
+    mut animators: Query<(&MobAnimator, &mut AnimationPlayer)>,
+) {
+    for (_, mut hold) in &mut holds {
+        hold.0 -= time.delta_secs();
+    }
+    for (animator, mut player) in &mut animators {
+        let Ok((_, hold)) = holds.get(animator.mob) else {
+            continue;
+        };
+        let held = hold.0 > 0.0;
+        if held && !player.all_paused() {
+            player.pause_all();
+        } else if !held && player.all_paused() {
+            player.resume_all();
+        }
+    }
+    for (entity, hold) in &holds {
+        if hold.0 <= 0.0 {
+            commands.entity(entity).remove::<MobHold>();
+        }
+    }
+}
+
 /// Whether the part `name` of the model of `mob` shows: the saddle of a saddled steed, the
 /// horse armour a horse wears, the chest a donkey or a mule carries; every other part always.
 /// They are parts of the models of the steeds (`scripts/generate_animals.py`).

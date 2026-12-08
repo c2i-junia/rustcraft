@@ -14,6 +14,7 @@ use shared::players::melee::Strike;
 
 pub mod ambience;
 mod blocks;
+mod blows;
 mod creatures;
 mod cues;
 mod decoded;
@@ -30,7 +31,7 @@ mod zipline;
 
 pub(crate) use playback::{PlayNamedSound, PlaySound};
 use sounds::CreatureCall;
-pub(crate) use sounds::Sound;
+pub(crate) use sounds::{Sound, SwingWeight};
 
 /// Distances in blocks are multiplied by this before the spatial attenuation, which divides a
 /// sound's volume by the square of its distance: full volume up to 4 blocks away, a sixteenth
@@ -71,6 +72,7 @@ pub fn audio_plugin(app: &mut App) {
                     cues::pickup_sounds,
                     hurt_sounds,
                     mob_hurt_sounds,
+                    blows::play_blow_sounds,
                     creatures::creature_calls,
                     inventory::inventory_sounds,
                     portal_sounds,

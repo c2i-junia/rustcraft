@@ -55,11 +55,7 @@ pub(crate) fn spawn_turned_particle<M: Material>(
 ) -> impl Command {
     move |world: &mut World| {
         world.spawn((
-            Particle {
-                lifetime_timer: Timer::from_seconds(lifetime, TimerMode::Once),
-                size,
-                velocity,
-            },
+            Particle::new(lifetime, size, velocity),
             Mesh3d(mesh),
             MeshMaterial3d(material),
             transform.with_scale(Vec3::splat(size)),
@@ -74,4 +70,16 @@ pub struct Particle {
     lifetime_timer: Timer,
     size: f32,
     velocity: Vec3,
+}
+
+impl Particle {
+    /// A particle of `size`, thrown at `velocity`, which shrinks to nothing in `lifetime`
+    /// seconds: for those spawned with more than `spawn_particle` gives them.
+    pub(crate) fn new(lifetime: f32, size: f32, velocity: Vec3) -> Self {
+        Self {
+            lifetime_timer: Timer::from_seconds(lifetime, TimerMode::Once),
+            size,
+            velocity,
+        }
+    }
 }

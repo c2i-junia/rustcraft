@@ -7,6 +7,7 @@ use crate::state::{GameSet, GameState};
 pub mod accessories;
 mod air_moves;
 pub mod armour;
+pub mod blows;
 pub mod compass;
 mod controller;
 pub mod cosmetics;
@@ -28,6 +29,7 @@ pub mod off_hand;
 mod pick;
 pub mod skin;
 mod stance;
+mod trails;
 mod update;
 pub mod zipline;
 
@@ -57,6 +59,27 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<labels::PlayerTeams>()
         .init_resource::<cosmetics::MoteAssets>()
         .init_resource::<figures::Figures>()
+        .init_resource::<blows::ViewHold>()
+        .init_resource::<blows::LocalSwingClock>()
+        .init_resource::<trails::TrailLooks>()
+        .add_message::<blows::LocalSwing>()
+        .add_message::<blows::Swung>()
+        .add_systems(OnEnter(GameState::PreGameLoading), blows::forget_held_view)
+        // The camera drawn held and kicked by the blows is given back before the others drawn
+        // in `Update` are (`camera::spawn`), and before the roll of a hurt is taken off
+        .add_systems(
+            First,
+            blows::give_the_held_view_back
+                .before(untilt_camera)
+                .before(crate::camera::staging::give_the_staged_eye_back),
+        )
+        .add_systems(
+            PostUpdate,
+            blows::draw_the_held_view
+                .after(tilt_camera)
+                .before(bevy::transform::TransformSystems::Propagate)
+                .run_if(in_state(GameState::Game)),
+        )
         .insert_resource(ViewMode::FirstPerson)
         .insert_resource(Inventory::new())
         .add_message::<PlayerSpawnEvent>()
@@ -165,6 +188,14 @@ pub fn player_plugin(app: &mut App) {
                 crouch_bodies_system,
                 fov_system,
                 interpolation::interpolate_remote_players.before(model::animate_players_system),
+                (
+                    blows::see_swings,
+                    blows::weigh_player_blows,
+                    blows::weigh_mob_blows,
+                    trails::start_trails,
+                )
+                    .chain()
+                    .before(model::animate_players_system),
                 turn_bodies_to_their_gravity
                     .after(interpolation::interpolate_remote_players)
                     .before(model::animate_players_system),
@@ -248,6 +279,7 @@ pub fn player_plugin(app: &mut App) {
                 zipline::draw_cables,
                 zipline::show_bounces,
                 air_moves::show_air_moves,
+                trails::draw_trails,
             )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),

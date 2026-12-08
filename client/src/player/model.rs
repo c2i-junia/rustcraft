@@ -852,7 +852,8 @@ pub fn skin_material(texture: Handle<Image>) -> StandardMaterial {
 
 /// Poses each player's model from what it does: the local player from its camera and its
 /// buttons, the others from the last update of the server. The model looks and walks in the
-/// frame its body is turned to (`stance::turn_bodies_to_their_gravity`).
+/// frame its body is turned to (`stance::turn_bodies_to_their_gravity`). A pose held by a blow
+/// (`blows::PoseHold`) stands still, then goes slowed, as its hold says.
 #[allow(clippy::type_complexity)]
 pub fn animate_players_system(
     time: Res<Time>,
@@ -865,6 +866,7 @@ pub fn animate_players_system(
             (Option<&HeldItem>, Option<&OffHandItem>),
             Option<&RemoteMotion>,
             &Transform,
+            Option<&mut super::blows::PoseHold>,
         ),
         (Without<PlayerModelRoot>, Without<BodyPart>),
     >,
@@ -876,7 +878,7 @@ pub fn animate_players_system(
     mut parts: Query<(&BodyPart, &mut Transform), Without<PlayerModelRoot>>,
 ) {
     let delta = time.delta_secs();
-    for (player, mut animation, player_children, local, (held, off_hand), remote, body) in
+    for (player, mut animation, player_children, local, (held, off_hand), remote, body, hold) in
         &mut players
     {
         // The others as drawn, a little behind the server's latest (`interpolation`)
@@ -954,7 +956,8 @@ pub fn animate_players_system(
             ],
             used: animation.see_uses(player.hand_uses),
         };
-        let mut pose = animation.advance(motion, delta, time.elapsed_secs());
+        let posed = hold.map_or(delta, |mut hold| hold.0.advance(delta));
+        let mut pose = animation.advance(motion, posed, time.elapsed_secs());
         if let Some(rest) = player.sleeping {
             pose.feet = Some(lying_feet(&rest, player.height) - position);
         }
