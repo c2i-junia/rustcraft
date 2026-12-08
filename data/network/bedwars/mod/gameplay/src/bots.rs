@@ -138,9 +138,17 @@ impl BedWars {
             Style::Hunter if !home => HUNTER_SIGHT,
             _ => SIGHT,
         };
+        // farther than at hand, not one on its own base while its bed stands: the bed first
+        let guarded = |i: usize, at: Vec3| {
+            let team = self.fighters[i].team;
+            self.sides[team].bed && BASES[team].near(arr(at))
+        };
         let in_sight = foes
             .iter()
-            .filter(|&&(_, at)| bot_ai::distance(feet, at) <= sight)
+            .filter(|&&(i, at)| {
+                let far = bot_ai::distance(feet, at);
+                far <= SIGHT || (far <= sight && !guarded(i, at))
+            })
             .map(|&(i, _)| self.fighters[i].player);
         let at_hand = bot_ai::pick_target(ctx, bot, feet, in_sight, PICK)
             .and_then(|(foe, _)| self.index_of(foe));
