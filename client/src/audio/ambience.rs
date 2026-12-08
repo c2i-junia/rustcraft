@@ -6,16 +6,18 @@
 //! that plays follows its source to the next one of its sound rather than starting again, so
 //! that nothing clicks.
 //!
-//! As the thunder, a loop is no softer for its distance through Bevy's attenuation: its emitter
-//! is kept two blocks from the ears, toward its source (`emitter_position`), and only its
-//! balance between the ears follows the source; its volume is ours.
+//! As the thunder, a loop is no softer for its distance through the attenuation of the mix: its
+//! emitter is kept two blocks from the ears, toward its source (`emitter_position`), and only
+//! its balance between the ears follows the source; its volume is ours.
 
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, SpatialAudioSink, Volume};
+use bevy::audio::Volume;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
+use super::mix::Bus;
 use super::settings::{AudioSettings, Channel};
 use super::sounds::NamedSounds;
+use super::voices::{Voice, VoiceSink};
 use super::weather::{ease, emitter_position, sink_gain};
 use crate::portal::PortalCamera;
 use crate::state::GameState;
@@ -211,7 +213,6 @@ fn play_ambience(
     mut commands: Commands,
     time: Res<Time>,
     settings: Res<AudioSettings>,
-    global: Res<GlobalVolume>,
     world_map: Res<ClientWorldMap>,
     mut sources: ResMut<AmbienceSources>,
     mut named: ResMut<NamedSounds>,
@@ -221,7 +222,7 @@ fn play_ambience(
         Entity,
         &mut AmbienceLoop,
         &mut Transform,
-        Option<&mut SpatialAudioSink>,
+        Option<&mut VoiceSink>,
     )>,
 ) {
     sources.keep(|chunk| world_map.blocks.is_chunk_loaded(chunk));
@@ -247,7 +248,7 @@ fn play_ambience(
                 let from = ears.map_or(pick.centre, |ears| emitter_position(ears, pick.centre));
                 commands.spawn((
                     Name::new("Ambience loop"),
-                    AudioPlayer::new(source),
+                    Voice::new(source, Bus::Ambience),
                     PlaybackSettings::LOOP
                         .with_volume(Volume::Linear(0.))
                         .with_spatial(true),
@@ -288,7 +289,7 @@ fn play_ambience(
         let Some(sink) = sink else {
             continue;
         };
-        let gain = sink_gain(playing.volume, channel, *global);
+        let gain = sink_gain(playing.volume, channel);
         if gain <= 0. {
             if !sink.is_paused() {
                 sink.pause();

@@ -2,13 +2,15 @@
 //! its pulley, louder and higher as it slides faster. Its own loop, as the wind of a glide, on
 //! the channel of the effects.
 
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
+use bevy::audio::Volume;
 use bevy::prelude::*;
 use shared::players::constants::ZIP_TOP_SPEED;
 use shared::players::Player;
 
+use super::mix::Bus;
 use super::settings::{AudioSettings, Channel};
 use super::sounds::{Sound, SoundLibrary};
+use super::voices::{Voice, VoiceSink};
 use super::weather::{ease, sink_gain};
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
@@ -58,7 +60,7 @@ fn spawn_whirr(mut commands: Commands, library: Res<SoundLibrary>, loops: Query<
         return;
     };
     commands.spawn((
-        AudioPlayer::new(source.clone()),
+        Voice::new(source.clone(), Bus::Effects),
         PlaybackSettings::LOOP
             .with_volume(Volume::Linear(0.))
             .paused(),
@@ -69,7 +71,7 @@ fn spawn_whirr(mut commands: Commands, library: Res<SoundLibrary>, loops: Query<
     ));
 }
 
-fn silence_whirr(mut loops: Query<(&mut Whirr, Option<&AudioSink>)>) {
+fn silence_whirr(mut loops: Query<(&mut Whirr, Option<&VoiceSink>)>) {
     for (mut whirr, sink) in &mut loops {
         whirr.volume = 0.;
         if let Some(sink) = sink {
@@ -81,9 +83,8 @@ fn silence_whirr(mut loops: Query<(&mut Whirr, Option<&AudioSink>)>) {
 fn play_whirr(
     time: Res<Time>,
     settings: Res<AudioSettings>,
-    global: Res<GlobalVolume>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
-    mut loops: Query<(&mut Whirr, Option<&mut AudioSink>)>,
+    mut loops: Query<(&mut Whirr, Option<&mut VoiceSink>)>,
 ) {
     let riding = player
         .single()
@@ -98,7 +99,7 @@ fn play_whirr(
         let Some(mut sink) = sink else {
             continue;
         };
-        let volume = sink_gain(whirr.volume, channel, *global);
+        let volume = sink_gain(whirr.volume, channel);
         if volume <= 0. {
             if !sink.is_paused() {
                 sink.pause();

@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, SpatialAudioSink, Volume};
+use bevy::audio::Volume;
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -21,9 +21,11 @@ use shared::world::{global_block_to_chunk_pos, ChunkMap};
 use shared::CHUNK_SIZE;
 
 use super::{BlockChanged, ClientWorldMap};
+use crate::audio::mix::Bus;
 use crate::audio::settings::{AudioSettings, Channel};
 use crate::audio::sounds::NamedSounds;
 use crate::audio::weather::{ease, sink_gain};
+use crate::audio::{Voice, VoiceSink};
 use crate::camera::CameraController;
 use crate::scenery::films::glow_image;
 use crate::state::{GameSet, GameState};
@@ -430,7 +432,6 @@ fn hum(
     mut commands: Commands,
     time: Res<Time>,
     settings: Res<AudioSettings>,
-    global: Res<GlobalVolume>,
     mut named: ResMut<NamedSounds>,
     asset_server: Res<AssetServer>,
     camera: Query<&GlobalTransform, With<CameraController>>,
@@ -439,7 +440,7 @@ fn hum(
         Entity,
         &mut CrystalHum,
         &mut Transform,
-        Option<&mut SpatialAudioSink>,
+        Option<&mut VoiceSink>,
     )>,
 ) {
     let Ok(camera) = camera.single() else {
@@ -476,7 +477,7 @@ fn hum(
             continue;
         }
         if let Some(mut sink) = sink {
-            let gain = sink_gain(hum.volume, channel, *global);
+            let gain = sink_gain(hum.volume, channel);
             sink.set_volume(Volume::Linear(gain));
             if gain > 0.0 && sink.is_paused() {
                 sink.play();
@@ -492,7 +493,7 @@ fn hum(
         };
         commands.spawn((
             Name::new("Gravity crystal hum"),
-            AudioPlayer::new(source),
+            Voice::new(source, Bus::Ambience),
             PlaybackSettings::LOOP
                 .with_volume(Volume::Linear(0.0))
                 .with_speed(hum_speed(cell))

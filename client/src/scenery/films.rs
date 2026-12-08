@@ -7,7 +7,7 @@
 //! behind it and two octaves of its noise, which a software renderer draws at ease.
 
 use bevy::asset::embedded_path;
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, SpatialAudioSink, Volume};
+use bevy::audio::Volume;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
@@ -16,9 +16,11 @@ use rand::Rng;
 use shared::messages::{FilmStyle, PortalFilm};
 
 use super::{color_of, Scenery};
+use crate::audio::mix::Bus;
 use crate::audio::settings::{AudioSettings, Channel};
 use crate::audio::sounds::NamedSounds;
 use crate::audio::weather::{ease, sink_gain};
+use crate::audio::{Voice, VoiceSink};
 use crate::camera::CameraController;
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::state::{GameSet, GameState};
@@ -482,17 +484,11 @@ fn hum(
     mut commands: Commands,
     time: Res<Time>,
     settings: Res<AudioSettings>,
-    global: Res<GlobalVolume>,
     mut named: ResMut<NamedSounds>,
     asset_server: Res<AssetServer>,
     camera: Query<&GlobalTransform, With<CameraController>>,
     sheets: Query<(Entity, &FilmSheet)>,
-    mut hums: Query<(
-        Entity,
-        &mut FilmHum,
-        &mut Transform,
-        Option<&mut SpatialAudioSink>,
-    )>,
+    mut hums: Query<(Entity, &mut FilmHum, &mut Transform, Option<&mut VoiceSink>)>,
 ) {
     let Ok(camera) = camera.single() else {
         return;
@@ -517,7 +513,7 @@ fn hum(
                     continue;
                 }
                 if let Some(mut sink) = sink {
-                    let gain = sink_gain(hum.volume, channel, *global);
+                    let gain = sink_gain(hum.volume, channel);
                     sink.set_volume(Volume::Linear(gain));
                     if gain > 0.0 && sink.is_paused() {
                         sink.play();
@@ -530,7 +526,7 @@ fn hum(
                 };
                 commands.spawn((
                     Name::new("Film hum"),
-                    AudioPlayer::new(source),
+                    Voice::new(source, Bus::Ambience),
                     PlaybackSettings::LOOP
                         .with_volume(Volume::Linear(0.0))
                         .with_spatial(true),

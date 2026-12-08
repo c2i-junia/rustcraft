@@ -20,6 +20,7 @@ use super::seed::GameFolder;
 use super::shaders::{folder, hour, looking, surface, SITE};
 use crate::audio::sounds::Sound;
 use crate::audio::weather::{ThunderFrom, WeatherLoop};
+use crate::audio::VoiceSink;
 use crate::camera::{underwater_fog_system, CameraController};
 use crate::player::{CurrentPlayerMarker, PlayerBody};
 use crate::world::lightning::{
@@ -29,7 +30,6 @@ use crate::world::time::ClientTime;
 use crate::world::weather::{ease_weather_system, ClientWeather};
 use crate::world::{BlockChanged, ClientWorldMap, ShaderQuality, WorldRenderRequestUpdateEvent};
 use crate::world::{RenderDistance, ServerRenderDistanceLimit};
-use bevy::audio::{AudioSink, AudioSinkPlayback};
 use shared::world::{BlockData, BlockDirection, BlockTransparency};
 
 /// Where the pictures are taken from and looked at.
@@ -953,7 +953,7 @@ fn no_bolt_is_drawn_for_an_eye_under_water() {
 fn loops_heard(h: &mut Harness) -> Vec<(Sound, f32, Option<bool>)> {
     let world = h.world_mut();
     let mut heard: Vec<_> = world
-        .query::<(&WeatherLoop, Option<&AudioSink>)>()
+        .query::<(&WeatherLoop, Option<&VoiceSink>)>()
         .iter(world)
         .map(|(playing, sink)| (playing.sound, playing.volume, sink.map(|s| !s.is_paused())))
         .collect();

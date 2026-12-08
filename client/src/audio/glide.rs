@@ -3,12 +3,14 @@
 //! Veil Wings while they hover; the roar of a wind river while the player is in one; the roar of
 //! the Rocket Boots while they thrust.
 
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
+use bevy::audio::Volume;
 use bevy::prelude::*;
 use shared::players::Player;
 
+use super::mix::Bus;
 use super::settings::{AudioSettings, Channel};
 use super::sounds::{Sound, SoundLibrary};
+use super::voices::{Voice, VoiceSink};
 use super::weather::{ease, sink_gain};
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
@@ -88,7 +90,7 @@ fn spawn_glide_wind(
             continue;
         };
         commands.spawn((
-            AudioPlayer::new(source.clone()),
+            Voice::new(source.clone(), Bus::Effects),
             PlaybackSettings::LOOP
                 .with_volume(Volume::Linear(0.))
                 .paused(),
@@ -97,7 +99,7 @@ fn spawn_glide_wind(
     }
 }
 
-fn silence_glide_wind(mut loops: Query<(&mut GlideWind, Option<&AudioSink>)>) {
+fn silence_glide_wind(mut loops: Query<(&mut GlideWind, Option<&VoiceSink>)>) {
     for (mut wind, sink) in &mut loops {
         wind.volume = 0.;
         if let Some(sink) = sink {
@@ -109,10 +111,9 @@ fn silence_glide_wind(mut loops: Query<(&mut GlideWind, Option<&AudioSink>)>) {
 fn play_glide_wind(
     time: Res<Time>,
     settings: Res<AudioSettings>,
-    global: Res<GlobalVolume>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
     world_map: Res<ClientWorldMap>,
-    mut loops: Query<(&mut GlideWind, Option<&mut AudioSink>)>,
+    mut loops: Query<(&mut GlideWind, Option<&mut VoiceSink>)>,
 ) {
     let player = player.single().ok();
     let river = player
@@ -133,7 +134,7 @@ fn play_glide_wind(
         let Some(mut sink) = sink else {
             continue;
         };
-        let volume = sink_gain(wind.volume, channel, *global);
+        let volume = sink_gain(wind.volume, channel);
         if volume <= 0. {
             if !sink.is_paused() {
                 sink.pause();

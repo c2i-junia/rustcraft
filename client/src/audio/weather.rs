@@ -4,17 +4,20 @@
 //! under a roof it drums, the higher the roof the softer; in a cave nothing is heard; under
 //! water every sound of the weather is muffled.
 //!
-//! The thunder is no louder nor softer for its side, as the spatial sounds would make it: its
-//! emitter is kept two blocks from the ears, toward the strike, where Bevy does not attenuate,
-//! and only its balance between the ears follows the strike.
+//! The thunder is no louder nor softer for its distance, as the spatial sounds would make it:
+//! its emitter is kept two blocks from the ears, toward the strike, within the reference
+//! distance of the mix (`mix::REFERENCE_DISTANCE`), and only its balance between the ears
+//! follows the strike. A close one ducks the music and the ambience (`voices::Duck::Blast`).
 
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
+use bevy::audio::Volume;
 use bevy::prelude::*;
 use rand::{seq::SliceRandom, Rng};
 use shared::world::{BlockTransparency, ChunkMap, LIGHTNING_REACH, SNOW_LINE};
 
+use super::mix::Bus;
 use super::settings::{AudioSettings, Channel};
 use super::sounds::{Sound, SoundLibrary};
+use super::voices::{Duck, Ducking, Voice, VoiceSink};
 use crate::camera::eye_under_water;
 use crate::portal::PortalCamera;
 use crate::state::GameState;
@@ -33,13 +36,9 @@ const SPEED_OF_SOUND: f32 = 340.;
 const CRACK_REACH: f32 = 48.;
 const FAINTEST: f32 = 0.15;
 
-/// How far from the ears the emitter of the thunder is kept, in blocks: within the radius where
-/// Bevy does not attenuate (`audio::SPATIAL_SCALE`).
+/// How far from the ears the emitter of the thunder is kept, in blocks: within the distance
+/// where the mix does not attenuate (`mix::REFERENCE_DISTANCE`).
 const EMITTER_DISTANCE: f32 = 2.;
-
-/// Bevy's spatial sound plays a sound right ahead at three quarters of its volume in each ear,
-/// up to the whole in the ear it comes from: this brings it ahead back to its volume.
-const PAN_COMPENSATION: f32 = 4. / 3.;
 
 /// How much the thunder is muffled from inside, closed in, and under water.
 const THUNDER_INDOORS: f32 = 0.55;
@@ -223,13 +222,6 @@ pub fn ease(current: f32, target: f32, secs: f32) -> f32 {
     }
 }
 
-/// The gain the thunder of `volume` is played at: raised by `PAN_COMPENSATION`, so that ahead
-/// it is heard at `volume`, but at most 1, as the ear it comes from plays it at its whole gain
-/// and the thunder is recorded close to full scale.
-fn thunder_gain(volume: f32) -> f32 {
-    (volume * PAN_COMPENSATION).min(1.)
-}
-
 /// The volume of the thunder of a strike heard at `volume` from where the player is.
 fn thunder_volume(volume: f32, shelter: Shelter, under_water: bool) -> f32 {
     if under_water {
@@ -307,7 +299,7 @@ fn spawn_weather_loops(
             continue;
         };
         commands.spawn((
-            AudioPlayer::new(source.clone()),
+            Voice::new(source.clone(), Bus::Ambience),
             PlaybackSettings::LOOP
                 .with_volume(Volume::Linear(0.))
                 .paused(),
@@ -318,7 +310,7 @@ fn spawn_weather_loops(
 
 /// Pauses the loops of the weather as the player leaves a world, where `play_weather_loops`
 /// no longer runs: the next world's weather brings them back from silence.
-fn silence_weather_loops(mut loops: Query<(&mut WeatherLoop, Option<&AudioSink>)>) {
+fn silence_weather_loops(mut loops: Query<(&mut WeatherLoop, Option<&VoiceSink>)>) {
     for (mut playing, sink) in &mut loops {
         playing.volume = 0.;
         if let Some(sink) = sink {
@@ -380,6 +372,7 @@ fn roll_thunder(
     images: Res<Assets<Image>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
     weather: Option<Res<ClientWeather>>,
+    mut ducking: Option<ResMut<Ducking>>,
 ) {
     if thunders.0.is_empty() {
         return;
@@ -414,10 +407,15 @@ fn roll_thunder(
         let (Some(source), true) = (source, volume > 0.) else {
             continue;
         };
+        if sound == Sound::Thunder {
+            if let Some(ducking) = ducking.as_mut() {
+                ducking.trigger(Duck::Blast);
+            }
+        }
         commands.spawn((
-            AudioPlayer::new(source.clone()),
+            Voice::new(source.clone(), Bus::Ambience),
             PlaybackSettings::DESPAWN
-                .with_volume(Volume::Linear(thunder_gain(volume)))
+                .with_volume(Volume::Linear(volume.min(1.)))
                 .with_speed(rng.gen_range(0.94..1.06))
                 .with_spatial(true),
             Transform::from_translation(emitter_position(ears, struck)),
@@ -479,8 +477,7 @@ fn play_weather_loops(
     materials: Option<Res<MaterialResource>>,
     images: Res<Assets<Image>>,
     cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
-    global: Res<GlobalVolume>,
-    mut loops: Query<(&mut WeatherLoop, Option<&mut AudioSink>)>,
+    mut loops: Query<(&mut WeatherLoop, Option<&mut VoiceSink>)>,
 ) {
     let heard = weather.precipitation() > 0. || weather.thunder * weather.open() > 0.;
     let targets = match ears(&cameras) {
@@ -512,7 +509,7 @@ fn play_weather_loops(
         let Some(mut sink) = sink else {
             continue;
         };
-        let volume = sink_gain(playing.volume, channel, *global);
+        let volume = sink_gain(playing.volume, channel);
         if volume <= 0. {
             if !sink.is_paused() {
                 sink.pause();
@@ -526,10 +523,10 @@ fn play_weather_loops(
     }
 }
 
-/// The gain of a playing loop: Bevy weighs a sound by the global volume when it starts it,
-/// but a sink's volume set afterwards replaces that, so the global volume is weighed again.
-pub(crate) fn sink_gain(volume: f32, channel: f32, global: GlobalVolume) -> f32 {
-    volume * channel * global.volume.to_linear()
+/// The gain of a playing loop at `volume` on a channel at `channel`. The global volume weighs
+/// the whole mix (`voices::follow_global_volume`), not each loop.
+pub(crate) fn sink_gain(volume: f32, channel: f32) -> f32 {
+    volume * channel
 }
 
 #[cfg(test)]
@@ -567,15 +564,6 @@ mod tests {
         assert_eq!(emitter, Vec3::new(12., 70., 10.));
         // a strike right on the player
         assert_eq!(emitter_position(ears, ears).distance(ears), 2.);
-    }
-
-    #[test]
-    fn the_thunder_is_raised_for_the_balance_of_the_ears_but_never_past_full_volume() {
-        assert!((thunder_gain(0.3) - 0.4).abs() < 1e-6);
-        assert!((thunder_gain(0.75) - 1.).abs() < 1e-6);
-        // from the side, an ear plays it at the whole of its gain: never louder than the file
-        assert_eq!(thunder_gain(1.), 1.);
-        assert_eq!(thunder_gain(0.), 0.);
     }
 
     #[test]
@@ -688,12 +676,9 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_global_volume_silences_the_loops_too() {
-        assert_eq!(sink_gain(0.8, 1., GlobalVolume::new(Volume::SILENT)), 0.);
-        assert_eq!(
-            sink_gain(0.8, 0.5, GlobalVolume::new(Volume::Linear(0.5))),
-            0.2
-        );
+    fn a_loop_is_weighed_by_its_channel() {
+        assert_eq!(sink_gain(0.8, 0.), 0.);
+        assert_eq!(sink_gain(0.8, 0.5), 0.4);
     }
 
     #[test]
@@ -807,7 +792,6 @@ mod tests {
             .init_resource::<MaterialResource>()
             .init_resource::<ClientWorldMap>()
             .init_resource::<AudioSettings>()
-            .init_resource::<GlobalVolume>()
             .insert_resource(SoundLibrary(
                 [Sound::Rain, Sound::RainIndoors, Sound::Wind]
                     .into_iter()

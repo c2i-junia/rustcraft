@@ -10,6 +10,7 @@ use super::game::{enter_world, floating, slot};
 use super::harness::{Harness, SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
+use crate::audio::Voice;
 use crate::ui::hud::{CraftResultCell, InventoryRoot};
 use crate::ui::theme;
 use crate::ui::widgets::slot::RefusalShake;
@@ -23,14 +24,14 @@ fn listen(h: &mut Harness) {
     let world = h.world_mut();
     world.init_resource::<Heard>();
     world.add_observer(
-        |added: On<Add, AudioPlayer>,
-         players: Query<&AudioPlayer>,
+        |added: On<Add, Voice>,
+         voices: Query<&Voice>,
          assets: Res<AssetServer>,
          mut heard: ResMut<Heard>| {
-            let path = players
+            let path = voices
                 .get(added.entity)
                 .ok()
-                .and_then(|player| assets.get_path(player.0.id()));
+                .and_then(|voice| assets.get_path(voice.file.id()));
             if let Some(path) = path {
                 heard.0.push(path.to_string());
             }

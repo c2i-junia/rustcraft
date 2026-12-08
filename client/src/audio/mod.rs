@@ -1,7 +1,8 @@
 //! The sound effects. The gameplay never names a file: it sends a `PlaySound`, or a message
-//! that the triggers below turn into one.
+//! that the triggers below turn into one. Every sound plays through the mix (`mix`, `voices`):
+//! on a bus, under a limiter.
 
-use bevy::audio::{AddAudioSource, DefaultSpatialScale, SpatialScale};
+use bevy::audio::AddAudioSource;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
@@ -22,27 +23,28 @@ mod footsteps;
 mod glide;
 mod gravity;
 mod inventory;
+pub(crate) mod mix;
 pub mod music;
 mod playback;
+#[cfg(test)]
+mod scenes;
 pub mod settings;
 pub(crate) mod sounds;
+pub(crate) mod voices;
 pub(crate) mod weather;
 mod zipline;
 
 pub(crate) use playback::{PlayNamedSound, PlaySound};
 use sounds::CreatureCall;
 pub(crate) use sounds::{Sound, SwingWeight};
-
-/// Distances in blocks are multiplied by this before the spatial attenuation, which divides a
-/// sound's volume by the square of its distance: full volume up to 4 blocks away, a sixteenth
-/// at 16 blocks.
-const SPATIAL_SCALE: f32 = 0.25;
+pub(crate) use voices::{Voice, VoiceSink};
 
 pub fn audio_plugin(app: &mut App) {
-    app.insert_resource(DefaultSpatialScale(SpatialScale::new(SPATIAL_SCALE)))
+    app.add_audio_source::<mix::MixBus>()
+        .add_plugins(voices::voices_plugin)
         .add_message::<PlaySound>()
         .add_message::<PlayNamedSound>()
-        .add_audio_source::<decoded::DecodedSound>()
+        .init_asset::<decoded::DecodedSound>()
         .init_resource::<decoded::DecodedSounds>()
         .init_resource::<sounds::NamedSounds>()
         .add_plugins((

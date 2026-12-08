@@ -9,7 +9,7 @@
 //! and the field of view does not wobble.
 
 use bevy::asset::embedded_path;
-use bevy::audio::{AudioSinkPlayback, GlobalVolume, Volume};
+use bevy::audio::Volume;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
@@ -18,9 +18,11 @@ use shared::players::Player;
 
 use super::color_of;
 use super::films::FilmSheet;
+use crate::audio::mix::Bus;
 use crate::audio::settings::{AudioSettings, Channel};
 use crate::audio::sounds::NamedSounds;
 use crate::audio::weather::sink_gain;
+use crate::audio::{Voice, VoiceSink};
 use crate::camera::ViewSettings;
 use crate::player::CurrentPlayerMarker;
 use crate::shader_assets::{embed_shader, embedded_shader};
@@ -286,10 +288,9 @@ fn hum_veil(
     mut commands: Commands,
     veil: Res<PortalVeil>,
     settings: Res<AudioSettings>,
-    global: Res<GlobalVolume>,
     mut named: ResMut<NamedSounds>,
     asset_server: Res<AssetServer>,
-    mut hums: Query<(Entity, Option<&mut AudioSink>), With<VeilHum>>,
+    mut hums: Query<(Entity, Option<&mut VoiceSink>), With<VeilHum>>,
 ) {
     let volume = HUM_VOLUME * veil.intensity;
     let found = hums.iter_mut().next();
@@ -299,7 +300,7 @@ fn hum_veil(
         }
         Some((_, Some(mut sink))) => {
             let channel = settings.volume_of(Channel::Effects);
-            sink.set_volume(Volume::Linear(sink_gain(volume, channel, *global)));
+            sink.set_volume(Volume::Linear(sink_gain(volume, channel)));
             sink.set_speed(HUM_PITCH.0 + (HUM_PITCH.1 - HUM_PITCH.0) * veil.intensity);
         }
         Some(_) => {}
@@ -310,7 +311,7 @@ fn hum_veil(
             commands.spawn((
                 VeilHum,
                 Name::new("Portal veil hum"),
-                AudioPlayer::new(source),
+                Voice::new(source, Bus::Ambience),
                 PlaybackSettings::LOOP
                     .with_volume(Volume::Linear(0.0))
                     .with_speed(HUM_PITCH.0),
