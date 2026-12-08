@@ -402,6 +402,8 @@ pub(crate) struct HostState {
     pub(super) rule_sets: Vec<(&'static str, bool)>,
     /// The changes of the rules that hold a number, likewise (`rules.set-number`).
     pub(super) number_sets: Vec<(&'static str, u32)>,
+    /// The changes of the rules that hold one of a few words, likewise (`rules.set-choice`).
+    pub(super) choice_sets: Vec<(&'static str, &'static str)>,
     /// The link to the hub of a server of the official network (`network`); none elsewhere.
     pub(super) network: Option<NetworkHandle>,
     /// The folder of the pack, whose `maps/` holds its saved maps (`maps`); none in the tests of
@@ -432,6 +434,7 @@ impl HostState {
             rules: WorldRules::default(),
             rule_sets: Vec::new(),
             number_sets: Vec::new(),
+            choice_sets: Vec::new(),
             network: None,
             dir: None,
             maps: HashMap::new(),
@@ -941,6 +944,12 @@ impl Pack {
     /// order.
     pub(super) fn take_number_sets(&mut self) -> Vec<(&'static str, u32)> {
         std::mem::take(&mut self.store.get().data_mut().number_sets)
+    }
+
+    /// The changes of the rules that hold one of a few words the mod asked for since the last
+    /// call, in order.
+    pub(super) fn take_choice_sets(&mut self) -> Vec<(&'static str, &'static str)> {
+        std::mem::take(&mut self.store.get().data_mut().choice_sets)
     }
 
     /// Sets the rules the mod reads.

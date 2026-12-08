@@ -32,6 +32,7 @@ Un coup d’épée rechargé à 90 % au moins pendant que tu es **au sol** bala
 - Tu atteins les créatures à **3 blocs** de tes yeux, ou **5 avec une lance**.
 - Un coup complet repousse la créature à 6 blocs par seconde, un coup précipité à moitié moins. La masse repousse 2,2 fois plus loin.
 - Une créature que tu touches ne peut plus être blessée pendant 0,5 s, et un animal que tu touches s’enfuit pendant 5 s.
+- Un coup sur un autre joueur est jugé là où ton écran le montrait, jusqu’à 300 ms en arrière : ton ping ne te fait pas manquer un joueur que tu touches à l’écran. S’il est blessé, paré par un bouclier ou encore à l’abri d’un coup se juge tel que c’est maintenant, et un joueur passé derrière un mur ou hors de portée depuis n’est pas touché.
 - L’aboiement du [[mob:Stumpling|Souchon]] pare les coups de face. Une hache écarte sa garde pendant 4 secondes, et les haches lui infligent 1,5 fois leurs dégâts.
 
 ### Usure des armes

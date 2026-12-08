@@ -360,6 +360,8 @@ pub enum ServerToClientMessage {
     SpellImpact(crate::players::spells::SpellImpact),
     /// The player learned a glyph (`players::spells`), from a tablet or under a thunderstorm.
     GlyphLearned(crate::players::spells::Glyph),
+    /// A blow of a player on another near the player of this client (`PlayerStruck`).
+    PlayerStruck(PlayerStruck),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -1385,6 +1387,15 @@ mod tests {
             (
                 ServerToClientMessage::GlyphLearned(crate::players::spells::Glyph::Fire),
                 78,
+            ),
+            (
+                ServerToClientMessage::PlayerStruck(PlayerStruck {
+                    striker: 0,
+                    target: 1,
+                    kind: crate::players::melee::StruckKind::Plain,
+                    at: Vec3::ZERO,
+                }),
+                79,
             ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");

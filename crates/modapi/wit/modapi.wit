@@ -889,6 +889,14 @@ interface rules {
   /// Sets the rule `name` that holds a number to `value`; false for a name of no such rule.
   /// The mod reads it at once; the world follows it from the next tick.
   set-number: func(name: string, value: u32) -> bool;
+  /// The word of the rule `name` that holds one of a few (`combat`: `classic` or `crossed`, how
+  /// the players fight with their weapons, crossing blades by default); none for a name of no
+  /// such rule.
+  get-choice: func(name: string) -> option<string>;
+  /// Sets the rule `name` that holds one of a few words to `value`; false for a name of no
+  /// such rule or a word of none of its. The mod reads it at once; the world follows it from
+  /// the next tick.
+  set-choice: func(name: string, value: string) -> bool;
 }
 
 /// The ghosts of the races: the way of a player, recorded by the server once a tick, played again

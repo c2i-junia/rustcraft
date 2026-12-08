@@ -128,6 +128,12 @@ pub struct ServerWorldMap {
     /// Who may hurt whom among the players: `WorldRules::pvp`, kept here by
     /// `world::rules::apply_rules_system`, and the teams of the mods (`players.set-team`).
     pub duels: crate::mob::combat::Duels,
+    /// The boxes of the players over the last ticks, which a blow on one is judged against
+    /// where its striker saw it (`mob::rewind`). Not saved.
+    pub boxes: crate::mob::rewind::BoxHistory,
+    /// The blows of the players on each other of the tick, until they are sent to the players
+    /// near (`combat::send_strikes_system`).
+    pub player_strikes: Vec<shared::messages::PlayerStruck>,
     /// The bots of the mods: players with no connection, moved as their mod orders (`bots`).
     /// Not saved.
     pub bots: crate::bots::Bots,

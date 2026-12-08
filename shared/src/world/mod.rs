@@ -76,7 +76,7 @@ pub use palette::{DyeColor, Form, Palette};
 pub use portal::*;
 pub use raycast::*;
 pub use reach::*;
-pub use rules::{ForbiddenMoves, WorldRules};
+pub use rules::{CombatStyle, ForbiddenMoves, WorldRules};
 pub use signal::{SignalBlock, SignalKind};
 pub use sky_wells::{
     under_a_veil, well_surface, SkyWell, Veil, WellColumns, SKY_WELL_STEP, WELL_WALL_COLUMNS,

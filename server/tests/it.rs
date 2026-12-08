@@ -42,6 +42,8 @@ mod data_block;
 mod descent_pack;
 #[path = "ephemeral.rs"]
 mod ephemeral;
+#[path = "fair_hits.rs"]
+mod fair_hits;
 #[path = "flight_bench.rs"]
 mod flight_bench;
 #[path = "floor_pack.rs"]

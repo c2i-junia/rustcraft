@@ -15,6 +15,7 @@ use shared::players::ether::lay_bridge;
 use shared::players::movement::{is_terrain_loaded_toward, simulate_player_movement};
 use shared::players::{MovementState, Player, ViewMode};
 
+use super::interpolation::RemoteClock;
 use super::{CurrentPlayerMarker, PlayerBody};
 use crate::portal::BODY_LAYER;
 use bevy::camera::visibility::RenderLayers;
@@ -24,6 +25,7 @@ pub fn update_frame_inputs_system(
     hotbar: Query<&Hotbar>,
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     view_mode: Res<ViewMode>,
+    (clock, time): (Res<RemoteClock>, Res<Time<Real>>),
 ) {
     if frame_inputs.0.delta_ms == 0 {
         return;
@@ -36,6 +38,8 @@ pub fn update_frame_inputs_system(
     frame_inputs.0.camera = view_mode.look(camera);
     frame_inputs.0.hotbar_slot = hotbar.selected;
     frame_inputs.0.view_mode = *view_mode;
+    // The time the others are drawn at, where the server judges a blow on one of them
+    frame_inputs.0.remote_tick = clock.render_tick(time.elapsed_secs_f64());
 }
 
 pub fn pre_input_update_system(

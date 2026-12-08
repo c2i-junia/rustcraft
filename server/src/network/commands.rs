@@ -56,6 +56,9 @@ pub enum Command {
     SetGameMode(GameMode),
     /// `/gamerule <rule> [true|false]`: sets a rule of the world (`WorldRules`), or tells it.
     GameRule { name: String, value: Option<bool> },
+    /// `/gamerule <rule> [word]` for a rule that holds one of a few words
+    /// (`WorldRules::CHOICE_NAMES`, such as `combat classic`): sets it, or tells it.
+    GameRuleChoice { name: String, value: Option<String> },
     /// `/weather <clear|rain|thunder>`: for as long as it would last on its own.
     SetWeather(WeatherKind),
     /// `/locate biome <biome>`, `/locate village` or `/locate` and a kind of dungeon: the nearest
@@ -236,6 +239,21 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
             Ok(Command::GameRule {
                 name: name.to_string(),
                 value: words.get(2).map(|value| *value == "true"),
+            })
+        }
+        ["gamerule", name] if shared::world::WorldRules::choices(name).is_some() => {
+            Ok(Command::GameRuleChoice {
+                name: name.to_string(),
+                value: None,
+            })
+        }
+        ["gamerule", name, value]
+            if shared::world::WorldRules::choices(name)
+                .is_some_and(|words| words.contains(&value)) =>
+        {
+            Ok(Command::GameRuleChoice {
+                name: name.to_string(),
+                value: Some(value.to_string()),
             })
         }
         ["gamerule", ..] => Err(usage("gamerule")),
@@ -472,6 +490,7 @@ pub fn run_command(
         | Command::Reload
         | Command::Orders(_)
         | Command::GameRule { .. }
+        | Command::GameRuleChoice { .. }
         | Command::Transfer { .. }
         | Command::Report { .. }
         | Command::Party(_)
@@ -673,10 +692,29 @@ mod tests {
         for old in ["gliding", "grappling", "ziplining"] {
             assert!(shared::world::WorldRules::MOVE_NAMES.contains(&old));
         }
+        // The rule of the fights takes a style
+        assert_eq!(
+            parse_command("gamerule combat classic"),
+            Ok(Command::GameRuleChoice {
+                name: "combat".into(),
+                value: Some("classic".into())
+            })
+        );
+        assert_eq!(
+            parse_command("gamerule combat"),
+            Ok(Command::GameRuleChoice {
+                name: "combat".into(),
+                value: None
+            })
+        );
+        assert!(usage("gamerule").contains("combat"));
         for wrong in [
             "gamerule",
             "gamerule keep_inventory true",
             "gamerule pvp yes",
+            "gamerule pvp classic",
+            "gamerule combat true",
+            "gamerule combat crossed now",
         ] {
             assert_eq!(parse_command(wrong), Err(usage("gamerule")), "{wrong}");
         }

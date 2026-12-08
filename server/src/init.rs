@@ -681,6 +681,8 @@ fn load_world(
         mod_events: Default::default(),
         mod_spawns: HashMap::new(),
         duels: Default::default(),
+        boxes: Default::default(),
+        player_strikes: Vec::new(),
         bots: Default::default(),
         spells: Default::default(),
         day_frozen_at: None,

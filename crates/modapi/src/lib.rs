@@ -176,9 +176,12 @@ pub mod players {
 /// moves (`MOVES`), one per family. The rules that hold a number are read and set with
 /// [`get_number`](rules::get_number) and [`set_number`](rules::set_number): `rift_pearl_damage`
 /// (the points of health a rift pearl takes from its thrower) and `rift_pearl_cooldown` (the
-/// ticks between two pearls of a player). `rift_pearls` off forbids the pearls.
+/// ticks between two pearls of a player). `rift_pearls` off forbids the pearls. The rule that
+/// holds a word is read and set with [`get_choice`](rules::get_choice) and
+/// [`set_choice`](rules::set_choice): `combat`, how the players fight with their weapons,
+/// `crossed` (crossing blades, the default) or `classic`.
 pub mod rules {
-    pub use crate::api::rules::{get, get_number, set, set_number};
+    pub use crate::api::rules::{get, get_choice, get_number, set, set_choice, set_number};
 
     /// The rules of the moves, one per family, all on by default: `sliding` (the slide, its long
     /// jump and the roll), `mantling` (a ledge climbed), `wall_kicking`, `gliding` (the wings

@@ -25,8 +25,8 @@ use crate::{
     gravity::Gravity,
     messages::PlayerId,
     world::{
-        cartography::Waypoints, depths::DepthTier, ForbiddenMoves, ItemId, ItemStack, ItemType,
-        MobKind, Passer, PortalRest,
+        cartography::Waypoints, depths::DepthTier, CombatStyle, ForbiddenMoves, ItemId, ItemStack,
+        ItemType, MobKind, Passer, PortalRest,
     },
     HOTBAR_SLOTS, MAX_INVENTORY_SLOTS,
 };
@@ -441,6 +441,10 @@ pub struct Player {
     /// saved.
     #[serde(skip, default = "pearl_cooldown_ms")]
     pub pearl_cooldown_ms: u32,
+    /// How the player fights (`WorldRules::combat`): the server sets it before each input.
+    /// Part of the `MovementState`, so that the client predicts its blows by it. Not saved.
+    #[serde(skip)]
+    pub combat: CombatStyle,
     /// Whether the left button was down in the last input: the player swings its arm, at a
     /// block or at the air. Sent to the others with each update, not saved.
     #[serde(skip)]
@@ -546,6 +550,8 @@ pub struct MovementState {
     pub pearl_wait_ms: u32,
     /// `Player::pearl_cooldown_ms`.
     pub pearl_cooldown_ms: u32,
+    /// `Player::combat`.
+    pub combat: CombatStyle,
     /// `Player::riding`: the others see the player seated.
     pub riding: Option<Riding>,
     /// `Player::slowness`.
@@ -612,6 +618,7 @@ impl Player {
             bow_draw_ms: self.bow_draw_ms,
             pearl_wait_ms: self.pearl_wait_ms,
             pearl_cooldown_ms: self.pearl_cooldown_ms,
+            combat: self.combat,
             riding: self.riding,
             slowness: self.slowness,
             swiftness: self.swiftness,
@@ -643,6 +650,7 @@ impl Player {
         self.bow_draw_ms = state.bow_draw_ms;
         self.pearl_wait_ms = state.pearl_wait_ms;
         self.pearl_cooldown_ms = state.pearl_cooldown_ms;
+        self.combat = state.combat;
         self.riding = state.riding;
         self.slowness = state.slowness;
         self.swiftness = state.swiftness;
@@ -871,6 +879,7 @@ impl Player {
             bow_draw_ms: 0,
             pearl_wait_ms: 0,
             pearl_cooldown_ms: pearl_cooldown_ms(),
+            combat: CombatStyle::default(),
             is_swinging: false,
             hotbar_slot: 0,
             skin: PlayerSkin::default(),

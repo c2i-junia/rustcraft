@@ -127,6 +127,20 @@ pub struct PlayerUpdateEvent {
     pub hand_uses: crate::players::hands::HandUses,
 }
 
+/// A blow of a player on another that landed or was parried (`melee::StruckKind`), sent to the
+/// players within `STRUCK_SEEN` blocks of the target: they show it on the target.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct PlayerStruck {
+    pub striker: PlayerId,
+    pub target: PlayerId,
+    pub kind: crate::players::melee::StruckKind,
+    /// The middle of the target's box when it was struck.
+    pub at: Vec3,
+}
+
+/// How far from the target a player is told of a blow (`PlayerStruck`), in blocks.
+pub const STRUCK_SEEN: f32 = 64.0;
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct PlayerFrameInput {
     pub time_ms: u64,
@@ -138,6 +152,10 @@ pub struct PlayerFrameInput {
     pub inventory_actions: Vec<InventoryAction>,
     /// The spell cast in this input, if any (`spells`).
     pub cast: Option<crate::players::spells::SpellCast>,
+    /// The tick of the server, with its fraction, the client drew the other players at in this
+    /// input (`RemoteClock::render_tick`): the server judges a blow on one of them where the
+    /// striker saw it, within a limit (`server::mob::rewind`). None before the first update.
+    pub remote_tick: Option<f64>,
     /// Client only: the state it predicted after this input.
     #[serde(skip)]
     pub predicted: MovementState,

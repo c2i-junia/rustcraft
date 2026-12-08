@@ -978,6 +978,12 @@ impl Mods {
                 }
                 rules.set_number(name, value);
             }
+            for (name, value) in pack.take_choice_sets() {
+                if rules.get_choice(name) != Some(value) {
+                    info!("Mod {} set the rule {name} to {value}", pack.name);
+                }
+                rules.set_choice(name, value);
+            }
         }
         self.rules = *rules;
         for pack in &mut self.packs {

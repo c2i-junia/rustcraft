@@ -69,6 +69,7 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 - *daylight_cycle* : le jour passe. Coupée, l’heure reste figée.
 - *weather* : la météo change seule. Coupée, elle reste telle quelle.
 - *pvp* : les joueurs peuvent se blesser entre eux.
+- *combat* : la façon dont les joueurs se battent avec leurs armes, *crossed* (le fer croisé, par défaut) ou *classic* : */gamerule combat classic*. Les deux se battent encore de même.
 
 Une règle par famille de mouvements, que les jeux du réseau officiel règlent pour le leur (pas d’escalade sur un parcours, rien qui sauve un joueur poussé hors d’une arène) :
 

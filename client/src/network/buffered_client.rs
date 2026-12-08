@@ -31,6 +31,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
             view_mode: ViewMode::default(),
             inventory_actions: pending_actions,
             cast: None,
+            remote_tick: None,
         };
     }
 }

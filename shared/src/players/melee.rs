@@ -209,6 +209,24 @@ pub enum Strike {
     Sweep,
 }
 
+/// What a blow of a player on another did, which the players near see and hear
+/// (`messages::PlayerStruck`). Append only: network messages carry the position of the variant.
+/// The duel's outcomes (a riposte, a perfect parry, a guard broken, a momentum blow, a wall
+/// splat) come after these.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StruckKind {
+    /// A blow that hurt.
+    Plain,
+    /// A blow that hurt more, made critical (`is_critical`).
+    Critical,
+    /// A blow a raised shield stopped.
+    Parried,
+    /// A blow a raised shield stopped, which knocked the shield down.
+    ShieldDown,
+    /// The blow that killed its target.
+    Kill,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

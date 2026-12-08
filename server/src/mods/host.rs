@@ -1753,6 +1753,27 @@ impl rules::Host for HostState {
         self.number_sets.push((name, value));
         true
     }
+
+    fn get_choice(&mut self, name: String) -> Option<String> {
+        self.rules.get_choice(&name).map(str::to_string)
+    }
+
+    fn set_choice(&mut self, name: String, value: String) -> bool {
+        let Some(&name) = WorldRules::CHOICE_NAMES
+            .iter()
+            .find(|known| **known == name)
+        else {
+            return false;
+        };
+        let Some(&value) =
+            WorldRules::choices(name).and_then(|words| words.iter().find(|word| **word == value))
+        else {
+            return false;
+        };
+        self.rules.set_choice(name, value);
+        self.choice_sets.push((name, value));
+        true
+    }
 }
 
 /// The engine's id of the mob `mob`.

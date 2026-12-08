@@ -32,6 +32,7 @@ A sword blow at least 90% recharged while you stand **on the ground** also sweep
 - You reach creatures **3 blocks** from your eyes, or **5 with a spear**.
 - A full blow throws the creature back at 6 blocks a second, a hurried one at half that. The mace throws 2.2 times as far.
 - A creature you hit cannot be hurt again for 0.5 s, and an animal you hit runs away for 5 s.
+- A blow on another player is judged where your screen showed it, up to 300 ms back: your ping does not make you miss a player you hit on screen. Whether it is hurt, parried by a shield or still safe from a hit is judged as things are now, and a player who got behind a wall or out of reach since is not hit.
 - The [[mob:Stumpling]]'s bark parries blows from the front. An axe knocks its guard aside for 4 seconds, and axes deal it 1.5 times their damage.
 
 ### Weapon wear

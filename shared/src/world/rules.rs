@@ -1,7 +1,8 @@
 //! The rules of a world (`WorldRules`): what the server lets happen in it by itself. A mod of
 //! the official network sets them for its map (no hunger in the lobby, no item dropped in a
 //! game); an operator with `/gamerule`. They are not saved: a server starts with the defaults,
-//! which are the game as it always was.
+//! which are the game as it always was, but for the way the players fight (`combat`), which is
+//! crossing blades unless a server asks for the classic one.
 
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
@@ -97,6 +98,43 @@ pub struct WorldRules {
     /// How long a player waits between two rift pearls, in ticks
     /// (`pearl::PEARL_COOLDOWN_TICKS` by default).
     pub rift_pearl_cooldown: u32,
+    /// How the players fight with their weapons (`CombatStyle`): crossing blades by default.
+    /// The server sets it on each player before each input (`Player::combat`), which the client
+    /// predicts with.
+    pub combat: CombatStyle,
+}
+
+/// How the players fight with their weapons, a rule of the world (`WorldRules::combat`), set by
+/// its name (`CombatStyle::NAMES`). Both judge a blow on a player where its striker saw it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CombatStyle {
+    /// The blows as they always were: hurried blows, jump crits, a moment untouchable after a
+    /// hit, a knockback that overwrites the speed, a shield an axe knocks down.
+    Classic,
+    /// Crossing blades (`docs/design/combat.md`): the duel's cadence, guard, posture and
+    /// living knockback, which come lot by lot. For now as `Classic`.
+    #[default]
+    Crossed,
+}
+
+impl CombatStyle {
+    /// The names of the styles, as `/gamerule combat` and the mods write them.
+    pub const NAMES: [&'static str; 2] = ["classic", "crossed"];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Classic => "classic",
+            Self::Crossed => "crossed",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "classic" => Some(Self::Classic),
+            "crossed" => Some(Self::Crossed),
+            _ => None,
+        }
+    }
 }
 
 /// The moves a world forbids its players, from its rules (`WorldRules::forbidden_moves`): the
@@ -170,6 +208,7 @@ impl Default for WorldRules {
             dashing: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
+            combat: CombatStyle::default(),
         }
     }
 }
@@ -208,6 +247,51 @@ impl WorldRules {
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
     pub const NUMBER_NAMES: [&'static str; 2] = ["rift_pearl_damage", "rift_pearl_cooldown"];
+
+    /// The names of the rules that hold one of a few words, as the mods write them
+    /// (`get_choice`), and `/gamerule` with one of the words (`choices`).
+    pub const CHOICE_NAMES: [&'static str; 1] = ["combat"];
+
+    /// Every name `/gamerule` takes: the switches (`NAMES`), then the rules of a few words
+    /// (`CHOICE_NAMES`).
+    pub const COMMAND_NAMES: [&'static str; 28] = {
+        let mut names = [""; 28];
+        let mut i = 0;
+        while i < Self::NAMES.len() {
+            names[i] = Self::NAMES[i];
+            i += 1;
+        }
+        names[i] = Self::CHOICE_NAMES[0];
+        names
+    };
+
+    /// The words of the rule `name` that holds one of a few, `None` for a name of no such rule.
+    pub fn choices(name: &str) -> Option<&'static [&'static str]> {
+        match name {
+            "combat" => Some(&CombatStyle::NAMES),
+            _ => None,
+        }
+    }
+
+    /// The word of the rule `name` that holds one of a few, `None` for a name of no such rule.
+    pub fn get_choice(&self, name: &str) -> Option<&'static str> {
+        match name {
+            "combat" => Some(self.combat.name()),
+            _ => None,
+        }
+    }
+
+    /// Sets the rule `name` that holds one of a few words to `value`. Returns whether `name` is
+    /// such a rule and `value` one of its words.
+    pub fn set_choice(&mut self, name: &str, value: &str) -> bool {
+        match (name, CombatStyle::from_name(value)) {
+            ("combat", Some(style)) => {
+                self.combat = style;
+                true
+            }
+            _ => false,
+        }
+    }
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
@@ -431,5 +515,39 @@ mod tests {
         assert_eq!(rules.rift_pearl_damage, 7);
         assert!(!rules.set_number("pvp", 1));
         assert_eq!(rules.get_number("pvp"), None);
+    }
+
+    #[test]
+    fn the_players_cross_blades_unless_the_combat_rule_is_set_classic() {
+        let mut rules = WorldRules::default();
+        assert_eq!(rules.combat, CombatStyle::Crossed);
+        assert_eq!(rules.get_choice("combat"), Some("crossed"));
+        assert!(rules.set_choice("combat", "classic"));
+        assert_eq!(rules.combat, CombatStyle::Classic);
+        assert_eq!(rules.get_choice("combat"), Some("classic"));
+        // Neither a word of no style nor a rule of no words
+        assert!(!rules.set_choice("combat", "true"));
+        assert!(!rules.set_choice("pvp", "classic"));
+        assert_eq!(rules.combat, CombatStyle::Classic);
+        assert_eq!(rules.get_choice("pvp"), None);
+        assert_eq!(rules.get("combat"), None);
+        // The command takes every name, each once, and the words of each style
+        for name in WorldRules::NAMES.iter().chain(&WorldRules::CHOICE_NAMES) {
+            assert_eq!(
+                WorldRules::COMMAND_NAMES
+                    .iter()
+                    .filter(|known| *known == name)
+                    .count(),
+                1,
+                "{name}"
+            );
+        }
+        assert_eq!(WorldRules::choices("combat"), Some(&CombatStyle::NAMES[..]));
+        for name in CombatStyle::NAMES {
+            assert_eq!(
+                CombatStyle::from_name(name).map(CombatStyle::name),
+                Some(name)
+            );
+        }
     }
 }

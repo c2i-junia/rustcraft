@@ -69,6 +69,7 @@ Every item is on the [[page:items|items page]].
 - *daylight_cycle*: the day goes by. Off, the time of day stands still.
 - *weather*: the weather changes on its own. Off, it stays as it is.
 - *pvp*: players may hurt each other.
+- *combat*: how players fight with their weapons, *crossed* (crossing blades, the default) or *classic*: */gamerule combat classic*. The two fight alike for now.
 
 One rule per family of moves, which the games of the official network set for theirs (no mantle on a parkour course, nothing that saves a player knocked off an arena):
 

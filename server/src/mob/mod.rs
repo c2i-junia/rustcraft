@@ -17,6 +17,7 @@ pub mod minecart;
 pub mod pack;
 pub mod path;
 pub mod pearl;
+pub mod rewind;
 pub mod riding;
 pub mod scripted;
 pub mod sleep;

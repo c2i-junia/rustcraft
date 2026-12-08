@@ -233,9 +233,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "gamerule",
+        // a switch takes true or false, `combat` a style (`CombatStyle::NAMES`)
         args: &[
-            Arg::Word(&crate::world::WorldRules::NAMES),
-            Arg::Word(&["true", "false"]),
+            Arg::Word(&crate::world::WorldRules::COMMAND_NAMES),
+            Arg::Word(&["true", "false", "classic", "crossed"]),
         ],
     },
     CommandSyntax {
@@ -698,14 +699,20 @@ mod tests {
             let list = detail.split_whitespace().next().unwrap();
             list.trim_matches(['<', '>']).split('|').collect::<Vec<_>>()
         };
-        assert_eq!(names_of("gamerule"), crate::world::WorldRules::NAMES);
+        assert_eq!(
+            names_of("gamerule"),
+            crate::world::WorldRules::COMMAND_NAMES
+        );
         assert_eq!(names_of("difficulty"), Difficulty::NAMES);
         assert_eq!(names_of("gamemode"), GameMode::NAMES);
         assert_eq!(names_of("weather"), crate::world::WeatherKind::NAMES);
         for name in crate::world::WorldRules::NAMES {
             assert!(detail("gamerule").contains(name), "{name}");
         }
-        assert!(detail("gamerule").ends_with(" <true|false>"));
+        assert!(detail("gamerule").ends_with(" <true|false|classic|crossed>"));
+        for style in crate::world::CombatStyle::NAMES {
+            assert!(detail("gamerule").contains(style), "{style}");
+        }
         assert_eq!(completion.error, None);
         assert!(completion.usage.is_empty());
     }

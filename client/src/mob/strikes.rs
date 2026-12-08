@@ -1,9 +1,13 @@
 //! What a special blow looks like (`melee::Strike`): a critical one bursts into golden sparks
-//! over the mob, a sweep leaves a pale arc across it, as seen from the eye.
+//! over the mob, a sweep leaves a pale arc across it, as seen from the eye. A blow of a player
+//! on another (`PlayerStruck`) shows the same on the player struck: pale sparks, golden ones
+//! for a critical or a killing blow, and a pale arc when a shield stopped it.
 
 use bevy::prelude::*;
 use rand::Rng;
-use shared::players::melee::Strike;
+use shared::messages::PlayerStruck;
+use shared::players::melee::{Strike, StruckKind};
+use shared::players::{Player, PLAYER_HEIGHT};
 
 use super::MobHurt;
 use crate::portal::particles::spawn_particle;
@@ -11,6 +15,8 @@ use crate::portal::PortalCamera;
 
 /// Sparks of a critical blow.
 const CRITICAL_SPARKS: usize = 12;
+/// Sparks of a plain blow on a player.
+const PLAIN_SPARKS: usize = 7;
 /// Specks of the arc of a sweep.
 const SWEEP_SPECKS: usize = 11;
 /// How wide the arc of a sweep spreads to each side, in radians.
@@ -48,6 +54,124 @@ pub fn sweep_arc(at: Vec3, eye: Vec3) -> Vec<(Vec3, Vec3)> {
         .collect()
 }
 
+/// A blow of a player on another the server told of (`ServerToClientMessage::PlayerStruck`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PlayerStruckSeen(pub PlayerStruck);
+
+/// The mesh and the gold and white materials of the sparks, made the first time.
+fn materials_of(
+    sparks: &mut StrikeSparks,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> (
+    Handle<Mesh>,
+    Handle<StandardMaterial>,
+    Handle<StandardMaterial>,
+) {
+    sparks
+        .0
+        .get_or_insert_with(|| {
+            let unlit = |color: Color| StandardMaterial {
+                base_color: color,
+                emissive: color.to_linear() * 2.0,
+                unlit: true,
+                ..default()
+            };
+            (
+                meshes.add(Cuboid::from_length(1.0)),
+                materials.add(unlit(CRITICAL_GOLD)),
+                materials.add(unlit(SWEEP_WHITE)),
+            )
+        })
+        .clone()
+}
+
+/// `count` sparks of `material` bursting up and out of `from`.
+fn burst(
+    commands: &mut Commands,
+    rng: &mut impl Rng,
+    (mesh, material): (&Handle<Mesh>, &Handle<StandardMaterial>),
+    from: Vec3,
+    count: usize,
+) {
+    for _ in 0..count {
+        let out = Vec3::new(
+            rng.gen_range(-1.0..1.0),
+            rng.gen_range(0.2..1.2),
+            rng.gen_range(-1.0..1.0),
+        );
+        commands.queue(spawn_particle(
+            mesh.clone(),
+            material.clone(),
+            from,
+            rng.gen_range(0.4..0.7),
+            0.09,
+            out * 4.0,
+        ));
+    }
+}
+
+/// The pale arc of a sweep across what stands at `at`, seen from `eye`.
+fn arc(
+    commands: &mut Commands,
+    (mesh, material): (&Handle<Mesh>, &Handle<StandardMaterial>),
+    at: Vec3,
+    eye: Vec3,
+) {
+    for (from, velocity) in sweep_arc(at, eye) {
+        commands.queue(spawn_particle(
+            mesh.clone(),
+            material.clone(),
+            from,
+            0.35,
+            0.12,
+            velocity,
+        ));
+    }
+}
+
+/// Shows each blow of a player on another on the player struck, where it is drawn (the server's
+/// box when it is not): sparks where it was hurt, golden for a critical or a killing blow, and
+/// the arc of a blow turned aside when its shield stopped it.
+pub fn show_player_strikes(
+    mut commands: Commands,
+    mut struck: MessageReader<PlayerStruckSeen>,
+    mut sparks: ResMut<StrikeSparks>,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+    materials: Option<ResMut<Assets<StandardMaterial>>>,
+    players: Query<(&Player, &Transform)>,
+    cameras: Query<&GlobalTransform, (With<Camera3d>, Without<PortalCamera>)>,
+) {
+    let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
+        struck.clear();
+        return;
+    };
+    let eye = cameras.iter().next().map(GlobalTransform::translation);
+    let mut rng = rand::thread_rng();
+    for PlayerStruckSeen(blow) in struck.read() {
+        let (mesh, gold, white) = materials_of(&mut sparks, &mut meshes, &mut materials);
+        let at = players
+            .iter()
+            .find(|(player, _)| player.id == blow.target)
+            .map_or(blow.at, |(_, transform)| transform.translation);
+        let top = at + Vec3::Y * PLAYER_HEIGHT * 0.3;
+        match blow.kind {
+            StruckKind::Plain => burst(&mut commands, &mut rng, (&mesh, &white), top, PLAIN_SPARKS),
+            StruckKind::Critical | StruckKind::Kill => burst(
+                &mut commands,
+                &mut rng,
+                (&mesh, &gold),
+                top,
+                CRITICAL_SPARKS,
+            ),
+            StruckKind::Parried | StruckKind::ShieldDown => {
+                let eye = eye.unwrap_or(at + Vec3::Z * 3.0);
+                arc(&mut commands, (&mesh, &white), at, eye);
+            }
+        }
+    }
+}
+
 pub fn show_strikes(
     mut commands: Commands,
     mut hurts: MessageReader<MobHurt>,
@@ -66,54 +190,22 @@ pub fn show_strikes(
         let Some(strike) = hurt.struck else {
             continue;
         };
-        let (mesh, gold, white) = sparks
-            .0
-            .get_or_insert_with(|| {
-                let unlit = |color: Color| StandardMaterial {
-                    base_color: color,
-                    emissive: color.to_linear() * 2.0,
-                    unlit: true,
-                    ..default()
-                };
-                (
-                    meshes.add(Cuboid::from_length(1.0)),
-                    materials.add(unlit(CRITICAL_GOLD)),
-                    materials.add(unlit(SWEEP_WHITE)),
-                )
-            })
-            .clone();
+        let (mesh, gold, white) = materials_of(&mut sparks, &mut meshes, &mut materials);
         let size = hurt.kind.size();
         match strike {
             Strike::Critical => {
                 let top = hurt.at + Vec3::Y * size.y * 0.3;
-                for _ in 0..CRITICAL_SPARKS {
-                    let out = Vec3::new(
-                        rng.gen_range(-1.0..1.0),
-                        rng.gen_range(0.2..1.2),
-                        rng.gen_range(-1.0..1.0),
-                    );
-                    commands.queue(spawn_particle(
-                        mesh.clone(),
-                        gold.clone(),
-                        top,
-                        rng.gen_range(0.4..0.7),
-                        0.09,
-                        out * 4.0,
-                    ));
-                }
+                burst(
+                    &mut commands,
+                    &mut rng,
+                    (&mesh, &gold),
+                    top,
+                    CRITICAL_SPARKS,
+                );
             }
             Strike::Sweep => {
                 let eye = eye.unwrap_or(hurt.at + Vec3::Z * 3.0);
-                for (at, velocity) in sweep_arc(hurt.at, eye) {
-                    commands.queue(spawn_particle(
-                        mesh.clone(),
-                        white.clone(),
-                        at,
-                        0.35,
-                        0.12,
-                        velocity,
-                    ));
-                }
+                arc(&mut commands, (&mesh, &white), hurt.at, eye);
             }
         }
     }

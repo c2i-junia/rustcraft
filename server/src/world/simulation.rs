@@ -10,6 +10,7 @@ use shared::{
         experience::smelting_experience,
         fire::{body_in_fire, body_in_lava, is_doused, stands_on_magma},
         game_mode::{impact_damage, landing_damage, DamageSource, REGENERATION_TICKS},
+        melee::StruckKind,
         movement::fall_limit,
         progress::Achievement,
         simulation::simulate_player_actions,
@@ -563,7 +564,7 @@ pub fn handle_player_inputs_system(
     let mut slams = Vec::new();
     let mut gusts = Vec::new();
     for ev in events.read() {
-        let foes = combat::foes(players.values(), ev.client_id, &ev.input);
+        let foes = combat::foes(players.values(), ev.client_id, &ev.input, &world_map.boxes);
         let Some(player) = players.get_mut(&ev.client_id) else {
             warn!("Ignoring inputs from unknown player {}", ev.client_id);
             continue;
@@ -617,6 +618,7 @@ pub fn handle_player_inputs_system(
         player.forbidden_moves = rules.forbidden_moves();
         player.pearl_cooldown_ms =
             rules.rift_pearl_cooldown * 1000 / shared::TICKS_PER_SECOND as u32;
+        player.combat = rules.combat;
         player.in_storm = storm;
         let outcome = simulate_player_actions(player, chunks, input, CallerType::Server);
         crate::mob::pack::take_back(
@@ -789,7 +791,18 @@ pub fn handle_player_inputs_system(
         else {
             continue;
         };
-        if combat::land(blow, striker, target, &world_map.duels) {
+        let Some(kind) = combat::land(blow, striker, target, &world_map.duels) else {
+            continue;
+        };
+        world_map
+            .player_strikes
+            .push(shared::messages::PlayerStruck {
+                striker: blow.striker,
+                target: blow.target,
+                kind,
+                at: target.position,
+            });
+        if kind == StruckKind::Kill {
             world_map.mod_events.push(ModEvent::Died {
                 player: blow.target,
                 killer: Some(blow.striker),

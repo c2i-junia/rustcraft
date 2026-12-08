@@ -707,6 +707,21 @@ pub(super) fn chat_message(
                     format!("Unknown rule: {name}")
                 }
             }
+            Ok(Command::GameRuleChoice { name, value: None }) => match rules.get_choice(&name) {
+                Some(value) => format!("{name} is {value}"),
+                None => format!("Unknown rule: {name}"),
+            },
+            Ok(Command::GameRuleChoice {
+                name,
+                value: Some(value),
+            }) => {
+                if rules.set_choice(&name, &value) {
+                    info!("{author} set the rule {name} to {value}");
+                    format!("{name} set to {value}")
+                } else {
+                    format!("Unknown rule: {name}")
+                }
+            }
             Ok(Command::Transfer { name, address }) => {
                 match lobby
                     .players

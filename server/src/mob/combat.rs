@@ -32,7 +32,10 @@ use crate::init::ServerLobby;
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 
-use bevy::math::bounding::Aabb3d;
+use bevy::math::bounding::{Aabb3d, BoundingVolume};
+use shared::messages::STRUCK_SEEN;
+use shared::players::melee::StruckKind;
+use shared::world::hostiles::line_of_sight;
 use shared::world::{roll_loot, ChunkMap, LootState};
 
 use super::villager::Trades;
@@ -84,19 +87,23 @@ pub struct MobWorld<'a> {
     pub scripted_uses: &'a mut Vec<(PlayerId, MobId)>,
 }
 
-/// A player another one may strike: its id and its box.
+/// A player another one may strike: its id, its box as the striker saw it (`rewind`), which the
+/// blow is tested against, and its box now.
 #[derive(Clone, Copy, Debug)]
 pub struct Foe {
     pub id: PlayerId,
     pub hitbox: Aabb3d,
+    pub present: Aabb3d,
 }
 
-/// The players but `striker` that a blow may meet: those alive. Empty while the input of
-/// `striker` does not press the left button, which spares the work.
+/// The players but `striker` that a blow may meet: those alive, each with its box where the
+/// input of `striker` saw it (`BoxHistory::seen_box`). Empty while the input of `striker` does
+/// not press the left button, which spares the work.
 pub fn foes<'a>(
     players: impl IntoIterator<Item = &'a Player>,
     striker: PlayerId,
     input: &PlayerFrameInput,
+    history: &super::rewind::BoxHistory,
 ) -> Vec<Foe> {
     if !input.is_pressed(NetworkAction::LeftClick) {
         return Vec::new();
@@ -104,9 +111,13 @@ pub fn foes<'a>(
     players
         .into_iter()
         .filter(|player| player.id != striker && !player.is_dead())
-        .map(|player| Foe {
-            id: player.id,
-            hitbox: Aabb3d::new(player.position, player.half_size()),
+        .map(|player| {
+            let half = player.half_size();
+            Foe {
+                id: player.id,
+                hitbox: history.seen_box(player.id, player.position, half, input.remote_tick),
+                present: Aabb3d::new(player.position, half),
+            }
         })
         .collect()
 }
@@ -217,6 +228,8 @@ pub struct PlayerBlow {
     pub strength: f32,
     /// Whether it knocks down the shield that parries it: an axe's.
     pub breaks_shields: bool,
+    /// Whether it is a critical blow (`melee::is_critical`), which the players near see.
+    pub critical: bool,
     /// The hotbar slot of the weapon, and the weapon, which a blow that lands wears.
     pub slot: u32,
     pub held: Option<ItemId>,
@@ -224,21 +237,26 @@ pub struct PlayerBlow {
     pub life_steal: u32,
 }
 
-/// Lands `blow` of `striker` on `target`. Nothing happens unless the world lets them fight
-/// (`Duels::may_hurt`), or to a target dead, that takes no damage, or still invulnerable from a
-/// hit (`INVULNERABILITY_TICKS`, as for the mobs: the blow swings for nothing). A shield
-/// raised toward the striker parries it, and an axe knocks the shield down; else the target is
-/// hurt as by a mob (its armour takes its share, `Player::hurt`) and thrown back, and the
-/// weapon wears, gives back health, and the striker tires. Returns whether the blow killed the
-/// target.
-pub fn land(blow: &PlayerBlow, striker: &mut Player, target: &mut Player, duels: &Duels) -> bool {
+/// Lands `blow` of `striker` on `target`, judged at present. Nothing happens unless the world
+/// lets them fight (`Duels::may_hurt`), or to a target dead, that takes no damage, or still
+/// invulnerable from a hit (`INVULNERABILITY_TICKS`, as for the mobs: the blow swings for
+/// nothing). A shield raised toward the striker parries it, and an axe knocks the shield down;
+/// else the target is hurt as by a mob (its armour takes its share, `Player::hurt`) and thrown
+/// back, and the weapon wears, gives back health, and the striker tires. Returns what the blow
+/// did, which the players near are shown (`PlayerStruck`); none when it did nothing.
+pub fn land(
+    blow: &PlayerBlow,
+    striker: &mut Player,
+    target: &mut Player,
+    duels: &Duels,
+) -> Option<StruckKind> {
     if !duels.may_hurt(striker.id, target.id)
         || striker.is_dead()
         || target.is_dead()
         || !target.game_mode.takes_damage()
         || target.invulnerable_ticks > 0
     {
-        return false;
+        return None;
     }
     // Away from the striker; straight ahead of it when they stand in each other
     let away = (target.position - striker.position)
@@ -250,17 +268,17 @@ pub fn land(blow: &PlayerBlow, striker: &mut Player, target: &mut Player, duels:
             striker.wear_tool(blow.slot, item.blow_wear());
         }
     };
-    if target
-        .parry(striker.position, blow.damage, blow.breaks_shields)
-        .is_some()
-    {
+    if let Some(parry) = target.parry(striker.position, blow.damage, blow.breaks_shields) {
         // The shield takes the push, a little of it
         target.knock_back(away, blow.strength * 0.3);
         wear(striker);
-        return false;
+        return Some(match parry {
+            shield::Parry::Blocked => StruckKind::Parried,
+            shield::Parry::KnockedDown => StruckKind::ShieldDown,
+        });
     }
     if !target.hurt(blow.damage, DamageSource::Player(striker.id)) {
-        return false;
+        return None;
     }
     target.knock_back(away, blow.strength);
     striker.exhaust(BLOW_EXHAUSTION);
@@ -272,7 +290,29 @@ pub fn land(blow: &PlayerBlow, striker: &mut Player, target: &mut Player, duels:
     if blow.held.is_some_and(drinks_blood) {
         striker.health = (striker.health + DRAINED_HEALTH).min(MAX_HEALTH);
     }
-    target.is_dead()
+    Some(if target.is_dead() {
+        StruckKind::Kill
+    } else if blow.critical {
+        StruckKind::Critical
+    } else {
+        StruckKind::Plain
+    })
+}
+
+/// Sends each blow of the players on each other of the tick (`ServerWorldMap::player_strikes`)
+/// to the players within `STRUCK_SEEN` blocks of its target.
+pub fn send_strikes_system(mut world_map: ResMut<ServerWorldMap>, mut server: ResMut<RenetServer>) {
+    if world_map.player_strikes.is_empty() {
+        return;
+    }
+    let strikes = std::mem::take(&mut world_map.player_strikes);
+    for player in world_map.players.values() {
+        for &struck in &strikes {
+            if player.position.distance(struck.at) <= STRUCK_SEEN {
+                server.send_game_message(player.id, ServerToClientMessage::PlayerStruck(struck));
+            }
+        }
+    }
 }
 
 /// The blow of `player` on the player `target` with the swing `swing`, if it made one, into
@@ -318,6 +358,7 @@ fn strike_foe(
             * class.knock_back()
             * (1.0 + knockback as f32 / 100.0),
         breaks_shields: class.breaks_shields(),
+        critical,
         slot: input.hotbar_slot,
         held,
         life_steal: weapon.map_or(0, |weapon| {
@@ -357,11 +398,12 @@ pub fn interact(
     let held = held_item(player, input);
     let reach = Reach::of(player, input, held, world.chunks)?;
     let aimed = aimed_mob(player, &reach, world.mobs);
-    // A player before the mob takes the blow
+    // A player before the mob takes the blow, where the striker saw it, while it is still near
     let foe = world
         .foes
         .iter()
         .filter(|_| left)
+        .filter(|foe| reach.still_near(&foe.present, world.chunks))
         .filter_map(|foe| Some((foe.id, reach.hit(&foe.hitbox)?)))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .filter(|&(_, d)| aimed.is_none_or(|(_, mob)| d < mob));
@@ -1092,6 +1134,20 @@ impl Reach {
         self.distance(hitbox)
             .filter(|&d| d <= self.reach && d < self.block)
     }
+
+    /// Whether the present box of a player struck where it was seen is still within the reach,
+    /// by `rewind::PRESENT_LEEWAY` more, with nothing solid between it and the eye: no blow
+    /// lands on a player already gone behind a wall.
+    fn still_near(&self, present: &Aabb3d, chunks: &ChunkMap) -> bool {
+        let (centre, half) = (
+            Vec3::from(present.center()),
+            Vec3::from(present.half_size()),
+        );
+        let nearest = self.origin.clamp(centre - half, centre + half);
+        self.origin.distance(nearest) <= self.reach + super::rewind::PRESENT_LEEWAY
+            && (line_of_sight(chunks, self.origin, centre)
+                || line_of_sight(chunks, self.origin, nearest))
+    }
 }
 
 /// The nearest mob the player aims at, within its reach and before any block, and how far.
@@ -1227,6 +1283,9 @@ mod tests {
         striker: Player,
         target: Player,
         duels: Duels,
+        /// The boxes of the target kept, and the tick the striker draws it at.
+        history: super::super::rewind::BoxHistory,
+        seen: Option<f64>,
     }
 
     impl Duel {
@@ -1238,6 +1297,8 @@ mod tests {
                 striker: fighter(1, held),
                 target,
                 duels: Duels::default(),
+                history: Default::default(),
+                seen: None,
             }
         }
 
@@ -1246,14 +1307,16 @@ mod tests {
         fn tick(&mut self, pressed: bool) -> bool {
             let input = PlayerFrameInput {
                 inputs: [NetworkAction::LeftClick].into_iter().collect(),
+                remote_tick: self.seen,
                 ..Default::default()
             };
-            self.arena.foes = foes([&self.target], self.striker.id, &input);
+            self.arena.foes = foes([&self.target], self.striker.id, &input, &self.history);
             self.arena
                 .tick(&mut self.striker, &NetworkAction::LeftClick, pressed);
             let mut died = false;
             for blow in std::mem::take(&mut self.arena.blows) {
-                died |= land(&blow, &mut self.striker, &mut self.target, &self.duels);
+                died |= land(&blow, &mut self.striker, &mut self.target, &self.duels)
+                    == Some(StruckKind::Kill);
             }
             self.target.tick_damage_timers();
             died
@@ -1274,6 +1337,82 @@ mod tests {
         );
         // The player before it took the blow, not the cow behind
         assert_eq!(duel.arena.mobs[&7].damage, 0);
+    }
+
+    /// The target stood two blocks ahead of the striker for the ticks 10 to 13, then went
+    /// `aside` blocks east; the striker draws it at tick 12.
+    fn moved_aside(aside: f32) -> Duel {
+        let mut duel = Duel::new(Some(ItemId::IronSword));
+        for tick in 10..14 {
+            duel.history.record(tick, [&duel.target]);
+        }
+        duel.target.position.x += aside;
+        duel.seen = Some(12.0);
+        duel
+    }
+
+    #[test]
+    fn a_blow_on_a_player_is_judged_where_the_striker_saw_it_while_it_is_still_near() {
+        // Struck where it was seen, a block and a half from where it is
+        let mut duel = moved_aside(1.5);
+        duel.tick(true);
+        assert!(duel.target.health < MAX_HEALTH);
+        // Without the time seen, the blow is judged at present, and misses
+        let mut duel = moved_aside(1.5);
+        duel.seen = None;
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH);
+        // Gone out of reach since, by more than a block
+        let mut duel = moved_aside(5.0);
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH);
+        // Gone behind a wall since, which the blow where it was seen does not cross
+        let mut duel = moved_aside(1.5);
+        duel.arena.chunks.fill_box(
+            IVec3::new(1, -1, -2),
+            IVec3::new(1, 2, -1),
+            shared::world::BlockId::Stone,
+        );
+        duel.tick(true);
+        assert_eq!(duel.target.health, MAX_HEALTH);
+    }
+
+    #[test]
+    fn a_blow_on_a_player_tells_what_it_did() {
+        let mut striker = fighter(1, Some(ItemId::IronSword));
+        let mut target = Player::new(2, "target".into(), AHEAD, Transform::default());
+        let blow = |critical, damage| PlayerBlow {
+            striker: 1,
+            target: 2,
+            damage,
+            away: Vec3::NEG_Z,
+            strength: 1.0,
+            breaks_shields: false,
+            critical,
+            slot: 0,
+            held: Some(ItemId::IronSword),
+            life_steal: 0,
+        };
+        let duels = Duels::default();
+        assert_eq!(
+            land(&blow(false, 2), &mut striker, &mut target, &duels),
+            Some(StruckKind::Plain)
+        );
+        // Untouchable for a while after a hit
+        assert_eq!(
+            land(&blow(true, 2), &mut striker, &mut target, &duels),
+            None
+        );
+        target.invulnerable_ticks = 0;
+        assert_eq!(
+            land(&blow(true, 2), &mut striker, &mut target, &duels),
+            Some(StruckKind::Critical)
+        );
+        target.invulnerable_ticks = 0;
+        assert_eq!(
+            land(&blow(false, MAX_HEALTH), &mut striker, &mut target, &duels),
+            Some(StruckKind::Kill)
+        );
     }
 
     #[test]

@@ -38,7 +38,7 @@ Storm dash, grapple), and the Brasier staging (spectator camera, slow-mo, ghosts
 | D2 | Parry for every melee weapon or the shield only? | Every melee weapon (C3). The shield guards more but its perfect parry reflects projectiles instead of staggering. |
 | D3 | Does posture replace the 5 s shield knock-down? | Yes (C4). |
 | D4 | Hitstop: image only, or frozen simulation? | Image only (B1). The simulation never freezes. |
-| D5 | Rewind cap | 200 ms. |
+| D5 | Rewind cap | 200 ms, raised to 300 ms in lot 1: at 150 ms of ping a click is judged 250 to 300 ms after what its striker saw, and 200 ms refused a third of the blows seen on screen (`server/tests/fair_hits.rs`). |
 | D6 | Against mobs too? | Yes for B (feel), C3 (guard and parry against mob attacks) and D3 (wall splat). Cadence chains and posture are for players first. |
 | D7 | World rule classic / crossing blades? | Yes: `WorldRules::combat`, **Crossing blades by default**, Classic for servers that want it. |
 | D8 | A new weapon, the dagger? | Yes, in lot 6. |
@@ -65,8 +65,8 @@ step per client input (`delta_ms`), so windows finer than a tick are fine.
 - **A1 Rewind.** Each `PlayerFrameInput` carries the server tick the client was drawing remote
   players at (`RemoteClock::render_tick`, rounded or as fixed-point). The server keeps the last
   ~10 ticks (500 ms) of each player's box and, for a blow on a player, tests the ray against the
-  target's box **as the striker saw it**, interpolated at that tick, capped to 200 ms behind
-  the present (older claims are clamped to now − 200 ms). Only the hit test rewinds; the target's
+  target's box **as the striker saw it**, interpolated at that tick, capped to 300 ms behind
+  the present (older claims are clamped to now − 300 ms; 200 ms before lot 1 measured it, D5). Only the hit test rewinds; the target's
   guard, dodge and invulnerability are judged at present (no being hit behind a wall you already
   ducked behind: also require the present box to be within reach + 1 block and a clear line).
   Mobs may use the same history later; not required.

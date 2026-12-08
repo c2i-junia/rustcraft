@@ -131,7 +131,10 @@ pub mod telemetry;
 /// translated and cut to 40 characters by the client, and the answer of a mod's command may be
 /// such a line, translated by the client in the chat.
 /// 140: zones declared by a worldgen (`Zone`), with their gravity, reach and look.
-pub const PROTOCOL_ID: u64 = 140;
+/// 141: the rule of the fights in the movement state (`MovementState::combat`), the tick a
+/// client drew the others at in each input (`PlayerFrameInput::remote_tick`) and the blows of
+/// the players on each other (`ServerToClientMessage::PlayerStruck`).
+pub const PROTOCOL_ID: u64 = 141;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

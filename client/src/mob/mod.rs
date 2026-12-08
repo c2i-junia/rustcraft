@@ -10,7 +10,7 @@ mod hurt;
 mod leads;
 mod models;
 mod potions;
-mod strikes;
+pub(crate) mod strikes;
 mod sync;
 
 pub use hurt::MobHurt;
@@ -36,11 +36,13 @@ pub fn mob_plugin(app: &mut App) {
         .init_resource::<dying::Smoke>()
         .init_resource::<hearts::Hearts>()
         .init_resource::<strikes::StrikeSparks>()
+        .add_message::<strikes::PlayerStruckSeen>()
         .add_systems(
             Update,
             (
                 apply_mob_updates,
                 strikes::show_strikes,
+                strikes::show_player_strikes,
                 scale_mob_models,
                 hearts::show_hearts,
                 hurt::flash_hurt_mobs,

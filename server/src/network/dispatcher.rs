@@ -257,8 +257,11 @@ pub fn register_systems(app: &mut App) {
             // the samples of the recordings, once the players moved, and the frames of the
             // ghosts the mods play
             crate::ghosts::ghosts_system,
+            // the boxes the players were sent at, which their blows on each other are judged on
+            crate::mob::rewind::record_boxes_system,
             (
                 broadcast_player_updates_system,
+                crate::mob::combat::send_strikes_system,
                 broadcast_world_state,
                 world::portals::broadcast_portals_system,
                 world::ziplines::broadcast_ziplines_system,
