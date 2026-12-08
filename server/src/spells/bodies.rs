@@ -50,22 +50,37 @@ pub fn first_in_the_way(
         return None;
     }
     let direction = (to - from) / length;
+    // the bodies near the way only, each a box about its middle
+    let near = |centre: Vec3, half: Vec3| {
+        let along = (centre - from).dot(direction).clamp(0.0, length);
+        (from + direction * along).distance(centre) <= half.length() + 0.5
+    };
+    let boxes: Vec<(Vec3, Vec3)> = map
+        .mobs
+        .values()
+        .filter(|mob| is_body(mob))
+        .map(|mob| {
+            let half = Vec3::new(mob.width, mob.height, mob.depth.max(mob.width)) / 2.0 + 0.25;
+            (mob.position, half)
+        })
+        .chain(
+            map.players
+                .values()
+                .filter(|player| player.id != caster && is_prey(player))
+                .map(|player| (player.position, player.half_size() + 0.25)),
+        )
+        .filter(|(centre, half)| near(*centre, *half))
+        .collect();
+    if boxes.is_empty() {
+        return None;
+    }
     let mut t = 0.5;
     while t < length {
         let point = from + direction * t;
-        let in_mob = map.mobs.values().any(|mob| {
-            is_body(mob) && {
-                let half = Vec3::new(mob.width, mob.height, mob.depth.max(mob.width)) / 2.0 + 0.25;
-                (point - mob.position).abs().cmple(half).all()
-            }
-        });
-        let in_player = map.players.values().any(|player| {
-            player.id != caster && is_prey(player) && {
-                let half = player.half_size() + 0.25;
-                (point - player.position).abs().cmple(half).all()
-            }
-        });
-        if in_mob || in_player {
+        if boxes
+            .iter()
+            .any(|(centre, half)| (point - *centre).abs().cmple(*half).all())
+        {
             return Some(point);
         }
         t += 0.25;
