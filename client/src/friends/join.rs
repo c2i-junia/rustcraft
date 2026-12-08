@@ -47,6 +47,11 @@ const JOIN_DEADLINE: Duration = Duration::from_secs(40);
 /// first. A leave that never ends forgets the join, whose ticket would be stale anyway.
 const LEAVE_DEADLINE: Duration = Duration::from_secs(60);
 
+/// How old a ticket of the official network may be when the menus open for it to be used: its
+/// connect token lives `TOKEN_EXPIRE_SECS` from when the hub made it, and the connection takes a
+/// few seconds more. An older one is asked for again.
+const TICKET_FRESH: Duration = Duration::from_secs(45);
+
 /// Joins the friend `account` (`name`) where it is.
 #[derive(Event, Clone, Debug)]
 pub struct JoinFriend {
@@ -89,6 +94,8 @@ struct Refusal {
 pub struct FriendJoin {
     /// The account it was asked for: another one logged in since drops its answer.
     account: Uuid,
+    /// The friend to join.
+    friend: Uuid,
     name: String,
     since: Instant,
     answer: InFlight<Result<Ready, Refusal>>,
@@ -97,8 +104,12 @@ pub struct FriendJoin {
 /// A join to make once the game is left, in the menus.
 #[derive(Resource)]
 struct JoinAfterLeaving {
+    /// The friend, to ask the hub again for a ticket gone stale.
+    account: Uuid,
     name: String,
     since: Instant,
+    /// When the hub was asked for `ready`: its token is at most as old.
+    asked: Instant,
     /// Taken by the join: its bridge moves into the session.
     ready: Option<Ready>,
 }
@@ -171,6 +182,7 @@ fn start_join(
     };
     commands.insert_resource(FriendJoin {
         account: file.account,
+        friend,
         name: join.name.clone(),
         since: Instant::now(),
         answer: InFlight::spawn(Err(lost()), move || {
@@ -307,8 +319,10 @@ fn finish_join(
         GameState::Game => {
             info!("Leaving the game to join the friend {name}");
             commands.insert_resource(JoinAfterLeaving {
+                account: join.friend,
                 name,
                 since: Instant::now(),
+                asked: join.since,
                 ready: Some(ready),
             });
             match origin.as_deref() {
@@ -348,10 +362,27 @@ fn join_after_leaving(
         return;
     }
     commands.remove_resource::<JoinAfterLeaving>();
-    if let Some(ready) = after.ready.take() {
-        let name = after.name.clone();
-        entering.enter(&name, ready, &mut commands);
+    let Some(ready) = after.ready.take() else {
+        return;
+    };
+    let name = after.name.clone();
+    if stale(&ready, after.asked.elapsed()) {
+        // a slow save: the token would be refused, the hub makes another
+        info!("The ticket to join {name} is stale after leaving the game, asking again");
+        commands.trigger(JoinFriend {
+            account: after.account,
+            name,
+        });
+        return;
     }
+    entering.enter(&name, ready, &mut commands);
+}
+
+/// Whether `ready`, asked `age` ago, can no longer be used: a server of the official network
+/// takes its connect token only `TOKEN_EXPIRE_SECS`. A realm is asked for its address when it
+/// is joined, and the bridge of a friend's world is already connected to the relay.
+fn stale(ready: &Ready, age: Duration) -> bool {
+    matches!(ready, Ready::Network(_)) && age > TICKET_FRESH
 }
 
 /// Invites the friend where the player is: a solo world not open to friends is opened first.
@@ -443,4 +474,31 @@ fn decline(decline: On<DeclineInvite>, account: Res<Account>, mut calls: ResMut<
             .decline_invite(session, friend)
             .map(|()| Some(trf("friends.invite.declined", &[("name", &name)])))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use rustcraft_protocol::netcode::TOKEN_EXPIRE_SECS;
+
+    use super::*;
+
+    /// A ticket of the official network held through a slow save is asked for again before its
+    /// token expires; the others keep.
+    #[test]
+    fn a_ticket_of_the_network_goes_stale_before_its_token() {
+        assert!(TICKET_FRESH < Duration::from_secs(TOKEN_EXPIRE_SECS));
+        let network = Ready::Network(RealmAddress {
+            host: "127.0.0.1".into(),
+            port: 25000,
+            connect_token: None,
+        });
+        assert!(!stale(&network, Duration::from_secs(10)));
+        assert!(stale(&network, Duration::from_secs(50)));
+        let realm = Ready::Realm {
+            realm: Uuid::nil(),
+            name: "Home".into(),
+        };
+        assert!(!stale(&realm, Duration::from_secs(300)));
+        assert!(!stale(&Ready::Moving, Duration::from_secs(300)));
+    }
 }
