@@ -21,8 +21,8 @@ use shared::messages::{
     NetworkAction, PlayerFrameInput, PlayerId, PlayerSave, PlayerSpawnEvent, ServerToClientMessage,
 };
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
-use shared::players::{Player, PLAYER_HEIGHT};
-use shared::world::{BlockHitbox, ChunkMap, PortalColor};
+use shared::players::{Player, ViewMode, PLAYER_HEIGHT};
+use shared::world::{raycast, BlockHitbox, ChunkMap, FaceDirectionExt, PortalColor};
 use shared::TICKS_PER_SECOND;
 
 use crate::init::ServerTime;
@@ -43,6 +43,8 @@ pub const NAME_CHARS: usize = 16;
 pub const RESPAWN_TICKS: u32 = TICKS_PER_SECOND as u32;
 /// How near to its goal a bot stops, in blocks, across.
 pub const ARRIVE_DISTANCE: f32 = 0.35;
+/// Nearer than this to the player it strikes, across, a bot steps back.
+const TOO_CLOSE: f32 = 0.6;
 /// The ticks between two searches of a way to the same goal.
 const REPATH_TICKS: u32 = 10;
 /// The ticks a bot that wants to move may stay in place before it is stuck: it jumps, and
@@ -361,7 +363,13 @@ pub(crate) fn input_of(
             } else {
                 ARRIVE_DISTANCE
             };
-            if flat.length() < near && (goal.y - feet.y).abs() < 1.5 {
+            if orders.goal.is_none() && flat.length() < TOO_CLOSE && (goal.y - feet.y).abs() < 1.5 {
+                // in its target, its strikes would leave from inside it: a step back
+                bot.status.arrived = true;
+                bot.path.clear();
+                let away = Vec2::new(-flat.x, -flat.y).normalize_or(Vec2::X);
+                wish = Some(away);
+            } else if flat.length() < near && (goal.y - feet.y).abs() < 1.5 {
                 bot.status.arrived = true;
                 bot.path.clear();
             } else if orders.direct {
@@ -467,6 +475,15 @@ pub(crate) fn input_of(
         (None, None) => ahead,
     };
     let camera = camera_at(eyes, look, ahead);
+    // a block is laid only where the ray of the camera puts it: through a bed or another block
+    // in the way, the click would go there (and a bed used asks the button let go before the
+    // next block). Sneaking, as a player does, lays against a block that is used otherwise.
+    let mut sneak = orders.sneak;
+    if let (true, Some(cell)) = (right, orders.place) {
+        let hit = raycast::raycast(chunks, &camera, &player.position, ViewMode::FirstPerson);
+        right = hit.is_some_and(|hit| hit.position + hit.face.to_ivec3() == cell);
+        sneak |= right;
+    }
 
     let mut inputs = bevy::platform::collections::HashSet::default();
     if let Some(wish) = wish {
@@ -490,7 +507,7 @@ pub(crate) fn input_of(
     if jump && player.on_ground {
         inputs.insert(NetworkAction::JumpOrFlyUp);
     }
-    if orders.sneak {
+    if sneak {
         inputs.insert(NetworkAction::SneakOrFlyDown);
     }
     if left {
