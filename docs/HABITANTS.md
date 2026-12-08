@@ -189,6 +189,21 @@ plans (`common::habitants`: `choose` weighs the activities, `plan` lays their st
   knows a player of such a name without an account is a habitant. An account made before keeps
   its name: the hub excludes that persona from every server.
 
+## Disclosure
+
+The network says once, in general words, that AI players may fill its games, and never which
+players are: no prefix, no mark on a name plate, no banner in a game. The words, "when few people
+are online, players controlled by AI may fill the games; they earn no reward and appear in no
+ranking", stand:
+
+- in the game, in the Codex's guide Multiplayer, section The official server (`data/codex/
+  guides/multiplayer.en.md` and `.fr.md`, the paragraph "AI players" / "Les joueurs IA");
+- on the website, in the footer of the home page (`website/src/routes/+page.svelte`), seen
+  whether the status of the official server loads or not.
+
+A change of these words is made in all three places. A habitant asked seriously says what it is
+(The guardrails, Honesty).
+
 ## The hub
 
 The hub (`hub/src/habitants.rs`, `hub/README.md`, "Habitants") keeps the habitants apart from the
