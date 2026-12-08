@@ -1,0 +1,289 @@
+//! Bed Wars' bots. Each plays as a player of its team would, by priority:
+//!
+//! - a foe within reach is struck, the sword in hand;
+//! - a foe on its base while its bed stands: it comes back and goes after it;
+//! - what it lacks it buys, through the game's `/buy` (no shop on screen): wool first, then a
+//!   stone sword, bronze armour (one bot in two), and wool to bridge with; short of iron or
+//!   gold, it waits on its forge's pad for the drops;
+//! - the first wool covers its bed, a ring around it and two blocks over it
+//!   (`common::bots::bed_cover`), each laid from a cell outside it;
+//! - then it bridges, sneaking along the edge of the last block it laid, from the middle of its
+//!   base's front to the middle island, then on to the front of the nearest enemy base standing
+//!   (`common::bots::way`), and breaks its bed from before its foot, through any wool over it;
+//! - the bed broken, it hunts the players of that team.
+//!
+//! The second bot of a team and those after it stay home: they cover the bed, and go after a
+//! foe that comes. A bot that dies comes back as a player does, its inventory lost: it buys
+//! again before it sets out again.
+
+use common::bots::{bed_cover, bed_raid, shop_stand, way};
+use common::{Ware, BASES, FEET_Y, TEAMS};
+use rustcraft_minigame_kit::bot_ai::{self, BotMind};
+use rustcraft_minigame_kit::Ctx;
+use rustcraft_modapi::bots::{standing, Orders};
+use rustcraft_modapi::prelude::*;
+
+use crate::{arr, far, pos, BedWars};
+
+/// How near a foe must be for a bot to go after it, wherever it is.
+const SIGHT: f32 = 6.0;
+/// The slots of the sword and of the wool (the wool bought is gathered there).
+const SWORD_SLOT: u8 = 0;
+const WOOL_SLOT: u8 = 8;
+/// An empty slot: the bare hand, which breaks wool (a sword does not).
+const HAND_SLOT: u8 = 7;
+/// The wool a bot sets out to bridge with: about the two bridges of a way.
+const BRIDGE_WOOL: u32 = 24;
+/// The ticks a bot tries a block of the cover of its bed before it passes to the next.
+const CELL_TICKS: u64 = 4 * 20;
+/// How near the shopkeeper a bot buys (the game's reach is 6 blocks).
+const SHOP_NEAR: f32 = 5.5;
+/// The ticks between two purchases of a bot.
+const BUY_TICKS: u64 = 10;
+
+/// The bits of `BotMind::step`: it is bridging (until its wool is gone), it covered its bed (or
+/// gave up), and from the 8th bit, the block of the cover it is at.
+const BRIDGING: u32 = 1;
+const COVERED: u32 = 2;
+const COVER_SHIFT: u32 = 8;
+
+/// The feet of a player standing in the cell `feet`.
+fn in_cell([x, y, z]: [i32; 3]) -> Vec3 {
+    bot_ai::v(x as f32 + 0.5, y as f32, z as f32 + 0.5)
+}
+
+impl BedWars {
+    /// The orders of the bot `bot` for this tick.
+    pub(crate) fn drive_bot(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        let orders = match self.index_of(bot) {
+            Some(index) if self.playing() && self.fighting(ctx, index) => {
+                match bot_ai::feet(ctx, bot) {
+                    Some(feet) => self.bot_orders(ctx, index, feet),
+                    None => standing(),
+                }
+            }
+            _ => standing(),
+        };
+        ctx.host.order_bot(bot, &orders);
+    }
+
+    fn bot_orders(&mut self, ctx: &mut Ctx, index: usize, feet: Vec3) -> Orders {
+        let bot = self.fighters[index].player;
+        let team = self.fighters[index].team;
+        let base = BASES[team];
+        let now = ctx.elapsed_ticks();
+        let mut mind: BotMind = ctx.mind(bot);
+        let foes: Vec<(usize, Vec3)> = (0..self.fighters.len())
+            .filter(|&i| self.fighters[i].team != team && self.fighting(ctx, i))
+            .filter_map(|i| Some((i, bot_ai::feet(ctx, self.fighters[i].player)?)))
+            .collect();
+
+        // a foe at hand, or on its base while its bed stands
+        let at_hand = foes
+            .iter()
+            .map(|&(i, at)| (i, bot_ai::distance(feet, at)))
+            .filter(|&(_, d)| d <= SIGHT)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i);
+        let intruder = self.sides[team]
+            .bed
+            .then(|| foes.iter().find(|(_, at)| base.near(arr(*at))))
+            .flatten()
+            .map(|&(i, _)| i);
+        if let Some(foe) = at_hand.or(intruder) {
+            ctx.host.select_slot(bot, SWORD_SLOT);
+            return bot_ai::hunt(self.fighters[foe].player);
+        }
+
+        let wool_item = item(TEAMS[team].wool);
+        let wool = players::count_item(bot, wool_item);
+        if wool == 0 {
+            mind.step &= !BRIDGING;
+        }
+        let covering = self.sides[team].bed && mind.step & COVERED == 0;
+        let defender = self.stays_home(ctx, index);
+
+        // what it lacks, bought or waited for at the forge
+        if let Some(ware) = self.bot_wish(index, wool, covering, defender, mind.step) {
+            ctx.set_mind(bot, mind);
+            return self.shopping(ctx, index, feet, ware);
+        }
+
+        // the cover of its bed
+        if covering && wool > 0 {
+            if let Some(orders) = self.cover(team, now, &mut mind) {
+                ctx.set_mind(bot, mind);
+                ctx.host.select_slot(bot, WOOL_SLOT);
+                return orders;
+            }
+        }
+        if defender {
+            ctx.set_mind(bot, mind);
+            return bot_ai::go_to(in_cell(bed_raid(team)), false);
+        }
+
+        // the way to the nearest enemy base standing, bridged then raided
+        let Some(target) = self.bot_target(ctx, team, bot) else {
+            ctx.set_mind(bot, mind);
+            return standing();
+        };
+        let hole = way(team, target)
+            .into_iter()
+            .find(|&cell| world::get_block(pos(cell)) == AIR);
+        if let Some(cell) = hole {
+            mind.step |= BRIDGING;
+            ctx.set_mind(bot, mind);
+            ctx.host.select_slot(bot, WOOL_SLOT);
+            // at the edge of its last block, sneaking: it stops there, its eyes over the void,
+            // and sees the side of the block before against which it lays the next
+            let goal = in_cell([cell[0], cell[1] + 1, cell[2]]);
+            return Orders {
+                goal: Some(goal),
+                place: Some(pos(cell)),
+                sneak: bot_ai::across(feet, goal) < 3.0,
+                ..standing()
+            };
+        }
+        ctx.set_mind(bot, mind);
+        if self.sides[target].bed {
+            // a sword breaks a bed but not the wool over it: the bare hand does both
+            ctx.host.select_slot(bot, HAND_SLOT);
+            // before its foot, the bed broken through the wool over it
+            let foot = BASES[target].bed()[0];
+            return Orders {
+                goal: Some(in_cell(bed_raid(target))),
+                mine: Some(pos(foot)),
+                ..standing()
+            };
+        }
+        ctx.host.select_slot(bot, SWORD_SLOT);
+        // the bed broken: its players, wherever they are, or before their bed while they come
+        // back (not on their spawn: a player back would stand in it)
+        let prey = foes
+            .iter()
+            .filter(|&&(i, _)| self.fighters[i].team == target)
+            .min_by(|a, b| bot_ai::distance(feet, a.1).total_cmp(&bot_ai::distance(feet, b.1)));
+        match prey {
+            Some(&(i, _)) => bot_ai::hunt(self.fighters[i].player),
+            None => bot_ai::go_to(in_cell(bed_raid(target)), false),
+        }
+    }
+
+    /// Whether the bot `index` keeps its base: the second bot of its team and the next.
+    fn stays_home(&self, ctx: &Ctx, index: usize) -> bool {
+        let team = self.fighters[index].team;
+        self.fighters
+            .iter()
+            .take(index)
+            .any(|f| f.team == team && ctx.is_bot(f.player))
+    }
+
+    /// What the bot `index` should buy now, if anything.
+    fn bot_wish(
+        &self,
+        index: usize,
+        wool: u32,
+        covering: bool,
+        defender: bool,
+        step: u32,
+    ) -> Option<Ware> {
+        let f = &self.fighters[index];
+        let sword = ["stone_sword", "iron_sword", "diamond_sword"]
+            .iter()
+            .any(|name| players::count_item(f.player, item(name)) > 0);
+        let armoured = defender || bot_ai::chance(f.player ^ 0xA2_0002) < 0.5;
+        let bridging = step & BRIDGING != 0;
+        let wishes = [
+            (covering && wool < 8, Ware::Wool),
+            (!sword, Ware::StoneSword),
+            (armoured && f.armour == 0, Ware::BronzeArmour),
+            (!defender && !bridging && wool < BRIDGE_WOOL, Ware::Wool),
+        ];
+        let holding = self.holding(index);
+        wishes
+            .into_iter()
+            .filter(|&(wanted, ware)| wanted && ware.offer(&holding).enabled)
+            .map(|(_, ware)| ware)
+            .next()
+    }
+
+    /// To the shopkeeper to buy `ware` when it has the price, else to the forge for it.
+    fn shopping(&mut self, ctx: &mut Ctx, index: usize, feet: Vec3, ware: Ware) -> Orders {
+        let bot = self.fighters[index].player;
+        let base = BASES[self.fighters[index].team];
+        let offer = ware.offer(&self.holding(index));
+        let (resource, price) = offer.cost;
+        if players::count_item(bot, item(resource.item())) < price {
+            let [x, _, z] = base.forge();
+            return bot_ai::go_to(bot_ai::v(x, FEET_Y, z), true);
+        }
+        let near = far(arr(feet), base.shop_feet()) <= SHOP_NEAR;
+        if near && ctx.elapsed_ticks().is_multiple_of(BUY_TICKS) {
+            let _ = self.buy(ctx, bot, Some(ware.id()));
+            if ware == Ware::Wool {
+                // all its wool in one slot, the one it lays from
+                let wool = item(TEAMS[self.fighters[index].team].wool);
+                let count = players::take_item(bot, wool, u32::MAX);
+                ctx.host.set_slot(bot, WOOL_SLOT, wool, count.min(64));
+                if count > 64 {
+                    ctx.host.give_item(bot, wool, count - 64);
+                }
+            }
+        }
+        // it looks at the shopkeeper once there: walking, it looks ahead
+        Orders {
+            goal: Some(in_cell(shop_stand(self.fighters[index].team))),
+            look_at: near.then(|| bot_ai::v_of(base.shop_feet())),
+            sprint: true,
+            ..standing()
+        }
+    }
+
+    /// The next block of the cover of the bed of `team`, and where to stand for it; none once
+    /// it is whole (or each block tried).
+    fn cover(&self, team: usize, now: u64, mind: &mut BotMind) -> Option<Orders> {
+        let cover = bed_cover(team);
+        let mut at = (mind.step >> COVER_SHIFT) as usize;
+        while at < cover.len() && world::get_block(pos(cover[at].0)) != AIR {
+            at += 1;
+        }
+        if at < cover.len() && mind.cell == Some(cover[at].0) && now >= mind.until {
+            // this one does not go: the next
+            at += 1;
+        }
+        mind.step = (mind.step & ((1 << COVER_SHIFT) - 1)) | ((at as u32) << COVER_SHIFT);
+        let Some(&(cell, stand)) = cover.get(at) else {
+            mind.step |= COVERED;
+            mind.cell = None;
+            return None;
+        };
+        if mind.cell != Some(cell) {
+            mind.cell = Some(cell);
+            mind.until = now + CELL_TICKS;
+        }
+        Some(Orders {
+            goal: Some(in_cell(stand)),
+            place: Some(pos(cell)),
+            ..standing()
+        })
+    }
+
+    /// The enemy team a bot of `team` goes for: the nearest base still in the round (its bed
+    /// standing or its players), the bots spread among those as near.
+    fn bot_target(&self, ctx: &Ctx, team: usize, bot: PlayerId) -> Option<usize> {
+        let home = BASES[team].centre;
+        let apart = |t: usize| {
+            let [x, z] = BASES[t].centre;
+            (x - home[0]).pow(2) + (z - home[1]).pow(2)
+        };
+        let standing: Vec<usize> = (0..self.sides.len())
+            .filter(|&t| t != team && (self.sides[t].bed || self.standing(ctx, t) > 0))
+            .collect();
+        let nearest = standing.iter().map(|&t| apart(t)).min()?;
+        let nearest: Vec<usize> = standing
+            .into_iter()
+            .filter(|&t| apart(t) == nearest)
+            .collect();
+        Some(nearest[(bot_ai::noise(bot) % nearest.len() as u64) as usize])
+    }
+}

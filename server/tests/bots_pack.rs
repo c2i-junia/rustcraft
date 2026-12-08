@@ -489,3 +489,61 @@ fn descent_alone_with_a_bot() {
     }
     until(&mut app, 5 * 20, "the bot gone", |app| bots(app).is_empty());
 }
+
+#[test]
+fn bedwars_alone_with_a_bot() {
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "bedwars",
+        content.path(),
+        &hub,
+        (IVec3::new(-3, 3, -3), IVec3::new(2, 6, 2)),
+        Vec3::new(0.5, 101.0, 0.5),
+    );
+    fill_and_start(&mut app, "min", 1);
+    let bot = bots(&app)[0];
+    // a duel, west against east: each at the middle of its base
+    until(&mut app, 20 * 20, "the bot at its base", |app| {
+        feet(app, bot).y < 70.0
+    });
+    let (west, east) = (IVec3::new(-26, 64, 0), IVec3::new(26, 64, 0));
+    let bot_west = feet(&app, bot).x < 0.0;
+    let ((home, home_bed), (away_bed, wool)) = if bot_west {
+        ((west, -29), (29, "orange_wool"))
+    } else {
+        ((east, 29), (-29, "light_blue_wool"))
+    };
+    let block = |name: &str| shared::world::BlockId::from_name(name).unwrap();
+    let at = |app: &App, x: i32, y: i32, z: i32| {
+        map(app)
+            .chunks
+            .get_block(IVec3::new(x, y, z))
+            .map(|block| block.id)
+    };
+    // it buys wool with the iron of its forge and covers its bed: the wool over it
+    until(&mut app, 90 * 20, "the bot's bed covered", |app| {
+        at(app, home_bed, 66, 0) == Some(block(wool))
+    });
+    assert!(feet(&app, bot).distance(home.as_vec3()) < 12.0);
+    // then it bridges to the middle and on to Ann's base, and breaks her bed, Ann doing
+    // nothing, long before the beds go at 9 minutes
+    let took = until(&mut app, 8 * 60 * 20, "Ann's bed broken", |app| {
+        at(app, away_bed, 65, 0).is_none()
+    });
+    let wool_laid = (-19..=19)
+        .filter(|&x| at(&app, x, 64, 0) == Some(block(wool)))
+        .count();
+    assert!(
+        wool_laid >= 20,
+        "a bridge of {wool_laid} blocks in {took} ticks"
+    );
+    // and puts her out: the game over, the results go to the hub, without the bot
+    until(&mut app, 6 * 60 * 20, "the results", |_| {
+        !results(&hub).is_empty()
+    });
+    ann_lost(&hub);
+    until(&mut app, 30 * 20, "the bot gone", |app| {
+        bots(app).is_empty()
+    });
+}

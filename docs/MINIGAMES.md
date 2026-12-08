@@ -426,9 +426,11 @@ moved by orders (`bots::Orders`, `Host::order_bot`), kept until the next: a `goa
 to along a way the server searches with the pathfinding of the mobs (`mob::path`: a step of a
 block jumped, a drop of three at most), or straight at it (`direct`, for a course of jumps:
 `bot_ai::leap` jumps at the edges), `sprint`, `attack` (a player struck once within 3 blocks,
-walked to without a goal), `strike` (the button held at `look_at`, within 3 blocks: a mob
+walked to without a goal, a step back when it stands in it), `strike` (the button held at `look_at`, within 3 blocks: a mob
 there is struck), `mine` (a block broken, the button held within 4.5 blocks), `place`
-(a cell filled with the block in its hand, aimed against a solid block next to it), `look_at`,
+(a cell filled with the block in its hand, aimed against a solid block next to it, the button
+pressed only once the ray of its camera puts the block there, and sneaking, so that a bed or a
+chest aimed at is not used), `look_at`,
 `jump` and `sneak`. Each tick the server makes of them the input a client would send, which the
 simulation of the players runs with theirs: a bot moves, falls, strikes, breaks and lays blocks
 exactly as a player, and cannot do what a player cannot. `Host::bot_status` says whether it
@@ -465,10 +467,13 @@ usual orders (`go_to`, `hunt`, `leap`, `nearest`).
 | The Pass | Bridge the corridor with their wool in the lane of their start, then run over and drop into the other goal; strike a player of the other side at hand. |
 | Replica | Look at the model, then copy it a block at a time at a quick player's pace, from the bottom up, with a wrong colour now and then, put right at once. They lay their blocks through the game, not from an inventory. |
 | The Descent | Companions: keep by the nearest player, strike the mobs of the hall and the guardian in sight, and stand where their player stands at the camp. |
+| Bed Wars | Wait on their forge for iron, buy through the game's `/buy` (no shop on screen) wool, a stone sword and, one in two, bronze armour; cover their bed with wool (a ring and two blocks over it, `common::bots::bed_cover`); bridge from the middle of their base's front to the middle island, then on to the nearest enemy base (`common::bots::way`), and break its bed from before its foot, through the wool over it; then hunt its players. A foe within 6 blocks is struck; one on their base while their bed stands brings them home. The second bot of a team and those after it stay home. |
 
-The Skyway and Bed Wars have no bots yet: the Skyway's modules ask for the moves of the items
-(ice axes, grapple, wings), and Bed Wars, a game of an economy and a base to defend, was left for
-after its rework.
+The Skyway has no bots: each of its sections asks for a move a bot's orders do not have (the
+slide's long jump, the mantle, the wall kick, the ice axes, the chain grapple, the Ember Wings:
+a use of an item or a move key), and a bot that walks and jumps falls at the first gap of La
+Piste. It would take orders of the moves in the interface `bots` (a slide, a use of the item in
+hand at a point), and an AI per module.
 
 ## The Maze
 

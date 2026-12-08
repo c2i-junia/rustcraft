@@ -13,6 +13,8 @@
 //! Two players play a duel, west against east; three to eight play in two to four teams
 //! (`common::Mode`).
 
+mod bots;
+
 use std::collections::BTreeSet;
 
 use common::{
@@ -1293,6 +1295,14 @@ impl BedWars {
 }
 
 impl Game for BedWars {
+    fn has_bots(&self) -> bool {
+        true
+    }
+
+    fn bot_tick(&mut self, ctx: &mut Ctx, bot: PlayerId) {
+        self.drive_bot(ctx, bot);
+    }
+
     fn setup(reg: &mut Registry) -> Self {
         reg.on_blocks();
         reg.command_for_all("buy", "/buy <offer>");

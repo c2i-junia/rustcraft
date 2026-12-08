@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod bots;
+
 pub const TICKS_PER_SECOND: u64 = 20;
 
 /// The top blocks of the islands: the players' feet are on `FEET_Y`.
