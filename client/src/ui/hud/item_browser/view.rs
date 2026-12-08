@@ -18,7 +18,7 @@ use super::bookmarks::{bookmark_message, write_bookmarks, Bookmarks};
 use super::catalog::category_detail;
 use super::layout::BrowserLayout;
 use super::recipes::{
-    back_label, bookmarked_detail, burns_for, card_label, cards_of, distilling_note,
+    back_label, bookmarked_detail, burns_for, card_label, cards_shown, distilling_note,
     empty_view_message, fill_button, fuel_note, ingredient_label, item_keys_hint, recipe_problem,
     smelting_note, station_label, tab_label, view_title, BrowserCard,
 };
@@ -703,10 +703,12 @@ pub fn show_view(
     bookmarks: Res<Bookmarks>,
     materials: Res<MaterialResource>,
     asset_server: Res<AssetServer>,
+    features: Option<Res<shared::ActiveFeatures>>,
     mut parts: ViewParts,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
+    let features = features.as_deref();
     let Some(atlas) = materials.items.as_ref() else {
         return;
     };
@@ -785,7 +787,7 @@ pub fn show_view(
         .entity(*parts.back)
         .queue(set_label(&back_label(&state.history)));
     for (chip, tab) in &parts.tabs {
-        let count = cards_of(ItemView { tab: tab.0, ..view }).len();
+        let count = cards_shown(ItemView { tab: tab.0, ..view }, features).len();
         commands
             .entity(chip)
             .queue(set_label(&tab_label(tab.0, count)));
@@ -831,7 +833,7 @@ pub fn show_view(
         );
         return;
     }
-    let shown = cards_of(view);
+    let shown = cards_shown(view, features);
     if shown.is_empty() {
         commands.spawn((
             label(

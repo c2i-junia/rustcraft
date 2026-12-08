@@ -467,12 +467,13 @@ pub fn handle_player_inputs_system(
     generation: Option<Res<WorldGeneration>>,
     mut loader: Local<Option<ChunkLoader>>,
     mut loaded_around: Local<LoadedAround>,
-    (mods, loaded, rules, weather, trips): (
+    (mods, loaded, rules, weather, trips, features): (
         Option<ResMut<Mods>>,
         Option<Res<LoadedGenerator>>,
         Option<Res<WorldRules>>,
         Option<Res<super::weather::ServerWeather>>,
         Option<Res<crate::mob::rewind::RoundTrips>>,
+        Option<Res<shared::ActiveFeatures>>,
     ),
     (queues, realtime, mut taken_log): (
         Option<ResMut<crate::network::input_queue::InputQueues>>,
@@ -506,6 +507,8 @@ pub fn handle_player_inputs_system(
     }));
     let world_tick = realtime.is_none_or(|tick| tick.is_world_tick());
     let rules = super::rules::rules_of(rules.as_deref());
+    // without magic, no spell is queued: `spells_system`, which takes them, does not run
+    let magic = features.is_none_or(|features| features.is_enabled(shared::features::ids::MAGIC));
     let storm = weather.is_some_and(|weather| weather.kind == shared::world::WeatherKind::Thunder);
     let generator = generator_of(
         &mut commands,
@@ -921,7 +924,7 @@ pub fn handle_player_inputs_system(
             chunks.ether_columns_mut().raise(column);
         }
         // So does a wizard's updraft; the rest of a spell is the spells' (`spells_system`)
-        if let Some(casting) = outcome.spells.cast {
+        if let Some(casting) = outcome.spells.cast.filter(|_| magic) {
             if let Some(column) = casting.raised {
                 chunks.ether_columns_mut().raise(column);
             }

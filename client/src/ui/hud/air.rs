@@ -3,6 +3,8 @@
 //! last one bursting before it goes. The textures are Pixel Perfection's `gui/sprites/hud/air*.png`.
 
 use crate::i18n::{tr, trf};
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::air::{bubble, Bubble, BUBBLES, MAX_AIR};
 use shared::players::Player;
@@ -89,6 +91,7 @@ pub fn update_air_bar(
     mut bubbles: Query<(&AirBubble, &mut ImageNode, &mut Visibility), Without<AirBar>>,
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<AirBar>, Without<AirBubble>)>,
     assets: Res<AssetServer>,
+    gate: HudGate,
     mut shown: Local<Option<(Entity, u16, bool)>>,
     mut commands: Commands,
 ) {
@@ -98,7 +101,10 @@ pub fn update_air_bar(
     let inventory_open = inventory
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
-    let visible = player.game_mode.takes_damage() && !inventory_open && player.air < MAX_AIR;
+    let visible = player.game_mode.takes_damage()
+        && !inventory_open
+        && player.air < MAX_AIR
+        && gate.shown(HudGauge::Air);
     // The bar of another session, or of a HUD spawned again, starts afresh
     let state = (bar, player.air, visible);
     if *shown == Some(state) {

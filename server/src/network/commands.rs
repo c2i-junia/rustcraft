@@ -5,10 +5,13 @@ use bevy::math::{IVec3, Vec3, Vec3Swizzles};
 use rustcraft_protocol::api::{PartyCommand, WorkshopAction};
 use rustcraft_protocol::cosmetics::CosmeticKind;
 use shared::commands::Coordinate;
+use shared::content::{DiscoveredPack, PackCategory};
+use shared::features::OFFICIAL_MODULES;
 use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::hostiles::Difficulty;
 use shared::world::{ItemId, ItemStack, WeatherKind};
+use shared::ActiveFeatures;
 use shared::{DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY};
 
 use crate::init::ServerTime;
@@ -72,6 +75,11 @@ pub enum Command {
     Admin(Admin),
     /// `/reload`: the content files are read again.
     Reload,
+    /// `/packs`: the packs of the data folder, which of them the world has on, their versions,
+    /// and the state of their mods.
+    Packs,
+    /// `/modules`: the official modules the world has on and off, and its experience.
+    Modules,
     /// `/tp <x> <y> <z>`: the author of the command is taken there, its feet at `y`.
     Teleport([Coordinate; 3]),
     /// `/tp <player>`: the author of the command is taken where the player stands, in its
@@ -259,6 +267,20 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 value: Some(value.to_string()),
             })
         }
+        ["gamerule", name @ ("rift_pearl_damage" | "rift_pearl_cooldown")] => {
+            Ok(Command::GameRuleChoice {
+                name: name.to_string(),
+                value: None,
+            })
+        }
+        ["gamerule", name @ ("rift_pearl_damage" | "rift_pearl_cooldown"), value]
+            if value.parse::<u32>().is_ok() =>
+        {
+            Ok(Command::GameRuleChoice {
+                name: name.to_string(),
+                value: Some(value.to_string()),
+            })
+        }
         ["gamerule", ..] => Err(usage("gamerule")),
         ["weather", kind] => WeatherKind::from_name(kind)
             .map(Command::SetWeather)
@@ -377,6 +399,10 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["night" | "soiree", ..] => Err(usage("night")),
         ["reload"] => Ok(Command::Reload),
         ["reload", ..] => Err(usage("reload")),
+        ["packs"] => Ok(Command::Packs),
+        ["packs", ..] => Err(usage("packs")),
+        ["modules"] => Ok(Command::Modules),
+        ["modules", ..] => Err(usage("modules")),
         ["op", ..] => only_player(after_words(line, 1))
             .map(|name| Command::Admin(Admin::Op(name)))
             .ok_or_else(|| usage("op")),
@@ -493,6 +519,8 @@ pub fn run_command(
         Command::List
         | Command::Admin(_)
         | Command::Reload
+        | Command::Packs
+        | Command::Modules
         | Command::Orders(_)
         | Command::GameRule { .. }
         | Command::GameRuleChoice { .. }
@@ -505,6 +533,109 @@ pub fn run_command(
         | Command::TeleportToPlayer(_)
         | Command::Workshop(_) => String::new(),
     }
+}
+
+/// The answer to `/modules`, line by line: the experience of the world, then the official
+/// modules it has on and off (`shared::features::OFFICIAL_MODULES`), and the modules of its
+/// packs it has on.
+pub fn modules_answer(features: &ActiveFeatures) -> Vec<String> {
+    let (on, off): (Vec<&str>, Vec<&str>) = OFFICIAL_MODULES
+        .into_iter()
+        .partition(|id| features.is_enabled(id));
+    let others: Vec<&str> = features
+        .enabled_modules
+        .iter()
+        .map(String::as_str)
+        .filter(|id| id.contains(':') && !OFFICIAL_MODULES.contains(id))
+        .collect();
+    let list = |ids: &[&str]| {
+        if ids.is_empty() {
+            "none".to_string()
+        } else {
+            ids.join(", ")
+        }
+    };
+    let mut lines = vec![
+        format!("Experience: {}", features.experience),
+        format!("Modules on: {}", list(&on)),
+        format!("Modules off: {}", list(&off)),
+    ];
+    if !others.is_empty() {
+        lines.push(format!("Modules of the packs on: {}", list(&others)));
+    }
+    lines
+}
+
+/// The answer to `/packs`, line by line: each pack of the data folder (`discovered`), with its
+/// version, whether the world has it on (those `enabled` names, by id or folder name, every one
+/// when `None`), and the state of its mod among the mods loaded (`mods`, by folder name, and
+/// whether each was disabled); then the packs the world has on that are not installed, and the
+/// mods of no pack of the data folder (the network packs).
+pub fn packs_answer(
+    discovered: &[DiscoveredPack],
+    enabled: Option<&[String]>,
+    features: &ActiveFeatures,
+    mods: &[(&str, bool)],
+) -> Vec<String> {
+    let folder = |pack: &DiscoveredPack| {
+        pack.path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(pack.manifest.id.as_str())
+            .to_string()
+    };
+    let is_on = |pack: &DiscoveredPack| {
+        pack.manifest.category == PackCategory::Core
+            || enabled.is_none_or(|enabled| {
+                enabled
+                    .iter()
+                    .any(|id| *id == pack.manifest.id || *id == folder(pack))
+            })
+    };
+    let mod_state = |name: &str| match mods.iter().find(|(pack, _)| *pack == name) {
+        Some((_, true)) => ", mod disabled (/reload starts it again)",
+        Some((_, false)) => ", mod running",
+        None => "",
+    };
+    let mut lines = vec![format!("{} packs:", discovered.len())];
+    for pack in discovered {
+        let on = is_on(pack);
+        let state = if pack.manifest.category == PackCategory::Core {
+            "base game"
+        } else if on {
+            "on"
+        } else {
+            "off"
+        };
+        let name = folder(pack);
+        let mod_state = match mod_state(&name) {
+            "" if on && pack.has_wasm => ", mod not loaded",
+            state => state,
+        };
+        lines.push(format!(
+            "{} {}: {state}{mod_state}",
+            pack.manifest.id, pack.manifest.version
+        ));
+    }
+    let known = |id: &str| {
+        discovered
+            .iter()
+            .any(|pack| pack.manifest.id == id || folder(pack) == id)
+    };
+    for id in features.enabled_packs.iter().filter(|id| !known(id)) {
+        let version = features
+            .pack_versions
+            .get(id)
+            .map_or(String::new(), |version| format!(" {version}"));
+        lines.push(format!(
+            "{id}{version}: on, not installed (its blocks, items and mobs are kept)"
+        ));
+    }
+    for (name, disabled) in mods.iter().filter(|(name, _)| !known(name)) {
+        let state = if *disabled { "disabled" } else { "running" };
+        lines.push(format!("{name}: network pack, mod {state}"));
+    }
+    lines
 }
 
 /// The first tick from `now` on at `time_of_day`. The clock only moves forward: the autosave
@@ -1241,6 +1372,86 @@ mod tests {
         ] {
             assert_eq!(parse_command(wrong), Err(usage("whitelist")), "{wrong}");
         }
+    }
+
+    #[test]
+    fn packs_and_modules_take_no_argument() {
+        assert_eq!(parse_command("packs"), Ok(Command::Packs));
+        assert_eq!(parse_command("packs all"), Err(usage("packs")));
+        assert_eq!(parse_command("modules"), Ok(Command::Modules));
+        assert_eq!(parse_command("modules all"), Err(usage("modules")));
+        assert!(refusal("packs", true, false).is_some());
+        assert!(refusal("modules", true, false).is_some());
+    }
+
+    #[test]
+    fn modules_names_the_experience_and_the_modules_on_and_off() {
+        let all = ActiveFeatures::all_default();
+        let lines = modules_answer(&all);
+        assert_eq!(lines[0], "Experience: full");
+        assert_eq!(
+            lines[1],
+            format!("Modules on: {}", OFFICIAL_MODULES.join(", "))
+        );
+        assert_eq!(lines[2], "Modules off: none");
+        assert_eq!(lines.len(), 3);
+
+        let mut some = all.clone();
+        some.experience = "classic".to_string();
+        some.enabled_modules.remove(shared::features::ids::MAGIC);
+        some.enabled_modules.remove(shared::features::ids::PORTALS);
+        some.enabled_modules.insert("abyss:depths".to_string());
+        let lines = modules_answer(&some);
+        assert_eq!(lines[0], "Experience: classic");
+        assert!(!lines[1].contains("rustcraft:magic"), "{}", lines[1]);
+        assert!(lines[1].contains("rustcraft:core"), "{}", lines[1]);
+        assert_eq!(lines[2], "Modules off: rustcraft:magic, rustcraft:portals");
+        assert_eq!(lines[3], "Modules of the packs on: abyss:depths");
+    }
+
+    #[test]
+    fn packs_names_each_pack_its_version_whether_it_is_on_and_its_mod() {
+        let pack = |id: &str, category: PackCategory, has_wasm: bool| DiscoveredPack {
+            manifest: shared::content::PackManifest {
+                version: "1.2.3".to_string(),
+                category,
+                ..shared::content::PackManifest::synthesized(id)
+            },
+            path: std::path::PathBuf::from("/data/content").join(id),
+            has_wasm,
+            synthesized: false,
+        };
+        let discovered = [
+            pack("abyss", PackCategory::ContentPack, true),
+            pack("extra", PackCategory::ContentPack, true),
+            pack("rustcraft", PackCategory::Core, false),
+            pack("trap", PackCategory::Mod, true),
+        ];
+        let mut features = ActiveFeatures::all_default();
+        features.enabled_packs = vec!["abyss".into(), "trap".into(), "ghost".into()];
+        features
+            .pack_versions
+            .insert("ghost".to_string(), "0.9.0".to_string());
+        let enabled = ["abyss".to_string(), "trap".to_string(), "ghost".to_string()];
+        let mods = [("abyss", false), ("lobby", false), ("trap", true)];
+
+        let lines = packs_answer(&discovered, Some(&enabled), &features, &mods);
+        assert_eq!(
+            lines,
+            [
+                "4 packs:",
+                "abyss 1.2.3: on, mod running",
+                "extra 1.2.3: off",
+                "rustcraft 1.2.3: base game",
+                "trap 1.2.3: on, mod disabled (/reload starts it again)",
+                "ghost 0.9.0: on, not installed (its blocks, items and mobs are kept)",
+                "lobby: network pack, mod running",
+            ]
+        );
+
+        // a server that selects no pack runs every one: a pack with a mod not loaded says so
+        let lines = packs_answer(&discovered, None, &features, &[]);
+        assert_eq!(lines[2], "extra 1.2.3: on, mod not loaded");
     }
 
     #[test]

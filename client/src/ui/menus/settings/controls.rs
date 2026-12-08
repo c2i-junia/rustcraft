@@ -8,6 +8,10 @@
 //! or keys hold every word typed. Down or Enter goes to the first of them, Escape clears the
 //! field, or leaves the settings once it is empty.
 //!
+//! The keys of the network and the mini-games (`ActionCategory::Context`) are folded under their
+//! heading until the player opens it, or a search finds them. In a world, the actions of the
+//! modules off are hidden, unless the player shows them with the switch under the list.
+//!
 //! Under the list, the slider of the mouse sensitivity, saved with the view settings, and the switch of the inventory tweaks, the Mouse Tweaks gestures of the open
 //! inventory, saved with the interface settings as soon as it is chosen.
 
@@ -32,7 +36,7 @@ use bevy::{
     ui_widgets::{observe, Activate, ScrollArea, ScrollIntoView, Scrollbar, ValueChange},
     window::WindowFocused,
 };
-use shared::GameFolderPaths;
+use shared::{ActiveFeatures, GameFolderPaths};
 
 use crate::camera::{write_view_settings, ViewSettings, MAX_SENSITIVITY, MIN_SENSITIVITY};
 use crate::input::data::{ActionCategory, GameAction};
@@ -44,7 +48,7 @@ use crate::state::KeyMap;
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
 use crate::ui::settings::{write_interface_settings, InterfaceSettings, InventoryTweaksChoice};
 use crate::ui::theme;
-use crate::ui::widgets::button::{button, ButtonVariant};
+use crate::ui::widgets::button::{button, set_label, ButtonVariant};
 use crate::ui::widgets::dialog::{spawn_dialog, Dialog, DialogClosed};
 use crate::ui::widgets::focus::{ArrowNav, FocusRing};
 use crate::ui::widgets::hints::{key_cap, Hint, HintBar};
@@ -55,6 +59,7 @@ use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{
     percent_label, spawn_slider, SliderField, SliderScale, SLIDER_STEP,
 };
+use crate::ui::widgets::switch::{spawn_switch, SwitchChange};
 use crate::ui::widgets::text_field::{
     set_text, spawn_text_field, Cancel as FieldCancel, Submit, TextField,
 };
@@ -94,6 +99,32 @@ struct ActionName(GameAction);
 /// The label of a category and its first row, hidden while the search finds none of its actions.
 #[derive(Component)]
 struct CategoryGroup(ActionCategory);
+
+/// The heading of `ActionCategory::Context`, a button that folds and unfolds its actions.
+#[derive(Component)]
+struct ContextToggle;
+
+/// What the list shows beside the search: whether the keys of the network and the mini-games are
+/// unfolded, and whether the actions of the modules off in the world show. Kept while the
+/// settings are open, as the search.
+#[derive(Resource, Default)]
+pub struct ControlsView {
+    pub context_open: bool,
+    pub show_inactive: bool,
+}
+
+/// The text of the heading of `ActionCategory::Context`, folded or not.
+fn context_heading(open: bool) -> String {
+    let sign = if open { "-" } else { "+" };
+    format!("{sign} {}", ActionCategory::Context.label())
+}
+
+/// Whether the module of `action` is on in the world (`features`, all on outside one).
+fn module_on(action: GameAction, features: Option<&ActiveFeatures>) -> bool {
+    action
+        .module()
+        .is_none_or(|module| features.is_none_or(|features| features.is_enabled(module)))
+}
 
 /// The headers of the key columns, over the slots of the list in `frame`.
 #[derive(Component)]
@@ -233,6 +264,7 @@ const SLOT_HEIGHT: f32 = 34.0;
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<KeyCapture>()
         .init_resource::<KeySearch>()
+        .init_resource::<ControlsView>()
         .add_systems(
             Update,
             (
@@ -254,7 +286,9 @@ pub(super) fn plugin(app: &mut App) {
                     // the rows found stay until the search changes: a row does not vanish under
                     // the player who rebinds its key
                     filter_rows.run_if(
-                        resource_changed::<KeySearch>.or_else(any_match_filter::<Added<ActionRow>>),
+                        resource_changed::<KeySearch>
+                            .or_else(resource_changed::<ControlsView>)
+                            .or_else(any_match_filter::<Added<ActionRow>>),
                     ),
                     light_up_matches.run_if(
                         resource_changed::<KeySearch>
@@ -494,12 +528,13 @@ pub const TWEAKS_NOTE: &str = "controls.tweaks_note";
 /// slider of the mouse sensitivity and the switch of the inventory tweaks under `panel`, and the count of the actions found and the
 /// reset button under `footer`, the right end of the footer of the settings. The field holds
 /// `search`, the slider shows `view` and the switch the choice of `interface`. `fonts` are the font of the texts and the one
-/// that draws the arrows of the key caps.
+/// that draws the arrows of the key caps. In a world (`features`), the switch of the actions of
+/// the modules off follows the tweaks, if any module of an action is off.
 pub fn spawn_controls_tab(
     commands: &mut Commands,
     (panel, footer): (Entity, Entity),
     (key_map, interface, view): (&KeyMap, &InterfaceSettings, &ViewSettings),
-    search: &KeySearch,
+    (search, controls_view, features): (&KeySearch, &ControlsView, Option<&ActiveFeatures>),
     fonts: (Handle<Font>, Handle<Font>),
 ) {
     let (font, glyph_font) = fonts;
@@ -607,14 +642,33 @@ pub fn spawn_controls_tab(
                 },
                 CategoryGroup(category),
                 ChildOf(list),
-                children![label(
-                    category.label(),
-                    &font,
-                    theme::font_s(),
-                    theme::muted()
-                )],
             ))
             .id();
+        if category == ActionCategory::Context {
+            commands
+                .spawn((
+                    button(
+                        &context_heading(controls_view.context_open),
+                        ButtonVariant::Ghost,
+                        font.clone(),
+                    ),
+                    ContextToggle,
+                    observe(|_: On<Activate>, mut controls_view: ResMut<ControlsView>| {
+                        controls_view.context_open = !controls_view.context_open;
+                    }),
+                    ChildOf(group),
+                ))
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.padding = UiRect::all(px(0));
+                    node.align_self = AlignSelf::FlexStart;
+                });
+        } else {
+            commands.spawn((
+                label(category.label(), &font, theme::font_s(), theme::muted()),
+                ChildOf(group),
+            ));
+        }
         let actions = GameAction::LISTED
             .into_iter()
             .filter(|action| action.category() == category);
@@ -673,6 +727,14 @@ pub fn spawn_controls_tab(
     ));
     spawn_sensitivity(commands, content, view, &font);
     spawn_tweaks_switch(commands, content, interface, &font);
+    let any_off = features.is_some_and(|features| {
+        GameAction::LISTED
+            .into_iter()
+            .any(|action| !module_on(action, Some(features)))
+    });
+    if any_off {
+        spawn_show_inactive_switch(commands, content, controls_view, &font);
+    }
     commands.spawn((
         MatchCount,
         label("", &font, theme::font_s(), theme::muted()),
@@ -762,6 +824,30 @@ fn spawn_tweaks_switch(
         TextLayout::no_wrap(),
         ChildOf(row),
     ));
+}
+
+/// Spawns under `content` the row of the switch that shows the actions of the modules off.
+fn spawn_show_inactive_switch(
+    commands: &mut Commands,
+    content: Entity,
+    controls_view: &ControlsView,
+    font: &Handle<Font>,
+) {
+    let row = spawn_row(commands, content, tr("controls.show_inactive"), font);
+    let mut switch = Entity::PLACEHOLDER;
+    commands.entity(row).with_children(|parent| {
+        switch = spawn_switch(
+            parent,
+            tr("controls.show_inactive"),
+            controls_view.show_inactive,
+            false,
+        );
+    });
+    commands.entity(switch).observe(
+        |change: On<SwitchChange>, mut controls_view: ResMut<ControlsView>| {
+            controls_view.show_inactive = change.value;
+        },
+    );
 }
 
 /// Applies and saves whether the inventory tweaks work.
@@ -1168,22 +1254,43 @@ fn read_search(
 }
 
 /// Shows the rows the search finds and the categories that hold one, hides the others, and tells
-/// how many it finds, or that it finds none.
+/// how many it finds, or that it finds none. The actions of the modules off in the world are
+/// left out unless `ControlsView::show_inactive`, and those of `ActionCategory::Context` stay
+/// folded under their heading until it is opened or a search finds them.
+#[allow(clippy::too_many_arguments)]
 fn filter_rows(
     search: Res<KeySearch>,
     key_map: Res<KeyMap>,
+    controls_view: Res<ControlsView>,
+    features: Option<Res<ActiveFeatures>>,
     rows: Query<(Entity, &ActionRow)>,
     groups: Query<(Entity, &CategoryGroup)>,
+    toggles: Query<Entity, With<ContextToggle>>,
     no_match: Single<Entity, With<NoMatch>>,
     count: Single<Entity, With<MatchCount>>,
     mut nodes: Query<&mut Node>,
     mut texts: Query<&mut Text>,
+    mut commands: Commands,
 ) {
-    let found: Vec<GameAction> = rows
+    let searching = !search.query.trim().is_empty();
+    // what the search finds among the actions of the modules shown
+    let listed: Vec<GameAction> = rows
         .iter()
         .map(|(_, row)| row.0)
+        .filter(|&action| controls_view.show_inactive || module_on(action, features.as_deref()))
         .filter(|&action| search_row(&search.query, action, keys_of(&key_map, action)).is_some())
         .collect();
+    let unfolded = controls_view.context_open || searching;
+    let found: Vec<GameAction> = listed
+        .iter()
+        .copied()
+        .filter(|action| unfolded || action.category() != ActionCategory::Context)
+        .collect();
+    for toggle in &toggles {
+        commands
+            .entity(toggle)
+            .queue(set_label(&context_heading(unfolded)));
+    }
     let mut show = |entity: Entity, shown: bool| {
         let display = if shown { Display::Flex } else { Display::None };
         if let Ok(mut node) = nodes.get_mut(entity) {
@@ -1195,13 +1302,14 @@ fn filter_rows(
     for (entity, row) in &rows {
         show(entity, found.contains(&row.0));
     }
+    // a folded category keeps its heading, to be opened
     for (entity, group) in &groups {
         show(
             entity,
-            found.iter().any(|action| action.category() == group.0),
+            listed.iter().any(|action| action.category() == group.0),
         );
     }
-    show(*no_match, found.is_empty());
+    show(*no_match, listed.is_empty());
     let query = search.query.trim();
     if let Ok(mut text) = texts.get_mut(*no_match) {
         text.0 = trf("controls.no_match", &[("query", &query)]);

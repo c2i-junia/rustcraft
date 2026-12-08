@@ -178,6 +178,10 @@ pub struct Mods {
     runtime: Option<Runtime>,
     /// The folder of the packs, read again on a reload.
     packs_dir: Option<PathBuf>,
+    /// The packs of `packs_dir` whose mods run, by folder name or id: every one when `None`. A
+    /// pack the world has off (`shared::ActiveFeatures::enabled_packs`) loads neither its
+    /// gameplay nor its worldgen, and stays unloaded across a reload.
+    enabled_packs: Option<Vec<String>>,
     /// The network packs the server runs beside them (`--network-pack`), by name and folder.
     network: Vec<(String, PathBuf)>,
     /// The folder of the world, whose `mods/` holds the states of the packs, once they were
@@ -307,6 +311,22 @@ impl Mods {
         seed: u32,
         settings: &WorldGenSettings,
     ) -> Result<Self, String> {
+        Self::start_selected_on_network(packs_dir, None, network, hub, limits, seed, settings)
+    }
+
+    /// `start_on_network`, running the mods of the packs of `packs_dir` that `enabled_packs`
+    /// names only (by folder name or id), every one when `None`: a pack left out loads neither
+    /// its `gameplay.wasm` nor its `worldgen.wasm`, now or on a reload. The base game's folder
+    /// (`CORE_PACK`) and the network packs are always among them.
+    pub fn start_selected_on_network(
+        packs_dir: Option<&Path>,
+        enabled_packs: Option<Vec<String>>,
+        network: &[(String, PathBuf)],
+        hub: Option<NetworkHandle>,
+        limits: ModLimits,
+        seed: u32,
+        settings: &WorldGenSettings,
+    ) -> Result<Self, String> {
         let content_packs = packs_dir.map(pack_folders).unwrap_or_default();
         if let Some((name, _)) = network
             .iter()
@@ -319,6 +339,7 @@ impl Mods {
         let mut mods = Self {
             runtime: None,
             packs_dir: packs_dir.map(Path::to_path_buf),
+            enabled_packs,
             network: network.to_vec(),
             world_dir: None,
             limits,
@@ -378,13 +399,17 @@ impl Mods {
         self.hub.as_ref().is_some_and(NetworkHandle::bench)
     }
 
-    /// The folder of each pack, of the content and of the network, in the order of their names.
+    /// The folder of each pack, of the content and of the network, in the order of their names:
+    /// of the content, those `enabled_packs` names only.
     fn folders(&self) -> Vec<(String, PathBuf)> {
-        let mut folders = self
+        let mut folders: Vec<(String, PathBuf)> = self
             .packs_dir
             .as_deref()
             .map(pack_folders)
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(name, _)| self.runs_pack(name))
+            .collect();
         folders.extend(self.network.iter().cloned());
         folders.sort();
         folders
@@ -1035,6 +1060,38 @@ impl Mods {
             places,
             used_items: self.used_items(),
         }
+    }
+
+    /// Whether the mods of the pack of the content in the folder `name` may run: it is the
+    /// base game's, or `enabled_packs` names it (by folder name or by the id of its manifest),
+    /// or there is no selection.
+    fn runs_pack(&self, name: &str) -> bool {
+        let Some(enabled) = &self.enabled_packs else {
+            return true;
+        };
+        name == shared::content::manifest::CORE_PACK
+            || enabled.iter().any(|id| id == name)
+            || self.packs_dir.as_deref().is_some_and(|dir| {
+                shared::content::PackManifest::load(&dir.join(name))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|manifest| enabled.contains(&manifest.id))
+            })
+    }
+
+    /// The packs of the content whose mods may run, by folder name or id, every one when
+    /// `None` (`start_selected_on_network`).
+    pub fn enabled_packs(&self) -> Option<&[String]> {
+        self.enabled_packs.as_deref()
+    }
+
+    /// The mods loaded, by pack, in the order of their names, and whether each was disabled
+    /// (a call trapped, or ran out of its budget once too often).
+    pub fn loaded_packs(&self) -> Vec<(&str, bool)> {
+        self.packs
+            .iter()
+            .map(|pack| (pack.name.as_str(), pack.disabled))
+            .collect()
     }
 
     /// Whether the mod of `pack` was disabled.
@@ -1829,6 +1886,61 @@ mod tests {
             std::fs::write(sources.join("Cargo.toml"), "").unwrap();
         }
         root.to_path_buf()
+    }
+
+    /// A pack the world has off runs no mod, neither now nor on a reload: its folder is not
+    /// among the packs, which keep the base game's and the network packs'.
+    #[test]
+    fn a_pack_the_world_has_off_runs_no_mod() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = unbuilt_packs(&tmp.path().join("content"), &["abyss", "extra"]);
+        std::fs::create_dir_all(content.join("rustcraft")).unwrap();
+        // a pack whose folder is not its id is named by its id
+        std::fs::write(
+            content.join("extra").join("pack.ron"),
+            r#"(id: "extra_pack", version: "1.0.0", name: (en: "Extra"))"#,
+        )
+        .unwrap();
+        let network = unbuilt_packs(&tmp.path().join("network"), &["lobby"]);
+        let lobby = vec![("lobby".to_string(), network.join("lobby"))];
+        let names = |mods: &Mods| {
+            mods.folders()
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect::<Vec<_>>()
+        };
+
+        let mut mods = Mods::start_selected_on_network(
+            Some(&content),
+            Some(Vec::new()),
+            &lobby,
+            None,
+            ModLimits::default(),
+            0,
+            &WorldGenSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(names(&mods), ["lobby", "rustcraft"]);
+        let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+        assert_eq!(told, ["Mod lobby is not built: run just build-mods"]);
+        assert_eq!(mods.enabled_packs(), Some(&[][..]));
+
+        let mods = Mods::start_selected_on_network(
+            Some(&content),
+            Some(vec!["abyss".to_string(), "extra_pack".to_string()]),
+            &[],
+            None,
+            ModLimits::default(),
+            0,
+            &WorldGenSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(names(&mods), ["abyss", "extra", "rustcraft"]);
+
+        // no selection: every pack, as before the manifests
+        let mods = Mods::start(Some(&content), ModLimits::default());
+        assert_eq!(names(&mods), ["abyss", "extra", "rustcraft"]);
+        assert_eq!(mods.enabled_packs(), None);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+module: rustcraft:villages
 # Villagers and trade
 
 Every village has villagers of eight professions: farmers, smiths, cartographers, fishers,

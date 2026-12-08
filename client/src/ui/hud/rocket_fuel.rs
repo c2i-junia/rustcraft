@@ -5,6 +5,8 @@
 //! row under water); red once it is nearly empty. The flame is drawn by
 //! `scripts/generate_air_accessories.py`.
 
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::accessories::AccessoryMove;
 use shared::players::air::MAX_AIR;
@@ -146,6 +148,7 @@ pub fn update_rocket_fuel_gauge(
         (With<RocketFuelFill>, Without<RocketFuelGauge>),
     >,
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<RocketFuelGauge>)>,
+    gate: HudGate,
     mut seen: Local<Option<(Entity, bool, u32, Option<WingKind>)>>,
     mut commands: Commands,
 ) {
@@ -157,7 +160,11 @@ pub fn update_rocket_fuel_gauge(
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
     let (thrusting, percent) = shown(&player.footwork, player.may(AccessoryMove::Rocket));
-    let visible = thrusting && !inventory_open && !player.is_dead() && player.air == MAX_AIR;
+    let visible = thrusting
+        && !inventory_open
+        && !player.is_dead()
+        && player.air == MAX_AIR
+        && gate.shown(HudGauge::RocketFuel);
     let wings = worn.wings();
     // The gauge of another session, or of a HUD spawned again, starts afresh
     let state = (gauge, visible, percent, wings);

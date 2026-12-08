@@ -1,3 +1,4 @@
+module: rustcraft:minigames
 # La Haute Voie
 
 La Haute Voie (*The Skyway*) est une course du réseau officiel pour 1 à 16 joueurs : un parcours qui monte d’une prairie jusqu’au ciel en quatre sections, chacune demandant un de tes gestes, avec plus d’équipement à chaque point de passage. Passe son portail, à côté de celui du Dédale sur l’île du Dédale du lobby, ou tape */play skyway*.

@@ -27,8 +27,8 @@ use crate::network::broadcast_chat::{
 };
 use crate::network::cleanup::cleanup_player_from_world;
 use crate::network::commands::{
-    command_line, list_players, mod_place_answer, parse_command, refusal, run_command, Command,
-    Place, OPEN_COMMANDS, SERVER_AUTHOR,
+    command_line, list_players, mod_place_answer, modules_answer, packs_answer, parse_command,
+    refusal, run_command, Command, Place, OPEN_COMMANDS, SERVER_AUTHOR,
 };
 use crate::network::extensions::SendGameMessageExtension;
 use crate::network::join::{check_proof, BAD_NAME};
@@ -58,6 +58,8 @@ const QUIET_COMMANDS: &[&str] = &[
     "whitelist",
     "locate",
     "list",
+    "packs",
+    "modules",
 ];
 
 /// The transport and the authenticated players, which most handlers need.
@@ -578,6 +580,38 @@ fn report_chat(chat: &ChatConversation) -> Vec<rustcraft_protocol::api::ReportCh
     )
 }
 
+/// Sends `lines` to `client_id` from the server, all but the last at once: the last is
+/// returned, the answer to the command.
+fn send_lines(server: &mut RenetServer, client_id: ClientId, mut lines: Vec<String>) -> String {
+    let last = lines.pop().unwrap_or_default();
+    for content in lines {
+        let line = FullChatMessage {
+            author: SERVER_AUTHOR.to_string(),
+            content,
+            timestamp: unix_time_ms(),
+        };
+        server.send_game_message(client_id, ServerToClientMessage::ChatMessage(line));
+    }
+    last
+}
+
+/// Keeps the rules `/gamerule` set in the manifest of the world, which its next save writes
+/// (`save::keep_rules`): a world made before the manifests is given one, of what it has on
+/// (`features`, everything when the server keeps none), so that the rule set lasts.
+fn keep_rules_of_command(
+    world_map: &mut ServerWorldMap,
+    features: Option<&shared::ActiveFeatures>,
+    rules: shared::world::WorldRules,
+) {
+    if world_map.manifest.is_none() {
+        let features = features
+            .cloned()
+            .unwrap_or_else(shared::ActiveFeatures::all_default);
+        world_map.manifest = Some(features.to_manifest(rules));
+    }
+    crate::world::save::keep_rules(world_map, rules);
+}
+
 pub(super) fn chat_message(
     clients: Clients,
     client_id: ClientId,
@@ -594,6 +628,8 @@ pub(super) fn chat_message(
     rules: &mut shared::world::WorldRules,
     (rate, realm, parties): (&mut ChatRate, Option<&RealmEvents>, Option<&Parties>),
     game_folder_paths: &GameFolderPaths,
+    // what the world has on, everything when the server keeps none
+    features: Option<&shared::ActiveFeatures>,
 ) {
     let Clients { server, lobby } = clients;
     let Some(current_author) = lobby.players.get(&client_id) else {
@@ -704,32 +740,56 @@ pub(super) fn chat_message(
                 Some(value) => format!("{name} is {value}"),
                 None => format!("Unknown rule: {name}"),
             },
+            Ok(Command::Packs) => {
+                let all = shared::ActiveFeatures::all_default();
+                let features = features.unwrap_or(&all);
+                let discovered = crate::content::content_folder(game_folder_paths)
+                    .map(|base| shared::content::discover_pack_manifests(&base))
+                    .unwrap_or(Ok(Vec::new()));
+                match discovered {
+                    Ok(discovered) => {
+                        let enabled = content_files
+                            .as_deref()
+                            .and_then(ContentFiles::enabled_packs)
+                            .or(mods.enabled_packs());
+                        let lines =
+                            packs_answer(&discovered, enabled, features, &mods.loaded_packs());
+                        send_lines(server, client_id, lines)
+                    }
+                    Err(err) => format!("Could not read the packs: {err}"),
+                }
+            }
+            Ok(Command::Modules) => {
+                let all = shared::ActiveFeatures::all_default();
+                send_lines(server, client_id, modules_answer(features.unwrap_or(&all)))
+            }
             Ok(Command::GameRule {
                 name,
                 value: Some(value),
             }) => {
                 if rules.set(&name, value) {
                     info!("{author} set the rule {name} to {value}");
+                    keep_rules_of_command(world_map, features, *rules);
                     format!("{name} set to {value}")
                 } else {
                     format!("Unknown rule: {name}")
                 }
             }
-            Ok(Command::GameRuleChoice { name, value: None }) => match rules.get_choice(&name) {
+            Ok(Command::GameRuleChoice { name, value: None }) => match rules.get_by_name(&name) {
                 Some(value) => format!("{name} is {value}"),
                 None => format!("Unknown rule: {name}"),
             },
             Ok(Command::GameRuleChoice {
                 name,
                 value: Some(value),
-            }) => {
-                if rules.set_choice(&name, &value) {
+            }) => match rules.set_by_name(&name, &value) {
+                Ok(()) => {
                     info!("{author} set the rule {name} to {value}");
+                    keep_rules_of_command(world_map, features, *rules);
                     format!("{name} set to {value}")
-                } else {
-                    format!("Unknown rule: {name}")
                 }
-            }
+                Err(reason) => reason,
+            },
             Ok(Command::Transfer { name, address }) => {
                 match lobby
                     .players

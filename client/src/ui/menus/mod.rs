@@ -9,12 +9,14 @@ pub mod game_night;
 pub mod home;
 pub mod hub_update;
 pub mod multi;
+pub mod packs;
 pub mod panorama;
 pub mod pause;
 pub mod player_name;
 pub mod profile;
 pub mod progress;
 pub mod round_results;
+pub mod rules;
 pub mod servers;
 pub mod settings;
 pub mod shop;
@@ -60,6 +62,11 @@ pub enum MenuState {
     Bench,
     /// The friends of the account (`friends`).
     Friends,
+    /// The packs and the official modules: those installed, from the main menu, or those of a
+    /// world, from the Singleplayer screen (`packs`, `packs::PacksScreenContext`).
+    Packs,
+    /// The making of a new world: its experience, its packs and its rules (`solo::new_world`).
+    NewWorld,
     #[default]
     Disabled,
 }
@@ -115,6 +122,8 @@ pub fn menu_plugin(app: &mut App) {
     settings::settings_plugin(app);
     solo::solo_plugin(app);
     multi::multi_plugin(app);
+    packs::plugin(app);
+    rules::plugin(app);
     skins::skins_plugin(app);
     bench::bench_menu_plugin(app);
     friends::plugin(app);

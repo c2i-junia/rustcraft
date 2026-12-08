@@ -1,3 +1,4 @@
+module: rustcraft:magic
 # Wizardry
 
 A [[WizardStaff|wizard's staff]] casts spells from eight glyphs. It always holds one of them ready, and the right button casts it; held a moment, the spell is grand. The spell wheel picks which glyph is ready. Every spell spends ether.

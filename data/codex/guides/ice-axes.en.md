@@ -1,3 +1,4 @@
+module: rustcraft:traversal
 # Ice axes
 
 The [[IceAxe|ice axes]], one item for the pair, worn at the belt in a passive accessory slot of the inventory, and any wall is a ladder: stone, wood, ice, the side of a cliff or of a house. Held in the hand they do nothing: the right button, or a shift-click in the inventory, puts them in a free passive slot. Two passive slots are open at the start.

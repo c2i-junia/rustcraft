@@ -18,7 +18,10 @@ use shared::players::{Inventory, Player};
 use shared::world::ItemId;
 
 use super::bookmarks::Bookmarks;
-use super::catalog::{count_label, no_match_hint, no_match_message, shown_in};
+use super::catalog::{
+    catalog, count_label, in_pack, item_on, next_pack, no_match_hint, no_match_message,
+    pack_choices, pack_label, shown_in, CatalogItems,
+};
 use super::creative::{creative_action, creative_hint, destroyed_message, Gesture};
 use super::layout::{browser_layout, BrowserLayout};
 use super::recipes::{catalog_keys_hint, craftable_now, item_keys_hint, CRAFTABLE_NOTE};
@@ -26,7 +29,7 @@ use super::{
     BackButton, BookmarkSlot, BrowserRequests, CatalogGrid, CatalogList, CatalogSlot, CategoryChip,
     CraftableChip, CraftableDot, CraftableNow, DrawerHandle, ItemBrowser, ItemBrowserState,
     ItemCount, ItemSearchField, ItemView, ModeFooter, NoMatch, NoMatchHint, NoMatchMessage,
-    RecentSlot, RecipeSlot, RecipeStop, RecipeTab, RecipeTabChip, TagCell, TrashSlot,
+    PackChip, RecentSlot, RecipeSlot, RecipeStop, RecipeTab, RecipeTabChip, TagCell, TrashSlot,
 };
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::player::CurrentPlayerMarker;
@@ -63,6 +66,25 @@ pub fn choose_category(
             state.category = chip.0;
         }
     }
+}
+
+/// The pack chip activated goes to the next module or pack of the catalog that is on, or back
+/// to All Packs after the last.
+pub fn cycle_pack(
+    activate: On<Activate>,
+    mut state: ResMut<ItemBrowserState>,
+    fixed: Option<Res<CatalogItems>>,
+    features: Option<Res<shared::ActiveFeatures>>,
+    mut commands: Commands,
+) {
+    let items = fixed.map_or_else(catalog, |fixed| fixed.0.clone());
+    let choices = pack_choices(&items, features.as_deref());
+    state.pack = next_pack(state.pack.as_deref(), &choices);
+    commands
+        .entity(activate.entity)
+        .queue(crate::ui::widgets::button::set_label(&pack_label(
+            state.pack.as_deref(),
+        )));
 }
 
 /// The Craftable chip activated turns its filter on or off.
@@ -153,13 +175,15 @@ pub fn browser_shown(
     inventory_open && (!layout.compact || state.drawer_open)
 }
 
-/// Shows the slots of the items the search and the category keep, and in Survival the Craftable
-/// chip, how many they are, and what the catalog says when there is none. The bookmarks and the
-/// recent crafts are neither searched nor counted.
+/// Shows the slots of the items the search, the category and the pack keep, and in Survival the
+/// Craftable chip, how many they are, and what the catalog says when there is none. The items of
+/// the modules and the packs off in the world are neither shown nor counted. The bookmarks and
+/// the recent crafts are neither searched nor counted.
 #[allow(clippy::type_complexity)]
 pub fn filter_catalog(
     state: Res<ItemBrowserState>,
     craftable: Res<CraftableNow>,
+    features: Option<Res<shared::ActiveFeatures>>,
     mut slots: Query<(&CatalogSlot, &mut Node), (Without<BookmarkSlot>, Without<RecentSlot>)>,
     mut no_match: Query<&mut Node, (With<NoMatch>, Without<CatalogSlot>)>,
     mut count: Query<&mut Text, With<ItemCount>>,
@@ -176,8 +200,13 @@ pub fn filter_catalog(
     let only_craftable = state.craftable && craftable.survival;
     let (mut shown, mut total) = (0, 0);
     for (slot, mut node) in &mut slots {
-        total += 1;
-        let kept = shown_in(&state.query, state.category, slot.0)
+        let on = item_on(slot.0, features.as_deref());
+        if on {
+            total += 1;
+        }
+        let kept = on
+            && in_pack(state.pack.as_deref(), slot.0)
+            && shown_in(&state.query, state.category, slot.0)
             && (!only_craftable || craftable.items.contains(&slot.0));
         let display = if kept {
             shown += 1;
@@ -303,6 +332,7 @@ type BrowserStops<'w, 's> = Query<
             With<ItemSearchField>,
             With<CategoryChip>,
             With<CraftableChip>,
+            With<PackChip>,
             With<CatalogSlot>,
             With<RecipeStop>,
             With<TrashSlot>,
@@ -695,6 +725,7 @@ pub fn style_chips(
             Has<CraftableChip>,
             Option<&RecipeTabChip>,
             Has<BackButton>,
+            Has<PackChip>,
             &Hovered,
             Has<Checked>,
             &mut BackgroundColor,
@@ -707,6 +738,7 @@ pub fn style_chips(
             With<CraftableChip>,
             With<RecipeTabChip>,
             With<BackButton>,
+            With<PackChip>,
         )>,
     >,
     mut texts: Query<&mut TextColor>,
@@ -718,6 +750,7 @@ pub fn style_chips(
         is_craftable,
         tab,
         is_back,
+        is_pack,
         hovered,
         checked,
         mut background,
@@ -729,6 +762,7 @@ pub fn style_chips(
         let chosen = match (category, tab) {
             (Some(chip), _) => chip.0 == state.category,
             (_, Some(tab)) => state.view.is_some_and(|view| view.tab == tab.0),
+            _ if is_pack => state.pack.is_some(),
             _ => is_craftable && state.craftable,
         };
         if is_craftable {
@@ -823,7 +857,6 @@ mod tests {
 
     use super::*;
     use crate::player::CurrentPlayerMarker;
-    use crate::ui::hud::item_browser::catalog::catalog;
     use crate::ui::hud::item_browser::{browser_takes_escape, ItemView, RecipeTab, TagCell};
     use crate::ui::widgets::tooltip::Tooltip;
     use shared::players::{game_mode::GameMode, Inventory, Player};

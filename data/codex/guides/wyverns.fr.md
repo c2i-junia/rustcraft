@@ -1,3 +1,4 @@
+module: abyss
 # Vouivres
 
 Les vouivres de l’Abysse nichent sur les piliers de sa couche supérieure et planent au-dessus du vide le jour. Elles sont sauvages : approche trop d’un nid de jour et ses vouivres piquent sur toi, casse un œuf et elles te pourchassent. Mais une vouivre qu’on nourrit est une amie, et une amie qu’on peut piloter.

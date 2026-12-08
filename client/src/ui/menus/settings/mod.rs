@@ -1,8 +1,9 @@
-//! The settings screen: one panel with a tab per kind of setting, Controls, Video, Audio and
-//! Interface. Every change applies and is saved at once.
+//! The settings screen: one panel with a tab per kind of setting, Controls, Video, Audio,
+//! Interface and HUD. Every change applies and is saved at once.
 
 pub mod audio;
 pub mod controls;
+pub mod hud;
 pub mod interface;
 pub mod video;
 
@@ -34,7 +35,10 @@ use crate::ui::widgets::text_field::text_field_focused;
 use crate::world::clouds::mesh::CloudStyle;
 use crate::world::{BiomeBlend, GraphicsSettings, RenderDistance};
 use audio::spawn_audio_tab;
-use controls::{spawn_controls_tab, KeyCapture, KeySearch, KeySearchField, CONTROLS_HINTS};
+use controls::{
+    spawn_controls_tab, ControlsView, KeyCapture, KeySearch, KeySearchField, CONTROLS_HINTS,
+};
+use hud::spawn_hud_tab;
 use interface::{show_scale_limit, spawn_interface_tab};
 use video::{show_render_distance_note, spawn_video_tab};
 
@@ -64,14 +68,16 @@ pub enum SettingsTab {
     Video,
     Audio,
     Interface,
+    Hud,
 }
 
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 4] = [
+    pub const ALL: [SettingsTab; 5] = [
         SettingsTab::Controls,
         SettingsTab::Video,
         SettingsTab::Audio,
         SettingsTab::Interface,
+        SettingsTab::Hud,
     ];
 
     pub fn label(self) -> &'static str {
@@ -80,6 +86,7 @@ impl SettingsTab {
             SettingsTab::Video => tr("settings.video"),
             SettingsTab::Audio => tr("settings.audio"),
             SettingsTab::Interface => tr("settings.interface"),
+            SettingsTab::Hud => tr("settings.tab.hud"),
         }
     }
 }
@@ -202,6 +209,7 @@ pub fn spawn_settings_on(
         restore_focus,
     });
     commands.insert_resource(KeySearch::default());
+    commands.insert_resource(ControlsView::default());
     // the panel in the middle of the space the key hints leave
     let content = commands
         .spawn((
@@ -321,9 +329,10 @@ fn show_tab(
     root: Single<Entity, With<SettingsRoot>>,
     hint_bars: Query<(Entity, &ChildOf), With<HintBar>>,
     key_map: Res<KeyMap>,
-    search: Res<KeySearch>,
+    (search, controls_view): (Res<KeySearch>, Res<ControlsView>),
     audio: Res<AudioSettings>,
     interface: Res<InterfaceSettings>,
+    features: Option<Res<shared::ActiveFeatures>>,
     video: (
         Res<RenderDistance>,
         Res<CloudStyle>,
@@ -354,7 +363,9 @@ fn show_tab(
     }
     let hints: &[Hint] = match tab {
         SettingsTab::Controls => &CONTROLS_HINTS,
-        SettingsTab::Video | SettingsTab::Audio | SettingsTab::Interface => &SETTINGS_HINTS,
+        SettingsTab::Video | SettingsTab::Audio | SettingsTab::Interface | SettingsTab::Hud => {
+            &SETTINGS_HINTS
+        }
     };
     spawn_hints(&mut commands, root, hints, &assets);
     match tab {
@@ -362,7 +373,7 @@ fn show_tab(
             &mut commands,
             (panel, *footer),
             (&key_map, &interface, &video.4),
-            &search,
+            (&search, &controls_view, features.as_deref()),
             (font, glyph_font),
         ),
         SettingsTab::Video => {
@@ -376,6 +387,13 @@ fn show_tab(
         }
         SettingsTab::Audio => spawn_audio_tab(&mut commands, panel, &audio, font),
         SettingsTab::Interface => spawn_interface_tab(&mut commands, panel, &interface, font),
+        SettingsTab::Hud => spawn_hud_tab(
+            &mut commands,
+            (panel, *footer),
+            &interface,
+            features.as_deref(),
+            font,
+        ),
     }
 }
 

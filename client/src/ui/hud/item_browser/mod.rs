@@ -45,6 +45,9 @@ pub struct ItemBrowserState {
     pub query: String,
     /// The category chosen with the chips, `None` for All.
     pub category: Option<ItemCategory>,
+    /// The module or the pack chosen with the pack chip (`Content::item_origin`), `None` for
+    /// All Packs.
+    pub pack: Option<String>,
     /// Whether the drawer is open, when the browser is one.
     pub drawer_open: bool,
     /// Whether the catalog keeps only the items craftable now, in Survival.
@@ -111,6 +114,10 @@ pub struct ItemCount;
 /// A chip choosing a category, `None` for All.
 #[derive(Component)]
 pub struct CategoryChip(pub Option<ItemCategory>);
+
+/// The chip that goes through the modules and the packs of the catalog, from All Packs.
+#[derive(Component)]
+pub struct PackChip;
 
 /// The grid of the catalog.
 #[derive(Component)]
@@ -305,7 +312,10 @@ pub fn item_browser_plugin(app: &mut App) {
                 filter_catalog.run_if(
                     resource_changed::<ItemBrowserState>
                         .or_else(resource_changed::<CraftableNow>)
-                        .or_else(any_match_filter::<Added<CatalogSlot>>),
+                        .or_else(any_match_filter::<Added<CatalogSlot>>)
+                        .or_else(|features: Option<Res<shared::ActiveFeatures>>| {
+                            features.is_some_and(|features| features.is_changed())
+                        }),
                 ),
                 (mark_craftable_items, show_mode_footer).run_if(
                     resource_changed::<CraftableNow>

@@ -28,6 +28,8 @@ use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use crate::ui::settings::{GrapplePreviewChoice, InterfaceSettings};
 use crate::ui::theme;
 use crate::world::rendering::render_scale::to_window;
@@ -299,6 +301,7 @@ pub fn show_grapple_mark(
         Without<GrappleMark>,
     >,
     mut gizmos: Gizmos<GrappleGizmos>,
+    gate: HudGate,
 ) {
     let Ok((mut node, mut visibility, mut look, parts_of)) = mark.single_mut() else {
         return;
@@ -309,7 +312,11 @@ pub fn show_grapple_mark(
         let player = player.single().ok()?;
         let reticle_shown = reticle.iter().all(|v| *v != Visibility::Hidden);
         let tier = player.inventory.active().and_then(GrappleTier::of)?;
-        if !reticle_shown || !player.may(AccessoryMove::Grapple) || player.is_dead() {
+        if !reticle_shown
+            || !player.may(AccessoryMove::Grapple)
+            || player.is_dead()
+            || !gate.shown(HudGauge::GrappleHint)
+        {
             return None;
         }
         let aim = view_mode.look(camera_transform);

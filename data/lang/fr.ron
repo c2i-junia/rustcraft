@@ -3942,6 +3942,8 @@
     "rules.key.rift_pearl_damage": "Dégâts des perles de faille",
     "rules.key.rift_pearl_cooldown": "Recharge des perles de faille",
     "rules.key.combat": "Techniques de combat",
+    "rules.choice.combat.classic": "Classique",
+    "rules.choice.combat.crossed": "Croiser le fer",
     "settings.tab.hud": "ATH",
     "settings.hud.compact_preset": "Compact",
     "settings.hud.show_all": "Tout afficher",

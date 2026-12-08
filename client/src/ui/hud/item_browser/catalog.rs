@@ -1,9 +1,11 @@
 //! What the catalog lists: its order, the search and the texts of the panel.
 
 use bevy::prelude::Resource;
+use shared::content::content;
 use shared::world::{ItemCategory, ItemId};
+use shared::ActiveFeatures;
 
-use crate::i18n::{category_name, folded, tr, trf};
+use crate::i18n::{category_name, folded, language, tr, trf};
 use crate::ui::hud::item_name;
 
 /// Under the message saying that nothing matches.
@@ -88,6 +90,80 @@ pub fn shown_in(query: &str, category: Option<ItemCategory>, item: ItemId) -> bo
     category.is_none_or(|category| item.category() == category) && matches(query, item)
 }
 
+/// Whether the module or the pack `origin` is on in the world (`features`, all on outside one).
+/// An empty origin, that of a placeholder, is.
+pub fn origin_on(origin: &str, features: Option<&ActiveFeatures>) -> bool {
+    origin.is_empty() || features.is_none_or(|features| features.is_enabled(origin))
+}
+
+/// Whether the module or the pack `item` comes from is on in the world.
+pub fn item_on(item: ItemId, features: Option<&ActiveFeatures>) -> bool {
+    origin_on(content().item_origin(item), features)
+}
+
+/// Whether `item` comes from the module or the pack `pack`, `None` being All Packs.
+pub fn in_pack(pack: Option<&str>, item: ItemId) -> bool {
+    pack.is_none_or(|pack| content().item_origin(item) == pack)
+}
+
+/// The modules and the packs the items of `items` come from that are on in the world, in the
+/// order of the manifests: what the pack chip goes through after All Packs.
+pub fn pack_choices(items: &[ItemId], features: Option<&ActiveFeatures>) -> Vec<String> {
+    let content = content();
+    let origins: Vec<&str> = items
+        .iter()
+        .map(|&item| content.item_origin(item))
+        .filter(|origin| !origin.is_empty() && origin_on(origin, features))
+        .collect();
+    let mut choices: Vec<String> = Vec::new();
+    let known = content.pack_manifests().iter().flat_map(|manifest| {
+        std::iter::once(manifest.id.as_str())
+            .chain(manifest.modules.iter().map(|module| module.id.as_str()))
+    });
+    // those the manifests know first, in their order, then any other
+    for origin in known.chain(origins.iter().copied()) {
+        if origins.contains(&origin) && !choices.iter().any(|choice| choice == origin) {
+            choices.push(origin.to_string());
+        }
+    }
+    choices
+}
+
+/// The choice of the pack chip after `pack` among `choices`: All Packs after the last one, or
+/// after a choice no longer there.
+pub fn next_pack(pack: Option<&str>, choices: &[String]) -> Option<String> {
+    let next = match pack {
+        None => 0,
+        Some(pack) => choices.iter().position(|choice| choice == pack)? + 1,
+    };
+    choices.get(next).cloned()
+}
+
+/// The name of the module or the pack `origin` in the language of the game, as its manifest
+/// names it; its id when no manifest does.
+pub fn origin_name(origin: &str) -> String {
+    let lang = language().code();
+    content()
+        .pack_manifests()
+        .iter()
+        .find_map(|manifest| {
+            if manifest.id == origin {
+                return Some(manifest.name.get(lang).to_string());
+            }
+            manifest
+                .modules
+                .iter()
+                .find(|module| module.id == origin)
+                .map(|module| module.name.get(lang).to_string())
+        })
+        .unwrap_or_else(|| origin.to_string())
+}
+
+/// What the pack chip says: All Packs, or the name of the module or the pack chosen.
+pub fn pack_label(pack: Option<&str>) -> String {
+    pack.map_or_else(|| tr("item_browser.pack_all").to_string(), origin_name)
+}
+
 /// How many items the catalog shows, out of all of them.
 pub fn count_label(shown: usize, total: usize) -> String {
     format!("{shown} / {total}")
@@ -135,6 +211,43 @@ pub fn category_detail(item: ItemId) -> String {
 mod tests {
     use super::*;
     use ItemCategory::*;
+
+    #[test]
+    fn the_pack_chip_goes_through_the_packs_then_back_to_all() {
+        let choices = vec!["rustcraft:core".to_string(), "abyss".to_string()];
+        assert_eq!(next_pack(None, &choices).as_deref(), Some("rustcraft:core"));
+        assert_eq!(
+            next_pack(Some("rustcraft:core"), &choices).as_deref(),
+            Some("abyss")
+        );
+        assert_eq!(next_pack(Some("abyss"), &choices), None);
+        assert_eq!(next_pack(Some("gone"), &choices), None);
+        assert_eq!(next_pack(None, &[]), None);
+    }
+
+    #[test]
+    fn the_items_of_a_module_off_are_left_out() {
+        let items = catalog();
+        let all = ActiveFeatures::all_default();
+        assert!(items.iter().all(|&item| item_on(item, None)));
+        assert!(items.iter().all(|&item| item_on(item, Some(&all))));
+        let choices = pack_choices(&items, Some(&all));
+        assert!(choices.iter().any(|choice| choice == "rustcraft:core"));
+        let core_only = ActiveFeatures {
+            enabled_modules: ["rustcraft:core".to_string()].into(),
+            enabled_packs: Vec::new(),
+            ..ActiveFeatures::all_default()
+        };
+        assert_eq!(pack_choices(&items, Some(&core_only)), ["rustcraft:core"]);
+        let magic = items
+            .iter()
+            .find(|&&item| content().item_origin(item) == "rustcraft:magic");
+        if let Some(&magic) = magic {
+            assert!(!item_on(magic, Some(&core_only)));
+            assert!(in_pack(Some("rustcraft:magic"), magic));
+            assert!(!in_pack(Some("rustcraft:core"), magic));
+        }
+    }
 
     /// The items of the catalog that `query` and `category` keep.
     fn found(query: &str, category: Option<ItemCategory>) -> Vec<ItemId> {

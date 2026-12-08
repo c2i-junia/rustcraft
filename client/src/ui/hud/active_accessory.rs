@@ -7,6 +7,8 @@
 //! charges the Gust Bellows have spent as the part of their rest left, a third a gust: full
 //! height, none left. Shown while one is worn and the inventory is closed.
 
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use bevy::ui::prelude::AccessibleLabel;
 use shared::players::accessories::AccessoryMove;
@@ -182,6 +184,7 @@ pub fn update_active_accessory(
     mut icon: Query<&mut ImageNode, With<ActiveAccessoryIcon>>,
     mut rest: Query<&mut Node, With<ActiveAccessoryRest>>,
     mut badge: Query<&mut Text, With<UseAccessoryKey>>,
+    gate: HudGate,
     mut seen: Local<Option<(Entity, Option<ItemId>, u32, String)>>,
     mut commands: Commands,
 ) {
@@ -191,7 +194,8 @@ pub fn update_active_accessory(
     let inventory_open = inventory
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
-    let worn = shown(player).filter(|_| !inventory_open && !player.is_dead());
+    let worn = shown(player)
+        .filter(|_| !inventory_open && !player.is_dead() && gate.shown(HudGauge::Accessory));
     let key = use_accessory_key(key_map.as_deref());
     let rest_ms = worn.map_or(0, |(item, _)| rest_of(player, item).0);
     // The slot of another session, or of a HUD spawned again, starts afresh

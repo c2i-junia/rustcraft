@@ -3,6 +3,8 @@
 //! and fills again on the ground. Shown while it clings to a wall and until the gauge is full
 //! again, the inventory closed; red once it is nearly empty.
 
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::ice_axes::stamina_left;
 use shared::players::movement::Footwork;
@@ -96,6 +98,7 @@ pub fn update_stamina_gauge(
     mut gauge: Query<(Entity, &mut Visibility), With<StaminaGauge>>,
     mut fill: Query<(&mut Node, &mut BackgroundColor), With<StaminaFill>>,
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<StaminaGauge>)>,
+    gate: HudGate,
     mut seen: Local<Option<(Entity, bool, u32)>>,
     mut commands: Commands,
 ) {
@@ -106,7 +109,7 @@ pub fn update_stamina_gauge(
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
     let (climbing, percent) = shown(&player.footwork);
-    let visible = climbing && !inventory_open && !player.is_dead();
+    let visible = climbing && !inventory_open && !player.is_dead() && gate.shown(HudGauge::IceAxes);
     // The gauge of another session, or of a HUD spawned again, starts afresh
     let state = (gauge, visible, percent);
     if *seen == Some(state) {

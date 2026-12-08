@@ -1,3 +1,4 @@
+module: rustcraft:bosses
 # La Mère des Braises
 
 {{table ember-mother.facts | Santé | {health}, +{extra} par joueur en plus | Coup | 7, toutes les 1,5 s | Braise | 2, et brûlure | Expérience | 500 | Butin | [[EmberHeart]], 10 à 12 [[MotherEmber]], [[Elytra]] | Où | Son antre, au niveau de la lave}}

@@ -281,6 +281,7 @@ fn the_keyboard_alone_opens_a_screen() {
         (KeyCode::ArrowDown, crate::i18n::tr("home.multiplayer")),
         (KeyCode::ArrowDown, "Friends"),
         (KeyCode::ArrowDown, crate::i18n::tr("home.bench")),
+        (KeyCode::ArrowDown, crate::i18n::tr("home.content")),
         (KeyCode::ArrowDown, crate::i18n::tr(CREDITS_LABEL)),
         (KeyCode::ArrowDown, crate::i18n::tr("home.settings")),
         (KeyCode::ArrowRight, crate::i18n::tr("home.quit")),

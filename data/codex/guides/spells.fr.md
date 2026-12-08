@@ -1,3 +1,4 @@
+module: rustcraft:magic
 # Sorcellerie
 
 Un [[WizardStaff|bâton de sorcier]] lance des sorts à partir de huit glyphes. Il en tient toujours un prêt, que le bouton droit lance ; maintenu un instant, le sort est grandiose. La roue des sorts choisit le glyphe prêt. Tout sort dépense de l’éther.

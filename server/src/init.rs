@@ -507,6 +507,17 @@ fn run_with(
         shared::ActiveFeatures::all_default,
         shared::ActiveFeatures::from_manifest,
     );
+    if let Some(manifest) = &world_map.manifest {
+        warn_missing_packs(manifest, &game_folder_paths);
+    }
+    let enabled_packs = enabled_packs(&mods_source, world_map.manifest.as_ref(), &features);
+    // The rules the world was saved with, less the moves of the modules it has off
+    let rules = rules_of_world(world_map.manifest.as_ref(), &features);
+    info!(
+        "The world {world_name} is a {} world: modules {:?}, packs {:?}",
+        features.experience, features.enabled_modules, features.enabled_packs
+    );
+    app.insert_resource(rules);
     app.insert_resource(features);
     app.insert_resource(world_map);
     app.insert_resource(seed);
@@ -516,7 +527,9 @@ fn run_with(
     app.insert_resource(weather);
 
     // Before the first player joins, who is sent the content
-    if let Some(files) = ContentFiles::start(&game_folder_paths, content_source) {
+    if let Some(files) =
+        ContentFiles::start_with_packs(&game_folder_paths, content_source, enabled_packs.clone())
+    {
         app.insert_resource(files);
     }
 
@@ -529,9 +542,16 @@ fn run_with(
         }
         ModSource::Folder(dir) => Some(dir.clone()),
     };
+    // the packs of a folder of the tests all run: the world's selection names those of the
+    // content
+    let mods_enabled = match &mods_source {
+        ModSource::Folder(_) => None,
+        _ => enabled_packs,
+    };
     let settings = &app.world().resource::<WorldGeneration>().settings;
-    let mut mods = Mods::start_on_network(
+    let mut mods = Mods::start_selected_on_network(
         packs_dir.as_deref(),
+        mods_enabled,
         &options.network_packs,
         mods_network,
         ModLimits::default(),
@@ -626,6 +646,68 @@ fn run_with(
 
     app.run();
     Ok(())
+}
+
+/// The packs beside the base game whose content and mods a world runs, by id: those `source`
+/// selects when it selects some, else those the world's `manifest` has on (`features`), else
+/// every pack (`None`), as for a world made before the manifests.
+fn enabled_packs(
+    source: &ModSource,
+    manifest: Option<&shared::WorldManifest>,
+    features: &shared::ActiveFeatures,
+) -> Option<Vec<String>> {
+    match (source, manifest) {
+        (ModSource::SelectedPacks(packs), _) => Some(packs.clone()),
+        (_, Some(_)) => Some(features.enabled_packs.clone()),
+        (_, None) => None,
+    }
+}
+
+/// The rules a world starts with: those its `manifest` saved (the defaults without one), less
+/// the moves of the modules `features` has off (`ActiveFeatures::apply_module_gates_to_rules`).
+fn rules_of_world(
+    manifest: Option<&shared::WorldManifest>,
+    features: &shared::ActiveFeatures,
+) -> shared::world::WorldRules {
+    let mut rules = manifest.map(|manifest| manifest.rules).unwrap_or_default();
+    features.apply_module_gates_to_rules(&mut rules);
+    rules
+}
+
+/// The packs `manifest` has on that are not in the data folder of `paths`, by id: the world
+/// keeps their blocks, items and mobs, which wait for the pack to come back.
+fn missing_packs(manifest: &shared::WorldManifest, paths: &GameFolderPaths) -> Vec<String> {
+    let Some(base) = content_folder(paths) else {
+        return Vec::new();
+    };
+    let found = match shared::content::discover_pack_manifests(&base) {
+        Ok(found) => found,
+        Err(err) => {
+            warn!("Could not read the manifests of the packs: {err}");
+            return Vec::new();
+        }
+    };
+    manifest
+        .packs
+        .iter()
+        .filter(|pack| pack.enabled)
+        .filter(|pack| {
+            !found.iter().any(|known| {
+                known.manifest.id == pack.id
+                    || known.path.file_name() == Some(std::ffi::OsStr::new(&pack.id))
+            })
+        })
+        .map(|pack| pack.id.clone())
+        .collect()
+}
+
+/// Warns of each pack `manifest` has on that is not in the data folder of `paths`.
+fn warn_missing_packs(manifest: &shared::WorldManifest, paths: &GameFolderPaths) {
+    for id in missing_packs(manifest, paths) {
+        warn!(
+            "The world has the pack {id} on, which is not installed: its blocks, items and mobs are kept until it is back"
+        );
+    }
 }
 
 /// The world saved under `world_name`, or a new one when nothing was saved yet, with its
@@ -758,6 +840,95 @@ mod tests {
 
     #[derive(Resource, Default)]
     struct FixedRuns(Vec<Duration>);
+
+    /// The features of a world with the core alone on.
+    fn core_only() -> shared::ActiveFeatures {
+        shared::ActiveFeatures {
+            enabled_modules: [shared::features::ids::CORE.to_string()].into(),
+            enabled_packs: Vec::new(),
+            ..shared::ActiveFeatures::all_default()
+        }
+    }
+
+    #[test]
+    fn a_world_starts_with_its_saved_rules_less_the_moves_of_its_modules_off() {
+        use shared::world::{CombatStyle, WorldRules};
+        let all = shared::ActiveFeatures::all_default();
+        // a world made before the manifests: the default rules
+        assert_eq!(rules_of_world(None, &all), WorldRules::default());
+
+        let mut saved = WorldRules::default();
+        saved.set_by_name("pvp", "false").unwrap();
+        // everything on: the rules as saved
+        let manifest = all.to_manifest(saved);
+        let features = shared::ActiveFeatures::from_manifest(&manifest);
+        assert_eq!(rules_of_world(Some(&manifest), &features), saved);
+
+        // the core alone: the rules saved, less the moves of every module
+        let manifest = core_only().to_manifest(saved);
+        let features = shared::ActiveFeatures::from_manifest(&manifest);
+        assert!(!features.is_enabled(shared::features::ids::MAGIC));
+        let rules = rules_of_world(Some(&manifest), &features);
+        assert!(!rules.pvp, "the saved rule is kept");
+        assert!(!rules.hunger);
+        assert_eq!(rules.get("gliding"), Some(false));
+        assert_eq!(rules.get("grappling"), Some(false));
+        assert_eq!(rules.combat, CombatStyle::Classic);
+
+        // and so it is again once saved and read back
+        let text = ron::ser::to_string(&manifest).unwrap();
+        let read: shared::WorldManifest = ron::de::from_str(&text).unwrap();
+        let features = shared::ActiveFeatures::from_manifest(&read);
+        assert_eq!(rules_of_world(Some(&read), &features), rules);
+    }
+
+    #[test]
+    fn a_world_runs_the_packs_its_manifest_has_on_and_an_older_one_every_pack() {
+        let all = shared::ActiveFeatures::all_default();
+        assert_eq!(enabled_packs(&ModSource::Packs, None, &all), None);
+        let manifest = core_only().to_manifest(Default::default());
+        let features = shared::ActiveFeatures::from_manifest(&manifest);
+        assert_eq!(
+            enabled_packs(&ModSource::Packs, Some(&manifest), &features),
+            Some(Vec::new())
+        );
+        let manifest = all.to_manifest(Default::default());
+        let features = shared::ActiveFeatures::from_manifest(&manifest);
+        assert_eq!(
+            enabled_packs(&ModSource::Packs, Some(&manifest), &features),
+            Some(vec!["abyss".to_string()])
+        );
+        // a selection asked for wins
+        let picked = ModSource::SelectedPacks(vec!["lobby".to_string()]);
+        assert_eq!(
+            enabled_packs(&picked, Some(&manifest), &features),
+            Some(vec!["lobby".to_string()])
+        );
+        assert_eq!(
+            enabled_packs(&picked, None, &all),
+            Some(vec!["lobby".to_string()])
+        );
+    }
+
+    /// A pack the world has on that is not installed is named, to be warned of; one it has
+    /// off, or that is there, is not.
+    #[test]
+    fn the_packs_a_world_has_on_and_that_are_not_installed_are_named() {
+        // the content files of the source tree, with the Abyss
+        let paths = GameFolderPaths {
+            game_folder_path: PathBuf::from("/nowhere"),
+            assets_folder_path: PathBuf::from("/nowhere"),
+        };
+        let mut manifest = shared::WorldManifest::all_default();
+        for (id, enabled) in [("ghost", true), ("gone", false)] {
+            manifest.packs.push(shared::features::PackEntry {
+                id: id.to_string(),
+                version: "1.0.0".to_string(),
+                enabled,
+            });
+        }
+        assert_eq!(missing_packs(&manifest, &paths), ["ghost"]);
+    }
 
     #[test]
     fn fixed_update_runs_once_per_tick_with_the_tick_duration() {

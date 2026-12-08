@@ -1,3 +1,4 @@
+module: rustcraft:villages
 # Villageois et commerce
 
 Chaque village a des villageois, et chacun est fermier, forgeron ou cartographe. Ils t’achètent ce que tu as en abondance contre des [[Coin|pièces]], et te vendent de la nourriture, des outils en fer, des armures, des torches, et le chemin vers le donjon le plus proche.

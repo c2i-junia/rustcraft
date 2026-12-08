@@ -1,3 +1,4 @@
+module: rustcraft:magic
 # Runes
 
 Les runes d’éther sont des tablettes de pierre gravées d’un glyphe lumineux. Portes-en une dans l’emplacement d’accessoire actif de l’inventaire et appuie sur la touche d’accessoire (V) pour lancer son sort de passage : un pas à travers l’air, une colonne de lumière qui te soulève, ou un pont de lumière au-dessus du vide. Une rune tenue en main ne fait rien : le bouton droit la range dans l’emplacement actif, s’il est libre. Une rune est un accessoire : elle ne s’use jamais, et se repose un moment avant de resservir, ce que montre son emplacement à côté de la barre d’objets.

@@ -20,7 +20,8 @@ use bevy::{
 };
 use bevy_renet::RenetClient;
 use shared::messages::WaitingRoomView;
-use shared::SaveCounter;
+use shared::world::WorldRules;
+use shared::{ActiveFeatures, GameFolderPaths, SaveCounter};
 
 use crate::account::Account;
 use crate::input::data::GameAction;
@@ -42,7 +43,9 @@ use crate::ui::hud::waiting_room::{WaitingRoom, LOBBY_COMMAND, READY_COMMAND};
 use crate::ui::hud::{HudBottom, InventoryRoot, UIMode, UiDialog};
 use crate::ui::menus::death::DeathScreen;
 use crate::ui::menus::modal_open;
+use crate::ui::menus::packs::catalog::Catalog;
 use crate::ui::menus::progress::{OpenProgress, ProgressRoot};
+use crate::ui::menus::rules::{spawn_rules_panel, RulesEditorSpec, RulesPanel};
 use crate::ui::menus::settings::controls::KeyCapture;
 use crate::ui::menus::settings::{close_settings, spawn_settings, SettingsContext, SettingsRoot};
 use crate::ui::quit::QuittingCard;
@@ -107,6 +110,8 @@ pub enum PauseButton {
     Progress,
     Codex,
     Settings,
+    /// Opens the rules of the world over the pause menu (`ui/menus/rules.rs`).
+    Rules,
     /// Opens the friends of the account over the game (`ui/menus/friends.rs`).
     FriendsList,
     /// Opens the world to friends through the hub's relay, or closes it (`network::friends`).
@@ -133,6 +138,7 @@ impl PauseButton {
             PauseButton::Progress => tr("progress.title"),
             PauseButton::Codex => tr("codex.title"),
             PauseButton::Settings => tr("settings.title"),
+            PauseButton::Rules => tr("pause.rules"),
             PauseButton::FriendsList => tr("pause.friends"),
             PauseButton::Friends => tr("friends.open"),
             PauseButton::CopyCode => tr("friends.copy"),
@@ -194,6 +200,7 @@ pub fn pause_buttons(origin: Option<&SessionOrigin>) -> &'static [PauseButton] {
             PauseButton::Progress,
             PauseButton::Codex,
             PauseButton::Settings,
+            PauseButton::Rules,
             PauseButton::FriendsList,
             PauseButton::Disconnect,
         ],
@@ -202,6 +209,7 @@ pub fn pause_buttons(origin: Option<&SessionOrigin>) -> &'static [PauseButton] {
             PauseButton::Progress,
             PauseButton::Codex,
             PauseButton::Settings,
+            PauseButton::Rules,
             PauseButton::FriendsList,
             PauseButton::Friends,
             PauseButton::SaveNow,
@@ -303,6 +311,7 @@ pub type Overlays<'w, 's> = Query<
         With<crate::ui::menus::profile::ProfileRoot>,
         With<crate::ui::menus::workshop::WorkshopRoot>,
         With<crate::ui::menus::friends::FriendsRoot>,
+        With<RulesPanel>,
     )>,
 >;
 
@@ -330,6 +339,7 @@ pub(crate) fn toggle_pause_menu(
             With<crate::ui::menus::profile::ProfileRoot>,
             With<crate::ui::menus::workshop::WorkshopRoot>,
             With<crate::ui::menus::friends::FriendsRoot>,
+            With<RulesPanel>,
         )>,
     >,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
@@ -545,6 +555,36 @@ pub(crate) fn spawn_pause_menu(
     keep_focus_inside(commands, root, first);
 }
 
+/// What the panel of the rules opened from the pause menu shows: the rules of the world and its
+/// features, as the server told them (`AuthRegisterResponse`).
+#[derive(SystemParam)]
+pub(crate) struct RulesOfTheWorld<'w, 's> {
+    rules: Option<Res<'w, WorldRules>>,
+    features: Option<Res<'w, ActiveFeatures>>,
+    paths: Option<Res<'w, GameFolderPaths>>,
+    panels: Query<'w, 's, (), With<RulesPanel>>,
+}
+
+impl RulesOfTheWorld<'_, '_> {
+    /// The rules editor of the panel, `editable` by the host.
+    fn editor_spec(&self, editable: bool) -> RulesEditorSpec {
+        let features = self.features.as_deref().cloned().unwrap_or_default();
+        let catalog = self
+            .paths
+            .as_deref()
+            .map_or_else(Catalog::default, |paths| {
+                Catalog::load(&paths.assets_folder_path)
+            });
+        let preset = catalog.preset_rules(&features);
+        RulesEditorSpec {
+            rules: self.rules.as_deref().copied().unwrap_or_default(),
+            preset,
+            features,
+            editable,
+        }
+    }
+}
+
 /// The line of the pause menu that shows the code of the world open to friends.
 #[derive(Component)]
 struct FriendsCode;
@@ -674,6 +714,7 @@ pub(crate) fn act_on_pause_button(
     mut client: ResMut<RenetClient>,
     mut game: ResMut<NextState<GameState>>,
     mut friends: FriendsControls,
+    rules: RulesOfTheWorld,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -718,6 +759,13 @@ pub(crate) fn act_on_pause_button(
             if settings.is_empty() {
                 let opener = Some(event.entity);
                 spawn_settings(&mut commands, &assets, SettingsContext::Game, opener);
+            }
+        }
+        PauseButton::Rules => {
+            if rules.panels.is_empty() {
+                let editable = origin.as_deref().is_some_and(SessionOrigin::is_world);
+                let spec = rules.editor_spec(editable);
+                spawn_rules_panel(&mut commands, &assets, spec, Some(event.entity));
             }
         }
         PauseButton::SaveNow => {
@@ -1074,6 +1122,7 @@ mod tests {
             Progress,
             Codex,
             Settings,
+            Rules,
             FriendsList,
             Friends,
             SaveNow,
@@ -1088,6 +1137,7 @@ mod tests {
                 Progress,
                 Codex,
                 Settings,
+                Rules,
                 FriendsList,
                 Disconnect
             ]
@@ -1296,8 +1346,8 @@ mod tests {
             .iter(world)
             .map(|(&action, disabled)| (action, disabled))
             .collect();
-        // the 8 of a world, and Copy code, hidden while the world is not open to friends
-        assert_eq!(buttons.len(), 9);
+        // the 9 of a world, and Copy code, hidden while the world is not open to friends
+        assert_eq!(buttons.len(), 10);
         assert!(buttons.iter().all(|&(_, disabled)| disabled), "{buttons:?}");
         let leave = world
             .query::<(&PauseButton, &AccessibleLabel)>()

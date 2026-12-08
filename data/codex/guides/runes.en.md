@@ -1,3 +1,4 @@
+module: rustcraft:magic
 # Runes
 
 Ether runes are stone tablets carved with a glowing glyph. Wear one in the active accessory slot of the inventory and press the accessory key (V) to cast its passage spell: a step through the air, a column of light that lifts you, or a bridge of light over the void. A rune held in the hand does nothing: the right button puts it in the active slot, if it is free. A rune is an accessory: it never wears out, and it rests a moment before it can be cast again, which its slot beside the hotbar shows.

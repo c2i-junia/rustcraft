@@ -279,6 +279,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
         ],
     },
     CommandSyntax {
+        name: "modules",
+        args: &[],
+    },
+    CommandSyntax {
         name: "night",
         args: &[Arg::Word(&["vote", "stop"]), Arg::Number],
     },
@@ -289,6 +293,10 @@ pub const COMMANDS: &[CommandSyntax] = &[
     CommandSyntax {
         name: "orders",
         args: &[Arg::Word(&["list", "take", "drop"]), Arg::Number],
+    },
+    CommandSyntax {
+        name: "packs",
+        args: &[],
     },
     CommandSyntax {
         name: "pardon",

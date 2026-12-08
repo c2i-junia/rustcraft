@@ -1,3 +1,4 @@
+module: rustcraft:bosses
 # The Ember Mother
 
 {{table ember-mother.facts | Health | {health}, +{extra} per extra player | Blow | 7, every 1.5 s | Ember | 2, and burning | Experience | 500 | Drops | [[EmberHeart]], 10 to 12 [[MotherEmber]], [[Elytra]] | Where | Her lair, at the lava level}}

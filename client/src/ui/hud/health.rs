@@ -3,6 +3,8 @@
 //! Perfection's `gui/sprites/hud/heart/`.
 
 use crate::i18n::{tr, trf};
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::game_mode::{GameMode, MAX_HEALTH};
 use shared::players::Player;
@@ -129,7 +131,8 @@ pub fn update_health_bar(
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<HealthBar>, Without<HeartFill>)>,
     assets: Res<AssetServer>,
     feedback: Option<Res<HurtFeedback>>,
-    mut shown: Local<Option<(Entity, u32, GameMode, bool, bool)>>,
+    gate: HudGate,
+    mut shown: Local<Option<(Entity, u32, GameMode, bool, bool, bool)>>,
     mut commands: Commands,
 ) {
     let (Ok(player), Ok((bar, mut visibility))) = (player.single(), bar.single_mut()) else {
@@ -139,6 +142,7 @@ pub fn update_health_bar(
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
     let blinked = feedback.is_some_and(|feedback| feedback.hearts_hidden());
+    let gated = gate.shown(HudGauge::Hearts);
     // The bar of another session, or of a HUD spawned again, starts afresh
     let state = (
         bar,
@@ -146,13 +150,14 @@ pub fn update_health_bar(
         player.game_mode,
         inventory_open,
         blinked,
+        gated,
     );
     if *shown == Some(state) {
         return;
     }
     *shown = Some(state);
 
-    *visibility = if player.game_mode.takes_damage() && !inventory_open {
+    *visibility = if player.game_mode.takes_damage() && !inventory_open && gated {
         Visibility::Inherited
     } else {
         Visibility::Hidden

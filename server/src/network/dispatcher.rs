@@ -20,6 +20,7 @@ use crate::world::weather::ServerWeather;
 use bevy::prelude::*;
 use bevy_renet::renet::{ClientId, DisconnectReason, ServerEvent};
 use bevy_renet::{RenetReceive, RenetServer, RenetServerEvent};
+use shared::features::{feature_enabled, ids};
 use shared::messages::{ChatConversation, ClientToServerMessage, MAX_CACHED_CHUNKS};
 use shared::world::{WorldRules, WorldSeed};
 use shared::{
@@ -162,9 +163,8 @@ pub enum SimulateStage {
 
 /// The features of the game, each a set of the systems that run it, whichever the stage they
 /// are in. A set carries no ordering of its own: the order is that of `ServerSet` and
-/// `SimulateStage`, so gating a feature never moves another system. Phase 1 turns a feature
-/// off by giving its set a condition, as
-/// `app.configure_sets(FixedUpdate, FeatureSet::Spells.run_if(feature_enabled(...)))`.
+/// `SimulateStage`, so gating a feature never moves another system. A module off turns its
+/// features off by a condition on their sets (`FEATURE_MODULES`).
 ///
 /// The systems in no feature set are the core of the server: networking, inputs, chunks,
 /// mobs, dropped items, block ticks, saves.
@@ -215,6 +215,7 @@ pub enum FeatureSet {
 /// that the round trips of a connection do not each wait for a tick, and a tick runs on the
 /// turns its time has come.
 pub fn register_systems(app: &mut App) {
+    gate_features(app);
     app.configure_sets(
         FixedUpdate,
         (
@@ -538,6 +539,34 @@ pub fn register_systems(app: &mut App) {
     );
 }
 
+/// The official module each gated feature set belongs to (`shared::features::ids`): off in a
+/// world's `ActiveFeatures`, its systems do not run. The sets of no module, or whose moves the
+/// world rules turn off (`ActiveFeatures::apply_module_gates_to_rules`), always run.
+pub const FEATURE_MODULES: [(FeatureSet, &str); 13] = [
+    (FeatureSet::Survival, ids::SURVIVAL),
+    (FeatureSet::Spells, ids::MAGIC),
+    (FeatureSet::Ether, ids::MAGIC),
+    (FeatureSet::Boss, ids::BOSSES),
+    (FeatureSet::Guardians, ids::BOSSES),
+    (FeatureSet::Villages, ids::VILLAGES),
+    (FeatureSet::Orders, ids::VILLAGES),
+    (FeatureSet::Portals, ids::PORTALS),
+    (FeatureSet::Ziplines, ids::TRAVERSAL),
+    (FeatureSet::Signal, ids::ENGINEERING),
+    (FeatureSet::Logistics, ids::ENGINEERING),
+    (FeatureSet::Tnt, ids::ENGINEERING),
+    (FeatureSet::Combat, ids::COMBAT),
+];
+
+/// Gives each set of `FEATURE_MODULES` the condition that its module is on: the features of the
+/// modules a world has off do not run (`shared::ActiveFeatures`). A condition on a set skips
+/// its systems alone: the systems ordered before and after them still run, in their order.
+pub fn gate_features(app: &mut App) {
+    for (set, module) in FEATURE_MODULES {
+        app.configure_sets(FixedUpdate, set.run_if(feature_enabled(module)));
+    }
+}
+
 /// Whether the world runs: always, but for a solo world loaded behind the menus and not played
 /// yet (`shared::ServerPark`).
 pub fn world_runs(options: Option<Res<ServerOptions>>) -> bool {
@@ -790,6 +819,7 @@ fn handle_client_messages_system(
                         &mut rules,
                         (&mut chat_rate, realm.as_deref(), parties.as_deref()),
                         &game_folder_paths,
+                        features.as_deref(),
                     );
                 }
                 ClientToServerMessage::Exit => {
@@ -969,6 +999,84 @@ mod tests {
         setup_resources_and_events(&mut app);
         register_systems(&mut app);
         app
+    }
+
+    /// The systems after a feature's in a chain, which count their runs.
+    #[derive(Resource, Default)]
+    struct AfterSpells(u32);
+
+    fn after_spells(mut runs: ResMut<AfterSpells>) {
+        runs.0 += 1;
+    }
+
+    /// A world whose features are `features` (none: the apps of the tests), with a spell cast
+    /// and waiting for `spells_system`, followed in its chain by `after_spells`.
+    fn spells_app(features: Option<shared::ActiveFeatures>) -> App {
+        let mut app = App::new();
+        let mut world_map = ServerWorldMap::default();
+        let from = Vec3::new(0.5, 2.6, 0.5);
+        let target = Vec3::new(8.5, 2.6, 0.5);
+        world_map
+            .spells
+            .cast
+            .push(shared::players::spells::Casting {
+                caster: 1,
+                spell: shared::players::spells::Spell::Spark,
+                grand: false,
+                power: 1.0,
+                from,
+                aim: (target - from).normalize(),
+                target,
+                block: None,
+                raised: None,
+                stepped: None,
+                ritual: None,
+            });
+        app.insert_resource(world_map)
+            .init_resource::<AfterSpells>()
+            .add_systems(
+                FixedUpdate,
+                (
+                    crate::spells::spells_system.in_set(FeatureSet::Spells),
+                    after_spells,
+                )
+                    .chain(),
+            );
+        if let Some(features) = features {
+            app.insert_resource(features);
+        }
+        gate_features(&mut app);
+        app
+    }
+
+    /// Without magic the spells do not run, and the casts wait untaken; the systems after them
+    /// still run. With it, or in a server that keeps no features, they do.
+    #[test]
+    fn the_spells_run_only_in_a_world_with_magic_on() {
+        let mut without = shared::ActiveFeatures::all_default();
+        without.enabled_modules.remove(shared::features::ids::MAGIC);
+        for (features, runs) in [
+            (Some(without), false),
+            (Some(shared::ActiveFeatures::all_default()), true),
+            (None, true),
+        ] {
+            let mut app = spells_app(features.clone());
+            app.world_mut().run_schedule(FixedUpdate);
+            let waiting = app.world().resource::<ServerWorldMap>().spells.cast.len();
+            assert_eq!(waiting, usize::from(!runs), "{features:?}");
+            assert_eq!(app.world().resource::<AfterSpells>().0, 1, "{features:?}");
+        }
+    }
+
+    /// Every set of a module is gated by one of the official modules.
+    #[test]
+    fn each_gated_feature_belongs_to_an_official_module() {
+        for (set, module) in FEATURE_MODULES {
+            assert!(
+                shared::features::OFFICIAL_MODULES.contains(&module),
+                "{set:?} {module}"
+            );
+        }
     }
 
     /// A player who asks to join between two ticks is accepted at once, and a tick runs in the

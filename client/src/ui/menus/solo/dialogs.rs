@@ -435,7 +435,7 @@ fn check_world_form(changed: On<FormChanged>, forms: Query<&WorldForm>, mut comm
 
 /// What the name field says when `create_world` failed: a short text by kind, since the error
 /// line holds one line.
-fn create_failure(error: &io::Error) -> &'static str {
+pub(super) fn create_failure(error: &io::Error) -> &'static str {
     match error.kind() {
         io::ErrorKind::StorageFull => "error.disk_full",
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {

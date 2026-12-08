@@ -2,6 +2,8 @@
 //! or empty, hidden while it wears none, and while the inventory is open, as the hearts.
 
 use crate::i18n::{tr, trf};
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::armour::MAX_ARMOUR_POINTS;
 use shared::players::{Inventory, Player};
@@ -98,6 +100,7 @@ pub fn update_armour_bar(
     mut shields: Query<(&Shield, &mut ImageNode)>,
     panel: Query<&Visibility, (With<InventoryRoot>, Without<ArmourBar>)>,
     assets: Res<AssetServer>,
+    gate: HudGate,
     mut shown: Local<Option<(Entity, u32, bool)>>,
     mut commands: Commands,
 ) {
@@ -106,7 +109,8 @@ pub fn update_armour_bar(
     };
     let open = panel.single().is_ok_and(|v| *v == Visibility::Visible);
     let points = inventory.armour_points();
-    let is_shown = points > 0 && player.game_mode.takes_damage() && !open;
+    let is_shown =
+        points > 0 && player.game_mode.takes_damage() && !open && gate.shown(HudGauge::Armour);
     // The bar of another session starts afresh
     let state = (bar, points, is_shown);
     if *shown == Some(state) {

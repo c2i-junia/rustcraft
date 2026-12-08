@@ -4,6 +4,8 @@
 //! a title. Beside each glyph of the wheel shown, its key, its name and its costs (`RingLabel`);
 //! under the ready glyph, its name for a moment once it changes (`ReadyGlyphLabel`).
 
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use shared::players::blocks::held_item;
@@ -150,6 +152,7 @@ pub fn update_ether_bar(
         ),
     >,
     assets: Res<AssetServer>,
+    gate: HudGate,
     mut shown: Local<Option<(Entity, u32, u32, bool, bool)>>,
     mut commands: Commands,
 ) {
@@ -163,7 +166,8 @@ pub fn update_ether_bar(
     let visible = held.is_some_and(is_staff)
         && !player.game_mode.is_creative()
         && !player.is_dead()
-        && !inventory_open;
+        && !inventory_open
+        && gate.shown(HudGauge::Ether);
     let max = max_ether(held);
     let ether = player.spellbook.ether;
     let flashing = ring.ether_flash > 0.0;

@@ -2,6 +2,8 @@
 //! next level nears, and the level over its middle, between the hearts and the drumsticks.
 
 use crate::i18n::{tr, trf};
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::experience::Experience;
 use shared::players::Player;
@@ -123,6 +125,7 @@ pub fn update_experience_bar(
     mut fill: Query<&mut Node, With<ExperienceFill>>,
     mut level: Query<&mut Text, With<LevelText>>,
     panel: Query<&Visibility, (With<InventoryRoot>, Without<ExperienceBar>)>,
+    gate: HudGate,
     mut shown: Local<Option<(Entity, Experience, bool)>>,
     mut commands: Commands,
 ) {
@@ -130,7 +133,7 @@ pub fn update_experience_bar(
         return;
     };
     let open = panel.single().is_ok_and(|v| *v == Visibility::Visible);
-    let is_shown = player.game_mode.takes_damage() && !open;
+    let is_shown = player.game_mode.takes_damage() && !open && gate.shown(HudGauge::Experience);
     // The bar of another session starts afresh
     let state = (bar, player.experience, is_shown);
     if *shown == Some(state) {

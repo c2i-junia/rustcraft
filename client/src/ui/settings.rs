@@ -165,6 +165,177 @@ impl InventoryTweaksChoice {
     }
 }
 
+/// Which gauges of the HUD show, chosen on the HUD tab of the settings. A gauge whose module is
+/// off in the world never shows, whatever this says (`hud::gauge_shown`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HudGaugeSettings {
+    pub hearts: bool,
+    pub armour: bool,
+    pub hunger: bool,
+    pub air: bool,
+    pub experience: bool,
+    pub ether: bool,
+    pub wings: bool,
+    pub ice_axes: bool,
+    pub rocket_fuel: bool,
+    pub accessory: bool,
+    pub grapple_hint: bool,
+    pub posture: bool,
+}
+
+impl Default for HudGaugeSettings {
+    fn default() -> Self {
+        Self::all_on()
+    }
+}
+
+impl HudGaugeSettings {
+    /// Every gauge shown.
+    pub fn all_on() -> Self {
+        Self {
+            hearts: true,
+            armour: true,
+            hunger: true,
+            air: true,
+            experience: true,
+            ether: true,
+            wings: true,
+            ice_axes: true,
+            rocket_fuel: true,
+            accessory: true,
+            grapple_hint: true,
+            posture: true,
+        }
+    }
+
+    /// The bars of survival only: hearts, armour, hunger, air and experience; the gauges of the
+    /// moves, the accessories, magic and combat hidden.
+    pub fn compact() -> Self {
+        Self {
+            ether: false,
+            wings: false,
+            ice_axes: false,
+            rocket_fuel: false,
+            accessory: false,
+            grapple_hint: false,
+            posture: false,
+            ..Self::all_on()
+        }
+    }
+}
+
+/// A gauge of the HUD the player may hide (`HudGaugeSettings`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudGauge {
+    Hearts,
+    Armour,
+    Hunger,
+    Air,
+    Experience,
+    Ether,
+    Wings,
+    IceAxes,
+    RocketFuel,
+    Accessory,
+    GrappleHint,
+    Posture,
+}
+
+impl HudGauge {
+    #[cfg(test)]
+    pub const ALL: [HudGauge; 12] = [
+        HudGauge::Hearts,
+        HudGauge::Armour,
+        HudGauge::Hunger,
+        HudGauge::Air,
+        HudGauge::Experience,
+        HudGauge::Ether,
+        HudGauge::Wings,
+        HudGauge::IceAxes,
+        HudGauge::RocketFuel,
+        HudGauge::Accessory,
+        HudGauge::GrappleHint,
+        HudGauge::Posture,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            HudGauge::Hearts => tr("settings.hud.hearts"),
+            HudGauge::Armour => tr("settings.hud.armour"),
+            HudGauge::Hunger => tr("settings.hud.hunger"),
+            HudGauge::Air => tr("settings.hud.air"),
+            HudGauge::Experience => tr("settings.hud.experience"),
+            HudGauge::Ether => tr("settings.hud.ether"),
+            HudGauge::Wings => tr("settings.hud.wings"),
+            HudGauge::IceAxes => tr("settings.hud.ice_axes"),
+            HudGauge::RocketFuel => tr("settings.hud.rocket_fuel"),
+            HudGauge::Accessory => tr("settings.hud.accessory"),
+            HudGauge::GrappleHint => tr("settings.hud.grapple_hint"),
+            HudGauge::Posture => tr("settings.hud.posture"),
+        }
+    }
+
+    /// The official module the gauge belongs to: off in the world, the gauge never shows.
+    /// `None` for the gauges of the core.
+    pub fn module(self) -> Option<&'static str> {
+        use shared::features::ids;
+        match self {
+            HudGauge::Hearts
+            | HudGauge::Armour
+            | HudGauge::Air
+            | HudGauge::Experience
+            | HudGauge::Accessory => None,
+            HudGauge::Hunger => Some(ids::SURVIVAL),
+            HudGauge::Ether => Some(ids::MAGIC),
+            HudGauge::Wings | HudGauge::RocketFuel => Some(ids::AIR_MOBILITY),
+            HudGauge::IceAxes | HudGauge::GrappleHint => Some(ids::TRAVERSAL),
+            HudGauge::Posture => Some(ids::COMBAT),
+        }
+    }
+
+    /// Whether the player shows the gauge.
+    pub fn get(self, hud: &HudGaugeSettings) -> bool {
+        let mut copy = *hud;
+        *self.field(&mut copy)
+    }
+
+    /// Shows or hides the gauge.
+    pub fn set(self, hud: &mut HudGaugeSettings, shown: bool) {
+        *self.field(hud) = shown;
+    }
+
+    fn field(self, hud: &mut HudGaugeSettings) -> &mut bool {
+        match self {
+            HudGauge::Hearts => &mut hud.hearts,
+            HudGauge::Armour => &mut hud.armour,
+            HudGauge::Hunger => &mut hud.hunger,
+            HudGauge::Air => &mut hud.air,
+            HudGauge::Experience => &mut hud.experience,
+            HudGauge::Ether => &mut hud.ether,
+            HudGauge::Wings => &mut hud.wings,
+            HudGauge::IceAxes => &mut hud.ice_axes,
+            HudGauge::RocketFuel => &mut hud.rocket_fuel,
+            HudGauge::Accessory => &mut hud.accessory,
+            HudGauge::GrappleHint => &mut hud.grapple_hint,
+            HudGauge::Posture => &mut hud.posture,
+        }
+    }
+
+    /// Whether the gauge may show: the player did not hide it (`hud`, all shown when absent),
+    /// and its module is on in the world (`features`, all on when absent).
+    pub fn shown(
+        self,
+        hud: Option<&HudGaugeSettings>,
+        features: Option<&shared::ActiveFeatures>,
+    ) -> bool {
+        hud.is_none_or(|hud| self.get(hud))
+            && self
+                .module()
+                .is_none_or(|module| features.is_none_or(|features| features.is_enabled(module)))
+    }
+}
+
 /// The interface settings, saved in `interface.ron`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -182,6 +353,8 @@ pub struct InterfaceSettings {
     /// Whether a friend coming online goes without a toast; chosen in the settings of the
     /// friends' screen (`crate::friends`).
     pub mute_friends_online: bool,
+    /// Which gauges of the HUD show; all of them until the player hides some.
+    pub hud: HudGaugeSettings,
 }
 
 impl InterfaceSettings {
@@ -245,6 +418,7 @@ mod tests {
             grapple_preview: GrapplePreviewChoice::Off,
             language: Some(Language::French),
             mute_friends_online: true,
+            hud: HudGaugeSettings::compact(),
         };
         write_interface_settings(&settings, &paths);
         let reloaded = load_interface_settings(&paths);
@@ -293,6 +467,46 @@ mod tests {
             );
         }
         fs::remove_dir_all(&paths.game_folder_path).unwrap();
+    }
+
+    #[test]
+    fn every_hud_gauge_shows_unless_saved_off() {
+        let old: InterfaceSettings = from_str("(ui_scale: X2, minimap: Off)").unwrap();
+        assert_eq!(
+            old.hud,
+            HudGaugeSettings::all_on(),
+            "a file saved before the gauges"
+        );
+        let some: InterfaceSettings = from_str("(hud: (ether: false))").unwrap();
+        assert_eq!(
+            some.hud,
+            HudGaugeSettings {
+                ether: false,
+                ..HudGaugeSettings::all_on()
+            }
+        );
+        let compact = HudGaugeSettings::compact();
+        assert!(compact.hearts && compact.armour && compact.hunger && compact.air);
+        assert!(compact.experience && !compact.wings && !compact.ether && !compact.posture);
+    }
+
+    #[test]
+    fn a_gauge_shows_unless_hidden_or_its_module_is_off() {
+        let all = HudGaugeSettings::all_on();
+        for gauge in HudGauge::ALL {
+            assert!(gauge.shown(None, None), "{gauge:?}");
+            assert!(gauge.shown(Some(&all), None), "{gauge:?}");
+            let mut hidden = all;
+            gauge.set(&mut hidden, false);
+            assert!(!gauge.get(&hidden) && !gauge.shown(Some(&hidden), None));
+        }
+        let mut features = shared::ActiveFeatures::all_default();
+        assert!(HudGauge::Ether.shown(Some(&all), Some(&features)));
+        features
+            .enabled_modules
+            .remove(shared::features::ids::MAGIC);
+        assert!(!HudGauge::Ether.shown(Some(&all), Some(&features)));
+        assert!(HudGauge::Hearts.shown(Some(&all), Some(&features)));
     }
 
     #[test]

@@ -262,6 +262,12 @@ pub fn tr_known(key: &str) -> Option<&'static str> {
     lookup(language(), key)
 }
 
+/// The English text of `key`, or the key itself when English lacks it: what a server, which
+/// writes its answers in English, says.
+pub fn english(key: &str) -> &str {
+    lookup(Language::English, key).unwrap_or(key)
+}
+
 /// The text of `english` in the group `group`, keyed by its English text: `hint.Move`. For the
 /// short words of the key hints, written in many constants; `english` itself when there is none.
 pub fn tr_as<'a>(group: &str, english: &'a str) -> &'a str {

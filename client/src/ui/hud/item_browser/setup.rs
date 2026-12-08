@@ -8,18 +8,18 @@ use bevy::{
 };
 use shared::world::{ItemCategory, ItemId};
 
-use super::catalog::{catalog, category_detail, CatalogItems, NO_MATCH_HINT};
+use super::catalog::{catalog, category_detail, pack_label, CatalogItems, NO_MATCH_HINT};
 use super::creative::{TRASH_HINT, TRASH_LABEL};
 use super::display::browser_shown;
 use super::layout::BrowserLayout;
 use super::recipes::item_keys_hint;
 use super::{
-    choose_category, clear_or_leave_search, open_drawer, search_arrow_down, spawn_recipe_panel,
-    submit_search, toggle_craftable, BookmarkBar, BookmarkRow, BookmarkSlot, BrowserTitle,
-    CatalogGrid, CatalogList, CatalogPart, CatalogSlot, CategoryChip, CraftableChip, CraftableDot,
-    DrawerHandle, ItemBrowser, ItemBrowserState, ItemCount, ItemSearchField, ModeFooter, NoMatch,
-    NoMatchHint, NoMatchMessage, RecentBar, RecentRow, RecentSlot, TrashSlot, ITEM_BROWSER_TITLE,
-    SEARCH_LABEL,
+    choose_category, clear_or_leave_search, cycle_pack, open_drawer, search_arrow_down,
+    spawn_recipe_panel, submit_search, toggle_craftable, BookmarkBar, BookmarkRow, BookmarkSlot,
+    BrowserTitle, CatalogGrid, CatalogList, CatalogPart, CatalogSlot, CategoryChip, CraftableChip,
+    CraftableDot, DrawerHandle, ItemBrowser, ItemBrowserState, ItemCount, ItemSearchField,
+    ModeFooter, NoMatch, NoMatchHint, NoMatchMessage, PackChip, RecentBar, RecentRow, RecentSlot,
+    TrashSlot, ITEM_BROWSER_TITLE, SEARCH_LABEL,
 };
 use crate::ui::assets::{load_font, MONO_FONT_PATH};
 use crate::ui::hud::{item_name, HudBottom, InventoryRoot};
@@ -140,7 +140,7 @@ pub fn setup_item_browser(
 
     spawn_handle(&mut commands, *bottom, &font, &glyph_font);
     spawn_search_field(&mut commands, panel, &state, &font, &glyph_font);
-    spawn_chips(&mut commands, panel, &font);
+    spawn_chips(&mut commands, panel, &state, &font);
     spawn_bookmark_bar(&mut commands, panel, &font);
     spawn_recent_bar(&mut commands, panel, &font);
     spawn_grid(&mut commands, panel, &font);
@@ -380,8 +380,14 @@ pub const BOOKMARKS_LABEL: &str = "browser.bookmarks";
 /// The label of the recent crafts, and of their row.
 pub const RECENT_LABEL: &str = "browser.recent";
 
-/// The category chips, All first, then Craftable: they wrap, so that every one is in view.
-fn spawn_chips(commands: &mut Commands, panel: Entity, font: &Handle<Font>) {
+/// The category chips, All first, then Craftable, then the pack chip showing the pack of `state`:
+/// they wrap, so that every one is in view.
+fn spawn_chips(
+    commands: &mut Commands,
+    panel: Entity,
+    state: &ItemBrowserState,
+    font: &Handle<Font>,
+) {
     let row = commands
         .spawn((
             AccessibilityNode(accesskit::Node::new(Role::Toolbar)),
@@ -458,6 +464,33 @@ fn spawn_chips(commands: &mut Commands, panel: Entity, font: &Handle<Font>) {
             )],
         ))
         .observe(toggle_craftable);
+    let pack = pack_label(state.pack.as_deref());
+    commands
+        .spawn((
+            // the widget before the label: its `Role::Button` must win over the label's node
+            UiButton,
+            AccessibleLabel::new(pack.clone()),
+            PackChip,
+            TabIndex(0),
+            FocusRing,
+            Hovered::default(),
+            Node {
+                flex_shrink: 0.0,
+                padding: UiRect::axes(px(theme::space_xs()), px(CHIP_PADDING_Y)),
+                border: UiRect::all(px(theme::bevel_width())),
+                ..default()
+            },
+            BackgroundColor(theme::raise()),
+            BorderColor {
+                top: theme::bevel_hi(),
+                left: theme::bevel_hi(),
+                bottom: theme::bevel_lo(),
+                right: theme::bevel_lo(),
+            },
+            ChildOf(row),
+            children![label(&pack, font, theme::font_s(), theme::muted())],
+        ))
+        .observe(cycle_pack);
 }
 
 /// The slot of `item` in the catalog, in `parent`: the grid or the row of bookmarks. Its tooltip

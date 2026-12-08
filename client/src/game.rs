@@ -161,6 +161,9 @@ fn clear_resources(
     world_map.stale_liquids.clear();
     decoding.clear();
     *weather = ClientWeather::default();
+    // the next world tells its own
+    commands.remove_resource::<shared::ActiveFeatures>();
+    commands.remove_resource::<shared::world::WorldRules>();
 }
 
 /// Enters the game once the textures are loaded, the player spawned, the chunks around it

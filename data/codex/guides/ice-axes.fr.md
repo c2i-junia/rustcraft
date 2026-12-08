@@ -1,3 +1,4 @@
+module: rustcraft:traversal
 # Piolets
 
 Les [[IceAxe|piolets]], un seul objet pour la paire, portés à la ceinture dans un emplacement d’accessoire passif de l’inventaire, et tout mur devient une échelle : pierre, bois, glace, flanc de falaise ou de maison. Tenus en main, ils ne font rien : le bouton droit, ou un Maj + clic dans l’inventaire, les range dans un emplacement passif libre. Deux emplacements passifs sont ouverts au départ.

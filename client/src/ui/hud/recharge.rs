@@ -8,6 +8,8 @@
 //! blow chains. While a held blow charges it fills with the charge instead, in amber, then in
 //! gold once charged. Below it, the posture of the local player shows while it is not full.
 
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use shared::players::{
@@ -304,6 +306,7 @@ pub fn update_posture_gauge(
     reticle: Query<&Visibility, (With<Reticle>, Without<PostureGauge>)>,
     mut gauge: Query<(Entity, &mut Visibility), With<PostureGauge>>,
     mut fill: Query<(&mut Node, &mut BackgroundColor), With<PostureFill>>,
+    gate: HudGate,
     mut shown: Local<Option<(Entity, u32)>>,
     mut commands: Commands,
 ) {
@@ -315,7 +318,8 @@ pub fn update_posture_gauge(
     let wanted = player.combat == CombatStyle::Crossed
         && posture < fencing::MAX_POSTURE
         && reticle_shown
-        && !player.is_dead();
+        && !player.is_dead()
+        && gate.shown(HudGauge::Posture);
     visibility.set_if_neq(if wanted {
         Visibility::Inherited
     } else {

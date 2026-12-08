@@ -38,6 +38,8 @@ pub enum MainMenuButton {
     Friends,
     /// The bench (`crate::bench`), shown when the data folder holds the sources of a game.
     Bench,
+    /// The packs and the official modules installed (`super::packs`).
+    Content,
     Skin,
     Settings,
     Credits,
@@ -277,6 +279,7 @@ pub fn home_setup(
     if crate::bench::bench_available(&paths.assets_folder_path) {
         wide(&mut commands, tr("home.bench"), MainMenuButton::Bench);
     }
+    wide(&mut commands, tr("home.content"), MainMenuButton::Content);
     wide(
         &mut commands,
         crate::i18n::tr(CREDITS_LABEL),
@@ -391,6 +394,10 @@ pub fn activate_main_menu_button(
         MainMenuButton::Multiplayer => menu_state.set(MenuState::Multi),
         MainMenuButton::Friends => menu_state.set(MenuState::Friends),
         MainMenuButton::Bench => menu_state.set(MenuState::Bench),
+        MainMenuButton::Content => {
+            commands.insert_resource(super::packs::PacksScreenContext::Global);
+            menu_state.set(MenuState::Packs);
+        }
         MainMenuButton::Skin => menu_state.set(MenuState::Skins),
         MainMenuButton::Settings => menu_state.set(MenuState::Settings),
         MainMenuButton::Credits => {

@@ -49,11 +49,29 @@ pub fn guide_title(slug: &str) -> String {
         .unwrap_or_else(|| slug.replace('-', " "))
 }
 
-/// The creatures the Codex has a page for: not the boat, which is an item, nor what is thrown.
+/// The creatures the Codex has a page for, those of the packs after those of the engine: not the
+/// boat, which is an item, nor what is thrown.
 pub fn creatures() -> impl Iterator<Item = MobKind> {
-    MobKind::ALL
+    codex::facts::mob_kinds()
         .into_iter()
         .filter(|kind| !kind.is_projectile() && !kind.is_vehicle())
+}
+
+/// Whether `page` belongs to modules and packs on in the world (`features`, all on outside
+/// one): an item or a creature by where it comes from (`Content::item_origin`), a guide by its
+/// module (`codex::guides::module`).
+pub fn page_on(page: &CodexPage, features: Option<&shared::ActiveFeatures>) -> bool {
+    let Some(features) = features else {
+        return true;
+    };
+    let on = |origin: &str| origin.is_empty() || features.is_enabled(origin);
+    let content = shared::content::content();
+    match page {
+        CodexPage::Item(item) => on(content.item_origin(*item)),
+        CodexPage::Mob(kind) => on(content.mob_origin(*kind)),
+        CodexPage::Guide(slug) => codex::guides::shown(slug, on),
+        _ => true,
+    }
 }
 
 /// The keys of the biomes, without `rustcraft:`.

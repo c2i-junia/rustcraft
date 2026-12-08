@@ -9,7 +9,7 @@ use shared::world::{
 };
 use shared::TICKS_PER_SECOND;
 
-use super::catalog::category_detail;
+use super::catalog::{category_detail, item_on, origin_on};
 use super::{ItemView, RecipeTab};
 use crate::ui::hud::item_name;
 
@@ -254,6 +254,35 @@ pub fn cards_of(view: ItemView) -> Vec<BrowserCard> {
         // the page of the Codex instead
         RecipeTab::Sheet => Vec::new(),
     }
+}
+
+/// Whether what `card` shows comes from modules and packs on in the world (`features`, all on
+/// outside one): its recipe, or its items.
+pub fn card_on(card: &BrowserCard, features: Option<&shared::ActiveFeatures>) -> bool {
+    match *card {
+        BrowserCard::Crafting(recipe) => origin_on(
+            shared::content::content().recipe_origin(usize::from(recipe.index)),
+            features,
+        ),
+        BrowserCard::Smelting { input, output } => {
+            item_on(input, features) && item_on(output, features)
+        }
+        BrowserCard::Fuel { item, .. } => item_on(item, features),
+        BrowserCard::Distilling {
+            vial,
+            ingredient,
+            output,
+        } => item_on(vial, features) && item_on(ingredient, features) && item_on(output, features),
+    }
+}
+
+/// The cards `view` shows in a world of `features`: those of `cards_of` whose recipe and items
+/// come from modules and packs on.
+pub fn cards_shown(view: ItemView, features: Option<&shared::ActiveFeatures>) -> Vec<BrowserCard> {
+    cards_of(view)
+        .into_iter()
+        .filter(|card| card_on(card, features))
+        .collect()
 }
 
 /// The accessible name of a card.

@@ -13,6 +13,7 @@ use shared::players::game_mode::GameMode;
 use shared::world::hostiles::Difficulty;
 use shared::world::meta::{write_meta, WorldMeta, FORMAT_VERSION, WORLD_FILE};
 use shared::world::{WorldGenSettings, WorldSeed};
+use shared::WorldManifest;
 
 use super::solo::SelectedWorld;
 use super::MenuState;
@@ -309,6 +310,8 @@ pub struct NewWorldOptions {
     /// The mode its players start in.
     pub game_mode: GameMode,
     pub difficulty: Difficulty,
+    /// Its experience, modules, packs and rules; `None` has everything on.
+    pub manifest: Option<WorldManifest>,
 }
 
 /// Creates the world `name` in `saves` with this `seed` and these `options`: its
@@ -330,6 +333,7 @@ pub fn create_world(
         generation: options.generation,
         game_mode: options.game_mode,
         difficulty: options.difficulty,
+        manifest: options.manifest,
         ..WorldMeta::new(
             name.to_string(),
             WorldSeed(seed),
@@ -387,6 +391,66 @@ pub fn rename_world(saves: &Path, from: &str, to: &str) -> io::Result<()> {
     });
     if let Err(err) = restored {
         warn!("Renamed {from:?} to {to:?}, but could not restore the date of its world.ron: {err}");
+    }
+    Ok(())
+}
+
+/// The manifest of the world stored in `folder`: the one of its `world.ron`, everything on for a
+/// world made before the manifests, `None` when its `world.ron` cannot be read.
+pub fn world_manifest(folder: &Path) -> Option<WorldManifest> {
+    read_meta(folder).map(|meta| meta.manifest.unwrap_or_else(WorldManifest::all_default))
+}
+
+/// Writes `manifest` in the `world.ron` of the world stored in `folder`, keeping the rest of it.
+/// A `world.ron` of a newer format version, which may hold fields this version does not know, is
+/// left as it is: that is an error.
+pub fn save_world_manifest(folder: &Path, manifest: WorldManifest) -> io::Result<()> {
+    let mut meta = read_meta(folder).ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("cannot read {}", folder.join(WORLD_FILE).display()),
+        )
+    })?;
+    if meta.format_version > FORMAT_VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "the world was saved by a newer version of the game",
+        ));
+    }
+    meta.manifest = Some(manifest);
+    write_meta(folder, &meta).map_err(io_error)
+}
+
+/// Copies the world `name` of `saves` to a new world beside it, `<name> backup` (`<name> backup
+/// 2`, ... when taken), and returns the name of the copy.
+pub fn backup_world(saves: &Path, name: &str) -> io::Result<String> {
+    if !is_single_path_component(name) {
+        return Err(invalid_name(name));
+    }
+    let copy = (1..)
+        .map(|n| match n {
+            1 => format!("{name} backup"),
+            n => format!("{name} backup {n}"),
+        })
+        .find(|copy| fs::symlink_metadata(saves.join(copy)).is_err())
+        .unwrap_or_else(|| unreachable!("an endless range finds a free name"));
+    copy_folder(&saves.join(name), &saves.join(&copy))?;
+    Ok(copy)
+}
+
+/// Copies the folder `from` to `to`, which must not exist, with everything under it. Links are
+/// not followed.
+fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_folder(&entry.path(), &target)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), target)?;
+        }
     }
     Ok(())
 }

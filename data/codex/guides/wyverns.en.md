@@ -1,3 +1,4 @@
+module: abyss
 # Wyverns
 
 The wyverns of the Abyss nest on the pillars of its upper layer and soar over the void by day. They are wild: come too near a nest by day and its wyverns dive at you, and break an egg and they come after you. But a wyvern that is fed is a friend, and a friend you can fly.

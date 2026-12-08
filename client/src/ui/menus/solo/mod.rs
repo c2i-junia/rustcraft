@@ -1,10 +1,13 @@
 //! The Singleplayer screen: the saved worlds as cards, last played first, and a detail pane for
-//! the selected one with Play, Rename and Delete. New world (Ctrl+N) sits in the title bar.
+//! the selected one with Play, Rename, Delete and Configure (its packs and rules, on the Content
+//! & Mods screen). New world in the title bar opens the New World screen (`new_world`); Ctrl+N
+//! the quick dialog.
 //!
 //! The cards are always built again from the disk (`list_worlds`) once a world was created or
 //! deleted: the first card is the world of the main menu's Continue card.
 
 pub mod dialogs;
+pub mod new_world;
 
 use crate::i18n::{tr, trf};
 
@@ -24,8 +27,10 @@ use bevy::{
 use shared::GameFolderPaths;
 
 use super::background::menu_background;
+use super::packs::PacksScreenContext;
 use super::worlds::{
-    elapsed_since, format_size, list_worlds, played_ago, thumbnail_color, WorldSummary,
+    elapsed_since, format_size, list_worlds, played_ago, thumbnail_color, world_manifest,
+    WorldSummary,
 };
 use super::{
     follow_focus_with_hints, list_hint_bar, neighbour, returning_card, text, ListFocus, ListHints,
@@ -44,10 +49,8 @@ use crate::ui::widgets::list::{
     cards_of, spawn_list_card, spawn_scroll_list, CardSelected, WheelStep,
 };
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
-use dialogs::{
-    open_delete_world_dialog, open_new_world_dialog, open_rename_dialog, WorldsChanged,
-    NEW_WORLD_TITLE,
-};
+use dialogs::{open_delete_world_dialog, open_rename_dialog, WorldsChanged, NEW_WORLD_TITLE};
+use shared::WorldManifest;
 
 /// The world the game plays, set when the player chooses one.
 #[derive(Resource, Default, Debug, Clone)]
@@ -84,6 +87,8 @@ pub enum WorldAction {
     Play,
     Rename,
     Delete,
+    /// Opens the packs and the rules of the world on the Content & Mods screen.
+    Configure,
 }
 
 /// The line under the buttons of the detail pane saying why an action failed, hidden while it
@@ -155,6 +160,7 @@ const DETAIL_THUMBNAIL: f32 = 64.0;
 /// The Singleplayer screen and its dialogs.
 pub fn solo_plugin(app: &mut App) {
     dialogs::plugin(app);
+    new_world::plugin(app);
     app.add_systems(OnEnter(MenuState::Solo), solo_setup)
         .add_systems(
             Update,
@@ -209,7 +215,11 @@ fn solo_setup(end: Option<Res<SessionEnd>>, mut commands: Commands, assets: Res<
             (
                 button(tr(NEW_WORLD_TITLE), ButtonVariant::Default, font.clone()),
                 NewWorldButton,
-                observe(open_new_world),
+                observe(
+                    |_: On<Activate>, mut menu_state: ResMut<NextState<MenuState>>| {
+                        menu_state.set(MenuState::NewWorld);
+                    }
+                ),
             ),
         ],
     ));
@@ -322,6 +332,11 @@ fn spawn_detail_pane(commands: &mut Commands, body: Entity, font: &Handle<Font>)
             ChildOf(buttons),
         ))
         .id();
+    commands.spawn((
+        button(tr("solo.configure"), ButtonVariant::Default, font.clone()),
+        WorldAction::Configure,
+        ChildOf(buttons),
+    ));
     // red only in the confirmation: Play stays the one strong action
     for (label, action) in [
         (tr("worlds.rename"), WorldAction::Rename),
@@ -690,6 +705,7 @@ fn act_on_selected_world(
     cards: Query<&WorldCard>,
     focus: Res<InputFocus>,
     assets: Res<AssetServer>,
+    paths: Res<GameFolderPaths>,
     (backstage, state): (Option<Res<Backstage>>, Res<State<GameState>>),
     mut selected: ResMut<SelectedWorld>,
     mut game: ResMut<NextState<GameState>>,
@@ -721,17 +737,16 @@ fn act_on_selected_world(
             let next = neighbour(&card_names(&lists, &children, &cards), &card.0.name);
             open_delete_world_dialog(&mut commands, &assets, &focus, &card.0, next);
         }
+        WorldAction::Configure => {
+            let world_path = paths.game_folder_path.join(SAVE_PATH).join(&card.0.name);
+            // a world made before the manifests has everything on
+            let manifest = world_manifest(&world_path).unwrap_or_else(WorldManifest::all_default);
+            commands.insert_resource(PacksScreenContext::ExistingWorld {
+                world_path,
+                world_name: card.0.name.clone(),
+                manifest,
+            });
+            menu.set(MenuState::Packs);
+        }
     }
-}
-
-/// Opens the New world dialog from the button of the title bar.
-fn open_new_world(
-    _: On<Activate>,
-    cards: Query<&WorldCard>,
-    assets: Res<AssetServer>,
-    focus: Res<InputFocus>,
-    mut commands: Commands,
-) {
-    let others = cards.iter().map(|card| card.0.name.clone()).collect();
-    open_new_world_dialog(&mut commands, &assets, &focus, others);
 }

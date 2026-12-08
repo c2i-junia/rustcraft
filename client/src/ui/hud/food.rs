@@ -3,6 +3,8 @@
 //! are Pixel Perfection's `gui/sprites/hud/food_*.png`.
 
 use crate::i18n::{tr, trf};
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::hunger::{drumstick, Drumstick, DRUMSTICKS, MAX_FOOD};
 use shared::players::Player;
@@ -116,6 +118,7 @@ pub fn update_food_bar(
         ),
     >,
     assets: Res<AssetServer>,
+    gate: HudGate,
     mut shown: Local<Option<(Entity, u8, bool)>>,
     mut commands: Commands,
 ) {
@@ -125,7 +128,8 @@ pub fn update_food_bar(
     let inventory_open = inventory
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
-    let visible = player.game_mode.takes_damage() && !inventory_open;
+    let visible =
+        player.game_mode.takes_damage() && !inventory_open && gate.shown(HudGauge::Hunger);
     // The bar of another session, or of a HUD spawned again, starts afresh
     let state = (bar, player.food, visible);
     if *shown == Some(state) {

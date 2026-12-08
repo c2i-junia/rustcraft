@@ -12,7 +12,7 @@ use bevy::{
     ui_widgets::{observe, Activate},
 };
 
-use super::pages::{entries, entry_name, matches, spawn_page, PageContext};
+use super::pages::{entries, entry_name, matches, page_on, spawn_page, PageContext};
 use super::text::{open_on_the_web, LinkHost};
 use super::{CodexPage, CodexState, Section, CODEX_TITLE, WIKI_URL};
 use crate::i18n::{tr, trf};
@@ -427,6 +427,7 @@ pub struct ListBuilt {
 pub fn show_codex_list(
     state: Res<CodexState>,
     progress: Res<PlayerProgress>,
+    features: Option<Res<shared::ActiveFeatures>>,
     nav: Single<Entity, With<SectionNav>>,
     list: Single<Entity, With<CodexList>>,
     assets: Res<AssetServer>,
@@ -481,6 +482,8 @@ pub fn show_codex_list(
     let seen = seen_by(&progress);
     let shown: Vec<CodexPage> = entries(state.section)
         .into_iter()
+        // what the modules and the packs off in the world bring is left out
+        .filter(|page| page_on(page, features.as_deref()))
         .filter(|page| matches(&state.query, page))
         // a creature not met is found by no search
         .filter(|page| state.query.is_empty() || entry_name(page, &seen) == page.title())

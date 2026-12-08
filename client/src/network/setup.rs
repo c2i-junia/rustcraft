@@ -803,6 +803,9 @@ pub fn establish_authenticated_connection_to_server(
                     commands.insert_resource(UnknownBiomesWarning(warning));
                 }
                 commands.insert_resource(ModCommands(message.mod_names));
+                // what the world has on, which the menus and the HUD follow, and its rules
+                commands.insert_resource(message.active_features);
+                commands.insert_resource(message.rules);
                 // the server waits to hear which chunks of its world are kept
                 if let (Some(key), Some(paths)) = (message.world_cache, paths.as_deref()) {
                     let spawn = message

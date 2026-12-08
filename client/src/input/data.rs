@@ -92,15 +92,19 @@ pub enum ActionCategory {
     Movement,
     Interface,
     View,
+    /// The keys of the network and the mini-games: the waiting rooms, the spectators, the
+    /// profile and the friends. Folded on the Controls tab until the player opens it.
+    Context,
     Debug,
 }
 
 impl ActionCategory {
     /// Every category, in display order.
-    pub const ALL: [ActionCategory; 4] = [
+    pub const ALL: [ActionCategory; 5] = [
         ActionCategory::Movement,
         ActionCategory::Interface,
         ActionCategory::View,
+        ActionCategory::Context,
         ActionCategory::Debug,
     ];
 
@@ -110,6 +114,7 @@ impl ActionCategory {
             ActionCategory::Movement => tr("controls.category.movement"),
             ActionCategory::Interface => tr("controls.category.interface"),
             ActionCategory::View => tr("controls.category.view"),
+            ActionCategory::Context => tr("controls.cat.context"),
             ActionCategory::Debug => tr("controls.category.debug"),
         }
     }
@@ -234,7 +239,9 @@ impl GameAction {
             | GameAction::CycleFpsCounter
             | GameAction::OpenMap
             | GameAction::OpenCodex
-            | GameAction::ToggleReady
+            | GameAction::MinimapZoomIn
+            | GameAction::MinimapZoomOut => ActionCategory::Interface,
+            GameAction::ToggleReady
             | GameAction::BackToLobby
             | GameAction::RoomOption1
             | GameAction::RoomOption2
@@ -244,9 +251,7 @@ impl GameAction {
             | GameAction::SpectateNext
             | GameAction::SpectatePrevious
             | GameAction::OpenProfile
-            | GameAction::OpenFriends
-            | GameAction::MinimapZoomIn
-            | GameAction::MinimapZoomOut => ActionCategory::Interface,
+            | GameAction::OpenFriends => ActionCategory::Context,
             GameAction::ToggleViewMode
             | GameAction::Zoom
             | GameAction::RenderDistanceMinus
@@ -257,6 +262,58 @@ impl GameAction {
             | GameAction::ToggleRaycastDebugMode
             | GameAction::ReloadChunks
             | GameAction::MarkLag => ActionCategory::Debug,
+        }
+    }
+
+    /// The official module the action belongs to (`shared::features::ids`): off in the world,
+    /// the Controls tab hides it. `None` for the actions of the core, and for those several
+    /// modules share, as `UseAccessory`, which uses a grapple as well as a rune.
+    pub fn module(self) -> Option<&'static str> {
+        use shared::features::ids;
+        match self {
+            GameAction::SpellWheel => Some(ids::MAGIC),
+            GameAction::ToggleReady
+            | GameAction::BackToLobby
+            | GameAction::RoomOption1
+            | GameAction::RoomOption2
+            | GameAction::RoomOption3
+            | GameAction::RoomOption4
+            | GameAction::RoomOption5
+            | GameAction::SpectateNext
+            | GameAction::SpectatePrevious => Some(ids::MINIGAMES),
+            GameAction::MoveForward
+            | GameAction::MoveBackward
+            | GameAction::MoveLeft
+            | GameAction::MoveRight
+            | GameAction::Jump
+            | GameAction::Sprint
+            | GameAction::Escape
+            | GameAction::ToggleFps
+            | GameAction::CycleFpsCounter
+            | GameAction::ToggleViewMode
+            | GameAction::ToggleChunkDebugMode
+            | GameAction::ToggleFlyMode
+            | GameAction::FlyUp
+            | GameAction::FlyDown
+            | GameAction::ToggleBlockWireframeDebugMode
+            | GameAction::ToggleRaycastDebugMode
+            | GameAction::ToggleInventory
+            | GameAction::OpenChat
+            | GameAction::RenderDistanceMinus
+            | GameAction::RenderDistancePlus
+            | GameAction::ReloadChunks
+            | GameAction::OpenMap
+            | GameAction::MinimapZoomIn
+            | GameAction::MinimapZoomOut
+            | GameAction::Zoom
+            | GameAction::Drop
+            | GameAction::OpenCodex
+            | GameAction::MarkLag
+            | GameAction::SwapHands
+            | GameAction::OpenProfile
+            | GameAction::OpenFriends
+            | GameAction::UseAccessory
+            | GameAction::SlideOrRoll => None,
         }
     }
 }
@@ -308,6 +365,27 @@ mod tests {
             .position(|&action| action == GameAction::ToggleInventory)
             .unwrap();
         assert_eq!(GameAction::LISTED[inventory + 1], GameAction::Drop);
+    }
+
+    #[test]
+    fn the_keys_of_the_network_and_the_mini_games_have_their_own_category() {
+        let context: Vec<GameAction> = GameAction::LISTED
+            .into_iter()
+            .filter(|action| action.category() == ActionCategory::Context)
+            .collect();
+        assert_eq!(context.len(), 11);
+        assert!(context.contains(&GameAction::ToggleReady));
+        assert!(context.contains(&GameAction::OpenFriends));
+        assert_eq!(
+            GameAction::ToggleReady.module(),
+            Some(shared::features::ids::MINIGAMES)
+        );
+        assert_eq!(
+            GameAction::SpellWheel.module(),
+            Some(shared::features::ids::MAGIC)
+        );
+        assert_eq!(GameAction::Jump.module(), None);
+        assert_eq!(GameAction::OpenFriends.module(), None);
     }
 
     #[test]

@@ -166,6 +166,11 @@ pub fn error_text(error: &ConnectError, origin: &SessionOrigin) -> (String, Stri
             }
             .to_string(),
         ),
+        // packs the player does not have, or not in the same version: what to do about it
+        ConnectError::Dismissed(reason) if is_pack_mismatch(reason) => (
+            tr("multi.packs.mismatch_title").to_string(),
+            tr("multi.packs.mismatch_body").to_string(),
+        ),
         ConnectError::Dismissed(reason) => {
             // the reason of the server, in the language of the game when it is known
             let reason =
@@ -207,6 +212,12 @@ pub fn error_text(error: &ConnectError, origin: &SessionOrigin) -> (String, Stri
         ),
     };
     (title, body)
+}
+
+/// Whether a server dismissed the player for its packs: it says so in English, as the text of
+/// `multi.packs.mismatch_body`, maybe followed by the packs that differ.
+fn is_pack_mismatch(reason: &str) -> bool {
+    reason.starts_with(crate::i18n::english("multi.packs.mismatch_body"))
 }
 
 pub fn connect_error_plugin(app: &mut App) {
@@ -406,6 +417,19 @@ mod tests {
             (title.to_string(), body.to_string()),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn a_dismissal_for_the_packs_says_what_differs() {
+        let reason = format!(
+            "{} (abyss 2.0)",
+            crate::i18n::english("multi.packs.mismatch_body")
+        );
+        let (title, body) = error_text(&ConnectError::Dismissed(reason), &server());
+        assert_eq!(title, tr("multi.packs.mismatch_title"));
+        assert_eq!(body, tr("multi.packs.mismatch_body"));
+        let (title, _) = error_text(&ConnectError::Dismissed("Banned".into()), &server());
+        assert_ne!(title, tr("multi.packs.mismatch_title"));
     }
 
     #[test]

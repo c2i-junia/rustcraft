@@ -1,3 +1,4 @@
+module: rustcraft:minigames
 # The Skyway
 
 The Skyway (*La Haute Voie*) is a race of the official network for 1 to 16 players: a course that climbs from a meadow into the sky in four sections, each asking for one of your moves, with more gear at each checkpoint. Walk through its gate beside The Maze's on The Maze's islet in the lobby, or type */play skyway*.

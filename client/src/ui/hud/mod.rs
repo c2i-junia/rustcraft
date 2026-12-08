@@ -42,6 +42,7 @@ pub mod experience;
 pub mod first_steps;
 pub mod food;
 pub mod fps_counter;
+pub mod gauges;
 pub mod grapple_mark;
 pub mod health;
 pub mod highlights;

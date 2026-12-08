@@ -6,6 +6,8 @@
 //! under water, where the bubbles take their place. The textures are drawn by
 //! `scripts/generate_ember_wings.py`.
 
+use crate::ui::hud::gauges::HudGate;
+use crate::ui::settings::HudGauge;
 use bevy::prelude::*;
 use shared::players::air::MAX_AIR;
 use shared::players::constants::{FLAPS, STORM_CHARGE_MS, VEIL_HOVER_MS};
@@ -130,6 +132,7 @@ pub fn update_flaps_bar(
     mut feathers: Query<(&FlapFeather, &mut ImageNode), Without<StormBolt>>,
     mut bolt: Query<(&mut ImageNode, &mut Visibility), (With<StormBolt>, Without<FlapsBar>)>,
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<FlapsBar>, Without<StormBolt>)>,
+    gate: HudGate,
     mut seen: Local<Option<(Entity, u8, Option<bool>, bool)>>,
     mut commands: Commands,
 ) {
@@ -140,7 +143,8 @@ pub fn update_flaps_bar(
         .single()
         .is_ok_and(|inventory| *inventory == Visibility::Visible);
     let wings = worn.wings();
-    let visible = wings.is_some() && !inventory_open && player.air == MAX_AIR;
+    let visible =
+        wings.is_some() && !inventory_open && player.air == MAX_AIR && gate.shown(HudGauge::Wings);
     let (left, charged) = wings.map_or((FLAPS, None), |kind| shown(kind, &player.footwork));
     // The bar of another session, or of a HUD spawned again, starts afresh
     let state = (bar, left, charged, visible);

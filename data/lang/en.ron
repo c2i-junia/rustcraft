@@ -3942,6 +3942,8 @@
     "rules.key.rift_pearl_damage": "Rift pearl damage",
     "rules.key.rift_pearl_cooldown": "Rift pearl cooldown",
     "rules.key.combat": "Combat moves",
+    "rules.choice.combat.classic": "Classic",
+    "rules.choice.combat.crossed": "Crossed blades",
     "settings.tab.hud": "HUD",
     "settings.hud.compact_preset": "Compact",
     "settings.hud.show_all": "Show all",

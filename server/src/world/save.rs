@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use ron::ser::PrettyConfig;
 use shared::messages::PlayerId;
 use shared::players::Player;
-use shared::world::{to_local_pos, MobId, ServerMob, WorldGenSettings, WorldSeed};
+use shared::world::{to_local_pos, MobId, ServerMob, WorldGenSettings, WorldRules, WorldSeed};
 use shared::TICKS_PER_SECOND;
 #[cfg(test)]
 use std::path::Path;
@@ -56,6 +56,7 @@ pub fn save_world_system(
     mut event: MessageReader<SaveRequestEvent>,
     // none in the apps of the tests that set up no mods
     mods: Option<ResMut<Mods>>,
+    rules: Option<Res<WorldRules>>,
 ) {
     shared::perf_scope!("server.save");
     // A chunk the writer could not write is dirty again, so that this save retries it
@@ -102,6 +103,9 @@ pub fn save_world_system(
         let mods = mods
             .map(|mut mods| mods.save_states(&mut world_map))
             .unwrap_or_default();
+        if let Some(rules) = rules {
+            keep_rules(&mut world_map, *rules);
+        }
         queue_save(
             &mut world_map,
             (*world_seed, settings),
@@ -110,6 +114,15 @@ pub fn save_world_system(
             mods,
             &mut writer,
         );
+    }
+}
+
+/// Keeps `rules`, the world's now, in its manifest, which a save writes: the rules `/gamerule`
+/// and the mods set are those the world starts with again. A world made before the manifests
+/// keeps none, but once `/gamerule` gave it one (`handlers::chat_message`).
+pub fn keep_rules(world_map: &mut ServerWorldMap, rules: WorldRules) {
+    if let Some(manifest) = world_map.manifest.as_mut() {
+        manifest.rules = rules;
     }
 }
 
@@ -420,6 +433,44 @@ mod tests {
                 shared::players::game_mode::GameMode::Creative
             );
             assert_eq!(meta.mobs.keys().copied().collect::<Vec<_>>(), [1]);
+        }
+
+        /// The rules of the world now are saved in its manifest, and read back as they were; a
+        /// world made before the manifests is saved without one.
+        #[test]
+        fn a_save_keeps_the_rules_of_the_world_in_its_manifest() {
+            for manifest in [Some(shared::WorldManifest::all_default()), None] {
+                let tmp = tempfile::tempdir().unwrap();
+                let mut map = world_map(1);
+                map.manifest = manifest.clone();
+                let mut app = app(
+                    map,
+                    WorldWriter::spawn(tmp.path().into(), None).unwrap(),
+                    10,
+                );
+                let mut rules = WorldRules::default();
+                rules.set_by_name("hunger", "false").unwrap();
+                rules.set_by_name("combat", "classic").unwrap();
+                app.insert_resource(rules);
+                app.world_mut().write_message(SaveRequestEvent::World);
+
+                app.update();
+                flush(&mut app);
+
+                let meta: WorldMeta = ron::de::from_str(
+                    &std::fs::read_to_string(tmp.path().join("world.ron")).unwrap(),
+                )
+                .unwrap();
+                match manifest {
+                    Some(manifest) => {
+                        let saved = meta.manifest.expect("the manifest is saved");
+                        assert_eq!(saved.rules, rules);
+                        assert_eq!(saved.experience, manifest.experience);
+                        assert_eq!(saved.modules, manifest.modules);
+                    }
+                    None => assert!(meta.manifest.is_none()),
+                }
+            }
         }
 
         #[test]

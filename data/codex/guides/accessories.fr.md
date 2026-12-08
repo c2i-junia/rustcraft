@@ -1,3 +1,4 @@
+module: rustcraft:air_mobility
 # Accessoires
 
 Chaque mouvement au-delà de marcher, courir, s’accroupir, sauter et nager vient d’un accessoire que tu portes : des genouillères pour rouler, des gants pour te hisser sur un rebord, des ailes pour planer, un grappin pour te balancer. L’inventaire les montre dans une colonne à côté de l’armure. Un accessoire ne marche que depuis son emplacement : tenu en main il ne fait rien, et le bouton droit, ou un clic avec Maj dans l’inventaire, le range dans un emplacement libre qui le prend.

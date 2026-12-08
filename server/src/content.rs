@@ -39,6 +39,9 @@ pub struct ContentFiles {
     /// Where those of the base game are, `content_folder`; those of the packs are beside it
     /// (`Content::load_packs`).
     folder: PathBuf,
+    /// The packs beside it whose content is read, by id or folder name: every pack when `None`
+    /// (`Content::load_selected_packs`). A pack the world has off stays unread across `/reload`.
+    enabled_packs: Option<Vec<String>>,
     /// When the content files (`*.ron`) are read again.
     files: Due,
     /// When the mods of the packs (`*.wasm`) are loaded again.
@@ -55,6 +58,16 @@ impl ContentFiles {
     /// `None` for the content of the process (`ContentSource::Initial`), which reads no file.
     /// Without a folder of files, the server keeps the content of the process.
     pub fn start(paths: &GameFolderPaths, source: ContentSource) -> Option<Self> {
+        Self::start_with_packs(paths, source, None)
+    }
+
+    /// `start`, reading the content of the packs `enabled_packs` names only (by id or folder
+    /// name), at start and on each `/reload`; that of every pack when `None`.
+    pub fn start_with_packs(
+        paths: &GameFolderPaths,
+        source: ContentSource,
+        enabled_packs: Option<Vec<String>>,
+    ) -> Option<Self> {
         if source == ContentSource::Initial {
             return None;
         }
@@ -66,7 +79,7 @@ impl ContentFiles {
             return None;
         };
         let mut untold = None;
-        match Content::load_packs(&folder, Some(content())) {
+        match Content::load_selected_packs(&folder, enabled_packs.as_deref(), Some(content())) {
             Ok((new, new_names, replaced)) => {
                 tell_new_names(&new_names);
                 tell_replaced(&replaced);
@@ -81,6 +94,7 @@ impl ContentFiles {
         }
         let mut files = Self::new(folder);
         files.untold = untold;
+        files.enabled_packs = enabled_packs;
         if source == ContentSource::WatchedFiles {
             files.watch();
         }
@@ -90,6 +104,7 @@ impl ContentFiles {
     fn new(folder: PathBuf) -> Self {
         Self {
             folder,
+            enabled_packs: None,
             files: Due::default(),
             mods: Due::default(),
             _watcher: None,
@@ -159,6 +174,11 @@ impl ContentFiles {
                 watched.display()
             ),
         }
+    }
+
+    /// The packs whose content is read, by id or folder name; every pack when `None`.
+    pub fn enabled_packs(&self) -> Option<&[String]> {
+        self.enabled_packs.as_deref()
     }
 
     /// Asks for the files and the mods to be read on the next tick.
@@ -288,7 +308,7 @@ pub fn reload_content_system(
         return;
     }
     let mut told = Vec::new();
-    match Content::load_packs(&files.folder, Some(content())) {
+    match Content::load_selected_packs(&files.folder, files.enabled_packs(), Some(content())) {
         Ok((new, new_names, replaced)) => {
             tell_new_names(&new_names);
             tell_replaced(&replaced);
@@ -415,6 +435,40 @@ mod tests {
         let untold = files.untold.unwrap();
         assert!(untold.starts_with("Content files not used: "), "{untold}");
         assert!(untold.contains("broken.ron"), "{untold}");
+    }
+
+    /// The content of a pack the world has off is not read: a broken file in it breaks
+    /// nothing, while one in a pack on is the error. Neither installs anything.
+    #[test]
+    fn the_content_of_a_pack_the_world_has_off_is_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = GameFolderPaths {
+            game_folder_path: tmp.path().to_path_buf(),
+            assets_folder_path: tmp.path().join("assets"),
+        };
+        let base = shared::content::folder(&paths.assets_folder_path);
+        std::fs::create_dir_all(&base).unwrap();
+        for pack in ["aaa", "zzz"] {
+            let folder = base.parent().unwrap().join(pack);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(format!("{pack}_broken.ron")), "(blocks: {").unwrap();
+        }
+
+        let files = ContentFiles::start_with_packs(
+            &paths,
+            ContentSource::Files,
+            Some(vec!["zzz".to_string()]),
+        )
+        .unwrap();
+
+        let untold = files.untold.clone().unwrap();
+        assert!(untold.contains("zzz_broken.ron"), "{untold}");
+        assert!(!untold.contains("aaa_broken.ron"), "{untold}");
+        // `/reload` reads the same packs
+        assert_eq!(files.enabled_packs(), Some(&["zzz".to_string()][..]));
+        let every = ContentFiles::start(&paths, ContentSource::Files).unwrap();
+        assert_eq!(every.enabled_packs(), None);
+        assert!(every.untold.unwrap().contains("aaa_broken.ron"));
     }
 
     #[test]
