@@ -73,6 +73,9 @@ pub struct ChunkMap {
 #[derive(Clone, Debug)]
 struct Held<T> {
     values: HashMap<IVec3, T>,
+    /// The positions of `values`, by chunk, so that the values of a chunk are found without
+    /// looking at those of the whole world.
+    by_chunk: HashMap<IVec3, Vec<IVec3>>,
     changed: HashSet<IVec3>,
 }
 
@@ -80,6 +83,7 @@ impl<T> Default for Held<T> {
     fn default() -> Self {
         Self {
             values: HashMap::default(),
+            by_chunk: HashMap::default(),
             changed: HashSet::default(),
         }
     }
@@ -93,18 +97,36 @@ impl<T> Held<T> {
         Some(value)
     }
 
+    /// Stores the value at `pos`, replacing the one there. This is not a change.
+    fn insert(&mut self, pos: IVec3, value: T) {
+        if self.values.insert(pos, value).is_none() {
+            self.by_chunk
+                .entry(global_block_to_chunk_pos(&pos))
+                .or_default()
+                .push(pos);
+        }
+    }
+
     /// Removes the value at `pos` and returns it; the position is recorded if there was one.
     fn take(&mut self, pos: IVec3) -> Option<T> {
         let value = self.values.remove(&pos)?;
+        let chunk_pos = global_block_to_chunk_pos(&pos);
+        if let Some(positions) = self.by_chunk.get_mut(&chunk_pos) {
+            positions.retain(|held| *held != pos);
+            if positions.is_empty() {
+                self.by_chunk.remove(&chunk_pos);
+            }
+        }
         self.changed.insert(pos);
         Some(value)
     }
 
     fn of_chunk(&self, chunk_pos: IVec3) -> impl Iterator<Item = (IVec3, &T)> + '_ {
-        self.values
-            .iter()
-            .filter(move |(pos, _)| global_block_to_chunk_pos(pos) == chunk_pos)
-            .map(|(pos, value)| (*pos, value))
+        self.by_chunk
+            .get(&chunk_pos)
+            .into_iter()
+            .flatten()
+            .map(|pos| (*pos, &self.values[pos]))
     }
 
     fn take_changed(&mut self) -> Vec<IVec3> {
@@ -113,9 +135,13 @@ impl<T> Held<T> {
 
     /// Forgets the values of the chunk at `chunk_pos`, and their changes.
     fn remove_chunk(&mut self, chunk_pos: IVec3) {
-        let outside = |pos: &IVec3| global_block_to_chunk_pos(pos) != chunk_pos;
-        self.values.retain(|pos, _| outside(pos));
-        self.changed.retain(outside);
+        for pos in self.by_chunk.remove(&chunk_pos).unwrap_or_default() {
+            self.values.remove(&pos);
+        }
+        if !self.changed.is_empty() {
+            self.changed
+                .retain(|pos| global_block_to_chunk_pos(pos) != chunk_pos);
+        }
     }
 }
 
@@ -178,8 +204,10 @@ impl ChunkMap {
     /// hear about the blocks of a chunk that is gone. This is not a block change.
     pub fn remove_chunk(&mut self, chunk_pos: IVec3) -> Option<Chunk> {
         let chunk = self.chunks.remove(&chunk_pos)?;
-        let outside = |pos: &IVec3| global_block_to_chunk_pos(pos) != chunk_pos;
-        self.changed.retain(outside);
+        if !self.changed.is_empty() {
+            self.changed
+                .retain(|pos| global_block_to_chunk_pos(pos) != chunk_pos);
+        }
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
         self.crystals.remove(&chunk_pos);
@@ -344,7 +372,7 @@ impl ChunkMap {
             .get_block(pos)
             .is_some_and(|block| block.id.is_container())
         {
-            self.containers.values.insert(pos, container);
+            self.containers.insert(pos, container);
         }
     }
 
@@ -385,7 +413,7 @@ impl ChunkMap {
             .get_block(pos)
             .is_some_and(|block| block.id.holds_furnace())
         {
-            self.furnaces.values.insert(pos, furnace);
+            self.furnaces.insert(pos, furnace);
         }
     }
 
@@ -904,6 +932,85 @@ mod tests {
         assert_eq!(map.furnace(pos), None);
         assert_eq!(map.take_changed_furnaces(), vec![pos]);
         assert!(map.take_changed_containers().is_empty());
+    }
+
+    /// The values of `held` in the chunk at `chunk_pos`, as `of_chunk` lists them, and as a scan
+    /// of every value finds them, each sorted.
+    fn listed_and_scanned(
+        held: &Held<u32>,
+        chunk_pos: IVec3,
+    ) -> (Vec<(IVec3, u32)>, Vec<(IVec3, u32)>) {
+        let sorted = |mut list: Vec<(IVec3, u32)>| {
+            list.sort_by_key(|(pos, _)| pos.to_array());
+            list
+        };
+        let listed = held.of_chunk(chunk_pos).map(|(p, v)| (p, *v)).collect();
+        let scanned = held
+            .values
+            .iter()
+            .filter(|(pos, _)| global_block_to_chunk_pos(pos) == chunk_pos)
+            .map(|(p, v)| (*p, *v))
+            .collect();
+        (sorted(listed), sorted(scanned))
+    }
+
+    #[test]
+    fn held_values_stay_indexed_by_chunk() {
+        let mut held = Held::<u32>::default();
+        let (a, b, c) = (
+            IVec3::new(1, 2, 3),
+            IVec3::new(15, 0, 15),
+            IVec3::new(-1, -5, 0),
+        );
+        let chunks = [IVec3::ZERO, IVec3::new(-1, -1, 0), IVec3::X];
+        let consistent = |held: &Held<u32>| {
+            for chunk_pos in chunks {
+                let (listed, scanned) = listed_and_scanned(held, chunk_pos);
+                assert_eq!(listed, scanned, "chunk {chunk_pos}");
+            }
+            let indexed: usize = held.by_chunk.values().map(Vec::len).sum();
+            assert_eq!(indexed, held.values.len());
+            assert!(held
+                .by_chunk
+                .values()
+                .all(|positions| !positions.is_empty()));
+        };
+
+        held.insert(a, 1);
+        held.insert(b, 2);
+        held.insert(c, 3);
+        consistent(&held);
+        assert_eq!(
+            listed_and_scanned(&held, IVec3::ZERO).0,
+            vec![(a, 1), (b, 2)]
+        );
+
+        held.insert(a, 10);
+        consistent(&held);
+        assert_eq!(
+            listed_and_scanned(&held, IVec3::ZERO).0,
+            vec![(a, 10), (b, 2)]
+        );
+
+        assert_eq!(held.take(b), Some(2));
+        assert_eq!(held.take(b), None);
+        consistent(&held);
+        assert_eq!(listed_and_scanned(&held, IVec3::ZERO).0, vec![(a, 10)]);
+
+        held.insert(b, 4);
+        held.remove_chunk(IVec3::ZERO);
+        consistent(&held);
+        assert_eq!(held.of_chunk(IVec3::ZERO).count(), 0);
+        assert!(!held.changed.contains(&b));
+        assert_eq!(
+            listed_and_scanned(&held, IVec3::new(-1, -1, 0)).0,
+            vec![(c, 3)]
+        );
+
+        held.remove_chunk(IVec3::X);
+        held.remove_chunk(IVec3::new(-1, -1, 0));
+        consistent(&held);
+        assert!(held.values.is_empty() && held.by_chunk.is_empty());
     }
 
     #[test]

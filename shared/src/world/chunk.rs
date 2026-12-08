@@ -50,20 +50,27 @@ struct Paletted {
     palette: Vec<Option<BlockData>>,
     /// Indexed by `(x * CHUNK_SIZE + y) * CHUNK_SIZE + z`.
     indices: [u8; CHUNK_VOLUME],
+    /// The kind `kind` found last, looked at first: cells come in runs of air, stone or water.
+    last: u8,
 }
 
 impl Paletted {
     /// The index in the palette of `cell`, added to it if it has room, `None` if not.
     fn kind(&mut self, cell: Option<BlockData>) -> Option<u8> {
+        if self.palette.get(self.last as usize) == Some(&cell) {
+            return Some(self.last);
+        }
         if let Some(kind) = self.palette.iter().position(|c| *c == cell) {
-            return Some(kind as u8);
+            self.last = kind as u8;
+            return Some(self.last);
         }
         if self.palette.len() == PALETTE_SIZE {
             self.forget_unused_kinds();
         }
         (self.palette.len() < PALETTE_SIZE).then(|| {
             self.palette.push(cell);
-            (self.palette.len() - 1) as u8
+            self.last = (self.palette.len() - 1) as u8;
+            self.last
         })
     }
 
@@ -85,6 +92,7 @@ impl Paletted {
             *kind = new_kind[*kind as usize];
         }
         self.palette = kept;
+        self.last = 0;
     }
 }
 
@@ -123,20 +131,50 @@ impl Chunk {
     /// A chunk of these `CHUNK_VOLUME` cells, held as one cell when they are all the same.
     fn from_cells(cells: Vec<Option<BlockData>>) -> Self {
         debug_assert_eq!(cells.len(), CHUNK_VOLUME);
+        match Self::packed(&cells) {
+            Some(packed) => Self::of(packed),
+            None => Self::of(Cells::Varied(cells.into())),
+        }
+    }
+
+    /// `CHUNK_VOLUME` cells held as one cell when they are all the same, or as a palette when
+    /// it has room for their kinds, `None` if not.
+    fn packed(cells: &[Option<BlockData>]) -> Option<Cells> {
         if cells.iter().all(|cell| *cell == cells[0]) {
-            return Self::of(Cells::Uniform(cells[0]));
+            return Some(Cells::Uniform(cells[0]));
         }
         let mut paletted = Paletted {
             palette: Vec::new(),
             indices: [0; CHUNK_VOLUME],
+            last: 0,
         };
         for (index, cell) in cells.iter().enumerate() {
-            match paletted.kind(*cell) {
-                Some(kind) => paletted.indices[index] = kind,
-                None => return Self::of(Cells::Varied(cells.into())),
+            paletted.indices[index] = paletted.kind(*cell)?;
+        }
+        Some(Cells::Paletted(Arc::new(paletted)))
+    }
+
+    /// Every cell, air included, to change many of them at once, without the cost of a palette
+    /// on each: indexed by `Chunk::index`. The chunk holds them one by one until `pack`.
+    pub fn cells_mut(&mut self) -> &mut [Option<BlockData>] {
+        self.hash = OnceLock::new();
+        if !matches!(self.cells, Cells::Varied(_)) {
+            self.cells = Cells::Varied(self.cells().copied().collect());
+        }
+        match &mut self.cells {
+            Cells::Varied(cells) => Arc::make_mut(cells),
+            _ => unreachable!("held as cells above"),
+        }
+    }
+
+    /// Holds the cells as one cell or a palette if they allow it, as a chunk made from them
+    /// would be: after `cells_mut`, to take less memory and copy faster.
+    pub fn pack(&mut self) {
+        if let Cells::Varied(cells) = &self.cells {
+            if let Some(packed) = Self::packed(cells) {
+                self.cells = packed;
             }
         }
-        Self::of(Cells::Paletted(Arc::new(paletted)))
     }
 
     /// Whether a local position is inside the chunk: every coordinate is in `0..CHUNK_SIZE`.
@@ -144,8 +182,9 @@ impl Chunk {
         local.cmpge(IVec3::ZERO).all() && local.cmplt(IVec3::splat(CHUNK_SIZE)).all()
     }
 
-    /// The index of a local position, `None` if it is outside the chunk.
-    fn index(local: IVec3) -> Option<usize> {
+    /// The index of a local position among the cells (`cells_mut`), `None` if it is outside
+    /// the chunk.
+    pub fn index(local: IVec3) -> Option<usize> {
         Self::contains(local)
             .then(|| ((local.x * CHUNK_SIZE + local.y) * CHUNK_SIZE + local.z) as usize)
     }
@@ -177,6 +216,7 @@ impl Chunk {
             self.cells = Cells::Paletted(Arc::new(Paletted {
                 palette: vec![old],
                 indices: [0; CHUNK_VOLUME],
+                last: 0,
             }));
         }
         if let Cells::Paletted(paletted) = &mut self.cells {
@@ -277,6 +317,7 @@ impl Chunk {
             Cells::Paletted(paletted) => Cells::Paletted(Arc::new(Paletted {
                 palette: paletted.palette.iter().map(map).collect(),
                 indices: paletted.indices,
+                last: 0,
             })),
             Cells::Varied(cells) => Cells::Varied(cells.iter().map(map).collect()),
         };
@@ -759,6 +800,60 @@ mod tests {
                 .count(),
             4000
         );
+    }
+
+    #[test]
+    fn cells_written_at_once_make_the_chunk_set_one_by_one_makes() {
+        let kinds = [
+            None,
+            Some(block(BlockId::Stone)),
+            Some(block(BlockId::Dirt)),
+            Some(block(BlockId::Water)),
+        ];
+        // runs of each kind, then a cell of each kind by turns, then a single kind
+        let patterns: [&dyn Fn(usize) -> Option<BlockData>; 3] = [
+            &|index| kinds[index / 700 % kinds.len()],
+            &|index| kinds[index % kinds.len()],
+            &|_| kinds[1],
+        ];
+        for (n, pattern) in patterns.iter().enumerate() {
+            let mut one_by_one = Chunk::new();
+            for index in 0..CHUNK_VOLUME {
+                let local = Chunk::local_pos(index);
+                match pattern(index) {
+                    Some(block) => one_by_one.set(local, block),
+                    None => {
+                        one_by_one.remove(local);
+                    }
+                }
+            }
+            let mut at_once = Chunk::new();
+            for (index, cell) in at_once.cells_mut().iter_mut().enumerate() {
+                assert_eq!(Chunk::index(Chunk::local_pos(index)), Some(index));
+                *cell = pattern(index);
+            }
+            at_once.pack();
+            assert!(!matches!(at_once.cells, Cells::Varied(_)), "pattern {n}");
+            assert_eq!(at_once, one_by_one, "pattern {n}");
+            assert_eq!(
+                at_once.content_hash(),
+                one_by_one.content_hash(),
+                "pattern {n}"
+            );
+            assert_eq!(at_once.uniform().is_some(), n == 2, "pattern {n}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_changed_after_its_cells_forgets_its_hash() {
+        let mut chunk = Chunk::new();
+        let empty = chunk.content_hash();
+        chunk.cells_mut()[0] = Some(block(BlockId::Stone));
+        assert_ne!(chunk.content_hash(), empty);
+        chunk.cells_mut()[0] = None;
+        chunk.pack();
+        assert_eq!(chunk.uniform(), Some(None));
+        assert_eq!(chunk.content_hash(), empty);
     }
 
     #[test]
