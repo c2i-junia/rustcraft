@@ -7,8 +7,11 @@
 //! for it: head-of-line blocking). The same seed always gives the same run.
 //!
 //! The scenarios drive a server without a network (`server::testing`) through two pipes, the
-//! client's inputs going up and the server's states coming down, as the protocol sent them
-//! before Phase 2: inputs and player states on reliable ordered channels, at 20 Hz. The client
+//! client's inputs going up and the server's states coming down. The duels send them as the
+//! protocol does: the inputs unreliable, each packet carrying the last `INPUT_REDUNDANCY + 1`,
+//! into the server's queue of the inputs, and the states unreliable, at 60 Hz. The walker sends
+//! them as it did before Phase 2, on reliable ordered channels, its inputs handed straight to
+//! the simulation. The client
 //! side is mirrored here, from the code of `client` (which the server's tests cannot depend on):
 //! its estimate of the server's clock (`RemoteClock`), its interpolation of a remote player
 //! (`RemoteMotion`) and its prediction, which runs the very `simulate_player_movement` the server
@@ -22,6 +25,10 @@
 //! memory through renet (`Link`), each way losing its share of the packets, for the inputs and
 //! the snapshots sent unreliable, the states sent when they change, the block edits against a
 //! late chunk and the pace of the chunks.
+//!
+//! The server runs at the real-time rate of Phase 3 (`server::testing::realtime_tick_app`): an
+//! update is a real-time tick, one in `WORLD_TICK_RATIO` of them a world tick, and a simulated
+//! client sends an input of one fixed step (`shared::fixed_step_ms`) per tick.
 
 use std::collections::VecDeque;
 
@@ -33,9 +40,10 @@ use std::time::Duration;
 use bevy_renet::{RenetClient, RenetServer};
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use server::testing::{
-    chunk_pace, connect_local, record_inputs, send_input, tick_app, TakenInputs, STC_READ_ORDER,
+    chunk_pace, connect_local, push_inputs, realtime_tick, realtime_tick_app, record_inputs,
+    send_input, TakenInputs, INPUT_BUFFER_TARGET, MAX_COAST_TICKS, REALTIME_TICK, STC_READ_ORDER,
 };
-use server::{ServerTime, ServerWorldMap};
+use server::ServerWorldMap;
 use shared::messages::{
     BlockUpdate, ClientToServerMessage, NetworkAction, PlayerFrameInput, PlayerSnapshot,
     ServerToClientMessage,
@@ -49,11 +57,15 @@ use shared::world::block_order::BlockOrder;
 use shared::world::{aabb_ray_hit, BlockId, ChunkMap, ItemId, ItemStack, WorldRules};
 use shared::world::{BlockData, BlockDirection};
 use shared::{
-    game_message_to_payload, payload_to_game_message, ChannelResolvableExt, INPUT_REDUNDANCY,
+    fixed_step_ms, game_message_to_payload, payload_to_game_message, ChannelResolvableExt,
+    INPUT_REDUNDANCY,
 };
 
-/// The ms of a tick of the server, and of a frame of the simulated clients.
-const TICK_MS: f64 = 1000.0 / shared::TICKS_PER_SECOND as f64;
+/// The ms of a real-time tick of the server, and of a fixed step of the simulated clients.
+const TICK_MS: f64 = 1000.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
+/// The real-time ticks of a world tick, which the moves of the scripted players last a number
+/// of.
+const WORLD_TICK: u32 = shared::WORLD_TICK_RATIO as u32;
 /// How far behind the server a client draws the others (`INTERPOLATION_DELAY`), in ms.
 const INTERPOLATION_DELAY_MS: f64 = 2.0 * TICK_MS;
 /// renet's resend time of the reliable channels before Phase 2 (`shared::channels`), in ms.
@@ -507,7 +519,7 @@ fn arena(min: IVec3, max: IVec3, players: Vec<Player>) -> App {
     for player in players {
         world_map.players.insert(player.id, player);
     }
-    let mut app = tick_app(world_map, 1000);
+    let mut app = realtime_tick_app(world_map, 1000);
     let mut rules = WorldRules::default();
     rules.set("mob_spawning", false);
     rules.set("fall_damage", false);
@@ -529,8 +541,9 @@ fn player_mut(app: &mut App, id: u64) -> &mut Player {
         .unwrap()
 }
 
+/// The real-time tick the next update of `app` runs.
 fn tick_of(app: &App) -> u64 {
-    app.world().resource::<ServerTime>().0
+    realtime_tick(app)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -539,13 +552,14 @@ fn tick_of(app: &App) -> u64 {
 
 const STRIKER: u64 = 1;
 const TARGET: u64 = 2;
-/// The frames between two clicks: the sword recharged and the target's invulnerability over.
-const CLICK_EVERY: u64 = 16;
+/// The frames between two clicks, 800 ms: the sword recharged and the target's invulnerability
+/// over.
+const CLICK_EVERY: u64 = 48;
 
 /// How the target moves in a duel.
 #[derive(Clone, Copy, Debug)]
 enum Target {
-    /// Strafes left and right in front of the striker, switching every 3 to 8 ticks, and
+    /// Strafes left and right in front of the striker, switching every 3 to 8 world ticks, and
     /// sometimes jumps, keeping 1.7 to 2.3 blocks from it.
     Strafe,
     /// Stands, and is thrown by each blow: the striker sprints after it (a knockback combo).
@@ -556,23 +570,32 @@ enum Target {
 }
 
 /// How far back the server judges a blow of a client of round trip `ping_ms` at most, in ticks:
-/// the round trip, the interpolation delay and 30 ms of jitter, between 100 and 250 ms; 250 ms
-/// for a round trip not known (§4).
+/// the round trip, the interpolation delay, the wait in the queue of the inputs
+/// (`INPUT_BUFFER_TARGET` ticks) and 30 ms of jitter, between 100 and 250 ms; 250 ms for a round
+/// trip not known (§4).
 fn cap_ticks(ping_ms: Option<f64>) -> f64 {
     let ms = ping_ms.map_or(250.0, |ping| {
-        (ping + INTERPOLATION_DELAY_MS + 30.0).clamp(100.0, 250.0)
+        let queued = INPUT_BUFFER_TARGET as f64 * TICK_MS;
+        (ping + INTERPOLATION_DELAY_MS + queued + 30.0).clamp(100.0, 250.0)
     });
     ms / TICK_MS
 }
 
-/// A striker whose client sees the target through `down` and clicks through `up`, as today's
-/// client does: the target drawn at the time of its `ClientClock`, the striker's own move
-/// predicted, each blow aimed at a point of the box drawn.
+/// A striker whose client sees the target through `down` and clicks through `up`, as the client
+/// does: the target drawn at the time of its `ClientClock`, the striker's own move predicted at
+/// one numbered input a fixed step, each blow aimed at a point of the box drawn. Each packet
+/// carries the last `INPUT_REDUNDANCY + 1` inputs to the server's queue of the striker's inputs,
+/// which its client keeps `INPUT_BUFFER_TARGET` inputs ahead of, as its nudged clock does.
 struct Duel {
     app: App,
     target: Target,
-    up: NetPipe<(PlayerFrameInput, bool)>,
+    up: NetPipe<Vec<PlayerFrameInput>>,
     down: NetPipe<(u64, Vec3)>,
+    /// The inputs of the striker's client, the newest last, as many as a packet carries.
+    sent: VecDeque<PlayerFrameInput>,
+    /// The blows clicked that the server did not judge yet: the `seq` of their input, and the
+    /// tick their target was drawn at.
+    clicks: VecDeque<(u32, Option<f64>)>,
     clock: ClientClock,
     track: Track,
     /// The striker as its client predicts it, in its copy of the world.
@@ -624,9 +647,10 @@ impl Duel {
         let target_player = Player::new(TARGET, "target".into(), target_at, Transform::default());
         let me = striker.clone();
         let mut app = arena(min, max, vec![striker, target_player]);
+        record_inputs(&mut app);
         let world = app.world().resource::<ServerWorldMap>().chunks.clone();
         // On their feet
-        for _ in 0..10 {
+        for _ in 0..30 {
             app.update();
         }
         let me = Player {
@@ -638,6 +662,8 @@ impl Duel {
             target,
             up: NetPipe::new(up, seed),
             down: NetPipe::new(down, seed ^ 0x5eed),
+            sent: VecDeque::new(),
+            clicks: VecDeque::new(),
             clock: ClientClock::default(),
             track: Track::default(),
             me,
@@ -656,8 +682,8 @@ impl Duel {
         }
     }
 
-    /// The target's input of this tick, sent straight to the server.
-    fn target_input(&mut self, time_ms: u64) -> PlayerFrameInput {
+    /// The target's input of the tick `tick`, sent straight to the server.
+    fn target_input(&mut self, tick: u64) -> PlayerFrameInput {
         let target = player(&self.app, TARGET);
         let striker = player(&self.app, STRIKER).position;
         let eye = target.position + Vec3::Y * EYE_HEIGHT;
@@ -673,7 +699,7 @@ impl Duel {
         }
         if let Target::Strafe = self.target {
             if self.strafe_ticks == 0 {
-                self.strafe_ticks = self.moves.gen_range(3..=8);
+                self.strafe_ticks = self.moves.gen_range(3..=8) * WORLD_TICK;
                 self.strafe_left = self.moves.gen_bool(0.5);
             }
             self.strafe_ticks -= 1;
@@ -688,13 +714,13 @@ impl Duel {
             } else if distance < 1.7 {
                 inputs.push(NetworkAction::MoveBackward);
             }
-            if self.moves.gen_bool(0.1) {
+            if self.moves.gen_bool(0.1 / f64::from(WORLD_TICK)) {
                 inputs.push(NetworkAction::JumpOrFlyUp);
             }
         }
         PlayerFrameInput {
-            time_ms,
-            delta_ms: TICK_MS as u64,
+            time_ms: (tick as f64 * TICK_MS) as u64,
+            delta_ms: fixed_step_ms(tick),
             inputs: inputs.into_iter().collect(),
             camera,
             ..Default::default()
@@ -741,17 +767,41 @@ impl Duel {
                 inputs.extend([NetworkAction::MoveForward, NetworkAction::Sprint]);
             }
         }
-        let input = PlayerFrameInput {
-            time_ms: t as u64 + 1,
-            delta_ms: TICK_MS as u64,
+        let camera = Transform::from_translation(eye).looking_to(look, Vec3::Y);
+        // The client's clock runs `INPUT_BUFFER_TARGET` steps ahead of the server's take: its
+        // first frame runs them, idle
+        let lead = if self.sent.is_empty() {
+            INPUT_BUFFER_TARGET
+        } else {
+            0
+        };
+        let idle = (0..lead).map(|_| PlayerFrameInput {
+            camera,
+            ..Default::default()
+        });
+        let frame = PlayerFrameInput {
             inputs: inputs.into_iter().collect(),
-            camera: Transform::from_translation(eye).looking_to(look, Vec3::Y),
+            camera,
             remote_tick: render_tick,
             ..Default::default()
         };
-        // The client predicts its own move
-        simulate_player_movement(&mut self.me, &self.world, &input);
-        self.up.send(t, (input, clicks));
+        for mut input in idle.chain([frame]) {
+            let seq = self.sent.back().map_or(1, |last| last.seq + 1);
+            input.seq = seq;
+            input.delta_ms = fixed_step_ms(u64::from(seq));
+            input.time_ms = ((seq - 1) as f64 * TICK_MS + phase) as u64 + 1;
+            // The client predicts its own move
+            simulate_player_movement(&mut self.me, &self.world, &input);
+            self.sent.push_back(input);
+        }
+        while self.sent.len() > INPUT_REDUNDANCY + 1 {
+            self.sent.pop_front();
+        }
+        if clicks {
+            let seq = self.sent.back().map_or(0, |last| last.seq);
+            self.clicks.push_back((seq, render_tick));
+        }
+        self.up.send(t, self.sent.iter().cloned().collect());
 
         // The tick: the target moves, then the striker's inputs that arrived strike
         let far = {
@@ -761,19 +811,29 @@ impl Duel {
             let reach = shared::players::melee::reach(Some(ItemId::IronSword));
             eye.clamp(centre - half, centre + half).distance(eye) > reach + 1.0
         };
-        let target_input = self.target_input(tick * TICK_MS as u64);
+        let target_input = self.target_input(tick);
         send_input(&mut self.app, TARGET, target_input);
-        let mut struck = false;
-        let mut late = false;
-        for (_, (input, clicked)) in self.up.recv(tick as f64 * TICK_MS) {
-            late |= clicked
-                && input
-                    .remote_tick
-                    .is_some_and(|seen| tick as f64 - seen > self.cap_ticks);
-            send_input(&mut self.app, STRIKER, input);
-            struck |= clicked;
+        for (_, packet) in self.up.recv(tick as f64 * TICK_MS) {
+            push_inputs(&mut self.app, STRIKER, packet);
         }
         self.app.update();
+        // The clicks the tick judged: those of the input it took, and of the inputs before it
+        // (a late input's click rides the next one taken)
+        let taken = std::mem::take(&mut self.app.world_mut().resource_mut::<TakenInputs>().0)
+            .into_iter()
+            .filter(|(id, _)| *id == STRIKER)
+            .map(|(_, seq)| seq)
+            .max();
+        let mut struck = false;
+        let mut late = false;
+        while let Some(&(seq, seen)) = self.clicks.front() {
+            if taken.is_none_or(|taken| taken < seq) {
+                break;
+            }
+            self.clicks.pop_front();
+            struck = true;
+            late |= seen.is_some_and(|seen| tick as f64 - seen > self.cap_ticks);
+        }
         let target = player_mut(&mut self.app, TARGET);
         if struck {
             self.seen += 1;
@@ -816,9 +876,9 @@ impl Duel {
     }
 }
 
-/// Phase 4 tightens it: a strafing target, both ways jittered and lossy, blows refused under
-/// 3 % at every ping. Today, inputs go on a reliable ordered channel whose losses stall the
-/// clicks behind them a resend time, past the rewind's cap.
+/// A strafing target, both ways jittered and lossy: the blows seen on screen are refused under
+/// 3 % at every ping (the mark of the design's test harness). The inputs go unreliable and redundant into the server's queue,
+/// so a loss never stalls a click, and the rewind's cap counts the wait in the queue.
 #[test]
 fn strafing_hitreg_under_jitter_and_loss_is_measured() {
     let mut rates = Vec::new();
@@ -830,14 +890,14 @@ fn strafing_hitreg_under_jitter_and_loss_is_measured() {
     ] {
         let owd = ping / 2.0;
         let (mut seen, mut refused) = (0, 0);
-        for (i, phase) in [8.0, 23.0, 41.0].into_iter().enumerate() {
+        for (i, phase) in [3.0, 8.0, 14.0].into_iter().enumerate() {
             let mut duel = Duel::new(
                 Target::Strafe,
-                PipeConfig::reliable(owd, jitter, loss),
-                PipeConfig::reliable(owd, jitter, loss),
+                PipeConfig::unreliable(owd, jitter, loss),
+                PipeConfig::unreliable(owd, jitter, loss),
                 31 + i as u64,
             );
-            duel.run(40, 2000, phase);
+            duel.run(40, 6000, phase);
             seen += duel.seen;
             refused += duel.refused;
         }
@@ -850,21 +910,14 @@ fn strafing_hitreg_under_jitter_and_loss_is_measured() {
         assert_eq!(seen, 120, "the striker found the target on its screen");
         rates.push(rate);
     }
-    // The baseline (0, 0, 4.2 and 21.7 %): the rewind keeps a clean path fair. Phase 1 caps it
-    // at 250 ms (§4, against 300 ms and 0, 0, 0.8 and 7.5 % before): at 150 ms of ping with
-    // 30 ms of jitter, the clicks that the jitter delays, and those stalled behind a loss of the
-    // reliable channel, go past it, until Phase 4 sends the inputs unreliable and redundant
-    assert!(rates[0] < 0.03, "a clean path: {:.1} %", rates[0] * 100.0);
-    assert!(
-        rates[..3].iter().all(|rate| *rate < 0.05),
-        "refused: {rates:?} (baseline)"
-    );
-    assert!(rates[3] < 0.25, "refused: {rates:?} (baseline)");
+    // 0 % at every row at 60 Hz with the queue (21.7 % at 150 ms on the 20 Hz reliable
+    // transport before)
+    assert!(rates.iter().all(|rate| *rate < 0.03), "refused: {rates:?}");
 }
 
-/// Phase 4 tightens it: during a knockback combo (the target thrown at each blow, the striker
-/// sprinting after it), the blows seen on screen are refused under 3 %. Today the client draws a
-/// thrown target from 20 Hz states and the server rewinds 20 Hz boxes.
+/// During a knockback combo (the target thrown at each blow, the striker sprinting after it),
+/// the blows seen on screen are refused under 3 %: the client draws the thrown target from
+/// 60 Hz states and the server rewinds 60 Hz boxes.
 #[test]
 fn knockback_combo_hitreg_is_measured() {
     let mut rates = Vec::new();
@@ -872,11 +925,11 @@ fn knockback_combo_hitreg_is_measured() {
         let owd = ping / 2.0;
         let mut duel = Duel::new(
             Target::Thrown,
-            PipeConfig::reliable(owd, jitter, 0.0),
-            PipeConfig::reliable(owd, jitter, 0.0),
+            PipeConfig::unreliable(owd, jitter, 0.0),
+            PipeConfig::unreliable(owd, jitter, 0.0),
             47,
         );
-        let rate = duel.run(30, 3000, 23.0);
+        let rate = duel.run(30, 9000, 8.0);
         let thrown = player(&duel.app, TARGET).position.z;
         println!(
             "knockback combo, ping {ping} ms, jitter {jitter} ms: {:.1} % refused ({}/{}), \
@@ -890,21 +943,16 @@ fn knockback_combo_hitreg_is_measured() {
         assert!(thrown < -10.0, "the blows threw the target");
         rates.push(rate);
     }
-    // The baseline: none refused on main
-    assert!(
-        rates.iter().all(|rate| *rate < 0.1),
-        "refused: {rates:?} (baseline)"
-    );
+    assert!(rates.iter().all(|rate| *rate < 0.03), "refused: {rates:?}");
 }
 
 /// Phase 1: a blow is judged where its striker saw it (the geometry favours the striker), and
 /// nothing at present refuses it but a wall: no `PRESENT_LEEWAY`. A sword of Knockback II throws
 /// the target farther than the reach before the next blow, and a target sprinting away is a
-/// block or more from where the striker sees it. At 100 ms of ping no blow seen on screen is
-/// refused. The cap of the rewind its round trip gives (230 and 250 ms) leaves out the wait of
-/// an input for the next tick, up to 50 ms (Phase 2's 60 Hz step shortens it): most clicks come
-/// a little later than the cap and are judged at it, a fraction of a tick ahead of where they
-/// were seen, which a target thrown by Knockback II at 150 ms may already have left.
+/// block or more from where the striker sees it. No blow seen on screen is refused, at 100 or
+/// 150 ms of ping. At 150 ms the clicks come a little later than the cap of the rewind its round
+/// trip gives (246 ms, the wait in the queue counted), and are judged at it, a fraction of a
+/// tick ahead of where they were seen.
 #[test]
 fn knockback_two_and_a_sprinting_retreat_are_struck_where_they_are_seen() {
     use shared::world::Enchantment;
@@ -923,13 +971,13 @@ fn knockback_two_and_a_sprinting_retreat_are_struck_where_they_are_seen() {
         let owd = ping / 2.0;
         let mut duel = Duel::new(
             target,
-            PipeConfig::reliable(owd, 10.0, 0.0),
-            PipeConfig::reliable(owd, 10.0, 0.0),
+            PipeConfig::unreliable(owd, 10.0, 0.0),
+            PipeConfig::unreliable(owd, 10.0, 0.0),
             53,
         );
         duel.arm(held);
         duel.measure_ping(ping);
-        let rate = duel.run(30, 3000, 23.0);
+        let rate = duel.run(30, 9000, 8.0);
         let ran = player(&duel.app, TARGET).position.z;
         println!(
             "{target:?}, ping {ping} ms: {:.1} % refused ({}/{}), {} out of reach at present, \
@@ -943,15 +991,7 @@ fn knockback_two_and_a_sprinting_retreat_are_struck_where_they_are_seen() {
         );
         assert_eq!(duel.seen, 30, "the striker kept up with the target");
         assert!(ran < -10.0, "the target went off");
-        if ping <= 100.0 {
-            assert_eq!(duel.refused, 0, "{target:?} at {ping} ms");
-        } else {
-            assert!(
-                rate < 0.05,
-                "{target:?} at {ping} ms: {:.1} %",
-                rate * 100.0
-            );
-        }
+        assert_eq!(duel.refused, 0, "{target:?} at {ping} ms");
     }
 }
 
@@ -995,7 +1035,7 @@ impl Walker {
         walker.inventory.inner.insert(0, stack(ItemId::Dirt, 64));
         let mut app = arena(IVec3::new(-64, 0, -64), IVec3::new(63, 0, 63), vec![walker]);
         let world = app.world().resource::<ServerWorldMap>().chunks.clone();
-        for _ in 0..10 {
+        for _ in 0..30 {
             app.update();
         }
         let me = player(&app, WALKER).clone();
@@ -1065,7 +1105,7 @@ impl Walker {
 
     /// Frames and ticks until every input sent was acknowledged.
     fn drain(&mut self, phase: f64) {
-        for _ in 0..200 {
+        for _ in 0..600 {
             if self.unacknowledged.is_empty() {
                 return;
             }
@@ -1095,11 +1135,11 @@ fn movement_reconciliation_over_the_pipes_is_measured() {
         let mut rng = StdRng::seed_from_u64(62);
         let mut yaw = 0.0f32;
         let mut keys = Vec::new();
-        let phase = 23.0;
-        for frame in 0..600u32 {
+        let phase = 8.0;
+        for frame in 0..900u32 {
             let tick = tick_of(&walker.app);
             let t = (tick - 1) as f64 * TICK_MS + phase;
-            if frame % 10 == 0 {
+            if frame % 30 == 0 {
                 keys = [
                     NetworkAction::MoveForward,
                     NetworkAction::MoveLeft,
@@ -1111,17 +1151,17 @@ fn movement_reconciliation_over_the_pipes_is_measured() {
                 .filter(|_| rng.gen_bool(0.4))
                 .collect();
             }
-            yaw += rng.gen_range(-0.2..0.2);
+            yaw += rng.gen_range(-0.2..0.2) / WORLD_TICK as f32;
             let mut inputs: Vec<NetworkAction> = keys.clone();
-            if rng.gen_bool(0.08) {
+            if rng.gen_bool(0.08 / f64::from(WORLD_TICK)) {
                 inputs.push(NetworkAction::JumpOrFlyUp);
             }
             let eye = walker.me.position + Vec3::Y * EYE_HEIGHT;
             let look = Vec3::new(yaw.sin(), -0.2, -yaw.cos()).normalize();
-            let set_back = if frame >= 300 { 10_000 } else { 0 };
+            let set_back = if frame >= 450 { 10_000 } else { 0 };
             let input = PlayerFrameInput {
-                time_ms: t as u64 + 1 - set_back,
-                delta_ms: TICK_MS as u64,
+                time_ms: 20_000 + t as u64 + 1 - set_back,
+                delta_ms: fixed_step_ms(u64::from(frame)),
                 inputs: inputs.into_iter().collect(),
                 camera: Transform::from_translation(eye).looking_to(look, Vec3::Y),
                 ..Default::default()
@@ -1165,13 +1205,13 @@ fn block_edits_over_the_pipes_are_measured() {
             71,
         );
         let placed = IVec3::new(0, 1, -2);
-        let phase = 23.0;
+        let phase = 8.0;
         let mut clicked_at = None;
         let mut confirmed_at = None;
         let mut broken_at = None;
         // The server's view of the cell, sent with each tick as the block updates are
         let mut cell = NetPipe::new(PipeConfig::reliable(owd, jitter, loss), 72);
-        for frame in 0..400u32 {
+        for frame in 0..1200u32 {
             let tick = tick_of(&walker.app);
             let t = (tick - 1) as f64 * TICK_MS + phase;
             let eye = walker.me.position + Vec3::Y * EYE_HEIGHT;
@@ -1182,13 +1222,13 @@ fn block_edits_over_the_pipes_are_measured() {
                 // the face of the new block toward the player
                 (Vec3::new(0.5, 1.5, -1.0), NetworkAction::LeftClick)
             };
-            let press = frame >= 5 && (confirmed_at.is_some() || clicked_at.is_none());
+            let press = frame >= 15 && (confirmed_at.is_some() || clicked_at.is_none());
             if press && clicked_at.is_none() {
                 clicked_at = Some(t);
             }
             let input = PlayerFrameInput {
                 time_ms: t as u64 + 1,
-                delta_ms: TICK_MS as u64,
+                delta_ms: fixed_step_ms(u64::from(frame)),
                 inputs: press.then_some(button).into_iter().collect(),
                 camera: Transform::from_translation(eye).looking_at(aim, Vec3::Y),
                 ..Default::default()
@@ -1313,15 +1353,15 @@ impl Link {
     }
 }
 
-/// One tick of the server of `app`, its clients `links` each a frame long: renet's clocks move a
-/// tick, what the clients have to send goes up, the server runs its tick, and what it sent comes
-/// down.
+/// One real-time tick of the server of `app`, its clients `links` each a frame long: renet's
+/// clocks move a tick, what the clients have to send goes up, the server runs its tick, and what
+/// it sent comes down.
 fn tick_links(app: &mut App, links: &mut [&mut Link]) {
     app.world_mut()
         .resource_mut::<RenetServer>()
-        .update(server::testing::TICK);
+        .update(REALTIME_TICK);
     for link in links.iter_mut() {
-        link.frame(app, server::testing::TICK);
+        link.frame(app, REALTIME_TICK);
     }
     app.update();
     for link in links.iter_mut() {
@@ -1366,13 +1406,17 @@ fn input_packet(
     packet
 }
 
-/// Phase 2: the inputs go unreliable, one packet a frame at 60 Hz, each carrying again the last
-/// `INPUT_REDUNDANCY` inputs not acknowledged. At 5 % loss each way, the server simulates every
-/// input once, in order: a lost packet is made up by the next ones, and the copies of the inputs
-/// it already took are dropped.
+/// Phase 2: the inputs go unreliable, one packet a fixed step at 60 Hz, each carrying again the
+/// last `INPUT_REDUNDANCY` inputs not acknowledged. At 5 % loss each way, the server simulates
+/// the inputs in order, each once, one a real-time tick (Phase 3, `ClientInputQueue`): a client
+/// running `INPUT_BUFFER_TARGET` steps ahead of the ticks has a lost packet made up by the next
+/// ones before its tick, and the copies of the inputs the server already took are dropped. Only
+/// an input whose every copy came too late for its tick (two packets lost in a row) is made up
+/// from the held keys of the one before. Once the client stops, the server goes on with its held
+/// keys for `MAX_COAST_TICKS` ticks.
 #[test]
 fn redundant_inputs_over_a_lossy_link_are_each_simulated_once_in_order() {
-    const TICKS: u32 = 600;
+    const INPUTS: u32 = 1800;
     let mut app = link_arena(vec![standing_player(MOVER, 0.5, 0.5)]);
     record_inputs(&mut app);
     let mut link = Link::new(&mut app, MOVER, (0.05, 0.05), 81);
@@ -1380,10 +1424,9 @@ fn redundant_inputs_over_a_lossy_link_are_each_simulated_once_in_order() {
     let mut unacknowledged = VecDeque::new();
     let (mut acknowledged, mut seq) = (0, 0);
     let mut yaw = 0.0f32;
-    let frame = Duration::from_micros(16_667);
-    for tick in 0..TICKS + 20 {
+    for tick in 0..INPUTS + 20 {
         // The last inputs are followed by no others to carry them again: the end is clean
-        if tick == TICKS {
+        if tick == INPUTS - INPUT_BUFFER_TARGET as u32 {
             link.up_loss = 0.0;
             link.down_loss = 0.0;
         }
@@ -1398,17 +1441,19 @@ fn redundant_inputs_over_a_lossy_link_are_each_simulated_once_in_order() {
         unacknowledged.retain(|input: &PlayerFrameInput| input.seq > acknowledged);
         app.world_mut()
             .resource_mut::<RenetServer>()
-            .update(server::testing::TICK);
-        for _ in 0..3 {
-            if tick < TICKS {
+            .update(REALTIME_TICK);
+        // One step a tick, the first ticks' steps sent at once: the client runs ahead
+        let steps = if tick == 0 { INPUT_BUFFER_TARGET } else { 1 };
+        for _ in 0..steps {
+            if seq < INPUTS {
                 seq += 1;
-                yaw += rng.gen_range(-0.3..0.3);
+                yaw += rng.gen_range(-0.1..0.1);
                 let look = Vec3::new(yaw.sin(), -0.2, -yaw.cos());
-                let jump = rng.gen_bool(0.05).then_some(NetworkAction::JumpOrFlyUp);
+                let jump = rng.gen_bool(0.02).then_some(NetworkAction::JumpOrFlyUp);
                 let input = PlayerFrameInput {
                     seq,
                     time_ms: u64::from(seq) * 17,
-                    delta_ms: 17,
+                    delta_ms: fixed_step_ms(u64::from(seq)),
                     inputs: jump.into_iter().collect(),
                     camera: Transform::default().looking_to(look, Vec3::Y),
                     ..Default::default()
@@ -1417,7 +1462,7 @@ fn redundant_inputs_over_a_lossy_link_are_each_simulated_once_in_order() {
                 unacknowledged.push_back(input);
                 link.send(ClientToServerMessage::PlayerInputs(packet));
             }
-            link.frame(&mut app, frame);
+            link.frame(&mut app, REALTIME_TICK);
         }
         app.update();
         link.receive(&mut app);
@@ -1430,20 +1475,25 @@ fn redundant_inputs_over_a_lossy_link_are_each_simulated_once_in_order() {
         .filter(|(id, _)| *id == MOVER)
         .map(|(_, seq)| *seq)
         .collect();
+    let made_up = seq as usize - taken.len();
     println!(
-        "inputs at 5 % loss: {} packets up, {} lost; {} inputs sent, {} taken by the server",
+        "inputs at 5 % loss: {} packets up, {} lost; {} inputs sent, {} taken by the server, {} \
+         made up for one late",
         link.up.0,
         link.up.1,
         seq,
-        taken.len()
+        taken.len(),
+        made_up
     );
     assert!(link.up.1 > 50, "the link lost packets of inputs");
-    assert_eq!(
-        taken,
-        (1..=seq).collect::<Vec<_>>(),
-        "every input simulated, once, in order"
+    assert!(
+        taken.windows(2).all(|pair| pair[0] < pair[1]),
+        "each input simulated once, in order"
     );
-    assert_eq!(player(&app, MOVER).last_input_seq, seq);
+    assert!(taken.iter().all(|taken| (1..=seq).contains(taken)));
+    // two packets lost in a row: about one input in 400 at 5 % loss
+    assert!(made_up <= seq as usize / 200, "{made_up} inputs made up");
+    assert_eq!(player(&app, MOVER).last_input_seq, seq + MAX_COAST_TICKS);
 }
 
 /// Phase 2: the snapshots of the players go unreliable. One lost is gone, never sent again nor
@@ -1462,7 +1512,7 @@ fn unreliable_snapshots_skip_the_lost_ones_and_never_wait_behind_them() {
     let mut motions: Vec<(u64, u64)> = Vec::new();
     for tick in 0..TICKS {
         // the mover strafes from side to side, a new motion at each tick
-        let side = if (tick / 20) % 2 == 0 {
+        let side = if (tick / 60) % 2 == 0 {
             NetworkAction::MoveLeft
         } else {
             NetworkAction::MoveRight
@@ -1472,8 +1522,8 @@ fn unreliable_snapshots_skip_the_lost_ones_and_never_wait_behind_them() {
             MOVER,
             PlayerFrameInput {
                 seq: tick as u32 + 1,
-                time_ms: (tick + 1) * TICK_MS as u64,
-                delta_ms: TICK_MS as u64,
+                time_ms: ((tick + 1) as f64 * TICK_MS) as u64,
+                delta_ms: fixed_step_ms(tick + 1),
                 inputs: [side].into(),
                 ..Default::default()
             },
@@ -1523,7 +1573,7 @@ fn a_block_edit_that_overtakes_its_chunk_is_applied_on_it_once_it_comes() {
 
     // The chunk of the edit comes, and is held back as a resend would
     let mut late = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..120 {
         tick_links(&mut app, &mut [&mut link]);
         for (_, message) in link.take() {
             if let ServerToClientMessage::WorldUpdate(update) = message {
@@ -1550,7 +1600,7 @@ fn a_block_edit_that_overtakes_its_chunk_is_applied_on_it_once_it_comes() {
         .chunks
         .set_block(edited, dirt);
     let mut edits = Vec::new();
-    for _ in 0..5 {
+    for _ in 0..15 {
         tick_links(&mut app, &mut [&mut link]);
         for (_, message) in link.take() {
             if let ServerToClientMessage::BlockUpdates(updates) = message {
@@ -1610,7 +1660,7 @@ fn the_pace_of_the_chunks_falls_on_a_lossy_link_and_grows_back_on_a_clean_one() 
     let pace = |app: &App, id| chunk_pace(app, id).expect("a pace").0;
     tick_links(&mut app, &mut [&mut lossy, &mut clean]);
     let whole = pace(&app, MOVER);
-    for _ in 0..200 {
+    for _ in 0..600 {
         tick_links(&mut app, &mut [&mut lossy, &mut clean]);
         lossy.take();
         clean.take();
@@ -1627,7 +1677,7 @@ fn the_pace_of_the_chunks_falls_on_a_lossy_link_and_grows_back_on_a_clean_one() 
 
     // Clean again: once the losses leave renet's window, the pace grows back
     lossy.down_loss = 0.0;
-    for _ in 0..400 {
+    for _ in 0..1200 {
         tick_links(&mut app, &mut [&mut lossy, &mut clean]);
         lossy.take();
         clean.take();
@@ -1655,7 +1705,7 @@ fn an_inventory_that_does_not_change_is_not_sent_again() {
         }
         counts
     };
-    for _ in 0..100 {
+    for _ in 0..300 {
         tick_links(&mut app, &mut [&mut link]);
     }
     let [inventories, vitals, views, snapshots] = count(&link.take());
@@ -1664,13 +1714,13 @@ fn an_inventory_that_does_not_change_is_not_sent_again() {
          snapshots"
     );
     assert_eq!((inventories, vitals, views), (1, 1, 1));
-    assert_eq!(snapshots, 100, "a snapshot at each tick");
+    assert_eq!(snapshots, 300, "a snapshot at each real-time tick");
 
     player_mut(&mut app, OBSERVER)
         .inventory
         .inner
         .insert(1, stack(ItemId::Dirt, 3));
-    for _ in 0..20 {
+    for _ in 0..60 {
         tick_links(&mut app, &mut [&mut link]);
     }
     let received = link.take();

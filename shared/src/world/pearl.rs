@@ -16,16 +16,18 @@ pub const PEARL_SPEED: f32 = 30.0;
 pub const PEARL_GRAVITY: f32 = -12.0;
 /// What a pearl keeps of its speed over a tick of flight.
 const PEARL_DRAG: f32 = 0.99;
-/// How long a pearl flies before it is lost, in ticks.
-pub const PEARL_LIFE_TICKS: u32 = 10 * TICKS_PER_SECOND as u32;
+/// How long a pearl flies before it is lost, in real-time ticks: the server flies the pearls at
+/// the real-time rate (`REALTIME_TICKS_PER_SECOND`), as the players move.
+pub const PEARL_LIFE_TICKS: u32 = 10 * crate::REALTIME_TICKS_PER_SECOND as u32;
 /// The points of health a pearl takes from its thrower where it lands, by default
 /// (`WorldRules::rift_pearl_damage`).
 pub const PEARL_DAMAGE: u32 = 5;
 /// How long a player waits between two pearls, in ticks, by default
 /// (`WorldRules::rift_pearl_cooldown`).
 pub const PEARL_COOLDOWN_TICKS: u32 = TICKS_PER_SECOND as u32;
-/// How long a pearl leaves its thrower alone, in ticks: it flies out of its box.
-pub const THROWER_SAFE_TICKS: u32 = 5;
+/// How long a pearl leaves its thrower alone, in real-time ticks: it flies out of its box in
+/// 250 ms.
+pub const THROWER_SAFE_TICKS: u32 = 5 * crate::WORLD_TICK_RATIO as u32;
 /// The half size of a pearl's box, in blocks.
 pub const PEARL_HALF: f32 = 0.125;
 /// The longest move of a pearl tested at once, in blocks.

@@ -441,6 +441,23 @@ pub(crate) fn generator_of(
     }
 }
 
+/// The rewind time of the blow of `input` (`PlayerFrameInput::remote_tick`, the tick the client
+/// drew the others at when it ran the step), placed back at the moment within the step its
+/// action happened (`PlayerFrameInput::subtick_frac`): a click at the start of a step was seen a
+/// tick before the step ran.
+pub fn action_remote_tick(input: &PlayerFrameInput) -> Option<f64> {
+    let into_step = if input.subtick_frac == 0 {
+        1.0
+    } else {
+        f64::from(input.subtick_frac) / 256.0
+    };
+    input.remote_tick.map(|tick| tick - (1.0 - into_step))
+}
+
+/// Simulates the inputs of the real-time tick: one of each client's queue (`input_queue`), made
+/// up when it is missing, and those the server made itself (the bots') or a test handed it
+/// (`PlayerInputsEvent`), each as it comes. The chunks the players need are asked for at the
+/// world ticks.
 #[allow(clippy::too_many_arguments)]
 pub fn handle_player_inputs_system(
     mut commands: Commands,
@@ -457,7 +474,37 @@ pub fn handle_player_inputs_system(
         Option<Res<super::weather::ServerWeather>>,
         Option<Res<crate::mob::rewind::RoundTrips>>,
     ),
+    (queues, realtime, mut taken_log): (
+        Option<ResMut<crate::network::input_queue::InputQueues>>,
+        Option<Res<crate::init::RealtimeTick>>,
+        Option<ResMut<crate::testing::TakenInputs>>,
+    ),
 ) {
+    // The inputs of the tick, by client in the order of their ids, then the server's own
+    // (the input, whether the server made it up for its client's, missing)
+    let mut tick_inputs: Vec<(PlayerInputsEvent, bool)> = Vec::new();
+    if let Some(mut queues) = queues {
+        let mut ids: Vec<PlayerId> = queues.0.keys().copied().collect();
+        ids.sort_unstable();
+        for id in ids {
+            let queue = queues.0.get_mut(&id).expect("listed");
+            tick_inputs.extend(queue.take().into_iter().map(|taken| {
+                let input = PlayerInputsEvent {
+                    client_id: id,
+                    input: taken.input,
+                };
+                (input, taken.made_up)
+            }));
+        }
+    }
+    tick_inputs.extend(events.read().map(|ev| {
+        let input = PlayerInputsEvent {
+            client_id: ev.client_id,
+            input: ev.input.clone(),
+        };
+        (input, false)
+    }));
+    let world_tick = realtime.is_none_or(|tick| tick.is_world_tick());
     let rules = super::rules::rules_of(rules.as_deref());
     let storm = weather.is_some_and(|weather| weather.kind == shared::world::WeatherKind::Thunder);
     let generator = generator_of(
@@ -496,65 +543,69 @@ pub fn handle_player_inputs_system(
     let mut born = Vec::new();
     let mut mother_eggs = Vec::new();
 
+    // The chunks around the players are asked for at the world rate: those under the feet of
+    // a player come with each of its inputs (`generate_missing_chunks` below)
     let ask_scope = shared::perf::scope("server.chunks.ask");
-    let headings = &mut world_map.headings;
-    headings.update(players.values(), std::time::Instant::now());
-    let mut around: Vec<_> = players
-        .values()
-        .map(|player| {
-            let distance = render_distances.get(player.id);
-            (
-                player.id,
-                ChunkReach::of_player(player, distance, chunks.portals())
-                    .heading(headings.of(player.id))
-                    .wells(chunks.wells()),
-            )
-        })
-        .collect();
-    // The chunks around the spawn of an ephemeral world, made as it starts and kept: last, as
-    // if of the last player
-    around.extend(spawn_reach.map(|reach| (PlayerId::MAX, reach)));
-    around.sort_by_key(|(id, _)| *id);
-    {
-        let kept: Vec<_> = around
-            .iter()
-            .map(|(_, reach)| reach.kept(super::unload::KEPT_MARGIN))
+    if world_tick {
+        let headings = &mut world_map.headings;
+        headings.update(players.values(), std::time::Instant::now());
+        let mut around: Vec<_> = players
+            .values()
+            .map(|player| {
+                let distance = render_distances.get(player.id);
+                (
+                    player.id,
+                    ChunkReach::of_player(player, distance, chunks.portals())
+                        .heading(headings.of(player.id))
+                        .wells(chunks.wells()),
+                )
+            })
             .collect();
-        loader.insert_wanted(chunks, dirty_chunks, unborn, |c| {
-            kept.iter().any(|kept| kept.contains(c))
-        });
-    }
-    if loaded_around.around != around {
-        *loaded_around = LoadedAround {
-            around,
-            ..default()
-        };
-        // A player who joined or came into another chunk gets the chunks next to it in this
-        // tick, the rest of its render distance as it is made
-        shared::perf_scope!("server.chunks.near");
-        generate_missing_chunks(
-            &*players,
-            |_| 1,
-            chunks,
-            dirty_chunks,
-            unborn,
-            saved,
-            loader.generator(),
-        );
-    }
-    if !loaded_around.complete {
-        // In the order of their ids, which the count of the chunks asked for relies on
-        let LoadedAround {
-            around,
-            behind_portals,
-            asked,
-            complete,
-        } = &mut *loaded_around;
-        let reaches: Vec<ChunkReach> = around.iter().map(|(_, reach)| reach.clone()).collect();
-        let behind = behind_portals
-            .get_or_insert_with(|| broadcast_world::behind_portals(&reaches))
-            .clone();
-        *complete = loader.ask(&reaches, behind, saved, chunks, asked);
+        // The chunks around the spawn of an ephemeral world, made as it starts and kept: last, as
+        // if of the last player
+        around.extend(spawn_reach.map(|reach| (PlayerId::MAX, reach)));
+        around.sort_by_key(|(id, _)| *id);
+        {
+            let kept: Vec<_> = around
+                .iter()
+                .map(|(_, reach)| reach.kept(super::unload::KEPT_MARGIN))
+                .collect();
+            loader.insert_wanted(chunks, dirty_chunks, unborn, |c| {
+                kept.iter().any(|kept| kept.contains(c))
+            });
+        }
+        if loaded_around.around != around {
+            *loaded_around = LoadedAround {
+                around,
+                ..default()
+            };
+            // A player who joined or came into another chunk gets the chunks next to it in this
+            // tick, the rest of its render distance as it is made
+            shared::perf_scope!("server.chunks.near");
+            generate_missing_chunks(
+                &*players,
+                |_| 1,
+                chunks,
+                dirty_chunks,
+                unborn,
+                saved,
+                loader.generator(),
+            );
+        }
+        if !loaded_around.complete {
+            // In the order of their ids, which the count of the chunks asked for relies on
+            let LoadedAround {
+                around,
+                behind_portals,
+                asked,
+                complete,
+            } = &mut *loaded_around;
+            let reaches: Vec<ChunkReach> = around.iter().map(|(_, reach)| reach.clone()).collect();
+            let behind = behind_portals
+                .get_or_insert_with(|| broadcast_world::behind_portals(&reaches))
+                .clone();
+            *complete = loader.ask(&reaches, behind, saved, chunks, asked);
+        }
     }
     drop(ask_scope);
 
@@ -565,7 +616,7 @@ pub fn handle_player_inputs_system(
     let mut slams = Vec::new();
     let mut plunges = Vec::new();
     let mut gusts = Vec::new();
-    for ev in events.read() {
+    for (ev, made_up) in &tick_inputs {
         // An input already simulated, sent again with the next ones (`INPUT_REDUNDANCY`), is not
         // simulated twice, and costs nothing more
         if ev.input.seq != 0
@@ -587,12 +638,20 @@ pub fn handle_player_inputs_system(
                     .hooks()
         });
         // A blow goes back no further than the round trip of its client allows; a client whose
-        // round trip is not measured yet, or a bot, gets the most
+        // round trip is not measured yet, or a bot, gets the most. It is judged at the moment of
+        // its click within the step (`action_remote_tick`)
         let rtt = trips.as_deref().and_then(|trips| trips.of(ev.client_id));
+        let judged = PlayerFrameInput {
+            remote_tick: action_remote_tick(&ev.input),
+            ..PlayerFrameInput::default()
+        };
         let foes = combat::foes(
             players.values(),
             ev.client_id,
-            &ev.input,
+            &PlayerFrameInput {
+                inputs: ev.input.inputs.clone(),
+                ..judged
+            },
             (&world_map.boxes, crate::mob::rewind::rewind_cap_ticks(rtt)),
             armed,
         );
@@ -846,6 +905,9 @@ pub fn handle_player_inputs_system(
 
         player.last_input_processed = ev.input.time_ms;
         player.last_input_seq = player.last_input_seq.max(ev.input.seq);
+        if let Some(log) = taken_log.as_deref_mut().filter(|_| !made_up) {
+            log.0.push((ev.client_id, ev.input.seq));
+        }
 
         // The simulation holds a player still while its chunk or the one below is missing, and
         // a falling player can cross a chunk within one batch of inputs. The chunks next to

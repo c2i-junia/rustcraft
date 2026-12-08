@@ -177,14 +177,11 @@ fn wait(lure: u32, rng: &mut impl Rng) -> u32 {
 
 /// One step of every float: it flies, floats, waits for a bite and bites; one whose angler is
 /// gone, dead, far or no longer holds a rod is drawn in for nothing.
-pub fn fishing_system(
-    mut world_map: ResMut<ServerWorldMap>,
-    time: Res<Time<Fixed>>,
-    tick: Res<ServerTime>,
-) {
+pub fn fishing_system(mut world_map: ResMut<ServerWorldMap>, tick: Res<ServerTime>) {
     let map = world_map.bypass_change_detection();
     let night = is_night(map.day_tick(tick.0));
-    let delta = time.delta_secs();
+    // a system of the world rate
+    let delta = shared::WORLD_TICK_SECS;
     let mut rng = rand::thread_rng();
     // Always awake, those cast in this tick changed
     let ids = map

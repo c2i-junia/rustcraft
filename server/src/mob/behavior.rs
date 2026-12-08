@@ -7,11 +7,8 @@ use bevy::platform::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
 use std::ops::Range;
 
-use bevy::{
-    math::{bounding::Aabb3d, ops::atan2, IVec2, IVec3, Quat, Vec3},
-    time::{Fixed, Time},
-};
-use bevy_ecs::system::{Res, ResMut};
+use bevy::math::{bounding::Aabb3d, ops::atan2, IVec2, IVec3, Quat, Vec3};
+use bevy_ecs::system::ResMut;
 use rand::Rng;
 use shared::world::hostiles::Difficulty;
 use shared::{
@@ -137,9 +134,10 @@ fn grazes(kind: MobKind) -> bool {
     !matches!(kind, MobKind::Fox | MobKind::Wolf | MobKind::Cat) && kind.is_animal()
 }
 
-pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
+pub fn mob_behavior_system(mut world_map: ResMut<ServerWorldMap>) {
     shared::perf_scope!("server.mobs.behavior");
-    let delta = time.delta_secs();
+    // a system of the world rate (`dispatcher::on_world_tick`)
+    let delta = shared::WORLD_TICK_SECS;
     let ServerWorldMap {
         mobs,
         chunks,
@@ -1169,9 +1167,6 @@ mod tests {
             .map(|(i, m)| (i as u128, m))
             .collect();
         world.insert_resource(map);
-        let mut time = Time::<Fixed>::default();
-        time.advance_by(tick());
-        world.insert_resource(time);
         world.run_system_once(mob_behavior_system).unwrap();
         world.remove_resource::<ServerWorldMap>().unwrap()
     }
@@ -1197,9 +1192,6 @@ mod tests {
             mobs: [(0, mob)].into(),
             ..Default::default()
         });
-        let mut time = Time::<Fixed>::default();
-        time.advance_by(tick());
-        world.insert_resource(time);
         world.run_system_once(mob_behavior_system).unwrap();
         let map = world.resource::<ServerWorldMap>();
         assert_eq!(map.mobs[&0].position, position);
@@ -1260,9 +1252,6 @@ mod tests {
         map.mobs.insert(0, mob);
         let mut world = World::new();
         world.insert_resource(map);
-        let mut time = Time::<Fixed>::default();
-        time.advance_by(tick());
-        world.insert_resource(time);
         for _ in 0..seconds * TICKS_PER_SECOND {
             world.run_system_once(mob_behavior_system).unwrap();
         }
@@ -1442,9 +1431,6 @@ mod tests {
         map.mobs.insert(0, mob);
         let mut world = World::new();
         world.insert_resource(map);
-        let mut time = Time::<Fixed>::default();
-        time.advance_by(tick());
-        world.insert_resource(time);
         world.run_system_once(mob_behavior_system).unwrap();
         world.remove_resource::<ServerWorldMap>().unwrap()
     }

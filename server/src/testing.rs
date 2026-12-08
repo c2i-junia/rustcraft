@@ -1,5 +1,6 @@
 //! A server without a network for the tests of `server/tests/`: the systems of a tick, run one
-//! tick per `App::update`, on a world the test builds, and nothing written.
+//! world tick (`tick_app`) or one real-time tick (`realtime_tick_app`) per `App::update`, on a
+//! world the test builds, and nothing written.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,9 +16,9 @@ use shared::players::{
     MovementState,
 };
 use shared::world::{Container, Furnace, WorldSeed};
-use shared::{GameFolderPaths, GameServerConfig, TICKS_PER_SECOND};
+use shared::{GameFolderPaths, GameServerConfig, WORLD_TICK_RATIO};
 
-use crate::init::{LobbyPlayer, ServerLobby, ServerTime};
+use crate::init::{LobbyPlayer, RealtimeTick, ServerLobby, ServerTime};
 use crate::mods::Mods;
 use crate::network::dispatcher::{register_systems, setup_resources_and_events};
 use crate::world::data::ServerWorldMap;
@@ -27,6 +28,7 @@ use crate::world::simulation::PlayerInputsEvent;
 use crate::world::writer::WorldWriter;
 
 pub use crate::mob::spawning::SPAWN_INTERVAL_TICKS;
+pub use crate::network::input_queue::{INPUT_BUFFER_TARGET, MAX_BUFFERED_INPUTS, MAX_COAST_TICKS};
 pub use crate::world::weather::ServerWeather;
 
 /// Keeps the threads that generate chunks at the normal priority, which those of a server
@@ -38,16 +40,36 @@ pub fn generation_at_full_priority() {
     crate::world::pool::keep_full_priority();
 }
 
-/// The duration of a tick.
-pub const TICK: Duration = Duration::from_millis(1000 / TICKS_PER_SECOND);
+pub use shared::REALTIME_TICK;
 
-/// A server whose world is `world_map`, at the tick `time`, with no client, no mod and a writer
-/// that writes nothing: each `App::update` after the first, which starts its clock, is a tick.
+/// The duration of a world tick: `WORLD_TICK_RATIO` real-time ticks.
+pub const TICK: Duration = Duration::from_nanos(REALTIME_TICK.as_nanos() as u64 * WORLD_TICK_RATIO);
+
+/// A server whose world is `world_map`, at the world tick `time`, with no client, no mod and a
+/// writer that writes nothing: each `App::update` after the first, which starts its clock, is a
+/// world tick, the real-time ticks of its `WORLD_TICK_RATIO` run in a row, the world tick first.
+/// An input of `send_input` is simulated by the world tick, alone.
 pub fn tick_app(world_map: ServerWorldMap, time: u64) -> App {
+    app_stepping(world_map, time, TICK)
+}
+
+/// `tick_app` whose each `App::update` is one real-time tick (`shared::REALTIME_TICK`), one in
+/// `WORLD_TICK_RATIO` of them a world tick, the first: the server of the tests of the netcode,
+/// which sends its snapshots and takes one input of each client at each.
+pub fn realtime_tick_app(world_map: ServerWorldMap, time: u64) -> App {
+    app_stepping(world_map, time, REALTIME_TICK)
+}
+
+/// The real-time tick of the server of `app`.
+pub fn realtime_tick(app: &App) -> u64 {
+    app.world().resource::<RealtimeTick>().0
+}
+
+fn app_stepping(world_map: ServerWorldMap, time: u64, step: Duration) -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
-        .insert_resource(TimeUpdateStrategy::ManualDuration(TICK))
-        .insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND as f64))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(step))
+        .insert_resource(Time::<Fixed>::from_duration(REALTIME_TICK))
         .insert_resource(RenetServer::new(shared::get_shared_renet_config()))
         .insert_resource(ServerLobby::default())
         .insert_resource(GameServerConfig {
@@ -154,22 +176,36 @@ pub fn connect_local(app: &mut App, id: PlayerId) -> RenetClient {
     client
 }
 
-/// The number of each input the server took from its clients, by client, in the order its ticks
-/// simulated them (`record_inputs`).
+/// The number of each input of its clients the server simulated, by player, in the order its
+/// ticks simulated them (`record_inputs`); not those it made up for the ones missing at their
+/// tick (`network::input_queue`).
 #[derive(Resource, Default)]
 pub struct TakenInputs(pub Vec<(PlayerId, u32)>);
 
-/// Records in `TakenInputs` each input the server of `app` takes from its clients, those it
-/// had already taken dropped.
+/// Records in `TakenInputs` each input the server of `app` simulates
+/// (`world::simulation::handle_player_inputs_system`).
 pub fn record_inputs(app: &mut App) {
-    app.init_resource::<TakenInputs>().add_systems(
-        Last,
-        |mut inputs: MessageReader<PlayerInputsEvent>, mut taken: ResMut<TakenInputs>| {
-            taken
-                .0
-                .extend(inputs.read().map(|ev| (ev.client_id, ev.input.seq)));
-        },
-    );
+    app.init_resource::<TakenInputs>();
+}
+
+/// Queues `inputs` of the client `id` on the server of `app`, as an `InputPacket` of its client
+/// would (`network::input_queue`): a real-time tick takes one, by `seq`, the copies dropped.
+pub fn push_inputs(
+    app: &mut App,
+    id: PlayerId,
+    inputs: impl IntoIterator<Item = PlayerFrameInput>,
+) {
+    app.world_mut()
+        .resource_mut::<crate::network::input_queue::InputQueues>()
+        .push(id, inputs);
+}
+
+/// How many inputs of the client `id` wait in its queue on the server of `app`
+/// (`network::input_queue`).
+pub fn queued_inputs(app: &App, id: PlayerId) -> usize {
+    app.world()
+        .resource::<crate::network::input_queue::InputQueues>()
+        .queued(id)
 }
 
 /// The pace of the chunks sent to the player `id` (`broadcast_world::ChunkPace`): the most

@@ -10,12 +10,15 @@ use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::UIMode;
 use crate::world::{BlockChanged, ClientWorldMap};
 use bevy::prelude::*;
+use shared::fixed_step_ms;
 use shared::messages::{NetworkAction, PlayerFrameInput};
 use shared::players::ether::lay_bridge;
 use shared::players::movement::{is_terrain_loaded_toward, simulate_player_movement};
 use shared::players::{MovementState, Player, ViewMode};
 
 use super::interpolation::RemoteClock;
+use super::sim_clock::{LatchedInput, SimClock};
+use super::smoothing::StepBack;
 use super::{CurrentPlayerMarker, PlayerBody};
 use crate::portal::BODY_LAYER;
 use bevy::camera::visibility::RenderLayers;
@@ -42,17 +45,32 @@ pub fn update_frame_inputs_system(
     frame_inputs.0.remote_tick = clock.render_tick(time.elapsed_secs_f64());
 }
 
+/// Starts the frame: its time, and the fixed steps it runs (`SimClock`), from the real time since
+/// the frame before. Without a real clock (a test), none: the test gives the frame its steps. A
+/// frame whose clock went back (the system's was set back, or a test holds the player) runs
+/// none either.
 pub fn pre_input_update_system(
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     mut sync_time: ResMut<SyncTime>,
+    (mut clock, tick_buffer, real): (
+        ResMut<SimClock>,
+        Res<PlayerTickInputsBuffer>,
+        Option<Res<Time<Real>>>,
+    ),
 ) {
     sync_time.advance();
-    frame_inputs.reset(sync_time.curr_time_ms, sync_time.delta());
+    let set_back = sync_time.curr_time_ms < sync_time.last_time_ms;
+    let real_secs = real
+        .filter(|_| !set_back)
+        .map_or(0.0, |time| time.delta_secs_f64());
+    clock.advance(real_secs);
+    frame_inputs.reset(sync_time.curr_time_ms, clock.frame_ms(tick_buffer.last_seq));
 }
 
-/// Whether the local player is simulated this frame: some time has passed since the last frame,
-/// it is alive and its terrain has arrived. A frame that is not simulated is not sent either, so
-/// that the server only ever simulates the inputs the client predicted.
+/// Whether the local player is simulated this frame: it runs a fixed step or more (`SimClock`),
+/// the player is alive and its terrain has arrived. A frame that is not simulated is not sent
+/// either, so that the server only ever simulates the inputs the client predicted; what its keys
+/// and buttons did is latched for the next step (`LatchedInput`).
 pub fn local_player_is_simulated(
     frame_inputs: Res<CurrentFrameInputs>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
@@ -79,8 +97,8 @@ const HELD_ACTIONS: [(GameAction, NetworkAction); 8] = [
     (GameAction::UseAccessory, NetworkAction::UseAccessory),
 ];
 
-/// The local player moved by one predicted frame. Replays of the reconciliation are not
-/// reported: each frame is reported once, as the player lives it.
+/// The local player moved by one predicted fixed step. Replays of the reconciliation are not
+/// reported: each step is reported once, as the player lives it.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct LocalPlayerMoved {
     pub from: MovementState,
@@ -137,9 +155,13 @@ fn keeps_sprinting(
         && (was_sprinting || sprint_key)
 }
 
-/// Completes the frame's inputs with the movement keys, predicts their effect on the local
-/// player and queues the frame for the server. A player that went through a portal has its
-/// camera turned with it, here only: a replay of the reconciliation does not turn it again.
+/// Completes the frame's inputs with the movement keys (those of the frames since the last step
+/// too, `LatchedInput`), predicts their effect on the local player at each fixed step of the
+/// frame (`SimClock`) and queues one input per step for the server: the first takes what happens
+/// once (the presses of `ToggleFlyMode` and `Glide`, the inventory actions, a cast, the moment of
+/// an instant action), each one the keys held. A frame given its time by hand (a test) runs one
+/// step. A player that went through a portal has its camera turned with it, here only: a replay
+/// of the reconciliation does not turn it again.
 pub fn player_movement_system(
     mut player_query: Query<
         (&mut Player, &mut Transform),
@@ -150,6 +172,11 @@ pub fn player_movement_system(
         Res<UIMode>,
         Res<KeyMap>,
         Res<SpectatorCamera>,
+    ),
+    (mut clock, latched, mut step_back): (
+        Option<ResMut<SimClock>>,
+        Option<Res<LatchedInput>>,
+        Option<ResMut<StepBack>>,
     ),
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
@@ -171,19 +198,24 @@ pub fn player_movement_system(
         return;
     };
 
+    // The keys of this frame, and those of the frames since the last step
+    let keyboard_input = &match latched {
+        Some(latched) => latched.keys(&keyboard_input),
+        None => keyboard_input.clone(),
+    };
     // Gameplay keys are ignored while a dialog is open or something is being typed, and drive
     // the camera of a player who watches a round from elsewhere than its eyes
     let keys_move = *ui_mode == UIMode::Closed && spectator.mode == WatchMode::Own;
     if keys_move {
-        if is_action_just_pressed(GameAction::ToggleFlyMode, &keyboard_input, &key_map) {
+        if is_action_just_pressed(GameAction::ToggleFlyMode, keyboard_input, &key_map) {
             frame_inputs.0.inputs.insert(NetworkAction::ToggleFlyMode);
         }
         // The press of the jump key, which opens the elytra in the air
-        if is_action_just_pressed(GameAction::Jump, &keyboard_input, &key_map) {
+        if is_action_just_pressed(GameAction::Jump, keyboard_input, &key_map) {
             frame_inputs.0.inputs.insert(NetworkAction::Glide);
         }
         for (key, action) in HELD_ACTIONS {
-            if is_action_pressed(key, &keyboard_input, &key_map) {
+            if is_action_pressed(key, keyboard_input, &key_map) {
                 frame_inputs.0.inputs.insert(action);
             }
         }
@@ -204,58 +236,90 @@ pub fn player_movement_system(
         frame_inputs.0.time_ms,
     );
     let sprint_key = keys_move
-        && (double_tap || is_action_pressed(GameAction::Sprint, &keyboard_input, &key_map));
+        && (double_tap || is_action_pressed(GameAction::Sprint, keyboard_input, &key_map));
     *sprinting = keeps_sprinting(*sprinting, sprint_key, &frame_inputs.0, player.is_flying);
     if *sprinting {
         frame_inputs.0.inputs.insert(NetworkAction::Sprint);
     }
 
-    let from = player.movement_state();
-    // The slabs of an open ether bridge are laid under the feet before the move, as the server
-    // lays them, and the rising column of a rune cast stands at once
-    let laid = lay_bridge(&player, &mut world_map.blocks, &frame_inputs.0);
-    block_changes.write_batch(laid.into_iter().map(|position| BlockChanged {
-        position,
-        before: None,
-        after: world_map.blocks.get_block(position).copied(),
-        by_local_player: true,
-    }));
-    let outcome = simulate_player_movement(&mut player, &world_map.blocks, &frame_inputs.0);
-    // A blow of the duel, struck in this input under crossing blades, swings at once
-    if outcome.swing.is_some() {
-        swings.write(super::blows::LocalSwing {
-            held: shared::players::blocks::held_item(&player, &frame_inputs.0),
-        });
-    }
-    if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
-        world_map.blocks.ether_columns_mut().raise(column);
-    }
-    // and the updraft of a spell, which the caster's shadow step or flight follows at once
-    if let Some(casting) = outcome.spell {
-        if let Some(column) = casting.raised {
+    let steps = clock.as_deref().map_or(1, |clock| clock.steps().max(1));
+    let frame_ms = frame_inputs.0.time_ms;
+    let mut input = frame_inputs.0.clone();
+    for step in 0..steps {
+        if step > 0 {
+            // What happens once came with the first step
+            input.inputs.retain(|action| {
+                !matches!(action, NetworkAction::Glide | NetworkAction::ToggleFlyMode)
+            });
+            input.inventory_actions.clear();
+            input.cast = None;
+            input.subtick_frac = 0;
+        }
+        let seq = tick_buffer.next_seq();
+        input.delta_ms = fixed_step_ms(u64::from(seq));
+        if let Some(clock) = clock.as_deref_mut() {
+            input.time_ms = clock.step_time_ms(frame_ms, input.delta_ms);
+        }
+        let from = player.movement_state();
+        let epoch = player.teleport_epoch;
+        // The slabs of an open ether bridge are laid under the feet before the move, as the
+        // server lays them, and the rising column of a rune cast stands at once
+        let laid = lay_bridge(&player, &mut world_map.blocks, &input);
+        block_changes.write_batch(laid.into_iter().map(|position| BlockChanged {
+            position,
+            before: None,
+            after: world_map.blocks.get_block(position).copied(),
+            by_local_player: true,
+        }));
+        let outcome = simulate_player_movement(&mut player, &world_map.blocks, &input);
+        // A blow of the duel, struck in this input under crossing blades, swings at once
+        if outcome.swing.is_some() {
+            swings.write(super::blows::LocalSwing {
+                held: shared::players::blocks::held_item(&player, &input),
+            });
+        }
+        if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
             world_map.blocks.ether_columns_mut().raise(column);
         }
-        casts.write(crate::spells::LocalCast(casting));
-    }
-    if let Some(look) = outcome.turned {
-        // `camera_control_system` places the camera from its yaw and pitch later in the frame
-        for mut camera in &mut cameras {
-            // a portal's look is in the frame the player came out in
-            camera.gravity = player.gravity;
-            camera.angle_x = look.yaw;
-            camera.angle_y = look.pitch;
+        // and the updraft of a spell, which the caster's shadow step or flight follows at once
+        if let Some(casting) = outcome.spell {
+            if let Some(column) = casting.raised {
+                world_map.blocks.ether_columns_mut().raise(column);
+            }
+            casts.write(crate::spells::LocalCast(casting));
         }
-    }
+        if let Some(look) = outcome.turned {
+            // `camera_control_system` places the camera from its yaw and pitch later in the
+            // frame
+            for mut camera in &mut cameras {
+                // a portal's look is in the frame the player came out in
+                camera.gravity = player.gravity;
+                camera.angle_x = look.yaw;
+                camera.angle_y = look.pitch;
+            }
+        }
+        // The body is drawn back along the step by the share of the next one not run yet
+        // (`smoothing`), but across a teleport or a portal at once
+        if let Some(step_back) = step_back.as_deref_mut() {
+            let jumped = outcome.turned.is_some() || player.teleport_epoch != epoch;
+            step_back.0 = if jumped {
+                Vec3::ZERO
+            } else {
+                from.position - player.position
+            };
+        }
 
-    // The frame is final: record what it predicts and queue it for the server, which takes its
-    // inventory actions along
-    frame_inputs.0.predicted = player.movement_state();
-    moves.write(LocalPlayerMoved {
-        from,
-        to: frame_inputs.0.predicted,
-        through_portal: outcome.turned.is_some(),
-    });
-    tick_buffer.queue(frame_inputs.0.clone());
+        // The step is final: record what it predicts and queue it for the server, which takes
+        // its inventory actions along
+        input.predicted = player.movement_state();
+        moves.write(LocalPlayerMoved {
+            from,
+            to: input.predicted,
+            through_portal: outcome.turned.is_some(),
+        });
+        tick_buffer.queue(input.clone());
+    }
+    frame_inputs.0.predicted = input.predicted;
     frame_inputs.0.inventory_actions.clear();
 
     player_transform.translation = player.position;

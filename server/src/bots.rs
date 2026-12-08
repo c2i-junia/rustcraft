@@ -31,9 +31,9 @@ use shared::messages::{
 use shared::players::skin::{PlayerSkin, BUILT_IN_SKINS};
 use shared::players::{Player, ViewMode, PLAYER_HEIGHT};
 use shared::world::{raycast, BlockHitbox, ChunkMap, CombatStyle, FaceDirectionExt, PortalColor};
-use shared::TICKS_PER_SECOND;
+use shared::{fixed_step_ms, REALTIME_TICKS_PER_SECOND, TICKS_PER_SECOND};
 
-use crate::init::{ServerLobby, ServerTime};
+use crate::init::{RealtimeTick, ServerLobby, ServerTime};
 use crate::mob::path::{self, Walker};
 use crate::mob::rewind::BoxHistory;
 use crate::network::broadcast_chat::{system_line, tell_players};
@@ -240,6 +240,9 @@ pub struct Bots {
     next: PlayerId,
     /// The server's tick of the last `step`.
     now: u64,
+    /// The inputs of the last `step`, held for the real-time ticks until the next world tick
+    /// (`bots_system`).
+    held: Vec<(PlayerId, PlayerFrameInput)>,
     /// The bots added, and those removed, since the clients were last told (`bots_system`).
     pub(crate) added: Vec<PlayerId>,
     pub(crate) removed: Vec<PlayerId>,
@@ -603,11 +606,11 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
-    /// `target` as a bot of `style` sees it at the tick `now`, from the boxes the players were
-    /// at (`history`).
-    fn of(target: &Player, style: &BotStyle, history: &BoxHistory, now: u64) -> Self {
-        let late = f64::from(style.perception_ms()) * TICKS_PER_SECOND as f64 / 1000.0;
-        let seen = history.seen_box(target, Some(now as f64 - late), late);
+    /// `target` as a bot of `style` sees it now, from the boxes the players were at
+    /// (`history`, by real-time tick).
+    fn of(target: &Player, style: &BotStyle, history: &BoxHistory) -> Self {
+        let late = f64::from(style.perception_ms()) * REALTIME_TICKS_PER_SECOND as f64 / 1000.0;
+        let seen = history.seen_box(target, history.now().map(|now| now as f64 - late), late);
         Self {
             position: seen.center().into(),
             height: target.height,
@@ -896,12 +899,16 @@ pub(crate) fn input_of(
 
 /// Tells the clients of the bots added and removed, brings back the bots dead for
 /// `RESPAWN_TICKS`, and hands the input of each living bot to the simulation, as a client's.
-/// Runs with the messages of the clients, before the simulation.
+/// Runs with the messages of the clients, before the simulation, at every real-time tick: the
+/// bots decide at the world ticks (`step`, their timers count world ticks) and their keys stay
+/// held through the real-time ticks until the next, each input one fixed step long, as a
+/// client's (`shared::fixed_step_ms`). Without real-time ticks (an app of the tests that counts
+/// none), every run is a world tick of one input of a world tick.
 pub fn bots_system(
     server: Option<ResMut<RenetServer>>,
     lobby: Option<Res<ServerLobby>>,
     mut world_map: ResMut<ServerWorldMap>,
-    time: Res<ServerTime>,
+    (time, realtime): (Res<ServerTime>, Option<Res<RealtimeTick>>),
     mut inputs: MessageWriter<PlayerInputsEvent>,
 ) {
     let world_map = world_map.as_mut();
@@ -946,12 +953,45 @@ pub fn bots_system(
             }));
         }
     }
-    for (id, input) in step(world_map, time.0) {
+    let realtime = realtime.map(|tick| *tick);
+    let decided = if realtime.is_none_or(RealtimeTick::is_world_tick) {
+        let decided = step(world_map, time.0);
+        world_map.bots.held = decided
+            .iter()
+            .map(|(id, input)| (*id, held_keys(input)))
+            .collect();
+        decided
+    } else {
+        let players = &world_map.players;
+        world_map
+            .bots
+            .held
+            .iter()
+            .filter(|(id, _)| players.get(id).is_some_and(|player| !player.is_dead()))
+            .cloned()
+            .collect()
+    };
+    for (id, mut input) in decided {
+        if let Some(tick) = realtime {
+            input.delta_ms = fixed_step_ms(tick.0);
+            input.time_ms = tick.0 * 1000 / REALTIME_TICKS_PER_SECOND;
+        }
         inputs.write(PlayerInputsEvent {
             client_id: id,
             input,
         });
     }
+}
+
+/// `input` held on: its keys and its aim, without what it does once (the presses of a key, the
+/// inventory actions, a cast).
+fn held_keys(input: &PlayerFrameInput) -> PlayerFrameInput {
+    let mut held = input.clone();
+    held.inputs
+        .retain(|action| !matches!(action, NetworkAction::Glide | NetworkAction::ToggleFlyMode));
+    held.inventory_actions.clear();
+    held.cast = None;
+    held
 }
 
 /// One tick of the bots at the server's tick `now`: the dead ones respawn once they waited
@@ -994,7 +1034,7 @@ pub fn step(world_map: &mut ServerWorldMap, now: u64) -> Vec<(PlayerId, PlayerFr
             .attack
             .and_then(|id| world_map.players.get(&id))
             .filter(|target| !target.is_dead())
-            .map(|target| Seen::of(target, &bot.style, &world_map.boxes, now));
+            .map(|target| Seen::of(target, &bot.style, &world_map.boxes));
         inputs.push((
             id,
             input_of(
@@ -1030,7 +1070,8 @@ mod tests {
         assert_eq!(BotStyle::of_skill(1.0).perception_ms(), 100.0);
         assert!((BotStyle::of_skill(0.0).perception_ms() - 148.5).abs() < 1e-3);
         assert_eq!(BotStyle::exact().perception_ms(), 0.0);
-        // A target running a block a tick east, at the ticks 10 to 19; the present is tick 20
+        // A target running a block a real-time tick east, at the ticks 10 to 19; the present is
+        // tick 20, and 117 ms are 7.02 real-time ticks
         let mut target = Player::new(9, "target".into(), Vec3::ZERO, Transform::default());
         let mut history = BoxHistory::default();
         for tick in 10..20 {
@@ -1038,9 +1079,9 @@ mod tests {
             history.record(tick, [&target]);
         }
         target.position.x = 20.0;
-        let seen = |style: BotStyle| Seen::of(&target, &style, &history, 20).position.x;
-        assert!((seen(BotStyle::of_skill(0.5)) - (20.0 - 2.34)).abs() < 1e-3);
-        assert!((seen(BotStyle::of_skill(1.0)) - 18.0).abs() < 1e-3);
+        let seen = |style: BotStyle| Seen::of(&target, &style, &history).position.x;
+        assert!((seen(BotStyle::of_skill(0.5)) - (20.0 - 7.02)).abs() < 1e-3);
+        assert!((seen(BotStyle::of_skill(1.0)) - 14.0).abs() < 1e-3);
         assert_eq!(seen(BotStyle::exact()), 20.0);
     }
 

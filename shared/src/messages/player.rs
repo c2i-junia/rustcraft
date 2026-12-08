@@ -67,9 +67,10 @@ pub struct PlayerSpawnEvent {
 /// snapshots of that tick, the first carrying the client's own player.
 #[derive(Message, Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct PlayerSnapshot {
-    /// The server's tick (`ServerTime`) these states are of: the others draw the players a
-    /// little in the past, between the states of the ticks around it, and drop a state older
-    /// than the last one.
+    /// The server's real-time tick (`RealtimeTick`, 60 a second, which only ever grows, whatever
+    /// `/time set` does to the day) these states are of: the others draw the players a little
+    /// in the past, between the states of the ticks around it, and drop a state older than the
+    /// last one.
     pub tick: u64,
     /// The player of this client, for its prediction; none in the snapshots of a tick but the
     /// first.
@@ -87,7 +88,7 @@ impl PlayerSnapshot {
     /// The order the client takes the states of its own player in: by the last input the
     /// server simulated, then by the tick. An unreliable snapshot may come late, after a newer
     /// one, or twice: one not after the last taken is dropped, so that the acknowledgement and
-    /// the state never go back. The input first, for `/time set` moves the tick back.
+    /// the state never go back. The input first, for a new session numbers its ticks anew.
     pub fn own_order(&self) -> Option<(u32, u64)> {
         self.own.map(|own| (own.last_ack_seq, self.tick))
     }
@@ -109,6 +110,11 @@ pub struct OwnMotion {
     pub orientation: Quat,
     /// The hits the shield of the player parried (`Player::parries`): each one is heard.
     pub parries: u8,
+    /// How many inputs of this client its queue on the server held when the tick took one,
+    /// minus the depth the server aims at (`server::network::input_queue`): above 0 the client
+    /// runs ahead of the server and slows its fixed clock down a little, below 0 it runs late and
+    /// speeds it up, until its inputs arrive just ahead of the ticks that take them.
+    pub input_buffer_margin: i8,
 }
 
 /// Another player as a client draws it: where it is, how it moves and its pose, which its
@@ -227,10 +233,19 @@ pub struct PlayerFrameInput {
     pub inventory_actions: Vec<InventoryAction>,
     /// The spell cast in this input, if any (`spells`).
     pub cast: Option<crate::players::spells::SpellCast>,
-    /// The tick of the server, with its fraction, the client drew the other players at in this
-    /// input (`RemoteClock::render_tick`): the server judges a blow on one of them where the
-    /// striker saw it, within a limit (`server::mob::rewind`). None before the first update.
+    /// The real-time tick of the server (`RealtimeTick`), with its fraction, the client drew the
+    /// other players at in the frame that ran the step of this input (`RemoteClock::render_tick`):
+    /// the server judges a blow on one of them where the striker saw it, taken back to the
+    /// moment of the click by `subtick_frac` (`server::world::simulation::action_remote_tick`),
+    /// within a limit (`server::mob::rewind`). None before the first update.
     pub remote_tick: Option<f64>,
+    /// When, within the fixed step of this input, its first instant action happened (a click, a
+    /// jump or glide press, a slide, an accessory press), in 256ths of the step from the step
+    /// before (`docs/design/netcode-v2.md`, §1, sub-tick): the client samples the keys and the
+    /// mouse at every frame and simulates at the fixed rate, and tells where between two steps
+    /// the frame that saw the action ran. 0 without one. The movement is integrated per whole
+    /// step; the server judges a blow `1 - subtick_frac / 256` of a tick before `remote_tick`.
+    pub subtick_frac: u8,
     /// Client only: the state it predicted after this input.
     #[serde(skip)]
     pub predicted: MovementState,

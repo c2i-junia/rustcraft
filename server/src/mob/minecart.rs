@@ -23,8 +23,9 @@ const BUMP_DISTANCE: f32 = 1.0;
 
 /// Rolls every minecart in loaded terrain for a tick, then has those that ran into each other
 /// go on together.
-pub fn minecart_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
-    let delta = time.delta_secs();
+pub fn minecart_system(mut world_map: ResMut<ServerWorldMap>) {
+    // a system of the world rate
+    let delta = shared::WORLD_TICK_SECS;
     let ServerWorldMap {
         players,
         mobs,

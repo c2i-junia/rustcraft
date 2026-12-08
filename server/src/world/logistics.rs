@@ -86,11 +86,7 @@ impl Logistics {
 
 /// A tick of the logistics, after the signal: the conveyors carry, then the funnels pass on, at
 /// most `MAX_TRANSFERS` moves of items together.
-pub fn logistics_system(
-    mut logistics: ResMut<Logistics>,
-    mut world_map: ResMut<ServerWorldMap>,
-    time: Res<Time<Fixed>>,
-) {
+pub fn logistics_system(mut logistics: ResMut<Logistics>, mut world_map: ResMut<ServerWorldMap>) {
     let logistics = &mut *logistics;
     let map = &mut *world_map;
     let mut changed: Vec<IVec3> = map.chunks.changed_blocks().collect();
@@ -107,7 +103,7 @@ pub fn logistics_system(
         .retain(|pos| map.chunks.get_block(IVec3::from_array(*pos)).is_some());
     logistics.tick += 1;
     if !logistics.conveyors.is_empty() {
-        carry(map, time.delta_secs());
+        carry(map, shared::WORLD_TICK_SECS);
     }
     logistics.transfers = if logistics.funnels.is_empty() {
         0

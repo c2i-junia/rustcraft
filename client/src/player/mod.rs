@@ -29,6 +29,7 @@ pub mod mod_rules;
 pub mod model;
 pub mod off_hand;
 mod pick;
+pub mod sim_clock;
 pub mod skin;
 pub mod smoothing;
 mod stance;
@@ -79,6 +80,29 @@ pub fn player_plugin(app: &mut App) {
             killcam::forget_the_killcam,
         )
         .init_resource::<smoothing::DrawnVisualError>()
+        // The fixed step of the local player, and the keys of the frames between two steps
+        .init_resource::<sim_clock::SimClock>()
+        .init_resource::<sim_clock::LatchedInput>()
+        .init_resource::<smoothing::StepBack>()
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            sim_clock::reset_sim_clock,
+        )
+        .add_systems(
+            Update,
+            (
+                sim_clock::stamp_subtick.in_set(GameSet::Input),
+                outline_aimed_block
+                    .after(GameSet::Input)
+                    .before(GameSet::Simulation)
+                    .run_if(not(crate::camera::staging::camera_is_away)),
+            )
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Last,
+            sim_clock::latch_frame_input.run_if(in_state(GameState::Game)),
+        )
         // The camera drawn held and kicked by the blows is given back before the others drawn
         // in `Update` are (`camera::spawn`), and before the roll of a hurt is taken off; then
         // the gap of a correction, drawn under the hold

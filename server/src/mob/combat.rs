@@ -2039,14 +2039,21 @@ mod tests {
         assert_eq!(duel.arena.mobs[&7].damage, 0);
     }
 
-    /// The target stood two blocks ahead of the striker for the ticks 10 to 13, then went
-    /// `aside` blocks east; the striker draws it at tick 12.
+    /// The target stood two blocks ahead of the striker for the ticks 10 to 12, then went
+    /// `aside` blocks east, a block a real-time tick at most (faster is a teleport); the striker
+    /// draws it at tick 12.
     fn moved_aside(aside: f32) -> Duel {
         let mut duel = Duel::new(Some(ItemId::IronSword));
-        for tick in 10..14 {
+        for tick in 10..13 {
             duel.history.record(tick, [&duel.target]);
         }
-        duel.target.position.x += aside;
+        let start = duel.target.position.x;
+        let steps = aside.ceil() as u64;
+        for step in 1..steps {
+            duel.target.position.x = start + aside * step as f32 / steps as f32;
+            duel.history.record(12 + step, [&duel.target]);
+        }
+        duel.target.position.x = start + aside;
         duel.seen = Some(12.0);
         duel
     }

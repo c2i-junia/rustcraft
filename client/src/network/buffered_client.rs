@@ -13,9 +13,14 @@ pub struct PlayerTickInputsBuffer {
 }
 
 impl PlayerTickInputsBuffer {
+    /// The number the next input queued takes.
+    pub fn next_seq(&self) -> u32 {
+        self.last_seq.wrapping_add(1).max(1)
+    }
+
     /// Queues `input` for the server, numbered after the one before.
     pub fn queue(&mut self, mut input: PlayerFrameInput) {
-        self.last_seq = self.last_seq.wrapping_add(1).max(1);
+        self.last_seq = self.next_seq();
         input.seq = self.last_seq;
         self.buffer.push(input);
     }
@@ -29,8 +34,9 @@ pub trait CurrentFrameInputsExt {
 }
 
 impl CurrentFrameInputsExt for CurrentFrameInputs {
-    /// Starts the frame's input. The inventory actions of a frame that was not queued for the
-    /// server, because it was not simulated, are kept for this one: a click is never lost.
+    /// Starts the frame's input, `new_delta` the ms of the fixed steps the frame runs (0 for
+    /// none). The inventory actions of a frame that was not queued for the server, because it
+    /// was not simulated, are kept for this one: a click is never lost.
     fn reset(&mut self, new_time: u64, new_delta: u64) {
         let pending_actions = std::mem::take(&mut self.0.inventory_actions);
         self.0 = PlayerFrameInput {
@@ -45,6 +51,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
             inventory_actions: pending_actions,
             cast: None,
             remote_tick: None,
+            subtick_frac: 0,
         };
     }
 }
@@ -70,15 +77,10 @@ impl Default for SyncTime {
 }
 
 pub trait SyncTimeExt {
-    fn delta(&self) -> u64;
     fn advance(&mut self);
 }
 
 impl SyncTimeExt for SyncTime {
-    fn delta(&self) -> u64 {
-        self.curr_time_ms.saturating_sub(self.last_time_ms)
-    }
-
     fn advance(&mut self) {
         self.last_time_ms = self.curr_time_ms;
         self.curr_time_ms = shared::utils::unix_time_ms();
@@ -100,23 +102,5 @@ mod tests {
 
         assert_eq!(frame.0.time_ms, 2_000);
         assert_eq!(frame.0.inventory_actions, [InventoryAction::Close]);
-    }
-
-    #[test]
-    fn delta_is_the_time_elapsed_between_two_ticks() {
-        let time = SyncTime {
-            last_time_ms: 1_000,
-            curr_time_ms: 1_016,
-        };
-        assert_eq!(time.delta(), 16);
-    }
-
-    #[test]
-    fn delta_is_zero_when_the_clock_steps_back() {
-        let time = SyncTime {
-            last_time_ms: 2_000,
-            curr_time_ms: 1_000,
-        };
-        assert_eq!(time.delta(), 0);
     }
 }

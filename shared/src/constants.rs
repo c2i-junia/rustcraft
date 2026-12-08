@@ -1,7 +1,40 @@
 use bevy::prelude::*;
 
 pub use rustcraft_protocol::{DEFAULT_PORT, PROTOCOL_ID};
-pub const TICKS_PER_SECOND: u64 = 20;
+
+/// The real-time rate of a server (`docs/design/netcode-v2.md`, §1): its fixed step runs this
+/// many times a second, and each of them takes one input of each client, moves the players,
+/// lands their blows, flies the projectiles and sends the snapshot. The clients predict their
+/// player at the same rate.
+pub const REALTIME_TICKS_PER_SECOND: u64 = 60;
+/// The seconds of a real-time tick.
+pub const REALTIME_TICK_SECS: f64 = 1.0 / REALTIME_TICKS_PER_SECOND as f64;
+/// The duration of a real-time tick, rounded up to the nanosecond: `WORLD_TICK_RATIO` of them
+/// make a world tick, never less, so that a clock stepped by world ticks runs every real-time
+/// tick of them.
+pub const REALTIME_TICK: std::time::Duration = std::time::Duration::from_nanos(16_666_667);
+/// The world rate: one real-time tick in `WORLD_TICK_RATIO` is also a world tick, which runs
+/// the rest of the world (liquids, growth, fire, mobs, survival, weather, mods, saves) and
+/// counts `ServerTime`, the clock of the day.
+pub const WORLD_TICKS_PER_SECOND: u64 = 20;
+/// How many real-time ticks make a world tick.
+pub const WORLD_TICK_RATIO: u64 = REALTIME_TICKS_PER_SECOND / WORLD_TICKS_PER_SECOND;
+/// The seconds of a world tick, which the systems of the world rate step by.
+pub const WORLD_TICK_SECS: f32 = 1.0 / WORLD_TICKS_PER_SECOND as f32;
+/// The world rate under its old name: every `*_TICKS` constant of the game, of its content and
+/// of the mods counts world ticks.
+pub const TICKS_PER_SECOND: u64 = WORLD_TICKS_PER_SECOND;
+
+/// The milliseconds the fixed step numbered `step` integrates (`PlayerFrameInput::delta_ms` of
+/// the input numbered so): 16, 17, 17, 16, 17, 17... so that any 3 steps in a row make 50 ms and
+/// 60 make a second, as the real-time ticks do. A client and the server derive it from the
+/// number alone, so they always integrate the same time, and the server never takes a client's
+/// word for it.
+pub const fn fixed_step_ms(step: u64) -> u64 {
+    let ms_per_three = 3000 / REALTIME_TICKS_PER_SECOND;
+    let step = step % 3;
+    (step + 1) * ms_per_three / 3 - step * ms_per_three / 3
+}
 /// Length of a day and night cycle: twenty minutes, as in Minecraft. A cycle starts at sunset,
 /// so its first half is the night (`client/src/world/celestial.rs`). Bump `PROTOCOL_ID` with
 /// it: a client and a server must see the sun at the same place.
@@ -56,16 +89,34 @@ pub const HALF_BLOCK: Vec3 = Vec3 {
     z: 0.5,
 };
 
-/// Most inputs the server accepts from one client in one tick; the excess is dropped.
-///
-/// A client records one input per rendered frame and uploads them at the tick rate (20 Hz), so
-/// a message holds the frames of 50 ms: 3 at 60 fps, 12 at 240 fps, 50 at 1000 fps. The
-/// messages a stalled server received meanwhile are read together in its next tick: 512 covers
-/// a two second stall of a 240 fps client, and bounds the work one client can ask per tick to
-/// what a 10000 fps client would.
-pub const MAX_INPUTS_PER_TICK: usize = 512;
-
 /// Most inventory actions one input may carry; the excess is ignored. A person clicks a few
 /// times per frame at most, and an action costs a few slot lookups: this bounds what a client
-/// can ask per input, like `MAX_INPUTS_PER_TICK` bounds the inputs.
+/// can ask per input, as its input queue on the server bounds the inputs (one per real-time
+/// tick).
 pub const MAX_INVENTORY_ACTIONS_PER_INPUT: usize = 32;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn three_fixed_steps_make_a_world_tick_and_sixty_a_second() {
+        assert_eq!(WORLD_TICK_RATIO, 3);
+        for first in 0..100 {
+            let three: u64 = (first..first + 3).map(fixed_step_ms).sum();
+            assert_eq!(three, 1000 / WORLD_TICKS_PER_SECOND, "from step {first}");
+            let second: u64 = (first..first + REALTIME_TICKS_PER_SECOND)
+                .map(fixed_step_ms)
+                .sum();
+            assert_eq!(second, 1000);
+        }
+        assert!((16..=17).all(|ms| (0..9).map(fixed_step_ms).any(|step| step == ms)));
+    }
+
+    #[test]
+    fn world_ticks_of_real_time_ticks_are_never_short_of_a_world_tick() {
+        let world = REALTIME_TICK * WORLD_TICK_RATIO as u32;
+        assert!(world >= std::time::Duration::from_millis(50));
+        assert!(world - std::time::Duration::from_millis(50) < std::time::Duration::from_micros(1));
+    }
+}

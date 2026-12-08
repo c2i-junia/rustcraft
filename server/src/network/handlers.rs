@@ -45,7 +45,6 @@ use crate::world::load_from_file::load_player_data;
 use crate::world::locate::Locator;
 use crate::world::portals::all_portals;
 use crate::world::save::SaveRequestEvent;
-use crate::world::simulation::PlayerInputsEvent;
 use crate::world::weather::{send_to_players, ServerWeather};
 
 /// The commands of the operators whose answer the other operators are not told: the admin
@@ -961,31 +960,15 @@ pub(super) fn exit(
     }
 }
 
-/// Forwards the inputs to the simulation while `budget`, the inputs this client may still send
-/// in this tick, lasts. Returns how many were dropped. An input up to `last_seq`, the last one
-/// simulated or forwarded, was sent again with the next ones (`INPUT_REDUNDANCY`): it is
-/// skipped, without a word and without counting against the budget.
+/// Queues the inputs of a message of the client `client_id` (`input_queue`): the simulation
+/// takes one a tick. The copies of the inputs already taken (`INPUT_REDUNDANCY`) are dropped
+/// there, without a word.
 pub(super) fn player_inputs(
     client_id: ClientId,
     inputs: Vec<PlayerFrameInput>,
-    last_seq: &mut u32,
-    budget: &mut usize,
-    ev_player_inputs: &mut MessageWriter<PlayerInputsEvent>,
-) -> usize {
-    let mut dropped = 0;
-    for input in inputs {
-        if input.seq != 0 && input.seq <= *last_seq {
-            continue;
-        }
-        if *budget == 0 {
-            dropped += 1;
-            continue;
-        }
-        *budget -= 1;
-        *last_seq = (*last_seq).max(input.seq);
-        ev_player_inputs.write(PlayerInputsEvent { client_id, input });
-    }
-    dropped
+    queues: &mut super::input_queue::InputQueues,
+) {
+    queues.push(client_id, inputs);
 }
 
 pub(super) fn set_render_distance(

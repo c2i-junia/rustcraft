@@ -589,13 +589,13 @@ pub fn dropped_items_update(
 }
 
 /// Draws the orbs to the players, and moves the dropped items, once per tick.
-pub fn dropped_items_physics_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
+pub fn dropped_items_physics_system(mut world_map: ResMut<ServerWorldMap>) {
     shared::perf_scope!("server.dropped_items");
     let world_map = world_map.as_mut();
     world_map.dropped_items.attract_orbs(&world_map.players);
     world_map
         .dropped_items
-        .step(&world_map.chunks, time.delta_secs());
+        .step(&world_map.chunks, shared::WORLD_TICK_SECS);
 }
 
 /// Drops the inventory of each player who died in this tick, before anyone picks it up.

@@ -21,10 +21,60 @@ use shared::players::inventory::{
 use shared::players::{melee, Inventory, Player, ViewMode};
 use shared::world::{aabb_ray_hit, BlockId, FaceDirection, FaceDirectionExt, ItemId, Portals};
 
+use super::sim_clock::LatchedInput;
 use super::CurrentPlayerMarker;
 
-/// Outlines the block the player aims at and, while a mouse button is held on it, predicts
-/// breaking it or placing a block against it, and reports the blocks that changed. A right
+/// Outlines the block the player aims at, at every frame: the interactions with it run at the
+/// fixed steps only (`handle_block_interactions`). Not that of a staff, which casts where the
+/// glyph points, nor behind a dialog.
+pub fn outline_aimed_block(
+    player: Query<(&Player, &Transform), With<CurrentPlayerMarker>>,
+    camera: Query<&Transform, (With<CameraController>, Without<CurrentPlayerMarker>)>,
+    world_map: Res<ClientWorldMap>,
+    (ui_mode, view_mode): (Res<UIMode>, Res<ViewMode>),
+    frame_inputs: Res<CurrentFrameInputs>,
+    mut gizmos: Gizmos,
+) {
+    if *ui_mode != UIMode::Closed {
+        return;
+    }
+    let (Ok((player, player_transform)), Ok(camera_transform)) = (player.single(), camera.single())
+    else {
+        return;
+    };
+    let holding = held_item(player, &frame_inputs.0);
+    if holding.is_some_and(shared::players::spells::is_staff) {
+        return;
+    }
+    let camera_transform = &view_mode.look(camera_transform);
+    let Some(target) = aim(
+        &world_map.blocks,
+        camera_transform,
+        &player_transform.translation,
+        *view_mode,
+        holding,
+    ) else {
+        return;
+    };
+    if is_outlined(
+        target.position,
+        target.face,
+        player_transform.translation,
+        holding,
+        world_map.blocks.portals(),
+    ) {
+        let center = (target.bbox.max + target.bbox.min) / 2.0;
+        let size = target.bbox.max - target.bbox.min;
+        gizmos.cube(
+            Transform::from_translation(center.into()).with_scale(size.into()),
+            WHITE,
+        );
+    }
+}
+
+/// While a mouse button is held on the block the player aims at, predicts breaking it or
+/// placing a block against it, and reports the blocks that changed; at the fixed steps, with
+/// the buttons of the frames since the last one (`LatchedInput`). A right
 /// click on a crafting table, a chest or a furnace opens it instead, unless the player sneaks
 /// or holds the portal gun, whose shots it fires (`ShotFired`).
 /// Holding an empty bucket, the player aims at the water sources too. A left click on a mob or
@@ -34,7 +84,7 @@ pub fn handle_block_interactions(
     mut player_query: Query<(&mut Player, &Transform), With<CurrentPlayerMarker>>,
     camera_query: Query<&Transform, (With<CameraController>, Without<CurrentPlayerMarker>)>,
     world_map: ResMut<ClientWorldMap>,
-    mouse_input: Res<ButtonInput<MouseButton>>,
+    (mouse_input, latched): (Res<ButtonInput<MouseButton>>, Option<Res<LatchedInput>>),
     mut pressed_in_ui: Local<Vec<MouseButton>>,
     (keyboard_input, key_map): (Res<ButtonInput<KeyCode>>, Res<KeyMap>),
     (mobs, others): (
@@ -45,10 +95,14 @@ pub fn handle_block_interactions(
     ui_mode: Res<UIMode>,
     view_mode: Res<ViewMode>,
     mut frame_inputs: ResMut<CurrentFrameInputs>,
-    mut gizmos: Gizmos,
     mut block_changes: MessageWriter<BlockChanged>,
     (mut shots, mut buckles): (MessageWriter<ShotFired>, MessageWriter<BuckleUsed>),
 ) {
+    // The buttons and keys of this frame, and those of the frames since the last step
+    let (mouse_input, keyboard_input) = match latched.as_deref() {
+        Some(latched) => (latched.mouse(&mouse_input), latched.keys(&keyboard_input)),
+        None => (mouse_input.clone(), keyboard_input.clone()),
+    };
     // A button pressed over a UI, to close it for instance, is not for the world: it is ignored
     // until released
     if *ui_mode != UIMode::Closed {
@@ -144,24 +198,6 @@ pub fn handle_block_interactions(
     };
 
     let holding = held_item(&player, &frame_inputs.0);
-    // nor outlined: a staff casts where the glyph points, not on the block aimed at
-    if !wields
-        && is_outlined(
-            target.position,
-            target.face,
-            player_transform.translation,
-            holding,
-            world_map.blocks.portals(),
-        )
-    {
-        let center = (target.bbox.max + target.bbox.min) / 2.0;
-        let size = target.bbox.max - target.bbox.min;
-        gizmos.cube(
-            Transform::from_translation(center.into()).with_scale(size.into()),
-            WHITE,
-        );
-    }
-
     if held(MouseButton::Left) {
         frame_inputs.0.inputs.insert(NetworkAction::LeftClick);
     }

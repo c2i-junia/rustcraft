@@ -20,21 +20,22 @@ use shared::messages::{
 use shared::players::air::{bubble, BUBBLES};
 use shared::players::Player;
 use shared::world::large_chest;
-use shared::{state_hash, CHUNK_SIZE, TICKS_PER_SECOND};
+use shared::{state_hash, CHUNK_SIZE, REALTIME_TICKS_PER_SECOND};
 
-use crate::init::ServerTime;
+use crate::init::RealtimeTick;
 use crate::network::extensions::SendGameMessageExtension;
+use crate::network::input_queue::InputQueues;
 use crate::world::data::ServerWorldMap;
 
 /// Within this distance of the player of a client, in blocks, the motion of another player is
-/// sent to it at each tick.
+/// sent to it at each real-time tick (60 a second).
 pub const FULL_RATE_DISTANCE: f32 = 48.0;
 /// Within this one, at every other tick; beyond it, at one tick in four, up to the render
 /// distance of the client (and never nearer than this one), past which it is not sent.
 pub const HALF_RATE_DISTANCE: f32 = 96.0;
-/// The ticks after which the motion of a player that did not change is sent again, for a client
-/// that lost it.
-pub const HEARTBEAT_TICKS: u64 = TICKS_PER_SECOND;
+/// The real-time ticks after which the motion of a player that did not change is sent again, for
+/// a client that lost it: a second.
+pub const HEARTBEAT_TICKS: u64 = REALTIME_TICKS_PER_SECOND;
 /// How many times a motion that stopped changing is sent again, at its rate: the last state of a
 /// player that stops is not left to a single packet.
 pub const SETTLE_REPEATS: u8 = 2;
@@ -84,14 +85,15 @@ pub fn motion_period(distance: f32, culled: f32) -> Option<u64> {
     }
 }
 
-/// Sends each client its snapshot of the tick, and what changed of the players since the last.
+/// Sends each client its snapshot of the real-time tick, and what changed of the players since
+/// the last.
 pub fn broadcast_player_states_system(
     mut world_map: ResMut<ServerWorldMap>,
     mut server: ResMut<RenetServer>,
-    time: Res<ServerTime>,
+    (tick, queues): (Option<Res<RealtimeTick>>, Option<Res<InputQueues>>),
 ) {
     shared::perf_scope!("server.broadcast_players");
-    let tick = time.0;
+    let tick = tick.map_or(0, |tick| tick.0);
     let world_map = world_map.as_mut();
     let mut all_sent = std::mem::take(&mut world_map.sent_players);
     let views: Vec<(PlayerId, PlayerStateView, u64)> = world_map
@@ -170,6 +172,9 @@ pub fn broadcast_player_states_system(
             movement: player.movement_state(),
             orientation: player.camera_transform.rotation,
             parries: player.parries,
+            input_buffer_margin: queues
+                .as_deref()
+                .map_or(0, |queues| queues.margin(player.id)),
         };
         let mut batches = others.chunks(PLAYER_MOTIONS_PER_SNAPSHOT);
         let first = batches.next().unwrap_or_default();

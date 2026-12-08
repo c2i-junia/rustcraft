@@ -1,5 +1,5 @@
 use crate::content::ContentFiles;
-use crate::init::{ServerLobby, ServerOptions, ServerTime};
+use crate::init::{RealtimeTick, ServerLobby, ServerOptions, ServerTime};
 use crate::mob::behavior::mob_behavior_system;
 use crate::mods::Mods;
 use crate::network::broadcast_chat::*;
@@ -24,12 +24,13 @@ use shared::messages::{ChatConversation, ClientToServerMessage, MAX_CACHED_CHUNK
 use shared::world::{WorldRules, WorldSeed};
 use shared::{
     GameFolderPaths, GameServerConfig, ServerPark, CTS_AUTH_CHANNEL, CTS_INPUT_CHANNEL,
-    CTS_STANDARD_CHANNEL, MAX_INPUTS_PER_TICK, TICKS_PER_SECOND,
+    CTS_STANDARD_CHANNEL, TICKS_PER_SECOND,
 };
 use std::collections::HashMap;
 
 use super::extensions::SendGameMessageExtension;
 use super::handlers::{self, Access, Clients, Join};
+use super::input_queue::InputQueues;
 use super::join::{
     dismiss_late_clients_system, dismiss_revoked_players_system, send_challenges_system,
     AuthTimeout, Challenges, ServerKey,
@@ -90,6 +91,9 @@ pub fn setup_resources_and_events(app: &mut App) {
         // a server replaces it with the one of its file (`init::run`)
         .init_resource::<ServerKey>()
         .init_resource::<crate::mob::rewind::RoundTrips>()
+        .init_resource::<InputQueues>()
+        // a server starts it at 0 (`init::run`)
+        .init_resource::<RealtimeTick>()
         .add_observer(buffer_server_event);
 
     setup_chat_resources(app);
@@ -98,6 +102,15 @@ pub fn setup_resources_and_events(app: &mut App) {
 /// The stages of a server tick, in this order. A save is done on the tick of its request and
 /// holds every change made until then, which is why the broadcast (it drains the change log
 /// into the dirty chunks) comes before it.
+///
+/// A tick is a real-time tick (`REALTIME_TICKS_PER_SECOND`, `docs/design/netcode-v2.md`, §1):
+/// at every one, the messages are read (the inputs into the queue of each client), one input of
+/// each client is taken and simulated with the bots' (the moves, the blows and their landing,
+/// the clicks on the blocks), the arrows and the pearls fly, and each client is sent its
+/// snapshot and the blows. One in `WORLD_TICK_RATIO` is also a world tick (`on_world_tick`):
+/// the rest of the world runs then, at 20 Hz as it always did (the mobs, the items, the timers
+/// of the players, survival, furnaces, liquids, fire, growth, signals, weather, the mods' ticks,
+/// the chunks and the other broadcasts, the saves), and `ServerTime` counts it.
 ///
 /// There is no stage for chunk generation: it happens in `handle_player_inputs_system`, before
 /// and after each batch of inputs, so that a falling player is never held on an ungenerated
@@ -113,6 +126,12 @@ pub enum ServerSet {
     Broadcast,
     /// The world is handed to the writer.
     Save,
+}
+
+/// Whether the real-time tick under way is also a world tick (`RealtimeTick::is_world_tick`):
+/// always in an app that counts no real-time tick.
+pub fn on_world_tick(tick: Option<Res<RealtimeTick>>) -> bool {
+    tick.is_none_or(|tick| tick.is_world_tick())
 }
 
 /// Registers the systems of a tick in `FixedUpdate`, in the order of `ServerSet`. The loop of
@@ -156,7 +175,9 @@ pub fn register_systems(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
-            tick_damage_timers_system.run_if(world_runs),
+            tick_damage_timers_system
+                .run_if(world_runs)
+                .run_if(on_world_tick),
             // The clicks on the `Scripted` blocks go to the mods at once
             // but those on the order boards, which the game answers
             (
@@ -166,7 +187,7 @@ pub fn register_systems(app: &mut App) {
                     .run_if(world_runs),
             )
                 .chain(),
-            // the rest of the tick, frozen behind the menus
+            // the rest of the world tick, frozen behind the menus
             (
                 // The minecarts roll, pushed by their riders, then the mounts go where their
                 // riders took them, and the minecarts carry theirs
@@ -241,7 +262,8 @@ pub fn register_systems(app: &mut App) {
                     .chain(),
             )
                 .chain()
-                .run_if(world_runs),
+                .run_if(world_runs)
+                .run_if(on_world_tick),
         )
             .chain()
             .in_set(ServerSet::Simulate),
@@ -251,14 +273,16 @@ pub fn register_systems(app: &mut App) {
         (
             // the saved maps the mods placed, into the chunks loaded in the tick, before they
             // are sent
-            crate::mods::lay_maps_system,
+            crate::mods::lay_maps_system.run_if(on_world_tick),
             // What the mods asked of the network, after every call of the tick
             crate::mods::flush_system,
             // the groups after the mods, whose lines over the hotbar they may cover
-            super::party::party_system.run_if(resource_exists::<super::party::Parties>),
+            super::party::party_system
+                .run_if(resource_exists::<super::party::Parties>)
+                .run_if(on_world_tick),
             // the samples of the recordings, once the players moved, and the frames of the
             // ghosts the mods play
-            crate::ghosts::ghosts_system,
+            crate::ghosts::ghosts_system.run_if(on_world_tick),
             // the boxes the players were sent at, which their blows on each other are judged on
             crate::mob::rewind::record_boxes_system,
             (
@@ -269,13 +293,16 @@ pub fn register_systems(app: &mut App) {
                     crate::mob::combat::send_strikes_system,
                 )
                     .chain(),
-                broadcast_world_state,
-                world::portals::broadcast_portals_system,
-                world::ziplines::broadcast_ziplines_system,
-                world::ether::broadcast_columns_system,
-                world::chest_lids::broadcast_chest_lids_system,
-                world::explosion::broadcast_tnt_system,
-                crate::spells::broadcast_spells_system,
+                (
+                    broadcast_world_state,
+                    world::portals::broadcast_portals_system,
+                    world::ziplines::broadcast_ziplines_system,
+                    world::ether::broadcast_columns_system,
+                    world::chest_lids::broadcast_chest_lids_system,
+                    world::explosion::broadcast_tnt_system,
+                    crate::spells::broadcast_spells_system,
+                )
+                    .run_if(on_world_tick),
             ),
             // after every system of the tick that may send a player away
             send_transfers_system,
@@ -291,57 +318,79 @@ pub fn register_systems(app: &mut App) {
                 .run_if(resource_exists::<super::realm_players::RealmPlayers>),
             super::realm::announce_system.run_if(resource_exists::<super::realm::RealmNotices>),
             crate::shutdown::shutdown_system,
+            // at every tick: a save asked as the app exits (`Exit`, a shutdown) is written
+            // before it does, whatever the tick
             world::save::save_world_system,
-            world::unload::unload_far_chunks_system,
+            world::unload::unload_far_chunks_system.run_if(on_world_tick),
         )
             .chain()
             .in_set(ServerSet::Save),
     );
 
-    app.add_systems(FixedPostUpdate, update_server_time.run_if(world_runs))
-        .add_systems(Update, world::locate::answer_locates_system)
-        .add_systems(Update, stop_when_discarded)
-        .add_systems(
-            Update,
-            (
-                dismiss_late_clients_system,
-                dismiss_revoked_players_system,
-                disconnect_dismissed_system,
-            )
-                .chain(),
+    app.add_systems(
+        FixedPostUpdate,
+        (
+            update_server_time.run_if(world_runs).run_if(on_world_tick),
+            advance_realtime_tick,
         )
-        .add_systems(
-            PreUpdate,
-            (send_challenges_system, take_join_requests_system)
-                .chain()
-                .after(RenetReceive),
-        );
+            .chain(),
+    )
+    .add_systems(Update, world::locate::answer_locates_system)
+    .add_systems(Update, stop_when_discarded)
+    .add_systems(
+        Update,
+        (
+            dismiss_late_clients_system,
+            dismiss_revoked_players_system,
+            disconnect_dismissed_system,
+        )
+            .chain(),
+    )
+    .add_systems(
+        PreUpdate,
+        (send_challenges_system, take_join_requests_system)
+            .chain()
+            .after(RenetReceive),
+    );
 
     // The mobs and the items move before the inputs of the tick are read; which mobs are awake
-    // is worked out first, then the mods tell the mobs of their kinds what to do
+    // is worked out first, then the mods tell the mobs of their kinds what to do. At the world
+    // rate, but the arrows and the pearls, which fly at every real-time tick as the players they
+    // hit move
     app.add_systems(
         FixedUpdate,
         (
             (
-                // the rules of the tick, set by the mods and the commands of the last one
-                world::rules::apply_rules_system,
-                crate::mob::sleep::wake_system,
-                crate::mods::think_system,
-                crate::mob::villager::villager_day_system,
-                mob_behavior_system,
-                crate::mob::dummy::training_dummy_system,
-                crate::mob::leash::leash_system,
-                crate::mob::cinder::cinder_system,
-                crate::mob::arrow::arrow_system,
-                crate::mob::pearl::pearl_system,
-                crate::mob::fishing::fishing_system,
-                crate::mob::spawning::hostile_spawning_system,
-                crate::mob::wildlife::wildlife_system,
-                crate::mob::guards::dungeon_guards_system,
-                crate::mob::fit_boxes_system,
+                (
+                    // the rules of the tick, set by the mods and the commands of the last one
+                    world::rules::apply_rules_system,
+                    crate::mob::sleep::wake_system,
+                    crate::mods::think_system,
+                    crate::mob::villager::villager_day_system,
+                    mob_behavior_system,
+                    crate::mob::dummy::training_dummy_system,
+                    crate::mob::leash::leash_system,
+                    crate::mob::cinder::cinder_system,
+                )
+                    .chain()
+                    .run_if(on_world_tick),
+                (
+                    crate::mob::arrow::arrow_system,
+                    crate::mob::pearl::pearl_system,
+                )
+                    .chain(),
+                (
+                    crate::mob::fishing::fishing_system,
+                    crate::mob::spawning::hostile_spawning_system,
+                    crate::mob::wildlife::wildlife_system,
+                    crate::mob::guards::dungeon_guards_system,
+                    crate::mob::fit_boxes_system,
+                )
+                    .chain()
+                    .run_if(on_world_tick),
             )
                 .chain(),
-            dropped_items_physics_system,
+            dropped_items_physics_system.run_if(on_world_tick),
         )
             .before(ServerSet::Receive)
             .run_if(world_runs),
@@ -434,10 +483,9 @@ fn handle_client_messages_system(
         ResMut<ChatConversation>,
         ResMut<ServerLobby>,
     ),
-    (mut ev_app_exit, mut ev_save_request, mut ev_player_inputs): (
+    (mut ev_app_exit, mut ev_save_request): (
         MessageWriter<AppExit>,
         MessageWriter<SaveRequestEvent>,
-        MessageWriter<PlayerInputsEvent>,
     ),
     config: Res<GameServerConfig>,
     mut world_map: ResMut<ServerWorldMap>,
@@ -452,7 +500,7 @@ fn handle_client_messages_system(
         ResMut<Dismissals>,
         ResMut<ProfileLookups>,
     ),
-    (challenges, server_key): (Res<Challenges>, Res<ServerKey>),
+    (challenges, server_key, mut queues): (Res<Challenges>, Res<ServerKey>, ResMut<InputQueues>),
     mut content_files: Option<ResMut<ContentFiles>>,
     (mut commands, loaded, mut transfers, mut rules, mut chat_rate, realm, parties): (
         Commands,
@@ -471,13 +519,6 @@ fn handle_client_messages_system(
     // the server loads them when it starts, the apps of the tests at the first join
     let mut generator_ready = loaded.is_some_and(|loaded| loaded.0.seed() == seed.0);
     for client_id in server.clients_id() {
-        let mut input_budget = MAX_INPUTS_PER_TICK;
-        let mut dropped_inputs = 0;
-        // The last input simulated, then the last one forwarded in this tick
-        let mut last_input_seq = world_map
-            .players
-            .get(&client_id)
-            .map_or(0, |player| player.last_input_seq);
         // The order of `receive_game_message`, with the requests to join taken early. The
         // inputs come on a channel of their own: those sent before the request to join are
         // read before it, and ignored as the rest
@@ -613,13 +654,7 @@ fn handle_client_messages_system(
                     );
                 }
                 ClientToServerMessage::PlayerInputs(inputs) => {
-                    dropped_inputs += handlers::player_inputs(
-                        client_id,
-                        inputs,
-                        &mut last_input_seq,
-                        &mut input_budget,
-                        &mut ev_player_inputs,
-                    );
+                    handlers::player_inputs(client_id, inputs, &mut queues);
                 }
                 ClientToServerMessage::SaveWorldRequest => {
                     handlers::save_world_request(client_id, &config, &mut ev_save_request);
@@ -684,14 +719,10 @@ fn handle_client_messages_system(
                 }
             }
         }
-        if dropped_inputs > 0 {
-            warn!(
-                "Dropped {dropped_inputs} inputs of client {client_id}: more than {MAX_INPUTS_PER_TICK} in one tick"
-            );
-        }
     }
     // Those of the clients that left
     join_requests.0.clear();
+    queues.0.retain(|id, _| world_map.players.contains_key(id));
 }
 
 /// Whether the server reads `message` from this client. A client that is not authenticated
@@ -728,6 +759,11 @@ fn message_kind(message: &ClientToServerMessage) -> &'static str {
         ClientToServerMessage::CachedChunks(_) => "CachedChunks",
         ClientToServerMessage::ResendChunks(_) => "ResendChunks",
     }
+}
+
+/// Counts the real-time tick that ended.
+fn advance_realtime_tick(mut tick: ResMut<RealtimeTick>) {
+    tick.0 += 1;
 }
 
 fn update_server_time(mut time: ResMut<ServerTime>) {

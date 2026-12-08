@@ -3,8 +3,9 @@
 //!
 //! A client draws the other players a little in the past, between the states the server sent
 //! of the ticks around the time it draws (`RemoteClock::render_tick`), and each of its inputs
-//! tells that time (`PlayerFrameInput::remote_tick`). The server keeps the box of each player at
-//! the end of each of the last `HISTORY_TICKS` ticks (`BoxHistory`), the very states it sent,
+//! tells that time (`PlayerFrameInput::remote_tick`), in real-time ticks (`RealtimeTick`). The
+//! server keeps the box of each player at the end of each of the last `HISTORY_TICKS` real-time
+//! ticks (`BoxHistory`), the very states it sent,
 //! and tests a blow against the target's box between the two around that time, as the client
 //! drew it. A claim older than the cap of its client (`rewind_cap_ticks`, from its round trip) is
 //! taken at that limit, and none goes back across a teleport of the target (`teleport_epoch`).
@@ -23,15 +24,20 @@ use shared::players::Player;
 
 use bevy_renet::RenetServer;
 
-use crate::init::ServerTime;
+use crate::init::RealtimeTick;
 use crate::world::data::ServerWorldMap;
 
-/// The ticks of boxes kept of each player: 500 ms.
-pub const HISTORY_TICKS: usize = 10;
+/// The real-time ticks of boxes kept of each player: 500 ms, past the longest cap.
+pub const HISTORY_TICKS: usize = 30;
 /// How far behind the server a client draws the others (the client's `INTERPOLATION_DELAY`), in
-/// seconds.
-const INTERPOLATION_DELAY_SECS: f64 = 2.0 / shared::TICKS_PER_SECOND as f64;
-/// What a cap allows beyond the round trip and the interpolation delay, in seconds: the jitter.
+/// seconds: two real-time ticks.
+const INTERPOLATION_DELAY_SECS: f64 = 2.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
+/// How long an input waits in the server's queue for its tick, in seconds: the depth the queue
+/// aims at (`input_queue::INPUT_BUFFER_TARGET`), in real-time ticks.
+const INPUT_BUFFER_SECS: f64 = crate::network::input_queue::INPUT_BUFFER_TARGET as f64
+    / shared::REALTIME_TICKS_PER_SECOND as f64;
+/// What a cap allows beyond the round trip, the interpolation delay and the wait in the queue,
+/// in seconds: the jitter.
 const REWIND_MARGIN_SECS: f64 = 0.03;
 /// The least and the most a blow is judged behind the present, in seconds.
 const MIN_REWIND_SECS: f64 = 0.10;
@@ -39,27 +45,30 @@ const MAX_REWIND_SECS: f64 = 0.25;
 
 /// How far behind the present a blow of a client of round trip `rtt_secs` is judged at most, in
 /// seconds: a client draws the others `INTERPOLATION_DELAY` and half its round trip behind the
-/// server, and its click takes the other half to come; with the jitter's margin, between
-/// `MIN_REWIND_SECS` and `MAX_REWIND_SECS` (`docs/design/netcode-v2.md`, §4). A client whose
-/// round trip is not known (a bot, a server without a network) gets the most.
+/// server, and its click takes the other half to come, then waits in the queue of its inputs for
+/// its tick (`INPUT_BUFFER_SECS`); with the jitter's margin, between `MIN_REWIND_SECS` and
+/// `MAX_REWIND_SECS` (`docs/design/netcode-v2.md`, §4). A client whose round trip is not known
+/// (a bot, a server without a network) gets the most.
 pub fn rewind_cap_secs(rtt_secs: Option<f64>) -> f64 {
     rtt_secs
         .filter(|rtt| rtt.is_finite() && *rtt >= 0.0)
         .map_or(MAX_REWIND_SECS, |rtt| {
-            (rtt + INTERPOLATION_DELAY_SECS + REWIND_MARGIN_SECS)
+            (rtt + INTERPOLATION_DELAY_SECS + INPUT_BUFFER_SECS + REWIND_MARGIN_SECS)
                 .clamp(MIN_REWIND_SECS, MAX_REWIND_SECS)
         })
 }
 
-/// `rewind_cap_secs`, in ticks.
+/// `rewind_cap_secs`, in real-time ticks.
 pub fn rewind_cap_ticks(rtt_secs: Option<f64>) -> f64 {
-    rewind_cap_secs(rtt_secs) * shared::TICKS_PER_SECOND as f64
+    rewind_cap_secs(rtt_secs) * shared::REALTIME_TICKS_PER_SECOND as f64
 }
 /// How fast a player may go before a move between two ticks is a teleport, which the clients
-/// draw at once (`player::interpolation::TELEPORT_SPEED`), in blocks per tick: 100 blocks/s.
-const TELEPORT_PER_TICK: f32 = 100.0 / shared::TICKS_PER_SECOND as f32;
-/// The ticks between two states that the teleport speed counts at most, as the clients do.
-const TELEPORT_GAP_TICKS: u64 = 4;
+/// draw at once (`player::interpolation::TELEPORT_SPEED`), in blocks per real-time tick: 100
+/// blocks/s.
+const TELEPORT_PER_TICK: f32 = 100.0 / shared::REALTIME_TICKS_PER_SECOND as f32;
+/// The real-time ticks between two states that the teleport speed counts at most, as the
+/// clients do: 200 ms.
+const TELEPORT_GAP_TICKS: u64 = 12;
 
 /// The box of a player at the end of a tick: its middle and its half size, and the count of its
 /// teleports (`Player::teleport_epoch`).
@@ -93,6 +102,12 @@ pub struct BoxHistory {
 }
 
 impl BoxHistory {
+    /// The present: the real-time tick after the last recorded, whose inputs are being read.
+    /// None before the first record.
+    pub fn now(&self) -> Option<u64> {
+        self.last.map(|last| last + 1)
+    }
+
     /// Keeps the box of each of `players` at the end of the tick `tick`, and forgets those gone.
     pub fn record<'a>(&mut self, tick: u64, players: impl IntoIterator<Item = &'a Player>) {
         self.last = Some(tick);
@@ -190,10 +205,11 @@ pub fn record_round_trips_system(
     }
 }
 
-/// Keeps the box of every player at the end of the tick, as it is sent to the clients.
-pub fn record_boxes_system(mut world_map: ResMut<ServerWorldMap>, time: Res<ServerTime>) {
+/// Keeps the box of every player at the end of the real-time tick, as it is sent to the clients.
+pub fn record_boxes_system(mut world_map: ResMut<ServerWorldMap>, tick: Option<Res<RealtimeTick>>) {
     let map = &mut *world_map;
-    map.boxes.record(time.0, map.players.values());
+    let tick = tick.map_or(0, |tick| tick.0);
+    map.boxes.record(tick, map.players.values());
 }
 
 #[cfg(test)]
@@ -222,7 +238,7 @@ mod tests {
         history
     }
 
-    /// The cap of a client whose round trip is not known: 5 ticks.
+    /// The cap of a client whose round trip is not known: 15 real-time ticks.
     fn cap() -> f64 {
         rewind_cap_ticks(None)
     }
@@ -236,18 +252,20 @@ mod tests {
     #[test]
     fn the_cap_is_the_round_trip_and_the_interpolation_delay_within_its_bounds() {
         let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        // 100 ms of interpolation and 30 ms of jitter over the round trip
-        assert!(close(rewind_cap_secs(Some(0.05)), 0.18));
-        assert!(close(rewind_cap_secs(Some(0.1)), 0.23));
+        // 33 ms of interpolation and 33 ms in the queue of the inputs (two real-time ticks each),
+        // and 30 ms of jitter over the round trip
+        let delay = 2.0 / 60.0 + 2.0 / 60.0;
+        assert!(close(rewind_cap_secs(Some(0.1)), 0.1 + delay + 0.03));
+        assert!(close(rewind_cap_secs(Some(0.15)), 0.15 + delay + 0.03));
         // At most 250 ms, which a round trip not known gets
-        assert!(close(rewind_cap_secs(Some(0.15)), 0.25));
+        assert!(close(rewind_cap_secs(Some(0.2)), 0.25));
         assert!(close(rewind_cap_secs(Some(2.0)), 0.25));
         assert!(close(rewind_cap_secs(None), 0.25));
         assert!(close(rewind_cap_secs(Some(f64::NAN)), 0.25));
-        assert!(close(rewind_cap_ticks(None), 5.0));
-        // A blow of a close client is judged at most 130 ms back
-        assert!(close(rewind_cap_secs(Some(0.0)), 0.13));
-        assert!(rewind_cap_secs(Some(0.0)) >= MIN_REWIND_SECS);
+        assert!(close(rewind_cap_ticks(None), 15.0));
+        // A blow of a close client is judged at least 100 ms back
+        assert!(close(rewind_cap_secs(Some(0.0)), MIN_REWIND_SECS));
+        assert!(close(rewind_cap_secs(Some(0.05)), 0.05 + delay + 0.03));
     }
 
     #[test]
@@ -258,35 +276,35 @@ mod tests {
         assert!((seen_x(&history, 4.0, Some(11.25)) - 1.25).abs() < 1e-5);
         assert!((seen_x(&history, 4.0, Some(13.5)) - 3.5).abs() < 1e-5);
         // Between the last tick kept and the present box
-        assert!((seen_x(&history, 5.0, Some(13.5)) - 4.0).abs() < 1e-5);
+        assert!((seen_x(&history, 4.5, Some(13.5)) - 3.75).abs() < 1e-5);
     }
 
     #[test]
     fn a_claim_too_old_is_taken_at_the_limit_and_one_ahead_at_the_present() {
-        let xs: Vec<f32> = (0..10).map(|i| i as f32).collect();
-        // Ticks 10 to 19 recorded; the present, tick 20, at x = 10
+        let xs: Vec<f32> = (0..20).map(|i| i as f32).collect();
+        // Ticks 10 to 29 recorded; the present, tick 30, at x = 20
         let history = history(&xs);
-        let limit = 10.0 - cap() as f32;
-        assert!((seen_x(&history, 10.0, Some(2.0)) - limit).abs() < 1e-5);
+        let limit = 20.0 - cap() as f32;
+        assert!((seen_x(&history, 20.0, Some(2.0)) - limit).abs() < 1e-5);
         // A claim within the limit is taken as it is
-        let within = 20.0 - cap() + 0.5;
-        assert!((seen_x(&history, 10.0, Some(within)) - (limit + 0.5)).abs() < 1e-5);
-        assert_eq!(seen_x(&history, 10.0, Some(25.0)), 10.0);
+        let within = 30.0 - cap() + 0.5;
+        assert!((seen_x(&history, 20.0, Some(within)) - (limit + 0.5)).abs() < 1e-5);
+        assert_eq!(seen_x(&history, 20.0, Some(35.0)), 20.0);
         // No time seen, or none that is a number: the present
-        assert_eq!(seen_x(&history, 10.0, None), 10.0);
-        assert_eq!(seen_x(&history, 10.0, Some(f64::NAN)), 10.0);
+        assert_eq!(seen_x(&history, 20.0, None), 20.0);
+        assert_eq!(seen_x(&history, 20.0, Some(f64::NAN)), 20.0);
     }
 
     #[test]
     fn only_the_last_ticks_are_kept_and_the_players_gone_forgotten() {
-        let xs: Vec<f32> = (0..30).map(|i| i as f32 * 0.1).collect();
+        let xs: Vec<f32> = (0..50).map(|i| i as f32 * 0.03).collect();
         let mut history = history(&xs);
         assert_eq!(history.boxes[&1].len(), HISTORY_TICKS);
-        assert_eq!(history.boxes[&1][0].tick, 10 + 30 - HISTORY_TICKS as u64);
-        history.record(40, []);
+        assert_eq!(history.boxes[&1][0].tick, 10 + 50 - HISTORY_TICKS as u64);
+        history.record(60, []);
         assert!(history.boxes.is_empty());
         // A player with no box kept is judged at present
-        assert_eq!(seen_x(&history, 7.0, Some(39.0)), 7.0);
+        assert_eq!(seen_x(&history, 7.0, Some(59.0)), 7.0);
     }
 
     #[test]
@@ -296,7 +314,7 @@ mod tests {
         assert_eq!(seen_x(&teleported, 300.0, Some(11.0)), 300.0);
         assert_eq!(seen_x(&teleported, 300.0, Some(12.5)), 300.0);
         // The fastest fall is no teleport
-        let fall = shared::players::constants::TERMINAL_VELOCITY / 20.0;
+        let fall = shared::players::constants::TERMINAL_VELOCITY / 60.0;
         let falling = history(&[0.0, fall]);
         assert!((seen_x(&falling, 2.0 * fall, Some(10.5)) - fall * 0.5).abs() < 1e-4);
     }

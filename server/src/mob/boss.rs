@@ -18,7 +18,6 @@ use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::math::{ops::atan2, IVec3, Quat, Vec3};
-use bevy::time::{Fixed, Time};
 use bevy_ecs::system::{Res, ResMut};
 use bevy_renet::RenetServer;
 use rand::Rng;
@@ -188,7 +187,6 @@ pub fn boss_system(
     mut world_map: ResMut<ServerWorldMap>,
     generator: Option<Res<LoadedGenerator>>,
     mut server: ResMut<RenetServer>,
-    time: Res<Time<Fixed>>,
 ) {
     let lair = generator.as_ref().and_then(|made| made.0.lair());
     for (player, feet) in std::mem::take(&mut world_map.boss.eggs) {
@@ -204,7 +202,12 @@ pub fn boss_system(
         },
     };
     let map = &mut *world_map;
-    for (id, message) in step(map, centre, time.delta_secs(), &mut rand::thread_rng()) {
+    for (id, message) in step(
+        map,
+        centre,
+        shared::WORLD_TICK_SECS,
+        &mut rand::thread_rng(),
+    ) {
         server.send_game_message(id, message);
     }
 }

@@ -4,6 +4,7 @@ pub mod commands;
 pub mod dispatcher;
 pub mod extensions;
 mod handlers;
+pub mod input_queue;
 pub mod join;
 pub mod party;
 pub mod permissions;

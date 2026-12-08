@@ -34,17 +34,19 @@ use crate::world::{data::ServerWorldMap, dropped_items::within_reach};
 
 /// The pull on an arrow in flight, in blocks/s².
 const ARROW_GRAVITY: f32 = -16.0;
-/// How long an arrow stays, in flight, then again once stuck, in ticks: 3 minutes.
-const ARROW_LIFE_TICKS: u32 = 3 * 60 * TICKS_PER_SECOND as u32;
-/// How long an arrow leaves its shooter alone, in ticks: it flies out of its box.
-const SHOOTER_SAFE_TICKS: u32 = 5;
+/// How long an arrow stays, in flight, then again once stuck, in real-time ticks (the arrows fly
+/// at the real-time rate, `dispatcher::register_systems`): 3 minutes.
+const ARROW_LIFE_TICKS: u32 = 3 * 60 * shared::REALTIME_TICKS_PER_SECOND as u32;
+/// How long an arrow leaves its shooter alone, in real-time ticks: it flies out of its box in
+/// 250 ms.
+const SHOOTER_SAFE_TICKS: u32 = 5 * shared::WORLD_TICK_RATIO as u32;
 /// The longest move of an arrow tested at once, in blocks.
 const ARROW_STEP: f32 = 0.1;
 /// How far below the eyes an arrow starts, in blocks, so that it does not hide the view.
 pub(crate) const BELOW_EYES: f32 = 0.12;
 /// How far the middle of an arrow stops before what its point is stuck in, in blocks.
 const STUCK_BACK: f32 = 0.22;
-/// What an arrow keeps of its speed over a tick in a liquid.
+/// What an arrow keeps of its speed over a world tick (50 ms) in a liquid.
 const LIQUID_DRAG: f32 = 0.6;
 /// The horizontal speed an arrow throws a player or a mob back at, weakly and fully drawn.
 const PUSH_SPEED: (f32, f32) = (2.0, 7.0);
@@ -230,7 +232,7 @@ fn fly(
     let moved = arrow.velocity * delta + pull * (delta * delta / 2.0);
     arrow.velocity += pull * delta;
     if is_liquid(&map.chunks, start) {
-        arrow.velocity *= LIQUID_DRAG;
+        arrow.velocity *= LIQUID_DRAG.powf(delta * TICKS_PER_SECOND as f32);
     }
     let direction = moved.normalize_or_zero();
     if direction != Vec3::ZERO {

@@ -275,7 +275,11 @@ pub fn update_players_system(
         Option<&mut RemoteMotion>,
         Option<&mut VisualErrorOffset>,
     )>,
-    (real_time, mut remote_clock): (Option<Res<Time<Real>>>, Option<ResMut<RemoteClock>>),
+    (real_time, mut remote_clock, mut sim_clock): (
+        Option<Res<Time<Real>>>,
+        Option<ResMut<RemoteClock>>,
+        Option<ResMut<super::sim_clock::SimClock>>,
+    ),
     (mut news, mut sync): (ResMut<PlayerNews>, ResMut<OwnSync>),
     mut unacknowledged_inputs: ResMut<UnacknowledgedInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
@@ -385,6 +389,10 @@ pub fn update_players_system(
         let Some(own) = sync.take(&snapshot) else {
             continue;
         };
+        // The fixed clock follows how many of its inputs wait on the server
+        if let Some(clock) = sim_clock.as_deref_mut() {
+            clock.nudge(own.input_buffer_margin);
+        }
         let Some((mut player, mut transform, .., error)) =
             players.iter_mut().find(|(player, ..)| player.id == my_id)
         else {
@@ -655,6 +663,7 @@ mod tests {
                 movement: self.movement,
                 orientation: self.orientation,
                 parries: self.parries,
+                input_buffer_margin: 0,
             }
         }
     }
@@ -1609,10 +1618,17 @@ mod tests {
         delta_ms: u64,
     }
 
-    /// Gives the frame the scripted time instead of the one of the system clock.
-    fn scripted_clock(script: Res<Script>, mut frame: ResMut<CurrentFrameInputs>) {
+    /// Gives the frame the scripted time instead of the one of the system clock, and the fixed
+    /// steps it holds (`SimClock`).
+    fn scripted_clock(
+        script: Res<Script>,
+        mut frame: ResMut<CurrentFrameInputs>,
+        mut clock: ResMut<crate::player::sim_clock::SimClock>,
+        buffer: Res<PlayerTickInputsBuffer>,
+    ) {
+        clock.advance(script.delta_ms as f64 / 1000.0);
         frame.0.time_ms = script.time_ms;
-        frame.0.delta_ms = script.delta_ms;
+        frame.0.delta_ms = clock.frame_ms(buffer.last_seq);
     }
 
     /// Gives the frame the yaw of the player's camera, as the gathering of the inputs does
@@ -1912,7 +1928,11 @@ mod tests {
                 .init_resource::<CurrentFrameInputs>()
                 .init_resource::<SyncTime>()
                 .init_resource::<Script>()
+                .init_resource::<crate::player::sim_clock::SimClock>()
+                .init_resource::<crate::player::sim_clock::LatchedInput>()
+                .init_resource::<crate::player::smoothing::StepBack>()
                 .init_resource::<ButtonInput<KeyCode>>()
+                .init_resource::<ButtonInput<MouseButton>>()
                 .insert_resource(UIMode::Closed)
                 .init_resource::<crate::camera::staging::SpectatorCamera>()
                 .insert_resource(KeyMap {
@@ -1931,6 +1951,8 @@ mod tests {
                     connect_token: None,
                 })
                 .add_systems(PreUpdate, (pre_input_update_system, scripted_clock).chain())
+                // the keys of a frame without a step are for the next one
+                .add_systems(Last, crate::player::sim_clock::latch_frame_input)
                 // as in the game: the inputs of the frame are sent once simulated
                 .add_systems(
                     Update,
@@ -2312,6 +2334,7 @@ mod tests {
                 movement: MovementState::default(),
                 orientation: Quat::IDENTITY,
                 parries: 0,
+                input_buffer_margin: 0,
             }),
             others: Vec::new(),
         }

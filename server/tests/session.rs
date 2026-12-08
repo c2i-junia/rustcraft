@@ -726,40 +726,51 @@ fn invalid_usernames_are_refused_and_valid_ones_are_trimmed() {
     server.join_after_exit();
 }
 
+/// A client that sends a burst of inputs at once (a speed hack, or a stall of its network) gains
+/// no speed: the server takes one input of it a real-time tick, and skips the oldest of those
+/// waiting past `MAX_BUFFERED_INPUTS`, never simulated, so that the burst does not hold its
+/// player behind for long either.
 #[test]
-fn a_message_with_too_many_inputs_is_only_simulated_up_to_the_cap() {
+fn a_burst_of_inputs_is_taken_one_a_tick_and_its_oldest_are_skipped() {
     let mut server = TestServer::start(WORLD_NAME);
     let mut client = TestClient::connect(server.addr, PLAYER_ID);
     let id = client.id;
     authenticate(&mut client, "flooder");
 
-    let cap = shared::MAX_INPUTS_PER_TICK as u64;
-    let frames: Vec<_> = (1..=cap + 50)
-        .map(|time_ms| PlayerFrameInput {
-            time_ms,
+    let burst = 60;
+    let frames: Vec<_> = (1..=burst)
+        .map(|seq| PlayerFrameInput {
+            seq,
+            time_ms: u64::from(seq) * 16,
             delta_ms: 16,
             ..Default::default()
         })
         .collect();
     client.send(ClientToServerMessage::PlayerInputs(frames));
-    client.wait_for_player("PlayerUpdate acknowledging the cap-th input", |m| match m {
-        u if u.id == id && u.last_ack_time == cap => Some(()),
-        _ => None,
+    let mut acked = std::collections::BTreeSet::new();
+    client.wait_for_player("the acknowledgement of the burst's last input", |view| {
+        if view.id == id && view.last_ack_seq > 0 {
+            acked.insert(view.last_ack_seq);
+        }
+        (view.id == id && view.last_ack_seq == burst).then_some(())
     });
-    // A later input is simulated, so the excess was dropped, not delayed
-    client.send(inputs_at(100_000));
-    client.wait_for_player("PlayerUpdate acknowledging the later input", |m| match m {
-        u if u.id == id && u.last_ack_time == 100_000 => Some(()),
-        _ => None,
-    });
+    let kept = server::testing::MAX_BUFFERED_INPUTS as u32;
     assert!(
-        !client
-            .players
-            .queued()
-            .iter()
-            .any(|u| u.id == id && (cap + 1..=cap + 50).contains(&u.last_ack_time)),
-        "an input beyond the cap was simulated"
+        acked.iter().all(|&seq| seq > burst - kept),
+        "an input skipped was simulated: {acked:?}"
     );
+    // A later input is simulated
+    client.send(ClientToServerMessage::PlayerInputs(vec![
+        PlayerFrameInput {
+            seq: burst + 1,
+            time_ms: 100_000,
+            delta_ms: 16,
+            ..Default::default()
+        },
+    ]));
+    client.wait_for_player("the acknowledgement of the later input", |view| {
+        (view.id == id && view.last_ack_seq == burst + 1).then_some(())
+    });
 
     client.send(ClientToServerMessage::Exit);
     client.send_packets();

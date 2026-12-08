@@ -6,13 +6,17 @@
 //! rate of those blows the server refuses must stay under 3 % with the rewind of the blows
 //! (`mob::rewind`); without it (an input that tells no time drawn, as before), the rate is
 //! printed beside.
+//!
+//! The server runs at the real-time rate (`server::testing::realtime_tick_app`, one update a
+//! real-time tick): the boxes it judges a blow on are those of the real-time ticks, and the time
+//! a client draws is told in them.
 
 use bevy::math::bounding::Aabb3d;
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
 use rand::{rngs::StdRng, Rng, SeedableRng};
-use server::testing::{send_input, tick_app};
-use server::{ServerTime, ServerWorldMap};
+use server::testing::{realtime_tick, realtime_tick_app, send_input};
+use server::ServerWorldMap;
 use shared::messages::{NetworkAction, PlayerFrameInput};
 use shared::players::constants::EYE_HEIGHT;
 use shared::players::game_mode::MAX_HEALTH;
@@ -22,17 +26,20 @@ use shared::world::{aabb_ray_hit, BlockId, ChunkMap, ItemId, ItemStack, WorldRul
 
 const STRIKER: u64 = 1;
 const TARGET: u64 = 2;
-/// The ms of a tick, and of a frame of the striker's client.
-const TICK_MS: f64 = 50.0;
+/// The ms of a real-time tick, and of a fixed step of the striker's client.
+const TICK_MS: f64 = 1000.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
 /// The ticks the time drawn is behind the server (`INTERPOLATION_DELAY`).
 const DRAWN_BEHIND: f64 = 2.0;
-/// The ticks between two clicks: the sword recharged and the target's invulnerability over.
-const CLICK_EVERY: u64 = 16;
+/// The ticks between two clicks, 800 ms: the sword recharged and the target's invulnerability
+/// over.
+const CLICK_EVERY: u64 = 48;
 /// The blows each run counts, for each lag of the client's frames behind the ticks.
 const BLOWS: usize = 60;
 /// How late after a tick the client's frames come, in ms: the time an input waits to be read
 /// by the next tick depends on it.
-const PHASES: [f64; 3] = [8.0, 23.0, 41.0];
+const PHASES: [f64; 3] = [3.0, 8.0, 14.0];
+/// The real-time ticks of a world tick, which the target's gaits last a number of.
+const WORLD_TICK: u32 = shared::WORLD_TICK_RATIO as u32;
 
 /// A stone floor whose top is at y = 1 around the origin, the striker standing on it at the
 /// origin with a sword, the target two blocks north of it.
@@ -74,7 +81,7 @@ fn arena() -> App {
     );
     world_map.players.insert(STRIKER, striker);
     world_map.players.insert(TARGET, target);
-    let mut app = tick_app(world_map, 1000);
+    let mut app = realtime_tick_app(world_map, 1000);
     // No creature comes between them, nor a fall hurts: only the blows count
     let mut rules = WorldRules::default();
     rules.set("mob_spawning", false);
@@ -97,7 +104,7 @@ enum Gait {
 }
 
 /// The target circling the striker: along the circle one way or the other, keeping 1.6 to 2.4
-/// blocks from it, in a gait that changes every 6 to 14 ticks.
+/// blocks from it, in a gait that changes every 6 to 14 world ticks.
 struct Circler {
     rng: StdRng,
     gait: Gait,
@@ -106,9 +113,9 @@ struct Circler {
 }
 
 impl Circler {
-    fn input(&mut self, target: &Player, striker: Vec3, time_ms: u64) -> PlayerFrameInput {
+    fn input(&mut self, target: &Player, striker: Vec3, tick: u64) -> PlayerFrameInput {
         if self.left == 0 {
-            self.left = self.rng.gen_range(6..=14);
+            self.left = self.rng.gen_range(6..=14) * WORLD_TICK;
             self.clockwise = self.rng.gen_bool(0.5);
             self.gait =
                 [Gait::Walk, Gait::Sprint, Gait::SprintJump, Gait::Slide][self.rng.gen_range(0..4)];
@@ -148,8 +155,8 @@ impl Circler {
             Gait::Slide => inputs.extend([NetworkAction::Sprint, NetworkAction::SlideOrRoll]),
         }
         PlayerFrameInput {
-            time_ms,
-            delta_ms: TICK_MS as u64,
+            time_ms: (tick as f64 * TICK_MS) as u64,
+            delta_ms: shared::fixed_step_ms(tick),
             inputs: inputs.into_iter().collect(),
             camera,
             ..Default::default()
@@ -202,9 +209,9 @@ fn run_at(ping_ms: f64, rewind: bool, phase: f64) -> (usize, usize) {
     let mut last_click = 0;
     let mut frame = 0u64;
     while seen < BLOWS {
-        let tick = app.world().resource::<ServerTime>().0;
+        let tick = realtime_tick(&app);
         // The client's frame at `t`, between the last tick and this one
-        let t = (tick - 1) as f64 * TICK_MS + phase;
+        let t = (tick as f64 - 1.0) * TICK_MS + phase;
         frame += 1;
         let known = ((t - one_way) / TICK_MS).floor() as u64;
         let render_tick = (t - one_way) / TICK_MS - DRAWN_BEHIND;
@@ -232,7 +239,7 @@ fn run_at(ping_ms: f64, rewind: bool, phase: f64) -> (usize, usize) {
         }
         let input = PlayerFrameInput {
             time_ms: (t as u64) + 1,
-            delta_ms: TICK_MS as u64,
+            delta_ms: shared::fixed_step_ms(frame),
             inputs: clicks
                 .then_some(NetworkAction::LeftClick)
                 .into_iter()
@@ -247,7 +254,7 @@ fn run_at(ping_ms: f64, rewind: bool, phase: f64) -> (usize, usize) {
         // The tick: the target moves, then the striker's inputs that arrived strike
         let target = player(&app, TARGET);
         let striker_at = player(&app, STRIKER).position;
-        let target_input = circler.input(target, striker_at, tick * TICK_MS as u64);
+        let target_input = circler.input(target, striker_at, tick);
         send_input(&mut app, TARGET, target_input);
         let mut struck = false;
         on_the_way.retain(|(at, input, clicks)| {

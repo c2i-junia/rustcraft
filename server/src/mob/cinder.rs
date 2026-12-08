@@ -5,10 +5,7 @@
 
 use bevy::platform::collections::{HashMap, HashSet};
 
-use bevy::{
-    math::{bounding::Aabb3d, bounding::IntersectsVolume, IVec3, Vec3},
-    time::{Fixed, Time},
-};
+use bevy::math::{bounding::Aabb3d, bounding::IntersectsVolume, IVec3, Vec3};
 use bevy_ecs::system::{Res, ResMut};
 use shared::{
     messages::PlayerId,
@@ -60,11 +57,7 @@ pub fn thrown(kind: MobKind, from: Vec3, target: Vec3) -> ServerMob {
 }
 
 /// Flies the embers, then puts out the Cinderlings in water or in the rain.
-pub fn cinder_system(
-    mut world_map: ResMut<ServerWorldMap>,
-    weather: Res<ServerWeather>,
-    time: Res<Time<Fixed>>,
-) {
+pub fn cinder_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerWeather>) {
     let ServerWorldMap {
         mobs,
         awake_mobs,
@@ -74,7 +67,8 @@ pub fn cinder_system(
         difficulty,
         ..
     } = world_map.as_mut();
-    let delta = time.delta_secs();
+    // a system of the world rate
+    let delta = shared::WORLD_TICK_SECS;
     // Always awake, those thrown in this tick changed
     let embers = awake_mobs.ids_with_changed(mobs, changed_mobs, |mob| {
         matches!(mob.kind, MobKind::Ember | MobKind::FrostShard)
@@ -246,8 +240,6 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use bevy::prelude::{Transform, World};
     use shared::players::game_mode::{DeathCause, GameMode, MAX_HEALTH};
-    use shared::TICKS_PER_SECOND;
-    use std::time::Duration;
 
     /// A floor of `floor` with its top at y = 1 over x, z in -40..40.
     fn ground(floor: BlockId) -> ServerWorldMap {
@@ -269,9 +261,6 @@ mod tests {
     fn world(map: ServerWorldMap, weather: WeatherKind) -> World {
         let mut world = World::new();
         world.insert_resource(map);
-        let mut time = Time::<Fixed>::default();
-        time.advance_by(Duration::from_secs_f64(1.0 / TICKS_PER_SECOND as f64));
-        world.insert_resource(time);
         let mut server_weather = ServerWeather::new(&mut rand::thread_rng());
         server_weather.kind = weather;
         world.insert_resource(server_weather);

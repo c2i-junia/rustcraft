@@ -41,7 +41,7 @@ use shared::{
     status::status_port,
     world::{Biomes, ChunkMap, WorldSeed},
     GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings, ServerAuth, ServerPark,
-    TICKS_PER_SECOND,
+    REALTIME_TICK, WORLD_TICK_RATIO,
 };
 use std::fmt::Debug;
 use std::net::IpAddr;
@@ -51,8 +51,27 @@ use std::time::{Duration, SystemTime};
 
 use std::net::{SocketAddr, UdpSocket};
 
+/// The clock of the world, in world ticks (`TICKS_PER_SECOND`, 20 a second): the day and the
+/// night, the growth, and every `*_TICKS` duration count it. Saved with the world, and set by
+/// `/time set` and a night slept through, it may jump either way.
 #[derive(Resource, Serialize, Deserialize, Debug, Clone)]
 pub struct ServerTime(pub u64);
+
+/// The count of the real-time ticks (`REALTIME_TICKS_PER_SECOND`, 60 a second) the server ran
+/// since it started: one more at each, never set back nor ahead (`/time set` and a sleep move
+/// `ServerTime` only). The snapshots of the players, the boxes their blows are judged against
+/// (`mob::rewind`) and the clocks the clients draw the others by count it. A world tick is a
+/// real-time tick whose count is a multiple of `WORLD_TICK_RATIO` (`is_world_tick`).
+#[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RealtimeTick(pub u64);
+
+impl RealtimeTick {
+    /// Whether this real-time tick is also a world tick: one in `WORLD_TICK_RATIO`, the first
+    /// one included.
+    pub fn is_world_tick(self) -> bool {
+        self.0.is_multiple_of(WORLD_TICK_RATIO)
+    }
+}
 
 #[derive(Debug)]
 pub struct LobbyPlayer {
@@ -191,10 +210,21 @@ fn add_netcode_network(
     Ok(())
 }
 
-/// A tick is one run of the fixed-step systems (`FixedUpdate`), `TICKS_PER_SECOND` times a
-/// second with the tick duration as delta, instead of at Bevy's default 64 Hz.
+/// The longest time one turn of the loop of a server catches up on: past it, the ticks of a
+/// stall are dropped rather than run back to back. 300 ms, 18 real-time ticks: a stall of the
+/// machine of a few hundred milliseconds (a save, a burst of chunks) is caught up whole, so that
+/// the queues of the clients' inputs and their clocks see no gap, while a server that cannot
+/// keep up at all does not spiral into longer and longer turns.
+pub(crate) const MAX_CATCH_UP: Duration = Duration::from_millis(300);
+
+/// A tick is one run of the fixed-step systems (`FixedUpdate`): a real-time tick,
+/// `REALTIME_TICKS_PER_SECOND` times a second with its duration as delta, instead of at Bevy's
+/// default 64 Hz; one in `WORLD_TICK_RATIO` is also a world tick (`RealtimeTick`).
 fn set_fixed_timestep(app: &mut App) {
-    app.insert_resource(Time::<Fixed>::from_hz(TICKS_PER_SECOND as f64));
+    app.insert_resource(Time::<Fixed>::from_duration(REALTIME_TICK));
+    let mut virtual_time = Time::<Virtual>::default();
+    virtual_time.set_max_delta(MAX_CATCH_UP);
+    app.insert_resource(virtual_time);
 }
 
 /// What a server runs beyond its config, for the official network: its network packs and
@@ -475,6 +505,7 @@ fn run_with(
     app.insert_resource(seed);
     app.insert_resource(generation);
     app.insert_resource(ServerTime(time));
+    app.init_resource::<RealtimeTick>();
     app.insert_resource(weather);
 
     // Before the first player joins, who is sent the content
@@ -713,7 +744,7 @@ mod tests {
 
     #[test]
     fn fixed_update_runs_once_per_tick_with_the_tick_duration() {
-        let tick = Duration::from_secs_f64(1.0 / TICKS_PER_SECOND as f64);
+        let tick = REALTIME_TICK;
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(TimeUpdateStrategy::ManualDuration(tick))
@@ -725,13 +756,51 @@ mod tests {
         set_fixed_timestep(&mut app);
 
         // the first update only starts the clock
-        for _ in 0..=TICKS_PER_SECOND {
+        for _ in 0..=shared::REALTIME_TICKS_PER_SECOND {
             app.update();
         }
 
         let runs = &app.world().resource::<FixedRuns>().0;
-        assert_eq!(runs.len() as u64, TICKS_PER_SECOND);
+        assert_eq!(runs.len() as u64, shared::REALTIME_TICKS_PER_SECOND);
         assert!(runs.iter().all(|delta| *delta == tick));
+    }
+
+    #[test]
+    fn a_stall_under_the_catch_up_bound_runs_every_tick_it_missed() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO))
+            .init_resource::<FixedRuns>()
+            .add_systems(
+                FixedUpdate,
+                |time: Res<Time<Fixed>>, mut runs: ResMut<FixedRuns>| runs.0.push(time.delta()),
+            );
+        set_fixed_timestep(&mut app);
+        app.update();
+        // a stall of 251 ms: 15 ticks are run back to back
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            251,
+        )));
+        app.update();
+        assert_eq!(app.world().resource::<FixedRuns>().0.len(), 15);
+        // one of a second: only `MAX_CATCH_UP` of it
+        app.world_mut().resource_mut::<FixedRuns>().0.clear();
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(1)));
+        app.update();
+        let runs = app.world().resource::<FixedRuns>().0.len() as u32;
+        assert!(
+            (MAX_CATCH_UP.as_millis() as u32 * 60 / 1000..=19).contains(&runs),
+            "{runs} ticks"
+        );
+    }
+
+    #[test]
+    fn one_real_time_tick_in_three_is_a_world_tick() {
+        let world: Vec<u64> = (0..9)
+            .filter(|&tick| RealtimeTick(tick).is_world_tick())
+            .collect();
+        assert_eq!(world, [0, 3, 6]);
+        assert_eq!(WORLD_TICK_RATIO, 3);
     }
 
     #[test]

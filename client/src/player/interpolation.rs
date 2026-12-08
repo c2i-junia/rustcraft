@@ -18,28 +18,29 @@ use std::collections::VecDeque;
 
 use bevy::prelude::*;
 use shared::gravity::Gravity;
-use shared::TICKS_PER_SECOND;
+use shared::REALTIME_TICKS_PER_SECOND;
 
 use super::CurrentPlayerMarker;
 
-/// The seconds of a tick of the server.
-pub const TICK_SECS: f64 = 1.0 / TICKS_PER_SECOND as f64;
-/// How far in the past the other players are drawn: two ticks, so that one late or lost update
-/// still finds a state after the time drawn.
+/// The seconds of a real-time tick of the server, which its snapshots are of
+/// (`PlayerSnapshot::tick`).
+pub const TICK_SECS: f64 = 1.0 / REALTIME_TICKS_PER_SECOND as f64;
+/// How far in the past the other players are drawn: two ticks, 33 ms, so that one late or lost
+/// update still finds a state after the time drawn.
 pub const INTERPOLATION_DELAY: f64 = 2.0 * TICK_SECS;
 /// How fast a player may go before its move is a teleport (a respawn, a portal, `/tp`), in
 /// blocks per second: above the fastest fall (`TERMINAL_VELOCITY`) and launch.
 pub const TELEPORT_SPEED: f32 = 100.0;
-/// The ticks between two states that the teleport speed counts at most: after a long gap, a
-/// jump this far is a teleport whatever the time it took.
-const TELEPORT_GAP_TICKS: u64 = 4;
-/// How many ticks a player goes on with its last velocity when no newer state came.
-pub const MAX_EXTRAPOLATION_TICKS: f64 = 1.0;
-/// The states kept of a player at most.
-const MAX_SNAPSHOTS: usize = 32;
+/// The ticks between two states that the teleport speed counts at most, 200 ms: after a long
+/// gap, a jump this far is a teleport whatever the time it took.
+const TELEPORT_GAP_TICKS: u64 = 12;
+/// How many ticks a player goes on with its last velocity when no newer state came: 50 ms.
+pub const MAX_EXTRAPOLATION_TICKS: f64 = 3.0;
+/// The states kept of a player at most: about a second.
+const MAX_SNAPSHOTS: usize = 64;
 /// How much of the way the estimate of the server's clock moves toward an update that came
-/// later than expected (network delay grown), per tick seen.
-const CLOCK_DRIFT: f64 = 0.02;
+/// later than expected (network delay grown), per tick seen: 2 % per 50 ms.
+const CLOCK_DRIFT: f64 = 0.02 / 3.0;
 /// An update later than this behind the estimate resets it: the server stalled or restarted.
 const CLOCK_RESET_SECS: f64 = 1.0;
 
@@ -302,7 +303,7 @@ mod tests {
         assert!(!is_teleport(&at(1, 0.0), &at(2, fall)));
         assert!(is_teleport(&at(1, 0.0), &at(2, 6.0)));
         // A gap counts its ticks, up to a few
-        assert!(!is_teleport(&at(1, 0.0), &at(3, 6.0)));
+        assert!(!is_teleport(&at(1, 0.0), &at(5, 6.0)));
         assert!(is_teleport(&at(1, 0.0), &at(100, 30.0)));
     }
 
@@ -357,7 +358,7 @@ mod tests {
         // An update earlier than expected moves it at once
         clock.observe(10.0 + 3.0 * TICK_SECS - 0.01, 103);
         let drawn = clock.render_tick(10.0).unwrap();
-        assert!((drawn - 98.2).abs() < 1e-6, "{drawn}");
+        assert!((drawn - (98.0 + 0.01 / TICK_SECS)).abs() < 1e-6, "{drawn}");
     }
 
     #[test]
@@ -391,10 +392,10 @@ mod tests {
             ))
             .id();
         let now = app.world().resource::<Time<Real>>().elapsed_secs_f64();
-        // Tick 100 arrived 0.07 s ago: the server is at tick 101.4, the time drawn at 99.4
+        // Tick 100 arrived 1.4 ticks ago: the server is at tick 101.4, the time drawn at 99.4
         app.world_mut()
             .resource_mut::<RemoteClock>()
-            .observe(now - 0.07, 100);
+            .observe(now - 1.4 * TICK_SECS, 100);
         // `Time<Real>` is not advanced without the time plugin: the frame is drawn at `now`
         app.update();
         let x = app.world().get::<Transform>(player).unwrap().translation.x;
