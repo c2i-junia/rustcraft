@@ -67,8 +67,8 @@ pub fn flashed_sky_color(sky: Color, flash: f32) -> Color {
 pub use shared::world::liquid::eye_in_liquid as eye_under_water;
 
 /// Where the haze of a zone starts and where it hides everything, in blocks.
-const ZONE_FOG_START: f32 = 32.0;
-const ZONE_FOG_END: f32 = 900.0;
+const ZONE_FOG_START: f32 = 40.0;
+const ZONE_FOG_END: f32 = 620.0;
 
 /// Under water, a fog the colour of the water hides what is more than a few blocks away; in
 /// lava, an orange one all but what is within two blocks. In each, the sun and the moon, which

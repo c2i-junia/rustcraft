@@ -466,7 +466,8 @@ pub fn veil_light_steps(quality: ShaderQuality, shadows: bool) -> (bool, u32) {
 
 /// What the pass draws: the noises, and the field and the uniforms of each sea, in the main
 /// world and handed to the render world. No sea while the world has no veil. The shade map, and
-/// which sea it is drawn for, if any.
+/// which sea it is drawn for, if any. None is drawn while `hidden`: from inside a zone of the
+/// worldgen mods (`zone_look`), far under the veils, where no chunk stands between.
 #[derive(Resource, Clone, Default, ExtractResource)]
 pub struct VeilDraw {
     pub noise: Handle<Image>,
@@ -474,6 +475,7 @@ pub struct VeilDraw {
     pub seas: Vec<(Handle<Image>, VeilParams)>,
     pub shade_map: Handle<Image>,
     pub shaded: Option<usize>,
+    pub hidden: bool,
 }
 
 /// The seas of a world: its wells, and the field and the place of each sea.
@@ -624,6 +626,7 @@ fn veil_sea_system(
         seas,
         shade_map: draw.shade_map.clone(),
         shaded: None,
+        hidden: draw.hidden,
     };
 }
 

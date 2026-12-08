@@ -381,7 +381,10 @@ fn prepare_veil_bind_groups(
     shade_pipeline: Res<VeilShadePipeline>,
     mut shade: ResMut<VeilShadeBindGroup>,
 ) {
-    let seas = draw.as_ref().map_or(&[][..], |draw| &draw.seas[..]);
+    let seas = draw
+        .as_ref()
+        .filter(|draw| !draw.hidden)
+        .map_or(&[][..], |draw| &draw.seas[..]);
     // (never Bevy's white image, the handle's default, which no pass can draw into)
     let shade_map = draw
         .as_ref()

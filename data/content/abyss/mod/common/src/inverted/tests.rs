@@ -180,8 +180,8 @@ fn the_lake_s_water_touches_air_only_through_its_top() {
             }
         }
     }
-    // the lake fills most of the cavern's floor
-    assert!(water > 20_000 * 5, "{water}");
+    // the lake fills most of the cavern's floor, shallow over its light
+    assert!(water > 20_000 * 2, "{water}");
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn the_lake_glows_over_most_of_the_cavern_s_floor() {
                 .count();
             if (LAKE_TOP - 12..LAKE_TOP).any(|y| c.cell(y) == Cell::Face(LakeLight)) {
                 lit += 1;
-                assert!((5..=10).contains(&depth), "({x}, {z}): {depth} deep");
+                assert!((2..=4).contains(&depth), "({x}, {z}): {depth} deep");
             }
         }
     }
@@ -296,7 +296,7 @@ fn the_forest_hangs_from_the_underside_clear_of_la_fenetre() {
                 "{t:?}"
             );
         }
-        // nothing in la Fenêtre's column under la Dalle but the fall
+        // nothing in la Fenêtre's column under la Dalle but the fall and its core of light
         let w = deep.cavern.w;
         for x in w.0 - 30..=w.0 + 30 {
             for z in w.1 - 30..=w.1 + 30 {
@@ -306,7 +306,7 @@ fn the_forest_hangs_from_the_underside_clear_of_la_fenetre() {
                 let c = column(&shape, x, z, TEST_GROUND);
                 for y in (LAKE_TOP + 1..SLAB_BOTTOM).step_by(2) {
                     assert!(
-                        matches!(c.cell(y), Cell::Air | Cell::Put(Falls)),
+                        matches!(c.cell(y), Cell::Air | Cell::Put(Falls | LakeLight)),
                         "{site:?} ({x}, {y}, {z})"
                     );
                 }

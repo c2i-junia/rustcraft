@@ -9,7 +9,8 @@
 //! to 50 at the top, tapering to their tips, 120 to 300 blocks down, some near the lake. Its face
 //! is moss down to about -585 (with glowing moss in it), then slate banded with basalt.
 //!
-//! The great lake fills the cavern's floor to `LAKE_TOP`, 5 to 9 deep over a bed of lake light,
+//! The great lake fills the cavern's floor to `LAKE_TOP`, 2 to 4 deep over a bed of lake light
+//! that shows through its water, a glow seen from the forest,
 //! over 3 of slate; a few islands of rock rise out of it, grassed.
 
 use std::f32::consts::TAU;
@@ -69,7 +70,7 @@ const GLOW_IN_MOSS_ONE_IN: u64 = 23;
 const BANDS: (i32, i32) = (23, 4);
 const BAND_NOISE: (u64, usize) = (0xDEE9_0007, 9);
 /// The lake's depth: its mean and how much it wavers (a noise, its salt and spacing).
-const LAKE_DEPTH: (f32, f32) = (7.0, 2.4);
+const LAKE_DEPTH: (f32, f32) = (2.6, 0.9);
 const LAKE_NOISE: (u64, f32) = (0xDEE9_0008, 23.0);
 /// The islands: how many at most, their radius and height over the lake, how far from the fall,
 /// a pillar and each other, and the noise on their ground.

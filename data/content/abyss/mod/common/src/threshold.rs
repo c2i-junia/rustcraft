@@ -20,8 +20,10 @@
 //!
 //! The stream springs from a grotto in the hall's wall, at the diagonal through `W` farthest from
 //! the door, runs across the floor in a channel cut in la Dalle, then out over the window on a
-//! flume of hewn stone to a basin 12 blocks from `W`, whose floor is open: the fall, 3 by 3,
-//! drops from it all the way to the lake (`LAKE_TOP`), laid at rest (`crate::water_level`).
+//! flume of hewn stone to a basin 12 blocks from `W`, whose floor is open: the fall, 5 by 5
+//! round a core of light 3 by 3 that shows through its water, a ribbon of light seen from the
+//! forest, drops from it all the way to the lake (`LAKE_TOP`), laid at rest
+//! (`crate::water_level`).
 
 use std::f32::consts::{FRAC_PI_4, TAU};
 
@@ -64,7 +66,10 @@ const DOOR_FRAME: f32 = 2.6;
 /// flume's thickness at the basin and at the rim, the grotto's depth into the wall and rows.
 const FALL_OUT: f32 = 12.0;
 const CHANNEL_HALF: f32 = 1.5;
-const FLUME_HALF: f32 = 3.0;
+const FLUME_HALF: f32 = 4.0;
+/// The fall's half width, and its core's.
+const FALL_HALF: i32 = 2;
+const CORE_HALF: i32 = 1;
 const PARAPET: f32 = 2.2;
 const FLUME_THICK: (f32, f32) = (3.0, 9.0);
 const GROTTO_IN: f32 = 3.0;
@@ -326,8 +331,9 @@ pub(crate) struct ThresholdColumn {
     d: f32,
     angle: f32,
     window: bool,
-    /// In the fall's 3 by 3.
+    /// In the fall, and in its core.
     fall: bool,
+    core: bool,
     /// Its distance to the stream's line, from the fall to the spring, and how far along it from
     /// `W`: none out of the flume's half width.
     stream: Option<(f32, f32)>,
@@ -349,7 +355,9 @@ impl ThresholdColumn {
         }
         let angle = dz.atan2(dx);
         let window = (x - hall.w.0).pow(2) + (z - hall.w.1).pow(2) < WINDOW_RADIUS.pow(2);
-        let fall = (x - hall.fall.0).abs() <= 1 && (z - hall.fall.1).abs() <= 1;
+        let off = ((x - hall.fall.0).abs(), (z - hall.fall.1).abs());
+        let fall = off.0 <= FALL_HALF && off.1 <= FALL_HALF;
+        let core = off.0 <= CORE_HALF && off.1 <= CORE_HALF;
         // the stream's line, from the fall's centre to the spring
         let (ax, az) = hall.along;
         let t = dx * ax + dz * az;
@@ -382,6 +390,7 @@ impl ThresholdColumn {
             angle,
             window,
             fall,
+            core,
             stream,
             door,
             side_rib,
@@ -409,10 +418,9 @@ pub(crate) fn threshold_cell(column: &Column, y: i32) -> Option<Cell> {
     // the fall, from the basin down to the lake, round a core of light that shows through its
     // water from the forest and the lake: a ribbon of light
     if c.fall && y > LAKE_TOP && y <= SLAB_TOP {
-        let core = (column.x, column.z) == hall.fall;
         return Some(Cell::Put(if y == SLAB_TOP {
             Material::Water
-        } else if core {
+        } else if c.core {
             Material::LakeLight
         } else {
             Material::Falls
@@ -963,27 +971,29 @@ pub(crate) mod tests {
             let ground = |_: i32, _: i32| TEST_GROUND;
             let mut world = World::new(&shape, &ground);
             let (fx, fz) = hall.fall;
-            // the fall's 3 by 3, its basin, and the channel to the spring
-            let columns: Vec<(i32, i32)> = (fx - 1..=fx + 1)
-                .flat_map(|x| (fz - 1..=fz + 1).map(move |z| (x, z)))
+            // the fall's 5 by 5, its basin, and the channel to the spring
+            let columns: Vec<(i32, i32)> = (fx - FALL_HALF..=fx + FALL_HALF)
+                .flat_map(|x| (fz - FALL_HALF..=fz + FALL_HALF).map(move |z| (x, z)))
                 .collect();
             let falls = falls_in(&mut world, columns.clone(), (LAKE_TOP, SLAB_TOP));
-            // round its core of light
+            // round its core of light, 3 by 3
             assert_eq!(
                 falls.len(),
-                8 * (SLAB_TOP - LAKE_TOP - 1) as usize,
+                16 * (SLAB_TOP - LAKE_TOP - 1) as usize,
                 "{site:?}"
             );
             for y in LAKE_TOP + 1..SLAB_TOP {
-                assert_eq!(world.cell((fx, y, fz)), Cell::Put(Material::LakeLight));
+                for (x, z) in [(fx, fz), (fx - 1, fz + 1), (fx + 1, fz - 1)] {
+                    assert_eq!(world.cell((x, y, z)), Cell::Put(Material::LakeLight));
+                }
             }
             for &(x, z) in &columns {
                 assert_eq!(world.cell((x, SLAB_TOP, z)), Cell::Put(Material::Water));
                 assert_eq!(world.cell((x, LAKE_TOP, z)), Cell::Put(Material::Water));
             }
             // nothing within 3 of it but the flume and its basin
-            for x in fx - 4..=fx + 4 {
-                for z in fz - 4..=fz + 4 {
+            for x in fx - 5..=fx + 5 {
+                for z in fz - 5..=fz + 5 {
                     if columns.contains(&(x, z)) {
                         continue;
                     }

@@ -541,6 +541,62 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
 }
 
+/// The deep under the Lagoon (`docs/design/inverted-forest.md`): the zones sent with the sky
+/// well, la Fenêtre's column pulling down within the forest's cavern pulling up, and the
+/// gravity crystals of the window's bays, each facing the block that holds it.
+#[test]
+fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
+    use shared::gravity::Gravity;
+    use shared::world::crystals::Crystal;
+    let (_tmp, paths, centre) = fresh_abyss();
+    let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
+    let wells = client.wait_for("the answer to the join", |m| match m {
+        ServerToClientMessage::AuthRegisterResponse(answer) => Some(answer.sky_wells.clone()),
+        _ => None,
+    });
+    client.exit(server);
+    let zones = &wells[0].zones;
+    assert_eq!(zones.len(), 4, "{zones:?}");
+    let (window, forest) = (zones[0], zones[1]);
+    assert_eq!((window.gravity, window.radius), (Some(Gravity::Down), 30));
+    assert_eq!((window.bottom, window.top), (-620, -392));
+    assert_eq!(
+        (forest.gravity, forest.centre),
+        (Some(Gravity::Up), centre.xz())
+    );
+    assert!(zones[2].reach && zones[2].look.is_some());
+    assert!(zones[3].look.is_some() && !zones[3].reach);
+    // the crystals round the window's rim, on its side and under la Dalle
+    let generator = generator(&paths, SEED);
+    let mut chunks = Chunks::new(&generator);
+    let w = window.centre;
+    let mut pulls = HashMap::<Gravity, usize>::new();
+    for x in w.x - 36..=w.x + 36 {
+        for z in w.y - 36..=w.y + 36 {
+            for y in -412..=-392 {
+                let cell = IVec3::new(x, y, z);
+                let Some(crystal) = chunks.data(cell).and_then(|b| Crystal::of_block(cell, &b))
+                else {
+                    continue;
+                };
+                assert!(crystal.lit, "{cell}: its field on");
+                let holder = chunks.block(cell + crystal.pull.pull());
+                assert!(
+                    holder.is_some(),
+                    "{cell}: pulls {:?} toward nothing",
+                    crystal.pull
+                );
+                *pulls.entry(crystal.pull).or_default() += 1;
+            }
+        }
+    }
+    // six to each of the four bays: four on its side pulling out, two under la Dalle pulling up
+    assert_eq!(pulls.get(&Gravity::Up), Some(&8), "{pulls:?}");
+    for side in [Gravity::East, Gravity::West, Gravity::North, Gravity::South] {
+        assert_eq!(pulls.get(&side), Some(&4), "{pulls:?}");
+    }
+}
+
 /// The bench's world of the Abyss (`server::bench`, `world:abyss`): its player joins in
 /// Creative at the rim of the shaft, on its ground, and is turned to the shaft once it plays.
 #[test]

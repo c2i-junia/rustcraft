@@ -73,7 +73,7 @@ impl ZoneAmbience {
     /// The colour of the fog in the zone: between its backdrop's two.
     pub fn fog(&self) -> Option<Color> {
         let look = self.look?;
-        let mid = Self::linear(look.above).lerp(Self::linear(look.below), 0.3);
+        let mid = Self::linear(look.above).lerp(Self::linear(look.below), 0.5);
         Some(Color::linear_rgb(mid.x, mid.y, mid.z))
     }
 }
@@ -260,6 +260,18 @@ pub fn zone_backdrop_system(
     }
 }
 
+/// Hides the seas of the veils from inside a zone, far under them: where the chunks between are
+/// not loaded, nothing would stand in front of them.
+pub fn zone_hides_the_veils_system(
+    ambience: Res<ZoneAmbience>,
+    draw: Option<ResMut<crate::world::clouds::veil::VeilDraw>>,
+) {
+    let hidden = ambience.shows_fog();
+    if let Some(mut draw) = draw.filter(|draw| draw.hidden != hidden) {
+        draw.hidden = hidden;
+    }
+}
+
 /// Keeps `ZoneAmbience` up to date while in a world, and the chunks' shading and the backdrop
 /// with it.
 pub fn zone_look_plugin(app: &mut App) {
@@ -272,7 +284,11 @@ pub fn zone_look_plugin(app: &mut App) {
         )
         .add_systems(
             Update,
-            (zone_shading_system, zone_backdrop_system)
+            (
+                zone_shading_system,
+                zone_backdrop_system,
+                zone_hides_the_veils_system,
+            )
                 .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
         )
         .add_systems(

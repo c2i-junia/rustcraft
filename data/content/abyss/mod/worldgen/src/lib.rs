@@ -345,7 +345,7 @@ impl Worldgen for Abyss {
                 top: common::SLAB_TOP,
                 gravity: None,
                 reach: true,
-                look: Some(look(0x5AA878, 2.6, 0x0A1F14, 0x9CEBD7)),
+                look: Some(look(0x5AA878, 5.0, 0x10301E, 0xB4F2D2)),
             },
             Zone {
                 x: site.x,
@@ -355,7 +355,7 @@ impl Worldgen for Abyss {
                 top: common::FLOOR_Y - 1,
                 gravity: None,
                 reach: false,
-                look: Some(look(0x58B4B4, 2.0, 0x06222A, 0x06222A)),
+                look: Some(look(0x58B4B4, 3.0, 0x06222A, 0x06222A)),
             },
         ]
     }
