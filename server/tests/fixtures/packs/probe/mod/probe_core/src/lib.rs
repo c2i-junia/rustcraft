@@ -13,7 +13,7 @@
 //! those of the network, whose answers `/probe events` lists too. A right click with a stick
 //! held goes to its `use_item`, which `/probe events` lists; `launch`, `effect`, `clear-effects`,
 //! `cooldown`, `zones`, `tp-facing`, `set-slot`, `select-slot`, `sound-for`, `world-fill`,
-//! `world-copy`, `item-of`, `tell-lang`, `title-lang` and `actionbar-lang` call the imports of
+//! `world-copy`, `item-of`, `item-light`, `off-hand`, `tell-lang`, `title-lang` and `actionbar-lang` call the imports of
 //! the second batch of the API. `record-start`, `record-stop`, `ghost-info`, `ghost-near`,
 //! `ghost-play`, `ghost-stop` and `ghost-forget` call those of the ghosts, `ghost-save` and
 //! `ghost-load` those of the network that keep them, whose answers `/probe events` lists.
@@ -44,6 +44,7 @@ const USAGE: &str = "/probe count | version | set <x> <y> <z> <block> | fill <dx
                      select-slot <slot> | sound-for <name> <volume> <pitch> | \
                      world-fill <x0> <y0> <z0> <x1> <y1> <z1> <block> | \
                      world-copy <x0> <y0> <z0> <x1> <y1> <z1> <x> <y> <z> | item-of <block> | \
+                     item-light <item> | off-hand | \
                      tell-lang <key> <arg>... | title-lang <key> <arg> | actionbar-lang <key> <arg>... | \
                      record-start | record-stop | ghost-info <id> | ghost-near <id> <x> <y> <z> | \
                      ghost-play <id> <start> <color> <viewer>... | ghost-stop <id> | \
@@ -550,6 +551,9 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             ["held"] => {
                 Ok(players::held(player).map_or("none".to_owned(), |item| item.to_string()))
             }
+            ["off-hand"] => {
+                Ok(players::off_hand(player).map_or("none".to_owned(), |item| item.to_string()))
+            }
             // The calls of `think`, and the server's tick
             ["thinks"] => Ok(format!("{} {}", self.thinks, world::now())),
             ["quiet"] => {
@@ -850,6 +854,9 @@ impl<const VERSION: u32> Gameplay for Probe<VERSION> {
             }
             ["item-of", name] => Ok(rustcraft_modapi::content::item_of(block(name))
                 .map_or("none".to_owned(), |item| item.to_string())),
+            ["item-light", name] => {
+                Ok(rustcraft_modapi::content::item_light(item(name)).to_string())
+            }
             ["tell-lang", key, ref args @ ..] => {
                 players::tell_lang(player, &client::lang(key, args));
                 Ok("ok".to_owned())

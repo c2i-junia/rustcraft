@@ -1734,6 +1734,12 @@ fn an_item_of_a_mod_hands_its_right_clicks_to_it_until_its_cooldown() {
         item_of("water", &mut mods, &mut world_map).as_deref(),
         Some("none")
     );
+    // the light an item gives held: its block's, none for an item that places none
+    for (item, light) in [("torch", "14"), ("stone", "0"), ("stick", "0")] {
+        let line = format!("probe item-light {item}");
+        let answer = mods.run_command(&line, 1, &mut world_map);
+        assert_eq!(answer.as_deref(), Some(light), "{item}");
+    }
 }
 
 #[test]
@@ -1792,6 +1798,11 @@ fn a_mod_fills_and_copies_boxes_and_gives_effects_launches_and_zones() {
     assert_eq!(world_map.players[&1].inventory.inner[&2].nb, 10);
     probe("select-slot 2", &mut world_map);
     assert_eq!(world_map.players[&1].hotbar_slot, 2);
+    // the off hand, read back
+    assert_eq!(probe("off-hand", &mut world_map), "none");
+    assert_eq!(probe("set-slot 36 torch 3", &mut world_map), "true");
+    let torch = ItemId::Torch.index().to_string();
+    assert_eq!(probe("off-hand", &mut world_map), torch);
     assert_eq!(probe("tp-facing 4 5 6 180 0", &mut world_map), "true");
     let forward = world_map.players[&1].camera_transform.forward();
     assert!(forward.z > 0.99, "a yaw of 180 looks toward +z: {forward}");

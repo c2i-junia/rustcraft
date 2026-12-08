@@ -47,6 +47,9 @@ interface content {
   mob: func(name: string) -> option<mob-kind>;
   /// The item that places `block` (`stone` for stone), if one does.
   item-of: func(block: block-id) -> option<item-id>;
+  /// The light, 0 to 15, that `item` gives held in a hand: that of the block it places (14 for
+  /// a torch), 0 for an item that places none, or a number that is no item.
+  item-light: func(item: item-id) -> u8;
 }
 
 /// The ground of the world: pure functions of its seed.
@@ -322,6 +325,9 @@ interface players {
   /// The item `player` holds in its main hand, the selected slot of its hotbar; none for an
   /// empty hand or a player not connected.
   held: func(player: player-id) -> option<item-id>;
+  /// The item `player` holds in its off hand, the left one (`set-slot` 36); none for an empty
+  /// hand or a player not connected.
+  off-hand: func(player: player-id) -> option<item-id>;
   /// An offer of a merchant: `cost-count` of `cost` for `goods-count` of `goods`.
   record trade-offer { cost: item-id, cost-count: u32, goods: item-id, goods-count: u32 }
   /// Opens the trade screen of `player` with the mob `mob`, of any kind, showing `offers` (the

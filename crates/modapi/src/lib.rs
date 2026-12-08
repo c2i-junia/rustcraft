@@ -134,6 +134,12 @@ pub mod content {
     pub fn item_of(block: BlockId) -> Option<ItemId> {
         content::item_of(block)
     }
+
+    /// The light, 0 to 15, that `item` gives held in a hand: that of the block it places, 0
+    /// for an item that places none.
+    pub fn item_light(item: ItemId) -> u8 {
+        content::item_light(item)
+    }
 }
 
 /// The blocks of the world.
@@ -150,10 +156,10 @@ pub mod players {
     pub use crate::api::players::{
         accessories, account, add_effect, all, clear_effects, clear_inventory, count_item, enchant,
         equip, give_item, health, held, launch, lock_accessories, look, mode, name, nearest,
-        open_trade, position, respawn, select_slot, set_accessory, set_build_zones, set_cooldown,
-        set_game_mode, set_health, set_hunger, set_slot, set_spawn, set_team, take_item, team,
-        teleport, teleport_facing, tell, tell_lang, unlock_accessories, Effect, Enchantment,
-        TradeOffer, WornAccessories,
+        off_hand, open_trade, position, respawn, select_slot, set_accessory, set_build_zones,
+        set_cooldown, set_game_mode, set_health, set_hunger, set_slot, set_spawn, set_team,
+        take_item, team, teleport, teleport_facing, tell, tell_lang, unlock_accessories, Effect,
+        Enchantment, TradeOffer, WornAccessories,
     };
 
     /// The slot of the off hand, the left one, for [`set_slot`]: after the 36 of the inventory.

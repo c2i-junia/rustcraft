@@ -478,6 +478,13 @@ macro_rules! shared_imports {
                 (0..content().items.len() as u16)
                     .find(|&item| ItemId::from_index(item).get_default_type() == placed)
             }
+
+            fn item_light(&mut self, item: u16) -> u8 {
+                match item_of(item).map(|item| item.get_default_type()) {
+                    Some(ItemType::Block(block)) => block.light_emission(),
+                    _ => 0,
+                }
+            }
         }
 
         impl terrain::Host for $state {
@@ -1410,6 +1417,11 @@ impl players::Host for HostState {
     fn held(&mut self, player: PlayerId) -> Option<u16> {
         let player = self.world.players.get(&player)?;
         let held = player.inventory.in_hand(player.hotbar_slot)?;
+        Some(held.item.index() as u16)
+    }
+
+    fn off_hand(&mut self, player: PlayerId) -> Option<u16> {
+        let held = self.world.players.get(&player)?.inventory.off_hand()?;
         Some(held.item.index() as u16)
     }
 
