@@ -97,7 +97,7 @@ impl Terrace {
 
     /// The share of its reach its row `y` has.
     fn share(&self, y: i32) -> Option<f32> {
-        let from_ground = (y - self.ground()).abs() as usize;
+        let from_ground = (y - self.ground()).unsigned_abs() as usize;
         let inside = if self.upright {
             y <= self.ground()
         } else {

@@ -389,16 +389,18 @@ fn views(shape: &Shape, folder: &Path, w: (i32, i32)) {
     let (cx, cz) = (SITE.x as f32, SITE.z as f32);
     let away = ((wx - cx).hypot(wz - cz)).max(1.0);
     let (ux, uz) = ((wx - cx) / away, (wz - cz) / away);
-    // a body standing on la Dalle's underside at `(x, z)`: its eye 1.6 under the first cell over
-    // y -470 that is not air
+    // a body standing on la Dalle's underside at `(x, z)`: its eye 1.6 under its feet, the cell
+    // under the first air from la Dalle's top down (so not under a crown or a fruit)
     let under = |x: f32, z: f32| -> f32 {
         let (x, z) = (x.floor() as i32, z.floor() as i32);
-        (-470..-392)
-            .find(|&y| grid.at([x, y, z]).is_some_and(|id| id != 0))
-            .map_or(-440.0, |y| y as f32 - 1.6)
+        (-480..=SLAB_TOP)
+            .rev()
+            .find(|&y| grid.at([x, y, z]) == Some(0))
+            .map_or(-440.0, |y| y as f32 + 1.0 - 1.6)
     };
     let (fx, fz) = (wx + 75.0 * ux, wz + 75.0 * uz);
     let (gx, gz) = (wx - 60.0 * uz + 40.0 * ux, wz + 60.0 * ux + 40.0 * uz);
+    let (hx, hz) = (cx - 120.0 * uz, cz + 120.0 * ux);
     let views = [
         // standing on la Dalle's underside 75 out of la Fenêtre, toward the rising fall
         View {
@@ -412,6 +414,14 @@ fn views(shape: &Shape, folder: &Path, w: (i32, i32)) {
             name: "view_forest_wide",
             eye: [gx, under(gx, gz), gz],
             target: [cx - 120.0 * ux, -500.0, cz - 120.0 * uz],
+            up: [0.0, -1.0, 0.0],
+            fov: 85.0,
+        },
+        // from the forest out toward the wall rising to the lake
+        View {
+            name: "view_forest_to_wall",
+            eye: [hx, under(hx, hz), hz],
+            target: [cx - 290.0 * uz, -640.0, cz + 290.0 * ux],
             up: [0.0, -1.0, 0.0],
             fov: 85.0,
         },

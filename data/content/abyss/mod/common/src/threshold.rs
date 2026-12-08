@@ -475,6 +475,10 @@ fn hall_cell(hall: &Hall, c: &ThresholdColumn, column: &Column, y: i32) -> Optio
     // the door's corridor, out to the door's column and its skin round it
     if let Some((along, across)) = c.door {
         let end = HALL_DOOR_DISTANCE + 0.5;
+        // past the door the drowned caves' dry passage comes in: no skin of the hall's there
+        if along > end && across <= DOOR_HALF + 0.5 && h <= DOOR_ROWS {
+            return None;
+        }
         if along <= end {
             let arch = if across <= 0.6 {
                 DOOR_ROWS
@@ -492,10 +496,12 @@ fn hall_cell(hall: &Hall, c: &ThresholdColumn, column: &Column, y: i32) -> Optio
             {
                 return Some(Cell::Put(HewnStone));
             }
-            if across <= DOOR_HALF + SHELL && h <= DOOR_ROWS + SHELL as i32 && along > 30.0 {
-                if !dome(hall, c.d, c.angle, y, 0.0) {
-                    return Some(Cell::Face(Material::Gloomrock));
-                }
+            if across <= DOOR_HALF + SHELL
+                && h <= DOOR_ROWS + SHELL as i32
+                && along > 30.0
+                && !dome(hall, c.d, c.angle, y, 0.0)
+            {
+                return Some(Cell::Face(Material::Gloomrock));
             }
         }
     }
@@ -677,6 +683,67 @@ pub(crate) mod tests {
                 .into_iter()
                 .map(|n| std::array::from_fn(|k| base[k] + n[k]))
                 .find(|&place| !self.collides(place, half) && self.select(place, to) == to)
+        }
+    }
+
+    #[test]
+    fn a_way_of_air_leads_out_of_the_door_to_the_dry_passage() {
+        // from the door's air, a 6-connected way of air leads at least 4 out past it, away
+        // from W, on every site: the hall leaves the dry passage's cells to the drowned caves
+        for site in SITES {
+            let shape = Shape::new(site, &|_, _| TEST_GROUND);
+            let hall = hall(&shape).expect("a hall");
+            let (ux, uz) = hall.toward_door;
+            let along = |x: i32, z: i32| (x - hall.w.0) as f32 * ux + (z - hall.w.1) as f32 * uz;
+            let mut columns = std::collections::HashMap::new();
+            let mut air = |x: i32, y: i32, z: i32| {
+                let c = columns
+                    .entry((x, z))
+                    .or_insert_with(|| column(&shape, x, z, TEST_GROUND));
+                c.cell(y) == Cell::Air
+            };
+            let (dx, dz) = hall.door;
+            let mut seen = std::collections::HashSet::new();
+            let mut todo: Vec<[i32; 3]> = (FLOOR..FLOOR + DOOR_ROWS)
+                .map(|y| [dx, y, dz])
+                .filter(|&[x, y, z]| air(x, y, z))
+                .collect();
+            assert!(!todo.is_empty(), "{site:?}: no air at the door");
+            let mut out = false;
+            while let Some(p) = todo.pop() {
+                if !seen.insert(p) {
+                    continue;
+                }
+                if along(p[0], p[2]) >= HALL_DOOR_DISTANCE + 4.0 {
+                    out = true;
+                    break;
+                }
+                for (a, b, c) in [
+                    (1, 0, 0),
+                    (-1, 0, 0),
+                    (0, 1, 0),
+                    (0, -1, 0),
+                    (0, 0, 1),
+                    (0, 0, -1),
+                ] {
+                    let q = [p[0] + a, p[1] + b, p[2] + c];
+                    let near = (q[0] - dx).abs() <= 8
+                        && (q[2] - dz).abs() <= 8
+                        && (FLOOR - 2..FLOOR + 8).contains(&q[1]);
+                    if near
+                        && along(q[0], q[2]) >= HALL_DOOR_DISTANCE - 1.0
+                        && !seen.contains(&q)
+                        && air(q[0], q[1], q[2])
+                    {
+                        todo.push(q);
+                    }
+                }
+            }
+            assert!(
+                out,
+                "{site:?}: no way of air out of the door at {:?}",
+                hall.door
+            );
         }
     }
 

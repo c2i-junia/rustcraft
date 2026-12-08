@@ -183,7 +183,7 @@ pub(crate) fn plant(
             let z = sz + j * GIANT_GRID + (GIANT_GRID as f32 * (0.15 + 0.7 * unit(h, 32))) as i32;
             let k = mix(h);
             let crown = lerp(GIANT_CROWN, unit(k, 0));
-            let side = if k % 3 == 0 { 2 } else { 3 };
+            let side = if k.is_multiple_of(3) { 2 } else { 3 };
             let spec = Spec {
                 class: Class::Giant,
                 side,
@@ -558,7 +558,7 @@ fn grow(
 /// The log and leaves of a tree: mostly umbral, some jungle logs, jungle leaves and leaves.
 fn materials(h: u64) -> (Material, Material) {
     let k = mix(h ^ 0x0BAD);
-    let log = if k % 7 == 0 {
+    let log = if k.is_multiple_of(7) {
         Material::JungleLog
     } else {
         Material::UmbralLog
