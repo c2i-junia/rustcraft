@@ -32,8 +32,9 @@ use shared::players::{Player, ViewMode, PLAYER_HEIGHT};
 use shared::world::{raycast, BlockHitbox, ChunkMap, FaceDirectionExt, PortalColor};
 use shared::TICKS_PER_SECOND;
 
-use crate::init::ServerTime;
+use crate::init::{ServerLobby, ServerTime};
 use crate::mob::path::{self, Walker};
+use crate::network::broadcast_chat::{system_line, tell_players};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 use crate::world::simulation::PlayerInputsEvent;
@@ -213,6 +214,8 @@ pub struct Bot {
     pending: VecDeque<(u64, BotOrders)>,
     /// Its hand, between its orders and its input.
     hand: Hand,
+    /// How it looks, when it is a habitant (`spawn_habitant`).
+    pub habitant: Option<HabitantLook>,
     /// The cells its feet go through to its goal, the next first.
     path: Vec<IVec3>,
     /// The cell of the goal the way was searched for.
@@ -235,6 +238,15 @@ pub struct Bots {
     /// The bots added, and those removed, since the clients were last told (`bots_system`).
     pub(crate) added: Vec<PlayerId>,
     pub(crate) removed: Vec<PlayerId>,
+    /// The lines of the chat to tell of the habitants that came and left, by their bot.
+    pub(crate) lines: Vec<(PlayerId, Line)>,
+}
+
+/// A line of the chat of a habitant, as of a player: it joined, or left, by its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Line {
+    Joined(String),
+    Left(String),
 }
 
 impl Bots {
@@ -257,6 +269,13 @@ impl Bots {
 
     pub fn get(&self, id: PlayerId) -> Option<&Bot> {
         self.bots.get(&id)
+    }
+
+    /// The habitants (`spawn_habitant`), by id, with how they look.
+    pub fn habitants(&self) -> impl Iterator<Item = (PlayerId, &HabitantLook)> {
+        self.bots
+            .iter()
+            .filter_map(|(&id, bot)| Some((id, bot.habitant.as_ref()?)))
     }
 
     /// Gives the bot `id` its orders; false when there is no such bot. A change of mind
@@ -348,19 +367,119 @@ pub fn spawn(world_map: &mut ServerWorldMap, name: &str, feet: Vec3) -> Option<P
     if world_map.bots.len() >= MOST_BOTS || !feet.is_finite() {
         return None;
     }
-    let id = loop {
+    let id = next_id(world_map);
+    let name = bot_name(world_map, name);
+    // the skins of the game in turn, the first (a player's who chose none) left out
+    let skin = 1 + (id - BOT_IDS) as usize % (BUILT_IN_SKINS.len() - 1);
+    add(world_map, id, name, feet, skin, None);
+    Some(id)
+}
+
+/// How a habitant looks to the players (`spawn_habitant`): the skin of the game it wears (an
+/// index of `BUILT_IN_SKINS`), the level shown before its name, and the title under it (a title
+/// of the Workshop, by its id), as an account's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HabitantLook {
+    pub skin: usize,
+    pub level: u32,
+    pub title: Option<String>,
+}
+
+/// Why a habitant was not added.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HabitantRefusal {
+    /// Its name is not one an account could have: 3 to 20 letters, digits or `_`.
+    BadName,
+    /// A player of the world has it already, whatever the case.
+    NameTaken,
+    /// No skin of the game has this index.
+    NoSuchSkin,
+    /// The server has `MOST_BOTS` bots already, or the point is not one.
+    Full,
+}
+
+impl HabitantRefusal {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::BadName => "a name is 3 to 20 letters, digits or _",
+            Self::NameTaken => "the name is taken",
+            Self::NoSuchSkin => "no skin of the game has this index",
+            Self::Full => "no more bots",
+        }
+    }
+}
+
+/// Whether `name` is one an account of the hub could have: 3 to 20 ASCII letters, digits or
+/// `_` (as `hub::password`).
+pub fn is_account_name(name: &str) -> bool {
+    (3..=20).contains(&name.len()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Adds a habitant: a bot that looks like a player in all a player sees, named `name` exactly
+/// (an account's name, `is_account_name`, which no player of the world has), with its feet at
+/// `feet`, looking as `look` says. The chat says it joined, as of a player, unless `quiet`, and
+/// that it left when it is taken away (`remove`); its level and title show over its head as an
+/// account's (`network::party`), and `/list` names it. It is a bot still, for the rules
+/// (`is_bot`): no account, no reward. The clients are told of it at the next tick.
+pub fn spawn_habitant(
+    world_map: &mut ServerWorldMap,
+    name: &str,
+    feet: Vec3,
+    look: HabitantLook,
+    quiet: bool,
+) -> Result<PlayerId, HabitantRefusal> {
+    if !is_account_name(name) {
+        return Err(HabitantRefusal::BadName);
+    }
+    if world_map
+        .players
+        .values()
+        .any(|player| player.name.eq_ignore_ascii_case(name))
+    {
+        return Err(HabitantRefusal::NameTaken);
+    }
+    if look.skin >= BUILT_IN_SKINS.len() {
+        return Err(HabitantRefusal::NoSuchSkin);
+    }
+    if world_map.bots.len() >= MOST_BOTS || !feet.is_finite() {
+        return Err(HabitantRefusal::Full);
+    }
+    let id = next_id(world_map);
+    let skin = look.skin;
+    add(world_map, id, name.to_string(), feet, skin, Some(look));
+    if !quiet {
+        world_map
+            .bots
+            .lines
+            .push((id, Line::Joined(name.to_string())));
+    }
+    Ok(id)
+}
+
+/// The id of the next bot.
+fn next_id(world_map: &mut ServerWorldMap) -> PlayerId {
+    loop {
         let id = BOT_IDS + world_map.bots.next % MOST_BOTS_EVER;
         world_map.bots.next += 1;
         if !world_map.players.contains_key(&id) {
             break id;
         }
-    };
-    let name = bot_name(world_map, name);
+    }
+}
+
+/// Adds the bot `id`, its player named `name` with its feet at `feet`, in the skin `skin` of
+/// the game, a habitant when it has a `look`.
+fn add(
+    world_map: &mut ServerWorldMap,
+    id: PlayerId,
+    name: String,
+    feet: Vec3,
+    skin: usize,
+    look: Option<HabitantLook>,
+) {
     let position = feet + Vec3::Y * PLAYER_HEIGHT / 2.0;
     let mut player = Player::new(id, name, position, Transform::default());
     player.game_mode = world_map.game_mode;
-    // the skins of the game in turn, the first (a player's who chose none) left out
-    let skin = 1 + (id - BOT_IDS) as usize % (BUILT_IN_SKINS.len() - 1);
     player.skin = PlayerSkin::BuiltIn(BUILT_IN_SKINS[skin].to_string());
     world_map.players.insert(id, player);
     world_map
@@ -375,20 +494,20 @@ pub fn spawn(world_map: &mut ServerWorldMap, name: &str, feet: Vec3) -> Option<P
                 ..Default::default()
             },
             hand: Hand::seeded(id),
+            habitant: look,
             ..Default::default()
         },
     );
     world_map.bots.added.push(id);
-    Some(id)
 }
 
 /// Removes the bot `id` from the world, and all that was kept of it; the clients are told at
 /// the next tick. False when there is no such bot.
 pub fn remove(world_map: &mut ServerWorldMap, id: PlayerId) -> bool {
-    if world_map.bots.bots.remove(&id).is_none() {
+    let Some(bot) = world_map.bots.bots.remove(&id) else {
         return false;
-    }
-    world_map.players.remove(&id);
+    };
+    let player = world_map.players.remove(&id);
     world_map.sent_chunks.remove(&id);
     world_map.sent_items.remove(&id);
     world_map.sent_mobs.remove(&id);
@@ -405,8 +524,13 @@ pub fn remove(world_map: &mut ServerWorldMap, id: PlayerId) -> bool {
     // one never announced is never taken away
     if let Some(at) = world_map.bots.added.iter().position(|&added| added == id) {
         world_map.bots.added.remove(at);
+        world_map.bots.lines.retain(|(bot, _)| *bot != id);
     } else {
         world_map.bots.removed.push(id);
+        // a habitant leaves as a player
+        if let (Some(_), Some(player)) = (bot.habitant, player) {
+            world_map.bots.lines.push((id, Line::Left(player.name)));
+        }
     }
     true
 }
@@ -721,6 +845,7 @@ pub(crate) fn input_of(
 /// Runs with the messages of the clients, before the simulation.
 pub fn bots_system(
     server: Option<ResMut<RenetServer>>,
+    lobby: Option<Res<ServerLobby>>,
     mut world_map: ResMut<ServerWorldMap>,
     time: Res<ServerTime>,
     mut inputs: MessageWriter<PlayerInputsEvent>,
@@ -729,13 +854,25 @@ pub fn bots_system(
     if world_map.bots.is_empty()
         && world_map.bots.added.is_empty()
         && world_map.bots.removed.is_empty()
+        && world_map.bots.lines.is_empty()
     {
         return;
     }
     shared::perf_scope!("server.bots");
     let added = std::mem::take(&mut world_map.bots.added);
     let removed = std::mem::take(&mut world_map.bots.removed);
+    let lines = std::mem::take(&mut world_map.bots.lines);
     if let Some(mut server) = server {
+        // a habitant comes and goes in the chat as a player
+        if let Some(lobby) = &lobby {
+            for (_, line) in lines {
+                let line = match line {
+                    Line::Joined(name) => system_line("joined", &[&name]),
+                    Line::Left(name) => system_line("left", &[&name]),
+                };
+                tell_players(&mut server, lobby, &line, &[]);
+            }
+        }
         for id in removed {
             server.broadcast_game_message(ServerToClientMessage::PlayerLeft(id));
         }
@@ -1293,5 +1430,84 @@ mod tests {
             let off = input.camera.forward().angle_between(wanted).to_degrees();
             assert!(off < 3.0, "{id:x}: {off}");
         }
+    }
+
+    #[test]
+    fn a_habitant_has_an_account_s_name_or_none() {
+        let mut map = ServerWorldMap::default();
+        map.players.insert(
+            7,
+            Player::new(7, "Steve".into(), Vec3::ZERO, Transform::default()),
+        );
+        let feet = Vec3::new(0.5, 1.0, 0.5);
+        let look = HabitantLook {
+            skin: 3,
+            level: 12,
+            title: Some("title_wanderer".into()),
+        };
+        let mut try_name = |map: &mut ServerWorldMap, name: &str| {
+            spawn_habitant(map, name, feet, look.clone(), false)
+        };
+        for bad in [
+            "Bot Ada",
+            "ab",
+            "a_name_far_too_long_1",
+            "Zoé",
+            "",
+            "dash-ed",
+        ] {
+            assert_eq!(
+                try_name(&mut map, bad),
+                Err(HabitantRefusal::BadName),
+                "{bad}"
+            );
+        }
+        assert_eq!(try_name(&mut map, "steve"), Err(HabitantRefusal::NameTaken));
+        let ada = try_name(&mut map, "Ada_17").unwrap();
+        assert_eq!(
+            try_name(&mut map, "ADA_17"),
+            Err(HabitantRefusal::NameTaken)
+        );
+        assert!(is_bot(ada));
+        assert_eq!(map.players[&ada].name, "Ada_17");
+        assert_eq!(
+            map.players[&ada].skin,
+            PlayerSkin::BuiltIn(BUILT_IN_SKINS[3].to_string())
+        );
+        let no_skin = HabitantLook {
+            skin: BUILT_IN_SKINS.len(),
+            ..Default::default()
+        };
+        assert_eq!(
+            spawn_habitant(&mut map, "Bea", feet, no_skin, false),
+            Err(HabitantRefusal::NoSuchSkin)
+        );
+        // the old bots are no habitants
+        let old = spawn(&mut map, "Cat", feet).unwrap();
+        let habitants: Vec<_> = map
+            .bots
+            .habitants()
+            .map(|(id, look)| (id, look.level))
+            .collect();
+        assert_eq!(habitants, vec![(ada, 12)]);
+        assert_eq!(map.bots.lines, vec![(ada, Line::Joined("Ada_17".into()))]);
+        remove(&mut map, old);
+        assert_eq!(map.bots.lines.len(), 1);
+    }
+
+    #[test]
+    fn a_habitant_joins_and_leaves_in_the_chat_unless_quiet() {
+        let mut map = ServerWorldMap::default();
+        let feet = Vec3::new(0.5, 1.0, 0.5);
+        let quiet = spawn_habitant(&mut map, "Quiet", feet, HabitantLook::default(), true).unwrap();
+        let loud = spawn_habitant(&mut map, "Loud", feet, HabitantLook::default(), false).unwrap();
+        assert_eq!(map.bots.lines, vec![(loud, Line::Joined("Loud".into()))]);
+        // one taken away before it was announced was never there
+        remove(&mut map, loud);
+        assert!(map.bots.lines.is_empty());
+        // announced, then taken away: it left
+        map.bots.added.clear();
+        remove(&mut map, quiet);
+        assert_eq!(map.bots.lines, vec![(quiet, Line::Left("Quiet".into()))]);
     }
 }

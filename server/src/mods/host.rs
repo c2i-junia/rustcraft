@@ -1012,6 +1012,23 @@ impl bots::Host for HostState {
         crate::bots::spawn(&mut self.world, &name, feet)
     }
 
+    fn spawn_habitant(
+        &mut self,
+        name: String,
+        at: WitVec3,
+        look: bots::HabitantLook,
+        quiet: bool,
+    ) -> Result<PlayerId, String> {
+        let feet = point(at).unwrap_or(Vec3::NAN);
+        let look = crate::bots::HabitantLook {
+            skin: usize::try_from(look.skin).unwrap_or(usize::MAX),
+            level: look.level,
+            title: look.title,
+        };
+        crate::bots::spawn_habitant(&mut self.world, &name, feet, look, quiet)
+            .map_err(|refusal| refusal.reason().to_string())
+    }
+
     fn remove(&mut self, bot: PlayerId) -> bool {
         crate::bots::remove(&mut self.world, bot)
     }

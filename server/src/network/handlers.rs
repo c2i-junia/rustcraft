@@ -653,9 +653,21 @@ pub(super) fn chat_message(
                 String::new()
             }
             _ if refused.is_some() => refused.unwrap_or_default(),
-            Ok(Command::List) => {
-                list_players(lobby.players.values().map(|p| p.name.as_str()).collect())
-            }
+            // the habitants are named as players
+            Ok(Command::List) => list_players(
+                lobby
+                    .players
+                    .values()
+                    .map(|p| p.name.as_str())
+                    .chain(
+                        world_map
+                            .bots
+                            .habitants()
+                            .filter_map(|(id, _)| world_map.players.get(&id))
+                            .map(|p| p.name.as_str()),
+                    )
+                    .collect(),
+            ),
             // every line but the last is sent at once, the last as the answer
             Ok(Command::Orders(action)) => {
                 let day = shared::world::trade::market_day(time.0);

@@ -393,7 +393,9 @@ interface players {
 /// way it searches with the pathfinding of the mobs. Between its orders and its input stands a
 /// hand like a person's (`bot-style`): it reacts after a while, its camera turns, goes past its
 /// target and corrects, its keys go unevenly, it fidgets when idle; a dead bot respawns by itself
-/// after one to three seconds and a half. Its name always starts with `Bot `.
+/// after one to three seconds and a half. The name of a bot of `spawn` starts with `Bot `; a
+/// habitant (`spawn-habitant`) looks like a player in all a player sees, and is a bot still to
+/// the mods and the rules: `is-bot`, no account, no reward.
 interface bots {
   use types.{player-id, vec3, block-pos};
 
@@ -484,7 +486,24 @@ interface bots {
   /// Adds a bot named `Bot <name>` (cut to 16 characters, with a number when the name is
   /// taken) with its feet at `at`, in the game mode of the world: its id, or none past 64 bots.
   spawn: func(name: string, at: vec3) -> option<player-id>;
-  /// Takes the bot away; false when `bot` is no bot.
+  /// How a habitant looks: the skin of the game it wears (0 to 11, as the skins a player picks:
+  /// 0 is the one of a player who chose none), the level shown before its name, and the title
+  /// under it, a title of the Workshop by its id (none shows none).
+  record habitant-look {
+    skin: u32,
+    level: u32,
+    title: option<string>,
+  }
+  /// Adds a habitant: a bot named `name` exactly, which must be a name an account could have (3
+  /// to 20 letters, digits or `_`) that no player of the world has (whatever the case), with its
+  /// feet at `at`, in the game mode of the world, looking as `look` says. Everything a player
+  /// sees of it is a player's: the chat says it joined (unless `quiet`, for one that was there
+  /// already, as after a restart) and that it left when `remove` takes it away, its level and its
+  /// title show over its head, `/list` names it. Its id, or why not: `a name is 3 to 20 letters,
+  /// digits or _`, `the name is taken`, `no skin of the game has this index`, `no more bots`
+  /// (64 of them, or `at` not a point).
+  spawn-habitant: func(name: string, at: vec3, look: habitant-look, quiet: bool) -> result<player-id, string>;
+  /// Takes the bot away (a habitant leaves in the chat as a player); false when `bot` is no bot.
   remove: func(bot: player-id) -> bool;
   /// Whether `player` is a bot.
   is-bot: func(player: player-id) -> bool;

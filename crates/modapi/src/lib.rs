@@ -219,8 +219,8 @@ pub mod rules {
 /// bot's [`Style`] ([`set_style`], [`style_of_skill`]); [`status`] says how it goes.
 pub mod bots {
     pub use crate::api::bots::{
-        all, is_bot, order, remove, say, set_style, spawn, status, style_of_skill,
-        BotOrders as Orders, BotStatus as Status, BotStyle as Style,
+        all, is_bot, order, remove, say, set_style, spawn, spawn_habitant, status, style_of_skill,
+        BotOrders as Orders, BotStatus as Status, BotStyle as Style, HabitantLook,
     };
 
     /// The style of a machine: no hand at all, the orders followed at once and exactly.

@@ -352,8 +352,20 @@ pub fn party_system(
     mut server: ResMut<RenetServer>,
     mut transfers: ResMut<PendingTransfers>,
     mut mods: ResMut<Mods>,
+    world_map: Option<Res<crate::world::data::ServerWorldMap>>,
 ) {
     let parties = &mut *parties;
+    // the habitants show their level and title as accounts do (`bots::spawn_habitant`)
+    let habitants: Vec<(PlayerId, crate::bots::HabitantLook)> = world_map
+        .as_deref()
+        .map(|world_map| {
+            world_map
+                .bots
+                .habitants()
+                .map(|(id, look)| (id, look.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
     // the panels are weighed again only when the players or their groups may have changed
     let mut changed = lobby.is_changed();
     let clients: HashMap<Uuid, ClientId> = lobby
@@ -550,8 +562,20 @@ pub fn party_system(
     }
 
     send_nights(parties, &clients, &mut server);
-    send_levels(parties, &clients, &mut server, lobby.is_changed());
-    send_looks(parties, &clients, &mut server, lobby.is_changed());
+    send_levels(
+        parties,
+        &clients,
+        &habitants,
+        &mut server,
+        lobby.is_changed(),
+    );
+    send_looks(
+        parties,
+        &clients,
+        &habitants,
+        &mut server,
+        lobby.is_changed(),
+    );
     send_figures(parties, &clients, &mut server, lobby.is_changed());
     if !changed {
         return;
@@ -574,17 +598,19 @@ pub fn party_system(
     }
 }
 
-/// Sends every player the levels of those connected when they changed, or when `joined` (a
-/// player came, who knows none yet).
+/// Sends every player the levels of those connected and of the `habitants` when they changed,
+/// or when `joined` (a player came, who knows none yet).
 fn send_levels(
     parties: &mut Parties,
     clients: &HashMap<Uuid, ClientId>,
+    habitants: &[(PlayerId, crate::bots::HabitantLook)],
     server: &mut RenetServer,
     joined: bool,
 ) {
     let mut levels: Vec<(PlayerId, u32)> = clients
         .iter()
         .filter_map(|(account, &client)| Some((client, *parties.levels.get(account)?)))
+        .chain(habitants.iter().map(|(id, look)| (*id, look.level)))
         .collect();
     levels.sort_unstable();
     if levels == parties.sent_levels && !joined {
@@ -596,17 +622,28 @@ fn send_levels(
     parties.sent_levels = levels;
 }
 
-/// Sends every player what those connected wear when it changed, or when `joined` (a player
-/// came, who knows none of it yet).
+/// Sends every player what those connected wear, and the titles of the `habitants`, when it
+/// changed, or when `joined` (a player came, who knows none of it yet).
 fn send_looks(
     parties: &mut Parties,
     clients: &HashMap<Uuid, ClientId>,
+    habitants: &[(PlayerId, crate::bots::HabitantLook)],
     server: &mut RenetServer,
     joined: bool,
 ) {
     let mut looks: Vec<(PlayerId, LooksView)> = clients
         .iter()
         .filter_map(|(account, &client)| Some((client, parties.looks.get(account)?.clone())))
+        .chain(habitants.iter().filter_map(|(id, look)| {
+            let title = look.title.clone()?;
+            Some((
+                *id,
+                LooksView {
+                    title: Some(title),
+                    ..Default::default()
+                },
+            ))
+        }))
         .collect();
     looks.sort_unstable_by_key(|(client, _)| *client);
     if looks == parties.sent_looks && !joined {
