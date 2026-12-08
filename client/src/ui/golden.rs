@@ -97,7 +97,9 @@ pub fn scaled(timeout: Duration) -> Duration {
 
 /// The textures of the pack as the first golden of the test process loaded them, for the goldens
 /// after it to add to their apps rather than load the thousand files again, which took most of
-/// the time of each.
+/// the time of each. Helps multi-test single-process runs (`cargo test -- golden`, `just
+/// test-fast`); `cargo nextest` runs one process per test and always loads once. UI goldens draw
+/// with `Camera2d` only (not `ChunkMaterial`), so only block/item atlas textures are cached.
 struct PackTextures {
     /// Each image once: an item without a texture of its own shows that of its block.
     images: Vec<Image>,
@@ -120,24 +122,44 @@ enum PackCache {
 static PACK: Mutex<PackCache> = Mutex::new(PackCache::Empty);
 static PACK_READY: Condvar = Condvar::new();
 
+/// Resets `PackCache::Loading` to `Empty` if the first golden unwinds before calling `share`, so
+/// waiting goldens retry at once rather than waiting out `LOAD_TIMEOUT`.
+struct PackLoadGuard {
+    active: bool,
+}
+
+impl Drop for PackLoadGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let mut cache = PACK.lock().unwrap_or_else(PoisonError::into_inner);
+            if matches!(*cache, PackCache::Loading) {
+                *cache = PackCache::Empty;
+            }
+            PACK_READY.notify_all();
+        }
+    }
+}
+
 impl PackTextures {
     /// The textures of the pack, once the first golden loaded them, which those that start
     /// meanwhile wait for. `None` for the first, which is to load them and `share` them, and for
     /// a golden that waited `LOAD_TIMEOUT` for them: the first failed.
-    fn shared() -> Option<Arc<Self>> {
+    fn shared() -> (Option<Arc<Self>>, PackLoadGuard) {
         let deadline = Instant::now() + scaled(LOAD_TIMEOUT);
         let mut cache = PACK.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
             match &*cache {
-                PackCache::Ready(textures) => return Some(textures.clone()),
+                PackCache::Ready(textures) => {
+                    return (Some(textures.clone()), PackLoadGuard { active: false });
+                }
                 PackCache::Empty => {
                     *cache = PackCache::Loading;
-                    return None;
+                    return (None, PackLoadGuard { active: true });
                 }
                 PackCache::Loading => {
                     let left = deadline.saturating_duration_since(Instant::now());
                     if left.is_zero() {
-                        return None;
+                        return (None, PackLoadGuard { active: false });
                     }
                     cache = PACK_READY
                         .wait_timeout(cache, left)
@@ -278,7 +300,7 @@ impl UiGolden {
             apps: std::mem::take(app.sub_apps_mut()),
             target: Handle::default(),
         };
-        let textures = PackTextures::shared();
+        let (textures, mut load_guard) = PackTextures::shared();
         match &textures {
             Some(textures) => textures.add_to(golden.world_mut()),
             None => golden.run_system(setup_materials),
@@ -289,6 +311,7 @@ impl UiGolden {
         });
         if textures.is_none() {
             PackTextures::share(golden.world_mut());
+            load_guard.active = false;
         }
         golden.update_until("the accents font", |world| {
             crate::ui::fonts::accents_registered(world)

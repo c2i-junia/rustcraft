@@ -124,12 +124,20 @@ native_test() {
     CARGO_TARGET_DIR="$target" scripts/cargo.sh test --manifest-path "$manifest" "$@" \
         --target x86_64-unknown-linux-gnu "${profile[@]}" >"$target/native-test.log" 2>&1
 }
-echo "check: the native tests of ${#native[@]} workspaces"
+# Cap concurrent native workspace builds so 13 cargo trees don't spike RAM/CPU on a shared box.
+native_jobs="${NATIVE_TEST_JOBS:-4}"
+echo "check: the native tests of ${#native[@]} workspaces (up to $native_jobs at once)"
 jobs=()
+running=0
 for entry in "${native[@]}"; do
+    while [ "$running" -ge "$native_jobs" ]; do
+        wait -n 2>/dev/null || true
+        running=$((running - 1))
+    done
     read -r target manifest args <<<"$entry"
     native_test "$target" "$manifest" $args &
     jobs+=("$!:$target")
+    running=$((running + 1))
 done
 failed=
 for job in "${jobs[@]}"; do

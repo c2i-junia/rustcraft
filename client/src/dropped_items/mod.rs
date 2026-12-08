@@ -95,8 +95,13 @@ pub fn dropped_items_plugin(app: &mut App) {
                 .chain()
                 .run_if(in_state(GameState::Game)),
         )
-        // After the glints spawned in `Update` are in the world
-        .add_systems(PostUpdate, glint::shimmer.run_if(in_state(GameState::Game)))
+        // After the glints spawned in `Update` are in the world, before asset events are drained
+        .add_systems(
+            PostUpdate,
+            glint::shimmer
+                .before(bevy::asset::AssetEventSystems)
+                .run_if(in_state(GameState::Game)),
+        )
         .add_systems(
             OnEnter(GameState::PreGameLoading),
             |mut kept: ResMut<UpdatesWhileLoading>| kept.0.clear(),

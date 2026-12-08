@@ -82,6 +82,8 @@ generate-release-folder: build-mods
     if [ "$(uname -s)" = Linux ]; then cp packaging/linux/rustcraft.desktop release/; fi
 
 generate-release-folder-server: build-mods
+    RUSTCRAFT_COMMIT="${RUSTCRAFT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}" \
+    RUSTCRAFT_BRANCH="${RUSTCRAFT_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}" \
     scripts/cargo.sh build --release --no-default-features --bin server
 
     # create folder

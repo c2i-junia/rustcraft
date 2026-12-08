@@ -525,61 +525,79 @@ pub(crate) mod tests {
                 Air | Put(Liana | OakLeaves | JungleLeaves | Leaves | HangingRoots)
             )
         };
-        // each site and ground on a thread of its own: the cells of falls it counted
+        // Work through the 72 (site, ground) pairs on a bounded worker pool to avoid spawning 72
+        // OS threads at once alongside the rest of the test suite.
+        let pairs: Vec<_> = (0..24)
+            .flat_map(|s| grounds.iter().map(move |&g| (s, g)))
+            .collect();
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let workers = std::thread::available_parallelism()
+            .map_or(4, usize::from)
+            .min(8)
+            .min(pairs.len());
         let falls: usize = std::thread::scope(|scope| {
-            let jobs: Vec<_> = (0..24)
-                .flat_map(|s| grounds.iter().map(move |&g| (s, g)))
-                .map(|(s, (name, ground))| {
-                    scope.spawn(move || {
-                        let shape = Shape::new(hashed_site(s), ground);
+            let jobs: Vec<_> = (0..workers)
+                .map(|_| {
+                    scope.spawn(|| {
                         let mut falls = 0;
-                        for (n, river) in rivers(&shape).iter().enumerate() {
-                            let what = format!("site {s}, {name}, river {n}");
-                            let mut neighbours = HashMap::new();
-                            let mut fall = 0;
-                            for (x, z) in footprint(&shape, n, 2.0, 0.0) {
-                                let c = column(&shape, x, z, ground(x, z));
-                                let stop = shape.rivers.plans[n].stop;
-                                let mut under = c.cell(stop - 1);
-                                for y in stop..=river.level {
-                                    let cell = c.cell(y);
-                                    if cell == Put(Falls) {
-                                        fall += 1;
-                                        assert!(
-                                            under != Air,
-                                            "{what}: the fall at ({x}, {y}, {z}) is over the air"
-                                        );
+                        loop {
+                            let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(&(s, (name, ground))) = pairs.get(idx) else {
+                                break;
+                            };
+                            let shape = Shape::new(hashed_site(s), ground);
+                            for (n, river) in rivers(&shape).iter().enumerate() {
+                                let what = format!("site {s}, {name}, river {n}");
+                                let mut neighbours = HashMap::new();
+                                let mut fall = 0;
+                                for (x, z) in footprint(&shape, n, 2.0, 0.0) {
+                                    let c = column(&shape, x, z, ground(x, z));
+                                    let stop = shape.rivers.plans[n].stop;
+                                    let mut under = c.cell(stop - 1);
+                                    for y in stop..=river.level {
+                                        let cell = c.cell(y);
+                                        if cell == Put(Falls) {
+                                            fall += 1;
+                                            assert!(
+                                                under != Air,
+                                                "{what}: the fall at ({x}, {y}, {z}) is over the air"
+                                            );
+                                        }
+                                        under = cell;
                                     }
-                                    under = cell;
-                                }
-                                if s >= 4 {
-                                    continue;
-                                }
-                                for y in river.level - 2..=river.level {
-                                    if c.cell(y) != Put(Water) {
+                                    if s >= 4 {
                                         continue;
                                     }
-                                    for (dx, dy, dz) in
-                                        [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (0, -1, 0)]
-                                    {
-                                        let (nx, nz) = (x + dx, z + dz);
-                                        let neighbour = if dx == 0 && dz == 0 {
-                                            &c
-                                        } else {
-                                            neighbours.entry((nx, nz)).or_insert_with(|| {
-                                                column(&shape, nx, nz, ground(nx, nz))
-                                            })
-                                        };
-                                        let cell = neighbour.cell(y + dy);
-                                        assert!(
-                                            !open(cell),
-                                            "{what}: the water at ({x}, {y}, {z}) meets {cell:?}"
-                                        );
+                                    for y in river.level - 2..=river.level {
+                                        if c.cell(y) != Put(Water) {
+                                            continue;
+                                        }
+                                        for (dx, dy, dz) in [
+                                            (1, 0, 0),
+                                            (-1, 0, 0),
+                                            (0, 0, 1),
+                                            (0, 0, -1),
+                                            (0, -1, 0),
+                                        ] {
+                                            let (nx, nz) = (x + dx, z + dz);
+                                            let neighbour = if dx == 0 && dz == 0 {
+                                                &c
+                                            } else {
+                                                neighbours.entry((nx, nz)).or_insert_with(|| {
+                                                    column(&shape, nx, nz, ground(nx, nz))
+                                                })
+                                            };
+                                            let cell = neighbour.cell(y + dy);
+                                            assert!(
+                                                !open(cell),
+                                                "{what}: the water at ({x}, {y}, {z}) meets {cell:?}"
+                                            );
+                                        }
                                     }
                                 }
+                                assert!(fall > 0, "{what}: no fall");
+                                falls += fall;
                             }
-                            assert!(fall > 0, "{what}: no fall");
-                            falls += fall;
                         }
                         falls
                     })

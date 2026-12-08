@@ -634,4 +634,33 @@ mod tests {
         let aged = layer().filter(|&pos| age(&world, pos) != Some(0)).count();
         assert!(aged > 0);
     }
+
+    #[test]
+    fn every_engine_block_that_random_tick_acts_on_is_in_acts_on_random_tick() {
+        // Guard against drift: if a future block gains a `random_tick` rule without being added
+        // to `acts_on_random_tick`, chunks holding only that block would be skipped.
+        let pos = IVec3::new(0, 1, 0);
+        for id in BlockId::ENGINE {
+            if acts_on_random_tick(id) {
+                continue;
+            }
+            for raining in [false, true] {
+                let mut world = ChunkMap::default();
+                world.set_block(
+                    pos - IVec3::Y,
+                    BlockData::new(BlockId::Dirt, shared::world::BlockDirection::Front),
+                );
+                world.set_block(
+                    pos,
+                    BlockData::new(id, shared::world::BlockDirection::Front),
+                );
+                let mut rng = StdRng::seed_from_u64(42);
+                let changes = random_tick(&world, pos, &TickContext { raining }, &mut rng);
+                assert!(
+                    changes.is_empty(),
+                    "{id:?} changed on random_tick (raining={raining}) but is missing from acts_on_random_tick"
+                );
+            }
+        }
+    }
 }
