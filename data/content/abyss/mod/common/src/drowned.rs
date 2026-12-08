@@ -317,7 +317,11 @@ pub(crate) fn eye_ground(shape: &Shape, x: i32, z: i32, g: i32) -> i32 {
         let low = (WATER_TOP - 2) as f32;
         // (never at the water's top, as the Lagoon's ground never is: a column is wet or dry)
         let ground = g.min((low + (g as f32 - low) * t).round() as i32);
-        return if ground == WATER_TOP { WATER_TOP - 1 } else { ground };
+        return if ground == WATER_TOP {
+            WATER_TOP - 1
+        } else {
+            ground
+        };
     }
     g
 }
