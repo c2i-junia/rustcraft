@@ -78,6 +78,8 @@ The **Official server**, at the top of the *Servers* tab, is the public server o
 
 **Your profile.** Press **J**, or type */profile*: your level, your shards, the daily challenges, the duo challenge of the week, the trophies and your records.
 
+**AI players.** When few people are online, players controlled by AI may fill the games and liven up Le Brasier. They earn no reward and appear in no ranking; your own rewards do not change.
+
 | Game | At two |
 |---|---|
 | Replica | Copy five models on your own pad; the best total wins. |

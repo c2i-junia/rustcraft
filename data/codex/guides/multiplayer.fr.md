@@ -78,6 +78,8 @@ Le **Serveur officiel**, en haut de l’onglet *Serveurs*, est le serveur public
 
 **Ton profil.** Appuie sur **J**, ou tape */profile* : ton niveau, tes éclats, les défis du jour, le défi en duo de la semaine, les trophées et tes records.
 
+**Les joueurs IA.** Quand il y a peu de monde, des joueurs contrôlés par l’IA peuvent compléter les parties et animer le Brasier. Ils ne gagnent aucune récompense et n’apparaissent dans aucun classement ; tes gains, eux, ne changent pas.
+
 | Jeu | À deux |
 |---|---|
 | Réplique | Recopiez cinq modèles, chacun sur son socle ; le meilleur total gagne. |
