@@ -105,6 +105,8 @@ fn game_server(
         NetworkInstance::Game(pack.into()),
         Duration::from_millis(20),
     );
+    // the bots of the network are habitants: this server asks for them, its hub knows nothing
+    handle.set_habitants_default(true);
     let mut mods = Mods::start_on_network(
         Some(content),
         &[(pack.to_string(), pack_dir(pack))],

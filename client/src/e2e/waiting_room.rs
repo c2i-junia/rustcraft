@@ -97,6 +97,7 @@ fn spawn(name: &str, pack: PathBuf, ops: &[&str], clock: server::ServerClock) ->
         bench: false,
         spawn_at_rim: None,
         park: None,
+        habitants: false,
     };
     std::thread::spawn(move || {
         let _folder = folder;

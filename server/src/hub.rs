@@ -922,7 +922,9 @@ mod tests {
             NetworkInstance::Game("floor".into()),
             Duration::from_millis(10),
         );
-        // the default until the hub answered
+        // the default until the hub answered: none, unless the server allows them
+        assert!(!handle.habitants_policy().enabled);
+        handle.set_habitants_default(true);
         assert_eq!(handle.habitants_policy(), HabitantsPolicy::default());
         handle.report_habitants(vec![4, 2, 2]);
         let request = requests.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -948,6 +950,9 @@ mod tests {
                 excluded: vec![7],
             }
         );
+        // the hub's answer has the last word
+        handle.set_habitants_default(true);
+        assert!(!handle.habitants_policy().enabled);
         assert!(report_habitants(&link(NOWHERE), vec![1]).is_err());
     }
 

@@ -136,13 +136,24 @@ struct Requests {
     last_ghost_request: u64,
 }
 
+/// The policy of no habitant: the admins turned them off, or a server of the tests that did not
+/// ask for them ([`NetworkHandle::set_habitants_default`]).
+fn no_habitants() -> HabitantsPolicy {
+    HabitantsPolicy {
+        enabled: false,
+        ..HabitantsPolicy::default()
+    }
+}
+
 /// The habitants of the server, as its mods told them, and the hub's policy for them.
-#[derive(Default)]
 struct Habitants {
     /// The personas the server runs, as last reported by a mod.
     running: Vec<u32>,
-    /// The hub's last answer; the default until it answers.
+    /// The hub's last answer; until it answers, and while it cannot be reached before, the
+    /// default ([`NetworkHandle::set_habitants_default`]): off unless the server allows them.
     policy: HabitantsPolicy,
+    /// Whether the hub answered once.
+    answered: bool,
     /// Wakes the thread of the habitants, once it runs, to report at once.
     wake: Option<Sender<()>>,
 }
@@ -211,7 +222,12 @@ impl NetworkHandle {
             retry_every,
             season: Mutex::new(None),
             bench: std::sync::atomic::AtomicBool::new(false),
-            habitants: Mutex::new(Habitants::default()),
+            habitants: Mutex::new(Habitants {
+                running: Vec::new(),
+                policy: no_habitants(),
+                answered: false,
+                wake: None,
+            }),
         });
         let worker = Arc::downgrade(&inner);
         std::thread::Builder::new()
@@ -270,8 +286,23 @@ impl NetworkHandle {
             .expect("a thread for the habitants of the mods");
     }
 
+    /// Sets the policy for the habitants until the hub answers, and while it cannot be reached
+    /// before: on (`HabitantsPolicy::default`) when `on`, as the `server` binary does
+    /// (`ServerOptions::habitants`), else off, as a new handle has it, so that the servers of
+    /// the tests run no habitant unless they ask for them, or their hub's answer does.
+    pub fn set_habitants_default(&self, on: bool) {
+        let mut habitants = self.habitants();
+        if !habitants.answered {
+            habitants.policy = if on {
+                HabitantsPolicy::default()
+            } else {
+                no_habitants()
+            };
+        }
+    }
+
     /// The hub's policy for the habitants of this server: the last it answered, the default
-    /// (on, a factor of 1, none excluded) until then.
+    /// (`set_habitants_default`) until then.
     pub(crate) fn habitants_policy(&self) -> HabitantsPolicy {
         let mut habitants = self.habitants();
         self.watch_habitants(&mut habitants);
@@ -568,11 +599,12 @@ fn run_habitants(inner: &std::sync::Weak<Inner>, woken: &Receiver<()>) {
             .clone();
         match report_habitants(&inner.link, running) {
             Ok(policy) => {
-                inner
+                let mut habitants = inner
                     .habitants
                     .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .policy = policy;
+                    .unwrap_or_else(PoisonError::into_inner);
+                habitants.policy = policy;
+                habitants.answered = true;
             }
             Err(err) => {
                 warn!("Could not tell the hub the habitants, keeping its last policy: {err}")

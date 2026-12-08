@@ -811,6 +811,7 @@ pub fn run_with_status(
         network_packs,
         ephemeral: true,
         bench: true,
+        habitants: true,
         ..ServerOptions::default()
     };
     let result = init_with_options(socket, status, config, paths, Some(realm), options);

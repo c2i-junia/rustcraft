@@ -223,6 +223,11 @@ pub struct ServerOptions {
     /// loaded, it waits to be claimed before writing anything or ticking, and stops if it is
     /// discarded instead.
     pub park: Option<ServerPark>,
+    /// On the official network, the mods run the habitants (`docs/HABITANTS.md`) as if the hub
+    /// allowed them until it answers, and while it cannot be reached before: the `server` binary
+    /// and the bench turn it on. Off, as by default, they run only once the hub's answer allows
+    /// them: the servers of the tests see none unless they ask for them.
+    pub habitants: bool,
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
@@ -407,6 +412,7 @@ fn run_with(
             let handle = NetworkHandle::new(realm.link.clone(), instance, PLACE_RETRY_EVERY);
             handle.set_season(realm.initial.season.clone());
             handle.set_bench(options.bench);
+            handle.set_habitants_default(options.habitants);
             handle
         })
     });

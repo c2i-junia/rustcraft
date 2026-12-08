@@ -4687,6 +4687,7 @@ impl TestServer {
             bench: false,
             spawn_at_rim: None,
             park: None,
+            habitants: false,
         };
         let handle = thread::spawn(move || {
             server::init_with_options(socket, None, config, paths, Some(realm), options).unwrap()
@@ -5078,6 +5079,168 @@ fn the_skyway_portal_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     assert_eq!(queued.len(), 1, "{queued:?}");
     assert!(queued[0].contains(r#""skyway""#), "{}", queued[0]);
     received_lang_chat(&mut alex, "lobby.chat.sent", &["skyway.name"]);
+}
+
+/// What the hub of a lobby test answers about the habitants once the lobby reported its first:
+/// that persona excluded (an account took its name), or the habitants turned off.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HabitantsTurn {
+    Exclude,
+    TurnOff,
+}
+
+/// A lobby whose hub allows the habitants until the lobby reports one, then answers as `turn`
+/// says, and Alex in it: the reports the lobby made, in order, as they come.
+fn lobby_with_habitants(
+    turn: Option<HabitantsTurn>,
+) -> (
+    TestServer,
+    TestClient,
+    server::mods::testing::FakeHub,
+    std::sync::Arc<std::sync::Mutex<Vec<Vec<u32>>>>,
+) {
+    let reports = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u32>>::new()));
+    let kept = reports.clone();
+    let first = std::sync::Mutex::new(None::<u32>);
+    let hub_api = server::mods::testing::FakeHub::start_with_bodies(move |route, body| {
+        if route != "PUT /v1/network/habitants" {
+            return (404, r#"{"error":"not_found","message":"No."}"#.into());
+        }
+        let Some(turn) = turn else {
+            // a hub that knows nothing of the habitants
+            return (404, r#"{"error":"not_found","message":"No."}"#.into());
+        };
+        let report: serde_json::Value = serde_json::from_str(body).unwrap();
+        let ids: Vec<u32> = report["habitants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|id| id.as_u64().unwrap() as u32)
+            .collect();
+        let mut first = first.lock().unwrap();
+        if first.is_none() {
+            *first = ids.first().copied();
+        }
+        kept.lock().unwrap().push(ids);
+        let policy = match (*first, turn) {
+            (None, _) => serde_json::json!({"enabled": true, "population_factor": 1.0}),
+            (Some(id), HabitantsTurn::Exclude) => {
+                serde_json::json!({"enabled": true, "population_factor": 1.0, "excluded": [id]})
+            }
+            (Some(_), HabitantsTurn::TurnOff) => {
+                serde_json::json!({"enabled": false, "population_factor": 1.0})
+            }
+        };
+        (200, policy.to_string())
+    });
+    let hub = TestHub::new();
+    let (server, _hub_events) =
+        TestServer::start_network_lobby(hub.trust.clone(), lobby_config(false), &hub_api.url);
+    let mut alex = hub.join(&server, &hub.certificate_of(ALEX, "Alex"));
+    in_adventure_at(&mut alex, LOBBY_SPAWN);
+    (server, alex, hub_api, reports)
+}
+
+/// Pumps `client` until `done` holds of the reports of the lobby, at most `most`.
+fn until_reports(
+    client: &mut TestClient,
+    reports: &std::sync::Mutex<Vec<Vec<u32>>>,
+    most: Duration,
+    what: &str,
+    done: impl Fn(&[Vec<u32>]) -> bool,
+) {
+    let start = Instant::now();
+    loop {
+        if done(&reports.lock().unwrap()) {
+            return;
+        }
+        assert!(
+            start.elapsed() < most,
+            "timed out waiting for {what}: {:?}",
+            reports.lock().unwrap()
+        );
+        client.pump();
+    }
+}
+
+#[test]
+fn a_lobby_whose_hub_has_not_allowed_habitants_runs_none_and_tells_it() {
+    let (_server, mut alex, hub_api, _) = lobby_with_habitants(None);
+    // the lobby tells the hub at once it runs none; past its first look at who comes (10 s),
+    // still none, the tests' servers taking the habitants as off until the hub allows them
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(14) {
+        alex.pump();
+    }
+    let told = hub_api.requests("PUT /v1/network/habitants");
+    assert!(!told.is_empty());
+    let none = |request: &String| {
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        serde_json::from_str::<serde_json::Value>(body).unwrap()
+            == serde_json::json!({"habitants": []})
+    };
+    assert!(told.iter().all(none), "{told:?}");
+    let joined = alex.inbox.iter().any(|m| {
+        matches!(m, ServerToClientMessage::SystemChat(text)
+            if text.key == "chat.system.joined" && text.args != ["Alex"])
+    });
+    assert!(!joined);
+}
+
+#[test]
+fn the_lobby_sends_away_a_habitant_whose_persona_the_hub_excludes() {
+    let (_server, mut alex, _hub_api, reports) = lobby_with_habitants(Some(HabitantsTurn::Exclude));
+    // the hub allows them: one comes at the lobby's first look (10 s), and is told
+    let most = Duration::from_secs(40);
+    until_reports(&mut alex, &reports, most, "a habitant", |r| {
+        r.iter().any(|ids| !ids.is_empty())
+    });
+    let first = reports
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|ids| !ids.is_empty())
+        .unwrap()[0];
+    // the hub now excludes it: it leaves at the next look, and does not come back
+    until_reports(&mut alex, &reports, most, "the habitant gone", |r| {
+        r.last().is_some_and(|ids| !ids.contains(&first))
+    });
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(12) {
+        alex.pump();
+    }
+    let reports = reports.lock().unwrap();
+    let since = reports
+        .iter()
+        .rposition(|ids| ids.contains(&first))
+        .unwrap();
+    assert!(
+        reports[since + 1..].iter().all(|ids| !ids.contains(&first)),
+        "{reports:?}"
+    );
+}
+
+#[test]
+fn the_lobby_sends_every_habitant_away_when_the_hub_turns_them_off() {
+    let (_server, mut alex, _hub_api, reports) = lobby_with_habitants(Some(HabitantsTurn::TurnOff));
+    let most = Duration::from_secs(40);
+    until_reports(&mut alex, &reports, most, "a habitant", |r| {
+        r.iter().any(|ids| !ids.is_empty())
+    });
+    // turned off: those there leave, and none comes
+    until_reports(&mut alex, &reports, most, "the habitants gone", |r| {
+        r.last().is_some_and(|ids| ids.is_empty())
+    });
+    let count = reports.lock().unwrap().len();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(12) {
+        alex.pump();
+    }
+    let reports = reports.lock().unwrap();
+    assert!(
+        reports[count..].iter().all(|ids| ids.is_empty()),
+        "{reports:?}"
+    );
 }
 
 #[test]

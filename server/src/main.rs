@@ -513,6 +513,7 @@ fn main() -> ExitCode {
                 bench: false,
                 spawn_at_rim: None,
                 park: None,
+                habitants: true,
             },
             Err(err) => {
                 error!("{err}");

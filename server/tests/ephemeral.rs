@@ -82,6 +82,7 @@ fn start_server(ops: &str) -> (tempfile::TempDir, SocketAddr) {
         bench: false,
         spawn_at_rim: None,
         park: None,
+        habitants: false,
     };
     thread::spawn(move || {
         server::init_with_options(socket, None, config, paths, None, options).unwrap()
