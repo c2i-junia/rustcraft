@@ -4,6 +4,10 @@
 //! to the next, right click to the one before, and a line at the bottom of the screen says which
 //! (`ui::hud::spectator`).
 //!
+//! While the player it follows is in a duel (`player::duel`), the camera frames both fighters from
+//! the side (`duel_pose`), closes in a moment on a perfect parry, and eases slowly through the
+//! blow that ends it, whose bodies hold and slow (`player::blows`) (`docs/design/combat.md`, F2).
+//!
 //! The camera is moved after the simulation placed it (`stage_the_camera`), and given back at the
 //! start of the next frame (`give_the_staged_eye_back`), as the view through a portal is: the
 //! inputs, the aim and the look sent to the server read the player's own eyes. While the camera
@@ -12,11 +16,14 @@
 use bevy::input::mouse::MouseButton;
 use bevy::prelude::*;
 use shared::messages::{PlayerId, WatchedPlayerView};
+use shared::players::melee::StruckKind;
 use shared::players::Player;
 
 use crate::camera::{unobstructed_distance, CameraController, CAMERA_CLEARANCE};
 use crate::input::data::GameAction;
 use crate::input::keyboard::{is_action_just_pressed, is_action_pressed};
+use crate::mob::strikes::PlayerStruckSeen;
+use crate::player::duel::Duels;
 use crate::player::CurrentPlayerMarker;
 use crate::state::KeyMap;
 use crate::ui::hud::UIMode;
@@ -32,6 +39,17 @@ const FREE_SPRINT_SPEED: f32 = 30.0;
 /// How fast the camera glides to where it goes, as an exponential rate: it eases from one player
 /// to the next, and from the player's eyes, instead of jumping.
 const GLIDE_RATE: f32 = 8.0;
+/// How far from the middle of a duel the camera is, past half the gap between the fighters, and
+/// how high over it; how near it comes on a perfect parry, as a part of that, and for how long,
+/// in seconds.
+const DUEL_DISTANCE: f32 = 4.5;
+const DUEL_HEIGHT: f32 = 1.2;
+const DUEL_CLOSE: f32 = 0.55;
+pub const DUEL_CLOSE_SECONDS: f32 = 0.8;
+/// How long the camera eases slowly after the blow that ends a duel, in seconds, and how much
+/// slower it glides meanwhile.
+pub const DUEL_SLOW_SECONDS: f32 = 1.2;
+const DUEL_SLOW_RATE: f32 = 0.2;
 
 /// The players the player of this client may follow while it watches the round, as the server
 /// last said; `None` while it plays.
@@ -83,6 +101,66 @@ impl SpectatorCamera {
         };
         views[next]
     }
+}
+
+/// The moments of the duel the camera follows: until when it stays close after a perfect parry,
+/// and until when it eases slowly after the killing blow, in seconds of the clock.
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
+pub struct DuelFraming {
+    pub close_until: f32,
+    pub slow_until: f32,
+}
+
+/// Whether the camera follows `striker` or `target`.
+fn follows_either(camera: &SpectatorCamera, striker: PlayerId, target: PlayerId) -> bool {
+    matches!(camera.mode, WatchMode::Follow(id) if id == striker || id == target)
+}
+
+/// A perfect parry in the duel the camera follows brings it close a moment; its killing blow
+/// slows it.
+pub fn frame_the_duel(
+    time: Res<Time>,
+    camera: Res<SpectatorCamera>,
+    mut struck: MessageReader<PlayerStruckSeen>,
+    mut framing: ResMut<DuelFraming>,
+) {
+    let now = time.elapsed_secs();
+    for PlayerStruckSeen(blow) in struck.read() {
+        if !follows_either(&camera, blow.striker, blow.target) {
+            continue;
+        }
+        match blow.kind {
+            StruckKind::PerfectParry => framing.close_until = now + DUEL_CLOSE_SECONDS,
+            StruckKind::Kill => framing.slow_until = now + DUEL_SLOW_SECONDS,
+            _ => {}
+        }
+    }
+}
+
+/// Where the camera that frames a duel between `a` and `b` (the centres of their bodies) is: from
+/// the side of the line between them that `from` is on, far enough to see both, `close` (1 as
+/// usual, less to come in) times as far, nearer when a block stands in the way; looking at the
+/// middle.
+pub fn duel_pose(
+    blocks: &shared::world::ChunkMap,
+    a: Vec3,
+    b: Vec3,
+    from: Vec3,
+    close: f32,
+) -> Transform {
+    let middle = (a + b) / 2.0 + Vec3::Y * FOLLOW_AIM;
+    let across = Vec3::new(b.x - a.x, 0.0, b.z - a.z)
+        .try_normalize()
+        .unwrap_or(Vec3::X);
+    let mut side = Vec3::new(-across.z, 0.0, across.x);
+    if (from - middle).dot(side) < 0.0 {
+        side = -side;
+    }
+    let reach = (a.distance(b) / 2.0 + DUEL_DISTANCE) * close;
+    let way = (side * reach + Vec3::Y * DUEL_HEIGHT * close).normalize();
+    let length = reach.hypot(DUEL_HEIGHT * close);
+    let distance = unobstructed_distance(blocks, middle, way, length).max(CAMERA_CLEARANCE);
+    Transform::from_translation(middle + way * distance).looking_at(middle, Vec3::Y)
 }
 
 /// Whether the camera is away from the player's eyes (`CameraAway`): its clicks do not reach
@@ -248,6 +326,7 @@ pub fn stage_the_camera(
     mut eye: ResMut<StagedEye>,
     mut glide: Local<Option<Transform>>,
     time: Res<Time>,
+    (duels, framing): (Option<Res<Duels>>, Option<Res<DuelFraming>>),
     world_map: Res<ClientWorldMap>,
     players: Query<
         (&Player, &Transform),
@@ -258,12 +337,31 @@ pub fn stage_the_camera(
     let Ok((mut transform, controller)) = camera.single_mut() else {
         return;
     };
-    let wanted = match camera_state.mode {
-        WatchMode::Own => None,
-        WatchMode::Follow(id) => players
+    let now = time.elapsed_secs();
+    let framing = framing.as_deref().copied().unwrap_or_default();
+    let at = |id: PlayerId| {
+        players
             .iter()
             .find(|(player, _)| player.id == id)
-            .map(|(_, at)| follow_pose(&world_map.blocks, at.translation, controller)),
+            .map(|(_, at)| at.translation)
+    };
+    let wanted = match camera_state.mode {
+        WatchMode::Own => None,
+        WatchMode::Follow(id) => {
+            let duel = duels.as_deref().and_then(|duels| duels.of(id, now));
+            match duel.map(|duel| duel.fighters.map(at)) {
+                Some([Some(a), Some(b)]) => {
+                    let close = if now < framing.close_until {
+                        DUEL_CLOSE
+                    } else {
+                        1.0
+                    };
+                    let from = glide.map_or(transform.translation, |shown| shown.translation);
+                    Some(duel_pose(&world_map.blocks, a, b, from, close))
+                }
+                _ => at(id).map(|at| follow_pose(&world_map.blocks, at, controller)),
+            }
+        }
         WatchMode::Free(at) => Some(free_look(controller).with_translation(at)),
     };
     let Some(wanted) = wanted else {
@@ -271,7 +369,12 @@ pub fn stage_the_camera(
         return;
     };
     let from = glide.unwrap_or(*transform);
-    let t = 1.0 - (-GLIDE_RATE * time.delta_secs()).exp();
+    let rate = if now < framing.slow_until {
+        GLIDE_RATE * DUEL_SLOW_RATE
+    } else {
+        GLIDE_RATE
+    };
+    let t = 1.0 - (-rate * time.delta_secs()).exp();
     let shown = match camera_state.mode {
         // the free camera answers the keys and the mouse at once
         WatchMode::Free(_) if glide.is_some() => wanted,
@@ -359,6 +462,25 @@ mod tests {
         app.insert_resource(Spectating(None));
         app.update();
         assert_eq!(mode(&app), WatchMode::Own);
+    }
+
+    #[test]
+    fn a_duel_is_framed_from_the_side_the_camera_is_on_and_closer_on_a_parry() {
+        use shared::world::ChunkMap;
+        let blocks = ChunkMap::with_loaded_region(IVec3::new(-32, 32, -32), IVec3::new(32, 95, 32));
+        let (a, b) = (Vec3::new(-2.0, 65.0, 0.5), Vec3::new(2.0, 65.0, 0.5));
+        let middle = Vec3::new(0.0, 65.0 + FOLLOW_AIM, 0.5);
+        let pose = duel_pose(&blocks, a, b, Vec3::new(1.0, 70.0, 10.0), 1.0);
+        // on the +z side, square to the line between them, looking at the middle
+        assert!(pose.translation.z > 6.0, "{pose:?}");
+        assert!(pose.translation.x.abs() < 1e-3);
+        assert!(pose.forward().dot((middle - pose.translation).normalize()) > 0.999);
+        // from the other side, it stays there
+        let other = duel_pose(&blocks, a, b, Vec3::new(0.0, 70.0, -10.0), 1.0);
+        assert!(other.translation.z < -5.0, "{other:?}");
+        // closer on a perfect parry
+        let close = duel_pose(&blocks, a, b, Vec3::new(1.0, 70.0, 10.0), DUEL_CLOSE);
+        assert!(close.translation.distance(middle) < pose.translation.distance(middle) * 0.6);
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub mod blows;
 pub mod compass;
 mod controller;
 pub mod cosmetics;
+pub mod duel;
 mod dust;
 pub mod eating;
 pub mod embers;
@@ -22,6 +23,7 @@ pub mod hand;
 mod hurt;
 mod interactions;
 pub mod interpolation;
+pub mod killcam;
 mod labels;
 pub mod mod_rules;
 pub mod model;
@@ -64,7 +66,17 @@ pub fn player_plugin(app: &mut App) {
         .init_resource::<trails::TrailLooks>()
         .add_message::<blows::LocalSwing>()
         .add_message::<blows::Swung>()
+        .init_resource::<duel::Duels>()
+        .init_resource::<duel::Highlights>()
+        .add_message::<duel::Highlight>()
         .add_systems(OnEnter(GameState::PreGameLoading), blows::forget_held_view)
+        .init_resource::<killcam::Tape>()
+        .init_resource::<killcam::Killcam>()
+        .add_systems(OnEnter(GameState::PreGameLoading), duel::forget_duels)
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            killcam::forget_the_killcam,
+        )
         // The camera drawn held and kicked by the blows is given back before the others drawn
         // in `Update` are (`camera::spawn`), and before the roll of a hurt is taken off
         .add_systems(
@@ -193,6 +205,7 @@ pub fn player_plugin(app: &mut App) {
                     blows::weigh_player_blows,
                     blows::weigh_mob_blows,
                     trails::start_trails,
+                    duel::see_duels,
                 )
                     .chain()
                     .before(model::animate_players_system),
@@ -208,6 +221,7 @@ pub fn player_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
+                killcam::roll_the_killcam,
                 ghost::apply_ghost_updates,
                 ghost::unshade_ghosts,
                 ghost::move_ghosts,

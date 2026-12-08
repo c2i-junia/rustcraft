@@ -269,18 +269,18 @@ pub fn play_the_shot(
     *transform = shown;
 }
 
-/// While a shot of ghosts plays, the players' bodies are hidden: the replay shows where they
-/// were, not where they stand now.
+/// While a shot of ghosts plays, or a killcam (`player::killcam`), the players' bodies are
+/// hidden: the replay shows where they were, not where they stand now.
 pub fn hide_the_players_in_a_replay(
     shot: Res<Shot>,
     mut hidden: Local<bool>,
     mut bodies: Query<&mut Visibility, With<PlayerBody>>,
 ) {
     let replay = shot.plays()
-        && matches!(
+        && (matches!(
             shot.view.as_ref().map(|view| &view.subject),
             Some(CameraSubjectView::Ghosts(_))
-        );
+        ) || crate::player::killcam::is_killcam(&shot));
     // each frame while it plays, for a player who comes meanwhile
     if !replay && !*hidden {
         return;

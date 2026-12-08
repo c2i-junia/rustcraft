@@ -36,6 +36,7 @@ pub mod codex;
 pub mod corner;
 pub mod debug;
 pub mod depths;
+pub mod duel_bars;
 pub mod effects;
 pub mod experience;
 pub mod first_steps;
@@ -43,6 +44,7 @@ pub mod food;
 pub mod fps_counter;
 pub mod grapple_hint;
 pub mod health;
+pub mod highlights;
 pub mod hit_marker;
 pub mod hotbar;
 pub mod inventory;
@@ -178,6 +180,23 @@ pub fn hud_plugin(app: &mut App) {
             (hit_marker::mark_hits, hit_marker::show_hit_marks)
                 .chain()
                 .after(GameSet::Reconciliation)
+                .run_if(in_state(GameState::Game)),
+        )
+        .init_resource::<highlights::HighlightFeed>()
+        .add_systems(SpawnHud, highlights::spawn_highlight_feed)
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            highlights::forget_highlight_feed,
+        )
+        .add_systems(
+            Update,
+            (
+                duel_bars::show_duel_bars,
+                highlights::feed_highlights,
+                highlights::draw_highlight_feed,
+            )
+                .chain()
+                .after(crate::player::duel::see_duels)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(

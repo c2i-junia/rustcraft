@@ -16,7 +16,7 @@ use shared::world::{CombatStyle, ItemId};
 use super::hand::HeldItem;
 use super::CurrentPlayerMarker;
 use crate::audio::SwingWeight;
-use crate::camera::staging::CameraAway;
+use crate::camera::staging::{CameraAway, SpectatorCamera, WatchMode};
 use crate::camera::{CameraController, ViewSettings};
 use crate::mob::strikes::PlayerStruckSeen;
 use crate::mob::{Mob, MobHold, MobHurt};
@@ -59,6 +59,9 @@ pub fn mob_hold_ms(critical: bool) -> u32 {
 /// and how fast it goes meanwhile.
 pub const KILL_SLOW_MS: u32 = 250;
 pub const KILL_SLOW_RATE: f32 = 0.25;
+/// How long the bodies of a duel the spectator camera follows go slowed after its killing blow,
+/// in ms (`camera::staging`, F2 of `docs/design/combat.md`).
+pub const WATCHED_KILL_SLOW_MS: u32 = 1200;
 
 /// How long after a swing of the local player the hurt of a mob within its reach is taken for
 /// its blow, in seconds: the server's answer comes a ping later.
@@ -251,10 +254,13 @@ fn hold_pose(
 /// Holds the pictures of each blow on a player the server tells of: the poses of its striker
 /// and of its target, and the local camera when it is one of them, slowed after a killing blow.
 /// A blow received by the local player kicks its camera, unless the motion is reduced. A wall
-/// splat holds and kicks its target alone; a tech nothing.
+/// splat holds and kicks its target alone; a tech nothing. The killing blow of a fight the
+/// spectator camera follows slows the two bodies longer, as a slow motion.
+#[allow(clippy::type_complexity)]
 pub fn weigh_player_blows(
     mut commands: Commands,
     mut struck: MessageReader<PlayerStruckSeen>,
+    watch: Option<Res<SpectatorCamera>>,
     mut players: Query<(
         Entity,
         &Player,
@@ -277,10 +283,13 @@ pub fn weigh_player_blows(
         // The thrower of a splat is not in it
         let striker = blow.kind.is_blow().then_some(blow.striker);
         let involved = local.is_some_and(|id| Some(id) == striker || id == blow.target);
-        let slowed = if involved && blow.kind == StruckKind::Kill {
-            KILL_SLOW_MS
-        } else {
-            0
+        let watched = watch.as_deref().is_some_and(|watch| {
+            matches!(watch.mode, WatchMode::Follow(id) if id == blow.striker || id == blow.target)
+        });
+        let slowed = match (blow.kind, involved, watched) {
+            (StruckKind::Kill, _, true) => WATCHED_KILL_SLOW_MS,
+            (StruckKind::Kill, true, false) => KILL_SLOW_MS,
+            _ => 0,
         };
         let mut from = None;
         for (entity, player, hold, _) in &mut players {

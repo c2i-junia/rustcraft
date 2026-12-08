@@ -1,5 +1,6 @@
-//! The death screen, over the game while the local player is dead: what killed it, Respawn,
-//! and the way out of the game that the pause menu has, which cannot open over it. The server
+//! The death screen, over the game while the local player is dead, once its killcam played
+//! (`player::killcam`): what killed it, Respawn, and the way out of the game that the pause
+//! menu has, which cannot open over it. The server
 //! decides: the screen goes once the player it sends is alive again. Respawn takes the key of
 //! `GameAction::ToggleReady` (G by default, the main button of the screens of the game), and on a
 //! server the way out that of `GameAction::BackToLobby` (L), each written on its button; not
@@ -21,6 +22,7 @@ use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::network::session::SessionOrigin;
 use crate::network::SendGameMessageExtension;
+use crate::player::killcam::Killcam;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::FONT_PATH;
@@ -95,12 +97,15 @@ fn show_death_screen(
     key_map: Res<KeyMap>,
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
+    killcam: Option<Res<Killcam>>,
     mut commands: Commands,
 ) {
     let Ok(player) = player.single() else {
         return;
     };
     match (player.is_dead(), screens.single()) {
+        // It comes once the killcam played (`player::killcam`)
+        (true, Err(_)) if killcam.is_some_and(|killcam| killcam.plays()) => {}
         (true, Err(_)) => {
             if let Ok(mut inventory) = inventory.single_mut() {
                 *inventory = Visibility::Hidden;

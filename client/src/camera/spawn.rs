@@ -14,9 +14,9 @@ use super::shot::{
     Shot, ShotSent,
 };
 use super::staging::{
-    drive_the_spectator_camera, follow_the_players_in_play, forget_spectating,
+    drive_the_spectator_camera, follow_the_players_in_play, forget_spectating, frame_the_duel,
     give_the_staged_eye_back, stage_the_camera, watch_where_the_camera_is, watching, CameraAway,
-    Spectating, SpectatorCamera, StagedEye,
+    DuelFraming, Spectating, SpectatorCamera, StagedEye,
 };
 use crate::portal::{SURFACE_LAYER, VIEW_MODEL_LAYER};
 use crate::state::{GameSet, GameState};
@@ -86,6 +86,7 @@ pub fn camera_plugin(app: &mut App) {
         .init_resource::<StagedEye>()
         .init_resource::<Spectating>()
         .init_resource::<SpectatorCamera>()
+        .init_resource::<DuelFraming>()
         .init_resource::<CameraAway>()
         .init_resource::<ShotSent>()
         .init_resource::<Shot>()
@@ -108,6 +109,7 @@ pub fn camera_plugin(app: &mut App) {
             (
                 follow_the_players_in_play,
                 drive_the_spectator_camera.run_if(watching),
+                frame_the_duel,
                 take_the_shot,
                 run_the_shot,
                 watch_where_the_camera_is,
@@ -124,6 +126,7 @@ pub fn camera_plugin(app: &mut App) {
                 ease_the_gravity_turn,
                 draw_the_eye_through_portals,
                 stage_the_camera,
+                crate::player::killcam::aim_the_killcam,
                 play_the_shot,
                 underwater_fog_system,
             )
