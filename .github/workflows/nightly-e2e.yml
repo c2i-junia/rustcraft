@@ -34,6 +34,8 @@ jobs:
       uses: ./.github/actions/setup-rust
       with:
         cache-key: tests
+        wasm-cache: 'true'
+        shader-cache: nightly-e2e-${{ matrix.shard }}
 
     - name: Build the mods
       run: sh scripts/build-mods.sh

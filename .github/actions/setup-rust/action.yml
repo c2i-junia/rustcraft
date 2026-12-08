@@ -1,7 +1,8 @@
 name: Set up the Rust build
 description: >-
   The system libraries of the game (and lavapipe, which the client's tests draw with), the
-  toolchain of rust-toolchain.toml and the cache of the target folder. Used by the jobs of ci.yml
+  toolchain of rust-toolchain.toml, the cache of the target folder and, for the jobs that ask,
+  those of the mods' compiled code and of lavapipe's shaders. Used by the jobs of ci.yml
   and nightly-e2e.yml, after actions/checkout.
 
 inputs:
@@ -14,6 +15,16 @@ inputs:
   save-cache:
     description: Whether this job saves the cache (one job per key, so that they do not race)
     default: 'false'
+  wasm-cache:
+    description: >-
+      Whether this job restores and saves the mods' compiled code (`~/.cache/rustcraft/wasm`,
+      docs/MODS.md): the jobs whose tests load the mods
+    default: 'false'
+  shader-cache:
+    description: >-
+      The slice of tests whose shaders compiled by lavapipe (Mesa's shader cache) this job
+      restores and saves, one per job and shard as each draws its own screens; none when empty
+    default: ''
 
 runs:
   using: composite
@@ -50,6 +61,38 @@ runs:
   - name: Install Rust
     shell: bash
     run: rustup toolchain install
+
+  # Both caches are content-addressed (the code under the hash of the `.wasm` and of wasmtime's
+  # configuration, a shader under its own hash and Mesa's build): an entry restored from an older
+  # key is reused only where it still matches, never wrong. So the keys only tell when there is
+  # something new to save, and the prefix restores the last one.
+  - name: Cache the mods' compiled code
+    if: inputs.wasm-cache == 'true'
+    uses: actions/cache@v4
+    with:
+      path: ~/.cache/rustcraft/wasm
+      key: >-
+        wasm-${{ runner.os }}-${{ hashFiles('data/content/*/mod/**', 'data/network/*/mod/**',
+        'crates/modapi/**', 'crates/minigame-kit/**', 'Cargo.lock') }}
+      restore-keys: wasm-${{ runner.os }}-
+
+  - name: Read the version of Mesa
+    id: mesa
+    if: inputs.shader-cache != ''
+    shell: bash
+    run: echo "version=$(dpkg-query -W -f='${Version}' mesa-vulkan-drivers)" >> "$GITHUB_OUTPUT"
+
+  - name: Cache the shaders compiled by lavapipe
+    if: inputs.shader-cache != ''
+    uses: actions/cache@v4
+    with:
+      path: |
+        ~/.cache/mesa_shader_cache
+        ~/.cache/mesa_shader_cache_db
+      key: >-
+        mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ inputs.shader-cache }}-${{
+        hashFiles('Cargo.lock', '**/*.wgsl') }}
+      restore-keys: mesa-${{ runner.os }}-${{ steps.mesa.outputs.version }}-${{ inputs.shader-cache }}-
 
   # Saved on main only (a pull request reads main's), and even when a test failed: with main red
   # for days, the cache was never saved again and the tests rebuilt Bevy at each run
