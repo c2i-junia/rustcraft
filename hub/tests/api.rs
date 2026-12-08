@@ -63,6 +63,7 @@ async fn the_migrations_create_the_tables_of_the_spec() {
             "friend_requests",
             "friend_settings",
             "friendships",
+            "habitant_friend_requests",
             "hub_settings",
             "hub_versions",
             "metrics_minute",
