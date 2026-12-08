@@ -116,7 +116,7 @@ struct Fighter {
     finals: u32,
     beds: u32,
     /// Until when it cannot be hurt, back at its base (`SPAWN_SHIELD_SECS`), while it stays
-    /// there.
+    /// there and strikes no one; 0 once its shield is gone.
     #[serde(default)]
     shield_until: u64,
     /// How its last blow that counts was dealt, with `last_hit`.
@@ -364,7 +364,8 @@ impl BedWars {
     }
 
     /// The fighter `index` at its base, in survival, healed, with its kit: a wooden sword, its
-    /// tools, its armour, its team's upgrades; shielded a few seconds while it stays there.
+    /// tools, its armour, its team's upgrades; shielded a few seconds while it stays there and
+    /// strikes no one.
     fn send_home(&mut self, host: &mut dyn Host, index: usize, now: u64) {
         self.fighters[index].back_at = None;
         self.fighters[index].shield_until = now + common::SPAWN_SHIELD_SECS * TICKS_PER_SECOND;
@@ -373,6 +374,7 @@ impl BedWars {
         host.teleport_facing(f.player, vec3(base.spawn()), base.spawn_yaw(), 0.0);
         host.set_game_mode(f.player, GameMode::Survival);
         host.set_health(f.player, 20);
+        host.set_damage_immune(f.player, true);
         host.set_hunger(f.player, 20);
         host.clear_inventory(f.player);
         let (low, high) = common::build_zone();
@@ -395,6 +397,13 @@ impl BedWars {
         self.enchant(host, index);
         host.select_slot(f.player, 0);
         self.fighters[index].health = 20;
+    }
+
+    /// The spawn shield of the fighter `index` goes, if it still had it.
+    fn end_shield(&mut self, host: &mut dyn Host, index: usize) {
+        if std::mem::take(&mut self.fighters[index].shield_until) > 0 {
+            host.set_damage_immune(self.fighters[index].player, false);
+        }
     }
 
     /// Puts the bed of `base` back, whole and turned, from its copy in the rock under it.
@@ -470,6 +479,7 @@ impl BedWars {
         self.unlabel();
         for player in host.connected() {
             host.set_shop(player, None);
+            host.set_damage_immune(player, false);
         }
     }
 
@@ -513,10 +523,10 @@ impl BedWars {
                         ctx.host.set_health(player, 0);
                         continue;
                     }
-                    // the shield of a spawn holds at the base only
+                    // the shield of a spawn wears off, and holds at the base only
                     let home = self.base(fighter.team);
-                    if fighter.shield_until > now && !home.near(feet) {
-                        self.fighters[index].shield_until = 0;
+                    if fighter.shield_until <= now || !home.near(feet) {
+                        self.end_shield(ctx.host, index);
                     }
                     // the rising void, close under the feet
                     if void > common::FALL_Y
@@ -546,7 +556,8 @@ impl BedWars {
                 continue;
             }
             if self.fighters[index].shield_until > now {
-                // shielded at its spawn: the blow takes nothing
+                // shielded at its spawn: the blows of the players do nothing already (the
+                // server stops them), and what else hurts it takes nothing either
                 self.fighters[index].health = before;
                 ctx.host.set_health(player, before);
                 continue;
@@ -557,6 +568,8 @@ impl BedWars {
             if let Some((i, cause)) = self.striker(ctx, index, at) {
                 self.fighters[index].last_hit = Some((self.fighters[i].player, now));
                 self.fighters[index].cause = cause;
+                // who strikes is shielded no more
+                self.end_shield(ctx.host, i);
             }
         }
     }
@@ -1562,6 +1575,7 @@ impl Game for BedWars {
         let void = common::void_y(self.elapsed(ctx) / TICKS_PER_SECOND);
         let fell = Self::feet(ctx.host, player).is_some_and(|at| at[1] < void + 2.0);
         let bed = self.sides[team].bed && self.playing();
+        self.end_shield(ctx.host, index);
         let f = &mut self.fighters[index];
         f.last_hit = None;
         f.pickaxe = common::tool_after_death(f.pickaxe);

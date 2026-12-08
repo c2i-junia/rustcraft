@@ -252,6 +252,11 @@ interface players {
   /// Sets the health of `player`, at most 20. A dead player is left as it is; 0 kills it, as a
   /// fall out of the world does, unless its game mode takes no damage.
   set-health: func(player: player-id, health: u32);
+  /// Shields `player` from the blows of the other players (a game's spawn shield), or no more:
+  /// while `immune`, a blow struck on it takes no health, does not push or stun it, and is
+  /// shown as stopped. What else hurts (arrows, blasts, falls, `set-health`) is not stopped.
+  /// Kept until the player leaves, never saved.
+  set-damage-immune: func(player: player-id, immune: bool);
   /// Sets the food of `player`, at most 20; its saturation is never above it.
   set-hunger: func(player: player-id, food: u32);
   /// Empties the inventory of `player`, its armour and its off hand included, never its

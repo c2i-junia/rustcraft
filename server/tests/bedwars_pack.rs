@@ -926,7 +926,12 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     let west = game.on_mark("spawn0");
     let health = |game: &Game, id| game.world_map.players[&id].health;
 
-    // back at its base, a player cannot be hurt for a few seconds
+    // back at its base, a player cannot be hurt for a few seconds: no blow even pushes it
+    let immune = |game: &Game, id| game.world_map.players[&id].damage_immune;
+    assert!(
+        immune(&game, 1) && immune(&game, 2),
+        "shielded at its spawn"
+    );
     let hurt = |game: &mut Game, id: u64| {
         // a blow, as the mod sees it: health lost
         game.world_map.players.get_mut(&id).unwrap().health = 14;
@@ -935,6 +940,7 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     game.tick(1);
     assert_eq!(health(&game, 2), 20, "shielded at its spawn");
     game.tick(3 * 20);
+    assert!(!immune(&game, 1) && !immune(&game, 2), "worn off");
     hurt(&mut game, 2);
     game.tick(1);
     assert!(health(&game, 2) < 20, "the shield is gone");
@@ -1421,4 +1427,30 @@ fn a_player_edits_its_quick_buy_in_the_shop_and_with_qb() {
     // and back as it was
     qb(&mut game, "reset");
     assert!(qb(&mut game, "").contains("3 bronze_armour, 4 pickaxe"));
+}
+
+#[test]
+fn a_spawn_shield_goes_when_its_player_leaves_its_base_or_strikes() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let immune = |game: &Game, id| game.world_map.players[&id].damage_immune;
+    let west = game.on_mark("spawn0");
+
+    // off its base, at once; back on it, it does not come back
+    game.stand(1, GALLERY);
+    game.tick(1);
+    assert!(!immune(&game, 1), "left its base");
+    game.stand(1, west);
+    game.tick(1);
+    assert!(!immune(&game, 1));
+
+    // Bob strikes Ann, who came to his base: his shield goes with the blow
+    assert!(immune(&game, 2));
+    let east = game.on_mark("spawn1");
+    game.stand(1, east + Vec3::new(0.0, 0.0, 1.5));
+    game.world_map.players.get_mut(&1).unwrap().health = 14;
+    game.tick(1);
+    assert!(!immune(&game, 2), "it struck");
 }

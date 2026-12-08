@@ -3287,6 +3287,70 @@ fn a_weak_tilted_bot_hesitates_and_blunders_more_than_a_good_calm_one() {
     assert!(astray[0] > astray[1] && astray[1] > 0, "{astray:?}");
 }
 
+#[test]
+fn a_bot_keeps_the_foe_it_chose_until_it_looks_again_or_loses_it() {
+    use crate::bot_ai::{keep_target, BotMind, Temper, PICK_TICKS};
+    let mut host = FakeHost::default();
+    for (id, x) in [(1, 3.0), (2, 3.5), (3, 4.0), (10, 0.0)] {
+        host.positions.insert(id, (x, 64.0, 0.0));
+    }
+    // as weak and tilted as can be: it errs about one draw in two
+    let weak = Temper {
+        skill: 0.0,
+        caution: 0.5,
+        confidence: 0.2,
+        tilt: 1.0,
+        fatigue: 1.0,
+    };
+    let mut roster = crate::Roster {
+        members: vec![crate::Member {
+            id: 10,
+            name: "P10".into(),
+            account: None,
+            role: Role::Participant,
+            team: None,
+            connected: true,
+            out: None,
+            survived: 0,
+            dead: false,
+            bot: true,
+            mind: Default::default(),
+            temper: Some(weak),
+        }],
+        ..Default::default()
+    };
+    let settings = Last::default().settings();
+    let mut mind = BotMind::default();
+    let mut look = |tick: u64, mind: &mut BotMind, among: &[PlayerId]| {
+        roster.elapsed = tick;
+        let ctx = Ctx {
+            host: &mut host,
+            roster: &mut roster,
+            settings: &settings,
+            phase: Phase::Playing,
+            now: tick,
+            options: &[],
+        };
+        let from = v(0.0, 64.0, 0.0);
+        keep_target(&ctx, 10, mind, from, among.iter().copied(), 3)
+    };
+    let chosen: Vec<_> = (0..2000)
+        .map(|tick| look(tick, &mut mind, &[1, 2, 3]))
+        .collect();
+    for window in chosen.chunks(PICK_TICKS as usize) {
+        assert!(window.iter().all(|&foe| foe == window[0]), "{window:?}");
+    }
+    assert!(chosen.iter().any(|&foe| foe != Some(1)), "it still errs");
+
+    // the one it is after gone, it chooses again at once; none left, it is after no one
+    let first = look(2000, &mut mind, &[1, 2, 3]).unwrap();
+    let others: Vec<PlayerId> = [1, 2, 3].into_iter().filter(|&p| p != first).collect();
+    let next = look(2001, &mut mind, &others).unwrap();
+    assert!(others.contains(&next), "{next} of {others:?}");
+    assert_eq!(look(2002, &mut mind, &[]), None);
+    assert_eq!(mind.target, None);
+}
+
 /// The lines each habitant is about to say, by id.
 fn queued(round: &Round) -> Vec<(PlayerId, usize)> {
     let people = &round.kit.state().habitants.people;

@@ -21,7 +21,9 @@
 //!
 //! Each plays its way, from its style ([`Style`], drawn from its id, and its caution): a rusher
 //! sets out at once with less wool and no armour; a steady one buys armour and waits at its bed
-//! 20 to 60 s before it sets out; a hunter goes after the players it sees from farther away. As
+//! 20 to 60 s before it sets out; a hunter goes after the players it sees from farther away. A
+//! bot keeps after the foe it chose a moment (`bot_ai::keep_target`), and lets it go farther
+//! than it spotted it ([`LEASH`]), so that it does not turn back and forth at an edge. As
 //! a person, a bot does not always strike the nearest foe, stops a moment at the edge before it
 //! bridges, and now and then buys wool it did not need.
 
@@ -37,6 +39,9 @@ use crate::{arr, far, pos, BedWars};
 /// How near a foe must be for a bot to go after it, wherever it is; a hunter's away from home.
 const SIGHT: f32 = 6.0;
 const HUNTER_SIGHT: f32 = 10.0;
+/// How much farther than that, and past the edges of its base, a bot still goes after the one
+/// it is after.
+const LEASH: f32 = 2.0;
 /// The slots of the sword and of the wool (the wool bought is gathered there).
 const SWORD_SLOT: u8 = 0;
 const WOOL_SLOT: u8 = 8;
@@ -114,6 +119,16 @@ fn edge_of(cell: [i32; 3], feet: Vec3) -> Option<Vec3> {
         .min_by(|a, b| bot_ai::across(feet, *a).total_cmp(&bot_ai::across(feet, *b)))
 }
 
+/// `at` brought `by` blocks toward `[x, z]`, the centre of a base: near the base from there, it
+/// is within `by` blocks of being near it.
+fn toward([x, z]: [i32; 2], [ax, ay, az]: [f32; 3], by: f32) -> [f32; 3] {
+    [
+        ax + (x as f32 - ax).clamp(-by, by),
+        ay,
+        az + (z as f32 - az).clamp(-by, by),
+    ]
+}
+
 /// The feet of a player standing in the cell `feet`.
 fn in_cell([x, y, z]: [i32; 3]) -> Vec3 {
     bot_ai::v(x as f32 + 0.5, y as f32, z as f32 + 0.5)
@@ -158,23 +173,38 @@ impl BedWars {
             let team = self.fighters[i].team;
             self.sides[team].bed && self.base(team).near(arr(at))
         };
-        let in_sight = foes
+        // the one it is already after, it lets go farther (a hunter at home or away alike)
+        let kept = mind.target;
+        let is_kept = |i: usize| kept == Some(self.fighters[i].player);
+        let leash = LEASH
+            + match style {
+                Style::Hunter => HUNTER_SIGHT,
+                _ => SIGHT,
+            };
+        let mut after: Vec<PlayerId> = foes
             .iter()
             .filter(|&&(i, at)| {
                 let far = bot_ai::distance(feet, at);
-                far <= SIGHT || (far <= sight && !guarded(i, at))
+                far <= SIGHT || (far <= sight && !guarded(i, at)) || (is_kept(i) && far <= leash)
             })
-            .map(|&(i, _)| self.fighters[i].player);
-        let at_hand = bot_ai::pick_target(ctx, bot, feet, in_sight, PICK)
-            .and_then(|(foe, _)| self.index_of(foe));
-        let intruder = self.sides[team]
-            .bed
-            .then(|| foes.iter().find(|(_, at)| base.near(arr(*at))))
-            .flatten()
-            .map(|&(i, _)| i);
-        if let Some(foe) = at_hand.or(intruder) {
+            .map(|&(i, _)| self.fighters[i].player)
+            .collect();
+        if after.is_empty() && self.sides[team].bed {
+            let on_base = |&&(i, at): &&(usize, Vec3)| {
+                let margin = if is_kept(i) { LEASH } else { 0.0 };
+                base.near(toward(base.centre, arr(at), margin))
+            };
+            let intruder = foes
+                .iter()
+                .filter(on_base)
+                .find(|&&(i, _)| is_kept(i))
+                .or_else(|| foes.iter().find(on_base));
+            after.extend(intruder.map(|&(i, _)| self.fighters[i].player));
+        }
+        if let Some(foe) = bot_ai::keep_target(ctx, bot, &mut mind, feet, after, PICK) {
+            ctx.set_mind(bot, mind);
             ctx.host.select_slot(bot, SWORD_SLOT);
-            return bot_ai::hunt(self.fighters[foe].player);
+            return bot_ai::hunt(foe);
         }
 
         let wool_item = item(TEAMS[team].wool);
@@ -253,8 +283,8 @@ impl BedWars {
                 ..standing()
             };
         }
-        ctx.set_mind(bot, mind);
         if self.sides[target].bed {
+            ctx.set_mind(bot, mind);
             // a sword breaks a bed but not the wool over it: the bare hand does both
             ctx.host.select_slot(bot, HAND_SLOT);
             // before its foot, the bed broken through the wool over it
@@ -268,12 +298,18 @@ impl BedWars {
         ctx.host.select_slot(bot, SWORD_SLOT);
         // the bed broken: its players, wherever they are, or before their bed while they come
         // back (not on their spawn: a player back would stand in it)
+        // the nearest, the one it was already after counted `LEASH` nearer
+        let apart = |&(i, at): &(usize, Vec3)| {
+            bot_ai::distance(feet, at) - if is_kept(i) { LEASH } else { 0.0 }
+        };
         let prey = foes
             .iter()
             .filter(|&&(i, _)| self.fighters[i].team == target)
-            .min_by(|a, b| bot_ai::distance(feet, a.1).total_cmp(&bot_ai::distance(feet, b.1)));
-        match prey {
-            Some(&(i, _)) => bot_ai::hunt(self.fighters[i].player),
+            .min_by(|a, b| apart(a).total_cmp(&apart(b)));
+        mind.target = prey.map(|&(i, _)| self.fighters[i].player);
+        ctx.set_mind(bot, mind);
+        match mind.target {
+            Some(foe) => bot_ai::hunt(foe),
             None => bot_ai::go_to(in_cell(bed_raid(self.map(), target)), false),
         }
     }

@@ -59,6 +59,9 @@ pub const RESPAWN_TICKS: u32 = TICKS_PER_SECOND as u32;
 pub const ARRIVE_DISTANCE: f32 = 0.35;
 /// Nearer than this to the player it strikes, across, a bot steps back.
 const TOO_CLOSE: f32 = 0.6;
+/// How much farther than where it stopped by its target the latter must go for it to walk
+/// again, so that it does not start and stop at each of its moves.
+const RESUME_MARGIN: f32 = 0.4;
 /// The ticks between two searches of a way to the same goal.
 const REPATH_TICKS: u32 = 10;
 /// The ticks a bot that wants to move may stay in place before it is stuck: it jumps, and
@@ -641,7 +644,10 @@ pub(crate) fn input_of(
             let flat = Vec2::new(goal.x - feet.x, goal.z - feet.z);
             // a target is not walked into: it is struck from a step away
             let near = if orders.goal.is_none() {
-                1.2
+                match bot.status.arrived {
+                    true => 1.2 + RESUME_MARGIN,
+                    false => 1.2,
+                }
             } else {
                 ARRIVE_DISTANCE
             };
@@ -1077,6 +1083,43 @@ mod tests {
     fn feet(app: &mut App, id: PlayerId) -> Vec3 {
         let player = &map(app).players[&id];
         player.position - Vec3::Y * player.height / 2.0
+    }
+
+    /// A bot that stopped by the player it attacks stays still while that one shifts about: it
+    /// walks again only once it is clearly out of its step.
+    #[test]
+    fn a_bot_at_its_target_does_not_start_and_stop_at_every_move_of_it() {
+        let mut app = app();
+        let (bot, target) = {
+            let mut map = map(&mut app);
+            let bot = spawn(&mut map, "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+            let target = spawn(&mut map, "Bob", Vec3::new(1.5, 1.0, 0.5)).unwrap();
+            // its strikes do not throw it away
+            map.players.get_mut(&target).unwrap().game_mode = GameMode::Creative;
+            map.bots.set_style(bot, BotStyle::exact());
+            map.bots.order(
+                bot,
+                BotOrders {
+                    attack: Some(target),
+                    ..Default::default()
+                },
+            );
+            (bot, target)
+        };
+        ticks(&mut app, 20);
+        let stopped = feet(&mut app, bot);
+        let move_target = |app: &mut App, away: f32| {
+            map(app).players.get_mut(&target).unwrap().position.x = stopped.x + away;
+        };
+        for away in [1.3, 1.1, 1.4, 1.15, 1.45] {
+            move_target(&mut app, away);
+            ticks(&mut app, 3);
+            let moved = feet(&mut app, bot).x - stopped.x;
+            assert!(moved.abs() < 0.05, "{away}: it moved {moved}");
+        }
+        move_target(&mut app, 2.5);
+        ticks(&mut app, 5);
+        assert!(feet(&mut app, bot).x - stopped.x > 0.3, "it follows");
     }
 
     #[test]

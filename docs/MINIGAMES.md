@@ -863,7 +863,8 @@ game: no Match) is the classic
 PvP bed game, made first for the duel. Each team holds a base over the void and its
 bed (two bedrolls of its colour): while the bed stands, a player of the team who dies (or falls)
 waits 5 s in the glass gallery over the middle and comes back to its base, where it cannot be
-hurt for 3 s while it stays on it (`SPAWN_SHIELD_SECS`: nobody camps a spawn); once its bed is
+hurt for 3 s while it stays on it and strikes no one (`SPAWN_SHIELD_SECS`: nobody camps a spawn;
+a blow of a player does not even push it, `players::set_damage_immune`); once its bed is
 broken, the next death is a final kill, and the player watches from the gallery. Nothing joins
 the islands: the players bridge with the blocks they buy. The last team standing wins.
 

@@ -1250,6 +1250,12 @@ impl players::Host for HostState {
         }
     }
 
+    fn set_damage_immune(&mut self, player: PlayerId, immune: bool) {
+        if let Some(player) = self.world.players.get_mut(&player) {
+            player.damage_immune = immune;
+        }
+    }
+
     fn set_hunger(&mut self, player: PlayerId, food: u32) {
         let Some(player) = self.world.players.get_mut(&player) else {
             return;

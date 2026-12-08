@@ -17,6 +17,9 @@ pub struct BotMind {
     /// again at.
     pub until: u64,
     pub target: Option<PlayerId>,
+    /// The tick of the round it looks at its foes again ([`keep_target`]).
+    #[serde(default)]
+    pub target_until: u64,
     pub cell: Option<[i32; 3]>,
     pub step: u32,
 }
@@ -249,6 +252,31 @@ pub fn pick_target(
     }
     let index = (roll(ctx, bot, salt ^ 0x5441_5247) * others.len() as f32) as usize;
     Some(others[index.min(others.len() - 1)])
+}
+
+/// How long a bot keeps the foe it chose before it looks at them again, in ticks.
+pub const PICK_TICKS: u64 = 20;
+
+/// [`pick_target`] kept in `mind`: the foe chosen stays the one while it is `among` them, for
+/// [`PICK_TICKS`], so that the bot does not turn from one to another at each tick. `among` is
+/// whom it may go after now; none of them, it is after no one. The caller keeps `mind`
+/// ([`Ctx::set_mind`](crate::Ctx::set_mind)).
+pub fn keep_target(
+    ctx: &Ctx,
+    bot: PlayerId,
+    mind: &mut BotMind,
+    from: Vec3,
+    among: impl IntoIterator<Item = PlayerId>,
+    salt: u64,
+) -> Option<PlayerId> {
+    let among: Vec<PlayerId> = among.into_iter().collect();
+    let now = ctx.elapsed_ticks();
+    let kept = now < mind.target_until && mind.target.is_some_and(|foe| among.contains(&foe));
+    if !kept {
+        mind.target = pick_target(ctx, bot, from, among, salt).map(|(foe, _)| foe);
+        mind.target_until = now + PICK_TICKS;
+    }
+    mind.target
 }
 
 /// Whether the bot backs off with `health` left out of 20: a careful one early, a rash one
