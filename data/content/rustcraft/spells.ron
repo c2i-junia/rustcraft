@@ -1,5 +1,5 @@
 // The spells of the wizards (`shared/src/players/spells`, `server/src/spells`): a staff in hand,
-// a player traces a glyph in the air by the right button and its spell goes where it was traced;
+// a player picks a glyph on the ring by the right button and its spell goes where it aims;
 // the left button casts a spark. The novice glyphs (fire, gust) are known with any staff; the
 // others are taught by tablets, one kept by each of the six guardians, the storm's also caught
 // under a thunderstorm, the staff raised.

@@ -1,18 +1,20 @@
 //! The ether of the local player: a row of violet diamonds over the shields, over the hearts,
 //! shown while a staff is in hand (but in creative, where ether costs nothing), each one full,
 //! half or empty; it flashes red when a glyph asks more than is left. A glyph learned is told by
-//! a title.
+//! a title. Under each glyph of the ring shown, its name and its costs (`RingLabel`).
 
 use bevy::prelude::*;
 use shared::players::blocks::held_item;
-use shared::players::spells::{is_staff, max_ether, Glyph};
+use shared::players::spells::{is_staff, max_ether, Glyph, Ritual, Spell, RITUAL_COST};
 use shared::players::Player;
 
-use super::{LearnedGlyph, Trace};
+use super::ring::{Phase, Ring, RING};
+use super::LearnedGlyph;
 use crate::audio::PlayNamedSound;
 use crate::i18n::{tr, trf};
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::player::CurrentPlayerMarker;
+use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::armour::armour_band;
 use crate::ui::hud::health::health_band;
 use crate::ui::hud::hotbar::Hotbar;
@@ -126,7 +128,7 @@ pub fn spawn_ether_bar(
 pub fn update_ether_bar(
     player: Query<&Player, With<CurrentPlayerMarker>>,
     frame_inputs: Res<CurrentFrameInputs>,
-    trace: Res<Trace>,
+    ring: Res<Ring>,
     mut bar: Query<(Entity, &mut Visibility), With<EtherBar>>,
     mut diamonds: Query<
         (&EtherDiamond, &mut ImageNode, &mut Node, &mut Visibility),
@@ -162,7 +164,7 @@ pub fn update_ether_bar(
         && !inventory_open;
     let max = max_ether(held);
     let ether = player.spellbook.ether;
-    let flashing = trace.ether_flash > 0.0;
+    let flashing = ring.ether_flash > 0.0;
     // by half diamonds: nothing changes the row between them
     let state = (
         bar,
@@ -215,7 +217,7 @@ pub fn update_ether_bar(
 /// The name of `glyph` in the player's language, or of its grand spell.
 pub fn glyph_name(glyph: Glyph, grand: bool) -> String {
     let group = if grand { "grand" } else { "glyph" };
-    tr(&format!("spells.{group}.{}", glyph.name())).to_string()
+    tr(&format!("spells.{group}.{glyph:?}")).to_string()
 }
 
 /// Tells the local player of the glyph it just learned: a title and a chime.
@@ -242,6 +244,141 @@ pub fn tell_learned(
     }
 }
 
+/// The name and the costs under a glyph of the ring.
+#[derive(Component)]
+pub struct RingLabel(Glyph);
+
+/// Spawns the labels of the ring, hidden until it shows.
+pub fn spawn_ring_labels(mut commands: Commands, assets: Res<AssetServer>) {
+    let font: Handle<Font> = assets.load(FONT_PATH);
+    let root = commands
+        .spawn((
+            Name::new("Spell ring"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                right: px(0.),
+                top: px(0.),
+                bottom: px(0.),
+                ..default()
+            },
+            Pickable::IGNORE,
+            DespawnOnExit(crate::state::GameState::Game),
+        ))
+        .id();
+    for glyph in RING {
+        // outside the ring, in the glyph's direction
+        let at = super::ink::ring_spot(glyph) * LABEL_OUT;
+        commands.spawn((
+            RingLabel(glyph),
+            Text::new(""),
+            TextFont {
+                font: font.clone().into(),
+                font_size: px(theme::font_s()).into(),
+                ..default()
+            },
+            TextColor(Color::WHITE),
+            TextLayout::justify(Justify::Center),
+            TextShadow {
+                offset: Vec2::splat(1.5),
+                color: Color::srgba(0.0, 0.0, 0.0, 0.85),
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                left: percent(50.),
+                top: percent(50.),
+                width: px(LABEL_WIDTH),
+                margin: UiRect {
+                    left: px(at.x - LABEL_WIDTH / 2.0),
+                    top: px(at.y - LABEL_HEIGHT / 2.0),
+                    ..default()
+                },
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            ChildOf(root),
+        ));
+    }
+}
+
+/// The size of a label of the ring, in logical px, and how far out its middle is, for the
+/// radius of the ring.
+const LABEL_WIDTH: f32 = 130.0;
+const LABEL_HEIGHT: f32 = 40.0;
+const LABEL_OUT: f32 = 1.55;
+
+/// The text under `glyph` on the ring: its name and its costs, normal and grand, or in a circle
+/// of rune stones its ritual and what it costs.
+pub fn ring_label(glyph: Glyph, known: bool, in_circle: bool) -> String {
+    if !known {
+        return glyph_name(glyph, false);
+    }
+    match Ritual::of(glyph).filter(|_| in_circle) {
+        Some(ritual) => format!(
+            "{}\n{}",
+            tr(&format!("spells.rite.{ritual:?}")),
+            RITUAL_COST as u32
+        ),
+        None => {
+            let spell = Spell::Glyph(glyph);
+            format!(
+                "{}\n{} · {}",
+                glyph_name(glyph, false),
+                spell.cost(false) as u32,
+                spell.cost(true) as u32
+            )
+        }
+    }
+}
+
+/// Shows the labels while the ring shows, the glyph aimed at brighter.
+pub fn update_ring_labels(
+    ring: Res<Ring>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
+    mut labels: Query<(&RingLabel, &mut Text, &mut TextColor, &mut Visibility)>,
+    mut shown: Local<Option<(Option<Glyph>, Option<Glyph>, bool, u16)>>,
+) {
+    let Ok(player) = player.single() else {
+        return;
+    };
+    let creative = player.game_mode.is_creative();
+    let open = (ring.phase == Phase::Choosing && ring.open) || ring.learned.is_some();
+    let lit = ring.learned.map(|(glyph, _)| glyph);
+    let aimed = ring.aimed().or(lit);
+    let known = player.spellbook.all_known(creative);
+    let state = (
+        open.then_some(aimed).flatten(),
+        lit,
+        ring.ritual && open,
+        if open { known.0 | 0x8000 } else { 0 },
+    );
+    if *shown == Some(state) {
+        return;
+    }
+    *shown = Some(state);
+    for (RingLabel(glyph), mut text, mut colour, mut visibility) in &mut labels {
+        *visibility = if open {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if !open {
+            continue;
+        }
+        let knows = known.contains(*glyph);
+        text.0 = ring_label(*glyph, knows, ring.ritual);
+        colour.0 = if aimed == Some(*glyph) {
+            Color::WHITE
+        } else if knows {
+            Color::srgb(0.86, 0.85, 0.8)
+        } else {
+            Color::srgb(0.55, 0.55, 0.58)
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,5 +390,16 @@ mod tests {
         assert_eq!(diamond_fill(94.0, 9), None);
         assert_eq!(diamond_fill(0.0, 0), None);
         assert_eq!(diamond_fill(10.0, 0), Some(ETHER_FULL_PATH));
+    }
+
+    #[test]
+    fn a_label_of_the_ring_tells_the_costs_or_the_ritual() {
+        let fire = ring_label(Glyph::Fire, true, false);
+        assert!(fire.ends_with("14 · 48"), "{fire}");
+        let storm = ring_label(Glyph::Storm, true, true);
+        assert!(storm.ends_with("80"), "{storm}");
+        // the fire has no ritual: its costs, even in a circle
+        assert!(ring_label(Glyph::Fire, true, true).ends_with("14 · 48"));
+        assert!(!ring_label(Glyph::Storm, false, false).contains('·'));
     }
 }

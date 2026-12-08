@@ -1428,7 +1428,7 @@ fn fade_beams(
     }
 }
 
-/// Motes of ether swirl before each other wizard while it traces a glyph, its staff raised.
+/// Motes of ether swirl before each other wizard while it holds its staff raised, on the ring.
 fn show_tracers(
     mut commands: Commands,
     players: Query<(&shared::players::Player, &Transform), Without<CurrentPlayerMarker>>,

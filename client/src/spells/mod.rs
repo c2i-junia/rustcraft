@@ -1,7 +1,7 @@
 //! The spells as the players see them (`shared::players::spells`): a staff in hand, the right
-//! button held freezes the view and the mouse traces a glyph of ink in the air (`trace`, `ink`);
-//! released, the glyph flares and its spell goes where it was traced. The left button casts
-//! sparks. Every player near sees the glyph flare before the caster, the bolts fly, the circles
+//! button pressed and a flick of the mouse toward one of the eight directions of the ring picks
+//! a glyph, which the staff draws in the air (`ring`, `ink`); released, the glyph flares and its
+//! spell goes where the crosshair points, grand if it was held. The left button casts sparks. Every player near sees the glyph flare before the caster, the bolts fly, the circles
 //! of the grand spells open, and hears them (`fx`), as the server tells (`SpellSeen`,
 //! `SpellImpact`). The mobs held in a hex show it (`hexes`); the ether shows over the hearts
 //! (`hud`).
@@ -10,16 +10,18 @@ mod fx;
 mod hexes;
 mod hud;
 mod ink;
-mod trace;
+mod ring;
 
 use bevy::prelude::*;
 use shared::players::spells::{Casting, Glyph, SpellImpact, SpellSeen};
 
 use crate::state::{GameSet, GameState};
 
-pub use trace::Trace;
+#[cfg(test)]
+pub(crate) use ring::Phase;
+pub use ring::Ring;
 
-/// How much the spells widen or narrow the field of view (`fov_system`): a grand glyph traced
+/// How much the spells widen or narrow the field of view (`fov_system`): a grand glyph charged
 /// narrows it, a cast kicks it, and it eases back to 1.
 #[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SpellFov(pub f32);
@@ -81,21 +83,21 @@ pub fn spells_plugin(app: &mut App) {
         .add_message::<SeenCast>()
         .add_message::<SeenImpact>()
         .add_message::<LearnedGlyph>()
-        .init_resource::<Trace>()
+        .init_resource::<Ring>()
         .init_resource::<SpellFov>()
         .add_plugins(ink::ink_plugin)
         .add_plugins(fx::fx_plugin)
         .add_systems(
             Update,
-            trace::trace_glyphs
+            ring::cast_with_ring
                 .after(GameSet::Input)
                 .before(GameSet::Simulation)
                 .run_if(in_state(GameState::Game)),
         )
         .add_systems(
             Update,
-            trace::queue_cast
-                .after(trace::trace_glyphs)
+            ring::queue_cast
+                .after(ring::cast_with_ring)
                 .before(GameSet::Simulation)
                 .run_if(in_state(GameState::Game))
                 .run_if(crate::player::local_player_is_simulated),
@@ -106,6 +108,8 @@ pub fn spells_plugin(app: &mut App) {
                 hexes::show_hexes,
                 hud::update_ether_bar,
                 hud::tell_learned,
+                hud::update_ring_labels,
+                ring::show_learned,
                 kick_fov,
             )
                 .after(GameSet::Reconciliation)
@@ -113,22 +117,25 @@ pub fn spells_plugin(app: &mut App) {
         )
         .add_systems(
             crate::ui::hud::SpawnHud,
-            hud::spawn_ether_bar.after(crate::ui::hud::setup_inventory),
+            (
+                hud::spawn_ether_bar.after(crate::ui::hud::setup_inventory),
+                hud::spawn_ring_labels,
+            ),
         )
         .add_systems(
             OnExit(GameState::Game),
-            |mut trace: ResMut<Trace>, mut fov: ResMut<SpellFov>| {
-                *trace = Trace::default();
+            |mut ring: ResMut<Ring>, mut fov: ResMut<SpellFov>| {
+                *ring = Ring::default();
                 *fov = SpellFov::default();
             },
         );
 }
 
-/// Narrows the view a little while a grand glyph is traced, and kicks it at each cast of the
+/// Narrows the view a little while a glyph is charged grand, and kicks it at each cast of the
 /// local player: in for a grand spell, out for a shadow step; then eases it back.
 fn kick_fov(
     mut casts: MessageReader<LocalCast>,
-    trace: Res<Trace>,
+    ring: Res<Ring>,
     time: Res<Time>,
     mut fov: ResMut<SpellFov>,
 ) {
@@ -140,11 +147,7 @@ fn kick_fov(
             _ => 0.97,
         };
     }
-    let rest = if trace.active && trace.grand {
-        0.95
-    } else {
-        1.0
-    };
+    let rest = if ring.grand() { 0.95 } else { 1.0 };
     let t = 1.0 - (-time.delta_secs() * 5.0).exp();
     let eased = fov.0 + (rest - fov.0) * t;
     if (eased - fov.0).abs() > 1e-5 {

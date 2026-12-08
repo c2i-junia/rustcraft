@@ -1,7 +1,7 @@
-//! The spells of the wizards: a staff in hand, a player traces a glyph in the air
-//! (`glyphs`) and the spell of that glyph goes where the glyph was traced. Its size picks the
-//! power: a glyph traced across most of the view casts the **grand** spell, dearer and far
-//! stronger (the firebolt becomes a meteor). Its precision makes it a little stronger. A click
+//! The spells of the wizards: a staff in hand, a player picks a glyph on the ring of the staff
+//! (`glyphs`, the client's `spells::ring`) and the spell of that glyph goes where the player
+//! aims. A glyph held a moment casts the **grand** spell, dearer and far stronger (the firebolt
+//! becomes a meteor); released on time, it is a little stronger (its precision). A click
 //! of the left button casts a **spark**, a small bolt that needs no glyph.
 //!
 //! The ether pays for every spell: a pool of `MAX_ETHER` which comes back by itself a moment
@@ -19,7 +19,7 @@ pub mod glyphs;
 use bevy::math::{IVec3, Vec3, Vec3Swizzles};
 use serde::{Deserialize, Serialize};
 
-pub use glyphs::{Glyph, GlyphSet, Reading};
+pub use glyphs::{Glyph, GlyphSet};
 
 use super::{ether::blink_along, movement::MAX_FRAME_DELTA_MS, turned::Turned, Player};
 use crate::{
@@ -155,16 +155,15 @@ impl Spell {
 }
 
 /// A cast carried by an input (`PlayerFrameInput::cast`): the spell, whether its glyph was
-/// traced large, how precisely (0 to 1), and the direction from the eyes toward where it was
-/// traced.
+/// charged grand, how precisely it was released (0 to 1), and the direction from the eyes
+/// toward where it was aimed.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct SpellCast {
     pub spell: Spell,
     pub grand: bool,
     pub precision: f32,
     pub aim: Vec3,
-    /// Whether it casts the last glyph again by its key, untraced: it costs `RECAST_SURCHARGE`
-    /// more.
+    /// Whether it casts the last glyph again by a tap: it costs `RECAST_SURCHARGE` more.
     pub recast: bool,
 }
 
@@ -181,7 +180,8 @@ pub struct Spellbook {
     pub spark_ms: u32,
     /// Left before the ether comes back, in ms of input.
     pub rest_ms: u32,
-    /// Whether the player traces a glyph, its staff raised: the others see it.
+    /// Whether the player holds its staff raised (the right button, on the ring): the others
+    /// see it.
     pub tracing: bool,
     /// How long the player has stood in a thunderstorm tracing, toward learning the storm, in ms.
     pub storm_ms: u32,

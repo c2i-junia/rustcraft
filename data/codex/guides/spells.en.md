@@ -1,6 +1,6 @@
 # Wizardry
 
-A [[WizardStaff|wizard's staff]] casts spells you trace in the air. Each spell has a glyph, a shape to draw with the mouse, and a grand version for a glyph drawn large. Every spell spends ether.
+A [[WizardStaff|wizard's staff]] casts spells from a ring of eight glyphs around the crosshair. Each spell has a glyph, picked with a flick of the mouse, and a grand version for a glyph held a moment. Every spell spends ether.
 
 ## The staff and ether
 
@@ -13,37 +13,38 @@ A [[WizardStaff|wizard's staff]] casts spells you trace in the air. Each spell h
 
 {{recipe EmberSceptre}}
 
-## Tracing a glyph
+## Casting from the ring
 
-- Hold the right button: the view freezes and a cursor of ink follows the mouse. Draw the shape, then release.
-- The spell is cast where the glyph's centre points.
-- The ink glows gold once the glyph is large enough for the grand spell.
-- A sloppy glyph still works; a precise one is a bit stronger.
+- Press the right button and flick the mouse toward a glyph: a short flick is enough. The view stops only until the glyph is picked, then follows the mouse again.
+- The staff draws the glyph in the air, and a circle on the ground shows where the spell will land. Release the button: the spell goes where the crosshair points.
+- Keep holding: after 0.75 seconds the ring around the crosshair is full and gold, and the spell will be grand. Released within a quarter of a second after that, it is about a quarter stronger.
+- Not sure of the way? Hold the button without moving: the ring shows, with each glyph's name and its costs. Push toward the one you want. Released in the middle, nothing is cast.
+- A left click during the gesture cancels it.
 - A quick tap of the right button casts the last glyph again, for 25% more ether.
-- A glyph you do not know yet is refused: it tells you so.
+- A glyph you do not know yet has a padlock on the ring: it is refused, and the game tells you so.
 
 ## The eight glyphs
 
-| Glyph | Shape | Spell | Grand spell | Ether | How you learn it |
+| Glyph | Direction | Spell | Grand spell | Ether | How you learn it |
 |---|---|---|---|---|---|
-| Fire | A triangle, closed or open (an A without its bar) | Firebolt: a bolt that bursts, breaking blocks and setting fires | Meteor: called from the sky, it lands 3.4 seconds later in a huge crater of magma | 14 / 48 | Every staff knows it |
-| Wall (Bulwark) | A square, or an arch | Raises a wall of conjured stone across your aim, crowned with runes, throwing up whoever stands there; lasts 25 seconds | Great Bulwark: 13 columns, 6 high, 40 seconds | 14 / 38 | [[WallTablet]], from the [[mob:ObsidianSentinel]] |
-| Frost (Rime) | A Z, mirrored or with a waist too | A lance of ice: where it lands, water freezes, lava and fire turn to obsidian, frost spikes rise and creatures freeze in place | Deep Rime: a wide wave | 14 / 40 | [[FrostTablet]], from the [[mob:Tidecaller]] |
-| Storm | A straight line downward | A lightning bolt where you traced | Tempest: six bolts around, then the greatest at the centre | 18 / 58 | [[StormTablet]], from the [[mob:IronCastellan]], or trace it for 4 seconds under a thunderstorm |
-| Blink (Shadow Step) | A V (a tick works too) | Teleports you toward the point traced, up to 18 blocks | Shadow Wave: 34 blocks, and a blast that throws creatures away where you arrive | 10 / 24 | [[BlinkTablet]], from the [[mob:HollowKing]] |
-| Bloom | A circle | A seed that greens the ground, grows flowers and saplings, puts out fires, melts snow and heals the players around | Great Bloom: grows trees and heals more | 12 / 40 | [[BloomTablet]], from the [[mob:Thornwarden]] |
-| Lift (Updraft) | A straight line upward | A column of rising wind for 3.2 seconds, 8 blocks high, under your feet if traced near you, else where traced; creatures in it rise too | Great Updraft: 18 blocks, 5.2 seconds | 10 / 28 | [[LiftTablet]], from the [[mob:Dunecaller]] |
-| Gust | A straight line across, left or right | A cone of wind that throws creatures and players away | Gale: farther and stronger, it tears leaves and plants | 8 / 26 | Every staff knows it |
+| Fire | ↗ Up and right | Firebolt: a bolt that bursts, breaking blocks and setting fires | Meteor: called from the sky, it lands 3.4 seconds later in a huge crater of magma | 14 / 48 | Every staff knows it |
+| Wall (Bulwark) | ↖ Up and left | Raises a wall of conjured stone across your aim, crowned with runes, throwing up whoever stands there; lasts 25 seconds | Great Bulwark: 13 columns, 6 high, 40 seconds | 14 / 38 | [[WallTablet]], from the [[mob:ObsidianSentinel]] |
+| Frost (Rime) | ↙ Down and left | A lance of ice: where it lands, water freezes, lava and fire turn to obsidian, frost spikes rise and creatures freeze in place | Deep Rime: a wide wave | 14 / 40 | [[FrostTablet]], from the [[mob:Tidecaller]] |
+| Storm | ↓ Down | A lightning bolt where you aim | Tempest: six bolts around, then the greatest at the centre | 18 / 58 | [[StormTablet]], from the [[mob:IronCastellan]], or hold the staff raised (the right button) for 4 seconds under a thunderstorm |
+| Blink (Shadow Step) | ← Left | Teleports you toward the point aimed at, up to 18 blocks | Shadow Wave: 34 blocks, and a blast that throws creatures away where you arrive | 10 / 24 | [[BlinkTablet]], from the [[mob:HollowKing]] |
+| Bloom | ↘ Down and right | A seed that greens the ground, grows flowers and saplings, puts out fires, melts snow and heals the players around | Great Bloom: grows trees and heals more | 12 / 40 | [[BloomTablet]], from the [[mob:Thornwarden]] |
+| Lift (Updraft) | ↑ Up | A column of rising wind for 3.2 seconds, 8 blocks high, under your feet if aimed near you, else where aimed; creatures in it rise too | Great Updraft: 18 blocks, 5.2 seconds | 10 / 28 | [[LiftTablet]], from the [[mob:Dunecaller]] |
+| Gust | → Right | A cone of wind that throws creatures and players away | Gale: farther and stronger, it tears leaves and plants | 8 / 26 | Every staff knows it |
 
 Ether costs are given as normal / grand.
 
 ## Tablets
 
-A tablet is dropped by a guardian. Right-click with it in hand to learn its glyph for good: the tablet is used up, and the glyph stays with you.
+A tablet is dropped by a guardian. Right-click with it in hand to learn its glyph for good: the tablet is used up, the glyph stays with you, and its direction lights up on the ring.
 
 ## Rituals
 
-Eight [[RuneStone|rune stones]] (2 from three [[Cobblestone|cobblestone]] and a [[CrystalShard|crystal shard]]) make a circle: one at each corner and in the middle of each side of a square 9 blocks wide, at the height of your feet or a block above or below. Stand in its middle, staff in hand, and trace a glyph: four of them cast their ritual instead of their spell, for 80 ether.
+Eight [[RuneStone|rune stones]] (2 from three [[Cobblestone|cobblestone]] and a [[CrystalShard|crystal shard]]) make a circle: one at each corner and in the middle of each side of a square 9 blocks wide, at the height of your feet or a block above or below. Stand in its middle, staff in hand: the ring turns gold and names the rituals. Four glyphs cast their ritual instead of their spell, for 80 ether.
 
 | Glyph | Ritual |
 |---|---|

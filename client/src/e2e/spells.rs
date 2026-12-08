@@ -1,7 +1,12 @@
-//! The spells: a glyph traced with the mouse, its bolt and its burst; sparks; a grand glyph.
+//! The spells: a glyph flicked on the ring, its bolt and its burst; the ring shown to who waits;
+//! sparks; a grand glyph held; a tap that casts the last glyph again.
+
+use std::time::Duration;
 
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+use shared::players::spells::Glyph;
 use shared::players::spells::{Spell, MAX_ETHER};
 use shared::players::Player;
 use shared::world::ItemId;
@@ -11,6 +16,7 @@ use super::harness::{Harness, SERVER};
 use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
+use crate::spells::{Phase, Ring};
 
 fn player(w: &World) -> Player {
     let mut players = w
@@ -25,32 +31,39 @@ fn aim(h: &mut Harness, pitch: f32) {
     cameras.single_mut(w).unwrap().angle_y = pitch;
 }
 
-/// Moves the mouse through `corners`, from `at`, where the cursor of ink is, a few pixels a
-/// frame.
-fn trace(h: &mut Harness, mut at: Vec2, corners: &[Vec2]) {
-    for corner in corners {
-        let steps = (at.distance(*corner) / 12.0).ceil().max(1.0) as usize;
-        let step = (*corner - at) / steps as f32;
-        for _ in 0..steps {
-            h.world_mut().write_message(MouseMotion { delta: step });
-            h.frames(1);
-        }
-        at = *corner;
+fn look(w: &World) -> (f32, f32) {
+    let mut cameras = w.try_query::<&CameraController>().unwrap();
+    let camera = cameras.single(w).unwrap();
+    (camera.angle_x, camera.angle_y)
+}
+
+fn ring(w: &World) -> &Ring {
+    w.resource::<Ring>()
+}
+
+/// Moves the mouse by `by`, over a few frames.
+fn flick(h: &mut Harness, by: Vec2) {
+    for _ in 0..3 {
+        h.world_mut().write_message(MouseMotion { delta: by / 3.0 });
+        h.frames(1);
     }
 }
 
-/// The corners of a triangle `size` px high, from its top, which the cursor starts at.
-fn triangle(size: f32) -> [Vec2; 3] {
-    [
-        Vec2::new(-0.6 * size, size),
-        Vec2::new(0.6 * size, size),
-        Vec2::ZERO,
-    ]
+/// Frames of 16 ms each, whatever the machine: the gestures are timed.
+fn steady_time(h: &mut Harness, on: bool) {
+    h.world_mut().insert_resource(if on {
+        TimeUpdateStrategy::ManualDuration(Duration::from_millis(16))
+    } else {
+        TimeUpdateStrategy::Automatic
+    });
 }
+
+/// Up and to the right, toward the fire on the ring.
+const UP_RIGHT: Vec2 = Vec2::new(30.0, -30.0);
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_traced_glyph_casts_its_spell_and_a_click_a_spark() {
+fn a_glyph_flicked_on_the_ring_casts_its_spell_and_a_click_a_spark() {
     let folder = GameFolder::new().with_world("Wizardry").with_items(
         "Wizardry",
         "Tester",
@@ -65,26 +78,34 @@ fn a_traced_glyph_casts_its_spell_and_a_click_a_spark() {
     aim(&mut h, 0.35);
     h.frames(20);
     h.snapshot("staff_in_hand");
+    steady_time(&mut h, true);
 
-    // a triangle: the firebolt, the view frozen while it is traced
-    let look = |w: &World| {
-        let mut cameras = w.try_query::<&CameraController>().unwrap();
-        let camera = cameras.single(w).unwrap();
-        (camera.angle_x, camera.angle_y)
-    };
+    // a flick up and to the right: the fire, the view frozen until it is picked, free after
     let before = look(h.world());
     h.button_down(MouseButton::Right);
-    h.frames(2);
-    let corners = triangle(160.0);
-    trace(&mut h, Vec2::ZERO, &corners[..2]);
-    h.snapshot("tracing");
-    trace(&mut h, corners[1], &corners[2..]);
+    assert!(ring(h.world()).frozen());
+    h.world_mut().write_message(MouseMotion {
+        delta: UP_RIGHT * 0.3,
+    });
+    h.frames(1);
     assert_eq!(
         look(h.world()),
         before,
-        "the view stays still while tracing"
+        "the view stays still while choosing"
     );
-    assert!(h.world().resource::<crate::spells::Trace>().active);
+    flick(&mut h, UP_RIGHT * 0.7);
+    assert_eq!(ring(h.world()).phase, Phase::Charging(Glyph::Fire));
+    h.world_mut().write_message(MouseMotion {
+        delta: Vec2::new(40.0, 0.0),
+    });
+    h.frames(1);
+    assert_ne!(
+        look(h.world()),
+        before,
+        "the view turns once the glyph is picked"
+    );
+    h.frames(10);
+    h.snapshot("charging");
     h.button_up(MouseButton::Right);
     h.wait_until("the firebolt paid for", SERVER, |w| {
         player(w).spellbook.ether < MAX_ETHER - 10.0
@@ -94,10 +115,31 @@ fn a_traced_glyph_casts_its_spell_and_a_click_a_spark() {
     h.frames(10);
     h.snapshot("burst");
 
-    // the left button: sparks, while it is held
+    // held without a flick: the ring shows, with the names; released in the middle, nothing
     h.wait_until("the ether back", SERVER, |w| {
         player(w).spellbook.ether >= MAX_ETHER - 0.5
     });
+    h.button_down(MouseButton::Right);
+    h.wait_until("the ring shown", SERVER, |w| ring(w).open);
+    h.frames(10);
+    h.snapshot("ring_open");
+    // pushed toward the fire, not far enough to pick it: lit on the ring
+    flick(&mut h, UP_RIGHT * 0.6);
+    assert_eq!(ring(h.world()).aimed(), Some(Glyph::Fire));
+    assert!(ring(h.world()).frozen());
+    h.frames(5);
+    h.snapshot("ring_aimed");
+    flick(&mut h, -UP_RIGHT * 0.6);
+    h.button_up(MouseButton::Right);
+    h.frames(10);
+    assert_eq!(ring(h.world()).phase, Phase::Idle);
+    assert!(
+        player(h.world()).spellbook.ether >= MAX_ETHER - 0.5,
+        "nothing cast"
+    );
+
+    // the left button: sparks, while it is held
+    steady_time(&mut h, false);
     h.button_down(MouseButton::Left);
     h.wait_until("sparks cast", SERVER, |w| {
         player(w).spellbook.ether <= MAX_ETHER - 2.0 * Spell::Spark.cost(false)
@@ -105,21 +147,53 @@ fn a_traced_glyph_casts_its_spell_and_a_click_a_spark() {
     h.snapshot("sparks");
     h.button_up(MouseButton::Left);
 
-    // a large triangle: the meteor
+    // the fire held: the meteor
     h.wait_until("the ether back again", SERVER, |w| {
         player(w).spellbook.ether >= MAX_ETHER - 0.5
     });
+    steady_time(&mut h, true);
     aim(&mut h, 0.08);
     h.frames(5);
     h.button_down(MouseButton::Right);
-    h.frames(2);
-    trace(&mut h, Vec2::ZERO, &triangle(420.0));
-    assert!(h.world().resource::<crate::spells::Trace>().grand);
-    h.snapshot("tracing_grand");
+    flick(&mut h, UP_RIGHT);
+    h.wait_until("the grand spell charged", SERVER, |w| ring(w).grand());
+    h.snapshot("charged_grand");
     h.button_up(MouseButton::Right);
     h.wait_until("the meteor paid for", SERVER, |w| {
         player(w).spellbook.ether < MAX_ETHER - 40.0
     });
     h.frames(30);
     h.snapshot("meteor_called");
+
+    // a tap: the last glyph again, not grand, for a quarter more
+    h.wait_until("the ether back once more", SERVER, |w| {
+        player(w).spellbook.ether >= MAX_ETHER - 0.5
+    });
+    h.button_down(MouseButton::Right);
+    h.button_up(MouseButton::Right);
+    h.wait_until("the firebolt cast again", SERVER, |w| {
+        player(w).spellbook.ether < MAX_ETHER - 10.0
+    });
+    let ether = player(h.world()).spellbook.ether;
+    assert!(
+        ether > MAX_ETHER - 40.0,
+        "a tap casts the last glyph, not its grand spell: {ether}"
+    );
+
+    // a left click while choosing cancels
+    h.wait_until("the ether back at last", SERVER, |w| {
+        player(w).spellbook.ether >= MAX_ETHER - 0.5
+    });
+    h.button_down(MouseButton::Right);
+    flick(&mut h, UP_RIGHT);
+    h.button_down(MouseButton::Left);
+    assert_eq!(ring(h.world()).phase, Phase::Spent);
+    h.button_up(MouseButton::Left);
+    h.button_up(MouseButton::Right);
+    h.frames(20);
+    assert!(
+        player(h.world()).spellbook.ether >= MAX_ETHER - 0.5,
+        "nothing cast after a cancel"
+    );
+    steady_time(&mut h, false);
 }
