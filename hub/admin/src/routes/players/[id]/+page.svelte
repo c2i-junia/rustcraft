@@ -458,6 +458,27 @@
 		return secs === 0 ? 'none' : secs < 60 ? 'under a minute' : duration(secs);
 	}
 
+	/** The lists of the Friends panel, with the counts they are the first of. */
+	function friendLists(lists: NonNullable<AccountDetail['friends']['lists']>) {
+		const counts = account?.friends;
+		return [
+			{ label: 'Friends', list: lists.friends, total: counts?.friends ?? 0, since: 'since' },
+			{
+				label: 'Requests sent',
+				list: lists.requests_sent,
+				total: counts?.requests_sent ?? 0,
+				since: 'sent'
+			},
+			{
+				label: 'Requests received',
+				list: lists.requests_received,
+				total: counts?.requests_received ?? 0,
+				since: 'sent'
+			},
+			{ label: 'Blocked', list: lists.blocked, total: counts?.blocked ?? 0, since: 'since' }
+		];
+	}
+
 	const gameSessions = $derived(account?.sessions.filter((item) => item.kind === 'game') ?? []);
 	const lastDevice = $derived(gameSessions[0] ?? null);
 
@@ -763,6 +784,64 @@
 							<ActionButton blocked={sanctionBlocked} onclick={dismissReports}>Dismiss reports</ActionButton>
 						{/if}
 					</div>
+				</Panel>
+
+				<Panel title="Friends">
+					{@const friends = account.friends}
+					<dl class="access">
+						<div>
+							<dt>Friends</dt>
+							<dd>{friends.friends === 0 ? 'none' : friends.friends}</dd>
+						</div>
+						<div>
+							<dt>Requests waiting</dt>
+							<dd>
+								{#if friends.requests_sent + friends.requests_received === 0}none{:else}{friends.requests_sent}
+									sent, {friends.requests_received} received{/if}
+							</dd>
+						</div>
+						<div>
+							<dt>Players they blocked</dt>
+							<dd>{friends.blocked === 0 ? 'none' : friends.blocked}</dd>
+						</div>
+						<div>
+							<dt>Blocked by</dt>
+							<dd>
+								{#if friends.blocked_by === 0}nobody{:else}<Badge tone={friends.blocked_by >= 3 ? 'warn' : undefined}
+										>{plural(friends.blocked_by, 'account')}</Badge
+									>{/if}
+							</dd>
+						</div>
+						<div>
+							<dt>Settings</dt>
+							<dd>
+								{friends.settings.accept_requests ? 'takes requests' : 'takes no request'}{#if friends.settings.appear_offline},
+									appears offline{/if}
+							</dd>
+						</div>
+					</dl>
+					{#if friends.lists}
+						{#each friendLists(friends.lists) as side (side.label)}
+							{#if side.list.length > 0}
+								<details class="reports">
+									<summary>{side.label} ({side.total})</summary>
+									<ul class="owned" aria-label={side.label}>
+										{#each side.list as other (other.id)}
+											<li>
+												<a href={resolve('/players/[id]', { id: other.id })}>{other.username}</a>
+												<span class="faint nowrap">{side.since} <Time at={other.since} /></span>
+											</li>
+										{/each}
+									</ul>
+									{#if side.list.length < side.total}
+										<p class="capped">The first {side.list.length} of {side.total}.</p>
+									{/if}
+								</details>
+							{/if}
+						{/each}
+					{:else}
+						<p class="muted small">Who they are friends with, and whom they blocked, only an admin sees.</p>
+					{/if}
 				</Panel>
 
 				<Panel title="Account and access">

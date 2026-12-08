@@ -7,6 +7,7 @@
 //! cannot add without a CORS preflight that the hub never answers.
 
 pub mod files;
+mod friends;
 mod invites;
 mod machine;
 mod network;
@@ -888,6 +889,8 @@ struct AccountDetail {
     realms: Vec<RealmItem>,
     /// Its last audit rows, newest first.
     audit: Vec<AuditItem>,
+    /// Its friends, requests and blocks: counts, and the players by name for an admin.
+    friends: friends::AccountFriends,
 }
 
 async fn account(
@@ -975,6 +978,7 @@ async fn account(
         active_certificates,
         realms: realm_items(&state, realms),
         audit: audit.into_iter().map(AuditRow::item).collect(),
+        friends: friends::of(db, id, session.admin).await?,
     }))
 }
 

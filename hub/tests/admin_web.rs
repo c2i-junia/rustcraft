@@ -1735,3 +1735,126 @@ async fn the_log_files_each_action_in_an_area_and_a_moderator_reads_their_own() 
         .unwrap()
         .contains(&json!("role_granted")));
 }
+
+#[tokio::test]
+async fn the_account_detail_tells_its_friends_and_names_them_to_an_admin_only() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    new_admin(&hub, "Alex").await;
+    new_account(&hub, "Mira").await;
+    admin::grant(db, "Mira", RoleArg::Moderator, None)
+        .await
+        .unwrap();
+    let (sam, _) = new_account(&hub, "Sam").await;
+    let (tob, _) = new_account(&hub, "tob").await;
+    let (uma, _) = new_account(&hub, "Uma").await;
+    let (vic, _) = new_account(&hub, "Vic").await;
+    let (wes, _) = new_account(&hub, "Wes").await;
+    let (xan, _) = new_account(&hub, "Xan").await;
+    let (yul, _) = new_account(&hub, "Yul").await;
+    let (zed, _) = new_account(&hub, "Zed").await;
+    let admin = admin_cookie(&hub, "Alex").await;
+    let moderator = admin_cookie(&hub, "Mira").await;
+    let path = format!("/v1/admin/accounts/{sam}");
+
+    // nothing yet: zeros and the default settings
+    let detail = body(get(&hub, &path, &admin).await).await;
+    assert_eq!(
+        detail["friends"],
+        json!({
+            "friends": 0, "requests_sent": 0, "requests_received": 0, "blocked": 0,
+            "blocked_by": 0,
+            "settings": {"accept_requests": true, "appear_offline": false},
+            "lists": {"friends": [], "requests_sent": [], "requests_received": [], "blocked": []},
+        })
+    );
+
+    // friends with tob and Zed (Zed suspended: left out, as the game does), asks Uma, asked by
+    // Vic, blocks Wes, blocked by Xan and by Yul (suspended: still counted)
+    for other in [tob, zed] {
+        sqlx::query(
+            "INSERT INTO friendships (account_a, account_b) VALUES (LEAST($1, $2), GREATEST($1, $2))",
+        )
+        .bind(sam)
+        .bind(other)
+        .execute(db)
+        .await
+        .unwrap();
+    }
+    for (from, to) in [(sam, uma), (vic, sam)] {
+        sqlx::query("INSERT INTO friend_requests (from_id, to_id) VALUES ($1, $2)")
+            .bind(from)
+            .bind(to)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    for (blocker, blocked) in [(sam, wes), (xan, sam), (yul, sam)] {
+        sqlx::query("INSERT INTO friend_blocks (blocker_id, blocked_id) VALUES ($1, $2)")
+            .bind(blocker)
+            .bind(blocked)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO friend_settings (account_id, accept_requests, appear_offline) \
+         VALUES ($1, false, true)",
+    )
+    .bind(sam)
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE accounts SET status = 'suspended' WHERE id IN ($1, $2)")
+        .bind(zed)
+        .bind(yul)
+        .execute(db)
+        .await
+        .unwrap();
+
+    let names = |list: &Value| -> Vec<(String, String)> {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                assert!(item["since"].as_i64().unwrap() > 0, "{item}");
+                (
+                    item["id"].as_str().unwrap().to_owned(),
+                    item["username"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let detail = body(get(&hub, &path, &admin).await).await;
+    let friends = &detail["friends"];
+    assert_eq!(friends["friends"], 1);
+    assert_eq!(friends["requests_sent"], 1);
+    assert_eq!(friends["requests_received"], 1);
+    assert_eq!(friends["blocked"], 1);
+    assert_eq!(friends["blocked_by"], 2);
+    assert_eq!(
+        friends["settings"],
+        json!({"accept_requests": false, "appear_offline": true})
+    );
+    let lists = &friends["lists"];
+    assert_eq!(names(&lists["friends"]), [(tob.to_string(), "tob".into())]);
+    assert_eq!(
+        names(&lists["requests_sent"]),
+        [(uma.to_string(), "Uma".into())]
+    );
+    assert_eq!(
+        names(&lists["requests_received"]),
+        [(vic.to_string(), "Vic".into())]
+    );
+    assert_eq!(names(&lists["blocked"]), [(wes.to_string(), "Wes".into())]);
+
+    // a moderator gets the same counts and settings, never a name
+    let seen = body(get(&hub, &path, &moderator).await).await;
+    let mut expected = friends.clone();
+    expected["lists"] = Value::Null;
+    assert_eq!(seen["friends"], expected);
+    let text = seen["friends"].to_string();
+    for name in ["tob", "Uma", "Vic", "Wes", "Xan", "Yul"] {
+        assert!(!text.contains(name), "{name} in {text}");
+    }
+}

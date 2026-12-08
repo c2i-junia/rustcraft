@@ -159,6 +159,35 @@ export interface SessionItem {
 	game_protocol?: number | null;
 }
 
+/** A player of a friends list, and since when: friends, asked or blocked. */
+export interface FriendItem {
+	id: string;
+	username: string;
+	since: number;
+}
+
+/** The friends side of an account. */
+export interface AccountFriends {
+	/** Active accounts only, as its game shows them. */
+	friends: number;
+	requests_sent: number;
+	requests_received: number;
+	blocked: number;
+	/** The accounts that blocked it, suspended ones included. */
+	blocked_by: number;
+	settings: { accept_requests: boolean; appear_offline: boolean };
+	/** The players by name, the 200 first of each: none for a moderator. */
+	lists: {
+		/** By name. */
+		friends: FriendItem[];
+		/** Newest first. */
+		requests_sent: FriendItem[];
+		requests_received: FriendItem[];
+		/** By name. */
+		blocked: FriendItem[];
+	} | null;
+}
+
 export interface AccountDetail extends AccountItem {
 	deleted_at: number | null;
 	/** The 100 most recently used live sessions at most; `sessions_total` counts them all. */
@@ -167,6 +196,7 @@ export interface AccountDetail extends AccountItem {
 	active_certificates: number;
 	realms: RealmItem[];
 	audit: AuditItem[];
+	friends: AccountFriends;
 }
 
 export const playersApi = {

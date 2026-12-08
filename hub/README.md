@@ -178,6 +178,11 @@ commands still can.
   the realms they are a member of (`member_of`) and their access (`failed_logins_24h`,
   `certificate_expires_at`). A moderator sees no friend invite there: no time with invites, and
   no row of the log about them (`invite_*`), in the file and the account's detail.
+  The account's detail (`GET /v1/admin/accounts/<id>`) tells its friends (`friends`,
+  `src/admin_web/friends.rs`): how many friends, requests sent and received, and players blocked
+  it has (active accounts only, as its game shows them), how many accounts blocked it
+  (`blocked_by`, suspended ones included) and its settings; `lists` names those players, the 200
+  first of each, for an admin only (none for a moderator, who sees no one's friends).
 - The Realms page (`/realms`, `src/admin_web/realms.rs`, admins only). `GET
   /v1/admin/realms?state=` lists the hosted worlds of a state (all but the archived ones without
   one), each with its owner, state, players, `member_count` (the owner included), `disk` (its
