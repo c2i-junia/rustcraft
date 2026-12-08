@@ -85,7 +85,8 @@ but Esc can be changed in the settings, and each action can have two keys.
   sprint. Wearing the [[SlideGreaves]], pressed while you sprint, it **slides**: low, you keep
   your speed for about a second, longer down a slope, until you let go, sneak or slow to a walk;
   unlike a sneak, a slide can take you off an edge. Jump out of a slide for a **long jump**, a
-  tenth faster.
+  tenth faster. On the ground with a melee weapon in hand and no slide to start, it **dodges**:
+  a quick step aside, see [[guide:combat|combat]].
 - **Use accessory** (V) uses what you wear in the active accessory slot of the inventory, shown
   beside the hotbar with its key: a grapple or a rune. A grapple, a rune or the ice axes held in
   the hand do nothing; the right button puts one in its slot, if that slot is free.

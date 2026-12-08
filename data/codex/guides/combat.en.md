@@ -76,6 +76,13 @@ A player hit by another one has no moment untouchable: it is **stunned** instead
 - **Tech**: thrown, press the slide and roll key less than 0.22 s before you land and you are up at once in a roll, the way you hold, out of the stun, with the chain of hits over and 0.22 s untouchable. No knee pads needed.
 - **Wall splat**: thrown into a wall faster than 6.5 blocks a second (a finisher, a held blow, the mace), you splat against it in dust and shards: down for 0.65 s, unable to move or strike, and the next blow you take within 1.1 s is a riposte. Creatures thrown into a wall by your blows splat too: they lie still a moment and take x1.5 from your next blow.
 
+### Momentum strikes
+
+- **Momentum**: a blow struck running at your foe hits harder and throws farther, by up to 30 %: nothing at a walk, more the faster you go toward it, all of it from 16 blocks a second (a slide downhill, a dash of the Storm Wings, a swing of the grapple). A blow within 0.4 s of a wall-kick gains 15 % at least. A blow that gains 10 % or more bursts into warm embers with a heavier thud. The sword's lunge is its own dash and gains nothing more.
+- **Dodge**: on the ground with a sword, an axe, a spear or the mace, the slide and roll key steps 3 blocks the way you hold, or back if you hold nothing, and no blow of a player touches you for 0.15 s. You can dodge out of your guard, not while stunned, and once every 0.65 s. Sprinting into the key still slides, when you wear the Slide Greaves. No accessory needed; where slides are forbidden, so is the dodge.
+- **Sweep**: sliding into a player sweeps it off its feet, once a slide: 2 damage, lifted up and stunned for 0.4 s.
+- **Plunge**: in the air, at least a block and a half above the ground, hold sneak and click with a melee weapon: you dive straight down at 24 blocks a second. Where you land a shockwave shakes every player and creature within 2.8 blocks: x1.2 your weapon's damage (7 with an iron sword), 40 posture from a guard, 0.56 s of stun, thrown up and away. No guard parries it perfectly. You then recover for 0.26 s, unable to strike, guard or dodge. A jump from flat ground is too low to plunge.
+
 ## Ranged weapons
 
 Hold the use button (right click) to draw, release it to shoot.

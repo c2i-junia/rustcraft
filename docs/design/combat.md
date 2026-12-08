@@ -164,6 +164,20 @@ riposte window is 1.1 s. A mob splats only while flung faster than it runs.
   be perfect-parried, 260 ms recovery); a blow right after a wall kick is a momentum blow; the
   grapple pulls a hooked player 3 blocks (cooldown).
 
+As built in lot 5: the momentum is the striker's pace toward the target across (the way the last
+input moved it, `Player::pace`, so a walk counts as much as a velocity), +0 at 5 b/s up to +30 %
+at 16 b/s and beyond (`fencing::momentum`), +15 % at least within 400 ms of a wall-kick; the
+lunge gains none (its dash is its own); a blow gaining 10 % or more is told `Momentum` (warm
+embers and a thud over the impact; no word on screen). The dodge reuses the lunge's dash
+(`Footwork::bracer_ms`, 120 ms at 25 b/s) but stops where it ends (3 to 3.3 blocks); it needs a
+sword, axe, spear or mace, no accessory, `WorldRules::sliding` on, and a sprint into the key
+dodges when it does not slide (no Slide Greaves). The sweep is 2 damage, lift 8 b/s, hitstun
+400 ms, once a slide, by the server only. The plunge needs 1.5 blocks of air under the feet (a
+jump from flat ground rises 1.25), takes the weapon's recharge, deals x1.2 (7 with an iron
+sword), posture 40, hitstun 560 ms, lift 6 b/s, to players and creatures within 2.8 blocks of
+the feet, and a guard stops it as a block (`Hit::Shockwave`). The grapple only catches blocks,
+on both sides of the prediction: pulling a hooked player is left out.
+
 ### F. Weapons (lot 6) — `Crossed` only
 
 | Weapon | Role | Tap | Hold | In the air | Right button | Signature |

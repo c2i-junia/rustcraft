@@ -76,6 +76,13 @@ Un joueur frappé par un autre n’a plus de moment intouchable : il est **étou
 - **Réception** : projeté, appuie sur la touche de glissade et de roulade moins de 0,22 s avant de toucher le sol et tu te relèves aussitôt d’une roulade, du côté que tu tiens, sans plus d’étourdissement, l’enchaînement de coups terminé et intouchable 0,22 s. Pas besoin de genouillères.
 - **Écrasé contre un mur** : projeté dans un mur à plus de 6,5 blocs par seconde (un coup final, un coup tenu, la masse), tu t’y écrases dans la poussière et les éclats : à terre 0,65 s, sans pouvoir bouger ni frapper, et le prochain coup que tu prends dans les 1,1 s est une riposte. Les créatures que tes coups projettent dans un mur s’y écrasent aussi : elles restent sonnées un moment et prennent x1,5 de ton coup suivant.
 
+### Coups d’élan
+
+- **Élan** : un coup porté en courant vers ton adversaire frappe plus fort et projette plus loin, jusqu’à 30 % de plus : rien au pas, d’autant plus que tu vas vite vers lui, tout à partir de 16 blocs par seconde (une glissade en descente, une ruée des Ailes d’Orage, un balancement du grappin). Un coup moins de 0,4 s après un saut contre un mur gagne au moins 15 %. Un coup qui gagne 10 % ou plus éclate en braises chaudes avec un choc plus lourd. La fente de l’épée est son propre élan et ne gagne rien de plus.
+- **Esquive** : au sol avec une épée, une hache, une lance ou la masse, la touche de glissade et de roulade te fait faire un pas de 3 blocs du côté que tu tiens, ou en arrière si tu ne tiens rien, et aucun coup d’un joueur ne te touche pendant 0,15 s. Tu peux esquiver depuis ta garde, pas quand tu es étourdi, et une fois toutes les 0,65 s. En sprintant, la touche fait toujours glisser, si tu portes les jambières de glisse. Aucun accessoire requis ; là où les glissades sont interdites, l’esquive l’est aussi.
+- **Fauchage** : glisser dans un joueur le fauche, une fois par glissade : 2 points de dégâts, soulevé et étourdi 0,4 s.
+- **Plongeon** : en l’air, à au moins un bloc et demi du sol, tiens la touche pour t’accroupir et clique avec une arme de mêlée : tu plonges droit vers le bas à 24 blocs par seconde. Là où tu atterris, une onde de choc secoue joueurs et créatures à moins de 2,8 blocs : x1,2 les dégâts de ton arme (7 avec une épée en fer), 40 de posture à une garde, 0,56 s d’étourdissement, projetés en haut et au loin. Aucune garde ne le pare parfaitement. Tu récupères ensuite 0,26 s, sans pouvoir frapper, te garder ni esquiver. Un saut depuis un sol plat est trop bas pour plonger.
+
 ## Armes à distance
 
 Maintiens le bouton d’utilisation (clic droit) pour bander, relâche-le pour tirer.
