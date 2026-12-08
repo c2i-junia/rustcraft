@@ -333,19 +333,24 @@ fn land_classic(
     })
 }
 
-/// `land` under crossing blades (`fencing`). The guard of the target toward the striker, its
-/// shield's or its weapon's, stops the blow: raised just before, whole, and the striker of a
-/// weapon's guard staggers and takes ripostes; else the guard loses posture, and breaks when it
-/// has none left. Else the blow hurts the target with no moment untouchable after (its hitstun
-/// stands for it; the moment a creature or a fall gave stays): half as much again for a
-/// riposte, less for each hit already taken in the chain (`fencing::chained_damage`), and the
-/// target is stunned and thrown back, by a finisher higher.
+/// `land` under crossing blades (`fencing`). A target just up from a tech is untouchable: the
+/// blow swings for nothing. The guard of the target toward the striker, its shield's or its
+/// weapon's, stops the blow: raised just before, whole, and the striker of a weapon's guard
+/// staggers and takes ripostes; else the guard loses posture, and breaks when it has none left.
+/// Else the blow hurts the target with no moment untouchable after (its hitstun stands for it;
+/// the moment a creature or a fall gave stays): half as much again for a riposte, less for each
+/// hit already taken in the chain (`fencing::chained_damage`), and the target is stunned and
+/// thrown (`Player::throw`: the push adds to its velocity, bent by the way it holds), by a
+/// finisher higher.
 fn land_crossed(
     blow: &PlayerBlow,
     swing: Swing,
     striker: &mut Player,
     target: &mut Player,
 ) -> Option<StruckKind> {
+    if target.fencing.untouchable_ms > 0 {
+        return None;
+    }
     let away = away_from(blow, striker, target);
     let posture = fencing::posture_damage(swing.blow, blow.breaks_shields, false);
     if let Some(parry) = target.guard(striker.position, blow.damage, Hit::Blow { posture }) {
@@ -362,12 +367,12 @@ fn land_crossed(
                 StruckKind::PerfectParry
             }
             Parry::Broken => {
-                target.knock_back(away, blow.strength * 0.3);
+                target.throw(away, blow.strength * 0.3);
                 StruckKind::GuardBroken
             }
             Parry::Blocked | Parry::KnockedDown => {
                 // The guard takes the push, a little of it
-                target.knock_back(away, blow.strength * 0.3);
+                target.throw(away, blow.strength * 0.3);
                 StruckKind::Parried
             }
         });
@@ -387,7 +392,9 @@ fn land_crossed(
     }
     target.chain_hits = target.chain_hits.saturating_add(1);
     target.fencing.stun(swing.blow.hitstun_ms());
-    target.knock_back(away, blow.strength);
+    target.throw(away, blow.strength);
+    target.fencing.thrown = !target.is_flying;
+    target.thrower = Some(striker.id);
     if let (Some(lift), false) = (swing.blow.knock_back().1, target.is_flying) {
         let frame = target.gravity;
         let mut velocity = frame.to_local(target.velocity);
@@ -807,6 +814,13 @@ pub fn interact(
                 let critical = swing.critical(player);
                 let sweeps = melee::sweeps(class, charge, player.on_ground);
                 let damage = swing.damage(base, critical);
+                // Splatted against a wall, the mob takes a riposte (`behavior::splat`)
+                let riposte = std::mem::take(&mut mob.exposed_ticks) > 0;
+                let damage = if riposte {
+                    (damage as f32 * fencing::RIPOSTE_FACTOR).round() as u32
+                } else {
+                    damage
+                };
                 // A hurried blow throws the mob back less far
                 let knockback = weapon.map_or(0, |weapon| {
                     weapon.enchantment_level(Enchantment::Knockback) * KNOCKBACK_PER_LEVEL
@@ -821,6 +835,8 @@ pub fn interact(
                     weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
                 });
                 let dies = wound(mob, player.id, damage, push);
+                // Under crossing blades the blow throws it: into a wall fast enough, it splats
+                mob.thrown = swing.crossed.is_some() && !mob.kind.is_boss() && !mob.pinned;
                 if life_steal > 0 && damage > 0 {
                     // At least a point of health for a blow that hurt
                     let healed = (damage * life_steal / 100).max(1);
@@ -829,7 +845,7 @@ pub fn interact(
                 if held.is_some_and(drinks_blood) {
                     player.health = (player.health + DRAINED_HEALTH).min(MAX_HEALTH);
                 }
-                mob.struck = if critical {
+                mob.struck = if critical || riposte {
                     Some(Strike::Critical)
                 } else if sweeps {
                     Some(Strike::Sweep)

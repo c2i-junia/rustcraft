@@ -54,6 +54,10 @@ pub struct ActionsOutcome {
     pub cast: Option<super::ether::Cast>,
     /// Whether a slam of the Anvil Heels landed (`MovementOutcome::slammed`).
     pub slammed: bool,
+    /// Whether the player, thrown by a blow, teched its landing (`MovementOutcome::teched`), or
+    /// splatted against a wall (`MovementOutcome::splatted`).
+    pub teched: bool,
+    pub splatted: bool,
     /// Where the player looked when it blew the Gust Bellows (`MovementOutcome::gusted`).
     pub gusted: Option<bevy::math::Vec3>,
     /// The shots of the portal gun.
@@ -125,6 +129,8 @@ pub fn simulate_player_actions(
         crashed: movement.crashed,
         cast: movement.cast,
         slammed: movement.slammed,
+        teched: movement.teched,
+        splatted: movement.splatted,
         gusted: movement.gusted,
         shots: interactions.shots,
         used: interactions.used,

@@ -20,11 +20,18 @@
 //!   `POSTURE_REGEN` a second once out of guard for `REGEN_AFTER_MS`; at 0 the guard breaks.
 //! - **Stun.** A stagger (a blow perfectly parried, a guard broken) and the hitstun of a blow
 //!   taken from a player stop the blows, the guard and the dodge, and weaken the walk.
+//! - **Throw.** A blow that hurts adds its push to the velocity of its target
+//!   (`Player::throw`), bent by the way the target holds (`influenced`), and the target is
+//!   **thrown** until it stands again. Thrown, the slide and roll key pressed less than `TECH_MS`
+//!   before landing **techs**: up in a roll at once, untouchable `TECH_MS`. Thrown into a wall
+//!   faster than `SPLAT_SPEED`, it **splats**: down `SPLAT_MS`, and its next hit taken is a
+//!   riposte.
 //!
 //! The state (`Fencing`) steps with each input (`step_player`), in the movement the client
 //! predicts and replays (it is part of the `MovementState`) as the server does; the server
 //! changes it when a blow lands (`Fencing::drain`, `stagger`, `stun`).
 
+use bevy::math::Vec2;
 use serde::{Deserialize, Serialize};
 
 use super::melee::WeaponClass;
@@ -87,6 +94,19 @@ pub const CREATURE_POSTURE: f32 = 18.0;
 pub const HEAVY_CREATURE_POSTURE: f32 = 40.0;
 /// What each hit already taken in a chain multiplies the damage of the next by.
 pub const CHAIN_SCALING: f32 = 0.85;
+/// How much the way a thrown player holds bends its throw: along it, `1 + INFLUENCE` as far;
+/// against it, `1 - INFLUENCE`.
+pub const INFLUENCE: f32 = 0.2;
+/// The fastest a throw leaves its target going across, in blocks/s, however many blows add up.
+pub const MOST_THROW_SPEED: f32 = 16.0;
+/// How long before a landing a press of the slide and roll key techs it, in ms, and how long
+/// the player who techs is then untouchable.
+pub const TECH_MS: u32 = 220;
+/// How fast a thrown player must go into a wall to splat against it, in blocks/s.
+pub const SPLAT_SPEED: f32 = 6.5;
+/// How long a player splatted against a wall stays down, and takes ripostes, in ms.
+pub const SPLAT_MS: u32 = 650;
+pub const SPLAT_RIPOSTE_MS: u32 = 1100;
 /// The longest the rest since the last blow and a raised guard are counted, in ms.
 const MOST_MS: u16 = u16::MAX;
 
@@ -252,6 +272,15 @@ pub struct Fencing {
     air_ms: u16,
     /// How many blows the player struck, wrapping: the others hear and see each one.
     pub blows: u8,
+    /// Whether the player was thrown by a blow (`Player::throw`) and does not stand again yet:
+    /// on the ground no faster than `SPLAT_SPEED`.
+    pub thrown: bool,
+    /// What is left of the last press of the slide and roll key while thrown, in ms: a landing
+    /// meanwhile techs (`TECH_MS`).
+    tech_ms: u16,
+    /// What is left of the moment untouchable after a tech, and of a splat, in ms.
+    pub untouchable_ms: u16,
+    pub splat_ms: u16,
 }
 
 impl Default for Fencing {
@@ -276,6 +305,10 @@ impl Default for Fencing {
             riposte_ms: 0,
             air_ms: 0,
             blows: 0,
+            thrown: false,
+            tech_ms: 0,
+            untouchable_ms: 0,
+            splat_ms: 0,
         }
     }
 }
@@ -285,9 +318,38 @@ fn add(ms: u16, delta: u16) -> u16 {
 }
 
 impl Fencing {
-    /// Whether the player is staggered or in hitstun: no blow, no guard, no dodge.
+    /// Whether the player is staggered, in hitstun or splatted: no blow, no guard, no dodge.
     pub fn stunned(&self) -> bool {
-        self.stagger_ms > 0 || self.hitstun_ms > 0
+        self.stagger_ms > 0 || self.hitstun_ms > 0 || self.splat_ms > 0
+    }
+
+    /// A press of the slide and roll key: thrown, it techs a landing within `TECH_MS`.
+    pub fn press_tech(&mut self) {
+        if self.thrown {
+            self.tech_ms = TECH_MS as u16;
+        }
+    }
+
+    /// Whether a landing now techs: thrown, the slide and roll key pressed less than `TECH_MS`
+    /// before. A tech ends the throw and the hitstun, and the player is untouchable `TECH_MS`.
+    pub fn tech(&mut self) -> bool {
+        if !self.thrown || self.tech_ms == 0 {
+            return false;
+        }
+        self.thrown = false;
+        self.tech_ms = 0;
+        self.hitstun_ms = 0;
+        self.untouchable_ms = TECH_MS as u16;
+        true
+    }
+
+    /// The thrown player hits a wall: down `SPLAT_MS`, taking ripostes `SPLAT_RIPOSTE_MS`.
+    pub fn splat(&mut self) {
+        self.thrown = false;
+        self.tech_ms = 0;
+        self.splat_ms = SPLAT_MS as u16;
+        self.riposte_ms = self.riposte_ms.max(SPLAT_RIPOSTE_MS as u16);
+        self.drop_blows();
     }
 
     /// Whether the held blow is charging, which glows.
@@ -445,6 +507,9 @@ impl Fencing {
         self.stagger_ms = self.stagger_ms.saturating_sub(delta);
         self.hitstun_ms = self.hitstun_ms.saturating_sub(delta);
         self.riposte_ms = self.riposte_ms.saturating_sub(delta);
+        self.tech_ms = self.tech_ms.saturating_sub(delta);
+        self.untouchable_ms = self.untouchable_ms.saturating_sub(delta);
+        self.splat_ms = self.splat_ms.saturating_sub(delta);
         self.air_ms = if hands.on_ground || hands.flies_or_swims {
             0
         } else {
@@ -566,9 +631,9 @@ pub fn step_player(player: &mut Player, action: &PlayerFrameInput, world: &Chunk
     let stepped = player.fencing.step(&hands);
     if stepped.lunges && !player.is_flying && !player.is_gliding && !player.is_swimming {
         let look = player.gravity.to_local(action.camera.forward().as_vec3());
-        let heading = bevy::math::Vec2::new(look.x, look.z)
+        let heading = Vec2::new(look.x, look.z)
             .try_normalize()
-            .unwrap_or(bevy::math::Vec2::NEG_Y);
+            .unwrap_or(Vec2::NEG_Y);
         let footwork = &mut player.footwork;
         footwork.bracer_ms = LUNGE_MS;
         footwork.bracer_heading = heading;
@@ -577,10 +642,13 @@ pub fn step_player(player: &mut Player, action: &PlayerFrameInput, world: &Chunk
     stepped
 }
 
-/// How much the fencing of `player` slows its walk: its guard, a stagger or a hitstun.
+/// How much the fencing of `player` slows its walk: its guard, a stagger or a hitstun; a splat
+/// stops it.
 pub fn speed_factor(player: &Player) -> f32 {
     let fencing = &player.fencing;
-    if fencing.hitstun_ms > 0 {
+    if fencing.splat_ms > 0 {
+        0.0
+    } else if fencing.hitstun_ms > 0 {
         HITSTUN_SPEED
     } else if fencing.guard_ms > 0 {
         GUARD_SPEED
@@ -589,6 +657,18 @@ pub fn speed_factor(player: &Player) -> f32 {
     } else {
         1.0
     }
+}
+
+/// The way a throw along `away` goes, a horizontal unit vector, bent by `held`, the way its
+/// target holds (a unit vector, or zero): along it `1 + INFLUENCE` as far, against it
+/// `1 - INFLUENCE`, across it a little to that side.
+pub fn influenced(away: Vec2, held: Vec2) -> Vec2 {
+    away + held * INFLUENCE
+}
+
+/// Whether a thrown player stopped by a wall it went into at `into` blocks/s splats.
+pub fn splats(into: f32) -> bool {
+    into > SPLAT_SPEED
 }
 
 /// The damage of a hit taken in a chain after `hits` others.
@@ -869,6 +949,83 @@ mod tests {
         assert!(!fencing.wants_release());
         run(&mut fencing, SWORD, true, 10);
         assert!(fencing.wants_release());
+    }
+
+    #[test]
+    fn the_way_a_thrown_player_holds_bends_its_throw_by_a_fifth_at_most() {
+        let away = Vec2::X;
+        assert_eq!(influenced(away, Vec2::ZERO), away);
+        assert_eq!(influenced(away, Vec2::X), Vec2::X * 1.2);
+        assert_eq!(influenced(away, Vec2::NEG_X), Vec2::X * 0.8);
+        // Across, a slight bend to that side, hardly farther
+        let across = influenced(away, Vec2::Y);
+        let bend = across.y.atan2(across.x).to_degrees();
+        assert!((11.0..12.0).contains(&bend), "{bend}");
+        assert!(across.length() < 1.03);
+        // Whatever the way held, between 0.8 and 1.2 as far
+        for degrees in (0..360).step_by(15) {
+            let held = Vec2::from_angle((degrees as f32).to_radians());
+            let length = influenced(away, held).length();
+            assert!(
+                (0.8 - 1e-5..=1.2 + 1e-5).contains(&length),
+                "{degrees}: {length}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_thrown_player_splats_into_a_wall_only_faster_than_6_5_blocks_a_second() {
+        assert!(!splats(SPLAT_SPEED));
+        assert!(splats(SPLAT_SPEED + 0.01));
+        assert!(!splats(5.0), "a light blow's push");
+        assert!(splats(10.0), "a finisher's");
+        let mut fencing = Fencing {
+            thrown: true,
+            ..Fencing::default()
+        };
+        fencing.splat();
+        assert!(!fencing.thrown);
+        assert!(fencing.stunned());
+        assert_eq!(u32::from(fencing.splat_ms), SPLAT_MS);
+        // Down 650 ms, then up, its next hit taken a riposte for 1.1 s
+        assert!(click(&mut fencing, SWORD, 630).is_empty());
+        assert!(fencing.stunned());
+        run(&mut fencing, SWORD, false, 10);
+        assert!(!fencing.stunned());
+        assert!(fencing.take_riposte());
+    }
+
+    #[test]
+    fn a_landing_techs_when_the_key_was_pressed_less_than_220_ms_before_and_only_when_thrown() {
+        // Pressed `before_ms` before the landing, in inputs of 10 ms
+        let techs = |thrown: bool, before_ms: u32| {
+            let mut fencing = Fencing {
+                thrown,
+                ..Fencing::default()
+            };
+            fencing.stun(Blow::Light.hitstun_ms());
+            fencing.press_tech();
+            run(&mut fencing, None, false, before_ms);
+            fencing.tech()
+        };
+        assert!(techs(true, 0), "pressed as it lands");
+        assert!(techs(true, 210));
+        assert!(!techs(true, 220));
+        assert!(!techs(true, 400));
+        assert!(!techs(false, 50), "not thrown");
+        // A tech ends the throw and the stun, and leaves the player untouchable 220 ms
+        let mut fencing = Fencing {
+            thrown: true,
+            ..Fencing::default()
+        };
+        fencing.stun(Blow::Finisher.hitstun_ms());
+        fencing.press_tech();
+        assert!(fencing.tech());
+        assert!(!fencing.thrown && !fencing.stunned());
+        assert_eq!(u32::from(fencing.untouchable_ms), TECH_MS);
+        assert!(!fencing.tech(), "once");
+        run(&mut fencing, None, false, 220);
+        assert_eq!(fencing.untouchable_ms, 0);
     }
 
     #[test]

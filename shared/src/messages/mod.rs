@@ -1129,6 +1129,10 @@ mod tests {
                 cart: None,
                 pinned: false,
                 hatched: None,
+                thrown: false,
+                splat_ticks: 0,
+                exposed_ticks: 0,
+                splats: 0,
             },
         };
         let update = PlayerUpdateEvent {

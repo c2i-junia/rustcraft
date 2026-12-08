@@ -20,7 +20,8 @@ use crate::player::CurrentPlayerMarker;
 use crate::portal::PortalCamera;
 
 /// The sounds of a blow of `kind` on a player wearing `armour`, played together. A guard that
-/// stops a blow also knocks, as each parry of a shield does (`Player::parries`).
+/// stops a blow also knocks, as each parry of a shield does (`Player::parries`). A wall splat
+/// thuds, a tech whooshes.
 pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item = Sound> {
     let (sound, over) = match kind {
         StruckKind::Parried => (Sound::GuardClash, None),
@@ -30,6 +31,9 @@ pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item
             (Sound::Impact(armour), Some(Sound::CriticalHit))
         }
         StruckKind::Plain | StruckKind::Kill => (Sound::Impact(armour), None),
+        // The body on the wall, and the armour it wears
+        StruckKind::Splat => (Sound::SlamThud, Some(Sound::Impact(armour))),
+        StruckKind::Tech => (Sound::DashWhoosh, None),
     };
     std::iter::once(sound).chain(over)
 }

@@ -2,6 +2,8 @@
 //! server's ticks (`server::testing`): a perfect parry staggers its striker, who then takes a
 //! riposte; an axe breaks a guard; the hits of a chain scale down and a team mate's blow counts
 //! during the hitstun, where the classic rules leave the target untouchable for half a second.
+//! And the living knockback (D1 to D3): a player thrown into a wall splats and takes a riposte,
+//! and one that techs its landing is up at once, untouchable a moment.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
@@ -100,6 +102,16 @@ impl Fight {
 
     fn health(&self, id: u64) -> u32 {
         self.player(id).health
+    }
+
+    /// A stone wall across the north of the players, its cells at `z`, three blocks high.
+    fn wall(&mut self, z: i32) {
+        let world_map = self.app.world_mut().resource_mut::<ServerWorldMap>();
+        world_map.into_inner().chunks.fill_box(
+            IVec3::new(-4, 1, z),
+            IVec3::new(4, 3, z),
+            BlockId::Stone,
+        );
     }
 
     /// Puts every player back where it started, still.
@@ -313,4 +325,98 @@ fn under_the_classic_rules_a_hit_leaves_its_target_untouchable_and_an_axe_knocks
     let target = fight.player(TARGET);
     assert!(target.shield_disabled_ms > 0, "knocked down");
     assert_eq!(target.fencing.posture, fencing::MAX_POSTURE);
+}
+
+#[test]
+fn a_player_thrown_into_a_wall_splats_stays_down_and_takes_a_riposte() {
+    let mut fight = Fight::new(
+        CombatStyle::Crossed,
+        [
+            (STRIKER, ItemId::Mace),
+            (TARGET, ItemId::Stick),
+            (MATE, ItemId::IronSword),
+        ],
+    );
+    // A wall just behind the target: a mace throws at 11 blocks/s
+    fight.wall(-3);
+    fight.tick(&[(STRIKER, LEFT)]);
+    assert!(fight.health(TARGET) < MAX_HEALTH);
+    assert!(fight.player(TARGET).fencing.thrown);
+    fight.ticks(2, &[]);
+    let target = fight.player(TARGET);
+    assert!(target.fencing.splat_ms > 0, "splatted");
+    assert!(target.fencing.riposte_ms > 0);
+    assert!(!target.fencing.thrown);
+    assert_eq!(target.thrower, Some(STRIKER));
+    // Down, it does not move, even pressing to
+    let at = target.position;
+    fight.ticks(2, &[(TARGET, &[NetworkAction::MoveBackward])]);
+    let target = fight.player(TARGET);
+    assert!(target.position.with_y(0.0).distance(at.with_y(0.0)) < 1e-3);
+    // Back on its feet, out of the stun of the blow, the mate's blow is a riposte
+    fight.ticks(4, &[]);
+    assert_eq!(fight.player(TARGET).chain_hits, 0);
+    let before = fight.health(TARGET);
+    fight.tick(&[(MATE, LEFT)]);
+    let riposte = (sword() as f32 * fencing::RIPOSTE_FACTOR).round() as u32;
+    assert_eq!(fight.health(TARGET), before - riposte);
+
+    // Under the classic rules the same blow only throws it against the wall
+    let mut fight = Fight::new(
+        CombatStyle::Classic,
+        [
+            (STRIKER, ItemId::Mace),
+            (TARGET, ItemId::Stick),
+            (MATE, ItemId::IronSword),
+        ],
+    );
+    fight.wall(-3);
+    fight.tick(&[(STRIKER, LEFT)]);
+    fight.ticks(3, &[]);
+    let target = fight.player(TARGET);
+    assert!(target.health < MAX_HEALTH);
+    assert!(!target.fencing.thrown);
+    assert_eq!(target.fencing.splat_ms, 0);
+}
+
+#[test]
+fn a_thrown_player_techs_its_landing_up_at_once_and_untouchable_a_moment() {
+    let mut fight = Fight::new(
+        CombatStyle::Crossed,
+        [
+            (STRIKER, ItemId::IronSword),
+            (TARGET, ItemId::Stick),
+            (MATE, ItemId::IronSword),
+        ],
+    );
+    fight.tick(&[(STRIKER, LEFT)]);
+    assert_eq!(fight.health(TARGET), MAX_HEALTH - sword());
+    assert!(fight.player(TARGET).fencing.thrown);
+    // In the air, the roll key pressed 150 ms or so before it lands
+    fight.ticks(2, &[]);
+    assert!(!fight.player(TARGET).on_ground);
+    fight.tick(&[(TARGET, &[NetworkAction::SlideOrRoll])]);
+    let mut landed = false;
+    for _ in 0..6 {
+        fight.tick(&[]);
+        if fight.player(TARGET).on_ground {
+            landed = true;
+            break;
+        }
+    }
+    assert!(landed);
+    let target = fight.player(TARGET);
+    assert!(target.footwork.roll_ms > 0, "up in a roll");
+    assert!(target.fencing.untouchable_ms > 0);
+    assert!(!target.fencing.thrown && !target.fencing.stunned());
+    assert_eq!(target.chain_hits, 0, "the chain ends");
+    // Untouchable: the mate's blow swings for nothing
+    fight.place();
+    fight.tick(&[(MATE, LEFT)]);
+    assert_eq!(fight.health(TARGET), MAX_HEALTH - sword());
+    // A moment later, a new chain: the whole blow
+    fight.ticks(4, &[]);
+    fight.place();
+    fight.tick(&[(STRIKER, LEFT)]);
+    assert_eq!(fight.health(TARGET), MAX_HEALTH - 2 * sword());
 }

@@ -23,11 +23,13 @@ use crate::mob::{Mob, MobHold, MobHurt};
 
 /// How long a blow on a player of `kind` holds the picture, in ms: a light one briefly, a
 /// critical one or a finisher longer, a held blow, a riposte or a guard knocked down or broken
-/// longer still, a perfect parry more, and a killing blow longest.
+/// longer still, a perfect parry more, and a killing blow longest. A wall splat holds as a
+/// critical blow; a tech holds nothing.
 pub fn hold_ms(kind: StruckKind) -> u32 {
     match kind {
+        StruckKind::Tech => 0,
         StruckKind::Plain | StruckKind::Parried => 55,
-        StruckKind::Critical | StruckKind::Finisher => 95,
+        StruckKind::Critical | StruckKind::Finisher | StruckKind::Splat => 95,
         StruckKind::ShieldDown
         | StruckKind::GuardBroken
         | StruckKind::Held
@@ -242,7 +244,8 @@ fn hold_pose(
 
 /// Holds the pictures of each blow on a player the server tells of: the poses of its striker
 /// and of its target, and the local camera when it is one of them, slowed after a killing blow.
-/// A blow received by the local player kicks its camera, unless the motion is reduced.
+/// A blow received by the local player kicks its camera, unless the motion is reduced. A wall
+/// splat holds and kicks its target alone; a tech nothing.
 pub fn weigh_player_blows(
     mut commands: Commands,
     mut struck: MessageReader<PlayerStruckSeen>,
@@ -257,12 +260,17 @@ pub fn weigh_player_blows(
 ) {
     let reduced = settings.is_some_and(|settings| settings.reduce_motion);
     for PlayerStruckSeen(blow) in struck.read() {
+        let held = hold_ms(blow.kind);
+        if held == 0 {
+            continue;
+        }
         let local = players
             .iter()
             .find(|(.., local)| *local)
             .map(|(_, player, ..)| player.id);
-        let involved = local.is_some_and(|id| id == blow.striker || id == blow.target);
-        let held = hold_ms(blow.kind);
+        // The thrower of a splat is not in it
+        let striker = blow.kind.is_blow().then_some(blow.striker);
+        let involved = local.is_some_and(|id| Some(id) == striker || id == blow.target);
         let slowed = if involved && blow.kind == StruckKind::Kill {
             KILL_SLOW_MS
         } else {
@@ -273,7 +281,7 @@ pub fn weigh_player_blows(
             if player.id == blow.striker {
                 from = Some(player.position);
             }
-            if player.id != blow.striker && player.id != blow.target {
+            if Some(player.id) != striker && player.id != blow.target {
                 continue;
             }
             hold_pose(&mut commands, entity, hold, held, slowed);

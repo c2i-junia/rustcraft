@@ -93,7 +93,7 @@ pub fn mark_hits(
         return;
     };
     for PlayerStruckSeen(blow) in struck.read() {
-        if blow.target != me.id || blow.striker == me.id {
+        if blow.target != me.id || blow.striker == me.id || !blow.kind.is_blow() {
             continue;
         }
         let Some(mut mark) = marks

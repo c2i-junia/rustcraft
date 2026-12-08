@@ -127,8 +127,9 @@ pub struct PlayerUpdateEvent {
     pub hand_uses: crate::players::hands::HandUses,
 }
 
-/// A blow of a player on another that landed or was parried (`melee::StruckKind`), sent to the
-/// players within `STRUCK_SEEN` blocks of the target: they show it on the target.
+/// A blow of a player on another that landed or was parried (`melee::StruckKind`), or what the
+/// throw of such a blow ended in (a wall splat, a tech), sent to the players within
+/// `STRUCK_SEEN` blocks of the target: they show it on the target.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 pub struct PlayerStruck {
     pub striker: PlayerId,

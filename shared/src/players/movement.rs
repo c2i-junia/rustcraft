@@ -117,6 +117,12 @@ pub struct MovementOutcome {
     /// The blow struck in this input under crossing blades (`fencing::step_player`): for the
     /// client to swing at once.
     pub swing: Option<super::fencing::Swing>,
+    /// Whether the player, thrown by a blow, techs its landing in this input
+    /// (`fencing::Fencing::tech`): for the server to show it to the players near.
+    pub teched: bool,
+    /// Whether the player, thrown by a blow, splats against a wall in this input
+    /// (`fencing::splats`): for the server to show it to the players near.
+    pub splatted: bool,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -453,8 +459,13 @@ pub(super) fn move_in_frame(
     player.footwork.sneak_held = sneak_held;
     // The slide and roll key, which sneak never stands for: sneaking stays safe at an edge
     let slide_key = action.is_pressed(NetworkAction::SlideOrRoll);
-    // Stunned by a blow under crossing blades, the player dodges nothing (`fencing`)
-    let slide_pressed = slide_key && !player.footwork.slide_key_held && !player.fencing.stunned();
+    // Stunned by a blow under crossing blades, the player dodges nothing, but thrown, a press
+    // techs the landing to come (`fencing`)
+    let slide_tapped = slide_key && !player.footwork.slide_key_held;
+    let slide_pressed = slide_tapped && !player.fencing.stunned();
+    if slide_tapped {
+        player.fencing.press_tech();
+    }
     player.footwork.slide_key_held = slide_key;
     // The key of the accessory, a press of which blows the bellows or dashes with the bracer
     let use_key = action.is_pressed(NetworkAction::UseAccessory);
@@ -490,9 +501,10 @@ pub(super) fn move_in_frame(
         player.footwork.slamming = false;
         player.footwork.bracer_ms = 0;
     }
-    // A slam takes the presses of jump, for its bounce, and a dash, which goes level: no
-    // wall-kick, air jump nor wings
-    let jump_taken = player.footwork.slamming || player.footwork.bracer_ms > 0;
+    // A slam takes the presses of jump, for its bounce, and a dash, which goes level, and a
+    // player splatted against a wall stays down (`fencing`): no wall-kick, air jump nor wings
+    let jump_taken =
+        player.footwork.slamming || player.footwork.bracer_ms > 0 || player.fencing.splat_ms > 0;
     // A mantle climbs on whatever the keys say, until it is over
     if player.footwork.mantle.is_some() {
         if !in_liquid && !player.is_flying {
@@ -549,7 +561,13 @@ pub(super) fn move_in_frame(
     // Sneak held on the ground charges the Spring Soles
     charge_spring(player, delta_ms as u32);
     count_footwork(player, action, slide_pressed, delta_ms as u32);
+    if player.fencing.splat_ms > 0 {
+        // Splatted against a wall, the player stays down: no jump
+        player.footwork.jump_buffer_ms = 0;
+    }
     let mut direction = wished_direction(player, action);
+    // The way the keys lead bends the throws the player takes (`Player::throw`)
+    player.steer = direction.xz().normalize_or_zero();
     // A jump out of a slide is a long jump, its key let go with the press or not
     let was_sliding = player.footwork.sliding;
     update_slide(
@@ -700,7 +718,17 @@ pub(super) fn move_in_frame(
     charge_in_storm(player, delta_ms as u32);
     // Where the player looks, in the frame of its gravity
     let forward = player.gravity.to_local(action.camera.forward().as_vec3());
-    let landed = settle_landing(player, landed, slide_pressed, forward, delta_ms as u32);
+    // Thrown by a blow, a landing techs when the key was pressed just before: up at once, in a
+    // roll the way the keys lead, or else on along the throw
+    let teched = landed.is_some()
+        && !player.forbidden_moves.forbids(AccessoryMove::Roll)
+        && player.fencing.tech();
+    let landed = if teched {
+        let heading = Vec3::new(player.steer.x, 0.0, player.steer.y);
+        landed.map(|fallen| roll(player, fallen, heading))
+    } else {
+        settle_landing(player, landed, slide_pressed, forward, delta_ms as u32)
+    };
     // The velocity a portal, a knock back, a glide or a roll gave is kept in the air, and
     // braked on the ground
     if !walks {
@@ -719,6 +747,7 @@ pub(super) fn move_in_frame(
     // Into a floor or a ceiling portal already, the player goes on out of the twin, its
     // velocity whole
     let mut crashed = None;
+    let mut splatted = false;
     let mut approach = Vec3::ZERO;
     if world_map
         .portals()
@@ -729,10 +758,16 @@ pub(super) fn move_in_frame(
         let before = player.velocity;
         approach = before;
         apply_wished_direction(player, world_map, direction, in_liquid, in_lava, delta);
-        // A wall stops what goes into it
+        // A wall stops what goes into it, and a player thrown into it fast enough splats
         let lost = (before - player.velocity).xz().length();
         if player.is_gliding && lost > 0.0 {
             crashed = Some(lost);
+        }
+        if player.fencing.thrown && super::fencing::splats(lost) {
+            player.fencing.splat();
+            player.velocity.x = 0.0;
+            player.velocity.z = 0.0;
+            splatted = true;
         }
         if dashed {
             end_dash(player, lost > 0.0);
@@ -740,6 +775,11 @@ pub(super) fn move_in_frame(
     } else if dashed {
         // Into a portal, the dash ends there
         end_dash(player, true);
+    }
+    // A throw ends once the player stands again, or swims or flies
+    let stands = player.on_ground && player.velocity.xz().length() <= super::fencing::SPLAT_SPEED;
+    if !walks || stands {
+        player.fencing.thrown = false;
     }
     tighten_rope(player, world_map);
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
@@ -784,6 +824,8 @@ pub(super) fn move_in_frame(
         slammed,
         gusted,
         swing: None,
+        teched,
+        splatted,
     }
 }
 
@@ -2094,6 +2136,170 @@ mod tests {
         assert!(player.position.x + player.width / 2.0 <= 2.0);
         assert!(player.position.z > 0.5, "it slides along the wall");
         assert_eq!(player.velocity, Vec3::ZERO);
+    }
+
+    /// A player standing on the floor thrown along +x at `speed` by a blow under crossing
+    /// blades (`Player::throw`), stunned by it, and lifted `lift` blocks/s at least.
+    fn thrown(mut player: Player, speed: f32, lift: f32) -> Player {
+        player.throw(Vec3::X, speed);
+        player.velocity.y = player.velocity.y.max(lift);
+        player.fencing.thrown = true;
+        player
+            .fencing
+            .stun(super::super::fencing::Blow::Light.hitstun_ms());
+        player
+    }
+
+    #[test]
+    fn a_blow_adds_its_push_a_light_one_throws_as_far_as_a_knock_back_and_a_finisher_farther() {
+        let world = flat_world();
+        let start = standing_player().position.x;
+        // Still, a light blow's push is a knock back's: it goes as far
+        let mut light = thrown(standing_player(), 5.0, 0.0);
+        let mut knocked = standing_player();
+        knocked.knock_back(Vec3::X, 5.0);
+        assert_eq!(light.velocity, knocked.velocity);
+        simulate(&mut light, &world, &[], 120);
+        simulate(&mut knocked, &world, &[], 120);
+        let near = light.position.x - start;
+        assert!((near - (knocked.position.x - start)).abs() < 1e-4);
+        assert!((1.0..2.0).contains(&near), "{near}");
+        assert!(!light.fencing.thrown, "on its feet again");
+        // A finisher, twice the push and higher: much farther
+        let mut finisher = thrown(standing_player(), 10.0, 6.5);
+        simulate(&mut finisher, &world, &[], 120);
+        let far = finisher.position.x - start;
+        assert!((7.0..12.0).contains(&far), "{far}");
+        assert_eq!(finisher.velocity, Vec3::ZERO);
+
+        // Moving already, the push adds to the velocity rather than take its place
+        let mut sliding = standing_player();
+        sliding.velocity = Vec3::new(-8.0, 0.0, 8.0);
+        sliding.throw(Vec3::X, 5.0);
+        assert_eq!((sliding.velocity.x, sliding.velocity.z), (-3.0, 8.0));
+        // Blows adding up end at 16 blocks/s
+        sliding.throw(Vec3::Z, 10.0);
+        assert!((sliding.velocity.xz().length() - 16.0).abs() < 1e-4);
+        // Sneaking does not lessen it
+        let mut sneaking = standing_player();
+        sneaking.is_sneaking = true;
+        sneaking.throw(Vec3::X, 8.0);
+        assert_eq!(sneaking.velocity.x, 8.0);
+    }
+
+    #[test]
+    fn the_way_the_keys_of_the_last_input_lead_bends_a_throw() {
+        let world = flat_world();
+        // The camera looks north (-z): back is south (+z)
+        let held = |keys: &[NetworkAction]| {
+            let mut player = standing_player();
+            simulate(&mut player, &world, keys, 1);
+            player.velocity = Vec3::ZERO;
+            player.throw(Vec3::Z, 5.0);
+            player.velocity.xz()
+        };
+        assert_eq!(held(&[]), Vec2::new(0.0, 5.0));
+        assert_eq!(held(&[NetworkAction::MoveBackward]), Vec2::new(0.0, 6.0));
+        assert_eq!(held(&[NetworkAction::MoveForward]), Vec2::new(0.0, 4.0));
+        let across = held(&[NetworkAction::MoveRight]);
+        assert_eq!(across.y, 5.0);
+        assert!((across.x - 1.0).abs() < 1e-5, "{across}");
+    }
+
+    /// Steps a thrown player until it lands, pressing the slide and roll key in the input
+    /// `pressed_before` inputs of 16 ms before the one it lands in. Returns whether it teched,
+    /// and the player.
+    fn land_thrown(pressed_before: u32) -> (bool, Player) {
+        let world = flat_world();
+        let mut probe = thrown(bare_player(), 5.0, 0.0);
+        let mut inputs = 0;
+        while !simulate_player_movement(&mut probe, &world, &frame(&[]))
+            .fallen
+            .is_some()
+        {
+            inputs += 1;
+            assert!(inputs < 100);
+        }
+        let mut player = thrown(bare_player(), 5.0, 0.0);
+        for input in 0..=inputs {
+            let keys: &[NetworkAction] = if input + pressed_before == inputs {
+                &[NetworkAction::SlideOrRoll]
+            } else {
+                &[]
+            };
+            let outcome = simulate_player_movement(&mut player, &world, &frame(keys));
+            if input == inputs {
+                assert!(player.on_ground);
+                return (outcome.teched, player);
+            }
+            assert!(!outcome.teched);
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn a_thrown_player_pressing_the_roll_key_just_before_landing_techs_up_in_a_roll() {
+        // Without the knee pads: a tech is no roll of the accessory
+        let (teched, player) = land_thrown(13);
+        assert!(teched, "208 ms before");
+        assert!(player.footwork.roll_ms > 0, "up in a roll");
+        assert!(!player.fencing.thrown && !player.fencing.stunned());
+        assert!(player.fencing.untouchable_ms > 0);
+        // The roll goes on along the throw, the keys leading nowhere
+        assert!(player.velocity.x > 0.0);
+        assert!(land_thrown(0).0, "pressed as it lands");
+        // Too early, or never: it lands as thrown, still stunned
+        let (teched, player) = land_thrown(14);
+        assert!(!teched, "224 ms before");
+        assert_eq!(player.footwork.roll_ms, 0);
+        assert_eq!(player.fencing.untouchable_ms, 0);
+    }
+
+    #[test]
+    fn a_player_thrown_fast_into_a_wall_splats_and_stays_down() {
+        let mut world = flat_world();
+        world.fill_box(IVec3::new(2, 64, -5), IVec3::new(2, 70, 5), BlockId::Stone);
+        let splats = |mut player: Player| {
+            let mut splatted = false;
+            for _ in 0..30 {
+                let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+                splatted |= outcome.splatted;
+            }
+            (splatted, player)
+        };
+        let (splatted, player) = splats(thrown(standing_player(), 10.0, 0.0));
+        assert!(splatted);
+        assert!(player.fencing.splat_ms > 0 && player.fencing.riposte_ms > 0);
+        assert_eq!(player.velocity.xz(), Vec2::ZERO);
+        assert!(!player.fencing.thrown);
+        // Down, it neither walks nor jumps
+        let mut down = player.clone();
+        let at = down.position;
+        simulate(
+            &mut down,
+            &world,
+            &[NetworkAction::MoveBackward, NetworkAction::JumpOrFlyUp],
+            10,
+        );
+        assert!(
+            down.position.distance(at) < 1e-3,
+            "{} {}",
+            down.position,
+            at
+        );
+        // Up again after 650 ms
+        simulate(&mut down, &world, &[NetworkAction::MoveBackward], 40);
+        assert!(down.position.z > at.z + 0.5);
+
+        // Slower than 6.5 blocks/s, or not thrown by a blow, it only stops
+        let (splatted, player) = splats(thrown(standing_player(), 6.0, 0.0));
+        assert!(!splatted);
+        assert_eq!(player.fencing.splat_ms, 0);
+        let mut knocked = standing_player();
+        knocked.knock_back(Vec3::X, 10.0);
+        let (splatted, player) = splats(knocked);
+        assert!(!splatted);
+        assert_eq!(player.fencing.splat_ms, 0);
     }
 
     #[test]

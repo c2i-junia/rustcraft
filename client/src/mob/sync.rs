@@ -160,6 +160,9 @@ pub struct Mob {
     pub max_health: u32,
     /// How many blows the mob parried (`ServerMob::parries`): each change is heard.
     parries: u8,
+    /// How many times the mob splatted against a wall (`ServerMob::splats`): each change is
+    /// heard and bursts into dust.
+    splats: u8,
     /// The name of the player whose rod a float hangs from: its line is drawn to it.
     pub angler: Option<String>,
     /// The id of the mob, which a chest on its back is opened by.
@@ -236,6 +239,7 @@ impl Mob {
             saddled: server.saddled,
             max_health: server.max_health(),
             parries: server.parries,
+            splats: server.splats,
             angler: server
                 .owner
                 .clone()
@@ -339,6 +343,16 @@ pub fn apply_mob_updates(
                     crate::audio::Sound::ShieldBlock,
                     server.position,
                 ));
+            }
+            // Thrown into a wall, it splats: a thud and the dust of the wall
+            if mob.splats != server.splats {
+                mob.splats = server.splats;
+                sounds.write(PlaySound::at(Sound::SlamThud, server.position));
+                bursts.write(super::potions::PotionBurst {
+                    at: server.position,
+                    potion: None,
+                    color: Some(super::strikes::SPLAT_DUST),
+                });
             }
             // A fish bites: the float plunges with a plop and bubbles
             if server.kind == MobKind::Bobber
@@ -822,6 +836,7 @@ mod tests {
             saddled: false,
             max_health: 8,
             parries: 0,
+            splats: 0,
             angler: None,
             id: 0,
             owner: None,

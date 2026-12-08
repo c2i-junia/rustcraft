@@ -635,6 +635,26 @@ pub fn handle_player_inputs_system(
         if player.on_ground && player.fencing.hitstun_ms == 0 {
             player.chain_hits = 0;
         }
+        // What the throw of a blow ended in, shown to the players near as a blow of its
+        // thrower: a tech, which ends the chain too, or a wall splat
+        let ended = if outcome.teched {
+            player.chain_hits = 0;
+            Some(StruckKind::Tech)
+        } else if outcome.splatted {
+            Some(StruckKind::Splat)
+        } else {
+            None
+        };
+        if let Some(kind) = ended {
+            world_map
+                .player_strikes
+                .push(shared::messages::PlayerStruck {
+                    striker: player.thrower.unwrap_or(player.id),
+                    target: player.id,
+                    kind,
+                    at: player.position,
+                });
+        }
         crate::mob::pack::take_back(
             pack,
             &mut world_map.mobs,

@@ -19,6 +19,7 @@ use shared::{
     messages::PlayerId,
     players::{
         constants::{GRAVITY, JUMP_VELOCITY, MAX_UPWARD_VELOCITY, TERMINAL_VELOCITY},
+        fencing,
         movement::{is_terrain_loaded, Look},
         Player,
     },
@@ -246,6 +247,7 @@ fn step_mobs(
             return;
         }
         mob.hurt_ticks = mob.hurt_ticks.saturating_sub(1);
+        mob.exposed_ticks = mob.exposed_ticks.saturating_sub(1);
         // A minecart rolls on its rails (`minecart::minecart_system`)
         if mob.kind.is_cart() {
             return;
@@ -269,7 +271,7 @@ fn step_mobs(
             return;
         }
         mob.attack_wait = mob.attack_wait.saturating_sub(1);
-        let before = (mob.position, mob.rotation, mob.action);
+        let before = (mob.position, mob.rotation, mob.action, mob.splats);
         // A mob frozen by a spell stands still in its ice (`spells`)
         if mob.hex.frozen > 0 {
             return;
@@ -277,7 +279,7 @@ fn step_mobs(
         // A pinned mob stays where a mod put it (`mobs.pin`)
         if mob.pinned {
             stand_pinned(mob, players);
-            if before != (mob.position, mob.rotation, mob.action) {
+            if before != (mob.position, mob.rotation, mob.action, mob.splats) {
                 changed.insert(id);
             }
             return;
@@ -291,7 +293,7 @@ fn step_mobs(
             rng,
             (&mut pathing, &mut *pack),
         ));
-        if before != (mob.position, mob.rotation, mob.action) {
+        if before != (mob.position, mob.rotation, mob.action, mob.splats) {
             changed.insert(id);
         }
     });
@@ -326,7 +328,8 @@ pub(super) fn stand_pinned(mob: &mut ServerMob, players: &HashMap<PlayerId, Play
 /// Gravity or flotation, then what the mob does. A mob whose centre went into an open portal comes out of
 /// its twin (`pass_through_portal`): after its fall, which then ends its step, and after what
 /// it does. A mob flung (`is_flung`) flies instead of doing anything, until it lands, which
-/// stops it. Returns what it threw.
+/// stops it; thrown by a blow under crossing blades into a wall fast enough, it splats
+/// (`splat`), and does nothing while it lies there. Returns what it threw.
 fn step_mob(
     (id, mob): (MobId, &mut ServerMob),
     chunks: &ChunkMap,
@@ -348,13 +351,25 @@ fn step_mob(
     if pass_through_portal(mob, chunks, start) {
         return None;
     }
+    if mob.on_ground {
+        mob.thrown = false;
+    }
+    if mob.splat_ticks > 0 {
+        mob.splat_ticks -= 1;
+        mob.velocity.x = 0.0;
+        mob.velocity.z = 0.0;
+        return None;
+    }
     let start = mob.position;
     if is_flung(mob) {
         if mob.on_ground {
             mob.velocity.x = 0.0;
             mob.velocity.z = 0.0;
         } else {
-            fly(mob, chunks, delta);
+            let into = fly(mob, chunks, delta);
+            if mob.thrown && fencing::splats(into) {
+                splat(mob);
+            }
             pass_through_portal(mob, chunks, start);
             return None;
         }
@@ -401,8 +416,10 @@ pub(super) const MAX_FLIGHT_STEP: f32 = 0.5;
 
 /// Moves a flung mob by its horizontal velocity, along x then z, by steps of `MAX_FLIGHT_STEP`
 /// at most: an axis a block stops loses its velocity, and a step into a portal that lets the
-/// mob through is made, and ends the move (`may_move_to`).
-fn fly(mob: &mut ServerMob, chunks: &ChunkMap, delta: f32) {
+/// mob through is made, and ends the move (`may_move_to`). Returns the speed the blocks
+/// stopped, in blocks/s.
+fn fly(mob: &mut ServerMob, chunks: &ChunkMap, delta: f32) -> f32 {
+    let before = mob.velocity;
     for axis in [Vec3::X, Vec3::Z] {
         let along = mob.velocity.dot(axis) * delta;
         if along == 0.0 {
@@ -413,7 +430,7 @@ fn fly(mob: &mut ServerMob, chunks: &ChunkMap, delta: f32) {
             let moved = mob.position + axis * (along / steps);
             if chunks.portals().goes_into(mob.position, moved, passer(mob)) {
                 mob.position = moved;
-                return;
+                return 0.0;
             }
             if collides_at(mob, chunks, moved) {
                 mob.velocity *= Vec3::ONE - axis;
@@ -422,6 +439,23 @@ fn fly(mob: &mut ServerMob, chunks: &ChunkMap, delta: f32) {
             mob.position = moved;
         }
     }
+    (before - mob.velocity).with_y(0.0).length()
+}
+
+/// How many steps a mob splatted against a wall lies there (`fencing::SPLAT_MS`), and takes a
+/// riposte (`fencing::SPLAT_RIPOSTE_MS`).
+const SPLAT_TICKS: u32 = fencing::SPLAT_MS * TICKS_PER_SECOND as u32 / 1000;
+const EXPOSED_TICKS: u32 = fencing::SPLAT_RIPOSTE_MS * TICKS_PER_SECOND as u32 / 1000;
+
+/// `mob`, thrown into a wall, splats: it stops, lies there `SPLAT_TICKS` and takes its next blow
+/// as a riposte for `EXPOSED_TICKS`; the clients show it (`ServerMob::splats`).
+fn splat(mob: &mut ServerMob) {
+    mob.thrown = false;
+    mob.velocity.x = 0.0;
+    mob.velocity.z = 0.0;
+    mob.splat_ticks = SPLAT_TICKS;
+    mob.exposed_ticks = EXPOSED_TICKS;
+    mob.splats = mob.splats.wrapping_add(1);
 }
 
 /// Takes `mob` through the open portal its centre went into on its way from `from`, if any
@@ -1526,6 +1560,36 @@ mod tests {
                 &mut Default::default(),
             );
         }
+    }
+
+    #[test]
+    fn a_mob_thrown_into_a_wall_by_a_blow_under_crossing_blades_splats_and_lies_there() {
+        // A sheep two blocks and a half east of the wall, thrown west as a blow throws it
+        let throw = |speed: f32, thrown: bool| {
+            let mut map = ground_world(true);
+            let mut sheep = standing(MobKind::Sheep, 1.0, 0.5);
+            sheep.velocity = Vec3::new(-speed, 4.0, 0.0);
+            sheep.on_ground = false;
+            sheep.thrown = thrown;
+            map.mobs.insert(0, sheep);
+            run_ticks(&mut map, 10);
+            map
+        };
+        let map = throw(12.0, true);
+        let sheep = &map.mobs[&0];
+        assert_eq!(sheep.splats, 1);
+        assert!(sheep.splat_ticks > 0 && sheep.exposed_ticks > 0);
+        assert_eq!(sheep.velocity.xz(), Vec2::ZERO);
+        // It lies there 650 ms, then may walk again
+        let mut map = map;
+        let at = map.mobs[&0].position;
+        run_ticks(&mut map, 2);
+        assert_eq!(map.mobs[&0].position.xz(), at.xz());
+        run_ticks(&mut map, 20);
+        assert_eq!(map.mobs[&0].splat_ticks, 0);
+        // Slower than 6.5 blocks/s, or thrown by a blow of the classic rules, it only stops
+        assert_eq!(throw(6.0, true).mobs[&0].splats, 0);
+        assert_eq!(throw(12.0, false).mobs[&0].splats, 0);
     }
 
     #[test]

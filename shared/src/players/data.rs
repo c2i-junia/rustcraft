@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use bevy::{
-    math::{IVec3, Quat, Vec3},
+    math::{IVec3, Quat, Vec2, Vec3, Vec3Swizzles},
     prelude::{Component, Resource, Transform},
 };
 use bevy_platform::collections::HashMap;
@@ -512,6 +512,15 @@ pub struct Player {
     /// the server counts it. Not saved.
     #[serde(skip)]
     pub chain_hits: u8,
+    /// The player whose blow last threw the player (`fencing::Fencing::thrown`), told as the
+    /// striker of its wall splat. Only the server knows it. Not saved.
+    #[serde(skip)]
+    pub thrower: Option<PlayerId>,
+    /// The way the keys of the last input of the player led across, a unit vector of the frame
+    /// of its gravity, or zero: it bends the throws the player takes (`Player::throw`). Not
+    /// saved.
+    #[serde(skip)]
+    pub steer: Vec2,
     /// How many times each hand of the player was used by a right click, wrapping: the clients
     /// swing the hand used (`hands`). Not saved.
     #[serde(skip)]
@@ -786,6 +795,35 @@ impl Player {
         self.velocity = frame.to_world(velocity);
     }
 
+    /// The push of a blow under crossing blades (`fencing`): `strength` blocks/s along the
+    /// horizontal part of `direction`, bent by the way the player holds (`steer`,
+    /// `fencing::influenced`), added to the velocity the player has rather than put in place of
+    /// it, up to `fencing::MOST_THROW_SPEED` across, and the small hop of a knock back. The
+    /// movement brakes it as it does a knock back's; sneaking does not lessen it. Horizontal and
+    /// up are those of the player's gravity, as for `knock_back`.
+    pub fn throw(&mut self, direction: Vec3, strength: f32) {
+        if self.is_dead() {
+            return;
+        }
+        let frame = self.gravity;
+        let away = frame.to_local(direction).xz().normalize_or_zero();
+        let push = if away == Vec2::ZERO {
+            Vec2::ZERO
+        } else {
+            super::fencing::influenced(away, self.steer) * strength
+        };
+        let mut velocity = frame.to_local(self.velocity);
+        let before = velocity.xz();
+        let most = super::fencing::MOST_THROW_SPEED.max(before.length());
+        let across = (before + push).clamp_length_max(most);
+        velocity.x = across.x;
+        velocity.z = across.y;
+        if !self.is_flying {
+            velocity.y = velocity.y.max(KNOCK_BACK_HOP);
+        }
+        self.velocity = frame.to_world(velocity);
+    }
+
     /// Adds `velocity`, in blocks/s, to the velocity of the player, a launch of a mod
     /// (`players.launch`): its length ends at `LAUNCH_SPEED` at most. As a knock back's, the
     /// movement simulation carries the horizontal part through the air and brakes it on the
@@ -916,6 +954,8 @@ impl Player {
             fencing: Default::default(),
             fencing_stepped: false,
             chain_hits: 0,
+            thrower: None,
+            steer: Vec2::ZERO,
             hand_uses: Default::default(),
             mount_blows: 0,
             build_zones: None,

@@ -964,6 +964,19 @@ pub struct ServerMob {
     /// (`server::mob::guardians`, the mod API's `mobs::hatched`); none for the other mobs.
     #[serde(default)]
     pub hatched: Option<Vec3>,
+    /// Whether a blow of a player under crossing blades threw the mob (`CombatStyle::Crossed`),
+    /// until it lands: thrown into a wall fast enough, it splats. Neither saved nor sent.
+    #[serde(skip)]
+    pub thrown: bool,
+    /// Ticks left of the splat of the mob against a wall, during which it does nothing, and of
+    /// the time its next blow taken is a riposte. Neither saved nor sent.
+    #[serde(skip)]
+    pub splat_ticks: u32,
+    #[serde(skip)]
+    pub exposed_ticks: u32,
+    /// How many times the mob splatted against a wall, wrapping: the clients show each one.
+    #[serde(default)]
+    pub splats: u8,
 }
 
 /// The engine of a furnace minecart: how long it still pushes itself, and which way.
@@ -1034,6 +1047,10 @@ impl ServerMob {
             cart: None,
             pinned: false,
             hatched: None,
+            thrown: false,
+            splat_ticks: 0,
+            exposed_ticks: 0,
+            splats: 0,
         }
     }
 

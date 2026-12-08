@@ -224,7 +224,7 @@ pub enum Strike {
 
 /// What a blow of a player on another did, which the players near see and hear
 /// (`messages::PlayerStruck`). Append only: network messages carry the position of the variant.
-/// The duel's outcomes of the next lots (a momentum blow, a wall splat) come after these.
+/// The duel's outcomes of the next lots (a momentum blow...) come after these.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StruckKind {
     /// A blow that hurt.
@@ -249,6 +249,19 @@ pub enum StruckKind {
     Finisher,
     /// A held blow (`fencing::Blow::Lunge`).
     Held,
+    /// The target, thrown by a blow of the striker, hit a wall and splatted
+    /// (`fencing::SPLAT_SPEED`): no blow, the impact of the body on the wall.
+    Splat,
+    /// The target, thrown by a blow of the striker, techs its landing (`fencing::TECH_MS`): up
+    /// in a roll at once. No blow.
+    Tech,
+}
+
+impl StruckKind {
+    /// Whether it is a blow, not what a throw ended in (a splat, a tech).
+    pub fn is_blow(self) -> bool {
+        !matches!(self, Self::Splat | Self::Tech)
+    }
 }
 
 #[cfg(test)]
