@@ -100,8 +100,18 @@ clock still runs; the Veil's creatures follow the world clock.
 - Health 30, size about (1.4, 1.0, 1.4), walk speed 2.0, strike 4 damage, reach 2.2,
   cooldown 30, knock back 2. Drops 2-4 `abyss_weaver_silk`.
 - Lives between roots under the Veil; at most 1 within 80 blocks of a player.
-- Remembers a home (where it appeared) and weaves: every few seconds it lays a cell of
-  `abyss_web` in air within 6 blocks of its home, until about 24 cells; it rests at the web.
+- Remembers a home (where it appeared) and weaves an orb web by it, a cell of `abyss_web` a
+  second, and rests at it. The web hangs upright across x or z between the blocks around: 8
+  strands from a hub in the air, each held by the first block it meets within 11 (a root, the
+  rock, a liana; never water nor a plant), rings at 3, 5.5 and 8.5 between the held strands
+  next to each other. It is woven only where 3 strands at least hold, no two held ones more
+  than 180 degrees apart (it spans between anchors, never a fan hanging from one side), and
+  where it has 24 cells at least. Its hub is the best of those tried round the home in 6
+  planes (through the home and 3 to either side, across x and across z), one a second: the
+  web with the most cells with two of air on both sides (hung free, not laid on a wall). It is
+  laid from the anchor of its highest strand in, then the hub, the strands, the rings from the
+  inside out, each cell beside one already there: always of a piece and held, never a floating
+  cell; a broken cell is mended. Up to about 150 cells.
 - A player who breaks a web cell within 16 of its home, or hurts it, angers it for 30 s: it
   attacks that player; otherwise it never does.
 - `abyss_web`: a see-through block that breaks a fall (`cushion`), slows who walks through it

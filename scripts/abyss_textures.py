@@ -1,10 +1,12 @@
 """Draws the textures of the Abyss pack that Pixel Perfection has none of: the glyph of its Bornes
 (blocks/AbyssGlyph.png, an amber sign cut in our chiseled slate), and the textures of the life
 of the precipice: the bracket's sides and cap, the cliff beard, the leaning tree (log, heart,
-planks, leaves), the plume, the wyvern egg, the wyvern scale and the parasol silk. Some are Pixel Perfection's (XSSheep's, kept up by
-Nova_Wostra, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit), recoloured or put
-together here: their sources are fetched from its `assets/minecraft/textures/` into
-`/tmp/abyss_pp` (or $ABYSS_PP). The same seeds draw them again.
+planks, leaves), the plume, the wyvern egg, the wyvern scale and the parasol silk; and those
+of the creatures under the Veil: the garden tortoise's egg, the weaver's web and its silk.
+Some are Pixel Perfection's (XSSheep's, kept up by Nova_Wostra,
+https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit), recoloured or put together here:
+their sources are fetched from its `assets/minecraft/textures/` into `/tmp/abyss_pp` (or
+$ABYSS_PP). The same seeds draw them again.
 
 Usage: python3 scripts/abyss_textures.py
 """
@@ -329,6 +331,39 @@ def copies():
         to.write_bytes(png_of(pp(path)))
 
 
+def tortoise_egg():
+    """A cream egg speckled with moss, in the colours of Pixel Perfection's turtle egg, whose
+    icon it takes as it is."""
+    random = Random(0x7E66)
+    rows = []
+    for y in range(SIZE):
+        row = []
+        for x in range(SIZE):
+            # lit from the upper left
+            shade = 10 - (x + y) * 20 // (2 * SIZE)
+            row.append(tuple(clamp(c + shade) for c in (226, 214, 180)) + (255,))
+        rows.append(row)
+    for _ in range(18):
+        x, y = random.below(SIZE), random.below(SIZE)
+        colour = (88, 124, 92, 255) if random.below(3) else (64, 92, 84, 255)
+        rows[y][x] = colour
+        if random.below(2) and x + 1 < SIZE:
+            rows[y][x + 1] = colour
+    (BLOCKS / "AbyssTortoiseEgg.png").write_bytes(png(SIZE, SIZE, rows))
+    (ITEMS / "AbyssTortoiseEgg.png").write_bytes(png_of(pp("item/turtle_egg.png")))
+
+
+def weaver_web():
+    """Pixel Perfection's cobweb, a cooler silver, and its string as the weaver's silk, warm as
+    the lantern of its abdomen."""
+    web = remap(pp("block/cobweb.png"),
+                lambda l, x, y: (140 + l * 0.42, 150 + l * 0.42, 160 + l * 0.4))
+    (BLOCKS / "AbyssWeb.png").write_bytes(png_of(web))
+    silk = remap(pp("item/string.png"),
+                 lambda l, x, y: (150 + l * 0.42, 122 + l * 0.45, 70 + l * 0.42))
+    (ITEMS / "AbyssWeaverSilk.png").write_bytes(png_of(silk))
+
+
 if __name__ == "__main__":
     glyph()
     bracket()
@@ -339,3 +374,5 @@ if __name__ == "__main__":
     wyvern_scale()
     parasol_silk()
     copies()
+    tortoise_egg()
+    weaver_web()

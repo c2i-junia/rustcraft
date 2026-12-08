@@ -920,9 +920,12 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   what the creatures of `common::life` do (pure functions of the shape, the clock `now` and what
   each creature remembers, which the mod keeps in its state): the wyverns nesting on the needles
   and la Vieille guarding le Doigt, the swifts along the wall, the parasols out of the Veil at
-  night. The gameplay plans its shape with `Shape::for_life`, which leaves out what only the
-  cells look at (the rivers' lips, the Vire, the Bornes, the brackets, the leaning trees): its
-  `init` stays far under its 1000 ms on a loaded server.
+  night, and under the Veil the garden tortoises and the weavers. The gameplay plans its shape
+  with `Shape::for_life`, which leaves out what only the cells look at (the rivers' lips, the
+  Vire, the Bornes, the brackets, the leaning trees, and the terraces, the islands and the roots
+  under the Veil): its `init` stays far under its 1000 ms on a loaded server. A walker of the
+  Green Deep finds its ground in the world itself (`common::life::deep`: the bands under and in
+  the Veil, and a `Probe` of the cells a walker stands on, given by the gameplay).
 - **Native tests.** The shape is tested without the game or wasm, in seconds (`just check` runs
   them, in `--release`):
 
@@ -963,6 +966,8 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   `render 28` shows the far wall):
   `UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt
   cargo test -p client e2e::places -- --ignored` saves them in `target/ui-snapshots/`.
+  `mod/creatures.txt` shows the creatures under the Veil, each put at a known spot by a
+  `summon` line, which sends the gameplay's operator command `/summon <creature> <x> <y> <z>`.
 
 ## What a mod cannot do
 

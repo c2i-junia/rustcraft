@@ -24,8 +24,10 @@
 //! which the mods live, is at it too; a shot after it within a stand sets the sky's clock only.
 //! A line `weather rain` (or `thunder`, `clear`) sets the weather the client shows for the
 //! shots after it, clear before any. A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
-//! creatures to appear around the player and fly. Blank lines and lines starting with `#` are
-//! left out.
+//! creatures to appear around the player and fly. A line `summon abyss_tortoise x y z` after a
+//! stand puts a creature of a pack there, its feet at the point (from the centre, as a stand),
+//! once the stand's world is loaded: the pack's mod answers `/summon` (the Abyss's does). Blank
+//! lines and lines starting with `#` are left out.
 //!
 //! The pictures are drawn with the shaders at High, the physical sky and its horizon skirt
 //! with them, as in a player's game: the harness's default, Off, draws neither.
@@ -61,11 +63,12 @@ struct Shot {
     wait: f32,
 }
 
-/// One place to stand, the hour its world starts at, if not noon, and the pictures taken from
-/// there.
+/// One place to stand, the hour its world starts at, if not noon, the creatures summoned there
+/// (a name, where their feet go, from the centre), and the pictures taken from there.
 struct Stand {
     at: Vec3,
     hour: Option<f32>,
+    summons: Vec<(String, Vec3)>,
     shots: Vec<Shot>,
 }
 
@@ -150,8 +153,18 @@ fn parse(text: &str) -> Result<Places, String> {
                 stands.push(Stand {
                     at: Vec3::new(at[0], at[1], at[2]),
                     hour,
+                    summons: Vec::new(),
                     shots: Vec::new(),
                 });
+            }
+            "summon" if words.len() > 1 => {
+                let at = numbers(2, 3)?;
+                let stand = stands
+                    .last_mut()
+                    .ok_or(format!("line {}: a summon before any stand", number + 1))?;
+                stand
+                    .summons
+                    .push((words[1].to_string(), Vec3::new(at[0], at[1], at[2])));
             }
             "shot" if words.len() > 1 => {
                 let at = numbers(2, 6)?;
@@ -197,6 +210,10 @@ fn snapshot_the_places_of_a_file() {
             from_centre(stand.at),
             stand.hour,
         );
+        for (name, at) in &stand.summons {
+            let at = from_centre(*at);
+            h.command(&format!("/summon {name} {} {} {}", at.x, at.y, at.z));
+        }
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);
         for (shot, hour) in stand.shots.iter().zip(hours_to_set(stand)) {
@@ -379,6 +396,14 @@ fn a_file_of_places_is_read_from_the_centre() {
     );
     assert!(parse("seed 7\ncentre 0 0\nwait -1\n").is_err());
     assert!(parse("seed 7\ncentre 0 0\nwait\n").is_err());
+    // a summon is the last stand's, from the centre too
+    let summons = parse("seed 7\ncentre 0 0\nstand 0 0 0\nsummon abyss_weaver 1 -2 3.5\n").unwrap();
+    assert_eq!(
+        summons.stands[0].summons,
+        [("abyss_weaver".to_string(), Vec3::new(1., -2., 3.5))]
+    );
+    assert!(parse("seed 7\ncentre 0 0\nsummon abyss_weaver 1 2 3\n").is_err());
+    assert!(parse("seed 7\ncentre 0 0\nstand 0 0 0\nsummon abyss_weaver 1 2\n").is_err());
 }
 
 /// The tick of the day's clock at `hour` (12 noon, 0 midnight) of the day the clock is in.

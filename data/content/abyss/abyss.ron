@@ -10,8 +10,10 @@
 // needles; the gameplay (`mod/gameplay`) brings its creatures around the players: wyverns over
 // their nests and la Vieille over le Doigt by day, ringing le Doigt at dusk; swifts along the
 // wall; parasols out of the Veil at night; a wyvern fed three lantern fruits is tamed, and
-// ridden. It also finds the shaft for `/locate abyss` and shows the titles of its bands. A
-// block's texture is the one of its name.
+// ridden. Under the Veil, garden tortoises graze the Lagoon and the wide terraces, a harvest on
+// their backs once a day and an egg laid beside them, and weavers string their webs between the
+// roots, angered only by whoever breaks one or hurts them. It also finds the shaft for `/locate
+// abyss` and shows the titles of its bands. A block's texture is the one of its name.
 (
     blocks: {
         "abyss_rootstone": (
@@ -157,6 +159,25 @@
             shape: Box,
             drops: [(1, "abyss_wyvern_egg", 1)],
         ),
+        // the creatures under the Veil (docs/design/abyss-creatures.md)
+        // laid by a garden tortoise on the grass beside it: broken, an egg to eat
+        "abyss_tortoise_egg": (
+            name: (en: "Garden Tortoise Egg", fr: "Œuf de tortue-jardin"),
+            look: Decoration,
+            hardness: 0.5,
+            collision: Aabb((min: (0.25, 0, 0.25), max: (0.75, 0.5, 0.75))),
+            shape: Box,
+            drops: [(1, "abyss_tortoise_egg", 1)],
+        ),
+        // a weaver's web, strung between the roots: see-through, it breaks a fall
+        "abyss_web": (
+            name: (en: "Weaver Web", fr: "Toile de tisserande"),
+            look: Transparent,
+            hardness: 0.4,
+            tools: [Sword],
+            cushion: true,
+            drops: [(1, "abyss_weaver_silk", 1)],
+        ),
     },
     items: {
         // the leaning tree is a wood among the others in the item browser
@@ -198,6 +219,12 @@
             name: (en: "Parasol Spawn Egg", fr: "Œuf d’apparition d’ombrelle"),
             spawned_mob: abyss_parasol,
             category: Mobs,
+        ),
+        // eaten, never placed: only a tortoise lays one
+        "abyss_tortoise_egg": (food_value: (3, 1.8), category: Materials),
+        "abyss_weaver_silk": (
+            name: (en: "Weaver Silk", fr: "Soie de tisserande"),
+            category: Materials,
         ),
     },
     // The creatures of the precipice, driven by the pack's gameplay. Their boxes are smaller
@@ -247,11 +274,31 @@
             sounds: "abyss_parasol",
             drops: [(item: "abyss_parasol_silk", count: Range(1, 2))],
         ),
+        // the creatures under the Veil (docs/design/abyss-creatures.md): their models are their
+        // whole bodies, the tortoise's garden standing over its box
+        "abyss_tortoise": (
+            name: (en: "Garden Tortoise", fr: "Tortue-jardin"),
+            health: 80, size: (2.6, 2.2, 2.6), walk_speed: 0.8,
+            model: "models/animated/AbyssTortoise.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_tortoise",
+            drops: [(item: "abyss_glowcap", count: Range(2, 4))],
+        ),
+        "abyss_weaver": (
+            name: (en: "Weaver", fr: "Tisserande"),
+            health: 30, size: (1.4, 1.0, 1.4), walk_speed: 2.0,
+            model: "models/animated/AbyssWeaver.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_weaver",
+            // it strikes only a player who broke its web or hurt it
+            strike: (damage: 4, reach: 2.2, cooldown: 30, knock_back: 2.0),
+            drops: [(item: "abyss_weaver_silk", count: Range(2, 4))],
+        ),
     },
     // a wood of the game: what takes planks takes these
     tags: {"planks": ["abyss_leaning_planks"]},
     recipes: [
         (out: "abyss_leaning_planks", count: 4, pattern: ["L"], key: {'L': "abyss_leaning_log"}),
+        // the game's string is its rope, which takes no tag: the silk makes it as fibre does
+        (out: "rope", count: 2, pattern: ["S", "S", "S"], key: {'S': "abyss_weaver_silk"}),
     ],
     // it burns and smelts as the game's logs; its planks burn through the tag
     smelting: [("abyss_leaning_log", "charcoal")],

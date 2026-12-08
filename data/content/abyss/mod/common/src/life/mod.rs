@@ -11,8 +11,11 @@
 //! anywhere in the world, never removed.
 
 pub mod clock;
+pub mod deep;
 pub mod parasols;
 pub mod swifts;
+pub mod tortoises;
+pub mod weavers;
 pub mod wyverns;
 
 use crate::site::mix;
@@ -27,6 +30,10 @@ pub type P3 = [f32; 3];
 pub enum Order {
     Keep,
     Stand,
+    /// Wander as an animal does: a walker's.
+    Wander,
+    /// Walk to the point, where the centre of its body goes, along the way the engine finds.
+    WalkTo(P3),
     /// Fly to the point, where the centre of its body goes.
     FlyTo(P3),
     Attack(u32),
@@ -113,6 +120,14 @@ pub(crate) fn wall_at(shape: &Shape, y: f32, angle: f32) -> f32 {
 
 pub(crate) fn distance(a: P3, b: P3) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// The nearest of `players` that is a prey and for which `near` holds.
+pub(crate) fn nearest(players: &[Seen], from: P3, near: impl Fn(&Seen) -> bool) -> Option<u32> {
+    (0..players.len())
+        .filter(|&i| players[i].prey && near(&players[i]))
+        .min_by(|&a, &b| distance(players[a].at, from).total_cmp(&distance(players[b].at, from)))
+        .map(|i| i as u32)
 }
 
 /// Where `memory` keeps what it remembers of each of `views`, in their order: a mob it does not
@@ -225,7 +240,7 @@ mod tests {
 
     fn finite(order: &Order) -> bool {
         match order {
-            Order::FlyTo(p) => p.iter().all(|v| v.is_finite()),
+            Order::FlyTo(p) | Order::WalkTo(p) => p.iter().all(|v| v.is_finite()),
             _ => true,
         }
     }
@@ -318,8 +333,31 @@ mod tests {
             let at = point(&mut draws).map(|v| v as i32);
             let breaker = draws.next() % 4;
             wyverns::egg_broken(shape, &mut wyverns.clone(), &mut wyverns, at, breaker, now);
+            let mut tortoises: Vec<(u128, tortoises::Tortoise)> = views
+                .iter()
+                .map(|view| {
+                    let mut tortoise = tortoises::Tortoise::new(point(&mut draws));
+                    tortoise.home[1] = f32::from_bits(draws.next() as u32);
+                    (view.id, tortoise)
+                })
+                .collect();
+            let mut weavers: Vec<(u128, weavers::Weaver)> = views
+                .iter()
+                .map(|view| {
+                    let weaver = weavers::Weaver {
+                        home: point(&mut draws),
+                        web: None,
+                        search: None,
+                        health: (draws.next() % 40) as u32,
+                        anger: Some((draws.next() % 4, draws.next())),
+                    };
+                    (view.id, weaver)
+                })
+                .collect();
             let orders = swifts::think(shape, now, &mut swifts, &views)
                 .into_iter()
+                .chain(tortoises::think(now, &mut tortoises, &views))
+                .chain(weavers::think(now, &mut weavers, &views, &players, &keys))
                 .chain(parasols::think(shape, now, &mut parasols, &views, &players))
                 .chain(wyverns::think(
                     shape,
@@ -356,9 +394,17 @@ mod tests {
                 orders.iter().all(|(_, o)| *o != Order::Remove),
                 "{orders:?}"
             );
+            // ground under every cell where a draw says so, air over it
+            let solid = draws.next();
+            let probe = deep::Probe {
+                ground: |[x, y, z]: [i32; 3]| (x ^ y ^ z) as u64 % 7 == solid % 7,
+                air: |[x, y, z]: [i32; 3]| (x ^ y ^ z) as u64 % 7 != solid % 7,
+            };
             let spawns = swifts::spawns(shape, now, &players, |_, _| 0)
                 .into_iter()
                 .chain(parasols::spawns(shape, now, &players, |_, _| 0, |_| true))
+                .chain(tortoises::spawns(shape, now, &players, |_, _| 0, &probe))
+                .chain(weavers::spawns(shape, now, &players, |_, _| 0, &probe))
                 .chain(
                     wyverns::spawns(
                         shape,

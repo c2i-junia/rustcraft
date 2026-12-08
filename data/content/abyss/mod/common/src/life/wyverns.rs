@@ -36,7 +36,9 @@
 
 use std::f32::consts::{PI, TAU};
 
-use super::{centre, clock, distance, hash, remember, unit, Hatched, Order, Seen, View, P3};
+use super::{
+    centre, clock, distance, hash, nearest, remember, unit, Hatched, Order, Seen, View, P3,
+};
 use crate::traces::DECK_HALF;
 use crate::{arch, needles, nests, Nest, Shape, DOIGT_TOP, REGION_TOP};
 
@@ -270,14 +272,6 @@ fn adopt(nests: &[Nest], matriarch: bool, known: &[u32], at: P3) -> usize {
     wanting
         .or_else(|| kind.min_by(|&a, &b| known[a].cmp(&known[b]).then(near(a).total_cmp(&near(b)))))
         .unwrap_or(0)
-}
-
-/// The nearest of `players` that is a prey and for which `near` holds.
-fn nearest(players: &[Seen], from: P3, near: impl Fn(&Seen) -> bool) -> Option<u32> {
-    (0..players.len())
-        .filter(|&i| players[i].prey && near(&players[i]))
-        .min_by(|&a, &b| distance(players[a].at, from).total_cmp(&distance(players[b].at, from)))
-        .map(|i| i as u32)
 }
 
 /// The order of the wyvern `w`, seen as `view`, at `now`, its state moved on.

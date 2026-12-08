@@ -4,14 +4,21 @@
 //! and la Vieille on their nests, after whoever breaks one of their eggs (`common::life`, whose
 //! orders this carries out). A wyvern fed `TAME_FEEDS` lantern fruits by a player is tamed for
 //! them (`mobs::tame`): it then waits where it is, out of the life of the precipice, and carries
-//! its owner, and anyone behind, as a flying mount of the engine (`mount: true`).
+//! its owner, and anyone behind, as a flying mount of the engine (`mount: true`). Under the
+//! Veil (docs/design/abyss-creatures.md), the garden tortoises graze, give their garden to a
+//! right click once a day and lay their eggs, and the weavers weave their webs and attack only
+//! whoever breaks one or hurts them. `/summon` puts one of the pack's creatures at a point, for
+//! the pictures of the places (`mod/creatures.txt`).
 //!
 //! A creature a player put with a spawn egg (`mobs::hatched`) is out of that life: it lives
 //! around its egg point, anywhere in the world, and is never removed (the `think_hatched`s).
 //! Its wyverns are fed and tamed as the wild ones.
 
+use common::life::deep::Probe;
 use common::life::parasols::{self, Parasol};
 use common::life::swifts::{self, Swift};
+use common::life::tortoises::{self, Tortoise};
+use common::life::weavers::{self, Spot, Weaver, Web};
 use common::life::wyverns::{self, State, Wyvern};
 use common::life::{self, Order, Seen, View, P3};
 use common::{Band, Box3, Shape, REACH};
@@ -27,6 +34,16 @@ const LOCATE_Y: i32 = 80;
 const SHAFT_Y: f32 = 50.0;
 /// The lantern fruits a wyvern eats before it is tamed for the player who fed it the last.
 const TAME_FEEDS: u8 = 3;
+/// The creatures `/summon` puts in the world: the pack's kinds.
+const CREATURES: [&str; 6] = [
+    "abyss_swift",
+    "abyss_parasol",
+    "abyss_wyvern",
+    "abyss_matriarch",
+    "abyss_tortoise",
+    "abyss_weaver",
+];
+const SUMMON_USAGE: &str = "/summon <creature of the Abyss> <x> <y> <z>";
 
 /// The Abyss's state: the bands each player was shown the title of, and what each creature
 /// remembers.
@@ -63,6 +80,88 @@ pub struct Abyss {
     /// The fruits each wild wyvern was fed, by id. Not saved: a restart starts the count again,
     /// while a tamed wyvern keeps its owner with the engine's mob.
     fed: Vec<(u128, u8)>,
+    /// The creatures under the Veil: the kinds of the tortoise and the weaver, what each
+    /// remembers, and the blocks and items they live by.
+    tortoise: MobKind,
+    weaver: MobKind,
+    tortoises: Vec<(u128, Tortoise)>,
+    weavers: Vec<(u128, Weaver)>,
+    deep: Deep,
+    /// The kinds `/summon` knows, by name.
+    creatures: Vec<(&'static str, MobKind)>,
+}
+
+/// The blocks and items of the creatures under the Veil.
+#[derive(Clone, Copy)]
+struct Deep {
+    /// The plants a walker goes through, as through air: the floor's tall grass and ferns.
+    plants: [BlockId; 2],
+    grass: BlockId,
+    root: BlockId,
+    /// What a strand of web neither goes through nor holds to: water, the plants that stand
+    /// on the ground, the eggs.
+    soft: [BlockId; 9],
+    tortoise_egg: BlockId,
+    web: BlockId,
+    glowcap: ItemId,
+    blossom: ItemId,
+}
+
+impl Deep {
+    /// Whether a walker goes through the cell: air, or a plant.
+    fn clear(self, cell: [i32; 3]) -> bool {
+        let block = block_at(cell);
+        block == AIR || self.plants.contains(&block)
+    }
+
+    /// The world as a tortoise's spawn or egg looks at it: the grass under the air.
+    fn grass(self) -> Probe<impl Fn([i32; 3]) -> bool, impl Fn([i32; 3]) -> bool> {
+        Probe {
+            ground: move |cell| block_at(cell) == self.grass,
+            air: move |cell| self.clear(cell),
+        }
+    }
+
+    /// The world as a weaver's spawn looks at it: the roots under the air.
+    fn roots(self) -> Probe<impl Fn([i32; 3]) -> bool, impl Fn([i32; 3]) -> bool> {
+        Probe {
+            ground: move |cell| block_at(cell) == self.root,
+            air: move |cell| self.clear(cell),
+        }
+    }
+
+    /// The world as a weaver's web looks at it: any block but air, web and the soft ones holds a
+    /// strand (the lianas and hanging roots too, hung from what holds them).
+    fn spot(self, cell: [i32; 3]) -> Spot {
+        match block_at(cell) {
+            AIR => Spot::Air,
+            block if block == self.web => Spot::Web,
+            block if self.soft.contains(&block) => Spot::Other,
+            _ => Spot::Anchor,
+        }
+    }
+}
+
+/// The block at a cell.
+fn block_at([x, y, z]: [i32; 3]) -> BlockId {
+    world::get_block(BlockPos { x, y, z })
+}
+
+/// How many of `blocks` are within `radius` of `at`, along each axis, counted up to `limit`.
+fn count_around([x, y, z]: [i32; 3], radius: i32, block: BlockId, limit: u32) -> u32 {
+    let region = Region {
+        min: BlockPos {
+            x: x - radius,
+            y: y - radius,
+            z: z - radius,
+        },
+        max: BlockPos {
+            x: x + radius,
+            y: y + radius,
+            z: z + radius,
+        },
+    };
+    world::find_in_box(region, &[block], limit).len() as u32
 }
 
 /// The state as it is saved: `Abyss`'s memories, the contract's records as plain numbers.
@@ -75,6 +174,35 @@ struct Saved {
     matriarchs: Vec<SavedWyvern>,
     wyvern_days: Vec<Option<u64>>,
     matriarch_days: Vec<Option<u64>>,
+}
+
+/// The state as it is saved since the creatures under the Veil: the state before them, then
+/// theirs. A state saved before them is read as `Saved` alone (`Abyss::load`).
+#[derive(Serialize, Deserialize)]
+struct SavedDeep {
+    first: Saved,
+    tortoises: Vec<SavedTortoise>,
+    weavers: Vec<SavedWeaver>,
+}
+
+/// A tortoise of `Abyss::tortoises` as it is saved: its id's two halves, then its `Tortoise`.
+#[derive(Serialize, Deserialize)]
+struct SavedTortoise {
+    id: (u64, u64),
+    home: P3,
+    harvested: Option<u64>,
+    laid: Option<u64>,
+}
+
+/// A weaver of `Abyss::weavers` as it is saved: its id's two halves, then its `Weaver`.
+#[derive(Serialize, Deserialize)]
+struct SavedWeaver {
+    id: (u64, u64),
+    home: P3,
+    /// Its web's `flat` and hub.
+    web: Option<(u8, [i32; 3])>,
+    health: u32,
+    anger: Option<(u64, u64)>,
 }
 
 /// A swift of `Abyss::swifts` as it is saved: its id's two halves, then its `Swift`.
@@ -268,6 +396,80 @@ impl Abyss {
                 }
             }
         }
+        let (tortoise, weaver) = (self.tortoise, self.weaver);
+        let deep = self.deep;
+        for at in tortoises::spawns(&self.shape, now, &seen, count(tortoise), &deep.grass()) {
+            mobs::spawn(tortoise, vec3(at));
+        }
+        for at in weavers::spawns(&self.shape, now, &seen, count(weaver), &deep.roots()) {
+            mobs::spawn(weaver, vec3(at));
+        }
+    }
+
+    /// The tortoises of `views` that lay their egg of the day: on the grass beside each, while
+    /// fewer than `EGG_CAP` eggs lie around it.
+    fn lay_eggs(&mut self, now: u64, views: &[View]) {
+        let deep = self.deep;
+        for view in views {
+            let Some((_, t)) = self.tortoises.iter_mut().find(|(id, _)| *id == view.id) else {
+                continue;
+            };
+            if !tortoises::lays(t, view.id, now) {
+                continue;
+            }
+            let Some(spot) = tortoises::egg_spot(view.at, &deep.grass()) else {
+                continue;
+            };
+            let eggs = count_around(
+                spot,
+                tortoises::EGG_RADIUS,
+                deep.tortoise_egg,
+                tortoises::EGG_CAP,
+            );
+            if eggs < tortoises::EGG_CAP {
+                let [x, y, z] = spot;
+                world::set_block(BlockPos { x, y, z }, deep.tortoise_egg);
+            }
+        }
+    }
+
+    /// The cells of web the weavers of `views` lay at `now` (`weavers::weave`).
+    fn weave(&mut self, now: u64, views: &[View], players: &[Seen]) {
+        let deep = self.deep;
+        let laid = weavers::weave(now, &mut self.weavers, views, players, |c| deep.spot(c));
+        for [x, y, z] in laid {
+            world::set_block(BlockPos { x, y, z }, deep.web);
+        }
+    }
+
+    /// A right click on a tortoise: its garden's crop, once a world day, or a line saying
+    /// nothing is ripe yet.
+    fn harvest(&mut self, player: PlayerId, mob: MobId) {
+        let id = id_of(mob);
+        let Some(at) = mobs::position(mob) else {
+            return;
+        };
+        let slot = match self.tortoises.iter().position(|(known, _)| *known == id) {
+            Some(slot) => slot,
+            None => {
+                self.tortoises.push((id, Tortoise::new([at.x, at.y, at.z])));
+                self.tortoises.len() - 1
+            }
+        };
+        let Some(crop) = tortoises::harvest(&mut self.tortoises[slot].1, id, world::now()) else {
+            client::action_bar_lang(player, &client::lang("abyss.tortoise.unripe", &[]));
+            return;
+        };
+        client::play_sound("mob/abyss_tortoise/cry1", at, 0.6);
+        for (item, count) in [
+            (self.deep.glowcap, crop.glowcaps),
+            (self.deep.blossom, crop.blossoms),
+            (self.fruit, crop.fruits),
+        ] {
+            if count > 0 {
+                players::give_item(player, item, count);
+            }
+        }
     }
 }
 
@@ -279,10 +481,14 @@ impl Gameplay for Abyss {
         // its right clicks are the pack's: feeding it, riding it once tamed
         let (swift, parasol) = (mob("abyss_swift"), mob("abyss_parasol"));
         let (wyvern, matriarch) = (mob("abyss_wyvern"), mob("abyss_matriarch"));
-        for kind in [swift, parasol, wyvern, matriarch] {
+        let (tortoise, weaver) = (mob("abyss_tortoise"), mob("abyss_weaver"));
+        for kind in [swift, parasol, wyvern, matriarch, tortoise, weaver] {
             reg.think(kind);
         }
+        // a tortoise's right click is its harvest
         reg.on_use_mob(wyvern);
+        reg.on_use_mob(tortoise);
+        reg.command("summon", SUMMON_USAGE);
         let site = common::site(
             terrain::seed(),
             terrain::surface_height,
@@ -307,6 +513,32 @@ impl Gameplay for Abyss {
             matriarch_days: Vec::new(),
             fruit: item("abyss_lantern_fruit"),
             fed: Vec::new(),
+            tortoise,
+            weaver,
+            tortoises: Vec::new(),
+            weavers: Vec::new(),
+            deep: Deep {
+                plants: [block("tall_grass"), block("fern")],
+                grass: block("grass"),
+                root: block("abyss_root"),
+                soft: [
+                    "water",
+                    "tall_grass",
+                    "fern",
+                    "reed",
+                    "abyss_glowcap",
+                    "abyss_blossom",
+                    "abyss_plume",
+                    "abyss_lantern_fruit_pod",
+                    "abyss_tortoise_egg",
+                ]
+                .map(block),
+                tortoise_egg: block("abyss_tortoise_egg"),
+                web: block("abyss_web"),
+                glowcap: item("abyss_glowcap"),
+                blossom: item("abyss_blossom"),
+            },
+            creatures: CREATURES.iter().map(|&name| (name, mob(name))).collect(),
         }
     }
 
@@ -361,6 +593,14 @@ impl Gameplay for Abyss {
                 &seen,
             ));
             orders
+        } else if kind == self.tortoise {
+            let orders = tortoises::think(now, &mut self.tortoises, &views);
+            self.lay_eggs(now, &views);
+            orders
+        } else if kind == self.weaver {
+            let orders = weavers::think(now, &mut self.weavers, &views, &seen, &players);
+            self.weave(now, &views, &seen);
+            orders
         } else {
             return Vec::new();
         };
@@ -371,6 +611,8 @@ impl Gameplay for Abyss {
                 let intent = match order {
                     Order::Keep => Intent::Keep,
                     Order::Stand => Intent::Stand,
+                    Order::Wander => Intent::Wander,
+                    Order::WalkTo(at) => Intent::WalkTo(vec3(at)),
                     Order::FlyTo(at) => Intent::FlyTo(vec3(at)),
                     Order::Attack(n) => Intent::Attack(*players.get(n as usize)?),
                     Order::Remove => {
@@ -384,9 +626,13 @@ impl Gameplay for Abyss {
             .collect()
     }
 
-    /// A right click on a wyvern: tamed, it seats the player (its owner ahead, anyone behind);
-    /// wild, a lantern fruit in hand feeds it, and the `TAME_FEEDS`th tames it for the player.
+    /// A right click on a tortoise harvests its garden (`Abyss::harvest`). One on a wyvern:
+    /// tamed, it seats the player (its owner ahead, anyone behind); wild, a lantern fruit in
+    /// hand feeds it, and the `TAME_FEEDS`th tames it for the player.
     fn use_mob(&mut self, event: MobUseEvent) {
+        if event.kind == self.tortoise {
+            return self.harvest(event.player, event.mob);
+        }
         if event.kind != self.wyvern {
             return;
         }
@@ -426,8 +672,13 @@ impl Gameplay for Abyss {
         }
     }
 
-    /// An egg a player broke sends la Vieille, and the wyverns of the nests around, after it.
+    /// An egg a player broke sends la Vieille, and the wyverns of the nests around, after it;
+    /// a web, the weavers around.
     fn block_broken(&mut self, event: BlockEvent) {
+        if event.block == self.deep.web {
+            let BlockPos { x, y, z } = event.pos;
+            weavers::web_broken(&mut self.weavers, [x, y, z], event.player, world::now());
+        }
         if event.block == self.egg {
             let BlockPos { x, y, z } = event.pos;
             wyverns::egg_broken(
@@ -439,6 +690,33 @@ impl Gameplay for Abyss {
                 world::now(),
             );
         }
+    }
+
+    /// `/summon <creature> <x> <y> <z>`: one of the pack's creatures, its feet at the point.
+    fn command(
+        &mut self,
+        _name: &str,
+        args: &[String],
+        _player: PlayerId,
+    ) -> Result<String, String> {
+        let [name, x, y, z] = args else {
+            return Err(SUMMON_USAGE.to_string());
+        };
+        let Some(&(name, kind)) = self.creatures.iter().find(|(known, _)| known == name) else {
+            return Err(format!(
+                "{name} is no creature of the Abyss: {}",
+                CREATURES.join(", ")
+            ));
+        };
+        let number = |word: &String| word.parse::<f32>().map_err(|_| SUMMON_USAGE.to_string());
+        let at = Vec3 {
+            x: number(x)?,
+            y: number(y)?,
+            z: number(z)?,
+        };
+        mobs::spawn(kind, at)
+            .map(|_| format!("Summoned {name}"))
+            .ok_or_else(|| format!("No {name} can appear there"))
     }
 
     /// The centre of the shaft, just over the lip.
@@ -470,7 +748,7 @@ impl Gameplay for Abyss {
                 day: parasol.day,
             })
             .collect();
-        state::to_bytes(&Saved {
+        let first = Saved {
             shown: self.shown.clone(),
             swifts,
             parasols,
@@ -478,16 +756,78 @@ impl Gameplay for Abyss {
             matriarchs: self.matriarchs.iter().map(SavedWyvern::new).collect(),
             wyvern_days: self.wyvern_days.clone(),
             matriarch_days: self.matriarch_days.clone(),
+        };
+        let tortoises = self
+            .tortoises
+            .iter()
+            .map(|&(id, t)| SavedTortoise {
+                id: halves(id),
+                home: t.home,
+                harvested: t.harvested,
+                laid: t.laid,
+            })
+            .collect();
+        let weavers = self
+            .weavers
+            .iter()
+            .map(|&(id, w)| SavedWeaver {
+                id: halves(id),
+                home: w.home,
+                web: w.web.map(|web| (web.flat as u8, web.hub)),
+                health: w.health,
+                anger: w.anger,
+            })
+            .collect();
+        state::to_bytes(&SavedDeep {
+            first,
+            tortoises,
+            weavers,
         })
     }
 
     /// A state that does not decode, such as one saved before the creatures, leaves the
-    /// default: the titles are shown again, and the creatures are remembered anew.
+    /// default: the titles are shown again, and the creatures are remembered anew. One saved
+    /// before the creatures under the Veil is read without them (a warning in the log).
     fn load(&mut self, bytes: &[u8]) {
-        let Some(saved) = state::from_bytes::<Saved>(bytes) else {
-            return;
-        };
         let id = |(hi, lo)| id_of(MobId { hi, lo });
+        let saved = match state::from_bytes::<SavedDeep>(bytes) {
+            Some(deep) => {
+                self.tortoises = deep
+                    .tortoises
+                    .iter()
+                    .map(|t| {
+                        let tortoise = Tortoise {
+                            home: t.home,
+                            harvested: t.harvested,
+                            laid: t.laid,
+                        };
+                        (id(t.id), tortoise)
+                    })
+                    .collect();
+                self.weavers = deep
+                    .weavers
+                    .iter()
+                    .map(|w| {
+                        let weaver = Weaver {
+                            home: w.home,
+                            web: w.web.map(|(flat, hub)| Web {
+                                flat: usize::from(flat),
+                                hub,
+                            }),
+                            search: None,
+                            health: w.health,
+                            anger: w.anger,
+                        };
+                        (id(w.id), weaver)
+                    })
+                    .collect();
+                deep.first
+            }
+            None => match state::from_bytes::<Saved>(bytes) {
+                Some(saved) => saved,
+                None => return,
+            },
+        };
         self.shown = saved.shown;
         self.swifts = saved
             .swifts

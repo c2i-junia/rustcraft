@@ -1,5 +1,6 @@
 // English, complete: the text of every key.
 {
+    "abyss.tortoise.unripe": "Nothing is ripe in its garden yet",
     "abyss.wyvern.fed": "The wyvern ate: {0}/{1}",
     "abyss.wyvern.tamed": "The wyvern is yours: right-click it to ride",
     "egg.ember_mother.lair": "The Ember Mother sleeps in this world's lair: she comes only to a world without one",

@@ -1,5 +1,6 @@
 // French: the key a language lacks takes its English text.
 {
+    "abyss.tortoise.unripe": "Rien n’est encore mûr dans son jardin",
     "abyss.wyvern.fed": "La vouivre a mangé : {0}/{1}",
     "abyss.wyvern.tamed": "La vouivre est à toi : clic droit pour la monter",
     "egg.ember_mother.lair": "La Mère des Braises dort dans le repaire de ce monde : elle ne vient que dans un monde qui n’en a pas",

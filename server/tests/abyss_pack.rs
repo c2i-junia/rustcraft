@@ -1331,6 +1331,318 @@ fn creatures_hatched_from_spawn_eggs_live_where_they_were_put() {
     assert!(mods.take_notices().is_empty());
 }
 
+/// The two creatures under the Veil walk, with the healths, boxes, speeds, strikes and drops
+/// of the spec, each its model, its three clips and its sounds. The web cushions a fall and
+/// gives a silk, three silks make two ropes as fibre does, and the tortoise's egg is a food.
+#[test]
+fn the_pack_defines_its_creatures_under_the_veil() {
+    use shared::content::BlockFlags;
+    use shared::world::{hostiles::Strike, Ingredient, LootCount};
+    let content = pack_content();
+    let item = |name: &str| content.item_named(name).expect(name);
+    let strike = Strike {
+        damage: 4,
+        reach: 2.2,
+        cooldown: 30,
+        knock_back: 2.0,
+    };
+    #[rustfmt::skip]
+    let kinds = [
+        ("abyss_tortoise", 80, [2.6, 2.2, 2.6], 0.8, None, (item("abyss_glowcap"), 2, 4), "AbyssTortoise"),
+        ("abyss_weaver", 30, [1.4, 1.0, 1.4], 2.0, Some(strike), (item("abyss_weaver_silk"), 2, 4), "AbyssWeaver"),
+    ];
+    for (name, health, size, speed, strike, (drop, min, max), model) in kinds {
+        let props = content.mob(content.mob_named(name).expect(name));
+        assert!(!props.flies, "{name} walks");
+        assert_eq!(props.health, health, "{name}");
+        assert_eq!(props.size, size, "{name}");
+        assert_eq!(props.walk_speed, speed, "{name}");
+        assert_eq!(props.strike, strike, "{name}");
+        let drops: Vec<_> = props.drops.iter().map(|l| (l.item, l.count)).collect();
+        assert_eq!(drops, [(drop, LootCount::Range(min, max))], "{name}");
+        assert_eq!(props.model, format!("models/animated/{model}.glb"));
+        assert_eq!(props.sounds, name);
+        let data = source_content().parent().expect("data").to_path_buf();
+        assert!(data.join(&props.model).is_file(), "{name}'s model");
+        for sound in ["cry1", "cry2", "hurt"] {
+            let path = data.join(format!("sounds/mob/{name}/{sound}.ogg"));
+            assert!(path.is_file(), "{}", path.display());
+        }
+    }
+    let web = content.block(content.block_named("abyss_web").expect("the web"));
+    assert!(web.flags.contains(BlockFlags::CUSHION));
+    let rope = content
+        .crafting
+        .recipes
+        .iter()
+        .find(|r| {
+            r.output == item("rope")
+                && r.cells
+                    .contains(&Some(Ingredient::Item(item("abyss_weaver_silk"))))
+        })
+        .expect("silk makes rope");
+    assert_eq!(rope.nb, 2);
+    assert!(item("abyss_tortoise_egg").food_value().is_some());
+}
+
+/// `abyss_world`, loaded under the Veil only, 120 around a point 60 out of the centre at y -200,
+/// over a floor of `floor` there: its game folder, its mods, the world and that point.
+fn deep_world(
+    floor: &str,
+) -> (
+    tempfile::TempDir,
+    shared::GameFolderPaths,
+    Mods,
+    ServerWorldMap,
+    IVec3,
+) {
+    let (tmp, paths, mods, mut world_map, centre) = abyss_world();
+    let at = centre + IVec3::new(60, -200, 0);
+    world_map.chunks =
+        ChunkMap::with_loaded_region(at - IVec3::new(120, 30, 120), at + IVec3::new(120, 30, 120));
+    let wide = IVec3::new(70, 0, 70);
+    world_map
+        .chunks
+        .fill_box(at - wide, at + wide, named(floor));
+    (tmp, paths, mods, world_map, at)
+}
+
+/// The mobs of `world_map` named `name`, by id.
+fn creature_ids(world_map: &ServerWorldMap, name: &str) -> Vec<u128> {
+    let kind = content().mob_named(name).expect("the kind");
+    let mut ids: Vec<u128> = world_map
+        .mobs
+        .iter()
+        .filter(|(_, mob)| mob.kind == kind)
+        .map(|(id, _)| *id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+/// How many of `item` the player `id` carries.
+fn carried(world_map: &ServerWorldMap, id: u64, item: &str) -> u32 {
+    let item = content().item_named(item).expect(item);
+    world_map.players[&id]
+        .inventory
+        .inner
+        .values()
+        .filter(|stack| stack.item_id == item)
+        .map(|stack| stack.nb)
+        .sum()
+}
+
+/// The cells of `block` within `reach` of `at`.
+fn cells_of(world_map: &ServerWorldMap, at: IVec3, reach: i32, block: &str) -> Vec<IVec3> {
+    let block = named(block);
+    let mut cells = Vec::new();
+    for x in -reach..=reach {
+        for y in -reach..=reach {
+            for z in -reach..=reach {
+                let cell = at + IVec3::new(x, y, z);
+                if world_map
+                    .chunks
+                    .get_block(cell)
+                    .is_some_and(|b| b.id == block)
+                {
+                    cells.push(cell);
+                }
+            }
+        }
+    }
+    cells
+}
+
+/// Under the Veil, on wide grass, two garden tortoises appear around a player, 24 to 56 from
+/// it, on the grass, and no more come; they graze round where they appeared. A right click
+/// harvests a garden: glowcaps and deep blossom, once a day, then nothing until the next. In a
+/// day each lays one egg on the grass beside it.
+#[test]
+fn garden_tortoises_graze_give_their_garden_once_a_day_and_lay() {
+    let (_tmp, paths, mut mods, mut world_map, floor) = deep_world("grass");
+    let player = floor.as_vec3() + Vec3::new(0.5, 1.9, 0.5);
+    put_in(&mut world_map, 1, player);
+    run(&mut mods, &mut world_map, DAY..DAY + 200);
+    let tortoises = creatures(&world_map, "abyss_tortoise");
+    assert_eq!(tortoises.len(), 2, "{tortoises:?}");
+    for &(at, intent) in &tortoises {
+        // the centre of a body 2.2 high whose feet are on the grass
+        assert_eq!(at.y, floor.y as f32 + 1.0 + 1.1, "{at}");
+        let aside = (at.xz() - player.xz()).length();
+        assert!((23.0..=57.0).contains(&aside), "{at} is {aside} aside");
+        match intent {
+            MobIntent::Stand => {}
+            // a point within 12 of where it appeared, as it is
+            MobIntent::WalkTo(to) => assert!(to.distance(at) <= 24.5, "{at} told to {to}"),
+            other => panic!("{at}: {other:?}"),
+        }
+    }
+    run(&mut mods, &mut world_map, DAY + 200..DAY + 600);
+    assert_eq!(creatures(&world_map, "abyss_tortoise").len(), 2);
+
+    let tortoise = creature_ids(&world_map, "abyss_tortoise")[0];
+    mods.use_mob(1, tortoise, &mut world_map);
+    let (glowcaps, blossoms) = (
+        carried(&world_map, 1, "abyss_glowcap"),
+        carried(&world_map, 1, "abyss_blossom"),
+    );
+    assert!((1..=2).contains(&glowcaps) && (1..=2).contains(&blossoms));
+    // nothing ripe: nothing more the same day, though the mod was reloaded in between
+    mods.use_mob(1, tortoise, &mut world_map);
+    assert_eq!(carried(&world_map, 1, "abyss_glowcap"), glowcaps);
+    reload_gameplay(&paths);
+    mods.reload_all(&mut world_map);
+    let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(told, ["Mod abyss reloaded"]);
+    mods.use_mob(1, tortoise, &mut world_map);
+    assert_eq!(carried(&world_map, 1, "abyss_glowcap"), glowcaps);
+    // each laid one egg by the end of the world day (its first half is the night, `NIGHT`)
+    let next_day = NIGHT + 24_000;
+    run(&mut mods, &mut world_map, DAY + 600..next_day);
+    let eggs = cells_of(&world_map, floor + IVec3::Y, 60, "abyss_tortoise_egg");
+    assert_eq!(eggs.len(), 2, "{eggs:?}");
+    assert!(eggs.iter().all(|egg| egg.y == floor.y + 1));
+    // the day after, ripe again
+    run(&mut mods, &mut world_map, next_day..next_day + 20);
+    mods.use_mob(1, tortoise, &mut world_map);
+    assert!(carried(&world_map, 1, "abyss_glowcap") > glowcaps);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// Whether `cells` are of a piece in their plane z (by faces and edges), and held by a block of
+/// `world_map` beside one of them.
+fn of_a_piece(world_map: &ServerWorldMap, cells: &[IVec3]) -> bool {
+    let around = |c: IVec3| {
+        (-1..=1)
+            .flat_map(move |x| (-1..=1).map(move |y| c + IVec3::new(x, y, 0)))
+            .filter(move |&n| n != c)
+    };
+    let Some(&start) = cells.first() else {
+        return true;
+    };
+    let mut reached = vec![start];
+    let mut k = 0;
+    while k < reached.len() {
+        for n in around(reached[k]) {
+            if cells.contains(&n) && !reached.contains(&n) {
+                reached.push(n);
+            }
+        }
+        k += 1;
+    }
+    let solid = |c: IVec3| {
+        let block = world_map.chunks.get_block(c).map(|b| b.id);
+        block.is_some_and(|b| b != named("abyss_web"))
+    };
+    reached.len() == cells.len() && cells.iter().any(|&c| around(c).any(solid))
+}
+
+/// Under the Veil, on roots, one weaver appears around a player. In a frame of roots put round
+/// it, it weaves its web: an orb across z, one cell a second, of a piece and held by the frame
+/// after each, and never attacks the player beside it, until the player breaks a cell of its
+/// web: then it attacks that player, for 30 s, and mends the cell once calm. Hurt, it attacks
+/// the player nearest it.
+#[test]
+fn a_weaver_weaves_and_attacks_only_who_breaks_its_web_or_hurts_it() {
+    let (_tmp, _paths, mut mods, mut world_map, floor) = deep_world("abyss_root");
+    let player = floor.as_vec3() + Vec3::new(0.5, 1.9, 0.5);
+    put_in(&mut world_map, 1, player);
+    run(&mut mods, &mut world_map, DAY..DAY + 200);
+    let weavers = creature_ids(&world_map, "abyss_weaver");
+    let [weaver] = weavers[..] else {
+        panic!("{weavers:?}");
+    };
+    let home = world_map.mobs[&weaver].position;
+    // a frame of roots across z round it: two posts 8 aside, a bar 14 over the floor
+    let (cell, root) = (home.floor().as_ivec3(), named("abyss_root"));
+    let top = floor.y + 14;
+    for x in [cell.x - 8, cell.x + 8] {
+        let post = IVec3::new(x, floor.y, cell.z);
+        world_map.chunks.fill_box(post, post.with_y(top), root);
+    }
+    let bar = IVec3::new(cell.x - 8, top, cell.z);
+    world_map.chunks.fill_box(bar, bar.with_x(cell.x + 8), root);
+    // a second player, in survival, beside it but out of the web's plane: never attacked
+    put_in(&mut world_map, 2, home + Vec3::new(3.0, 0.4, 3.0));
+    let mut now = DAY + 200;
+    let mut woven = 0;
+    for _ in 0..80 {
+        run(&mut mods, &mut world_map, now..now + 100);
+        now += 100;
+        let (_, intent) = creatures(&world_map, "abyss_weaver")[0];
+        assert!(!matches!(intent, MobIntent::Attack(_)), "{intent:?}");
+        let webs = cells_of(&world_map, cell, 16, "abyss_web");
+        // never more than a cell a second, never a cell on its own
+        assert!(webs.len() <= woven + 5, "{} after {woven}", webs.len());
+        assert!(of_a_piece(&world_map, &webs), "{webs:?}");
+        woven = webs.len();
+    }
+    assert_eq!(creature_ids(&world_map, "abyss_weaver"), [weaver]);
+    let webs = cells_of(&world_map, cell, 16, "abyss_web");
+    assert!(webs.len() >= 60, "{}", webs.len());
+    assert!(webs.iter().all(|c| c.z == cell.z), "{webs:?}");
+
+    let broken = webs[webs.len() / 2];
+    world_map.chunks.remove_block(broken);
+    mods.events(&mut world_map);
+    world_map.mod_events.push(ModEvent::BlockBroken {
+        player: 2,
+        pos: broken,
+        block: named("abyss_web"),
+    });
+    mods.events(&mut world_map);
+    run(&mut mods, &mut world_map, now..now + 8);
+    let (_, intent) = creatures(&world_map, "abyss_weaver")[0];
+    assert_eq!(intent, MobIntent::Attack(2));
+    // no weaving while angry; calm after 30 s, and the cell mended
+    run(&mut mods, &mut world_map, now + 8..now + 592);
+    assert!(cells_of(&world_map, broken, 0, "abyss_web").is_empty());
+    run(&mut mods, &mut world_map, now + 592..now + 680);
+    let (at, intent) = creatures(&world_map, "abyss_weaver")[0];
+    assert!(!matches!(intent, MobIntent::Attack(_)), "{intent:?}");
+    assert_eq!(cells_of(&world_map, broken, 0, "abyss_web"), [broken]);
+    // then a blow from no one in particular: the nearest prey is attacked
+    world_map.players.get_mut(&2).unwrap().position = at + Vec3::new(30.0, 0.0, 0.0);
+    world_map.players.get_mut(&1).unwrap().position = at + Vec3::new(4.0, 0.0, 0.0);
+    world_map.mobs.get_mut(&weaver).unwrap().damage += 5;
+    run(&mut mods, &mut world_map, now + 680..now + 688);
+    let (_, intent) = creatures(&world_map, "abyss_weaver")[0];
+    assert_eq!(intent, MobIntent::Attack(1));
+    assert!(mods.take_notices().is_empty());
+}
+
+/// `/summon` puts a creature of the pack where it is told, and refuses any other name.
+#[test]
+fn summon_puts_a_creature_of_the_abyss_at_a_point() {
+    let (_tmp, _paths, mut mods, mut world_map, floor) = deep_world("grass");
+    put_creative(
+        &mut world_map,
+        1,
+        floor.as_vec3() + Vec3::new(0.5, 1.9, 0.5),
+    );
+    let feet = floor.as_vec3() + Vec3::new(10.5, 1.0, 4.5);
+    let line = format!("summon abyss_tortoise {} {} {}", feet.x, feet.y, feet.z);
+    let answer = mods.run_command(&line, 1, &mut world_map);
+    assert_eq!(answer.as_deref(), Some("Summoned abyss_tortoise"));
+    let tortoises = creatures(&world_map, "abyss_tortoise");
+    let [(at, _)] = tortoises[..] else {
+        panic!("{tortoises:?}");
+    };
+    assert_eq!(at, feet + Vec3::Y * 1.1);
+    let answer = mods
+        .run_command("summon sheep 0 0 0", 1, &mut world_map)
+        .unwrap();
+    assert!(
+        answer.starts_with("sheep is no creature of the Abyss"),
+        "{answer}"
+    );
+    let answer = mods
+        .run_command("summon abyss_weaver 0 0", 1, &mut world_map)
+        .unwrap();
+    assert_eq!(answer, "/summon <creature of the Abyss> <x> <y> <z>");
+    assert!(mods.take_notices().is_empty());
+}
+
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
 /// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).
