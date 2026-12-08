@@ -470,6 +470,10 @@ struct Last {
     /// Whether it plays with bots, and the ticks it gave each bot its orders.
     bots: bool,
     bot_ticks: HashMap<PlayerId, u32>,
+    /// Played in single rounds only: no Match (`Game::has_series`).
+    single: bool,
+    /// Whether it has an option of its own, Size: a round of 4 (`big`, the default) or of 2.
+    sized: bool,
 }
 
 impl Game for Last {
@@ -504,6 +508,10 @@ impl Game for Last {
     }
 
     fn options(&self) -> Vec<GameOption> {
+        if self.sized {
+            let sizes = [("big", "last.size.big"), ("small", "last.size.small")];
+            return vec![GameOption::new("size", "last.option.size", &sizes)];
+        }
         if !self.paced {
             return Vec::new();
         }
@@ -513,6 +521,17 @@ impl Game for Last {
             &[("slow", "last.pace.slow"), ("fast", "last.pace.fast")],
         );
         vec![pace.with_default("fast")]
+    }
+
+    fn has_series(&self) -> bool {
+        !self.single
+    }
+
+    fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
+        if crate::options::choice(choices, "size") == "small" {
+            settings.max_players = 2;
+        }
+        settings
     }
 
     fn reset(&mut self, ctx: &mut Ctx) {
@@ -2255,6 +2274,71 @@ fn a_single_round_has_no_series() {
     round.ticks(ENDING);
     assert_eq!(round.kit.phase(), Phase::Closed);
     assert!(round.host.series.is_empty());
+}
+
+#[test]
+fn a_game_without_series_offers_no_match_and_plays_single_rounds() {
+    let single = || Last {
+        single: true,
+        paced: true,
+        ..Last::default()
+    };
+    let mut round = Round::new(single());
+    round.join(1);
+    round.join(2);
+    round.ticks(1);
+    assert_eq!(round.host.options_of(1), [("pace", "last.pace.fast")]);
+    assert!(round.option(1, &["match", "bo3"]).is_err());
+    let mut round = Round::playing(&[1, 2], single());
+    round.won_by(1);
+    round.ticks(ENDING);
+    assert_eq!(round.kit.phase(), Phase::Closed);
+    assert!(round.host.series.is_empty());
+}
+
+#[test]
+fn an_option_sets_the_players_a_round_takes_and_its_bots_follow() {
+    let mut round = Round::new(Last {
+        sized: true,
+        bots: true,
+        ..Last::default()
+    });
+    round.join(1);
+    round.option(1, &["bots", "max"]).unwrap();
+    round.ticks(1);
+    assert_eq!(round.host.bots.len(), 3, "a round of four");
+    // a round of two: its bots make room
+    round.option(1, &["size", "small"]).unwrap();
+    round.ticks(1);
+    assert_eq!(round.kit.settings().max_players, 2);
+    assert_eq!(round.kit.state().roster.members.len(), 2);
+    round.join(2);
+    assert!(
+        round.host.lobby.is_empty(),
+        "the player takes the bot's place"
+    );
+    round.join(3);
+    assert_eq!(round.host.lobby, vec![3], "the round of two is full");
+    // a reload keeps the round of two
+    let mut reloaded = MiniGame::new(Last {
+        sized: true,
+        ..Last::default()
+    });
+    reloaded.load(&round.kit.save());
+    assert_eq!(reloaded.settings().max_players, 2);
+    // back to four; then three players waiting do not fit in a round of two
+    round.option(1, &["size", "big"]).unwrap();
+    round.join(4);
+    assert_eq!(
+        round.option(1, &["size", "small"]),
+        Err(sidebar::lang(
+            "minigame.command.too_many",
+            &["last.size.small", "2"]
+        ))
+    );
+    assert_eq!(round.kit.settings().max_players, 4);
+    round.ticks(1);
+    assert_eq!(round.host.options_of(1)[1], ("size", "last.size.big"));
 }
 
 #[test]

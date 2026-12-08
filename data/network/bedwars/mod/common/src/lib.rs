@@ -675,6 +675,24 @@ pub fn blast_breaks(block: &str) -> bool {
         || block == "ladder"
 }
 
+/// The id of the option of the waiting room that sets the players of a team: one (`solo`, each
+/// player its base, 4 players at most) or two (`duo`, the default, 8 at most).
+pub const TEAM_SIZE: &str = "team_size";
+
+/// The players of a team of the choice `choice` of [`TEAM_SIZE`]: one for `solo`, else two.
+pub fn per_team(choice: &str) -> usize {
+    if choice == "solo" {
+        1
+    } else {
+        2
+    }
+}
+
+/// The players a round takes at most with `per_team` players a team: one team a base.
+pub fn max_players(per_team: usize) -> usize {
+    BASES.len() * per_team.max(1)
+}
+
 /// How a game is played, by the players at its start: how many teams, the duel's two first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mode {
@@ -683,14 +701,12 @@ pub struct Mode {
 }
 
 impl Mode {
-    /// Two players a duel; three, three alone; four, two teams of two; five and six, three teams
-    /// (of two, one alone at five); seven and eight, four teams.
-    pub fn of(players: usize) -> Self {
-        let teams = match players {
-            0..=2 | 4 => 2,
-            3 | 5 | 6 => 3,
-            _ => 4,
-        };
+    /// `players` in teams of `per_team` ([`per_team`]), two teams at least (two players are a
+    /// duel) and one a base at most. One a team: two to four alone. Two a team: two a duel;
+    /// three, two against one; four, two teams of two; five and six, three teams (one alone at
+    /// five); seven and eight, four teams.
+    pub fn of(players: usize, per_team: usize) -> Self {
+        let teams = players.div_ceil(per_team.max(1)).clamp(2, BASES.len());
         Mode { teams, players }
     }
 

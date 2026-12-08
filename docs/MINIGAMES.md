@@ -48,9 +48,15 @@ when it changed, and taken away when the round starts.
 
 **The options of the rules.** The waiting room also shows the options of the rules
 (`Host::set_waiting_room_options`, `client::set_waiting_room_options`), each with its value now,
-under the players: Match, which every game has (`minigame.option.match`: a single game, the best
-of 3 or the best of 5), then the game's own (`Game::options`, `GameOption`s: an id, a label and
-choices, each a key of the language files, and a default). A click on one, its key (Y, U, I, K and
+under the players: Match, which every game has unless it says it has no series
+(`minigame.option.match`: a single game, the best of 3 or the best of 5; `Game::has_series`
+false, as Bed Wars, whose round lasts up to 13 minutes, leaves it out and plays single games
+only), then the game's own (`Game::options`, `GameOption`s: an id, a label and choices, each a
+key of the language files, and a default). An option may change the settings of the round
+(`Game::settings_with`, given the choices, read with `options::choice`): Bed Wars takes 4
+players at most one per team, 8 two per team. The arrivals past that maximum, the countdown, the
+bots and the side panel follow it, and a choice whose maximum is below the players waiting (the
+bots aside, which make room) is refused (`minigame.command.too_many`). A click on one, its key (Y, U, I, K and
 H by default for the first five, in Controls), or `/option <id> [choice]`, from any participant
 gives it its next choice (or that one): everyone is
 told who changed what (`minigame.option.changed`), and the votes are taken back, the rules having
@@ -281,8 +287,10 @@ pass on writes its own `Gameplay` around a `MiniGame<G>` field and calls its met
 | Item | When | Default |
 |---|---|---|
 | `setup(reg)` | once, in `init` | required |
-| `settings()` | once, when the kit is made and after a reload | required |
-| `options()` | likewise: the options of the rules chosen in the waiting room, after Match (above, "The options of the rules") | none |
+| `settings()` | when the kit is made, after a reload and at each change of an option | required |
+| `options()` | when the kit is made and after a reload: the options of the rules chosen in the waiting room, after Match (above, "The options of the rules") | none |
+| `has_series()` | likewise: whether the waiting room offers Match; false plays single games only | true |
+| `settings_with(settings, choices)` | after `settings()`: the settings with what the options chosen change (the players at most) | `settings` unchanged |
 | `on_intro(ctx)` | the intro begins (`intro_secs > 0`), before its first shot: teams made, players held at the waiting spawn; lay what the camera shows (the Skyway lays the month's course) | nothing |
 | `on_start(ctx)` | the round starts: teams made, players reset at the waiting spawn | required |
 | `on_tick(ctx)` | each tick of the round | nothing |
@@ -792,7 +800,8 @@ falling.
 
 ## Bed Wars
 
-Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 8 players) is the classic
+Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 8 players, always a single
+game: no Match) is the classic
 PvP bed game, made first for the duel. Each team holds a base of basalt over the void and its
 bed (two bedrolls of its colour): while the bed stands, a player of the team who dies (or falls)
 waits 5 s in the glass gallery over the middle and comes back to its base, where it cannot be
@@ -810,11 +819,15 @@ centre; four small islands of diamonds on the diagonals, 16 out each way. A brid
 edge to the middle is 12 blocks. A duel plays west against east, and the bases nobody holds are
 taken away for the round (`world.fill`), laid again by `Arena::lay` before the next.
 
-**Modes.** By the players at the start (`Mode`): 2, a duel; 3, three alone; 4, two against two;
-5, three teams (2, 2, 1); 6, three teams of two; 7 and 8, four teams. The players are dealt in
+**Modes.** The waiting room's option Players per team (`bedwars.option.team_size`, `/option
+team_size solo|duo`, `common::TEAM_SIZE`) sets the size of a team: one (`solo`, 2 to 4 players,
+each its base) or two (`duo`, the default, 2 to 8, as the hub's catalogue). By the players at the
+start then (`Mode::of(players, per_team)`), two teams at least and four at most: one per team, 2
+a duel, 3 and 4 as many alone; two per team, 2 a duel; 3, two against one; 4, two against two; 5,
+three teams (2, 2, 1); 6, three teams of two; 7 and 8, four teams. The players are dealt in
 blocks of their order of arrival, so that two who came together play together. A team a player
-short (the lone one of five or seven, `Mode::short`) starts with its Forge at level I, and is
-told so.
+short (the lone one of three, five or seven, `Mode::short`) starts with its Forge at level I, and
+is told so. The option Bots fills a round to 4 one per team, to 8 two per team.
 
 **Economy.** The forge of a base drops an iron every second and a gold every 8 s (faster with
 its Forge upgrade: iron every 0.7, 0.55, 0.45 s, gold every 5.5, 4.25, 3.5 s; at Forge III a

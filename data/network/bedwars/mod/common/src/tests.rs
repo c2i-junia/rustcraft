@@ -243,8 +243,8 @@ fn a_blast_breaks_soft_blocks_and_spares_the_hard_ones() {
 
 #[test]
 fn the_modes_deal_the_players_into_teams_in_blocks() {
-    let teams = |n: usize| {
-        let mode = Mode::of(n);
+    let teams = |n: usize, per_team: usize| {
+        let mode = Mode::of(n, per_team);
         let mut sizes = vec![0; mode.teams];
         let mut last = 0;
         for i in 0..n {
@@ -255,18 +255,36 @@ fn the_modes_deal_the_players_into_teams_in_blocks() {
         }
         sizes
     };
-    assert_eq!(teams(2), [1, 1]);
-    assert!(Mode::of(2).duel());
-    assert_eq!(teams(3), [1, 1, 1]);
-    assert_eq!(teams(4), [2, 2]);
-    assert!(!Mode::of(4).duel());
-    let five = teams(5);
+    // two a team
+    assert_eq!(teams(2, 2), [1, 1]);
+    assert!(Mode::of(2, 2).duel());
+    assert_eq!(teams(3, 2), [2, 1]);
+    assert_eq!(teams(4, 2), [2, 2]);
+    assert!(!Mode::of(4, 2).duel());
+    let five = teams(5, 2);
     assert_eq!(five.len(), 3);
     assert_eq!(five.iter().sum::<usize>(), 5);
     assert!(five.iter().all(|&n| (1..=2).contains(&n)));
-    assert_eq!(teams(6), [2, 2, 2]);
-    assert_eq!(teams(7).len(), 4);
-    assert_eq!(teams(8), [2, 2, 2, 2]);
+    assert_eq!(teams(6, 2), [2, 2, 2]);
+    assert_eq!(teams(7, 2).len(), 4);
+    assert_eq!(teams(8, 2), [2, 2, 2, 2]);
+    // one a team: each its base
+    assert_eq!(teams(2, 1), [1, 1]);
+    assert!(Mode::of(2, 1).duel());
+    assert_eq!(teams(3, 1), [1, 1, 1]);
+    assert_eq!(teams(4, 1), [1, 1, 1, 1]);
+    assert!(!Mode::of(4, 1).duel());
+}
+
+#[test]
+fn the_team_size_sets_the_players_a_round_takes() {
+    assert_eq!(per_team("solo"), 1);
+    assert_eq!(per_team("duo"), 2);
+    // a round of the kit without the option plays two a team
+    assert_eq!(per_team(""), 2);
+    assert_eq!(max_players(1), 4);
+    assert_eq!(max_players(2), 8);
+    assert_eq!(max_players(per_team("solo")), BASES.len());
 }
 
 #[test]
@@ -320,15 +338,22 @@ fn the_void_rises_in_the_sudden_death_over_the_islands_and_every_tower() {
 
 #[test]
 fn a_team_short_of_a_player_is_told_so() {
-    let five = Mode::of(5);
+    let five = Mode::of(5, 2);
     let short: Vec<usize> = (0..five.teams).filter(|&t| five.short(t)).collect();
     assert_eq!(short.len(), 1);
     assert_eq!(five.size(short[0]), 1);
-    for players in [2, 3, 4, 6, 8] {
-        let mode = Mode::of(players);
+    for players in [2, 4, 6, 8] {
+        let mode = Mode::of(players, 2);
         assert!((0..mode.teams).all(|t| !mode.short(t)), "{players}");
     }
-    let seven = Mode::of(7);
+    for players in 2..=4 {
+        let mode = Mode::of(players, 1);
+        assert!((0..mode.teams).all(|t| !mode.short(t)), "{players}");
+    }
+    // three two a team: the lone one is short
+    let three = Mode::of(3, 2);
+    assert!(three.short(1) && !three.short(0));
+    let seven = Mode::of(7, 2);
     assert_eq!((0..seven.teams).filter(|&t| seven.short(t)).count(), 1);
 }
 

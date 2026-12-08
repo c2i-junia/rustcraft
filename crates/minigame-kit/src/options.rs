@@ -4,7 +4,10 @@
 use rustcraft_modapi::PlayerId;
 use serde::{Deserialize, Serialize};
 
-/// The id of the option every game has: a single round, or the best of 3 or of 5.
+/// The id of the option every game has unless it says otherwise ([`Game::has_series`]): a single
+/// round, or the best of 3 or of 5.
+///
+/// [`Game::has_series`]: crate::Game::has_series
 pub const MATCH: &str = "match";
 
 /// An option of the rules of a game, which the players of its waiting room choose
@@ -71,7 +74,8 @@ impl GameOption {
     }
 }
 
-/// The option every game has, first in its waiting room: a single round, the best of 3 or the
+/// The option every game has, first in its waiting room, unless it is played in single rounds
+/// only ([`Game::has_series`](crate::Game::has_series)): a single round, the best of 3 or the
 /// best of 5.
 pub fn match_option() -> GameOption {
     GameOption::new(
@@ -83,6 +87,15 @@ pub fn match_option() -> GameOption {
             ("bo5", "minigame.option.match.bo5"),
         ],
     )
+}
+
+/// The choice of the option `id` among `choices` (each option's id and its choice, as the
+/// waiting room set them): an empty text for an option they do not have.
+pub fn choice<'a>(choices: &'a [(String, String)], id: &str) -> &'a str {
+    choices
+        .iter()
+        .find(|(option, _)| option == id)
+        .map_or("", |(_, value)| value.as_str())
 }
 
 /// The rounds of a series of the choice `choice` of Match: 1 for a single round.

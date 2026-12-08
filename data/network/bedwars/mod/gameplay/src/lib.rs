@@ -10,8 +10,9 @@
 //! from 10:30 (the sudden death), and the round ends at 13 at the latest, the last team standing
 //! first.
 //!
-//! Two players play a duel, west against east; three to eight play in two to four teams
-//! (`common::Mode`).
+//! The waiting room sets the players of a team (`common::TEAM_SIZE`): one, each its base (2 to
+//! 4 players), or two (2 to 8, the default); two players play a duel, west against east, the
+//! others two to four teams (`common::Mode`). A round is always a single one: no Match.
 
 mod bots;
 
@@ -19,12 +20,12 @@ use std::collections::BTreeSet;
 
 use common::{
     Event, Flight, Holding, Landing, Mode, Resource, Row, Tab, TeamScore, TowerCell, Trap,
-    Upgrades, Ware, BASES, TEAMS, TICKS_PER_SECOND,
+    Upgrades, Ware, BASES, TEAMS, TEAM_SIZE, TICKS_PER_SECOND,
 };
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
-    loadouts, rule, Arena, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
-    Standing,
+    loadouts, options, rule, Arena, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase,
+    ResultLine, Settings, Standing,
 };
 use rustcraft_modapi::client::{HudEntry, RoundHud, Shop, ShopOffer, ShopTab};
 use rustcraft_modapi::network::QueueOutcome;
@@ -1354,7 +1355,7 @@ impl Game for BedWars {
                 soft,
                 fireball: block("magma"),
             },
-            mode: Mode::of(2),
+            mode: Mode::of(2, 2),
             step: Step::Idle,
             fighters: Vec::new(),
             sides: Vec::new(),
@@ -1371,7 +1372,8 @@ impl Game for BedWars {
     }
 
     fn settings(&self) -> Settings {
-        let mut settings = Settings::new("bedwars.name", 2, 8, vec3(common::WAITING_SPAWN));
+        let most = common::max_players(2) as u32;
+        let mut settings = Settings::new("bedwars.name", 2, most, vec3(common::WAITING_SPAWN));
         // The roll and the slide, lent and locked (`docs/design/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = vec3([0.5, common::FEET_Y, 0.5]);
@@ -1386,9 +1388,32 @@ impl Game for BedWars {
         settings
     }
 
+    /// The players of a team: one, each its base, or two (the default).
+    fn options(&self) -> Vec<GameOption> {
+        let sizes = [
+            ("solo", "bedwars.option.team_size.solo"),
+            ("duo", "bedwars.option.team_size.duo"),
+        ];
+        let size = GameOption::new(TEAM_SIZE, "bedwars.option.team_size", &sizes);
+        vec![size.with_default("duo")]
+    }
+
+    /// A round lasts up to 13 minutes: never a series.
+    fn has_series(&self) -> bool {
+        false
+    }
+
+    /// A team a base: 4 players at most one a team, 8 two a team.
+    fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
+        let per_team = common::per_team(options::choice(choices, TEAM_SIZE));
+        settings.max_players = common::max_players(per_team) as u32;
+        settings
+    }
+
     fn on_start(&mut self, ctx: &mut Ctx) {
         let players = ctx.alive();
-        self.mode = Mode::of(players.len());
+        let per_team = common::per_team(ctx.option(TEAM_SIZE));
+        self.mode = Mode::of(players.len(), per_team);
         self.fighters = players
             .iter()
             .enumerate()

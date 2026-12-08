@@ -262,10 +262,7 @@ impl Ctx<'_> {
     /// the game does not have. It changes only while the players wait; a round reads it in
     /// [`Game::on_start`].
     pub fn option(&self, id: &str) -> &str {
-        self.options
-            .iter()
-            .find(|(option, _)| option == id)
-            .map_or("", |(_, value)| value.as_str())
+        crate::options::choice(self.options, id)
     }
 
     /// Every player the round has seen.
@@ -495,14 +492,36 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// returns the game's first value. Called by `init` in the server only.
     fn setup(reg: &mut Registry) -> Self;
 
-    /// How the round is run; asked once.
+    /// How the round is run; asked when the kit is made, after a reload, and each time an option
+    /// of the rules changes, then passed through [`settings_with`](Game::settings_with).
     fn settings(&self) -> Settings;
 
     /// The options of the rules the players of the waiting room choose, after the one every game
-    /// has, Match (a single round, the best of 3 or of 5, which the kit plays itself). The game
-    /// reads them with [`Ctx::option`]. Asked once, as `settings`; none by default.
+    /// has, Match (a single round, the best of 3 or of 5, which the kit plays itself; none for a
+    /// game without series, [`has_series`](Game::has_series)). The game reads them with
+    /// [`Ctx::option`]. Asked when the kit is made and after a reload; none by default.
     fn options(&self) -> Vec<GameOption> {
         Vec::new()
+    }
+
+    /// Whether the waiting room offers Match, the series of the best of 3 or of 5. True by
+    /// default; a game played in single rounds only (Bed Wars, whose round is long) says false:
+    /// it has no Match, `ctx.option("match")` is empty, and every round is a single one.
+    fn has_series(&self) -> bool {
+        true
+    }
+
+    /// The settings of [`settings`](Game::settings) with what the options chosen decide:
+    /// `choices` is each option's id and its choice (read with [`options::choice`]). Bed Wars
+    /// takes 4 players at most when it is played one per team, 8 two per team. The kit asks it
+    /// whenever the choices change, and refuses a choice whose `max_players` is below the
+    /// players waiting (the bots aside, which it takes away); the arrivals, the countdown, the
+    /// bots and the side panel follow what it returns. `settings` unchanged by default.
+    ///
+    /// [`options::choice`]: crate::options::choice
+    fn settings_with(&self, settings: Settings, choices: &[(String, String)]) -> Settings {
+        let _ = choices;
+        settings
     }
 
     /// The intro of a round begins ([`Settings::intro_secs`]): the teams are made and the

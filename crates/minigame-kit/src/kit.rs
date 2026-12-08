@@ -164,12 +164,12 @@ type RoomShown = (WaitingRoom, Vec<WaitingOption>);
 impl<G: Game> MiniGame<G> {
     /// The kit around `game`, waiting for players.
     pub fn new(game: G) -> Self {
-        let settings = game.settings();
         let options = options_of(&game);
         let state = KitState {
             options: chosen(&options, &[]),
             ..Default::default()
         };
+        let settings = game.settings_with(game.settings(), &state.options);
         Self {
             game,
             state,
@@ -218,9 +218,11 @@ impl<G: Game> MiniGame<G> {
         if let Some((state, game)) = rustcraft_modapi::state::from_bytes::<(KitState, G)>(bytes) {
             self.state = state;
             self.game = game;
-            self.settings = self.game.settings();
             self.options = options_of(&self.game);
             self.state.options = chosen(&self.options, &self.state.options);
+            self.settings = self
+                .game
+                .settings_with(self.game.settings(), &self.state.options);
             self.shown.clear();
             self.rooms.clear();
             self.intros.clear();
@@ -966,12 +968,7 @@ impl<G: Game> MiniGame<G> {
 
     /// The choice of the option `id`.
     fn option(&self, id: &str) -> &str {
-        let options = self.state.options.iter();
-        options
-            .filter(|(option, _)| option == id)
-            .map(|(_, value)| value.as_str())
-            .next()
-            .unwrap_or("")
+        options::choice(&self.state.options, id)
     }
 
     /// Whether a series runs that is not over: its next round follows these results.
@@ -1343,15 +1340,23 @@ impl<G: Game> MiniGame<G> {
             "minigame.option.changed",
             &[&name, &spec.label, spec.label_of(&choice)],
         );
-        match self
-            .state
-            .options
-            .iter_mut()
-            .find(|(option, _)| option == id)
-        {
-            Some((_, value)) => *value = choice,
-            None => self.state.options.push((id.clone(), choice)),
+        let mut choices = self.state.options.clone();
+        match choices.iter_mut().find(|(option, _)| option == id) {
+            Some((_, value)) => value.clone_from(&choice),
+            None => choices.push((id.clone(), choice.clone())),
         }
+        // the players waiting must fit the round the choice makes; the bots make room
+        let settings = self.game.settings_with(self.game.settings(), &choices);
+        let humans = self.gathered().into_iter();
+        let humans = humans.filter(|&player| !self.is_bot(player)).count();
+        if humans > settings.max_players as usize {
+            return Err(answer(
+                "minigame.command.too_many",
+                &[spec.label_of(&choice), &settings.max_players.to_string()],
+            ));
+        }
+        self.state.options = choices;
+        self.settings = settings;
         self.state.ready.clear();
         for other in self.connected() {
             host.tell_lang(other, &line);
@@ -1845,14 +1850,16 @@ impl<G: Game> MiniGame<G> {
     }
 }
 
-/// The options of the rules of `game`: Match, then its own (one of its own named `match` is
-/// left out).
+/// The options of the rules of `game`: Match, unless it has no series, then its own (one of its
+/// own named `match` is left out).
 fn options_of<G: Game>(game: &G) -> Vec<GameOption> {
     let own = game.options().into_iter();
     let own = own.filter(|option| option.id != MATCH && !option.choices.is_empty());
     // Bots, for a game that moves them
     let bots = game.has_bots().then(bots::bots_option);
-    std::iter::once(options::match_option())
+    let series = game.has_series().then(options::match_option);
+    series
+        .into_iter()
         .chain(own.filter(|option| option.id != bots::BOTS))
         .chain(bots)
         .collect()

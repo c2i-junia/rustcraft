@@ -19,8 +19,9 @@
 //!
 //! The players of the waiting room choose the rules (`/option`, [`options`]): Match, a single
 //! round or the best of 3 or 5, which the kit plays as a series of rounds (the next one begins
-//! after short results, with no vote), and the game's own options ([`Game::options`]), which it
-//! reads with [`Ctx::option`].
+//! after short results, with no vote; none for a game of single rounds, [`Game::has_series`]),
+//! and the game's own options ([`Game::options`]), which it reads with [`Ctx::option`] and which
+//! may change its settings, as the players a round takes ([`Game::settings_with`]).
 //!
 //! The side panel of each player shows the phase; while waiting, each participant also gets its
 //! waiting room ([`Host::set_waiting_room`]), which the client shows in its place. The server is
