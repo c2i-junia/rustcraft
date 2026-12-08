@@ -344,7 +344,7 @@ mod tests {
 
         release.send(()).unwrap();
         while !app.world().resource::<WorldWriter>().is_idle() {
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         app.update();
         assert_eq!(count(&app), 2 * KEPT + 1);

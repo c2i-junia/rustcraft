@@ -917,36 +917,6 @@ fn player_is_saved_when_it_disconnects_without_exit() {
     server.join_after_exit();
 }
 
-/// A player whose connection goes away, without `Exit`, is taken out of the world of the
-/// players still there: the server tells them it left.
-#[test]
-fn the_others_are_told_of_a_player_who_disconnected() {
-    let server = TestServer::start_dedicated(WORLD_NAME);
-    let mut watcher = TestClient::connect(server.addr, PLAYER_ID);
-    authenticate(&mut watcher, "watcher");
-    let mut leaver = TestClient::connect(server.addr, PLAYER_ID + 1);
-    authenticate(&mut leaver, "leaver");
-    let leaver_id = leaver.id;
-    watcher.wait_for("the spawn of the leaver", |m| match m {
-        ServerToClientMessage::PlayerSpawn(spawn) if spawn.id == leaver_id => Some(()),
-        _ => None,
-    });
-
-    leaver.transport.disconnect();
-
-    watcher.wait_for("the leaver gone", |m| match m {
-        ServerToClientMessage::PlayerLeft(id) if *id == leaver_id => Some(()),
-        _ => None,
-    });
-    assert!(
-        !watcher
-            .inbox
-            .iter()
-            .any(|m| matches!(m, ServerToClientMessage::PlayerLeft(id) if *id == watcher.id)),
-        "the watcher is still there"
-    );
-}
-
 #[test]
 fn reconnecting_player_gets_back_its_saved_state() {
     let mut first = TestServer::start(WORLD_NAME);
@@ -1823,9 +1793,10 @@ fn stack(item_id: ItemId, nb: u32) -> ItemStack {
 }
 
 #[test]
-fn inventory_clicks_are_applied_by_the_server() {
+fn inventory_clicks_quick_moves_and_hotbar_swaps_are_applied_by_the_server() {
     let mut inventory = Inventory::new();
     inventory.inner.insert(0, stack(ItemId::Dirt, 5));
+    inventory.inner.insert(2, stack(ItemId::Stick, 3));
     let server = start_with_inventory(inventory);
     let mut client = TestClient::connect(server.addr, PLAYER_ID);
     join(&mut client, "crafter");
@@ -1842,21 +1813,26 @@ fn inventory_clicks_are_applied_by_the_server() {
 
     let mut expected = Inventory::new();
     expected.inner.insert(7, stack(ItemId::Dirt, 5));
+    expected.inner.insert(2, stack(ItemId::Stick, 3));
     assert_eq!(inventory, expected);
-}
 
-#[test]
-fn quick_moves_and_hotbar_swaps_are_applied_by_the_server() {
-    let mut inventory = Inventory::new();
-    inventory.inner.insert(20, stack(ItemId::Dirt, 5));
-    inventory.inner.insert(2, stack(ItemId::Stick, 3));
-    let server = start_with_inventory(inventory);
-    let mut client = TestClient::connect(server.addr, PLAYER_ID);
-    join(&mut client, "crafter");
+    // The dirt goes to the main inventory, out of the hotbar
+    let inventory = send_inventory_actions(
+        &mut client,
+        2,
+        vec![
+            InventoryAction::LeftClickSlot(7),
+            InventoryAction::LeftClickSlot(20),
+        ],
+    );
+    let mut expected = Inventory::new();
+    expected.inner.insert(20, stack(ItemId::Dirt, 5));
+    expected.inner.insert(2, stack(ItemId::Stick, 3));
+    assert_eq!(inventory, expected);
 
     let inventory = send_inventory_actions(
         &mut client,
-        1,
+        3,
         vec![
             // The dirt goes to the first free slot of the hotbar
             InventoryAction::QuickMoveSlot(20),
@@ -2624,27 +2600,18 @@ fn weather_set_changes_every_client_and_answers_its_author_only() {
         bob.inbox
     );
 
+    // The weather is still there after a restart
+    alice.send(chat_message("/weather rain"));
+    assert_eq!(weather_set(&mut alice), WeatherKind::Rain);
     alice.send(ClientToServerMessage::Exit);
     alice.send_packets();
     server.join_after_exit();
-}
-
-#[test]
-fn the_weather_is_still_there_after_a_restart() {
-    let mut first = TestServer::start(WORLD_NAME);
-    let mut client = TestClient::connect(first.addr, PLAYER_ID);
-    authenticate(&mut client, "player");
-    client.send(chat_message("/weather rain"));
-    assert_eq!(weather_set(&mut client), WeatherKind::Rain);
-    client.send(ClientToServerMessage::Exit);
-    client.send_packets();
-    first.join_after_exit();
-    let meta = std::fs::read_to_string(first.world_dir().join("world.ron")).unwrap();
+    let meta = std::fs::read_to_string(server.world_dir().join("world.ron")).unwrap();
     assert!(meta.contains("kind: Rain"), "{meta}");
 
-    let mut second = TestServer::start_in(first.tmp, WORLD_NAME);
+    let mut second = TestServer::start_in(server.tmp, WORLD_NAME);
     let mut client = TestClient::connect(second.addr, PLAYER_ID);
-    assert_eq!(join_weather(&mut client, "player"), WeatherKind::Rain);
+    assert_eq!(join_weather(&mut client, "alice"), WeatherKind::Rain);
     client.send(ClientToServerMessage::Exit);
     client.send_packets();
     second.join_after_exit();
@@ -3189,8 +3156,26 @@ fn every_player_is_told_in_the_chat_who_joins_and_who_leaves() {
     let mut carol = TestClient::connect(server.addr, PLAYER_ID + 2);
     join(&mut carol, "carol");
     received_system_line(&mut alice, "joined", &["carol"]);
+    let carol_id = carol.id;
+    alice.wait_for("the spawn of carol", |m| match m {
+        ServerToClientMessage::PlayerSpawn(spawn) if spawn.id == carol_id => Some(()),
+        _ => None,
+    });
     carol.transport.disconnect();
     received_system_line(&mut alice, "left", &["carol"]);
+    // a player whose connection goes away, without `Exit`, is taken out of the world of the
+    // players still there
+    alice.wait_for("carol gone", |m| match m {
+        ServerToClientMessage::PlayerLeft(id) if *id == carol_id => Some(()),
+        _ => None,
+    });
+    assert!(
+        !alice
+            .inbox
+            .iter()
+            .any(|m| matches!(m, ServerToClientMessage::PlayerLeft(id) if *id == alice.id)),
+        "alice is still there"
+    );
 }
 
 #[test]
@@ -3226,12 +3211,16 @@ fn the_chat_tells_who_was_made_an_operator_and_who_was_kicked_and_why() {
         &["alice", "Time set to night"]
     ));
 
-    alice.send(chat_message("/kick carol too loud"));
-    command_answer(&mut alice, "Kicked carol");
+    // the name is the player's whatever its case, and the reason is kept as typed
+    alice.send(chat_message("/kick CAROL  too   loud"));
+    command_answer(&mut alice, "Kicked CAROL");
     for client in [&mut dave, &mut bob] {
-        received_system_line(client, "kicked_reason", &["alice", "carol", "too loud"]);
+        received_system_line(client, "kicked_reason", &["alice", "carol", "too   loud"]);
     }
-    dismissed(&mut carol);
+    assert_eq!(
+        dismissed(&mut carol),
+        "You were kicked from the server: too   loud"
+    );
     // its departure was said already
     let carol_id = carol.id;
     bob.wait_for("carol gone", |m| match m {
@@ -3240,33 +3229,17 @@ fn the_chat_tells_who_was_made_an_operator_and_who_was_kicked_and_why() {
     });
     sync_chat(&mut alice, &mut bob, "kick done");
     assert!(!has_system_line(&bob, "left", &["carol"]));
+    alice.send(chat_message("/kick carol"));
+    command_answer(&mut alice, "No player named carol is online");
 
     alice.send(chat_message("/deop bob"));
     command_answer(&mut alice, "bob is no longer an operator");
     received_system_line(&mut bob, "deop_you", &[]);
     received_system_line(&mut dave, "deop", &["alice", "bob"]);
-}
-
-#[test]
-fn a_kicked_player_is_told_why_and_disconnected() {
-    let server = TestServer::start_dedicated_with_ops(WORLD_NAME, r#"["alice"]"#);
-    let mut alice = TestClient::connect(server.addr, PLAYER_ID);
-    join(&mut alice, "alice");
-    let mut bob = TestClient::connect(server.addr, PLAYER_ID + 1);
-    join(&mut bob, "Bob");
-
-    alice.send(chat_message("/kick carol"));
-    command_answer(&mut alice, "No player named carol is online");
-    alice.send(chat_message("/kick bob  too   loud"));
-    command_answer(&mut alice, "Kicked bob");
-    assert_eq!(
-        dismissed(&mut bob),
-        "You were kicked from the server: too   loud"
-    );
 
     // a kick is no ban
-    let mut back = TestClient::connect(server.addr, PLAYER_ID + 2);
-    join(&mut back, "Bob");
+    let mut back = TestClient::connect(server.addr, PLAYER_ID + 4);
+    join(&mut back, "carol");
 }
 
 #[test]

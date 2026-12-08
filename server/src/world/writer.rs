@@ -522,7 +522,7 @@ mod tests {
         release.send(()).unwrap();
         release.send(()).unwrap();
         while !writer.is_idle() {
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
         // What the jobs could not write is reported by then
         assert_eq!(writer.take_failed_chunks(), vec![IVec3::X, IVec3::X]);

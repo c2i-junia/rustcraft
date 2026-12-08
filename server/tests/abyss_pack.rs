@@ -10,7 +10,7 @@ use bevy::math::{IVec2, IVec3, Vec2, Vec3, Vec3Swizzles};
 use bevy::transform::components::Transform;
 use server::mods::{ModEvent, ModLimits, Mods};
 use server::{ServerWorldMap, WorldGenerator};
-use shared::content::content;
+use shared::content::{content, install, Content};
 use shared::messages::{ClientToServerMessage, PlayerFrameInput, ServerToClientMessage};
 use shared::players::game_mode::GameMode;
 use shared::players::Player;
@@ -24,11 +24,30 @@ use pack_harness::*;
 
 const SEED: u32 = 7;
 
-/// A game folder with the Abyss, and the centre column of its shaft at y 0.
+/// A game folder with the Abyss, whose world was never started, and the centre column of its
+/// shaft at y 0.
 fn abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
     let (tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
-    let centre = locate(&paths, SEED, "abyss").with_y(0);
-    (tmp, paths, centre)
+    (tmp, paths, abyss_top().with_y(0))
+}
+
+/// Where `/locate abyss` puts the Abyss in the world of `SEED`, asked of the pack's mod in this
+/// process, once, as a server asks it: a server started for each test only to ask it took
+/// seconds. `locate_abyss_points_at_a_mouth_800_to_1100_blocks_out` checks that a real server
+/// answers the same.
+fn abyss_top() -> IVec3 {
+    static TOP: std::sync::OnceLock<IVec3> = std::sync::OnceLock::new();
+    *TOP.get_or_init(|| {
+        let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+        let content = paths.assets_folder_path.join("content");
+        let (loaded, ..) = Content::load_packs(&content.join("rustcraft"), None).unwrap();
+        install(loaded);
+        let settings = shared::world::WorldGenSettings::default();
+        let mut mods = Mods::start_with(Some(&content), untimed_limits(), SEED, &settings);
+        mods.locate("abyss", IVec3::ZERO, &mut ServerWorldMap::default())
+            .flatten()
+            .expect("the shaft")
+    })
 }
 
 /// A column of the shaft that no needle stands in, at y 0: the nearest to the centre, 35 out
@@ -96,6 +115,8 @@ fn is_liquid(block: Option<BlockId>) -> bool {
 fn locate_abyss_points_at_a_mouth_800_to_1100_blocks_out() {
     let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
     let top = locate(&paths, SEED, "abyss");
+    // what the other tests take for the answer of `/locate abyss`
+    assert_eq!(top, abyss_top());
     assert_eq!(top.y, 80);
     let d = top.xz().as_vec2().length();
     assert!((799.0..=1101.0).contains(&d), "{d}");
@@ -490,17 +511,9 @@ fn the_falls_are_water_at_rest() {
     }
 }
 
-/// The centre of the shaft of seed 7, and a fresh game folder with the Abyss, whose world was
-/// never started.
-fn fresh_abyss() -> (tempfile::TempDir, shared::GameFolderPaths, IVec3) {
-    let (_located, _, centre) = abyss();
-    let (tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
-    (tmp, paths, centre)
-}
-
 #[test]
 fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
-    let (_tmp, paths, centre) = fresh_abyss();
+    let (_tmp, paths, centre) = abyss();
     let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
     let (wells, names) = client.wait_for("the answer to the join", |m| match m {
         ServerToClientMessage::AuthRegisterResponse(answer) => {
@@ -532,7 +545,7 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
 /// Creative at the rim of the shaft, on its ground, and is turned to the shaft once it plays.
 #[test]
 fn the_bench_world_of_the_abyss_spawns_its_player_in_creative_at_the_rim() {
-    let (_tmp, paths, centre) = fresh_abyss();
+    let (_tmp, paths, centre) = abyss();
     let socket =
         server::acquire_local_ephemeral_udp_socket(std::net::Ipv4Addr::LOCALHOST.into()).unwrap();
     let addr = socket.local_addr().unwrap();
@@ -613,7 +626,7 @@ fn the_bench_world_of_the_abyss_spawns_its_player_in_creative_at_the_rim() {
 
 #[test]
 fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
-    let (_tmp, paths, centre) = fresh_abyss();
+    let (_tmp, paths, centre) = abyss();
     let open = open_column(&generator(&paths, SEED), centre);
     let (mut client, server) = join_at(&paths, SEED, open.as_vec3() + Vec3::new(0.5, -249.0, 0.5));
     let last = 40;
@@ -641,7 +654,7 @@ fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
 /// where it is.
 #[test]
 fn a_world_keeps_the_floor_of_the_abyss_when_started_without_its_worldgen() {
-    let (_tmp, paths, centre) = fresh_abyss();
+    let (_tmp, paths, centre) = abyss();
     let open = open_column(&generator(&paths, SEED), centre);
     let (client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
     client.exit(server);

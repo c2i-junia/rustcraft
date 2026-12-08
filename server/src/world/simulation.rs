@@ -1458,7 +1458,7 @@ mod tests {
         while !loader.in_flight.is_empty() {
             assert!(start.elapsed().as_secs() < 60, "the chunks are never made");
             loader.insert_made(chunks, dirty, &mut Default::default());
-            std::thread::yield_now();
+            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -1664,7 +1664,7 @@ mod tests {
             while !done(app) {
                 assert!(start.elapsed().as_secs() < 60, "never {what}");
                 app.update();
-                std::thread::yield_now();
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
         };
         let corner = IVec3::splat(shared::MIN_RENDER_DISTANCE as i32);

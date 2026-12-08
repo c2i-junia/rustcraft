@@ -12,8 +12,9 @@
 use std::time::{Duration, Instant};
 
 use bevy::math::{IVec3, Vec3};
-use server::WorldGenerator;
-use shared::content::content;
+use server::mods::Mods;
+use server::{ServerWorldMap, WorldGenerator};
+use shared::content::{content, install, Content};
 use shared::messages::ServerToClientMessage;
 use shared::world::{
     raycast, BlockData, BlockDirection, BlockId, ChunkMap, FaceDirectionExt, ItemId, MobIntent,
@@ -112,10 +113,31 @@ fn shaft_cells(generator: &WorldGenerator, top: IVec3) -> Vec<(IVec3, Option<Blo
     cells
 }
 
+/// Where `/locate abyss` puts the mouth of the shaft in the world of `SEED`, asked of the pack's
+/// mod in this process, once, as a server asks it: a server started for each test only to ask
+/// it took seconds. `locate_abyss_points_at_a_sealed_shaft` checks that a real server answers
+/// the same.
+fn shaft_top() -> IVec3 {
+    static TOP: std::sync::OnceLock<IVec3> = std::sync::OnceLock::new();
+    *TOP.get_or_init(|| {
+        let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
+        let content = paths.assets_folder_path.join("content");
+        let (loaded, ..) = Content::load_packs(&content.join("rustcraft"), None).unwrap();
+        install(loaded);
+        let settings = shared::world::WorldGenSettings::default();
+        let mut mods = Mods::start_with(Some(&content), untimed_limits(), SEED, &settings);
+        mods.locate("abyss", IVec3::ZERO, &mut ServerWorldMap::default())
+            .flatten()
+            .expect("the shaft")
+    })
+}
+
 #[test]
 fn locate_abyss_points_at_a_sealed_shaft() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
     let top = locate(&paths, SEED, "abyss");
+    // what the other tests take for the answer of `/locate abyss`
+    assert_eq!(top, shaft_top());
     let distance = (top.x as f32).hypot(top.z as f32);
     assert!((160.0..=320.0).contains(&distance), "{top}");
     assert!((64..=110).contains(&top.y), "{top}");
@@ -139,7 +161,7 @@ fn locate_abyss_points_at_a_sealed_shaft() {
 #[test]
 fn two_generations_of_the_seed_make_the_same_shaft() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
+    let top = shaft_top();
 
     let first = shaft_cells(&generator(&paths, SEED), top);
     let second = shaft_cells(&generator(&paths, SEED), top);
@@ -151,7 +173,7 @@ fn two_generations_of_the_seed_make_the_same_shaft() {
 #[test]
 fn the_surface_above_the_shaft_is_untouched() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
+    let top = shaft_top();
     let modded = generator(&paths, SEED);
     let plain = WorldGenerator::new(SEED);
 
@@ -194,7 +216,7 @@ fn disc(top: IVec3, depth: i32) -> Vec<IVec3> {
 #[test]
 fn the_mouth_opens_with_one_key_and_not_with_an_empty_hand() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
+    let top = shaft_top();
     let (mut client, server) = join_at(&paths, SEED, in_shaft(top, 4));
     let seal = named("abyss_seal");
     let mouth = disc(top, 1);
@@ -244,7 +266,7 @@ fn the_mouth_opens_with_one_key_and_not_with_an_empty_hand() {
 #[test]
 fn the_second_seal_counts_three_keys_across_a_reload() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
+    let top = shaft_top();
     let (mut client, server) = join_at(&paths, SEED, in_shaft(top, 24));
     let seal = named("abyss_seal");
     let second = disc(top, 26);
@@ -275,7 +297,7 @@ fn the_second_seal_counts_three_keys_across_a_reload() {
 #[test]
 fn entering_a_stratum_shows_its_title_once() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
+    let top = shaft_top();
     let drizzle = (
         "The Drizzle".to_string(),
         "Torches do not last here".to_string(),
@@ -306,7 +328,7 @@ fn entering_a_stratum_shows_its_title_once() {
 #[test]
 fn a_moth_flies_to_the_nearest_lamp_dims_it_and_remembers_across_a_reload() {
     let (_tmp, paths) = game_folder(&fixtures().join("shaft"), "abyss");
-    let top = locate(&paths, SEED, "abyss");
+    let top = shaft_top();
     let (lamp, dim) = (named("abyss_lamp"), named("abyss_lamp_dim"));
 
     // a lamp put on the ground over the shaft, far above its nests
