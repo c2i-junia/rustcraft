@@ -13,27 +13,48 @@
 //! - the bed broken, it hunts the players of that team.
 //!
 //! The second bot of a team and those after it stay home: they cover the bed, and go after a
-//! foe that comes. A bot that dies comes back as a player does, its inventory lost: it buys
-//! again before it sets out again.
+//! foe that comes; a roaming one sets out too after a minute and a half to three minutes, and
+//! all of them once their bed is broken. A bot that dies comes back as a player does, its
+//! inventory lost: it buys again before it sets out again.
+//!
+//! Each plays its way, from its style ([`Style`], drawn from its id, and its caution): a rusher
+//! sets out at once with less wool and no armour; a steady one buys armour and waits at its bed
+//! 20 to 60 s before it sets out; a hunter goes after the players it sees from farther away. As
+//! a person, a bot does not always strike the nearest foe, stops a moment at the edge before it
+//! bridges, and now and then buys wool it did not need.
 
 use common::bots::{bed_cover, bed_raid, shop_stand, way};
 use common::{Ware, BASES, FEET_Y, TEAMS};
 use rustcraft_minigame_kit::bot_ai::{self, BotMind};
-use rustcraft_minigame_kit::Ctx;
+use rustcraft_minigame_kit::{Ctx, TICKS_PER_SECOND};
 use rustcraft_modapi::bots::{standing, Orders};
 use rustcraft_modapi::prelude::*;
 
 use crate::{arr, far, pos, BedWars};
 
-/// How near a foe must be for a bot to go after it, wherever it is.
+/// How near a foe must be for a bot to go after it, wherever it is; a hunter's away from home.
 const SIGHT: f32 = 6.0;
+const HUNTER_SIGHT: f32 = 10.0;
 /// The slots of the sword and of the wool (the wool bought is gathered there).
 const SWORD_SLOT: u8 = 0;
 const WOOL_SLOT: u8 = 8;
 /// An empty slot: the bare hand, which breaks wool (a sword does not).
 const HAND_SLOT: u8 = 7;
-/// The wool a bot sets out to bridge with: about the two bridges of a way.
+/// The wool a bot sets out to bridge with: about the two bridges of a way; a rusher's less.
 const BRIDGE_WOOL: u32 = 24;
+const RUSH_WOOL: u32 = 16;
+/// How long a steady bot keeps its bed before it sets out, in seconds of the round.
+const STEADY_WAIT_SECS: (u64, u64) = (20, 60);
+/// When a roaming defender sets out, in seconds of the round.
+const ROAM_SECS: (u64, u64) = (90, 180);
+/// The salts of the leanings (`bot_ai::leaning`) and of the draws (`bot_ai::roll`).
+const STYLE: u64 = 0xBE01;
+const WAIT: u64 = 0xBE02;
+const ROAMS: u64 = 0xBE03;
+const ROAM_AT: u64 = 0xBE04;
+const PICK: u64 = 0xBE11;
+const EDGE: u64 = 0xBE12;
+const WRONG_BUY: u64 = 0xBE13;
 /// The ticks a bot tries a block of the cover of its bed before it passes to the next.
 const CELL_TICKS: u64 = 4 * 20;
 /// How near the shopkeeper a bot buys (the game's reach is 6 blocks).
@@ -46,6 +67,37 @@ const BUY_TICKS: u64 = 10;
 const BRIDGING: u32 = 1;
 const COVERED: u32 = 2;
 const COVER_SHIFT: u32 = 8;
+
+/// How a bot plays its round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Style {
+    /// Sets out at once, with less wool and no armour.
+    Rush,
+    /// Buys armour, keeps its bed a while, then sets out.
+    Steady,
+    /// Goes after the players it sees from farther away.
+    Hunter,
+}
+
+/// The style of the bot `bot`: its leaning, the careful ones less often rushers.
+fn style(ctx: &Ctx, bot: PlayerId) -> Style {
+    let leaning = bot_ai::leaning(bot, STYLE);
+    let rush = 0.45 - 0.3 * ctx.temper(bot).caution;
+    if leaning < rush {
+        Style::Rush
+    } else if leaning > 0.72 {
+        Style::Hunter
+    } else {
+        Style::Steady
+    }
+}
+
+/// The tick of the round between `least` and `most` seconds that the leaning `salt` of `bot`
+/// gives.
+fn tick_between(bot: PlayerId, salt: u64, (least, most): (u64, u64)) -> u64 {
+    let secs = least as f32 + bot_ai::leaning(bot, salt) * (most - least) as f32;
+    (secs * TICKS_PER_SECOND as f32) as u64
+}
 
 /// The feet of a player standing in the cell `feet`.
 fn in_cell([x, y, z]: [i32; 3]) -> Vec3 {
@@ -78,13 +130,20 @@ impl BedWars {
             .filter_map(|i| Some((i, bot_ai::feet(ctx, self.fighters[i].player)?)))
             .collect();
 
-        // a foe at hand, or on its base while its bed stands
-        let at_hand = foes
+        let style = style(ctx, bot);
+        let home = base.near(arr(feet));
+        // a foe at hand (a hunter's farther away from home), mostly the nearest, or one on its
+        // base while its bed stands
+        let sight = match style {
+            Style::Hunter if !home => HUNTER_SIGHT,
+            _ => SIGHT,
+        };
+        let in_sight = foes
             .iter()
-            .map(|&(i, at)| (i, bot_ai::distance(feet, at)))
-            .filter(|&(_, d)| d <= SIGHT)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(i, _)| i);
+            .filter(|&&(_, at)| bot_ai::distance(feet, at) <= sight)
+            .map(|&(i, _)| self.fighters[i].player);
+        let at_hand = bot_ai::pick_target(ctx, bot, feet, in_sight, PICK)
+            .and_then(|(foe, _)| self.index_of(foe));
         let intruder = self.sides[team]
             .bed
             .then(|| foes.iter().find(|(_, at)| base.near(arr(*at))))
@@ -101,10 +160,17 @@ impl BedWars {
             mind.step &= !BRIDGING;
         }
         let covering = self.sides[team].bed && mind.step & COVERED == 0;
-        let defender = self.stays_home(ctx, index);
+        // the defenders keep their bed while it stands, but a roaming one in time; a steady
+        // bot keeps it a while
+        let roams =
+            bot_ai::leaning(bot, ROAMS) < 0.5 && now >= tick_between(bot, ROAM_AT, ROAM_SECS);
+        let defender = self.stays_home(ctx, index) && self.sides[team].bed && !roams;
+        let waits = style == Style::Steady
+            && self.sides[team].bed
+            && now < tick_between(bot, WAIT, STEADY_WAIT_SECS);
 
         // what it lacks, bought or waited for at the forge
-        if let Some(ware) = self.bot_wish(index, wool, covering, defender, mind.step) {
+        if let Some(ware) = self.bot_wish(index, style, wool, covering, defender, mind.step) {
             ctx.set_mind(bot, mind);
             return self.shopping(ctx, index, feet, ware);
         }
@@ -117,7 +183,7 @@ impl BedWars {
                 return orders;
             }
         }
-        if defender {
+        if defender || waits {
             ctx.set_mind(bot, mind);
             return bot_ai::go_to(in_cell(bed_raid(team)), false);
         }
@@ -131,12 +197,24 @@ impl BedWars {
             .into_iter()
             .find(|&cell| world::get_block(pos(cell)) == AIR);
         if let Some(cell) = hole {
-            mind.step |= BRIDGING;
+            let goal = in_cell([cell[0], cell[1] + 1, cell[2]]);
+            if mind.step & BRIDGING == 0 {
+                // a look over the void before the first block, as a person does
+                mind.step |= BRIDGING;
+                mind.cell = None;
+                mind.until = now + bot_ai::hesitation(ctx, bot, EDGE).unwrap_or(0);
+            }
             ctx.set_mind(bot, mind);
             ctx.host.select_slot(bot, WOOL_SLOT);
+            if mind.cell.is_none() && now < mind.until {
+                return Orders {
+                    look_at: Some(goal),
+                    sneak: true,
+                    ..standing()
+                };
+            }
             // at the edge of its last block, sneaking: it stops there, its eyes over the void,
             // and sees the side of the block before against which it lays the next
-            let goal = in_cell([cell[0], cell[1] + 1, cell[2]]);
             return Orders {
                 goal: Some(goal),
                 place: Some(pos(cell)),
@@ -182,6 +260,7 @@ impl BedWars {
     fn bot_wish(
         &self,
         index: usize,
+        style: Style,
         wool: u32,
         covering: bool,
         defender: bool,
@@ -191,13 +270,17 @@ impl BedWars {
         let sword = ["stone_sword", "iron_sword", "diamond_sword"]
             .iter()
             .any(|name| players::count_item(f.player, item(name)) > 0);
-        let armoured = defender || bot_ai::chance(f.player ^ 0xA2_0002) < 0.5;
+        let armoured = defender || style == Style::Steady;
         let bridging = step & BRIDGING != 0;
+        let bridge_wool = match style {
+            Style::Rush => RUSH_WOOL,
+            Style::Steady | Style::Hunter => BRIDGE_WOOL,
+        };
         let wishes = [
             (covering && wool < 8, Ware::Wool),
             (!sword, Ware::StoneSword),
             (armoured && f.armour == 0, Ware::BronzeArmour),
-            (!defender && !bridging && wool < BRIDGE_WOOL, Ware::Wool),
+            (!defender && !bridging && wool < bridge_wool, Ware::Wool),
         ];
         let holding = self.holding(index);
         wishes
@@ -219,6 +302,13 @@ impl BedWars {
         }
         let near = far(arr(feet), base.shop_feet()) <= SHOP_NEAR;
         if near && ctx.elapsed_ticks().is_multiple_of(BUY_TICKS) {
+            // now and then a wrong click: wool it did not need
+            let wool = item(TEAMS[self.fighters[index].team].wool);
+            let spare = players::count_item(bot, wool) < 2 * BRIDGE_WOOL;
+            let ware = match spare && bot_ai::blunders(ctx, bot, WRONG_BUY) {
+                true => Ware::Wool,
+                false => ware,
+            };
             let _ = self.buy(ctx, bot, Some(ware.id()));
             if ware == Ware::Wool {
                 // all its wool in one slot, the one it lays from
