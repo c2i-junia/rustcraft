@@ -967,7 +967,10 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   `UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt
   cargo test -p client e2e::places -- --ignored` saves them in `target/ui-snapshots/`.
   `mod/creatures.txt` shows the creatures under the Veil, each put at a known spot by a
-  `summon` line, which sends the gameplay's operator command `/summon <creature> <x> <y> <z>`.
+  `summon` line, which sends the gameplay's operator command `/summon <creature> <x> <y> <z>`,
+  or by a `command` line, which sends any command (absolute coordinates) right before the wait
+  of the next shot: a creature summoned a second before its picture, or `/gamemode survival`
+  to make the player a prey.
 
 ## What a mod cannot do
 

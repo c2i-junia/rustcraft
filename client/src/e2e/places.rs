@@ -26,8 +26,10 @@
 //! shots after it, clear before any. A line `wait 40` runs the game that many seconds before the next shot: the time for a mod's
 //! creatures to appear around the player and fly. A line `summon abyss_tortoise x y z` after a
 //! stand puts a creature of a pack there, its feet at the point (from the centre, as a stand),
-//! once the stand's world is loaded: the pack's mod answers `/summon` (the Abyss's does). Blank
-//! lines and lines starting with `#` are left out.
+//! once the stand's world is loaded: the pack's mod answers `/summon` (the Abyss's does). A line
+//! `command /gamemode survival` sends that command right before the wait of the next shot (a
+//! player in survival is a prey to a pack's creatures). Blank lines and lines starting with `#`
+//! are left out.
 //!
 //! The pictures are drawn with the shaders at High, the physical sky and its horizon skirt
 //! with them, as in a player's game: the harness's default, Off, draws neither.
@@ -53,13 +55,15 @@ use crate::world::weather::ClientWeather;
 use crate::world::ClientWorldMap;
 
 /// A picture: its name, where the camera is and where it looks, from the centre, the hour of
-/// the day's clock it is taken at, if not noon, and the seconds the game runs before it.
+/// the day's clock it is taken at, if not noon, the commands sent before it, and the seconds
+/// the game runs before it.
 struct Shot {
     name: String,
     from: Vec3,
     to: Vec3,
     hour: Option<f32>,
     weather: WeatherKind,
+    commands: Vec<String>,
     wait: f32,
 }
 
@@ -90,6 +94,7 @@ fn parse(text: &str) -> Result<Places, String> {
     let mut hour = None;
     let mut weather = WeatherKind::Clear;
     let mut wait = 0.0;
+    let mut commands = Vec::new();
     for (number, line) in text.lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -149,6 +154,12 @@ fn parse(text: &str) -> Result<Places, String> {
                 centre = Some(Vec3::new(at[0] + 0.5, 0.0, at[1] + 0.5));
             }
             "stand" => {
+                if !commands.is_empty() {
+                    return Err(format!(
+                        "line {}: a command with no shot after it",
+                        number + 1
+                    ));
+                }
                 let at = numbers(1, 3)?;
                 stands.push(Stand {
                     at: Vec3::new(at[0], at[1], at[2]),
@@ -156,6 +167,12 @@ fn parse(text: &str) -> Result<Places, String> {
                     summons: Vec::new(),
                     shots: Vec::new(),
                 });
+            }
+            "command" if words.len() > 1 && words[1].starts_with('/') => {
+                if stands.is_empty() {
+                    return Err(format!("line {}: a command before any stand", number + 1));
+                }
+                commands.push(words[1..].join(" "));
             }
             "summon" if words.len() > 1 => {
                 let at = numbers(2, 3)?;
@@ -177,12 +194,16 @@ fn parse(text: &str) -> Result<Places, String> {
                     to: Vec3::new(at[3], at[4], at[5]),
                     hour,
                     weather,
+                    commands: std::mem::take(&mut commands),
                     wait,
                 });
                 wait = 0.0;
             }
             other => return Err(format!("line {}: what is {other}?", number + 1)),
         }
+    }
+    if !commands.is_empty() {
+        return Err("a command with no shot after it".to_string());
     }
     Ok(Places {
         seed: seed.ok_or("no seed")?,
@@ -217,6 +238,9 @@ fn snapshot_the_places_of_a_file() {
         // the chunks that came last are meshed, and lit, a while after
         settle_frames(&mut h, 20.);
         for (shot, hour) in stand.shots.iter().zip(hours_to_set(stand)) {
+            for command in &shot.commands {
+                h.command(command);
+            }
             settle_frames(&mut h, shot.wait.into());
             if let Some(hour) = hour {
                 set_hour(&mut h, hour);
@@ -404,6 +428,18 @@ fn a_file_of_places_is_read_from_the_centre() {
     );
     assert!(parse("seed 7\ncentre 0 0\nsummon abyss_weaver 1 2 3\n").is_err());
     assert!(parse("seed 7\ncentre 0 0\nstand 0 0 0\nsummon abyss_weaver 1 2\n").is_err());
+    // a command is the next shot's, sent as it is written
+    let commands = parse(
+        "seed 7\ncentre 0 0\nstand 0 0 0\nshot a 0 0 0 1 1 1\ncommand /gamemode survival\n\
+         shot b 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    let shots = &commands.stands[0].shots;
+    assert!(shots[0].commands.is_empty());
+    assert_eq!(shots[1].commands, ["/gamemode survival"]);
+    assert!(parse("seed 7\ncentre 0 0\ncommand /gamemode survival\n").is_err());
+    assert!(parse("seed 7\ncentre 0 0\nstand 0 0 0\ncommand gamemode\n").is_err());
+    assert!(parse("seed 7\ncentre 0 0\nstand 0 0 0\ncommand /gamemode survival\n").is_err());
 }
 
 /// The tick of the day's clock at `hour` (12 noon, 0 midnight) of the day the clock is in.
