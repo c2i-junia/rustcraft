@@ -5,7 +5,7 @@
 //! (`ChunkMap::packs`), and takes it back after (`lend`, `take_back`). It is saved with its
 //! mob, and dropped where the mob dies.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::math::Vec3;
 use shared::{

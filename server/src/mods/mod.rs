@@ -30,7 +30,7 @@ mod worldgen;
 
 pub use maps::lay_maps_system;
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -62,6 +62,10 @@ pub struct ServerWorldMap {
     pub sent_items: HashMap<PlayerId, HashSet<DroppedItemId>>,
     /// The chunks that are new or changed since they were last handed to the writer.
     pub dirty_chunks: HashSet<IVec3>,
+    /// The chunks loaded that may hold a pressure plate: the signal looks for what stands on
+    /// the plates only while there are some (`signal::signal_system`). Those of the plates set
+    /// after the signal's turn in a tick are added by the broadcast, which takes their changes.
+    pub plate_chunks: HashSet<IVec3>,
     /// The files of the players that the next save hands to the writer, as they read, each with
     /// its name without `.ron` (`player_file_stem`).
     pub players_to_save: Vec<(String, String)>,

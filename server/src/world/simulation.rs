@@ -1,3 +1,4 @@
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy_renet::{renet::ClientId, RenetServer};
 use rand::Rng;
@@ -19,7 +20,6 @@ use shared::{
         ChunkReach, ItemId, ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
     },
 };
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
@@ -1405,7 +1405,7 @@ mod tests {
 
     #[test]
     fn generated_chunks_are_dirty_and_existing_ones_and_the_uniform_ones_are_not() {
-        let mut players = std::collections::HashMap::new();
+        let mut players = bevy::platform::collections::HashMap::new();
         players.insert(
             1,
             Player::new(1, "p".into(), Vec3::new(8., 8., 8.), Transform::default()),
@@ -1423,7 +1423,7 @@ mod tests {
         );
         let mut chunks = ChunkMap::default();
         chunks.insert_chunk(IVec3::ZERO, shared::world::Chunk::new());
-        let mut dirty = std::collections::HashSet::new();
+        let mut dirty = bevy::platform::collections::HashSet::new();
         generate_missing_chunks(
             &players,
             |_| 2,
@@ -1534,8 +1534,8 @@ mod tests {
         assert_eq!(born.len(), animals);
     }
 
-    fn player_at_the_origin() -> std::collections::HashMap<PlayerId, Player> {
-        let mut players = std::collections::HashMap::new();
+    fn player_at_the_origin() -> bevy::platform::collections::HashMap<PlayerId, Player> {
+        let mut players = bevy::platform::collections::HashMap::new();
         players.insert(
             1,
             Player::new(1, "p".into(), Vec3::new(8., 8., 8.), Transform::default()),
@@ -1778,13 +1778,13 @@ mod tests {
         )
         .unwrap();
 
-        let mut players = std::collections::HashMap::new();
+        let mut players = bevy::platform::collections::HashMap::new();
         players.insert(
             1,
             Player::new(1, "p".into(), Vec3::new(8., 8., 8.), Transform::default()),
         );
         let mut chunks = ChunkMap::default();
-        let mut dirty = std::collections::HashSet::new();
+        let mut dirty = bevy::platform::collections::HashSet::new();
         generate_missing_chunks(
             &players,
             |_| 1,

@@ -3,7 +3,7 @@
 //! from a player who comes too close. A hostile hunts instead (`hostile::act`). Then the mobs
 //! are pushed out of the players and of one another.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 use std::f32::consts::PI;
 use std::ops::Range;
 

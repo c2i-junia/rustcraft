@@ -3,7 +3,7 @@
 //! random spot of the ring around it, which costs a bounded scan of the world
 //! (`find_floor` or `find_water`, `ticks::sees_sky`, `hostiles::surroundings`).
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 use std::f32::consts::TAU;
 use std::ops::Range;
 

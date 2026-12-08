@@ -3,7 +3,7 @@
 //! `GROW_TICKS`; and a wolf or a cat fed its meat may be tamed, after which it follows its
 //! owner (`follow_owner`) and is the only kind of its kind that breeds.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::math::Vec3;
 use rand::Rng;
@@ -204,7 +204,7 @@ pub fn breed(
         let mate = wanting
             .iter()
             .filter(|&&other| other != id && !paired.contains(&other))
-            .filter(|other| are_mates(mob, &mobs[other]))
+            .filter(|&other| are_mates(mob, &mobs[other]))
             .map(|&other| (other, mobs[&other].position.distance(mob.position)))
             .filter(|&(_, distance)| distance <= MATE_SEARCH)
             .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));

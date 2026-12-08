@@ -6,7 +6,7 @@
 //! (`hostile::fly_to`), and `Attack` goes at the player and strikes them in reach with the
 //! `strike` of the kind.
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 
 use bevy::math::Vec3;
 use rand::Rng;

@@ -28,6 +28,7 @@ use crate::{
     },
 };
 use bevy::ecs::schedule::SingleThreadedExecutor;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy_app::ScheduleRunnerPlugin;
 use bevy_renet::netcode::{NetcodeServerPlugin, ServerAuthentication, ServerConfig};
@@ -43,13 +44,10 @@ use shared::{
     TICKS_PER_SECOND,
 };
 use std::fmt::Debug;
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{atomic::AtomicU32, Arc};
 use std::time::{Duration, SystemTime};
-use std::{
-    collections::{HashMap, HashSet},
-    net::IpAddr,
-};
 
 use std::net::{SocketAddr, UdpSocket};
 
@@ -629,7 +627,7 @@ fn load_world(
         render_distances: Default::default(),
         headings: Default::default(),
         players: HashMap::new(),
-        mobs: world_data.mobs,
+        mobs: world_data.mobs.into_iter().collect(),
         awake_mobs: Default::default(),
         unborn: crate::mob::birth::Unborn::from_saved(world_data.unborn),
         changed_mobs: HashSet::new(),
@@ -639,6 +637,7 @@ fn load_world(
         tnt: Default::default(),
         sent_items: HashMap::new(),
         dirty_chunks: HashSet::new(),
+        plate_chunks: HashSet::new(),
         players_to_save: Vec::new(),
         accounts: HashMap::new(),
         // an ephemeral world generates every chunk, and reads nothing

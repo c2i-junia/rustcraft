@@ -109,17 +109,40 @@ fn ridden_action(riding: &Riding, speed: f32, on_ground: bool) -> MobAction {
 /// simulation says, each passenger is carried by its boat, and a rider whose mount is gone, or
 /// taken, or who died, gets off. The seats of the mobs (`ServerMob::riders`) are those of the
 /// riders.
-pub fn riding_system(mut world_map: ResMut<ServerWorldMap>) {
+///
+/// The seats are emptied first, then taken again by the riders: those of the mobs seated on the
+/// last tick (`seated`), whose rider may have left them, gone far or died since, of those a
+/// rider rides or got on since (`mount` marks them changed), and of those awake
+/// (`AwakeMobs::ids_with_changed`); of every mob on the first tick. The others, asleep and far from every player, nobody sat on.
+pub fn riding_system(mut world_map: ResMut<ServerWorldMap>, mut seated: Local<Option<Vec<MobId>>>) {
     let ServerWorldMap {
         players,
         mobs,
+        awake_mobs,
         changed_mobs,
         chunks,
         ..
     } = world_map.as_mut();
-    for mob in mobs.values_mut() {
-        mob.riders = [None; 2];
+    match seated.take() {
+        None => {
+            for mob in mobs.values_mut() {
+                mob.riders = [None; 2];
+            }
+        }
+        Some(last) => {
+            let near = awake_mobs.ids_with_changed(mobs, changed_mobs, |_| true);
+            let ridden: Vec<MobId> = players
+                .values()
+                .filter_map(|player| player.riding.map(|riding| riding.mob))
+                .collect();
+            for id in last.iter().chain(&near).chain(&ridden) {
+                if let Some(mob) = mobs.get_mut(id) {
+                    mob.riders = [None; 2];
+                }
+            }
+        }
     }
+    let mut now_seated = Vec::new();
     // In the order of the ids, that the same rider keeps a seat two claim
     let mut ids: Vec<_> = players.keys().copied().collect();
     ids.sort_unstable();
@@ -137,6 +160,7 @@ pub fn riding_system(mut world_map: ResMut<ServerWorldMap>) {
             continue;
         };
         mob.riders[seat] = Some(player_id);
+        now_seated.push(riding.mob);
         if !riding.is_carried() {
             let before = (mob.position, mob.rotation, mob.action);
             mob.position = player.position - riding.seat_offset();
@@ -159,6 +183,7 @@ pub fn riding_system(mut world_map: ResMut<ServerWorldMap>) {
             player.on_ground = mob.on_ground;
         }
     }
+    *seated = Some(now_seated);
 }
 
 /// Whether a player drives `mob`: the mob's behaviour leaves it to its rider.
@@ -225,5 +250,33 @@ mod tests {
         mob.rotation = Quat::from_rotation_y(1.0);
         assert!((heading_of(&mob) - 1.0).abs() < 1e-5);
         assert!((mob.rotation * Vec3::Z - forward(1.0)).length() < 1e-5);
+    }
+
+    #[test]
+    fn a_seat_left_far_from_every_player_is_free_again() {
+        let mut map = ServerWorldMap::default();
+        let mut boat = ServerMob::new(MobKind::Boat, Vec3::new(0.5, 1.0, 0.5));
+        let mut player = shared::players::Player::new(1, "Ann".into(), Vec3::ZERO, default());
+        mount(&mut player, 5, &mut boat, &mut rand::thread_rng());
+        map.mobs.insert(5, boat);
+        map.players.insert(1, player);
+        let mut app = App::new();
+        app.insert_resource(map).add_systems(Update, riding_system);
+        app.update();
+        assert_eq!(
+            app.world().resource::<ServerWorldMap>().mobs[&5].riders,
+            [Some(1), None]
+        );
+
+        // Ann goes far away, its boat asleep: the seat is empty all the same
+        let mut map = app.world_mut().resource_mut::<ServerWorldMap>();
+        map.awake_mobs = crate::mob::sleep::AwakeMobs::only(Vec::new());
+        let ann = map.players.get_mut(&1).unwrap();
+        ann.riding = None;
+        ann.position = Vec3::X * 5000.0;
+        app.update();
+        let boat = &app.world().resource::<ServerWorldMap>().mobs[&5];
+        assert_eq!(boat.riders, [None, None]);
+        assert_eq!(free_seat(boat, "Bob"), Some(0));
     }
 }

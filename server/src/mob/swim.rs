@@ -3,14 +3,14 @@
 //! or strikes them. They never leave the water by themselves; one out of it flops towards the
 //! nearest water.
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 
 use bevy::math::{ops::atan2, IVec3, Quat, Vec3};
 use rand::Rng;
 use shared::{
     messages::PlayerId,
     players::Player,
-    world::{ChunkMap, MobAction, MobId, MobTarget, ServerMob},
+    world::{ChunkMap, MobAction, MobId, MobKind, MobTarget, ServerMob},
     TICKS_PER_SECOND,
 };
 
@@ -39,29 +39,31 @@ const WATER_SEARCH: i32 = 4;
 /// Sends each fish about to choose a spot back towards its shoal, the middle of the fish of its
 /// kind around it, if it has strayed from it. Only the awake fish (`AwakeMobs`) are looked at.
 pub fn school(mobs: &mut HashMap<MobId, ServerMob>, awake: &AwakeMobs, rng: &mut impl Rng) {
-    let fish: Vec<(MobId, ServerMob)> = awake
+    // What the shoals are made of, not the whole fish
+    let fish: Vec<(MobId, MobKind, Vec3, bool)> = awake
         .iter(mobs)
         .filter(|(_, mob)| mob.kind.is_aquatic())
-        .map(|(id, mob)| (id, mob.clone()))
+        .map(|(id, mob)| {
+            let choosing = mob.action == MobAction::Idle && mob.action_ticks <= 1;
+            (id, mob.kind, mob.position, choosing)
+        })
         .collect();
-    for (id, mob) in &fish {
-        if mob.action != MobAction::Idle || mob.action_ticks > 1 {
+    for &(id, kind, position, choosing) in &fish {
+        if !choosing {
             continue;
         }
         let shoal: Vec<Vec3> = fish
             .iter()
-            .filter(|(other, fellow)| {
-                other != id
-                    && fellow.kind == mob.kind
-                    && fellow.position.distance(mob.position) < SHOAL_DISTANCE
+            .filter(|&&(other, fellow_kind, fellow_at, _)| {
+                other != id && fellow_kind == kind && fellow_at.distance(position) < SHOAL_DISTANCE
             })
-            .map(|(_, fellow)| fellow.position)
+            .map(|&(_, _, fellow_at, _)| fellow_at)
             .collect();
         if shoal.is_empty() {
             continue;
         }
         let middle = shoal.iter().sum::<Vec3>() / shoal.len() as f32;
-        if middle.distance(mob.position) < SHOAL_SPREAD * 2.0 {
+        if middle.distance(position) < SHOAL_SPREAD * 2.0 {
             continue;
         }
         let spread = Vec3::new(
@@ -69,7 +71,7 @@ pub fn school(mobs: &mut HashMap<MobId, ServerMob>, awake: &AwakeMobs, rng: &mut
             rng.gen_range(-0.5..0.5),
             rng.gen_range(-SHOAL_SPREAD..SHOAL_SPREAD),
         );
-        if let Some(mob) = mobs.get_mut(id) {
+        if let Some(mob) = mobs.get_mut(&id) {
             mob.action = MobAction::Walk;
             mob.target = MobTarget::Position(middle + spread);
             mob.action_ticks = WALK_TICKS / 2;

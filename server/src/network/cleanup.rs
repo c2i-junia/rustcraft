@@ -55,7 +55,7 @@ mod tests {
     use super::*;
     use crate::world::data::SentChunks;
     use bevy::math::IVec3;
-    use std::collections::HashSet;
+    use bevy::platform::collections::HashSet;
 
     fn world_with_two_clients() -> ServerWorldMap {
         let mut world_map = ServerWorldMap::default();

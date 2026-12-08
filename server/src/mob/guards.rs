@@ -2,7 +2,8 @@
 //! within the same caps as the others (`spawning`). They need no darkness, but a torch, a lantern
 //! or a lit campfire by a place keeps them from it, and so does anything that fills it.
 
-use std::collections::{BTreeMap, HashMap};
+use bevy::platform::collections::HashMap;
+use std::collections::BTreeMap;
 
 use bevy::math::{IVec2, IVec3, Vec3};
 use bevy_ecs::system::{Res, ResMut};

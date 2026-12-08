@@ -13,7 +13,7 @@
 //! being what keeps it still (`is_terrain_loaded`). The projectiles and the boss are always
 //! awake, their own systems flying and fighting them.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::math::{IVec2, Vec3};
 use bevy::prelude::*;
@@ -39,6 +39,9 @@ pub struct AwakeMobs {
     /// The mobs changed since the ids were listed (`note_changed`): new ones, or moved, which
     /// may have come into the area.
     touched: Vec<MobId>,
+    /// Those of `touched` when the ids were listed: the mobs changed between the last two
+    /// broadcasts, which a system may have to look at even asleep (`ids_with_changed`).
+    noted: Vec<MobId>,
 }
 
 impl AwakeMobs {
@@ -83,6 +86,46 @@ impl AwakeMobs {
                     }
                 }
             }
+        }
+    }
+
+    /// The ids of the mobs of `mobs` that are awake or changed since the broadcast before the
+    /// last (`changed` since the last one, and `noted`), those `keep` holds, each once, in the
+    /// order of their ids: every mob a change could have concerned since the last tick. The
+    /// projectiles, always awake, with those shot in this tick after `wake_system`
+    /// (`mob::add_mob` marks them changed); the mobs a lead was put on, or a rider got on, even
+    /// if they fell asleep since. Their systems need not look at every mob of the world.
+    pub fn ids_with_changed(
+        &self,
+        mobs: &HashMap<MobId, ServerMob>,
+        changed: &HashSet<MobId>,
+        keep: impl Fn(&ServerMob) -> bool,
+    ) -> Vec<MobId> {
+        let mut ids: Vec<MobId> = match &self.ids {
+            None => mobs
+                .iter()
+                .filter(|(_, mob)| keep(mob))
+                .map(|(&id, _)| id)
+                .collect(),
+            Some(ids) => ids
+                .iter()
+                .chain(&self.noted)
+                .chain(changed)
+                .copied()
+                .filter(|id| mobs.get(id).is_some_and(&keep))
+                .collect(),
+        };
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+
+    /// Only the mobs of `ids` awake, and none changed: as if they were all the players came near.
+    #[cfg(test)]
+    pub fn only(ids: Vec<MobId>) -> Self {
+        Self {
+            ids: Some(ids),
+            ..Default::default()
         }
     }
 
@@ -204,7 +247,7 @@ fn wake(world_map: &mut ServerWorldMap, slow_tick: bool) {
             let mut seen = HashSet::new();
             for id in previous
                 .into_iter()
-                .chain(touched)
+                .chain(touched.iter().copied())
                 .chain(changed_mobs.iter().copied())
             {
                 if seen.insert(id) && mobs.get(&id).is_some_and(|mob| area.wakes(mob)) {
@@ -235,6 +278,7 @@ fn wake(world_map: &mut ServerWorldMap, slow_tick: bool) {
         ids: Some(awake),
         key: Some(key),
         touched: Vec::new(),
+        noted: touched,
     };
 }
 
@@ -316,7 +360,7 @@ mod tests {
         let mut moved: Vec<MobId> = map
             .mobs
             .iter()
-            .filter(|(id, mob)| mob.position != before[id])
+            .filter(|&(id, mob)| mob.position != before[id])
             .map(|(&id, _)| id)
             .collect();
         moved.sort();

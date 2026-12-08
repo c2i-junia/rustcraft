@@ -9,7 +9,7 @@
 //! Stumpling find their way to their prey on foot (`chase`, `path::find_path`): round a wall,
 //! up a step, down a ledge, and for the Stumpling through a door, which it opens.
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 use std::ops::RangeInclusive;
 use std::sync::LazyLock;
 

@@ -5,7 +5,7 @@
 //! cargo test -p server --release --no-default-features bench_ -- --ignored --nocapture --test-threads 1
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -160,13 +160,14 @@ fn bench_chunk_messages() {
     let generated: Vec<(IVec3, Chunk)> =
         cube.iter().map(|&c| (c, generate_chunk(c, SEED))).collect();
 
-    let nearest: HashMap<IVec3, Chunk> = generated.iter().take(10).cloned().collect();
+    let nearest: std::collections::HashMap<IVec3, Chunk> =
+        generated.iter().take(10).cloned().collect();
     let message = || {
         ServerToClientMessage::WorldUpdate(WorldUpdate {
             tick: 1,
             time: 1,
             new_map: nearest.clone(),
-            mobs: HashMap::new(),
+            mobs: Default::default(),
         })
     };
     let mut samples = Vec::new();
@@ -197,7 +198,7 @@ fn bench_chunk_messages() {
                 tick: 1,
                 time: 1,
                 new_map: batch.iter().cloned().collect(),
-                mobs: HashMap::new(),
+                mobs: Default::default(),
             }))
             .len()
         })
@@ -329,7 +330,7 @@ fn bench_join_sending() {
                 .into_iter()
                 .map(|(pos, chunk)| (pos, chunk.clone()))
                 .collect(),
-            mobs: HashMap::new(),
+            mobs: Default::default(),
         }));
         bytes += message.len();
         largest = largest.max(message.len());
@@ -539,7 +540,7 @@ fn bench_portal_area() {
                         .iter()
                         .map(|(pos, chunk)| (*pos, (*chunk).clone()))
                         .collect(),
-                    mobs: HashMap::new(),
+                    mobs: Default::default(),
                 }));
             bytes += payload.len();
             largest = largest.max(payload.len());
@@ -676,4 +677,199 @@ fn bench_portal_players() {
             );
         }
     }
+}
+
+/// A tick's broadcast of the mobs (`broadcast_world_state`, no chunk loaded) in a world of
+/// 10 000 mobs scattered over 200 x 200 chunks, a tenth of them walking, for 1, 8 and 20 players
+/// spread over it: the time of a broadcast, the messages delivered to local clients between
+/// two, untimed.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_mob_broadcast() {
+    use crate::init::ServerTime;
+    use bevy_renet::renet::RenetClient;
+    use bevy_renet::RenetServer;
+    use shared::world::{MobKind, ServerMob};
+    const MOBS: u128 = 10_000;
+    const SPAN: f32 = 200.0 * CHUNK_SIZE as f32;
+    let mobs: HashMap<u128, ServerMob> = (0..MOBS)
+        .map(|id| {
+            // a low-discrepancy scatter, the same on every run
+            let x = (id as f32 * 0.618_034).fract() * SPAN - SPAN / 2.0;
+            let z = (id as f32 * 0.754_878).fract() * SPAN - SPAN / 2.0;
+            (id, ServerMob::new(MobKind::Sheep, Vec3::new(x, 70.0, z)))
+        })
+        .collect();
+    let walking: Vec<u128> = (0..MOBS).step_by(10).collect();
+    for count in [1u64, 8, 20] {
+        let mut world_map = super::data::ServerWorldMap {
+            mobs: mobs.clone(),
+            ..Default::default()
+        };
+        let mut server = RenetServer::new(shared::get_shared_renet_config());
+        let mut clients = Vec::new();
+        for id in 1..=count {
+            let at = Vec3::new(
+                (id as f32 * 0.37).fract() * SPAN / 2.0 - SPAN / 4.0,
+                70.0,
+                (id as f32 * 0.53).fract() * SPAN / 2.0 - SPAN / 4.0,
+            );
+            let player = Player::new(id, format!("p{id}"), at, Transform::default());
+            world_map.players.insert(id, player);
+            world_map.render_distances.set(id, 12, 32);
+            server.add_connection(id);
+            let mut client = RenetClient::new(shared::get_shared_renet_config());
+            client.set_connected();
+            clients.push((id, client));
+        }
+        let mut app = App::new();
+        app.insert_resource(server)
+            .insert_resource(ServerTime(0))
+            .insert_resource(world_map)
+            .add_systems(Update, super::broadcast_world::broadcast_world_state);
+        let mut samples = Vec::new();
+        for tick in 0..300 {
+            {
+                let mut map = app
+                    .world_mut()
+                    .resource_mut::<super::data::ServerWorldMap>();
+                for id in &walking {
+                    map.mobs.get_mut(id).unwrap().position.x += 0.05;
+                }
+                map.changed_mobs.extend(walking.iter().copied());
+            }
+            let start = Instant::now();
+            app.update();
+            // the first ticks send the mobs come into view
+            if tick >= 20 {
+                samples.push(micros(start));
+            }
+            let mut server = app.world_mut().resource_mut::<RenetServer>();
+            let step = Duration::from_millis(50);
+            server.update(step);
+            for (id, client) in &mut clients {
+                client.update(step);
+                server.process_local_client(*id, client).unwrap();
+                for channel in [
+                    shared::STC_STANDARD_CHANNEL,
+                    shared::STC_CHUNK_DATA_CHANNEL,
+                    shared::STC_AUTH_CHANNEL,
+                    shared::STC_MOB_MOTION_CHANNEL,
+                ] {
+                    while client.receive_message(channel).is_some() {}
+                }
+            }
+        }
+        println!(
+            "mob broadcast, {MOBS} mobs, {count} players: median {:.1} µs a tick",
+            median(samples)
+        );
+    }
+}
+
+/// The dropped items of a tick: 2000 full stacks (that never merge) lying on a floor of
+/// 64 x 64 blocks, with 20 players among them whose inventories are full (who pick nothing
+/// up): the times of a step of every item, of a look for those to merge, of a pick up, and of
+/// what the 20 clients are told of them, each holding the chunks of the floor.
+#[test]
+#[ignore = "benchmark: run it in release with --ignored"]
+fn bench_dropped_items() {
+    use super::dropped_items::{dropped_items_update, DroppedItems};
+    use shared::world::{DroppedItem, ItemId, ItemStack, PICKUP_DELAY_TICKS};
+    const ITEMS: usize = 2000;
+    const PLAYERS: u64 = 20;
+    let mut chunks = ChunkMap::with_loaded_region(IVec3::new(-32, 48, -32), IVec3::new(31, 79, 31));
+    chunks.fill_box(
+        IVec3::new(-32, 63, -32),
+        IVec3::new(31, 63, 31),
+        shared::world::BlockId::Stone,
+    );
+    let kinds = [
+        ItemId::Dirt,
+        ItemId::Stone,
+        ItemId::Cobblestone,
+        ItemId::Diamond,
+        ItemId::Rye,
+    ];
+    let items = || {
+        let mut items = DroppedItems::default();
+        for i in 0..ITEMS {
+            let x = (i as f32 * 0.618_034).fract() * 64.0 - 32.0;
+            let z = (i as f32 * 0.754_878).fract() * 64.0 - 32.0;
+            let item_id = kinds[i % kinds.len()];
+            let stack = ItemStack {
+                item_id,
+                item_type: item_id.get_default_type(),
+                nb: 40,
+            };
+            items.spawn(DroppedItem {
+                on_ground: true,
+                age_ticks: PICKUP_DELAY_TICKS,
+                ..DroppedItem::new(stack, Vec3::new(x, 64.125, z), Vec3::ZERO)
+            });
+        }
+        items.take_changes();
+        items
+    };
+    let mut players: HashMap<u64, Player> = HashMap::default();
+    for id in 1..=PLAYERS {
+        let at = Vec3::new(
+            (id as f32 * 0.37).fract() * 60.0 - 30.0,
+            64.9,
+            (id as f32 * 0.53).fract() * 60.0 - 30.0,
+        );
+        let mut player = Player::new(id, format!("p{id}"), at, Transform::default());
+        for slot in 0..shared::MAX_INVENTORY_SLOTS {
+            player.inventory.inner.insert(
+                slot,
+                ItemStack {
+                    item_id: ItemId::Gravel,
+                    item_type: ItemId::Gravel.get_default_type(),
+                    nb: 64,
+                },
+            );
+        }
+        players.insert(id, player);
+    }
+    let floor_chunks: HashSet<IVec3> = (-2..2)
+        .flat_map(|x| (-2..2).map(move |z| IVec3::new(x, 4, z)))
+        .collect();
+
+    let (mut steps, mut merges, mut pickups, mut updates) = (vec![], vec![], vec![], vec![]);
+    let mut dropped = items();
+    let mut sent_items: Vec<HashSet<_>> = vec![HashSet::default(); PLAYERS as usize];
+    for _ in 0..200 {
+        let start = Instant::now();
+        dropped.step(&chunks, 1.0 / TICKS_PER_SECOND as f32);
+        steps.push(micros(start));
+        let start = Instant::now();
+        dropped.merge();
+        merges.push(micros(start));
+        let start = Instant::now();
+        dropped.pick_up(&mut players);
+        pickups.push(micros(start));
+        let (changed, removed) = dropped.take_changes();
+        let start = Instant::now();
+        let by_chunk = dropped.by_chunk();
+        for sent in &mut sent_items {
+            black_box(dropped_items_update(
+                &dropped,
+                &by_chunk,
+                &changed,
+                &removed,
+                &floor_chunks,
+                sent,
+            ));
+        }
+        updates.push(micros(start));
+    }
+    assert_eq!(dropped.ids().len(), ITEMS, "none merged nor picked up");
+    println!(
+        "dropped items, {ITEMS} items, {PLAYERS} players: median step {:.1} µs, merge {:.1} µs, \
+         pick up {:.1} µs, updates of the {PLAYERS} clients {:.1} µs",
+        median(steps),
+        median(merges),
+        median(pickups),
+        median(updates)
+    );
 }

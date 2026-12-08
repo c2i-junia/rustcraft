@@ -3,7 +3,9 @@ use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::{KeptChunks, SentChunks, ServerWorldMap};
 use crate::world::dropped_items::dropped_items_update;
 use crate::world::pool::server_pool;
+use crate::world::signal::is_plate;
 use bevy::math::IVec3;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy_ecs::system::ResMut;
 use bevy_renet::RenetServer;
@@ -18,7 +20,6 @@ use shared::{
     game_message_to_payload, CHUNK_SIZE, MOB_VIEW_DISTANCE, MOB_VIEW_MARGIN,
     STC_CHUNK_DATA_CHANNEL, UNLOAD_MARGIN,
 };
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Most chunks of varied cells sent to one client by one broadcast: 1280 a second, a steady
@@ -68,6 +69,13 @@ pub fn broadcast_world_state(
     world_map
         .dirty_chunks
         .extend(changed.iter().map(global_block_to_chunk_pos));
+    // A plate set after the signal's turn, which no longer sees its change
+    world_map.plate_chunks.extend(
+        changed
+            .iter()
+            .filter(|&&pos| is_plate(chunks.get_block(pos)))
+            .map(global_block_to_chunk_pos),
+    );
     // The contents of a chest and a furnace only reach the clients through the player
     // updates, but their chunk must be saved with them
     let changed_contents = [
@@ -93,6 +101,9 @@ pub fn broadcast_world_state(
         HashSet::new()
     };
     let mut looks = HashMap::new();
+    // The mobs and the items by where they lie, listed on the first client, once for all
+    let mut columns = None;
+    let mut item_chunks = None;
 
     for client in server.clients_id() {
         let Some(player) = players.get(&client) else {
@@ -104,9 +115,11 @@ pub fn broadcast_world_state(
             .heading(world_map.headings.of(player.id))
             .wells(chunks.wells());
         let mobs_scope = shared::perf::scope("server.broadcast.mobs");
+        let columns = columns.get_or_insert_with(|| MobColumns::of(&world_map.mobs));
         let news = mob_news(
             &reach,
             &world_map.mobs,
+            columns,
             MobChanges {
                 changed: &changed_mobs,
                 rested: &rested,
@@ -136,8 +149,10 @@ pub fn broadcast_world_state(
         let unchanged = std::mem::take(&mut sent_chunks.kept.unchanged);
         drop(chunks_scope);
         // A client is told of the items in the chunks it has, those sent now included
+        let item_chunks = item_chunks.get_or_insert_with(|| world_map.dropped_items.by_chunk());
         let items = dropped_items_update(
             &world_map.dropped_items,
+            item_chunks,
             &changed_items,
             &removed_items,
             &sent_chunks.chunks,
@@ -180,6 +195,10 @@ pub fn broadcast_world_state(
     *last_changed = changed_mobs;
 }
 
+/// The chunks a broadcast sends a client, by position: a map of std's, which a borrow of the
+/// chunks may outlive (its drop does not use them), and a few a tick, not worth a faster hash.
+type NewChunks<'a> = std::collections::HashMap<IVec3, &'a Chunk>;
+
 /// The most chunks in one `WorldUpdate`: the new chunks of a tick are split into messages of
 /// this many, encoded in parallel, which the client decodes in parallel too.
 const CHUNKS_PER_MESSAGE: usize = 32;
@@ -188,7 +207,7 @@ const CHUNKS_PER_MESSAGE: usize = 32;
 /// nearest chunks first. Each message copies its chunks and is encoded on its own task. They
 /// carry no mobs: those are sent on their own (`mob_messages`).
 fn encode_world_updates(
-    new_map: HashMap<IVec3, &Chunk>,
+    new_map: NewChunks<'_>,
     reach: &ChunkReach,
     tick: u64,
     time: u64,
@@ -214,7 +233,7 @@ fn encode_world_updates(
                 .iter()
                 .map(|&(pos, chunk)| (pos, chunk.clone()))
                 .collect(),
-            mobs: HashMap::new(),
+            mobs: Default::default(),
         }))
     };
     match chunks.len() {
@@ -265,44 +284,46 @@ const MAX_MOTIONS_PER_TICK: usize = 32 * MOTIONS_PER_MESSAGE;
 /// nearest first. One within view that changed this tick, or the last, is sent whole again when
 /// its look changed, else only its motion. One that left the view is taken back
 /// (`MobOutOfView`), and one gone from the world is removed (`MobRemoved`).
+///
+/// The mobs it holds are looked at one by one, the others only in the chunk columns of its view
+/// (`MobColumns`): not every mob of the world for every client.
 fn mob_news(
     reach: &ChunkReach,
     mobs: &HashMap<MobId, ServerMob>,
+    columns: &MobColumns,
     changes: MobChanges,
     sent: &mut HashMap<MobId, SentMob>,
 ) -> MobNews {
     let view = MobView::of(reach);
     let mut news = MobNews::default();
-    let mut newcomers = Vec::new();
     let mut moved = Vec::new();
-    for (id, mob) in mobs {
-        let known = sent.get(id).copied();
-        let within = view.holds(
-            mob.position,
-            if known.is_some() { MOB_VIEW_MARGIN } else { 0 },
-        );
-        match known {
-            None if within => newcomers.push((view.distance(mob.position), *id)),
-            Some(_) if !within => {
-                sent.remove(id);
-                news.out_of_view.push(*id);
-            }
-            Some(held)
-                if held.waiting > 0
-                    || changes.changed.contains(id)
-                    || changes.rested.contains(id) =>
-            {
-                let look = *changes.looks.entry(*id).or_insert_with(|| look_of(mob));
-                if look == held.look {
-                    moved.push((held.waiting, view.distance(mob.position), *id));
-                } else {
-                    sent.insert(*id, SentMob { look, waiting: 0 });
-                    news.states.push(*id);
-                }
-            }
-            _ => {}
+    sent.retain(|&id, held| {
+        let Some(mob) = mobs.get(&id) else {
+            news.removed.push(id);
+            return false;
+        };
+        if !view.holds(mob.position, MOB_VIEW_MARGIN) {
+            news.out_of_view.push(id);
+            return false;
         }
-    }
+        if held.waiting > 0 || changes.changed.contains(&id) || changes.rested.contains(&id) {
+            let look = *changes.looks.entry(id).or_insert_with(|| look_of(mob));
+            if look == held.look {
+                moved.push((held.waiting, view.distance(mob.position), id));
+            } else {
+                *held = SentMob { look, waiting: 0 };
+                news.states.push(id);
+            }
+        }
+        true
+    });
+    let mut newcomers = Vec::new();
+    columns.within(&view, |id| {
+        let mob = &mobs[&id];
+        if !sent.contains_key(&id) && view.holds(mob.position, 0) {
+            newcomers.push((view.distance(mob.position), id));
+        }
+    });
     // the others come on the next ticks
     first(&mut newcomers, MAX_NEW_MOBS_PER_TICK, |a, b| {
         a.0.total_cmp(&b.0)
@@ -327,14 +348,92 @@ fn mob_news(
         sent.get_mut(&id).unwrap().waiting += 1;
     }
     news.motions = moved.into_iter().map(|(_, _, id)| id).collect();
-    sent.retain(|id, _| {
-        let exists = mobs.contains_key(id);
-        if !exists {
-            news.removed.push(*id);
-        }
-        exists
-    });
     news
+}
+
+/// The mobs of the world by chunk column (x and z), listed once per broadcast for all the
+/// clients: each client looks only at the columns of its view (`MobView`) for the mobs that
+/// come into it, not at every mob of the world.
+struct MobColumns {
+    /// The column of each mob, and its id, sorted by column.
+    mobs: Vec<(IVec2, MobId)>,
+    /// Where the mobs of each column lie in `mobs`.
+    columns: bevy::platform::collections::HashMap<IVec2, std::ops::Range<usize>>,
+}
+
+impl MobColumns {
+    fn of(mobs: &HashMap<MobId, ServerMob>) -> Self {
+        let mut listed: Vec<(IVec2, MobId)> = mobs
+            .iter()
+            .map(|(&id, mob)| (world_position_to_chunk_position(mob.position).xz(), id))
+            .collect();
+        listed.sort_unstable_by_key(|&(column, _)| (column.x, column.y));
+        let mut columns = bevy::platform::collections::HashMap::default();
+        let mut start = 0;
+        for end in 1..=listed.len() {
+            if end == listed.len() || listed[end].0 != listed[start].0 {
+                columns.insert(listed[start].0, start..end);
+                start = end;
+            }
+        }
+        Self {
+            mobs: listed,
+            columns,
+        }
+    }
+
+    /// Calls `f` once with each mob in the columns `view` may hold without its margin: its own
+    /// and those of the twins of its portals. Some outside it, too: `MobView::holds` tells.
+    fn within(&self, view: &MobView, mut f: impl FnMut(MobId)) {
+        // The boxes of columns, corners included: one more column around the player's disc,
+        // whose centre is that of its chunk
+        let mut boxes = vec![(
+            view.column - IVec2::splat(view.radius.ceil() as i32 + 1),
+            view.column + IVec2::splat(view.radius.ceil() as i32 + 1),
+        )];
+        boxes.extend(view.twins.iter().map(|area| {
+            let twin = area.twin.xz();
+            (twin - area.radius, twin + area.radius)
+        }));
+        let inside = |(low, high): (IVec2, IVec2), column: IVec2| {
+            column.cmpge(low).all() && column.cmple(high).all()
+        };
+        let area: i64 = boxes
+            .iter()
+            .map(|(low, high)| {
+                let side = (*high - *low + 1).max(IVec2::ZERO).as_i64vec2();
+                side.x * side.y
+            })
+            .sum();
+        let mut visit = |range: &std::ops::Range<usize>| {
+            for &(_, id) in &self.mobs[range.clone()] {
+                f(id);
+            }
+        };
+        // Fewer columns hold mobs than the boxes have: each is looked at once
+        if area > self.columns.len() as i64 {
+            for (&column, range) in &self.columns {
+                if boxes.iter().any(|&bounds| inside(bounds, column)) {
+                    visit(range);
+                }
+            }
+            return;
+        }
+        for (index, &(low, high)) in boxes.iter().enumerate() {
+            for x in low.x..=high.x {
+                for z in low.y..=high.y {
+                    let column = IVec2::new(x, z);
+                    // A column of two boxes is looked at with the first
+                    if boxes[..index].iter().any(|&bounds| inside(bounds, column)) {
+                        continue;
+                    }
+                    if let Some(range) = self.columns.get(&column) {
+                        visit(range);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Keeps in `mobs` the `most` first by `order`, and returns the others; none when the mobs are
@@ -483,6 +582,8 @@ fn mob_view_distance() -> i32 {
 /// the player, it only changes when the reach does.
 struct MobView {
     center: Vec2,
+    /// The player's chunk column.
+    column: IVec2,
     radius: f32,
     /// The player's chunk along y, and how far above and below it the view reaches.
     level: i32,
@@ -496,6 +597,7 @@ impl MobView {
         let center = (reach.center * CHUNK_SIZE).as_vec3() + Vec3::splat(CHUNK_SIZE as f32 / 2.0);
         Self {
             center: center.xz(),
+            column: reach.center.xz(),
             radius: chunks as f32,
             level: reach.center.y,
             vertical: vertical_render_distance(reach.distance),
@@ -544,7 +646,7 @@ pub(super) fn world_messages_around<'a>(
     changed: &[IVec3],
     reach: &ChunkReach,
     sent: &mut SentChunks,
-) -> (Vec<IVec3>, Vec<BlockUpdate>, HashMap<IVec3, &'a Chunk>) {
+) -> (Vec<IVec3>, Vec<BlockUpdate>, NewChunks<'a>) {
     world_messages_within(chunks, changed, reach, sent, MAX_CHUNKS_PER_BROADCAST)
 }
 
@@ -557,7 +659,7 @@ fn world_messages_within<'a>(
     reach: &ChunkReach,
     sent: &mut SentChunks,
     most: usize,
-) -> (Vec<IVec3>, Vec<BlockUpdate>, HashMap<IVec3, &'a Chunk>) {
+) -> (Vec<IVec3>, Vec<BlockUpdate>, NewChunks<'a>) {
     let (unloads, held) = match &sent.progress {
         Some((then, held)) if then == reach => (Vec::new(), *held),
         _ => (take_chunks_to_unload(reach, &mut sent.chunks), 0),
@@ -571,7 +673,7 @@ fn world_messages_within<'a>(
     let looked_at = || lacking().take(MOST_LOOKED_AT_PER_BROADCAST);
     let portal_lacking = || portal_chunks[portal_held..].iter().copied();
     let updates = block_updates(chunks, changed, &sent.chunks);
-    let mut new_chunks = HashMap::new();
+    let mut new_chunks = NewChunks::new();
     let portal_varied = add_chunks_to_send(
         chunks,
         portal_lacking(),
@@ -639,7 +741,7 @@ fn add_chunks_to_send<'a>(
     active_chunks: impl IntoIterator<Item = IVec3>,
     sent: &mut HashSet<IVec3>,
     most: usize,
-    (map, kept): (&mut HashMap<IVec3, &'a Chunk>, &mut KeptChunks),
+    (map, kept): (&mut NewChunks<'a>, &mut KeptChunks),
 ) -> usize {
     let mut varied = 0;
     let mut uniform = 0;
@@ -863,8 +965,8 @@ mod tests {
         chunks: &'a ChunkMap,
         active_chunks: impl IntoIterator<Item = IVec3>,
         sent: &mut HashSet<IVec3>,
-    ) -> HashMap<IVec3, &'a Chunk> {
-        let mut map = HashMap::new();
+    ) -> NewChunks<'a> {
+        let mut map = NewChunks::new();
         add_chunks_to_send(
             chunks,
             active_chunks,
@@ -884,7 +986,7 @@ mod tests {
         changed: &[IVec3],
         active_chunks: impl IntoIterator<Item = IVec3>,
         sent: &mut HashSet<IVec3>,
-    ) -> (Vec<BlockUpdate>, HashMap<IVec3, &'a Chunk>) {
+    ) -> (Vec<BlockUpdate>, NewChunks<'a>) {
         let updates = block_updates(chunks, changed, sent);
         let new_chunks = get_world_map_chunks_to_send(chunks, active_chunks, sent);
         (updates, new_chunks)
@@ -942,7 +1044,7 @@ mod tests {
         assert_ne!(hash(&chunks, 2), before, "a change forgets the hash");
         kept.held.insert(IVec3::new(2, 0, 0), before);
 
-        let mut map = HashMap::new();
+        let mut map = NewChunks::new();
         let mut sent = HashSet::new();
         add_chunks_to_send(
             &chunks,
@@ -1012,10 +1114,7 @@ mod tests {
     }
 
     /// What a client holds: the chunks and updates it received, applied in order.
-    fn deliver(
-        client: &mut ChunkMap,
-        (updates, new_chunks): (Vec<BlockUpdate>, HashMap<IVec3, &Chunk>),
-    ) {
+    fn deliver(client: &mut ChunkMap, (updates, new_chunks): (Vec<BlockUpdate>, NewChunks<'_>)) {
         for update in updates {
             match update.block {
                 Some(block) => client.set_block(update.position, block),
@@ -1315,8 +1414,7 @@ mod tests {
     #[test]
     fn new_chunks_are_split_into_messages_nearest_first() {
         let air = Chunk::new();
-        let new_map: HashMap<IVec3, &Chunk> =
-            (0..70).map(|x| (IVec3::new(x, 0, 0), &air)).collect();
+        let new_map: NewChunks<'_> = (0..70).map(|x| (IVec3::new(x, 0, 0), &air)).collect();
 
         let reach = ChunkReach::new(IVec3::ZERO, 70, &Default::default());
         let payloads = encode_world_updates(new_map, &reach, 3, 4);
@@ -1393,7 +1491,7 @@ mod tests {
             rested: &rested,
             looks: &mut HashMap::new(),
         };
-        mob_news(&reach, mobs, changes, sent)
+        mob_news(&reach, mobs, &MobColumns::of(mobs), changes, sent)
     }
 
     #[test]
@@ -1551,6 +1649,56 @@ mod tests {
             .twins
             .iter()
             .all(|area| area.radius <= MOB_VIEW_DISTANCE));
+    }
+
+    /// Mobs scattered over 50 chunks around the origin and up and down, a few hundred of them
+    /// by `FAR_TWIN`, moved by `shift` blocks along x.
+    fn scattered(shift: f32) -> HashMap<MobId, ServerMob> {
+        let count = 4000;
+        (0..count)
+            .map(|id| {
+                let angle = id as f32 * 2.399;
+                let radius = (id as f32 / count as f32).sqrt() * 50.0 * CHUNK_SIZE as f32;
+                let y = ((id % 13) as f32 - 6.0) * 20.0;
+                let mut at = Vec3::new(angle.cos() * radius, y, angle.sin() * radius);
+                if id % 10 == 0 {
+                    at = at / 10.0 + (FAR_TWIN * CHUNK_SIZE).as_vec3();
+                }
+                at.x += shift;
+                (id, ServerMob::new(shared::world::MobKind::Sheep, at))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_mobs_by_columns_are_those_of_a_look_at_every_mob() {
+        let mut chunks = ChunkMap::default();
+        open_pair(&mut chunks, 1);
+        for distance in [2, 8, 32] {
+            let reach = ChunkReach::new(IVec3::ZERO, distance, chunks.portals());
+            let view = MobView::of(&reach);
+            let mut sent = HashMap::new();
+            for shift in [0.0, 37.0, 140.0, -300.0] {
+                let mobs = scattered(shift);
+                // enough ticks for every newcomer
+                for _ in 0..20 {
+                    news_of(distance, chunks.portals(), &mobs, &[], &[], &mut sent);
+                }
+                let within = mobs
+                    .iter()
+                    .filter(|(_, mob)| view.holds(mob.position, 0))
+                    .count();
+                assert!(within > 0, "{distance} {shift}");
+                for (id, mob) in &mobs {
+                    let held = sent.contains_key(id);
+                    if view.holds(mob.position, 0) {
+                        assert!(held, "{distance} {shift}: {id} in view");
+                    } else if !view.holds(mob.position, MOB_VIEW_MARGIN) {
+                        assert!(!held, "{distance} {shift}: {id} out of view");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1802,7 +1950,7 @@ mod tests {
         chunks: &'a ChunkMap,
         x: i32,
         sent: &mut SentChunks,
-    ) -> (Vec<IVec3>, HashMap<IVec3, &'a Chunk>) {
+    ) -> (Vec<IVec3>, NewChunks<'a>) {
         let reach = ChunkReach::new(IVec3::new(x, 0, 0), RENDER_DISTANCE, chunks.portals());
         let (unloads, updates, new_chunks) = world_messages_around(chunks, &[], &reach, sent);
         assert!(updates.is_empty());

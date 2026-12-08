@@ -3,7 +3,7 @@
 //! (`WorldGenerator::wild_herds_at`) appearing on the grass of a spot of the ring around it, far
 //! from every player and every bedroll, unless the animals there already reach `ZONE_CAP`.
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 use std::f32::consts::TAU;
 use std::ops::Range;
 

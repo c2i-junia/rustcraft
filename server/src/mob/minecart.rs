@@ -139,8 +139,8 @@ fn facing(way: Vec3) -> Quat {
 /// speeds, and are set apart: the one behind pushes the one ahead, a train goes together.
 fn bump(
     ids: &[MobId],
-    mobs: &mut std::collections::HashMap<MobId, ServerMob>,
-    changed: &mut std::collections::HashSet<MobId>,
+    mobs: &mut bevy::platform::collections::HashMap<MobId, ServerMob>,
+    changed: &mut bevy::platform::collections::HashSet<MobId>,
 ) {
     for (i, a) in ids.iter().enumerate() {
         for b in &ids[i + 1..] {
@@ -216,8 +216,8 @@ mod tests {
             way: Vec3::X,
         });
         let chest = cart(MobKind::ChestMinecart, -8.5, 0.0);
-        let mut mobs = std::collections::HashMap::from([(1, furnace), (2, chest)]);
-        let mut changed = std::collections::HashSet::new();
+        let mut mobs = bevy::platform::collections::HashMap::from([(1, furnace), (2, chest)]);
+        let mut changed = bevy::platform::collections::HashSet::new();
         for _ in 0..60 {
             for id in [1, 2] {
                 let mob = mobs.get_mut(&id).unwrap();

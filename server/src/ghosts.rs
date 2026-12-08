@@ -18,7 +18,8 @@
 //! changed since, then each change as the replay reaches it, and the blocks as they are once it
 //! ends; the world of the server stays as it is.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use bevy::platform::collections::HashMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::Arc;
 
@@ -829,7 +830,9 @@ impl Ghosts {
             if order.len() >= MAX_SCENE_BLOCKS {
                 continue;
             }
-            if let std::collections::hash_map::Entry::Vacant(place) = places.entry(change.at) {
+            if let bevy::platform::collections::hash_map::Entry::Vacant(place) =
+                places.entry(change.at)
+            {
                 order.push(change.at);
                 place.insert(change.before);
             }

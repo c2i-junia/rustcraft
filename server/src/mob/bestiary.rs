@@ -6,7 +6,7 @@
 //! bores through the natural rock to its prey (`bore`, `dig`); the Hushstalker, blind, hunts
 //! who it hears: not who sneaks (`hear`).
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 
 use bevy::math::{IVec3, Vec3};
 use rand::Rng;

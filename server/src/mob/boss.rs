@@ -13,7 +13,8 @@
 //! left, no victory told) or sent away (`mobs.remove`) she is gone, nothing saved. Her bar is
 //! the mod's to show (`client.set-boss-bar`).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use bevy::platform::collections::{HashMap, HashSet};
+use std::collections::VecDeque;
 use std::f32::consts::TAU;
 
 use bevy::math::{ops::atan2, IVec3, Quat, Vec3};
@@ -657,7 +658,7 @@ fn call(
             .boss
             .called
             .iter()
-            .filter(|id| map.mobs.contains_key(id))
+            .filter(|&id| map.mobs.contains_key(id))
             .count(),
         None => map
             .mobs

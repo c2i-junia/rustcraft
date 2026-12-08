@@ -1,7 +1,7 @@
 //! The items lying in the world: dropped by the blocks the players break, moved once per
 //! tick, merged when they lie together, and picked up by the players who walk over them.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -41,6 +41,13 @@ const THROWN_SPEED: f32 = 5.0;
 const LAVA_FLOAT_SPEED: f32 = 1.5;
 /// An item that moved less than this is not sent again.
 const MOVE_EPSILON: f32 = 1.0 / 256.0;
+/// The side of the cells the items are listed by to find those to merge (`DroppedItems::merge`):
+/// no less than the radius of a merge, so that two items that merge lie in neighbouring cells.
+const MERGE_CELL: f32 = 1.0;
+const _: () = assert!(MERGE_CELL >= MERGE_RADIUS && MERGE_CELL >= ORB_MERGE_RADIUS);
+/// The side of the cells the items are listed by to find those within the reach of a player
+/// (`DroppedItems::pick_up`).
+const PICKUP_CELL: f32 = 2.0;
 
 /// The dropped items of the world, and what changed since the last broadcast.
 #[derive(Default, Debug)]
@@ -301,8 +308,9 @@ impl DroppedItems {
     }
 
     /// Adds each item resting on the ground, and each orb, to the stack of an older one of the same kind
-    /// within `MERGE_RADIUS`, when the two fit in one stack.
-    fn merge(&mut self) {
+    /// within `MERGE_RADIUS`, when the two fit in one stack. Each item is matched against those
+    /// of the cells around its own only (`MERGE_CELL`), in the order of their ids.
+    pub(super) fn merge(&mut self) {
         let mut ids: Vec<_> = self
             .items
             .iter()
@@ -311,8 +319,22 @@ impl DroppedItems {
             .collect();
         // The older item, the one with the lower id, takes the other
         ids.sort_unstable();
-        for (index, &into) in ids.iter().enumerate() {
-            for &from in &ids[index + 1..] {
+        let grid = self.grid(&ids, MERGE_CELL);
+        let mut near = Vec::new();
+        for &into in &ids {
+            // Gone into an older one
+            let Some(target) = self.items.get(&into) else {
+                continue;
+            };
+            let cell = cell_of(target.position, MERGE_CELL);
+            near.clear();
+            for offset in NEIGHBOURS {
+                if let Some(listed) = grid.get(&(cell + offset)) {
+                    near.extend(listed.iter().copied().filter(|&from| from > into));
+                }
+            }
+            near.sort_unstable();
+            for &from in &near {
                 let (Some(target), Some(source)) = (self.items.get(&into), self.items.get(&from))
                 else {
                     continue;
@@ -343,41 +365,109 @@ impl DroppedItems {
         }
     }
 
+    /// The items of `ids` by the cell of side `side` they lie in, each cell's in the order of
+    /// `ids`.
+    fn grid(&self, ids: &[DroppedItemId], side: f32) -> HashMap<IVec3, Vec<DroppedItemId>> {
+        let mut grid: HashMap<IVec3, Vec<DroppedItemId>> = HashMap::default();
+        for &id in ids {
+            grid.entry(cell_of(self.items[&id].position, side))
+                .or_default()
+                .push(id);
+        }
+        grid
+    }
+
     /// Gives each item that can be picked up to a player close enough, in the order of their
     /// ids, and the points of each orb. A player with no room for the whole stack takes what fits.
+    /// Each player is matched against the items of the cells its reach touches only
+    /// (`PICKUP_CELL`).
     pub fn pick_up(&mut self, players: &mut HashMap<PlayerId, Player>) {
         let mut player_ids: Vec<_> = players.keys().copied().collect();
         player_ids.sort_unstable();
-        let mut item_ids: Vec<_> = self.items.keys().copied().collect();
-        item_ids.sort_unstable();
+        let item_ids: Vec<_> = self.items.keys().copied().collect();
+        let grid = self.grid(&item_ids, PICKUP_CELL);
 
-        for id in item_ids {
-            for player_id in &player_ids {
-                let item = &self.items[&id];
-                let player = players.get_mut(player_id).expect("listed above");
-                if player.is_dead()
-                    || !item.can_be_picked_up()
-                    || !within_reach(player, item.position)
-                {
-                    continue;
-                }
-                if item.is_orb() {
-                    player.experience.gain(item.experience);
-                    self.remove(id, ItemRemoval::PickedUp(*player_id));
-                    break;
-                }
-                let left = player.inventory.add_item_to_inventory(item.stack);
-                if left == 0 {
-                    self.remove(id, ItemRemoval::PickedUp(*player_id));
-                    break;
-                }
-                if left != item.stack.nb {
-                    self.items.get_mut(&id).expect("still there").stack.nb = left;
-                    self.changed.insert(id);
+        // Each item near a player, with that player, in the order of the items then of the
+        // players: in the order the items were given before the grid
+        let mut near = Vec::new();
+        for &player_id in &player_ids {
+            let player = &players[&player_id];
+            if player.is_dead() {
+                continue;
+            }
+            let reach = pickup_reach(player);
+            let low = cell_of(player.position - reach, PICKUP_CELL);
+            let high = cell_of(player.position + reach, PICKUP_CELL);
+            for x in low.x..=high.x {
+                for y in low.y..=high.y {
+                    for z in low.z..=high.z {
+                        if let Some(listed) = grid.get(&IVec3::new(x, y, z)) {
+                            near.extend(listed.iter().map(|&id| (id, player_id)));
+                        }
+                    }
                 }
             }
         }
+        near.sort_unstable();
+
+        for (id, player_id) in near {
+            // Picked up already by a player of a lower id
+            let Some(item) = self.items.get(&id) else {
+                continue;
+            };
+            let player = players.get_mut(&player_id).expect("listed above");
+            if player.is_dead() || !item.can_be_picked_up() || !within_reach(player, item.position)
+            {
+                continue;
+            }
+            if item.is_orb() {
+                player.experience.gain(item.experience);
+                self.remove(id, ItemRemoval::PickedUp(player_id));
+                continue;
+            }
+            let left = player.inventory.add_item_to_inventory(item.stack);
+            if left == 0 {
+                self.remove(id, ItemRemoval::PickedUp(player_id));
+                continue;
+            }
+            if left != item.stack.nb {
+                self.items.get_mut(&id).expect("still there").stack.nb = left;
+                self.changed.insert(id);
+            }
+        }
     }
+
+    /// The items by the chunk they lie in, listed once per broadcast for every client
+    /// (`dropped_items_update`).
+    pub fn by_chunk(&self) -> ItemChunks {
+        let mut chunks: HashMap<IVec3, Vec<DroppedItemId>> = HashMap::default();
+        for (&id, item) in &self.items {
+            chunks
+                .entry(world_position_to_chunk_position(item.position))
+                .or_default()
+                .push(id);
+        }
+        ItemChunks(chunks)
+    }
+}
+
+/// The dropped items by the chunk they lie in (`DroppedItems::by_chunk`).
+pub struct ItemChunks(HashMap<IVec3, Vec<DroppedItemId>>);
+
+/// The offsets of a cell and of the 26 around it.
+const NEIGHBOURS: [IVec3; 27] = {
+    let mut offsets = [IVec3::ZERO; 27];
+    let mut i = 0;
+    while i < 27 {
+        offsets[i] = IVec3::new(i as i32 % 3 - 1, i as i32 / 3 % 3 - 1, i as i32 / 9 - 1);
+        i += 1;
+    }
+    offsets
+};
+
+/// The cell of side `side` that `position` lies in.
+fn cell_of(position: Vec3, side: f32) -> IVec3 {
+    (position / side).floor().as_ivec3()
 }
 
 /// `hundredths` of a point of experience in whole points: the rest is a chance of one more.
@@ -419,17 +509,24 @@ fn throw_velocity(player: &Player, speed: f32) -> Vec3 {
 /// Whether the box of an item at `position` touches the box of `player` grown by
 /// `PICKUP_REACH`.
 pub fn within_reach(player: &Player, position: Vec3) -> bool {
-    let player_half = player.half_size();
-    let reach = player_half + PICKUP_REACH + Vec3::splat(DROPPED_ITEM_SIZE / 2.0);
     let distance = (position - player.position).abs();
-    distance.cmple(reach).all()
+    distance.cmple(pickup_reach(player)).all()
+}
+
+/// How far from the centre of `player` the centre of an item within its reach lies at most,
+/// along each axis.
+fn pickup_reach(player: &Player) -> Vec3 {
+    player.half_size() + PICKUP_REACH + Vec3::splat(DROPPED_ITEM_SIZE / 2.0)
 }
 
 /// What the client of a player that has the chunks `sent_chunks` must be told: the items in
 /// those chunks that it lacks or that `changed`, then the items it has that are `removed` or
-/// no longer in its chunks. `sent_items`, the items it has, is kept up to date.
+/// no longer in its chunks. `sent_items`, the items it has, is kept up to date. Only the items
+/// it has, and those of the chunks of `by_chunk` it has, are looked at: not every item of the
+/// world for every client.
 pub fn dropped_items_update(
     items: &DroppedItems,
+    by_chunk: &ItemChunks,
     changed: &HashSet<DroppedItemId>,
     removed: &[(DroppedItemId, ItemRemoval)],
     sent_chunks: &HashSet<IVec3>,
@@ -442,28 +539,52 @@ pub fn dropped_items_update(
         }
     }
 
-    let mut ids: Vec<_> = items.items.keys().copied().collect();
-    ids.sort_unstable();
-    for id in ids {
-        let item = &items.items[&id];
-        let chunk = world_position_to_chunk_position(item.position);
-        if sent_chunks.contains(&chunk) {
+    // Those it has that left its chunks
+    let mut gone: Vec<_> = sent_items
+        .iter()
+        .copied()
+        .filter(|id| {
+            items.items.get(id).is_some_and(|item| {
+                !sent_chunks.contains(&world_position_to_chunk_position(item.position))
+            })
+        })
+        .collect();
+    gone.sort_unstable();
+    for &id in &gone {
+        sent_items.remove(&id);
+    }
+
+    let mut upserts = Vec::new();
+    for (chunk, ids) in &by_chunk.0 {
+        if !sent_chunks.contains(chunk) {
+            continue;
+        }
+        for &id in ids {
             if sent_items.insert(id) || changed.contains(&id) {
-                update.upserts.push((
-                    id,
-                    DroppedItemState {
-                        stack: item.stack,
-                        position: item.position,
-                        velocity: item.velocity,
-                        passes: item.passes,
-                        experience: item.experience,
-                    },
-                ));
+                upserts.push(id);
             }
-        } else if sent_items.remove(&id) {
-            update.removals.push((id, ItemRemoval::Gone));
         }
     }
+    upserts.sort_unstable();
+    update.upserts = upserts
+        .into_iter()
+        .map(|id| {
+            let item = &items.items[&id];
+            (
+                id,
+                DroppedItemState {
+                    stack: item.stack,
+                    position: item.position,
+                    velocity: item.velocity,
+                    passes: item.passes,
+                    experience: item.experience,
+                },
+            )
+        })
+        .collect();
+    update
+        .removals
+        .extend(gone.into_iter().map(|id| (id, ItemRemoval::Gone)));
     update
 }
 
@@ -983,6 +1104,7 @@ mod tests {
         let (changed, removed) = items.take_changes();
         let update = dropped_items_update(
             &items,
+            &items.by_chunk(),
             &changed,
             &removed,
             &sent_chunks,
@@ -1002,28 +1124,52 @@ mod tests {
         let mut sent_items = HashSet::new();
 
         let (changed, removed) = items.take_changes();
-        let update =
-            dropped_items_update(&items, &changed, &removed, &sent_chunks, &mut sent_items);
+        let update = dropped_items_update(
+            &items,
+            &items.by_chunk(),
+            &changed,
+            &removed,
+            &sent_chunks,
+            &mut sent_items,
+        );
         let upserted: Vec<_> = update.upserts.iter().map(|(id, _)| *id).collect();
         assert_eq!(upserted, vec![near]);
         assert_eq!(sent_items, HashSet::from([near]));
 
         // Nothing changed: nothing is sent
         let (changed, removed) = items.take_changes();
-        let update =
-            dropped_items_update(&items, &changed, &removed, &sent_chunks, &mut sent_items);
+        let update = dropped_items_update(
+            &items,
+            &items.by_chunk(),
+            &changed,
+            &removed,
+            &sent_chunks,
+            &mut sent_items,
+        );
         assert!(update.is_empty());
 
         // The client loses the chunk of the item
-        let update =
-            dropped_items_update(&items, &changed, &removed, &HashSet::new(), &mut sent_items);
+        let update = dropped_items_update(
+            &items,
+            &items.by_chunk(),
+            &changed,
+            &removed,
+            &HashSet::new(),
+            &mut sent_items,
+        );
         assert_eq!(update.removals, vec![(near, ItemRemoval::Gone)]);
 
         // A removed item the client never had is not mentioned
         items.remove(far, ItemRemoval::Gone);
         let (changed, removed) = items.take_changes();
-        let update =
-            dropped_items_update(&items, &changed, &removed, &sent_chunks, &mut sent_items);
+        let update = dropped_items_update(
+            &items,
+            &items.by_chunk(),
+            &changed,
+            &removed,
+            &sent_chunks,
+            &mut sent_items,
+        );
         assert!(update.removals.is_empty());
     }
 
@@ -1175,5 +1321,229 @@ mod tests {
         assert_eq!(player.experience.total(), 0);
         let orbs: Vec<u32> = items.items.values().map(|orb| orb.experience).collect();
         assert_eq!(orbs, [55]);
+    }
+
+    /// 600 items of a few kinds lying about the floor, some together, some orbs, some in the air.
+    fn crowded(seed: u64) -> DroppedItems {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut items = DroppedItems::default();
+        for i in 0..600 {
+            let at = Vec3::new(
+                rng.gen_range(-12.0..12.0),
+                ON_FLOOR.y + if i % 7 == 0 { 1.5 } else { 0.0 },
+                rng.gen_range(-12.0..12.0),
+            );
+            let id = [ItemId::Dirt, ItemId::Stone, ItemId::Diamond][i % 3];
+            let mut item = resting(id, rng.gen_range(1..40), at);
+            item.on_ground = i % 7 != 0;
+            if i % 11 == 0 {
+                item = DroppedItem {
+                    age_ticks: PICKUP_DELAY_TICKS,
+                    ..DroppedItem::orb(rng.gen_range(1..9), at, Vec3::ZERO)
+                };
+            }
+            items.spawn(item);
+        }
+        items.take_changes();
+        items
+    }
+
+    /// `DroppedItems::merge` as it was before its grid: every item against every younger one.
+    fn merge_every_pair(items: &mut DroppedItems) {
+        let mut ids: Vec<_> = items
+            .items
+            .iter()
+            .filter(|(_, item)| item.on_ground || item.is_orb())
+            .map(|(&id, _)| id)
+            .collect();
+        ids.sort_unstable();
+        for (index, &into) in ids.iter().enumerate() {
+            for &from in &ids[index + 1..] {
+                let (Some(target), Some(source)) = (items.items.get(&into), items.items.get(&from))
+                else {
+                    continue;
+                };
+                let radius = if target.is_orb() {
+                    ORB_MERGE_RADIUS
+                } else {
+                    MERGE_RADIUS
+                };
+                if target.position.distance(source.position) > radius || !target.can_merge(source) {
+                    continue;
+                }
+                let wait = target
+                    .ticks_before_pickup()
+                    .max(source.ticks_before_pickup());
+                let (nb, age) = (source.stack.nb, source.age_ticks);
+                let points = source.experience;
+                let target = items.items.get_mut(&into).unwrap();
+                target.stack.nb += nb;
+                target.experience = target.experience.saturating_add(points);
+                target.age_ticks = target.age_ticks.min(age);
+                target.pickup_delay_ticks = target.age_ticks + wait;
+                items.changed.insert(into);
+                items.remove(from, ItemRemoval::Merged(into));
+            }
+        }
+    }
+
+    #[test]
+    fn the_items_merge_by_cells_as_every_one_against_every_other() {
+        for seed in 0..4 {
+            let (mut by_cells, mut every) = (crowded(seed), crowded(seed));
+            by_cells.merge();
+            merge_every_pair(&mut every);
+            assert!(every.len() < 600, "some merge");
+            assert_eq!(by_cells.items, every.items);
+            assert_eq!(by_cells.take_changes(), every.take_changes());
+        }
+    }
+
+    /// `DroppedItems::pick_up` as it was before its grid: every item against every player.
+    fn pick_up_every_pair(items: &mut DroppedItems, players: &mut HashMap<PlayerId, Player>) {
+        let mut player_ids: Vec<_> = players.keys().copied().collect();
+        player_ids.sort_unstable();
+        let mut item_ids: Vec<_> = items.items.keys().copied().collect();
+        item_ids.sort_unstable();
+        for id in item_ids {
+            for player_id in &player_ids {
+                let item = &items.items[&id];
+                let player = players.get_mut(player_id).unwrap();
+                if player.is_dead()
+                    || !item.can_be_picked_up()
+                    || !within_reach(player, item.position)
+                {
+                    continue;
+                }
+                if item.is_orb() {
+                    player.experience.gain(item.experience);
+                    items.remove(id, ItemRemoval::PickedUp(*player_id));
+                    break;
+                }
+                let left = player.inventory.add_item_to_inventory(item.stack);
+                if left == 0 {
+                    items.remove(id, ItemRemoval::PickedUp(*player_id));
+                    break;
+                }
+                if left != item.stack.nb {
+                    items.items.get_mut(&id).unwrap().stack.nb = left;
+                    items.changed.insert(id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_items_are_picked_up_by_cells_as_every_one_by_every_player() {
+        let mut players = HashMap::new();
+        for id in 1..=8u64 {
+            let at = Vec3::new(
+                (id as f32 * 2.7) % 20.0 - 10.0,
+                64.0 + PLAYER_HEIGHT / 2.0,
+                (id as f32 * 4.1) % 20.0 - 10.0,
+            );
+            let mut player = Player::new(id, "p".into(), at, Transform::default());
+            // full but for a few slots: some items are taken in part
+            for slot in 0..MAX_INVENTORY_SLOTS - 2 {
+                player
+                    .inventory
+                    .inner
+                    .insert(slot, stack(ItemId::Cobblestone, 64));
+            }
+            players.insert(id, player);
+        }
+        let (mut by_cells, mut every) = (crowded(9), crowded(9));
+        let mut every_players = players.clone();
+        for _ in 0..3 {
+            by_cells.pick_up(&mut players);
+            pick_up_every_pair(&mut every, &mut every_players);
+            assert_eq!(by_cells.items, every.items);
+            assert_eq!(by_cells.take_changes(), every.take_changes());
+            for (id, player) in &players {
+                let other = &every_players[id];
+                assert_eq!(player.inventory.inner, other.inventory.inner);
+                assert_eq!(player.experience.total(), other.experience.total());
+            }
+        }
+        assert!(by_cells.len() < 600, "some are picked up");
+    }
+
+    /// `dropped_items_update` as it was before the items by chunk: every item, in order.
+    fn update_of_every_item(
+        items: &DroppedItems,
+        changed: &HashSet<DroppedItemId>,
+        removed: &[(DroppedItemId, ItemRemoval)],
+        sent_chunks: &HashSet<IVec3>,
+        sent_items: &mut HashSet<DroppedItemId>,
+    ) -> DroppedItemsUpdate {
+        let mut update = DroppedItemsUpdate::default();
+        for &(id, why) in removed {
+            if sent_items.remove(&id) {
+                update.removals.push((id, why));
+            }
+        }
+        for id in items.ids() {
+            let item = &items.items[&id];
+            let chunk = world_position_to_chunk_position(item.position);
+            if sent_chunks.contains(&chunk) {
+                if sent_items.insert(id) || changed.contains(&id) {
+                    update.upserts.push((
+                        id,
+                        DroppedItemState {
+                            stack: item.stack,
+                            position: item.position,
+                            velocity: item.velocity,
+                            passes: item.passes,
+                            experience: item.experience,
+                        },
+                    ));
+                }
+            } else if sent_items.remove(&id) {
+                update.removals.push((id, ItemRemoval::Gone));
+            }
+        }
+        update
+    }
+
+    #[test]
+    fn a_client_is_told_of_the_items_by_chunk_as_by_every_item() {
+        let mut items = crowded(4);
+        let mut rng = StdRng::seed_from_u64(4);
+        let chunk = |x, z| IVec3::new(x, 4, z);
+        let mut sent_items = HashSet::new();
+        let mut every_sent = HashSet::new();
+        let mut told = 0;
+        for tick in 0..12 {
+            // the client gains and loses chunks
+            let sent_chunks: HashSet<IVec3> = [chunk(-1, -1), chunk(0, -1), chunk(-1, 0)]
+                .into_iter()
+                .chain((tick % 3 != 0).then_some(chunk(0, 0)))
+                .skip(tick % 2)
+                .collect();
+            // some items move, across the chunk borders too, some go
+            let ids = items.ids();
+            for &id in ids.iter().step_by(5) {
+                let item = items.get_mut(id).unwrap();
+                item.position.x += rng.gen_range(-3.0..3.0);
+            }
+            for &id in ids.iter().skip(tick).step_by(37) {
+                items.remove(id, ItemRemoval::Gone);
+            }
+            let (changed, removed) = items.take_changes();
+            let update = dropped_items_update(
+                &items,
+                &items.by_chunk(),
+                &changed,
+                &removed,
+                &sent_chunks,
+                &mut sent_items,
+            );
+            let every =
+                update_of_every_item(&items, &changed, &removed, &sent_chunks, &mut every_sent);
+            assert_eq!(update, every, "tick {tick}");
+            assert_eq!(sent_items, every_sent);
+            told += update.upserts.len() + update.removals.len();
+        }
+        assert!(told > 600);
     }
 }

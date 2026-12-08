@@ -5,7 +5,7 @@
 //! back a catch, which drops at the feet of the angler. A float is a mob of its own kind, a
 //! projectile: the other mob systems leave it alone, and the save leaves it out.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -186,12 +186,12 @@ pub fn fishing_system(
     let night = is_night(map.day_tick(tick.0));
     let delta = time.delta_secs();
     let mut rng = rand::thread_rng();
-    let ids: Vec<_> = map
-        .mobs
-        .iter()
-        .filter(|(_, mob)| mob.kind == MobKind::Bobber)
-        .map(|(id, _)| *id)
-        .collect();
+    // Always awake, those cast in this tick changed
+    let ids = map
+        .awake_mobs
+        .ids_with_changed(&map.mobs, &map.changed_mobs, |mob| {
+            mob.kind == MobKind::Bobber
+        });
     for id in ids {
         let Some(float) = map.mobs.get_mut(&id) else {
             continue;

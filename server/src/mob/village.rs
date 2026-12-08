@@ -4,7 +4,7 @@
 //! lacks a villager, else that of one of its parents. A village thus grows with the beds and the
 //! workstations its players build.
 
-use std::collections::HashMap;
+use bevy::platform::collections::HashMap;
 
 use bevy::prelude::*;
 use rand::Rng;

@@ -2,6 +2,7 @@
 //! an animal its food (`breeding::feed`), and opening a trade with a villager. And the blows of
 //! the players on each other (`PlayerBlow`, `land`), while the world lets them fight (`Duels`).
 
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use rand::Rng;
 use shared::{
@@ -23,7 +24,6 @@ use shared::{
         LIFE_STEAL_PER_LEVEL, PLUNDER_PER_LEVEL,
     },
 };
-use std::collections::{HashMap, HashSet};
 
 use bevy_renet::RenetServer;
 use shared::messages::ServerToClientMessage;

@@ -1,6 +1,7 @@
 //! The imports of the mods (`crates/modapi/wit/modapi.wit`), on the data of their store.
 
-use std::collections::{HashSet, VecDeque};
+use bevy::platform::collections::HashSet;
+use std::collections::VecDeque;
 
 use bevy::math::IVec3;
 use bevy::prelude::*;

@@ -5,8 +5,9 @@
 //! not, and stands still while it trades. Nothing hurts it (`combat::interact`) and the
 //! hostiles, who hunt the players alone, ignore it.
 
+use bevy::platform::collections::{HashMap, HashSet};
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::collections::BinaryHeap;
 use std::ops::Range;
 
 use bevy::prelude::*;
@@ -355,6 +356,7 @@ pub fn trade_system(
     (locator, generator): (Res<Locator>, Option<Res<LoadedGenerator>>),
     lobby: Res<ServerLobby>,
     mut server: ResMut<RenetServer>,
+    mut trading: Local<Vec<MobId>>,
 ) {
     let mut send = |player: PlayerId, message| {
         if lobby.players.contains_key(&player) {
@@ -382,7 +384,7 @@ pub fn trade_system(
             _ => {}
         }
     }
-    for (player, update) in tell_trades(&mut world_map, day) {
+    for (player, update) in tell_trades(&mut world_map, day, &mut trading) {
         send(player, ServerToClientMessage::TradeUpdate(update));
     }
 }
@@ -449,8 +451,14 @@ fn make_trades(
 }
 
 /// Ends the trades that may not go on, holds the villagers of the others, facing the player,
-/// and returns what to tell whom.
-fn tell_trades(world_map: &mut ServerWorldMap, day: u64) -> Vec<(PlayerId, Option<TradeView>)> {
+/// and returns what to tell whom. `trading`, the villagers that traded after the last call, is
+/// kept up to date: those and the villagers awake or changed are all that may trade or stop,
+/// not every villager of the world.
+fn tell_trades(
+    world_map: &mut ServerWorldMap,
+    day: u64,
+    trading: &mut Vec<MobId>,
+) -> Vec<(PlayerId, Option<TradeView>)> {
     let mut updates = Vec::new();
     let (mut held, mut ended) = (HashMap::new(), Vec::new());
     for (&player, &id) in &world_map.trades.open {
@@ -467,6 +475,7 @@ fn tell_trades(world_map: &mut ServerWorldMap, day: u64) -> Vec<(PlayerId, Optio
     let ServerWorldMap {
         trades,
         mobs,
+        awake_mobs,
         players,
         changed_mobs,
         ..
@@ -514,18 +523,28 @@ fn tell_trades(world_map: &mut ServerWorldMap, day: u64) -> Vec<(PlayerId, Optio
             trades.told.insert(player, view);
         }
     }
-    for (id, mob) in mobs.iter_mut() {
+    // One looked at twice is told the same twice
+    let mut ids = awake_mobs.ids_with_changed(mobs, changed_mobs, |mob| mob.villager.is_some());
+    ids.extend(held.keys());
+    ids.append(trading);
+    for id in ids {
+        let Some(mob) = mobs.get_mut(&id) else {
+            continue;
+        };
         let Some(villager) = &mut mob.villager else {
             continue;
         };
-        let customer = held.get(id).and_then(|player| players.get(player));
+        let customer = held.get(&id).and_then(|player| players.get(player));
         villager.trading = customer.is_some();
         if let Some(customer) = customer {
+            if !trading.contains(&id) {
+                trading.push(id);
+            }
             let towards = customer.position - mob.position;
             let rotation = Quat::from_rotation_y(towards.x.atan2(towards.z));
             if mob.rotation != rotation {
                 mob.rotation = rotation;
-                changed_mobs.insert(*id);
+                changed_mobs.insert(id);
             }
         }
     }
@@ -618,20 +637,20 @@ mod tests {
         world.trades.ask(1, 7, 0);
         assert!(make_trades(&mut world, 0, |_| true).is_empty());
         world.trades.open.insert(1, 7);
-        let updates = tell_trades(&mut world, 0);
+        let updates = tell_trades(&mut world, 0, &mut Vec::new());
         assert!(matches!(&updates[..], [(1, Some(view))] if view.opening && view.left[0] == 8));
         assert!(world.mobs[&7].villager.as_ref().unwrap().trading);
         for offer in [0, 0, 0, 200] {
             world.trades.ask(1, 7, offer);
         }
         assert_eq!(make_trades(&mut world, 0, |_| true).len(), 2);
-        let updates = tell_trades(&mut world, 0);
+        let updates = tell_trades(&mut world, 0, &mut Vec::new());
         assert!(matches!(&updates[..], [(1, Some(view))] if !view.opening && view.left[0] == 6));
-        assert!(tell_trades(&mut world, 0).is_empty());
+        assert!(tell_trades(&mut world, 0, &mut Vec::new()).is_empty());
         world.players.get_mut(&1).unwrap().position += Vec3::X * 5.0;
         world.trades.ask(1, 7, 3);
         assert!(make_trades(&mut world, 0, |_| true).is_empty());
-        assert_eq!(tell_trades(&mut world, 0), [(1, None)]);
+        assert_eq!(tell_trades(&mut world, 0, &mut Vec::new()), [(1, None)]);
         assert!(!world.mobs[&7].villager.as_ref().unwrap().trading);
     }
 
@@ -653,7 +672,7 @@ mod tests {
             goods: (ItemId::OrangeWool, 16),
         };
         world.trades.open_own(1, 7, vec![wool]);
-        let updates = tell_trades(&mut world, 0);
+        let updates = tell_trades(&mut world, 0, &mut Vec::new());
         assert!(
             matches!(&updates[..], [(1, Some(view))] if view.opening && view.own == [wool]),
             "{updates:?}"
@@ -676,10 +695,10 @@ mod tests {
             shared::world::trade::held_count(inventory, ItemId::OrangeWool),
             32
         );
-        assert!(tell_trades(&mut world, 0).is_empty());
+        assert!(tell_trades(&mut world, 0, &mut Vec::new()).is_empty());
         // far, it ends; the offers go with it
         world.players.get_mut(&1).unwrap().position += Vec3::X * 5.0;
-        assert_eq!(tell_trades(&mut world, 0), [(1, None)]);
+        assert_eq!(tell_trades(&mut world, 0, &mut Vec::new()), [(1, None)]);
         assert!(world.trades.own.is_empty());
         // an empty list ends it at once
         world.trades.open_own(1, 7, vec![wool]);

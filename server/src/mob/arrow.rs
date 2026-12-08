@@ -101,12 +101,12 @@ fn pointing(direction: Vec3) -> Quat {
 /// clients are told by the next broadcast, which no longer finds them.
 pub fn arrow_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
     let map = world_map.bypass_change_detection();
-    let ids: Vec<_> = map
-        .mobs
-        .iter()
-        .filter(|(_, mob)| matches!(mob.kind, MobKind::Arrow | MobKind::ThrownPotion))
-        .map(|(id, _)| *id)
-        .collect();
+    // Always awake, those shot in this tick changed
+    let ids = map
+        .awake_mobs
+        .ids_with_changed(&map.mobs, &map.changed_mobs, |mob| {
+            matches!(mob.kind, MobKind::Arrow | MobKind::ThrownPotion)
+        });
     let mut rng = rand::thread_rng();
     for id in ids {
         let Some(mut arrow) = map.mobs.remove(&id) else {

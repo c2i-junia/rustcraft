@@ -1,7 +1,7 @@
 //! The flow of the liquids, simulated by the server only: the cells it changes reach the
 //! clients as block updates, and are saved, like the blocks changed by the players.
 
-use std::collections::HashSet;
+use bevy::platform::collections::HashSet;
 
 use bevy::prelude::*;
 use shared::world::{

@@ -5,7 +5,7 @@
 //! sapling grows into, from its generator. The cells drawn whose block a mod registered are
 //! also queued for the mods (`ServerWorldMap::mod_ticks`, `mods::tick_system`).
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 use std::ops::RangeInclusive;
 
 use bevy::prelude::*;
@@ -14,7 +14,7 @@ use shared::{
     messages::PlayerId,
     players::Player,
     world::{
-        growth::{is_sapling, SAPLING_ODDS},
+        growth::{is_sapling, next_stage, SAPLING_ODDS},
         render_distance_offsets,
         ticks::random_tick,
         ticks::BlockChange,
@@ -122,7 +122,9 @@ pub fn chunks_near_players(
 }
 
 /// The cells that get a random tick in this tick: `RANDOM_TICKS_PER_SECTION` drawn in each
-/// chunk near the players.
+/// chunk near the players. `BlockTicks::tick` draws them as it goes, but not in the chunks that
+/// hold no block a random tick acts on.
+#[cfg(test)]
 fn random_tick_cells(
     chunks: &ChunkMap,
     players: &HashMap<PlayerId, Player>,
@@ -132,15 +134,38 @@ fn random_tick_cells(
     let mut cells = Vec::new();
     for chunk_pos in chunks_near_players(chunks, players, radius) {
         for _ in 0..RANDOM_TICKS_PER_SECTION {
-            let local = IVec3::new(
-                rng.gen_range(0..CHUNK_SIZE),
-                rng.gen_range(0..CHUNK_SIZE),
-                rng.gen_range(0..CHUNK_SIZE),
-            );
-            cells.push(chunk_pos * CHUNK_SIZE + local);
+            cells.push(chunk_pos * CHUNK_SIZE + random_local(rng));
         }
     }
     cells
+}
+
+/// A cell of a chunk drawn at random, from its corner.
+fn random_local(rng: &mut impl Rng) -> IVec3 {
+    IVec3::new(
+        rng.gen_range(0..CHUNK_SIZE),
+        rng.gen_range(0..CHUNK_SIZE),
+        rng.gen_range(0..CHUNK_SIZE),
+    )
+}
+
+/// Whether a random tick does something to a block `id`, by the rules of the game: those of
+/// `shared::world::ticks::random_tick` (fire, lava, the crops, the berries, the cisterns and the
+/// campfires, `growth::growth_tick`) and those of the server (the saplings, the leaves of the
+/// apple trees). Any other block, and air, a random tick leaves alone: a rule for a new block
+/// must be added here, or its chunks get no random tick. The blocks of the mods are told apart
+/// by `Mods::ticks_block`.
+fn acts_on_random_tick(id: BlockId) -> bool {
+    matches!(
+        id,
+        BlockId::Fire
+            | BlockId::Lava
+            | BlockId::BerryBush
+            | BlockId::RainCistern
+            | BlockId::Campfire
+            | BlockId::AppleLeaves
+    ) || is_sapling(id)
+        || next_stage(id).is_some()
 }
 
 /// Grows the tree of the sapling at `pos`, unless its trunk has no room. It takes no block but
@@ -194,36 +219,53 @@ impl BlockTicks {
             self.schedule(pos, rng);
         }
 
-        for pos in random_tick_cells(chunks, players, radius, rng) {
-            if let Some(block) = chunks.get_block(pos).filter(|block| scripted(block.id)) {
-                queued.push((pos, block.id));
-            }
-            if is_fire(chunks, pos) {
-                // a fire found here is ticked on its schedule, never twice
-                self.schedule(pos, rng);
-                continue;
-            }
-            if let Some(sapling) = chunks
-                .get_block(pos)
-                .copied()
-                .filter(|block| is_sapling(block.id))
+        // A chunk that holds no block a random tick acts on, the most of them (stone, dirt,
+        // water), is passed over without drawing its cells: looked at as it comes, after the
+        // changes of the chunks before it
+        let acts = |block: Option<&BlockData>| {
+            block.is_some_and(|block| acts_on_random_tick(block.id) || scripted(block.id))
+        };
+        for chunk_pos in chunks_near_players(chunks, players, radius) {
+            if !chunks
+                .chunk(chunk_pos)
+                .is_some_and(|chunk| chunk.may_hold(acts))
             {
-                if rng.gen_ratio(1, SAPLING_ODDS) {
-                    grow_tree(chunks, pos, sapling.id, rng.gen());
-                }
                 continue;
             }
-            let apple_tree = chunks
-                .get_block(pos)
-                .is_some_and(|block| block.id == BlockId::AppleLeaves);
-            if apple_tree {
-                if chunks.get_block(pos - IVec3::Y).is_none() && rng.gen_ratio(1, APPLE_ODDS) {
-                    fallen.push(pos);
+            for _ in 0..RANDOM_TICKS_PER_SECTION {
+                let local = random_local(rng);
+                let pos = chunk_pos * CHUNK_SIZE + local;
+                // Air does nothing
+                let Some(block) = chunks
+                    .chunk(chunk_pos)
+                    .and_then(|chunk| chunk.get(local))
+                    .copied()
+                else {
+                    continue;
+                };
+                if scripted(block.id) {
+                    queued.push((pos, block.id));
                 }
-                continue;
-            }
-            for change in random_tick(chunks, pos, context, rng) {
-                self.apply(chunks, change, rng);
+                if block.id == BlockId::Fire {
+                    // a fire found here is ticked on its schedule, never twice
+                    self.schedule(pos, rng);
+                    continue;
+                }
+                if is_sapling(block.id) {
+                    if rng.gen_ratio(1, SAPLING_ODDS) {
+                        grow_tree(chunks, pos, block.id, rng.gen());
+                    }
+                    continue;
+                }
+                if block.id == BlockId::AppleLeaves {
+                    if chunks.get_block(pos - IVec3::Y).is_none() && rng.gen_ratio(1, APPLE_ODDS) {
+                        fallen.push(pos);
+                    }
+                    continue;
+                }
+                for change in random_tick(chunks, pos, context, rng) {
+                    self.apply(chunks, change, rng);
+                }
             }
         }
 
@@ -341,6 +383,60 @@ mod tests {
         // A lower render distance narrows them
         let near = random_tick_cells(&world, &players, |_| 1, &mut StdRng::seed_from_u64(1));
         assert_eq!(near.len(), 3 * 3 * 2 * RANDOM_TICKS_PER_SECTION);
+    }
+
+    #[test]
+    fn the_blocks_of_the_mods_are_queued_in_chunks_that_hold_nothing_else_to_tick() {
+        let mut world = floor();
+        let players = player_at(Vec3::new(8.0, 4.0, 8.0));
+        let mut ticks = BlockTicks::default();
+        let mut rng = StdRng::seed_from_u64(2);
+        let mut queued = Vec::new();
+        // Stone only: no random tick does anything
+        ticks.tick(
+            &mut world,
+            &players,
+            |_| SIMULATION_DISTANCE,
+            (&TickContext::default(), (|_| false, &mut queued)),
+            &mut rng,
+        );
+        assert!(queued.is_empty());
+        assert!(world.take_changed_blocks().is_empty());
+        // The stone of a mod: the cells drawn in each chunk of the floor
+        ticks.tick(
+            &mut world,
+            &players,
+            |_| SIMULATION_DISTANCE,
+            (
+                &TickContext::default(),
+                (|id| id == BlockId::Stone, &mut queued),
+            ),
+            &mut rng,
+        );
+        assert!(!queued.is_empty());
+        assert!(queued.iter().all(|&(pos, id)| id == BlockId::Stone
+            && world.get_block(pos).map(|block| block.id) == Some(BlockId::Stone)));
+    }
+
+    #[test]
+    fn an_apple_falls_from_the_leaves_of_an_apple_tree_with_air_under_them() {
+        let mut world = floor();
+        let leaves = field(&mut world, BlockId::AppleLeaves, IVec3::new(32, 4, 32));
+        let players = player_at(Vec3::new(40.0, 4.0, 40.0));
+        let mut ticks = BlockTicks::default();
+        let mut rng = StdRng::seed_from_u64(8);
+        let mut fallen = Vec::new();
+        for _ in 0..3000 {
+            fallen.extend(ticks.tick(
+                &mut world,
+                &players,
+                |_| SIMULATION_DISTANCE,
+                (&TickContext::default(), (|_| false, &mut Vec::new())),
+                &mut rng,
+            ));
+        }
+        assert!(!fallen.is_empty());
+        assert!(fallen.iter().all(|pos| leaves.contains(pos)));
     }
 
     /// Runs `ticks` ticks with a player in the middle of the floor, each followed by the

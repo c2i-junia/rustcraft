@@ -4,7 +4,7 @@
 //! pulled too far snaps, and one tied to a post that is gone falls (`leash_system`): either
 //! way the lead is dropped where the animal is.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use shared::{
@@ -81,30 +81,54 @@ fn holds(mob: &ServerMob, players: &HashMap<PlayerId, Player>, chunks: &ChunkMap
 }
 
 /// The leads that no longer hold (`holds`) fall, each dropped where its animal is.
-pub fn leash_system(mut world_map: ResMut<ServerWorldMap>) {
+///
+/// The animals on a lead (`leashed`) are listed from every mob on the first tick, then kept up
+/// to date from those awake or changed (`AwakeMobs::ids_with_changed`): a lead is put on by a
+/// click, which marks its animal changed. Those asleep stay listed, their leads looked at all
+/// the same: one whose player went far snaps.
+pub fn leash_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut leashed: Local<Option<HashSet<MobId>>>,
+) {
     let ServerWorldMap {
         mobs,
+        awake_mobs,
         players,
         chunks,
         changed_mobs,
         dropped_items,
         ..
     } = world_map.as_mut();
-    for at in snap(mobs, players, chunks, changed_mobs) {
+    let on_lead = |mob: &ServerMob| mob.leash.is_some();
+    let leashed = leashed.get_or_insert_with(|| {
+        mobs.iter()
+            .filter(|(_, mob)| on_lead(mob))
+            .map(|(&id, _)| id)
+            .collect()
+    });
+    leashed.extend(awake_mobs.ids_with_changed(mobs, changed_mobs, on_lead));
+    leashed.retain(|id| mobs.get(id).is_some_and(on_lead));
+    let mut ids: Vec<MobId> = leashed.iter().copied().collect();
+    ids.sort_unstable();
+    for at in snap(&ids, mobs, players, chunks, changed_mobs) {
         super::combat::drop_loot(dropped_items, vec![(ItemId::Lead, 1)], at);
     }
 }
 
-/// Takes off the leads that no longer hold, and returns where each was: the lead is dropped
-/// there. Only those of loaded animals are looked at.
+/// Takes off the leads of the mobs of `ids` that no longer hold, and returns where each was:
+/// the lead is dropped there. Only those of loaded animals are looked at.
 fn snap(
+    ids: &[MobId],
     mobs: &mut HashMap<MobId, ServerMob>,
     players: &HashMap<PlayerId, Player>,
     chunks: &ChunkMap,
     changed: &mut HashSet<MobId>,
 ) -> Vec<Vec3> {
     let mut snapped = Vec::new();
-    for (id, mob) in mobs.iter_mut() {
+    for id in ids {
+        let Some(mob) = mobs.get_mut(id) else {
+            continue;
+        };
         if mob.leash.is_none()
             || !shared::players::movement::is_terrain_loaded(mob.position, chunks)
         {
@@ -206,5 +230,32 @@ mod tests {
         assert!(holds(&cow, &players, &chunks));
         chunks.set_block(post, BlockData::new(BlockId::Dirt, BlockDirection::Front));
         assert!(!holds(&cow, &players, &chunks));
+    }
+
+    #[test]
+    fn the_lead_of_an_animal_asleep_snaps_once_its_player_is_far() {
+        let mut map = ServerWorldMap {
+            chunks: ChunkMap::with_loaded_region(IVec3::splat(-16), IVec3::splat(15)),
+            players: ann(),
+            ..Default::default()
+        };
+        let mut cow = ServerMob::new(MobKind::Cow, Vec3::new(3.0, 0.5, 0.5));
+        cow.leash = Some(Leash::Player("Ann".into()));
+        map.mobs.insert(1, cow);
+        let mut app = App::new();
+        app.insert_resource(map).add_systems(Update, leash_system);
+        app.update();
+        assert!(app.world().resource::<ServerWorldMap>().mobs[&1]
+            .leash
+            .is_some());
+
+        // Ann goes far, the cow falls asleep
+        let mut map = app.world_mut().resource_mut::<ServerWorldMap>();
+        map.awake_mobs = crate::mob::sleep::AwakeMobs::only(Vec::new());
+        map.players.get_mut(&1).unwrap().position = Vec3::X * 5000.0;
+        app.update();
+        let map = app.world().resource::<ServerWorldMap>();
+        assert!(map.mobs[&1].leash.is_none());
+        assert_eq!(map.dropped_items.ids().len(), 1);
     }
 }

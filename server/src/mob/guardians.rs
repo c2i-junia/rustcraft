@@ -22,7 +22,7 @@
 //! (`Guardians::defeated`). Out of reach of the players it despawns as any hostile, and comes
 //! back whole; it is never saved.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::math::{IVec2, IVec3, Vec3};
 use bevy_ecs::system::{Res, ResMut};

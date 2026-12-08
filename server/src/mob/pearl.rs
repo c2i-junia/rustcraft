@@ -42,12 +42,12 @@ pub fn pearl_system(
 ) {
     let damage = rules_of(rules.as_deref()).rift_pearl_damage;
     let map = world_map.bypass_change_detection();
-    let ids: Vec<_> = map
-        .mobs
-        .iter()
-        .filter(|(_, mob)| mob.kind == MobKind::ThrownPearl)
-        .map(|(id, _)| *id)
-        .collect();
+    // Always awake, those thrown in this tick changed
+    let ids = map
+        .awake_mobs
+        .ids_with_changed(&map.mobs, &map.changed_mobs, |mob| {
+            mob.kind == MobKind::ThrownPearl
+        });
     for id in ids {
         let Some(mut pearl) = map.mobs.remove(&id) else {
             continue;

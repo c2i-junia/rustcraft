@@ -5,13 +5,13 @@ use crate::world::format::{SavedWeather, WorldMeta};
 use crate::world::generation::WorldGeneration;
 use crate::world::weather::ServerWeather;
 use crate::world::writer::{SaveJob, WorldWriter};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use ron::ser::PrettyConfig;
 use shared::messages::PlayerId;
 use shared::players::Player;
 use shared::world::{to_local_pos, MobId, ServerMob, WorldGenSettings, WorldSeed};
 use shared::TICKS_PER_SECOND;
-use std::collections::HashMap;
 #[cfg(test)]
 use std::path::Path;
 use std::sync::Arc;
@@ -189,7 +189,7 @@ fn queue_save(
 /// The mobs a save keeps: all but the projectiles in flight (`MobKind::is_projectile`), so
 /// that a load never finds one, the boss, asleep again after a load (`mob::boss`), and the
 /// guardians, which come back whole where they are not beaten (`mob::guardians`).
-fn saved_mobs(mobs: &HashMap<MobId, ServerMob>) -> HashMap<MobId, ServerMob> {
+fn saved_mobs(mobs: &HashMap<MobId, ServerMob>) -> std::collections::HashMap<MobId, ServerMob> {
     mobs.iter()
         .filter(|(_, mob)| !mob.kind.is_projectile() && !mob.kind.is_unique())
         .map(|(id, mob)| (*id, mob.clone()))

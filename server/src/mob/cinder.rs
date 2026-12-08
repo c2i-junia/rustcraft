@@ -3,7 +3,7 @@
 //! out. An ember is a mob of its own kind (`MobKind::Ember`, a projectile): the other mob
 //! systems leave it to this one, and the save leaves it out.
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::{
     math::{bounding::Aabb3d, bounding::IntersectsVolume, IVec3, Vec3},
@@ -67,6 +67,7 @@ pub fn cinder_system(
 ) {
     let ServerWorldMap {
         mobs,
+        awake_mobs,
         chunks,
         players,
         changed_mobs,
@@ -74,12 +75,25 @@ pub fn cinder_system(
         ..
     } = world_map.as_mut();
     let delta = time.delta_secs();
-    fly_embers(mobs, chunks, players, changed_mobs, *difficulty, delta);
+    // Always awake, those thrown in this tick changed
+    let embers = awake_mobs.ids_with_changed(mobs, changed_mobs, |mob| {
+        matches!(mob.kind, MobKind::Ember | MobKind::FrostShard)
+    });
+    fly_embers(
+        &embers,
+        mobs,
+        chunks,
+        players,
+        changed_mobs,
+        *difficulty,
+        delta,
+    );
     quench(mobs, chunks, weather.kind != WeatherKind::Clear);
 }
 
-/// One step of every ember: those that hit, landed or burnt out are removed.
+/// One step of each of `embers`: those that hit, landed or burnt out are removed.
 fn fly_embers(
+    embers: &[MobId],
     mobs: &mut HashMap<MobId, ServerMob>,
     chunks: &mut ChunkMap,
     players: &mut HashMap<PlayerId, Player>,
@@ -88,14 +102,14 @@ fn fly_embers(
     delta: f32,
 ) {
     let mut gone = Vec::new();
-    for (id, ember) in mobs.iter_mut() {
-        if !matches!(ember.kind, MobKind::Ember | MobKind::FrostShard) {
+    for &id in embers {
+        let Some(ember) = mobs.get_mut(&id) else {
             continue;
-        }
+        };
         if fly(ember, chunks, players, difficulty, delta) {
-            changed.insert(*id);
+            changed.insert(id);
         } else {
-            gone.push(*id);
+            gone.push(id);
         }
     }
     for id in gone {

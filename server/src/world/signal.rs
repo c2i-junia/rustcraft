@@ -9,10 +9,11 @@ use rand::Rng;
 use shared::{
     players::{blocks::BrokenBlock, bow::BowShot},
     world::{
+        global_block_to_chunk_pos,
         growth::reaped,
         logistics::insert,
         signal::{daylight, Ejection, Harvest, SignalContext, SignalEffects, SignalSim},
-        BlockId, DroppedItem, ItemId, ItemStack, ItemType, ServerMob,
+        BlockData, BlockId, ChunkMap, DroppedItem, ItemId, ItemStack, ItemType, ServerMob,
     },
 };
 
@@ -47,50 +48,77 @@ pub fn signal_system(
     let signal = &mut *signal;
     let chunks = &mut map.chunks;
     // A world just loaded: its chunks loaded so far are looked at, those to come as they come
+    let plate_chunks = &mut map.plate_chunks;
+    let may_hold_plates = |chunks: &ChunkMap, chunk_pos| {
+        chunks
+            .chunk(chunk_pos)
+            .is_some_and(|chunk| chunk.may_hold(is_plate))
+    };
     if !chunks.keeps_loaded_chunks() {
         signal.sim = SignalSim::default();
         logistics.reset();
+        plate_chunks.clear();
         chunks.keep_loaded_chunks();
         let mut loaded: Vec<IVec3> = chunks.chunk_positions().collect();
         loaded.sort_by_key(|c| (c.x, c.y, c.z));
         for chunk_pos in loaded {
             signal.sim.load_chunk(chunks, chunk_pos);
             logistics.load_chunk(chunks, chunk_pos);
+            if may_hold_plates(chunks, chunk_pos) {
+                plate_chunks.insert(chunk_pos);
+            }
         }
     }
     for chunk_pos in chunks.take_loaded_chunks() {
         signal.sim.load_chunk(chunks, chunk_pos);
         logistics.load_chunk(chunks, chunk_pos);
+        if may_hold_plates(chunks, chunk_pos) {
+            plate_chunks.insert(chunk_pos);
+        }
     }
     // In a fixed order, for the order of the evaluations not to depend on a hash
     let mut changed: Vec<IVec3> = chunks.changed_blocks().collect();
     changed.sort_by_key(|pos| (pos.x, pos.y, pos.z));
     for pos in changed {
         signal.sim.notify(chunks, pos);
+        if is_plate(chunks.get_block(pos)) {
+            plate_chunks.insert(global_block_to_chunk_pos(&pos));
+        }
     }
+    // Those unloaded, or whose plates are gone
+    plate_chunks.retain(|&chunk_pos| may_hold_plates(chunks, chunk_pos));
     let mut containers: Vec<IVec3> = chunks.changed_containers().collect();
     containers.sort_by_key(|pos| (pos.x, pos.y, pos.z));
     for pos in containers {
         signal.sim.notify_container(chunks, pos);
     }
 
-    let mut feet: Vec<Vec3> = map
-        .players
-        .values()
-        .map(|player| player.position - Vec3::Y * player.height / 2.0)
-        .collect();
-    feet.extend(
-        map.mobs
-            .values()
-            .map(|mob| mob.position - Vec3::Y * mob.kind.size().y / 2.0),
-    );
-    feet.extend(map.dropped_items.positions());
+    // What stands where, for the plates only: none to press, none looked for
+    let mut feet = Vec::new();
+    if !map.plate_chunks.is_empty() {
+        feet.extend(
+            map.players
+                .values()
+                .map(|player| player.position - Vec3::Y * player.height / 2.0),
+        );
+        feet.extend(
+            map.mobs
+                .values()
+                .map(|mob| mob.position - Vec3::Y * mob.kind.size().y / 2.0),
+        );
+        feet.extend(map.dropped_items.positions());
+    }
     let context = SignalContext {
         feet,
         daylight: daylight(map.day_frozen_at.unwrap_or(time.0)),
     };
     let effects = signal.sim.step(chunks, &context);
     apply_effects(map, effects);
+}
+
+/// Whether `block` is a pressure plate, pressed or not.
+pub fn is_plate(block: Option<&BlockData>) -> bool {
+    block.is_some_and(|block| block.id == BlockId::PressurePlate)
 }
 
 /// Drops the items of the blocks that broke, throws what the ejectors threw, and carries what
@@ -301,5 +329,66 @@ mod tests {
         assert_eq!(map.dropped_items.ids().len(), 1);
         assert!(map.mobs[&7].in_love > 0);
         assert!(map.changed_mobs.contains(&7));
+    }
+
+    #[test]
+    fn the_feet_are_looked_for_while_a_plate_is_loaded_only_and_press_it() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Signal::default());
+        world.insert_resource(Logistics::default());
+        world.insert_resource(ServerTime(0));
+        let mut map = self::world();
+        map.chunks.fill_box(
+            IVec3::new(-16, 0, -16),
+            IVec3::new(15, 0, 15),
+            BlockId::Stone,
+        );
+        map.chunks.take_changed_blocks();
+        map.mobs
+            .insert(1, ServerMob::new(MobKind::Cow, Vec3::new(3.5, 1.7, 3.5)));
+        world.insert_resource(map);
+        let tick = |world: &mut World| world.run_system_once(signal_system).unwrap();
+        let plate_at = |world: &World, pos: IVec3| {
+            world
+                .resource::<ServerWorldMap>()
+                .chunks
+                .get_block(pos)
+                .copied()
+        };
+        tick(&mut world);
+        assert!(world.resource::<ServerWorldMap>().plate_chunks.is_empty());
+
+        // A plate set under the cow: pressed
+        let plate = IVec3::new(3, 1, 3);
+        world.resource_mut::<ServerWorldMap>().chunks.set_block(
+            plate,
+            BlockData::new(BlockId::PressurePlate, BlockDirection::Front),
+        );
+        tick(&mut world);
+        let chunk = global_block_to_chunk_pos(&plate);
+        assert_eq!(
+            world.resource::<ServerWorldMap>().plate_chunks,
+            [chunk].into()
+        );
+        assert_ne!(
+            plate_at(&world, plate).unwrap().level & shared::world::signal::state::ON,
+            0
+        );
+
+        // Its chunk unloaded: none looked for
+        let mut map = world.resource_mut::<ServerWorldMap>();
+        let unloaded = map.chunks.remove_chunk(chunk).unwrap();
+        tick(&mut world);
+        assert!(world.resource::<ServerWorldMap>().plate_chunks.is_empty());
+
+        // Loaded again, with its plate
+        let mut map = world.resource_mut::<ServerWorldMap>();
+        map.chunks.insert_chunk(chunk, unloaded);
+        tick(&mut world);
+        assert_eq!(
+            world.resource::<ServerWorldMap>().plate_chunks,
+            [chunk].into()
+        );
     }
 }

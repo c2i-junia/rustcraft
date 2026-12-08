@@ -26,7 +26,7 @@ pub mod village;
 pub mod villager;
 pub mod wildlife;
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::math::bounding::Aabb3d;
 use bevy::prelude::*;

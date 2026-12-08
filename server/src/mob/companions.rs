@@ -6,7 +6,7 @@
 //! (`bear_mount_blows`). A wolf or a cat sits, or follows again, at a right click of its owner
 //! (`toggle_sit`).
 
-use std::collections::{HashMap, HashSet};
+use bevy::platform::collections::{HashMap, HashSet};
 
 use bevy::math::Vec3;
 use rand::Rng;
