@@ -50,17 +50,21 @@ pub struct AudioSettings {
     pub effects: f32,
     pub interface: f32,
     pub weather: f32,
-    /// Half volume at first: the music stays behind the sounds of the world.
+    /// Under half at first: the music stays behind the sounds of the world.
     pub music: f32,
 }
 
+/// The master volume before the player sets one: a little under full, so that the player can
+/// still raise the game over the other sounds of the machine.
+pub const DEFAULT_MASTER_VOLUME: f32 = 0.7;
+
 /// The volume of the music before the player sets one.
-pub const DEFAULT_MUSIC_VOLUME: f32 = 0.5;
+pub const DEFAULT_MUSIC_VOLUME: f32 = 0.4;
 
 impl Default for AudioSettings {
     fn default() -> Self {
         Self {
-            master: 1.0,
+            master: DEFAULT_MASTER_VOLUME,
             effects: 1.0,
             interface: 1.0,
             weather: 1.0,
@@ -197,7 +201,7 @@ mod tests {
                 ..default()
             }
         );
-        // the weather, which came later, at full volume, and the music at half
+        // the weather, which came later, at full volume, and the music at its default
         assert_eq!(loaded.weather, 1.0);
         assert_eq!(loaded.music, DEFAULT_MUSIC_VOLUME);
     }

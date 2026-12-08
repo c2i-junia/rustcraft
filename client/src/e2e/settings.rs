@@ -261,9 +261,9 @@ fn a_click_the_arrows_and_the_wheel_change_the_volumes_saved_at_once() {
     });
     assert_eq!(h.menu_state(), MenuState::Settings);
 
-    // The music is half at first
+    // The music is under half at first
     let percent = |value: &str| L::text(value).within(L::row("Music"));
-    h.wait_for(&percent("50%"), SCREEN);
+    h.wait_for(&percent("40%"), SCREEN);
     let slider = L::role(Role::Slider, "Music");
     h.click(&slider);
     h.press(KeyCode::ArrowLeft);
