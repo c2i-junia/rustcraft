@@ -93,6 +93,8 @@ impl<G: Game> Gameplay for MiniGame<G> {
     fn init(reg: &mut Registry) -> Self {
         reg.on_players();
         reg.on_network();
+        // the people's lines, which the habitants may answer
+        reg.on_chat();
         reg.every(1);
         reg.command_for_all("lobby", "/lobby");
         reg.command_for_all("start", "/start");
@@ -111,6 +113,10 @@ impl<G: Game> Gameplay for MiniGame<G> {
 
     fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
         MiniGame::command(self, &mut ModHost, name, args, player)
+    }
+
+    fn chat(&mut self, player: PlayerId, message: &str) {
+        MiniGame::chat(self, &mut ModHost, player, message);
     }
 
     fn tick(&mut self, now: u64) {

@@ -6,7 +6,7 @@
 //!
 //! What the kit keeps of each ([`Habitant`]) is saved with its state, as the bots' minds.
 
-use rustcraft_habitants::{self as population, Mood, MoodEvent, Persona, SkillTuner};
+use rustcraft_habitants::{self as population, Mood, MoodEvent, Persona, SkillTuner, Trigger};
 use rustcraft_modapi::bots::HabitantLook;
 use rustcraft_modapi::{PlayerId, Vec3};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,12 @@ pub struct Habitant {
     /// The tick its mood last felt a minute pass.
     #[serde(default)]
     pub minute_at: u64,
+    /// The lines it is about to say, each with the tick it sends it at.
+    #[serde(default)]
+    pub lines: Vec<(u64, String)>,
+    /// The tick it was last asked whether it is a bot.
+    #[serde(default)]
+    pub asked_bot: Option<u64>,
 }
 
 impl Habitant {
@@ -116,6 +122,9 @@ pub struct Habitants {
     /// The personas of the last habitants who left, not drawn again soon.
     #[serde(default)]
     pub gone: Vec<u32>,
+    /// The ticks of the lines of the chat in the last minute, everyone's.
+    #[serde(default)]
+    pub said: Vec<u64>,
 }
 
 impl Habitants {
@@ -232,6 +241,8 @@ impl<G: Game> MiniGame<G> {
                         again_at: None,
                         leave_at: None,
                         minute_at: self.state.last_now.unwrap_or(0),
+                        lines: Vec::new(),
+                        asked_bot: None,
                     });
                     return Some(bot);
                 }
@@ -401,7 +412,8 @@ impl<G: Game> MiniGame<G> {
             let (ready_at, again_at, leave_at) =
                 (habitant.ready_at, habitant.again_at, habitant.leave_at);
             let patience = habitant.persona().traits.patience;
-            if leave_at.is_some_and(|at| at <= now) {
+            // it goes once it said what it had to
+            if leave_at.is_some_and(|at| at <= now) && self.last_line_at(bot).is_none() {
                 self.remove_bot(host, bot);
                 continue;
             }
@@ -427,6 +439,7 @@ impl<G: Game> MiniGame<G> {
                 }
             }
         }
+        self.speak_due(host);
     }
 
     /// Tells the mood of the habitant `bot`, if it is one, what happened to it.
@@ -478,6 +491,12 @@ impl<G: Game> MiniGame<G> {
         let standings = self.state.standings.clone();
         let series = self.series_goes_on();
         let ids: Vec<PlayerId> = self.state.habitants.people.iter().map(|h| h.id).collect();
+        let winner = standings
+            .iter()
+            .find(|standing| standing.won)
+            .and_then(|standing| self.state.roster.get(standing.player))
+            .map(|member| member.name.clone());
+        let (mut won, mut lost, mut leaving) = (Vec::new(), Vec::new(), Vec::new());
         for bot in ids {
             let Some(standing) = standings.iter().find(|standing| standing.player == bot) else {
                 continue;
@@ -497,6 +516,11 @@ impl<G: Game> MiniGame<G> {
             } else {
                 MoodEvent::Lost
             });
+            if standing.won {
+                won.push(bot);
+            } else {
+                lost.push(bot);
+            }
             if series {
                 continue;
             }
@@ -507,11 +531,17 @@ impl<G: Game> MiniGame<G> {
             let beaten = losses.is_some_and(|most| habitant.mood.losses_in_row >= most);
             if beaten || habitant.mood.wants_to_leave(persona, minutes as u32, roll) {
                 habitant.leave_at = Some(now + leave);
+                leaving.push(bot);
             } else if soon < persona.habits().replays_at_once {
                 habitant.again_at = Some(now + again_soon);
             } else {
                 habitant.again_at = Some(now + again_late);
             }
+        }
+        self.react_some(&won, Trigger::Win, None);
+        self.react_some(&lost, Trigger::Loss, winner.as_deref());
+        for bot in leaving {
+            self.react(bot, Trigger::Leave, None);
         }
         self.show_tempers();
     }

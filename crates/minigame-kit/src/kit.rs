@@ -1,7 +1,7 @@
 //! The round of a mini-game, from the waiting to the way back to the lobby, or to the next
 //! round: [`MiniGame`].
 
-use rustcraft_habitants::MoodEvent;
+use rustcraft_habitants::{MoodEvent, Trigger};
 use rustcraft_modapi::client::{
     lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries,
     SeriesSide as SeriesSideView, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
@@ -25,6 +25,7 @@ use crate::sidebar::lang as answer;
 
 pub mod bots;
 pub mod habitants;
+pub mod speech;
 
 /// The ticks before a player the hub could not send to a lobby is asked for again.
 pub const LOBBY_RETRY_TICKS: u64 = 5 * TICKS_PER_SECOND;
@@ -402,8 +403,15 @@ impl<G: Game> MiniGame<G> {
                 None => MoodEvent::DiedStupidly,
             };
             self.feel(player, death);
+            let name_of = |player: PlayerId| self.state.roster.get(player).map(|m| m.name.clone());
+            let (victim, by) = (name_of(player), killer.and_then(name_of));
+            match killer {
+                Some(_) => self.react(player, Trigger::Death, by.as_deref()),
+                None => self.react(player, Trigger::StupidDeath, None),
+            };
             if let Some(killer) = killer.filter(|&killer| killer != player) {
                 self.feel(killer, MoodEvent::Killed);
+                self.react(killer, Trigger::Kill, victim.as_deref());
             }
             self.keep_moment(host, std::iter::once(player).chain(killer).collect());
             let (game, mut ctx) = self.parts(host);
@@ -693,9 +701,11 @@ impl<G: Game> MiniGame<G> {
             return;
         }
         self.state.phase = Phase::Playing;
-        for bot in self.bots() {
+        let bots = self.bots();
+        for &bot in &bots {
             self.feel(bot, MoodEvent::RoundStarted);
         }
+        self.react_some(&bots, Trigger::RoundStart, None);
         self.tell_phase(host);
         let (game, mut ctx) = self.parts(host);
         game.on_start(&mut ctx);

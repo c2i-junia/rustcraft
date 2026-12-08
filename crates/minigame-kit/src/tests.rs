@@ -3122,3 +3122,75 @@ fn a_weak_tilted_bot_hesitates_and_blunders_more_than_a_good_calm_one() {
     assert!(wrong[0] > 3 * wrong[1], "{wrong:?}");
     assert!(astray[0] > astray[1] && astray[1] > 0, "{astray:?}");
 }
+
+/// The lines each habitant is about to say, by id.
+fn queued(round: &Round) -> Vec<(PlayerId, usize)> {
+    let people = &round.kit.state().habitants.people;
+    people.iter().map(|h| (h.id, h.lines.len())).collect()
+}
+
+#[test]
+fn one_habitant_at_most_answers_a_line_and_never_its_own() {
+    let mut round = with_habitants(4);
+    round.join(1);
+    gather(&mut round, 3);
+    let habitants = habitants_of(&round);
+    let lines = [
+        "salut",
+        "gg",
+        "slt tout le monde",
+        "comment on fait pour sprint ?",
+        "ez",
+    ];
+    for (turn, line) in lines.iter().cycle().take(40).enumerate() {
+        round.ticks(40 * 20);
+        let before = queued(&round);
+        round.kit.chat(&mut round.host, 1, line);
+        let after = queued(&round);
+        let answering = before.iter().zip(&after).filter(|(b, a)| a.1 > b.1).count();
+        assert!(answering <= 1, "turn {turn}: {before:?} → {after:?}");
+    }
+    assert!(!round.host.said.is_empty(), "someone answered once");
+    // a habitant's own line, even naming itself, is not answered by itself
+    let bot = habitants[0];
+    let name = round.host.names[&bot].clone();
+    for _ in 0..30 {
+        round.ticks(40 * 20);
+        let before = queued(&round);
+        round
+            .kit
+            .chat(&mut round.host, bot, &format!("salut {name}"));
+        let after = queued(&round);
+        assert_eq!(before[0], after[0]);
+    }
+}
+
+#[test]
+fn a_habitant_asked_twice_whether_it_is_a_bot_answers_plainly() {
+    let mut round = with_habitants(4);
+    round.join(1);
+    gather(&mut round, 3);
+    let bot = habitants_of(&round)[1];
+    let name = round.host.names[&bot].clone();
+    round
+        .kit
+        .chat(&mut round.host, 1, &format!("{name} t'es un bot ?"));
+    round.ticks(30 * 20);
+    let first = round.host.said.len();
+    round
+        .kit
+        .chat(&mut round.host, 1, &format!("{name} t'es un bot ?"));
+    round.ticks(30 * 20);
+    let answers: Vec<&str> = round.host.said[first..]
+        .iter()
+        .filter(|(by, _)| *by == bot)
+        .map(|(_, text)| text.as_str())
+        .collect();
+    assert!(!answers.is_empty(), "it answers an insistence, always");
+    // the plain answer of the bank: it is an AI player of the server
+    let answer = answers.join(" ");
+    assert!(answer.contains("IA") || answer.contains("AI"), "{answer}");
+    for (_, text) in &round.host.said {
+        assert!(!rustcraft_habitants::speech::claims_human(text), "{text}");
+    }
+}

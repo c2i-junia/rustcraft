@@ -170,6 +170,7 @@ impl<G: Game> MiniGame<G> {
         }
         if habitant.is_some() {
             self.tune_habitants(host);
+            self.react(bot, rustcraft_habitants::Trigger::Join, None);
         }
         reset(host, &self.settings, bot);
         host.teleport(bot, at);
