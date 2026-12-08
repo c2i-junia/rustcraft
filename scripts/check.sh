@@ -111,6 +111,9 @@ native=(
     # The map and its saved file, the bases, their beds, forges and stalls, the modes, the
     # timeline, the shop, the throws and the scoring of Bed Wars
     "target/mods/network-bedwars data/network/bedwars/mod/Cargo.toml -p common"
+    # The map of Skyblock and its saved file, the islands, their generators, zones and stalls,
+    # the forge's table of ores, the shop and the island level
+    "target/mods/network-skyblock data/network/skyblock/mod/Cargo.toml -p common"
     # The kit of the network's mini-games, its rounds played against a fake host
     "target/mods/minigame-kit crates/minigame-kit/Cargo.toml"
     # The habitants: their personas, presence, mood and speech, and the guardrails of their lines

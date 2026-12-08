@@ -84,6 +84,8 @@ mod session;
 mod shaft_pack;
 #[path = "shutdown.rs"]
 mod shutdown;
+#[path = "skyblock_pack.rs"]
+mod skyblock_pack;
 #[path = "skyway_pack.rs"]
 mod skyway_pack;
 #[path = "skyway_runs.rs"]

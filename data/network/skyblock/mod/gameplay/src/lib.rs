@@ -1,0 +1,971 @@
+//! Skyblock's gameplay, as the pack's `gameplay.wasm`: a round of the kit of the mini-games
+//! (`docs/MINIGAMES.md`) on the saved map of the pack, laid with the kit's `Arena` when the mod
+//! starts and put back before each round. Every player, or every pair, holds a home island over
+//! the void, the same for all: a tree, a stone generator, a merchant. The round is a race to
+//! grow the richest island: what a team places in its zone is worth points (`common::points`),
+//! a hundred of them a level, and the highest level wins when the clock runs out.
+//!
+//! The generator is the engine's: a lava flow meeting water hardens into cobblestone in its cell.
+//! The mod watches the cell each tick, and when cobblestone forms there, the island's forge (an
+//! upgrade, tiers I to IV) may turn it into an ore at once (`common::FORGE`). The basin's water,
+//! lava and stone are kept out of the build zone and put back each tick if they changed anyway
+//! (a bucket fires no hook). The merchant (a pinned farmer, a right click) buys the island's
+//! goods for sky coins, sells saplings, seeds, blocks and animals, the upgrades (Forge,
+//! Expansion of the zone, Fertile winds) and the showcase's blocks. A fall under the islands
+//! brings the player back to its island with what it carries.
+//!
+//! The waiting room sets the players of an island (`common::TEAM_SIZE`: one, by default, or two)
+//! and the length of the round (`common::LENGTH`). A round is always a single one: no Match.
+
+use std::collections::BTreeMap;
+
+use common::shop::{Deal, Tab, Upgrades, Ware, COIN, WARES};
+use common::{Draw, Mode, Row, LENGTH, TEAMS, TEAM_SIZE, TICKS_PER_SECOND};
+use rustcraft_minigame_kit::sidebar::clock;
+use rustcraft_minigame_kit::{
+    rule, Arena, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine, Settings,
+    Standing,
+};
+use rustcraft_modapi::client::{HudEntry, RoundHud, Shop, ShopOffer, ShopTab};
+use rustcraft_modapi::network::QueueOutcome;
+use rustcraft_modapi::players::Effect;
+use rustcraft_modapi::prelude::*;
+use rustcraft_modapi::scenery::{self, Label};
+
+/// The height of a player, its position being the middle of its body.
+const PLAYER_HEIGHT: f32 = 1.8;
+/// How far from its merchant a player trades.
+const SHOP_REACH: f32 = 6.0;
+/// The time of day the round stands at: a warm morning (12000 is sunrise, 18000 noon).
+const MORNING: u32 = 14_500;
+/// How long a player brought back by the winds is slowed, in ticks.
+const RESCUE_TICKS: u32 = 2 * TICKS_PER_SECOND as u32;
+/// What a player starts with.
+const KIT: [(&str, u32); 4] = [
+    ("wooden_pickaxe", 1),
+    ("rye", 3),
+    ("oak_sapling", 1),
+    ("compost", 2),
+];
+
+fn pos([x, y, z]: [i32; 3]) -> BlockPos {
+    BlockPos { x, y, z }
+}
+
+fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
+    Vec3 { x, y, z }
+}
+
+fn region((low, high): ([i32; 3], [i32; 3])) -> Region {
+    Region {
+        min: pos(low),
+        max: pos(high),
+    }
+}
+
+fn mob_id((hi, lo): (u64, u64)) -> MobId {
+    MobId { hi, lo }
+}
+
+fn kept(mob: MobId) -> (u64, u64) {
+    (mob.hi, mob.lo)
+}
+
+fn lang(key: &str, args: &[&str]) -> LangText {
+    client::lang(key, args)
+}
+
+/// The block named `name`, none when the content has none (`content::block` would trap).
+fn find(name: &str) -> Option<BlockId> {
+    rustcraft_modapi::bindings::rustcraft::modapi::content::block(name)
+}
+
+fn far(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Step {
+    /// No round: waiting, or the results.
+    Idle,
+    Playing {
+        start: u64,
+        length: u64,
+    },
+    Over,
+}
+
+/// A player of the round.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Islander {
+    player: PlayerId,
+    team: usize,
+    /// The coins the merchant paid it.
+    earned: u32,
+    /// The ores it mined from a generator.
+    ores: u32,
+}
+
+/// An island in play: its points, its upgrades, and what its generator's cell held last tick.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Side {
+    points: u32,
+    upgrades: Upgrades,
+    last: BlockId,
+    /// The cobblestone its generator formed, and how much of it the forge turned into ore.
+    formed: u32,
+    forged: u32,
+}
+
+/// The numbers of the blocks the rules read, found once.
+#[derive(Clone, Serialize, Deserialize)]
+struct Blocks {
+    cobblestone: BlockId,
+    lava: BlockId,
+    water: BlockId,
+    obsidian: BlockId,
+    /// `common::ORES`, by their index.
+    ores: Vec<BlockId>,
+    /// The crops and bushes, and the stage each grows into.
+    growing: Vec<(BlockId, BlockId)>,
+    /// The saplings, and the log and leaves of their tree.
+    saplings: Vec<(BlockId, BlockId, BlockId)>,
+    /// The blocks not worth `common::DEFAULT_POINTS`, and their points.
+    points: BTreeMap<BlockId, u32>,
+    /// The blocks of the generators' basins, by name.
+    basin: BTreeMap<String, BlockId>,
+}
+
+impl Blocks {
+    fn look_up() -> Self {
+        let growing = common::GROWING
+            .iter()
+            .filter_map(|&name| {
+                let next = common::next_stage(name)?;
+                Some((find(name)?, find(next)?))
+            })
+            .collect();
+        let saplings = common::SAPLINGS
+            .iter()
+            .filter_map(|&name| {
+                let (log, leaves) = common::sapling_tree(name)?;
+                Some((find(name)?, find(log)?, find(leaves)?))
+            })
+            .collect();
+        let points = common::valued_blocks()
+            .iter()
+            .filter_map(|name| Some((find(name)?, common::points(name))))
+            .collect();
+        Blocks {
+            cobblestone: block(common::COBBLESTONE),
+            lava: block(common::LAVA),
+            water: block(common::WATER),
+            obsidian: block(common::OBSIDIAN),
+            ores: common::ORES.iter().map(|name| block(name)).collect(),
+            growing,
+            saplings,
+            points,
+            basin: common::island_of(0)
+                .basin()
+                .iter()
+                .map(|(_, part)| (part.block().to_string(), block(part.block())))
+                .collect(),
+        }
+    }
+
+    fn points(&self, block: BlockId) -> u32 {
+        self.points
+            .get(&block)
+            .copied()
+            .unwrap_or(common::DEFAULT_POINTS)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Skyblock {
+    arena: Arena,
+    blocks: Blocks,
+    mode: Mode,
+    step: Step,
+    islanders: Vec<Islander>,
+    sides: Vec<Side>,
+    /// The merchant of each island in play.
+    merchants: Vec<Option<(u64, u64)>>,
+    /// The cells the players placed a block in: its team, and the points it counted.
+    placed: BTreeMap<[i32; 3], (usize, u32)>,
+    /// The draw of the forges, seeded at the start of each round.
+    draw: Draw,
+    /// The rounds played on this instance, which seed the draws.
+    rounds: u64,
+}
+
+impl Skyblock {
+    fn index_of(&self, player: PlayerId) -> Option<usize> {
+        self.islanders.iter().position(|f| f.player == player)
+    }
+
+    fn team_of(&self, player: PlayerId) -> Option<usize> {
+        self.index_of(player).map(|i| self.islanders[i].team)
+    }
+
+    fn feet(host: &dyn Host, player: PlayerId) -> Option<[f32; 3]> {
+        let at = host.position(player)?;
+        Some([at.x, at.y - PLAYER_HEIGHT / 2.0, at.z])
+    }
+
+    fn playing(&self) -> bool {
+        matches!(self.step, Step::Playing { .. })
+    }
+
+    /// The ticks since the round started, and the ticks left; none out of one.
+    fn clock(&self, ctx: &Ctx) -> Option<(u64, u64)> {
+        match self.step {
+            Step::Playing { start, length } => {
+                let elapsed = ctx.now().saturating_sub(start);
+                Some((elapsed, length.saturating_sub(elapsed)))
+            }
+            _ => None,
+        }
+    }
+
+    fn zones(&self, team: usize) -> Vec<Region> {
+        let expansion = self.sides[team].upgrades.expansion as usize;
+        common::island_of(team)
+            .build_zones(expansion)
+            .into_iter()
+            .map(region)
+            .collect()
+    }
+
+    /// The islander `index` on its island, in survival, its zone set; with its kit at the start.
+    fn send_home(&self, host: &mut dyn Host, index: usize, kit: bool) {
+        let f = &self.islanders[index];
+        let island = common::island_of(f.team);
+        host.teleport_facing(f.player, vec3(island.spawn()), island.spawn_yaw(), 0.0);
+        host.set_game_mode(f.player, GameMode::Survival);
+        host.set_health(f.player, 20);
+        host.set_hunger(f.player, 20);
+        host.set_build_zones(f.player, Some(&self.zones(f.team)));
+        if kit {
+            host.clear_inventory(f.player);
+            for (name, count) in KIT {
+                host.give_item(f.player, item(name), count);
+            }
+            host.select_slot(f.player, 0);
+        }
+    }
+
+    /// Takes away the islands nobody holds.
+    fn lay_islands(&self, host: &mut dyn Host) {
+        for t in self.sides.len()..TEAMS.len() {
+            host.fill(region(common::island_of(t).region()), AIR);
+        }
+    }
+
+    /// The round is over.
+    fn finish(&mut self, ctx: &mut Ctx) {
+        self.step = Step::Over;
+        self.clear(ctx.host);
+    }
+
+    /// Removes the merchants, the labels and the shops.
+    fn clear(&mut self, host: &mut dyn Host) {
+        for merchant in self.merchants.drain(..).flatten() {
+            host.remove_mob(mob_id(merchant));
+        }
+        for t in 0..TEAMS.len() {
+            scenery::set_label(&format!("island{t}"), None);
+        }
+        for player in host.connected() {
+            host.set_shop(player, None);
+        }
+    }
+
+    /// The players fallen under the islands: the winds bring them back to theirs, with what they
+    /// carry, slowed for a moment.
+    fn falls(&mut self, ctx: &mut Ctx) {
+        for f in &self.islanders {
+            let player = f.player;
+            let dead = ctx.member(player).is_none_or(|member| member.dead);
+            if !ctx.is_alive(player) || dead {
+                continue;
+            }
+            let Some(feet) = Self::feet(ctx.host, player) else {
+                continue;
+            };
+            if feet[1] >= common::FALL_Y {
+                continue;
+            }
+            let island = common::island_of(f.team);
+            ctx.host
+                .teleport_facing(player, vec3(island.spawn()), island.spawn_yaw(), 0.0);
+            ctx.host
+                .add_effect(player, Effect::Slowness, 3, RESCUE_TICKS);
+            ctx.host
+                .action_bar_lang(player, &lang("skyblock.fell", &[]));
+            ctx.host.play_sound_for(player, "player/orb2", 0.7, 0.8);
+        }
+    }
+
+    /// Each island's generator: its basin put back as it was, its cell watched, and the
+    /// cobblestone that formed in it forged.
+    fn generators(&mut self) {
+        let blocks = &self.blocks;
+        for (t, side) in self.sides.iter_mut().enumerate() {
+            let island = common::island_of(t);
+            for (at, part) in island.basin() {
+                let wanted = blocks.basin[part.block()];
+                if world::get_block(pos(at)) != wanted {
+                    world::set_block(pos(at), wanted);
+                }
+            }
+            let cell = pos(island.generator());
+            let mut now = world::get_block(cell);
+            // water or lava poured in the cell would harden the lava source: emptied
+            if now == blocks.water || now == blocks.obsidian {
+                world::set_block(cell, AIR);
+                now = AIR;
+            }
+            // the flow formed cobblestone where lava was: none a player placed
+            if now == blocks.cobblestone && side.last == blocks.lava {
+                side.formed += 1;
+                let ore = common::forged(side.upgrades.forge as usize, self.draw.below(100));
+                if ore > 0 {
+                    side.forged += 1;
+                    now = blocks.ores[ore];
+                    world::set_block(cell, now);
+                }
+            }
+            side.last = now;
+        }
+    }
+
+    /// Once a second: each merchant pinned at his counter, the labels over the islands.
+    fn upkeep(&mut self, ctx: &mut Ctx) {
+        let farmer = mob("farmer");
+        for t in 0..self.merchants.len() {
+            let here =
+                self.merchants[t].is_some_and(|id| ctx.host.mob_health(mob_id(id)).is_some());
+            if !here {
+                let at = common::island_of(t).shop_feet();
+                self.merchants[t] = ctx.host.spawn_mob(farmer, vec3(at)).map(kept);
+            }
+            // held at his counter, turning to his buyers; again each second, as a pin is not
+            // saved (a reload of the server)
+            if let Some(id) = self.merchants[t] {
+                ctx.host.pin_mob(mob_id(id), true);
+            }
+        }
+        for (t, side) in self.sides.iter().enumerate() {
+            let [x, y, z] = common::island_of(t).top();
+            let (level, percent) = common::level(side.points);
+            let label = Label {
+                pos: vec3([x, y + 9.0, z]),
+                text: lang(TEAMS[t].name, &[]),
+                color: TEAMS[t].colour,
+                size: 0.9,
+                max_distance: 128.0,
+                subtitle: Some(lang(
+                    "skyblock.label.level",
+                    &[&level.to_string(), &percent.to_string()],
+                )),
+            };
+            scenery::set_label(&format!("island{t}"), Some(&label));
+        }
+    }
+
+    /// The Fertile winds: on each island that bought them, a gust every few seconds grows each
+    /// crop of its zone a stage, and each sapling into its tree one time in a few.
+    fn winds(&mut self, elapsed: u64) {
+        for t in 0..self.sides.len() {
+            let level = self.sides[t].upgrades.winds as usize;
+            if level == 0 {
+                continue;
+            }
+            let every = common::shop::WINDS_SECS[level - 1] * TICKS_PER_SECOND;
+            if elapsed == 0 || !elapsed.is_multiple_of(every) {
+                continue;
+            }
+            let expansion = self.sides[t].upgrades.expansion as usize;
+            let (low, high) = common::island_of(t)
+                .build_zones(expansion)
+                .into_iter()
+                .fold(([i32::MAX; 3], [i32::MIN; 3]), |(lo, hi), (l, h)| {
+                    (
+                        [0, 1, 2].map(|i| lo[i].min(l[i])),
+                        [0, 1, 2].map(|i| hi[i].max(h[i])),
+                    )
+                });
+            let zone = region((low, high));
+            let crops: Vec<BlockId> = self.blocks.growing.iter().map(|&(b, _)| b).collect();
+            for at in world::find_in_box(zone, &crops, 1024) {
+                let here = world::get_block(at);
+                if let Some(&(_, next)) = self.blocks.growing.iter().find(|&&(b, _)| b == here) {
+                    world::set_block(at, next);
+                }
+            }
+            let saplings: Vec<BlockId> = self.blocks.saplings.iter().map(|&(b, ..)| b).collect();
+            for at in world::find_in_box(zone, &saplings, 256) {
+                if self.draw.below(common::shop::SAPLING_ODDS) != 0 {
+                    continue;
+                }
+                let here = world::get_block(at);
+                let Some(&(_, log, leaves)) = self.blocks.saplings.iter().find(|s| s.0 == here)
+                else {
+                    continue;
+                };
+                Self::grow_tree([at.x, at.y, at.z], log, leaves);
+            }
+        }
+    }
+
+    /// A tree of `log` and `leaves` grown where a sapling stood at `foot`, into the air only.
+    fn grow_tree(foot: [i32; 3], log: BlockId, leaves: BlockId) {
+        for (at, part) in common::tree_cells(foot) {
+            let here = world::get_block(pos(at));
+            if at != foot && here != AIR {
+                continue;
+            }
+            let block = match part {
+                common::TreePart::Log => log,
+                common::TreePart::Leaves => leaves,
+            };
+            world::set_block(pos(at), block);
+        }
+    }
+
+    /// The shop as the islander `index` sees it.
+    fn shop(&self, index: usize, open: bool) -> Shop {
+        let team = self.islanders[index].team;
+        let up = self.sides[team].upgrades;
+        let offer = |ware: Ware| {
+            let offer = ware.offer(&up);
+            let (note, arg) = &offer.note;
+            ShopOffer {
+                id: ware.id(),
+                goods: item(offer.goods),
+                goods_count: offer.count,
+                name: lang(offer.name, &[]),
+                cost: item(offer.cost.0),
+                cost_count: offer.cost.1,
+                note: lang(note, &[arg]),
+                enabled: offer.enabled,
+                enchanted: false,
+            }
+        };
+        let tabs = Tab::ALL
+            .iter()
+            .map(|&tab| ShopTab {
+                name: lang(tab.key(), &[]),
+                icon: item(tab.icon()),
+                offers: WARES
+                    .iter()
+                    .filter(|w| w.tab() == tab)
+                    .map(|&w| offer(w))
+                    .collect(),
+            })
+            .collect();
+        Shop {
+            title: lang("skyblock.shop", &[TEAMS[team].name]),
+            command: "buy".to_string(),
+            tabs,
+            open,
+        }
+    }
+
+    /// `/buy <offer>`: the islander pays and gets the ware, within reach of its merchant.
+    fn buy(&mut self, ctx: &mut Ctx, player: PlayerId, id: Option<u32>) -> Result<String, String> {
+        let index = self
+            .index_of(player)
+            .filter(|_| self.playing() && ctx.is_alive(player))
+            .ok_or_else(|| client::lang_line("skyblock.command.not_playing", &[]))?;
+        let ware = id
+            .and_then(Ware::of)
+            .ok_or_else(|| client::lang_line("skyblock.command.no_offer", &[]))?;
+        let team = self.islanders[index].team;
+        let island = common::island_of(team);
+        let near = Self::feet(ctx.host, player)
+            .is_some_and(|at| far(at, island.shop_feet()) <= SHOP_REACH);
+        if !near {
+            return Err(client::lang_line("skyblock.command.too_far", &[]));
+        }
+        let offer = ware.offer(&self.sides[team].upgrades);
+        let (cost, price) = offer.cost;
+        let cost = item(cost);
+        if !offer.enabled || players::count_item(player, cost) < price {
+            ctx.host
+                .play_sound_for(player, "ui/trade_refused", 1.0, 1.0);
+            return Ok(String::new());
+        }
+        players::take_item(player, cost, price);
+        match offer.deal {
+            Deal::Item => {
+                ctx.host.give_item(player, item(offer.goods), offer.count);
+                if offer.goods == COIN {
+                    self.islanders[index].earned += offer.count;
+                }
+            }
+            Deal::Animal(animal) => {
+                let [x, y, z] = island.spawn();
+                let at = vec3([x + 1.0, y, z + 1.0]);
+                ctx.host.spawn_mob(mob(animal.mob()), at);
+            }
+            Deal::Upgrade => self.upgrade(ctx, team, index, ware),
+        }
+        ctx.host.play_sound_for(player, "ui/trade_done", 1.0, 1.0);
+        // the shop as it is now, its tiers risen
+        let shop = self.shop(index, false);
+        ctx.host.set_shop(player, Some(&shop));
+        Ok(String::new())
+    }
+
+    /// An upgrade bought by the islander `buyer` for its island `t`: told to the team, its zone
+    /// widened for all of them.
+    fn upgrade(&mut self, ctx: &mut Ctx, t: usize, buyer: usize, ware: Ware) {
+        let up = &mut self.sides[t].upgrades;
+        let level = match ware {
+            Ware::Forge => {
+                up.forge += 1;
+                up.forge
+            }
+            Ware::Expansion => {
+                up.expansion += 1;
+                up.expansion
+            }
+            _ => {
+                up.winds += 1;
+                up.winds
+            }
+        };
+        let name = ctx.name(self.islanders[buyer].player);
+        let told = lang(
+            "skyblock.chat.upgrade",
+            &[&name, ware.key(), common::roman(u32::from(level))],
+        );
+        let zones = self.zones(t);
+        for f in self.islanders.iter().filter(|f| f.team == t) {
+            ctx.host.tell_lang(f.player, &told);
+            if ware == Ware::Expansion && ctx.is_alive(f.player) {
+                ctx.host.set_build_zones(f.player, Some(&zones));
+            }
+        }
+    }
+}
+
+impl Game for Skyblock {
+    fn setup(reg: &mut Registry) -> Self {
+        reg.on_blocks();
+        reg.command_for_all("buy", "/buy <offer>");
+        // a race of islands, not a fight: no harm from the others, nothing to eat, no mob of
+        // its own, no fall to fear (the winds bring the fallen back), the morning held
+        for (rule, value) in [
+            ("pvp", false),
+            ("hunger", false),
+            ("mob_spawning", false),
+            ("natural_regen", true),
+            ("fall_damage", false),
+            ("item_drops", true),
+            ("daylight_cycle", false),
+            ("weather", false),
+        ] {
+            rules::set(rule, value);
+        }
+        world::set_time_of_day(MORNING);
+        // laid at once, so that the players wait on Le Comptoir
+        let [x, y, z] = common::MAP_AT;
+        let mut arena = Arena::new(common::MAP_NAME, BlockPos { x, y, z }, 0);
+        if let Err(err) = arena.lay(&mut ModHost) {
+            log::warn(&format!("the map could not be laid: {err}"));
+        }
+        Skyblock {
+            arena,
+            blocks: Blocks::look_up(),
+            mode: Mode::of(1, 1),
+            step: Step::Idle,
+            islanders: Vec::new(),
+            sides: Vec::new(),
+            merchants: Vec::new(),
+            placed: BTreeMap::new(),
+            draw: Draw::default(),
+            rounds: 0,
+        }
+    }
+
+    fn settings(&self) -> Settings {
+        let mut settings = Settings::new(
+            "skyblock.name",
+            1,
+            TEAMS.len() as u32,
+            vec3(common::WAITING_SPAWN),
+        );
+        // no accessory of their own: nothing flies from one island to another
+        settings.loadout = Some(Vec::new());
+        settings.stage = vec3(common::WAITING_SPAWN);
+        settings.stage_radius = common::RING + 8.0;
+        settings.intro_goal = "skyblock.intro.goal".to_string();
+        settings.intro_rules = vec![
+            rule(common::COBBLESTONE, "skyblock.intro.generator"),
+            rule(COIN, "skyblock.intro.merchant"),
+            rule("grass", "skyblock.intro.level"),
+        ];
+        settings
+    }
+
+    /// The players of an island, one (the default) or two, and the length of the round.
+    fn options(&self) -> Vec<GameOption> {
+        let sizes = [
+            ("solo", "skyblock.option.team_size.solo"),
+            ("duo", "skyblock.option.team_size.duo"),
+        ];
+        let lengths = [
+            ("short", "skyblock.option.length.short"),
+            ("normal", "skyblock.option.length.normal"),
+            ("long", "skyblock.option.length.long"),
+        ];
+        vec![
+            GameOption::new(TEAM_SIZE, "skyblock.option.team_size", &sizes).with_default("solo"),
+            GameOption::new(LENGTH, "skyblock.option.length", &lengths).with_default("normal"),
+        ]
+    }
+
+    /// A round lasts 10 to 20 minutes: never a series.
+    fn has_series(&self) -> bool {
+        false
+    }
+
+    fn on_start(&mut self, ctx: &mut Ctx) {
+        let players = ctx.alive();
+        let per_team = common::per_team(ctx.option(TEAM_SIZE));
+        self.mode = Mode::of(players.len(), per_team);
+        self.islanders = players
+            .iter()
+            .enumerate()
+            .map(|(i, &player)| Islander {
+                player,
+                team: self.mode.team_of(i),
+                earned: 0,
+                ores: 0,
+            })
+            .collect();
+        self.sides = (0..self.mode.teams)
+            .map(|t| Side {
+                last: world::get_block(pos(common::island_of(t).generator())),
+                ..Side::default()
+            })
+            .collect();
+        self.placed.clear();
+        self.rounds += 1;
+        self.draw = Draw(self.rounds.wrapping_mul(0x5851_F42D_4C95_7F2D) ^ ctx.now());
+        self.lay_islands(ctx.host);
+        world::set_time_of_day(MORNING);
+        for index in 0..self.islanders.len() {
+            let Islander { player, team, .. } = self.islanders[index];
+            let island = common::island_of(team);
+            // a death comes back on its island
+            ctx.host.set_spawn(player, Some(vec3(island.spawn())));
+            let tag = &TEAMS[team].name["skyblock.team.".len()..];
+            ctx.host.set_team(player, Some(tag));
+            self.send_home(ctx.host, index, true);
+            ctx.host.show_title_lang(
+                player,
+                &lang("skyblock.you", &[TEAMS[team].name]),
+                &lang("skyblock.you.sub", &[]),
+            );
+        }
+        self.merchants = vec![None; self.mode.teams];
+        self.upkeep(ctx);
+        let length = common::length_secs(ctx.option(LENGTH)) * TICKS_PER_SECOND;
+        self.step = Step::Playing {
+            start: ctx.now(),
+            length,
+        };
+        let told = lang("skyblock.chat.start", &[]);
+        for player in ctx.connected() {
+            ctx.host.tell_lang(player, &told);
+        }
+    }
+
+    fn on_tick(&mut self, ctx: &mut Ctx) {
+        let Some((elapsed, left)) = self.clock(ctx) else {
+            return;
+        };
+        self.falls(ctx);
+        self.generators();
+        self.winds(elapsed);
+        if elapsed.is_multiple_of(TICKS_PER_SECOND) {
+            self.upkeep(ctx);
+        }
+        if left == 0 {
+            self.finish(ctx);
+        }
+    }
+
+    /// Nothing kills for good: a player who died comes back on its island.
+    fn on_death(&mut self, ctx: &mut Ctx, player: PlayerId, _: Option<PlayerId>) {
+        if self.index_of(player).is_none() || !self.playing() {
+            ctx.eliminate(player);
+            return;
+        }
+        ctx.host.respawn(player);
+    }
+
+    fn on_respawn(&mut self, ctx: &mut Ctx, player: PlayerId) {
+        let Some(index) = self.index_of(player).filter(|_| self.playing()) else {
+            return;
+        };
+        self.send_home(ctx.host, index, false);
+        ctx.host
+            .action_bar_lang(player, &lang("skyblock.respawned", &[]));
+    }
+
+    /// A block placed: its points to the island, but in the generator's cell, which only the
+    /// flow fills.
+    fn on_block_placed(&mut self, ctx: &mut Ctx, event: BlockEvent) {
+        if !self.playing() {
+            return;
+        }
+        let Some(team) = self.team_of(event.player) else {
+            return;
+        };
+        let BlockPos { x, y, z } = event.pos;
+        let at = [x, y, z];
+        let generator = (0..self.sides.len()).any(|t| common::island_of(t).generator() == at);
+        if generator {
+            world::set_block(event.pos, AIR);
+            if let Some(given) = rustcraft_modapi::content::item_of(event.block) {
+                ctx.host.give_item(event.player, given, 1);
+            }
+            ctx.host
+                .action_bar_lang(event.player, &lang("skyblock.no_place", &[]));
+            return;
+        }
+        let points = self.blocks.points(event.block);
+        if let Some((was, before)) = self.placed.insert(at, (team, points)) {
+            self.sides[was].points = self.sides[was].points.saturating_sub(before);
+        }
+        self.sides[team].points += points;
+    }
+
+    /// A block broken: the points of one placed taken back from its island, an ore of a
+    /// generator counted to its miner.
+    fn on_block_broken(&mut self, _: &mut Ctx, event: BlockEvent) {
+        if !self.playing() {
+            return;
+        }
+        let BlockPos { x, y, z } = event.pos;
+        let at = [x, y, z];
+        if let Some((team, points)) = self.placed.remove(&at) {
+            self.sides[team].points = self.sides[team].points.saturating_sub(points);
+        }
+        let ore = self.blocks.ores[1..].contains(&event.block);
+        let generator = (0..self.sides.len()).any(|t| common::island_of(t).generator() == at);
+        if let (true, true, Some(i)) = (ore, generator, self.index_of(event.player)) {
+            self.islanders[i].ores += 1;
+        }
+    }
+
+    fn is_over(&self, _: &Ctx) -> bool {
+        self.step == Step::Over
+    }
+
+    fn results(&self, _: &Ctx) -> Vec<Standing> {
+        let points: Vec<u32> = self.sides.iter().map(|s| s.points).collect();
+        let places = common::placements(&points);
+        let winners = places.iter().filter(|&&p| p == 1).count();
+        self.islanders
+            .iter()
+            .map(|f| Standing {
+                player: f.player,
+                placement: places[f.team],
+                won: places[f.team] == 1 && winners == 1,
+                score: i64::from(points[f.team]),
+                time_ms: None,
+            })
+            .collect()
+    }
+
+    /// The players chose to play again: the map as it was saved, what the last round left gone.
+    fn reset(&mut self, ctx: &mut Ctx) {
+        self.clear(ctx.host);
+        if let Err(err) = self.arena.lay(ctx.host) {
+            ctx.host
+                .log(&format!("the map could not be put back: {err}"));
+        }
+        self.step = Step::Idle;
+        self.islanders.clear();
+        self.sides.clear();
+        self.placed.clear();
+    }
+
+    /// The time left, and each island's level, the best first (the viewer's among them).
+    fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
+        let (_, left) = self.clock(ctx)?;
+        let mine = self.team_of(viewer);
+        let mut order: Vec<usize> = (0..self.sides.len()).collect();
+        order.sort_by(|&a, &b| self.sides[b].points.cmp(&self.sides[a].points));
+        let mut shown: Vec<usize> = order.iter().copied().take(6).collect();
+        if let Some(t) = mine.filter(|t| !shown.contains(t)) {
+            shown[5] = t;
+        }
+        let entries = shown
+            .into_iter()
+            .map(|t| HudEntry {
+                label: TEAMS[t].name.to_string(),
+                value: common::level(self.sides[t].points).0.to_string(),
+                color: TEAMS[t].colour,
+                you: mine == Some(t),
+                out: false,
+            })
+            .collect();
+        Some(RoundHud {
+            clock: clock(left),
+            urgent: left <= 60 * TICKS_PER_SECOND,
+            entries,
+            objective: "skyblock.hud.objective".to_string(),
+        })
+    }
+
+    fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
+        let points = u32::try_from(standing.score).unwrap_or(0);
+        let (level, percent) = common::level(points);
+        ResultLine {
+            score: format!("{level}.{percent:02}"),
+            stat: "skyblock.results.line".to_string(),
+        }
+    }
+
+    /// The level of the player's island, its challenges, the ores it mined and the coins it
+    /// earned.
+    fn stats(&self, _: &Ctx, standing: &Standing) -> Vec<(String, i64)> {
+        let Some(f) = self.islanders.iter().find(|f| f.player == standing.player) else {
+            return Vec::new();
+        };
+        let level = common::level(self.sides[f.team].points).0;
+        vec![
+            ("level".to_string(), i64::from(level)),
+            // the challenges come with lot 3; the hub's trophies already read the stat
+            ("challenges".to_string(), 0),
+            ("ores".to_string(), i64::from(f.ores)),
+            ("coins".to_string(), i64::from(f.earned)),
+        ]
+    }
+
+    fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
+        let left = self.clock(ctx).map_or(0, |(_, left)| left);
+        let team = self.team_of(viewer);
+        let mut rows: Vec<Row> = self
+            .sides
+            .iter()
+            .enumerate()
+            .map(|(t, side)| Row {
+                name: TEAMS[t].name,
+                tag: TEAMS[t].tag,
+                points: side.points,
+                mine: team == Some(t),
+            })
+            .collect();
+        let mine = team.map(|t| common::Mine {
+            points: self.sides[t].points,
+            forge: self.sides[t].upgrades.forge as usize,
+            coins: players::count_item(viewer, item(COIN)),
+        });
+        common::sidebar(&clock(left), mine, &mut rows)
+    }
+
+    fn command(
+        &mut self,
+        ctx: &mut Ctx,
+        name: &str,
+        args: &[String],
+        player: PlayerId,
+    ) -> Result<String, String> {
+        match name {
+            "buy" => {
+                let id = args.first().and_then(|a| a.parse().ok());
+                self.buy(ctx, player, id)
+            }
+            _ => Err(client::lang_line("minigame.command.nothing", &[name])),
+        }
+    }
+}
+
+/// The game, with the right clicks on the merchants, which the kit does not pass on.
+struct TheSkyblock {
+    kit: MiniGame<Skyblock>,
+}
+
+impl Gameplay for TheSkyblock {
+    fn init(reg: &mut Registry) -> Self {
+        let kit = <MiniGame<Skyblock> as Gameplay>::init(reg);
+        reg.on_use_mob(mob("farmer"));
+        TheSkyblock { kit }
+    }
+
+    /// A right click on a merchant opens the shop of the player's island.
+    fn use_mob(&mut self, event: MobUseEvent) {
+        let playing = self.kit.phase() == Phase::Playing
+            && self
+                .kit
+                .state()
+                .roster
+                .get(event.player)
+                .is_some_and(|member| member.alive());
+        let game = self.kit.game();
+        let Some(index) = game.index_of(event.player).filter(|_| playing) else {
+            return;
+        };
+        let shop = game.shop(index, true);
+        ModHost.set_shop(event.player, Some(&shop));
+        ModHost.play_sound_for(event.player, "ui/trade_open", 1.0, 1.0);
+    }
+
+    fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
+        Gameplay::command(&mut self.kit, name, args, player)
+    }
+
+    fn tick(&mut self, now: u64) {
+        Gameplay::tick(&mut self.kit, now);
+    }
+
+    fn player_joined(&mut self, player: PlayerId) {
+        Gameplay::player_joined(&mut self.kit, player);
+    }
+
+    fn player_left(&mut self, player: PlayerId) {
+        Gameplay::player_left(&mut self.kit, player);
+    }
+
+    fn player_died(&mut self, player: PlayerId, killer: Option<PlayerId>) {
+        Gameplay::player_died(&mut self.kit, player, killer);
+    }
+
+    fn player_respawned(&mut self, player: PlayerId) {
+        Gameplay::player_respawned(&mut self.kit, player);
+    }
+
+    fn block_broken(&mut self, event: BlockEvent) {
+        Gameplay::block_broken(&mut self.kit, event);
+    }
+
+    fn block_placed(&mut self, event: BlockEvent) {
+        Gameplay::block_placed(&mut self.kit, event);
+    }
+
+    fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {
+        Gameplay::queue_result(&mut self.kit, player, outcome);
+    }
+
+    fn report_result(&mut self, credited: Result<Vec<rustcraft_modapi::network::Credit>, String>) {
+        Gameplay::report_result(&mut self.kit, credited);
+    }
+
+    fn save(&self) -> Vec<u8> {
+        Gameplay::save(&self.kit)
+    }
+
+    fn load(&mut self, state: &[u8]) {
+        Gameplay::load(&mut self.kit, state);
+    }
+}
+
+rustcraft_modapi::gameplay!(TheSkyblock);
