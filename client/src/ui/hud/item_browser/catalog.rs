@@ -166,8 +166,8 @@ mod tests {
         assert!(items.is_sorted_by_key(rank));
         assert_eq!(items.first(), Some(&ItemId::Dirt));
         // the last of the eggs, one the game's files add
-        let snatchling = ItemId::from_name("snatchling_spawn_egg").unwrap();
-        assert_eq!(items.last(), Some(&snatchling));
+        let tidecaller = ItemId::from_name("tidecaller_spawn_egg").unwrap();
+        assert_eq!(items.last(), Some(&tidecaller));
         // the engine's woods: the packs add their own (`abyss_leaning_log`)
         let engine_wood: Vec<ItemId> = found("", Some(Wood))
             .into_iter()
