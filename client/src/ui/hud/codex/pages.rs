@@ -18,8 +18,6 @@ use crate::i18n::{category_name, enchantment_name, folded, tag_name, tr, trf};
 use crate::ui::theme;
 use crate::world::AtlasWrapper;
 
-pub use codex::guides::GUIDES;
-
 /// The code of the language of the game, for the guides and their tables.
 fn language_code() -> &'static str {
     match crate::i18n::language() {
@@ -74,9 +72,9 @@ pub fn entries(section: Section) -> Vec<CodexPage> {
         Section::Creatures => creatures().map(CodexPage::Mob).collect(),
         Section::Biomes => biome_keys().into_iter().map(CodexPage::Biome).collect(),
         Section::Effects => EffectKind::ALL.into_iter().map(CodexPage::Effect).collect(),
-        Section::Guides => GUIDES
+        Section::Guides => codex::guides::SLUGS
             .iter()
-            .map(|(slug, ..)| CodexPage::Guide(slug.to_string()))
+            .map(|slug| CodexPage::Guide(slug.to_string()))
             .collect(),
     }
 }

@@ -4,8 +4,8 @@ version = "0.0.0"
 edition = "2021"
 
 # The Codex, the game's own wiki: the markup of its texts, its guides and its tables, and the
-# texts they embed (`data/lang`, `data/codex/guides`). Only the client reads them: in `shared`, a
-# saved text rebuilt the server and its tests as well.
+# texts they read at run time (`data/lang`, `data/codex/guides`), which no build embeds. Only the
+# client reads them: in `shared`, it rebuilt the server and its tests as well.
 [dependencies]
 shared = { path = "../../shared" }
 # The language files, read by the tables of the guides

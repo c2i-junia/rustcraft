@@ -83,6 +83,10 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
     let (render_distance, clouds, biome_blend, graphics) = load_video_settings(&game_folder_paths);
     let interface = load_interface_settings(&game_folder_paths);
     crate::i18n::load(&game_folder_paths.assets_folder_path);
+    // the tests' assets folder may be a copy without the guides: they read the source tree's
+    if !cfg!(test) {
+        codex::set_data_dir(game_folder_paths.assets_folder_path.clone());
+    }
     crate::ui::theme::load(&game_folder_paths.assets_folder_path);
     crate::i18n::set_language(interface.language());
     crate::input::key_names::load(&game_folder_paths);

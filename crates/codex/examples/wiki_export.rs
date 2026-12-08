@@ -318,7 +318,7 @@ fn main() {
             .collect();
         json!(expanded)
     };
-    let guides: Vec<Value> = codex::guides::GUIDES
+    let guides: Vec<Value> = codex::guides::guides()
         .iter()
         .map(|&(slug, _, fr)| {
             json!({

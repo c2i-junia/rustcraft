@@ -1127,11 +1127,11 @@ mod tests {
     #[test]
     fn every_text_of_every_language_is_drawn_by_the_pixel_fonts() {
         // the accents of French included: é è ê à ç ô û î ï ù œ « » …
-        for (language, source) in [
-            ("en", include_str!("../../../../data/lang/en.ron")),
-            ("fr", include_str!("../../../../data/lang/fr.ron")),
-        ] {
-            let texts: std::collections::HashMap<String, String> = ron::from_str(source).unwrap();
+        for language in ["en", "fr"] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../data/lang/{language}.ron"));
+            let source = std::fs::read_to_string(&path).unwrap();
+            let texts: std::collections::HashMap<String, String> = ron::from_str(&source).unwrap();
             for (key, text) in texts {
                 let missing: String = text
                     .chars()
@@ -1144,7 +1144,7 @@ mod tests {
             }
         }
         // and the guides of the Codex
-        for &(slug, en, fr) in codex::guides::GUIDES {
+        for &(slug, en, fr) in codex::guides::guides() {
             for (language, text) in [("en", en), ("fr", fr)] {
                 let missing: String = text
                     .chars()

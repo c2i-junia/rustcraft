@@ -10,7 +10,7 @@ When rules differ, a `CLAUDE.md` above the checkout wins over this file, and thi
 - The root cargo workspace: `shared` (the game's logic and worldgen), `server`, `client` (Bevy, a
   library that does not depend on `server`), `crates/game` (the game's binary, `client`, which
   hands the client the server it embeds for Singleplayer), `crates/codex` (the Codex and the
-  texts it embeds) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
+  texts it reads) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
 - Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
   and the mods of the packs (`data/content/*/mod`, `data/network/*/mod`).
 - Assets are in `data/`, generators in `scripts/`, recipes in `Justfile`, and the architecture
@@ -45,11 +45,11 @@ When rules differ, a `CLAUDE.md` above the checkout wins over this file, and thi
 What a change rebuilds:
 
 - `data/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
+- `data/lang/*.ron` and `data/codex/guides/*.md`: nothing. The client and `crates/codex` read
+  them at run time.
 - A crate of ours: itself and the crates that depend on it. `shared` or `crates/protocol`
   rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
   the game's binary (`crates/game`), not each other.
-  `data/lang/*.ron` and `data/codex/guides/*.md` are embedded in `crates/codex` and count as an
-  edit of it: they rebuild `codex` and `client` only.
 - The dependencies (Bevy and the rest) are built once per `target/` and per profile, and never
   again unless `Cargo.lock`, the features, the rustflags or the toolchain change.
 
@@ -63,9 +63,10 @@ So, to rebuild as little as possible:
   second compile of the client). Run the tests you need straight away.
 - Group the edits of `shared` and `crates/protocol`: each one rebuilds `server`, `codex` and
   `client`.
-- Commit when it suits you: a dev build embeds the commit `dev` and reads nothing of git, so a
-  commit, a `git add` or a checkout rebuilds nothing (`play` and release builds embed the
-  hash).
+- Commit when it suits you: only the game's binary embeds the commit (`crates/game/build.rs`),
+  never `client` or `server`. A dev build embeds `dev` and reads nothing of git, so a commit, a
+  `git add` or a checkout rebuilds nothing; a `play` or release build relinks the binary after a
+  commit or a checkout, and `git status` or `git add` rebuild nothing there either.
 - Leave `.cargo/config.toml` and the profiles of `Cargo.toml` alone, and do not change features
   or rustflags along the way: Cranelift for our crates, LLVM for the dependencies, mold, and
   features unified over the workspace so that `-p client`, `-p server` and the tests share one

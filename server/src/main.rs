@@ -308,7 +308,20 @@ fn precompile_mods(assets: Option<String>) -> Result<usize, String> {
     Ok(files.len())
 }
 
+/// The commit this binary was built from, for its telemetry (`server::set_build`), read from the
+/// environment of its build: Docker passes it as a build argument (`RUSTCRAFT_COMMIT`), GitHub
+/// Actions has `GITHUB_SHA`; else `unknown`. No build script reads git: it would run again at
+/// each commit and rebuild the server's library, which the game's binary embeds as well.
+fn build_commit() -> &'static str {
+    match (option_env!("RUSTCRAFT_COMMIT"), option_env!("GITHUB_SHA")) {
+        (Some(commit), _) if !commit.trim().is_empty() => commit.trim(),
+        (_, Some(sha)) if sha.len() >= 8 => &sha[..8],
+        _ => "unknown",
+    }
+}
+
 fn main() -> ExitCode {
+    server::set_build(build_commit(), option_env!("RUSTCRAFT_DIRTY") == Some("1"));
     let args = Args::parse();
     if args.precompile_mods {
         return match precompile_mods(args.assets_folder_path.clone()) {

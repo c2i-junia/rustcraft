@@ -12,13 +12,42 @@ use sysinfo::{
     System,
 };
 
-/// The commit the game was built from (`build.rs`), and whether its tree had changes.
-pub const COMMIT: &str = env!("RUSTCRAFT_COMMIT");
-/// The branch the game was built from (`build.rs`): a tag or `detached` on a detached HEAD, `dev`
+/// The commit and the branch the game was built from, and whether its tree had changes.
+struct BuildInfo {
+    commit: &'static str,
+    branch: &'static str,
+    dirty: bool,
+}
+
+/// Set once, at the start, by the game's binary (`set_build`).
+static BUILD_INFO: OnceLock<BuildInfo> = OnceLock::new();
+
+/// Tells the commit and the branch the game was built from, and whether its tree had changes:
+/// the game's binary embeds them (`crates/game/build.rs`), not this library, which a commit would
+/// rebuild. Only the first call counts. Without it (the tests), the build is `dev`.
+pub fn set_build(commit: &'static str, branch: &'static str, dirty: bool) {
+    let _ = BUILD_INFO.set(BuildInfo {
+        commit,
+        branch,
+        dirty,
+    });
+}
+
+/// The commit the game was built from (`set_build`): its short hash, `dev` in a dev build,
+/// `unknown` without git.
+pub fn commit() -> &'static str {
+    BUILD_INFO.get().map_or("dev", |build| build.commit)
+}
+
+/// The branch the game was built from (`set_build`): a tag or `detached` on a detached HEAD, `dev`
 /// in a dev build, `unknown` without git.
-pub const BRANCH: &str = env!("RUSTCRAFT_BRANCH");
+pub fn branch() -> &'static str {
+    BUILD_INFO.get().map_or("dev", |build| build.branch)
+}
+
+/// Whether the tree the game was built from had changes (`set_build`).
 pub fn dirty() -> bool {
-    env!("RUSTCRAFT_DIRTY") == "1"
+    BUILD_INFO.get().is_some_and(|build| build.dirty)
 }
 
 /// The cargo profile of the binary run: `target/<profile>/client` (release, play, debug,
@@ -43,7 +72,7 @@ fn profile() -> String {
 pub fn build_info() -> Build {
     Build {
         version: env!("CARGO_PKG_VERSION").into(),
-        commit: COMMIT.into(),
+        commit: commit().into(),
         dirty: dirty(),
         profile: profile(),
     }
@@ -58,9 +87,10 @@ pub fn build() -> String {
     };
     let changes = if dirty() { " with changes" } else { "" };
     format!(
-        "{} {}, commit {COMMIT}{changes}, profile {}, {assertions}",
+        "{} {}, commit {}{changes}, profile {}, {assertions}",
         env!("CARGO_PKG_NAME"),
         env!("CARGO_PKG_VERSION"),
+        commit(),
         profile(),
     )
 }
@@ -241,7 +271,7 @@ mod tests {
     #[test]
     fn the_build_and_the_system_are_told() {
         assert!(build().starts_with("client "), "{}", build());
-        assert!(build().contains(COMMIT), "{}", build());
+        assert!(build().contains(commit()), "{}", build());
         assert!(system().contains("threads"), "{}", system());
     }
 
@@ -259,19 +289,9 @@ mod tests {
     fn the_build_names_its_commit() {
         let build = build_info();
         assert_eq!(build.version, env!("CARGO_PKG_VERSION"));
-        // built from a git checkout, unless the environment named the commit; a dev build
-        // (tests included) does not read git and says `dev` (`server/build.rs`)
-        let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../.git")
-            .exists();
-        if checkout && std::env::var_os("RUSTCRAFT_COMMIT").is_none() && build.commit != "dev" {
-            assert!(build.commit.len() >= 7, "{}", build.commit);
-            assert!(
-                build.commit.chars().all(|c| c.is_ascii_hexdigit()),
-                "{}",
-                build.commit
-            );
-        }
+        // the game's binary tells it (`set_build`), which the tests have not
+        assert_eq!((build.commit.as_str(), build.dirty), ("dev", false));
+        assert_eq!(branch(), "dev");
     }
 
     #[test]

@@ -360,8 +360,8 @@ pub fn home_setup(
             VersionLabel,
             Text(build_label(
                 env!("CARGO_PKG_VERSION"),
-                crate::perf_report::info::BRANCH,
-                crate::perf_report::info::COMMIT,
+                crate::perf_report::info::branch(),
+                crate::perf_report::info::commit(),
                 crate::perf_report::info::dirty(),
             )),
             TextFont {

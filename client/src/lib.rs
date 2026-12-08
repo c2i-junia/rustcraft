@@ -39,6 +39,8 @@ mod ui;
 mod window_icon;
 mod world;
 
+pub use perf_report::info::set_build;
+
 use app::ClientSettings;
 use bevy::{
     app::PluginGroupBuilder,

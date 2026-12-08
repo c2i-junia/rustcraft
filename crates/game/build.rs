@@ -1,20 +1,27 @@
-// Embeds the commit the build is made from, for the main menu, the performance report and
-// telemetry: `RUSTCRAFT_COMMIT` (its short hash, `unknown` without git), `RUSTCRAFT_DIRTY` (`1`
-// when tracked files differ from it, else `0`) and `RUSTCRAFT_BRANCH` (the branch checked out;
-// on a detached HEAD the tag it is on, else `detached`; `unknown` without git). Variables of the
-// same names in the environment win, for CI and Docker builds that have no `.git`; in GitHub
-// Actions, whose checkout is detached, the branch comes from `GITHUB_HEAD_REF` (a pull request)
-// or `GITHUB_REF_NAME`.
+// Embeds the commit the game is built from, which `main` hands to the client and the server it
+// embeds (`client::set_build`, `server::set_build`) for the main menu, the performance report
+// and telemetry: `RUSTCRAFT_COMMIT` (its short hash, `unknown` without git), `RUSTCRAFT_DIRTY`
+// (`1` when tracked files differed from it when this ran, else `0`) and `RUSTCRAFT_BRANCH` (the
+// branch checked out; on a detached HEAD the tag it is on, else `detached`; `unknown` without
+// git). Variables of the same names in the environment win, for CI builds; in GitHub Actions,
+// whose checkout is detached, the branch comes from `GITHUB_HEAD_REF` (a pull request) or
+// `GITHUB_REF_NAME`.
 //
-// It runs again only when HEAD, the branch HEAD points to or the index change, so that builds
-// stay incremental: an edit not staged yet leaves the dirty flag as it was until then.
+// It is here, in the few lines of the game's binary, and not in `client` or `server`: when it
+// runs again only this package is rebuilt (and the binary relinked), never those libraries.
+//
+// It runs again only when HEAD or the branch HEAD points to change (a commit, a checkout, a
+// reset), not when the index does, so that `git status` or `git add` rebuild nothing: the dirty
+// flag says what the tree was at the last of those, and an edit made since does not change it.
 //
 // A dev build (the `dev` and `test` profiles) does not watch git at all and its commit and branch
-// are `dev`: otherwise each commit, `git add` or checkout would rerun this, change the value and
-// rebuild `server`, `client` and every test binary for a hash nobody reads in dev. `play`,
-// release, CI and Docker builds still embed the hash and the branch.
+// are `dev`: otherwise each commit or checkout would rerun this, change the value and relink the
+// game for a hash nobody reads in dev. `play`, release and CI builds still embed the hash and
+// the branch.
 //
-// The client's `build.rs` includes this file.
+// The dedicated server (`server/src/main.rs`) has no build script: it takes `RUSTCRAFT_COMMIT`
+// and `RUSTCRAFT_DIRTY` from the environment of its build (Docker's build arguments), else
+// GitHub's `GITHUB_SHA`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -44,7 +51,7 @@ fn main() {
         .or_else(|| git(&manifest, &["rev-parse", "--short", "HEAD"]).filter(|c| !c.is_empty()))
         .unwrap_or_else(|| "unknown".into());
     let dirty = from_env("RUSTCRAFT_DIRTY").unwrap_or_else(|| {
-        // no optional locks: `status` does not rewrite the index, which would run this again
+        // no optional locks: `status` does not rewrite the index while git runs beside
         let status = git(
             &manifest,
             &[
@@ -115,8 +122,8 @@ fn git_dir(dir: &Path) -> Option<PathBuf> {
     Some(dot_git.parent()?.join(target))
 }
 
-/// Runs this again when HEAD moves: HEAD and its log, the branch it names, the packed refs, the
-/// index.
+/// Runs this again when HEAD moves: HEAD and its log, the branch it names, the packed refs. Not
+/// the index, which `git status` and `git add` rewrite.
 fn watch(git_dir: &Path) {
     // a worktree keeps its refs in the main checkout's git folder
     let common = std::fs::read_to_string(git_dir.join("commondir"))
@@ -126,7 +133,6 @@ fn watch(git_dir: &Path) {
     let mut files = vec![
         git_dir.join("HEAD"),
         git_dir.join("logs").join("HEAD"),
-        git_dir.join("index"),
         common.join("packed-refs"),
     ];
     if let Ok(head) = std::fs::read_to_string(git_dir.join("HEAD")) {

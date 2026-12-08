@@ -141,19 +141,19 @@ pub fn number(value: f64, decimals: usize, language: &str) -> String {
     text
 }
 
-/// The text of `key` in the game's translation into `language` (`data/lang`), English when it
-/// has none.
+/// The text of `key` in the game's translation into `language` (`lang/` of the data folder, read
+/// once), English when it has none.
 pub fn lang_text(language: &str, key: &str) -> Option<&'static str> {
     use std::collections::HashMap;
     use std::sync::OnceLock;
     type Texts = HashMap<String, String>;
     static TEXTS: OnceLock<(Texts, Texts)> = OnceLock::new();
     let (en, fr) = TEXTS.get_or_init(|| {
-        let read = |source: &str| ron::from_str::<Texts>(source).expect("a language file reads");
-        (
-            read(include_str!("../../../../data/lang/en.ron")),
-            read(include_str!("../../../../data/lang/fr.ron")),
-        )
+        let read = |path: &str| {
+            ron::from_str::<Texts>(&crate::read_data(path))
+                .unwrap_or_else(|e| panic!("{path} cannot be read: {e}"))
+        };
+        (read("lang/en.ron"), read("lang/fr.ron"))
     });
     let fr = (language == "fr").then(|| fr.get(key)).flatten();
     fr.or_else(|| en.get(key)).map(String::as_str)
