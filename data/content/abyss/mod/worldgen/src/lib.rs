@@ -67,9 +67,10 @@ const CACHED_COLUMNS: usize = 4096;
 /// of a chunk went) rather than once for each. The server asks for the nearest chunks first,
 /// shell after shell, so that the chunks of a chunk column come a shell or more apart: the
 /// columns of a shell are to be kept until the next, on each thread. A chunk column's columns
-/// hold about 280 KiB of the instance's memory, which the server bounds (32 MiB for a worldgen
-/// instance): 48 take 14 MiB, and found the columns of 3 chunks in 4 kept (of the 15 in 16 a
-/// cache of any size could) for a player flying through the Abyss at render distance 31.
+/// hold about 375 KiB of the instance's memory, which the server bounds (64 MiB for a worldgen
+/// instance): 48 take 18 MiB, beside the 11 MiB of the shape (22 MiB while it is planned), and
+/// found the columns of 3 chunks in 4 kept (of the 15 in 16 a cache of any size could) for a
+/// player flying through the Abyss at render distance 31.
 const KEPT_CHUNK_COLUMNS: usize = 48;
 
 /// The engine's ground of the chunk columns met last, each the heights of its 16 by 16 columns,

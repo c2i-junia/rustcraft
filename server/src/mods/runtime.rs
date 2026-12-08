@@ -77,10 +77,14 @@ impl Default for ModLimits {
         Self {
             tick_ms: 20,
             average_ms: 2.0,
-            load_ms: 1000,
+            // the Abyss's worldgen load takes 680 to 800 ms on a quiet machine, past 1000 on a
+            // busy one
+            load_ms: 2000,
             generate_ms: 100,
             gameplay_bytes: 64 << 20,
-            worldgen_bytes: 32 << 20,
+            // an instance of the Abyss's worldgen takes about 35 MiB: 24 after its `init`, then
+            // the columns it keeps
+            worldgen_bytes: 64 << 20,
             state_bytes: 1 << 20,
         }
     }

@@ -646,14 +646,14 @@ The rules:
 - **Surface.** A worldgen that lowers the ground (a shaft, a crater) says so with `surface(x, z)`:
   the height of the surface block of the column once its chunks are changed, `None` (the
   default) where it is the engine's. The server asks it at load, at the middle of each square
-  of 8 by 8 columns over the x-z box of the regions (at most 128 by 128 squares, within 1000 ms
+  of 8 by 8 columns over the x-z box of the regions (at most 128 by 128 squares, within 2000 ms
   of their own after `init`), and sends the result, the pack's *sky well*, to each player who
   joins: where the chunks above are not loaded, the client lights the column from the sky down
   to that surface instead of the seed's. No animal of the engine is born, nor comes back, in a
   column a well lowered. A `surface` that traps or overruns fails the load, like `init`.
 - **Veil.** A worldgen with a sky well may lay a band of clouds in it with `veil()`: `Some(Veil
   { top, bottom, flock })`, heights in blocks, `None` (the default) for none. The server asks it
-  once at load, after `surface` and within the same 1000 ms, and sends it with the well. Each
+  once at load, after `surface` and within the same 2000 ms, and sends it with the well. Each
   client draws a sea of clouds over the cells of the well whose surface is under `bottom` and
   over the cells within 6 of them (48 blocks: where they rise out of it, it hides in their
   rock, and it meets the walls and spires around it with no gap of sky): cells of 4 blocks, their tops stepping by 2 within 6 blocks of `top`, a flat underside at
@@ -818,11 +818,11 @@ impl Gameplay for ProbeV3 {
 |---|---|---|
 | Calls of a gameplay mod in one tick | 20 ms in all | a warning to the operators, at most one a minute |
 | Average of a gameplay mod | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
-| `init`, `load`, `save` | 1000 ms each | a warning to the operators |
+| `init`, `load`, `save` | 2000 ms each | a warning to the operators |
 | `generate` | 100 ms per chunk | a warning to the operators, once per load of the worldgen |
-| The load of a worldgen: its `init`, the `surface` calls of its sky well, its `veil` | 1000 ms in all | a warning to the operators |
+| The load of a worldgen: its `init`, the `surface` calls of its sky well, its `veil` | 2000 ms in all | a warning to the operators |
 | The birds of a `veil` | 256 | cut to 256 |
-| Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance | the allocation fails, and the mod traps |
+| Memory | 64 MiB per gameplay instance, 64 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
 
 Time never cuts a call nor disables a mod: a call cut in the middle would leave what it changed
@@ -876,7 +876,7 @@ the first who joins.
 | `Mod <pack> disabled: <reason>` | a trap |
 | `Mod <pack> took <x> ms in a tick, over its 20 ms` | the budget of a tick, at most once a minute |
 | `Mod <pack> is slow: <x> ms per tick over the last 200 ticks` | the average budget |
-| `Mod <pack>: its <call> took <x> ms, over its 1000 ms` | `init`, `load-state`, `save-state` or `worldgen load` over its budget |
+| `Mod <pack>: its <call> took <x> ms, over its 2000 ms` | `init`, `load-state`, `save-state` or `worldgen load` over its budget |
 | `Mod <pack>: its generate took <x> ms in chunk <pos>, over its 100 ms` | a chunk over its budget, once per worldgen mod |
 | `Mod <pack> went past its quota in a tick: <quotas>; the rest was dropped` | a quota of what leaves the sandbox, at most once a minute (`<quotas>` as `128 messages, 100 log lines`) |
 | `Mod <pack> went past its quota in chunk <pos>: 100 log lines; the rest was dropped` | the lines of a worldgen, once per worldgen mod |
@@ -928,7 +928,7 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
   night, and under the Veil the garden tortoises and the weavers. The gameplay plans its shape
   with `Shape::for_life`, which leaves out what only the cells look at (the rivers' lips, the
   Vire, the Bornes, the brackets, the leaning trees, and the terraces, the islands and the roots
-  under the Veil): its `init` stays far under its 1000 ms on a loaded server. A walker of the
+  under the Veil): its `init` stays far under its 2000 ms on a loaded server. A walker of the
   Green Deep finds its ground in the world itself (`common::life::deep`: the bands under and in
   the Veil, and a `Probe` of the cells a walker stands on, given by the gameplay).
 - **Native tests.** The shape is tested without the game or wasm, in seconds (`just check` runs

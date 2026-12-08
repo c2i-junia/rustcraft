@@ -405,10 +405,10 @@ world and is given to `load-state` when the server starts. A state above 1 MiB i
 | Epoch tick | 1 ms | |
 | Calls of a gameplay mod in a tick | 20 ms per pack | a warning to the operators, at most one a minute |
 | Average, gameplay | 2 ms per tick over 200 ticks | a warning to the operators, at most one a minute |
-| `init`, `load-state`, `save-state`, a worldgen's load | 1000 ms | a warning to the operators |
+| `init`, `load-state`, `save-state`, a worldgen's load | 2000 ms | a warning to the operators |
 | `generate` | 100 ms per chunk | a warning to the operators, once per load of the pack |
 | A call that has not returned | every 10 s | a line in the log; the call goes on |
-| Memory | 64 MiB per gameplay instance, 32 MiB per worldgen instance (`StoreLimits`) | the allocation fails, the guest traps |
+| Memory | 64 MiB per gameplay instance, 64 MiB per worldgen instance (`StoreLimits`) | the allocation fails, the guest traps |
 
 The limits are fields of `ModLimits`, so that tests can tighten or loosen them. No time limit
 cuts a call or disables a mod (D12).

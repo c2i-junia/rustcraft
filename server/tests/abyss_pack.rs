@@ -278,10 +278,43 @@ fn the_pack_is_not_disabled_after_300_chunks() {
     );
 }
 
+/// A thread that generates every chunk of the chunk columns around the shaft, shell after shell
+/// as the server asks them, fills the columns its instance keeps with all their cells, as a
+/// player at the rim does: the pack's memory stays within the engine's budget
+/// (`ModLimits::worldgen_bytes`). The columns of 48 chunk columns near the shaft, read whole,
+/// and the shape took about 35 MiB, past the 32 MiB a worldgen had.
+#[test]
+fn the_pack_is_not_disabled_after_every_chunk_near_the_shaft() {
+    let (_tmp, paths, centre) = abyss();
+    let (generator, mut mods) = generator_and_mods(&paths, SEED);
+    let middle = centre.div_euclid(IVec3::splat(16));
+    // from the deep floor (y -816) to the top of the region (y 255)
+    let (bottom, top) = (-51, 15);
+    let reach: i32 = 4;
+    for shell in 0..=reach {
+        for cx in -shell..=shell {
+            for cz in -shell..=shell {
+                if cx.abs().max(cz.abs()) == shell {
+                    for cy in bottom..=top {
+                        generator.generate_chunk(IVec3::new(middle.x + cx, cy, middle.z + cz));
+                    }
+                }
+            }
+        }
+    }
+    let notices = mods.take_notices();
+    assert!(
+        !notices
+            .iter()
+            .any(|notice| notice.text.starts_with("Mod abyss disabled")),
+        "{notices:?}"
+    );
+}
+
 #[test]
 #[ignore = "a timing, for a quiet machine: cargo test -p server --test it -- --ignored abyss_pack::init"]
 fn the_gameplay_init_takes_under_400_ms() {
-    // the engine's budget is 1000 ms (`ModLimits::load_ms`), which a loaded server can take
+    // the engine's budget is 2000 ms (`ModLimits::load_ms`), which a loaded server can take
     // several times as long to reach; in this test build, the init takes 40 to 85 ms on seeds 0
     // to 4 and 7 (260 to 410 ms when it planned the whole shape and read every candidate site's
     // ground whole), most of it reading the ground for the site
@@ -305,7 +338,7 @@ fn the_gameplay_init_takes_under_400_ms() {
 #[test]
 #[ignore = "a timing, for a quiet machine: cargo test -p server --test it -- --ignored abyss_pack::worldgen_load"]
 fn the_worldgen_load_takes_under_its_budget() {
-    // the engine's budget, 1000 ms (`ModLimits::load_ms`), for the instance, the init that plans
+    // the engine's budget, 2000 ms (`ModLimits::load_ms`), for the instance, the init that plans
     // the whole shape, and the sky well (`surface` every 8 blocks over the region); in this test
     // build, the load takes 680 to 800 ms on seeds 0, 1, 4, 7 and 42 (about 110 of it the well's),
     // and up to half as long again with the rest of the suite running beside

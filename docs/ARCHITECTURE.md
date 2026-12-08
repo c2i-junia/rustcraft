@@ -164,7 +164,7 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   `ServerWorldMap`, swapped in and back (`std::mem::swap`); the imports (`host.rs`) read and
   change it, and what goes to the network waits in an outbox. `ModLimits` bounds a pack: 20 ms of
   calls per tick (past it, it traps and is disabled until its next reload), 2 ms on average over
-  200 ticks (a warning), 1000 ms for `init`, `load-state` and `save-state`, 64 MiB of memory.
+  200 ticks (a warning), 2000 ms for `init`, `load-state` and `save-state`, 64 MiB of memory.
   What leaves the sandbox has quotas per pack and per tick, `pub const`s of `host.rs` (128
   messages, 64 spawns, 64 dropped stacks, 100 log lines; texts cut to a few hundred bytes): the
   excess is dropped and the operators warned, once a minute at most. The imports refuse a
@@ -195,7 +195,7 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   Its world imports `log`, `content` and `terrain` only: it is a pure function of the seed. Its
   WASI has fixed random sources (from the seed) and stopped clocks, so that `std`'s `HashMap`,
   seeded from WASI, iterates alike in every instance.
-  100 ms per chunk and 32 MiB per instance; a trap or an overrun disables the pack's worldgen,
+  100 ms per chunk and 64 MiB per instance; a trap or an overrun disables the pack's worldgen,
   told through a channel the server's thread reads. The worldgen mods are loaded with the
   generator when the server starts (`simulation::load_generator`, from `init.rs`; the apps of
   the tests, at the first join or input), before it answers a join; a gameplay mod's `init`
@@ -203,7 +203,7 @@ to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
   `runtime::Terrain`), its lair included (`terrain::reserved`, `reserved_of`).
 - **Sky wells** (`shared/src/world/sky_wells.rs`): after its `init`, each worldgen's `surface`
   is asked at the middle of every square of `SKY_WELL_STEP` (8) blocks over the x-z box of its
-  regions, at most 128 by 128 squares, within a deadline of their own of 1000 ms; a pack whose
+  regions, at most 128 by 128 squares, within a deadline of their own of 2000 ms; a pack whose
   answers are not all none gets a `SkyWell`, its surfaces by square (`KEEP` where the engine's stays). `Mods`
   keeps them (`sky_wells`), and `AuthRegisterResponse` carries them to every player who joins
   (a worldgen reloaded later sends none to the players connected). The client keeps them in
