@@ -8,7 +8,10 @@
 //! dust where it lands (`Footwork::slams`); a puff of wind blown along the look and the breath
 //! of the Gust Bellows on each gust (`Footwork::gusts`); a whoosh on each dash of the Dash
 //! Bracer (`Footwork::bracer_dashes`) and a streak behind it while it goes
-//! (`Footwork::bracer_ms`). The roar of the local player's boots is a loop of `audio::glide`.
+//! (`Footwork::bracer_ms`), which a dodge of the duel shows too, with its whoosh
+//! (`Fencing::dodges`); the plunge of the duel as a slam: a streak behind its dive
+//! (`Fencing::plunging`), a thud and a ring of dust where it lands (`Fencing::plunges`). The
+//! roar of the local player's boots is a loop of `audio::glide`.
 
 use std::collections::HashMap;
 
@@ -77,6 +80,8 @@ pub struct Seen {
     slams: u8,
     gusts: u8,
     bracer_dashes: u8,
+    plunges: u8,
+    dodges: u8,
     /// Seconds since the boots last thrust.
     cold: f32,
 }
@@ -153,6 +158,8 @@ pub fn show_air_moves(
             slams: footwork.slams,
             gusts: footwork.gusts,
             bracer_dashes: footwork.bracer_dashes,
+            plunges: player.fencing.plunges,
+            dodges: player.fencing.dodges,
             cold: 0.0,
         };
         let before = seen.get(&player.id).copied().unwrap_or(now);
@@ -194,7 +201,7 @@ pub fn show_air_moves(
         if footwork.sprung != before.sprung {
             sounds.write(PlaySound::at(Sound::SpringJump, feet));
         }
-        if footwork.slams != before.slams {
+        if footwork.slams != before.slams || player.fencing.plunges != before.plunges {
             sounds.write(PlaySound::at(Sound::SlamThud, feet));
             // A ring of dust thrown out along the ground, a little up
             for i in 0..DUST_SPECKS {
@@ -234,7 +241,8 @@ pub fn show_air_moves(
                 ));
             }
         }
-        if footwork.bracer_dashes != before.bracer_dashes {
+        if footwork.bracer_dashes != before.bracer_dashes || player.fencing.dodges != before.dodges
+        {
             sounds.write(PlaySound::at(Sound::DashWhoosh, drawn.translation));
         }
         if footwork.bracer_ms > 0 && !player.is_dead() {
@@ -255,7 +263,7 @@ pub fn show_air_moves(
                 ));
             }
         }
-        if footwork.slamming && !player.is_dead() {
+        if (footwork.slamming || player.fencing.plunging) && !player.is_dead() {
             // Specks of air left behind along the drop
             let specks = STREAK_RATE * time.delta_secs();
             let count =

@@ -21,7 +21,8 @@ use crate::portal::PortalCamera;
 
 /// The sounds of a blow of `kind` on a player wearing `armour`, played together. A guard that
 /// stops a blow also knocks, as each parry of a shield does (`Player::parries`). A wall splat
-/// thuds, a tech whooshes.
+/// thuds, a tech whooshes; a momentum blow thuds over its impact, a plunge's shockwave cracks
+/// over it, and a sweep whooshes over it.
 pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item = Sound> {
     let (sound, over) = match kind {
         StruckKind::Parried => (Sound::GuardClash, None),
@@ -34,6 +35,11 @@ pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item
         // The body on the wall, and the armour it wears
         StruckKind::Splat => (Sound::SlamThud, Some(Sound::Impact(armour))),
         StruckKind::Tech => (Sound::DashWhoosh, None),
+        // The weight of a body running into the blow
+        StruckKind::Momentum => (Sound::Impact(armour), Some(Sound::SlamThud)),
+        // The thud of the landing is the diver's (`player::air_moves`)
+        StruckKind::Plunge => (Sound::Impact(armour), Some(Sound::CriticalHit)),
+        StruckKind::Sweep => (Sound::Impact(armour), Some(Sound::DashWhoosh)),
     };
     std::iter::once(sound).chain(over)
 }
@@ -150,6 +156,24 @@ mod tests {
         assert_eq!(
             sounds(StruckKind::Riposte),
             [Sound::Impact(armour), Sound::CriticalHit]
+        );
+    }
+
+    #[test]
+    fn a_momentum_blow_thuds_a_plunge_cracks_and_a_sweep_whooshes_over_the_impact() {
+        let armour = ImpactArmour::Leather;
+        let sounds = |kind| blow_sounds(kind, armour).collect::<Vec<_>>();
+        assert_eq!(
+            sounds(StruckKind::Momentum),
+            [Sound::Impact(armour), Sound::SlamThud]
+        );
+        assert_eq!(
+            sounds(StruckKind::Plunge),
+            [Sound::Impact(armour), Sound::CriticalHit]
+        );
+        assert_eq!(
+            sounds(StruckKind::Sweep),
+            [Sound::Impact(armour), Sound::DashWhoosh]
         );
     }
 }

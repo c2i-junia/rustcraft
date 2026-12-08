@@ -35,7 +35,7 @@ use crate::{
         thermal::thermal_under,
         wings::{charge_in_storm, dashing, hover, ride_wind, storm_dash, Glide, WingKind},
     },
-    world::{crystals, world_position_to_chunk_position, BlockId, ChunkMap, Passage},
+    world::{crystals, world_position_to_chunk_position, BlockId, ChunkMap, CombatStyle, Passage},
 };
 use bevy::{
     math::{bounding::Aabb3d, Affine3A, Vec3A},
@@ -123,6 +123,9 @@ pub struct MovementOutcome {
     /// Whether the player, thrown by a blow, splats against a wall in this input
     /// (`fencing::splats`): for the server to show it to the players near.
     pub splatted: bool,
+    /// Whether a plunge landed in this input (`fencing::Fencing::land_plunge`): for the server
+    /// to shake what is around (`fencing::PLUNGE_RADIUS`).
+    pub plunged: bool,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -360,8 +363,11 @@ fn move_player(
     // The Rocket Boots thrust, and the Down Cape holds, in this input only if they do again
     player.footwork.rocketing = false;
     player.footwork.caped = false;
+    // How fast the input moves the player, which a move in the frame tells
+    player.pace = Vec2::ZERO;
     // A dead player waits for its respawn, its grapple let go
     if player.is_dead() {
+        player.fencing.plunging = false;
         player.footwork.slamming = false;
         player.footwork.bracer_ms = 0;
         player.footwork.rope = None;
@@ -402,6 +408,7 @@ fn move_player(
     if let Some(mut outcome) = seated {
         player.footwork.sliding = false;
         player.footwork.slamming = false;
+        player.fencing.plunging = false;
         player.footwork.bracer_ms = 0;
         player.footwork.mantle = None;
         player.footwork.rope = None;
@@ -429,6 +436,7 @@ fn move_player(
     if let Some(outcome) = super::zipline::ride_zipline(player, world_map, action) {
         player.footwork.cling = None;
         player.footwork.slamming = false;
+        player.fencing.plunging = false;
         player.footwork.bracer_ms = 0;
         give_air_jumps_back(player);
         return MovementOutcome {
@@ -496,15 +504,19 @@ pub(super) fn move_in_frame(
     if in_liquid || player.is_flying {
         player.fall_distance = 0.0;
     }
-    // A slam and a dash end in a liquid, in flight and on the chain
+    // A slam, a plunge and a dash end in a liquid, in flight and on the chain
     if in_liquid || player.is_flying || roped {
         player.footwork.slamming = false;
+        player.fencing.plunging = false;
         player.footwork.bracer_ms = 0;
     }
     // A slam takes the presses of jump, for its bounce, and a dash, which goes level, and a
-    // player splatted against a wall stays down (`fencing`): no wall-kick, air jump nor wings
-    let jump_taken =
-        player.footwork.slamming || player.footwork.bracer_ms > 0 || player.fencing.splat_ms > 0;
+    // plunge, which dives, and a player splatted against a wall stays down (`fencing`): no
+    // wall-kick, air jump nor wings
+    let jump_taken = player.footwork.slamming
+        || player.fencing.plunging
+        || player.footwork.bracer_ms > 0
+        || player.fencing.splat_ms > 0;
     // A mantle climbs on whatever the keys say, until it is over
     if player.footwork.mantle.is_some() {
         if !in_liquid && !player.is_flying {
@@ -541,6 +553,10 @@ pub(super) fn move_in_frame(
     };
     if let Some(away) = kick {
         wall_kick(player, away);
+        // A blow just after it gains momentum (`fencing::momentum`)
+        if player.combat == CombatStyle::Crossed {
+            player.fencing.kicked();
+        }
     }
     if roped {
         give_air_jumps_back(player);
@@ -581,6 +597,15 @@ pub(super) fn move_in_frame(
     // A press of the key of the accessory blows the Gust Bellows, along the look, or dashes
     // with the Dash Bracer, toward the keys
     let look = world_map.to_local(action.camera.forward().as_vec3());
+    // A press of the slide and roll key that started no slide dodges, a weapon in hand
+    dodge(
+        player,
+        action,
+        slide_pressed,
+        direction,
+        look,
+        in_liquid || roped,
+    );
     let gusted = gust(player, look, use_tapped, in_liquid || roped)
         .then(|| action.camera.forward().as_vec3());
     let top = world_map.to_local(action.camera.up().as_vec3());
@@ -645,9 +670,9 @@ pub(super) fn move_in_frame(
         }
         let blocked = roped || ladder || levitating;
         let held = action.is_pressed(NetworkAction::JumpOrFlyUp);
-        // A press of sneak in the air slams with the Anvil Heels; held jump thrusts with the
-        // Rocket Boots, then holds the fall with the Down Cape once they do not
-        if slam(player, world_map, sneak_tapped, blocked) {
+        // A plunge dives; a press of sneak in the air slams with the Anvil Heels; held jump
+        // thrusts with the Rocket Boots, then holds the fall with the Down Cape once they do not
+        if plunge(player, blocked) || slam(player, world_map, sneak_tapped, blocked) {
             // Straight down: the keys do not walk
             direction *= Vec3::Y;
         } else if !thrust(player, held, blocked, delta, delta_ms as u32)
@@ -678,6 +703,11 @@ pub(super) fn move_in_frame(
     let slammed = landed.is_some() && player.footwork.slamming;
     if slammed {
         landed = Some(0.0);
+    }
+    // The landing of a plunge shakes the ground around (the server's)
+    let plunged = landed.is_some() && player.fencing.plunging;
+    if plunged {
+        player.fencing.land_plunge();
     }
     // A bounce cap takes the fall, and throws a player that does not sneak back up, a glider
     // with its wings still open; a slam lands on it as a sneak
@@ -782,13 +812,18 @@ pub(super) fn move_in_frame(
         player.fencing.thrown = false;
     }
     tighten_rope(player, world_map);
+    // The way and the speed the input moved the player, which a blow carries (`fencing`)
+    if delta > 0.0 {
+        player.pace = (player.position - start).xz() / delta;
+    }
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
     world_map.leave(player);
     let turned = pass_through_portal(player, world_map, start);
     if turned.is_some() {
-        // A chain does not go through a portal, nor a slam or a dash
+        // A chain does not go through a portal, nor a slam, a plunge or a dash
         player.footwork.rope = None;
         player.footwork.slamming = false;
+        player.fencing.plunging = false;
         player.footwork.bracer_ms = 0;
     }
     if walks
@@ -796,6 +831,7 @@ pub(super) fn move_in_frame(
         && !player.on_ground
         && !player.is_gliding
         && !player.footwork.slamming
+        && !player.fencing.plunging
         && player.footwork.bracer_ms == 0
         && player.may(AccessoryMove::Mantle)
     {
@@ -826,6 +862,7 @@ pub(super) fn move_in_frame(
         swing: None,
         teched,
         splatted,
+        plunged,
     }
 }
 
@@ -1339,6 +1376,67 @@ fn brake_on_the_ground(player: &mut Player, direction: Vec3, delta: f32) {
 /// The speed a player walks at under its effects, not sprinting: a slide ends below it.
 pub(super) fn walking_speed(player: &Player) -> f32 {
     SPEED * super::effects::StatusEffects::speed_factor_of(player.slowness, player.swiftness)
+}
+
+/// The dodge of an armed player under crossing blades (`fencing::Fencing::dodge`), on a press of
+/// the slide and roll key (`pressed`) that started no slide: on foot on the ground, a melee
+/// weapon in hand, where the rules let it slide (`WorldRules::sliding`, no accessory needed), not
+/// `blocked` (in a liquid or on its chain), no hard landing waiting for its roll, not dashing, not
+/// stunned, and the last dodge cooled down. It dashes `fencing::DODGE_MS` as a lunge does
+/// (`Footwork::bracer_ms`), the way the keys lead (`direction`), or else back from the look
+/// (`look`), all in the frame. Returns whether it dodged.
+fn dodge(
+    player: &mut Player,
+    action: &PlayerFrameInput,
+    pressed: bool,
+    direction: Vec3,
+    look: Vec3,
+    blocked: bool,
+) -> bool {
+    if !pressed
+        || blocked
+        || player.combat != CombatStyle::Crossed
+        || !player.on_ground
+        || player.is_flying
+        || player.is_gliding
+        || player.footwork.sliding
+        || player.footwork.landing.is_some()
+        || player.footwork.bracer_ms > 0
+        || player.forbidden_moves.forbids(AccessoryMove::Slide)
+        || !player.fencing.may_dodge()
+        || !super::melee::WeaponClass::of(super::blocks::held_item(player, action)).guards()
+    {
+        return false;
+    }
+    let Some(heading) = direction
+        .xz()
+        .try_normalize()
+        .or_else(|| (-look.xz()).try_normalize())
+    else {
+        return false;
+    };
+    let footwork = &mut player.footwork;
+    footwork.bracer_ms = super::fencing::DODGE_MS;
+    footwork.bracer_heading = heading;
+    player.fencing.dodge();
+    true
+}
+
+/// One input of the dive of a plunge (`fencing::Fencing::plunging`), after the first half of the
+/// gravity: straight down at `fencing::PLUNGE_SPEED`, its velocity across dropped, until it lands
+/// (`fencing::Fencing::land_plunge`). On the ground already, gliding, flying or `blocked` (on its
+/// chain, on a ladder or carried by a rising column), the dive is over. Returns whether it dives
+/// in this input: the keys do not walk then.
+fn plunge(player: &mut Player, blocked: bool) -> bool {
+    if !player.fencing.plunging {
+        return false;
+    }
+    if blocked || player.on_ground || player.is_flying || player.is_gliding {
+        player.fencing.plunging = false;
+        return false;
+    }
+    player.velocity = Vec3::new(0.0, -super::fencing::PLUNGE_SPEED, 0.0);
+    true
 }
 
 /// Starts or ends the slide of a walker going in `direction`. The slide and roll key pressed
@@ -2300,6 +2398,145 @@ mod tests {
         let (splatted, player) = splats(knocked);
         assert!(!splatted);
         assert_eq!(player.fencing.splat_ms, 0);
+    }
+
+    /// A player standing on the floor, holding an iron sword, wearing no accessory.
+    fn armed_player() -> Player {
+        let mut player = bare_player();
+        let sword = ItemId::IronSword;
+        player.inventory.inner.insert(
+            0,
+            ItemStack {
+                item_id: sword,
+                item_type: sword.get_default_type(),
+                nb: 1,
+            },
+        );
+        player
+    }
+
+    /// Where `player` ends a dodge pressed with `keys` held, from where it was: the move across.
+    fn dodged(mut player: Player, keys: &[NetworkAction]) -> (Vec2, Player) {
+        let world = flat_world();
+        let start = player.position;
+        let mut pressed = keys.to_vec();
+        pressed.push(NetworkAction::SlideOrRoll);
+        simulate(&mut player, &world, &pressed, 1);
+        // The keys let go: only the dodge moves it
+        simulate(&mut player, &world, &[], 60);
+        ((player.position - start).xz(), player)
+    }
+
+    #[test]
+    fn the_slide_key_with_a_weapon_dodges_three_blocks_back_or_the_way_held() {
+        // The camera looks north (-z): back is south
+        let (moved, player) = dodged(armed_player(), &[]);
+        assert!((3.0..4.0).contains(&moved.y), "{moved}");
+        assert!(moved.x.abs() < 1e-4);
+        assert_eq!(player.fencing.dodges, 1);
+        // Held to the right, to the right, not walked on top of it
+        let (moved, _) = dodged(armed_player(), &[NetworkAction::MoveRight]);
+        assert!((3.0..4.0).contains(&moved.x), "{moved}");
+        // Untouchable from the press
+        let world = flat_world();
+        let mut player = armed_player();
+        simulate(&mut player, &world, &[NetworkAction::SlideOrRoll], 1);
+        assert_eq!(
+            u32::from(player.fencing.untouchable_ms),
+            super::super::fencing::DODGE_UNTOUCHABLE_MS
+        );
+        // No hand nor tool, the classic rules, or the rule against the slide: nothing
+        let (moved, _) = dodged(bare_player(), &[]);
+        assert_eq!(moved, Vec2::ZERO);
+        let mut classic = armed_player();
+        classic.combat = CombatStyle::Classic;
+        let (moved, player) = dodged(classic, &[]);
+        assert_eq!(moved, Vec2::ZERO);
+        assert_eq!(player.fencing.dodges, 0);
+        let mut ruled = armed_player();
+        ruled.forbidden_moves = ForbiddenMoves {
+            sliding: true,
+            ..Default::default()
+        };
+        assert_eq!(dodged(ruled, &[]).0, Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_dodge_waits_650_ms_for_the_next_and_a_sprint_into_the_key_still_slides() {
+        let world = flat_world();
+        let mut player = armed_player();
+        let press = [NetworkAction::SlideOrRoll];
+        simulate(&mut player, &world, &press, 1);
+        // Pressed again 400 ms later: nothing
+        simulate(&mut player, &world, &[], 24);
+        simulate(&mut player, &world, &press, 1);
+        assert_eq!(player.fencing.dodges, 1);
+        // 700 ms after the first: a second one
+        simulate(&mut player, &world, &[], 18);
+        simulate(&mut player, &world, &press, 1);
+        assert_eq!(player.fencing.dodges, 2);
+
+        // Sprinting with the greaves on, the key slides as before
+        let mut player = armed_player();
+        wear_the_body(&mut player);
+        player.position.z = 30.5;
+        simulate(&mut player, &world, &RUN, 30);
+        simulate(&mut player, &world, &RUN_AND_SLIDE, 1);
+        assert!(player.footwork.sliding);
+        assert_eq!(player.fencing.dodges, 0);
+    }
+
+    #[test]
+    fn sneak_and_a_press_high_in_the_air_plunge_down_at_24_blocks_a_second() {
+        let world = flat_world();
+        let plunge = [NetworkAction::SneakOrFlyDown, NetworkAction::LeftClick];
+        // Five blocks over the floor
+        let high = || {
+            let mut player = armed_player();
+            player.position.y += 5.0;
+            player.on_ground = false;
+            player
+        };
+        let mut player = high();
+        simulate(&mut player, &world, &plunge, 1);
+        assert!(player.fencing.plunging);
+        assert!(player.velocity.y < -23.5, "{}", player.velocity);
+        let mut inputs = 1;
+        loop {
+            let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
+            inputs += 1;
+            if outcome.plunged {
+                break;
+            }
+            assert!(inputs < 20, "lands at once");
+        }
+        assert!(player.on_ground && !player.fencing.plunging);
+        assert!(player.fencing.recovery_ms > 0);
+        assert_eq!(player.fencing.plunges, 1);
+        // A fall from there takes more than twice as long
+        let mut faller = high();
+        let mut fell = 0;
+        while !faller.on_ground {
+            simulate(&mut faller, &world, &[], 1);
+            fell += 1;
+        }
+        assert!(fell > 2 * inputs, "{fell} {inputs}");
+
+        // From a jump off flat ground, never: not high enough
+        let mut hop = armed_player();
+        simulate(&mut hop, &world, &[NetworkAction::JumpOrFlyUp], 1);
+        let mut plunged = false;
+        while !hop.on_ground {
+            simulate(&mut hop, &world, &plunge, 1);
+            simulate(&mut hop, &world, &[], 1);
+            plunged |= hop.fencing.plunging;
+        }
+        assert!(!plunged);
+        // Nor under the classic rules
+        let mut classic = high();
+        classic.combat = CombatStyle::Classic;
+        simulate(&mut classic, &world, &plunge, 1);
+        assert!(!classic.fencing.plunging);
     }
 
     #[test]

@@ -431,6 +431,7 @@ pub(super) fn start_dash(
     footwork.air_dashed |= in_the_air;
     footwork.bracer_dashes = footwork.bracer_dashes.wrapping_add(1);
     footwork.sliding = false;
+    player.fencing.dodging = false;
     true
 }
 
@@ -463,7 +464,7 @@ pub(super) fn dash(player: &mut Player, delta: f32, delta_ms: u32) -> bool {
 
 /// After the move of an input of a dash: a dash over leaves the player at `DASH_EXIT` in its
 /// heading; one `stopped` by a wall ends there, with what the wall left of its speed, no more
-/// than `DASH_EXIT`.
+/// than `DASH_EXIT`. A dodge of the duel (`Fencing::dodging`) stops where it ends.
 pub(super) fn end_dash(player: &mut Player, stopped: bool) {
     let footwork = &mut player.footwork;
     let across = if stopped {
@@ -473,6 +474,11 @@ pub(super) fn end_dash(player: &mut Player, stopped: bool) {
         footwork.bracer_heading * DASH_EXIT
     } else {
         return;
+    };
+    let across = if std::mem::take(&mut player.fencing.dodging) {
+        Vec2::ZERO
+    } else {
+        across
     };
     player.velocity.x = across.x;
     player.velocity.z = across.y;

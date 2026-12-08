@@ -3,8 +3,9 @@
 //! on another (`PlayerStruck`) bursts on the side of the player struck facing its striker: white
 //! sparks, golden ones for a critical or a killing blow, a riposte, a held blow or a perfect
 //! parry, blue ones when a guard stopped it, wooden shards when it knocked a shield down, and
-//! steel shards when it broke a guard. A player thrown into a wall bursts into dust and shards
-//! of stone (a splat), and one up in a tech into a puff of white specks at its feet.
+//! steel shards when it broke a guard, warm embers for a momentum blow. A player thrown into a
+//! wall bursts into dust and shards of stone (a splat), one up in a tech into a puff of white
+//! specks at its feet, and one shaken by a plunge or swept by a slide into dust at its feet.
 
 use bevy::prelude::*;
 use rand::Rng;
@@ -46,6 +47,13 @@ pub const SPLAT_DUST: [u8; 3] = [150, 140, 125];
 /// Shards of a splat, and specks of a tech.
 const SPLAT_SHARDS: usize = 14;
 const TECH_SPECKS: usize = 8;
+/// Embers of a momentum blow, and of a plunge; dust at the feet of a player shaken by a plunge or
+/// swept.
+const MOMENTUM_EMBERS: usize = 14;
+const PLUNGE_EMBERS: usize = 10;
+const FEET_DUST: usize = 10;
+/// The embers of a blow struck running.
+const EMBER: Color = Color::srgb(1.0, 0.5, 0.15);
 
 /// The mesh and the materials of the sparks, made with the first.
 #[derive(Resource, Default)]
@@ -60,6 +68,7 @@ struct SparkLooks {
     wood: Handle<StandardMaterial>,
     steel: Handle<StandardMaterial>,
     dust: Handle<StandardMaterial>,
+    ember: Handle<StandardMaterial>,
 }
 
 /// Where the specks of the arc of a sweep on a mob at `at`, seen from `eye`, start, and how they
@@ -103,6 +112,7 @@ fn materials_of(
             };
             SparkLooks {
                 gold: unlit(CRITICAL_GOLD),
+                ember: unlit(EMBER),
                 white: unlit(SWEEP_WHITE),
                 blue: unlit(PARRIED_BLUE),
                 wood: materials.add(StandardMaterial {
@@ -208,9 +218,11 @@ fn arc(
 /// box when it is not), on the side facing its striker: white sparks where it was hurt, more for
 /// a finisher, golden for a critical, killing or held blow, a riposte or a perfect parry, blue
 /// when its guard stopped it, wooden shards when a shield was knocked down and steel shards when
-/// a guard broke; dust and shards of stone all around a player splatted against a wall, white
-/// specks at the feet of one up in a tech. The local player struck in first person sees none:
-/// they would burst in its eyes, and the hit marker and the camera tell it.
+/// a guard broke, warm embers for a momentum blow; dust and shards of stone all around a player
+/// splatted against a wall, white specks at the feet of one up in a tech, dust at the feet of one
+/// shaken by a plunge (and embers) or swept by a slide (and white sparks). The local player
+/// struck in first person sees none: they would burst in its eyes, and the hit marker and the
+/// camera tell it.
 #[allow(clippy::too_many_arguments)]
 pub fn show_player_strikes(
     mut commands: Commands,
@@ -264,6 +276,22 @@ pub fn show_player_strikes(
                 );
                 continue;
             }
+            StruckKind::Plunge | StruckKind::Sweep => {
+                let feet = at - Vec3::Y * PLAYER_HEIGHT * 0.45;
+                shards(
+                    &mut commands,
+                    &mut rng,
+                    (mesh, &looks.dust),
+                    feet,
+                    FEET_DUST,
+                );
+                if blow.kind == StruckKind::Plunge {
+                    (&looks.ember, PLUNGE_EMBERS)
+                } else {
+                    (&looks.white, PLAIN_SPARKS)
+                }
+            }
+            StruckKind::Momentum => (&looks.ember, MOMENTUM_EMBERS),
             StruckKind::Plain => (&looks.white, PLAIN_SPARKS),
             StruckKind::Finisher => (&looks.white, FINISHER_SPARKS),
             StruckKind::Critical | StruckKind::Riposte | StruckKind::Held => {

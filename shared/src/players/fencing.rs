@@ -26,6 +26,15 @@
 //!   before landing **techs**: up in a roll at once, untouchable `TECH_MS`. Thrown into a wall
 //!   faster than `SPLAT_SPEED`, it **splats**: down `SPLAT_MS`, and its next hit taken is a
 //!   riposte.
+//! - **Momentum.** A blow struck running at its target hits harder and throws farther
+//!   (`momentum`): up to `MOST_MOMENTUM` more from walking speed to `MOMENTUM_TOP_SPEED`, and
+//!   `KICK_MOMENTUM` at least within `KICK_MOMENTUM_MS` of a wall-kick.
+//! - **Dodge.** On the ground with a melee weapon, the slide and roll key steps `DODGE_MS` of a
+//!   dash aside (`dodge`), untouchable `DODGE_UNTOUCHABLE_MS`, again after `DODGE_COOLDOWN_MS`.
+//! - **Plunge.** Sneak held and a press of the button high enough in the air dives straight down
+//!   at `PLUNGE_SPEED` (`plunging`); its landing shakes what is within `PLUNGE_RADIUS` (the
+//!   server's), and its diver recovers `PLUNGE_RECOVERY_MS`. A slide into a player sweeps it up
+//!   (`Blow::Sweep`, the server's).
 //!
 //! The state (`Fencing`) steps with each input (`step_player`), in the movement the client
 //! predicts and replays (it is part of the `MovementState`) as the server does; the server
@@ -107,6 +116,33 @@ pub const SPLAT_SPEED: f32 = 6.5;
 /// How long a player splatted against a wall stays down, and takes ripostes, in ms.
 pub const SPLAT_MS: u32 = 650;
 pub const SPLAT_RIPOSTE_MS: u32 = 1100;
+/// The speed toward its target at which a blow starts to gain from its momentum, in blocks/s
+/// (the walk, `constants::SPEED`), the speed at which it gains the most, and that most: a share
+/// of the damage and of the throw added.
+pub const MOMENTUM_LOW_SPEED: f32 = super::constants::SPEED;
+pub const MOMENTUM_TOP_SPEED: f32 = 16.0;
+pub const MOST_MOMENTUM: f32 = 0.3;
+/// How long after a wall-kick a blow gains `KICK_MOMENTUM` at least, in ms.
+pub const KICK_MOMENTUM_MS: u32 = 400;
+pub const KICK_MOMENTUM: f32 = 0.15;
+/// The least momentum a blow gains for the players near to be shown it (`StruckKind::Momentum`).
+pub const SHOWN_MOMENTUM: f32 = 0.1;
+/// How long the dash of a dodge lasts, in ms: 3 blocks at `LUNGE_SPEED`; how long its player is
+/// untouchable, and how long before the next one.
+pub const DODGE_MS: u32 = 120;
+pub const DODGE_UNTOUCHABLE_MS: u32 = 150;
+pub const DODGE_COOLDOWN_MS: u32 = 650;
+/// How fast a plunge dives, in blocks/s, and how much air it needs under the feet to start, in
+/// blocks: more than a jump from flat ground rises.
+pub const PLUNGE_SPEED: f32 = 24.0;
+pub const PLUNGE_MIN_DROP: f32 = 1.5;
+/// How far from where a plunge lands its shockwave reaches, in blocks, to the boxes it meets.
+pub const PLUNGE_RADIUS: f32 = 2.8;
+/// How long the diver recovers after the landing of its plunge, in ms: no blow, no guard, no
+/// dodge, and a slow walk.
+pub const PLUNGE_RECOVERY_MS: u32 = 260;
+/// The damage of the sweep of a slide into a player.
+pub const SWEEP_DAMAGE: u32 = 2;
 /// The longest the rest since the last blow and a raised guard are counted, in ms.
 const MOST_MS: u16 = u16::MAX;
 
@@ -119,23 +155,30 @@ pub enum Blow {
     Finisher,
     /// The sword's held blow: a dash, then a heavy blow.
     Lunge,
+    /// The shockwave of the landing of a plunge, around it: no guard parries it perfectly.
+    Plunge,
+    /// A slide into a player, which lifts it.
+    Sweep,
 }
 
 impl Blow {
     /// What the blow multiplies the damage by.
     pub fn factor(self) -> f32 {
         match self {
-            Self::Light | Self::Finisher => 1.0,
+            Self::Light | Self::Finisher | Self::Sweep => 1.0,
             Self::Lunge => 1.35,
+            // 7 with an iron sword
+            Self::Plunge => 1.2,
         }
     }
 
     /// The posture the blow drains from the guard that stops it.
     pub fn posture(self) -> f32 {
         match self {
-            Self::Light => 18.0,
+            Self::Light | Self::Sweep => 18.0,
             Self::Finisher => 30.0,
             Self::Lunge => 65.0,
+            Self::Plunge => 40.0,
         }
     }
 
@@ -145,6 +188,8 @@ impl Blow {
             Self::Light => 230,
             Self::Finisher => 520,
             Self::Lunge => 480,
+            Self::Plunge => 560,
+            Self::Sweep => 400,
         }
     }
 
@@ -156,6 +201,9 @@ impl Blow {
             Self::Finisher => (2.0, Some(6.5)),
             // 8 blocks/s against the 5 of a blow
             Self::Lunge => (1.6, None),
+            Self::Plunge => (1.2, Some(6.0)),
+            // Up off its feet, barely pushed along
+            Self::Sweep => (0.5, Some(8.0)),
         }
     }
 }
@@ -193,6 +241,9 @@ pub struct Hands {
     pub on_ground: bool,
     pub falling: bool,
     pub flies_or_swims: bool,
+    /// Whether a press of the button now plunges: sneak held in the air, high enough
+    /// (`PLUNGE_MIN_DROP`), with a melee weapon, on foot and not gliding, slamming nor dashing.
+    pub plunge: bool,
     pub delta_ms: u64,
 }
 
@@ -210,6 +261,20 @@ impl Hands {
         let breaks = attack
             && WeaponClass::of(held).held_blow().is_some()
             && super::blocks::aims_at_bed(player, world, action);
+        let flies_or_swims = player.is_flying || player.is_swimming;
+        // The air under the feet is looked at only on a press
+        let plunge = attack
+            && !player.fencing.down
+            && action.is_pressed(NetworkAction::SneakOrFlyDown)
+            && !player.on_ground
+            && !flies_or_swims
+            && !player.is_gliding
+            && player.riding.is_none()
+            && !player.footwork.slamming
+            && player.footwork.bracer_ms == 0
+            && player.footwork.rope.is_none()
+            && WeaponClass::of(held).guards()
+            && high_enough(player, world);
         Self {
             held,
             attack,
@@ -218,7 +283,8 @@ impl Hands {
             breaks,
             on_ground: player.on_ground,
             falling: player.gravity.to_local(player.velocity).y < 0.0,
-            flies_or_swims: player.is_flying || player.is_swimming,
+            flies_or_swims,
+            plunge,
             delta_ms: action.delta_ms,
         }
     }
@@ -233,6 +299,8 @@ pub struct Stepped {
     pub lunges: bool,
     /// Whether the guard raised in this input dropped a charge.
     pub feinted: bool,
+    /// Whether a plunge started in this input: its dive starts.
+    pub plunges: bool,
 }
 
 /// The fencing of a player (see the module): part of the `MovementState`, so that the client
@@ -281,6 +349,21 @@ pub struct Fencing {
     /// What is left of the moment untouchable after a tech, and of a splat, in ms.
     pub untouchable_ms: u16,
     pub splat_ms: u16,
+    /// Whether the player dives in a plunge, until it lands.
+    pub plunging: bool,
+    /// What is left of the recovery after the landing of a plunge, in ms.
+    pub recovery_ms: u16,
+    /// How many plunges landed, wrapping: the others hear and see each one.
+    pub plunges: u8,
+    /// What is left before the next dodge, in ms.
+    pub dodge_cooldown_ms: u16,
+    /// How many dodges the player made, wrapping: the others hear each one.
+    pub dodges: u8,
+    /// Whether the dash under way is a dodge's, which stops where it ends
+    /// (`air_moves::end_dash`).
+    pub dodging: bool,
+    /// What is left of the time a blow gains `KICK_MOMENTUM` after a wall-kick, in ms.
+    kicked_ms: u16,
 }
 
 impl Default for Fencing {
@@ -309,6 +392,13 @@ impl Default for Fencing {
             tech_ms: 0,
             untouchable_ms: 0,
             splat_ms: 0,
+            plunging: false,
+            recovery_ms: 0,
+            plunges: 0,
+            dodge_cooldown_ms: 0,
+            dodges: 0,
+            dodging: false,
+            kicked_ms: 0,
         }
     }
 }
@@ -350,6 +440,45 @@ impl Fencing {
         self.splat_ms = SPLAT_MS as u16;
         self.riposte_ms = self.riposte_ms.max(SPLAT_RIPOSTE_MS as u16);
         self.drop_blows();
+    }
+
+    /// Whether the player may dodge now (`dodge`): the last one cooled down, neither stunned,
+    /// thrown, diving nor recovering from a plunge.
+    pub fn may_dodge(&self) -> bool {
+        self.dodge_cooldown_ms == 0
+            && !self.stunned()
+            && !self.thrown
+            && !self.plunging
+            && self.recovery_ms == 0
+    }
+
+    /// A dodge: untouchable `DODGE_UNTOUCHABLE_MS`, the next one in `DODGE_COOLDOWN_MS`. Its
+    /// dash is the movement's.
+    pub fn dodge(&mut self) {
+        self.untouchable_ms = self.untouchable_ms.max(DODGE_UNTOUCHABLE_MS as u16);
+        self.dodge_cooldown_ms = DODGE_COOLDOWN_MS as u16;
+        self.dodges = self.dodges.wrapping_add(1);
+        self.dodging = true;
+    }
+
+    /// A wall-kick: the blows of the next `KICK_MOMENTUM_MS` gain `KICK_MOMENTUM` at least.
+    pub fn kicked(&mut self) {
+        self.kicked_ms = KICK_MOMENTUM_MS as u16;
+    }
+
+    /// Whether a blow now comes within `KICK_MOMENTUM_MS` of a wall-kick.
+    pub fn kick_momentum(&self) -> bool {
+        self.kicked_ms > 0
+    }
+
+    /// The landing of a plunge: the dive is over, the weapon recharges from now, and the diver
+    /// recovers `PLUNGE_RECOVERY_MS`. The others see the swing and the landing.
+    pub fn land_plunge(&mut self) {
+        self.plunging = false;
+        self.rest_ms = 0;
+        self.recovery_ms = PLUNGE_RECOVERY_MS as u16;
+        self.plunges = self.plunges.wrapping_add(1);
+        self.blows = self.blows.wrapping_add(1);
     }
 
     /// Whether the held blow is charging, which glows.
@@ -448,8 +577,9 @@ impl Fencing {
         riposte
     }
 
-    /// Drops the blow under way, the one kept and the charge.
+    /// Drops the blow under way, the one kept, the charge and the dive of a plunge.
     fn drop_blows(&mut self) {
+        self.plunging = false;
         self.pending = None;
         self.buffered = None;
         self.charge_ms = 0;
@@ -501,6 +631,7 @@ impl Fencing {
             self.pending = None;
             self.buffered = None;
             self.charge_ms = 0;
+            self.plunging = false;
         }
         self.weapon = Some(hands.held);
         self.rest_ms = add(self.rest_ms, delta);
@@ -510,16 +641,21 @@ impl Fencing {
         self.tech_ms = self.tech_ms.saturating_sub(delta);
         self.untouchable_ms = self.untouchable_ms.saturating_sub(delta);
         self.splat_ms = self.splat_ms.saturating_sub(delta);
+        self.recovery_ms = self.recovery_ms.saturating_sub(delta);
+        self.dodge_cooldown_ms = self.dodge_cooldown_ms.saturating_sub(delta);
+        self.kicked_ms = self.kicked_ms.saturating_sub(delta);
         self.air_ms = if hands.on_ground || hands.flies_or_swims {
             0
         } else {
             add(self.air_ms, delta)
         };
         let stunned = self.stunned();
+        // Diving in a plunge, or recovering from one, the player neither strikes nor guards
+        let plunged = self.plunging || self.recovery_ms > 0;
         let mut stepped = Stepped::default();
 
         // The guard, up at once
-        let guards = hands.guard && !stunned && self.pending.is_none();
+        let guards = hands.guard && !stunned && !plunged && self.pending.is_none();
         self.guard_ms = if guards { add(self.guard_ms, delta) } else { 0 };
         let guarding = self.guard_ms > 0 || hands.shield;
         if guarding && self.charge_ms > 0 {
@@ -557,6 +693,7 @@ impl Fencing {
             && !self.dropped
             && !guarding
             && !stunned
+            && !plunged
             && u32::from(self.held_ms) > HOLD_MS;
         let charged = self.charged();
         self.charge_ms = if charges {
@@ -569,6 +706,10 @@ impl Fencing {
         }
         if stunned {
             self.drop_blows();
+            return stepped;
+        }
+        if plunged {
+            self.buffered = None;
             return stepped;
         }
         if guarding {
@@ -585,6 +726,15 @@ impl Fencing {
             return stepped;
         }
         let ready = self.rest_ms >= self.recharge_ms;
+        if pressed && hands.plunge && ready {
+            // The blow is the landing's: the weapon recharges from it
+            self.chain = 0;
+            self.buffered = None;
+            self.recharge_ms = class.recharge_ms() as u16;
+            self.plunging = true;
+            stepped.plunges = true;
+            return stepped;
+        }
         let wanted = if released && charged {
             class.held_blow()
         } else if pressed {
@@ -638,12 +788,17 @@ pub fn step_player(player: &mut Player, action: &PlayerFrameInput, world: &Chunk
         footwork.bracer_ms = LUNGE_MS;
         footwork.bracer_heading = heading;
         footwork.sliding = false;
+        player.fencing.dodging = false;
+    }
+    if stepped.plunges {
+        player.footwork.sliding = false;
+        player.footwork.coyote_ms = 0;
     }
     stepped
 }
 
-/// How much the fencing of `player` slows its walk: its guard, a stagger or a hitstun; a splat
-/// stops it.
+/// How much the fencing of `player` slows its walk: its guard, a stagger, a hitstun or the
+/// recovery of a plunge; a splat stops it.
 pub fn speed_factor(player: &Player) -> f32 {
     let fencing = &player.fencing;
     if fencing.splat_ms > 0 {
@@ -652,7 +807,7 @@ pub fn speed_factor(player: &Player) -> f32 {
         HITSTUN_SPEED
     } else if fencing.guard_ms > 0 {
         GUARD_SPEED
-    } else if fencing.stagger_ms > 0 {
+    } else if fencing.stagger_ms > 0 || fencing.recovery_ms > 0 {
         STAGGER_SPEED
     } else {
         1.0
@@ -664,6 +819,31 @@ pub fn speed_factor(player: &Player) -> f32 {
 /// `1 - INFLUENCE`, across it a little to that side.
 pub fn influenced(away: Vec2, held: Vec2) -> Vec2 {
     away + held * INFLUENCE
+}
+
+/// What a blow struck at `speed` blocks/s toward its target gains from its momentum, a share
+/// added to its damage and its throw: nothing at a walk (`MOMENTUM_LOW_SPEED`), up to
+/// `MOST_MOMENTUM` at `MOMENTUM_TOP_SPEED` and beyond, straight between; `KICK_MOMENTUM` at
+/// least just after a wall-kick (`kicked`).
+pub fn momentum(speed: f32, kicked: bool) -> f32 {
+    let span = MOMENTUM_TOP_SPEED - MOMENTUM_LOW_SPEED;
+    let gained = MOST_MOMENTUM * ((speed - MOMENTUM_LOW_SPEED) / span).clamp(0.0, 1.0);
+    if kicked {
+        gained.max(KICK_MOMENTUM)
+    } else {
+        gained
+    }
+}
+
+/// Whether `PLUNGE_MIN_DROP` blocks of air are under the feet of `player`, along its gravity.
+fn high_enough(player: &Player, world: &ChunkMap) -> bool {
+    let down = -player.gravity.up();
+    let half = player.half_size();
+    let steps = (PLUNGE_MIN_DROP * 2.0).ceil() as u32;
+    (1..=steps).all(|step| {
+        let below = player.position + down * (PLUNGE_MIN_DROP * step as f32 / steps as f32);
+        !super::collision::check_box_collision(&below, player.position, half, &[], world)
+    })
 }
 
 /// Whether a thrown player stopped by a wall it went into at `into` blocks/s splats.
@@ -1026,6 +1206,115 @@ mod tests {
         assert!(!fencing.tech(), "once");
         run(&mut fencing, None, false, 220);
         assert_eq!(fencing.untouchable_ms, 0);
+    }
+
+    #[test]
+    fn momentum_adds_nothing_at_a_walk_and_up_to_30_percent_at_16_blocks_a_second() {
+        assert_eq!(momentum(0.0, false), 0.0);
+        assert_eq!(momentum(-12.0, false), 0.0, "running away");
+        assert_eq!(momentum(MOMENTUM_LOW_SPEED, false), 0.0);
+        // A sprint barely gains, too little to be shown
+        assert!(momentum(6.5, false) < SHOWN_MOMENTUM);
+        assert!((momentum(10.5, false) - 0.15).abs() < 1e-5);
+        assert!((momentum(16.0, false) - 0.3).abs() < 1e-5);
+        assert!((momentum(36.0, false) - 0.3).abs() < 1e-5, "a Storm dash");
+        // Just after a wall-kick, 15 % at least
+        assert_eq!(momentum(0.0, true), KICK_MOMENTUM);
+        assert!((momentum(16.0, true) - 0.3).abs() < 1e-5);
+        // for 400 ms
+        let mut fencing = Fencing::default();
+        fencing.kicked();
+        run(&mut fencing, SWORD, false, 390);
+        assert!(fencing.kick_momentum());
+        run(&mut fencing, SWORD, false, 10);
+        assert!(!fencing.kick_momentum());
+    }
+
+    #[test]
+    fn a_dodge_is_untouchable_150_ms_and_the_next_waits_650_ms() {
+        let mut fencing = Fencing::default();
+        assert!(fencing.may_dodge());
+        fencing.dodge();
+        assert_eq!(fencing.dodges, 1);
+        assert!(!fencing.may_dodge());
+        run(&mut fencing, SWORD, false, 140);
+        assert!(fencing.untouchable_ms > 0);
+        run(&mut fencing, SWORD, false, 10);
+        assert_eq!(fencing.untouchable_ms, 0);
+        run(&mut fencing, SWORD, false, 490);
+        assert!(!fencing.may_dodge());
+        run(&mut fencing, SWORD, false, 10);
+        assert!(fencing.may_dodge());
+        // Neither stunned nor thrown
+        let mut stunned = fencing;
+        stunned.stun(Blow::Light.hitstun_ms());
+        assert!(!stunned.may_dodge());
+        let thrown = Fencing {
+            thrown: true,
+            ..fencing
+        };
+        assert!(!thrown.may_dodge());
+        // A blow, the guard or the charge do not stop it
+        let mut busy = fencing;
+        click(&mut busy, SWORD, 10);
+        busy.step(&Hands {
+            guard: true,
+            ..hands(SWORD, false, 10)
+        });
+        assert!(busy.may_dodge());
+    }
+
+    #[test]
+    fn a_press_with_sneak_high_in_the_air_plunges_and_its_landing_recovers_260_ms() {
+        let air = |attack, plunge| Hands {
+            on_ground: false,
+            plunge,
+            ..hands(SWORD, attack, 10)
+        };
+        let mut fencing = Fencing::default();
+        // Not high enough, or no sneak: a light blow
+        assert!(fencing.step(&air(true, false)).swing.is_some());
+        fencing.step(&air(false, false));
+        assert!(!fencing.plunging);
+        // Recharged, the press plunges and strikes nothing yet
+        run(&mut fencing, SWORD, false, 500);
+        let stepped = fencing.step(&air(true, true));
+        assert!(stepped.plunges && stepped.swing.is_none());
+        assert!(fencing.plunging);
+        // Diving, it neither strikes nor guards
+        fencing.step(&air(false, false));
+        let both = Hands {
+            guard: true,
+            ..air(true, false)
+        };
+        assert_eq!(fencing.step(&both).swing, None);
+        assert_eq!(fencing.guard_ms, 0);
+        // The landing is its blow; then 260 ms of recovery: no blow, guard nor dodge
+        let blows = fencing.blows;
+        fencing.land_plunge();
+        assert!(!fencing.plunging);
+        assert_eq!((fencing.plunges, fencing.blows), (1, blows.wrapping_add(1)));
+        assert_eq!(u32::from(fencing.recovery_ms), PLUNGE_RECOVERY_MS);
+        assert!(!fencing.may_dodge());
+        assert!(click(&mut fencing, SWORD, 240).is_empty());
+        assert_eq!(fencing.guard_ms, 0);
+        // Recovered and recharged, it strikes again
+        run(&mut fencing, SWORD, false, 300);
+        assert_eq!(click(&mut fencing, SWORD, 10), [(10, Blow::Light)]);
+        // A blow taken in the dive ends it
+        run(&mut fencing, SWORD, false, 500);
+        fencing.step(&air(false, false));
+        assert!(fencing.step(&air(true, true)).plunges);
+        fencing.stun(Blow::Light.hitstun_ms());
+        assert!(!fencing.plunging);
+        // 7 with an iron sword, 40 posture, 560 ms of hitstun
+        let plunge = Swing {
+            blow: Blow::Plunge,
+            aerial: false,
+        };
+        assert_eq!(plunge.damage(ItemId::IronSword.attack_damage()), 7);
+        assert_eq!(Blow::Plunge.posture(), 40.0);
+        assert_eq!(Blow::Plunge.hitstun_ms(), 560);
     }
 
     #[test]

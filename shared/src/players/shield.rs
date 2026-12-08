@@ -53,7 +53,13 @@ pub enum Parry {
 /// What hits a guard: a blow that drains `posture` from it, or a shot, which a shield only stops.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Hit {
-    Blow { posture: f32 },
+    Blow {
+        posture: f32,
+    },
+    /// The shockwave of a plunge (`fencing::Blow::Plunge`): a blow no guard parries perfectly.
+    Shockwave {
+        posture: f32,
+    },
     Shot,
 }
 
@@ -196,12 +202,12 @@ impl Player {
             self.wear_tool(slot, damage.max(1));
         }
         self.parries = self.parries.wrapping_add(1);
-        if fencing::is_perfect(raised_ms) {
+        if fencing::is_perfect(raised_ms) && !matches!(hit, Hit::Shockwave { .. }) {
             return Some(Parry::Perfect {
                 shield: shield.is_some(),
             });
         }
-        let Hit::Blow { posture } = hit else {
+        let (Hit::Blow { posture } | Hit::Shockwave { posture }) = hit else {
             return Some(Parry::Blocked);
         };
         let posture = if shield.is_some() {
@@ -395,5 +401,19 @@ mod tests {
         assert_eq!(player.fencing.posture, fencing::MAX_POSTURE - 18.0);
         player.fencing.guard_ms = 0;
         assert_eq!(player.guard(ahead, 4, blow), None, "lowered");
+    }
+
+    #[test]
+    fn no_guard_parries_the_shockwave_of_a_plunge_perfectly() {
+        let ahead = Vec3::new(0.0, 0.0, -2.0);
+        let wave = Hit::Shockwave { posture: 40.0 };
+        let mut player = crossed(&[(0, ItemId::IronSword)]);
+        player.fencing.guard_ms = 50;
+        assert_eq!(player.guard(ahead, 7, wave), Some(Parry::Blocked));
+        assert_eq!(player.fencing.posture, fencing::MAX_POSTURE - 40.0);
+        let mut player = crossed(&[(0, ItemId::Shield)]);
+        hold_right(&mut player, 0, 50);
+        assert_eq!(player.guard(ahead, 7, wave), Some(Parry::Blocked));
+        assert_eq!(player.fencing.posture, fencing::MAX_POSTURE - 20.0);
     }
 }

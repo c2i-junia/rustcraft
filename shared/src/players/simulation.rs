@@ -58,6 +58,8 @@ pub struct ActionsOutcome {
     /// splatted against a wall (`MovementOutcome::splatted`).
     pub teched: bool,
     pub splatted: bool,
+    /// Whether a plunge landed (`MovementOutcome::plunged`).
+    pub plunged: bool,
     /// Where the player looked when it blew the Gust Bellows (`MovementOutcome::gusted`).
     pub gusted: Option<bevy::math::Vec3>,
     /// The shots of the portal gun.
@@ -131,6 +133,7 @@ pub fn simulate_player_actions(
         slammed: movement.slammed,
         teched: movement.teched,
         splatted: movement.splatted,
+        plunged: movement.plunged,
         gusted: movement.gusted,
         shots: interactions.shots,
         used: interactions.used,

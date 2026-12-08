@@ -521,6 +521,15 @@ pub struct Player {
     /// saved.
     #[serde(skip)]
     pub steer: Vec2,
+    /// The way and the speed the last input moved the player across, in blocks/s of the frame
+    /// of its gravity: a blow struck toward its target gains its momentum (`fencing::momentum`).
+    /// Not saved.
+    #[serde(skip)]
+    pub pace: Vec2,
+    /// Whether the slide under way already swept a player off its feet (`fencing::Blow::Sweep`),
+    /// once a slide. Only the server knows it. Not saved.
+    #[serde(skip)]
+    pub swept: bool,
     /// How many times each hand of the player was used by a right click, wrapping: the clients
     /// swing the hand used (`hands`). Not saved.
     #[serde(skip)]
@@ -956,6 +965,8 @@ impl Player {
             chain_hits: 0,
             thrower: None,
             steer: Vec2::ZERO,
+            pace: Vec2::ZERO,
+            swept: false,
             hand_uses: Default::default(),
             mount_blows: 0,
             build_zones: None,

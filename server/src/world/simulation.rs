@@ -559,9 +559,11 @@ pub fn handle_player_inputs_system(
     drop(ask_scope);
 
     // The blows of the players on each other, landed once all the inputs are in, and the
-    // slams of the Anvil Heels and the gusts of the Gust Bellows, which reach the other players
+    // slams of the Anvil Heels, the plunges of the duel and the gusts of the Gust Bellows, which
+    // reach the other players
     let mut blows = Vec::new();
     let mut slams = Vec::new();
+    let mut plunges = Vec::new();
     let mut gusts = Vec::new();
     for ev in events.read() {
         let armed = players
@@ -796,6 +798,10 @@ pub fn handle_player_inputs_system(
             let feet = player.position - player.gravity.up() * (player.height / 2.0);
             slams.push((player.id, feet));
         }
+        if outcome.plunged {
+            let feet = player.position - player.gravity.up() * (player.height / 2.0);
+            plunges.push((combat::plunge_blow(player, input), feet));
+        }
         if let Some(look) = outcome.gusted {
             gusts.push((player.id, player.eye_position(), look));
         }
@@ -842,6 +848,24 @@ pub fn handle_player_inputs_system(
                 killer: Some(blow.striker),
             });
         }
+    }
+
+    // The shockwaves of the plunges that landed, and the sweeps of the sliders
+    let mut struck = Vec::new();
+    for (blow, at) in plunges {
+        struck.extend(combat::plunge(world_map, &blow, at, &mut rng));
+    }
+    if rules.combat == shared::world::CombatStyle::Crossed {
+        struck.extend(combat::sweep_sliders(world_map));
+    }
+    for strike in struck {
+        if strike.kind == StruckKind::Kill {
+            world_map.mod_events.push(ModEvent::Died {
+                player: strike.target,
+                killer: Some(strike.striker),
+            });
+        }
+        world_map.player_strikes.push(strike);
     }
 
     for (striker, eye, look) in gusts {

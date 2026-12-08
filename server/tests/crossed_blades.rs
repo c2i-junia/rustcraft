@@ -3,7 +3,9 @@
 //! riposte; an axe breaks a guard; the hits of a chain scale down and a team mate's blow counts
 //! during the hitstun, where the classic rules leave the target untouchable for half a second.
 //! And the living knockback (D1 to D3): a player thrown into a wall splats and takes a riposte,
-//! and one that techs its landing is up at once, untouchable a moment.
+//! and one that techs its landing is up at once, untouchable a moment. And the momentum strikes
+//! (E1 to E3): a blow struck running hits harder, a dodge makes a blow swing for nothing, and the
+//! shockwave of a plunge shakes the players near where it lands, not those farther.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
@@ -419,4 +421,108 @@ fn a_thrown_player_techs_its_landing_up_at_once_and_untouchable_a_moment() {
     fight.place();
     fight.tick(&[(STRIKER, LEFT)]);
     assert_eq!(fight.health(TARGET), MAX_HEALTH - 2 * sword());
+}
+
+const SLIDE: &[NetworkAction] = &[NetworkAction::SlideOrRoll];
+const PLUNGE: &[NetworkAction] = &[NetworkAction::SneakOrFlyDown, NetworkAction::LeftClick];
+
+#[test]
+fn a_plunge_shakes_the_players_within_its_radius_and_not_one_farther() {
+    for combat in [CombatStyle::Crossed, CombatStyle::Classic] {
+        let mut fight = Fight::new(
+            combat,
+            [
+                (STRIKER, ItemId::IronSword),
+                (TARGET, ItemId::Stick),
+                (MATE, ItemId::Stick),
+            ],
+        );
+        // The target 2 blocks from where the striker lands, the mate 4
+        fight.player_mut(MATE).position = standing(4.5, 0.5);
+        let striker = fight.player_mut(STRIKER);
+        striker.position.y += 5.0;
+        striker.on_ground = false;
+        fight.tick(&[(STRIKER, PLUNGE)]);
+        let mut dived = fight.player(STRIKER).fencing.plunging;
+        // Fallen, five blocks take 12 ticks
+        for _ in 0..20 {
+            if fight.player(STRIKER).on_ground {
+                break;
+            }
+            fight.tick(&[]);
+            dived |= fight.player(STRIKER).fencing.plunging;
+        }
+        assert!(fight.player(STRIKER).on_ground);
+        assert_eq!(fight.health(MATE), MAX_HEALTH, "out of reach");
+        if combat == CombatStyle::Classic {
+            assert!(!dived);
+            assert_eq!(fight.health(TARGET), MAX_HEALTH);
+            continue;
+        }
+        assert!(dived);
+        assert!(fight.player(STRIKER).fencing.recovery_ms > 0);
+        // 7 with an iron sword, stunned, and thrown up and away
+        let target = fight.player(TARGET);
+        assert_eq!(target.health, MAX_HEALTH - 7);
+        assert!(target.fencing.hitstun_ms > 0);
+        assert!(target.fencing.thrown);
+    }
+}
+
+#[test]
+fn a_dodge_makes_a_blow_swing_for_nothing_but_not_under_the_classic_rules() {
+    for combat in [CombatStyle::Crossed, CombatStyle::Classic] {
+        let mut fight = Fight::new(
+            combat,
+            [
+                (STRIKER, ItemId::IronSword),
+                (TARGET, ItemId::IronSword),
+                (MATE, ItemId::Stick),
+            ],
+        );
+        // The target dodges in the tick the blow comes
+        fight.tick(&[(STRIKER, LEFT), (TARGET, SLIDE)]);
+        if combat == CombatStyle::Classic {
+            assert_eq!(fight.health(TARGET), MAX_HEALTH - sword());
+            assert_eq!(fight.player(TARGET).fencing.dodges, 0);
+            continue;
+        }
+        assert_eq!(fight.health(TARGET), MAX_HEALTH, "dodged");
+        let target = fight.player(TARGET);
+        assert_eq!(target.fencing.dodges, 1);
+        // Away from the striker, back from where it looks
+        assert!(target.position.z < home(TARGET).z - 1.0);
+        // The dodge over and the sword recharged, the next blow lands
+        fight.ticks(10, &[]);
+        fight.place();
+        fight.tick(&[(STRIKER, LEFT)]);
+        assert_eq!(fight.health(TARGET), MAX_HEALTH - sword());
+    }
+}
+
+#[test]
+fn a_blow_struck_running_at_the_target_hits_harder_but_not_under_the_classic_rules() {
+    for combat in [CombatStyle::Crossed, CombatStyle::Classic] {
+        let mut fight = Fight::new(
+            combat,
+            [
+                (STRIKER, ItemId::IronSword),
+                (TARGET, ItemId::Stick),
+                (MATE, ItemId::Stick),
+            ],
+        );
+        // Three blocks south of the target, thrown at it at 16 blocks/s, then striking
+        let striker = fight.player_mut(STRIKER);
+        striker.position = standing(0.5, 1.5);
+        striker.velocity = Vec3::new(0.0, 0.0, -16.0);
+        fight.tick(&[]);
+        fight.tick(&[(STRIKER, LEFT)]);
+        let dealt = MAX_HEALTH - fight.health(TARGET);
+        if combat == CombatStyle::Classic {
+            assert_eq!(dealt, sword());
+            continue;
+        }
+        // About a quarter more
+        assert!(dealt > sword() && dealt <= 8, "{dealt}");
+    }
 }

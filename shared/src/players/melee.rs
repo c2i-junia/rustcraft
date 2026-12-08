@@ -224,7 +224,6 @@ pub enum Strike {
 
 /// What a blow of a player on another did, which the players near see and hear
 /// (`messages::PlayerStruck`). Append only: network messages carry the position of the variant.
-/// The duel's outcomes of the next lots (a momentum blow...) come after these.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StruckKind {
     /// A blow that hurt.
@@ -255,6 +254,13 @@ pub enum StruckKind {
     /// The target, thrown by a blow of the striker, techs its landing (`fencing::TECH_MS`): up
     /// in a roll at once. No blow.
     Tech,
+    /// A blow struck running at the target, which gained enough of its momentum
+    /// (`fencing::SHOWN_MOMENTUM`).
+    Momentum,
+    /// The shockwave of the landing of a plunge of the striker (`fencing::Blow::Plunge`).
+    Plunge,
+    /// The striker slid into the target and swept it off its feet (`fencing::Blow::Sweep`).
+    Sweep,
 }
 
 impl StruckKind {
