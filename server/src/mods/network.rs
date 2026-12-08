@@ -21,7 +21,7 @@ use std::time::Duration;
 use bevy::log::{info, warn};
 use rustcraft_protocol::api::{
     ghost_data, Credit, GameResult, GhostRun, GhostSaved, GhostUpload, NetworkGameInfo,
-    NetworkPhase, NetworkProfile, RealmConfig, RealmKind, ResultsRequest, SeasonWeek,
+    NetworkPhase, NetworkProfile, PhaseRequest, RealmConfig, RealmKind, ResultsRequest, SeasonWeek,
 };
 use shared::messages::PlayerId;
 use uuid::Uuid;
@@ -102,10 +102,7 @@ pub(crate) enum AnswerKind {
 
 /// What the ordered worker sends.
 enum Job {
-    Phase {
-        phase: NetworkPhase,
-        players: u32,
-    },
+    Phase(PhaseRequest),
     Results {
         pack: String,
         request: ResultsRequest,
@@ -406,10 +403,16 @@ impl NetworkHandle {
             .map_err(|_| "the hub cannot be reached".to_string())
     }
 
-    /// Tells the hub the phase of this game instance, with `players` connected. Waiting after a
-    /// report begins the next round, whose results may be sent in turn; so does Playing, the
-    /// next game of a series, which begins without waiting.
-    pub(crate) fn set_phase(&self, phase: NetworkPhase, players: u32) -> Result<(), String> {
+    /// Tells the hub the phase of this game instance, with `players` connected and the most
+    /// `max_players` its round takes, when its game says. Waiting after a report begins the next
+    /// round, whose results may be sent in turn; so does Playing, the next game of a series,
+    /// which begins without waiting.
+    pub(crate) fn set_phase(
+        &self,
+        phase: NetworkPhase,
+        players: u32,
+        max_players: Option<u32>,
+    ) -> Result<(), String> {
         if !matches!(self.0.instance, NetworkInstance::Game(_)) {
             return Err("only a game instance has a phase".to_string());
         }
@@ -420,7 +423,11 @@ impl NetworkHandle {
                 requests.round += 1;
             }
         }
-        self.job(Job::Phase { phase, players })
+        self.job(Job::Phase(PhaseRequest {
+            phase,
+            players,
+            max_players,
+        }))
     }
 
     /// Sends the results of the round, once per round.
@@ -482,9 +489,10 @@ fn run_jobs(inner: &std::sync::Weak<Inner>, work: &Receiver<Job>) {
             return;
         };
         match job {
-            Job::Phase { phase, players } => {
+            Job::Phase(request) => {
+                let phase = request.phase;
                 for tries in 1..=PHASE_TRIES {
-                    match send_phase(&inner.link, phase, players) {
+                    match send_phase(&inner.link, &request) {
                         Ok(()) => break,
                         Err(err) if tries == PHASE_TRIES => {
                             warn!("Could not tell the hub the phase {}: {err}", phase.name());

@@ -1010,6 +1010,10 @@ interface network {
   /// Tells the hub the phase of this instance of a game, with its players connected now; an
   /// error on the lobby.
   set-phase: func(phase: phase) -> result<_, string>;
+  /// `set-phase`, with the most players the round takes now (an option of its waiting room may
+  /// lower it, as the players per team of Bed Wars): the queue then sends no more there than this
+  /// and the catalogue's `max-players`. `set-phase` alone leaves the catalogue's.
+  set-phase-max: func(phase: phase, max-players: u32) -> result<_, string>;
   /// Sends the results of the round to the hub, which credits the players: once per round, an
   /// error after. A round begins with the start of the server, and again with a `set-phase` to
   /// `waiting` after a report: the instance plays again. The coins credited come to

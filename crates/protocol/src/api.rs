@@ -654,6 +654,11 @@ impl NetworkPhase {
 pub struct PhaseRequest {
     pub phase: NetworkPhase,
     pub players: u32,
+    /// The most players its round takes now, when its game says (an option of its waiting room
+    /// may lower it): the queue sends no more there than this and the catalogue's
+    /// `max_players`. None (a server or a game that does not say): the catalogue's alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_players: Option<u32>,
 }
 
 /// `POST /v1/network/reports`, by a server of the network: a player reports another.
@@ -1863,8 +1868,20 @@ mod tests {
         let phase = round_trip(&PhaseRequest {
             phase: NetworkPhase::Playing,
             players: 4,
+            max_players: None,
         });
         assert_eq!(phase, json!({"phase": "playing", "players": 4}));
+        // the most players is new: an older hub reads the request without it, an older server
+        // sends none
+        let full = round_trip(&PhaseRequest {
+            phase: NetworkPhase::Waiting,
+            players: 3,
+            max_players: Some(4),
+        });
+        assert_eq!(
+            full,
+            json!({"phase": "waiting", "players": 3, "max_players": 4})
+        );
         let account = Uuid::nil();
         let results: ResultsRequest = serde_json::from_value(json!({"results": [
             {"account": account, "placement": 1, "won": true}

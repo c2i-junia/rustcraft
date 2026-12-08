@@ -2123,6 +2123,18 @@ impl HostState {
         self.network.as_ref().ok_or_else(|| UNAVAILABLE.to_string())
     }
 
+    /// `set-phase` and `set-phase-max`: the phase, the players connected now and the most the
+    /// round takes, when the mod says.
+    fn send_phase(&self, phase: network::Phase, max_players: Option<u32>) -> Result<(), String> {
+        let phase = match phase {
+            network::Phase::Waiting => NetworkPhase::Waiting,
+            network::Phase::Playing => NetworkPhase::Playing,
+            network::Phase::Ending => NetworkPhase::Ending,
+        };
+        let players = u32::try_from(self.world.players.len()).unwrap_or(u32::MAX);
+        self.network()?.set_phase(phase, players, max_players)
+    }
+
     /// The account of the connected `player`, or why none.
     fn account_of(&self, player: PlayerId) -> Result<uuid::Uuid, String> {
         if !self.world.players.contains_key(&player) {
@@ -2164,13 +2176,11 @@ impl network::Host for HostState {
     }
 
     fn set_phase(&mut self, phase: network::Phase) -> Result<(), String> {
-        let phase = match phase {
-            network::Phase::Waiting => NetworkPhase::Waiting,
-            network::Phase::Playing => NetworkPhase::Playing,
-            network::Phase::Ending => NetworkPhase::Ending,
-        };
-        let players = u32::try_from(self.world.players.len()).unwrap_or(u32::MAX);
-        self.network()?.set_phase(phase, players)
+        self.send_phase(phase, None)
+    }
+
+    fn set_phase_max(&mut self, phase: network::Phase, max_players: u32) -> Result<(), String> {
+        self.send_phase(phase, Some(max_players))
     }
 
     fn report(&mut self, results: Vec<network::GameResult>) -> Result<(), String> {

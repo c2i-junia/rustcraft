@@ -14,7 +14,7 @@ use ed25519_dalek::VerifyingKey;
 use rustcraft_protocol::api::HallView;
 use rustcraft_protocol::api::{
     Credit, ErrorBody, ErrorCode, GhostRun, GhostSaved, GhostUpload, HubKey, LobbyRequest,
-    NetworkGameInfo, NetworkPhase, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
+    NetworkGameInfo, NetworkPlace, NetworkProfile, PartyCommand, PartyCommandRequest,
     PartyCommandResponse, PartyPresence, PartyPresenceResponse, PartyText, PhaseRequest, Profile,
     QueueRequest, RealmAddress, RealmConfig, ReportRequest, ResultsRequest, ResultsResponse,
     Revoked, WarningsDelivered, WellKnown, WorkshopAction, WorkshopRequest, WorkshopView,
@@ -474,13 +474,13 @@ pub fn request_place(link: &RealmLink, account: Uuid, game: Option<&str>) -> Pla
     }
 }
 
-/// Tells the hub the phase of the game instance `link` and its players (`PUT
-/// /v1/network/phase`). It blocks for as long as the call.
-pub fn send_phase(link: &RealmLink, phase: NetworkPhase, players: u32) -> Result<(), String> {
+/// Tells the hub the phase of the game instance `link`, its players and the most its round
+/// takes (`PUT /v1/network/phase`). It blocks for as long as the call.
+pub fn send_phase(link: &RealmLink, request: &PhaseRequest) -> Result<(), String> {
     let request = network_agent()
         .put(format!("{}/v1/network/phase", link.url))
         .header("Authorization", realm_auth(link))
-        .send_json(PhaseRequest { phase, players });
+        .send_json(request);
     match network_call(request)? {
         (200..=299, _) => Ok(()),
         (status, body) => Err(error_text(status, &body).1),

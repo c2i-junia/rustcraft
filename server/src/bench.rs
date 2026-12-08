@@ -1042,7 +1042,12 @@ number = 1
         let ghosts = tempfile::tempdir().unwrap();
         let hub = BenchHub::start("replica", Vec::new(), ghosts.path().to_path_buf()).unwrap();
         let link = RealmLink::new(hub.url(), Uuid::nil(), "bench".into());
-        crate::hub::send_phase(&link, rustcraft_protocol::api::NetworkPhase::Waiting, 1).unwrap();
+        let phase = rustcraft_protocol::api::PhaseRequest {
+            phase: rustcraft_protocol::api::NetworkPhase::Waiting,
+            players: 1,
+            max_players: Some(4),
+        };
+        crate::hub::send_phase(&link, &phase).unwrap();
         let games = crate::hub::network_games(&link).unwrap();
         assert!(games.iter().any(|game| game.id == "replica"));
         drop(hub);
