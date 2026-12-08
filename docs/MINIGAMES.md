@@ -1407,13 +1407,13 @@ the arrow wears; the title is a second line of the name plate.
 
 ## The Hall of Records
 
-The Hall of Records (Le Hall des Records), north-west of the Heart, shows who holds the
+The Hall of Records (Le Hall des Records), west of the Heart, shows who holds the
 records of the network. The record of a game is its shortest time, or else its best score, or
 else its most wins, read from the bests of every account (`network_stats`); the hub answers them
 with the players crowned by a Game Night, the last crowned first, three at most
 (`GET /v1/network/hall`, `hub/src/network/hall.rs`).
 
-The lobby lays a plinth for each game in two rows (five and four) facing the aisle, and a plinth of gold
+The lobby lays a plinth for each game in two rows of five facing the aisle, and a plinth of gold
 for the last crowned at its west end, and tells the server where they are
 (`network::set_hall`, `common::hall_plinths`). The server asks the hub at once and every minute
 after, and sends its clients the statues (`ServerToClientMessage::Figures`): each holder stands
