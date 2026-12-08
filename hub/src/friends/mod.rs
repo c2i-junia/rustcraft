@@ -636,6 +636,10 @@ type FriendRow = (Uuid, String, i64, Option<i32>, Option<i64>);
 /// long ago.
 type PlayerRow = (Uuid, String, i64);
 
+/// A request sent as `view` reads it: the account and name of a player, or the persona of a
+/// habitant, and how long ago.
+type SentRow = (Option<Uuid>, Option<String>, Option<i32>, i64);
+
 /// Everything the friends' screen of `account` shows.
 pub async fn view(state: &AppState, account: Uuid) -> Result<FriendsView, AppError> {
     let db = &state.db;
@@ -693,37 +697,41 @@ pub async fn view(state: &AppState, account: Uuid) -> Result<FriendsView, AppErr
          ORDER BY r.created_at DESC, a.id",
     )
     .await?;
-    let outgoing = requests(
-        "SELECT a.id, a.username::text, floor(extract(epoch FROM now() - r.created_at))::bigint \
-         FROM friend_requests r JOIN accounts a ON a.id = r.to_id \
-         WHERE r.from_id = $1 AND a.status = 'active' ORDER BY r.created_at DESC, a.id",
-    )
-    .await?;
-    // those to habitants among them, by when they were sent, as one list
-    let to_habitants: Vec<(i32, i64)> = sqlx::query_as(
-        "SELECT persona, floor(extract(epoch FROM now() - created_at))::bigint \
-         FROM habitant_friend_requests WHERE from_id = $1",
+    // those sent to players and to habitants, as one list, the latest first
+    let sent: Vec<SentRow> = sqlx::query_as(
+        "SELECT id, name, persona, floor(extract(epoch FROM now() - created_at))::bigint FROM ( \
+             SELECT a.id, a.username::text AS name, NULL::integer AS persona, r.created_at \
+             FROM friend_requests r JOIN accounts a ON a.id = r.to_id \
+             WHERE r.from_id = $1 AND a.status = 'active' \
+             UNION ALL \
+             SELECT NULL::uuid, NULL::text, h.persona, h.created_at \
+             FROM habitant_friend_requests h WHERE h.from_id = $1 \
+         ) sent \
+         ORDER BY created_at DESC, id, persona",
     )
     .bind(account)
     .fetch_all(db)
     .await?;
-    let mut outgoing = outgoing;
-    for (persona, ago) in to_habitants {
-        let Some(persona) = u32::try_from(persona)
-            .ok()
-            .and_then(rustcraft_habitants::by_id)
-        else {
-            continue;
-        };
-        outgoing.push(FriendRequest {
-            player: Player {
-                account: crate::habitants::account_of(&state.ip_secret, persona.id),
-                name: persona.name.clone(),
-            },
-            sent_secs: secs(ago),
-        });
-    }
-    outgoing.sort_by_key(|request| (request.sent_secs, request.player.account));
+    let outgoing: Vec<FriendRequest> = sent
+        .into_iter()
+        .filter_map(|(id, name, persona, ago)| {
+            let player = match (id, name, persona) {
+                (Some(account), Some(name), _) => Player { account, name },
+                (_, _, Some(persona)) => {
+                    let persona = rustcraft_habitants::by_id(u32::try_from(persona).ok()?)?;
+                    Player {
+                        account: crate::habitants::account_of(&state.ip_secret, persona.id),
+                        name: persona.name.clone(),
+                    }
+                }
+                _ => return None,
+            };
+            Some(FriendRequest {
+                player,
+                sent_secs: secs(ago),
+            })
+        })
+        .collect();
 
     // the invites of friends only (an invite ends with the friendship), and of friends that do
     // not appear offline
