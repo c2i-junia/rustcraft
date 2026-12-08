@@ -127,6 +127,12 @@ async fn each_invalid_sign_up_has_its_error_code() {
             409,
             "username_taken",
         ),
+        // a habitant's name, in any case, is taken as an account's
+        (
+            json!({"username": "zEYROX", "password": PASSWORD}),
+            409,
+            "username_taken",
+        ),
         (
             json!({"username": "Sam", "password": "too short"}),
             400,

@@ -5,7 +5,8 @@ replaceable by any other. It keeps the players' accounts, signs the short-lived 
 that let a game server recognise a player without calling the hub, and starts hosted worlds
 (**realms** in the game and in the web admin; `docs/MULTIPLAYER.md` says who is what). It is a separate Cargo project: its own workspace and `Cargo.lock`, excluded
 from the game's workspace, but it builds with the repository's nightly toolchain and
-`.cargo/config.toml`, and it uses the `crates/protocol` crate shared with the game.
+`.cargo/config.toml`, and it uses the `crates/protocol` crate shared with the game, and
+`crates/habitants`, the habitants of the official network ("Habitants" below).
 
 So far it serves the `/.well-known/rustcraft-hub` document, `/healthz`, the accounts (sign-up,
 login and logout, recovery codes, `GET /v1/me`, password change and account deletion), device
@@ -1608,7 +1609,8 @@ a run at most, only when there is something to deploy).
 It asks for an update when all of these hold, and says why not otherwise:
 
 - `main` changes, since the commit of the running images (`built`), something the machine runs:
-  the server, `shared`, `crates/protocol`, `crates/modapi`, `crates/minigame-kit`, the packs
+  the server, `shared`, `crates/protocol`, `crates/modapi`, `crates/minigame-kit`,
+  `crates/habitants`, the packs
   (`data/content`, `data/network`), `scripts/build-mods.sh`, the `Dockerfile`s and
   `.dockerignore`, the workspace's manifests and lock, `.cargo/`, `rust-toolchain.toml`, `hub/`
   and `tools/perf-viewer/`; not their tests, nor the Markdown, `hub/probe`, `hub/scripts`, the

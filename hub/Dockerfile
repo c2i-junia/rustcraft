@@ -36,6 +36,7 @@ RUN rustup toolchain install
 COPY Cargo.toml ./
 COPY .cargo .cargo
 COPY crates/protocol crates/protocol
+COPY crates/habitants crates/habitants
 COPY hub hub
 
 WORKDIR /app/hub

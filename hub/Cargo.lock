@@ -1910,6 +1910,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustcraft-habitants"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "rustcraft-hub"
 version = "0.0.0"
 dependencies = [
@@ -1930,6 +1937,7 @@ dependencies = [
  "renetcode",
  "reqwest",
  "rustcraft-agent-protocol",
+ "rustcraft-habitants",
  "rustcraft-protocol",
  "serde",
  "serde_json",

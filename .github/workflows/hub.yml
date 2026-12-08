@@ -7,6 +7,7 @@ on:
     paths:
       - 'hub/**'
       - 'crates/protocol/**'
+      - 'crates/habitants/**'
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - '.github/workflows/hub.yml'
@@ -14,6 +15,7 @@ on:
     paths:
       - 'hub/**'
       - 'crates/protocol/**'
+      - 'crates/habitants/**'
       - 'rust-toolchain.toml'
       - '.cargo/**'
       - '.github/workflows/hub.yml'

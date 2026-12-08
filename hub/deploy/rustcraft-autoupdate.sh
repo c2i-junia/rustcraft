@@ -51,7 +51,7 @@ github_repo=${GITHUB_REPO:-c2i-junia/rustcraft}
 VPS_PATHS=(
     # the image of the worlds (Dockerfile): the server, the crates it builds with, the packs and
     # their mods (the mod API and the kit of the mini-games)
-    server shared crates/protocol crates/modapi crates/minigame-kit
+    server shared crates/protocol crates/modapi crates/minigame-kit crates/habitants
     data/content data/network scripts/build-mods.sh Dockerfile .dockerignore
     # the workspace's manifests, the lock, the toolchain and cargo's configuration
     Cargo.toml Cargo.lock client/Cargo.toml crates/game/Cargo.toml crates/codex/Cargo.toml
