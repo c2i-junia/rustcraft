@@ -457,12 +457,23 @@ walked to without a goal, a step back when it stands in it), `strike` (the butto
 there is struck), `mine` (a block broken, the button held within 4.5 blocks), `place`
 (a cell filled with the block in its hand, aimed against a solid block next to it, the button
 pressed only once the ray of its camera puts the block there, and sneaking, so that a bed or a
-chest aimed at is not used), `look_at`,
-`jump` and `sneak`. Each tick the server makes of them the input a client would send, which the
-simulation of the players runs with theirs: a bot moves, falls, strikes, breaks and lays blocks
-exactly as a player, and cannot do what a player cannot. `Host::bot_status` says whether it
-`arrived`, is `stuck` (it jumps and searches its way again) or found `no_path`. A dead bot respawns
-by itself after a second. Why a player of the server and not a mob with a skin: every rule of
+chest aimed at is not used), `look_at`, `facing` (a free look, yaw and pitch),
+`jump`, `sneak`, `slide` (the key of the slide and roll), `use_item` (the right button at
+`look_at`), `use_accessory` and `slot` (the slot of the hotbar it holds). Each tick the server
+makes of them the input a client would send, which the simulation of the players runs with
+theirs: a bot moves, falls, strikes, breaks and lays blocks exactly as a player, and cannot do
+what a player cannot. Between the orders and the input stands a hand like a person's (its
+style, `bots.set-style`, an average player's by default): a change of mind takes effect after a
+reaction time (about 260 ms), the camera turns at a bounded speed, goes past its target and
+corrects, aims a little beside a new target at first and never stands quite still, the keys go
+down unevenly, an idle bot looks around, hops, crouches or scrolls its hotbar, and a dead one
+respawns after one to three seconds and a half; the exact style (`bots::exact()`) keeps none of
+it. `Host::bot_status` says whether it `arrived`, is `stuck` (it jumps and searches its way
+again) or found `no_path`. A bot may speak (`bots.say`, a line of the chat as a player's), and a
+mod hears the chat (`registry.on-chat`, the export `chat`) to make its bots answer. A habitant
+(`bots.spawn-habitant`) is a bot with an account's name and no `Bot ` prefix, a level and a
+title over its head, that joins and leaves in the chat and shows in `/list`: a player cannot
+tell it from another; it is a bot still to the rules (no account, no reward). Why a player of the server and not a mob with a skin: every rule of
 every game (teams, blows, knock back, placing in build zones, the void, the replays and the
 ghosts, the camera of the spectators) already holds for the players, and none would for a mob.
 
@@ -496,11 +507,11 @@ usual orders (`go_to`, `hunt`, `leap`, `nearest`).
 | The Descent | Companions: keep by the nearest player, strike the mobs of the hall and the guardian in sight, and stand where their player stands at the camp. |
 | Bed Wars | Wait on their forge for iron, buy through the game's `/buy` (no shop on screen) wool, a stone sword and, one in two, bronze armour; cover their bed with wool (a ring and two blocks over it, `common::bots::bed_cover`); bridge from the middle of their base's front to the middle island, then on to the nearest enemy base (`common::bots::way`), and break its bed from before its foot, through the wool over it; then hunt its players. A foe within 6 blocks is struck; one on their base while their bed stands brings them home. The second bot of a team and those after it stay home. |
 
-The Skyway has no bots: each of its sections asks for a move a bot's orders do not have (the
-slide's long jump, the mantle, the wall kick, the ice axes, the chain grapple, the Ember Wings:
-a use of an item or a move key), and a bot that walks and jumps falls at the first gap of La
-Piste. It would take orders of the moves in the interface `bots` (a slide, a use of the item in
-hand at a point), and an AI per module.
+The Skyway has no bots yet: each of its sections asks for a move (the slide's long jump, the
+mantle, the wall kick, the ice axes, the chain grapple, the Ember Wings: a use of an item or a
+move key), and a bot that walks and jumps falls at the first gap of La Piste. The orders of the
+interface `bots` have them now (`slide`, `use_item` at `look_at`, `use_accessory`, `slot`,
+`facing`, with `jump` and `sprint`); what is missing is an AI per module.
 
 ## The Maze
 
