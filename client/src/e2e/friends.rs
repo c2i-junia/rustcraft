@@ -333,7 +333,7 @@ fn the_friends_open_over_a_solo_world_and_an_invite_opens_it_to_friends() {
             .is_some_and(|mut roots| roots.iter(world).next().is_none())
     });
     h.press(KeyCode::Escape);
-    h.press(KeyCode::KeyK);
+    h.press(KeyCode::KeyH);
     h.wait_for(&card("Casey"), SCREEN);
     h.click(&pane_button("Invite to play"));
     // the world opens to friends first, then the invite goes
