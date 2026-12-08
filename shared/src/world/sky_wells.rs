@@ -81,7 +81,12 @@ pub fn well_surface(wells: &[SkyWell], x: i32, z: i32) -> Option<i32> {
 
 /// The zones of all the wells, in their order (`Zones`).
 pub fn zones_of(wells: &[SkyWell]) -> crate::world::Zones {
-    crate::world::Zones::new(wells.iter().flat_map(|well| well.zones.iter().copied()).collect())
+    crate::world::Zones::new(
+        wells
+            .iter()
+            .flat_map(|well| well.zones.iter().copied())
+            .collect(),
+    )
 }
 
 /// Whether the block `at` is under the veil of one of `wells`: in a well that has one, under the
@@ -305,7 +310,11 @@ mod tests {
         };
         let columns = WellColumns::of(&[well]);
         // over the zone's top chunk (-25), the well's alone
-        for over in [columns.clone(), columns.at_height(-24), columns.at_height(10)] {
+        for over in [
+            columns.clone(),
+            columns.at_height(-24),
+            columns.at_height(10),
+        ] {
             assert!(over.holds(IVec3::new(1, -16, 0)));
             assert!(!over.holds(IVec3::new(1, -17, 0)));
             assert_eq!(over, columns);

@@ -186,12 +186,20 @@ mod tests {
             ..zone(None, 400)
         };
         let zones = Zones::new(vec![look, window, forest]);
-        assert_eq!(zones.gravity(Vec3::new(10.5, -400.0, -3.5)), Some(Gravity::Down));
-        assert_eq!(zones.gravity(Vec3::new(30.5, -400.0, -3.5)), Some(Gravity::Up));
+        assert_eq!(
+            zones.gravity(Vec3::new(10.5, -400.0, -3.5)),
+            Some(Gravity::Down)
+        );
+        assert_eq!(
+            zones.gravity(Vec3::new(30.5, -400.0, -3.5)),
+            Some(Gravity::Up)
+        );
         assert_eq!(zones.gravity(Vec3::new(30.5, -300.0, -3.5)), None);
         assert_eq!(zones.gravity(Vec3::new(130.5, -400.0, -3.5)), None);
         assert_eq!(Zones::default().gravity(Vec3::ZERO), None);
-        let (_, depth) = zones.look(Vec3::new(10.0, -395.0, -4.0)).expect("in the look's zone");
+        let (_, depth) = zones
+            .look(Vec3::new(10.0, -395.0, -4.0))
+            .expect("in the look's zone");
         assert!((depth - 4.0).abs() < 1e-3, "{depth}");
         assert!(zones.look(Vec3::new(10.0, -390.0, -4.0)).is_none());
     }
