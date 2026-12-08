@@ -150,8 +150,8 @@ Not run again to compare their output.
 - `scripts/generate_engraving_table.py` (2): blocks/EngravingTable, blocks/EngravingTableTop
 - `scripts/generate_bow.py` (5): items/Arrow, items/Bow, items/Bow_Draw1, items/Bow_Draw2,
   items/Bow_Draw3
-- `scripts/generate_combat_gear.py` (5, after the audit): items/Bolt, items/Mace, items/Shield,
-  items/ThrowingAxe, hud/slot_shield
+- `scripts/generate_combat_gear.py` (6, after the audit): items/Bolt, items/Dagger, items/Mace,
+  items/Shield, items/ThrowingAxe, hud/slot_shield
 - `scripts/generate_accessory_slots.py` (4): hud/slot_active, hud/slot_back, hud/slot_locked,
   hud/slot_passive
 - `scripts/generate_body_accessories.py` (4): items/CramponSoles, items/GripGloves,

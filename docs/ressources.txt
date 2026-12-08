@@ -59,7 +59,8 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    item/crossbow_standby, crossbow_pulling_0, crossbow_pulling_2 and crossbow_arrow; the bucket
    of milk (items/MilkBucket.png); the icons of the status effects (hud/effect_*.png), the pack's
    mob_effect/poison, slowness, weakness, regeneration and fire_resistance (the burn). The shield,
-   the bolt, the throwing axe and the mace are our own, drawn by scripts/generate_combat_gear.py.
+   the bolt, the throwing axe and the mace are our own, drawn by scripts/generate_combat_gear.py;
+   the dagger (items/Dagger.png) too, from the hilt and the tones of the pack's item/iron_sword.
 -> The texture of the vine (blocks/Vine.png).
 -> The texture of the cocoa pod (blocks/Cocoa.png), the pack's block/cocoa_stage2.png, whose
    faces are cut following its model, and the icon of the cocoa beans (items/CocoaBeans.png).

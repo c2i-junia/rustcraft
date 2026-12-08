@@ -67,6 +67,7 @@
         "bolt": (category: Tools),
         "throwing_axe": (stack: 16, attack_damage: 5, category: Tools),
         "mace": (stack: 1, attack_damage: 10, durability: 500, category: Tools, default_type: Tool(wear: 0)),
+        "dagger": (stack: 1, attack_damage: 3, durability: 250, category: Tools, default_type: Tool(wear: 0)),
         "milk_bucket": (stack: 1, crafting_remains: "bucket", category: Tools),
         "empty_map": (category: Tools),
         "filled_map": (stack: 1, category: Tools, default_type: Map(id: 0)),

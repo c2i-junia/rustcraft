@@ -100,6 +100,7 @@
         (out: "bolt", count: 8, pattern: ["I", "S", "F"], key: {'I': "iron_ingot", 'S': "stick", 'F': "feather"}),
         (out: "throwing_axe", count: 4, pattern: ["II", " S"], key: {'I': "iron_ingot", 'S': "stick"}),
         (out: "mace", pattern: ["II", "II", " S"], key: {'I': "iron_ingot", 'S': "stick"}),
+        (out: "dagger", pattern: ["I", "S"], key: {'I': "iron_ingot", 'S': "stick"}),
         (out: "leather_helmet", pattern: ["LLL", "L L"], key: {'L': "leather"}),
         (out: "leather_chestplate", pattern: ["L L", "LLL", "LLL"], key: {'L': "leather"}),
         (out: "leather_leggings", pattern: ["LLL", "L L", "L L"], key: {'L': "leather"}),

@@ -721,6 +721,9 @@ StormTablet,
 BlinkTablet,
 BloomTablet,
 LiftTablet,
+/// A quick weapon, light, which hurts twice as much from behind and is thrown by its held blow
+/// (`players::fencing`).
+Dagger,
 }
 
 impl ItemId {
@@ -800,7 +803,7 @@ impl ItemId {
     /// How much a blow on a mob wears the item: a sword is made for it, another tool wears as
     /// it does on a block it is not made for; the rest does not wear.
     pub fn blow_wear(&self) -> u32 {
-        if *self == Self::Mace {
+        if *self == Self::Mace || *self == Self::Dagger {
             return 1;
         }
         match self.tool() {
@@ -1400,6 +1403,7 @@ mod tests {
             ItemId::Bolt,
             ItemId::ThrowingAxe,
             ItemId::Mace,
+            ItemId::Dagger,
             ItemId::MilkBucket,
             ItemId::FilledMap,
             ItemId::TreasureMap,
@@ -1655,6 +1659,7 @@ mod tests {
                     | ItemId::Bolt
                     | ItemId::ThrowingAxe
                     | ItemId::Mace
+                    | ItemId::Dagger
                     | ItemId::MilkBucket
                     | ItemId::EmptyMap
                     | ItemId::FilledMap
