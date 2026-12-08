@@ -3,6 +3,9 @@
 //! the swinger's team (`PlayerTeams`), or a pale neutral one. Everyone sees the trails of the
 //! others' swings on their models; the local player sees its own along the item of its view model
 //! in first person.
+//!
+//! The glow of a charge (C2): while a player charges a held blow, or winds up a finisher, under
+//! crossing blades, golden specks rise from the tip of its blade, for everyone to read it.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::light::NotShadowCaster;
@@ -30,6 +33,12 @@ const VIEW_SPECK_SIZE: f32 = 0.006;
 const VIEW_SPECK_SPACING: f32 = 0.008;
 /// The most specks laid in a frame for a trail: a slow frame leaves a sparser trail, not more.
 const MOST_SPECKS: usize = 6;
+/// How often a charging blade throws a speck of its glow, in seconds, and how far up they rise,
+/// in blocks a second.
+const GLOW_EVERY: f32 = 0.035;
+const GLOW_RISE: f32 = 0.6;
+/// The colour of the glow of a charge: gold.
+const GLOW: u32 = 0xFFD15A;
 /// The tip of the picture of an item held, in its own space: the corner across from its handle
 /// (`hand::HANDLE`).
 const TIP: Vec3 = Vec3::new(0.42, 0.42, 0.0);
@@ -83,6 +92,81 @@ pub struct TrailLooks {
     materials: HashMap<u32, Handle<StandardMaterial>>,
 }
 
+impl TrailLooks {
+    /// The mesh of the specks and their material in `colour`.
+    fn of(
+        &mut self,
+        colour: u32,
+        meshes: &mut Assets<Mesh>,
+        materials: &mut Assets<StandardMaterial>,
+    ) -> (Handle<Mesh>, Handle<StandardMaterial>) {
+        let mesh = self
+            .mesh
+            .get_or_insert_with(|| meshes.add(Cuboid::from_length(1.0)))
+            .clone();
+        let material = self
+            .materials
+            .entry(colour)
+            .or_insert_with(|| {
+                let colour =
+                    Color::srgb_u8((colour >> 16) as u8, (colour >> 8) as u8, colour as u8);
+                materials.add(StandardMaterial {
+                    base_color: colour,
+                    emissive: colour.to_linear() * 1.5,
+                    unlit: true,
+                    alpha_mode: AlphaMode::Add,
+                    ..default()
+                })
+            })
+            .clone();
+        (mesh, material)
+    }
+}
+
+/// The tip of the blade `player` holds, in the frame of the view model (and that frame) when
+/// `in_view`, else in the world on its model.
+#[allow(clippy::type_complexity)]
+fn blade_tip(
+    player: Entity,
+    in_view: bool,
+    children: &Query<&Children>,
+    holders: &Query<(Entity, &ItemHolder), Without<OffHandHolder>>,
+    blades: &Query<&GlobalTransform, With<HeldItemMesh>>,
+    frame: &Query<(Entity, &GlobalTransform), With<ViewModelFrame>>,
+) -> Option<(Vec3, Option<Entity>)> {
+    let blade_of = |holder: Entity| {
+        children
+            .get(holder)
+            .ok()?
+            .iter()
+            .find_map(|child| blades.get(child).ok())
+    };
+    if in_view {
+        let (frame, frame_at) = frame.single().ok()?;
+        holders
+            .iter()
+            .filter(|(_, holder)| holder.grip == Grip::FirstPerson)
+            .find_map(|(holder, _)| blade_of(holder))
+            .map(|blade| {
+                let tip = blade.transform_point(TIP);
+                (
+                    frame_at.affine().inverse().transform_point3(tip),
+                    Some(frame),
+                )
+            })
+    } else {
+        children
+            .iter_descendants(player)
+            .filter(|part| {
+                holders
+                    .get(*part)
+                    .is_ok_and(|(_, holder)| holder.grip == Grip::ThirdPerson)
+            })
+            .find_map(blade_of)
+            .map(|blade| (blade.transform_point(TIP), None))
+    }
+}
+
 /// Starts a trail on each player who swung a weapon, in the colour of its team.
 pub fn start_trails(
     mut commands: Commands,
@@ -130,13 +214,6 @@ pub fn draw_trails(
     let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
         return;
     };
-    let blade_of = |holder: Entity| {
-        children
-            .get(holder)
-            .ok()?
-            .iter()
-            .find_map(|child| blades.get(child).ok())
-    };
     for (entity, mut trail, local, hold) in &mut trails {
         if !hold.is_some_and(|hold| hold.0.holds()) {
             trail.left -= time.delta_secs();
@@ -146,32 +223,7 @@ pub fn draw_trails(
             continue;
         }
         let in_view = local && *view_mode == ViewMode::FirstPerson;
-        let tip = if in_view {
-            let Ok((frame, frame_at)) = frame.single() else {
-                continue;
-            };
-            holders
-                .iter()
-                .filter(|(_, holder)| holder.grip == Grip::FirstPerson)
-                .find_map(|(holder, _)| blade_of(holder))
-                .map(|blade| {
-                    let tip = blade.transform_point(TIP);
-                    (
-                        frame_at.affine().inverse().transform_point3(tip),
-                        Some(frame),
-                    )
-                })
-        } else {
-            children
-                .iter_descendants(entity)
-                .filter(|part| {
-                    holders
-                        .get(*part)
-                        .is_ok_and(|(_, holder)| holder.grip == Grip::ThirdPerson)
-                })
-                .find_map(blade_of)
-                .map(|blade| (blade.transform_point(TIP), None))
-        };
+        let tip = blade_tip(entity, in_view, &children, &holders, &blades, &frame);
         let Some((tip, frame)) = tip else {
             continue;
         };
@@ -191,28 +243,7 @@ pub fn draw_trails(
         if count == 0 {
             continue;
         }
-        let mesh = looks
-            .mesh
-            .get_or_insert_with(|| meshes.add(Cuboid::from_length(1.0)))
-            .clone();
-        let material = looks
-            .materials
-            .entry(trail.colour)
-            .or_insert_with(|| {
-                let colour = Color::srgb_u8(
-                    (trail.colour >> 16) as u8,
-                    (trail.colour >> 8) as u8,
-                    trail.colour as u8,
-                );
-                materials.add(StandardMaterial {
-                    base_color: colour,
-                    emissive: colour.to_linear() * 1.5,
-                    unlit: true,
-                    alpha_mode: AlphaMode::Add,
-                    ..default()
-                })
-            })
-            .clone();
+        let (mesh, material) = looks.of(trail.colour, &mut meshes, &mut materials);
         for i in 1..=count {
             let at = last.lerp(tip, i as f32 / count as f32);
             let mut speck = commands.spawn((
@@ -228,6 +259,64 @@ pub fn draw_trails(
             }
         }
     }
+}
+
+/// Throws the golden specks of the glow from the blade of each player charging a held blow or
+/// winding up a finisher (`Fencing::charging`, `Fencing::winding_up`), rising and fading.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn glow_charges(
+    mut commands: Commands,
+    time: Res<Time>,
+    players: Query<(Entity, &Player, Has<CurrentPlayerMarker>)>,
+    children: Query<&Children>,
+    holders: Query<(Entity, &ItemHolder), Without<OffHandHolder>>,
+    blades: Query<&GlobalTransform, With<HeldItemMesh>>,
+    frame: Query<(Entity, &GlobalTransform), With<ViewModelFrame>>,
+    view_mode: Res<ViewMode>,
+    mut looks: ResMut<TrailLooks>,
+    mut since: Local<HashMap<Entity, f32>>,
+    meshes: Option<ResMut<Assets<Mesh>>>,
+    materials: Option<ResMut<Assets<StandardMaterial>>>,
+) {
+    let (Some(mut meshes), Some(mut materials)) = (meshes, materials) else {
+        return;
+    };
+    let mut glowing = Vec::new();
+    for (entity, player, local) in &players {
+        if !(player.fencing.charging() || player.fencing.winding_up()) {
+            continue;
+        }
+        glowing.push(entity);
+        let wait = since.entry(entity).or_insert(0.0);
+        *wait -= time.delta_secs();
+        if *wait > 0.0 {
+            continue;
+        }
+        *wait = GLOW_EVERY;
+        let in_view = local && *view_mode == ViewMode::FirstPerson;
+        let Some((tip, frame)) = blade_tip(entity, in_view, &children, &holders, &blades, &frame)
+        else {
+            continue;
+        };
+        let (size, rise) = if in_view {
+            (VIEW_SPECK_SIZE * 1.4, GLOW_RISE / 10.0)
+        } else {
+            (SPECK_SIZE * 1.4, GLOW_RISE)
+        };
+        let (mesh, material) = looks.of(GLOW, &mut meshes, &mut materials);
+        let mut speck = commands.spawn((
+            Particle::new(SPECK_SECONDS * 2.0, size, Vec3::Y * rise),
+            Mesh3d(mesh),
+            MeshMaterial3d(material),
+            Transform::from_translation(tip).with_scale(Vec3::splat(size)),
+            NotShadowCaster,
+            DespawnOnExit(GameState::Game),
+        ));
+        if let Some(frame) = frame {
+            speck.insert((RenderLayers::layer(VIEW_MODEL_LAYER), ChildOf(frame)));
+        }
+    }
+    since.retain(|entity, _| glowing.contains(entity));
 }
 
 #[cfg(test)]

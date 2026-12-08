@@ -157,7 +157,10 @@ pub fn player_movement_system(
     (mut moves, mut block_changes): (MessageWriter<LocalPlayerMoved>, MessageWriter<BlockChanged>),
     (mut sprinting, mut taps, mut jumps): (Local<bool>, Local<ForwardTaps>, Local<ForwardTaps>),
     mut cameras: Query<&mut CameraController>,
-    mut casts: MessageWriter<crate::spells::LocalCast>,
+    (mut casts, mut swings): (
+        MessageWriter<crate::spells::LocalCast>,
+        MessageWriter<super::blows::LocalSwing>,
+    ),
 ) {
     shared::perf_scope!("client.player.movement");
     if frame_inputs.0.delta_ms == 0 {
@@ -218,6 +221,12 @@ pub fn player_movement_system(
         by_local_player: true,
     }));
     let outcome = simulate_player_movement(&mut player, &world_map.blocks, &frame_inputs.0);
+    // A blow of the duel, struck in this input under crossing blades, swings at once
+    if outcome.swing.is_some() {
+        swings.write(super::blows::LocalSwing {
+            held: shared::players::blocks::held_item(&player, &frame_inputs.0),
+        });
+    }
     if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
         world_map.blocks.ether_columns_mut().raise(column);
     }

@@ -147,6 +147,7 @@ pub fn hud_plugin(app: &mut App) {
                     .before(GameSet::Reconciliation)
                     .run_if(crate::player::local_player_is_simulated),
                 recharge::update_recharge_gauge.after(GameSet::Reconciliation),
+                recharge::update_posture_gauge.after(GameSet::Reconciliation),
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),

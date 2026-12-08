@@ -280,6 +280,7 @@ pub fn player_plugin(app: &mut App) {
                 zipline::show_bounces,
                 air_moves::show_air_moves,
                 trails::draw_trails,
+                trails::glow_charges,
             )
                 .after(GameSet::Camera)
                 .run_if(in_state(GameState::Game)),
