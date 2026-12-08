@@ -644,7 +644,7 @@ mod tests {
         // Its uses count its smelting and its burning
         assert_eq!(
             empty_view_message(view(ItemId::Cobblestone, RecipeTab::Recipes)),
-            "Cobblestone is gathered, not crafted. It goes into 15 recipes: see Uses."
+            "Cobblestone is gathered, not crafted. It goes into 16 recipes: see Uses."
         );
         assert_eq!(
             empty_view_message(view(ItemId::IronOre, RecipeTab::Recipes)),
