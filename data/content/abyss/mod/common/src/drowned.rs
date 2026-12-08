@@ -5,8 +5,9 @@
 //!
 //! The plan (`plan`) is drawn once from the site. Under each eye, a shaft down into a water
 //! chamber with domes of air (bells: air over a flat water line); the chambers, all at one water
-//! line, are joined in a tree by galleries half drowned at that line, so that between the eyes
-//! the way is all along an air's surface. From the tree, routes of winding tunnels and bell
+//! line, are joined in a web (a tree and loops) by naves, wide drowned halls whose air is over
+//! that line, with bays, pillars and stalactites, so that between the eyes the way is all along
+//! an air's surface. From the web, routes of winding tunnels and bell
 //! chambers lead down to the cathedral (the hero: a hall 55 to 65 across, its upper third air
 //! over a lake, crystal spires rising out of it, stalactites over it), then down to the last
 //! bell, whose beach leads by the dry passage to the door. A bell is never more than about 34
@@ -898,7 +899,8 @@ pub(super) mod tests {
             let door = hall_door(&site);
             // the least swim between two airs the way from each eye needs, of a few
             let mut needs: Vec<Option<f32>> = vec![None; eyes.len()];
-            for most in [24.0, 28.0, 32.0, 36.0, 40.0, 50.0, 70.0] {
+            // (each search goes through the whole network: the naves are wide)
+            for most in [30.0, 40.0, 70.0] {
                 let reached = eyes_from_door(scan, eyes, door, most);
                 for (need, reached) in needs.iter_mut().zip(reached) {
                     if need.is_none() && reached {
@@ -1034,12 +1036,14 @@ pub(super) mod tests {
             );
             for bell in &layout.bells {
                 // over its centre, air over the line and water under it (the hall, below, is
-                // not looked at); else, a spire standing there, a little aside
+                // not looked at); else, a spire standing there, a little aside, or farther
                 let line = [(0.0, 0.0), (2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)]
                     .into_iter()
+                    .chain([(5.0, 0.0), (-5.0, 0.0), (0.0, 5.0), (0.0, -5.0)])
                     .find_map(|(dx, dz)| {
                         let (x, z) = ((bell.x + dx).round() as i32, (bell.z + dz).round() as i32);
-                        (bell.wl - 16..FLOOR_Y).find(|&y| {
+                        // (not as far as another bell's line over it)
+                        (bell.wl - 16..(bell.wl + 8).min(FLOOR_Y)).find(|&y| {
                             scan.at(x, y, z) == Cell::Put(Material::Water)
                                 && scan.at(x, y + 1, z) == Cell::Air
                         })

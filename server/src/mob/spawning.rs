@@ -317,7 +317,7 @@ fn spawn_at(
         return Vec::new();
     }
     // where a zone pulls another way than down, a floor under the feet does not hold them
-    let pulled = chunks.zones().gravity(centre + Vec3::Y);
+    let pulled = chunks.zones().gravity(centre + Vec3::Y, Gravity::Down);
     if pulled.is_some_and(|gravity| gravity != Gravity::Down) {
         return Vec::new();
     }
@@ -423,7 +423,7 @@ mod tests {
             radius: 8,
             bottom: -16,
             top: 15,
-            gravity: Some(gravity),
+            gravity: Some(shared::world::ZoneGravity::Pull(gravity)),
             reach: false,
             look: None,
         };

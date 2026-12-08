@@ -11,7 +11,7 @@ voxel prototype in Blender, are in `inverted-forest/`: `eye.webp` (a blue hole i
 ## Intent
 
 Under the Lagoon's water, much more depth. Blue holes, les Yeux, one in each of the Lagoon's
-bodies of water, open on a network of flooded caves lit by light crystals. After a swim through them, the player comes out in a dry
+bodies of water, open on a web of wide drowned caverns lit by light crystals. After a swim through them, the player comes out in a dry
 hall, la Salle du Seuil, standing on a slab of rock, la Dalle, pierced by a hole 60 blocks wide,
 la Fenêtre. Gravity crystals round its rim turn the player from the hall's floor down the hole's
 side and onto la Dalle's underside: from there the gravity pulls up, and a dark, deep green,
@@ -25,11 +25,13 @@ falls through la Fenêtre all the way down to the lake: seen from the forest, a 
 |---|---|---|
 | D1 | The passage | La Fenêtre (not an outer ledge, not a spiral tunnel) |
 | D2 | Depths | Lake at y -780: about 370 blocks of void under the forest |
-| D3 | A jump into la Fenêtre | Left open: the window's column keeps the world's gravity, the jumper falls into the lake |
+| D3 | A jump into la Fenêtre | Left open at first (the jumper fell into the lake); since 2026-12-08 ("le champ gravitationnel devrait s'appliquer totalement sans trou au milieu") the window's column pulls onto the hole's side: no jump skips the forest |
 | D4 | The crystals | Colour code (teal way, amber air, violet dead end), breakable |
 | D5 | Light colour | One tint per zone, not coloured light per block |
 | D6 | Creatures | After the landscape: not in this work |
 | D7 | Les Yeux (asked after a first look, 2026-12-08: "les caves d'eau sont beaucoup trop serrées") | One eye in each body of water of the Lagoon (pools, channels, the plunge pool), all joined to the caves, which are wider |
+| D8 | The caves' shape (2026-12-08: "les cavernes d'eau sont beaucoup trop fermés et linéaire, j'imaginais des cavernes aquatiques beaucoup plus extensives et larges") | The galleries become naves, drowned halls 26 to 48 across with bays, pillars and stalactites, joining the eyes' chambers in a web (loops), their air up to 14 high |
+| D9 | Flying in Creative (2026-12-08) | A flyer turns with the gravity (crystals and zones) as a walker does |
 
 ## The drowned caves' network
 
@@ -38,17 +40,30 @@ falls through la Fenêtre all the way down to the lake: seen from the forest, a 
   columns or more gets an eye where it is deepest from its shore, a bigger one one more per 9000
   columns, 70 apart; the hole as wide as the water round it allows (radius 2 to 14), clear of the
   needles, the curtains, the basins, the aerial roots, the wall and the other eyes.
-- Under each eye a shaft, straight down a while then leaning, into a water chamber at y -287 whose
-  flat ceiling is the eyes' one water line (-273), with up to six domes of air over that line. An
-  eye near the chamber of the eye it joins opens into that chamber, with a dome by its shaft.
-- The chambers are joined in a tree (nearest first, from the cathedral) by galleries 11 to 15
-  wide, centred on the water line: water under it, air over it, so that between the eyes the way
-  is along an air's surface. A gallery swerves round the shafts it would pass under; where its air
-  would still come near a shaft's water, it dips under the line.
+- Under each eye a shaft, straight down a while then leaning, into a water chamber at y -291
+  (radius 24 to 32) whose flat ceiling is the eyes' one water line (-277), with up to six domes
+  of air over that line and one by the shaft's foot (the dive down the shaft and to the air stays
+  under 40). An eye near the chamber of the eye it joins opens into that chamber; farther from
+  its middle than its own shaft would lean, into a lobe of it (radius 14, all water up to the
+  line) under the eye, with its dome.
+- The chambers are joined in a tree (nearest first, from the cathedral), and each to its two
+  nearest within 140 that the tree does not join (loops: a web, not a tree), by naves: strings
+  of wide blobs (radius 13 to 20, a blob every 0.8 of it), each a bell at the water line, its
+  air up to 14 high, its water 14 to 24 deep with a bumpy floor, a bay to one side of two in
+  five, a pillar of rock (a stalagmite meeting a stalactite) in some, up to three stalactites
+  over the air. A nave bows aside and swerves round the shafts it would pass under; a blob whose
+  air would still come near a shaft's water is all water up to the line. A blob that meets
+  another line (the cathedral, a route's station; 6 more off a route's tunnel), a basin or the
+  region's edge narrows, else is left out, and a gallery (11 to 15 wide, on the line) goes along
+  that nave too: a bead by another line or a tunnel sinks under it, all water (a sump, three
+  times at most, a shaft of beads down to it), else is left out.
 - One eye, at least 170 away and not on the last bell's side, joins the cathedral (y -334): a
   route of bell chambers and tunnels 11 to 15 wide going down; a route is drawn again, bowing
-  aside and with more stations, while a leg would swim too long. The cathedral joins the last bell
-  the same way, then the dry passage leads to the door.
+  aside and with more stations, while a leg would swim too long or the sump of a leg's higher
+  station would go down by the lower one's air. A station that meets a bell whose line is more
+  than 12 over its own goes down under it (6 at a time, three times at most) before it shares
+  that line. The routes are drawn before the naves, which make way for them. The cathedral joins the last bell the same way, then the dry
+  passage leads to the door. The naves' pillars and stalactites are left out where a tunnel goes by.
 - The plan takes about 110 ms natively (the bodies about 100 of it), once per site.
 
 ## The layout
@@ -59,7 +74,7 @@ All heights absolute (`common/src/lib.rs`). `W` is la Fenêtre's centre column
 | y | What | Module |
 |---|---|---|
 | -252 / -256 | The Lagoon's water top / its plunge pool's bottom (`WATER_TOP`, `FLOOR_Y`) | `lagoon` |
-| -256 to -391 | The drowned caves: les Yeux, the flooded galleries, the air bells, the dry passage to the hall's door | `drowned` |
+| -256 to -391 | The drowned caves: les Yeux, the naves, the air bells, the routes down, the dry passage to the hall's door | `drowned` |
 | -391 up to about -350 | La Salle du Seuil, a dome of radius `HALL_RADIUS` (44) around `W` | `threshold` |
 | -392 (`SLAB_TOP`) | La Dalle's top: the hall's floor | `threshold` |
 | -392 to -408 (`SLAB_BOTTOM`) | La Dalle at la Fenêtre: the hole, radius `WINDOW_RADIUS` (30), its gravity crystals | `threshold` |
@@ -78,8 +93,15 @@ door's air is from `SLAB_TOP + 1` to `SLAB_TOP + 4`.
 The worldgen declares zones to the engine (a new export of the mod API, done apart from the
 shape): from `DIVIDE_Y` to `SLAB_TOP`, within `CAVERN_RADIUS` of the centre column, the gravity
 pulls up (+y); in la Fenêtre's column (radius `WINDOW_RADIUS` round `W`, same heights) it pulls
-down, the world's way. A gravity crystal's field wins over a zone; a liquid always flows down,
-and a body in a liquid falls down. Out of every zone, the world's gravity.
+away from `W` along x or z, whichever the body is farther from it along (`ZoneGravity::Outward`:
+a body keeps its way past a diagonal while it is 0.6 as far along it as along the other, and any
+way across within 2 of the axis), the way of the four pivot bays. So a jump down the middle of
+the hole lands on its side (a fall of up to 30 blocks, sideways) and walks on round the bottom
+edge as from the bays; under la Dalle, out of the column, the zone's up. A gravity crystal's
+field wins over a zone; a liquid always flows down, and a body in a liquid falls down (the hall's
+fall, entered on purpose, still carries a swimmer down to the lake). Out of every zone, the
+world's gravity. A flyer in Creative turns as a walker does, round its centre where its body has
+no room (it flies through blocks).
 
 So the walk through la Fenêtre is: on the hall's floor (down) → over the rim onto the hole's
 side (a crystal's horizontal pull, 90°) → round the bottom edge onto la Dalle's underside (a

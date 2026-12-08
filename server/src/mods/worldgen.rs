@@ -18,8 +18,8 @@ use shared::gravity::Gravity;
 use shared::world::crystals::Crystal;
 use shared::world::liquid::{Liquid, FALLING_LEVEL};
 use shared::world::{
-    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, Zone, ZoneLook,
-    SKY_WELL_STEP,
+    BlockData, BlockDirection, BlockId, Chunk, SkyWell, TerrainNoises, Veil, Zone, ZoneGravity,
+    ZoneLook, SKY_WELL_STEP,
 };
 use shared::CHUNK_SIZE;
 use wasmtime::component::{HasSelf, Linker, ResourceTable};
@@ -50,7 +50,9 @@ mod bindings {
         },
     });
 }
-use bindings::{CellFacing, LiquidLevel, Way, Worldgen, WorldgenPre};
+use bindings::{
+    CellFacing, LiquidLevel, Way, Worldgen, WorldgenPre, ZoneGravity as WorldgenZoneGravity,
+};
 
 /// The last id given to a component of a worldgen mod: each is unique in the process, so that
 /// an instance a thread keeps is never taken for one of another component, of a reload or of
@@ -715,7 +717,7 @@ fn ask_zones(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Ve
             radius: zone.radius,
             bottom: zone.bottom.min(zone.top),
             top: zone.bottom.max(zone.top),
-            gravity: zone.gravity.map(gravity_of),
+            gravity: zone.gravity.map(zone_gravity_of),
             reach: zone.reach,
             look: zone.look.map(|look| ZoneLook {
                 light: ZoneLook::rgb(look.light),
@@ -729,6 +731,14 @@ fn ask_zones(worldgen: &Worldgen, store: &mut Store<WorldgenState>) -> Result<Ve
             }),
         })
         .collect())
+}
+
+/// The engine's gravity of a zone of the mod API.
+fn zone_gravity_of(gravity: WorldgenZoneGravity) -> ZoneGravity {
+    match gravity {
+        WorldgenZoneGravity::Pull(way) => ZoneGravity::Pull(gravity_of(way)),
+        WorldgenZoneGravity::Outward => ZoneGravity::Outward,
+    }
 }
 
 /// The gravity that pulls `way`.

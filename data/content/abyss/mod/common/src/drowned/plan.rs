@@ -1,5 +1,5 @@
-//! The caves' plan: les Yeux and their shafts and chambers, the galleries joining the chambers
-//! in a tree, the stations (chambers, most with a bell) strung on routes down to the cathedral
+//! The caves' plan: les Yeux and their shafts and chambers, the naves joining the chambers in a
+//! tree and in loops, the stations (chambers, most with a bell) strung on routes down to the cathedral
 //! and on to the last bell, the tunnels between them, the dead ends, the cathedral's spires and
 //! stalactites, and the dry passage to the hall's door.
 
@@ -37,6 +37,13 @@ const STATION_REACH: f32 = (PORT as i32 + LINE) as f32;
 /// How many times a station steps 3 blocks away from a blob it meets before it shares its water
 /// line.
 const STEPS_AWAY: usize = 6;
+/// What a sump coming into the air of a station adds to how much a route's leg is too long.
+const SUMP_INTO: f32 = 1000.0;
+/// A station whose water line is more than `DIVE_UNDER` under that of a bell it meets goes down
+/// under it, `DIVE` deeper at a time, `DIVES` times at most, before it shares that line.
+const DIVE_UNDER: i32 = 12;
+const DIVE: f32 = 6.0;
+const DIVES: usize = 3;
 /// How many times a station narrows (by a fifth) to keep clear of the bells it meets.
 const SHRINKS: usize = 4;
 /// How many ways out of its station a dead end tries.
@@ -80,23 +87,71 @@ const FROM_WALL: f32 = 3.0;
 /// How many rays round a needle its outline is looked at along.
 const NEEDLE_ROUND: usize = 48;
 /// The eye's chamber: its centre's height, its height over and under it, its radius at least and
-/// at most.
-const EYE_CHAMBER_Y: f32 = -287.0;
+/// at most (the eye's own and `EYE_CHAMBER_MORE`, within them). Its water line, the caves' upper
+/// one, is 14 under the caves' top: room for the naves' air, and a dive down the shaft short
+/// enough to reach air.
+const EYE_CHAMBER_Y: f32 = -291.0;
 const EYE_CHAMBER_UP: f32 = 14.0;
 const EYE_CHAMBER_DOWN: f32 = 12.0;
-const EYE_CHAMBER_R: (f32, f32) = (17.0, 22.0);
-/// The galleries between the eyes' chambers, half drowned at their water line: their radius at
-/// least and at most, and how far their air keeps from a shaft's water (else they dip under it).
+const EYE_CHAMBER_R: (f32, f32) = (24.0, 32.0);
+const EYE_CHAMBER_MORE: f32 = 14.0;
+/// The galleries between the eyes' chambers, half drowned at their water line, where a nave
+/// cannot go through: their radius at least and at most, and how far their air keeps from a
+/// shaft's water (else they dip under it).
 const GALLERY: (f32, f32) = (5.5, 7.5);
 const GALLERY_CLEAR: f32 = 3.0;
-/// How far a gallery swerves aside round the shafts, tries in shares of its length (to 90).
+/// How many times a gallery's bead sinks under the lines it meets, at most.
+const GALLERY_SINKS: usize = 3;
+/// How far a gallery or a nave swerves aside round the shafts, tries in shares of its length (to
+/// 90).
 const GALLERY_SWERVES: [f32; 7] = [0.0, 0.15, -0.15, 0.3, -0.3, 0.45, -0.45];
+/// The naves between the eyes' chambers: strings of wide blobs, each a bell at the chambers'
+/// water line (an all-water hall up to it where its air would come near a shaft's water). A
+/// blob's radius, its air over the line and its water under it, at least and at most; the step
+/// between two in shares of the radius; how far a nave bows aside, in shares of its length (to
+/// 100); a bay to one side of a blob, one in so many, and its radius in shares of the blob's.
+const NAVE_R: (f32, f32) = (13.0, 20.0);
+const NAVE_AIR: (f32, f32) = (9.0, 17.0);
+const NAVE_DEEP: (f32, f32) = (14.0, 24.0);
+const NAVE_STEP: f32 = 0.8;
+const NAVE_BOW: f32 = 0.2;
+const BAY: f32 = 0.4;
+const BAY_R: (f32, f32) = (0.55, 0.8);
+/// How many times a nave's blob narrows (by a fifth) to keep clear of what it meets.
+const NAVE_SHRINKS: usize = 3;
+/// How far from the centre column a nave's skin keeps (the region's reach is 340, along x and
+/// z).
+const NAVE_WITHIN: f32 = 300.0;
+/// Two eyes' chambers this near that the tree does not join are joined by a nave too, among the
+/// `LOOP_NEAREST` nearest of each: the caves are a web, not a tree.
+const LOOP_REACH: f32 = 140.0;
+/// How far a nave's blob keeps from a tunnel's bead (drawn before the naves), along x and z,
+/// where their rows meet: the tunnel is never pulled down under the nave's air.
+const NAVE_TUNNEL_CLEAR: f32 = 6.0;
+const LOOP_NEAREST: usize = 2;
+/// A nave's pillars: one in a blob of `PILLAR_FROM` radius at least, one in so many; their
+/// radius; and its stalactites over its air, at most so many.
+const PILLAR_FROM: f32 = 15.0;
+const PILLAR: f32 = 0.45;
+const PILLAR_R: (f32, f32) = (2.4, 3.6);
+const NAVE_STALACTITES: usize = 3;
+/// A nave's blob is at most so many times its radius high over its centre and deep under it:
+/// its skin, drawn round the blob grown by its thickness, would be thinner on a blob much
+/// taller than wide.
+const NAVE_TALL: f32 = 0.9;
 /// How far under the eye chamber's water line its tunnels leave.
 const EYE_PORT: i32 = 7;
+/// A shaft's radius at its foot at most: a dome keeps clear of its water by 2, so that the air is
+/// within reach of the dive down it.
+const SHAFT_FOOT: f32 = 6.0;
 /// The share of a shaft's rows that go straight down from its hole.
 const STRAIGHT: f32 = 0.35;
 /// How near the chamber of the eye it joins an eye opens into it, along x and z.
-const SHARE: f32 = 26.0;
+const SHARE: f32 = 32.0;
+/// An eye opening into another's chamber farther than its shaft leans under an eye of its own
+/// has a lobe of that chamber under it, of this radius, its shaft leaning no more.
+const LOBE_R: f32 = 14.0;
+const LOBE_LEAN: f32 = 6.0;
 /// How many domes of air an eye's chamber has at most.
 const DOMES: usize = 6;
 /// How far from the cathedral an eye joining it is at least, along x and z.
@@ -180,6 +235,8 @@ struct Planner<'a> {
     dice: Dice,
     prims: Vec<Prim>,
     cones: Vec<Cone>,
+    /// The naves' pillars and stalactites, kept at the end where no tunnel goes by them.
+    nave_cones: Vec<Cone>,
     bells: Vec<Bell>,
     stations: Vec<Station>,
     dead_ends: Vec<([f32; 3], f32)>,
@@ -484,7 +541,7 @@ impl Planner<'_> {
         let (dx, dz) = (toward.0 - eye.x, toward.1 - eye.z);
         let long = dx.hypot(dz).max(1.0);
         let (ux, uz) = (dx / long, dz / long);
-        let r = (eye.r + 6.0).clamp(EYE_CHAMBER_R.0, EYE_CHAMBER_R.1);
+        let r = (eye.r + EYE_CHAMBER_MORE).clamp(EYE_CHAMBER_R.0, EYE_CHAMBER_R.1);
         let lean = self.dice.range((2.0, 6.0));
         // (all at one height: two chambers that meet share their water line)
         let cy = EYE_CHAMBER_Y;
@@ -504,6 +561,24 @@ impl Planner<'_> {
         chamber
     }
 
+    /// A lobe of the eye's chamber `chamber` under `eye`, all water up to its line as the
+    /// chamber is: the chamber the eye's shaft goes down into.
+    fn lobe(&mut self, eye: &Eye, chamber: &EyeChamber) -> EyeChamber {
+        let (dx, dz) = (chamber.c[0] - eye.x, chamber.c[2] - eye.z);
+        let long = dx.hypot(dz).max(1e-3);
+        let (ux, uz) = (dx / long, dz / long);
+        let out = 0.55 * LOBE_R + 0.5 * LOBE_LEAN;
+        let c = [eye.x + ux * out, chamber.c[1], eye.z + uz * out];
+        let mut lobe = self.blob(c, LOBE_R, (EYE_CHAMBER_UP, EYE_CHAMBER_DOWN), 10.0, 0.12);
+        lobe.cap = chamber.wl as f32;
+        self.push(Form::Blob(lobe), i32::MAX, Zone::Way);
+        EyeChamber {
+            c,
+            r: LOBE_R,
+            ..*chamber
+        }
+    }
+
     /// The shaft under an eye, disc by disc from the Lagoon's floor, leaning and narrowing down
     /// into the ceiling of `chamber` on its side toward the eye.
     fn shaft(&mut self, eye: &Eye, chamber: &EyeChamber) {
@@ -513,7 +588,8 @@ impl Planner<'_> {
         let (ux, uz) = (-dx / long, -dz / long);
         let near = (0.55 * r).min(long);
         let bottom = (c[0] - ux * near, c[2] - uz * near);
-        let low = 0.3 * r;
+        // (as narrow at its foot as under a small chamber: the air beside it is as near)
+        let low = (0.3 * r).min(SHAFT_FOOT);
         let (side_x, side_z) = (-uz, ux);
         let bow = self.dice.signed() * 3.0;
         let twist = self.dice.signed() * 0.05;
@@ -574,7 +650,7 @@ impl Planner<'_> {
             }
             let turn = ahead + (k / 2) as f32 * 0.8 * if k % 2 == 0 { 1.0 } else { -1.0 };
             let (ux, uz) = (turn.cos(), turn.sin());
-            for (out, size, high) in [(0.5, 1.0, 8.0), (0.65, 0.7, 6.0), (0.3, 0.7, 6.0)] {
+            for (out, size, high) in [(0.5, 1.0, 13.0), (0.65, 0.7, 10.0), (0.3, 0.7, 10.0)] {
                 let at = [c[0] + ux * out * r, wl as f32 - 1.0, c[2] + uz * out * r];
                 if domes.iter().any(|d| flat(*d, at) < 1.3 * rb) {
                     continue;
@@ -681,6 +757,25 @@ impl Planner<'_> {
                     // water: no line to share)
                     if met == i32::MAX {
                         break;
+                    }
+                    // (far under that line, it goes down under the bell rather than up to it: a
+                    // route would drop as far again after it)
+                    if met > wl + DIVE_UNDER {
+                        for k in 1..=DIVES {
+                            let mut deeper = main.clone();
+                            deeper.c[1] -= DIVE * k as f32;
+                            deeper.floor -= DIVE * k as f32;
+                            let low = deeper.c[1] - STATION_DOWN - SHELL < HALL_OVER as f32;
+                            let widest = deeper.r * (1.0 + WOBBLE_MOST) + SHELL;
+                            if low && !self.clear_of_hall(deeper.c[0], deeper.c[2], widest) {
+                                break;
+                            }
+                            let line = deeper.c[1] as i32 + LINE;
+                            if self.met_blob(&deeper, before, line).is_none() {
+                                (main, wl, placed) = (deeper, line, true);
+                                break 'place;
+                            }
+                        }
                     }
                     let mut shared = main.clone();
                     shared.c[1] = (met - LINE) as f32;
@@ -819,6 +914,7 @@ impl Planner<'_> {
             })
             .collect();
         let y = wl as f32;
+        let own = self.prims.len();
         // the beads along the line bowed by `bow` (a first wave of it, then `waves`), each with
         // whether its air would come near a shaft's water
         let beads = |bow: f32, swerve: f32| {
@@ -848,10 +944,68 @@ impl Planner<'_> {
             .map(|&k| beads(bow, k * long.min(90.0)))
             .min_by_key(|beads| beads.iter().filter(|b| b.2).count())
             .expect("a swerve");
+        // (the centre of the bead laid just before, and its radius)
+        let mut last: Option<([f32; 3], f32)> = None;
         for (p, r, near) in beads {
-            if near {
+            // where it would meet another line, all water under that line too (a sump), so many
+            // times at most, else none: the nave's blobs laid there and round it make the way
+            let mut c = if near { [p[0], y - 1.0 - r, p[2]] } else { p };
+            let mut sink = near;
+            let mut clear = false;
+            for _ in 0..=GALLERY_SINKS {
+                let ball = Blob {
+                    c,
+                    r,
+                    wobble: [0.0; WOBBLE],
+                    turn: 0.0,
+                    up: r,
+                    down: r,
+                    floor: f32::MIN,
+                    bumps: 0.0,
+                    raise: None,
+                    cap: f32::MAX,
+                };
+                // (all water, it minds only the air beside it: lines under its top)
+                let top = c[1] + r;
+                let met = if sink {
+                    self.met_line(&ball, own, |line| line != i32::MAX && (line as f32) < top)
+                } else {
+                    self.met_other_line(&ball, own, wl)
+                };
+                let Some((line, _)) = met else {
+                    clear = true;
+                    break;
+                };
+                // (a tunnel's water reaches up to the line)
+                let under = if line == i32::MAX { wl } else { line.min(wl) };
+                c[1] = c[1].min(under as f32 - 1.0 - r);
+                sink = true;
+            }
+            if !clear {
+                last = None;
+                continue;
+            }
+            // a shaft of beads down to the lower of the two, under the higher one
+            if let Some((q, qr)) = last {
+                let (high, low) = if q[1] > c[1] { (q, c) } else { (c, q) };
+                let step = 0.8 * r.min(qr);
+                let mut h = high[1] - step;
+                while h > low[1] {
+                    let at = [high[0], h, high[2]];
+                    self.push(
+                        Form::Bead {
+                            c: at,
+                            r: r.min(qr),
+                        },
+                        i32::MAX,
+                        Zone::Way,
+                    );
+                    h -= step;
+                }
+            }
+            last = Some((c, r));
+            if sink {
                 // (all water, its top under the line)
-                let c = [p[0], y - 1.0 - r, p[2]];
                 self.push(Form::Bead { c, r }, i32::MAX, Zone::Way);
             } else {
                 self.push(Form::Bead { c: p, r }, wl, Zone::Way);
@@ -869,6 +1023,233 @@ impl Planner<'_> {
                 };
                 self.galleries.push((blob, wl));
             }
+        }
+    }
+
+    /// A nave from the chamber `a` to the chamber `b`, both of water line `wl`: wide blobs along
+    /// a line bowing sideways, each a bell at that line, with bays to the sides, pillars and
+    /// stalactites; swerving round the shafts it would pass under, where its blobs are all
+    /// water up to the line. Whether every blob of its way was laid (else a gallery goes along
+    /// it too).
+    fn nave(&mut self, a: [f32; 3], b: [f32; 3], wl: i32) -> bool {
+        let (fx, fz) = (b[0] - a[0], b[2] - a[2]);
+        let long = fx.hypot(fz).max(1.0);
+        let (sx, sz) = (-fz / long, fx / long);
+        let bow = self.dice.signed() * NAVE_BOW * long.min(100.0);
+        let waves = if self.dice.unit() < 0.5 { 1.0 } else { 2.0 };
+        // the blobs drawn along the line: where, how wide, high and deep, how far aside
+        let mut drawn: Vec<(f32, Blob, f32)> = Vec::new();
+        let mut t = 0.0f32;
+        loop {
+            let r = self.dice.range(NAVE_R);
+            let up = (self.dice.range(NAVE_AIR) + 1.0).min(NAVE_TALL * r);
+            let down = self.dice.range(NAVE_DEEP).min(NAVE_TALL * r);
+            let floor = down - self.dice.range((2.0, 5.0));
+            let mut blob = self.blob(
+                [0.0, wl as f32 - 1.0, 0.0],
+                r,
+                (up, down),
+                floor,
+                WOBBLE_MOST,
+            );
+            blob.bumps = 2.0;
+            let aside = self.dice.signed() * 0.2 * r;
+            drawn.push((t, blob, aside));
+            if t >= 1.0 {
+                break;
+            }
+            t = (t + NAVE_STEP * r / long).min(1.0);
+        }
+        let placed = |swerve: f32| -> Vec<Blob> {
+            drawn
+                .iter()
+                .map(|(t, blob, aside)| {
+                    let side = bow * (PI * waves * t).sin() + swerve * (PI * t).sin() + aside;
+                    let mut b = blob.clone();
+                    b.c[0] = a[0] + t * fx + sx * side;
+                    b.c[2] = a[2] + t * fz + sz * side;
+                    b
+                })
+                .collect()
+        };
+        // the swerve that leaves out the fewest of its blobs, then leaves the fewest all water
+        let blobs = GALLERY_SWERVES
+            .iter()
+            .map(|&k| placed(k * long.min(90.0)))
+            .min_by_key(|blobs| {
+                let out = blobs
+                    .iter()
+                    .filter(|b| self.nave_fit((*b).clone(), wl).is_none())
+                    .count();
+                let water = blobs
+                    .iter()
+                    .filter(|b| self.meets_water_over(b, wl))
+                    .count();
+                (out, water)
+            })
+            .expect("a swerve");
+        let mut whole = true;
+        for blob in blobs {
+            let c = blob.c;
+            let r = blob.r;
+            whole &= self.nave_blob(blob, wl);
+            // a bay to one side
+            if self.dice.unit() < BAY {
+                let side = if self.dice.unit() < 0.5 { 1.0 } else { -1.0 };
+                let rb = r * self.dice.range(BAY_R);
+                let off = 0.8 * r + 0.5 * rb;
+                let up = self.dice.range(NAVE_AIR).min(NAVE_TALL * rb);
+                let down = (self.dice.range(NAVE_DEEP) * 0.7).min(NAVE_TALL * rb);
+                let mut bay = self.blob(
+                    [c[0] + sx * side * off, c[1], c[2] + sz * side * off],
+                    rb,
+                    (up, down),
+                    down - 2.0,
+                    WOBBLE_MOST,
+                );
+                bay.bumps = 1.6;
+                self.nave_blob(bay, wl);
+            }
+        }
+        whole
+    }
+
+    /// Adds a blob of a nave of water line `wl`: a bell where its air keeps clear of every water
+    /// over its line, else all water up to the line; narrowed while it meets a form of another
+    /// line (the cathedral, a station), a basin or the region's edge, and left out if it still
+    /// does. Whether it was laid.
+    fn nave_blob(&mut self, blob: Blob, wl: i32) -> bool {
+        let Some(mut blob) = self.nave_fit(blob, wl) else {
+            return false;
+        };
+        if self.meets_water_over(&blob, wl) {
+            // (all water, its flat ceiling the line: the shaft's water goes on into it)
+            blob.cap = wl as f32;
+            self.push(Form::Blob(blob), i32::MAX, Zone::Way);
+        } else {
+            self.nave_cones(&blob, wl);
+            self.bell_blob(blob, wl);
+        }
+        true
+    }
+
+    /// The nave's blob `blob` of water line `wl` as narrowed as it must be to keep clear of
+    /// every form of another line, the tunnels, the basins and the region's edge; none if it
+    /// cannot.
+    fn nave_fit(&self, mut blob: Blob, wl: i32) -> Option<Blob> {
+        let site = self.site();
+        let (cx, cz) = (site.x as f32, site.z as f32);
+        for _ in 0..=NAVE_SHRINKS {
+            let widest = blob.r * (1.0 + WOBBLE_MOST);
+            let out = (blob.c[0] - cx).hypot(blob.c[2] - cz) + widest + SHELL;
+            let low = (blob.floor - blob.bumps - SHELL).floor() as i32;
+            let clear = out <= NAVE_WITHIN
+                && self.met_other_line(&blob, self.prims.len(), wl).is_none()
+                && !crate::basins::near(
+                    self.shape,
+                    (blob.c[0], blob.c[2]),
+                    (low, WATER_TOP),
+                    widest + SHELL,
+                );
+            if clear {
+                return Some(blob);
+            }
+            blob.r *= 0.8;
+            blob.down *= 0.8;
+            blob.floor = blob.c[1] - 0.8 * (blob.c[1] - blob.floor);
+        }
+        None
+    }
+
+    /// `met_blob` among the first `among` forms, but the eyes' shafts (which
+    /// `meets_water_over` looks at), and the tunnels' beads within `NAVE_TUNNEL_CLEAR`: the
+    /// first of a line that `clash` takes.
+    fn met_line(
+        &self,
+        b: &Blob,
+        among: usize,
+        clash: impl Fn(i32) -> bool,
+    ) -> Option<(i32, [f32; 3])> {
+        let widest = |b: &Blob| b.r * (1.0 + b.wobble.iter().copied().fold(0.0, f32::max));
+        self.prims[..among].iter().find_map(|p| match &p.form {
+            Form::Blob(_) if p.zone == Zone::Eye => None,
+            Form::Blob(o) if p.wl == i32::MAX && p.zone == Zone::Way && o.cap < TOP as f32 => {
+                // (an all-water hall up to its line takes a bell at that line)
+                let line = o.cap as i32;
+                let apart = flat(o.c, b.c) - widest(o) - widest(b) - 2.0;
+                let rows = o.c[1] - o.down - 2.0 < b.c[1] + b.up && b.c[1] - b.down - 2.0 < o.cap;
+                (clash(line) && apart < 0.0 && rows).then_some((line, o.c))
+            }
+            Form::Blob(o) if clash(p.wl) => {
+                let apart = flat(o.c, b.c) - widest(o) - widest(b) - 2.0;
+                let rows =
+                    o.c[1] - o.down - 2.0 < b.c[1] + b.up && b.c[1] - b.down - 2.0 < o.c[1] + o.up;
+                (apart < 0.0 && rows).then_some((p.wl, o.c))
+            }
+            // (a gallery's bead half air at another line, a tunnel's)
+            Form::Bead { c, r } if clash(p.wl) => {
+                let clear = if p.wl == i32::MAX {
+                    NAVE_TUNNEL_CLEAR
+                } else {
+                    2.0
+                };
+                let apart = flat(*c, b.c) - r - widest(b) - clear;
+                let rows = c[1] - r - 2.0 < b.c[1] + b.up && b.c[1] - b.down - 2.0 < c[1] + r;
+                (apart < 0.0 && rows).then_some((p.wl, *c))
+            }
+            _ => None,
+        })
+    }
+
+    /// `met_line` for a form of water line `wl`: any other line.
+    fn met_other_line(&self, b: &Blob, among: usize, wl: i32) -> Option<(i32, [f32; 3])> {
+        self.met_line(b, among, |line| line != wl)
+    }
+
+    /// The pillar (at times) and the stalactites of a nave's bell `blob` of water line `wl`.
+    fn nave_cones(&mut self, blob: &Blob, wl: i32) {
+        let ceiling = |d: f32| {
+            (blob.c[1] + blob.up * (1.0 - (d / (0.8 * blob.r)).powi(2)).max(0.0).sqrt())
+                .min(blob.cap)
+        };
+        if blob.r >= PILLAR_FROM && self.dice.unit() < PILLAR {
+            let (a, d) = (self.dice.unit() * TAU, self.dice.range((0.0, 0.2)) * blob.r);
+            let (x, z) = (blob.c[0] + d * a.cos(), blob.c[2] + d * a.sin());
+            let (floor, top) = (blob.floor - blob.bumps, ceiling(d));
+            let r = self.dice.range(PILLAR_R);
+            let waist = wl as f32 + self.dice.range((1.0, 3.0));
+            // a stalagmite and a stalactite that meet: a column, thinner at its waist
+            self.nave_cones.push(Cone {
+                base: [x, floor - 3.0, z],
+                tip: [x, waist + 4.0, z],
+                r,
+                material: Material::Gloomrock,
+            });
+            self.nave_cones.push(Cone {
+                base: [x, top + 3.0, z],
+                tip: [x, waist - 4.0, z],
+                r: r * 0.85,
+                material: Material::Gloomrock,
+            });
+        }
+        let count = (self.dice.unit() * (NAVE_STALACTITES + 1) as f32) as usize;
+        for _ in 0..count {
+            let (a, d) = (
+                self.dice.unit() * TAU,
+                blob.r * self.dice.range((0.05, 0.36)).sqrt(),
+            );
+            let (x, z) = (blob.c[0] + d * a.cos(), blob.c[2] + d * a.sin());
+            let top = ceiling(d);
+            let long = self.dice.range((3.0, 8.0)).min(top - wl as f32 - 4.0);
+            if long < 2.0 {
+                continue;
+            }
+            self.nave_cones.push(Cone {
+                base: [x, top + 2.0, z],
+                tip: [x, top - long, z],
+                r: self.dice.range((1.2, 2.0)),
+                material: Material::Gloomrock,
+            });
         }
     }
 
@@ -946,6 +1327,21 @@ impl Planner<'_> {
         // a station left out or pushed aside (`station`) leaves a leg too long: the route is
         // drawn again, a station more every other time, while one is; else the best drawn
         let (prims, bells) = (self.prims.len(), self.bells.len());
+        // (and how far the sump going down in the higher station of a leg comes into the air
+        // of the lower one, which the tunnel could not pass: worse than any leg too long)
+        let sump_in = |p: &Station, q: &Station| {
+            let (high, low) = if p.port >= q.port { (p, q) } else { (q, p) };
+            if high.port - low.port < PORT {
+                return 0.0;
+            }
+            let edge = low.r * (1.0 + 0.5 * WOBBLE_MOST) + TUNNEL.0 + 2.0;
+            let into = edge + 0.25 * high.r - flat(high.c, low.c);
+            if into > 0.0 {
+                SUMP_INTO + into
+            } else {
+                0.0
+            }
+        };
         let longest = |chain: &[Station]| {
             chain
                 .windows(2)
@@ -953,7 +1349,7 @@ impl Planner<'_> {
                     if w[1].blobs.is_empty() {
                         f32::MAX
                     } else {
-                        over(&w[0], &w[1])
+                        over(&w[0], &w[1]).max(sump_in(&w[0], &w[1]))
                     }
                 })
                 .fold(0.0, f32::max)
@@ -1259,6 +1655,7 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
         dice: Dice { site, n: 0 },
         prims: Vec::new(),
         cones: Vec::new(),
+        nave_cones: Vec::new(),
         bells: Vec::new(),
         stations: Vec::new(),
         dead_ends: Vec::new(),
@@ -1288,13 +1685,22 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
     // being too near the other's shaft
     let mut drafts: Vec<Option<EyeChamber>> = vec![None; eyes.len() + 1];
     let mut owner: Vec<usize> = (0..=eyes.len()).collect();
+    // (the chamber or lobe each eye's shaft goes down into)
+    let mut pits: Vec<Option<EyeChamber>> = vec![None; eyes.len() + 1];
     for &(n, to) in &tree {
         let eye = &eyes[n - 1];
         if to != 0 {
             let theirs = drafts[to].expect("drawn before");
-            if (eye.x - theirs.c[0]).hypot(eye.z - theirs.c[2]) < SHARE {
-                p.shaft(eye, &theirs);
+            let far = (eye.x - theirs.c[0]).hypot(eye.z - theirs.c[2]);
+            if far < SHARE {
+                let pit = if far > 0.55 * theirs.r + LOBE_LEAN {
+                    p.lobe(eye, &theirs)
+                } else {
+                    theirs
+                };
+                p.shaft(eye, &pit);
                 drafts[n] = Some(theirs);
+                pits[n] = Some(pit);
                 owner[n] = owner[to];
                 continue;
             }
@@ -1305,6 +1711,7 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
             (eyes[to - 1].x, eyes[to - 1].z)
         };
         drafts[n] = Some(p.eye_shaft(eye, toward));
+        pits[n] = drafts[n];
     }
     let mut joined: Vec<Option<Station>> = vec![None; eyes.len() + 1];
     joined[0] = Some(cathedral.clone());
@@ -1314,16 +1721,23 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
             joined[n] = Some(p.eye_station(&draft));
         }
     }
-    // an eye opening into another's chamber has a dome of its own near where its shaft comes
-    // in, the chamber's own being round its middle
+    // each eye has a dome near where its shaft comes into its chamber (the chamber's own being
+    // round its middle): air soon after the dive down the shaft
     for &(n, _) in &tree {
-        if owner[n] != n {
-            let chamber = drafts[n].expect("a shaft");
-            p.dome_by(&eyes[n - 1], &chamber);
+        let pit = pits[n].expect("a shaft");
+        p.dome_by(&eyes[n - 1], &pit);
+    }
+    // the routes down to the cathedral and on to the last bell, then the naves between the eyes'
+    // chambers, at their one water line, which keep clear of them
+    for &(n, to) in &tree {
+        if owner[n] == n && to == 0 {
+            let from = joined[n].clone().expect("a station");
+            let chain = p.route(&from, &cathedral, 1.0);
+            stations.extend(chain[..chain.len() - 1].iter().cloned());
         }
     }
-    // the galleries between the eyes' chambers, at their one water line, then the routes down
-    // to the cathedral, which keep clear of them
+    let chain = p.route(&cathedral, &last, 0.0);
+    stations.extend(chain[1..chain.len() - 1].iter().cloned());
     let first = p.prims.len();
     for &(n, to) in &tree {
         if owner[n] == n && to != 0 {
@@ -1339,20 +1753,39 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
                     d.c[2] + dz / long * 0.3 * d.r,
                 ]
             };
-            p.gallery(end(n), end(owner[to]), from.wl);
+            if !p.nave(end(n), end(owner[to]), from.wl) {
+                p.gallery(end(n), end(owner[to]), from.wl);
+            }
             stations.push(from);
         }
     }
-    p.gallery_prims = first..p.prims.len();
-    for &(n, to) in &tree {
-        if owner[n] == n && to == 0 {
-            let from = joined[n].clone().expect("a station");
-            let chain = p.route(&from, &cathedral, 1.0);
-            stations.extend(chain[..chain.len() - 1].iter().cloned());
+    // and the loops: chambers near each other that the tree does not join
+    let owners: Vec<usize> = (1..=eyes.len()).filter(|&n| owner[n] == n).collect();
+    let mut joined_pairs: Vec<(usize, usize)> = tree
+        .iter()
+        .filter(|&&(_, to)| to != 0)
+        .map(|&(n, to)| (n.min(owner[to]), n.max(owner[to])))
+        .collect();
+    let centre_of = |n: usize| drafts[n].expect("a shaft").c;
+    for &n in &owners {
+        let mut near: Vec<(f32, usize)> = owners
+            .iter()
+            .filter(|&&m| m != n)
+            .map(|&m| (flat(centre_of(n), centre_of(m)), m))
+            .filter(|&(d, _)| d < LOOP_REACH)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for &(_, m) in near.iter().take(LOOP_NEAREST) {
+            let pair = (n.min(m), n.max(m));
+            if joined_pairs.contains(&pair) {
+                continue;
+            }
+            joined_pairs.push(pair);
+            let wl = joined[n].as_ref().expect("a station").wl;
+            p.nave(centre_of(n), centre_of(m), wl);
         }
     }
-    let chain = p.route(&cathedral, &last, 0.0);
-    stations.extend(chain[1..chain.len() - 1].iter().cloned());
+    p.gallery_prims = first..p.prims.len();
     p.stations = stations.clone();
     // the dry passage, from the last bell's beach to the door
     let start = [last_c[0] - ax * 0.7 * LAST_R, last_c[2] - az * 0.7 * LAST_R];
@@ -1489,6 +1922,21 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
             }
         }
     }
+    // the naves' cones where no bead (a tunnel's, a gallery's) comes near them
+    let beads: Vec<([f32; 3], f32)> = p
+        .prims
+        .iter()
+        .filter_map(|prim| match prim.form {
+            Form::Bead { c, r } => Some((c, r)),
+            _ => None,
+        })
+        .collect();
+    let nave_cones = std::mem::take(&mut p.nave_cones);
+    p.cones.extend(nave_cones.into_iter().filter(|cone| {
+        beads
+            .iter()
+            .all(|&(c, r)| dist_to_segment(c, cone.base, cone.tip) > cone.r + r + 2.0)
+    }));
     // the box of the carved rows, les Yeux' excepted, and of every skin
     let mut layout = DrownedLayout {
         eyes: eyes.iter().map(|e| (e.x, e.z, e.r)).collect(),

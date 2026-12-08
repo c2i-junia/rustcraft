@@ -1421,6 +1421,12 @@ world worldgen {
   /// each `rgb` as `0xRRGGBB`.
   record zone-look { light: u32, brightness: f32, above: u32, below: u32 }
 
+  /// The gravity of a zone: one way all through it, or away from its axis along x or along z,
+  /// whichever a body is farther from it along (a body keeps its way past a diagonal while it is
+  /// at least 0.6 as far along it as along the other), so that a body in a hole is pulled onto
+  /// the hole's side, never down its middle.
+  variant zone-gravity { pull(way), outward }
+
   /// A zone the pack declares, a vertical cylinder of radius `radius` round the column
   /// `(x, z)`, from `bottom` to `top` (heights in blocks, both included): its gravity where no
   /// gravity crystal's field holds a body (none leaves it to the zones after it, then to the
@@ -1429,7 +1435,7 @@ world worldgen {
   /// list holding a point that has one gives it.
   record zone {
     x: s32, z: s32, radius: u32, bottom: s32, top: s32,
-    gravity: option<way>, reach: bool, look: option<zone-look>,
+    gravity: option<zone-gravity>, reach: bool, look: option<zone-look>,
   }
 
   /// The 4096 cells of the chunk at `chunk` (in chunks), indexed `(x * 16 + y) * 16 + z` as the

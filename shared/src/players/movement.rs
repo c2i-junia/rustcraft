@@ -878,11 +878,28 @@ fn gravity_at(player: &Player, world_map: &ChunkMap, position: Vec3, current: Gr
     }
 }
 
-/// Turns `player` to the gravity the crystals around give it, if it has room for its body
-/// there (`crystals::reanchor_where`), and returns the gravity it had. A flyer keeps its frame.
+/// Turns `player` to the gravity the crystals and the zones around give it, if it has room for
+/// its body there (`crystals::reanchor_where`), and returns the gravity it had. A flyer turns
+/// too, the liquids aside (it ignores them), and where it has no room, it turns round its
+/// centre: it flies through blocks.
 fn regravitate(player: &mut Player, world_map: &ChunkMap) -> Option<Gravity> {
     if player.is_flying {
-        return None;
+        let from = player.gravity;
+        let to = crystals::select_gravity(world_map, player.position, from);
+        if to == from {
+            return None;
+        }
+        let position = crystals::reanchor(
+            world_map,
+            player.position,
+            from,
+            to,
+            player.width,
+            player.height,
+        )
+        .unwrap_or(player.position);
+        player.set_gravity(to, position);
+        return Some(from);
     }
     let from = player.gravity;
     let to = gravity_at(player, world_map, player.position, from);
@@ -2684,6 +2701,81 @@ mod tests {
         let mut player = flyer();
         simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 10);
         assert!(player.position.y > 100.0);
+    }
+
+    #[test]
+    fn a_flyer_turns_with_the_gravity_of_its_zone_and_its_keys_go_along_its_frame() {
+        let mut world = open_air();
+        let zone = |gravity| crate::world::Zone {
+            centre: bevy::math::IVec2::new(0, 0),
+            radius: 12,
+            bottom: 64,
+            top: 127,
+            gravity: Some(gravity),
+            reach: false,
+            look: None,
+        };
+        world.set_zones(crate::world::Zones::new(vec![zone(
+            crate::world::ZoneGravity::Pull(Gravity::Up),
+        )]));
+        let mut player = flyer();
+        simulate(&mut player, &world, &[], 1);
+        assert_eq!(player.gravity, Gravity::Up);
+        // flying, it stays where it is
+        let y = player.position.y;
+        simulate(&mut player, &world, &[], 20);
+        assert_eq!(player.position.y, y);
+        // the fly-up key goes along the up of its frame, the world's down
+        simulate(&mut player, &world, &[NetworkAction::JumpOrFlyUp], 10);
+        assert!(player.position.y < y - 1.0, "{}", player.position);
+        // in a zone pulling away from its axis, away from it
+        world.set_zones(crate::world::Zones::new(vec![zone(
+            crate::world::ZoneGravity::Outward,
+        )]));
+        player.position = Vec3::new(6.5, 100.0, 0.5);
+        simulate(&mut player, &world, &[], 1);
+        assert_eq!(player.gravity, Gravity::East);
+        // and out of every zone, the world's down
+        player.position = Vec3::new(-14.5, 100.0, 0.5);
+        simulate(&mut player, &world, &[], 1);
+        assert_eq!(player.gravity, Gravity::Down);
+    }
+
+    #[test]
+    fn a_player_dropped_down_the_middle_of_a_hole_pulling_outward_lands_on_its_side() {
+        // a slab 16 thick with a hole of radius 8 round the column (0, 0), whose zone pulls
+        // away from its axis
+        let mut world =
+            ChunkMap::with_loaded_region(IVec3::new(-32, 32, -32), IVec3::new(31, 95, 31));
+        for x in -20..=20 {
+            for z in -20..=20 {
+                if x * x + z * z >= 64 {
+                    world.fill_box(IVec3::new(x, 60, z), IVec3::new(x, 75, z), BlockId::Stone);
+                }
+            }
+        }
+        world.set_zones(crate::world::Zones::new(vec![crate::world::Zone {
+            centre: bevy::math::IVec2::new(0, 0),
+            radius: 8,
+            bottom: 0,
+            top: 75,
+            gravity: Some(crate::world::ZoneGravity::Outward),
+            reach: false,
+            look: None,
+        }]));
+        for start in [Vec3::new(0.5, 78.0, 0.5), Vec3::new(2.5, 78.0, -3.5)] {
+            let mut player = standing_player();
+            player.on_ground = false;
+            player.position = start;
+            simulate(&mut player, &world, &[], 200);
+            assert!(player.gravity.pull().y == 0, "{:?}", player.gravity);
+            assert!(player.on_ground, "{}", player.position);
+            // on the hole's side, over the slab's bottom (its fall goes on along the side, as
+            // the world keeps its velocity)
+            let off = player.position.xz() - Vec2::splat(0.5);
+            assert!(off.length() > 5.5, "{}", player.position);
+            assert!(player.position.y > 60.0, "{}", player.position);
+        }
     }
 
     /// Apex height above the standing position reached by a jump at the given frame time.
@@ -5304,13 +5396,17 @@ mod tests {
     }
 
     #[test]
-    fn a_flyer_keeps_its_frame_in_the_field_of_a_crystal() {
+    fn a_flyer_turns_in_the_field_of_a_crystal_and_stays_where_it_flies() {
         let world = wall_world();
         let mut player = flyer();
         player.position = Vec3::new(0.5, 70.0, 0.5);
+        simulate(&mut player, &world, &[], 1);
+        assert_eq!(player.gravity, Gravity::East);
+        assert!(player.is_flying);
+        // flying, the crystal pulls it nowhere
+        let at = player.position;
         simulate(&mut player, &world, &[], 10);
-        assert_eq!(player.gravity, Gravity::Down);
-        assert_eq!(player.position, Vec3::new(0.5, 70.0, 0.5));
+        assert_eq!(player.position, at);
     }
 
     #[test]

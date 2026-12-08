@@ -575,12 +575,13 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
 }
 
 /// The deep under the Lagoon (`docs/design/inverted-forest.md`): the zones sent with the sky
-/// well, la Fenêtre's column pulling down within the forest's cavern pulling up, and the
+/// well, la Fenêtre's column pulling onto its side within the forest's cavern pulling up, and the
 /// gravity crystals of the window's bays, each facing the block that holds it.
 #[test]
 fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
     use shared::gravity::Gravity;
     use shared::world::crystals::Crystal;
+    use shared::world::ZoneGravity;
     let (_tmp, paths, centre) = abyss();
     let (mut client, server) = join_at(&paths, SEED, centre.as_vec3() + Vec3::new(0.0, 80.0, 0.0));
     let wells = client.wait_for("the answer to the join", |m| match m {
@@ -591,11 +592,14 @@ fn la_fenetre_has_its_zones_and_its_crystals_face_their_holders() {
     let zones = &wells[0].zones;
     assert_eq!(zones.len(), 5, "{zones:?}");
     let (window, forest) = (zones[0], zones[1]);
-    assert_eq!((window.gravity, window.radius), (Some(Gravity::Down), 30));
+    assert_eq!(
+        (window.gravity, window.radius),
+        (Some(ZoneGravity::Outward), 30)
+    );
     assert_eq!((window.bottom, window.top), (-620, -392));
     assert_eq!(
         (forest.gravity, forest.centre),
-        (Some(Gravity::Up), centre.xz())
+        (Some(ZoneGravity::Pull(Gravity::Up)), centre.xz())
     );
     // the forest's look and reach, the hall's over la Fenêtre, and the caves'
     assert!(zones[2].reach && zones[2].look.is_some());

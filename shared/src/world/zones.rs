@@ -1,5 +1,6 @@
 //! The zones a worldgen mod declares (the mod API's `zone`): vertical cylinders, each with a
-//! gravity of its own where no gravity crystal's field holds a body, a reach that shows the
+//! gravity of its own where no gravity crystal's field holds a body (one way, or away from its
+//! axis: `ZoneGravity`), a reach that shows the
 //! chunks in it from inside it as a sky well's, and a look (the light of what nothing lights,
 //! and a backdrop where no chunk is drawn). The server asks them at load and sends them with
 //! the sky wells; the client and the server read them alike. For each of the three, the first
@@ -21,11 +22,31 @@ pub struct Zone {
     pub bottom: i32,
     pub top: i32,
     /// The gravity of a body whose centre is in it, out of every crystal's field.
-    pub gravity: Option<Gravity>,
+    pub gravity: Option<ZoneGravity>,
     /// Whether its chunks are reached as a sky well's from inside it (`WellColumns::at_height`).
     pub reach: bool,
     pub look: Option<ZoneLook>,
 }
+
+/// The gravity of a zone.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ZoneGravity {
+    /// One way everywhere in it.
+    Pull(Gravity),
+    /// Away from its axis, along x or along z, whichever the body is farther from it along: so
+    /// that a body in a hole is pulled onto the hole's side, never down its middle. A body keeps
+    /// the way it has while it is at least `OUTWARD_STICKY` as far along that way as along the
+    /// other (the sticky rule of the crystals' fields), so that it does not turn to and fro along
+    /// a diagonal, and keeps any way across while it is within `OUTWARD_CORE` of the axis
+    /// along x and z (a body turned there round its feet comes to the axis's other side).
+    Outward,
+}
+
+/// The share of the larger of its distances from a zone's axis along x and z a body's distance
+/// along its own way must keep for it to keep that way in an `Outward` zone.
+pub const OUTWARD_STICKY: f32 = 0.6;
+/// How near the axis of an `Outward` zone, along x and z, a body keeps any way across it has.
+pub const OUTWARD_CORE: f32 = 2.0;
 
 /// How a zone looks to a camera inside it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -74,6 +95,40 @@ impl Zone {
         side.min(up).min(down)
     }
 
+    /// The gravity it gives a body centred at `point` whose gravity is `current`, if it has one.
+    pub fn gravity_at(&self, point: Vec3, current: Gravity) -> Option<Gravity> {
+        match self.gravity? {
+            ZoneGravity::Pull(gravity) => Some(gravity),
+            ZoneGravity::Outward => {
+                let dx = point.x - (self.centre.x as f32 + 0.5);
+                let dz = point.z - (self.centre.y as f32 + 0.5);
+                let along_x = if dx >= 0.0 {
+                    Gravity::East
+                } else {
+                    Gravity::West
+                };
+                let along_z = if dz >= 0.0 {
+                    Gravity::South
+                } else {
+                    Gravity::North
+                };
+                let (ax, az) = (dx.abs(), dz.abs());
+                let across = current.pull().y == 0;
+                Some(if across && ax.max(az) < OUTWARD_CORE {
+                    current
+                } else if current == along_x && ax >= OUTWARD_STICKY * az {
+                    along_x
+                } else if current == along_z && az >= OUTWARD_STICKY * ax {
+                    along_z
+                } else if ax >= az {
+                    along_x
+                } else {
+                    along_z
+                })
+            }
+        }
+    }
+
     /// The chunk columns it meets, along x and z, in chunks.
     pub fn chunk_columns(&self) -> impl Iterator<Item = IVec2> + '_ {
         let size = crate::CHUNK_SIZE;
@@ -111,9 +166,10 @@ impl Zones {
         &self.0
     }
 
-    /// The gravity the zones give a body whose centre is at `point`: that of the first zone
-    /// holding it that has one, none out of them.
-    pub fn gravity(&self, point: Vec3) -> Option<Gravity> {
+    /// The gravity the zones give a body whose centre is at `point` and whose gravity is
+    /// `current`: that of the first zone holding it that has one (`Zone::gravity_at`), none out
+    /// of them.
+    pub fn gravity(&self, point: Vec3, current: Gravity) -> Option<Gravity> {
         if self.0.is_empty() {
             return None;
         }
@@ -121,7 +177,7 @@ impl Zones {
         self.0
             .iter()
             .find(|zone| zone.gravity.is_some() && zone.holds_cell(cell))
-            .and_then(|zone| zone.gravity)
+            .and_then(|zone| zone.gravity_at(point, current))
     }
 
     /// The look of the first zone holding `point` that has one, with how far inside it the
@@ -144,7 +200,7 @@ mod tests {
             radius,
             bottom: -620,
             top: -392,
-            gravity,
+            gravity: gravity.map(ZoneGravity::Pull),
             reach: false,
             look: None,
         }
@@ -187,21 +243,54 @@ mod tests {
         };
         let zones = Zones::new(vec![look, window, forest]);
         assert_eq!(
-            zones.gravity(Vec3::new(10.5, -400.0, -3.5)),
+            zones.gravity(Vec3::new(10.5, -400.0, -3.5), Gravity::Down),
             Some(Gravity::Down)
         );
         assert_eq!(
-            zones.gravity(Vec3::new(30.5, -400.0, -3.5)),
+            zones.gravity(Vec3::new(30.5, -400.0, -3.5), Gravity::Down),
             Some(Gravity::Up)
         );
-        assert_eq!(zones.gravity(Vec3::new(30.5, -300.0, -3.5)), None);
-        assert_eq!(zones.gravity(Vec3::new(130.5, -400.0, -3.5)), None);
-        assert_eq!(Zones::default().gravity(Vec3::ZERO), None);
+        assert_eq!(
+            zones.gravity(Vec3::new(30.5, -300.0, -3.5), Gravity::Down),
+            None
+        );
+        assert_eq!(
+            zones.gravity(Vec3::new(130.5, -400.0, -3.5), Gravity::Down),
+            None
+        );
+        assert_eq!(Zones::default().gravity(Vec3::ZERO, Gravity::Down), None);
         let (_, depth) = zones
             .look(Vec3::new(10.0, -395.0, -4.0))
             .expect("in the look's zone");
         assert!((depth - 4.0).abs() < 1e-3, "{depth}");
         assert!(zones.look(Vec3::new(10.0, -390.0, -4.0)).is_none());
+    }
+
+    #[test]
+    fn an_outward_zone_pulls_away_from_its_axis_along_x_or_z_and_keeps_its_way_past_a_diagonal() {
+        let hole = Zone {
+            gravity: Some(ZoneGravity::Outward),
+            ..zone(None, 30)
+        };
+        let zones = Zones::new(vec![hole]);
+        // the axis is the column (10, -4), its centre (10.5, -3.5)
+        let at = |dx: f32, dz: f32, current: Gravity| {
+            zones.gravity(Vec3::new(10.5 + dx, -400.0, -3.5 + dz), current)
+        };
+        assert_eq!(at(20.0, 3.0, Gravity::Down), Some(Gravity::East));
+        assert_eq!(at(-20.0, 3.0, Gravity::Down), Some(Gravity::West));
+        assert_eq!(at(3.0, 20.0, Gravity::Down), Some(Gravity::South));
+        assert_eq!(at(3.0, -20.0, Gravity::Down), Some(Gravity::North));
+        // past the diagonal, the way it has while within the sticky share, then the other
+        assert_eq!(at(10.0, 12.0, Gravity::East), Some(Gravity::East));
+        assert_eq!(at(10.0, 12.0, Gravity::Down), Some(Gravity::South));
+        assert_eq!(at(10.0, 18.0, Gravity::East), Some(Gravity::South));
+        // a way pulling toward the axis is not kept, but near it
+        assert_eq!(at(10.0, 12.0, Gravity::West), Some(Gravity::South));
+        assert_eq!(at(1.0, 0.5, Gravity::West), Some(Gravity::West));
+        assert_eq!(at(1.0, 0.5, Gravity::Down), Some(Gravity::East));
+        // out of the zone, none
+        assert_eq!(at(40.0, 0.0, Gravity::East), None);
     }
 
     #[test]

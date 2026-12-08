@@ -125,7 +125,7 @@ pub fn select_gravity(map: &ChunkMap, point: Vec3, current: Gravity) -> Gravity 
         }
     }
     nearest.map_or_else(
-        || map.zones().gravity(point).unwrap_or(Gravity::Down),
+        || map.zones().gravity(point, current).unwrap_or(Gravity::Down),
         |(_, crystal)| crystal.pull,
     )
 }

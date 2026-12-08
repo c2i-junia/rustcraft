@@ -305,8 +305,9 @@ impl Worldgen for Abyss {
     }
 
     /// The zones of the Forêt renversée (docs/design/inverted-forest.md): la Fenêtre's column,
-    /// where the gravity is the world's, then the cavern under la Dalle, where it pulls up, down
-    /// to la Ligne de partage; the cavern's look and reach down to the lake, the Salle du Seuil's,
+    /// where the gravity pulls away from its axis onto the hole's side (a jump down its middle
+    /// lands on its side, never in the lake), then the cavern under la Dalle, where it pulls up,
+    /// down to la Ligne de partage; the cavern's look and reach down to the lake, the Salle du Seuil's,
     /// between the caves' and the forest's, which reaches the forest through la Fenêtre, and the
     /// drowned caves' look.
     fn zones(&self) -> Vec<Zone> {
@@ -327,7 +328,7 @@ impl Worldgen for Abyss {
                 radius: common::WINDOW_RADIUS as u32,
                 bottom: common::DIVIDE_Y,
                 top: common::SLAB_TOP,
-                gravity: Some(Way::Down),
+                gravity: Some(ZoneGravity::Outward),
                 reach: false,
                 look: None,
             },
@@ -337,7 +338,7 @@ impl Worldgen for Abyss {
                 radius: common::CAVERN_RADIUS as u32,
                 bottom: common::DIVIDE_Y,
                 top: common::SLAB_TOP,
-                gravity: Some(Way::Up),
+                gravity: Some(ZoneGravity::Pull(Way::Up)),
                 reach: false,
                 look: None,
             },
