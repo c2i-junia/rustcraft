@@ -12,7 +12,7 @@
 
 mod bots;
 
-use common::{Check, Mode, Row, FLOOR_Y};
+use common::{Check, Row, FLOOR_Y};
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
     loadouts, rule, Ctx, Game, MiniGame, ResultLine, Settings, Standing, COLOURS, TICKS_PER_SECOND,
@@ -73,7 +73,6 @@ struct Items {
 struct Passes {
     items: Items,
     gold: BlockId,
-    mode: Mode,
     step: Step,
     /// The goals of each side, and the tick the game started at.
     goals: [u32; 2],
@@ -352,7 +351,6 @@ impl Game for Passes {
                 arrow: item(common::ARROW_ITEM),
             },
             gold: block(common::GOLD_BLOCK),
-            mode: Mode::Duel,
             step: Step::Over,
             goals: [0; 2],
             start: 0,
@@ -363,7 +361,7 @@ impl Game for Passes {
     }
 
     fn settings(&self) -> Settings {
-        let mut settings = Settings::new("pass.name", 2, 8, vec3(common::WAITING_SPAWN));
+        let mut settings = Settings::new("pass.name", 2, 2, vec3(common::WAITING_SPAWN));
         // The roll and the slide, lent and locked (`docs/design/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = MIDDLE;
@@ -380,7 +378,6 @@ impl Game for Passes {
 
     fn on_start(&mut self, ctx: &mut Ctx) {
         let players = ctx.alive();
-        self.mode = Mode::of(players.len());
         self.goals = [0; 2];
         self.start = ctx.now();
         let sides: Vec<usize> = players
@@ -410,11 +407,7 @@ impl Game for Passes {
             let you = client::lang(&format!("pass.you_{side}"), &[]);
             ctx.host.action_bar_lang(fighter.player, &you);
         }
-        let welcome = match self.mode {
-            Mode::Duel => "pass.chat.welcome.duel",
-            Mode::Teams => "pass.chat.welcome.teams",
-        };
-        ctx.tell_all_lang(&client::lang(welcome, &[]));
+        ctx.tell_all_lang(&client::lang("pass.chat.welcome.duel", &[]));
         self.start_point(ctx);
     }
 

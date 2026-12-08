@@ -58,7 +58,7 @@ rewards = { participation = 2, win = 10 }
 id = "pass"
 name = "The Pass"
 min_players = 2
-max_players = 8
+max_players = 2
 rewards = { participation = 2, win = 10 }
 
 [[games]]

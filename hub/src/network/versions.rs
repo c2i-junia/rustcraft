@@ -605,7 +605,7 @@ mod tests {
         };
         assert_eq!(changes(&hunks[0]), ["-enabled = true", "+enabled = false"]);
         assert_eq!(hunks[1].place.as_deref(), Some("games: pass"));
-        assert_eq!(changes(&hunks[1]), ["-max_players = 8", "+max_players = 6"]);
+        assert_eq!(changes(&hunks[1]), ["-max_players = 2", "+max_players = 6"]);
         assert!(diff(&before, &before).is_empty());
         assert!(unified(&hunks).starts_with("@@ games: arena\n"));
     }

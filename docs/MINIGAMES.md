@@ -662,7 +662,7 @@ reported.
 
 ## The Pass
 
-The Pass (`data/network/pass/`, La Passe in French, 2 to 8 players) is the duel of the bridges:
+The Pass (`data/network/pass/`, La Passe in French, 2 players) is the duel of the bridges:
 Braise and Givre each hold a base across a corridor of void, with its goal at its back, and a side
 scores by building to the other base and dropping into its goal.
 
@@ -699,9 +699,10 @@ and Givre (`pass.hud.objective`), and in the results the goals of the player's s
 its symmetry, the goals and the falls, the corridor and its zones, the starts and the pens, the
 scoring and the side panel; `server/tests/pass_pack.rs` plays a duel (an own goal and a fall that
 only pen, a goal that pens both and replays each player to each, the bridge cleared and the
-next point from the bases, five goals, the results and the way back to the lobby) and a game of
-two teams of two (a kill and its pen, a deadly fall and its pen, the time limit and its draw, then played again on the
-corridor cleared).
+next point from the bases, five goals, the results and the way back to the lobby) and a duel
+ended by the clock (a kill and its pen, a deadly fall and its pen, the time limit and its draw,
+then played again on the corridor cleared). A game of two teams was played up to 8 players; the
+owner made it a duel only (`max_players` 2, in the game's `Settings` and the hub's catalogue).
 
 ## The Cage
 

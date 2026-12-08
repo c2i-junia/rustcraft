@@ -2309,7 +2309,6 @@
     "party.unavailable": "Les groupes sont injoignables pour l’instant : réessaie dans un moment",
     "pass.chat.goal": "But de {0} : Braise {1} - {2} Givre",
     "pass.chat.welcome.duel": "Braise contre Givre : construis jusqu’à l’autre base et saute dans son but. Le premier à 5 buts gagne",
-    "pass.chat.welcome.teams": "Braise contre Givre : construisez, défendez, sautez dans le but adverse. Le premier camp à 5 buts gagne",
     "pass.fell": "Tu es tombé : retour à ta base dans 2 s",
     "pass.goal": "BUT !",
     "pass.goal.score": "But de {0} · Braise {1} - {2} Givre",

@@ -2309,7 +2309,6 @@
     "party.unavailable": "The groups cannot be reached now: try again in a moment",
     "pass.chat.goal": "Goal by {0}: Braise {1} - {2} Givre",
     "pass.chat.welcome.duel": "Braise against Givre: build to the other base and drop into its goal. First to 5 goals",
-    "pass.chat.welcome.teams": "Braise against Givre: build, defend, drop into the other goal. First side to 5 goals",
     "pass.fell": "You fell: back to your base in 2 s",
     "pass.goal": "GOAL!",
     "pass.goal.score": "{0} scores · Braise {1} - {2} Givre",

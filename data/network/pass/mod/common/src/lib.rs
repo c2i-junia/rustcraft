@@ -12,8 +12,6 @@
 //! A plain library with no import of the game, tested natively: its tests check the map, the
 //! goals, the falls, the corridor and its zones, the starts and the scoring.
 
-use serde::{Deserialize, Serialize};
-
 /// The height of the bases' floor, the block the players stand on: the height a new player of a
 /// void world stands at (the server's `VOID_SPAWN_HEIGHT`).
 pub const FLOOR_Y: i32 = 64;
@@ -103,23 +101,6 @@ pub const ARROWS: u32 = 3;
 /// The colour tags of the sides in the side panel, and their names.
 pub const SIDE_TAGS: [&str; 2] = ["{ember}", "{frost}"];
 pub const SIDE_NAMES: [&str; 2] = ["Braise", "Givre"];
-
-/// The game, by its players at the start: two, a duel; more, two teams.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Mode {
-    Duel,
-    Teams,
-}
-
-impl Mode {
-    pub fn of(players: usize) -> Mode {
-        if players <= 2 {
-            Mode::Duel
-        } else {
-            Mode::Teams
-        }
-    }
-}
 
 /// What the map holds in a cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -605,8 +586,6 @@ mod tests {
         assert_eq!(placements([2, 2]), [1, 1]);
         assert!(won(1, placements([5, 3])));
         assert!(!won(1, placements([2, 2])), "a draw is no one's victory");
-        assert_eq!(Mode::of(2), Mode::Duel);
-        assert_eq!(Mode::of(3), Mode::Teams);
         // the replay plays the last 3 s of the point, from its start when shorter
         assert_eq!(replay_from(400), Some(340));
         assert_eq!(replay_from(20), Some(0));

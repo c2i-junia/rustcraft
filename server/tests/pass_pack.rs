@@ -469,27 +469,25 @@ fn a_duel_of_the_pass_where_each_goal_resets_both_and_ones_own_goal_counts_nothi
     );
 }
 
-/// Two teams of two, then everyone plays again: the corridor is cleared, the bases kept.
+/// A duel of kills and falls ended by the clock, then both play again: the corridor is cleared,
+/// the bases kept.
 #[test]
-fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
+fn a_duel_ended_by_the_clock_then_played_again_on_a_clear_corridor() {
     let content = content();
     let hub = hub();
     let named = |name| BlockId::from_name(name);
-    let players = [(1, "ann"), (2, "bob"), (3, "cid"), (4, "dan")];
+    let players = [(1, "ann"), (2, "bob")];
     let mut game = Game::start(content.path(), &hub, &players);
-    game.ready(&[1, 2, 3, 4]);
-    // Braise and Givre in turn: Ann and Cid west, Bob and Dan east, each its place
-    let places: Vec<Vec3> = (1..=4).map(|id| feet(&game.world_map, id)).collect();
-    assert!(places[0].x < 0.0 && places[2].x < 0.0);
-    assert!(places[1].x > 0.0 && places[3].x > 0.0);
-    assert_ne!(places[0], places[2]);
-    assert_ne!(places[1], places[3]);
-    // Dan builds, then leaves the game to Givre's other player; Cid's own goal counts nothing
-    game.put(4, IVec3::new(10, 64, 1), named("light_blue_wool").unwrap());
-    game.drop_into(3, IN_BRAISE_GOAL);
-    assert!(feet(&game.world_map, 3).y >= 90.0, "in the pen");
+    game.ready(&[1, 2]);
+    // Ann for Braise, west, Bob for Givre, east
+    assert!(feet(&game.world_map, 1).x < 0.0);
+    assert!(feet(&game.world_map, 2).x > 0.0);
+    // Bob builds; Ann's own goal counts nothing
+    game.put(2, IVec3::new(10, 64, 1), named("light_blue_wool").unwrap());
+    game.drop_into(1, IN_BRAISE_GOAL);
+    assert!(feet(&game.world_map, 1).y >= 90.0, "in the pen");
     game.tick(2 * 20 + 1);
-    assert!((feet(&game.world_map, 3).y - 65.0).abs() < 1e-3);
+    assert!((feet(&game.world_map, 1).y - 65.0).abs() < 1e-3);
 
     // Ann kills Bob: he comes back at once in his pen, then 2 s later to his start
     let bob = feet(&game.world_map, 2);
@@ -526,7 +524,7 @@ fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
         "a draw: {standings:?}"
     );
     game.tick(20);
-    for id in 1..=4 {
+    for id in 1..=2 {
         let chosen = game.mods.run_command("again", id, &mut game.world_map);
         assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
     }
@@ -534,7 +532,7 @@ fn two_teams_of_two_then_played_again_on_a_clear_corridor() {
     assert_eq!(game.block(10, 64, 1), None, "the corridor cleared");
     assert_eq!(game.block(0, 64, 0), named("gold_block"));
     assert_eq!(game.block(13, 64, 0), named("light_blue_concrete"));
-    for id in 1..=4 {
+    for id in 1..=2 {
         assert_eq!(feet(&game.world_map, id), GALLERY, "{id} waits");
     }
     assert!(game.mods.take_notices().is_empty(), "the pack still runs");
