@@ -223,7 +223,8 @@ impl CreatureCall {
 
     /// What creatures of `kind` say: every one cries and is hurt, a hostile approaches and
     /// attacks too, and a projectile, never struck, only flies, and a
-    /// villager speaks and is hurt as an animal is. A training dummy, of straw, says nothing.
+    /// villager speaks and is hurt as an animal is. A training dummy, of straw, and an orb of
+    /// ether say nothing.
     pub fn of(kind: MobKind) -> &'static [CreatureCall] {
         if matches!(
             kind,
@@ -234,6 +235,7 @@ impl CreatureCall {
                 | MobKind::Fireball
         ) || kind.is_vehicle()
             || kind.is_dummy()
+            || kind.is_orb()
         {
             // `creatures::creature_calls` gives the arrow other sounds, `mob::sync` the float
             // its own, and the mod that launches a fireball plays its roar; a boat and a dummy
@@ -1113,7 +1115,8 @@ mod tests {
                             | MobKind::Fireball
                     )
                     || kind.is_vehicle()
-                    || kind.is_dummy(),
+                    || kind.is_dummy()
+                    || kind.is_orb(),
                 "{kind:?}"
             );
             assert_eq!(
@@ -1129,7 +1132,10 @@ mod tests {
             assert_eq!(
                 calls.contains(&CreatureCall::Hurt),
                 // A struck boat knocks (`Sound::BoatHit`); a dummy, of straw, says nothing
-                !kind.is_projectile() && !kind.is_vehicle() && !kind.is_dummy(),
+                !kind.is_projectile()
+                    && !kind.is_vehicle()
+                    && !kind.is_dummy()
+                    && !kind.is_orb(),
                 "{kind:?}"
             );
             for &call in calls {

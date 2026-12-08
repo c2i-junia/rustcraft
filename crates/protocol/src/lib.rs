@@ -145,7 +145,8 @@ pub mod telemetry;
 /// update applies to (`WorldUpdate::generation`, `BlockUpdate::generation`).
 /// 144: the grapple v2 in the movement state: the face, the swing and the ledge of the chain
 /// (`Rope`), how long the key of the accessory is held and the pull (`Footwork`).
-pub const PROTOCOL_ID: u64 = 144;
+/// 145: the orb of ether (`MobKind::EtherOrb`), the ball of The Orb.
+pub const PROTOCOL_ID: u64 = 145;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;

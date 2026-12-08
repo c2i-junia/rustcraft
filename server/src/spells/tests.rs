@@ -397,3 +397,52 @@ fn the_ritual_of_the_shadow_step_takes_its_caster_home_and_that_of_the_storm_cal
     assert_eq!(map.spells.skies, [Ritual::StormCall]);
     assert!(map.spells.strikes.is_empty(), "no lightning of the spell");
 }
+
+#[test]
+fn every_spell_throws_an_orb_of_ether_and_none_hurts_it() {
+    // each striking spell, on an orb on its way or where it was traced, 8 blocks ahead
+    let spells = [
+        (Spell::Spark, false),
+        (Spell::Glyph(Glyph::Fire), false),
+        (Spell::Glyph(Glyph::Fire), true),
+        (Spell::Glyph(Glyph::Storm), false),
+        (Spell::Glyph(Glyph::Gust), false),
+        (Spell::Glyph(Glyph::Gust), true),
+    ];
+    for (spell, grand) in spells {
+        let mut map = floor();
+        player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
+        let orb = mob_at(&mut map, MobKind::EtherOrb, Vec3::new(8.5, 1.0, 0.5));
+        let target = Vec3::new(8.5, 1.0, 0.5);
+        cast(&mut map, spell, grand, target);
+        run(&mut map, 4000);
+        let orb = map.mobs.get(&orb).unwrap_or_else(|| panic!("{spell:?} {grand}: gone"));
+        assert_eq!(orb.damage, 0, "{spell:?} {grand}: unhurt");
+        assert_eq!(orb.hex.burning, 0, "{spell:?} {grand}: unburnt");
+        assert_ne!(orb.velocity, Vec3::ZERO, "{spell:?} {grand}: thrown");
+        assert_eq!(
+            orb.touched.map(|(who, _)| who),
+            Some(1),
+            "{spell:?} {grand}: it knows its caster"
+        );
+    }
+}
+
+#[test]
+fn a_rime_holds_an_orb_of_ether_where_it_is() {
+    let mut map = floor();
+    player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
+    let orb = mob_at(&mut map, MobKind::EtherOrb, Vec3::new(8.5, 1.0, 0.5));
+    map.mobs.get_mut(&orb).unwrap().velocity = Vec3::new(0.0, 0.0, 5.0);
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Frost),
+        false,
+        Vec3::new(8.5, 1.0, 0.5),
+    );
+    run(&mut map, 600);
+    let orb = &map.mobs[&orb];
+    assert!(orb.hex.frozen > 0, "frozen");
+    assert_eq!(orb.velocity.x, 0.0);
+    assert_eq!(orb.velocity.z, 0.0);
+}

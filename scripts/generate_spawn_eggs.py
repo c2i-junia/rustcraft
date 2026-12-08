@@ -61,6 +61,7 @@ EGGS = {
     "AbyssSwift": ("#4a4a52", "#e9e4d8"),
     "AbyssParasol": ("#e7d9f0", "#8fd0c8"),
     "TrainingDummy": ("#d9b45a", "#c33a2c"),
+    "EtherOrb": ("#1f9aa3", "#f2c14e"),
 }
 CENTRE_X, CENTRE_Y = 7.5, 8.5
 

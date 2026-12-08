@@ -1156,6 +1156,7 @@ mod tests {
                 splat_ticks: 0,
                 exposed_ticks: 0,
                 splats: 0,
+                touched: None,
             },
         };
         for (message, expected) in [
@@ -1678,6 +1679,7 @@ mod tests {
             "{ENCODING_WARNING}"
         );
         assert_eq!(variant_index(&MobKind::Fireball), 57, "{ENCODING_WARNING}");
+        assert_eq!(variant_index(&MobKind::EtherOrb), 58, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobTarget::Position(Vec3::ZERO)), 1);
         assert_eq!(variant_index(&MobTarget::Player(0)), 2);

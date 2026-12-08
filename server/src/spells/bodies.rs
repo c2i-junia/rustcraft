@@ -214,6 +214,12 @@ pub fn hurt_mob(
     let Some(mob) = map.mobs.get_mut(&id) else {
         return;
     };
+    // Nothing hurts an orb of ether: a spell throws it (`mob::orb`)
+    if mob.kind.is_orb() {
+        crate::mob::orb::struck(mob, caster, push);
+        map.changed_mobs.insert(id);
+        return;
+    }
     if damage == 0 {
         if push != Vec3::ZERO && !mob.kind.is_boss() && !mob.pinned && mob.hex.frozen == 0 {
             mob.velocity = push;

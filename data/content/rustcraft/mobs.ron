@@ -64,6 +64,8 @@
         "tidecaller_spawn_egg": (spawned_mob: Tidecaller, category: Mobs),
         // the training dummy: put down where the egg is used, it stands there for good
         "training_dummy_spawn_egg": (spawned_mob: TrainingDummy, category: Mobs),
+        // the orb of ether of The Orb, to kick about anywhere
+        "ether_orb_spawn_egg": (spawned_mob: EtherOrb, category: Mobs),
     },
     mobs: {
         "fox": (
@@ -875,6 +877,17 @@
             // voiceless (`audio::sounds::CreatureCall::of`): the mod that launches it plays its
             // roar
             sounds: "fireball",
+        ),
+        "ether_orb": (
+            // nothing hurts it (`server::mob::orb`)
+            health: 1,
+            // `scripts/generate_ether_orb.py`: a ball of 14 voxels across
+            size: (0.9, 0.9, 0.9),
+            walk_speed: 0.0,
+            model: "models/animated/EtherOrb.glb",
+            // its three clips are one slow turn
+            clips: [Attack, Idle, Walk],
+            sounds: "ether_orb",
         ),
     },
 )

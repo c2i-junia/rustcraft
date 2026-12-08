@@ -131,10 +131,13 @@ pub enum MobKind {
     /// that flies straight and bursts on the first block or body it meets, where the mod that
     /// launched it reads it and makes its blast.
     Fireball,
+    /// The orb of ether of The Orb (`is_orb`): a ball with no will, which the spells and the
+    /// bodies push, bouncing off the blocks (`server::mob::orb`). Nothing hurts it.
+    EtherOrb,
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 57] = [
+    pub const ALL: [MobKind; 58] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -192,6 +195,7 @@ impl MobKind {
         MobKind::ThrownPearl,
         MobKind::TrainingDummy,
         MobKind::Fireball,
+        MobKind::EtherOrb,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -257,6 +261,7 @@ impl MobKind {
             MobKind::ThrownPearl => 54,
             MobKind::TrainingDummy => 55,
             MobKind::Fireball => 56,
+            MobKind::EtherOrb => 57,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -393,6 +398,12 @@ impl MobKind {
         self == MobKind::TrainingDummy
     }
 
+    /// Whether mobs of this kind are orbs of ether: balls that the spells and the bodies push,
+    /// that nothing hurts, and that only a mod brings and takes away.
+    pub fn is_orb(self) -> bool {
+        self == MobKind::EtherOrb
+    }
+
     /// Whether mobs of this kind are villagers: they trade (`trade::offers`), live in a house,
     /// and nothing hurts them.
     pub fn is_villager(self) -> bool {
@@ -488,6 +499,7 @@ impl MobKind {
             && !self.is_villager()
             && !self.is_vehicle()
             && !self.is_dummy()
+            && !self.is_orb()
             && !self.is_scripted()
     }
 
@@ -571,6 +583,7 @@ impl MobKind {
             MobKind::ThrownPearl => "Rift Pearl",
             MobKind::TrainingDummy => "Training Dummy",
             MobKind::Fireball => "Fireball",
+            MobKind::EtherOrb => "Ether Orb",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -1012,6 +1025,10 @@ pub struct ServerMob {
     /// How many times the mob splatted against a wall, wrapping: the clients show each one.
     #[serde(default)]
     pub splats: u8,
+    /// Who last touched an orb of ether (`MobKind::is_orb`), by a spell, a blow or its body,
+    /// and how many ticks ago: the goals of The Orb are its. Neither saved nor sent.
+    #[serde(skip)]
+    pub touched: Option<(PlayerId, u32)>,
 }
 
 /// The engine of a furnace minecart: how long it still pushes itself, and which way.
@@ -1087,6 +1104,7 @@ impl ServerMob {
             splat_ticks: 0,
             exposed_ticks: 0,
             splats: 0,
+            touched: None,
         }
     }
 

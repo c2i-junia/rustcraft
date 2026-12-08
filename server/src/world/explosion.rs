@@ -285,6 +285,14 @@ pub fn explode(
             continue;
         }
         map.changed_mobs.insert(id);
+        // Nothing hurts an orb of ether: the blast throws it, as it struck it last
+        if mob.kind.is_orb() {
+            if mob.hex.frozen == 0 {
+                mob.velocity += blast_push(centre, mob.position, hit);
+                mob.on_ground = false;
+            }
+            continue;
+        }
         mob.damage += damage;
         mob.hurt_ticks = crate::mob::combat::MOB_INVULNERABILITY_TICKS;
         if !mob.kind.is_boss() {

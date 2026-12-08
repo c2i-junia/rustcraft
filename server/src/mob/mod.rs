@@ -11,6 +11,7 @@ pub mod dummy;
 pub mod fireball;
 pub mod fishing;
 mod float;
+pub mod orb;
 pub mod guardians;
 pub mod guards;
 pub mod hostile;

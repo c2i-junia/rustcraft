@@ -106,7 +106,8 @@ fn flee_speed(kind: MobKind) -> f32 {
         | MobKind::ThrownPotion
         | MobKind::ThrownPearl
         | MobKind::Fireball
-        | MobKind::TrainingDummy => 0.0,
+        | MobKind::TrainingDummy
+        | MobKind::EtherOrb => 0.0,
         // Never struck
         MobKind::Farmer
         | MobKind::Smith
@@ -274,6 +275,14 @@ fn step_mobs(
         let before = (mob.position, mob.rotation, mob.action, mob.splats);
         // A mob frozen by a spell stands still in its ice (`spells`)
         if mob.hex.frozen > 0 {
+            return;
+        }
+        // An orb of ether has no will: it flies, bounces and rolls (`orb`)
+        if mob.kind.is_orb() && !mob.pinned {
+            super::orb::step(mob, chunks, &*players, delta);
+            if before != (mob.position, mob.rotation, mob.action, mob.splats) {
+                changed.insert(id);
+            }
             return;
         }
         // A pinned mob stays where a mod put it (`mobs.pin`)
@@ -1052,9 +1061,11 @@ fn push_mobs(
     for (id, mob) in awake.iter(mobs) {
         // A projectile goes through what it does not hit; a rider moves its mount; a minecart
         // is pushed along its rails (`minecart`)
+        // An orb is pushed by the bodies itself (`orb::step`)
         if mob.kind.is_projectile()
             || mob.kind.is_boss()
             || mob.kind.is_cart()
+            || mob.kind.is_orb()
             || super::riding::is_driven(mob)
         {
             continue;

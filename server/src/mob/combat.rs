@@ -1686,6 +1686,11 @@ pub fn drinks_blood(item: ItemId) -> bool {
 /// guardian is ended by its own system (`boss::step`, `guardians::step`), which drops what it
 /// leaves.
 pub fn wound(mob: &mut ServerMob, striker: PlayerId, damage: u32, push: Vec3) -> bool {
+    // Nothing hurts an orb of ether: a blow pushes it
+    if mob.kind.is_orb() {
+        super::orb::struck(mob, striker, push + Vec3::Y * KNOCK_SPEED);
+        return false;
+    }
     mob.damage += damage;
     mob.hurt_ticks = MOB_INVULNERABILITY_TICKS;
     // A plain blow, unless the striker says otherwise
