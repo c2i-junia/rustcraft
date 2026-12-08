@@ -80,13 +80,15 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::ToggleFlyMode, vec![KeyCode::KeyF]);
     map.insert(GameAction::SwapHands, vec![KeyCode::KeyX]);
     map.insert(GameAction::UseAccessory, vec![KeyCode::KeyV]);
+    map.insert(GameAction::SpellWheel, vec![KeyCode::KeyR]);
     map.insert(GameAction::FlyUp, vec![KeyCode::Space]);
     map.insert(GameAction::FlyDown, vec![KeyCode::ShiftLeft]);
     map.insert(GameAction::ToggleInventory, vec![KeyCode::KeyE]);
     map.insert(GameAction::OpenChat, vec![KeyCode::KeyT]);
     map.insert(GameAction::RenderDistanceMinus, vec![KeyCode::KeyO]);
     map.insert(GameAction::RenderDistancePlus, vec![KeyCode::KeyP]);
-    map.insert(GameAction::ReloadChunks, vec![KeyCode::KeyR]);
+    // R is the spell wheel's; F1 to F9 are taken
+    map.insert(GameAction::ReloadChunks, vec![KeyCode::F10]);
     map.insert(GameAction::OpenMap, vec![KeyCode::KeyM]);
     map.insert(GameAction::OpenCodex, vec![KeyCode::F1]);
     map.insert(GameAction::MinimapZoomIn, vec![KeyCode::Equal]);
@@ -125,7 +127,20 @@ pub fn get_bindings(game_folder_paths: &GameFolderPaths) -> KeyMap {
 /// a new action never shares a key silently, the player binds it in Controls.
 fn over_defaults(saved: Option<KeyMap>) -> KeyMap {
     let mut binds = default_bindings();
-    if let Some(saved) = saved {
+    if let Some(mut saved) = saved {
+        // Migrate players whose saved bindings kept the old default ReloadChunks on R before
+        // SpellWheel existed: free KeyR from ReloadChunks (giving it F10 if left empty and F10
+        // is free) so SpellWheel receives R.
+        if !saved.map.contains_key(&GameAction::SpellWheel) {
+            let f10_taken = saved.map.values().any(|keys| keys.contains(&KeyCode::F10));
+            if let Some(keys) = saved.map.get_mut(&GameAction::ReloadChunks) {
+                let had_r = keys.contains(&KeyCode::KeyR);
+                keys.retain(|key| *key != KeyCode::KeyR);
+                if had_r && keys.is_empty() && !f10_taken {
+                    keys.push(KeyCode::F10);
+                }
+            }
+        }
         let saved: Vec<(GameAction, Vec<KeyCode>)> = saved
             .map
             .into_iter()
@@ -432,6 +447,39 @@ mod tests {
     #[test]
     fn jump_and_fly_up_may_share_space() {
         assert!(conflicts(&default_bindings()).is_empty());
+    }
+
+    #[test]
+    fn saved_reload_chunks_on_r_migrates_to_f10_for_spell_wheel() {
+        let mut old = default_bindings();
+        old.map.remove(&GameAction::SpellWheel);
+        old.map
+            .insert(GameAction::ReloadChunks, vec![KeyCode::KeyR]);
+        let loaded = over_defaults(Some(old));
+        assert_eq!(
+            loaded.map.get(&GameAction::SpellWheel),
+            Some(&vec![KeyCode::KeyR])
+        );
+        assert_eq!(
+            loaded.map.get(&GameAction::ReloadChunks),
+            Some(&vec![KeyCode::F10])
+        );
+
+        // With a secondary key on ReloadChunks, keep the secondary key and still free R.
+        let mut old_two = default_bindings();
+        old_two.map.remove(&GameAction::SpellWheel);
+        old_two
+            .map
+            .insert(GameAction::ReloadChunks, vec![KeyCode::KeyR, KeyCode::KeyU]);
+        let loaded_two = over_defaults(Some(old_two));
+        assert_eq!(
+            loaded_two.map.get(&GameAction::SpellWheel),
+            Some(&vec![KeyCode::KeyR])
+        );
+        assert_eq!(
+            loaded_two.map.get(&GameAction::ReloadChunks),
+            Some(&vec![KeyCode::KeyU])
+        );
     }
 
     #[test]

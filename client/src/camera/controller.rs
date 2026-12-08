@@ -119,7 +119,7 @@ pub fn camera_control_system(
     };
 
     // if the window is not focused, ignore camera movement
-    // nor while a glyph is chosen on the ring: the mouse flicks toward it (`crate::spells`)
+    // nor while the spell wheel shows: the mouse picks a glyph on it (`crate::spells`)
     let choosing = ring.is_some_and(|ring| ring.frozen());
     if !window.focused || *ui_mode != UIMode::Closed || choosing {
         mouse_motion_events.clear();

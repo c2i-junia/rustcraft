@@ -1452,7 +1452,7 @@ mod tests {
         );
         // the category
         assert_eq!(
-            search_row("debug", GameAction::ReloadChunks, &[KeyCode::KeyR]),
+            search_row("debug", GameAction::ReloadChunks, &[KeyCode::F10]),
             Some(RowMatch::default())
         );
         assert_eq!(search_row("xyz", GameAction::Jump, &jump), None);

@@ -1,6 +1,6 @@
 # Sorcellerie
 
-Un [[WizardStaff|bâton de sorcier]] lance des sorts depuis un anneau de huit glyphes autour du réticule. Chaque sort a son glyphe, choisi d’un coup de souris, et une version grandiose pour un glyphe maintenu un instant. Tout sort dépense de l’éther.
+Un [[WizardStaff|bâton de sorcier]] lance des sorts à partir de huit glyphes. Il en tient toujours un prêt, que le bouton droit lance ; maintenu un instant, le sort est grandiose. La roue des sorts choisit le glyphe prêt. Tout sort dépense de l’éther.
 
 ## Le bâton et l’éther
 
@@ -13,38 +13,45 @@ Un [[WizardStaff|bâton de sorcier]] lance des sorts depuis un anneau de huit gl
 
 {{recipe EmberSceptre}}
 
-## Lancer depuis l’anneau
+## Lancer un sort
 
-- Enfonce le bouton droit et donne un petit coup de souris vers un glyphe. La vue ne s’arrête que le temps de le choisir, puis suit à nouveau la souris.
-- Le bâton trace le glyphe dans l’air, et un cercle au sol montre où le sort tombera. Relâche le bouton : le sort part là où pointe le réticule.
-- Garde le bouton enfoncé : au bout de 0,75 seconde, l’anneau autour du réticule est plein et doré, et le sort sera grandiose. Relâché dans le quart de seconde qui suit, il est environ un quart plus fort.
-- Tu hésites ? Garde le bouton enfoncé sans bouger : l’anneau s’affiche, avec le nom de chaque glyphe et ses coûts. Pousse vers celui que tu veux. Relâché au centre, rien ne part.
-- Un clic gauche pendant le geste l’annule.
-- Un petit appui sur le bouton droit relance le dernier glyphe, pour 25 % d’éther de plus.
-- Un glyphe que tu ne connais pas encore porte un cadenas sur l’anneau : il est refusé, et le jeu te le dit.
+- Le glyphe prêt est montré sous le réticule. Un bâton commence avec le Feu.
+- Enfonce le bouton droit : le bâton lance le glyphe prêt là où pointe le réticule. La vue suit la souris tout du long.
+- Garde le bouton enfoncé pour un sort grandiose : un cercle au sol montre où le sort tombera, et au bout de 0,75 seconde la charge est pleine et dorée. Relâché aussitôt, dans cet instant doré, il est un peu plus fort.
+- Un clic gauche pendant la charge annule le sort.
+
+## La roue des sorts
+
+La touche est R par défaut ; change-la dans les réglages, sous Contrôles, « Roue des sorts ».
+
+- **R maintenu** : la roue s’ouvre autour du réticule. La vue reste immobile tant qu’elle est ouverte, mais tu continues de te déplacer. Pousse la souris vers un glyphe, hors du cercle central, ou tourne la molette, puis relâche R : ce glyphe est prêt. Relâché au centre, rien ne change.
+- **R bref** : revient au glyphe prêt précédent, pour alterner entre deux sorts.
+- **R et 1 à 8** : tant que R est maintenu, un chiffre choisit aussitôt son glyphe.
+- Ouvrir la roue ne lance jamais de sort et annule une charge en cours.
+- Un glyphe que tu ne connais pas encore porte un cadenas sur la roue : il est refusé, et le jeu te le dit.
 
 ## Les huit glyphes
 
-| Glyphe | Direction | Sort | Sort grandiose | Éther | Comment l’apprendre |
+| Glyphe | Roue (touche) | Sort | Sort grandiose | Éther | Comment l’apprendre |
 |---|---|---|---|---|---|
-| Feu | ↗ En haut à droite | Trait de feu : un trait qui éclate, brise les blocs et allume des feux | Météore : appelé du ciel, il tombe 3,4 secondes plus tard dans un immense cratère de magma | 14 / 48 | Tout bâton le connaît |
-| Mur (Rempart) | ↖ En haut à gauche | Dresse un mur de pierre conjurée en travers de ta visée, couronné de runes, qui projette en l’air qui s’y trouve ; dure 25 secondes | Grand Rempart : 13 colonnes, 6 de haut, 40 secondes | 14 / 38 | [[WallTablet|Tablette du Rempart]], de la [[mob:ObsidianSentinel]] |
-| Givre | ↙ En bas à gauche | Une lance de glace : là où elle tombe, l’eau gèle, la lave et le feu virent à l’obsidienne, des pics de givre se dressent et les créatures se figent sur place | Grand Givre : une large vague | 14 / 40 | [[FrostTablet|Tablette du Givre]], de l’[[mob:Tidecaller]] |
-| Orage | ↓ En bas | Un éclair là où tu vises | Tempête : six éclairs autour, puis le plus grand au centre | 18 / 58 | [[StormTablet|Tablette de l’Orage]], du [[mob:IronCastellan]], ou en gardant le bâton levé (le bouton droit) 4 secondes sous un orage |
-| Pas de l’ombre | ← À gauche | Te téléporte vers le point visé, jusqu’à 18 blocs | Vague d’ombre : 34 blocs, et un souffle qui projette les créatures là où tu arrives | 10 / 24 | [[BlinkTablet|Tablette du Pas de l’ombre]], du [[mob:HollowKing]] |
-| Floraison | ↘ En bas à droite | Une graine qui verdit le sol, fait pousser fleurs et pousses d’arbre, éteint les feux, fait fondre la neige et soigne les joueurs autour | Grande Floraison : fait pousser des arbres et soigne davantage | 12 / 40 | [[BloomTablet|Tablette de la Floraison]], du [[mob:Thornwarden]] |
-| Ascendant | ↑ En haut | Une colonne de vent ascendant pendant 3,2 secondes, haute de 8 blocs, sous tes pieds si tu vises près de toi, sinon là où tu vises ; les créatures qui s’y trouvent montent aussi | Grand Ascendant : 18 blocs, 5,2 secondes | 10 / 28 | [[LiftTablet|Tablette de l’Ascendant]], du [[mob:Dunecaller]] |
-| Bourrasque | → À droite | Un cône de vent qui projette au loin créatures et joueurs | Rafale : plus loin et plus fort, elle arrache feuilles et plantes | 8 / 26 | Tout bâton la connaît |
+| Ascendant | ↑ En haut (1) | Une colonne de vent ascendant pendant 3,2 secondes, haute de 8 blocs, sous tes pieds si tu vises près de toi, sinon là où tu vises ; les créatures qui s’y trouvent montent aussi | Grand Ascendant : 18 blocs, 5,2 secondes | 10 / 28 | [[LiftTablet|Tablette de l’Ascendant]], du [[mob:Dunecaller]] |
+| Feu | ↗ En haut à droite (2) | Trait de feu : un trait qui éclate, brise les blocs et allume des feux | Météore : appelé du ciel, il tombe 3,4 secondes plus tard dans un immense cratère de magma | 14 / 48 | Tout bâton le connaît |
+| Bourrasque | → À droite (3) | Un cône de vent qui projette au loin créatures et joueurs | Rafale : plus loin et plus fort, elle arrache feuilles et plantes | 8 / 26 | Tout bâton la connaît |
+| Floraison | ↘ En bas à droite (4) | Une graine qui verdit le sol, fait pousser fleurs et pousses d’arbre, éteint les feux, fait fondre la neige et soigne les joueurs autour | Grande Floraison : fait pousser des arbres et soigne davantage | 12 / 40 | [[BloomTablet|Tablette de la Floraison]], du [[mob:Thornwarden]] |
+| Orage | ↓ En bas (5) | Un éclair là où tu vises | Tempête : six éclairs autour, puis le plus grand au centre | 18 / 58 | [[StormTablet|Tablette de l’Orage]], du [[mob:IronCastellan]], ou en gardant le bâton levé (bouton droit ; un clic gauche annule la charge tout en le gardant levé) 4 secondes sous un orage |
+| Givre | ↙ En bas à gauche (6) | Une lance de glace : là où elle tombe, l’eau gèle, la lave et le feu virent à l’obsidienne, des pics de givre se dressent et les créatures se figent sur place | Grand Givre : une large vague | 14 / 40 | [[FrostTablet|Tablette du Givre]], de l’[[mob:Tidecaller]] |
+| Pas de l’ombre | ← À gauche (7) | Te téléporte vers le point visé, jusqu’à 18 blocs | Vague d’ombre : 34 blocs, et un souffle qui projette les créatures là où tu arrives | 10 / 24 | [[BlinkTablet|Tablette du Pas de l’ombre]], du [[mob:HollowKing]] |
+| Mur (Rempart) | ↖ En haut à gauche (8) | Dresse un mur de pierre conjurée en travers de ta visée, couronné de runes, qui projette en l’air qui s’y trouve ; dure 25 secondes | Grand Rempart : 13 colonnes, 6 de haut, 40 secondes | 14 / 38 | [[WallTablet|Tablette du Rempart]], de la [[mob:ObsidianSentinel]] |
 
 Les coûts en éther sont donnés normal / grandiose.
 
 ## Les tablettes
 
-Une tablette est laissée par un gardien. Clic droit avec elle en main pour apprendre son glyphe pour de bon : la tablette est consommée, le glyphe reste à toi, et sa direction s’allume sur l’anneau.
+Une tablette est laissée par un gardien. Clic droit avec elle en main pour apprendre son glyphe pour de bon : la tablette est consommée, le glyphe reste à toi, et sa place s’allume sur la roue.
 
 ## Les rituels
 
-Huit [[RuneStone|pierres runiques]] (2 avec trois [[Cobblestone|pierres]] et un [[CrystalShard|éclat de cristal]]) font un cercle : une à chaque coin et au milieu de chaque côté d’un carré de 9 blocs de large, à la hauteur de tes pieds ou un bloc au-dessus ou en dessous. Tiens-toi en son milieu, le bâton en main : l’anneau devient doré et nomme les rituels. Quatre glyphes lancent leur rituel au lieu de leur sort, pour 80 d’éther.
+Huit [[RuneStone|pierres runiques]] (2 avec trois [[Cobblestone|pierres]] et un [[CrystalShard|éclat de cristal]]) font un cercle : une à chaque coin et au milieu de chaque côté d’un carré de 9 blocs de large, à la hauteur de tes pieds ou un bloc au-dessus ou en dessous. Tiens-toi en son milieu, le bâton en main : la roue des sorts devient dorée et montre chaque rituel sur son glyphe. Quatre glyphes lancent leur rituel au lieu de leur sort, pour 80 d’éther.
 
 | Glyphe | Rituel |
 |---|---|

@@ -182,7 +182,7 @@ paru -S rustcraft
 |                   | Show / hide the minimap | Settings → Interface       |
 |                   |                        |                             |
 | **Miscellaneous** | Game menu             | Escape                      |
-|                   | Reload Chunks (rebuild their meshes) | R            |
+|                   | Reload Chunks (rebuild their meshes) | F10          |
 |                   | Toggle debug overlay  | F3                          |
 |                   | Toggle Perspective    | F5                          |
 |                   | Zoom (hold)           | C                           |

@@ -1,26 +1,30 @@
-//! The ink of the glyphs, drawn over the world a little in front of the eyes: the ring around
-//! the crosshair while a glyph is chosen (or the trail of the flick before it shows), the glyph
-//! the staff draws in the air once picked, the charge around the crosshair, golden once grand,
-//! and the circle on the ground where the spell will land, which widens with the charge.
-//! Released, the glyph flares and fades, or dims and shakes when refused, or falls when
+//! The ink of the glyphs, drawn over the world a little in front of the eyes: the ready glyph,
+//! small under the crosshair; the wheel around the crosshair while the ready glyph is chosen; the
+//! glyph the staff draws in the air while it charges, the charge around the crosshair, golden
+//! once grand, and the circle on the ground where the spell will land, which widens with the
+//! charge. Released, the glyph flares and fades, or dims and shakes when refused, or falls when
 //! cancelled. The glyphs of the other wizards flare in the air before them, and the circles of
 //! the grand spells turn on the ground where they will strike.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use bevy::prelude::*;
-use shared::players::spells::{Glyph, Spell, BLINK_REACH, GRAND_BLINK_REACH, SELF_LIFT_REACH};
+use shared::players::blocks::held_item;
+use shared::players::spells::{
+    is_staff, Glyph, Ritual, Spell, BLINK_REACH, GRAND_BLINK_REACH, SELF_LIFT_REACH,
+};
 use shared::players::Player;
 
 use super::ring::{
     crosshair_target, glyph_at, sector_direction, sector_of_glyph, Phase, Release, Released, Ring,
-    ON_TIME, RING, RING_DELAY, RING_RADIUS,
+    ON_TIME, RING, RING_RADIUS, WHEEL_DEADZONE,
 };
 use super::{glyph_colour, SeenCast};
 use crate::camera::CameraController;
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState};
+use crate::ui::hud::UIMode;
 use crate::world::rendering::render_scale::from_window;
 use crate::world::ClientWorldMap;
 
@@ -48,6 +52,10 @@ const STAFF_GLYPH_SIZE: (f32, f32) = (58.0, 84.0);
 const DRAW_SECONDS: f32 = 0.18;
 /// The radius of the charge around the crosshair, in logical px.
 const CHARGE_RADIUS: f32 = 22.0;
+/// Where the ready glyph shows under the crosshair, in logical px from its middle (y down), and
+/// how large.
+const READY_AT: Vec2 = Vec2::new(0.0, 34.0);
+const READY_SIZE: f32 = 18.0;
 
 /// A glyph released, fading where the staff drew it.
 struct Fading {
@@ -78,7 +86,7 @@ struct Inks {
     fading: Vec<Fading>,
     glyphs: Vec<WorldGlyph>,
     circles: Vec<RuneCircle>,
-    /// How open the ring is shown, 0 to 1, for it to unfold.
+    /// How open the wheel is shown, 0 to 1, for it to unfold.
     ring_open: f32,
 }
 
@@ -224,8 +232,8 @@ fn take_casts(
     }
 }
 
-/// Draws the ring, the glyph of the staff, the charge and the glyphs released, in front of the
-/// camera.
+/// Draws the ready glyph, the wheel, the glyph of the staff, the charge and the glyphs released,
+/// in front of the camera.
 #[allow(clippy::too_many_arguments)]
 fn draw_ink(
     mut ring: ResMut<Ring>,
@@ -233,6 +241,8 @@ fn draw_ink(
     camera: Query<(&Camera, &Transform), With<CameraController>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
+    ui_mode: Res<UIMode>,
+    frame_inputs: Res<CurrentFrameInputs>,
     time: Res<Time>,
     mut ink: Gizmos<InkGizmos>,
     mut glow: Gizmos<GlowGizmos>,
@@ -255,10 +265,8 @@ fn draw_ink(
     let elapsed = time.elapsed_secs();
     let rotation = transform.rotation;
     let staff_at = size * STAFF_GLYPH_AT;
-    let book = player
-        .single()
-        .ok()
-        .map(|player| (player.spellbook, player.game_mode.is_creative()));
+    let player = player.single().ok();
+    let book = player.map(|player| (player.spellbook, player.game_mode.is_creative()));
     let strip = |points: &[Vec2]| -> Vec<Vec3> {
         points
             .iter()
@@ -266,9 +274,33 @@ fn draw_ink(
             .collect()
     };
 
-    // the ring, unfolding
+    // the ready glyph, small under the crosshair, while it is not charged nor chosen
+    let staff = player.is_some_and(|player| {
+        !player.is_dead() && held_item(player, &frame_inputs.0).is_some_and(is_staff)
+    });
+    if staff
+        && window.focused
+        && *ui_mode == UIMode::Closed
+        && !ring.wheel_visible()
+        && !matches!(ring.phase, Phase::Charging(_))
+    {
+        let active = ring.active();
+        let base = glyph_colour(Some(active));
+        let colour = if ring.ritual && Ritual::of(active).is_some() {
+            mix(base, GOLD, 0.6)
+        } else {
+            base
+        };
+        // brighter while its name shows
+        let alpha = 0.7 + 0.3 * (ring.ready_shown / 0.4).min(1.0);
+        let points = strip(&glyph_at(active, READY_AT, READY_SIZE));
+        glow.linestrip(points.clone(), Color::from(colour).with_alpha(0.18 * alpha));
+        ink.linestrip(points, Color::from(colour).with_alpha(alpha));
+    }
+
+    // the wheel, unfolding (only once past the quick-tap grace so a tap never flashes it)
     let learned = ring.learned;
-    let shown = (ring.phase == Phase::Choosing && ring.open) || learned.is_some();
+    let shown = ring.wheel_visible() || learned.is_some();
     inks.ring_open = if shown {
         (inks.ring_open + seconds / 0.12).min(1.0)
     } else {
@@ -287,16 +319,18 @@ fn draw_ink(
             strip(&arc(Vec2::ZERO, radius, 0.0, TAU).collect::<Vec<_>>()),
             faint(0.6),
         );
+        // the middle, where letting go changes nothing
         lines.linestrip(
-            strip(&arc(Vec2::ZERO, 18.0, 0.0, TAU).collect::<Vec<_>>()),
-            faint(0.6),
+            strip(&arc(Vec2::ZERO, WHEEL_DEADZONE, 0.0, TAU).collect::<Vec<_>>()),
+            faint(0.25),
         );
-        let aimed = ring.aimed();
+        let highlighted = ring.highlighted();
+        let active = ring.wheel_open().then(|| ring.active());
         for (index, glyph) in RING.into_iter().enumerate() {
             let at = sector_direction(index) * radius;
             let known = book.is_none_or(|(book, creative)| book.knows(glyph, creative));
             let lit = learned.is_some_and(|(g, left)| g == glyph && left > 0.0);
-            let on = aimed == Some(glyph) || lit;
+            let on = highlighted == Some(glyph) || lit;
             let colour = if known {
                 glyph_colour(Some(glyph))
             } else {
@@ -328,7 +362,7 @@ fn draw_ink(
                 for side in [-half, half] {
                     let dir = Vec2::new((angle + side).sin(), -(angle + side).cos());
                     lines.line(
-                        on_screen(camera, middle, dir * 22.0).unwrap_or_default(),
+                        on_screen(camera, middle, dir * WHEEL_DEADZONE).unwrap_or_default(),
                         on_screen(camera, middle, dir * (radius + 30.0)).unwrap_or_default(),
                         Color::from(colour).with_alpha(0.5 * open),
                     );
@@ -339,6 +373,12 @@ fn draw_ink(
                             .collect::<Vec<_>>(),
                     ),
                     Color::from(colour).with_alpha(0.5 * open),
+                );
+            } else if active == Some(glyph) {
+                // the glyph ready now: a faint halo
+                lines.linestrip(
+                    strip(&arc(at, 22.0, 0.0, TAU).collect::<Vec<_>>()),
+                    Color::from(colour).with_alpha(0.45 * open),
                 );
             }
             ink.linestrip(points, Color::from(scale(colour, pulse)).with_alpha(alpha));
@@ -359,7 +399,7 @@ fn draw_ink(
                 lines.linestrip(strip(&shackle), grey);
             }
         }
-        if ring.phase == Phase::Choosing {
+        if ring.wheel_open() {
             if let Some(at) = on_screen(camera, middle, ring.pointer) {
                 ink.circle(
                     Isometry3d::new(at, rotation),
@@ -368,24 +408,9 @@ fn draw_ink(
                 );
             }
         }
-    } else if ring.phase == Phase::Choosing && ring.pointer.length() > 2.0 {
-        // before the ring shows: the trail of the flick
-        let warm = Color::from(LinearRgba::rgb(1.0, 0.9, 0.67)).with_alpha(0.7);
-        ink.line(
-            on_screen(camera, middle, Vec2::ZERO).unwrap_or_default(),
-            on_screen(camera, middle, ring.pointer).unwrap_or_default(),
-            warm,
-        );
-    } else if ring.phase == Phase::Choosing && ring.held > RING_DELAY * 0.5 {
-        // the ring is about to show: a faint circle
-        let k = (ring.held / RING_DELAY).min(1.0);
-        lines.linestrip(
-            strip(&arc(Vec2::ZERO, 18.0, 0.0, TAU).collect::<Vec<_>>()),
-            Color::from(LinearRgba::rgb(1.0, 0.87, 0.63)).with_alpha(0.35 * k),
-        );
     }
 
-    // the glyph picked: the staff draws it, and its charge fills around the crosshair
+    // the glyph charged: the staff draws it, and its charge fills around the crosshair
     if let Phase::Charging(glyph) = ring.phase {
         let charge = ring.charge;
         let grand = charge >= 1.0;
@@ -501,7 +526,7 @@ fn landing_radius(glyph: Glyph) -> (f32, f32) {
     }
 }
 
-/// Draws on the ground where the glyph picked will land, wider as it charges.
+/// Draws on the ground where the glyph charged will land, wider as it charges.
 fn draw_landing(
     ring: Res<Ring>,
     camera: Query<(&Camera, &Transform), With<CameraController>>,
@@ -657,7 +682,7 @@ fn draw_world_runes(mut inks: ResMut<Inks>, time: Res<Time>, mut runes: Gizmos<R
         .retain(|circle| circle.age < circle.lasts + 0.5);
 }
 
-/// The middle of the sector of `glyph` on the ring shown, in logical px from the middle of the
+/// The middle of the sector of `glyph` on the wheel shown, in logical px from the middle of the
 /// screen, y down: where the labels go (`hud`).
 pub fn ring_spot(glyph: Glyph) -> Vec2 {
     sector_direction(sector_of_glyph(glyph)) * RING_RADIUS

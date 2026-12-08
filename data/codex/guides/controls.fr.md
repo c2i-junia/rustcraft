@@ -28,6 +28,7 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 | Monter en vol | Espace |
 | S’accroupir / descendre en vol | Maj gauche |
 | Utiliser l’accessoire | V |
+| Roue des sorts | R |
 
 ### Interface
 
@@ -60,7 +61,7 @@ Rustcraft se joue au clavier et à la souris. Chaque touche ci-dessous est celle
 | Bordures des chunks | F4 |
 | Contour filaire des blocs | F6 |
 | Débogage des rayons | F7 |
-| Recharger les chunks | R |
+| Recharger les chunks | F10 |
 
 ### Ce que font certaines d’entre elles
 

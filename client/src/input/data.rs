@@ -71,6 +71,9 @@ pub enum GameAction {
     /// Slides, pressed while sprinting, and rolls, pressed as the player lands from a fall that
     /// hurts: sneak never does either.
     SlideOrRoll,
+    /// The spell wheel of a staff: tapped, the glyph ready before is ready again; held, the wheel
+    /// of the glyphs shows and picks the ready one (`crate::spells`).
+    SpellWheel,
 }
 
 /// The actions of the options of the rules of the waiting room, the first option first: Match and
@@ -114,7 +117,7 @@ impl ActionCategory {
 
 impl GameAction {
     /// Every action but Escape, which always pauses and cannot be rebound, in display order.
-    pub const LISTED: [GameAction; 41] = [
+    pub const LISTED: [GameAction; 42] = [
         GameAction::MoveForward,
         GameAction::MoveBackward,
         GameAction::MoveLeft,
@@ -126,6 +129,7 @@ impl GameAction {
         GameAction::FlyUp,
         GameAction::FlyDown,
         GameAction::UseAccessory,
+        GameAction::SpellWheel,
         GameAction::ToggleInventory,
         GameAction::Drop,
         GameAction::SwapHands,
@@ -203,6 +207,7 @@ impl GameAction {
             GameAction::OpenFriends => tr("action.friends"),
             GameAction::UseAccessory => tr("action.use_accessory"),
             GameAction::SlideOrRoll => tr("action.slide_or_roll"),
+            GameAction::SpellWheel => tr("action.spell_wheel"),
         }
     }
 
@@ -219,6 +224,7 @@ impl GameAction {
             | GameAction::FlyUp
             | GameAction::FlyDown
             | GameAction::UseAccessory
+            | GameAction::SpellWheel
             | GameAction::SlideOrRoll => ActionCategory::Movement,
             GameAction::Escape
             | GameAction::ToggleInventory
@@ -264,7 +270,7 @@ mod tests {
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 41);
+        assert_eq!(distinct.len(), 42);
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
         assert_eq!(GameAction::MoveForward.name(), "Move forward");
         assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");
@@ -272,6 +278,12 @@ mod tests {
         assert_eq!(GameAction::OpenChat.category(), ActionCategory::Interface);
         assert_eq!(GameAction::ToggleViewMode.category(), ActionCategory::View);
         assert_eq!(GameAction::ReloadChunks.category(), ActionCategory::Debug);
+        assert_eq!(GameAction::SpellWheel.category(), ActionCategory::Movement);
+        let accessory = GameAction::LISTED
+            .iter()
+            .position(|&action| action == GameAction::UseAccessory)
+            .unwrap();
+        assert_eq!(GameAction::LISTED[accessory + 1], GameAction::SpellWheel);
     }
 
     #[test]

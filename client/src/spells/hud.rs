@@ -1,14 +1,16 @@
 //! The ether of the local player: a row of violet diamonds over the shields, over the hearts,
 //! shown while a staff is in hand (but in creative, where ether costs nothing), each one full,
 //! half or empty; it flashes red when a glyph asks more than is left. A glyph learned is told by
-//! a title. Under each glyph of the ring shown, its name and its costs (`RingLabel`).
+//! a title. Beside each glyph of the wheel shown, its key, its name and its costs (`RingLabel`);
+//! under the ready glyph, its name for a moment once it changes (`ReadyGlyphLabel`).
 
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use shared::players::blocks::held_item;
 use shared::players::spells::{is_staff, max_ether, Glyph, Ritual, Spell, RITUAL_COST};
 use shared::players::Player;
 
-use super::ring::{Phase, Ring, RING};
+use super::ring::{Ring, RING};
 use super::LearnedGlyph;
 use crate::audio::PlayNamedSound;
 use crate::i18n::{tr, trf};
@@ -19,7 +21,7 @@ use crate::ui::hud::armour::armour_band;
 use crate::ui::hud::health::health_band;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::title::ModTitle;
-use crate::ui::hud::InventoryRoot;
+use crate::ui::hud::{InventoryRoot, UIMode};
 use crate::ui::theme;
 
 pub const ETHER_EMPTY_PATH: &str = "./graphics/hud/ether_empty.png";
@@ -244,11 +246,22 @@ pub fn tell_learned(
     }
 }
 
-/// The name and the costs under a glyph of the ring.
+/// The key, the name and the costs beside a glyph of the wheel.
 #[derive(Component)]
 pub struct RingLabel(Glyph);
 
-/// Spawns the labels of the ring, hidden until it shows.
+/// The name of the ready glyph, under it, for a moment once it changes.
+#[derive(Component)]
+pub struct ReadyGlyphLabel;
+
+/// The width of the name of the ready glyph, in logical px, and how far under the middle of the
+/// screen it is: under the glyph (`ink::READY_AT`).
+const READY_LABEL_WIDTH: f32 = 240.0;
+const READY_LABEL_TOP: f32 = 52.0;
+/// The last part of `Ring::ready_shown` the name fades in, in s.
+const READY_FADE: f32 = 0.4;
+
+/// Spawns the labels of the wheel, hidden until it shows, and the name of the ready glyph.
 pub fn spawn_ring_labels(mut commands: Commands, assets: Res<AssetServer>) {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let root = commands
@@ -301,6 +314,37 @@ pub fn spawn_ring_labels(mut commands: Commands, assets: Res<AssetServer>) {
             ChildOf(root),
         ));
     }
+    commands.spawn((
+        ReadyGlyphLabel,
+        Text::new(""),
+        TextFont {
+            font: font.into(),
+            font_size: px(theme::font_s()).into(),
+            ..default()
+        },
+        TextColor(Color::WHITE),
+        TextLayout::justify(Justify::Center),
+        TextShadow {
+            offset: Vec2::splat(1.5),
+            color: Color::srgba(0.0, 0.0, 0.0, 0.85),
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            left: percent(50.),
+            top: percent(50.),
+            width: px(READY_LABEL_WIDTH),
+            margin: UiRect {
+                left: px(-READY_LABEL_WIDTH / 2.0),
+                top: px(READY_LABEL_TOP),
+                ..default()
+            },
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        Visibility::Hidden,
+        Pickable::IGNORE,
+        ChildOf(root),
+    ));
 }
 
 /// The size of a label of the ring, in logical px, and how far out its middle is, for the
@@ -309,22 +353,24 @@ const LABEL_WIDTH: f32 = 130.0;
 const LABEL_HEIGHT: f32 = 40.0;
 const LABEL_OUT: f32 = 1.55;
 
-/// The text under `glyph` on the ring: its name and its costs, normal and grand, or in a circle
-/// of rune stones its ritual and what it costs.
+/// The name of the ritual of `glyph` in the player's language.
+fn rite_name(ritual: Ritual) -> String {
+    tr(&format!("spells.rite.{ritual:?}")).to_string()
+}
+
+/// The text beside `glyph` on the wheel: its key (1 to 8, in the order of `RING`), its name and
+/// its costs, normal and grand, or in a circle of rune stones its ritual and what it costs.
 pub fn ring_label(glyph: Glyph, known: bool, in_circle: bool) -> String {
+    let key = RING.iter().position(|g| *g == glyph).unwrap_or(0) + 1;
     if !known {
-        return glyph_name(glyph, false);
+        return format!("{key} · {}", glyph_name(glyph, false));
     }
     match Ritual::of(glyph).filter(|_| in_circle) {
-        Some(ritual) => format!(
-            "{}\n{}",
-            tr(&format!("spells.rite.{ritual:?}")),
-            RITUAL_COST as u32
-        ),
+        Some(ritual) => format!("{key} · {}\n{}", rite_name(ritual), RITUAL_COST as u32),
         None => {
             let spell = Spell::Glyph(glyph);
             format!(
-                "{}\n{} · {}",
+                "{key} · {}\n{} · {}",
                 glyph_name(glyph, false),
                 spell.cost(false) as u32,
                 spell.cost(true) as u32
@@ -333,7 +379,7 @@ pub fn ring_label(glyph: Glyph, known: bool, in_circle: bool) -> String {
     }
 }
 
-/// Shows the labels while the ring shows, the glyph aimed at brighter.
+/// Shows the labels while the wheel shows, the glyph lit brighter.
 pub fn update_ring_labels(
     ring: Res<Ring>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
@@ -344,9 +390,9 @@ pub fn update_ring_labels(
         return;
     };
     let creative = player.game_mode.is_creative();
-    let open = (ring.phase == Phase::Choosing && ring.open) || ring.learned.is_some();
+    let open = ring.wheel_visible() || ring.learned.is_some();
     let lit = ring.learned.map(|(glyph, _)| glyph);
-    let aimed = ring.aimed().or(lit);
+    let aimed = ring.highlighted().or(lit);
     let known = player.spellbook.all_known(creative);
     let state = (
         open.then_some(aimed).flatten(),
@@ -379,6 +425,50 @@ pub fn update_ring_labels(
     }
 }
 
+/// Shows the name of the ready glyph under it for a moment once it changes, while a staff is in
+/// hand and the wheel closed, fading out; in a circle of rune stones, the name of its ritual.
+pub fn update_ready_label(
+    ring: Res<Ring>,
+    player: Query<&Player, With<CurrentPlayerMarker>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    frame_inputs: Res<CurrentFrameInputs>,
+    ui_mode: Res<UIMode>,
+    mut label: Query<(&mut Text, &mut TextColor, &mut Visibility), With<ReadyGlyphLabel>>,
+) {
+    let (Ok(player), Ok((mut text, mut colour, mut visibility))) =
+        (player.single(), label.single_mut())
+    else {
+        return;
+    };
+    let focused = windows.single().is_ok_and(|window| window.focused);
+    let staff = held_item(player, &frame_inputs.0).is_some_and(is_staff);
+    let shown = ring.ready_shown > 0.0
+        && !ring.wheel_visible()
+        && staff
+        && focused
+        && *ui_mode == UIMode::Closed
+        && !player.is_dead();
+    let wanted = if shown {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    visibility.set_if_neq(wanted);
+    if !shown {
+        return;
+    }
+    let active = ring.active();
+    let name = match Ritual::of(active).filter(|_| ring.ritual) {
+        Some(ritual) => rite_name(ritual),
+        None => glyph_name(active, false),
+    };
+    if text.0 != name {
+        text.0 = name;
+    }
+    let alpha = (ring.ready_shown / READY_FADE).min(1.0);
+    colour.set_if_neq(TextColor(Color::WHITE.with_alpha(alpha)));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -395,11 +485,19 @@ mod tests {
     #[test]
     fn a_label_of_the_ring_tells_the_costs_or_the_ritual() {
         let fire = ring_label(Glyph::Fire, true, false);
-        assert!(fire.ends_with("14 · 48"), "{fire}");
+        assert_eq!(fire, "2 · Firebolt\n14 · 48");
         let storm = ring_label(Glyph::Storm, true, true);
-        assert!(storm.ends_with("80"), "{storm}");
+        assert!(
+            storm.starts_with("5 · ") && storm.ends_with("80"),
+            "{storm}"
+        );
         // the fire has no ritual: its costs, even in a circle
         assert!(ring_label(Glyph::Fire, true, true).ends_with("14 · 48"));
-        assert!(!ring_label(Glyph::Storm, false, false).contains('·'));
+        // an unknown glyph: its key and its name, no costs
+        let unknown = ring_label(Glyph::Storm, false, false);
+        assert!(
+            unknown.starts_with("5 · ") && !unknown.contains('\n'),
+            "{unknown}"
+        );
     }
 }

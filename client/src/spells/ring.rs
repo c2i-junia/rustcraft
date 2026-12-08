@@ -1,41 +1,49 @@
-//! The ring of the glyphs: a staff in hand, the right button pressed freezes the view (the camera
-//! does not turn, `camera_control_system`), and a flick of the mouse toward one of the eight
-//! directions around the crosshair picks the glyph of that direction (`RING`). The view is given
-//! back at once and the staff draws the glyph in the air; released, its spell goes where the
-//! crosshair points. Held `CHARGE_SECONDS` after the pick, the spell is grand, and released
-//! soon after (before `ON_TIME`), a little stronger. A player who waits without flicking sees
-//! the ring, with the names and the costs, and pushes toward a glyph. A tap of the right button
-//! casts the last glyph again; the left button cancels a gesture, and casts sparks while it is
-//! held otherwise.
+//! The glyphs of a staff. One glyph is ready (`Ring::active`, the fire at first), shown small
+//! under the crosshair: the right button draws it in the air and charges it while held, and,
+//! released, its spell goes where the crosshair points, grand once held `CHARGE_SECONDS`, and
+//! released soon after (before `ON_TIME`), a little stronger. The view never stops for it. The
+//! left button cancels a charge, and casts sparks while it is held otherwise.
+//!
+//! The spell wheel (`GameAction::SpellWheel`, R) changes the ready glyph. Tapped, it swaps back
+//! to the glyph ready before. Held, the wheel of the eight glyphs shows about the crosshair
+//! (`RING`) and the view stops: the mouse pushed toward a glyph, the mouse wheel, or the keys 1
+//! to 8 (in the order of `RING`) pick one, ready when the wheel is let go; let go in the middle,
+//! nothing changes.
 //!
 //! The cast goes with the frame's input (`PlayerFrameInput::cast`), which the prediction and
 //! the server simulate alike.
 
-use std::f32::consts::FRAC_PI_4;
+use std::f32::consts::{FRAC_PI_4, FRAC_PI_8, PI, TAU};
 
-use bevy::input::mouse::MouseMotion;
+use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use shared::messages::NetworkAction;
 use shared::players::blocks::held_item;
 use shared::players::spells::{
     is_staff, ritual_circle, target, Glyph, Ritual, Spell, SpellCast, GRAND_REACH, REACH,
-    RECAST_SURCHARGE, RITUAL_COST,
+    RITUAL_COST,
 };
 use shared::players::Player;
 
 use super::glyph_sound;
 use crate::audio::PlayNamedSound;
-use crate::camera::CameraController;
-use crate::i18n::trf;
+use crate::camera::{CameraController, ViewSettings};
+use crate::i18n::{tr, trf};
+use crate::input::data::GameAction;
+use crate::input::keyboard::{is_action_just_pressed, is_action_pressed};
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::player::CurrentPlayerMarker;
+use crate::state::KeyMap;
 use crate::ui::hud::action_bar::ModActionBar;
+use crate::ui::hud::hotbar::HOTBAR_KEYS;
 use crate::ui::hud::UIMode;
+use crate::ui::menus::settings::controls::key_label;
+use crate::ui::widgets::scroll::scroll_steps;
 use crate::world::ClientWorldMap;
 
 /// The glyphs around the crosshair, clockwise from the top: each points the way its stroke went
-/// (the updraft up, the gust across, the storm down).
+/// (the updraft up, the gust across, the storm down). The keys 1 to 8 pick them in this order.
 pub const RING: [Glyph; 8] = [
     Glyph::Lift,
     Glyph::Fire,
@@ -46,15 +54,22 @@ pub const RING: [Glyph; 8] = [
     Glyph::Blink,
     Glyph::Wall,
 ];
-/// How far the mouse goes, in logical px, to pick a glyph with a flick.
-pub const FLICK: f32 = 30.0;
-/// How long the right button is held without a flick before the ring shows, in s.
-pub const RING_DELAY: f32 = 0.22;
-/// The radius of the ring shown, in logical px; once shown, a glyph is picked this share of it
-/// away from the middle.
-pub const RING_RADIUS: f32 = 96.0;
-const RING_PICK: f32 = 0.62;
-/// How long the right button is held after the pick for the grand spell, in s.
+/// The radius of the wheel shown, in logical px.
+pub const RING_RADIUS: f32 = 104.0;
+/// The middle of the wheel, in logical px: let go there, the ready glyph does not change.
+pub const WHEEL_DEADZONE: f32 = 45.0;
+/// How far past the edge of its sector, in radians, the pointer goes before the glyph lit gives
+/// way to the next one: no flicker between two neighbours.
+const HYSTERESIS_RAD: f32 = 0.14;
+/// How long after the wheel opens the mouse is not read, in s: a quick tap while aiming never
+/// lights a glyph.
+const TAP_GRACE: f32 = 0.09;
+/// A press of the wheel shorter than this, in s, with no glyph lit, swaps back to the glyph
+/// ready before.
+const TAP_SWAP_SECONDS: f32 = 0.25;
+/// How long the name of the ready glyph shows under the crosshair once it changes, in s.
+pub const READY_SHOWN_SECONDS: f32 = 1.4;
+/// How long the right button is held for the grand spell, in s.
 pub const CHARGE_SECONDS: f32 = 0.75;
 /// A grand spell released before its charge reaches this is on time: a little stronger.
 pub const ON_TIME: f32 = 1.3;
@@ -65,10 +80,6 @@ const SHORT_CHARGE: f32 = 0.97;
 const PRECISION: f32 = 0.5;
 const PRECISION_ON_TIME: f32 = 1.0;
 const PRECISION_LATE: f32 = 0.25;
-/// A press of the right button shorter than this, in s, that moved the mouse less than this,
-/// in px, is a tap: it casts the last glyph again.
-const TAP_SECONDS: f32 = 0.25;
-const TAP_PATH: f32 = 10.0;
 /// How long the ether flashes when a glyph asks more than is left, in s.
 const ETHER_FLASH: f32 = 0.6;
 /// How long the ring shows the direction of a glyph just learned, in s.
@@ -80,11 +91,9 @@ pub enum Phase {
     /// No gesture.
     #[default]
     Idle,
-    /// The button is down and no glyph is picked yet: the view is frozen.
-    Choosing,
-    /// A glyph is picked and charges while the button is held.
+    /// The ready glyph charges while the button is held.
     Charging(Glyph),
-    /// The gesture was cancelled or refused: nothing more until the button is released.
+    /// The gesture was cancelled: nothing more until the button is released.
     Spent,
 }
 
@@ -95,7 +104,7 @@ pub enum Release {
     Cast { grand: bool, on_time: bool },
     /// It is not known, or the ether is short: it dims and shakes.
     Refused,
-    /// The left button cancelled it: it falls and greys.
+    /// The left button or the wheel cancelled it: it falls and greys.
     Cancelled,
 }
 
@@ -106,20 +115,46 @@ pub struct Released {
     pub release: Release,
 }
 
-/// The gesture of the local player.
-#[derive(Resource, Default, Debug)]
+/// What the wheel did to the ready glyph.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum WheelOutcome {
+    /// This glyph is ready now.
+    Armed(Glyph),
+    /// This glyph is not known: the ready one stays.
+    Refused(Glyph),
+    /// The ready glyph stays.
+    Unchanged,
+}
+
+/// The gesture of the local player, and its ready glyph.
+#[derive(Resource, Debug)]
 pub struct Ring {
     pub phase: Phase,
-    /// Where the mouse went since the press, in logical px from the middle of the screen, y
-    /// down, while choosing.
+    /// The ready glyph: the right button casts it.
+    active: Glyph,
+    /// The glyph ready before: a tap of the wheel swaps back to it.
+    previous: Option<Glyph>,
+    /// Left of the name of the ready glyph under the crosshair, in s.
+    pub ready_shown: f32,
+    /// Whether the wheel shows: the view is frozen.
+    pub wheel_open: bool,
+    /// How long the wheel has been held open, in s.
+    pub wheel_held: f32,
+    /// Whether a key 1 to 8 picked a glyph and closed the wheel while its key is still held.
+    wheel_spent: bool,
+    /// Whether the player already acted in the wheel (a digit key or a scroll step), so letting go
+    /// soon after does not also tap-swap.
+    wheel_used: bool,
+    /// Where the mouse went since the wheel opened, in logical px from the middle of the screen,
+    /// y down.
     pub pointer: Vec2,
-    /// How long the button has been held, in s.
-    pub held: f32,
-    /// Whether the ring shows, with the names and the costs.
-    pub open: bool,
-    /// The charge of the glyph picked: 1 is the grand spell.
+    /// The glyph lit on the wheel, ready when it is let go.
+    highlighted: Option<Glyph>,
+    /// The part of a step of the mouse wheel not made yet (`scroll_steps`).
+    scroll_remainder: f32,
+    /// The charge of the glyph: 1 is the grand spell.
     pub charge: f32,
-    /// How long ago the glyph was picked, in s: the staff draws it.
+    /// How long ago the charge began, in s: the staff draws the glyph.
     pub drawn: f32,
     /// Whether the ether is short for the grand spell: the charge stops before it.
     pub short: bool,
@@ -127,8 +162,6 @@ pub struct Ring {
     pub ritual: bool,
     /// The cast to send with the next simulated frame.
     pending: Option<SpellCast>,
-    /// The last glyph cast: a tap casts it again.
-    last: Option<Glyph>,
     /// Whether the left button was pressed for the world: a press over a screen is not.
     left_armed: bool,
     /// The glyphs released this frame, which the ink takes.
@@ -141,32 +174,205 @@ pub struct Ring {
     staff_held: bool,
 }
 
+impl Default for Ring {
+    /// Every staff knows the fire and the gust: the fire is ready, the gust a tap away.
+    fn default() -> Self {
+        Self {
+            phase: Phase::Idle,
+            active: Glyph::Fire,
+            previous: Some(Glyph::Gust),
+            ready_shown: 0.0,
+            wheel_open: false,
+            wheel_held: 0.0,
+            wheel_spent: false,
+            wheel_used: false,
+            pointer: Vec2::ZERO,
+            highlighted: None,
+            scroll_remainder: 0.0,
+            charge: 0.0,
+            drawn: 0.0,
+            short: false,
+            ritual: false,
+            pending: None,
+            left_armed: false,
+            released: Vec::new(),
+            ether_flash: 0.0,
+            learned: None,
+            staff_held: false,
+        }
+    }
+}
+
 impl Ring {
-    /// Whether the view is frozen: a glyph is being chosen.
-    pub fn frozen(&self) -> bool {
-        self.phase == Phase::Choosing
+    /// The ready glyph: the right button casts it.
+    pub fn active(&self) -> Glyph {
+        self.active
     }
 
-    /// Whether the glyph picked is charged for the grand spell.
+    /// Whether the wheel shows.
+    pub fn wheel_open(&self) -> bool {
+        self.wheel_open
+    }
+
+    /// Whether the wheel should be drawn on screen: past the quick-tap grace or already used by
+    /// scroll, so a brief tap-swap never flashes the wheel.
+    pub fn wheel_visible(&self) -> bool {
+        self.wheel_open && (self.wheel_held >= TAP_GRACE || self.wheel_used)
+    }
+
+    /// Whether a staff was held on the last frame (lets the hotbar yield on the exact frame the
+    /// spell-wheel key is pressed).
+    pub fn staff_held(&self) -> bool {
+        self.staff_held
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_staff_held(&mut self, held: bool) {
+        self.staff_held = held;
+    }
+
+    /// The glyph lit on the wheel, ready when it is let go.
+    pub fn highlighted(&self) -> Option<Glyph> {
+        self.highlighted
+    }
+
+    /// Whether the view is frozen: the wheel shows, the mouse picks on it.
+    pub fn frozen(&self) -> bool {
+        self.wheel_open
+    }
+
+    /// Whether the keys 1 to 8 and the mouse wheel belong to the spell wheel, not to the hotbar:
+    /// while it shows, and while its key is held after a key picked a glyph and closed it.
+    pub fn holds_hotbar(&self) -> bool {
+        self.wheel_open || self.wheel_spent
+    }
+
+    /// Whether the glyph charged is ready for the grand spell.
     pub fn grand(&self) -> bool {
         matches!(self.phase, Phase::Charging(_)) && self.charge >= 1.0
     }
 
-    /// The glyph under the pointer while choosing, once it left the middle.
-    pub fn aimed(&self) -> Option<Glyph> {
-        (self.phase == Phase::Choosing && self.pointer.length() >= 12.0)
-            .then(|| RING[sector_of(self.pointer)])
+    /// Stops the gesture and closes the wheel; the ready glyph and the one before stay.
+    pub fn stop_gesture(&mut self) {
+        self.end_charge();
+        self.close_wheel();
+        self.wheel_held = 0.0;
+        self.wheel_spent = false;
+        self.wheel_used = false;
+        self.ritual = false;
     }
 
-    fn stop(&mut self) {
+    fn end_charge(&mut self) {
         self.phase = Phase::Idle;
-        self.pointer = Vec2::ZERO;
-        self.held = 0.0;
-        self.open = false;
         self.charge = 0.0;
         self.drawn = 0.0;
         self.short = false;
-        self.ritual = false;
+    }
+
+    fn open_wheel(&mut self) {
+        self.wheel_open = true;
+        self.wheel_held = 0.0;
+        self.wheel_spent = false;
+        self.wheel_used = false;
+        self.pointer = Vec2::ZERO;
+        self.highlighted = None;
+        self.scroll_remainder = 0.0;
+    }
+
+    fn close_wheel(&mut self) {
+        self.wheel_open = false;
+        self.pointer = Vec2::ZERO;
+        self.highlighted = None;
+        self.scroll_remainder = 0.0;
+    }
+
+    /// Makes `glyph` ready, the ready one the one before when it differs, and shows its name.
+    fn arm(&mut self, glyph: Glyph) {
+        if glyph != self.active {
+            self.previous = Some(self.active);
+            self.active = glyph;
+        }
+        self.ready_shown = READY_SHOWN_SECONDS;
+    }
+
+    /// A ready glyph the player does not know (a save from before, or leaving Creative) gives way
+    /// to the first one of the ring it knows, and the previous glyph stays known and distinct.
+    fn ensure_known(&mut self, knows: impl Fn(Glyph) -> bool) {
+        if !knows(self.active) {
+            self.active = RING
+                .into_iter()
+                .find(|glyph| knows(*glyph))
+                .unwrap_or(Glyph::Fire);
+        }
+        if self
+            .previous
+            .is_none_or(|prev| prev == self.active || !knows(prev))
+        {
+            self.previous = RING
+                .into_iter()
+                .find(|glyph| *glyph != self.active && knows(*glyph));
+        }
+    }
+
+    /// Accumulates mouse motion into the wheel pointer, in logical px; updates the highlighted
+    /// glyph only when `select` is true (past `TAP_GRACE`), so a quick tap never picks a stray
+    /// glyph while a fast flick keeps its initial motion.
+    fn point_wheel(&mut self, moved: Vec2, select: bool) {
+        self.pointer = (self.pointer + moved).clamp_length_max(RING_RADIUS * 1.15);
+        if select {
+            self.highlighted = wheel_pick(self.pointer, self.highlighted);
+        }
+    }
+
+    /// The mouse wheel turned the lit glyph by `steps`, clockwise for a positive one, from the
+    /// ready glyph when none is lit.
+    fn scroll_wheel(&mut self, steps: i32) {
+        if steps == 0 {
+            return;
+        }
+        self.wheel_used = true;
+        let from = sector_of_glyph(self.highlighted.unwrap_or(self.active)) as i32;
+        let index = (from + steps).rem_euclid(RING.len() as i32) as usize;
+        self.highlighted = Some(RING[index]);
+        self.pointer = sector_direction(index) * (RING_RADIUS * 0.85);
+    }
+
+    /// The key of `glyph` pressed while the wheel shows: known, it is ready and the wheel
+    /// closes; not, the wheel stays.
+    fn pick_by_key(&mut self, glyph: Glyph, knows: impl Fn(Glyph) -> bool) -> WheelOutcome {
+        self.wheel_used = true;
+        if !knows(glyph) {
+            return WheelOutcome::Refused(glyph);
+        }
+        self.arm(glyph);
+        self.close_wheel();
+        self.wheel_spent = true;
+        WheelOutcome::Armed(glyph)
+    }
+
+    /// The wheel let go: the glyph lit is ready; none lit after a tap, the glyph ready before;
+    /// none lit after a hold, the ready glyph stays.
+    fn release_wheel(&mut self, knows: impl Fn(Glyph) -> bool) -> WheelOutcome {
+        let highlighted = self.highlighted;
+        let tapped = self.wheel_held < TAP_SWAP_SECONDS && !self.wheel_used;
+        self.close_wheel();
+        self.wheel_used = false;
+        match highlighted {
+            Some(glyph) if !knows(glyph) => WheelOutcome::Refused(glyph),
+            Some(glyph) if glyph != self.active => {
+                self.arm(glyph);
+                WheelOutcome::Armed(glyph)
+            }
+            Some(_) => WheelOutcome::Unchanged,
+            None if tapped => match self.previous {
+                Some(previous) if previous != self.active && knows(previous) => {
+                    self.arm(previous);
+                    WheelOutcome::Armed(previous)
+                }
+                _ => WheelOutcome::Unchanged,
+            },
+            None => WheelOutcome::Unchanged,
+        }
     }
 }
 
@@ -185,6 +391,28 @@ pub fn sector_direction(index: usize) -> Vec2 {
 /// The sector of `glyph` on the ring.
 pub fn sector_of_glyph(glyph: Glyph) -> usize {
     RING.iter().position(|g| *g == glyph).unwrap_or(0)
+}
+
+/// The glyph lit on the wheel with the pointer at `pointer`, `current` lit before: none in the
+/// middle; the one lit stays until the pointer is `HYSTERESIS_RAD` past the edge of its sector.
+fn wheel_pick(pointer: Vec2, current: Option<Glyph>) -> Option<Glyph> {
+    if pointer.length() < WHEEL_DEADZONE {
+        return None;
+    }
+    let glyph = RING[sector_of(pointer)];
+    match current {
+        Some(current) if current != glyph => {
+            let centre = sector_of_glyph(current) as f32 * FRAC_PI_4;
+            let angle = pointer.x.atan2(-pointer.y);
+            let off = (angle - centre + PI).rem_euclid(TAU) - PI;
+            Some(if off.abs() > FRAC_PI_8 + HYSTERESIS_RAD {
+                glyph
+            } else {
+                current
+            })
+        }
+        _ => Some(glyph),
+    }
 }
 
 /// The precision a glyph released with `charge` carries, and whether it is on time.
@@ -233,12 +461,16 @@ pub fn crosshair_target(
     ))
 }
 
-/// Casts the glyphs of the local player by the ring, and its sparks.
+/// Casts the ready glyph of the local player and its sparks, and changes it on the wheel.
 #[allow(clippy::too_many_arguments)]
 pub fn cast_with_ring(
     mut ring: ResMut<Ring>,
     mut motion: MessageReader<MouseMotion>,
+    mut scroll: MessageReader<MouseWheel>,
     mouse: Res<ButtonInput<MouseButton>>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    key_map: Res<KeyMap>,
+    view_settings: Option<Res<ViewSettings>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     ui_mode: Res<UIMode>,
     player: Query<&Player, With<CurrentPlayerMarker>>,
@@ -251,90 +483,114 @@ pub fn cast_with_ring(
 ) {
     let seconds = time.delta_secs();
     ring.ether_flash = (ring.ether_flash - seconds).max(0.0);
+    ring.ready_shown = (ring.ready_shown - seconds).max(0.0);
     if let Some((_, left)) = &mut ring.learned {
         *left -= seconds;
         if *left <= 0.0 {
             ring.learned = None;
         }
     }
+    // read every frame: nothing of a closed wheel leaks into the first frame it shows
     let delta: Vec2 = motion.read().map(|event| event.delta).sum();
+    let scrolled: Vec<_> = scroll.read().map(|event| (event.unit, event.y)).collect();
     let (Ok(window), Ok(player), Ok(camera)) = (windows.single(), player.single(), camera.single())
     else {
-        ring.stop();
+        ring.stop_gesture();
         return;
     };
     let staff = held_item(player, &frame_inputs.0).is_some_and(is_staff);
-    // a staff taken in hand tells how it is used
+    // a staff taken in hand tells how it is used, and which glyph is ready
     if staff && !ring.staff_held {
-        notice.0 = Some(shared_text("spells.hint"));
+        let key = key_map
+            .map
+            .get(&GameAction::SpellWheel)
+            .and_then(|keys| keys.first().copied())
+            .map_or_else(|| tr("action.spell_wheel").to_string(), key_label);
+        notice.0 = Some(trf("spells.hint", &[("key", &key)]));
+        ring.ready_shown = READY_SHOWN_SECONDS;
     }
     ring.staff_held = staff;
     let free = *ui_mode == UIMode::Closed && window.focused && !player.is_dead();
     if !staff || !free {
-        ring.stop();
+        ring.stop_gesture();
         ring.left_armed = false;
         return;
     }
     let eyes = frame_inputs.0.camera.translation;
     let creative = player.game_mode.is_creative();
     let book = player.spellbook;
-    let affords = |spell: Spell, grand: bool, surcharge: f32| {
-        creative || book.ether >= spell.cost(grand) * surcharge
-    };
+    let knows = |glyph: Glyph| book.knows(glyph, creative);
+    let affords = |spell: Spell, grand: bool| creative || book.ether >= spell.cost(grand);
     let feet = player.position - Vec3::Y * (player.height / 2.0);
-
-    // the right button: a gesture
-    if mouse.just_pressed(MouseButton::Right) && ring.phase == Phase::Idle {
-        ring.stop();
-        ring.phase = Phase::Choosing;
-        play(&mut sounds, "spells/trace", 0.3, Some(1.3));
+    let was_ritual = ring.ritual;
+    ring.ritual = ritual_circle(&world.blocks, feet).is_some();
+    if ring.ritual && !was_ritual {
+        ring.ready_shown = READY_SHOWN_SECONDS;
     }
-    if ring.phase != Phase::Idle && mouse.pressed(MouseButton::Right) {
-        // the staff is raised: the others see the motes, the storm may be learned
-        frame_inputs.0.inputs.insert(NetworkAction::Trace);
-        ring.held += seconds;
-        ring.ritual = ritual_circle(&world.blocks, feet).is_some();
-        match ring.phase {
-            Phase::Choosing => {
-                // the motion of the mouse, in about the pixels of the screen
-                let moved = delta / window.scale_factor().max(0.5);
-                let limit = RING_RADIUS * 1.15;
-                ring.pointer = (ring.pointer + moved).clamp_length_max(limit);
-                let distance = ring.pointer.length();
-                if !ring.open && ring.held >= RING_DELAY && distance < FLICK {
-                    ring.open = true;
-                    play(&mut sounds, "spells/rune_circle", 0.25, Some(1.9));
-                }
-                let pick = if ring.open {
-                    RING_RADIUS * RING_PICK
-                } else {
-                    FLICK
-                };
-                if distance >= pick {
-                    let glyph = RING[sector_of(ring.pointer)];
-                    if book.knows(glyph, creative) {
-                        ring.phase = Phase::Charging(glyph);
-                        ring.charge = 0.0;
-                        ring.drawn = 0.0;
-                        play(&mut sounds, glyph_sound(glyph), 0.35, Some(1.4));
-                    } else {
-                        notice.0 = Some(trf(
-                            "spells.unknown",
-                            &[("glyph", &super::hud::glyph_name(glyph, false))],
-                        ));
-                        play(&mut sounds, "spells/fizzle", 0.6, None);
-                        ring.released.push(Released {
-                            glyph,
-                            release: Release::Refused,
-                        });
-                        ring.phase = Phase::Spent;
-                    }
-                }
+    ring.ensure_known(knows);
+
+    // the wheel: a tap swaps back, a hold shows it
+    let wheel_down = is_action_pressed(GameAction::SpellWheel, &keyboard, &key_map);
+    if is_action_just_pressed(GameAction::SpellWheel, &keyboard, &key_map) && !ring.wheel_open {
+        if let Phase::Charging(glyph) = ring.phase {
+            ring.released.push(Released {
+                glyph,
+                release: Release::Cancelled,
+            });
+            play(&mut sounds, "spells/fizzle", 0.3, Some(1.3));
+            ring.end_charge();
+            if mouse.pressed(MouseButton::Right) {
+                ring.phase = Phase::Spent;
             }
-            Phase::Charging(glyph) => {
+        }
+        ring.open_wheel();
+        play(&mut sounds, "spells/rune_circle", 0.22, Some(1.9));
+    }
+    if ring.wheel_open && wheel_down {
+        ring.wheel_held += seconds;
+        let key = HOTBAR_KEYS[..RING.len()]
+            .iter()
+            .position(|key| keyboard.just_pressed(*key));
+        if let Some(index) = key {
+            let outcome = ring.pick_by_key(RING[index], knows);
+            tell_wheel(&mut ring, &mut notice, &mut sounds, outcome);
+        } else {
+            let mut steps = 0;
+            for (unit, y) in scrolled {
+                // down the wheel goes clockwise, as down the hotbar
+                steps -= scroll_steps(&mut ring.scroll_remainder, unit, y);
+            }
+            ring.scroll_wheel(steps);
+            let sensitivity = view_settings
+                .as_deref()
+                .map_or(1.0, |s| s.mouse_sensitivity);
+            // scale by the player's sensitivity so high-DPI mice do not trip the deadzone on a tremor
+            let moved = delta * sensitivity / window.scale_factor().max(0.5);
+            let past_grace = ring.wheel_held >= TAP_GRACE;
+            ring.point_wheel(moved, past_grace);
+        }
+    } else if ring.wheel_open {
+        let outcome = ring.release_wheel(knows);
+        tell_wheel(&mut ring, &mut notice, &mut sounds, outcome);
+    }
+    if !wheel_down {
+        ring.wheel_spent = false;
+    }
+
+    // the right button: the ready glyph, charged while held
+    if !ring.wheel_open {
+        if mouse.just_pressed(MouseButton::Right) && ring.phase == Phase::Idle {
+            ring.end_charge();
+            ring.phase = Phase::Charging(ring.active);
+            play(&mut sounds, "spells/trace", 0.3, Some(1.3));
+        }
+        if ring.phase != Phase::Idle && mouse.pressed(MouseButton::Right) {
+            // the staff is raised: the others see the motes, the storm may be learned
+            frame_inputs.0.inputs.insert(NetworkAction::Trace);
+            if let Phase::Charging(glyph) = ring.phase {
                 ring.drawn += seconds;
                 // a ritual is never grand, nor a glyph the ether is short for
-                let room = !ring.ritual && affords(Spell::Glyph(glyph), true, 1.0);
+                let room = !ring.ritual && affords(Spell::Glyph(glyph), true);
                 let was = ring.charge;
                 ring.charge += seconds / CHARGE_SECONDS;
                 ring.short = !room;
@@ -345,94 +601,60 @@ pub fn cast_with_ring(
                     play(&mut sounds, "spells/rune_circle", 0.45, Some(1.5));
                 }
             }
+        }
+    }
+    // the left button cancels a charge
+    if mouse.just_pressed(MouseButton::Left) {
+        match ring.phase {
+            Phase::Charging(glyph) => {
+                ring.released.push(Released {
+                    glyph,
+                    release: Release::Cancelled,
+                });
+                play(&mut sounds, "spells/fizzle", 0.4, Some(1.2));
+                ring.end_charge();
+                ring.phase = Phase::Spent;
+            }
+            Phase::Idle if !ring.wheel_open => ring.left_armed = true,
             Phase::Idle | Phase::Spent => {}
         }
     }
-    // the left button cancels a gesture
-    if mouse.just_pressed(MouseButton::Left) {
-        match ring.phase {
-            Phase::Choosing | Phase::Charging(_) => {
-                if let Phase::Charging(glyph) = ring.phase {
-                    ring.released.push(Released {
-                        glyph,
-                        release: Release::Cancelled,
-                    });
-                }
-                play(&mut sounds, "spells/fizzle", 0.4, Some(1.2));
-                ring.phase = Phase::Spent;
-                ring.open = false;
-            }
-            Phase::Idle => ring.left_armed = true,
-            Phase::Spent => {}
-        }
-    }
-    if ring.phase != Phase::Idle && !mouse.pressed(MouseButton::Right) {
+    if ring.phase != Phase::Idle && !mouse.pressed(MouseButton::Right) && !ring.wheel_open {
         let phase = ring.phase;
-        let tapped = !ring.open && ring.held <= TAP_SECONDS && ring.pointer.length() <= TAP_PATH;
         let charge = ring.charge;
         let in_circle = ring.ritual;
-        ring.stop();
-        match phase {
-            Phase::Choosing if tapped => {
-                // the last glyph again, where the player looks
-                if let Some(glyph) = ring.last {
-                    let spell = Spell::Glyph(glyph);
-                    if !affords(spell, false, RECAST_SURCHARGE) {
-                        short_of_ether(&mut ring, &mut notice, &mut sounds, glyph);
-                    } else if let Some(aim) = aim_at_crosshair(camera, window, &world, eyes, false)
-                    {
-                        ring.pending = Some(SpellCast {
-                            spell,
-                            grand: false,
-                            precision: PRECISION,
-                            aim,
-                            recast: true,
-                        });
-                        play(&mut sounds, glyph_sound(glyph), 0.8, None);
-                        ring.released.push(Released {
-                            glyph,
-                            release: Release::Cast {
-                                grand: false,
-                                on_time: false,
-                            },
-                        });
-                    }
-                }
+        ring.end_charge();
+        // after a cancel: nothing
+        if let Phase::Charging(glyph) = phase {
+            let spell = Spell::Glyph(glyph);
+            let ritual = Ritual::of(glyph).filter(|_| in_circle);
+            let grand = charge >= 1.0 && ritual.is_none();
+            let (precision, on_time) = precision_of(charge, grand);
+            let affordable = match ritual {
+                Some(_) => creative || book.ether >= RITUAL_COST,
+                None => affords(spell, grand),
+            };
+            if !affordable {
+                short_of_ether(&mut ring, &mut notice, &mut sounds, glyph);
+            } else if let Some(aim) = aim_at_crosshair(camera, window, &world, eyes, grand) {
+                ring.pending = Some(SpellCast {
+                    spell,
+                    grand,
+                    precision,
+                    aim,
+                    recast: false,
+                });
+                play(
+                    &mut sounds,
+                    glyph_sound(glyph),
+                    if grand { 1.0 } else { 0.8 },
+                    None,
+                );
+                ring.released.push(Released {
+                    glyph,
+                    release: Release::Cast { grand, on_time },
+                });
             }
-            Phase::Charging(glyph) => {
-                let spell = Spell::Glyph(glyph);
-                let ritual = Ritual::of(glyph).filter(|_| in_circle);
-                let grand = charge >= 1.0 && ritual.is_none();
-                let (precision, on_time) = precision_of(charge, grand);
-                let affordable = match ritual {
-                    Some(_) => creative || book.ether >= RITUAL_COST,
-                    None => affords(spell, grand, 1.0),
-                };
-                if !affordable {
-                    short_of_ether(&mut ring, &mut notice, &mut sounds, glyph);
-                } else if let Some(aim) = aim_at_crosshair(camera, window, &world, eyes, grand) {
-                    ring.pending = Some(SpellCast {
-                        spell,
-                        grand,
-                        precision,
-                        aim,
-                        recast: false,
-                    });
-                    ring.last = Some(glyph);
-                    play(
-                        &mut sounds,
-                        glyph_sound(glyph),
-                        if grand { 1.0 } else { 0.8 },
-                        None,
-                    );
-                    ring.released.push(Released {
-                        glyph,
-                        release: Release::Cast { grand, on_time },
-                    });
-                }
-            }
-            // released in the middle, or after a cancel: nothing
-            Phase::Choosing | Phase::Idle | Phase::Spent => {}
         }
     }
 
@@ -442,9 +664,10 @@ pub fn cast_with_ring(
     }
     let sparks = ring.left_armed
         && ring.phase == Phase::Idle
+        && !ring.wheel_open
         && ring.pending.is_none()
         && book.spark_ms == 0
-        && affords(Spell::Spark, false, 1.0);
+        && affords(Spell::Spark, false);
     if sparks {
         if let Some(aim) = aim_at_crosshair(camera, window, &world, eyes, false) {
             ring.pending = Some(SpellCast {
@@ -455,6 +678,30 @@ pub fn cast_with_ring(
                 recast: false,
             });
         }
+    }
+}
+
+/// Tells what the wheel did: the chime of the glyph made ready, or the glyph refused.
+fn tell_wheel(
+    ring: &mut Ring,
+    notice: &mut ModActionBar,
+    sounds: &mut MessageWriter<PlayNamedSound>,
+    outcome: WheelOutcome,
+) {
+    match outcome {
+        WheelOutcome::Armed(glyph) => play(sounds, glyph_sound(glyph), 0.35, Some(1.4)),
+        WheelOutcome::Refused(glyph) => {
+            notice.0 = Some(trf(
+                "spells.unknown",
+                &[("glyph", &super::hud::glyph_name(glyph, false))],
+            ));
+            play(sounds, "spells/fizzle", 0.6, None);
+            ring.released.push(Released {
+                glyph,
+                release: Release::Refused,
+            });
+        }
+        WheelOutcome::Unchanged => {}
     }
 }
 
@@ -538,6 +785,149 @@ mod tests {
         for index in 0..8 {
             assert_eq!(sector_of(sector_direction(index) * 50.0), index);
         }
+    }
+
+    /// The fire and the gust, as every staff knows, and the storm.
+    fn knows(glyph: Glyph) -> bool {
+        matches!(glyph, Glyph::Fire | Glyph::Gust | Glyph::Storm)
+    }
+
+    #[test]
+    fn the_fire_is_ready_and_a_tap_swaps_to_the_gust_and_back() {
+        let mut ring = Ring::default();
+        assert_eq!(ring.active(), Glyph::Fire);
+        ring.open_wheel();
+        assert!(ring.frozen() && ring.holds_hotbar());
+        ring.wheel_held = 0.1;
+        assert_eq!(ring.release_wheel(knows), WheelOutcome::Armed(Glyph::Gust));
+        assert_eq!(
+            (ring.active(), ring.previous),
+            (Glyph::Gust, Some(Glyph::Fire))
+        );
+        assert_eq!(ring.ready_shown, READY_SHOWN_SECONDS);
+        assert!(!ring.frozen());
+        ring.open_wheel();
+        assert_eq!(ring.release_wheel(knows), WheelOutcome::Armed(Glyph::Fire));
+        assert_eq!(ring.active(), Glyph::Fire);
+    }
+
+    #[test]
+    fn a_hold_let_go_in_the_middle_changes_nothing() {
+        let mut ring = Ring::default();
+        ring.open_wheel();
+        ring.wheel_held = 0.4;
+        ring.point_wheel(Vec2::new(20.0, -20.0), true);
+        assert_eq!(ring.highlighted(), None);
+        assert_eq!(ring.release_wheel(knows), WheelOutcome::Unchanged);
+        assert_eq!(ring.active(), Glyph::Fire);
+    }
+
+    #[test]
+    fn the_glyph_pointed_to_is_ready_when_the_wheel_is_let_go() {
+        let mut ring = Ring::default();
+        ring.open_wheel();
+        ring.wheel_held = 0.4;
+        // down: the storm
+        ring.point_wheel(Vec2::new(0.0, 80.0), true);
+        assert_eq!(ring.highlighted(), Some(Glyph::Storm));
+        assert_eq!(ring.release_wheel(knows), WheelOutcome::Armed(Glyph::Storm));
+        assert_eq!(
+            (ring.active(), ring.previous),
+            (Glyph::Storm, Some(Glyph::Fire))
+        );
+        // motion during the grace is kept when the hold passes the grace
+        ring.open_wheel();
+        ring.wheel_held = 0.05;
+        ring.point_wheel(Vec2::new(80.0, 0.0), false);
+        assert_eq!(ring.highlighted(), None);
+        assert!(!ring.wheel_visible());
+        ring.wheel_held = 0.12;
+        ring.point_wheel(Vec2::ZERO, true);
+        assert!(ring.wheel_visible());
+        assert_eq!(ring.highlighted(), Some(Glyph::Gust));
+        assert_eq!(ring.release_wheel(knows), WheelOutcome::Armed(Glyph::Gust));
+        // an unknown glyph is refused, the ready one stays
+        ring.open_wheel();
+        ring.point_wheel(Vec2::new(-80.0, 0.0), true);
+        assert_eq!(ring.highlighted(), Some(Glyph::Blink));
+        assert_eq!(
+            ring.release_wheel(knows),
+            WheelOutcome::Refused(Glyph::Blink)
+        );
+        assert_eq!(ring.active(), Glyph::Gust);
+    }
+
+    #[test]
+    fn the_glyph_lit_holds_a_little_past_the_edge_of_its_sector() {
+        let at = |degrees: f32| {
+            let angle = degrees.to_radians();
+            Vec2::new(angle.sin(), -angle.cos()) * 80.0
+        };
+        // the fire is at 45 degrees, its sector ends at 67.5
+        assert_eq!(wheel_pick(at(70.0), None), Some(Glyph::Gust));
+        assert_eq!(wheel_pick(at(70.0), Some(Glyph::Fire)), Some(Glyph::Fire));
+        assert_eq!(wheel_pick(at(78.0), Some(Glyph::Fire)), Some(Glyph::Gust));
+        // across the top, where the angle wraps
+        assert_eq!(wheel_pick(at(-25.0), Some(Glyph::Lift)), Some(Glyph::Lift));
+        assert_eq!(wheel_pick(at(-32.0), Some(Glyph::Lift)), Some(Glyph::Wall));
+        assert_eq!(wheel_pick(at(-25.0) * 0.5, Some(Glyph::Lift)), None);
+    }
+
+    #[test]
+    fn a_key_picks_its_glyph_and_closes_the_wheel() {
+        let mut ring = Ring::default();
+        ring.open_wheel();
+        // 6 is the frost, not known: the wheel stays
+        assert_eq!(
+            ring.pick_by_key(RING[5], knows),
+            WheelOutcome::Refused(Glyph::Frost)
+        );
+        assert!(ring.wheel_open());
+        // a refused digit followed by a quick release does not also tap-swap
+        assert_eq!(ring.release_wheel(knows), WheelOutcome::Unchanged);
+        assert_eq!(ring.active(), Glyph::Fire);
+        ring.open_wheel();
+        // 5 is the storm
+        assert_eq!(
+            ring.pick_by_key(RING[4], knows),
+            WheelOutcome::Armed(Glyph::Storm)
+        );
+        assert_eq!(ring.active(), Glyph::Storm);
+        assert!(!ring.frozen() && ring.holds_hotbar());
+    }
+
+    #[test]
+    fn the_mouse_wheel_turns_from_the_ready_glyph() {
+        let mut ring = Ring::default();
+        ring.open_wheel();
+        ring.scroll_wheel(1);
+        assert_eq!(ring.highlighted(), Some(Glyph::Gust));
+        ring.scroll_wheel(-3);
+        assert_eq!(ring.highlighted(), Some(Glyph::Wall));
+        assert_eq!(sector_of(ring.pointer), sector_of_glyph(Glyph::Wall));
+        assert!(ring.pointer.length() > WHEEL_DEADZONE);
+    }
+
+    #[test]
+    fn stopping_keeps_the_ready_glyph() {
+        let mut ring = Ring::default();
+        ring.arm(Glyph::Storm);
+        ring.phase = Phase::Charging(Glyph::Storm);
+        ring.open_wheel();
+        ring.stop_gesture();
+        assert_eq!(ring.phase, Phase::Idle);
+        assert!(!ring.wheel_open());
+        assert_eq!(
+            (ring.active(), ring.previous),
+            (Glyph::Storm, Some(Glyph::Fire))
+        );
+        // a glyph not known gives way to the first known one of the ring, and previous stays valid
+        ring.ensure_known(|glyph| glyph == Glyph::Gust || glyph == Glyph::Fire);
+        assert_eq!(ring.active(), Glyph::Fire);
+        assert_eq!(ring.previous, Some(Glyph::Gust));
+        ring.ensure_known(|glyph| glyph == Glyph::Gust);
+        assert_eq!(ring.active(), Glyph::Gust);
+        assert_eq!(ring.previous, None);
     }
 
     #[test]

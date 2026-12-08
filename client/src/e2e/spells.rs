@@ -1,5 +1,7 @@
-//! The spells: a glyph flicked on the ring, its bolt and its burst; the ring shown to who waits;
-//! sparks; a grand glyph held; a tap that casts the last glyph again.
+//! The spells: the ready glyph cast by the right button, the view free while it charges; the
+//! spell wheel held (R), the view frozen, a glyph picked with the mouse, the mouse wheel or a key
+//! 1 to 8, never cast nor paid for, the hotbar left alone; a tap of the wheel swapping back;
+//! sparks; a charge cancelled; a grand glyph held.
 
 use std::time::Duration;
 
@@ -17,6 +19,7 @@ use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::spells::{Phase, Ring};
+use crate::ui::hud::hotbar::Hotbar;
 use crate::world::GraphicsSettings;
 
 fn player(w: &World) -> Player {
@@ -24,6 +27,10 @@ fn player(w: &World) -> Player {
         .try_query_filtered::<&Player, With<CurrentPlayerMarker>>()
         .unwrap();
     players.single(w).unwrap().clone()
+}
+
+fn ether(h: &Harness) -> f32 {
+    player(h.world()).spellbook.ether
 }
 
 fn aim(h: &mut Harness, pitch: f32) {
@@ -40,6 +47,11 @@ fn look(w: &World) -> (f32, f32) {
 
 fn ring(w: &World) -> &Ring {
     w.resource::<Ring>()
+}
+
+fn slot(w: &World) -> u32 {
+    let mut hotbars = w.try_query::<&Hotbar>().unwrap();
+    hotbars.single(w).unwrap().selected
 }
 
 /// Moves the mouse by `by`, over a few frames.
@@ -59,12 +71,26 @@ fn steady_time(h: &mut Harness, on: bool) {
     });
 }
 
-/// Up and to the right, toward the fire on the ring.
-const UP_RIGHT: Vec2 = Vec2::new(30.0, -30.0);
+/// Holds the spell wheel past the grace of a tap, in which the mouse is not read.
+fn hold_wheel(h: &mut Harness) {
+    h.key_down(KeyCode::KeyR);
+    assert!(ring(h.world()).wheel_open(), "the wheel shows at once");
+    // 7 frames of 16 ms: past the 90 ms in which the mouse is not read
+    h.frames(6);
+}
+
+#[track_caller]
+fn assert_nothing_paid(h: &Harness, what: &str) {
+    let ether = ether(h);
+    assert!(ether >= MAX_ETHER - 0.5, "{what}: {ether}");
+}
+
+/// Right, toward the gust on the wheel (the third glyph of `RING`), past the middle.
+const TOWARD_GUST: Vec2 = Vec2::new(80.0, 0.0);
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_glyph_flicked_on_the_ring_casts_its_spell_and_a_click_a_spark() {
+fn the_ready_glyph_casts_and_the_spell_wheel_changes_it_without_a_cast() {
     let folder = GameFolder::new().with_world("Wizardry").with_items(
         "Wizardry",
         "Tester",
@@ -78,66 +104,139 @@ fn a_glyph_flicked_on_the_ring_casts_its_spell_and_a_click_a_spark() {
     });
     aim(&mut h, 0.35);
     h.frames(20);
+    assert_eq!(ring(h.world()).active(), Glyph::Fire, "the fire is ready");
+    assert!(!ring(h.world()).wheel_open());
+    assert_eq!(slot(h.world()), 0);
     h.snapshot("staff_in_hand");
     steady_time(&mut h, true);
 
-    // a flick up and to the right: the fire, the view frozen until it is picked, free after
+    // the right button: the fire charges at once, and the view stays free
     let before = look(h.world());
     h.button_down(MouseButton::Right);
-    assert!(ring(h.world()).frozen());
-    h.world_mut().write_message(MouseMotion {
-        delta: UP_RIGHT * 0.3,
-    });
-    h.frames(1);
-    assert_eq!(
-        look(h.world()),
-        before,
-        "the view stays still while choosing"
-    );
-    flick(&mut h, UP_RIGHT * 0.7);
     assert_eq!(ring(h.world()).phase, Phase::Charging(Glyph::Fire));
-    h.world_mut().write_message(MouseMotion {
-        delta: Vec2::new(40.0, 0.0),
-    });
-    h.frames(1);
-    assert_ne!(
-        look(h.world()),
-        before,
-        "the view turns once the glyph is picked"
-    );
+    assert!(!ring(h.world()).frozen());
+    flick(&mut h, Vec2::new(40.0, 0.0));
+    assert_ne!(look(h.world()), before, "the view turns while charging");
     h.frames(10);
     h.snapshot("charging");
     h.button_up(MouseButton::Right);
     h.wait_until("the firebolt paid for", SERVER, |w| {
         player(w).spellbook.ether < MAX_ETHER - 10.0
     });
+    let paid = MAX_ETHER - ether(&h);
+    let cost = Spell::Glyph(Glyph::Fire).cost(false);
+    assert!(
+        (paid - cost).abs() < 0.5,
+        "a firebolt costs its plain price, no surcharge: {paid} for {cost}"
+    );
     h.frames(3);
     h.snapshot("released");
     h.frames(10);
     h.snapshot("burst");
 
-    // held without a flick: the ring shows, with the names; released in the middle, nothing
+    // the wheel held: the view frozen, the gust lit, back to the middle, nothing changes
     h.wait_until("the ether back", SERVER, |w| {
         player(w).spellbook.ether >= MAX_ETHER - 0.5
     });
-    h.button_down(MouseButton::Right);
-    h.wait_until("the ring shown", SERVER, |w| ring(w).open);
-    h.frames(10);
-    h.snapshot("ring_open");
-    // pushed toward the fire, not far enough to pick it: lit on the ring
-    flick(&mut h, UP_RIGHT * 0.6);
-    assert_eq!(ring(h.world()).aimed(), Some(Glyph::Fire));
+    hold_wheel(&mut h);
     assert!(ring(h.world()).frozen());
+    assert_eq!(ring(h.world()).highlighted(), None);
+    h.frames(4);
+    h.snapshot("wheel_open");
+    let before = look(h.world());
+    flick(&mut h, TOWARD_GUST);
+    assert_eq!(look(h.world()), before, "the view stays still on the wheel");
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
     h.frames(5);
-    h.snapshot("ring_aimed");
-    flick(&mut h, -UP_RIGHT * 0.6);
-    h.button_up(MouseButton::Right);
-    h.frames(10);
-    assert_eq!(ring(h.world()).phase, Phase::Idle);
-    assert!(
-        player(h.world()).spellbook.ether >= MAX_ETHER - 0.5,
-        "nothing cast"
+    h.snapshot("wheel_aimed");
+    flick(&mut h, -TOWARD_GUST);
+    assert!(ring(h.world()).pointer.length() < 45.0);
+    assert_eq!(ring(h.world()).highlighted(), None);
+    h.key_up(KeyCode::KeyR);
+    assert!(!ring(h.world()).wheel_open());
+    assert_eq!(
+        ring(h.world()).active(),
+        Glyph::Fire,
+        "let go in the middle"
     );
+    assert_eq!(ring(h.world()).phase, Phase::Idle);
+    h.frames(10);
+    assert_nothing_paid(&h, "the wheel casts nothing");
+
+    // the wheel held, pushed toward the gust and let go: the gust is ready, nothing cast
+    hold_wheel(&mut h);
+    flick(&mut h, TOWARD_GUST);
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
+    h.key_up(KeyCode::KeyR);
+    assert_eq!(ring(h.world()).active(), Glyph::Gust);
+    assert_eq!(ring(h.world()).phase, Phase::Idle);
+    h.frames(10);
+    assert_nothing_paid(&h, "a glyph picked is not cast");
+
+    // the right button now charges the gust; the left button cancels it
+    h.button_down(MouseButton::Right);
+    assert_eq!(ring(h.world()).phase, Phase::Charging(Glyph::Gust));
+    h.frames(5);
+    h.button_down(MouseButton::Left);
+    assert_eq!(ring(h.world()).phase, Phase::Spent);
+    h.button_up(MouseButton::Left);
+    h.button_up(MouseButton::Right);
+    h.frames(20);
+    assert_eq!(ring(h.world()).phase, Phase::Idle);
+    assert_nothing_paid(&h, "nothing cast after a cancel");
+
+    // a quick tap, the mouse moving within its grace: back to the fire, the view still
+    let before = look(h.world());
+    h.key_down(KeyCode::KeyR);
+    h.world_mut()
+        .write_message(MouseMotion { delta: TOWARD_GUST });
+    h.frames(1);
+    assert_eq!(ring(h.world()).highlighted(), None, "no glyph lit by a tap");
+    h.key_up(KeyCode::KeyR);
+    assert_eq!(look(h.world()), before);
+    assert!(!ring(h.world()).wheel_open());
+    assert_eq!(ring(h.world()).active(), Glyph::Fire, "a tap swaps back");
+    h.frames(10);
+    assert_nothing_paid(&h, "a tap casts nothing");
+
+    // R and 3: the gust at once, the wheel closed, the staff still in hand
+    h.key_down(KeyCode::KeyR);
+    h.key_down(KeyCode::Digit3);
+    assert_eq!(ring(h.world()).active(), Glyph::Gust);
+    assert!(!ring(h.world()).wheel_open());
+    assert_eq!(slot(h.world()), 0, "the key picks a glyph, not a slot");
+    h.key_up(KeyCode::Digit3);
+    h.key_up(KeyCode::KeyR);
+    assert_eq!(ring(h.world()).active(), Glyph::Gust);
+    assert_eq!(slot(h.world()), 0);
+    h.frames(10);
+    assert_nothing_paid(&h, "a key casts nothing");
+    // and a tap back to the fire
+    h.press(KeyCode::KeyR);
+    assert_eq!(ring(h.world()).active(), Glyph::Fire);
+
+    // the mouse wheel turns the lit glyph, the hotbar stays; let go, it is ready
+    h.key_down(KeyCode::KeyR);
+    h.scroll(-1.0);
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
+    h.scroll(-1.0);
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Bloom));
+    h.scroll(1.0);
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
+    assert_eq!(slot(h.world()), 0, "the mouse wheel turns the spells");
+    h.frames(20);
+    h.key_up(KeyCode::KeyR);
+    assert_eq!(ring(h.world()).active(), Glyph::Gust);
+    assert_eq!(ring(h.world()).phase, Phase::Idle);
+    assert_eq!(slot(h.world()), 0);
+    h.frames(10);
+    assert_nothing_paid(&h, "the mouse wheel casts nothing");
+    // R and 2: the fire again
+    h.key_down(KeyCode::KeyR);
+    h.press(KeyCode::Digit2);
+    h.key_up(KeyCode::KeyR);
+    assert_eq!(ring(h.world()).active(), Glyph::Fire);
+    assert_eq!(slot(h.world()), 0);
 
     // the left button: sparks, while it is held
     steady_time(&mut h, false);
@@ -156,7 +255,6 @@ fn a_glyph_flicked_on_the_ring_casts_its_spell_and_a_click_a_spark() {
     aim(&mut h, 0.08);
     h.frames(5);
     h.button_down(MouseButton::Right);
-    flick(&mut h, UP_RIGHT);
     h.wait_until("the grand spell charged", SERVER, |w| ring(w).grand());
     h.snapshot("charged_grand");
     h.button_up(MouseButton::Right);
@@ -166,47 +264,18 @@ fn a_glyph_flicked_on_the_ring_casts_its_spell_and_a_click_a_spark() {
     h.frames(30);
     h.snapshot("meteor_called");
 
-    // a tap: the last glyph again, not grand, for a quarter more
-    h.wait_until("the ether back once more", SERVER, |w| {
-        player(w).spellbook.ether >= MAX_ETHER - 0.5
-    });
-    h.button_down(MouseButton::Right);
-    h.button_up(MouseButton::Right);
-    h.wait_until("the firebolt cast again", SERVER, |w| {
-        player(w).spellbook.ether < MAX_ETHER - 10.0
-    });
-    let ether = player(h.world()).spellbook.ether;
-    assert!(
-        ether > MAX_ETHER - 40.0,
-        "a tap casts the last glyph, not its grand spell: {ether}"
-    );
-
-    // a left click while choosing cancels
-    h.wait_until("the ether back at last", SERVER, |w| {
-        player(w).spellbook.ether >= MAX_ETHER - 0.5
-    });
-    h.button_down(MouseButton::Right);
-    flick(&mut h, UP_RIGHT);
-    h.button_down(MouseButton::Left);
-    assert_eq!(ring(h.world()).phase, Phase::Spent);
-    h.button_up(MouseButton::Left);
-    h.button_up(MouseButton::Right);
-    h.frames(20);
-    assert!(
-        player(h.world()).spellbook.ether >= MAX_ETHER - 0.5,
-        "nothing cast after a cancel"
-    );
-
-    // under a render scale below 100 %, the ring still about the crosshair
+    // under a render scale below 100 %, the wheel still about the crosshair
     h.world_mut()
         .resource_mut::<GraphicsSettings>()
         .set_render_scale(75);
     h.frames(10);
-    h.button_down(MouseButton::Right);
-    h.wait_until("the ring shown again", SERVER, |w| ring(w).open);
-    h.frames(10);
+    hold_wheel(&mut h);
+    h.frames(4);
     h.snapshot("ring_open_scaled");
-    h.button_up(MouseButton::Right);
+    // held past a tap (250 ms), let go in the middle: the fire stays
+    h.frames(10);
+    h.key_up(KeyCode::KeyR);
+    assert_eq!(ring(h.world()).active(), Glyph::Fire);
     h.frames(10);
     steady_time(&mut h, false);
 }

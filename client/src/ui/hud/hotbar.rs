@@ -1,5 +1,8 @@
 use super::{InventoryRoot, UIMode};
 use crate::constants::MAX_HOTBAR_SLOTS;
+use crate::input::data::GameAction;
+use crate::input::keyboard::is_action_pressed;
+use crate::state::KeyMap;
 use crate::ui::theme;
 use crate::ui::widgets::scroll::scroll_steps;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
@@ -94,13 +97,35 @@ fn slot_steps(remainder: &mut f32, unit: MouseScrollUnit, y: f32) -> i32 {
     -scroll_steps(remainder, unit, y)
 }
 
-/// The number keys select a hotbar slot, during gameplay only.
+/// Whether the spell wheel takes the number keys and the mouse wheel (`crate::spells`):
+/// while the wheel is open or spent, or on the exact frame its key is pressed with a staff in
+/// hand (hotbar systems run before `cast_with_ring`).
+fn spell_wheel_holds(
+    ring: Option<Res<crate::spells::Ring>>,
+    keyboard: Option<&ButtonInput<KeyCode>>,
+    key_map: Option<&KeyMap>,
+) -> bool {
+    ring.is_some_and(|ring| {
+        ring.holds_hotbar()
+            || (ring.staff_held()
+                && keyboard
+                    .zip(key_map)
+                    .is_some_and(|(kb, km)| is_action_pressed(GameAction::SpellWheel, kb, km)))
+    })
+}
+
+/// The number keys select a hotbar slot, during gameplay only, but while the spell wheel picks a
+/// glyph with them.
 pub fn select_hotbar_slot_with_keys(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     ui_mode: Res<UIMode>,
     mut hotbar: Query<&mut Hotbar>,
+    ring: Option<Res<crate::spells::Ring>>,
+    key_map: Option<Res<KeyMap>>,
 ) {
-    if *ui_mode != UIMode::Closed {
+    if *ui_mode != UIMode::Closed
+        || spell_wheel_holds(ring, Some(&keyboard_input), key_map.as_deref())
+    {
         return;
     }
     let (Some(index), Ok(mut hotbar)) = (hotbar_key_index(&keyboard_input), hotbar.single_mut())
@@ -110,14 +135,20 @@ pub fn select_hotbar_slot_with_keys(
     hotbar.selected = index;
 }
 
-/// The mouse wheel and the trackpad change the selected hotbar slot, during gameplay only.
+/// The mouse wheel and the trackpad change the selected hotbar slot, during gameplay only, but
+/// while the spell wheel turns with them.
 pub fn select_hotbar_slot_with_wheel(
     mut scroll: MessageReader<MouseWheel>,
     ui_mode: Res<UIMode>,
     mut hotbar: Query<&mut Hotbar>,
     mut remainder: Local<f32>,
+    ring: Option<Res<crate::spells::Ring>>,
+    keyboard_input: Option<Res<ButtonInput<KeyCode>>>,
+    key_map: Option<Res<KeyMap>>,
 ) {
-    if *ui_mode != UIMode::Closed {
+    if *ui_mode != UIMode::Closed
+        || spell_wheel_holds(ring, keyboard_input.as_deref(), key_map.as_deref())
+    {
         scroll.clear();
         *remainder = 0.;
         return;
@@ -373,5 +404,53 @@ mod tests {
                 .unwrap();
             assert_eq!(world.get::<Hotbar>(hotbar).unwrap().selected, selected);
         }
+    }
+
+    #[test]
+    fn the_spell_wheel_keeps_the_digits_and_the_mouse_wheel() {
+        use bevy::ecs::system::RunSystemOnce;
+        for open in [true, false] {
+            let mut world = World::new();
+            world.init_resource::<Messages<MouseWheel>>();
+            world.insert_resource(UIMode::Closed);
+            let mut ring = crate::spells::Ring::default();
+            ring.wheel_open = open;
+            world.insert_resource(ring);
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::Digit3);
+            world.insert_resource(keys);
+            let hotbar = world.spawn(Hotbar { selected: 0 }).id();
+            world.run_system_once(select_hotbar_slot_with_keys).unwrap();
+            let by_key = world.get::<Hotbar>(hotbar).unwrap().selected;
+            assert_eq!(by_key, if open { 0 } else { 2 });
+            world.write_message(MouseWheel {
+                unit: MouseScrollUnit::Line,
+                x: 0.,
+                y: -1.,
+                window: Entity::PLACEHOLDER,
+                phase: bevy::input::touch::TouchPhase::Moved,
+            });
+            world
+                .run_system_once(select_hotbar_slot_with_wheel)
+                .unwrap();
+            let by_wheel = world.get::<Hotbar>(hotbar).unwrap().selected;
+            assert_eq!(by_wheel, if open { 0 } else { 3 });
+        }
+
+        // Same-frame guard: R + Digit3 with a staff held yields before cast_with_ring opens the wheel.
+        let mut world = World::new();
+        world.init_resource::<Messages<MouseWheel>>();
+        world.insert_resource(UIMode::Closed);
+        world.insert_resource(crate::input::keyboard::default_bindings());
+        let mut ring = crate::spells::Ring::default();
+        ring.set_staff_held(true);
+        world.insert_resource(ring);
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::KeyR);
+        keys.press(KeyCode::Digit3);
+        world.insert_resource(keys);
+        let hotbar = world.spawn(Hotbar { selected: 0 }).id();
+        world.run_system_once(select_hotbar_slot_with_keys).unwrap();
+        assert_eq!(world.get::<Hotbar>(hotbar).unwrap().selected, 0);
     }
 }

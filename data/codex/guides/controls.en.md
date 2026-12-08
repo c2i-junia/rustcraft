@@ -29,6 +29,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Fly up | Space |
 | Sneak / fly down | Left Shift |
 | Use accessory | V |
+| Spell wheel | R |
 
 ### Interface
 
@@ -61,7 +62,7 @@ but Esc can be changed in the settings, and each action can have two keys.
 | Chunk borders | F4 |
 | Block wireframe | F6 |
 | Raycast debug | F7 |
-| Reload chunks | R |
+| Reload chunks | F10 |
 
 ### What some of them do
 

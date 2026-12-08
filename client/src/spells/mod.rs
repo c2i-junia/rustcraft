@@ -1,7 +1,9 @@
-//! The spells as the players see them (`shared::players::spells`): a staff in hand, the right
-//! button pressed and a flick of the mouse toward one of the eight directions of the ring picks
-//! a glyph, which the staff draws in the air (`ring`, `ink`); released, the glyph flares and its
-//! spell goes where the crosshair points, grand if it was held. The left button casts sparks. Every player near sees the glyph flare before the caster, the bolts fly, the circles
+//! The spells as the players see them (`shared::players::spells`): a staff in hand, one glyph is
+//! ready, shown under the crosshair; the right button draws it in the air (`ring`, `ink`) and,
+//! released, its spell goes where the crosshair points, grand if it was held. The spell wheel
+//! (R) changes the ready glyph: a tap swaps back to the one before, a hold shows the wheel of the
+//! eight glyphs, picked with the mouse, the mouse wheel or the keys 1 to 8. The left button casts
+//! sparks. Every player near sees the glyph flare before the caster, the bolts fly, the circles
 //! of the grand spells open, and hears them (`fx`), as the server tells (`SpellSeen`,
 //! `SpellImpact`). The mobs held in a hex show it (`hexes`); the ether shows over the hearts
 //! (`hud`).
@@ -109,6 +111,7 @@ pub fn spells_plugin(app: &mut App) {
                 hud::update_ether_bar,
                 hud::tell_learned,
                 hud::update_ring_labels,
+                hud::update_ready_label,
                 ring::show_learned,
                 kick_fov,
             )
