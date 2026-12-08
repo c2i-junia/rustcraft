@@ -109,6 +109,10 @@ struct Replica {
     step: Step,
     until: u64,
     builders: Vec<Builder>,
+    /// The wrong blocks of the bots that they did not notice, (bot, cell of the copy): seen
+    /// again when they look back at the model.
+    #[serde(default)]
+    overlooked: Vec<(PlayerId, [usize; 3])>,
 }
 
 /// A text of the lang files of `common`, to send.
@@ -238,6 +242,7 @@ impl Replica {
         ctx.title_all("replica.build", &format!("{secs} s"));
         client::play_sound("ui/boss_bar", MIDDLE, 1.0);
         self.step = Step::Build;
+        self.overlooked.clear();
         self.until = ctx.elapsed_ticks() + secs * TICKS_PER_SECOND;
     }
 
@@ -453,6 +458,7 @@ impl Game for Replica {
             step: Step::Look,
             until: 0,
             builders: Vec::new(),
+            overlooked: Vec::new(),
         }
     }
 
