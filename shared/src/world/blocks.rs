@@ -560,6 +560,9 @@ engine_blocks! {
     RimeIce,
     /// A spike of ice the rime raises from the ground, which melts away.
     FrostSpike,
+    /// Eight of them in a square around a wizard make a circle of a ritual
+    /// (`spells::ritual_circle`).
+    RuneStone,
 }
 
 impl BlockId {
@@ -1211,7 +1214,7 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 433] = BlockId::ENGINE;
+    const ALL_BLOCKS: [BlockId; 434] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 4] = [

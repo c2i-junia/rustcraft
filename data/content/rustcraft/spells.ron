@@ -13,12 +13,15 @@
         "rune_crown": (light: 13, hardness: 1.5, tools: [Pickaxe], drops: [], faces: (all: "RuneCrown")),
         "rime_ice": (look: Transparent, light: 4, hardness: 0.5, tools: [Pickaxe], drops: [], faces: (all: "RimeIce")),
         "frost_spike": (look: Transparent, light: 6, hardness: 0.5, tools: [Pickaxe], drops: [], faces: (all: "FrostSpike")),
+        // eight around a wizard, a square 9 blocks wide, make a circle of a ritual
+        "rune_stone": (light: 7, hardness: 2.0, tools: [Pickaxe], faces: (all: "RuneStone")),
     },
     items: {
         "conjured_stone": (category: Blocks),
         "rune_crown": (category: Blocks),
         "rime_ice": (category: Blocks),
         "frost_spike": (category: Blocks),
+        "rune_stone": (category: Blocks),
         "wizard_staff": (stack: 1, category: Tools),
         "ember_sceptre": (stack: 1, category: Tools),
         "wall_tablet": (stack: 1, category: Tools),
@@ -29,6 +32,7 @@
         "lift_tablet": (stack: 1, category: Tools),
     },
     recipes: [
+        (out: "rune_stone", count: 2, pattern: [" C ", "SSS"], key: {'C': "crystal_shard", 'S': "cobblestone"}),
         (out: "wizard_staff", pattern: [" GC", " SG", "S  "], key: {'G': "gold_ingot", 'C': "crystal_shard", 'S': "stick"}),
         (out: "ember_sceptre", pattern: [" M ", "EWE", " E "], key: {'M': "mother_ember", 'E': "gold_ingot", 'W': "wizard_staff"}),
     ],

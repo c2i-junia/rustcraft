@@ -9,9 +9,7 @@ use bevy::prelude::*;
 use rand::seq::SliceRandom;
 use rand::Rng;
 use shared::messages::PlayerId;
-use shared::players::spells::{
-    Casting, Glyph, Impact, Spell, RIME_MS, TEMPEST_BOLTS_MS, WALL_MS,
-};
+use shared::players::spells::{Casting, Glyph, Impact, Spell, RIME_MS, TEMPEST_BOLTS_MS, WALL_MS};
 use shared::world::{BlockData, BlockDirection, BlockId, WorldRules};
 
 use super::bodies::{strike_area, strike_where, Blow};
@@ -22,20 +20,64 @@ use crate::world::explosion::{explode, Blast};
 /// A moment of a spell, waiting for its time.
 #[derive(Debug, Clone, Copy)]
 pub enum Effect {
-    Spark { caster: PlayerId, at: Vec3, power: f32 },
-    Firebolt { caster: PlayerId, at: Vec3, power: f32 },
-    Meteor { caster: PlayerId, at: Vec3, power: f32 },
-    Rime { caster: PlayerId, at: Vec3, power: f32, grand: bool },
-    Lightning { caster: PlayerId, at: Vec3, power: f32, greatest: bool },
-    Bloom { caster: PlayerId, at: Vec3, power: f32, grand: bool },
+    Spark {
+        caster: PlayerId,
+        at: Vec3,
+        power: f32,
+    },
+    Firebolt {
+        caster: PlayerId,
+        at: Vec3,
+        power: f32,
+    },
+    Meteor {
+        caster: PlayerId,
+        at: Vec3,
+        power: f32,
+    },
+    Rime {
+        caster: PlayerId,
+        at: Vec3,
+        power: f32,
+        grand: bool,
+    },
+    Lightning {
+        caster: PlayerId,
+        at: Vec3,
+        power: f32,
+        greatest: bool,
+    },
+    Bloom {
+        caster: PlayerId,
+        at: Vec3,
+        power: f32,
+        grand: bool,
+    },
     /// A column of a bulwark rises by one block, from `base`, `layer` blocks up; the last
     /// layer is its crown.
-    WallLayer { base: IVec3, layer: i32, crown: bool, ends_ms: u64 },
+    WallLayer {
+        base: IVec3,
+        layer: i32,
+        crown: bool,
+        ends_ms: u64,
+    },
     /// A spike of the rime grows by one block.
-    Spike { cell: IVec3, ends_ms: u64 },
+    Spike {
+        cell: IVec3,
+        ends_ms: u64,
+    },
     /// One cell of a wave of the rime or of the bloom.
-    Frost { cell: IVec3, ends_ms: u64 },
-    Green { cell: IVec3 },
+    Frost {
+        cell: IVec3,
+        ends_ms: u64,
+    },
+    Green {
+        cell: IVec3,
+    },
+    /// The ritual of the shadow step takes its caster home.
+    Home {
+        caster: PlayerId,
+    },
 }
 
 /// Sets what `casting` does for its time, `ms` after now, at `to`.
@@ -43,16 +85,49 @@ pub fn schedule(map: &mut ServerWorldMap, casting: Casting, to: Vec3, ms: u32, r
     let (caster, power, grand) = (casting.caster, casting.power, casting.grand);
     let spells = &mut map.spells;
     match casting.spell {
-        Spell::Spark => spells.after(ms, Effect::Spark { caster, at: to, power }),
+        Spell::Spark => spells.after(
+            ms,
+            Effect::Spark {
+                caster,
+                at: to,
+                power,
+            },
+        ),
         // the clients show it in the sky from the cast (`METEOR_SHOWS_MS`)
-        Spell::Glyph(Glyph::Fire) if grand => spells.after(ms, Effect::Meteor { caster, at: to, power }),
-        Spell::Glyph(Glyph::Fire) => spells.after(ms, Effect::Firebolt { caster, at: to, power }),
-        Spell::Glyph(Glyph::Frost) => {
-            spells.after(ms, Effect::Rime { caster, at: to, power, grand })
-        }
-        Spell::Glyph(Glyph::Bloom) => {
-            spells.after(ms, Effect::Bloom { caster, at: to, power, grand })
-        }
+        Spell::Glyph(Glyph::Fire) if grand => spells.after(
+            ms,
+            Effect::Meteor {
+                caster,
+                at: to,
+                power,
+            },
+        ),
+        Spell::Glyph(Glyph::Fire) => spells.after(
+            ms,
+            Effect::Firebolt {
+                caster,
+                at: to,
+                power,
+            },
+        ),
+        Spell::Glyph(Glyph::Frost) => spells.after(
+            ms,
+            Effect::Rime {
+                caster,
+                at: to,
+                power,
+                grand,
+            },
+        ),
+        Spell::Glyph(Glyph::Bloom) => spells.after(
+            ms,
+            Effect::Bloom {
+                caster,
+                at: to,
+                power,
+                grand,
+            },
+        ),
         Spell::Glyph(Glyph::Storm) if grand => {
             // six bolts around the spot, then the greatest on it
             for (i, &bolt_ms) in TEMPEST_BOLTS_MS.iter().enumerate() {
@@ -62,14 +137,31 @@ pub fn schedule(map: &mut ServerWorldMap, casting: Casting, to: Vec3, ms: u32, r
                 } else {
                     let angle = rng.gen_range(0.0..std::f32::consts::TAU);
                     let distance = rng.gen_range(3.0..9.0);
-                    ground_near(map, to + Vec3::new(angle.cos(), 0.0, angle.sin()) * distance)
+                    ground_near(
+                        map,
+                        to + Vec3::new(angle.cos(), 0.0, angle.sin()) * distance,
+                    )
                 };
-                map.spells.after(bolt_ms, Effect::Lightning { caster, at, power, greatest });
+                map.spells.after(
+                    bolt_ms,
+                    Effect::Lightning {
+                        caster,
+                        at,
+                        power,
+                        greatest,
+                    },
+                );
             }
         }
-        Spell::Glyph(Glyph::Storm) => {
-            spells.after(ms, Effect::Lightning { caster, at: to, power, greatest: false })
-        }
+        Spell::Glyph(Glyph::Storm) => spells.after(
+            ms,
+            Effect::Lightning {
+                caster,
+                at: to,
+                power,
+                greatest: false,
+            },
+        ),
         Spell::Glyph(Glyph::Wall) => raise_wall(map, casting, to, ms),
         Spell::Glyph(Glyph::Gust) => gust(map, casting, rng),
         Spell::Glyph(Glyph::Blink) => {
@@ -137,9 +229,20 @@ pub fn strike(map: &mut ServerWorldMap, rules: &WorldRules, effect: Effect, rng:
             floor_with_magma(map, at, 4.5, rng);
             kindle(map, at, 8.0, 0.3, rng);
         }
-        Effect::Rime { caster, at, power, grand } => rime(map, caster, at, power, grand, rng),
-        Effect::Lightning { caster, at, power, greatest } => {
-            map.spells.impact(Impact::Lightning { greatest }, at, power, rng);
+        Effect::Rime {
+            caster,
+            at,
+            power,
+            grand,
+        } => rime(map, caster, at, power, grand, rng),
+        Effect::Lightning {
+            caster,
+            at,
+            power,
+            greatest,
+        } => {
+            map.spells
+                .impact(Impact::Lightning { greatest }, at, power, rng);
             map.spells.strikes.push(at.floor().as_ivec3() - IVec3::Y);
             let (damage, reach) = if greatest { (24.0, 5.0) } else { (11.0, 2.8) };
             let blow = Blow {
@@ -182,8 +285,18 @@ pub fn strike(map: &mut ServerWorldMap, rules: &WorldRules, effect: Effect, rng:
             }
             kindle(map, at, if greatest { 3.0 } else { 1.2 }, 0.5, rng);
         }
-        Effect::Bloom { caster, at, power, grand } => bloom(map, caster, at, power, grand, rng),
-        Effect::WallLayer { base, layer, crown, ends_ms } => {
+        Effect::Bloom {
+            caster,
+            at,
+            power,
+            grand,
+        } => bloom(map, caster, at, power, grand, rng),
+        Effect::WallLayer {
+            base,
+            layer,
+            crown,
+            ends_ms,
+        } => {
             let cell = base + IVec3::Y * layer;
             let block = if crown {
                 BlockId::RuneCrown
@@ -193,8 +306,12 @@ pub fn strike(map: &mut ServerWorldMap, rules: &WorldRules, effect: Effect, rng:
             if raise(map, cell, block, ends_ms) {
                 push_out(map, cell);
                 if layer == 0 {
-                    map.spells
-                        .impact(Impact::Rise, cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5), 1.0, rng);
+                    map.spells.impact(
+                        Impact::Rise,
+                        cell.as_vec3() + Vec3::new(0.5, 0.0, 0.5),
+                        1.0,
+                        rng,
+                    );
                 }
             }
         }
@@ -215,14 +332,35 @@ pub fn strike(map: &mut ServerWorldMap, rules: &WorldRules, effect: Effect, rng:
                     map.chunks.remove_block(cell);
                 }
                 BlockId::Lava if shared::world::liquid::is_source(&block) => {
-                    map.chunks
-                        .set_block(cell, BlockData::new(BlockId::Obsidian, BlockDirection::Front));
+                    map.chunks.set_block(
+                        cell,
+                        BlockData::new(BlockId::Obsidian, BlockDirection::Front),
+                    );
                 }
                 _ => {}
             }
         }
         Effect::Green { cell } => green(map, cell, rng),
+        Effect::Home { caster } => go_home(map, caster, rng),
     }
+}
+
+/// Takes `caster` home, to its bed or the spawn (`home::respawn_position`), in shadow.
+fn go_home(map: &mut ServerWorldMap, caster: PlayerId, rng: &mut impl Rng) {
+    let Some(player) = map.players.get(&caster) else {
+        return;
+    };
+    if player.is_dead() {
+        return;
+    }
+    let home = crate::world::home::respawn_position(map, player);
+    let left = player.position;
+    let Some(player) = map.players.get_mut(&caster) else {
+        return;
+    };
+    crate::mob::pearl::teleport(player, home);
+    map.spells.impact(Impact::Shadow, left, 1.0, rng);
+    map.spells.impact(Impact::Shadow, home, 1.0, rng);
 }
 
 /// A blast of the spells: it breaks what it reaches, as a TNT's, and hurts the bodies as the
@@ -290,7 +428,8 @@ fn floor_with_magma(map: &mut ServerWorldMap, at: Vec3, reach: f32, rng: &mut im
                     } else {
                         BlockId::Magma
                     };
-                    map.chunks.set_block(cell, BlockData::new(id, BlockDirection::Front));
+                    map.chunks
+                        .set_block(cell, BlockData::new(id, BlockDirection::Front));
                 }
                 break;
             }
@@ -300,8 +439,15 @@ fn floor_with_magma(map: &mut ServerWorldMap, at: Vec3, reach: f32, rng: &mut im
 
 /// Lights a TNT a spark hits.
 fn light_tnt(map: &mut ServerWorldMap, at: Vec3) {
-    for cell in [at.floor().as_ivec3(), (at + Vec3::Y * 0.1).floor().as_ivec3()] {
-        if map.chunks.get_block(cell).is_some_and(|b| b.id == BlockId::Tnt) {
+    for cell in [
+        at.floor().as_ivec3(),
+        (at + Vec3::Y * 0.1).floor().as_ivec3(),
+    ] {
+        if map
+            .chunks
+            .get_block(cell)
+            .is_some_and(|b| b.id == BlockId::Tnt)
+        {
             map.chunks.set_block(
                 cell,
                 BlockData {
@@ -335,7 +481,10 @@ fn ground_near(map: &ServerWorldMap, at: Vec3) -> Vec3 {
 fn wall_base(map: &ServerWorldMap, at: IVec3) -> Option<IVec3> {
     for dy in (-6..=4).rev() {
         let cell = at + IVec3::Y * dy;
-        let below = map.chunks.get_block(cell - IVec3::Y).is_some_and(|b| solid(b.id));
+        let below = map
+            .chunks
+            .get_block(cell - IVec3::Y)
+            .is_some_and(|b| solid(b.id));
         let here = map.chunks.get_block(cell).is_none_or(|b| !solid(b.id));
         if below && here {
             return Some(cell);
@@ -405,9 +554,17 @@ fn push_out(map: &mut ServerWorldMap, cell: IVec3) {
 /// The rime at `at`: the water around freezes in a wave (its surface, a lake's for a grand
 /// one), the fires go out, the lava sources harden; spikes of ice rise; the bodies are hurt
 /// and frozen.
-fn rime(map: &mut ServerWorldMap, caster: PlayerId, at: Vec3, power: f32, grand: bool, rng: &mut impl Rng) {
+fn rime(
+    map: &mut ServerWorldMap,
+    caster: PlayerId,
+    at: Vec3,
+    power: f32,
+    grand: bool,
+    rng: &mut impl Rng,
+) {
     let reach = if grand { 10.0 } else { 4.5 } * power;
-    map.spells.impact(Impact::Rime { radius: reach }, at, power, rng);
+    map.spells
+        .impact(Impact::Rime { radius: reach }, at, power, rng);
     let lasts = if grand { RIME_MS.1 } else { RIME_MS.0 } as u64;
     let ends_ms = map.spells.now_ms + lasts;
     let centre = at.floor().as_ivec3();
@@ -477,9 +634,17 @@ fn rime(map: &mut ServerWorldMap, caster: PlayerId, at: Vec3, power: f32, grand:
 /// The bloom at `at`: a wave greens the ground, flowers it, thaws and puts out the fires,
 /// grows the saplings; the players in it are healed. A grand bloom grows a tree where it was
 /// cast, and others around.
-fn bloom(map: &mut ServerWorldMap, caster: PlayerId, at: Vec3, power: f32, grand: bool, rng: &mut impl Rng) {
+fn bloom(
+    map: &mut ServerWorldMap,
+    caster: PlayerId,
+    at: Vec3,
+    power: f32,
+    grand: bool,
+    rng: &mut impl Rng,
+) {
     let reach = if grand { 12.0 } else { 5.0 } * power;
-    map.spells.impact(Impact::Bloom { radius: reach }, at, power, rng);
+    map.spells
+        .impact(Impact::Bloom { radius: reach }, at, power, rng);
     let centre = at.floor().as_ivec3();
     let r = reach.ceil() as i32;
     for dx in -r..=r {
@@ -514,12 +679,21 @@ fn bloom(map: &mut ServerWorldMap, caster: PlayerId, at: Vec3, power: f32, grand
             if !matches!(soil, Some(BlockId::Grass | BlockId::Dirt)) {
                 continue;
             }
-            if map.chunks.get_block(ground).is_some_and(|b| !b.id.is_replaceable()) {
+            if map
+                .chunks
+                .get_block(ground)
+                .is_some_and(|b| !b.id.is_replaceable())
+            {
                 continue;
             }
-            let sapling = ["oak_sapling", "apple_sapling", "willow_sapling", "spruce_sapling"]
-                .choose(rng)
-                .and_then(|name| BlockId::from_name(name));
+            let sapling = [
+                "oak_sapling",
+                "apple_sapling",
+                "willow_sapling",
+                "spruce_sapling",
+            ]
+            .choose(rng)
+            .and_then(|name| BlockId::from_name(name));
             if let Some(sapling) = sapling {
                 map.chunks
                     .set_block(ground, BlockData::new(sapling, BlockDirection::Front));
@@ -545,8 +719,10 @@ fn green(map: &mut ServerWorldMap, cell: IVec3, rng: &mut impl Rng) {
                 .choose(rng)
                 .and_then(|name| BlockId::from_name(name));
             if let Some(flower) = flower {
-                map.chunks
-                    .set_block(cell + IVec3::Y, BlockData::new(flower, BlockDirection::Front));
+                map.chunks.set_block(
+                    cell + IVec3::Y,
+                    BlockData::new(flower, BlockDirection::Front),
+                );
             }
         }
         BlockId::Fire => {
@@ -622,7 +798,8 @@ fn gust(map: &mut ServerWorldMap, casting: Casting, rng: &mut impl Rng) {
                     };
                     let id = block.id;
                     let torn = casting.grand
-                        && (id.is_replaceable() || id.name().is_some_and(|n| n.ends_with("leaves")))
+                        && (id.is_replaceable()
+                            || id.name().is_some_and(|n| n.ends_with("leaves")))
                         && shared::world::liquid::Liquid::of(id).is_none();
                     if id == BlockId::Fire || torn {
                         map.chunks.remove_block(cell);

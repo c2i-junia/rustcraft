@@ -106,7 +106,9 @@ impl GlyphSet {
     }
 
     pub fn iter(self) -> impl Iterator<Item = Glyph> {
-        Glyph::ALL.into_iter().filter(move |glyph| self.contains(*glyph))
+        Glyph::ALL
+            .into_iter()
+            .filter(move |glyph| self.contains(*glyph))
     }
 
     pub fn len(self) -> usize {
@@ -177,7 +179,8 @@ fn read_line(chord: Vec2, straightness: f32, thinness: f32) -> Reading {
     } else {
         Glyph::Lift
     };
-    let straight = ((straightness - LINE_STRAIGHTNESS) / (0.98 - LINE_STRAIGHTNESS)).clamp(0.0, 1.0);
+    let straight =
+        ((straightness - LINE_STRAIGHTNESS) / (0.98 - LINE_STRAIGHTNESS)).clamp(0.0, 1.0);
     let thin = (1.0 - thinness / LINE_THINNESS).clamp(0.0, 1.0);
     Reading {
         glyph,
@@ -197,19 +200,39 @@ fn templates() -> &'static [(Glyph, Vec<Vec2>)] {
         let shapes: Vec<(Glyph, Vec<Vec2>, bool)> = vec![
             (Glyph::Fire, Glyph::Fire.ideal(), true),
             // a triangle left open at the last corner
-            (Glyph::Fire, p(&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0), (0.1, 1.0)]), false),
+            (
+                Glyph::Fire,
+                p(&[(0.0, 1.0), (0.5, 0.0), (1.0, 1.0), (0.1, 1.0)]),
+                false,
+            ),
             (Glyph::Wall, arch(), false),
             // a square arch, and a bare one without its legs
-            (Glyph::Wall, p(&[(0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]), false),
+            (
+                Glyph::Wall,
+                p(&[(0.0, 1.0), (0.0, 0.0), (1.0, 0.0), (1.0, 1.0)]),
+                false,
+            ),
             (Glyph::Wall, half_circle(), false),
             (Glyph::Frost, Glyph::Frost.ideal(), false),
             // a Z traced backwards, as some do
-            (Glyph::Frost, p(&[(1.0, 0.0), (0.0, 0.0), (1.0, 1.0), (0.0, 1.0)]), false),
+            (
+                Glyph::Frost,
+                p(&[(1.0, 0.0), (0.0, 0.0), (1.0, 1.0), (0.0, 1.0)]),
+                false,
+            ),
             // a Z with a stroke through its waist, traced in one
-            (Glyph::Frost, p(&[(0.0, 0.0), (1.0, 0.0), (0.5, 0.5), (0.0, 1.0), (1.0, 1.0)]), false),
+            (
+                Glyph::Frost,
+                p(&[(0.0, 0.0), (1.0, 0.0), (0.5, 0.5), (0.0, 1.0), (1.0, 1.0)]),
+                false,
+            ),
             (Glyph::Blink, Glyph::Blink.ideal(), false),
             // a V whose first arm is shorter, as a tick
-            (Glyph::Blink, p(&[(0.0, 0.4), (0.4, 1.0), (1.0, 0.0)]), false),
+            (
+                Glyph::Blink,
+                p(&[(0.0, 0.4), (0.4, 1.0), (1.0, 0.0)]),
+                false,
+            ),
             (Glyph::Bloom, circle(), true),
         ];
         let mut templates = Vec::new();
@@ -220,7 +243,8 @@ fn templates() -> &'static [(Glyph, Vec<Vec2>)] {
                 // a closed stroke may start anywhere along it
                 let ring = resample(&stroke, 32);
                 for k in 1..31 {
-                    let rotated: Vec<Vec2> = ring[k..].iter().chain(&ring[1..=k]).copied().collect();
+                    let rotated: Vec<Vec2> =
+                        ring[k..].iter().chain(&ring[1..=k]).copied().collect();
                     starts.push(resample(&rotated, POINTS));
                 }
             }

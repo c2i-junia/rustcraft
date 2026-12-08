@@ -14,7 +14,10 @@ use bevy::window::PrimaryWindow;
 use shared::messages::NetworkAction;
 use shared::players::blocks::held_item;
 use shared::players::spells::glyphs::{self, Reading};
-use shared::players::spells::{is_staff, target, Glyph, Spell, SpellCast, GRAND_REACH, REACH};
+use shared::players::spells::{
+    is_staff, ritual_circle, target, Glyph, Ritual, Spell, SpellCast, GRAND_REACH, REACH,
+    RITUAL_COST,
+};
 use shared::players::Player;
 
 use super::glyph_sound;
@@ -282,13 +285,20 @@ pub fn trace_glyphs(
         };
         let glyph = reading.glyph;
         let spell = Spell::Glyph(glyph);
+        // in a circle of rune stones, a ritual, dearer
+        let feet = player.position - Vec3::Y * (player.height / 2.0);
+        let ritual = Ritual::of(glyph).and_then(|_| ritual_circle(&world.blocks, feet));
+        let affordable = match ritual {
+            Some(_) => creative || book.ether >= RITUAL_COST,
+            None => affords(spell, grand, 1.0),
+        };
         let refused = if !book.knows(glyph, creative) {
             notice.0 = Some(trf(
                 "spells.unknown",
                 &[("glyph", &super::hud::glyph_name(glyph, false))],
             ));
             Some("spells/fizzle")
-        } else if !affords(spell, grand, 1.0) {
+        } else if !affordable {
             trace.ether_flash = ETHER_FLASH;
             notice.0 = Some(shared_text("spells.no_ether"));
             Some("spells/no_ether")

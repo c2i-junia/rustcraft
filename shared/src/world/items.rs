@@ -1447,7 +1447,21 @@ mod tests {
         for buckle in &buckles {
             assert_eq!(buckle.get_max_stack(), 16, "{buckle:?}");
         }
-        let buckets = [buckets.as_slice(), &vials, &scrolls, &buckles].concat();
+        // the staves and the tablets of the wizards are one each
+        let wizardry = [
+            ItemId::WizardStaff,
+            ItemId::EmberSceptre,
+            ItemId::WallTablet,
+            ItemId::FrostTablet,
+            ItemId::StormTablet,
+            ItemId::BlinkTablet,
+            ItemId::BloomTablet,
+            ItemId::LiftTablet,
+        ];
+        for item in &wizardry {
+            assert_eq!(item.get_max_stack(), 1, "{item:?}");
+        }
+        let buckets = [buckets.as_slice(), &vials, &scrolls, &buckles, &wizardry].concat();
         let others = ItemId::ENGINE
             .iter()
             .filter(|item| !tools.iter().any(|(t, ..)| t == *item) && !buckets.contains(item))
@@ -1663,6 +1677,14 @@ mod tests {
                     | ItemId::IronBuckle
                     | ItemId::EmberBuckle
                     | ItemId::RiftPearl
+                    | ItemId::WizardStaff
+                    | ItemId::EmberSceptre
+                    | ItemId::WallTablet
+                    | ItemId::FrostTablet
+                    | ItemId::StormTablet
+                    | ItemId::BlinkTablet
+                    | ItemId::BloomTablet
+                    | ItemId::LiftTablet
             );
             assert_eq!(
                 item.category() == ItemCategory::Tools,

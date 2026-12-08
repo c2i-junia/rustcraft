@@ -39,7 +39,12 @@ fn is_body(mob: &ServerMob) -> bool {
 }
 
 /// The point where the first body in the way from `from` to `to` is met, but the caster's.
-pub fn first_in_the_way(map: &ServerWorldMap, caster: PlayerId, from: Vec3, to: Vec3) -> Option<Vec3> {
+pub fn first_in_the_way(
+    map: &ServerWorldMap,
+    caster: PlayerId,
+    from: Vec3,
+    to: Vec3,
+) -> Option<Vec3> {
     let length = from.distance(to);
     if length <= f32::EPSILON {
         return None;
@@ -167,7 +172,14 @@ pub fn strike_where(
             mob.hex.freeze(blow.freeze);
         }
         map.changed_mobs.insert(id);
-        hurt_mob(map, id, caster, damage, push + Vec3::Y * (blow.lift * k), rng);
+        hurt_mob(
+            map,
+            id,
+            caster,
+            damage,
+            push + Vec3::Y * (blow.lift * k),
+            rng,
+        );
     }
     reached
 }
@@ -215,7 +227,8 @@ fn kill(map: &mut ServerWorldMap, id: MobId, caster: PlayerId, rng: &mut impl Rn
         player.beat(mob.kind);
     }
     drop_loot(&mut map.dropped_items, loot(&mob, rng), mob.position);
-    map.dropped_items.drop_orb(mob.experience(), mob.position, rng);
+    map.dropped_items
+        .drop_orb(mob.experience(), mob.position, rng);
     map.changed_mobs.remove(&id);
     map.slain_mobs.insert(id);
 }

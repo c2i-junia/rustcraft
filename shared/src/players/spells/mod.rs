@@ -21,14 +21,11 @@ use serde::{Deserialize, Serialize};
 
 pub use glyphs::{Glyph, GlyphSet, Reading};
 
-use super::{
-    ether::blink_along, movement::MAX_FRAME_DELTA_MS, turned::Turned,
-    Player,
-};
+use super::{ether::blink_along, movement::MAX_FRAME_DELTA_MS, turned::Turned, Player};
 use crate::{
     gravity::Gravity,
     messages::{NetworkAction, PlayerFrameInput},
-    world::{raycast::raycast_colliding, ChunkMap, EtherColumn, ItemId},
+    world::{raycast::raycast_colliding, BlockId, ChunkMap, EtherColumn, ItemId},
     MAX_INVENTORY_SLOTS,
 };
 
@@ -61,6 +58,72 @@ pub const LIFT_MS: (u32, u32) = (3200, 5200);
 pub const LIFT_HEIGHT: (f32, f32) = (8.0, 18.0);
 /// The novice glyphs, which every staff knows.
 pub const NOVICE: GlyphSet = GlyphSet(Glyph::Fire.bit() | Glyph::Gust.bit());
+
+/// What a ritual costs: most of the ether.
+pub const RITUAL_COST: f32 = 80.0;
+/// Where the rune stones of a circle stand around its middle, across: its corners and the
+/// middles of its sides, a square 9 blocks wide.
+pub const RITUAL_STONES: [(i32, i32); 8] = [
+    (4, 0),
+    (-4, 0),
+    (0, 4),
+    (0, -4),
+    (4, 4),
+    (4, -4),
+    (-4, 4),
+    (-4, -4),
+];
+/// How long the beacon of a ritual stands, in ms, and how high it carries.
+pub const BEACON_MS: u32 = 90_000;
+pub const BEACON_HEIGHT: f32 = 72.0;
+
+/// A ritual: a glyph traced in the middle of a circle of rune stones (`ritual_circle`) casts it
+/// instead of its spell, for `RITUAL_COST`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ritual {
+    /// The storm's: a thunderstorm comes over the world.
+    StormCall,
+    /// The bloom's: the day breaks and the sky clears.
+    Dawn,
+    /// The updraft's: a beacon of ether rises from the circle, high into the sky, and carries
+    /// up whoever steps in it.
+    Beacon,
+    /// The shadow step's: the caster is taken home, to its bed or the spawn.
+    Home,
+}
+
+impl Ritual {
+    /// The ritual of `glyph`, if it has one.
+    pub fn of(glyph: Glyph) -> Option<Self> {
+        match glyph {
+            Glyph::Storm => Some(Self::StormCall),
+            Glyph::Bloom => Some(Self::Dawn),
+            Glyph::Lift => Some(Self::Beacon),
+            Glyph::Blink => Some(Self::Home),
+            _ => None,
+        }
+    }
+}
+
+/// The middle of the circle of rune stones whose feet stand at `feet`, within a block of it:
+/// every stone of `RITUAL_STONES` stands around it, a block lower to a block higher.
+pub fn ritual_circle(world: &ChunkMap, feet: Vec3) -> Option<IVec3> {
+    let cell = feet.floor().as_ivec3();
+    let is_stone = |at: IVec3| {
+        (-1..=1).any(|dy| {
+            world
+                .get_block(at + IVec3::Y * dy)
+                .is_some_and(|block| block.id == BlockId::RuneStone)
+        })
+    };
+    (-1..=1)
+        .flat_map(|dx| (-1..=1).map(move |dz| cell + IVec3::new(dx, 0, dz)))
+        .find(|centre| {
+            RITUAL_STONES
+                .iter()
+                .all(|&(x, z)| is_stone(*centre + IVec3::new(x, 0, z)))
+        })
+}
 
 /// What a player casts in an input: the spark of a click, or a glyph it traced.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
@@ -178,7 +241,9 @@ impl Glyph {
 
     /// The glyph a tablet teaches, if `item` is one.
     pub fn of_tablet(item: ItemId) -> Option<Self> {
-        Self::ALL.into_iter().find(|glyph| glyph.tablet() == Some(item))
+        Self::ALL
+            .into_iter()
+            .find(|glyph| glyph.tablet() == Some(item))
     }
 }
 
@@ -205,6 +270,8 @@ pub struct Casting {
     pub raised: Option<EtherColumn>,
     /// Where a shadow step went from and to.
     pub stepped: Option<(Vec3, Vec3)>,
+    /// The ritual cast instead of the spell, and the middle of its circle of rune stones.
+    pub ritual: Option<(Ritual, IVec3)>,
 }
 
 /// What the spells did in an input: the cast, and the glyph learned from a tablet read.
@@ -291,7 +358,9 @@ pub fn read_tablet(player: &mut Player, action: &PlayerFrameInput) -> Option<Gly
     if !player.spellbook.known.insert(glyph) {
         return None;
     }
-    player.inventory.remove_item_from_stack(action.hotbar_slot, 1);
+    player
+        .inventory
+        .remove_item_from_stack(action.hotbar_slot, 1);
     Some(glyph)
 }
 
@@ -324,8 +393,19 @@ pub fn simulate_spells(
     } else if player.spellbook.spark_ms > 0 {
         return None;
     }
+    // traced in the middle of a circle of rune stones, a glyph of a ritual casts the ritual
+    let feet = player.position - Vec3::Y * (player.height / 2.0);
+    let ritual = match cast.spell {
+        Spell::Glyph(glyph) => Ritual::of(glyph)
+            .and_then(|ritual| ritual_circle(world, feet).map(|centre| (ritual, centre))),
+        Spell::Spark => None,
+    };
+    let grand = grand && ritual.is_none();
     let surcharge = if cast.recast { RECAST_SURCHARGE } else { 1.0 };
-    let cost = cast.spell.cost(grand) * surcharge;
+    let cost = match ritual {
+        Some(_) => RITUAL_COST,
+        None => cast.spell.cost(grand) * surcharge,
+    };
     if !creative && player.spellbook.ether < cost {
         return None;
     }
@@ -344,10 +424,27 @@ pub fn simulate_spells(
         block,
         raised: None,
         stepped: None,
+        ritual,
     };
     match cast.spell {
+        // the ritual of the shadow step is the server's (home), that of the updraft a beacon
+        _ if ritual.is_some() => {
+            if let Some((Ritual::Beacon, centre)) = ritual {
+                casting.raised = Some(EtherColumn {
+                    base: centre.as_vec3() + Vec3::new(0.5, 0.0, 0.5),
+                    left_ms: BEACON_MS,
+                    height: BEACON_HEIGHT,
+                    caster: player.id,
+                    cast_ms: action.time_ms,
+                });
+            }
+        }
         Spell::Glyph(Glyph::Blink) => {
-            let reach = if grand { GRAND_BLINK_REACH } else { BLINK_REACH };
+            let reach = if grand {
+                GRAND_BLINK_REACH
+            } else {
+                BLINK_REACH
+            };
             let start = player.position;
             // toward the point traced, no further than it: traced on the top of a block, to
             // stand on it
@@ -463,6 +560,8 @@ pub struct SpellSeen {
     pub to: Vec3,
     /// For the clients to draw the same sparks and cracks.
     pub seed: u32,
+    /// The ritual cast instead, and the middle of its circle.
+    pub ritual: Option<(Ritual, IVec3)>,
 }
 
 /// A moment of a spell the clients show where it happens (`ServerToClientMessage::SpellImpact`).
@@ -475,13 +574,22 @@ pub enum Impact {
     /// A meteor strikes.
     Meteor,
     /// The rime freezes all around, so far.
-    Rime { radius: f32 },
+    Rime {
+        radius: f32,
+    },
     /// A lightning of a storm strikes; the last of a tempest is the greatest.
-    Lightning { greatest: bool },
+    Lightning {
+        greatest: bool,
+    },
     /// The bloom greens all around, so far.
-    Bloom { radius: f32 },
+    Bloom {
+        radius: f32,
+    },
     /// A gust blows along `toward`, so far.
-    Gust { toward: Vec3, reach: f32 },
+    Gust {
+        toward: Vec3,
+        reach: f32,
+    },
     /// The shadow wave of a grand shadow step where it arrives.
     Shadow,
     /// A column of a bulwark rises, or crumbles.

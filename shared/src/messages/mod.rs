@@ -1368,6 +1368,7 @@ mod tests {
                     from: Vec3::ZERO,
                     to: Vec3::ZERO,
                     seed: 0,
+                    ritual: None,
                 }),
                 76,
             ),

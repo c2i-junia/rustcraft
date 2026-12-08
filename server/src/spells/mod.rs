@@ -18,7 +18,7 @@ use bevy_renet::RenetServer;
 use rand::Rng;
 use shared::messages::{PlayerId, ServerToClientMessage, SPELL_SEEN};
 use shared::players::spells::{
-    is_staff, travel_ms, Casting, Glyph, Impact, Spell, SpellImpact, SpellSeen,
+    is_staff, travel_ms, Casting, Glyph, Impact, Ritual, Spell, SpellImpact, SpellSeen,
 };
 use shared::world::WorldRules;
 
@@ -54,6 +54,9 @@ pub struct Spells {
     seen: Vec<SpellSeen>,
     impacts: Vec<SpellImpact>,
     strikes: Vec<IVec3>,
+    /// The rituals of the sky cast in the tick, which `broadcast_spells_system` makes happen:
+    /// they change the weather and the time of the world.
+    skies: Vec<Ritual>,
 }
 
 impl Spells {
@@ -131,9 +134,38 @@ fn begin(map: &mut ServerWorldMap, casting: Casting, rng: &mut impl Rng) {
         from: casting.from,
         to,
         seed,
+        ritual: casting.ritual,
     });
+    if let Some((ritual, _)) = casting.ritual {
+        perform(map, casting, ritual);
+        return;
+    }
     let ms = travel_ms(casting.spell, casting.grand, casting.from.distance(to));
     effects::schedule(map, casting, to, ms, rng);
+}
+
+/// How long after its cast the ritual of the shadow step takes its caster home, in ms: the
+/// circle flares first.
+const HOME_MS: u32 = 1500;
+
+/// A ritual cast in a circle of rune stones: the beacon rises (its column raised with the cast,
+/// `simulate_spells`), the caster goes home, the sky changes (`broadcast_spells_system`).
+fn perform(map: &mut ServerWorldMap, casting: Casting, ritual: Ritual) {
+    match ritual {
+        Ritual::Beacon => {
+            if let Some(column) = casting.raised {
+                let end = map.spells.now_ms + column.left_ms as u64;
+                map.spells.lifts.push((column.base, column.height, end));
+            }
+        }
+        Ritual::Home => map.spells.after(
+            HOME_MS,
+            effects::Effect::Home {
+                caster: casting.caster,
+            },
+        ),
+        Ritual::StormCall | Ritual::Dawn => map.spells.skies.push(ritual),
+    }
 }
 
 /// The mobs in an updraft rise, as the players do (`ether::levitate`).
@@ -189,15 +221,59 @@ fn learn_storms(map: &mut ServerWorldMap, rng: &mut impl Rng) {
     for (id, at) in learned {
         map.spells.learned.push((id, Glyph::Storm));
         map.spells.strikes.push(at.floor().as_ivec3() - IVec3::Y);
-        map.spells.impact(Impact::Lightning { greatest: false }, at, 1.0, rng);
+        map.spells
+            .impact(Impact::Lightning { greatest: false }, at, 1.0, rng);
     }
     let players = &map.players;
-    map.spells.storm_watch.retain(|id, _| players.contains_key(id));
+    map.spells
+        .storm_watch
+        .retain(|id, _| players.contains_key(id));
 }
 
-/// Tells the clients near each spell of it, and each learner of its glyph.
-pub fn broadcast_spells_system(mut world_map: ResMut<ServerWorldMap>, mut server: ResMut<RenetServer>) {
+/// Tells the clients near each spell of it, and each learner of its glyph; makes the rituals of
+/// the sky happen, and tells every player of the weather and the time they set.
+pub fn broadcast_spells_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+    (weather, time, lobby): (
+        Option<ResMut<crate::world::weather::ServerWeather>>,
+        Option<ResMut<crate::init::ServerTime>>,
+        Option<Res<crate::init::ServerLobby>>,
+    ),
+) {
     let map = &mut *world_map;
+    let skies = std::mem::take(&mut map.spells.skies);
+    if let (false, Some(mut weather), Some(mut time), Some(lobby)) =
+        (skies.is_empty(), weather, time, lobby)
+    {
+        let mut rng = rand::thread_rng();
+        for ritual in skies {
+            let (kind, day) = match ritual {
+                Ritual::StormCall => (shared::world::WeatherKind::Thunder, false),
+                _ => (shared::world::WeatherKind::Clear, true),
+            };
+            weather.set(kind, &mut rng);
+            crate::world::weather::send_to_players(
+                &mut server,
+                &lobby,
+                ServerToClientMessage::WeatherSet(kind),
+            );
+            if day {
+                time.0 = crate::network::commands::next_tick_at(
+                    time.0,
+                    crate::network::commands::TimeOfDay::Day,
+                );
+                if map.day_frozen_at.is_some() {
+                    map.day_frozen_at = Some(time.0);
+                }
+                crate::world::weather::send_to_players(
+                    &mut server,
+                    &lobby,
+                    ServerToClientMessage::TimeSet(time.0),
+                );
+            }
+        }
+    }
     let spells = &mut map.spells;
     if spells.seen.is_empty()
         && spells.impacts.is_empty()
@@ -226,7 +302,10 @@ pub fn broadcast_spells_system(mut world_map: ResMut<ServerWorldMap>, mut server
     }
     let mut rng = rand::thread_rng();
     for at in spells.strikes.drain(..) {
-        let message = ServerToClientMessage::LightningStrike { at, seed: rng.gen() };
+        let message = ServerToClientMessage::LightningStrike {
+            at,
+            seed: rng.gen(),
+        };
         for id in near(at.as_vec3()) {
             server.send_game_message(id, message.clone());
         }

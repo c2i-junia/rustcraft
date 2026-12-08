@@ -7,8 +7,16 @@ use shared::world::{BlockData, BlockDirection, BlockId, ChunkMap, MobKind, Serve
 /// A world of air over a stone floor whose top is at y = 0, x and z from -32 to 63.
 fn floor() -> ServerWorldMap {
     let mut chunks = ChunkMap::with_loaded_region(IVec3::new(-32, -16, -32), IVec3::splat(63));
-    chunks.fill_box(IVec3::new(-32, -16, -32), IVec3::new(63, -1, 63), BlockId::Stone);
-    chunks.fill_box(IVec3::new(-32, 0, -32), IVec3::new(63, 0, 63), BlockId::Dirt);
+    chunks.fill_box(
+        IVec3::new(-32, -16, -32),
+        IVec3::new(63, -1, 63),
+        BlockId::Stone,
+    );
+    chunks.fill_box(
+        IVec3::new(-32, 0, -32),
+        IVec3::new(63, 0, 63),
+        BlockId::Dirt,
+    );
     chunks.take_changed_blocks();
     ServerWorldMap {
         chunks,
@@ -45,6 +53,7 @@ fn cast(map: &mut ServerWorldMap, spell: Spell, grand: bool, target: Vec3) {
         block: Some((target - Vec3::Y * 0.1).floor().as_ivec3()),
         raised: None,
         stepped: None,
+        ritual: None,
     });
 }
 
@@ -71,16 +80,25 @@ fn a_firebolt_bursts_where_it_was_traced_hurting_burning_and_digging() {
     assert_eq!(map.spells.seen.len(), 1, "the clients are told of the cast");
     assert!(map.mobs[&gnawer].damage == 0, "not there yet");
     run(&mut map, 500);
-    let hurt = map.mobs.get(&gnawer).is_none_or(|mob| mob.damage > 0 && mob.hex.burning > 0);
+    let hurt = map
+        .mobs
+        .get(&gnawer)
+        .is_none_or(|mob| mob.damage > 0 && mob.hex.burning > 0);
     assert!(hurt, "the Gnawer is hurt and burning, or dead");
     assert!(
-        map.spells.impacts.iter().any(|i| i.impact == Impact::Firebolt),
+        map.spells
+            .impacts
+            .iter()
+            .any(|i| i.impact == Impact::Firebolt),
         "the clients are shown the burst"
     );
     // the blast dug into the dirt at its foot
     assert_ne!(block(&map, IVec3::new(12, 0, 0)), Some(BlockId::Dirt));
     // the caster, far, is untouched
-    assert_eq!(map.players[&1].health, shared::players::game_mode::MAX_HEALTH);
+    assert_eq!(
+        map.players[&1].health,
+        shared::players::game_mode::MAX_HEALTH
+    );
 }
 
 #[test]
@@ -88,7 +106,12 @@ fn a_firebolt_stops_at_the_first_creature_in_its_way() {
     let mut map = floor();
     player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
     mob_at(&mut map, MobKind::Gnawer, Vec3::new(6.5, 1.8, 0.5));
-    cast(&mut map, Spell::Glyph(Glyph::Fire), false, Vec3::new(20.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Fire),
+        false,
+        Vec3::new(20.5, 1.0, 0.5),
+    );
     run(&mut map, 50);
     let to = map.spells.seen[0].to;
     assert!(to.x < 7.5 && to.x > 5.0, "{to:?}");
@@ -125,11 +148,20 @@ fn a_bulwark_rises_across_the_view_then_crumbles_to_what_was_there() {
     let mut map = floor();
     player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
     // the view along +x: the wall stands along z
-    cast(&mut map, Spell::Glyph(Glyph::Wall), false, Vec3::new(8.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Wall),
+        false,
+        Vec3::new(8.5, 1.0, 0.5),
+    );
     run(&mut map, 1500);
     for z in -2..=2 {
         for y in 1..=3 {
-            assert_eq!(block(&map, IVec3::new(8, y, z)), Some(BlockId::ConjuredStone), "{z} {y}");
+            assert_eq!(
+                block(&map, IVec3::new(8, y, z)),
+                Some(BlockId::ConjuredStone),
+                "{z} {y}"
+            );
         }
         assert_eq!(block(&map, IVec3::new(8, 4, z)), Some(BlockId::RuneCrown));
     }
@@ -143,7 +175,11 @@ fn a_bulwark_rises_across_the_view_then_crumbles_to_what_was_there() {
             assert_eq!(block(&map, IVec3::new(8, y, z)), None);
         }
     }
-    assert!(map.spells.impacts.iter().any(|i| i.impact == Impact::Crumble));
+    assert!(map
+        .spells
+        .impacts
+        .iter()
+        .any(|i| i.impact == Impact::Crumble));
 }
 
 #[test]
@@ -151,7 +187,12 @@ fn a_column_rising_under_a_creature_throws_it_up() {
     let mut map = floor();
     player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
     let gnawer = mob_at(&mut map, MobKind::Gnawer, Vec3::new(8.5, 1.0, 0.5));
-    cast(&mut map, Spell::Glyph(Glyph::Wall), false, Vec3::new(8.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Wall),
+        false,
+        Vec3::new(8.5, 1.0, 0.5),
+    );
     run(&mut map, 300);
     assert!(map.mobs[&gnawer].velocity.y > 0.0 || map.mobs[&gnawer].position.y > 2.0);
 }
@@ -163,15 +204,30 @@ fn the_rime_freezes_a_pond_into_ice_that_holds_then_thaws_back_into_water() {
     map.chunks
         .fill_box(IVec3::new(6, -2, -4), IVec3::new(14, 0, 4), BlockId::Water);
     let drowner = mob_at(&mut map, MobKind::Gnawer, Vec3::new(10.5, 1.0, 4.0));
-    cast(&mut map, Spell::Glyph(Glyph::Frost), false, Vec3::new(10.5, 0.95, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Frost),
+        false,
+        Vec3::new(10.5, 0.95, 0.5),
+    );
     run(&mut map, 1000);
     assert_eq!(block(&map, IVec3::new(10, 0, 0)), Some(BlockId::RimeIce));
-    assert_eq!(block(&map, IVec3::new(10, -1, 0)), Some(BlockId::Water), "only its surface");
-    assert!(map.mobs[&drowner].hex.frozen > 0, "a creature on the shore is frozen");
+    assert_eq!(
+        block(&map, IVec3::new(10, -1, 0)),
+        Some(BlockId::Water),
+        "only its surface"
+    );
+    assert!(
+        map.mobs[&drowner].hex.frozen > 0,
+        "a creature on the shore is frozen"
+    );
     // a save keeps the water under the ice
     let chunk = map.chunks.chunk(IVec3::ZERO).unwrap().clone();
     let saved = without_conjured(chunk, IVec3::ZERO, &map);
-    assert_eq!(saved.get(IVec3::new(10, 0, 0)).map(|b| b.id), Some(BlockId::Water));
+    assert_eq!(
+        saved.get(IVec3::new(10, 0, 0)).map(|b| b.id),
+        Some(BlockId::Water)
+    );
     run(&mut map, RIME_MS.0 as u64 + 5000);
     assert_eq!(block(&map, IVec3::new(10, 0, 0)), Some(BlockId::Water));
     assert_eq!(map.mobs[&drowner].hex.frozen, 0, "and thawed");
@@ -193,14 +249,24 @@ fn lightning_strikes_where_it_was_traced_and_runs_through_the_water() {
     player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
     player_at(&mut map, 2, Vec3::new(10.5, 1.0, 0.5));
     map.spells_rules_pvp();
-    cast(&mut map, Spell::Glyph(Glyph::Storm), false, Vec3::new(10.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Storm),
+        false,
+        Vec3::new(10.5, 1.0, 0.5),
+    );
     run(&mut map, 900);
     assert!(map.players[&2].health < shared::players::game_mode::MAX_HEALTH);
     assert_eq!(map.spells.strikes.len(), 1, "the clients see the bolt");
     // killed, it is the caster's spell that got it
     map.players.get_mut(&2).unwrap().health = 1;
     map.players.get_mut(&2).unwrap().invulnerable_ticks = 0;
-    cast(&mut map, Spell::Glyph(Glyph::Storm), false, Vec3::new(10.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Storm),
+        false,
+        Vec3::new(10.5, 1.0, 0.5),
+    );
     run(&mut map, 900);
     assert_eq!(map.players[&2].death_cause, Some(DeathCause::Spellbound(1)));
 }
@@ -209,7 +275,12 @@ fn lightning_strikes_where_it_was_traced_and_runs_through_the_water() {
 fn a_tempest_strikes_seven_times() {
     let mut map = floor();
     player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
-    cast(&mut map, Spell::Glyph(Glyph::Storm), true, Vec3::new(20.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Storm),
+        true,
+        Vec3::new(20.5, 1.0, 0.5),
+    );
     run(&mut map, 4000);
     assert_eq!(map.spells.strikes.len(), 7);
 }
@@ -223,10 +294,18 @@ fn the_bloom_greens_the_ground_heals_and_puts_out_the_fires() {
         IVec3::new(2, 1, 1),
         BlockData::new(BlockId::Fire, BlockDirection::Front),
     );
-    cast(&mut map, Spell::Glyph(Glyph::Bloom), false, Vec3::new(2.5, 1.0, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Bloom),
+        false,
+        Vec3::new(2.5, 1.0, 0.5),
+    );
     run(&mut map, 1200);
     assert_eq!(block(&map, IVec3::new(2, 0, 0)), Some(BlockId::Grass));
-    assert_eq!(block(&map, IVec3::new(2, 1, 1)).filter(|id| *id == BlockId::Fire), None);
+    assert_eq!(
+        block(&map, IVec3::new(2, 1, 1)).filter(|id| *id == BlockId::Fire),
+        None
+    );
     assert!(map.players[&1].health >= 10, "the caster healed too");
 }
 
@@ -236,9 +315,18 @@ fn a_gust_blows_the_creatures_in_front_away_and_not_those_behind() {
     player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
     let ahead = mob_at(&mut map, MobKind::Gnawer, Vec3::new(5.5, 1.0, 0.5));
     let behind = mob_at(&mut map, MobKind::Gnawer, Vec3::new(-5.5, 1.0, 0.5));
-    cast(&mut map, Spell::Glyph(Glyph::Gust), false, Vec3::new(10.5, 2.6, 0.5));
+    cast(
+        &mut map,
+        Spell::Glyph(Glyph::Gust),
+        false,
+        Vec3::new(10.5, 2.6, 0.5),
+    );
     run(&mut map, 50);
-    assert!(map.mobs[&ahead].velocity.x > 5.0, "{:?}", map.mobs[&ahead].velocity);
+    assert!(
+        map.mobs[&ahead].velocity.x > 5.0,
+        "{:?}",
+        map.mobs[&ahead].velocity
+    );
     assert!(map.mobs[&behind].velocity.x.abs() < 0.1);
 }
 
@@ -269,4 +357,43 @@ impl ServerWorldMap {
     fn spells_rules_pvp(&mut self) {
         self.duels.pvp = true;
     }
+}
+
+#[test]
+fn the_ritual_of_the_shadow_step_takes_its_caster_home_and_that_of_the_storm_calls_it() {
+    let mut map = floor();
+    map.spawn = Vec3::new(30.5, 1.9, 30.5);
+    player_at(&mut map, 1, Vec3::new(0.5, 1.0, 0.5));
+    let ritual = |map: &mut ServerWorldMap, glyph: Glyph, ritual: Ritual| {
+        cast(map, Spell::Glyph(glyph), false, Vec3::new(4.5, 1.0, 0.5));
+        map.spells.cast.last_mut().unwrap().ritual = Some((ritual, IVec3::new(0, 1, 0)));
+    };
+    ritual(&mut map, Glyph::Blink, Ritual::Home);
+    run(&mut map, 500);
+    assert_eq!(map.spells.seen.len(), 1);
+    assert!(
+        map.spells.seen[0].ritual.is_some(),
+        "the clients see a ritual"
+    );
+    assert!(map.players[&1].position.distance(Vec3::new(0.5, 1.9, 0.5)) < 0.5);
+    run(&mut map, 1500);
+    assert!(
+        map.players[&1].position.distance(map.spawn) < 0.5,
+        "home: {:?}",
+        map.players[&1].position
+    );
+    // no shadow step's wave, but its shadows where it left and arrived
+    assert_eq!(
+        map.spells
+            .impacts
+            .iter()
+            .filter(|impact| impact.impact == Impact::Shadow)
+            .count(),
+        2
+    );
+
+    ritual(&mut map, Glyph::Storm, Ritual::StormCall);
+    run(&mut map, 3000);
+    assert_eq!(map.spells.skies, [Ritual::StormCall]);
+    assert!(map.spells.strikes.is_empty(), "no lightning of the spell");
 }

@@ -41,6 +41,19 @@ Ether costs are given as normal / grand.
 
 A tablet is dropped by a guardian. Right-click with it in hand to learn its glyph for good: the tablet is used up, and the glyph stays with you.
 
+## Rituals
+
+Eight [[RuneStone|rune stones]] (2 from three [[Cobblestone|cobblestone]] and a [[CrystalShard|crystal shard]]) make a circle: one at each corner and in the middle of each side of a square 9 blocks wide, at the height of your feet or a block above or below. Stand in its middle, staff in hand, and trace a glyph: four of them cast their ritual instead of their spell, for 80 ether.
+
+| Glyph | Ritual |
+|---|---|
+| Storm | A thunderstorm comes over the world |
+| Bloom | The day breaks and the sky clears |
+| Updraft | A beacon of ether rises from the circle, 72 blocks high, for a minute and a half: step in it and it carries you up |
+| Shadow Step | You are taken home: to your bed, or to the spawn |
+
+The other glyphs cast their spell as anywhere else.
+
 ## Good to know
 
 - In Creative, every glyph is known and ether is free.

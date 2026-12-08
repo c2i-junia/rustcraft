@@ -133,7 +133,16 @@ fn take_casts(
                 age: 0.0,
             });
         }
-        if cast.grand {
+        if let Some((_, centre)) = cast.ritual {
+            // the circle of the stones flares
+            inks.circles.push(RuneCircle {
+                glyph,
+                centre: centre.as_vec3() + Vec3::new(0.5, 0.05, 0.5),
+                radius: 5.6,
+                age: 0.0,
+                lasts: 2.2,
+            });
+        } else if cast.grand {
             let lasts =
                 shared::players::spells::travel_ms(cast.spell, true, cast.from.distance(cast.to))
                     as f32

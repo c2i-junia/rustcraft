@@ -1,6 +1,6 @@
 """Draws the textures of the wizard spells, 16x16 (and 9x9 for the HUD): the conjured stone and
 the rune crown that caps a conjured wall (a glowing glyph), rime ice and frost spikes, the wizard
-staff and the ember sceptre, six stone tablets (one glowing glyph per school: wall, frost, storm,
+staff and the ember sceptre, the rune stone of the circles of the rituals, six stone tablets (one glowing glyph per school: wall, frost, storm,
 blink, bloom, lift) and the ether gauge icons (full, half, empty diamond) of the HUD. Pixel
 Perfection has none of them, so they are drawn here from pixel art, deterministic.
 
@@ -104,6 +104,30 @@ def rune_crown():
         px[p] = rgba("#fff2b8")
     for p in [(7, 7), (8, 7), (7, 8), (8, 8)]:
         px[p] = rgba("#ffffff")
+    return px
+
+
+def rune_stone():
+    """A pale standing stone, its edges worn, a ring of glowing runes carved in it."""
+    rng = random.Random(41)
+    pale = [rgba(c) for c in ("#6e6a64", "#7d7870", "#8b867d", "#9a958b")]
+    px = {}
+    for y in range(16):
+        for x in range(16):
+            r = rng.random()
+            px[x, y] = pale[0] if r < 0.2 else pale[1] if r < 0.6 else pale[2] if r < 0.9 else pale[3]
+    for i in range(16):
+        for p in [(i, 0), (0, i)]:
+            px[p] = blend(px[p], pale[3], 0.6)
+        for p in [(i, 15), (15, i)]:
+            px[p] = blend(px[p], rgba("#45413c"), 0.6)
+    ring = set()
+    for a, b in [((6, 2), (9, 2)), ((9, 2), (12, 5)), ((12, 5), (12, 10)), ((12, 10), (9, 13)),
+                 ((9, 13), (6, 13)), ((6, 13), (3, 10)), ((3, 10), (3, 5)), ((3, 5), (6, 2))]:
+        ring.update(line(a, b))
+    stroke(px, ring, core=TEAL, glow=TEAL_DARK)
+    star = set(line((7, 5), (7, 10)) + line((5, 7), (10, 7)) + line((8, 5), (8, 10)))
+    stroke(px, star, core=TEAL_LIGHT, glow=TEAL)
     return px
 
 
@@ -335,7 +359,8 @@ HUD_OUT = rgba("#101113")
 
 def main():
     for name, art in [("ConjuredStone", conjured_stone()), ("RuneCrown", rune_crown()),
-                      ("RimeIce", rime_ice()), ("FrostSpike", frost_spike())]:
+                      ("RimeIce", rime_ice()), ("FrostSpike", frost_spike()),
+                      ("RuneStone", rune_stone())]:
         save(BLOCKS / f"{name}.png", 16, art)
     save(ITEMS / "WizardStaff.png", 16, wizard_staff())
     save(ITEMS / "EmberSceptre.png", 16, ember_sceptre())

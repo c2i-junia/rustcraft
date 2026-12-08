@@ -58,8 +58,10 @@ pub fn raise(map: &mut ServerWorldMap, cell: IVec3, block: BlockId, ends_ms: u64
             return false;
         }
     }
-    map.chunks
-        .set_block(cell, BlockData::new(block, shared::world::BlockDirection::Front));
+    map.chunks.set_block(
+        cell,
+        BlockData::new(block, shared::world::BlockDirection::Front),
+    );
     map.spells.conjured.cells.insert(
         cell,
         Raised {

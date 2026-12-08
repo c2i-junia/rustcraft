@@ -11,8 +11,8 @@ use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use rand::Rng;
 use shared::players::spells::{
-    travel_ms, Glyph, Impact, Spell, SpellImpact, SpellSeen, GRAND_GATHER_MS, METEOR_MS,
-    METEOR_SHOWS_MS, TEMPEST_BOLTS_MS,
+    travel_ms, Glyph, Impact, Ritual, Spell, SpellImpact, SpellSeen, GRAND_GATHER_MS, METEOR_MS,
+    METEOR_SHOWS_MS, RITUAL_STONES, TEMPEST_BOLTS_MS,
 };
 
 use super::{glyph_colour, glyph_sound, SeenCast, SeenImpact};
@@ -238,6 +238,7 @@ fn show_casts(
     mut later: ResMut<Later>,
     mut sounds: MessageWriter<PlayNamedSound>,
     me: Query<&shared::players::Player, With<CurrentPlayerMarker>>,
+    mut notice: ResMut<crate::ui::hud::action_bar::ModActionBar>,
 ) {
     let me = me.single().map(|player| player.id).ok();
     let mut rng = rand::thread_rng();
@@ -249,8 +250,19 @@ fn show_casts(
             power,
             from,
             to,
+            ritual,
             ..
         } = *cast;
+        if let (Some((ritual, centre)), Spell::Glyph(glyph)) = (ritual, spell) {
+            show_ritual(
+                &mut commands,
+                (&mut looks, &mut meshes, &mut materials),
+                &mut sounds,
+                (ritual, glyph, centre),
+                &mut notice,
+            );
+            continue;
+        }
         let distance = from.distance(to);
         let total = travel_ms(spell, grand, distance) as f32 / 1000.0;
         // the others hear the glyph flare; the caster heard it as it released it
@@ -488,6 +500,36 @@ fn show_casts(
             (Spell::Glyph(Glyph::Wall | Glyph::Gust), _) => {}
         }
     }
+}
+
+/// A ritual cast in the circle of stones about `centre`: a column of light rises from each
+/// stone, the circle sounds, and its name is told to those who see it.
+fn show_ritual(
+    commands: &mut Commands,
+    (looks, meshes, materials): (
+        &mut FxLooks,
+        &mut Assets<Mesh>,
+        &mut Assets<StandardMaterial>,
+    ),
+    sounds: &mut MessageWriter<PlayNamedSound>,
+    (ritual, glyph, centre): (Ritual, Glyph, IVec3),
+    notice: &mut crate::ui::hud::action_bar::ModActionBar,
+) {
+    let middle = centre.as_vec3() + Vec3::new(0.5, 0.0, 0.5);
+    for (x, z) in RITUAL_STONES {
+        let stone = middle + Vec3::new(x as f32, 0.0, z as f32);
+        spawn_beam(commands, looks, meshes, materials, glyph, stone, 1.6, 0.7);
+    }
+    spawn_beam(commands, looks, meshes, materials, glyph, middle, 2.2, 1.6);
+    sounds.write(sound("spells/rune_circle", middle, 1.0));
+    let (name, voice) = match ritual {
+        Ritual::StormCall => ("StormCall", "spells/storm_charge"),
+        Ritual::Dawn => ("Dawn", "spells/bloom_grand"),
+        Ritual::Beacon => ("Beacon", "spells/lift"),
+        Ritual::Home => ("Home", "spells/blink_out"),
+    };
+    sounds.write(sound(voice, middle, 1.0));
+    notice.0 = Some(crate::i18n::tr(&format!("spells.ritual.{name}")).to_string());
 }
 
 /// A column of light at `at`, gathering for `lasts` s.
