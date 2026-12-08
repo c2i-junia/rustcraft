@@ -2,7 +2,9 @@
 //! in the pixel font, the level in the accent colour before the name, the title under it, and a
 //! tick pointing down at the head. What a plate shows depends on how far it is and on what is in
 //! the way (`tier`): all of it near or aimed at, the name alone farther, a small diamond far, and
-//! nothing beyond. The local player has none: in third person it would sit on the reticle.
+//! nothing beyond. The local player has none: in third person it would sit on the reticle. A
+//! friend of the account (`crate::friends`) has its name in green after a green pip, and a green
+//! diamond far, wherever the names are those of the accounts.
 
 use std::collections::HashMap;
 
@@ -14,7 +16,11 @@ use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::raycast::raycast_colliding;
 
 use crate::camera::CameraController;
+use crate::friends::here::{friend_names, is_friend};
+use crate::friends::Friends;
 use crate::i18n::tr;
+use crate::network::friends::FriendBridge;
+use crate::network::session::SessionOrigin;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::profile::{level_label, PlayerLevels};
@@ -55,6 +61,8 @@ const TICK_ROW_HEIGHT: f32 = 2.0;
 const MARKER_SIZE: f32 = 8.0;
 /// The colour of the players of the local player's team, under their plates.
 const ALLY: Color = Color::srgb(0.353, 0.663, 1.0);
+/// The side of the pip before the name of a friend.
+const FRIEND_PIP: f32 = 6.0;
 
 /// The plate over `entity`, which names it `name`.
 #[derive(Component, Debug)]
@@ -69,11 +77,17 @@ pub struct PlateParts {
     plate: Entity,
     level_box: Entity,
     level: Entity,
+    /// The pip before the name of a friend.
+    pip: Entity,
     name: Entity,
     title: Entity,
     tick: [Entity; 3],
     marker: Entity,
 }
+
+/// On the plate of a friend of the account.
+#[derive(Component, Debug)]
+pub struct FriendPlate;
 
 /// The team each player is in (`ServerToClientMessage::PlayerTeams`), by id.
 #[derive(Resource, Debug, Default, Clone, PartialEq)]
@@ -203,13 +217,25 @@ pub fn spawn_plate(
         name: name.to_string(),
     };
     let name = commands.spawn(text(name.to_string(), colour)).id();
+    let pip = commands
+        .spawn((
+            Node {
+                display: Display::None,
+                width: px(FRIEND_PIP),
+                height: px(FRIEND_PIP),
+                margin: UiRect::right(px(6)),
+                ..default()
+            },
+            BackgroundColor(theme::ok()),
+        ))
+        .id();
     let row = commands
         .spawn(Node {
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
             ..default()
         })
-        .add_children(&[level_box, name])
+        .add_children(&[level_box, pip, name])
         .id();
     let (title_text, title_colour) = title.unwrap_or((String::new(), theme::text()));
     let title = commands.spawn(text(title_text, title_colour)).id();
@@ -278,6 +304,7 @@ pub fn spawn_plate(
                 plate,
                 level_box,
                 level,
+                pip,
                 name,
                 title,
                 tick,
@@ -452,13 +479,13 @@ pub fn player_labels_system(
 /// written.
 #[allow(clippy::type_complexity)]
 pub fn paint_plates_system(
-    plates: Query<(&PlateLook, &PlateParts)>,
+    plates: Query<(&PlateLook, &PlateParts, Has<FriendPlate>)>,
     mut nodes: Query<&mut Node, Without<PlateLook>>,
     mut grounds: Query<&mut BackgroundColor>,
     mut borders: Query<&mut BorderColor>,
     mut texts: Query<(&Text, &BaseColour, &mut TextColor, &mut TextShadow)>,
 ) {
-    for (look, parts) in &plates {
+    for (look, parts, friend) in &plates {
         if look.tier == Tier::Hidden {
             continue;
         }
@@ -468,6 +495,7 @@ pub fn paint_plates_system(
         let shown = [
             (parts.plate, plate_shown),
             (parts.level_box, plate_shown && filled(parts.level)),
+            (parts.pip, plate_shown && friend),
             (parts.title, look.tier == Tier::Near && filled(parts.title)),
             (parts.tick[0], plate_shown),
             (parts.tick[1], plate_shown),
@@ -497,7 +525,12 @@ pub fn paint_plates_system(
             (parts.tick[0], tick),
             (parts.tick[1], tick),
             (parts.tick[2], tick),
-            (parts.marker, team.unwrap_or(theme::text()).with_alpha(fade)),
+            (parts.pip, theme::ok().with_alpha(fade)),
+            (
+                parts.marker,
+                team.unwrap_or(if friend { theme::ok() } else { theme::text() })
+                    .with_alpha(fade),
+            ),
         ] {
             if let Ok(mut ground) = grounds.get_mut(entity) {
                 ground.set_if_neq(BackgroundColor(colour));
@@ -534,6 +567,64 @@ pub fn paint_plates_system(
                 }
             }
         }
+    }
+}
+
+/// Marks the plates of the friends of the account: their name in green after a pip
+/// (`paint_plates_system`). Only where the names of the players are those of their accounts: on
+/// the official network, in a realm, in a friend's world or in one's own opened to friends; on
+/// a server of an address typed by hand, anyone may take a friend's name.
+#[allow(clippy::too_many_arguments)]
+pub fn label_friends_system(
+    friends: Res<Friends>,
+    origin: Option<Res<SessionOrigin>>,
+    bridge: Option<Res<FriendBridge>>,
+    labels: Query<
+        (Entity, &PlayerLabel, &PlateParts, Has<FriendPlate>),
+        (Without<GhostLabel>, Without<NearLabel>),
+    >,
+    added: Query<(), Added<PlayerLabel>>,
+    mut texts: Query<&mut BaseColour>,
+    mut seen: Local<Option<(u64, bool)>>,
+    mut commands: Commands,
+) {
+    let trusted = names_are_accounts(origin.as_deref(), bridge.is_some());
+    let now = (friends.revision(), trusted);
+    if *seen == Some(now) && added.is_empty() {
+        return;
+    }
+    *seen = Some(now);
+    let names = match friends.view() {
+        Some(view) if trusted => friend_names(view),
+        _ => Default::default(),
+    };
+    for (plate, label, parts, marked) in &labels {
+        let friend = is_friend(&names, &label.name);
+        if friend == marked {
+            continue;
+        }
+        if friend {
+            commands.entity(plate).insert(FriendPlate);
+        } else {
+            commands.entity(plate).remove::<FriendPlate>();
+        }
+        if let Ok(mut base) = texts.get_mut(parts.name) {
+            let colour = if friend { theme::ok() } else { theme::text() };
+            base.set_if_neq(BaseColour(colour));
+        }
+    }
+}
+
+/// Whether the players of the session of `origin` are named as their accounts: everywhere but
+/// on a server of an address typed by hand, unless the relay leads to it (a friend's world).
+pub fn names_are_accounts(origin: Option<&SessionOrigin>, through_relay: bool) -> bool {
+    match origin {
+        Some(SessionOrigin::Server {
+            realm: None,
+            network: None,
+            ..
+        }) => through_relay,
+        _ => true,
     }
 }
 
@@ -593,6 +684,35 @@ pub fn label_levels_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Friends are marked where the names are those of the accounts, not on a server typed by
+    /// hand, where anyone may take a friend's name.
+    #[test]
+    fn friends_are_marked_where_names_are_those_of_the_accounts() {
+        use std::net::SocketAddr;
+        let server =
+            |realm: Option<uuid::Uuid>,
+             network: Option<crate::network::session::NetworkSession>| {
+                SessionOrigin::Server {
+                    name: "A server".into(),
+                    ip: "127.0.0.1:8000".into(),
+                    address: SocketAddr::from(([127, 0, 0, 1], 8000)),
+                    realm,
+                    network,
+                }
+            };
+        let world = SessionOrigin::World {
+            name: "Survie".into(),
+        };
+        assert!(names_are_accounts(Some(&world), false));
+        assert!(names_are_accounts(
+            Some(&server(Some(uuid::Uuid::nil()), None)),
+            false
+        ));
+        assert!(!names_are_accounts(Some(&server(None, None)), false));
+        // a friend's world, through the relay
+        assert!(names_are_accounts(Some(&server(None, None)), true));
+    }
 
     fn at(distance: f32) -> Sight {
         Sight {

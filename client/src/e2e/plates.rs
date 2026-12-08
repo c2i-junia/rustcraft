@@ -229,6 +229,33 @@ fn the_other_players_wear_plates_that_say_less_the_farther_they_are() {
     assert_eq!(texts_of(w, near), ["Lyra", "Spark", "♦12"]);
     assert_eq!(texts_of(w, mid), ["Spirit", "♦7"]);
 
+    // A friend of the account wears its name in green after a pip, whatever the case of its name
+    use rustcraft_protocol::friends::{Friend, FriendsView, Presence};
+    w.resource_mut::<crate::friends::Friends>()
+        .show_for_test(FriendsView {
+            friends: vec![Friend {
+                account: uuid::Uuid::from_u128(1),
+                name: "spirit".into(),
+                presence: Presence::Solo,
+                joinable: false,
+                level: None,
+                friends_for_secs: 0,
+            }],
+            ..default()
+        });
+    h.frames(5);
+    let w = h.world_mut();
+    let friends: Vec<u64> = [NEAR, MID, FAR, BEHIND]
+        .into_iter()
+        .filter(|&id| {
+            let plate = plate_of(w, id).unwrap().0;
+            w.get::<crate::player::FriendPlate>(plate).is_some()
+        })
+        .collect();
+    assert_eq!(friends, [MID]);
+    h.snapshot("plates_friend");
+    let w = h.world_mut();
+
     // In a match, a player of the other team behind a block has no plate, and each wears its
     // side's colour
     let me = local_player(w).id;

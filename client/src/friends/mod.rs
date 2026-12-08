@@ -10,6 +10,7 @@
 //! relay that opens a solo world to friends is `network::friends`.
 
 pub mod calls;
+pub mod here;
 pub mod join;
 pub mod notify;
 pub mod presence;
@@ -149,6 +150,13 @@ impl Friends {
             .unwrap_or_default();
         names.sort_by_key(|name| name.to_lowercase());
         names
+    }
+
+    /// Shows `view` as if the hub had told it, in the tests of what shows the friends.
+    #[cfg(test)]
+    pub fn show_for_test(&mut self, view: FriendsView) {
+        self.view = Some(view);
+        self.revision += 1;
     }
 
     /// Takes the view the hub gave instead of the last one, and returns what changed: a friend

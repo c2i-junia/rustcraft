@@ -83,6 +83,7 @@ pub fn player_plugin(app: &mut App) {
                 spawn_players_system,
                 labels::label_levels_system,
                 labels::label_titles_system,
+                labels::label_friends_system,
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),
