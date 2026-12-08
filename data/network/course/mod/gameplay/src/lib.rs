@@ -60,6 +60,10 @@ struct Maze {
     #[serde(with = "layout", default)]
     course: Course,
     race: Race,
+    /// The falls of each bot in each section, (bot, section, falls): after two, a bot leaves
+    /// the expert line of the section for the normal one.
+    #[serde(default)]
+    bot_falls: Vec<(PlayerId, usize, u32)>,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
@@ -104,6 +108,7 @@ impl Game for Maze {
         Maze {
             course: Course::new(layout_now()),
             race: Race::new(TIME_LIMIT_SECS),
+            bot_falls: Vec::new(),
         }
     }
 
@@ -149,6 +154,7 @@ impl Game for Maze {
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
+        self.bot_falls.clear();
         self.race.start(ctx, &self.course, "course.chat.welcome");
     }
 
