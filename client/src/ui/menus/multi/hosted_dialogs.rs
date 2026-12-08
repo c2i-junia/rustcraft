@@ -18,9 +18,10 @@ use uuid::Uuid;
 use super::super::solo::dialogs::{spawn_world_choice, DIFFICULTIES, GAME_MODES, WORLD_TYPES};
 use super::super::text;
 use super::super::worlds::{parse_seed, EMPTY_WORLD_NAME};
-use super::hosted::{Answer, HubCalls};
+use super::hosted::{Answer, HostedBoard, HubCalls};
 use crate::account::hub::{hub_message, HubClient, HubError};
 use crate::account::Account;
+use crate::friends::Friends;
 use crate::ui::assets::FONT_PATH;
 use crate::ui::menus::account::add_to_panel;
 use crate::ui::theme;
@@ -635,6 +636,43 @@ pub(super) fn refill_members(
             }
         }
     });
+}
+
+/// Offers the friends of the moment under the members of the open Members dialog: a friend
+/// made or removed while it is open shows, or goes, at the next sync.
+pub(super) fn follow_the_friends(
+    friends: Res<Friends>,
+    mut seen: Local<Option<u64>>,
+    mut dialogs: Query<&mut MembersDialog>,
+    boards: Query<&HostedBoard>,
+    account: Res<Account>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    if *seen == Some(friends.revision()) {
+        return;
+    }
+    *seen = Some(friends.revision());
+    if dialogs.is_empty() {
+        return;
+    }
+    let names = friends.names();
+    let mut changed = false;
+    for mut dialog in &mut dialogs {
+        if dialog.friends != names {
+            dialog.friends = names.clone();
+            changed = true;
+        }
+    }
+    let (true, Ok(board), Account::LoggedIn(file)) = (changed, boards.single(), &*account) else {
+        return;
+    };
+    refill_members(
+        &mut commands,
+        board.realms(),
+        file.account,
+        &assets.load(FONT_PATH),
+    );
 }
 
 fn check_member_form(

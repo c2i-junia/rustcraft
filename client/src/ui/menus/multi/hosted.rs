@@ -85,6 +85,13 @@ pub struct HostedBoard {
     listed: bool,
 }
 
+impl HostedBoard {
+    /// The worlds the hub listed last.
+    pub fn realms(&self) -> &[Realm] {
+        &self.realms
+    }
+}
+
 /// Where the screen shows its parts, on its root.
 #[derive(Component)]
 struct HostedParts {
@@ -343,6 +350,7 @@ pub(super) fn plugin(app: &mut App) {
                     .run_if(not(text_field_focused))
                     .run_if(resource_exists::<Account>),
                 follow_focus_with_hints::<HostedHints>,
+                hosted_dialogs::follow_the_friends,
             )
                 .chain()
                 .run_if(in_state(MenuState::Hosted)),
@@ -839,14 +847,28 @@ fn show_board(
         .unwrap_or(0);
     for (index, realm) in board.realms.iter().enumerate() {
         let card = spawn_card(commands, scroll.list, realm, account, font);
+        let place = realm_place(realm, &board.realms);
+        let friends = commands
+            .spawn(super::friends_here::card_friends(place))
+            .id();
+        // before the word of its state
+        commands.entity(card).insert_children(2, &[friends]);
         if index == chosen {
             // the list sends no `CardSelected` for a card selected here: the pane is filled now
             commands.entity(card).insert((Selected, TabIndex(0)));
             if let Some(list_focus) = list_focus.as_deref_mut() {
                 list_focus.set(card, true);
             }
-            show_pane(commands, pane, realm, account, font);
+            show_pane(commands, pane, (realm, &board.realms), account, font);
         }
+    }
+}
+
+/// The realm `realm` as a place friends may be in, among `realms`, those of the tab.
+fn realm_place(realm: &Realm, realms: &[Realm]) -> super::friends_here::Place {
+    super::friends_here::Place::Realm {
+        name: realm.name.clone(),
+        listed: realms.iter().map(|realm| realm.name.clone()).collect(),
     }
 }
 
@@ -917,7 +939,7 @@ fn spawn_card(
 fn show_pane(
     commands: &mut Commands,
     pane: Entity,
-    realm: &Realm,
+    (realm, realms): (&Realm, &[Realm]),
     account: Uuid,
     font: &Handle<Font>,
 ) {
@@ -967,6 +989,10 @@ fn show_pane(
             ChildOf(facts),
         ));
     }
+    commands.spawn((
+        super::friends_here::pane_friends(realm_place(realm, realms)),
+        ChildOf(facts),
+    ));
     let buttons = commands
         .spawn((
             ArrowNav,
@@ -1046,7 +1072,7 @@ fn show_selected_world(
         show_pane(
             &mut commands,
             pane,
-            realm,
+            (realm, &board.realms),
             file.account,
             &assets.load(FONT_PATH),
         );

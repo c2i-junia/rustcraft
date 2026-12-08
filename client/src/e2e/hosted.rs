@@ -771,3 +771,45 @@ fn a_refused_update_stays_on_the_confirmation_and_one_running_already_is_followe
     h.wait_for(&card("Castle"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Hosted);
 }
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_realm_says_which_friends_are_in_it_and_the_members_follow_the_friends() {
+    use crate::friends::Friends;
+    let hub = hub_with(vec![list(&[home(), castle(), old_farm()])], Vec::new());
+    let mut h = hosted_tab(&hub, StatusProbe::default());
+    h.wait_for(&card("Old farm"), SCREEN);
+    // Sam is in Home; Casey and Robin on the official network, in no realm of the tab
+    let mut view = super::multi::friends_about();
+    h.world_mut()
+        .resource_mut::<Friends>()
+        .show_for_test(view.clone());
+    h.wait_for(&L::text("Sam is here").within(card("Home")), SCREEN);
+    let pane = || L::marker::<HostedPane>();
+    h.wait_for(&L::text("1 friend here").within(pane()), SCREEN);
+    h.wait_for(&L::text("Sam").within(pane()), SCREEN);
+    assert!(!h.is_visible(&L::text("Sam is here").within(card("Castle"))));
+    h.hover_at(Vec2::ZERO);
+    h.frames(2);
+    h.assert_screenshot("menu_multi_hosted_friends");
+
+    // the owner's Members offer the friends that are not in, and follow them as they change
+    h.click(&pane_button("Members"));
+    let members = || dialog("Members of \"Home\"");
+    h.wait_for(&members(), SCREEN);
+    h.wait_for(&L::role(Role::Button, "Casey").within(members()), SCREEN);
+    assert!(h
+        .find(&L::role(Role::Button, "Kim").within(members()))
+        .is_empty());
+    let mut kim = view.friends[0].clone();
+    kim.account = Uuid::from_u128(0x41);
+    kim.name = "Kim".into();
+    view.friends.push(kim);
+    view.friends.retain(|friend| friend.name != "Casey");
+    h.world_mut().resource_mut::<Friends>().show_for_test(view);
+    h.wait_for(&L::role(Role::Button, "Kim").within(members()), SCREEN);
+    h.frames(3);
+    assert!(h
+        .find(&L::role(Role::Button, "Casey").within(members()))
+        .is_empty());
+}

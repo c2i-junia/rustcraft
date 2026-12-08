@@ -8,6 +8,7 @@
 
 pub mod dialogs;
 pub mod friends;
+pub mod friends_here;
 pub mod hosted;
 pub mod hosted_dialogs;
 pub mod status;
@@ -231,6 +232,7 @@ const UNREADABLE: &str = "servers.unreadable";
 pub fn multi_plugin(app: &mut App) {
     dialogs::plugin(app);
     friends::plugin(app);
+    friends_here::plugin(app);
     hosted::plugin(app);
     status::plugin(app);
     app.init_resource::<StatusProbe>()
@@ -565,6 +567,13 @@ fn show_servers(
                     ),
                 ],
             ));
+            // the friends playing on the official network, before its status
+            if server.is_official() {
+                commands.spawn((
+                    friends_here::card_friends(friends_here::Place::Official),
+                    ChildOf(card),
+                ));
+            }
             let side = commands.spawn((card_status_node(), ChildOf(card))).id();
             show_card_status(commands, side, &status, font);
             card
@@ -607,6 +616,12 @@ fn show_detail(
         margin: UiRect::top(px(theme::space_s())),
         ..default()
     });
+    if server.is_official() {
+        commands.spawn((
+            friends_here::pane_friends(friends_here::Place::Official),
+            ChildOf(facts),
+        ));
+    }
 }
 
 /// Enables Join in the detail pane for a server of `status`, or disables it; Edit and Remove too,

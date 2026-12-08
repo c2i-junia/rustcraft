@@ -1179,3 +1179,89 @@ fn edit_changes_the_server_in_place_and_pings_a_new_address() {
     let edit = h.get(&pane_button("Edit"));
     assert_eq!(h.world().resource::<InputFocus>().get(), Some(edit));
 }
+
+/// Casey in the lobby of the official network, Robin in a game of Bed Wars, Sam in a realm and
+/// Lou offline: the friends' view of these tests.
+pub(super) fn friends_about() -> rustcraft_protocol::friends::FriendsView {
+    use rustcraft_protocol::friends::{Friend, FriendsView, Presence};
+    let friend = |id: u128, name: &str, presence| Friend {
+        account: uuid::Uuid::from_u128(id),
+        name: name.into(),
+        presence,
+        joinable: true,
+        level: None,
+        friends_for_secs: 0,
+    };
+    FriendsView {
+        friends: vec![
+            friend(1, "Casey", Presence::Lobby),
+            friend(
+                2,
+                "Robin",
+                Presence::Game {
+                    game: "bedwars".into(),
+                    phase: Some("waiting".into()),
+                },
+            ),
+            friend(
+                3,
+                "Sam",
+                Presence::Realm {
+                    name: Some("Home".into()),
+                },
+            ),
+            friend(4, "Lou", Presence::Offline { seen_secs: None }),
+        ],
+        ..Default::default()
+    }
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_official_server_says_which_friends_play_on_it() {
+    use crate::friends::Friends;
+    use crate::ui::widgets::tooltip::Tooltip;
+    let mut h = open_server_list_with(GameFolder::new(), StatusProbe(fixed_status));
+    h.wait_for(&card("localhost"), SCREEN);
+    wait_for_answers(&mut h);
+    // nothing while the friends are not known
+    assert!(!h.is_visible(&L::text("2 friends here")));
+    h.world_mut()
+        .resource_mut::<Friends>()
+        .show_for_test(friends_about());
+    h.wait_for(
+        &L::text("2 friends here").within(card("Official server")),
+        SCREEN,
+    );
+    for line in [
+        "2 friends here",
+        "Casey \u{b7} Lobby",
+        "Robin \u{b7} Bed Wars",
+    ] {
+        h.wait_for(&L::text(line).within(pane()), SCREEN);
+    }
+    // the names in the tooltip of the card's line, and only on the official server's card
+    let w = h.world_mut();
+    let titles: Vec<String> = w
+        .query::<&Tooltip>()
+        .iter(w)
+        .map(|tooltip| tooltip.title.clone())
+        .filter(|title| !title.is_empty())
+        .collect();
+    assert_eq!(titles, ["Casey, Robin"]);
+    assert!(!h.is_visible(&L::text("2 friends here").within(card("localhost"))));
+    h.hover_at(Vec2::ZERO);
+    h.frames(2);
+    h.assert_screenshot("menu_multi_friends");
+
+    // Robin leaves: the card names Casey, without building the list again
+    let mut view = friends_about();
+    view.friends[1].presence = rustcraft_protocol::friends::Presence::Menus;
+    h.world_mut().resource_mut::<Friends>().show_for_test(view);
+    h.wait_for(
+        &L::text("Casey is here").within(card("Official server")),
+        SCREEN,
+    );
+    h.wait_for(&L::text("1 friend here").within(pane()), SCREEN);
+    assert!(!h.is_visible(&L::text("Robin \u{b7} Bed Wars")));
+}
