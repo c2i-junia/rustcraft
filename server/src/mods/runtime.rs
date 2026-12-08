@@ -101,6 +101,11 @@ pub(crate) enum Outgoing {
         player: PlayerId,
         text: String,
     },
+    /// A message of the bot `bot` in the chat, as a player's (`bots.say`).
+    Say {
+        bot: PlayerId,
+        text: String,
+    },
     /// A sound of the assets, for the players within `SOUND_RADIUS` blocks of `at`.
     Sound {
         name: String,
@@ -242,6 +247,8 @@ pub(super) struct Registrations {
     /// (`on-blocks`).
     pub(super) players: bool,
     pub(super) blocks: bool,
+    /// Whether it asked for the messages of the chat (`on-chat`).
+    pub(super) chat: bool,
     /// Whether it asked for the answers of the official network (`on-network`).
     pub(super) network: bool,
     /// The blocks of `on-use`, and of `on-random-tick`.
@@ -556,6 +563,8 @@ pub(crate) struct Pack {
     /// (`on-blocks`).
     pub(super) players: bool,
     pub(super) blocks: bool,
+    /// Whether it gets the messages of the chat (`on-chat`).
+    pub(super) chat: bool,
     /// Whether it gets the answers of the official network (`on-network`).
     pub(super) network: bool,
     /// The `Scripted` blocks whose uses it gets, and the blocks whose random ticks it gets.
@@ -730,6 +739,7 @@ impl Pack {
             open_commands,
             players: registered.players,
             blocks: registered.blocks,
+            chat: registered.chat,
             network: registered.network,
             uses,
             random_ticks,

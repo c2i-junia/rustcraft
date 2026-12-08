@@ -561,6 +561,12 @@ impl registry::Host for HostState {
         Ok(())
     }
 
+    fn on_chat(&mut self) -> wasmtime::Result<()> {
+        self.registry_open()?;
+        self.registered.chat = true;
+        Ok(())
+    }
+
     fn on_network(&mut self) -> wasmtime::Result<()> {
         self.registry_open()?;
         self.registered.network = true;
@@ -1055,6 +1061,15 @@ impl bots::Host for HostState {
             stuck: status.stuck,
             no_path: status.no_path,
         })
+    }
+
+    fn say(&mut self, bot: PlayerId, text: String) -> bool {
+        if !self.world.bots.contains(bot) || !crate::network::broadcast_chat::chat_text_fits(&text)
+        {
+            return false;
+        }
+        self.outbox.push(Outgoing::Say { bot, text });
+        true
     }
 
     fn set_style(&mut self, bot: PlayerId, style: bots::BotStyle) -> bool {
@@ -3251,6 +3266,27 @@ mod tests {
             .outbox
             .iter()
             .any(|out| matches!(out, Outgoing::SelectSlot { slot: 4, .. })));
+    }
+
+    #[test]
+    fn a_bot_says_a_line_that_fits_and_no_one_else_does() {
+        let mut state = state();
+        let bot = crate::bots::spawn(&mut state.world, "Ada", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        let player = Player::new(1, "steve".into(), Vec3::ZERO, Default::default());
+        state.world.players.insert(1, player);
+        assert!(bots::Host::say(&mut state, bot, "salut".into()));
+        assert!(!bots::Host::say(&mut state, 1, "salut".into()));
+        assert!(!bots::Host::say(&mut state, bot, " ".into()));
+        assert!(!bots::Host::say(&mut state, bot, "a".repeat(300)));
+        let said: Vec<_> = state
+            .outbox
+            .iter()
+            .filter_map(|out| match out {
+                Outgoing::Say { bot, text } => Some((*bot, text.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, vec![(bot, "salut".to_string())]);
     }
 
     #[test]

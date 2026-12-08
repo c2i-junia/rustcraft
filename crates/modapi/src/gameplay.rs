@@ -137,6 +137,12 @@ pub trait Gameplay: Sized + 'static {
         let _ = (request, ghost);
     }
 
+    /// `player`, a player or a bot ([`bots::say`](crate::bots::say), the mod's own included),
+    /// said `message` in the chat, to everyone (not a command); with [`Registry::on_chat`].
+    fn chat(&mut self, player: PlayerId, message: &str) {
+        let _ = (player, message);
+    }
+
     /// The state handed to the next instance on a reload and kept with the world; see
     /// [`state::to_bytes`](crate::state::to_bytes).
     fn save(&self) -> Vec<u8> {
@@ -176,6 +182,12 @@ impl Registry {
     /// [`Gameplay::block_broken`] and [`Gameplay::block_placed`].
     pub fn on_blocks(&mut self) {
         registry::on_blocks();
+    }
+
+    /// Asks for the messages of the chat (not the commands) of the players and of the bots to
+    /// be sent to [`Gameplay::chat`].
+    pub fn on_chat(&mut self) {
+        registry::on_chat();
     }
 
     /// Asks for the answers of the official network to be sent to [`Gameplay::queue_result`],
@@ -347,6 +359,11 @@ pub fn block_broken<M: Gameplay>(slot: &'static Slot<M>, event: BlockEvent) {
 /// The export `block-placed`.
 pub fn block_placed<M: Gameplay>(slot: &'static Slot<M>, event: BlockEvent) {
     with(slot, |value| value.block_placed(event));
+}
+
+/// The export `chat`.
+pub fn chat<M: Gameplay>(slot: &'static Slot<M>, player: PlayerId, message: String) {
+    with(slot, |value| value.chat(player, &message));
 }
 
 /// The export `queue-result`.
@@ -541,6 +558,10 @@ macro_rules! gameplay {
                     >,
                 ) {
                     $crate::__private::ghost_loaded(&MOD, request, ghost);
+                }
+
+                fn chat(player: $crate::PlayerId, message: ::std::string::String) {
+                    $crate::__private::chat(&MOD, player, message);
                 }
             }
 

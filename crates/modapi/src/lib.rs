@@ -75,7 +75,7 @@ pub mod worldgen_bindings {
 pub mod __private {
     pub use crate::bindings::Guest;
     pub use crate::gameplay::{
-        block_broken, block_placed, command, games_result, ghost_loaded, ghost_saved, init,
+        block_broken, block_placed, chat, command, games_result, ghost_loaded, ghost_saved, init,
         load_state, locate, player_died, player_joined, player_left, player_respawned,
         profile_result, queue_result, random_ticks, report_result, save_state, think, tick,
         use_block, use_item, use_mob,
@@ -219,8 +219,8 @@ pub mod rules {
 /// bot's [`Style`] ([`set_style`], [`style_of_skill`]); [`status`] says how it goes.
 pub mod bots {
     pub use crate::api::bots::{
-        all, is_bot, order, remove, set_style, spawn, status, style_of_skill, BotOrders as Orders,
-        BotStatus as Status, BotStyle as Style,
+        all, is_bot, order, remove, say, set_style, spawn, status, style_of_skill,
+        BotOrders as Orders, BotStatus as Status, BotStyle as Style,
     };
 
     /// The style of a machine: no hand at all, the orders followed at once and exactly.

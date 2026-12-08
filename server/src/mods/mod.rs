@@ -39,9 +39,9 @@ use bevy::prelude::*;
 use bevy_renet::RenetServer;
 use shared::commands::ModNames;
 use shared::messages::{
-    CameraShotView, ModBossBarView, PlayerId, RoundHudView, RoundIntroView, RoundProgressView,
-    RoundResultsView, RoundSeriesView, ServerToClientMessage, ShopView, WaitingRoomView,
-    WatchedPlayerView,
+    CameraShotView, ChatConversation, ModBossBarView, PlayerId, RoundHudView, RoundIntroView,
+    RoundProgressView, RoundResultsView, RoundSeriesView, ServerToClientMessage, ShopView,
+    WaitingRoomView, WatchedPlayerView,
 };
 use shared::players::blocks::{UsedBlock, UsedItem};
 use shared::players::movement::is_terrain_loaded;
@@ -232,6 +232,9 @@ pub struct Mods {
     /// What the mods have the clients draw (`scenery`), sent to the players who join and as it
     /// changes.
     scenery: scenery::Scenery,
+    /// The messages of the chat since the last `events`, by their author, for the packs that
+    /// asked for them (`registry.on-chat`).
+    heard: Vec<(PlayerId, String)>,
 }
 
 /// A plinth of the Hall of Records: where the feet of its statue stand, the way it looks (in
@@ -338,6 +341,7 @@ impl Mods {
             screen_asks: Vec::new(),
             hall: None,
             scenery: scenery::Scenery::default(),
+            heard: Vec::new(),
             hub,
         };
         for (name, dir) in mods.folders() {
@@ -838,7 +842,27 @@ impl Mods {
         for event in events {
             self.deliver(event, world_map);
         }
+        for (player, message) in std::mem::take(&mut self.heard) {
+            for pack in self
+                .packs
+                .iter_mut()
+                .filter(|pack| pack.chat && !pack.disabled)
+            {
+                let message = message.clone();
+                pack.call(world_map, "chat", |gameplay, store| {
+                    gameplay.call_chat(store, player, &message)
+                });
+            }
+        }
         self.mark_events(&mut world_map.mod_events);
+    }
+
+    /// `player`, a player or a bot, said `message` to everyone in the chat: the packs that asked
+    /// for it (`registry.on-chat`) are told at their next `events`.
+    pub fn heard(&mut self, player: PlayerId, message: &str) {
+        if self.packs.iter().any(|pack| pack.chat && !pack.disabled) {
+            self.heard.push((player, message.to_string()));
+        }
     }
 
     /// Whether a pack that runs gets the events of the players, and of the blocks.
@@ -1467,6 +1491,10 @@ pub fn flush_system(
         Res<ServerWorldMap>,
         Option<ResMut<WorldRules>>,
     ),
+    (mut conversation, mut rate): (
+        Option<ResMut<ChatConversation>>,
+        Option<ResMut<crate::network::broadcast_chat::ChatRate>>,
+    ),
 ) {
     mods.end_tick();
     // the rules the mods set, which the next tick follows
@@ -1488,6 +1516,29 @@ pub fn flush_system(
             Outgoing::Tell { player, text } => {
                 if lobby.players.contains_key(&player) {
                     server.send_game_message(player, server_chat(text));
+                }
+            }
+            Outgoing::Say { bot, text } => {
+                // as a player's message (`handlers::chat_message`): the same rate, the same
+                // history and the same line; a bot has no account, which no mute can name
+                let Some(name) = world_map.players.get(&bot).map(|p| p.name.clone()) else {
+                    continue;
+                };
+                let mut scratch = ChatConversation::default();
+                let history = conversation.as_deref_mut().unwrap_or(&mut scratch);
+                let Some(message) = crate::network::broadcast_chat::said(
+                    history,
+                    rate.as_deref_mut(),
+                    &name,
+                    text,
+                    std::time::Instant::now(),
+                ) else {
+                    continue;
+                };
+                mods.heard(bot, &message.content);
+                for &id in lobby.players.keys() {
+                    server
+                        .send_game_message(id, ServerToClientMessage::ChatMessage(message.clone()));
                 }
             }
             Outgoing::Title {

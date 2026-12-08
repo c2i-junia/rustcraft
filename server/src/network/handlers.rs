@@ -904,6 +904,7 @@ pub(super) fn chat_message(
     for &id in lobby.players.keys() {
         server.send_game_message(id, ServerToClientMessage::ChatMessage(message.clone()));
     }
+    mods.heard(client_id, &message.content);
 }
 
 pub(super) fn exit(

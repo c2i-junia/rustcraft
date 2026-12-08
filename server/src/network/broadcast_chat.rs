@@ -53,15 +53,21 @@ impl ChatRate {
     }
 }
 
+/// Whether `content` may be a message of the chat: not empty (nor only whitespace), and not
+/// longer than `CHAT_MAX_MESSAGE_LENGTH`.
+pub fn chat_text_fits(content: &str) -> bool {
+    !content.trim().is_empty() && content.chars().count() <= CHAT_MAX_MESSAGE_LENGTH
+}
+
 /// Stores a message from `author` in `history` and returns it for broadcasting, or `None` when
-/// the message is empty (or only whitespace) or longer than `CHAT_MAX_MESSAGE_LENGTH`.
+/// the message does not fit (`chat_text_fits`).
 pub fn record_chat_message(
     history: &mut ChatConversation,
     author: &str,
     content: String,
     timestamp: u64,
 ) -> Option<FullChatMessage> {
-    if content.trim().is_empty() || content.chars().count() > CHAT_MAX_MESSAGE_LENGTH {
+    if !chat_text_fits(&content) {
         return None;
     }
     let message = FullChatMessage {
@@ -74,6 +80,22 @@ pub fn record_chat_message(
         history.messages.remove(0);
     }
     Some(message)
+}
+
+/// The message `content` of `author` (a bot's, `bots.say`) as a player's would go: counted by
+/// `rate` (none counts nothing) and refused past it, then kept in `history` (`record_chat_message`).
+/// The message to send everyone, or none.
+pub fn said(
+    history: &mut ChatConversation,
+    rate: Option<&mut ChatRate>,
+    author: &str,
+    content: String,
+    now: Instant,
+) -> Option<FullChatMessage> {
+    if !chat_text_fits(&content) || rate.is_some_and(|rate| !rate.allow(author, now)) {
+        return None;
+    }
+    record_chat_message(history, author, content, shared::utils::unix_time_ms())
 }
 
 /// A line of the server itself in the chat (`ServerToClientMessage::SystemChat`): the text of the
@@ -186,5 +208,26 @@ mod tests {
             history.messages.last().unwrap().content,
             (CHAT_MAX_HISTORY + 4).to_string()
         );
+    }
+
+    #[test]
+    fn a_bot_says_its_line_as_a_player_under_the_same_rate() {
+        let mut history = ChatConversation::default();
+        let mut rate = ChatRate::default();
+        let now = Instant::now();
+        let line = said(&mut history, Some(&mut rate), "Ada_17", "gg".into(), now).unwrap();
+        assert_eq!(
+            (line.author.as_str(), line.content.as_str()),
+            ("Ada_17", "gg")
+        );
+        assert_eq!(history.messages.len(), 1);
+        for _ in 1..CHAT_RATE_MESSAGES {
+            assert!(said(&mut history, Some(&mut rate), "Ada_17", "x".into(), now).is_some());
+        }
+        assert!(said(&mut history, Some(&mut rate), "ada_17", "x".into(), now).is_none());
+        assert!(said(&mut history, None, "Bo", "  ".into(), now).is_none());
+        let long = "a".repeat(CHAT_MAX_MESSAGE_LENGTH + 1);
+        assert!(said(&mut history, None, "Bo", long, now).is_none());
+        assert_eq!(history.messages.len(), CHAT_RATE_MESSAGES);
     }
 }

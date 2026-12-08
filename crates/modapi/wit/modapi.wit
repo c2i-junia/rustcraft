@@ -108,6 +108,9 @@ interface registry {
   /// the mod's `use-mob`, in place of what the click does to them (a trade with a villager, a
   /// feed, a ride...).
   on-use-mob: func(kind: mob-kind);
+  /// Asks for the messages of the chat (not the commands), of the players and of the bots
+  /// (`bots.say`), to be sent to the mod's `chat`.
+  on-chat: func();
 }
 
 /// The blocks of the world. (`world` is a keyword of WIT: `%world` names the interface `world`,
@@ -491,6 +494,11 @@ interface bots {
   order: func(bot: player-id, orders: bot-orders) -> bool;
   /// How the orders of the bot go; none when `bot` is no bot.
   status: func(bot: player-id) -> option<bot-status>;
+  /// Makes the bot say `text` in the chat, as a player who typed it: the same line under its
+  /// name, kept in the history, sent to every player, and to the mods' `chat`; and the same
+  /// rules, 5 messages in 10 seconds at most (one past them is dropped). Sent at the end of the
+  /// tick. False when `bot` is no bot, or `text` is empty or longer than 256 characters.
+  say: func(bot: player-id, text: string) -> bool;
   /// Sets how the bot plays; false when `bot` is no bot.
   set-style: func(bot: player-id, style: bot-style) -> bool;
   /// The style of a player of `skill`, from 0 (a beginner) to 1 (a very good player); 0.5 is
@@ -1318,6 +1326,10 @@ world gameplay {
   /// Called for each right click of a player on a mob of a kind the mod registered with
   /// `on-use-mob`, once per press of the button.
   export use-mob: func(event: mob-use-event);
+  /// Called for each message of the chat, not a command, that `player`, a player or a bot
+  /// (`bots.say`, its own included), sent to everyone, once it was sent, if the mod registered
+  /// `on-chat`.
+  export chat: func(player: player-id, message: string);
 }
 
 /// What a pack adds to the chunks the world generates: a pure function of the seed and of the
