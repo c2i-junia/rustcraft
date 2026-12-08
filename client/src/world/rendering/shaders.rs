@@ -908,9 +908,14 @@ fn apply_water_features(
 /// With the physical sky, above the water, the chunks fade into the sky itself, which
 /// `chunk.wgsl` reads from the environment map of the atmosphere where the fog is transparent;
 /// the atmosphere draws the sky over a black background. `underwater_fog_system` gives them
-/// back their colours without it.
-fn sky_fog(graphics: Res<GraphicsSettings>, mut cameras: Query<(&mut Camera, &mut DistanceFog)>) {
-    if !features(&graphics).sky {
+/// back their colours without it, and so does a zone of the worldgen mods (`zone_look`), whose
+/// fog is its own.
+fn sky_fog(
+    graphics: Res<GraphicsSettings>,
+    zone: Option<Res<crate::world::zone_look::ZoneAmbience>>,
+    mut cameras: Query<(&mut Camera, &mut DistanceFog)>,
+) {
+    if !features(&graphics).sky || zone.is_some_and(|zone| zone.shows_fog()) {
         return;
     }
     for (mut camera, mut fog) in &mut cameras {

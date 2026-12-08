@@ -66,6 +66,10 @@ pub fn flashed_sky_color(sky: Color, flash: f32) -> Color {
 /// Whether an eye at `eye` is under the surface of a liquid, as the server reads it for the air.
 pub use shared::world::liquid::eye_in_liquid as eye_under_water;
 
+/// Where the haze of a zone starts and where it hides everything, in blocks.
+const ZONE_FOG_START: f32 = 32.0;
+const ZONE_FOG_END: f32 = 900.0;
+
 /// Under water, a fog the colour of the water hides what is more than a few blocks away; in
 /// lava, an orange one all but what is within two blocks. In each, the sun and the moon, which
 /// no fog hides, are hidden. In the sea of clouds of a veil, none: its clouds part around the
@@ -96,7 +100,9 @@ pub fn underwater_fog_system(
     for (entity, transform, mut camera, fog) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
         // in a zone of the worldgen mods (`zone_look`), its fog over the sky's
-        let zone_fog = zone.as_deref().and_then(|zone| Some((zone.fog()?, zone.amount)));
+        let zone_fog = zone
+            .as_deref()
+            .and_then(|zone| Some((zone.fog()?, zone.amount)));
         let in_zone = zone_fog.is_some_and(|(_, amount)| amount > 0.5);
         let shown = if liquid.is_some() || in_zone {
             Visibility::Hidden
@@ -122,11 +128,12 @@ pub fn underwater_fog_system(
                 );
                 let fog = sky_fog_color(sky, curve.as_deref());
                 match zone_fog {
+                    // a haze from near the camera, thicker than the sky's
                     Some((zone, amount)) => (
-                        fog.mix(&zone, amount),
+                        fog.mix(&sky_fog_color(zone, curve.as_deref()), amount),
                         sky.mix(&zone, amount),
-                        start,
-                        end,
+                        start.lerp(ZONE_FOG_START, amount),
+                        end.lerp(ZONE_FOG_END, amount),
                     ),
                     None => (fog, sky, start, end),
                 }

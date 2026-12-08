@@ -406,10 +406,14 @@ pub(crate) fn threshold_cell(column: &Column, y: i32) -> Option<Cell> {
     if !c.near {
         return None;
     }
-    // the fall, from the basin down to the lake
+    // the fall, from the basin down to the lake, round a core of light that shows through its
+    // water from the forest and the lake: a ribbon of light
     if c.fall && y > LAKE_TOP && y <= SLAB_TOP {
+        let core = (column.x, column.z) == hall.fall;
         return Some(Cell::Put(if y == SLAB_TOP {
             Material::Water
+        } else if core {
+            Material::LakeLight
         } else {
             Material::Falls
         }));
@@ -817,10 +821,10 @@ pub(crate) mod tests {
                         }
                     }
                     if inside {
-                        // under la Dalle, the cavern's air (or the fall)
+                        // under la Dalle, the cavern's air (or the fall and its core)
                         assert!(matches!(
                             c.cell(SLAB_BOTTOM - 1),
-                            Cell::Air | Cell::Put(Material::Falls)
+                            Cell::Air | Cell::Put(Material::Falls | Material::LakeLight)
                         ));
                     }
                 }
@@ -964,11 +968,15 @@ pub(crate) mod tests {
                 .flat_map(|x| (fz - 1..=fz + 1).map(move |z| (x, z)))
                 .collect();
             let falls = falls_in(&mut world, columns.clone(), (LAKE_TOP, SLAB_TOP));
+            // round its core of light
             assert_eq!(
                 falls.len(),
-                9 * (SLAB_TOP - LAKE_TOP - 1) as usize,
+                8 * (SLAB_TOP - LAKE_TOP - 1) as usize,
                 "{site:?}"
             );
+            for y in LAKE_TOP + 1..SLAB_TOP {
+                assert_eq!(world.cell((fx, y, fz)), Cell::Put(Material::LakeLight));
+            }
             for &(x, z) in &columns {
                 assert_eq!(world.cell((x, SLAB_TOP, z)), Cell::Put(Material::Water));
                 assert_eq!(world.cell((x, LAKE_TOP, z)), Cell::Put(Material::Water));

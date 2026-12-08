@@ -64,10 +64,16 @@ impl ZoneAmbience {
         }
     }
 
+    /// Whether the zone's fog shows over the sky's: past the zone's first blocks
+    /// (`underwater_fog_system`, `shaders::sky_fog`).
+    pub fn shows_fog(&self) -> bool {
+        self.look.is_some() && self.amount > 0.5
+    }
+
     /// The colour of the fog in the zone: between its backdrop's two.
     pub fn fog(&self) -> Option<Color> {
         let look = self.look?;
-        let mid = Self::linear(look.above).lerp(Self::linear(look.below), 0.45);
+        let mid = Self::linear(look.above).lerp(Self::linear(look.below), 0.3);
         Some(Color::linear_rgb(mid.x, mid.y, mid.z))
     }
 }
@@ -189,6 +195,7 @@ pub fn zone_backdrop_system(
         &Mesh3d,
         &MeshMaterial3d<StandardMaterial>,
     )>,
+    curve: Option<Res<crate::camera::ToneCurve>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut commands: Commands,
@@ -196,12 +203,12 @@ pub fn zone_backdrop_system(
     let Some(eye) = cameras.iter().next().map(GlobalTransform::translation) else {
         return;
     };
-    let colors = |look: ZoneLook| {
-        (
-            ZoneAmbience::linear(look.above),
-            ZoneAmbience::linear(look.below),
-        )
+    // the colours that show as the look's once tonemapped, as the fog's
+    let shown = |rgb: [u8; 3]| match curve.as_deref() {
+        Some(curve) => curve.stimulus_for(ZoneAmbience::linear(rgb)),
+        None => ZoneAmbience::linear(rgb),
     };
+    let colors = |look: ZoneLook| (shown(look.above), shown(look.below));
     let Ok((mut backdrop, mut transform, mut visibility, mesh, material)) = backdrops.single_mut()
     else {
         if let Some(look) = ambience.look {
@@ -268,9 +275,12 @@ pub fn zone_look_plugin(app: &mut App) {
             (zone_shading_system, zone_backdrop_system)
                 .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
         )
-        .add_systems(OnExit(GameState::Game), |mut ambience: ResMut<ZoneAmbience>| {
-            *ambience = ZoneAmbience::default();
-        });
+        .add_systems(
+            OnExit(GameState::Game),
+            |mut ambience: ResMut<ZoneAmbience>| {
+                *ambience = ZoneAmbience::default();
+            },
+        );
 }
 
 #[cfg(test)]
