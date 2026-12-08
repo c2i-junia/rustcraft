@@ -1,9 +1,9 @@
 //! The bots of the kit: the option Bots of the waiting room fills the round with players of the
 //! server that no one plays ([`Host::spawn_bot`]), moved by the game ([`Game::bot_tick`]).
 //!
-//! While the players wait, the kit keeps as many bots as the option asks: none, enough for the
-//! game to start (`min`: `min_players`, at least two, at least one per team), or a full round
-//! (`max`), the players counted first; none while no player is there. A player who comes to a
+//! While the players wait, the kit keeps as many bots as the option asks: a full round (`max`,
+//! the default), enough for the game to start (`min`: `min_players`, at least two, at least one
+//! per team), or none (`off`), the players counted first; none while no player is there. A player who comes to a
 //! round full of bots takes the place of one. The bots are participants, always ready, dealt
 //! into the teams; the game moves them in the round, and the kit stands still those out of it.
 //! They have no account, so the hub never hears of them, and they are taken away where a player
@@ -27,7 +27,8 @@ pub const BOT_NAMES: [&str; 16] = [
     "Nell", "Otto", "Pia",
 ];
 
-/// The option Bots: none (the default), enough to start, or a full round.
+/// The option Bots: none, enough to start, or a full round (the default: a lone player finds a
+/// game to play).
 pub fn bots_option() -> GameOption {
     GameOption::new(
         BOTS,
@@ -38,6 +39,7 @@ pub fn bots_option() -> GameOption {
             ("max", "minigame.option.bots.max"),
         ],
     )
+    .with_default("max")
 }
 
 impl<G: Game> MiniGame<G> {

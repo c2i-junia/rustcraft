@@ -12,7 +12,7 @@ use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::spawn_pack_server_with_ops;
+use super::waiting_room::{no_bots, spawn_pack_server_with_ops};
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
@@ -32,6 +32,7 @@ fn play(pack: &str, entries: usize) -> (Harness, RawClient) {
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Duel");
     h.wait_for_game_state(GameState::Game, SERVER);
+    no_bots(&mut h);
     let friend = RawClient::join(addr, 77, Some("Friend"));
     friend.wait_ready(SERVER);
     friend.run_command("/start", SERVER);

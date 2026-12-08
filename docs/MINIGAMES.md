@@ -422,8 +422,9 @@ and its side panel are in English, as the server's other messages.
 
 A player alone, or a few friends, can fill a round with bots: the option **Bots** of the
 waiting room (`minigame.option.bots`, `/option bots off|min|max`, shown after Match and the
-game's own options, `off` by default) asks for none, enough to start (`min`: `min_players`, at
-least two and one per team) or a full round (`max`), the players counted first. Only a game that
+game's own options, `max` by default) asks for none, enough to start (`min`: `min_players`, at
+least two and one per team) or a full round (`max`, "Fill the game"), the players counted first:
+a player alone in a waiting room finds a full round, and a player who comes takes a bot's place. Only a game that
 moves its bots offers it (`Game::has_bots`).
 
 **What a bot is.** A player of the server that no one plays (`server/src/bots.rs`, the

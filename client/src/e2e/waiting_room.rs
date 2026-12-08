@@ -144,6 +144,22 @@ pub(super) fn step_until(
     h.world_mut().insert_resource(before);
 }
 
+/// The player of `h`, in a waiting room, sets the option Bots to none (`/option bots off`), as it
+/// fills the round by default, and waits for the room to have no bot: the test plays with its
+/// players only.
+pub(super) fn no_bots(h: &mut Harness) {
+    h.command("/option bots off");
+    h.wait_until("a room without bots", SERVER, |w| {
+        w.resource::<WaitingRoom>().0.as_ref().is_some_and(|room| {
+            let none = room
+                .options
+                .iter()
+                .any(|option| option.id == "bots" && option.value == "minigame.option.bots.off");
+            none && room.players.iter().all(|p| !p.name.starts_with("Bot "))
+        })
+    });
+}
+
 fn room(h: &Harness) -> Option<shared::messages::WaitingRoomView> {
     h.world().resource::<WaitingRoom>().0.clone()
 }
@@ -159,12 +175,13 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Floor");
     h.wait_for_game_state(GameState::Game, SERVER);
+    no_bots(&mut h);
 
     // Alone, short of the 2 players of Collapse, no countdown runs: a slow machine has all the
     // time it needs to say ready, where the 20 s of two players once started the round
     h.wait_for(&L::text("[G] Ready"), SERVER);
     assert!(h.is_visible(&L::text("Collapse")));
-    assert!(h.is_visible(&L::text("0/1 ready")));
+    h.wait_for(&L::text("0/1 ready"), SERVER);
     assert!(h.is_visible(&L::text("[L] Back to lobby")));
 
     // The key says ready, and again takes it back

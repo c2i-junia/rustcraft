@@ -17,7 +17,9 @@ use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::{spawn_floor_server_with_clock, spawn_pack_server_with_ops, step_until};
+use super::waiting_room::{
+    no_bots, spawn_floor_server_with_clock, spawn_pack_server_with_ops, step_until,
+};
 use crate::camera::shot::{Shot, ShotSent};
 use crate::camera::staging::{CameraAway, Spectating, SpectatorCamera, WatchMode, FOLLOW_DISTANCE};
 use crate::camera::CameraController;
@@ -78,6 +80,7 @@ fn out_of_the_round_the_player_follows_those_in_play_or_flies_free() {
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Cage");
     h.wait_for_game_state(GameState::Game, SERVER);
+    no_bots(&mut h);
     let friends: Vec<RawClient> = [(77, "Friend"), (78, "Mate")]
         .into_iter()
         .map(|(id, name)| {
@@ -179,6 +182,7 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Floor");
     h.wait_for_game_state(GameState::Game, SERVER);
+    no_bots(&mut h);
     let friend = RawClient::join(addr, 77, Some("Friend"));
     friend.wait_ready(SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);

@@ -193,6 +193,10 @@ fn come(mods: &mut Mods, world_map: &mut ServerWorldMap, players: &[(u64, &str)]
         world_map.mod_events.push(ModEvent::Joined(id));
     }
     mods.events(world_map);
+    // players only: the option Bots fills a round by default
+    if let Some(&(first, _)) = players.first() {
+        mods.run_command("option bots off", first, world_map);
+    }
     assert!(mods.take_notices().is_empty(), "the pack still runs");
 }
 

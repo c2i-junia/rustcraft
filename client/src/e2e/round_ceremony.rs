@@ -13,7 +13,7 @@ use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::{spawn_floor_server_with_clock, step_until};
+use super::waiting_room::{no_bots, spawn_floor_server_with_clock, step_until};
 use crate::state::GameState;
 use crate::ui::hud::chat::{ChatInput, ChatRoot};
 use crate::ui::hud::round_hud::RoundHud;
@@ -33,6 +33,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.click(&L::text("Multiplayer"));
     h.join_server_card("Floor");
     h.wait_for_game_state(GameState::Game, SERVER);
+    no_bots(&mut h);
 
     // Both players ready: the intro card shows, its countdown beats
     let friend = RawClient::join(addr, 77, Some("Friend"));

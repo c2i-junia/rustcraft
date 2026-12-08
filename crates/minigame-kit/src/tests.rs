@@ -2456,7 +2456,7 @@ fn with_bots(players: &[PlayerId], choice: &str) -> Round {
 }
 
 #[test]
-fn only_a_game_with_bots_offers_them_and_none_by_default() {
+fn only_a_game_with_bots_offers_them_and_fills_the_round_by_default() {
     let mut round = Round::new(Last::default());
     round.join(1);
     round.ticks(1);
@@ -2471,8 +2471,13 @@ fn only_a_game_with_bots_offers_them_and_none_by_default() {
     round.ticks(1);
     assert_eq!(
         round.host.options_of(1).last(),
-        Some(&("bots", "minigame.option.bots.off"))
+        Some(&("bots", "minigame.option.bots.max"))
     );
+    assert_eq!(round.host.bots.len(), 3, "a round of four");
+    assert!(round.countdown().is_some());
+
+    // none asked: none come, and a lone player waits
+    let mut round = with_bots(&[1], "off");
     round.ticks(100);
     assert!(round.host.bots.is_empty());
     assert_eq!(round.countdown(), None);
