@@ -268,7 +268,9 @@ pub fn draw_columns(
     let mut rng = rand::thread_rng();
     let mut wanted = columns.iter().map(|column| {
         let thin = (column.left_ms as f32 / COLUMN_THIN_MS).min(1.0);
-        Transform::from_translation(column.base).with_scale(Vec3::new(thin, 1.0, thin))
+        // the mesh is a rune's column, `COLUMN_HEIGHT` high: an updraft of a spell may be taller
+        let tall = column.height / COLUMN_HEIGHT;
+        Transform::from_translation(column.base).with_scale(Vec3::new(thin, tall, thin))
     });
     for (mut transform, mut visibility) in &mut lights {
         match wanted.next() {
@@ -304,7 +306,7 @@ pub fn draw_columns(
             let at = column.base
                 + Vec3::new(
                     angle.cos() * out,
-                    rng.gen_range(0.0..COLUMN_HEIGHT * 0.6),
+                    rng.gen_range(0.0..column.height * 0.6),
                     angle.sin() * out,
                 );
             commands.queue(spawn_particle(

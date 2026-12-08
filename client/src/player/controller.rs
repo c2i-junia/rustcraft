@@ -153,6 +153,7 @@ pub fn player_movement_system(
     (mut moves, mut block_changes): (MessageWriter<LocalPlayerMoved>, MessageWriter<BlockChanged>),
     (mut sprinting, mut taps, mut jumps): (Local<bool>, Local<ForwardTaps>, Local<ForwardTaps>),
     mut cameras: Query<&mut CameraController>,
+    mut casts: MessageWriter<crate::spells::LocalCast>,
 ) {
     shared::perf_scope!("client.player.movement");
     if frame_inputs.0.delta_ms == 0 {
@@ -215,6 +216,13 @@ pub fn player_movement_system(
     let outcome = simulate_player_movement(&mut player, &world_map.blocks, &frame_inputs.0);
     if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
         world_map.blocks.ether_columns_mut().raise(column);
+    }
+    // and the updraft of a spell, which the caster's shadow step or flight follows at once
+    if let Some(casting) = outcome.spell {
+        if let Some(column) = casting.raised {
+            world_map.blocks.ether_columns_mut().raise(column);
+        }
+        casts.write(crate::spells::LocalCast(casting));
     }
     if let Some(look) = outcome.turned {
         // `camera_control_system` places the camera from its yaw and pitch later in the frame

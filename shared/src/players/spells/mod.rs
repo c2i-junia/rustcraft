@@ -34,6 +34,9 @@ use crate::{
 
 /// The most ether a wizard holds.
 pub const MAX_ETHER: f32 = 100.0;
+/// The most ether a wizard holding the Ember Sceptre holds, and how much faster it comes back.
+pub const SCEPTRE_ETHER: f32 = 150.0;
+pub const SCEPTRE_REGEN: f32 = 1.5;
 /// How much ether comes back a second, once `ETHER_REST_MS` have passed since the last cast.
 pub const ETHER_REGEN: f32 = 9.0;
 /// How long the ether waits after a cast before it comes back, in ms.
@@ -242,13 +245,28 @@ pub fn target(world: &ChunkMap, from: Vec3, aim: Vec3, reach: f32) -> (Vec3, Opt
 
 /// Counts the rests of the staff and the ether down by `delta_ms`, and lets the ether come
 /// back.
-fn count_down(book: &mut Spellbook, delta_ms: u32) {
+/// back, up to what the staff in hand (`held`) holds: ether held beyond it is kept.
+fn count_down(book: &mut Spellbook, delta_ms: u32, held: Option<ItemId>) {
     book.cooldown_ms = book.cooldown_ms.saturating_sub(delta_ms);
     book.spark_ms = book.spark_ms.saturating_sub(delta_ms);
     if book.rest_ms > 0 {
         book.rest_ms = book.rest_ms.saturating_sub(delta_ms);
     } else {
-        book.ether = (book.ether + ETHER_REGEN * delta_ms as f32 / 1000.0).min(MAX_ETHER);
+        let sceptre = held == Some(ItemId::EmberSceptre);
+        let regen = ETHER_REGEN * if sceptre { SCEPTRE_REGEN } else { 1.0 };
+        let cap = max_ether(held);
+        if book.ether < cap {
+            book.ether = (book.ether + regen * delta_ms as f32 / 1000.0).min(cap);
+        }
+    }
+}
+
+/// The most ether a wizard holding `held` holds: more with the Ember Sceptre.
+pub fn max_ether(held: Option<ItemId>) -> f32 {
+    if held == Some(ItemId::EmberSceptre) {
+        SCEPTRE_ETHER
+    } else {
+        MAX_ETHER
     }
 }
 
@@ -288,8 +306,8 @@ pub fn simulate_spells(
     action: &PlayerFrameInput,
 ) -> Option<Casting> {
     let delta_ms = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
-    count_down(&mut player.spellbook, delta_ms);
     let held = in_hand(player, action);
+    count_down(&mut player.spellbook, delta_ms, held);
     let staff = held.is_some_and(is_staff);
     player.spellbook.tracing =
         staff && action.is_pressed(NetworkAction::Trace) && !player.is_dead();

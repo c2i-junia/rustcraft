@@ -42,6 +42,7 @@ pub fn game_plugin(app: &mut App) {
         player_plugin,
         portal_plugin,
         scenery_plugin,
+        crate::spells::spells_plugin,
         world_plugin,
     ))
     // The order of one in-game frame. `GameSet::Meshing` is in `PostUpdate`.

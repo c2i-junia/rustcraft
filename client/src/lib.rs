@@ -33,6 +33,7 @@ mod player;
 mod portal;
 mod scenery;
 mod shader_assets;
+mod spells;
 mod state;
 mod ui;
 mod window_icon;

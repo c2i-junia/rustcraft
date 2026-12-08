@@ -30,6 +30,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
             hotbar_slot: 0,
             view_mode: ViewMode::default(),
             inventory_actions: pending_actions,
+            cast: None,
         };
     }
 }

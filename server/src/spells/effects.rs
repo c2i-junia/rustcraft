@@ -10,7 +10,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 use shared::messages::PlayerId;
 use shared::players::spells::{
-    Casting, Glyph, Impact, Spell, METEOR_SHOWS_MS, RIME_MS, TEMPEST_BOLTS_MS, WALL_MS,
+    Casting, Glyph, Impact, Spell, RIME_MS, TEMPEST_BOLTS_MS, WALL_MS,
 };
 use shared::world::{BlockData, BlockDirection, BlockId, WorldRules};
 
@@ -24,8 +24,6 @@ use crate::world::explosion::{explode, Blast};
 pub enum Effect {
     Spark { caster: PlayerId, at: Vec3, power: f32 },
     Firebolt { caster: PlayerId, at: Vec3, power: f32 },
-    /// The sky turns, the meteor shows: the clients are told when to see it.
-    MeteorShows { at: Vec3, power: f32 },
     Meteor { caster: PlayerId, at: Vec3, power: f32 },
     Rime { caster: PlayerId, at: Vec3, power: f32, grand: bool },
     Lightning { caster: PlayerId, at: Vec3, power: f32, greatest: bool },
@@ -46,10 +44,8 @@ pub fn schedule(map: &mut ServerWorldMap, casting: Casting, to: Vec3, ms: u32, r
     let spells = &mut map.spells;
     match casting.spell {
         Spell::Spark => spells.after(ms, Effect::Spark { caster, at: to, power }),
-        Spell::Glyph(Glyph::Fire) if grand => {
-            spells.after(METEOR_SHOWS_MS, Effect::MeteorShows { at: to, power });
-            spells.after(ms, Effect::Meteor { caster, at: to, power });
-        }
+        // the clients show it in the sky from the cast (`METEOR_SHOWS_MS`)
+        Spell::Glyph(Glyph::Fire) if grand => spells.after(ms, Effect::Meteor { caster, at: to, power }),
         Spell::Glyph(Glyph::Fire) => spells.after(ms, Effect::Firebolt { caster, at: to, power }),
         Spell::Glyph(Glyph::Frost) => {
             spells.after(ms, Effect::Rime { caster, at: to, power, grand })
@@ -125,9 +121,6 @@ pub fn strike(map: &mut ServerWorldMap, rules: &WorldRules, effect: Effect, rng:
             };
             strike_area(map, caster, at, 3.4, blow, rng);
             kindle(map, at, 2.8, 0.45, rng);
-        }
-        Effect::MeteorShows { at, power } => {
-            map.spells.impact(Impact::Meteor, at + Vec3::Y * 200.0, power, rng);
         }
         Effect::Meteor { caster, at, power } => {
             map.spells.impact(Impact::Meteor, at, power, rng);

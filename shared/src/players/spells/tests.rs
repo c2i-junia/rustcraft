@@ -228,3 +228,26 @@ fn a_spell_traced_on_a_lake_stops_at_its_surface() {
     assert_eq!(cell.map(|c| c.y), Some(63));
     assert!(point.y > 63.0 && point.y < 64.0, "{point:?}");
 }
+
+#[test]
+fn the_ember_sceptre_holds_more_ether_and_gets_it_back_faster() {
+    let mut world = world();
+    let mut staff = holding(ItemId::WizardStaff);
+    let mut sceptre = holding(ItemId::EmberSceptre);
+    // the staff stays at its most, the sceptre fills up past it
+    wait(&mut staff, &mut world, 3000);
+    wait(&mut sceptre, &mut world, 3000);
+    assert_eq!(staff.spellbook.ether, MAX_ETHER);
+    assert!(sceptre.spellbook.ether > MAX_ETHER, "{}", sceptre.spellbook.ether);
+    // spent alike, the sceptre's comes back faster
+    staff.spellbook.ether = 10.0;
+    sceptre.spellbook.ether = 10.0;
+    wait(&mut staff, &mut world, 2000);
+    wait(&mut sceptre, &mut world, 2000);
+    assert!(sceptre.spellbook.ether > staff.spellbook.ether + 5.0);
+    // and what the sceptre holds beyond a staff's is kept with a staff in hand
+    sceptre.spellbook.ether = SCEPTRE_ETHER;
+    sceptre.inventory.inner.get_mut(&0).unwrap().item_id = ItemId::WizardStaff;
+    wait(&mut sceptre, &mut world, 500);
+    assert_eq!(sceptre.spellbook.ether, SCEPTRE_ETHER);
+}

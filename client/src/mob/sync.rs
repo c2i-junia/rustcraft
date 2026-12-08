@@ -172,6 +172,8 @@ pub struct Mob {
     pub leash: Option<Leash>,
     /// The splash potion a thrown potion is: its burst is of its colour.
     pub potion: Option<ItemId>,
+    /// The hex a spell holds the mob in, frozen or burning (`crate::spells::hexes`).
+    pub hex: shared::world::mobs::Hex,
 }
 
 /// The model of a mob, a child of its entity, scaled with the mob.
@@ -241,6 +243,7 @@ impl Mob {
             chested: server.pack.is_some(),
             leash: server.leash.clone(),
             potion: server.potion,
+            hex: server.hex,
         }
     }
 
@@ -398,6 +401,7 @@ fn take_update(mob: &mut Mob, transform: &mut Transform, tick: u64, server: &Ser
     mob.saddled = server.saddled;
     mob.owner.clone_from(&server.owner);
     mob.sitting = server.sitting;
+    mob.hex = server.hex;
     mob.horse_armour = server.horse_armour;
     mob.chested = server.pack.is_some();
     mob.leash.clone_from(&server.leash);
@@ -772,6 +776,7 @@ mod tests {
             chested: false,
             leash: None,
             potion: None,
+            hex: Default::default(),
         };
         let mut transform = Transform::from_translation(shown).with_rotation(mob.rotation);
         let mut server = ServerMob {

@@ -95,6 +95,7 @@ pub fn camera_control_system(
     (zoom, settings): (Res<Zoom>, Res<ViewSettings>),
     world_map: Res<ClientWorldMap>,
     (time, mut roll, mut turn): (Res<Time>, Local<f32>, ResMut<GravityTurn>),
+    trace: Option<Res<crate::spells::Trace>>,
 ) {
     // The window can be missing while the app is closing, the player while it is spawning
     let (Ok(window), Ok((player_transform, children, player))) =
@@ -118,7 +119,9 @@ pub fn camera_control_system(
     };
 
     // if the window is not focused, ignore camera movement
-    if !window.focused || *ui_mode != UIMode::Closed {
+    // nor while a glyph is traced: the mouse draws it (`crate::spells`)
+    let tracing = trace.is_some_and(|trace| trace.active);
+    if !window.focused || *ui_mode != UIMode::Closed || tracing {
         mouse_motion_events.clear();
     }
     let delta: Vec2 = mouse_motion_events.read().map(|event| event.delta).sum();

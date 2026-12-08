@@ -613,6 +613,15 @@ pub fn update_world_from_network(
             ServerToClientMessage::PlayerTeams(teams) => {
                 commands.insert_resource(crate::player::PlayerTeams(teams.into_iter().collect()));
             }
+            ServerToClientMessage::SpellCast(seen) => {
+                commands.write_message(crate::spells::SeenCast(seen));
+            }
+            ServerToClientMessage::SpellImpact(impact) => {
+                commands.write_message(crate::spells::SeenImpact(impact));
+            }
+            ServerToClientMessage::GlyphLearned(glyph) => {
+                commands.write_message(crate::spells::LearnedGlyph(glyph));
+            }
             ServerToClientMessage::EtherColumns(columns) => {
                 // The server's rising columns win over the one the client predicted
                 world.blocks.ether_columns_mut().replace(columns);

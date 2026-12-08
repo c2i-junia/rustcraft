@@ -68,13 +68,19 @@ pub fn handle_block_interactions(
         return;
     };
     let world_map = world_map.into_inner();
+    // The buttons of a staff in hand trace and cast (`crate::spells`): no block is hit, opened
+    // or placed with them
+    let wields = held_item(&player, &frame_inputs.0).is_some_and(shared::players::spells::is_staff);
+    let held = |button| !wields && held(button);
     // The player aims the way it looks, which the camera in front of it does not
     let camera_transform = &view_mode.look(camera_transform);
 
     // A right click, sneaking, on a donkey or a mule of the player opens the chest on its back;
     // on a minecart with a chest, it opens its chest
     let sneaking = is_action_pressed(GameAction::FlyDown, &keyboard_input, &key_map);
-    if mouse_input.just_pressed(MouseButton::Right) && !pressed_in_ui.contains(&MouseButton::Right)
+    if !wields
+        && mouse_input.just_pressed(MouseButton::Right)
+        && !pressed_in_ui.contains(&MouseButton::Right)
     {
         let eye = match *view_mode {
             ViewMode::FirstPerson => camera_transform.translation,
@@ -165,7 +171,7 @@ pub fn handle_block_interactions(
         .get_block(target.position)
         .map(|block| block.id);
     let opens = opened(block, target.position, holding)
-        .filter(|_| !sneaking && mouse_input.just_pressed(MouseButton::Right))
+        .filter(|_| !wields && !sneaking && mouse_input.just_pressed(MouseButton::Right))
         // The click is for the villager in front of it, whom the server has trade
         .filter(|_| {
             let eye = match *view_mode {

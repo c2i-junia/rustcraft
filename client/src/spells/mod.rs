@@ -1,0 +1,148 @@
+//! The spells as the players see them (`shared::players::spells`): a staff in hand, the right
+//! button held freezes the view and the mouse traces a glyph of ink in the air (`trace`, `ink`);
+//! released, the glyph flares and its spell goes where it was traced. The left button casts
+//! sparks. Every player near sees the glyph flare before the caster, the bolts fly, the circles
+//! of the grand spells open, and hears them (`fx`), as the server tells (`SpellSeen`,
+//! `SpellImpact`). The mobs held in a hex show it (`hexes`); the ether shows over the hearts
+//! (`hud`).
+
+mod fx;
+mod hexes;
+mod hud;
+mod ink;
+mod trace;
+
+use bevy::prelude::*;
+use shared::players::spells::{Casting, Glyph, SpellImpact, SpellSeen};
+
+use crate::state::{GameSet, GameState};
+
+pub use trace::Trace;
+
+/// How much the spells widen or narrow the field of view (`fov_system`): a grand glyph traced
+/// narrows it, a cast kicks it, and it eases back to 1.
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct SpellFov(pub f32);
+
+impl Default for SpellFov {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+/// A spell the local player's prediction cast this frame (`player_movement_system`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct LocalCast(pub Casting);
+
+/// A spell cast near, as the server told (`ServerToClientMessage::SpellCast`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct SeenCast(pub SpellSeen);
+
+/// A moment of a spell near, as the server told (`ServerToClientMessage::SpellImpact`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct SeenImpact(pub SpellImpact);
+
+/// A glyph the local player just learned (`ServerToClientMessage::GlyphLearned`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct LearnedGlyph(pub Glyph);
+
+/// The colour of the ink and the light of `glyph`; of a glyph not read yet, the ether's.
+pub fn glyph_colour(glyph: Option<Glyph>) -> LinearRgba {
+    match glyph {
+        Some(Glyph::Fire) => LinearRgba::rgb(1.0, 0.42, 0.08),
+        Some(Glyph::Wall) => LinearRgba::rgb(1.0, 0.78, 0.36),
+        Some(Glyph::Frost) => LinearRgba::rgb(0.45, 0.82, 1.0),
+        Some(Glyph::Storm) => LinearRgba::rgb(0.72, 0.68, 1.0),
+        Some(Glyph::Blink) => LinearRgba::rgb(0.62, 0.25, 1.0),
+        Some(Glyph::Bloom) => LinearRgba::rgb(0.42, 1.0, 0.38),
+        Some(Glyph::Lift) => LinearRgba::rgb(0.75, 1.0, 0.95),
+        Some(Glyph::Gust) => LinearRgba::rgb(0.82, 0.98, 0.9),
+        None => LinearRgba::rgb(0.72, 0.5, 1.0),
+    }
+}
+
+/// The name of the sounds of `glyph`, `spells/glyph_<name>`.
+pub fn glyph_sound(glyph: Glyph) -> &'static str {
+    match glyph {
+        Glyph::Fire => "spells/glyph_fire",
+        Glyph::Wall => "spells/glyph_wall",
+        Glyph::Frost => "spells/glyph_frost",
+        Glyph::Storm => "spells/glyph_storm",
+        Glyph::Blink => "spells/glyph_blink",
+        Glyph::Bloom => "spells/glyph_bloom",
+        Glyph::Lift => "spells/glyph_lift",
+        Glyph::Gust => "spells/glyph_gust",
+    }
+}
+
+pub fn spells_plugin(app: &mut App) {
+    app.add_message::<LocalCast>()
+        .add_message::<SeenCast>()
+        .add_message::<SeenImpact>()
+        .add_message::<LearnedGlyph>()
+        .init_resource::<Trace>()
+        .init_resource::<SpellFov>()
+        .add_plugins(ink::ink_plugin)
+        .add_plugins(fx::fx_plugin)
+        .add_systems(
+            Update,
+            trace::trace_glyphs
+                .after(GameSet::Input)
+                .before(GameSet::Simulation)
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            Update,
+            trace::queue_cast
+                .after(trace::trace_glyphs)
+                .before(GameSet::Simulation)
+                .run_if(in_state(GameState::Game))
+                .run_if(crate::player::local_player_is_simulated),
+        )
+        .add_systems(
+            Update,
+            (
+                hexes::show_hexes,
+                hud::update_ether_bar,
+                hud::tell_learned,
+                kick_fov,
+            )
+                .after(GameSet::Reconciliation)
+                .run_if(in_state(GameState::Game)),
+        )
+        .add_systems(
+            crate::ui::hud::SpawnHud,
+            hud::spawn_ether_bar.after(crate::ui::hud::setup_inventory),
+        )
+        .add_systems(
+            OnExit(GameState::Game),
+            |mut trace: ResMut<Trace>, mut fov: ResMut<SpellFov>| {
+                *trace = Trace::default();
+                *fov = SpellFov::default();
+            },
+        );
+}
+
+/// Narrows the view a little while a grand glyph is traced, and kicks it at each cast of the
+/// local player: in for a grand spell, out for a shadow step; then eases it back.
+fn kick_fov(
+    mut casts: MessageReader<LocalCast>,
+    trace: Res<Trace>,
+    time: Res<Time>,
+    mut fov: ResMut<SpellFov>,
+) {
+    for LocalCast(casting) in casts.read() {
+        fov.0 = match (casting.spell, casting.grand) {
+            (shared::players::spells::Spell::Glyph(Glyph::Blink), _) => 1.15,
+            (_, true) => 0.86,
+            (shared::players::spells::Spell::Spark, _) => fov.0,
+            _ => 0.97,
+        };
+    }
+    let rest = if trace.active && trace.grand { 0.95 } else { 1.0 };
+    let t = 1.0 - (-time.delta_secs() * 5.0).exp();
+    let eased = fov.0 + (rest - fov.0) * t;
+    if (eased - fov.0).abs() > 1e-5 {
+        fov.0 = if (eased - rest).abs() < 1e-4 { rest } else { eased };
+    }
+}
