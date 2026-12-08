@@ -1,8 +1,15 @@
 # Architecture
 
-Rustcraft is a workspace of four crates. This page says what each one holds, how a client and
-a server talk, and in which order things happen. The details live in the doc comments of the
-files named here.
+Rustcraft's root Cargo workspace has six member crates: `shared`, `server`, `client`,
+`crates/protocol`, `crates/codex` and `crates/game`. Beside it, separate Cargo workspaces build
+on their own: `hub`, `crates/modapi`, `crates/minigame-kit`, `crates/habitants`, and the WASM
+mods of the packs (`data/content/*/mod`, `data/network/*/mod`). This page says what each crate
+holds, how a client and a server talk, and in which order things happen. The details live in
+the doc comments of the files named here.
+
+[FEATURES.md](./FEATURES.md) maps every gameplay feature to its code, its content data and its
+toggles, and defines the three modular tiers (core engine, built-in feature modules, data packs
+and WASM mods) that new features must respect.
 
 The ways to play with others (inviting friends, servers, realms, the official server), the hub
 behind them and the names the code gives them (`realm`, `network`, `hosting`) are laid out in

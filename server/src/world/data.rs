@@ -42,6 +42,13 @@ pub struct ServerWorldMap {
     pub headings: super::heading::Headings,
     pub players: HashMap<PlayerId, Player>,
     pub mobs: HashMap<MobId, ServerMob>,
+    /// The mobs of kinds no loaded pack defines, parked as the world saved them until their
+    /// pack is back (`WorldMeta::orphaned_mobs`): each save writes them again untouched.
+    pub orphaned_mobs: Vec<shared::world::meta::OrphanedMob>,
+    /// The names of the pack kinds of mobs the world lists (`WorldMeta::mob_names`), those of
+    /// packs that are not loaded included: each save lists them all again
+    /// (`block_numbers::saved_mob_names`).
+    pub saved_mob_names: Vec<String>,
     /// The mobs awake in this tick, the others sleeping far from every player (`mob::sleep`).
     pub awake_mobs: crate::mob::sleep::AwakeMobs,
     /// The chunks generated whose animals are not born yet, until a player comes near

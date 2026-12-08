@@ -151,6 +151,11 @@ fn queue_save(
             Some((pos, chunk, contents))
         })
         .collect();
+    // the names of the pack kinds of mobs, those of packs not loaded kept
+    world_map.saved_mob_names = super::block_numbers::saved_mob_names(
+        shared::content::content(),
+        &world_map.saved_mob_names,
+    );
     let job = SaveJob {
         meta: WorldMeta {
             dropped_items: world_map.dropped_items.to_saved(),
@@ -162,6 +167,8 @@ fn queue_save(
             guardians_defeated: world_map.guardians.to_saved(),
             unborn: world_map.unborn.to_saved(),
             ziplines: world_map.chunks.ziplines().iter().copied().collect(),
+            mob_names: Some(world_map.saved_mob_names.clone()),
+            orphaned_mobs: world_map.orphaned_mobs.clone(),
             ..WorldMeta::new(
                 world_map.name.clone(),
                 seed,

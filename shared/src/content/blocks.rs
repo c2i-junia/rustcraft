@@ -56,11 +56,16 @@ pub struct BlockProps {
 
 impl BlockProps {
     /// What a block is that a world holds but the content no longer defines, made from the
-    /// properties of `BlockId::Debug`, `debug`: it looks like it, breaks as it does, and drops
-    /// nothing. Its name is kept, so that the world saves it back as it was.
+    /// properties of `BlockId::Debug`, `debug`: it looks like it and drops nothing. Like
+    /// bedrock, no hit and no blast breaks it (`BlockId::break_hits`, `blast_resistance`), so
+    /// that the block of a pack that is not loaded is not lost by accident: it comes back with
+    /// its pack. A command that sets blocks (`/setblock`, `/fill`) still replaces it. Its name
+    /// is kept, so that the world saves it back as it was.
     pub fn placeholder(debug: &BlockProps) -> Self {
         Self {
             drops: Vec::new(),
+            hardness: None,
+            blast_resistance: None,
             ..debug.clone()
         }
     }
@@ -112,4 +117,22 @@ impl BlockId {
 #[inline]
 pub(crate) fn tool_bit(kind: ToolKind) -> u8 {
     1 << kind as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_placeholder_is_unbreakable_as_bedrock_is() {
+        let placeholder = BlockProps::placeholder(BlockId::Debug.props());
+        let bedrock = BlockId::Bedrock.props();
+        assert_eq!(placeholder.hardness, bedrock.hardness);
+        assert_eq!(placeholder.hardness, None, "no hit breaks it");
+        assert_eq!(placeholder.blast_resistance, bedrock.blast_resistance);
+        assert_eq!(placeholder.blast_resistance, None, "no blast breaks it");
+        assert!(placeholder.drops.is_empty());
+        // otherwise, it is the debug block
+        assert_eq!(placeholder.look, BlockId::Debug.props().look);
+    }
 }

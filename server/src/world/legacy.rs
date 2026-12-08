@@ -116,6 +116,8 @@ impl From<LegacyWorldData> for WorldData {
             item_names: None,
             unborn: Vec::new(),
             ziplines: Vec::new(),
+            mob_names: None,
+            orphaned_mobs: Vec::new(),
         }
     }
 }

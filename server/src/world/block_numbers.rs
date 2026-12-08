@@ -14,6 +14,7 @@ use std::sync::{PoisonError, RwLock};
 use bevy::log::{info, warn};
 use shared::content::{content, install_changed, Content};
 use shared::world::liquid::{Liquid, FALLING_LEVEL};
+use shared::world::meta::OrphanedMob;
 use shared::world::{
     BlockData, BlockId, Chunk, Container, Furnace, ItemId, ItemStack, ItemType, MobId, MobKind,
     ServerMob, LEGACY_BLOCK_NAMES, LEGACY_ITEM_NAMES,
@@ -468,39 +469,87 @@ fn map_contents(
     ChunkContents { chests, furnaces }
 }
 
-/// The names of the kinds of mobs of the packs in `content`, by `n` of `MobKind::Pack(n)`: what
-/// `world.ron` lists (`WorldMeta::mob_names`).
+/// The names of the kinds of mobs of the packs in `content`, by `n` of `MobKind::Pack(n)`.
 pub fn pack_mob_names(content: &Content) -> Vec<String> {
     content.mob_names[MobKind::ALL.len()..].to_vec()
 }
 
+/// What `world.ron` lists of the pack kinds of mobs (`WorldMeta::mob_names`): those of
+/// `content` first, by `n` of `MobKind::Pack(n)`, so the mobs of the process are saved by
+/// their own numbers, then each of `saved` that `content` does not define, so the list never
+/// loses the name of a pack that is not loaded.
+pub fn saved_mob_names(content: &Content, saved: &[String]) -> Vec<String> {
+    let mut names = pack_mob_names(content);
+    for name in saved {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    names
+}
+
+/// The mobs of a world as the process holds them (`read_mobs`).
+pub struct ReadMobs {
+    /// The mobs of the world, their pack kinds turned into those of the process.
+    pub mobs: HashMap<MobId, ServerMob>,
+    /// The mobs of kinds no pack of the process defines, parked until their pack is back.
+    pub orphaned: Vec<OrphanedMob>,
+    /// How many mobs that were parked came back, their kind being defined again.
+    pub returned: usize,
+    /// How many mobs were left out: those of a number the list of names lacks, whose kind is
+    /// not known.
+    pub left_out: usize,
+}
+
 /// `mobs`, read from a world whose pack kinds `names` names by number, with their kinds turned
-/// into those of `content`, and how many mobs were left out: those of a kind `names` does not
-/// list or `content` does not define. The engine's kinds keep their numbers.
+/// into those of `content`. A mob of a kind `content` does not define is parked by the name of
+/// its kind, and one of `orphaned`, parked by an earlier load, comes back into the mobs when
+/// `content` defines its kind again. Only a mob of a number `names` does not list is left
+/// out. The engine's kinds keep their numbers.
 pub fn read_mobs(
     mobs: HashMap<MobId, ServerMob>,
     names: Option<&[String]>,
+    orphaned: Vec<OrphanedMob>,
     content: &Content,
-) -> (HashMap<MobId, ServerMob>, usize) {
+) -> ReadMobs {
     let names = names.unwrap_or_default();
-    let mut left_out = 0;
-    let mobs = mobs
-        .into_iter()
-        .filter_map(|(id, mut mob)| {
-            if let MobKind::Pack(n) = mob.kind {
-                let kind = names
-                    .get(usize::from(n))
-                    .and_then(|name| content.mob_named(name));
-                let Some(kind) = kind else {
-                    left_out += 1;
-                    return None;
-                };
-                mob.kind = kind;
+    let mut read = ReadMobs {
+        mobs: HashMap::with_capacity(mobs.len()),
+        orphaned: Vec::new(),
+        returned: 0,
+        left_out: 0,
+    };
+    for (id, mut mob) in mobs {
+        if let MobKind::Pack(n) = mob.kind {
+            let Some(name) = names.get(usize::from(n)) else {
+                read.left_out += 1;
+                continue;
+            };
+            let Some(kind) = content.mob_named(name) else {
+                read.orphaned.push(OrphanedMob {
+                    id,
+                    kind_name: name.clone(),
+                    mob,
+                });
+                continue;
+            };
+            mob.kind = kind;
+        }
+        read.mobs.insert(id, mob);
+    }
+    for mut parked in orphaned {
+        match content.mob_named(&parked.kind_name) {
+            Some(kind) if !read.mobs.contains_key(&parked.id) => {
+                parked.mob.kind = kind;
+                read.mobs.insert(parked.id, parked.mob);
+                read.returned += 1;
             }
-            Some((id, mob))
-        })
-        .collect();
-    (mobs, left_out)
+            _ => read.orphaned.push(parked),
+        }
+    }
+    // in the order of their ids, so that a save writes them the same each time
+    read.orphaned.sort_unstable_by_key(|parked| parked.id);
+    read
 }
 
 #[cfg(test)]
@@ -778,15 +827,16 @@ mod tests {
         let names = pack_mob_names(&saved);
         assert_eq!(names, ["b_moth"]);
         let process = with_pack_kinds(&["a_moth", "b_moth"]);
-        let (read, left_out) = read_mobs(mobs, Some(&names), &process);
-        assert_eq!(left_out, 0);
-        assert_eq!(read[&1].kind, MobKind::Pack(1));
-        assert_eq!(process.mob_names[read[&1].kind.index()], "b_moth");
-        assert_eq!(read[&2].kind, MobKind::Cow);
+        let read = read_mobs(mobs, Some(&names), Vec::new(), &process);
+        assert_eq!((read.left_out, read.returned), (0, 0));
+        assert!(read.orphaned.is_empty());
+        assert_eq!(read.mobs[&1].kind, MobKind::Pack(1));
+        assert_eq!(process.mob_names[read.mobs[&1].kind.index()], "b_moth");
+        assert_eq!(read.mobs[&2].kind, MobKind::Cow);
     }
 
     #[test]
-    fn a_mob_of_a_kind_no_pack_defines_is_left_out() {
+    fn a_mob_of_a_kind_no_pack_defines_is_parked_and_one_of_no_name_left_out() {
         let mobs = HashMap::from([
             (1, mob_of(MobKind::Pack(0))),
             (2, mob_of(MobKind::Pack(1))),
@@ -794,13 +844,143 @@ mod tests {
             (4, mob_of(MobKind::Sheep)),
         ]);
         let names = ["gone_moth".to_string(), "a_moth".to_string()];
-        let (read, left_out) = read_mobs(mobs, Some(&names), &with_pack_kinds(&["a_moth"]));
-        assert_eq!(
-            left_out, 2,
-            "the moth of no pack, and a number the list lacks"
+        let read = read_mobs(
+            mobs,
+            Some(&names),
+            Vec::new(),
+            &with_pack_kinds(&["a_moth"]),
         );
-        assert_eq!(read[&2].kind, MobKind::Pack(0));
-        assert_eq!(read[&4].kind, MobKind::Sheep);
-        assert_eq!(read.len(), 2);
+        assert_eq!(read.left_out, 1, "a number the list lacks names no kind");
+        assert_eq!(read.orphaned.len(), 1, "the moth of no pack is parked");
+        assert_eq!(read.orphaned[0].id, 1);
+        assert_eq!(read.orphaned[0].kind_name, "gone_moth");
+        assert_eq!(read.mobs[&2].kind, MobKind::Pack(0));
+        assert_eq!(read.mobs[&4].kind, MobKind::Sheep);
+        assert_eq!(read.mobs.len(), 2);
+    }
+
+    #[test]
+    fn the_saved_mob_names_put_those_of_the_process_first_and_keep_the_others() {
+        let process = with_pack_kinds(&["a_moth", "b_moth"]);
+        let saved = [
+            "b_moth".to_string(),
+            "gone_moth".to_string(),
+            "a_moth".to_string(),
+        ];
+        let names = saved_mob_names(&process, &saved);
+        assert_eq!(names, ["a_moth", "b_moth", "gone_moth"]);
+        // the numbers of the mobs of the process are their place in the list
+        for (n, name) in names.iter().enumerate().take(2) {
+            let kind = MobKind::Pack(n as u16);
+            assert_eq!(&process.mob_names[kind.index()], name);
+        }
+        // saved again, the list does not change
+        assert_eq!(saved_mob_names(&process, &names), names);
+    }
+
+    /// A world with the mob of a pack, loaded without the pack, saved, then loaded with the pack
+    /// again: the mob comes back whole, under its id.
+    #[test]
+    fn a_pack_mob_survives_a_load_and_a_save_without_its_pack() {
+        use shared::world::meta::WorldMeta;
+        use shared::world::WorldSeed;
+
+        let with_pack = with_pack_kinds(&["a_moth", "b_moth"]);
+        let without_pack = with_pack_kinds(&["a_moth"]);
+        let moth = ServerMob {
+            damage: 3,
+            owner: Some("Ann".into()),
+            ..ServerMob::new(MobKind::Pack(1), bevy::math::Vec3::new(4.0, 70.0, -2.0))
+        };
+        let mobs = HashMap::from([
+            (9, moth.clone()),
+            (5, mob_of(MobKind::Pack(0))),
+            (6, mob_of(MobKind::Cow)),
+        ]);
+
+        // saved with the pack, as `writer::write_job` lists the names
+        let saved_names = saved_mob_names(&with_pack, &[]);
+        assert_eq!(saved_names, ["a_moth", "b_moth"]);
+        let meta = WorldMeta {
+            mob_names: Some(saved_names),
+            ..WorldMeta::new("w".into(), WorldSeed(1), 0, mobs)
+        };
+        let text = ron::ser::to_string(&meta).unwrap();
+        assert!(
+            !text.contains("orphaned_mobs"),
+            "a world without parked mobs writes none: {text}"
+        );
+        let meta: WorldMeta = ron::de::from_str(&text).unwrap();
+
+        // loaded without the pack of `b_moth`: the moth is parked
+        let read = read_mobs(
+            meta.mobs,
+            meta.mob_names.as_deref(),
+            meta.orphaned_mobs,
+            &without_pack,
+        );
+        assert_eq!((read.left_out, read.returned), (0, 0));
+        assert_eq!(read.mobs.len(), 2);
+        assert_eq!(read.mobs[&5].kind, MobKind::Pack(0));
+        assert_eq!(read.orphaned.len(), 1);
+        assert_eq!(read.orphaned[0].id, 9);
+        assert_eq!(read.orphaned[0].kind_name, "b_moth");
+
+        // saved without it: its name stays listed, after those of the process
+        let names = saved_mob_names(&without_pack, meta.mob_names.as_deref().unwrap());
+        assert_eq!(names, ["a_moth", "b_moth"]);
+        let meta = WorldMeta {
+            mob_names: Some(names),
+            orphaned_mobs: read.orphaned,
+            ..WorldMeta::new("w".into(), WorldSeed(1), 0, read.mobs)
+        };
+        let text = ron::ser::to_string(&meta).unwrap();
+        assert!(text.contains("orphaned_mobs"), "{text}");
+        let meta: WorldMeta = ron::de::from_str(&text).unwrap();
+
+        // loaded again without it: still parked, nothing lost
+        let again = read_mobs(
+            meta.mobs.clone(),
+            meta.mob_names.as_deref(),
+            meta.orphaned_mobs.clone(),
+            &without_pack,
+        );
+        assert_eq!(again.orphaned.len(), 1);
+        assert_eq!(again.mobs.len(), 2);
+
+        // loaded with the pack, of other numbers: the moth comes back whole
+        let process = with_pack_kinds(&["c_moth", "b_moth", "a_moth"]);
+        let back = read_mobs(
+            meta.mobs,
+            meta.mob_names.as_deref(),
+            meta.orphaned_mobs,
+            &process,
+        );
+        assert_eq!((back.left_out, back.returned), (0, 1));
+        assert!(back.orphaned.is_empty());
+        assert_eq!(back.mobs.len(), 3);
+        let returned = &back.mobs[&9];
+        assert_eq!(returned.kind, MobKind::Pack(1));
+        assert_eq!(process.mob_names[returned.kind.index()], "b_moth");
+        assert_eq!(returned.position, moth.position);
+        assert_eq!(returned.damage, 3);
+        assert_eq!(returned.owner.as_deref(), Some("Ann"));
+        assert_eq!(back.mobs[&5].kind, MobKind::Pack(2), "a_moth, renumbered");
+        assert_eq!(back.mobs[&6].kind, MobKind::Cow);
+    }
+
+    #[test]
+    fn a_parked_mob_never_takes_the_place_of_a_mob_of_the_world() {
+        let process = with_pack_kinds(&["a_moth"]);
+        let parked = OrphanedMob {
+            id: 1,
+            kind_name: "a_moth".to_string(),
+            mob: mob_of(MobKind::Pack(0)),
+        };
+        let mobs = HashMap::from([(1, mob_of(MobKind::Cow))]);
+        let read = read_mobs(mobs, None, vec![parked], &process);
+        assert_eq!(read.mobs[&1].kind, MobKind::Cow);
+        assert_eq!(read.orphaned.len(), 1, "kept parked rather than lost");
+        assert_eq!(read.returned, 0);
     }
 }

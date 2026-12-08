@@ -154,14 +154,32 @@ fn regions_generated(chunks_dir: &Path) -> std::io::Result<Vec<[i32; 2]>> {
     Ok(regions)
 }
 
-/// `meta` with the kinds of its pack mobs turned into those of the process (`read_mobs`), and
-/// the mobs of a kind no pack defines left out, which the log counts.
+/// `meta` with the kinds of its pack mobs turned into those of the process (`read_mobs`): the
+/// mobs of a kind no pack defines are parked in `orphaned_mobs`, and those parked whose kind a
+/// pack defines again come back, which the log counts.
 fn with_mobs_of_the_process(mut meta: WorldMeta) -> WorldMeta {
-    let (mobs, left_out) = read_mobs(meta.mobs, meta.mob_names.as_deref(), content());
-    if left_out > 0 {
-        warn!("{left_out} mobs of kinds no pack defines were left out");
+    let orphaned = std::mem::take(&mut meta.orphaned_mobs);
+    let read = read_mobs(meta.mobs, meta.mob_names.as_deref(), orphaned, content());
+    if !read.orphaned.is_empty() {
+        warn!(
+            "{} mobs of packs that are not loaded were parked safely: they return when their pack is enabled again",
+            read.orphaned.len()
+        );
     }
-    meta.mobs = mobs;
+    if read.returned > 0 {
+        info!(
+            "{} parked mobs returned, their pack being loaded again",
+            read.returned
+        );
+    }
+    if read.left_out > 0 {
+        warn!(
+            "{} mobs of kinds the world does not name were left out",
+            read.left_out
+        );
+    }
+    meta.mobs = read.mobs;
+    meta.orphaned_mobs = read.orphaned;
     meta
 }
 

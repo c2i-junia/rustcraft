@@ -665,6 +665,8 @@ fn load_world(
         headings: Default::default(),
         players: HashMap::new(),
         mobs: world_data.mobs.into_iter().collect(),
+        orphaned_mobs: world_data.orphaned_mobs,
+        saved_mob_names: world_data.mob_names.unwrap_or_default(),
         awake_mobs: Default::default(),
         unborn: crate::mob::birth::Unborn::from_saved(world_data.unborn),
         changed_mobs: HashSet::new(),

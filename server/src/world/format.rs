@@ -21,8 +21,8 @@ use crate::mob::guardians::GuardianPlace;
 // What the client reads and writes of a world's folder too (its list of worlds), in `shared` so
 // that the client does not depend on the server.
 pub use shared::world::meta::{
-    write_atomically, write_meta, SavedWeather, WorldMeta, FORMAT_VERSION, TEMPORARY_SUFFIX,
-    WORLD_FILE,
+    write_atomically, write_meta, OrphanedMob, SavedWeather, WorldMeta, FORMAT_VERSION,
+    TEMPORARY_SUFFIX, WORLD_FILE,
 };
 
 /// A whole world as it is loaded: the metadata and every chunk. It is also the `world.ron` of
@@ -72,6 +72,14 @@ pub struct WorldData {
     /// The ziplines (`WorldMeta::ziplines`). The single-file formats had none.
     #[serde(default)]
     pub ziplines: Vec<Zipline>,
+    /// The names of the pack kinds of mobs the world listed (`WorldMeta::mob_names`), kept so
+    /// that the next save lists them still. The single-file formats had none.
+    #[serde(skip)]
+    pub mob_names: Option<Vec<String>>,
+    /// The mobs of kinds no loaded pack defines (`WorldMeta::orphaned_mobs`). The single-file
+    /// formats had none.
+    #[serde(skip)]
+    pub orphaned_mobs: Vec<OrphanedMob>,
 }
 
 impl From<&WorldData> for WorldMeta {
@@ -88,6 +96,8 @@ impl From<&WorldData> for WorldMeta {
             item_names: world.item_names.clone(),
             unborn: world.unborn.clone(),
             ziplines: world.ziplines.clone(),
+            mob_names: world.mob_names.clone(),
+            orphaned_mobs: world.orphaned_mobs.clone(),
             ..Self::new(
                 world.name.clone(),
                 world.seed,
@@ -117,6 +127,8 @@ impl From<WorldMeta> for WorldData {
             item_names: meta.item_names,
             unborn: meta.unborn,
             ziplines: meta.ziplines,
+            mob_names: meta.mob_names,
+            orphaned_mobs: meta.orphaned_mobs,
             ..Self::default()
         }
     }

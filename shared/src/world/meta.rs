@@ -39,8 +39,8 @@ pub const WORLD_FILE: &str = "world.ron";
 /// the same reason; a world without that list reads as one of `LEGACY_ITEM_NAMES`. Adding a
 /// block or an item needs no bump. Version 8 lists the names of the kinds of mobs the packs
 /// define (`WorldMeta::mob_names`), by the numbers its mobs hold them as (`MobKind::Pack`): a
-/// load maps them to those of the process, and leaves out a mob of a kind no pack defines any
-/// more. A world without the list reads as one without pack mobs. Version 9 lists the chunks
+/// load maps them to those of the process, and parks a mob of a kind no pack defines any more
+/// (`WorldMeta::orphaned_mobs`, which needs no bump: an older reader ignores it). A world without the list reads as one without pack mobs. Version 9 lists the chunks
 /// generated whose animals are not born yet (`WorldMeta::unborn`, `mob::birth`): an older game
 /// would never bear them. A world without the list has the animals of every chunk it saved.
 pub const FORMAT_VERSION: u32 = 9;
@@ -109,6 +109,23 @@ pub struct WorldMeta {
     /// worlds saved before the ziplines, which have none; an older game leaves them out.
     #[serde(default)]
     pub ziplines: Vec<Zipline>,
+    /// The mobs of kinds no loaded pack defines, parked by the name of their kind until their
+    /// pack is back (`OrphanedMob`). Missing from the worlds saved before it, and written only
+    /// when there are some, so a world without any reads the same in an older game.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orphaned_mobs: Vec<OrphanedMob>,
+}
+
+/// A mob of a kind of a pack that is not loaded (`MobKind::Pack`), kept aside rather than
+/// lost: it is not in the world, and returns to it, with its id, under its kind's number in
+/// the process, at the first load where a pack defines `kind_name` again. `mob.kind` is
+/// meaningless while it is parked.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct OrphanedMob {
+    pub id: MobId,
+    /// The name of its kind (`Content::mob_names`).
+    pub kind_name: String,
+    pub mob: ServerMob,
 }
 
 impl WorldMeta {
@@ -131,6 +148,7 @@ impl WorldMeta {
             mob_names: None,
             unborn: Vec::new(),
             ziplines: Vec::new(),
+            orphaned_mobs: Vec::new(),
         }
     }
 }

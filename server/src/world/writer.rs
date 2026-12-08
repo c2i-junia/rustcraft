@@ -112,7 +112,10 @@ pub fn write_job(world_dir: &std::path::Path, mut job: SaveJob) -> JobOutcome {
         .number_new_in(job.chunks.iter().map(|(_, _, contents)| contents));
     job.meta.block_names = Some(job.numbers.blocks.names());
     job.meta.item_names = Some(job.numbers.items.names());
-    job.meta.mob_names = Some(super::block_numbers::pack_mob_names(content()));
+    // the mobs are saved by the numbers of the process, and the names of the kinds of packs
+    // that are not loaded are kept after them
+    let saved = job.meta.mob_names.take().unwrap_or_default();
+    job.meta.mob_names = Some(super::block_numbers::saved_mob_names(content(), &saved));
     let mut head = Vec::new();
     match write_meta_pending(world_dir, &job.meta) {
         Ok(meta) => head.push((Owner::Meta, meta)),

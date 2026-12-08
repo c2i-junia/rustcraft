@@ -134,6 +134,82 @@ pub fn on_world_tick(tick: Option<Res<RealtimeTick>>) -> bool {
     tick.is_none_or(|tick| tick.is_world_tick())
 }
 
+/// The stages of `ServerSet::Simulate`, in this order. They name the ordering contracts of a
+/// tick, so that a system added later finds its place with `.in_set(...)` rather than in the
+/// middle of a chain. All but `Inputs` are frozen behind the menus (`world_runs`).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SimulateStage {
+    /// The damage timers tick, then the player inputs are applied: the clicks on the
+    /// `Scripted` blocks go to the mods at once, but those on the order boards, which the game
+    /// answers.
+    Inputs,
+    /// The mounts and the minecarts move, the bosses and the guardians act once the blows and
+    /// the arrows of the tick landed, then breath, fire, status effects, furnaces, hunger and
+    /// the villages: every source of damage of the tick.
+    Damage,
+    /// After every source of damage of the tick, the mobs' included: the spells, the drops of
+    /// the dead, the pickups, the depths, the progress, the maps and the decor.
+    AfterDamage,
+    /// The blocks change: the random ticks (fires, lava, plants...) before the flow, which
+    /// washes the fires away; the signal after every other change, then the funnels, the
+    /// conveyors and the TNT; the weather; the cracks no longer hit and the ether that runs out.
+    BlockChanges,
+    /// After every block change of the tick: the portals and the ziplines whose supports broke,
+    /// then the mods' events (every damage and every block change of the tick) and their
+    /// network answers.
+    AfterBlockChanges,
+}
+
+/// The features of the game, each a set of the systems that run it, whichever the stage they
+/// are in. A set carries no ordering of its own: the order is that of `ServerSet` and
+/// `SimulateStage`, so gating a feature never moves another system. Phase 1 turns a feature
+/// off by giving its set a condition, as
+/// `app.configure_sets(FixedUpdate, FeatureSet::Spells.run_if(feature_enabled(...)))`.
+///
+/// The systems in no feature set are the core of the server: networking, inputs, chunks,
+/// mobs, dropped items, block ticks, saves.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FeatureSet {
+    /// Breath, burning, status effects and hunger.
+    Survival,
+    /// The minecarts and the riding of mounts.
+    Mounts,
+    Boss,
+    Guardians,
+    /// The villagers' trades and days, and the growth of the villages.
+    Villages,
+    /// The order boards and the progress of the orders.
+    Orders,
+    Spells,
+    /// The columns and slabs of the ether runes.
+    Ether,
+    Furnaces,
+    Decor,
+    Cartography,
+    /// The treasure maps.
+    Treasure,
+    Home,
+    /// Teams, strikes, the boxes the blows are judged on, and the training dummies.
+    Combat,
+    Signal,
+    /// Funnels and conveyors.
+    Logistics,
+    Tnt,
+    /// The liquid flow.
+    Flow,
+    /// The cracks of the blocks no longer hit.
+    Cracks,
+    Weather,
+    Portals,
+    Ziplines,
+    /// The wasm mods: their reload, calls, ticks, events, network, maps and flush.
+    Mods,
+    Bots,
+    Ghosts,
+    /// The groups of players (`super::party`).
+    Parties,
+}
+
 /// Registers the systems of a tick in `FixedUpdate`, in the order of `ServerSet`. The loop of
 /// the server turns faster than the ticks: the transport sends and receives on every turn, so
 /// that the round trips of a connection do not each wait for a tick, and a tick runs on the
@@ -154,6 +230,19 @@ pub fn register_systems(app: &mut App) {
     // simulation, only the loading of the chunks around the players runs, which comes with the
     // inputs, none until then
     .configure_sets(FixedUpdate, ServerSet::Save.run_if(world_runs))
+    // the chains below already hold this order: these name it and check it
+    .configure_sets(
+        FixedUpdate,
+        (
+            SimulateStage::Inputs,
+            SimulateStage::Damage,
+            SimulateStage::AfterDamage,
+            SimulateStage::BlockChanges,
+            SimulateStage::AfterBlockChanges,
+        )
+            .chain()
+            .in_set(ServerSet::Simulate),
+    )
     .add_systems(
         FixedUpdate,
         (
@@ -163,9 +252,9 @@ pub fn register_systems(app: &mut App) {
             // after `/reload`
             crate::content::reload_content_system,
             // after the content, whose new names the mods may use
-            crate::mods::reload_mods_system,
+            crate::mods::reload_mods_system.in_set(FeatureSet::Mods),
             // the inputs of the bots, with those of the clients
-            crate::bots::bots_system,
+            crate::bots::bots_system.in_set(FeatureSet::Bots),
             // the round trips the blows of the inputs are judged by
             crate::mob::rewind::record_round_trips_system,
         )
@@ -175,87 +264,116 @@ pub fn register_systems(app: &mut App) {
     .add_systems(
         FixedUpdate,
         (
-            tick_damage_timers_system
-                .run_if(world_runs)
-                .run_if(on_world_tick),
-            // The clicks on the `Scripted` blocks go to the mods at once
-            // but those on the order boards, which the game answers
             (
-                handle_player_inputs_system,
-                (world::orders::order_board_system, crate::mods::use_system)
-                    .chain()
-                    .run_if(world_runs),
+                tick_damage_timers_system
+                    .run_if(world_runs)
+                    .run_if(on_world_tick),
+                // The clicks on the `Scripted` blocks go to the mods at once
+                // but those on the order boards, which the game answers
+                (
+                    handle_player_inputs_system,
+                    (
+                        world::orders::order_board_system.in_set(FeatureSet::Orders),
+                        crate::mods::use_system.in_set(FeatureSet::Mods),
+                    )
+                        .chain()
+                        .run_if(world_runs),
+                )
+                    .chain(),
             )
-                .chain(),
+                .chain()
+                .in_set(SimulateStage::Inputs),
             // the rest of the world tick, frozen behind the menus
             (
-                // The minecarts roll, pushed by their riders, then the mounts go where their
-                // riders took them, and the minecarts carry theirs
                 (
-                    crate::mob::minecart::minecart_system,
-                    crate::mob::riding::riding_system,
+                    // The minecarts roll, pushed by their riders, then the mounts go where
+                    // their riders took them, and the minecarts carry theirs
+                    (
+                        crate::mob::minecart::minecart_system,
+                        crate::mob::riding::riding_system,
+                    )
+                        .chain()
+                        .in_set(FeatureSet::Mounts),
+                    // Once the blows and the arrows of the tick landed
+                    (
+                        crate::mob::boss::boss_system.in_set(FeatureSet::Boss),
+                        crate::mob::guardians::guardians_system.in_set(FeatureSet::Guardians),
+                    ),
+                    breathe_system.in_set(FeatureSet::Survival),
+                    burn_system.in_set(FeatureSet::Survival),
+                    status_effects_system.in_set(FeatureSet::Survival),
+                    world::furnaces::tick_furnaces_system.in_set(FeatureSet::Furnaces),
+                    metabolism_system.in_set(FeatureSet::Survival),
+                    (
+                        crate::mob::villager::trade_system.in_set(FeatureSet::Villages),
+                        crate::mob::village::village_growth_system.in_set(FeatureSet::Villages),
+                        world::orders::order_progress_system.in_set(FeatureSet::Orders),
+                    )
+                        .chain(),
                 )
-                    .chain(),
-                // Once the blows and the arrows of the tick landed
+                    .chain()
+                    .in_set(SimulateStage::Damage),
                 (
-                    crate::mob::boss::boss_system,
-                    crate::mob::guardians::guardians_system,
-                ),
-                breathe_system,
-                burn_system,
-                status_effects_system,
-                world::furnaces::tick_furnaces_system,
-                metabolism_system,
-                (
-                    crate::mob::villager::trade_system,
-                    crate::mob::village::village_growth_system,
-                    world::orders::order_progress_system,
+                    // After every source of damage of the tick, the mobs' included
+                    (
+                        crate::spells::spells_system.in_set(FeatureSet::Spells),
+                        drop_on_death_system,
+                    )
+                        .chain(),
+                    pickup_dropped_items_system,
+                    world::depths::announce_depths_system,
+                    world::progress::progress_system,
+                    (
+                        world::home::home_system.in_set(FeatureSet::Home),
+                        world::treasure::treasure_maps_system.in_set(FeatureSet::Treasure),
+                        world::cartography::cartography_system.in_set(FeatureSet::Cartography),
+                        crate::mob::combat::send_teams_system.in_set(FeatureSet::Combat),
+                        world::decor::decor_system.in_set(FeatureSet::Decor),
+                    )
+                        .chain(),
                 )
-                    .chain(),
-                // After every source of damage of the tick, the mobs' included
-                (crate::spells::spells_system, drop_on_death_system).chain(),
-                pickup_dropped_items_system,
-                world::depths::announce_depths_system,
-                world::progress::progress_system,
+                    .chain()
+                    .in_set(SimulateStage::AfterDamage),
                 (
-                    world::home::home_system,
-                    world::treasure::treasure_maps_system,
-                    world::cartography::cartography_system,
-                    crate::mob::combat::send_teams_system,
-                    world::decor::decor_system,
+                    // Fires, lava, plants, cisterns and campfires; before the flow, which washes
+                    // the fires away and fills what they burnt
+                    // and the mods get the random ticks of their blocks, and their timers
+                    (
+                        world::ticks::block_ticks_system,
+                        crate::mods::tick_system.in_set(FeatureSet::Mods),
+                    )
+                        .chain(),
+                    // the signal after every other change of the blocks of the tick, which wakes
+                    // it, then the funnels and the conveyors
+                    (
+                        world::flow::liquid_flow_system.in_set(FeatureSet::Flow),
+                        world::signal::signal_system.in_set(FeatureSet::Signal),
+                        world::logistics::logistics_system.in_set(FeatureSet::Logistics),
+                        // the TNT lit by every change of the tick, and the blasts, before the
+                        // portals whose walls they broke are looked at
+                        world::explosion::tnt_system.in_set(FeatureSet::Tnt),
+                    )
+                        .chain(),
+                    (
+                        world::weather::weather_system.in_set(FeatureSet::Weather),
+                        world::rules::daylight_system,
+                    ),
+                    // The blocks no longer hit, once the hits of the tick are in, and the
+                    // columns and the slabs of the ether runes run out
+                    (
+                        world::cracks::mend_cracks_system.in_set(FeatureSet::Cracks),
+                        world::ether::fade_ether_system.in_set(FeatureSet::Ether),
+                    ),
                 )
-                    .chain(),
-                // Fires, lava, plants, cisterns and campfires; before the flow, which washes the
-                // fires away and fills what they burnt
-                // and the mods get the random ticks of their blocks, and their timers
-                (world::ticks::block_ticks_system, crate::mods::tick_system).chain(),
-                // the signal after every other change of the blocks of the tick, which wakes it, then
-                // the funnels and the conveyors
-                (
-                    world::flow::liquid_flow_system,
-                    world::signal::signal_system,
-                    world::logistics::logistics_system,
-                    // the TNT lit by every change of the tick, and the blasts, before the
-                    // portals whose walls they broke are looked at
-                    world::explosion::tnt_system,
-                )
-                    .chain(),
-                (
-                    world::weather::weather_system,
-                    world::rules::daylight_system,
-                ),
-                // The blocks no longer hit, once the hits of the tick are in, and the columns and
-                // the slabs of the ether runes run out
-                (
-                    world::cracks::mend_cracks_system,
-                    world::ether::fade_ether_system,
-                ),
+                    .chain()
+                    .in_set(SimulateStage::BlockChanges),
                 // After every block change of the tick
                 (
-                    world::portals::remove_unfit_portals_system,
-                    world::ziplines::cut_ziplines_system,
+                    world::portals::remove_unfit_portals_system.in_set(FeatureSet::Portals),
+                    world::ziplines::cut_ziplines_system.in_set(FeatureSet::Ziplines),
                 )
-                    .chain(),
+                    .chain()
+                    .in_set(SimulateStage::AfterBlockChanges),
             )
                 .chain()
                 .run_if(world_runs)
@@ -264,12 +382,15 @@ pub fn register_systems(app: &mut App) {
                 // after every source of damage and every block broken or placed of the tick: at
                 // every real-time tick, as the players' inputs, so that a mod hears of a block
                 // broken in the tick its update goes out
-                crate::mods::events_system,
+                crate::mods::events_system.in_set(FeatureSet::Mods),
                 // the answers of the hub to the mods, whose transfers are sent this tick
-                crate::mods::network_system.run_if(on_world_tick),
+                crate::mods::network_system
+                    .run_if(on_world_tick)
+                    .in_set(FeatureSet::Mods),
             )
                 .chain()
-                .run_if(world_runs),
+                .run_if(world_runs)
+                .in_set(SimulateStage::AfterBlockChanges),
         )
             .chain()
             .in_set(ServerSet::Simulate),
@@ -279,24 +400,29 @@ pub fn register_systems(app: &mut App) {
         (
             // the saved maps the mods placed, into the chunks loaded in the tick, before they
             // are sent
-            crate::mods::lay_maps_system.run_if(on_world_tick),
+            crate::mods::lay_maps_system
+                .run_if(on_world_tick)
+                .in_set(FeatureSet::Mods),
             // What the mods asked of the network, after every call of the tick
-            crate::mods::flush_system,
+            crate::mods::flush_system.in_set(FeatureSet::Mods),
             // the groups after the mods, whose lines over the hotbar they may cover
             super::party::party_system
                 .run_if(resource_exists::<super::party::Parties>)
-                .run_if(on_world_tick),
+                .run_if(on_world_tick)
+                .in_set(FeatureSet::Parties),
             // the samples of the recordings, once the players moved, and the frames of the
             // ghosts the mods play
-            crate::ghosts::ghosts_system.run_if(on_world_tick),
+            crate::ghosts::ghosts_system
+                .run_if(on_world_tick)
+                .in_set(FeatureSet::Ghosts),
             // the boxes the players were sent at, which their blows on each other are judged on
-            crate::mob::rewind::record_boxes_system,
+            crate::mob::rewind::record_boxes_system.in_set(FeatureSet::Combat),
             (
                 // the blows of the tick after the states they changed, in the same order at
                 // every tick
                 (
                     world::player_states::broadcast_player_states_system,
-                    crate::mob::combat::send_strikes_system,
+                    crate::mob::combat::send_strikes_system.in_set(FeatureSet::Combat),
                 )
                     .chain(),
                 // the blocks and the cracks before the chunks of the world tick, which hold
@@ -305,12 +431,12 @@ pub fn register_systems(app: &mut App) {
                     broadcast_block_changes_system,
                     (
                         broadcast_world_state,
-                        world::portals::broadcast_portals_system,
-                        world::ziplines::broadcast_ziplines_system,
-                        world::ether::broadcast_columns_system,
+                        world::portals::broadcast_portals_system.in_set(FeatureSet::Portals),
+                        world::ziplines::broadcast_ziplines_system.in_set(FeatureSet::Ziplines),
+                        world::ether::broadcast_columns_system.in_set(FeatureSet::Ether),
                         world::chest_lids::broadcast_chest_lids_system,
-                        world::explosion::broadcast_tnt_system,
-                        crate::spells::broadcast_spells_system,
+                        world::explosion::broadcast_tnt_system.in_set(FeatureSet::Tnt),
+                        crate::spells::broadcast_spells_system.in_set(FeatureSet::Spells),
                     )
                         .run_if(on_world_tick),
                 )
@@ -379,10 +505,10 @@ pub fn register_systems(app: &mut App) {
                     // the rules of the tick, set by the mods and the commands of the last one
                     world::rules::apply_rules_system,
                     crate::mob::sleep::wake_system,
-                    crate::mods::think_system,
-                    crate::mob::villager::villager_day_system,
+                    crate::mods::think_system.in_set(FeatureSet::Mods),
+                    crate::mob::villager::villager_day_system.in_set(FeatureSet::Villages),
                     mob_behavior_system,
-                    crate::mob::dummy::training_dummy_system,
+                    crate::mob::dummy::training_dummy_system.in_set(FeatureSet::Combat),
                     crate::mob::leash::leash_system,
                     crate::mob::cinder::cinder_system,
                 )
