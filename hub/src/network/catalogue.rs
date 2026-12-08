@@ -370,7 +370,7 @@ mod tests {
     use uuid::Uuid;
 
     #[test]
-    fn the_example_has_the_nine_games_and_the_coins_of_the_plan() {
+    fn the_example_has_the_ten_games_and_the_coins_of_the_plan() {
         let catalogue = Catalogue::default();
         let ids: Vec<&str> = catalogue
             .games
@@ -381,7 +381,7 @@ mod tests {
             ids,
             [
                 "floor", "course", "arena", "replica", "wall", "pass", "descent", "bedwars",
-                "skyway"
+                "skyway", "skyblock"
             ]
         );
         // the default budget of the network runs a lobby and one of each game
@@ -416,6 +416,14 @@ mod tests {
         // The Skyway, a variant of The Maze, pays as it does
         let skyway = catalogue.game("skyway").unwrap();
         assert_eq!(skyway.rewards, course.rewards);
+        // Skyblock pays its winner as Bed Wars does
+        let skyblock = catalogue.game("skyblock").unwrap();
+        assert_eq!((skyblock.min_players, skyblock.max_players), (1, 8));
+        assert_eq!(skyblock.rewards, catalogue.game("bedwars").unwrap().rewards);
+        assert_eq!(
+            skyblock.coins(&[result(true, None), result(false, None)]),
+            [12, 2]
+        );
         // the loot brought up from The Descent, up to its cap; none for a run lost
         let descent = catalogue.game("descent").unwrap();
         assert_eq!(

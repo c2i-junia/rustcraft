@@ -83,6 +83,13 @@ min_players = 1
 max_players = 16
 rewards = { participation = 2, finish = 5, best_time = 10 }
 
+[[games]]
+id = "skyblock"
+name = "Skyblock"
+min_players = 1
+max_players = 8
+rewards = { participation = 2, win = 10 }
+
 # Season 1: the six weeks from Monday 7 December 2026 to Sunday 17 January 2027
 [[seasons]]
 number = 1

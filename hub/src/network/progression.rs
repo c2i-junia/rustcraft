@@ -157,6 +157,10 @@ pub const TROPHIES: &[TrophyDef] = &[
     // a bed stands until 9:00: five kills before it falls is a duel fought well
     trophy("bedwars_kills", "bedwars", Silver, Stat("kills", 5)),
     trophy("bedwars_veteran", "bedwars", Gold, Wins(10)),
+    // four challenges open the next tier of the shop's Challenges tab
+    trophy("skyblock_tier", "skyblock", Bronze, Stat("challenges", 4)),
+    trophy("skyblock_level", "skyblock", Silver, Stat("level", 15)),
+    trophy("skyblock_veteran", "skyblock", Gold, Wins(10)),
     trophy("night_played", NIGHT, Bronze, NightsPlayed(1)),
     trophy("night_won", NIGHT, Silver, NightsWon(1)),
     trophy("night_dynasty", NIGHT, Gold, NightsWon(5)),
@@ -305,6 +309,12 @@ pub const DAILY: &[ChallengeDef] = &[
         Measure::Stat("guardians"),
     ),
     challenge("bedwars_beds", Some("bedwars"), 3, Measure::Stat("beds")),
+    challenge(
+        "skyblock_challenges",
+        Some("skyblock"),
+        6,
+        Measure::Stat("challenges"),
+    ),
 ];
 
 /// The challenges of the week of two members of a group, one of which they get.
@@ -888,7 +898,7 @@ mod tests {
 
     fn games() -> Vec<String> {
         [
-            "floor", "course", "arena", "replica", "wall", "pass", "descent", "bedwars",
+            "floor", "course", "arena", "replica", "wall", "pass", "descent", "bedwars", "skyblock",
         ]
         .map(String::from)
         .to_vec()
