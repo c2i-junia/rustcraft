@@ -691,6 +691,10 @@ impl<G: Game> MiniGame<G> {
         } else {
             let (game, mut ctx) = self.parts(host);
             game.on_intro(&mut ctx);
+            // what the game laid may change what its intro shows (the map of the round)
+            self.settings = self
+                .game
+                .settings_with(self.game.settings(), &self.state.options);
             self.state.phase = Phase::Intro { left: intro };
             self.tell_phase(host);
         }
@@ -1526,7 +1530,9 @@ impl<G: Game> MiniGame<G> {
                     name: ctx.name(standing.player),
                     score: line.score,
                     stat: line.stat,
-                    color: ctx.colour_of(standing.player),
+                    color: game
+                        .colour(&ctx, standing.player)
+                        .unwrap_or_else(|| ctx.colour_of(standing.player)),
                     you: standing.player == viewer,
                 }
             })
@@ -1788,8 +1794,9 @@ impl<G: Game> MiniGame<G> {
         let mut playbacks = Vec::new();
         for (&(player, ghost), length) in moment.ghosts.iter().zip(lengths) {
             let colour = {
-                let (_, ctx) = self.parts(host);
-                ctx.colour_of(player)
+                let (game, ctx) = self.parts(host);
+                game.colour(&ctx, player)
+                    .unwrap_or_else(|| ctx.colour_of(player))
             };
             let start = -((longest - length) as i32);
             if let Some(playback) = host.play_replay(&viewers, ghost, start, colour, REPLAY_SPEED) {
@@ -1818,7 +1825,9 @@ impl<G: Game> MiniGame<G> {
             .map(|player| WatchedPlayer {
                 id: player,
                 name: ctx.name(player),
-                color: ctx.colour_of(player),
+                color: game
+                    .colour(&ctx, player)
+                    .unwrap_or_else(|| ctx.colour_of(player)),
             })
             .collect();
         Some(players)

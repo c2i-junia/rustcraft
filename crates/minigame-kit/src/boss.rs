@@ -110,6 +110,21 @@ impl Arena {
         cleared
     }
 
+    /// Forgets the arena's placement and writes nothing: for a game that lays another map over
+    /// the same box (a placement writes its air as air, so the new map takes the old one's
+    /// place whole), where clearing the box first would only spend the quota of the tick.
+    /// Laid again, it is placed anew.
+    pub fn forget(&mut self, host: &mut dyn Host) {
+        if let Some(placement) = self.placement.take() {
+            host.forget_map(placement);
+        }
+    }
+
+    /// The name of its map, `maps/<name>.ron` of the pack.
+    pub fn map(&self) -> &str {
+        &self.map
+    }
+
     /// The box the arena fills in the world, once laid.
     pub fn bounds(&self, host: &dyn Host) -> Option<Region> {
         host.map_bounds(self.placement?)

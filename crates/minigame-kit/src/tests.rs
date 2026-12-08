@@ -567,6 +567,9 @@ struct Last {
     single: bool,
     /// Whether it has an option of its own, Size: a round of 4 (`big`, the default) or of 2.
     sized: bool,
+    /// Whether it lays a map of its own at each intro, which its goal names (`last.goal.<n>`, the
+    /// intros so far), and colours its players itself (`0x0000<id>`).
+    mapped: bool,
 }
 
 impl Game for Last {
@@ -624,7 +627,14 @@ impl Game for Last {
         if crate::options::choice(choices, "size") == "small" {
             settings.max_players = 2;
         }
+        if self.mapped {
+            settings.intro_goal = format!("last.goal.{}", self.intros.len());
+        }
         settings
+    }
+
+    fn colour(&self, _: &Ctx, player: PlayerId) -> Option<u32> {
+        self.mapped.then_some(player as u32)
     }
 
     fn reset(&mut self, ctx: &mut Ctx) {
@@ -1645,6 +1655,29 @@ fn the_intro_card_shows_then_counts_down_the_players_held_at_the_waiting_spawn()
     assert_eq!(sent, 6, "the card, its four beats, then nothing");
     round.ticks(40);
     assert_eq!(round.host.intro_of(1).1, sent);
+}
+
+#[test]
+fn the_intro_shows_what_the_game_laid_and_the_results_its_colours() {
+    let mut round = Round::new(Last {
+        mapped: true,
+        ..Last::default()
+    });
+    round.join(1);
+    round.join(2);
+    round.ticks(20 * 20 + 1);
+    let card = round.host.intro_of(1).0.unwrap().clone();
+    assert_eq!(
+        card.goal, "last.goal.1",
+        "the settings asked again after on_intro"
+    );
+    round.ticks(INTRO + 40);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    round.kit.player_died(&mut round.host, 1, None);
+    round.ticks(1);
+    let results = round.host.results_of(2).0.unwrap().clone();
+    let colours: Vec<u32> = results.rows.iter().map(|row| row.color).collect();
+    assert_eq!(colours, [2, 1], "the game's colours, not the kit's");
 }
 
 #[test]

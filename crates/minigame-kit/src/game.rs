@@ -539,7 +539,7 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
 
     /// The settings of [`settings`](Game::settings) with what the options chosen decide:
     /// `choices` is each option's id and its choice (read with [`options::choice`]). Bed Wars
-    /// takes 4 players at most when it is played one per team, 8 two per team. The kit asks it
+    /// takes 8 players at most played one per team, 16 two or four per team. The kit asks it
     /// whenever the choices change, and refuses a choice whose `max_players` is below the
     /// players waiting (the bots aside, which it takes away); the arrivals, the countdown, the
     /// bots and the side panel follow what it returns. `settings` unchanged by default.
@@ -553,7 +553,9 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
     /// The intro of a round begins ([`Settings::intro_secs`]): the teams are made and the
     /// participants held at the waiting spawn, before the first shot of the intro's camera
     /// ([`Game::intro_shot`]). Lay what that camera shows, when the round changes it (the
-    /// Skyway's course of a new month). Nothing by default; without an intro, `on_start` alone.
+    /// Skyway's course of a new month, Bed Wars's map). The kit asks for
+    /// [`settings_with`](Game::settings_with) again after it, so that the intro shows what it
+    /// laid. Nothing by default; without an intro, `on_start` alone.
     fn on_intro(&mut self, ctx: &mut Ctx) {
         let _ = ctx;
     }
@@ -633,6 +635,14 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
             radius: radius * 1.25,
             height: radius * 0.6,
         }))
+    }
+
+    /// The colour of `player` in the results, the replay and the camera's list of players: a
+    /// game that deals its own teams (Bed Wars, eight of them) gives its team's, past the six
+    /// colours of [`Ctx::colour_of`]. None by default: [`Ctx::colour_of`]'s.
+    fn colour(&self, ctx: &Ctx, player: PlayerId) -> Option<u32> {
+        let _ = (ctx, player);
+        None
     }
 
     /// How the line of `standing` reads in the results. By default its time when it has one,
