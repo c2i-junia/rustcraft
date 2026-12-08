@@ -198,6 +198,14 @@ fn the_tabs_show_their_content_and_back_returns_to_the_menu() {
     assert!(!h.is_visible(&hint("Select")));
 
     h.back_to_the_menu();
+
+    // Escape leaves them too, from any tab
+    h.click(&L::text("Settings"));
+    h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
+    h.open_tab_showing("Audio", &master());
+    h.press(KeyCode::Escape);
+    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    assert_eq!(h.menu_state(), MenuState::Main);
 }
 
 #[test]
@@ -224,16 +232,7 @@ fn the_keyboard_alone_walks_the_tabs() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn escape_leaves_the_settings_from_any_tab() {
-    let mut h = audio();
-    h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Main);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_click_the_arrows_and_the_wheel_change_a_volume_saved_at_once() {
+fn a_click_the_arrows_and_the_wheel_change_the_volumes_saved_at_once() {
     let mut h = audio();
     let percent = |value: &str| L::text(value).within(L::row("Master"));
     h.click(&master());
@@ -250,12 +249,8 @@ fn a_click_the_arrows_and_the_wheel_change_a_volume_saved_at_once() {
     h.wait_for(&percent("100%"), SCREEN);
     let saved: AudioSettings = h.saved(AUDIO_SETTINGS_PATH);
     assert_eq!(saved.master, 1.0);
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_volume_is_saved_at_once() {
-    let mut h = audio();
+    // A click on the middle of another slider saves it at once
     h.click(&L::role(Role::Slider, "Effects"));
     let file = h.folder().join(AUDIO_SETTINGS_PATH);
     h.wait_until("Effects saved at 50%", SCREEN, |_| {
@@ -265,19 +260,14 @@ fn a_volume_is_saved_at_once() {
             .is_some_and(|saved| saved.effects == 0.5)
     });
     assert_eq!(h.menu_state(), MenuState::Settings);
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_music_has_its_volume_half_at_first_and_saved_at_once() {
-    let mut h = audio();
+    // The music is half at first
     let percent = |value: &str| L::text(value).within(L::row("Music"));
     h.wait_for(&percent("50%"), SCREEN);
     let slider = L::role(Role::Slider, "Music");
     h.click(&slider);
     h.press(KeyCode::ArrowLeft);
     h.wait_for(&percent("45%"), SCREEN);
-    let file = h.folder().join(AUDIO_SETTINGS_PATH);
     h.wait_until("the music saved at 45%", SCREEN, |_| {
         fs::read_to_string(&file)
             .ok()
@@ -932,16 +922,6 @@ fn each_action_lists_its_keys() {
         assert!(h.is_visible(&L::text(category)), "{category}");
     }
     assert!(!h.is_visible(&L::text("MoveForward")));
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_arrow_keys_show_their_glyph() {
-    let mut h = controls();
-    let arrow = L::text("↑").within(L::row("Move forward"));
-    h.wait_for(&arrow, SCREEN);
-    h.wait_for_ui_images();
-    assert!(h.bright_pixels_in(&arrow) > 20);
 }
 
 #[test]

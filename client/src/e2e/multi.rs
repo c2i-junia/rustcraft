@@ -16,7 +16,7 @@ use bevy::{
     input::keyboard::KeyCode,
     input_focus::InputFocus,
     math::{Rect, Vec2},
-    prelude::{BackgroundColor, ChildOf, Children, Component, Entity, Query, With},
+    prelude::{ChildOf, Children, Component, Entity, Query, With},
     text::TextLayoutInfo,
     ui::{ComputedNode, InteractionDisabled, Selected},
 };
@@ -40,7 +40,6 @@ use crate::ui::menus::servers::{
     read_servers, ServerItem, EMPTY_SERVER_NAME, SERVER_EXISTS, SERVER_NAME_EXISTS,
 };
 use crate::ui::menus::MenuState;
-use crate::ui::theme;
 use crate::ui::widgets::dialog::DialogRoot;
 use crate::ui::widgets::hints::HintBar;
 use crate::ui::widgets::list::cards_of;
@@ -797,55 +796,6 @@ fn the_key_hints_follow_the_focus() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn hovering_a_card_or_a_button_lightens_it() {
-    let mut h = status_list();
-    let background = |h: &mut Harness, locator: &L| {
-        let entity = h.get(locator);
-        h.world().get::<BackgroundColor>(entity).unwrap().0
-    };
-    h.hover(&card("Creative"));
-    h.frames(1);
-    assert_eq!(background(&mut h, &card("Creative")), theme::raise_hover());
-    let add_server = L::role(Role::Button, "Add server");
-    h.hover(&add_server);
-    h.frames(1);
-    assert_eq!(background(&mut h, &add_server), theme::raise_hover());
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_wheel_scrolls_only_the_list_under_the_cursor() {
-    let names: Vec<String> = (1..=15).map(|i| format!("server {i:02}")).collect();
-    let ips: Vec<String> = (1..=15).map(|i| format!("10.0.1.{i}")).collect();
-    let servers: Vec<(&str, &str)> = names
-        .iter()
-        .zip(&ips)
-        .map(|(name, ip)| (name.as_str(), ip.as_str()))
-        .collect();
-    let folder = GameFolder::new().with_servers(&servers);
-    let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
-    let first = card("server 01");
-    h.wait_for(&first, SCREEN);
-    let before = h.center_of(&first).y;
-    // a notch of the wheel moves the list by one card
-    let card_step = h.center_of(&card("server 02")).y - before;
-    h.hover(&first);
-    h.scroll(-1.);
-    h.frames(2);
-    assert_eq!(h.center_of(&first).y, before - card_step);
-    h.scroll(-4.);
-    h.frames(2);
-    let after = h.center_of(&first).y;
-    assert_eq!(after, before - 5.0 * card_step);
-
-    h.hover(&pane());
-    h.scroll(-5.);
-    h.frames(2);
-    assert_eq!(h.center_of(&first).y, after, "the pane scrolled the list");
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn back_and_escape_return_to_the_main_menu() {
     let mut h = server_list();
     h.click_when_ready(&L::role(Role::Button, "Back"));
@@ -949,9 +899,11 @@ fn the_fields_copy_cut_and_paste_through_the_system_clipboard() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn tab_and_enter_add_a_server() {
+fn a_new_server_is_listed_and_saved() {
     let mut h = server_list();
     h.wait_for(&card("Friends"), SCREEN);
+
+    // Tab then Enter in the address field adds it
     add_dialog(&mut h);
     h.type_text("Home");
     h.press(KeyCode::Tab);
@@ -962,17 +914,26 @@ fn tab_and_enter_add_a_server() {
     assert_eq!(card_names(&mut h), ["localhost", "Friends", "Home"]);
     assert_eq!(saved_names(&h), ["localhost", "Friends", "Home"]);
     assert_eq!(h.focus_label().as_deref(), Some("Home"));
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_new_server_is_listed_and_saved() {
-    let mut h = server_list();
+    // After an add, the dialog opens fresh; Enter in the name field adds it too
+    add_dialog(&mut h);
+    h.frames(2);
+    assert_eq!(h.value_of::<ServerNameInput>(), "My server");
+    assert_eq!(h.value_of::<ServerAddressInput>(), "");
+    h.type_text("One");
+    h.press(KeyCode::Tab);
+    h.type_text("10.0.0.5");
+    shift_tab(&mut h);
+    assert!(h.has_focus::<ServerNameInput>());
+    h.press(KeyCode::Enter);
+    h.wait_for(&card("One"), SCREEN);
+    assert_eq!(saved_names(&h), ["localhost", "Friends", "Home", "One"]);
+
+    // With the mouse: a click on a field focuses it, and Add adds the server
     h.click_when_ready(&L::text("Add server"));
     h.wait_for(&dialog(), SCREEN);
     let name = L::role(Role::TextInput, "Name");
     let address = L::role(Role::TextInput, "Address");
-
     h.click(&address);
     h.frames(2);
     assert!(h.has_focus::<ServerAddressInput>());
@@ -982,34 +943,18 @@ fn a_new_server_is_listed_and_saved() {
     assert!(h.has_focus::<ServerNameInput>());
     assert!(!h.has_focus::<ServerAddressInput>());
 
-    h.type_text("Home");
+    h.type_text("Lan");
     h.click(&address);
-    h.type_text("10.0.0.2:8000");
+    h.type_text("10.0.0.3:8000");
     h.click(&add_button());
-    h.wait_for(&card("Home"), SCREEN);
-    assert!(h.is_visible(&L::text("10.0.0.2:8000").within(card("Home"))));
+    h.wait_for(&card("Lan"), SCREEN);
+    assert!(h.is_visible(&L::text("10.0.0.3:8000").within(card("Lan"))));
     let saved = saved_servers(&h);
-    let home = saved
+    let lan = saved
         .iter()
-        .find(|s| s.name == "Home")
-        .expect("Home is saved");
-    assert_eq!(home.ip, "10.0.0.2:8000");
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn enter_in_the_name_field_adds_the_server() {
-    let mut h = server_list();
-    h.wait_for(&card("Friends"), SCREEN);
-    add_dialog(&mut h);
-    h.type_text("Home");
-    h.press(KeyCode::Tab);
-    h.type_text("10.0.0.2:8000");
-    shift_tab(&mut h);
-    assert!(h.has_focus::<ServerNameInput>());
-    h.press(KeyCode::Enter);
-    h.wait_for(&card("Home"), SCREEN);
-    assert_eq!(saved_names(&h), ["localhost", "Friends", "Home"]);
+        .find(|s| s.name == "Lan")
+        .expect("Lan is saved");
+    assert_eq!(lan.ip, "10.0.0.3:8000");
 }
 
 #[test]
@@ -1096,24 +1041,6 @@ fn escape_in_a_field_closes_only_the_dialog() {
     h.press(KeyCode::Escape);
     h.wait_for(&L::text("Singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn after_an_add_the_dialog_opens_fresh() {
-    let mut h = server_list();
-    h.wait_for(&card("Friends"), SCREEN);
-    add_dialog(&mut h);
-    h.type_text("One");
-    h.press(KeyCode::Tab);
-    h.type_text("10.0.0.5");
-    h.press(KeyCode::Enter);
-    h.wait_for(&card("One"), SCREEN);
-
-    add_dialog(&mut h);
-    h.frames(2);
-    assert_eq!(h.value_of::<ServerNameInput>(), "My server");
-    assert_eq!(h.value_of::<ServerAddressInput>(), "");
 }
 
 #[test]

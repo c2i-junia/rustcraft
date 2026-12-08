@@ -275,6 +275,7 @@ mod tests {
     use crate::e2e::harness::{Harness, Options, STARTUP};
     use crate::e2e::locator::Locator as L;
     use crate::e2e::seed::GameFolder;
+    use crate::state::GameState;
     use crate::ui::menus::MenuState;
     use crate::ui::widgets::focus::FocusRing;
 
@@ -293,7 +294,8 @@ mod tests {
     }
 
     /// The one golden of the main menu with its real panorama: the only one to rewrite when the
-    /// panorama changes. The others show a plain colour behind the menus (`PlainPanorama`).
+    /// panorama changes. The others show a plain colour behind the menus (`PlainPanorama`). The
+    /// client starts on it, and a click after a screenshot still reaches its button.
     #[test]
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
     fn the_main_menu_matches_its_golden() {
@@ -302,17 +304,16 @@ mod tests {
             ..Options::default()
         };
         let mut h = Harness::start(GameFolder::new(), options);
+        h.wait_until("the main menu", STARTUP, |w| {
+            *w.resource::<State<MenuState>>().get() == MenuState::Main
+        });
+        assert_eq!(h.game_state(), GameState::Menu);
+        // the settings are only written when the player changes them
+        assert!(!h.folder().join("keybindings.ron").exists());
         h.wait_for(&L::text("Multiplayer"), STARTUP);
         h.hold_the_main_menu_still();
         h.assert_screenshot("menu_main");
-    }
 
-    #[test]
-    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-    fn a_click_after_a_screenshot_still_reaches_its_button() {
-        let mut h = Harness::new();
-        h.wait_for(&L::text("Multiplayer"), STARTUP);
-        h.screenshot();
         h.click(&L::text("Multiplayer"));
         assert_eq!(h.menu_state(), MenuState::Multi);
     }

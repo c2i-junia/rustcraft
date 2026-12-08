@@ -36,7 +36,14 @@ retries = 2
 filter = "test(/^e2e::/)"
 threads-required = 2
 
-# The smoke tests (`--profile smoke`, `just test-smoke`): 104 of the end-to-end tests, at least
+# The longest scenes start first: started last, each ran on alone for up to 85 s after the rest
+# of the run had ended. A setting takes the first override that sets it, so these tests keep
+# the two places above.
+[[profile.default.overrides]]
+filter = "test(/^e2e::portals::/) | test(/^e2e::shaders::/) | test(/^e2e::weather::no_bolt/) | test(/^e2e::scenery::/) | test(/^e2e::veil::/)"
+priority = 100
+
+# The smoke tests (`--profile smoke`, `just test-smoke`): 101 of the end-to-end tests, at least
 # one per screen and per mode of the game, the shortest and widest of each: the harness itself,
 # the main menu, singleplayer, multiplayer and connecting, accounts, hosted worlds, the official
 # network and its hub, the friends, the mini-games and the bench, the settings, the pause menu, the HUD, the
@@ -47,7 +54,6 @@ threads-required = 2
 # A new screen or mode of the game gets one here. See docs/TESTING.md, "Levels".
 [profile.smoke]
 default-filter = """
-test(=e2e::harness::the_client_starts_on_the_main_menu) |
 test(=e2e::locator::tests::a_widget_is_found_by_its_role_and_label) |
 test(=e2e::input::tests::clicking_a_widget_button_activates_it) |
 test(=e2e::capture::tests::the_main_menu_matches_its_golden) |
@@ -56,10 +62,9 @@ test(=e2e::main_menu::the_keyboard_alone_opens_a_screen) |
 test(=e2e::main_menu::the_first_launch_asks_for_a_name_and_saves_it) |
 test(=e2e::main_menu::the_credits_open_from_the_main_menu_and_escape_leaves_them) |
 test(=e2e::main_menu::escape_asks_before_quitting_with_cancel_focused) |
-test(=e2e::main_menu::skin_opens_the_skin_screen) |
 test(=e2e::solo::the_world_list_matches_its_golden) |
 test(=e2e::solo::the_empty_world_list_matches_its_golden) |
-test(=e2e::solo::a_typed_name_and_create_add_a_world) |
+test(=e2e::solo::a_typed_name_and_create_add_a_world_then_new_world_opens_fresh) |
 test(=e2e::solo::the_keyboard_alone_walks_the_worlds_and_plays_one) |
 test(=e2e::solo::delete_asks_first_and_the_focus_moves_to_the_next_world) |
 test(=e2e::solo::the_game_mode_and_the_difficulty_are_chosen_with_the_world) |
@@ -71,7 +76,7 @@ test(=e2e::multi::a_new_server_is_listed_and_saved) |
 test(=e2e::multi::remove_asks_first_and_the_focus_moves_to_the_next_server) |
 test(=e2e::multi::the_default_server_list_shows_the_official_server_first) |
 test(=e2e::multi::back_and_escape_return_to_the_main_menu) |
-test(=e2e::connecting::the_connecting_card_shows_its_steps_and_cancel_returns_to_the_server) |
+test(=e2e::connecting::the_connecting_card_shows_its_steps_and_cancel_or_escape_returns_to_the_server) |
 test(=e2e::connecting::a_world_opens_once_the_chunks_around_the_player_are_loaded) |
 test(=e2e::connecting::a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_card) |
 test(=e2e::connecting::a_player_off_the_whitelist_or_kicked_is_told_why_on_the_error_card) |
@@ -102,7 +107,6 @@ test(=e2e::settings::the_controls_match_their_golden) |
 test(=e2e::settings::the_keyboard_alone_walks_the_tabs) |
 test(=e2e::settings::a_key_pressed_after_clicking_a_slot_is_bound_and_saved_at_once) |
 test(=e2e::settings::the_shaders_are_chosen_and_saved_with_the_render_distance) |
-test(=e2e::settings::escape_leaves_the_settings_from_any_tab) |
 test(=e2e::shaders::the_shaders_change_in_game_as_soon_as_they_are_chosen) |
 test(=e2e::pause::the_pause_menu_resumes_saves_and_leaves) |
 test(=e2e::pause::the_keyboard_alone_drives_the_pause_menu) |
@@ -111,7 +115,7 @@ test(=e2e::friends::the_friends_screen_shows_where_each_friend_is_and_matches_it
 test(=e2e::friends::accepting_a_request_makes_a_friend) |
 test(=e2e::friends::the_friends_open_over_a_solo_world_and_an_invite_opens_it_to_friends) |
 test(=e2e::perf_report::the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving) |
-test(=e2e::game::the_hud_shows_and_f3_toggles_the_debug_overlay) |
+test(=e2e::game::the_hud_shows_and_f3_toggles_the_debug_overlay_and_its_modes) |
 test(=e2e::game::the_inventory_opens_closes_and_moves_stacks) |
 test(=e2e::game::a_broken_block_drops_an_item_that_the_player_picks_up) |
 test(=e2e::game::a_chest_keeps_what_is_put_in_it) |
@@ -127,7 +131,7 @@ test(=e2e::item_browser::recipes_and_uses_open_from_the_browser_and_the_history_
 test(=e2e::item_browser::fill_grid_moves_a_recipe_into_the_grid) |
 test(=e2e::item_browser::creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack) |
 test(=e2e::furnace::a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does) |
-test(=e2e::chat::the_chat_sends_a_message_and_escape_closes_it) |
+test(=e2e::chat::the_chat_sends_a_message_and_escape_or_a_click_outside_closes_it) |
 test(=e2e::chat::commands_are_completed_as_they_are_typed) |
 test(=e2e::codex::f1_opens_the_codex_whose_links_lead_from_page_to_page) |
 test(=e2e::minimap::the_minimap_draws_the_world_top_right_and_its_key_opens_the_world_map) |

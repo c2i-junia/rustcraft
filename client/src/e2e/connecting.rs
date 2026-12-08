@@ -190,7 +190,7 @@ fn the_connecting_card_is_drawn_on_its_first_frame() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_connecting_card_shows_its_steps_and_cancel_returns_to_the_server() {
+fn the_connecting_card_shows_its_steps_and_cancel_or_escape_returns_to_the_server() {
     let mut h = join_nowhere();
     for text in ["127.0.0.1:9", "Connecting", "Loading chunks", "Spawning"] {
         h.wait_for(&L::text(text).within(L::marker::<ConnectingCard>()), SCREEN);
@@ -204,19 +204,16 @@ fn the_connecting_card_shows_its_steps_and_cancel_returns_to_the_server() {
     assert_eq!(h.menu_state(), MenuState::Multi);
     assert_eq!(selected_server(&mut h).as_deref(), Some("Nowhere"));
     assert_eq!(h.focus_label().as_deref(), Some("Nowhere"));
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn escape_cancels_the_connection_and_returns_to_the_server() {
-    let mut h = join_nowhere();
+    // Escape cancels it too, and does not also leave the list
+    h.join_server_card("Nowhere");
+    h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     h.wait_for(&card_title("Joining \"Nowhere\""), SCREEN);
     h.press(KeyCode::Escape);
     h.wait_for_game_state(GameState::Menu, SCREEN);
     h.frames(2);
     assert_eq!(h.menu_state(), MenuState::Multi);
     assert_eq!(selected_server(&mut h).as_deref(), Some("Nowhere"));
-    // the Escape that cancelled does not also leave the list
     h.frames(3);
     assert_eq!(h.menu_state(), MenuState::Multi);
 }

@@ -556,15 +556,3 @@ impl Drop for Harness {
         eprintln!("the integrated server did not stop within {timeout:?}");
     }
 }
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_client_starts_on_the_main_menu() {
-    let mut h = Harness::new();
-    h.wait_until("the main menu", STARTUP, |w| {
-        *w.resource::<State<MenuState>>().get() == MenuState::Main
-    });
-    assert_eq!(h.game_state(), GameState::Menu);
-    // the settings are only written when the player changes them
-    assert!(!h.folder().join("keybindings.ron").exists());
-}

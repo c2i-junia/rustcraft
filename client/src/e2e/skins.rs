@@ -4,6 +4,7 @@
 
 use std::io::Cursor;
 
+use accesskit::Role;
 use bevy::prelude::*;
 use bevy::window::{FileDragAndDrop, PrimaryWindow};
 use shared::players::skin::PlayerSkin;
@@ -126,6 +127,11 @@ fn a_skin_chosen_on_the_skin_screen_is_kept_and_turns_in_the_preview() {
     h.click(&L::text(SKINS_TITLE));
     h.wait_for(&L::text(IMPORT_NOTE), SCREEN);
     assert_eq!(h.focus_label().as_deref(), Some("Gardener"));
+
+    // Back returns to the main menu
+    h.click(&L::role(Role::Button, "Back"));
+    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    assert_eq!(h.menu_state(), MenuState::Main);
 }
 
 #[test]

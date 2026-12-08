@@ -118,7 +118,7 @@ fn is_time(text: &str) -> bool {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_chat_sends_a_message_and_escape_closes_it() {
+fn the_chat_sends_a_message_and_escape_or_a_click_outside_closes_it() {
     let mut h = enter_world(GameFolder::new().with_world("Chat"), "Chat");
     h.press(KeyCode::KeyT);
     assert!(h.is_visible(&L::marker::<ChatRoot>()));
@@ -140,6 +140,15 @@ fn the_chat_sends_a_message_and_escape_closes_it() {
     h.wait_for(&L::text_containing("ensuite"), SERVER);
     assert!(h.chat_shows("ensuite"));
     assert!(!h.is_visible(&L::text_containing("brouillon")));
+
+    // A click outside the chat closes it too, and leaves no key to the field
+    h.press(KeyCode::KeyT);
+    h.type_text("draft");
+    h.click(&L::marker::<Hotbar>());
+    assert!(!h.is_visible(&L::marker::<ChatRoot>()));
+    assert!(*h.world().resource::<UIMode>() == UIMode::Closed);
+    h.press(KeyCode::KeyE);
+    assert!(h.is_visible(&L::marker::<InventoryRoot>()));
 }
 
 #[test]

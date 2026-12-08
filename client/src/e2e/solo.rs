@@ -9,7 +9,7 @@ use bevy::ecs::system::SystemState;
 use bevy::input::keyboard::KeyCode;
 use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::math::Vec2;
-use bevy::prelude::{BackgroundColor, Children, Entity, Query, With};
+use bevy::prelude::{Children, Entity, Query, With};
 use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::Scrollbar;
 use server::{WorldMeta, WORLD_FILE};
@@ -29,7 +29,6 @@ use crate::ui::menus::worlds::{
     list_worlds, EMPTY_WORLD_NAME, INVALID_SEED, INVALID_WORLD_NAME, WORLD_EXISTS,
 };
 use crate::ui::menus::MenuState;
-use crate::ui::theme;
 use crate::ui::widgets::hints::{HintBar, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::cards_of;
 use shared::players::game_mode::GameMode;
@@ -135,7 +134,7 @@ fn the_empty_world_list_matches_its_golden() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_saved_worlds_are_listed_by_last_played() {
+fn the_saved_worlds_are_listed_by_last_played_and_the_first_is_shown_in_the_detail_pane() {
     let mut h = world_list();
     h.wait_for(&card("Test world 3"), SCREEN);
     assert_eq!(
@@ -148,13 +147,8 @@ fn the_saved_worlds_are_listed_by_last_played() {
             "{text}"
         );
     }
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_first_world_is_selected_and_shown_in_the_detail_pane() {
-    let mut h = world_list();
-    h.wait_for(&card("Creative build"), SCREEN);
+    // The first world is selected and shown in the detail pane, then the one clicked
     h.frames(1);
     assert_eq!(selected_world(&mut h).as_deref(), Some("Creative build"));
     assert_eq!(h.focus_label().as_deref(), Some("Creative build"));
@@ -360,21 +354,6 @@ fn the_empty_screen_tabs_past_the_hidden_pane() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_created_world_is_first_selected_and_focused() {
-    let mut h = world_list();
-    h.wait_for(&card("Survie"), SCREEN);
-    ctrl_n(&mut h);
-    h.type_text("Fresh");
-    h.press(KeyCode::Enter);
-    h.frames(2);
-    assert_eq!(card_names(&mut h)[0], "Fresh");
-    assert_eq!(h.focus_label().as_deref(), Some("Fresh"));
-    assert_eq!(selected_world(&mut h).as_deref(), Some("Fresh"));
-    assert!(h.is_visible(&L::text("played just now").within(card("Fresh"))));
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn closing_new_world_gives_the_focus_back_to_its_opener() {
     let mut h = world_list();
     h.click_when_ready(&new_world_button());
@@ -411,26 +390,6 @@ fn the_key_hints_follow_the_focus() {
     let mut h = open_world_list(GameFolder::new());
     h.wait_for(&L::text("Ctrl+N").within(bar()), SCREEN);
     assert!(!h.is_visible(&L::text("Del").within(bar())));
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn hovering_a_card_or_a_button_lightens_it() {
-    let mut h = world_list();
-    h.wait_for(&card("Survie"), SCREEN);
-    let background = |h: &mut Harness, locator: &L| {
-        let entity = h.get(locator);
-        h.world().get::<BackgroundColor>(entity).unwrap().0
-    };
-    h.hover(&card("Survie"));
-    h.frames(1);
-    assert_eq!(background(&mut h, &card("Survie")), theme::raise_hover());
-    h.hover(&new_world_button());
-    h.frames(1);
-    assert_eq!(
-        background(&mut h, &new_world_button()),
-        theme::raise_hover()
-    );
 }
 
 #[test]
@@ -572,7 +531,7 @@ fn new_world_opens_a_dialog_with_a_free_name_ready_to_replace() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn ctrl_n_then_enter_creates_one_world_on_disk() {
+fn ctrl_n_then_enter_creates_one_world_on_disk_first_selected_and_focused() {
     let mut h = world_list();
     h.wait_for(&card("Survie"), SCREEN);
     ctrl_n(&mut h);
@@ -591,56 +550,20 @@ fn ctrl_n_then_enter_creates_one_world_on_disk() {
     let meta = world_meta(&h, "Entered");
     assert_eq!(meta.name, "Entered");
     assert_eq!(meta.time, shared::NEW_WORLD_TIME);
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_world_created_by_the_keyboard_has_the_focus_and_its_ring() {
-    let mut h = world_list();
-    h.wait_for(&card("Survie"), SCREEN);
-    ctrl_n(&mut h);
-    h.press(KeyCode::Enter);
-    h.wait_for(&card("New world"), SCREEN);
-    h.frames(3);
+    // Made by the keyboard, it is selected and has the focus, and its ring
+    assert_eq!(h.focus_label().as_deref(), Some("Entered"));
+    assert_eq!(selected_world(&mut h).as_deref(), Some("Entered"));
+    assert!(h.is_visible(&L::text("played just now").within(card("Entered"))));
     let world = h.world_mut();
     let focused = world.resource::<InputFocus>().get().unwrap();
     assert_eq!(
         world
             .get::<WorldCard>(focused)
             .map(|card| card.0.name.as_str()),
-        Some("New world")
+        Some("Entered")
     );
     assert!(world.resource::<InputFocusVisible>().0);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_typed_name_and_create_add_a_world() {
-    let mut h = world_list();
-    h.click_when_ready(&new_world_button());
-    h.wait_for(
-        &L::role(Role::Dialog, crate::i18n::tr(NEW_WORLD_TITLE)),
-        SCREEN,
-    );
-    h.type_text("Nouveau");
-    h.click(&create_button());
-    h.wait_for(&card("Nouveau"), SCREEN);
-    assert!(h.folder().join(SAVE_PATH).join("Nouveau").is_dir());
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_typed_seed_is_kept() {
-    let mut h = world_list();
-    h.wait_for(&card("Survie"), SCREEN);
-    ctrl_n(&mut h);
-    h.type_text("Seeded");
-    h.press(KeyCode::Tab);
-    h.type_text("12ab34");
-    assert_eq!(h.value_of::<WorldSeedInput>(), "1234");
-    h.press(KeyCode::Enter);
-    h.wait_for(&card("Seeded"), SCREEN);
-    assert_eq!(world_meta(&h, "Seeded").seed.0, 1234);
 }
 
 #[test]
@@ -651,9 +574,14 @@ fn the_game_mode_and_the_difficulty_are_chosen_with_the_world() {
     h.wait_for(&card("Survie"), SCREEN);
     ctrl_n(&mut h);
     h.type_text("Plain");
+    // The seed field keeps the digits typed
+    h.press(KeyCode::Tab);
+    h.type_text("12ab34");
+    assert_eq!(h.value_of::<WorldSeedInput>(), "1234");
     h.press(KeyCode::Enter);
     h.wait_for(&card("Plain"), SCREEN);
     let plain = world_meta(&h, "Plain");
+    assert_eq!(plain.seed.0, 1234);
     assert_eq!(plain.game_mode, GameMode::Survival);
     assert_eq!(plain.difficulty, Difficulty::Normal);
 
@@ -799,7 +727,7 @@ fn escape_cancels_the_dialog_and_stays_on_the_list() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn after_a_create_new_world_opens_with_a_fresh_name() {
+fn a_typed_name_and_create_add_a_world_then_new_world_opens_fresh() {
     let mut h = world_list();
     h.click_when_ready(&new_world_button());
     h.wait_for(
@@ -809,6 +737,7 @@ fn after_a_create_new_world_opens_with_a_fresh_name() {
     h.type_text("One");
     h.click(&create_button());
     h.wait_for(&card("One"), SCREEN);
+    assert!(h.folder().join(SAVE_PATH).join("One").is_dir());
     ctrl_n(&mut h);
     h.frames(2);
     assert_eq!(h.value_of::<WorldNameInput>(), "New world");

@@ -271,35 +271,26 @@ fn activations(h: &mut Harness) -> u32 {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn clicking_a_themed_button_activates_it() {
+fn a_themed_button_activates_on_enter_space_and_a_click_unless_disabled() {
     let mut h = main_menu();
-    spawn_button(&mut h, ());
-    h.click(&L::role(Role::Button, "Play"));
-    h.frames(2);
-    assert_eq!(activations(&mut h), 1);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn enter_and_space_activate_the_focused_button() {
-    let mut h = main_menu();
-    spawn_button(&mut h, AutoFocus);
+    let play = spawn_button(&mut h, AutoFocus);
     h.press(KeyCode::Enter);
     assert_eq!(activations(&mut h), 1);
     h.press(KeyCode::Space);
     assert_eq!(activations(&mut h), 2);
-}
+    h.click(&L::role(Role::Button, "Play"));
+    h.frames(2);
+    assert_eq!(activations(&mut h), 3);
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_disabled_button_does_not_activate() {
-    let mut h = main_menu();
+    // Disabled, it does not activate
+    let group = h.world().get::<ChildOf>(play).unwrap().parent();
+    h.world_mut().entity_mut(group).despawn();
     spawn_button(&mut h, (AutoFocus, InteractionDisabled));
     h.click(&L::role(Role::Button, "Play"));
     h.press(KeyCode::Enter);
     h.press(KeyCode::NumpadEnter);
     h.frames(2);
-    assert_eq!(activations(&mut h), 0);
+    assert_eq!(activations(&mut h), 3);
 }
 
 #[test]
@@ -409,22 +400,20 @@ fn press_c_and_enter_in_one_frame(h: &mut Harness) {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn enter_in_a_text_field_submits_its_value() {
+fn enter_in_a_text_field_submits_its_value_even_typed_in_the_same_frame() {
     let mut h = main_menu();
-    spawn_field(&mut h);
+    let input = spawn_field(&mut h).input;
     h.type_text("abc");
     h.press(KeyCode::Enter);
     h.frames(2);
     assert_eq!(submits(&mut h), ["abc"]);
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_character_and_enter_in_one_frame_submit_both() {
-    let mut h = main_menu();
-    spawn_field(&mut h);
+    // A character and Enter in one frame submit both
+    let mut text = h.world_mut().get_mut::<EditableText>(input).unwrap();
+    set_text(&mut text, "");
+    h.frames(2);
     press_c_and_enter_in_one_frame(&mut h);
-    assert_eq!(submits(&mut h), ["c"]);
+    assert_eq!(submits(&mut h), ["abc", "c"]);
 }
 
 #[test]

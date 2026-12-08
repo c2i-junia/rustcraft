@@ -1,6 +1,7 @@
-//! Death in survival, through the integrated server: what the death screen says for each cause
-//! that is cheap to stage (the fall, the lava and the Gnawer's bites are in `survival` and
-//! `mobs`), and the inventory left where the player died.
+//! Death in survival, through the integrated server: the death screen of a starved player, and
+//! the inventory left where it died. The other causes are in `survival` (the fall, the fire, the
+//! lava) and `mobs` (the Gnawer's bites); what the screen says for each, and drowning, are tested
+//! in `shared` (`game_mode`, `air`).
 
 use bevy::prelude::*;
 use shared::players::air::MAX_AIR;
@@ -8,15 +9,12 @@ use shared::players::hunger::MAX_FOOD;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{ItemId, ItemStack};
 
-use super::game::{enter_game, enter_world, hold_click, slot};
+use super::game::{enter_game, slot};
 use super::harness::{Harness, Options, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
-use super::survival::lake_bottom;
-use crate::camera::CameraController;
 use crate::dropped_items::DroppedItemRoot;
 use crate::player::CurrentPlayerMarker;
-use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::menus::death::{DEATH_TITLE, RESPAWN};
 use server::WorldGenerator;
 
@@ -118,53 +116,4 @@ fn a_starving_player_dies_leaves_its_inventory_where_it_died_and_respawns_fed() 
     assert_eq!(items.len(), 2);
     assert!(items.into_iter().all(near));
     assert_eq!(slot(h.world(), 0), None);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_player_out_of_air_at_the_bottom_of_a_lake_drowns() {
-    let folder =
-        GameFolder::new()
-            .with_world("Drowned")
-            .with_player("Drowned", "Tester", |saved| {
-                saved.position = lake_bottom();
-                saved.health = 1;
-            });
-    let mut h = enter_world(folder, "Drowned");
-    // 15 s of air, then the first hit
-    h.wait_until("the air going", SERVER, |w| player(w).air < MAX_AIR);
-    h.wait_for_death("You ran out of air");
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_player_in_the_fire_it_lit_at_its_feet_goes_up_in_flames() {
-    let folder = GameFolder::new()
-        .with_world("Burnt")
-        .with_player("Burnt", "Tester", |saved| {
-            saved.health = 1;
-            saved
-                .inventory
-                .inner
-                .insert(0, stack(ItemId::FlintAndSteel, 1));
-        });
-    let mut h = enter_world(folder, "Burnt");
-    h.wait_until("the saved inventory", SERVER, |w| {
-        slot(w, 0) == Some((ItemId::FlintAndSteel, 1))
-    });
-    h.wait_until("the player on the ground", SERVER, |w| player(w).on_ground);
-    look_straight_down(&mut h);
-    h.frames(10);
-    hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for_death("You went up in flames");
-}
-
-/// Turns the camera to the ground under the feet.
-fn look_straight_down(h: &mut Harness) {
-    let world = h.world_mut();
-    world
-        .query::<&mut CameraController>()
-        .single_mut(world)
-        .unwrap()
-        .angle_y = 1.5;
 }

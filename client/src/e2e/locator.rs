@@ -513,6 +513,6 @@ mod tests {
     #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
     #[should_panic(expected = "waiting for the moon")]
     fn waiting_for_what_never_happens_fails_with_its_description() {
-        main_menu().wait_until("the moon", SCREEN, |_| false);
+        main_menu().wait_until("the moon", Duration::from_millis(50), |_| false);
     }
 }

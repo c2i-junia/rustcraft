@@ -387,12 +387,23 @@ fn a_player_with_its_head_under_water_sees_its_bubbles_go() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_fire_lit_at_the_feet_burns_the_player_who_sees_its_flames() {
-    let folder = GameFolder::new().with_world("Fire").with_items(
-        "Fire",
-        "Tester",
-        &[(0, ItemId::FlintAndSteel, 1)],
-    );
+fn a_fire_lit_at_the_feet_burns_the_player_who_sees_its_flames_and_goes_up_in_them() {
+    // A hit a second, the first at once: 4 seconds to see the flames before it dies
+    const HEALTH: u32 = 4;
+    let folder = GameFolder::new()
+        .with_world("Fire")
+        .with_player("Fire", "Tester", |player| {
+            player.health = HEALTH;
+            let item_id = ItemId::FlintAndSteel;
+            player.inventory.inner.insert(
+                0,
+                shared::world::ItemStack {
+                    item_id,
+                    item_type: item_id.get_default_type(),
+                    nb: 1,
+                },
+            );
+        });
     let mut h = enter_world(folder, "Fire");
     h.wait_until("the saved inventory", SERVER, |w| {
         slot(w, 0) == Some((ItemId::FlintAndSteel, 1))
@@ -411,10 +422,12 @@ fn a_fire_lit_at_the_feet_burns_the_player_who_sees_its_flames() {
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
     h.wait_until("the player on fire", SERVER, |w| player(w).is_burning());
     h.wait_for(&L::marker::<BurningFlames>(), SCREEN);
-    h.wait_until("a hit of the fire", SERVER, |w| {
-        player(w).health < MAX_HEALTH
-    });
+    h.wait_until("a hit of the fire", SERVER, |w| player(w).health < HEALTH);
     h.snapshot("burning");
+
+    // It burns on in the fire to its death
+    h.wait_for(&L::text(crate::i18n::tr(DEATH_TITLE)), SERVER);
+    assert!(h.is_visible(&L::text("You went up in flames")));
 }
 
 #[test]

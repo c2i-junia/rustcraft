@@ -34,18 +34,6 @@ use crate::ui::widgets::hints::HintBar;
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn skin_opens_the_skin_screen() {
-    let mut h = main_menu();
-    h.click(&L::text(SKINS_TITLE));
-    h.wait_for(&L::text(IMPORT_NOTE), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Skins);
-    h.click(&L::role(Role::Button, "Back"));
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
-    assert_eq!(h.menu_state(), MenuState::Main);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_skin_shows_beside_the_buttons_and_fits_every_window() {
     let folder = GameFolder::new().with_file("skin.ron", "(skin: BuiltIn(\"Sailor\"))");
     let mut h = main_menu_with(folder);
@@ -168,17 +156,6 @@ fn the_panorama_turns_under_the_main_menu_only() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn quit_exits_the_game() {
-    let mut h = main_menu();
-    h.click(&L::text("Quit game"));
-    h.wait_for(&L::text(crate::i18n::tr(QUIT_TITLE)), SCREEN);
-    assert!(!h.has_exited());
-    h.click(&L::role(Role::Button, "Quit"));
-    assert!(h.has_exited());
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn closing_the_window_in_the_menus_quits_at_once() {
     let mut h = main_menu();
     h.request_close();
@@ -229,10 +206,12 @@ fn escape_asks_before_quitting_with_cancel_focused() {
     assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
     assert!(!h.has_exited());
 
-    // Tab then Enter quits
-    h.press(KeyCode::Escape);
+    // The Quit game button asks too, and Tab then Enter quits
+    h.click(&L::text("Quit game"));
     h.wait_for(&L::text(crate::i18n::tr(QUIT_TITLE)), SCREEN);
+    assert!(!h.has_exited());
     h.press(KeyCode::Tab);
+    assert_eq!(h.focus_label().as_deref(), Some("Quit"));
     h.press(KeyCode::Enter);
     h.frames(2);
     assert!(h.has_exited());
@@ -326,20 +305,6 @@ fn the_keyboard_alone_opens_a_screen() {
     h.press(KeyCode::Enter);
     h.wait_for(&L::text("Controls"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Settings);
-}
-
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn hovering_a_button_lightens_it() {
-    let mut h = main_menu();
-    let singleplayer = L::role(Role::Button, "Singleplayer");
-    h.hover(&singleplayer);
-    h.frames(1);
-    let button = h.get(&singleplayer);
-    assert_eq!(
-        h.world().get::<BackgroundColor>(button).unwrap().0,
-        theme::raise_hover()
-    );
 }
 
 #[test]

@@ -127,7 +127,7 @@ impl Harness {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_hud_shows_and_f3_toggles_the_debug_overlay() {
+fn the_hud_shows_and_f3_toggles_the_debug_overlay_and_its_modes() {
     let mut h = enter_world(GameFolder::new().with_world("Hud"), "Hud");
     let cells = L::marker::<InventoryCell>().within(L::marker::<Hotbar>());
     assert_eq!(h.find(&cells).len(), 9);
@@ -158,18 +158,10 @@ fn the_hud_shows_and_f3_toggles_the_debug_overlay() {
     // The chat leaves the reticle
     assert_eq!(h.reticle_bars(), 2);
     h.press(KeyCode::Escape);
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn shift_f3_goes_through_the_modes_of_the_debug_overlay() {
-    let mut h = enter_world(GameFolder::new().with_world("Modes"), "Modes");
-    let overlay = L::marker::<HudRoot>();
+    // Shift+F3 goes through the modes of the overlay, shown with the standard cards
     let performance = L::text("Performance");
     let network = L::text("Entities & network");
-
-    // F3 shows the standard cards
-    h.press(KeyCode::F3);
     h.frames(2);
     assert!(h.is_visible(&performance));
     assert!(!h.is_visible(&network));
@@ -286,18 +278,12 @@ fn the_inventory_opens_closes_and_moves_stacks() {
                 .values()
                 .any(|stack| stack.item_id == ItemId::CraftingTable)
     });
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn escape_closes_the_inventory() {
-    let mut h = enter_world(GameFolder::new().with_world("Escape"), "Escape");
-    // Escape opens the pause menu during gameplay
+    // Escape opens the pause menu during gameplay, and closes the inventory without it
     h.press(KeyCode::Escape);
     assert!(h.is_visible(&L::role(Role::Button, "Back to game")));
     h.press(KeyCode::Escape);
     assert!(!h.is_visible(&L::role(Role::Button, "Back to game")));
-
     h.press(KeyCode::KeyE);
     assert!(h.is_visible(&L::marker::<InventoryRoot>()));
     h.press(KeyCode::Escape);

@@ -10,8 +10,9 @@
 //! the pixel art of the icons a bit differently: it is the `vulkan-swrast` package on Arch,
 //! `mesa-vulkan-drivers` on Debian and Ubuntu.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use bevy::{
@@ -41,6 +42,7 @@ use crate::constants::TEXTURE_PATH_BASE;
 use crate::state::{PreLoadingCompletion, TexturePath};
 use crate::world::{
     chunk_material_plugin, create_all_atlases, setup_materials, AtlasHandles, MaterialResource,
+    TextureAnimation,
 };
 
 /// The size of the window the goldens are drawn in.
@@ -91,6 +93,110 @@ pub fn scaled(timeout: Duration) -> Duration {
         return timeout;
     }
     Duration::try_from_secs_f64(timeout.as_secs_f64() * scale).unwrap_or(Duration::MAX)
+}
+
+/// The textures of the pack as the first golden of the test process loaded them, for the goldens
+/// after it to add to their apps rather than load the thousand files again, which took most of
+/// the time of each.
+struct PackTextures {
+    /// Each image once: an item without a texture of its own shows that of its block.
+    images: Vec<Image>,
+    /// The block textures, by their place in `images`, and their animations.
+    blocks: Vec<(usize, String)>,
+    animations: HashMap<String, TextureAnimation>,
+    /// The item textures, by their place in `images`.
+    items: Vec<(usize, String)>,
+}
+
+/// Where the first golden of the process stands with the textures of the pack.
+enum PackCache {
+    Empty,
+    Loading,
+    Ready(Arc<PackTextures>),
+}
+
+/// Never held while a golden runs frames: a golden that fails runs no destructor (Cranelift does
+/// not unwind), and would leave it locked. `PACK_READY` is told once the textures are there.
+static PACK: Mutex<PackCache> = Mutex::new(PackCache::Empty);
+static PACK_READY: Condvar = Condvar::new();
+
+impl PackTextures {
+    /// The textures of the pack, once the first golden loaded them, which those that start
+    /// meanwhile wait for. `None` for the first, which is to load them and `share` them, and for
+    /// a golden that waited `LOAD_TIMEOUT` for them: the first failed.
+    fn shared() -> Option<Arc<Self>> {
+        let deadline = Instant::now() + scaled(LOAD_TIMEOUT);
+        let mut cache = PACK.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            match &*cache {
+                PackCache::Ready(textures) => return Some(textures.clone()),
+                PackCache::Empty => {
+                    *cache = PackCache::Loading;
+                    return None;
+                }
+                PackCache::Loading => {
+                    let left = deadline.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return None;
+                    }
+                    cache = PACK_READY
+                        .wait_timeout(cache, left)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                }
+            }
+        }
+    }
+
+    /// Shares the textures `world` loaded with the goldens that wait for them, and those to come.
+    fn share(world: &World) {
+        let assets = world.resource::<Assets<Image>>();
+        let mut images = Vec::new();
+        let mut places = HashMap::new();
+        let mut place_all = |handles: &[(Handle<Image>, String)]| {
+            handles
+                .iter()
+                .map(|(handle, name)| {
+                    let place = *places.entry(handle.id()).or_insert_with(|| {
+                        images.push(assets.get(handle).expect("a loaded texture").clone());
+                        images.len() - 1
+                    });
+                    (place, name.clone())
+                })
+                .collect()
+        };
+        let blocks_handles = world.resource::<AtlasHandles<BlockId>>();
+        let blocks = place_all(&blocks_handles.handles);
+        let items = place_all(&world.resource::<AtlasHandles<ItemId>>().handles);
+        let textures = Self {
+            images,
+            blocks,
+            animations: blocks_handles.animations.clone(),
+            items,
+        };
+        *PACK.lock().unwrap_or_else(PoisonError::into_inner) = PackCache::Ready(Arc::new(textures));
+        PACK_READY.notify_all();
+    }
+
+    /// Adds the textures to `world`, as `setup_materials` would have them loaded.
+    fn add_to(&self, world: &mut World) {
+        let mut assets = world.resource_mut::<Assets<Image>>();
+        let handles: Vec<Handle<Image>> = self
+            .images
+            .iter()
+            .map(|image| assets.add(image.clone()))
+            .collect();
+        let named = |textures: &[(usize, String)]| {
+            textures
+                .iter()
+                .map(|(place, name)| (handles[*place].clone(), name.clone()))
+                .collect()
+        };
+        let mut blocks = world.resource_mut::<AtlasHandles<BlockId>>();
+        blocks.handles = named(&self.blocks);
+        blocks.animations = self.animations.clone();
+        world.resource_mut::<AtlasHandles<ItemId>>().handles = named(&self.items);
+    }
 }
 
 /// A headless app holding the game's textures, which renders its UI to an image.
@@ -172,11 +278,18 @@ impl UiGolden {
             apps: std::mem::take(app.sub_apps_mut()),
             target: Handle::default(),
         };
-        golden.run_system(setup_materials);
+        let textures = PackTextures::shared();
+        match &textures {
+            Some(textures) => textures.add_to(golden.world_mut()),
+            None => golden.run_system(setup_materials),
+        }
         golden.update_until("the textures", |world| {
             world.run_system_once(create_all_atlases).unwrap();
             world.resource::<PreLoadingCompletion>().textures_loaded
         });
+        if textures.is_none() {
+            PackTextures::share(golden.world_mut());
+        }
         golden.update_until("the accents font", |world| {
             crate::ui::fonts::accents_registered(world)
         });

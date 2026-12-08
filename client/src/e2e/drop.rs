@@ -114,11 +114,11 @@ fn q_over_a_slot_of_the_open_inventory_throws_from_it() {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_click_outside_the_panel_throws_the_held_stack() {
+fn a_stack_clicked_or_dragged_outside_the_panel_is_thrown() {
     let folder = GameFolder::new().with_world("Outside").with_items(
         "Outside",
         "Tester",
-        &[(10, ItemId::Dirt, 5)],
+        &[(10, ItemId::Dirt, 5), (11, ItemId::Stick, 3)],
     );
     let mut h = enter_world(folder, "Outside");
     h.wait_until("the saved inventory", SERVER, |w| {
@@ -149,33 +149,19 @@ fn a_click_outside_the_panel_throws_the_held_stack() {
     h.frames(10);
     assert_eq!(slot(h.world(), 10), None);
     assert!(h.is_visible(&L::marker::<InventoryRoot>()));
-}
 
-#[test]
-#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn a_stack_dragged_out_of_the_panel_is_thrown_on_release() {
-    let folder =
-        GameFolder::new()
-            .with_world("Drag")
-            .with_items("Drag", "Tester", &[(10, ItemId::Dirt, 5)]);
-    let mut h = enter_world(folder, "Drag");
-    h.wait_until("the saved inventory", SERVER, |w| {
-        slot(w, 10) == Some((ItemId::Dirt, 5))
+    // A stack picked up by the press, carried out of the panel and let go there is thrown
+    let lying_before = lying(h.world()).len();
+    h.mouse_down(&L::cell(11));
+    h.wait_until("the sticks carried", SERVER, |w| {
+        floating(w) == Some((ItemId::Stick, 3))
     });
-    h.press(KeyCode::KeyE);
-    h.wait_for(&L::marker::<InventoryRoot>(), SCREEN);
-
-    // Picked up by the press, carried out of the panel, let go top left
-    h.mouse_down(&L::cell(10));
-    h.wait_until("the dirt carried", SERVER, |w| {
-        floating(w) == Some((ItemId::Dirt, 5))
-    });
-    h.hover_at(Vec2::new(10.0, 10.0));
+    h.hover_at(outside);
     h.mouse_up();
     h.wait_until("the carried stack thrown", SERVER, |w| {
-        floating(w).is_none() && !lying(w).is_empty()
+        floating(w).is_none() && lying(w).len() > lying_before
     });
     h.frames(10);
-    assert_eq!(slot(h.world(), 10), None);
+    assert_eq!(slot(h.world(), 11), None);
     assert!(h.is_visible(&L::marker::<InventoryRoot>()));
 }

@@ -251,34 +251,46 @@ fn the_shaders_change_in_game_as_soon_as_they_are_chosen() {
 /// Switched off in game, the physical sky leaves the camera without being drawn again: Bevy
 /// 0.19.1 kept on the camera what its pass of the sky draws with, and drew the sky, made for a
 /// screen of 16-bit floats, into the 8-bit screen of the camera without shaders; wgpu refused
-/// the frame and the game quit (`forget_the_sky_while_off`).
+/// the frame and the game quit (`forget_the_sky_while_off`). One test per quality, so that
+/// they run at once.
+fn switching_the_shaders_off_in_game_keeps_the_game_running(quality: ShaderQuality) {
+    let mut h = enter_world_with(
+        GameFolder::new().with_world("Shaders"),
+        "Shaders",
+        Options {
+            // Nothing is read from the pixels: a small screen is drawn sooner
+            width: 640,
+            height: 360,
+            shaders: Some(quality),
+            ..Options::default()
+        },
+    );
+    // The cameras draw only into an image here, as for a screenshot
+    h.set_camera_targets(bevy::camera::RenderTarget::Image(h.target.clone().into()));
+    h.frames(30);
+    h.world_mut().resource_mut::<GraphicsSettings>().shaders = ShaderQuality::Off;
+    h.frames(10);
+    assert!(!h.has_exited(), "{quality:?}: the game quit");
+    // And on again, the sky drawn as before
+    h.world_mut().resource_mut::<GraphicsSettings>().shaders = quality;
+    h.frames(10);
+    assert!(!h.has_exited(), "{quality:?} again: the game quit");
+    let atmospheres = h
+        .world_mut()
+        .query_filtered::<(), With<Atmosphere>>()
+        .iter(h.world())
+        .count();
+    assert_eq!(atmospheres, 1, "{quality:?} again");
+}
+
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn switching_the_shaders_off_in_game_keeps_the_game_running() {
-    for quality in [ShaderQuality::Low, ShaderQuality::High] {
-        let mut h = enter_world_with(
-            GameFolder::new().with_world("Shaders"),
-            "Shaders",
-            Options {
-                shaders: Some(quality),
-                ..Options::default()
-            },
-        );
-        // The cameras draw only into an image here, as for a screenshot
-        h.set_camera_targets(bevy::camera::RenderTarget::Image(h.target.clone().into()));
-        h.frames(30);
-        h.world_mut().resource_mut::<GraphicsSettings>().shaders = ShaderQuality::Off;
-        h.frames(10);
-        assert!(!h.has_exited(), "{quality:?}: the game quit");
-        // And on again, the sky drawn as before
-        h.world_mut().resource_mut::<GraphicsSettings>().shaders = quality;
-        h.frames(10);
-        assert!(!h.has_exited(), "{quality:?} again: the game quit");
-        let atmospheres = h
-            .world_mut()
-            .query_filtered::<(), With<Atmosphere>>()
-            .iter(h.world())
-            .count();
-        assert_eq!(atmospheres, 1, "{quality:?} again");
-    }
+fn switching_the_low_shaders_off_in_game_keeps_the_game_running() {
+    switching_the_shaders_off_in_game_keeps_the_game_running(ShaderQuality::Low);
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn switching_the_high_shaders_off_in_game_keeps_the_game_running() {
+    switching_the_shaders_off_in_game_keeps_the_game_running(ShaderQuality::High);
 }

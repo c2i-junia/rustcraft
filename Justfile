@@ -210,8 +210,10 @@ check *args:
 # Every test. The client's, end-to-end for the most part, take the longest: the other crates' run
 # beside them rather than after. Each client draws with lavapipe, whose threads default to one
 # per core: with 16 clients at once, 8 each spend less CPU on keeping them busy (the suite took
-# 255 s instead of 330), and 4 slow the tests of the shaders past their waits. The server's
-# integration tests run through scripts/test-server-it.sh (cargo-nextest when installed).
+# 255 s instead of 330), and 4 slow the tests of the shaders past their waits. The client's tests
+# and the server's integration tests (scripts/test-server-it.sh) run through cargo-nextest when it
+# is installed: the longest scenes start first, and an end-to-end test takes two places
+# (.config/nextest.toml).
 test:
     #!/usr/bin/env bash
     set -u
@@ -226,7 +228,13 @@ test:
         return $status
     }
     others & others=$!
-    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" scripts/cargo.sh test -p client; client=$?
+    export LP_NUM_THREADS="${LP_NUM_THREADS:-8}"
+    if cargo nextest --version >/dev/null 2>&1; then
+        scripts/cargo.sh nextest run -p client --no-fail-fast --cargo-quiet; client=$?
+    else
+        echo "test: cargo-nextest is not installed, the client's tests run with cargo test" >&2
+        scripts/cargo.sh test -p client; client=$?
+    fi
     wait $others; others=$?
     exit $(( client || others ))
 
