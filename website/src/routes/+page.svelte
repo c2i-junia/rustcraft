@@ -226,6 +226,10 @@ paru -S rustcraft-bin</code></pre>
 		<a href="https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit">Pixel Perfection</a> resource
 		pack by XSSheep and Nova_Wostra.
 	</p>
+	<p>
+		When few people are online, players controlled by AI may fill the games of the official server.
+		They earn no reward and appear in no ranking.
+	</p>
 	<p>Not affiliated with Mojang or Microsoft. <a href="https://hub.rustcraft.dev/admin/">Admin</a></p>
 </footer>
 
