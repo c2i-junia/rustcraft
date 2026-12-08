@@ -69,6 +69,13 @@ Your posture holds 100 points, shown under the recharge gauge while it is not fu
 
 A player hit by another one has no moment untouchable: it is **stunned** instead, for 0.23 s after a plain blow, 0.52 s after a finisher and 0.48 s after a held blow. Stunned or staggered, it cannot strike, guard or slide, and moves slowly. Each blow of a chain does 15 % less than the one before (x0.85, x0.72...), until the target is back on the ground and no longer stunned. The blows of creatures, falls and fire still leave a moment untouchable.
 
+### Living knockback
+
+- A blow **adds** its push to how you were already moving instead of replacing it: running at your foe takes some of it away, a blow in the air on top of another throws farther. A plain blow throws about a block and a quarter, a finisher about nine. Sneaking no longer halves it.
+- Thrown, hold a direction to bend the throw: along it you fly a fifth farther, against it a fifth shorter, across it a little to that side.
+- **Tech**: thrown, press the slide and roll key less than 0.22 s before you land and you are up at once in a roll, the way you hold, out of the stun, with the chain of hits over and 0.22 s untouchable. No knee pads needed.
+- **Wall splat**: thrown into a wall faster than 6.5 blocks a second (a finisher, a held blow, the mace), you splat against it in dust and shards: down for 0.65 s, unable to move or strike, and the next blow you take within 1.1 s is a riposte. Creatures thrown into a wall by your blows splat too: they lie still a moment and take x1.5 from your next blow.
+
 ## Ranged weapons
 
 Hold the use button (right click) to draw, release it to shoot.

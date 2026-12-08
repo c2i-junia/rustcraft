@@ -142,6 +142,15 @@ step per client input (`delta_ms`), so windows finer than a tick are fine.
 - **D3 Wall splat.** Thrown at > 6.5 b/s horizontally into a full block: splat, 650 ms down, the
   next hit taken is a riposte. Works against mobs (players throwing mobs into walls).
 
+As built in lot 4: the push of a player's blow adds to the velocity in the target's gravity frame,
+capped at 16 b/s across (`fencing::MOST_THROW_SPEED`), with the same hop; the air keeps it and
+the ground brakes it as before, so a plain sword blow still throws 1.3 blocks and a finisher 9.4.
+The bend is `away + 0.2 × held` (×1.2 along, ×0.8 against, 11° across), from the keys of the
+target's last input (`Player::steer`). Blows of creatures, arrows and slams keep today's knock
+back. A tech needs no knee pads and rolls the way the keys lead, else along the throw; a splat
+counts the speed into the wall (the part the wall stopped), not the speed along it, and its
+riposte window is 1.1 s. A mob splats only while flung faster than it runs.
+
 ### E. Momentum strikes (lot 5) — `Crossed` only
 
 - **E1 Momentum damage.** Speed toward the target adds up to +30 % damage and knockback
