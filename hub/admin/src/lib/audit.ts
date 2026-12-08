@@ -72,6 +72,7 @@ const WHAT: Record<string, (details: Record<string, unknown>) => string> = {
 	network_lobby_woken: () => 'woke the lobby',
 	network_lobby_slept: () => 'put the lobby to sleep',
 	network_sleep_set: () => 'changed when the official server sleeps',
+	habitants_set: (d) => (d.enabled === false ? 'turned the habitants off' : `set the habitants on, ${text(d.population_factor)}×`),
 	network_announcement_created: (d) => (d.text ? `announced “${text(d.text)}”` : 'made an announcement'),
 	network_announcement_stopped: () => 'stopped an announcement',
 	network_record_removed: (d) => `removed a record of {X}${d.game ? ` in ${text(d.game)}` : ''}`,

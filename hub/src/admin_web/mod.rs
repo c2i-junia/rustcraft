@@ -8,6 +8,7 @@
 
 pub mod files;
 mod friends;
+mod habitants;
 mod invites;
 mod machine;
 mod network;
@@ -110,6 +111,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .route("/network/mutes", get(network_mutes))
         .route("/network/mutes/{account}", put(mute).delete(unmute))
         .merge(network::routes())
+        .merge(habitants::routes())
         .merge(official::routes())
         .merge(players::routes())
         .merge(machine::routes())

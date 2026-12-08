@@ -113,6 +113,7 @@ pub const ACTIONS: &[(&str, Area)] = &[
     ("network_announcement_created", Area::Official),
     ("network_announcement_stopped", Area::Official),
     ("network_record_removed", Area::Official),
+    ("habitants_set", Area::Official),
     // realms
     ("realm_started", Area::Realms),
     ("realm_stopped", Area::Realms),

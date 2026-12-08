@@ -376,3 +376,132 @@ async fn an_admin_puts_the_lobby_to_sleep_asking_first_when_players_are_in() {
     assert_eq!(status, 200);
     assert_eq!(network["memory"], json!({}));
 }
+
+#[tokio::test]
+async fn the_habitants_page_lists_who_runs_where_and_an_admin_sets_them() {
+    let hub = TestHub::start_with(|hosting| hosting.network_max_running = 3).await;
+    let admin = new_staff(&hub, "Ada", RoleArg::Admin).await;
+    let moderator = new_staff(&hub, "Moe", RoleArg::Moderator).await;
+    let (alex, alex_session) = new_account(&hub, "Alex").await;
+    let lobby = running_lobby(&hub, 1).await;
+    let queue = json!({"account": alex, "game": "floor"});
+    realm_call(&hub, "POST", "/v1/network/queue", lobby, queue).await;
+    let floor = started(&hub, Some("floor"))[0];
+    answer(&hub, floor, 1).await;
+
+    // nothing reported: on, a factor of 1, none running
+    let (status, page) = admin_call(&hub, "GET", "/v1/admin/habitants", &moderator, None).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["enabled"], true);
+    assert_eq!(page["population_factor"], 1.0);
+    assert_eq!(page["running"], json!([]));
+    assert_eq!(page["population"], rustcraft_habitants::population().len());
+
+    // the servers report theirs; a player asks one to be friends
+    let persona = &rustcraft_habitants::population()[2];
+    let report = |ids: &[u32]| json!({ "habitants": ids });
+    realm_call(
+        &hub,
+        "PUT",
+        "/v1/network/habitants",
+        lobby,
+        report(&[persona.id]),
+    )
+    .await;
+    realm_call(
+        &hub,
+        "PUT",
+        "/v1/network/habitants",
+        floor,
+        report(&[9, 10]),
+    )
+    .await;
+    let asked = hub
+        .send(
+            "POST",
+            "/v1/friends/requests",
+            PEER,
+            Some(&alex_session),
+            Some(json!({"name": persona.name})),
+        )
+        .await;
+    assert_eq!(asked.status(), 200);
+    let (_, page) = admin_call(&hub, "GET", "/v1/admin/habitants", &admin, None).await;
+    let running = page["running"].as_array().unwrap();
+    assert_eq!(running.len(), 3, "{page}");
+    let first = &running[0];
+    assert_eq!(first["kind"], "game");
+    assert_eq!(first["game"], "floor");
+    let lobby_one = running.iter().find(|item| item["kind"] == "lobby").unwrap();
+    assert_eq!(lobby_one["name"], persona.name.as_str());
+    assert_eq!(lobby_one["archetype"], persona.archetype.id());
+    assert_eq!(lobby_one["realm"], json!(lobby));
+    assert_eq!(lobby_one["friend_requests"], 1);
+    assert!(lobby_one["since"].as_i64().unwrap() > 0);
+    assert_eq!(page["friend_requests"], 1);
+    // the official page counts them apart from the players
+    let (_, overview) = admin_call(&hub, "GET", "/v1/admin/network/overview", &admin, None).await;
+    assert_eq!(overview["habitants"], 3);
+    let game = overview["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|game| game["id"] == "floor")
+        .unwrap();
+    assert_eq!(
+        (game["players"].as_u64(), game["habitants"].as_u64()),
+        (Some(1), Some(2))
+    );
+
+    // an admin alone sets them, within bounds
+    let settings = json!({"enabled": false, "population_factor": 0.5});
+    let (status, _) = admin_call(
+        &hub,
+        "PUT",
+        "/v1/admin/habitants/settings",
+        &moderator,
+        Some(settings.clone()),
+    )
+    .await;
+    assert_eq!(status, 403);
+    let (status, _) = admin_call(
+        &hub,
+        "PUT",
+        "/v1/admin/habitants/settings",
+        &admin,
+        Some(json!({"enabled": true, "population_factor": 3.5})),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let (status, page) = admin_call(
+        &hub,
+        "PUT",
+        "/v1/admin/habitants/settings",
+        &admin,
+        Some(settings),
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(
+        (
+            page["enabled"].as_bool(),
+            page["population_factor"].as_f64()
+        ),
+        (Some(false), Some(0.5))
+    );
+    let audited: Vec<Value> =
+        sqlx::query_scalar("SELECT details FROM audit_log WHERE action = 'habitants_set'")
+            .fetch_all(&hub.state.db)
+            .await
+            .unwrap();
+    assert_eq!(audited.len(), 1);
+    assert_eq!(
+        (&audited[0]["enabled"], &audited[0]["population_factor"]),
+        (&json!(false), &json!(0.5))
+    );
+    // the servers learn it at their next report
+    let (_, policy) = realm_call(&hub, "PUT", "/v1/network/habitants", floor, report(&[])).await;
+    assert_eq!(policy["enabled"], false);
+    assert_eq!(policy["population_factor"], 0.5);
+    assert_eq!(policy["excluded"], json!([persona.id]));
+}

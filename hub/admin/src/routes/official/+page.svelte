@@ -419,7 +419,7 @@
 								<span class="big">{overview.players}</span>
 								<span class="muted"
 									>players · peak today {overview.peak_today}{#if overview.habitants > 0}
-										· {plural(overview.habitants, 'habitant')} apart{/if}</span
+										· <a href={resolve('/habitants')}>{plural(overview.habitants, 'habitant')}</a> apart{/if}</span
 								>
 							</div>
 							<div class="figure">

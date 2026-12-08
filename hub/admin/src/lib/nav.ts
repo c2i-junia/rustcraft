@@ -57,6 +57,14 @@ export const NAV: NavGroup[] = [
 				badge: 'official'
 			},
 			{
+				id: 'habitants',
+				label: 'Habitants',
+				href: resolve('/habitants'),
+				mode: 'official',
+				match: exactly('/habitants'),
+				keywords: ['bots', 'ai', 'personas', 'population']
+			},
+			{
 				id: 'realms',
 				label: 'Realms',
 				href: resolve('/realms'),
