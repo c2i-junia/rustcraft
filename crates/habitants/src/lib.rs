@@ -3,11 +3,13 @@
 //! the data and the decisions only; it calls nothing of the game.
 
 pub mod clock;
+pub mod mood;
 pub mod names;
 pub mod persona;
 pub mod presence;
 pub mod rng;
 
+pub use mood::{human_win_chance, target_skill, Mood, MoodEvent, SkillTuner};
 pub use persona::{
     by_id, by_name, is_habitant_name, population, Archetype, ChatStyle, Habits, Lang, Persona,
     Traits, BUILT_IN_SKIN_COUNT, POPULATION_SEED, POPULATION_SIZE,
