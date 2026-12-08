@@ -1,6 +1,7 @@
 //! The round of a mini-game, from the waiting to the way back to the lobby, or to the next
 //! round: [`MiniGame`].
 
+use rustcraft_habitants::MoodEvent;
 use rustcraft_modapi::client::{
     lang, CameraShot, CameraSubject, ResultRow, RoundHud, RoundIntro, RoundResults, RoundSeries,
     SeriesSide as SeriesSideView, Verdict, WaitingOption, WaitingPlayer, WaitingRoom,
@@ -395,6 +396,15 @@ impl<G: Game> MiniGame<G> {
         };
         member.dead = true;
         if self.state.phase == Phase::Playing && member.alive() {
+            // a death of no one's doing is a silly one: a fall, the void
+            let death = match killer {
+                Some(_) => MoodEvent::Died,
+                None => MoodEvent::DiedStupidly,
+            };
+            self.feel(player, death);
+            if let Some(killer) = killer.filter(|&killer| killer != player) {
+                self.feel(killer, MoodEvent::Killed);
+            }
             self.keep_moment(host, std::iter::once(player).chain(killer).collect());
             let (game, mut ctx) = self.parts(host);
             game.on_death(&mut ctx, player, killer);
@@ -683,6 +693,9 @@ impl<G: Game> MiniGame<G> {
             return;
         }
         self.state.phase = Phase::Playing;
+        for bot in self.bots() {
+            self.feel(bot, MoodEvent::RoundStarted);
+        }
         self.tell_phase(host);
         let (game, mut ctx) = self.parts(host);
         game.on_start(&mut ctx);

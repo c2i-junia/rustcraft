@@ -180,3 +180,72 @@ pub fn nearest(
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
+
+/// A number in `0.0..1.0` for the bot `bot` at this tick of the round, `salt` telling apart two
+/// draws of one tick: the same while the tick lasts. The tactics draw at the ticks they think
+/// at ([`BotMind::until`]), and keep the outcome in the mind.
+pub fn roll(ctx: &Ctx, bot: PlayerId, salt: u64) -> f32 {
+    let tick = ctx.elapsed_ticks().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    chance(noise(bot) ^ tick ^ noise(salt))
+}
+
+/// Whether the bot hesitates before a choice, and for how many ticks: a person stops a moment
+/// before a jump or a fight, the less sure of itself the more often and the longer, a careful
+/// one more than a rash one. None when it goes at once.
+pub fn hesitation(ctx: &Ctx, bot: PlayerId, salt: u64) -> Option<u64> {
+    let temper = ctx.temper(bot);
+    let unsure = 1.0 - temper.skill;
+    let p = 0.04 + 0.3 * unsure + 0.12 * temper.caution + 0.1 * temper.fatigue;
+    if roll(ctx, bot, salt) >= p {
+        return None;
+    }
+    let longest = 6.0 + 30.0 * unsure + 10.0 * temper.caution;
+    Some(4 + (roll(ctx, bot, salt ^ 0x4845_5349) * longest) as u64)
+}
+
+/// Whether the bot errs in a choice (another block to break, a wrong way, a bad buy): a weak,
+/// tilted or tired bot errs more, a good one at ease seldom.
+pub fn blunders(ctx: &Ctx, bot: PlayerId, salt: u64) -> bool {
+    let temper = ctx.temper(bot);
+    let p = 0.02 + 0.25 * (1.0 - temper.skill) + 0.15 * temper.tilt + 0.1 * temper.fatigue;
+    roll(ctx, bot, salt) < p
+}
+
+/// The player of `among` the bot goes after from `from`, with its distance: mostly the nearest,
+/// as [`nearest`], but now and then, when it [`blunders`], another one within twice that
+/// distance: a person does not always see who is closest, and keeps after one it chose.
+pub fn pick_target(
+    ctx: &Ctx,
+    bot: PlayerId,
+    from: Vec3,
+    among: impl IntoIterator<Item = PlayerId>,
+    salt: u64,
+) -> Option<(PlayerId, f32)> {
+    let mut near: Vec<(PlayerId, f32)> = among
+        .into_iter()
+        .filter(|&player| player != bot)
+        .filter_map(|player| Some((player, distance(from, ctx.host.position(player)?))))
+        .collect();
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let &first = near.first()?;
+    if !blunders(ctx, bot, salt) {
+        return Some(first);
+    }
+    let others: Vec<(PlayerId, f32)> = near[1..]
+        .iter()
+        .copied()
+        .filter(|&(_, far)| far <= 2.0 * first.1.max(4.0))
+        .collect();
+    if others.is_empty() {
+        return Some(first);
+    }
+    let index = (roll(ctx, bot, salt ^ 0x5441_5247) * others.len() as f32) as usize;
+    Some(others[index.min(others.len() - 1)])
+}
+
+/// Whether the bot backs off with `health` left out of 20: a careful one early, a rash one
+/// almost never.
+pub fn backs_off(ctx: &Ctx, bot: PlayerId, health: u32) -> bool {
+    let caution = ctx.temper(bot).caution;
+    (health as f32) < 20.0 * (0.05 + 0.35 * caution)
+}

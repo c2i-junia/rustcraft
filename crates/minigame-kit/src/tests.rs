@@ -3025,3 +3025,100 @@ fn habitants_do_not_play_again_among_themselves() {
     assert_eq!(round.host.bots_removed, vec![bot]);
     assert!(round.host.lobby.contains(&1));
 }
+
+#[test]
+fn a_habitant_feels_the_round_and_the_games_see_it() {
+    let mut round = with_habitants(2);
+    round.join(1);
+    round.option(1, &["bots", "min"]).unwrap();
+    gather(&mut round, 1);
+    let bot = habitants_of(&round)[0];
+    round.vote(1).unwrap();
+    round.ticks(60 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    let mood = |round: &Round| round.kit.state().habitants.people[0].mood;
+    let temper = |round: &Round| round.kit.state().roster.get(bot).unwrap().temper.unwrap();
+    let before = mood(&round);
+    // the habitant kills the player
+    round.kit.player_died(&mut round.host, 1, Some(bot));
+    let after = mood(&round);
+    assert!(
+        after.confidence > before.confidence,
+        "a kill gives confidence"
+    );
+    assert_eq!(
+        temper(&round).confidence,
+        after.confidence,
+        "the games see it"
+    );
+
+    // a silly death tilts more than a fair one
+    let mut fair = before;
+    fair.on(rustcraft_habitants::MoodEvent::Died);
+    let mut silly = before;
+    silly.on(rustcraft_habitants::MoodEvent::DiedStupidly);
+    assert!(silly.tilt > fair.tilt);
+}
+
+#[test]
+fn a_weak_tilted_bot_hesitates_and_blunders_more_than_a_good_calm_one() {
+    use crate::bot_ai::{blunders, hesitation, pick_target, Temper};
+    let mut host = FakeHost::default();
+    for (id, x) in [(1, 0.0), (2, 3.0), (3, 4.0), (10, 0.0), (11, 0.0)] {
+        host.positions.insert(id, (x, 64.0, 0.0));
+    }
+    let member = |id: PlayerId, temper: Temper| crate::Member {
+        id,
+        name: format!("P{id}"),
+        account: None,
+        role: Role::Participant,
+        team: None,
+        connected: true,
+        out: None,
+        survived: 0,
+        dead: false,
+        bot: true,
+        mind: Default::default(),
+        temper: Some(temper),
+    };
+    let weak = Temper {
+        skill: 0.15,
+        caution: 0.2,
+        confidence: 0.2,
+        tilt: 0.8,
+        fatigue: 0.5,
+    };
+    let good = Temper {
+        skill: 0.9,
+        caution: 0.3,
+        confidence: 0.8,
+        tilt: 0.0,
+        fatigue: 0.0,
+    };
+    let mut roster = crate::Roster {
+        members: vec![member(10, weak), member(11, good)],
+        ..Default::default()
+    };
+    let settings = Last::default().settings();
+    let (mut hesitant, mut wrong, mut astray) = ([0; 2], [0; 2], [0; 2]);
+    for tick in 0..2000 {
+        roster.elapsed = tick;
+        let ctx = Ctx {
+            host: &mut host,
+            roster: &mut roster,
+            settings: &settings,
+            phase: Phase::Playing,
+            now: tick,
+            options: &[],
+        };
+        for (index, bot) in [10, 11].into_iter().enumerate() {
+            hesitant[index] += usize::from(hesitation(&ctx, bot, 1).is_some());
+            wrong[index] += usize::from(blunders(&ctx, bot, 2));
+            let target = pick_target(&ctx, bot, v(0.0, 64.0, 0.0), [1, 2, 3], 3).unwrap();
+            astray[index] += usize::from(target.0 != 1);
+        }
+    }
+    assert!(hesitant[0] > 2 * hesitant[1], "{hesitant:?}");
+    assert!(wrong[0] > 3 * wrong[1], "{wrong:?}");
+    assert!(astray[0] > astray[1] && astray[1] > 0, "{astray:?}");
+}

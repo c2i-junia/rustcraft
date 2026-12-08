@@ -44,6 +44,9 @@ const AGAIN_LATE: (u64, u64) = (100, 220);
 /// The ticks a habitant who leaves stays on the results.
 const LEAVE_TICKS: (u64, u64) = (40, 200);
 
+/// The ticks of a minute.
+const MINUTE: u64 = 60 * crate::game::TICKS_PER_SECOND;
+
 /// The tries at a habitant whose name the server finds taken, before the kit's own bot.
 const TRIES: usize = 8;
 
@@ -69,6 +72,9 @@ pub struct Habitant {
     /// The tick it leaves the server at.
     #[serde(default)]
     pub leave_at: Option<u64>,
+    /// The tick its mood last felt a minute pass.
+    #[serde(default)]
+    pub minute_at: u64,
 }
 
 impl Habitant {
@@ -225,6 +231,7 @@ impl<G: Game> MiniGame<G> {
                         ready_at: None,
                         again_at: None,
                         leave_at: None,
+                        minute_at: self.state.last_now.unwrap_or(0),
                     });
                     return Some(bot);
                 }
@@ -382,6 +389,7 @@ impl<G: Game> MiniGame<G> {
         if self.state.habitants.people.is_empty() {
             return;
         }
+        self.pass_minutes();
         let now = self.tick_now();
         let waiting = matches!(self.state.phase, Phase::Waiting { .. });
         let ending = matches!(self.state.phase, Phase::Ending { .. }) && !self.series_goes_on();
@@ -418,6 +426,40 @@ impl<G: Game> MiniGame<G> {
                     let _ = self.choose_again(host, bot);
                 }
             }
+        }
+    }
+
+    /// Tells the mood of the habitant `bot`, if it is one, what happened to it.
+    pub(super) fn feel(&mut self, bot: PlayerId, event: MoodEvent) {
+        if let Some(habitant) = self.state.habitants.get_mut(bot) {
+            habitant.mood.on(event);
+            let temper = habitant.temper();
+            if let Some(member) = self.state.roster.get_mut(bot) {
+                member.temper = Some(temper);
+            }
+        }
+    }
+
+    /// Each minute of each habitant: tiredness grows, tilt fades; a minute waiting bores it.
+    fn pass_minutes(&mut self) {
+        let now = self.tick_now();
+        let idle = matches!(
+            self.state.phase,
+            Phase::Waiting { .. } | Phase::Ending { .. }
+        );
+        let mut changed = false;
+        for habitant in &mut self.state.habitants.people {
+            if now >= habitant.minute_at + MINUTE {
+                habitant.minute_at = now;
+                habitant.mood.on(MoodEvent::MinutePassed);
+                if idle {
+                    habitant.mood.on(MoodEvent::Idle);
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.show_tempers();
         }
     }
 
