@@ -1,0 +1,197 @@
+# The habitants
+
+A habitant is an AI player of the official network: a bot of the server (`server/src/bots.rs`)
+given a persona, a presence, a mood and a voice, so that it fills the games and the lobby when
+few people are online and is told apart from a person no more than an average player is. It
+plays through the same inputs, physics and rules as a person; what this page covers is the rest:
+who it is, when it is online, how it feels, what it says.
+
+The crate `crates/habitants/` (`rustcraft-habitants`) holds the data and the decisions of that
+rest. It calls nothing of the game: the kit of the mini-games, the lobby's mod (both built for
+`wasm32-wasip2`) and the hub (native) ask it who a habitant is and what it would do or say, and
+act on the answer. It depends on `serde` only, and is a workspace of its own, outside the root
+one, as `crates/minigame-kit`.
+
+## The layers
+
+| Layer | What it decides | Where |
+|---|---|---|
+| Identity | Name, archetype, traits, skin, language, chat style, schedule, level | `persona`, `names` |
+| Presence | How many habitants a server wants, who is online, for how long, AFK, arrivals and departures one at a time | `presence` |
+| Mood | Confidence, tilt, fatigue, boredom, the wish to talk; how they change the play | `mood` |
+| Level | The skill a habitant plays at against the people of its game, corrected between rounds | `mood` |
+| Speech | When to speak, what, typed how, in how long; what a person's line is; the output filter | `speech` |
+| Intention, tactics | What to do now in a game | the kit and the packs (`bot_ai`, `bots.rs`) |
+| Motor | Reaction times, aim, misses, idle gestures | the server (`server/src/bots.rs`) |
+
+Each layer talks only to its neighbour: the tactics of a game ask "strike this player", the motor
+layer makes the hand late and a little off, and this crate tells both how good, how careful and
+how tired the habitant is.
+
+## Identity: the personas
+
+`population()` is a fixed list of 240 personas (`POPULATION_SIZE`), drawn from `POPULATION_SEED`
+by a small generator of our own (SplitMix64, `rng`), with no float function but `+ - * /` in what
+is drawn: the same personas on every machine, every target and every version while the seed and
+the tables of names stay. A persona is persisted by its `id` or its `name` alone; nothing is
+stored. A test pins the fingerprint of the population (`persona::fingerprint`): a change that
+renames or redraws habitants, whose names players know, fails it and has to be made on purpose.
+
+A persona has:
+
+- an **id** (its index) and a **name** in the format of the hub's accounts, `[A-Za-z0-9_]{3,20}`,
+  at most 16 characters (the server cuts a bot's name there), unique without case, in the style
+  of the French players of 12 to 25 ("Zeyrox", "tonio13", "lea_mp4", "kevlar_92", "Mathou",
+  "sxmuel"): no "bot", no vulgar word, no famous name (`names::NAME_BANNED`). The first eight are
+  those of the proposal, one of each archetype. `by_name` and `is_habitant_name` ignore case;
+- an **archetype**, one of eight, each with its base traits, its tics (`Archetype::tics`, in
+  words) and its habits (`Archetype::habits`, as numbers: sprinting, jumping while walking,
+  crouching before a player, AFK pauses, following players, hunting the embers, staying at its
+  spot, jumping into the void, losses before leaving, replaying at once, "gg" only after a win,
+  coming late, rage quits);
+
+  | Archetype | Skill | Aggression | Talk | Patience | Curiosity | Tilt | Online |
+  |---|---|---|---|---|---|---|---|
+  | Tryhard | 0.85 | 0.80 | 0.15 | 0.30 | 0.20 | 0.70 | evenings 20:00–01:00 |
+  | Chill | 0.45 | 0.20 | 0.70 | 0.85 | 0.65 | 0.15 | afternoons, weekends |
+  | Newcomer | 0.20 | 0.35 | 0.60 | 0.55 | 0.80 | 0.30 | Wednesday afternoons, after school |
+  | Competitor | 0.70 | 0.55 | 0.55 | 0.65 | 0.40 | 0.35 | weekday evenings |
+  | Joker | 0.50 | 0.40 | 0.75 | 0.60 | 0.70 | 0.20 | late evenings |
+  | Explorer | 0.55 | 0.25 | 0.30 | 0.80 | 0.95 | 0.20 | every day, irregular |
+  | Grump | 0.60 | 0.70 | 0.50 | 0.25 | 0.30 | 0.90 | evenings |
+  | Quiet | 0.65 | 0.50 | 0.05 | 0.75 | 0.45 | 0.25 | nights |
+
+- its **traits** (`Traits`: skill, aggression, talkativeness, patience, curiosity, tilt
+  proneness, each 0–1), drawn within 0.15 either way of its archetype's;
+- a **skin**, an index into the game's built-in skins (`BUILT_IN_SKIN_COUNT`, as
+  `shared::players::skin::BUILT_IN_SKINS`), never 0, the "Wanderer" of a player who chose none;
+- a **language**, French for about nine in ten, English for the others;
+- a **chat style** (`ChatStyle`): how often it writes all in lowercase, makes typos (2–8 % of
+  the words), abbreviates, ends with an emoticon, keeps the punctuation; how fast it types (3–6
+  characters a second) and how long it reads before answering (0.8–3 s);
+- a **schedule**: its weight of being online at each of the 168 hours of the week, in Paris time
+  (`clock`, summer time included);
+- a **level** shown on its name plate (`Persona::level_at`), which grows week after week from
+  `clock::EPOCH`, faster for a newcomer, never back; and a **skill** that grows with it
+  (`Persona::skill_at`): a newcomer gets clearly better over its first months.
+
+`cargo run --manifest-path crates/habitants/Cargo.toml --example population` prints them all.
+
+## Presence
+
+- `population_target(people)` is how many habitants a server wants with `people` connected: 7 for
+  one person, 3 for 15, none from 25, one less at a time in between, and 6 with nobody, so that
+  the first to come finds a lobby that lives.
+- Each persona has its **sessions** (`presence::sessions_of_day`, `session_at`), drawn day after
+  day from its schedule: 20 to 120 minutes, 20 to 90 minutes apart, some with an AFK pause of its
+  habit's length (`is_afk`). The days of the sessions start at 04:00 UTC, the quietest hour. They
+  are a pure function of the persona, the day and a seed: the same faces come back at the same
+  hours, and two calls a minute apart agree.
+- `online_now(time, excluded, n, seed)` is who should be online: at most `n` of those whose
+  session holds `time`, none of `excluded` (online on another server, or whose name an account
+  took), in an order that holds while their sessions last.
+- `next_change(current, target, last_change, now, seed)` is the next arrival or departure toward
+  that target: one at a time, 45 to 150 s apart, a habitant whose session ended first. The caller
+  lets a habitant in a game finish it before it leaves, and lets the mood end a session early
+  (`Mood::wants_to_leave`).
+
+## Mood and level
+
+`Mood::new(persona, time)` starts a session: rested, less so late at night, as sure of itself as
+it is good. `Mood::on(event)` moves it: a death, a silly death, a kill, a win, a loss, a mockery,
+a greeting, a "gg", a round starting, a minute passing (tiredness grows, tilt and the wish to
+talk come back to rest), a minute with nothing to do (boredom), having spoken. The tilt grows
+with the persona's tilt proneness. It changes how the habitant plays and talks:
+
+- `skill_factor()`, 0.6–1.1: the share of its skill it shows; sure of itself it plays better,
+  tilted or tired worse;
+- `caution()`, 0–1: how careful it plays (fleeing at low health, keeping off the edges); tilt
+  makes it rash;
+- `chat_factor()`, 0–2: how much more or less it talks than its traits say;
+- `leave_chance()` and `wants_to_leave()`: the chance it leaves in the coming minute, from
+  tiredness, boredom, tilt against patience, and its losses in a row (a tryhard leaves after
+  two).
+
+The **level** of a habitant is set against the people of its game, between rounds, never during
+one: an opponent who suddenly weakens is noticed. `target_skill(median, p90, own, rank)` takes
+the median and the 90th percentile of the people's skill (on the 0–1 scale of the personas), the
+habitant's own skill and its rank among the habitants of the game. With the duel model
+`human_win_chance` (a logistic of the gap over 0.15), the median person wins about 55 % of the
+duels against the habitants of the game; the first habitant is better than everyone, the second
+clearly worse, the others in between; the persona's own skill pulls a quarter of the way; none is
+above the 90th percentile, so that the top of the rankings stays human. `SkillTuner` corrects the
+level after each round from the duels the people won and lost, by at most 0.05 a round and 0.2 in
+all.
+
+## Speech
+
+Something happens to a habitant, a `Trigger`: it comes or leaves, a round starts, it wins, loses,
+dies (a silly death apart), kills, someone says "gg", greets it, asks a question, asks whether it
+is a bot or insists on knowing, mocks it, it sees a rival again, finds an ember, comes back from
+being AFK, someone writes its name.
+
+1. `should_speak(persona, mood, trigger, recent_lines, roll)` says whether it speaks: the
+   trigger's own chance, times its talkativeness (most people speak little, the quiet ones almost
+   never), its mood, and less in a busy room (`recent_lines`: the lines of the last minute).
+   Ignoring a question is very human.
+2. `compose(persona, mood, trigger, context, seed)` gives what it says, as `Line { text,
+   delay_ms }`, each line `delay_ms` after the one before (the first after the trigger): a line
+   of its archetype's bank in its language (`speech::lines`, over 500 in French), `{name}` and
+   `{n}` filled from the `Context` (a name half the time shortened as people do, "lou_tchoupi" →
+   "lou"), cut into two short lines where the bank has `|`, typed in its style (abbreviations,
+   capitals, apostrophes, accents, emoticons), maybe with a typo of a neighbouring key of an
+   AZERTY keyboard, corrected one time in three by a line "*word", each after the time to read
+   (the first) and to type it.
+3. `classify(text, name)` tells what a person's line is to the habitant named `name`: a greeting,
+   a "gg", a question, "are you a bot?", a serious insistence, a mockery, its name. A line that
+   names nobody concerns the habitant the author just played against, or any who would answer.
+   A second "are you a bot?" to the same habitant within a few minutes is an insistence too: the
+   caller turns it into `InsistedIfBot`.
+
+`cargo run --manifest-path crates/habitants/Cargo.toml --example chat [seed]` prints what the eight
+first habitants would say on each trigger.
+
+## The guardrails
+
+- **Honesty.** On "are you a bot?" a habitant dodges or jokes ("mdr", "?", "c toi le bot", "bip
+  boup"); it never says it is human, and never denies being a bot. On a serious insistence
+  ("sérieux t'es une IA ?") it always answers, plainly: "oui, je suis un joueur IA du serveur".
+  The tests check every line of the banks against a list of claims (`speech::safety::
+  HUMAN_CLAIMS`) and of denials.
+- **The output filter**, `safe(text)`, holds every line, those of the banks as those a language
+  model will write: one line of at most 60 characters, no control character or markup, no link,
+  no number of more than 4 digits (nor more than 8 digits in all), no insult, slur or swearing,
+  no personal question (age, town, school, real name), nothing that moves the talk out of the
+  game (networks, private messages, friend requests, money), no claim to be human. `compose`
+  sends only what passes it.
+- **No relation.** A habitant never writes in private, never asks or accepts a friend, never asks
+  anything personal. Grumbling, yes; insulting or targeting someone, no.
+- **No reward.** A habitant has no account: no shards, statistics, records or place in the Hall
+  of Records. People's rewards do not change.
+- **Names.** The hub refuses a habitant's name to a new account (`is_habitant_name`), and a server
+  knows a player of such a name without an account is a habitant.
+
+## Using the crate
+
+```toml
+# Cargo.toml of a mod or of the hub
+rustcraft-habitants = { path = "../../crates/habitants" }
+```
+
+```rust
+use rustcraft_habitants::{by_name, classify, compose, should_speak, Context, Mood, MoodEvent};
+
+let persona = by_name("kevlar_92").unwrap();
+let mut mood = Mood::new(persona, now);
+if let Some(trigger) = classify(&message, &persona.name) {
+    if should_speak(persona, &mood, trigger, recent_lines, roll) {
+        for line in compose(persona, &mood, trigger, &Context { name: Some(&author), count: None }, seed) {
+            // send line.text as the habitant, line.delay_ms after the previous one
+        }
+        mood.on(MoodEvent::Spoke);
+    }
+}
+```
+
+The tests (`just check` runs them, as `scripts/check.sh`):
+`cargo test --manifest-path crates/habitants/Cargo.toml`.

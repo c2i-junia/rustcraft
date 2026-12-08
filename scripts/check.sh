@@ -64,13 +64,14 @@ cargo fmt --all -- --check
 # path in their workspaces (`common`) have the same hash, and one would link against the other's.
 scripts/build-mods.sh
 for manifest in crates/modapi/Cargo.toml crates/minigame-kit/Cargo.toml \
-    data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
+    crates/habitants/Cargo.toml data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
     server/tests/fixtures/packs/*/mod/Cargo.toml; do
     [ -f "$manifest" ] || continue
     echo "check: fmt and clippy of $manifest"
     case "$manifest" in
         crates/modapi/*) target=target/mods/modapi ;;
         crates/minigame-kit/*) target=target/mods/minigame-kit ;;
+        crates/habitants/*) target=target/mods/habitants ;;
         data/network/*) target="target/mods/network-$(basename "$(dirname "$(dirname "$manifest")")")" ;;
         *) target="target/mods/$(basename "$(dirname "$(dirname "$manifest")")")" ;;
     esac
@@ -112,6 +113,8 @@ native=(
     "target/mods/network-bedwars data/network/bedwars/mod/Cargo.toml -p common"
     # The kit of the network's mini-games, its rounds played against a fake host
     "target/mods/minigame-kit crates/minigame-kit/Cargo.toml"
+    # The habitants: their personas, presence, mood and speech, and the guardrails of their lines
+    "target/mods/habitants crates/habitants/Cargo.toml"
 )
 # Runs the native tests of the workspace `$2` in the target folder `$1`, with the arguments after.
 native_test() {
