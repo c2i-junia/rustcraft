@@ -11,7 +11,7 @@ use rustcraft_modapi::client::{
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
 use rustcraft_modapi::mobs::MobHealth;
-use rustcraft_modapi::network::{GameResult, Phase, RoundStat};
+use rustcraft_modapi::network::{GameResult, HabitantPolicy, Phase, RoundStat};
 use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer, WornAccessories};
 use rustcraft_modapi::world::{Blast, BlastResult};
 use rustcraft_modapi::{
@@ -488,6 +488,21 @@ pub trait Host {
     fn habitants(&self) -> bool {
         false
     }
+    /// The hub's policy for the habitants of this server (`network::habitants_policy`): whether
+    /// the admins let them play, and the personas the kit must not draw (another server runs
+    /// them, or an account has their name). By default, on and none excluded.
+    fn habitants_policy(&self) -> HabitantPolicy {
+        HabitantPolicy {
+            enabled: true,
+            population_factor: 1.0,
+            excluded: Vec::new(),
+        }
+    }
+    /// Tells the hub the personas of the habitants this server runs now, all of them
+    /// (`network::report_habitants`); nothing by default.
+    fn report_habitants(&mut self, ids: &[u32]) {
+        let _ = ids;
+    }
     /// The time of the world outside, in milliseconds since 1970 (UTC): the hour of the
     /// habitants' sessions and the level they show. 0 by default.
     fn unix_time_ms(&self) -> u64 {
@@ -923,6 +938,14 @@ impl Host for ModHost {
 
     fn habitants(&self) -> bool {
         rustcraft_modapi::network::instance().is_some() && !rustcraft_modapi::network::bench()
+    }
+
+    fn habitants_policy(&self) -> HabitantPolicy {
+        rustcraft_modapi::network::habitants_policy()
+    }
+
+    fn report_habitants(&mut self, ids: &[u32]) {
+        rustcraft_modapi::network::report_habitants(ids);
     }
 
     fn unix_time_ms(&self) -> u64 {

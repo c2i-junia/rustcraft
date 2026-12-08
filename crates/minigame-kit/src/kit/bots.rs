@@ -109,7 +109,10 @@ impl<G: Game> MiniGame<G> {
             .count();
         let wanted = self.bots_wanted(humans);
         if host.habitants() {
-            self.sync_habitants(host, wanted);
+            // the admins turned the habitants off: no bot, not even the kit's own
+            if !self.habitants_sent_away(host) {
+                self.sync_habitants(host, wanted);
+            }
             return;
         }
         let bots = self.bots();

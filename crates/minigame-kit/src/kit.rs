@@ -463,6 +463,7 @@ impl<G: Game> MiniGame<G> {
         self.state.last_now = Some(now);
         self.sync_bots(host);
         self.live_habitants(host);
+        self.report_habitants(host);
         match self.state.phase {
             Phase::Waiting {
                 countdown: Some(left),

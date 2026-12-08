@@ -100,6 +100,11 @@ struct FakeHost {
     looks: HashMap<PlayerId, HabitantLook>,
     taken: Vec<String>,
     habitant_error: Option<String>,
+    /// The hub's policy: whether the admins turned the habitants off, the personas it excludes;
+    /// and each report the kit made to it.
+    habitants_off: bool,
+    excluded: Vec<u32>,
+    habitant_reports: Vec<Vec<u32>>,
     /// The lines the bots said, and the skill of the last style each was given.
     said: Vec<(PlayerId, String)>,
     styles: HashMap<PlayerId, f32>,
@@ -444,6 +449,18 @@ impl Host for FakeHost {
 
     fn habitants(&self) -> bool {
         self.habitants
+    }
+
+    fn habitants_policy(&self) -> rustcraft_modapi::network::HabitantPolicy {
+        rustcraft_modapi::network::HabitantPolicy {
+            enabled: !self.habitants_off,
+            population_factor: 1.0,
+            excluded: self.excluded.clone(),
+        }
+    }
+
+    fn report_habitants(&mut self, ids: &[u32]) {
+        self.habitant_reports.push(ids.to_vec());
     }
 
     fn unix_time_ms(&self) -> u64 {
@@ -2910,6 +2927,114 @@ fn the_level_of_a_habitant_follows_the_results_between_rounds() {
     assert!(after < before, "{after} after {before}");
     // its level is not changed in the middle of a round: only when the next begins
     assert_eq!(round.host.styles[&bot], style);
+}
+
+/// The personas of the habitants of the round, in order.
+fn personas_of(round: &Round) -> Vec<u32> {
+    let mut personas: Vec<u32> = round
+        .kit
+        .state()
+        .habitants
+        .people
+        .iter()
+        .map(|habitant| habitant.persona)
+        .collect();
+    personas.sort_unstable();
+    personas
+}
+
+#[test]
+fn habitants_are_told_to_the_hub_and_never_a_persona_it_excludes() {
+    let mut round = with_habitants(4);
+    // another server runs the first ones online, or an account took their names
+    round.host.excluded = rustcraft_habitants::online_now(
+        EVENING_MS / 1000,
+        &[],
+        30,
+        rustcraft_habitants::POPULATION_SEED,
+    );
+    round.join(1);
+    round.ticks(1);
+    // the first tick tells the hub the server runs none
+    assert_eq!(round.host.habitant_reports, vec![Vec::<u32>::new()]);
+    gather(&mut round, 3);
+    let personas = personas_of(&round);
+    for persona in &personas {
+        assert!(!round.host.excluded.contains(persona), "{persona}");
+    }
+    // each arrival told, once
+    assert_eq!(
+        round.host.habitant_reports.len(),
+        4,
+        "{:?}",
+        round.host.habitant_reports
+    );
+    assert_eq!(round.host.habitant_reports.last(), Some(&personas));
+    round.ticks(20);
+    assert_eq!(round.host.habitant_reports.len(), 4);
+
+    // the hub now gives one of them to another server: it leaves, and another comes
+    let given = personas[0];
+    round.host.excluded.push(given);
+    round.ticks(30 * 20);
+    let now = personas_of(&round);
+    assert!(!now.contains(&given), "{now:?}");
+    assert!(round
+        .host
+        .habitant_reports
+        .iter()
+        .any(|report| !report.contains(&given) && report.len() == 2));
+    assert_eq!(round.host.habitant_reports.last(), Some(&now));
+}
+
+#[test]
+fn habitants_turned_off_leave_one_by_one_and_no_bot_takes_their_place() {
+    let mut round = with_habitants(4);
+    round.join(1);
+    gather(&mut round, 3);
+    let added = round.host.bots.len();
+    round.host.habitants_off = true;
+    let mut left_at = Vec::new();
+    for _ in 0..30 * 20 {
+        let before = habitants_of(&round).len();
+        round.ticks(1);
+        if habitants_of(&round).len() < before {
+            left_at.push(round.now);
+        }
+    }
+    assert!(habitants_of(&round).is_empty());
+    // three departures, on three ticks, within seconds
+    assert_eq!(left_at.len(), 3, "{left_at:?}");
+    assert!(
+        left_at.windows(2).all(|pair| pair[1] > pair[0]),
+        "{left_at:?}"
+    );
+    // no bot of the kit instead, and the hub told none runs
+    assert_eq!(round.host.bots.len(), added);
+    assert_eq!(round.host.habitant_reports.last(), Some(&Vec::new()));
+    assert!(matches!(round.kit.phase(), Phase::Waiting { .. }));
+}
+
+#[test]
+fn habitants_turned_off_in_a_round_play_it_out_then_leave() {
+    let mut round = with_habitants(2);
+    round.join(1);
+    round.option(1, &["bots", "min"]).unwrap();
+    round.ticks(20);
+    let bot = habitants_of(&round)[0];
+    round.vote(1).unwrap();
+    round.ticks(60 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    round.host.habitants_off = true;
+    round.ticks(5 * 20);
+    // still in the round: none leaves in the middle of one
+    assert_eq!(habitants_of(&round), vec![bot]);
+    round.kit.player_died(&mut round.host, 1, None);
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    round.ticks(20 * 20);
+    assert!(habitants_of(&round).is_empty());
+    assert!(round.host.bots_removed.contains(&bot));
+    assert_eq!(round.host.habitant_reports.last(), Some(&Vec::new()));
 }
 
 /// Ticks the results until the players wait again.

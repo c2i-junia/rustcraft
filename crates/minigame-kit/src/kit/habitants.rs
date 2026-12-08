@@ -4,6 +4,14 @@
 //! twice on the server nor named as a player there, its skin, its level, a skill set against the
 //! people of the round between rounds, and a mood.
 //!
+//! The hub's policy ([`Host::habitants_policy`]) has the last word: no persona it excludes
+//! (another server runs it, or an account has its name) is drawn, and one already there leaves
+//! the waiting room; while the admins turned the habitants off, a waiting room takes no bot at
+//! all (not even the kit's own, which would show), those in it leave one by one within seconds,
+//! and those of a round play it out (and the series) before they leave. Its population factor is
+//! the lobby's only: a round wants as many as the option Bots says. The kit tells the hub the
+//! personas it runs ([`Host::report_habitants`]) on its first tick and at each change.
+//!
 //! What the kit keeps of each ([`Habitant`]) is saved with its state, as the bots' minds.
 
 use rustcraft_habitants::{self as population, Mood, MoodEvent, Persona, SkillTuner, Trigger};
@@ -51,6 +59,12 @@ const MINUTE: u64 = 60 * crate::game::TICKS_PER_SECOND;
 
 /// The tries at a habitant whose name the server finds taken, before the kit's own bot.
 const TRIES: usize = 8;
+
+/// The ticks before the first of the habitants sent away from a waiting room leaves (the admins
+/// turned them off, or the hub gave their persona to another server), and between two of them:
+/// one by one, as people who log off.
+const SENT_AWAY: (u64, u64) = (10, 40);
+const SENT_AWAY_NEXT: (u64, u64) = (20, 80);
 
 /// A habitant of the round, as the kit keeps it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,6 +141,10 @@ pub struct Habitants {
     /// The ticks of the lines of the chat in the last minute, everyone's.
     #[serde(default)]
     pub said: Vec<u64>,
+    /// The personas last told to the hub ([`Host::report_habitants`]); none before the first
+    /// tick on the network, which tells it the server runs none yet.
+    #[serde(skip)]
+    pub reported: Option<Vec<u32>>,
 }
 
 impl Habitants {
@@ -167,8 +185,8 @@ impl<G: Game> MiniGame<G> {
     }
 
     /// Draws the persona of a new habitant: one of those online now, none of `refused`, none
-    /// already on the server or named as a player there. None when the population has no one
-    /// left.
+    /// already on the server or named as a player there, none the hub excludes (another server
+    /// runs it, or an account has its name). None when the population has no one left.
     fn draw_persona(&mut self, host: &dyn Host, refused: &[u32]) -> Option<&'static Persona> {
         let now = Self::unix_now(host);
         if self.state.habitants.seed == 0 {
@@ -180,6 +198,7 @@ impl<G: Game> MiniGame<G> {
             .filter_map(|player| host.name(player))
             .collect();
         let mut excluded: Vec<u32> = refused.to_vec();
+        excluded.extend(host.habitants_policy().excluded);
         let habitants = &self.state.habitants;
         excluded.extend(habitants.people.iter().map(|h| h.persona));
         excluded.extend(habitants.arrivals.iter().map(|&(_, persona)| persona));
@@ -337,6 +356,61 @@ impl<G: Game> MiniGame<G> {
     /// The tick of the server now.
     fn tick_now(&self) -> u64 {
         self.state.last_now.unwrap_or(0)
+    }
+
+    /// Tells the hub the personas of the habitants on the server when they changed (one came, or
+    /// left), and once on the first tick: none.
+    pub(super) fn report_habitants(&mut self, host: &mut dyn Host) {
+        if !host.habitants() {
+            return;
+        }
+        let mut ids: Vec<u32> = self
+            .state
+            .habitants
+            .people
+            .iter()
+            .map(|h| h.persona)
+            .collect();
+        ids.sort_unstable();
+        if self.state.habitants.reported.as_ref() != Some(&ids) {
+            host.report_habitants(&ids);
+            self.state.habitants.reported = Some(ids);
+        }
+    }
+
+    /// While the players wait, sends away the habitants the hub's policy no longer lets play:
+    /// all of them while the admins turned them off, those whose persona it excludes otherwise.
+    /// They leave one by one within seconds, as people who log off, and no habitant on its way
+    /// comes. True while the admins turned them off: the round then takes no bot at all.
+    pub(super) fn habitants_sent_away(&mut self, host: &mut dyn Host) -> bool {
+        let policy = host.habitants_policy();
+        let now = self.tick_now();
+        let habitants = &mut self.state.habitants;
+        if policy.enabled {
+            habitants
+                .arrivals
+                .retain(|(_, persona)| !policy.excluded.contains(persona));
+        } else {
+            habitants.arrivals.clear();
+        }
+        let leaving: Vec<PlayerId> = habitants
+            .people
+            .iter()
+            .filter(|h| h.leave_at.is_none())
+            .filter(|h| !policy.enabled || policy.excluded.contains(&h.persona))
+            .map(|h| h.id)
+            .collect();
+        if !leaving.is_empty() {
+            let mut at = now + habitants.ticks(SENT_AWAY);
+            for &bot in &leaving {
+                if let Some(habitant) = habitants.get_mut(bot) {
+                    habitant.leave_at = Some(at);
+                }
+                at += habitants.ticks(SENT_AWAY_NEXT);
+            }
+            self.react_some(&leaving, Trigger::Leave, None);
+        }
+        !policy.enabled
     }
 
     /// While the players wait, brings the waiting room to `wanted` bots as people come: one at a
@@ -509,6 +583,7 @@ impl<G: Game> MiniGame<G> {
         let standings = self.state.standings.clone();
         let series = self.series_goes_on();
         let ids: Vec<PlayerId> = self.state.habitants.people.iter().map(|h| h.id).collect();
+        let policy = host.habitants_policy();
         let winner = standings
             .iter()
             .find(|standing| standing.won)
@@ -547,7 +622,9 @@ impl<G: Game> MiniGame<G> {
             // enough losses in a row and it goes, else the chance of a minute, once a round
             let losses = persona.habits().leaves_after_losses;
             let beaten = losses.is_some_and(|most| habitant.mood.losses_in_row >= most);
-            if beaten || habitant.mood.wants_to_leave(persona, minutes as u32, roll) {
+            // the admins turned the habitants off, or the hub gave its persona to another server
+            let sent_away = !policy.enabled || policy.excluded.contains(&habitant.persona);
+            if sent_away || beaten || habitant.mood.wants_to_leave(persona, minutes as u32, roll) {
                 habitant.leave_at = Some(now + leave);
                 leaving.push(bot);
             } else if soon < persona.habits().replays_at_once {
