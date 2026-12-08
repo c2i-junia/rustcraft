@@ -2137,7 +2137,8 @@ The client has one plugin per domain, registered by `game_plugin`: `camera`, `in
 (`ui::menus::menu_plugin`), and so do the sounds (`audio::audio_plugin`), heard in the menus
 too. The gameplay sends messages (`BlockChanged`, `LocalPlayerMoved`, `PortalOpened`) that
 `audio` turns into sounds, a portal that opens and a passing through one included, from files
-of other sounds; the sound files in `data/sounds/` are made by `scripts/generate_sounds.py`. Each
+of other sounds; the sound files in `data/sounds/` are made by `scripts/generate_sounds.py`, and
+mastered by family by `scripts/sound_master.py` (`just audio-lint` checks them). Each
 creature has its voice (`audio/creatures.rs`): a `CreatureVoice` on each mob drawn times its
 cries, and follows the actions the server sends: a hostile that starts to `Chase` is heard
 approaching, again every few seconds while it hunts, and one that starts to `Attack` strikes;

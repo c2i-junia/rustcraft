@@ -250,6 +250,11 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
   the fish and the creatures of the deep caves) and `scripts/generate_music.py`, as commits `86973646`, `52050487`, `2396d533`, `75bd05c9` and others
   and `docs/ressources.txt` say. Not run again to compare their output. The 4 of the shaft pack
   are told below.
+- Every generated sound and piece of music is mastered on its way out by `scripts/sound_master.py`
+  (the loudness of its family, a true peak under -6 dBTP, -3 for the music, and a softened
+  2-5 kHz band); the few that no generator here makes (the glass moth's, the seal's, the TNT's)
+  by `scripts/master_unsourced.py`, from the files as they were at `fcd233cf`. `just audio-lint`
+  (`scripts/audio_lint.py`) checks them all.
 - The 39 models of `data/models/animated/`: built by `scripts/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
   but `GlassMoth.glb`, of the shaft pack (below). Not run again either.
 

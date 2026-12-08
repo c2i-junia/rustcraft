@@ -750,12 +750,16 @@ impl Sound {
         };
         let one = |name: &str| vec![format!("sounds/{name}.ogg")];
         match self {
-            Sound::Step(material) => variants("step", material.footsteps(), 4),
-            Sound::Dig(material) => variants("dig", material, 3),
+            // Six of what repeats the most, so that a run or a wall does not sound like a loop
+            Sound::Step(material) => variants("step", material.footsteps(), 6),
+            Sound::Dig(material) => variants("dig", material, 6),
             Sound::Break(material) => variants("break", material, 3),
-            Sound::Place(material) => vec![format!("sounds/place/{}.ogg", material.file_name())],
+            Sound::Place(material) => variants("place", material, 6),
             Sound::Land => vec!["sounds/player/land.ogg".to_string()],
-            Sound::Hurt => vec!["sounds/player/hurt.ogg".to_string()],
+            // The first keeps its name, which the mods play it by
+            Sound::Hurt => std::iter::once("sounds/player/hurt.ogg".to_string())
+                .chain((2..=4).map(|i| format!("sounds/player/hurt{i}.ogg")))
+                .collect(),
             Sound::Click => vec!["sounds/ui/click.ogg".to_string()],
             // The click, short and soft enough: `player/pickup.ogg` sounds passing through a
             // portal
@@ -775,7 +779,7 @@ impl Sound {
             Sound::RainIndoors => vec!["sounds/weather/rain_indoor.ogg".to_string()],
             Sound::Wind => vec!["sounds/ambient/wind.ogg".to_string()],
             // No sound of their own: a knock and a glassy ring, and a short rising pop
-            Sound::PortalOpen => vec!["sounds/place/glass.ogg".to_string()],
+            Sound::PortalOpen => vec!["sounds/place/glass1.ogg".to_string()],
             // No sound of its own: the puff of a blade through the air blows the flames out
             Sound::Extinguish => one("combat/sweep"),
             Sound::Roll => one("combat/sweep"),
@@ -997,6 +1001,18 @@ mod tests {
     }
 
     #[test]
+    fn what_repeats_the_most_has_variants() {
+        for material in [SoundMaterial::Stone, SoundMaterial::Glass] {
+            assert_eq!(Sound::Step(material).files().len(), 6);
+            assert_eq!(Sound::Dig(material).files().len(), 6);
+            assert_eq!(Sound::Place(material).files().len(), 6);
+        }
+        let hurt = Sound::Hurt.files();
+        assert_eq!(hurt.len(), 4);
+        assert_eq!(hurt[0], "sounds/player/hurt.ogg");
+    }
+
+    #[test]
     fn every_file_of_every_sound_is_in_the_data_folder() {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
         for sound in Sound::all() {
@@ -1041,6 +1057,13 @@ mod tests {
         (std::time::Duration::from_secs_f32(length), peak)
     }
 
+    /// A peak under -5.5 dBFS (`scripts/sound_master.py` masters the sounds under -6 dBTP, and
+    /// the decoder moves it by a few tenths of a dB) and over -30 dBFS: the sound has its
+    /// headroom and is not silent.
+    fn audible_with_headroom(peak: f32) -> bool {
+        peak < 0.53 && peak > 0.0316
+    }
+
     #[test]
     fn the_inventory_sounds_are_short_and_neither_clipped_nor_silent() {
         for sound in INVENTORY_SOUNDS {
@@ -1054,8 +1077,7 @@ mod tests {
                     length < std::time::Duration::from_millis(longest),
                     "{file}: {length:?}"
                 );
-                // Under 0 dBFS, over -20 dBFS
-                assert!(peak < 1.0 && peak > 0.1, "{file}: peak {peak}");
+                assert!(audible_with_headroom(peak), "{file}: peak {peak}");
             }
         }
     }
@@ -1156,7 +1178,7 @@ mod tests {
                 for file in Sound::Creature(kind, call).files() {
                     let (length, peak) = length_and_peak(&file);
                     assert!(length < std::time::Duration::from_secs(3), "{file}");
-                    assert!(peak < 1.0 && peak > 0.1, "{file}: peak {peak}");
+                    assert!(audible_with_headroom(peak), "{file}: peak {peak}");
                 }
             }
         }
@@ -1198,8 +1220,7 @@ mod tests {
                     length < std::time::Duration::from_millis(longest),
                     "{file}: {length:?}"
                 );
-                // Under -1 dBFS, over -20 dBFS, as the others
-                assert!(peak < 0.9 && peak > 0.1, "{file}: peak {peak}");
+                assert!(audible_with_headroom(peak), "{file}: peak {peak}");
             }
         }
     }
