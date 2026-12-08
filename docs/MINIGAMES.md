@@ -516,7 +516,7 @@ mood, an average player's otherwise), and the imperfections of a person's choice
 
 | Game | Its bots |
 |---|---|
-| Collapse | Keep moving over snow still whole, a few blocks at a time, away from the crumbling and the edge; dig the snow under a player near them. |
+| Collapse | Keep moving over snow still whole, a few blocks at a time, away from the crumbling and the edge; dig the snow under a player near them (some whenever they can, some never). A timid one keeps to the middle, which everyone crumbles; a weak or tilted one sees worse where the snow holds; left on a few blocks of snow, a nervous one panics and jumps for a moment. |
 | The Cage | Walk to the pedestal of the blade or the shield while the kits are chosen, as their style and caution lean (a fickle one first to the other); in the fight, go after a player of another side in sight, mostly the nearest, the one who put them out last round first if they hold grudges, or hold the zone (some keep to it, looking only 6 blocks around); a pause to size up a new foe, slower thinking the weaker they are, and backing off toward the middle once hit often, the more careful the sooner (cornered, they fight back). |
 | The Wall | Walk to the hole of the next wall nearest across, down into its trench or up on its step. |
 | The Maze | Run the normal line of each section, platform after platform, jumping at the edges; a fall brings them back to their checkpoint. |
