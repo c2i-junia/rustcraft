@@ -161,10 +161,12 @@ pub fn classify(text: &str, name: &str) -> Option<Trigger> {
     let padded = format!(" {normal} ");
     let words: Vec<&str> = normal.split(' ').collect();
     let has = |list: &[&str]| words.iter().any(|w| list.contains(w));
-    let named = name_forms(name).iter().any(|form| {
-        words.iter().any(|w| w == form)
-            || (form.len() >= 5 && normal.replace(' ', "").contains(form.as_str()))
-    });
+    let as_words = normalize(name);
+    let named = padded.contains(&format!(" {as_words} "))
+        || name_forms(name).iter().any(|form| {
+            words.iter().any(|w| w == form)
+                || (form.len() >= 5 && normal.replace(' ', "").contains(form.as_str()))
+        });
     let question = words.contains(&"?");
 
     let botty = has(BOT_WORDS) || has_phrase(&padded, BOT_PHRASES);

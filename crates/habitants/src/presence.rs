@@ -182,7 +182,7 @@ pub fn next_change(
     now: u64,
     seed: u64,
 ) -> Option<Change> {
-    let gap = 45 + rng::mix(seed, &[last_change, 0x4741_50]) % 106;
+    let gap = 45 + rng::mix(seed, &[last_change, 0x0047_4150]) % 106;
     if now < last_change + gap {
         return None;
     }
