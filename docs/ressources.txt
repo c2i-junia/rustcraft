@@ -78,6 +78,8 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    (items/LeapFeather.png) and the bridge egg (items/BridgeEgg.png), its item/feather and egg
    recoloured by scripts/generate_bedwars_items.py. The instant tower (items/PopUpTower.png) is our
    own, drawn by the same script.
+-> The sky coin of Skyblock (items/SkyCoin.png), our own, drawn by
+   scripts/generate_skyblock_items.py.
 -> The palette, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA
    4.0), the edition whose license is verified: the wool, stained glass, terracotta, concrete and
    concrete powder of each colour (blocks/<Colour>Wool.png, ...StainedGlass, ...Terracotta,

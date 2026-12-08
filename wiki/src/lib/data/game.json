@@ -2505,7 +2505,13 @@
     {
       "breakTime": 200,
       "container": false,
-      "drops": [],
+      "drops": [
+        {
+          "chance": 1,
+          "count": 1,
+          "item": "Cobblestone"
+        }
+      ],
       "fasterWith": [
         "Pickaxe"
       ],

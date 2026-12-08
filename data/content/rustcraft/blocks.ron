@@ -13,7 +13,7 @@
         "ice": (hardness: 0.5, tools: [Pickaxe]),
         "glass": (look: Transparent, hardness: 0.3, drops: [], glass: true),
         "bedrock": (drops: []),
-        "cobblestone": (hardness: 2.0, blast: 6.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), drops: []),
+        "cobblestone": (hardness: 2.0, blast: 6.0, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0)),
         "snow": (hardness: 0.2, tools: [Shovel], drops: [(1, "snowball", 4)]),
         // heard as a waterfall where it falls (level 8) only. The Abyss's cascade was a decorative
         // stand-in for falling water: what worlds saved of it is read as falling water, which
