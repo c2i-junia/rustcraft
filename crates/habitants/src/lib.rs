@@ -8,6 +8,7 @@ pub mod names;
 pub mod persona;
 pub mod presence;
 pub mod rng;
+pub mod speech;
 
 pub use mood::{human_win_chance, target_skill, Mood, MoodEvent, SkillTuner};
 pub use persona::{
@@ -16,4 +17,7 @@ pub use persona::{
 };
 pub use presence::{
     is_afk, next_change, online_now, population_target, session_at, Change, Session,
+};
+pub use speech::{
+    classify, compose, lines, safe, should_speak, speak_chance, Context, Line, Trigger,
 };
