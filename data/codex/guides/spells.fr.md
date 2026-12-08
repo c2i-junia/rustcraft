@@ -6,7 +6,7 @@ Un [[WizardStaff|bâton de sorcier]] lance des sorts que tu traces dans l’air.
 
 {{recipe WizardStaff}}
 
-- L’éther est montré par des losanges violets au-dessus des cœurs. Tu en as 100 ; avec le [[EmberSceptre|sceptre de braise]], 150.
+- L’éther est montré par des losanges turquoise au-dessus des cœurs. Tu en as 100 ; avec le [[EmberSceptre|sceptre de braise]], 150.
 - Il revient tout seul, 9 par seconde, une fois que tu t’es reposé 1,2 seconde depuis le dernier sort.
 - Le bouton gauche lance une étincelle pour 3 d’éther, et se répète tant qu’il est maintenu.
 - Le sceptre se fabrique avec un bâton, une [[MotherEmber|braise mère]] et des lingots d’or.

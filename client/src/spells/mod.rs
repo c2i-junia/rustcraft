@@ -46,7 +46,8 @@ pub struct SeenImpact(pub SpellImpact);
 #[derive(Message, Debug, Clone, Copy)]
 pub struct LearnedGlyph(pub Glyph);
 
-/// The colour of the ink and the light of `glyph`; of a glyph not read yet, the ether's.
+/// The colour of the ink and the light of `glyph`; of a glyph not read yet, and of a spark,
+/// the ether's teal, as the runes'.
 pub fn glyph_colour(glyph: Option<Glyph>) -> LinearRgba {
     match glyph {
         Some(Glyph::Fire) => LinearRgba::rgb(1.0, 0.42, 0.08),
@@ -57,7 +58,7 @@ pub fn glyph_colour(glyph: Option<Glyph>) -> LinearRgba {
         Some(Glyph::Bloom) => LinearRgba::rgb(0.42, 1.0, 0.38),
         Some(Glyph::Lift) => LinearRgba::rgb(0.75, 1.0, 0.95),
         Some(Glyph::Gust) => LinearRgba::rgb(0.82, 0.98, 0.9),
-        None => LinearRgba::rgb(0.72, 0.5, 1.0),
+        None => LinearRgba::rgb(0.3, 0.9, 0.85),
     }
 }
 

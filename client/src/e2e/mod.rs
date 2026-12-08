@@ -69,6 +69,7 @@ mod settings;
 mod shaders;
 mod skins;
 mod solo;
+mod spells;
 mod staging;
 mod survival;
 mod telemetry;

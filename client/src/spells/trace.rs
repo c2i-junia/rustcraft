@@ -88,6 +88,8 @@ pub struct Trace {
     pub released: Vec<Released>,
     /// Left of the red flash of the ether, in s.
     pub ether_flash: f32,
+    /// Whether a staff was in hand in the last frame.
+    staff_held: bool,
 }
 
 impl Trace {
@@ -168,6 +170,11 @@ pub fn trace_glyphs(
         return;
     };
     let staff = held_item(player, &frame_inputs.0).is_some_and(is_staff);
+    // a staff taken in hand tells how it is used
+    if staff && !trace.staff_held {
+        notice.0 = Some(shared_text("spells.hint"));
+    }
+    trace.staff_held = staff;
     let free = *ui_mode == UIMode::Closed && window.focused && !player.is_dead();
     if !staff || !free {
         trace.stop();

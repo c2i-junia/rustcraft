@@ -128,6 +128,10 @@ fn scale(colour: LinearRgba, k: f32) -> LinearRgba {
     LinearRgba::rgb(colour.red * k, colour.green * k, colour.blue * k)
 }
 
+/// How far from the caster's eyes a bolt shows and trails, in blocks: nearer, it would fill
+/// the caster's view.
+const NEAR_FACE: f32 = 1.6;
+
 /// What flies: a spark, a firebolt, a lance of rime, a seed of bloom.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum BoltKind {
@@ -255,14 +259,14 @@ fn show_casts(
         }
         let bolt = |kind: BoltKind, flight: f32| Bolt {
             kind,
-            from,
+            from: from + (to - from).normalize_or_zero() * NEAR_FACE.min(distance),
             to,
             age: 0.0,
             flight: flight.max(0.05),
             grand,
         };
-        // the bolt leaves from a little before the eyes
-        let start = from + (to - from).normalize_or_zero() * 0.6;
+        // the bolt shows a little before the eyes (`fly_bolts` keeps it hidden nearer)
+        let start = from + (to - from).normalize_or_zero() * NEAR_FACE.min(distance);
         let sphere = looks.sphere(&mut meshes);
         let spawn_bolt = |commands: &mut Commands,
                           bolt: Bolt,
@@ -309,7 +313,7 @@ fn show_casts(
                 spawn_bolt(
                     &mut commands,
                     bolt(BoltKind::Fire, total),
-                    Vec3::splat(0.42 * power),
+                    Vec3::splat(0.3 * power),
                     material,
                     (colour, 3.0e6, 12.0),
                 );
@@ -1086,6 +1090,10 @@ fn fly_bolts(
         };
         let at = bolt.from.lerp(bolt.to, t) + arc;
         transform.translation = at;
+        // nothing trails it before the caster's face, which it would fill
+        if at.distance(bolt.from) < NEAR_FACE {
+            continue;
+        }
         let (count, materials_of) = match bolt.kind {
             BoltKind::Spark => (2, ["spark", "spark"]),
             BoltKind::Fire => (6, ["fire", "smoke"]),
@@ -1363,7 +1371,7 @@ fn fade_beams(
         beam.age += time.delta_secs();
         let width = if beam.age < beam.lasts {
             let t = beam.age / beam.lasts;
-            beam.width * (0.25 + 0.75 * t) * (1.0 + 0.08 * (beam.age * 30.0).sin())
+            beam.width * (0.15 + 0.6 * t * t) * (1.0 + 0.08 * (beam.age * 30.0).sin())
         } else {
             let left = 1.0 - (beam.age - beam.lasts) / 0.4;
             if left <= 0.0 {

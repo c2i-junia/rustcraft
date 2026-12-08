@@ -85,11 +85,11 @@ pub fn ink_plugin(app: &mut App) {
 
 fn configure_gizmos(mut store: ResMut<GizmoConfigStore>) {
     let (ink, _) = store.config_mut::<InkGizmos>();
-    ink.line.width = 4.0;
+    ink.line.width = 5.0;
     ink.line.joints = GizmoLineJoint::Round(4);
     ink.depth_bias = -1.0;
     let (glow, _) = store.config_mut::<GlowGizmos>();
-    glow.line.width = 14.0;
+    glow.line.width = 18.0;
     glow.line.joints = GizmoLineJoint::Round(4);
     glow.depth_bias = -1.0;
     let (runes, _) = store.config_mut::<RuneGizmos>();
@@ -199,10 +199,10 @@ fn draw_ink(
             .filter_map(|(i, point)| {
                 let at = on_screen(camera, middle, *point)?;
                 let k = 0.55 + 0.45 * (i as f32 / (count - 1) as f32);
-                Some((at, Color::from(scale(colour, 2.2 * k * shimmer))))
+                Some((at, Color::from(scale(colour, k * shimmer))))
             })
             .collect();
-        glow.linestrip_gradient(points.iter().map(|(at, c)| (*at, faded(*c, 0.28))));
+        glow.linestrip_gradient(points.iter().map(|(at, c)| (*at, faded(*c, 0.3))));
         ink.linestrip_gradient(points);
         if let Some(tip) = on_screen(camera, middle, trace.cursor) {
             let rotation = transform.rotation;
@@ -210,13 +210,13 @@ fn draw_ink(
             ink.circle(
                 Isometry3d::new(tip, rotation),
                 r,
-                Color::from(scale(colour, 3.0)),
+                Color::from(scale(colour, 1.2)),
             );
             if trace.grand {
                 glow.circle(
                     Isometry3d::new(tip, rotation),
                     r * 2.5,
-                    Color::from(scale(GOLD, 1.5)).with_alpha(0.4),
+                    Color::from(GOLD).with_alpha(0.4),
                 );
             }
         }
@@ -242,10 +242,7 @@ fn draw_ink(
                         .iter()
                         .filter_map(|p| on_screen(camera, middle, *p))
                         .collect::<Vec<_>>();
-                    ink.linestrip(
-                        points,
-                        Color::from(scale(colour, 2.0)).with_alpha(stroke_left),
-                    );
+                    ink.linestrip(points, Color::from(colour).with_alpha(stroke_left));
                 }
                 let ideal = ideal_over(glyph, stroke);
                 let (min, max) = bounds(&ideal).unwrap_or_default();
@@ -255,7 +252,7 @@ fn draw_ink(
                     .iter()
                     .filter_map(|p| on_screen(camera, middle, centre + (*p - centre) * swell))
                     .collect();
-                let flare = left.max(0.0).powf(0.7) * if *grand { 4.0 } else { 3.0 };
+                let flare = 0.8 + 0.5 * left.max(0.0).powf(0.7);
                 glow.linestrip(
                     points.clone(),
                     Color::from(scale(colour, flare)).with_alpha(0.35 * left.max(0.0)),
@@ -321,10 +318,7 @@ fn draw_world_runes(mut inks: ResMut<Inks>, time: Res<Time>, mut runes: Gizmos<R
             .into_iter()
             .map(|p| glyph.centre + right * (p.x - 0.5) * size - up * (p.y - 0.5) * size)
             .collect();
-        runes.linestrip(
-            points,
-            Color::from(scale(colour, 3.0 * left)).with_alpha(left),
-        );
+        runes.linestrip(points, Color::from(scale(colour, 1.2)).with_alpha(left));
     }
     inks.glyphs.retain(|glyph| glyph.age < WORLD_GLYPH_SECONDS);
 
@@ -338,7 +332,7 @@ fn draw_world_runes(mut inks: ResMut<Inks>, time: Res<Time>, mut runes: Gizmos<R
         } else {
             1.0
         };
-        let bright = (0.8 + 2.2 * t * t) * fade;
+        let bright = 0.7 + 0.5 * t * t;
         let colour = mix(glyph_colour(Some(circle.glyph)), GOLD, 0.25);
         let c = |k: f32| Color::from(scale(colour, bright * k)).with_alpha(fade);
         let flat = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);

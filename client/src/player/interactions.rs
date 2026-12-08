@@ -144,13 +144,16 @@ pub fn handle_block_interactions(
     };
 
     let holding = held_item(&player, &frame_inputs.0);
-    if is_outlined(
-        target.position,
-        target.face,
-        player_transform.translation,
-        holding,
-        world_map.blocks.portals(),
-    ) {
+    // nor outlined: a staff casts where the glyph points, not on the block aimed at
+    if !wields
+        && is_outlined(
+            target.position,
+            target.face,
+            player_transform.translation,
+            holding,
+            world_map.blocks.portals(),
+        )
+    {
         let center = (target.bbox.max + target.bbox.min) / 2.0;
         let size = target.bbox.max - target.bbox.min;
         gizmos.cube(
