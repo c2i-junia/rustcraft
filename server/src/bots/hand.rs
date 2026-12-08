@@ -238,6 +238,9 @@ pub struct Hand {
     /// The ticks it has stood idle, its gesture and the ticks it has left.
     idle_ticks: u32,
     gesture: Option<(Gesture, u32)>,
+    /// Whether it holds the button that uses its item (`BotOrders::use_item`): held, it is not
+    /// let go when the shake takes its look off the point.
+    using: bool,
     /// The ticks it has been dead, and those it waits before it respawns, once drawn.
     pub dead_ticks: u32,
     respawn_ticks: Option<u32>,
@@ -280,6 +283,14 @@ impl Hand {
         let ticks = ((ms / 1000.0 * TICKS_PER_SECOND as f32).round() as u32).max(1);
         self.respawn_ticks = Some(ticks);
         ticks
+    }
+
+    pub fn using(&self) -> bool {
+        self.using
+    }
+
+    pub fn set_using(&mut self, using: bool) {
+        self.using = using;
     }
 
     /// The bot came back to life: the next death draws its time again.

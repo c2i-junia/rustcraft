@@ -73,10 +73,14 @@ const WALKER: Walker = Walker {
 };
 /// The render distance of a bot: the chunks around it are loaded, and no more.
 const RENDER_DISTANCE: u32 = 2;
-/// A goal or a point to look at that moves less than this, in blocks, is followed at once: only
-/// a change of mind waits for the reaction of the bot (`Bots::order`).
+/// A goal or a point to look at that moves less than this, in blocks, or a facing that turns
+/// less than this, in radians, is followed at once: only a change of mind waits for the reaction
+/// of the bot (`Bots::order`).
 const SAME_GOAL: f32 = 3.0;
 const SAME_LOOK: f32 = 2.0;
+const SAME_FACING: f32 = 0.45;
+/// How near to its point a bot that uses its item looks before it presses, in radians.
+const USE_AIM: f32 = 0.1;
 /// The most changes of mind a bot holds before it reacts to them.
 const MOST_PENDING: usize = 32;
 
@@ -109,6 +113,23 @@ pub struct BotOrders {
     pub jump: bool,
     /// Whether it sneaks.
     pub sneak: bool,
+    /// Whether it holds the key of the slide and roll (`NetworkAction::SlideOrRoll`): sprinting
+    /// forward on the ground it slides, and a jump in the slide is the long jump; landing hard it
+    /// rolls. The moves of The Skyway are made of it.
+    pub slide: bool,
+    /// Whether it holds the button that uses the item in its hand (a right click) at `look_at`,
+    /// or where it looks: a bow drawn while held and shot when let go, a food eaten, an item of
+    /// a mod used. Pressed once it looks within a few degrees of `look_at`. `place` wins over it.
+    pub use_item: bool,
+    /// Whether it holds the key of the accessory of the active slot (`NetworkAction::
+    /// UseAccessory`): a chain grapple thrown and held, a rune cast.
+    pub use_accessory: bool,
+    /// The slot of the hotbar it holds, 0 to 8; none keeps the one it holds.
+    pub slot: Option<u32>,
+    /// Where it looks when it neither strikes, breaks, lays a block nor looks at a point: a yaw
+    /// and a pitch in radians, as `hand::rotation_of` (a yaw of 0 toward -z, a pitch down when
+    /// positive). Before the way it walks: a player looks where it likes as it runs.
+    pub facing: Option<(f32, f32)>,
 }
 
 /// How the orders of a bot go.
@@ -136,8 +157,23 @@ fn changes_mind(from: &BotOrders, to: &BotOrders) -> bool {
         || from.mine != to.mine
         || from.place != to.place
         || from.strike != to.strike
+        || from.use_item != to.use_item
+        || from.use_accessory != to.use_accessory
+        || from.slot != to.slot
         || far(from.goal, to.goal, SAME_GOAL)
         || far(from.look_at, to.look_at, SAME_LOOK)
+        || !same_facing(from.facing, to.facing)
+}
+
+/// Whether two facings are the same to a bot's hand (`SAME_FACING`).
+fn same_facing(a: Option<(f32, f32)>, b: Option<(f32, f32)>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            let look = |(yaw, pitch)| hand::rotation_of(yaw, pitch) * Vec3::NEG_Z;
+            look(a).angle_between(look(b)) <= SAME_FACING
+        }
+        (a, b) => a.is_none() && b.is_none(),
+    }
 }
 
 /// The orders `acting` with what of `latest` needs no reaction (`changes_mind`).
@@ -156,6 +192,10 @@ fn with_reflexes(mut acting: BotOrders, latest: &BotOrders) -> BotOrders {
     acting.sprint = latest.sprint;
     acting.jump = latest.jump;
     acting.sneak = latest.sneak;
+    acting.slide = latest.slide;
+    if same_facing(acting.facing, latest.facing) {
+        acting.facing = latest.facing;
+    }
     acting
 }
 
@@ -565,6 +605,7 @@ pub(crate) fn input_of(
         orders.look_at
     };
     let ahead = player.camera_transform.forward().as_vec3();
+    let slot = orders.slot.unwrap_or(player.hotbar_slot);
     // an idle bot fidgets, a busy one never
     let busy = wish.is_some()
         || left
@@ -572,24 +613,26 @@ pub(crate) fn input_of(
         || orders.attack.is_some()
         || orders.mine.is_some()
         || orders.place.is_some()
-        || orders.strike;
+        || orders.strike
+        || orders.use_item
+        || orders.use_accessory
+        || orders.slide;
     let fidget = if style.exact {
         hand::Fidget::default()
     } else {
-        bot.hand.fidget(&style, !busy, player.hotbar_slot)
+        bot.hand.fidget(&style, !busy, slot)
     };
-    let fidget_look = fidget
-        .look
-        .map(|(yaw, pitch)| hand::rotation_of(yaw, pitch) * Vec3::NEG_Z);
-    let look = match (look_point, wish) {
-        (Some(point), _) => Some(point - eyes),
-        (None, Some(wish)) => Some(Vec3::new(wish.x, 0.0, wish.y)),
-        (None, None) => fidget_look,
+    let towards = |(yaw, pitch): (f32, f32)| hand::rotation_of(yaw, pitch) * Vec3::NEG_Z;
+    let look = match (look_point, orders.facing, wish) {
+        (Some(point), _, _) => Some(point - eyes),
+        (None, Some(facing), _) => Some(towards(facing)),
+        (None, None, Some(wish)) => Some(Vec3::new(wish.x, 0.0, wish.y)),
+        (None, None, None) => fidget.look.map(towards),
     };
     let camera = if style.exact {
         camera_at(eyes, look.unwrap_or(ahead), ahead)
     } else {
-        let quick = look_point.is_none() && wish.is_some();
+        let quick = look_point.is_none() && orders.facing.is_none() && wish.is_some();
         bot.hand
             .aim(&style, eyes, &player.camera_transform, look, quick)
     };
@@ -607,6 +650,15 @@ pub(crate) fn input_of(
         let hit = raycast::raycast(chunks, &camera, &player.position, ViewMode::FirstPerson);
         left = hit.is_some_and(|hit| hit.position == cell);
     }
+    // the item in hand, used where it looks, once it looks near enough to its point
+    if orders.use_item && orders.place.is_none() {
+        right = style.exact
+            || bot.hand.using()
+            || orders
+                .look_at
+                .is_none_or(|at| camera.forward().as_vec3().angle_between(at - eyes) <= USE_AIM);
+    }
+    bot.hand.set_using(right && orders.use_item);
 
     let mut inputs = bevy::platform::collections::HashSet::default();
     if let Some(wish) = wish {
@@ -648,12 +700,18 @@ pub(crate) fn input_of(
     if right {
         inputs.insert(NetworkAction::RightClick);
     }
+    if orders.slide {
+        inputs.insert(NetworkAction::SlideOrRoll);
+    }
+    if orders.use_accessory {
+        inputs.insert(NetworkAction::UseAccessory);
+    }
     PlayerFrameInput {
         time_ms,
         delta_ms: 1000 / TICKS_PER_SECOND,
         inputs,
         camera,
-        hotbar_slot: fidget.slot.unwrap_or(player.hotbar_slot),
+        hotbar_slot: fidget.slot.unwrap_or(slot),
         ..Default::default()
     }
 }
@@ -1191,5 +1249,49 @@ mod tests {
         );
         ticks(&mut app, 20);
         assert_eq!(map(&mut app).players[&bot].hotbar_slot, 2);
+    }
+
+    #[test]
+    fn a_bot_slides_uses_its_item_and_accessory_holds_a_slot_and_looks_where_told() {
+        let mut map = ServerWorldMap::default();
+        let human = spawn(&mut map, "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        let exact = spawn(&mut map, "Bob", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        map.bots.set_style(exact, BotStyle::exact());
+        let facing = (90f32.to_radians(), 20f32.to_radians());
+        let orders = BotOrders {
+            slide: true,
+            use_item: true,
+            use_accessory: true,
+            slot: Some(3),
+            facing: Some(facing),
+            ..Default::default()
+        };
+        map.bots.order(human, orders.clone());
+        map.bots.order(exact, orders);
+        let wanted = hand::rotation_of(facing.0, facing.1) * Vec3::NEG_Z;
+        let mut last = Vec::new();
+        for now in 0..40 {
+            last = step(&mut map, now);
+            // the simulation would take the camera; here, as it would
+            for (id, input) in &last {
+                map.players.get_mut(id).unwrap().camera_transform = input.camera;
+            }
+            if now == 0 {
+                let (_, input) = last.iter().find(|(id, _)| *id == exact).unwrap();
+                assert!(input.camera.forward().angle_between(wanted) < 1e-3);
+            }
+        }
+        for (id, input) in &last {
+            for action in [
+                NetworkAction::SlideOrRoll,
+                NetworkAction::RightClick,
+                NetworkAction::UseAccessory,
+            ] {
+                assert!(input.inputs.contains(&action), "{id:x} {action:?}");
+            }
+            assert_eq!(input.hotbar_slot, 3);
+            let off = input.camera.forward().angle_between(wanted).to_degrees();
+            assert!(off < 3.0, "{id:x}: {off}");
+        }
     }
 }

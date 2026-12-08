@@ -417,6 +417,21 @@ interface bots {
     jump: bool,
     /// Whether it sneaks.
     sneak: bool,
+    /// Whether it holds the key of the slide and roll: sprinting forward on the ground it
+    /// slides, a jump in the slide is the long jump, a hard landing rolls (the rule `sliding`).
+    slide: bool,
+    /// Whether it holds the button that uses the item in its hand (a right click), pressed once
+    /// it looks within a few degrees of `look-at` (or where it looks, without one): a bow drawn
+    /// while held and shot when let go, a food eaten, an item of a mod used. `place` wins.
+    use-item: bool,
+    /// Whether it holds the key of the accessory of its active slot: a chain grapple thrown and
+    /// held, a rune cast.
+    use-accessory: bool,
+    /// The slot of its hotbar it holds, 0 to 8; none keeps the one it holds.
+    slot: option<u8>,
+    /// Where it looks when it neither strikes, breaks, lays a block nor has `look-at`: a yaw and
+    /// a pitch in degrees, as `players.teleport-facing`; before the way it walks.
+    facing: option<tuple<f32, f32>>,
   }
 
   /// How a bot plays: the speed and the precision of its hand. A new bot plays as an average

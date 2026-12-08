@@ -1030,6 +1030,20 @@ impl bots::Host for HostState {
             place: orders.place.map(clamped),
             jump: orders.jump,
             sneak: orders.sneak,
+            slide: orders.slide,
+            use_item: orders.use_item,
+            use_accessory: orders.use_accessory,
+            slot: orders
+                .slot
+                .map(u32::from)
+                .filter(|&slot| slot < HOTBAR_SLOTS),
+            facing: orders
+                .facing
+                .filter(|(yaw, pitch)| yaw.is_finite() && pitch.is_finite())
+                .map(|(yaw, pitch)| {
+                    let pitch = pitch.clamp(-MAX_PITCH_DEGREES, MAX_PITCH_DEGREES);
+                    (yaw.to_radians(), pitch.to_radians())
+                }),
         };
         self.world.bots.order(bot, orders)
     }

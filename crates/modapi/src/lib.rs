@@ -244,6 +244,11 @@ pub mod bots {
             place: None,
             jump: false,
             sneak: false,
+            slide: false,
+            use_item: false,
+            use_accessory: false,
+            slot: None,
+            facing: None,
         }
     }
 }
