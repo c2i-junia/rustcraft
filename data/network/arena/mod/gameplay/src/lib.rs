@@ -86,6 +86,9 @@ struct Cages {
     wins: Vec<u32>,
     capture: Capture,
     fighters: Vec<Fighter>,
+    /// The bots' grudges, (bot, who put it out last), kept from a round to the next of a game.
+    #[serde(default)]
+    grudges: Vec<(PlayerId, PlayerId)>,
 }
 
 fn vec3([x, y, z]: [f32; 3]) -> Vec3 {
@@ -334,6 +337,10 @@ impl Cages {
             Some(k) if self.fighters[k].side != self.fighters[index].side => {
                 self.fighters[k].outs += 1;
                 let by = self.fighters[k].player;
+                if ctx.is_bot(player) {
+                    self.grudges.retain(|(bot, _)| *bot != player);
+                    self.grudges.push((player, by));
+                }
                 let text = client::lang("arena.chat.knocked", &[&ctx.name(by), &name]);
                 ctx.tell_all_lang(&text);
                 ctx.host
@@ -584,6 +591,7 @@ impl Game for Cages {
             wins: vec![0; 2],
             capture: Capture::default(),
             fighters: Vec::new(),
+            grudges: Vec::new(),
         }
     }
 
@@ -624,6 +632,7 @@ impl Game for Cages {
             _ => self.mode.wins_needed(),
         };
         self.played = 0;
+        self.grudges.clear();
         self.wins = vec![0; self.mode.sides(players.len())];
         let sides: Vec<usize> = (0..players.len()).map(|i| self.mode.side_of(i)).collect();
         let bases: Vec<usize> = sides.iter().map(|&s| common::base_of(s)).collect();
