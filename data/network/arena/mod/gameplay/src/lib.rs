@@ -427,17 +427,20 @@ impl Cages {
                     .find(|f| f.side == side)
                     .map(|f| ctx.name(f.player))
                     .unwrap_or_default();
-                format!("Round {round}: {name} wins it")
+                client::lang("arena.chat.round_won", &[&round.to_string(), &name])
             }
-            (Some(side), _) => format!(
-                "Round {round}: {} wins it ({} - {})",
-                common::SIDE_NAMES[side],
-                self.wins[0],
-                self.wins[1]
+            (Some(side), _) => client::lang(
+                "arena.chat.round_won_score",
+                &[
+                    &round.to_string(),
+                    common::SIDE_NAMES[side],
+                    &self.wins[0].to_string(),
+                    &self.wins[1].to_string(),
+                ],
             ),
-            (None, _) => format!("Round {round}: a draw"),
+            (None, _) => client::lang("arena.chat.round_draw", &[&round.to_string()]),
         };
-        ctx.tell_all(&line);
+        ctx.tell_all_lang(&line);
         for fighter in &self.fighters {
             if ctx.is_alive(fighter.player) && !fighter.down {
                 ctx.host.clear_inventory(fighter.player);

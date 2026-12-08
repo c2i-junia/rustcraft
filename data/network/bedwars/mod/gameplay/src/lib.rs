@@ -1187,13 +1187,15 @@ impl BedWars {
         let index = self
             .index_of(player)
             .filter(|&i| self.playing() && self.fighting(ctx, i))
-            .ok_or("You are not in the round")?;
-        let ware = id.and_then(Ware::of).ok_or("No such offer")?;
+            .ok_or_else(|| client::lang_line("bedwars.command.not_playing", &[]))?;
+        let ware = id
+            .and_then(Ware::of)
+            .ok_or_else(|| client::lang_line("bedwars.command.no_offer", &[]))?;
         let near = Self::feet(ctx.host, player).is_some_and(|at| {
             (0..self.sides.len()).any(|t| far(at, BASES[t].shop_feet()) <= SHOP_REACH)
         });
         if !near {
-            return Err("Too far from a shopkeeper".to_string());
+            return Err(client::lang_line("bedwars.command.too_far", &[]));
         }
         let offer = ware.offer(&self.holding(index));
         let (resource, price) = offer.cost;
@@ -1803,7 +1805,7 @@ impl Game for BedWars {
                 let id = args.first().and_then(|a| a.parse().ok());
                 self.buy(ctx, player, id)
             }
-            _ => Err(format!("/{name} does nothing")),
+            _ => Err(client::lang_line("minigame.command.nothing", &[name])),
         }
     }
 }

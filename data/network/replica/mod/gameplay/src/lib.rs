@@ -255,8 +255,11 @@ impl Replica {
         let stand = builder.plot().stand();
         ctx.host.set_game_mode(player, GameMode::Adventure);
         ctx.host.clear_inventory(player);
-        ctx.host
-            .show_title(player, "replica.perfect", &format!("+{points} points"));
+        ctx.host.show_title_lang(
+            player,
+            &client::lang("replica.perfect", &[]),
+            &client::lang("replica.points", &[&points.to_string()]),
+        );
         client::play_sound("ui/achievement", vec3(stand), 1.0);
         let who = ctx.name(player);
         ctx.tell_all_lang(&client::lang(
@@ -275,8 +278,11 @@ impl Replica {
                 .map(|b| b.player)
                 .collect();
             for &other in &building {
-                ctx.host
-                    .show_title(other, "replica.hurry", &format!("{} s", common::HURRY_SECS));
+                ctx.host.show_title_lang(
+                    other,
+                    &client::lang("replica.hurry", &[]),
+                    &client::lang("replica.seconds", &[&common::HURRY_SECS.to_string()]),
+                );
             }
             if !building.is_empty() {
                 let left = common::HURRY_SECS.to_string();
@@ -307,10 +313,10 @@ impl Replica {
             let accuracy = builder.tally().accuracy();
             ctx.host.set_game_mode(player, GameMode::Adventure);
             ctx.host.clear_inventory(player);
-            ctx.host.show_title(
+            ctx.host.show_title_lang(
                 player,
-                &format!("{accuracy}%"),
-                &format!("+{points} points"),
+                &client::lang("replica.accuracy", &[&accuracy.to_string()]),
+                &client::lang("replica.points", &[&points.to_string()]),
             );
             // the clock of the round would stay over the hotbar
             let scored = builder.tally();

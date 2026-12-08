@@ -15,6 +15,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::markup::lang_line;
 use shared::messages::{GhostStyle, ServerToClientMessage};
 use shared::players::blocks::UsedItem;
 use shared::players::effects::EffectKind;
@@ -679,7 +680,13 @@ fn a_best_of_3_of_collapse_with_walls_only() {
     let refused = mods.run_command("option hazards fog", 1, &mut world_map);
     assert_eq!(
         refused.as_deref(),
-        Some("hazards is one of: mixed, colours, walls, embers")
+        Some(
+            lang_line(
+                "minigame.command.one_of",
+                &["hazards", "mixed, colours, walls, embers"]
+            )
+            .as_str()
+        )
     );
     for id in [1, 2] {
         mods.run_command("start", id, &mut world_map);
@@ -689,7 +696,7 @@ fn a_best_of_3_of_collapse_with_walls_only() {
     let locked = mods.run_command("option match", 1, &mut world_map);
     assert_eq!(
         locked.as_deref(),
-        Some("The rules are set once the round begins")
+        Some(lang_line("minigame.command.rules_set", &[]).as_str())
     );
     let mut transfers = PendingTransfers::with_tokens();
     for game in 1..=2 {
@@ -725,7 +732,7 @@ fn a_best_of_3_of_collapse_with_walls_only() {
             let again = mods.run_command("again", 2, &mut world_map);
             assert_eq!(
                 again.as_deref(),
-                Some("The series goes on: its next game starts by itself")
+                Some(lang_line("minigame.command.series", &[]).as_str())
             );
             // the replay of the last fall (3 s at half speed), the turn about the winner, 5 s
             // of results, then the intro of 5

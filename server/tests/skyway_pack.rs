@@ -21,6 +21,7 @@ use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::markup::lang_line;
 use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START};
 use shared::players::game_mode::GameMode;
 use shared::players::inventory::OFFHAND_SLOT;
@@ -293,10 +294,13 @@ impl Game {
         let answer = self.command(&format!("skyway {}", course.layout));
         let name = format!("skyway-{:02}", course.layout);
         assert!(
-            answer.starts_with(&format!("The course is now {name}")),
+            answer.starts_with(&lang_line("skyway.command.course_now", &[&name])),
             "{answer}"
         );
-        assert_eq!(self.command("skyway"), answer.replace(" now", ""));
+        assert_eq!(
+            self.command("skyway"),
+            answer.replace("skyway.command.course_now", "skyway.command.course")
+        );
     }
 
     /// The answer of the mod's command `line`, run by an operator.
@@ -642,7 +646,7 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
     assert!(game.world_map.chunks.ziplines().contains(&first));
     assert_eq!(
         game.command("skyway 80"),
-        "The course changes between two rounds only"
+        lang_line("skyway.command.between_rounds", &[])
     );
     for feet in &COURSE_00.points[1..] {
         game.tick(20, 1);
@@ -657,7 +661,9 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
     // (the server cuts its cable with its posts) and the new one is laid
     let course = &COURSE_80;
     game.lay(course);
-    assert!(game.command("skyway 81").starts_with("Usage: /skyway"));
+    assert!(game
+        .command("skyway 81")
+        .starts_with(&lang_line("minigame.command.usage", &["/skyway"])));
     check_map(&game, course);
     // the features of the first course the last one leaves empty
     for &(x, y, z, name) in &COURSE_00.features[3..] {
@@ -675,7 +681,7 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
     assert!(game.world_map.chunks.ziplines().contains(&second));
     assert!(game
         .command("skyway")
-        .starts_with("The course is skyway-80"));
+        .starts_with(&lang_line("skyway.command.course", &["skyway-80"])));
     let points = &course.points;
     assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[0]));
 
@@ -719,15 +725,21 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
     game.tick(20, 1);
     assert!(game
         .command("skyway")
-        .starts_with("The course is skyway-80"));
+        .starts_with(&lang_line("skyway.command.course", &["skyway-80"])));
     game.put(1, points[4]);
     game.tick(20, 1);
     assert_eq!(game.command("again"), "");
     game.tick(20, 1);
     // `/skyway month` lays the month's again, which the next rounds keep to
     let month = game.command("skyway month");
-    assert!(month.starts_with("The course is now skyway-"), "{month}");
+    assert!(
+        month.starts_with(&lang_line("skyway.command.course_now", &["skyway-"])),
+        "{month}"
+    );
     game.begin();
     game.tick(20, 1);
-    assert_eq!(game.command("skyway"), month.replace(" now", ""));
+    assert_eq!(
+        game.command("skyway"),
+        month.replace("skyway.command.course_now", "skyway.command.course")
+    );
 }

@@ -4866,16 +4866,16 @@ fn the_lobby_pack_puts_arrivals_at_its_spawn_and_queues_whoever_enters_a_portal_
     alex.send(chat_message("/play"));
     command_answer(
         &mut alex,
-        "Usage: /play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>",
+        &line(
+            "minigame.command.usage",
+            &["/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>"],
+        ),
     );
     alex.send(chat_message("/play course"));
-    command_answer(&mut alex, "Looking for a game of The Maze...");
+    command_answer(&mut alex, &line("lobby.queue.course", &[]));
     received_lang_chat(&mut alex, "lobby.chat.starting", &["course.name"]);
     alex.send(chat_message("/play arena"));
-    command_answer(
-        &mut alex,
-        "You are already looking for a game: wait for the answer",
-    );
+    command_answer(&mut alex, &line("lobby.command.already_queued", &[]));
     let address = alex.wait_for("Transfer", |m| match m {
         ServerToClientMessage::Transfer { address, .. } => Some(address.clone()),
         _ => None,

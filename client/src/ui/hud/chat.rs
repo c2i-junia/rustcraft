@@ -283,15 +283,28 @@ pub fn line_alpha(age: Duration) -> f32 {
 }
 
 /// The line of `message`: its author and its text. The answers of the server, in English, are
-/// given in the language of the game when they are known.
+/// given in the language of the game when they are known; the answer of a command of a mod that
+/// is a text of the language files (`shared::markup::LANG_MARK`) is translated with its
+/// arguments.
 fn said(message: &FullChatMessage) -> String {
     if message.author == SERVER_AUTHOR {
-        let content = crate::i18n::translate_server_answer(&message.content)
-            .unwrap_or_else(|| message.content.clone());
+        let content = server_answer(&message.content);
         format!("<{}> {content}", crate::i18n::tr("chat.server"))
     } else {
         format!("<{}> {}", message.author, message.content)
     }
+}
+
+/// An answer of the server in the language of the game: a text of the language files, as a mod
+/// answers a command, or an answer of the game's own commands, known by its English words.
+fn server_answer(content: &str) -> String {
+    if let Some((key, args)) = shared::markup::parse_lang_line(content) {
+        return crate::i18n::tr_lang(&shared::messages::LangText {
+            key: key.to_string(),
+            args: args.into_iter().map(str::to_string).collect(),
+        });
+    }
+    crate::i18n::translate_server_answer(content).unwrap_or_else(|| content.to_string())
 }
 
 /// The author of the answers of the server, as it writes it.
@@ -1163,5 +1176,23 @@ mod tests {
         assert!(!ACCENTS_FONT_CHARS
             .chars()
             .any(|c| PIXEL_FONT_CHARS.contains(c)));
+    }
+
+    #[test]
+    fn the_answer_of_a_mod_command_in_the_language_files_is_translated() {
+        use crate::i18n::{in_language, Language};
+        let answer = shared::markup::lang_line("minigame.command.no_option", &["x", "match"]);
+        let line = message(SERVER_AUTHOR, &answer);
+        in_language(Language::French, || {
+            assert_eq!(super::said(&line), "<Serveur> Pas d’option x : match");
+        });
+        in_language(Language::English, || {
+            assert_eq!(super::said(&line), "<Server> No option x: match");
+        });
+        // a plain answer of a mod stays as it is
+        assert_eq!(
+            super::said(&message(SERVER_AUTHOR, "Hello from my mod")),
+            "<Server> Hello from my mod"
+        );
     }
 }

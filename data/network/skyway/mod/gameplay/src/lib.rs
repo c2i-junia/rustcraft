@@ -350,10 +350,13 @@ impl Game for Skyway {
         _: PlayerId,
     ) -> Result<String, String> {
         if name != "skyway" {
-            return Err(format!("/{name} does nothing"));
+            return Err(client::lang_line("minigame.command.nothing", &[name]));
         }
         let Some(wanted) = args.first() else {
-            return Ok(format!("The course is {}", describe(&self.course)));
+            return Ok(client::lang_line(
+                "skyway.command.course",
+                &[&describe(&self.course)],
+            ));
         };
         let (layout, forced) = match wanted.as_str() {
             "month" => (layout_now(), false),
@@ -362,14 +365,17 @@ impl Game for Skyway {
                 .ok()
                 .filter(|&layout| layout < LAYOUTS)
                 .map(|layout| (layout, true))
-                .ok_or_else(|| format!("Usage: {SKYWAY_USAGE}"))?,
+                .ok_or_else(|| client::lang_line("minigame.command.usage", &[SKYWAY_USAGE]))?,
         };
         if !matches!(ctx.phase(), Phase::Waiting { .. }) {
-            return Err("The course changes between two rounds only".to_string());
+            return Err(client::lang_line("skyway.command.between_rounds", &[]));
         }
         self.forced = forced;
         self.switch(ctx, layout);
-        Ok(format!("The course is now {}", describe(&self.course)))
+        Ok(client::lang_line(
+            "skyway.command.course_now",
+            &[&describe(&self.course)],
+        ))
     }
 
     fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {

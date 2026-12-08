@@ -284,10 +284,7 @@ impl TheWall {
         client::play_sound("signal/ram", MIDDLE, 1.0);
         if let Some(trap) = trap {
             client::play_sound("ui/boss_bar", MIDDLE, 1.0);
-            let name = trap.name();
-            let mut name = name.to_string();
-            name[..1].make_ascii_uppercase();
-            ctx.tell_all(&format!("{name}!"));
+            ctx.tell_all_lang(&client::lang("wall.chat.trap", &[trap.name()]));
         }
     }
 

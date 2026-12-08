@@ -37,7 +37,7 @@
 use std::collections::BTreeMap;
 
 use common::{Film, Gear, Isle, Islet, Pad, Place, Station, EMBERS, ISLETS};
-use rustcraft_modapi::client::{lang, IntroRule, RoundIntro};
+use rustcraft_modapi::client::{lang, lang_line, IntroRule, RoundIntro};
 use rustcraft_modapi::network::{self, QueueOutcome};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::scenery::{FilmStyle, Label, PortalFilm};
@@ -70,6 +70,11 @@ const SIDEBAR_TITLE: &str = "home.official";
 /// The usage of `/play`, and of `/crystal`.
 const PLAY_USAGE: &str = "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
+
+/// The answer of a command used wrong: its usage, in the language of each client.
+fn usage(usage: &str) -> String {
+    lang_line("minigame.command.usage", &[usage])
+}
 /// The gold of Le Brasier, for the marks and the labels of the places.
 const GOLD: u32 = 0xFFC14D;
 /// The colour of the label of the crystal.
@@ -434,14 +439,15 @@ fn pad_id(pad: &Pad) -> String {
 
 impl Lobby {
     /// Asks the hub a place in `game` for `player`; the error is said to it.
-    fn queue(&mut self, player: PlayerId, game: &str, name: &str) -> Result<(), String> {
+    fn queue(&mut self, player: PlayerId, game: &str) -> Result<(), LangText> {
         let visitor = self.visitors.entry(player).or_default();
         if visitor.queued.is_some() {
             client::action_bar(player, "lobby.queue.waiting");
-            return Err("You are already looking for a game: wait for the answer".into());
+            return Err(lang("lobby.command.already_queued", &[]));
         }
+        let name = format!("{game}.name");
         network::queue(player, game)
-            .map_err(|why| format!("No game of {name} could be asked for: {why}"))?;
+            .map_err(|why| lang("lobby.command.queue_failed", &[&name, &why]))?;
         visitor.queued = Some(game.to_string());
         visitor.starting = false;
         client::action_bar(player, &format!("lobby.queue.{game}"));
@@ -553,12 +559,12 @@ impl Lobby {
             _ => None,
         };
         visitor.inside = portal.map(|(game, _)| game.to_string());
-        if let Some((game, name)) = entered {
+        if let Some((game, _)) = entered {
             if visitor.gear != 0 {
                 take_back(player, visitor);
             }
-            if let Err(why) = self.queue(player, game, name) {
-                players::tell(player, &why);
+            if let Err(why) = self.queue(player, game) {
+                players::tell_lang(player, &why);
             }
             self.refresh(player);
             return;
@@ -1047,27 +1053,33 @@ impl Gameplay for Lobby {
                 Some("auto") => None,
                 Some(stage) => match stage.parse::<usize>() {
                     Ok(stage) if stage < common::CRYSTAL_STAGES.len() => Some(stage),
-                    _ => return Err(format!("Usage: {CRYSTAL_USAGE}")),
+                    _ => return Err(usage(CRYSTAL_USAGE)),
                 },
-                None => return Err(format!("Usage: {CRYSTAL_USAGE}")),
+                None => return Err(usage(CRYSTAL_USAGE)),
             };
             self.forced = stage;
             self.lay_crystal();
-            return Ok(format!(
-                "The Heartcrystal stands at stage {} ({} rounds this week)",
-                self.wanted_crystal(),
-                self.rounds_week.unwrap_or(0)
+            return Ok(lang_line(
+                "lobby.command.crystal",
+                &[
+                    &self.wanted_crystal().to_string(),
+                    &self.rounds_week.unwrap_or(0).to_string(),
+                ],
             ));
         }
         let Some(game) = args.first() else {
-            return Err(format!("Usage: {PLAY_USAGE}"));
+            return Err(usage(PLAY_USAGE));
         };
-        let Some(name) = common::game_name(game) else {
-            return Err(format!("There is no game {game}. Usage: {PLAY_USAGE}"));
-        };
-        self.queue(player, game, name)?;
+        if common::game_key(game).is_none() {
+            return Err(lang_line("lobby.command.no_game", &[game, PLAY_USAGE]));
+        }
+        self.queue(player, game).map_err(|why| {
+            let args: Vec<&str> = why.args.iter().map(String::as_str).collect();
+            lang_line(&why.key, &args)
+        })?;
         self.refresh(player);
-        Ok(format!("Looking for a game of {name}..."))
+        // the words of the action bar, "Looking for a game of The Maze..."
+        Ok(lang_line(&format!("lobby.queue.{game}"), &[]))
     }
 
     fn queue_result(&mut self, player: PlayerId, outcome: QueueOutcome) {

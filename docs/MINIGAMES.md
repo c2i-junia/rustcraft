@@ -21,6 +21,8 @@ lobby.
 `/lobby`, for every player, sends its author back to the lobby at any time. `/start`, for every
 player, is the vote of the waiting; in another phase, or from a spectator, it answers an error.
 `/again`, for every player, is the choice of the results; in another phase it answers an error.
+The kit's answers are texts of the language files (`minigame.command.*`, made by
+`client::lang_line`), which each client writes in its language; so are the packs' own.
 
 The side panel of each player follows the phase: the players, those ready and the countdown while
 waiting,

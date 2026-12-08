@@ -12,7 +12,7 @@ use rustcraft_modapi::{GameMode, ItemId, LangText, PlayerId, Registry, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    rule, Ctx, Game, GameOption, Host, MiniGame, Phase, Role, Settings, Standing, COLOURS,
+    rule, sidebar, Ctx, Game, GameOption, Host, MiniGame, Phase, Role, Settings, Standing, COLOURS,
     GO_TICKS, LOBBY_RETRY_TICKS, READY_COUNTDOWN_SECS, SERIES_RESULTS_SECS,
 };
 
@@ -1374,7 +1374,7 @@ fn start_outside_the_waiting_is_refused() {
     assert_eq!(round.kit.phase(), Phase::Intro { left: INTRO });
     assert_eq!(
         round.vote(1),
-        Err("The game has already started".to_string())
+        Err(sidebar::lang("minigame.command.started", &[]))
     );
     round.ticks(INTRO);
     assert_eq!(round.kit.phase(), Phase::Playing);
@@ -1382,7 +1382,10 @@ fn start_outside_the_waiting_is_refused() {
         round.kit.player_died(&mut round.host, player, None);
     }
     assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
-    assert_eq!(round.vote(4), Err("The game is over".to_string()));
+    assert_eq!(
+        round.vote(4),
+        Err(sidebar::lang("minigame.command.over", &[]))
+    );
 }
 
 #[test]

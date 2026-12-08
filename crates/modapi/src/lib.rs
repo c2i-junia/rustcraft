@@ -280,7 +280,9 @@ pub mod client {
     /// A line of [`set_sidebar`] that each client shows in its language: the text of the key
     /// `key`, its `{0}`, `{1}`... replaced by `args`, each translated when it is a key too (the
     /// name of a team). It is `"\u{1F}key\u{1F}arg0\u{1F}arg1"`; the client cuts it to the 40
-    /// characters once translated, the server only to 512 bytes.
+    /// characters once translated, the server only to 512 bytes. The answer of a command
+    /// (`Gameplay::command`, `Ok` or `Err`) may be such a line too: each client writes it in its
+    /// language in the chat.
     pub fn lang_line(key: &str, args: &[&str]) -> String {
         let mut line = String::new();
         line.push(LANG_MARK);

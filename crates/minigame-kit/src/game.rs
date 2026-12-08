@@ -677,6 +677,6 @@ pub trait Game: Serialize + DeserializeOwned + Sized + 'static {
         player: PlayerId,
     ) -> Result<String, String> {
         let _ = (ctx, args, player);
-        Err(format!("/{name} does nothing"))
+        Err(crate::sidebar::lang("minigame.command.nothing", &[name]))
     }
 }

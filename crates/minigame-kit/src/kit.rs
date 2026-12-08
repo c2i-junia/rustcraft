@@ -20,6 +20,7 @@ use crate::game::{
 use crate::host::Host;
 use crate::options::{self, GameOption, Series, SeriesSide, SideKey, MATCH};
 use crate::sidebar;
+use crate::sidebar::lang as answer;
 
 pub mod bots;
 
@@ -1227,7 +1228,7 @@ impl<G: Game> MiniGame<G> {
     ) -> Result<String, String> {
         if name == "lobby" {
             self.send_to_lobby(host, player);
-            return Ok("Back to the lobby...".to_string());
+            return Ok(answer("minigame.command.lobby", &[]));
         }
         if name == "start" {
             return self.vote(host, player);
@@ -1250,17 +1251,17 @@ impl<G: Game> MiniGame<G> {
         match self.state.phase {
             Phase::Waiting { .. } => {}
             Phase::Intro { .. } | Phase::Playing => {
-                return Err("The game has already started".to_string());
+                return Err(answer("minigame.command.started", &[]));
             }
             Phase::Ending { .. } | Phase::Closed => {
-                return Err("The game is over".to_string());
+                return Err(answer("minigame.command.over", &[]));
             }
         }
         let Some(member) = self.state.roster.get(player) else {
-            return Err("You are not in this game".to_string());
+            return Err(answer("minigame.command.not_in", &[]));
         };
         if !member.connected || member.role != Role::Participant {
-            return Err("Only the players of the round can start it".to_string());
+            return Err(answer("minigame.command.only_players_start", &[]));
         }
         let name = member.name.clone();
         let ready = !self.state.ready.contains(&player);
@@ -1300,13 +1301,13 @@ impl<G: Game> MiniGame<G> {
         args: &[String],
     ) -> Result<String, String> {
         if !matches!(self.state.phase, Phase::Waiting { .. }) {
-            return Err("The rules are set once the round begins".to_string());
+            return Err(answer("minigame.command.rules_set", &[]));
         }
         let Some(member) = self.state.roster.get(player) else {
-            return Err("You are not in this game".to_string());
+            return Err(answer("minigame.command.not_in", &[]));
         };
         if !member.connected || member.role != Role::Participant {
-            return Err("Only the players of the round can change its rules".to_string());
+            return Err(answer("minigame.command.only_players_rules", &[]));
         }
         let name = member.name.clone();
         let ids: Vec<&str> = self
@@ -1315,10 +1316,13 @@ impl<G: Game> MiniGame<G> {
             .map(|option| option.id.as_str())
             .collect();
         let Some(id) = args.first() else {
-            return Err(format!("/option <{}> [choice]", ids.join("|")));
+            return Err(answer(
+                "minigame.command.usage",
+                &[&format!("/option <{}> [choice]", ids.join("|"))],
+            ));
         };
         let Some(spec) = self.options.iter().find(|option| option.id == *id) else {
-            return Err(format!("No option {id}: {}", ids.join(", ")));
+            return Err(answer("minigame.command.no_option", &[id, &ids.join(", ")]));
         };
         let current = self.option(id).to_string();
         let choice = match args.get(1) {
@@ -1326,7 +1330,7 @@ impl<G: Game> MiniGame<G> {
             Some(choice) if spec.index_of(choice).is_some() => choice.clone(),
             Some(_) => {
                 let choices: Vec<&str> = spec.choices.iter().map(|(id, _)| id.as_str()).collect();
-                return Err(format!("{id} is one of: {}", choices.join(", ")));
+                return Err(answer("minigame.command.one_of", &[id, &choices.join(", ")]));
             }
         };
         if choice == current {
@@ -1358,13 +1362,13 @@ impl<G: Game> MiniGame<G> {
     /// Everyone is told; the answer is empty, since its author is told with them.
     fn choose_again(&mut self, host: &mut dyn Host, player: PlayerId) -> Result<String, String> {
         if !matches!(self.state.phase, Phase::Ending { .. }) {
-            return Err("There is no game to play again yet".to_string());
+            return Err(answer("minigame.command.no_again", &[]));
         }
         if self.series_goes_on() {
-            return Err("The series goes on: its next game starts by itself".to_string());
+            return Err(answer("minigame.command.series", &[]));
         }
         let Some(member) = self.state.roster.get(player).filter(|m| m.connected) else {
-            return Err("You are not in this game".to_string());
+            return Err(answer("minigame.command.not_in", &[]));
         };
         let name = member.name.clone();
         let chosen = !self.state.again.contains(&player);

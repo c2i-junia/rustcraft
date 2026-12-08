@@ -511,12 +511,12 @@ pub enum Trap {
 }
 
 impl Trap {
-    /// Its English name, for the chat and the side panel.
+    /// The key of its name in the language files, for the chat.
     pub fn name(self) -> &'static str {
         match self {
-            Trap::Portcullis => "the Portcullis",
-            Trap::DoubleBlade => "the Double Blade",
-            Trap::Bellows => "the Bellows",
+            Trap::Portcullis => "wall.trap.portcullis.name",
+            Trap::DoubleBlade => "wall.trap.double_blade.name",
+            Trap::Bellows => "wall.trap.bellows.name",
         }
     }
 
