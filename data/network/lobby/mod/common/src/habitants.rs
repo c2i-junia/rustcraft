@@ -27,6 +27,29 @@ pub const INSIST_TICKS: u64 = 5 * 60 * SECOND as u64;
 /// The point of the Heartcrystal a habitant who admires it looks at.
 pub const CRYSTAL_EYE: [f32; 3] = [0.5, (SURFACE_Y + 5) as f32, 0.5];
 
+/// How many habitants the lobby wants with `humans` people in it, as the hub's policy says
+/// (`network::habitants_policy`): none while the admins turned them off, else the population's
+/// target (`population_target`) times the policy's factor (0 to 3), at most `MAX_HABITANTS`.
+pub fn wanted(humans: usize, enabled: bool, factor: f32) -> usize {
+    if !enabled || !factor.is_finite() {
+        return 0;
+    }
+    let target = rustcraft_habitants::population_target(humans) as f32 * factor.clamp(0.0, 3.0);
+    (target.round() as usize).min(MAX_HABITANTS)
+}
+
+/// The ticks after which the habitant of rank `rank` leaves, of those sent away at once (the
+/// admins turned them off, or the hub gave their persona to another server): one by one, 1 to 4
+/// seconds apart, as people who log off, never on the same tick.
+pub fn departure(rank: usize, seed: u64) -> u64 {
+    let mut rng = Rng::new(seed);
+    let mut at = u64::from(rng.range_u32(SECOND / 2, 2 * SECOND));
+    for _ in 0..rank {
+        at += u64::from(rng.range_u32(SECOND, 4 * SECOND));
+    }
+    at
+}
+
 /// What a habitant does in the lobby, for a while.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Activity {
@@ -783,6 +806,38 @@ mod tests {
     fn on(isle: Isle) -> [f32; 3] {
         let mut rng = Rng::new(7);
         spot(isle, &mut rng).expect("a spot")
+    }
+
+    #[test]
+    fn the_hub_policy_sets_how_many_habitants_the_lobby_wants() {
+        // off: none, whoever is there
+        assert_eq!(wanted(0, false, 1.0), 0);
+        assert_eq!(wanted(1, false, 3.0), 0);
+        // on: the population's target, times the factor, rounded, at most the lobby's room
+        assert_eq!(wanted(1, true, 1.0), 7);
+        assert_eq!(wanted(0, true, 0.5), 3);
+        assert_eq!(wanted(1, true, 0.0), 0);
+        assert_eq!(wanted(1, true, 3.0), MAX_HABITANTS);
+        assert_eq!(wanted(30, true, 3.0), 0);
+        assert_eq!(wanted(1, true, f32::NAN), 0);
+        assert_eq!(wanted(1, true, -1.0), 0);
+    }
+
+    #[test]
+    fn habitants_sent_away_at_once_leave_one_by_one() {
+        for seed in 0..50 {
+            let ticks: Vec<u64> = (0..MAX_HABITANTS)
+                .map(|rank| departure(rank, seed))
+                .collect();
+            assert!(ticks[0] >= u64::from(SECOND / 2) && ticks[0] <= u64::from(2 * SECOND));
+            for pair in ticks.windows(2) {
+                let gap = pair[1] - pair[0];
+                assert!(
+                    (u64::from(SECOND)..=u64::from(4 * SECOND)).contains(&gap),
+                    "{ticks:?}"
+                );
+            }
+        }
     }
 
     #[test]

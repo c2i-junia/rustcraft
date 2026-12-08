@@ -6,6 +6,12 @@
 //! game, coming back later (`common::habitants` draws their plans, checked against the map); and
 //! who talk in the chat as people do, one at a time and late (`heard`).
 //!
+//! The hub's policy (`network::habitants_policy`) says how many: none while the admins turned
+//! them off (those there leave one by one within seconds), the population's target times its
+//! factor otherwise, never a persona another server runs or whose name an account took; the
+//! lobby tells the hub the personas it runs (`network::report_habitants`) at each change, and
+//! at the start.
+//!
 //! A habitant has no account: it is queued for no game, takes no ember that counts, is lent
 //! nothing by the École and is shown no panel; the lobby keeps its embers apart, for what it
 //! says. With nobody in the lobby they only stand, and the hub's probe, which counts the people
@@ -14,16 +20,16 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use common::habitants::{
-    self as plans, isle_of, Activity, Answer, Asks, Listener, Look, Situation, Step, MAX_HABITANTS,
-    NEAR, SECOND,
+    self as plans, departure, isle_of, wanted, Activity, Answer, Asks, Listener, Look, Situation,
+    Step, NEAR, SECOND,
 };
 use rustcraft_habitants::rng::{mix, Rng};
 use rustcraft_habitants::{
-    by_id, by_name, compose, is_afk, next_change, online_now, population_target, session_at,
-    should_speak, Change, Context, Mood, MoodEvent, Persona, Trigger,
+    by_id, by_name, compose, is_afk, next_change, online_now, session_at, should_speak, Change,
+    Context, Mood, MoodEvent, Persona, Trigger,
 };
-use rustcraft_modapi::bots;
 use rustcraft_modapi::prelude::*;
+use rustcraft_modapi::{bots, network};
 
 /// The seed of the lobby's habitants: who is online, and every draw of theirs.
 const SEED: u64 = 0x4C4F_4242_5900_0001;
@@ -132,6 +138,10 @@ pub struct Habitants {
     asks: Asks,
     /// The ticks of the lines of the last minute.
     chat: VecDeque<u64>,
+    /// The personas last told to the hub (`network::report_habitants`); none before the first
+    /// tick, which tells it the lobby runs none yet.
+    #[serde(skip)]
+    reported: Option<Vec<u32>>,
 }
 
 /// A person of the lobby, and its feet.
@@ -198,24 +208,60 @@ impl Habitants {
             }
             self.here.insert(id, h);
         }
+        self.report();
         removed
     }
 
-    /// Who comes and who goes now: the people's count sets how many habitants the lobby wants
-    /// (at most `MAX_HABITANTS`), their sessions who, one change at a time.
+    /// Tells the hub the personas of the habitants in the lobby when they changed: one came,
+    /// left, or walked into a portal; once at the start, none.
+    fn report(&mut self) {
+        let ids: Vec<u32> = self.here.keys().copied().collect();
+        if self.reported.as_ref() != Some(&ids) {
+            network::report_habitants(&ids);
+            self.reported = Some(ids);
+        }
+    }
+
+    /// Who comes and who goes now: the people's count and the hub's policy set how many
+    /// habitants the lobby wants (`plans::wanted`), their sessions who, one change at a time.
+    /// While the admins turned them off, every habitant leaves, one by one within seconds; one
+    /// whose persona the hub excludes (another server runs it, or an account took its name)
+    /// leaves so too.
     fn presence(&mut self, now: u64, people: &[Person]) {
         let unix = unix_now();
         // gone with the server's bots (a restart of the mod's state)
         self.here.retain(|_, h| bots::is_bot(h.bot));
         self.away.retain(|_, until| *until > unix);
         self.gone.retain(|_, until| *until > unix);
+        let policy = network::habitants_policy();
+        let sent_away: Vec<u32> = self
+            .here
+            .iter()
+            .filter(|(id, h)| {
+                h.leaving.is_none() && (!policy.enabled || policy.excluded.contains(id))
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        if !sent_away.is_empty() {
+            let seed = mix(SEED, &[now, 0x5345_4E54]);
+            for (rank, id) in sent_away.into_iter().enumerate() {
+                self.leave(id, now, now + departure(rank, mix(seed, &[rank as u64])));
+            }
+        }
+        // those in a game come back no more
+        self.away
+            .retain(|id, _| policy.enabled && !policy.excluded.contains(id));
+        if !policy.enabled {
+            return;
+        }
         let mut excluded: Vec<u32> = people
             .iter()
             .filter_map(|&(player, _)| players::name(player))
             .filter_map(|name| by_name(&name).map(|p| p.id))
             .collect();
         excluded.extend(self.gone.keys());
-        let wanted = population_target(people.len()).min(MAX_HABITANTS);
+        excluded.extend(&policy.excluded);
+        let wanted = wanted(people.len(), policy.enabled, policy.population_factor);
         let target = online_now(unix, &excluded, wanted, SEED);
         let current: Vec<u32> = self
             .here
@@ -232,7 +278,7 @@ impl Habitants {
             Some(Change::Leave(id)) => {
                 self.last_change = unix;
                 if self.away.remove(&id).is_none() {
-                    self.leave(id, now);
+                    self.leave(id, now, now);
                 }
             }
             None => {}
@@ -306,8 +352,9 @@ impl Habitants {
         self.here.insert(id, h);
     }
 
-    /// The habitant `id` leaves: maybe a goodbye, then the chat says it left.
-    fn leave(&mut self, id: u32, now: u64) {
+    /// The habitant `id` leaves from the tick `from`: maybe a goodbye, then the chat says it
+    /// left.
+    fn leave(&mut self, id: u32, now: u64, from: u64) {
         let recent = self.recent(now);
         let Some(h) = self.here.get_mut(&id) else {
             return;
@@ -319,10 +366,10 @@ impl Habitants {
             return;
         };
         if !h.afk {
-            maybe_say(h, id, persona, Trigger::Leave, None, recent, now);
+            maybe_say(h, id, persona, Trigger::Leave, None, recent, from);
         }
         let mut rng = Rng::new(h.seed(id, now));
-        let last = h.outbox.back().map_or(now, |&(at, _)| at);
+        let last = h.outbox.back().map_or(from, |&(at, _)| at.max(from));
         h.leaving = Some(last + u64::from(rng.range_u32(SECOND, 3 * SECOND)));
     }
 
