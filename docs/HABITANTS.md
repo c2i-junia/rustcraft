@@ -186,7 +186,41 @@ plans (`common::habitants`: `choose` weighs the activities, `plan` lays their st
 - **No reward.** A habitant has no account: no shards, statistics, records or place in the Hall
   of Records. People's rewards do not change.
 - **Names.** The hub refuses a habitant's name to a new account (`is_habitant_name`), and a server
-  knows a player of such a name without an account is a habitant.
+  knows a player of such a name without an account is a habitant. An account made before keeps
+  its name: the hub excludes that persona from every server.
+
+## The hub
+
+The hub (`hub/src/habitants.rs`, `hub/README.md`, "Habitants") keeps the habitants apart from the
+accounts and from its figures, and coordinates the servers:
+
+- **Names.** A sign-up with a habitant's name is refused as one with a name taken.
+- **Friends.** A friend request to a habitant is answered and kept as one to a player that never
+  answers: shown among those sent (with an account id drawn for the habitant), cancelled as any,
+  never accepted. No friendship ever comes of it, and the habitant never learns of it.
+- **Policy.** A server tells the hub the personas it runs (`network::report_habitants(ids)` of the
+  mods, at each change; the host repeats it every 30 s) and reads its policy
+  (`network::habitants_policy()`, at once, never waiting):
+
+  ```rust
+  let policy = network::habitants_policy(); // HabitantPolicy { enabled, population_factor, excluded }
+  let wanted = if policy.enabled {
+      (population_target(humans) as f32 * policy.population_factor).round() as usize
+  } else {
+      0
+  };
+  let target = online_now(now, &policy.excluded, wanted, POPULATION_SEED);
+  // bring them in or out one at a time with next_change, then:
+  network::report_habitants(&running_ids);
+  ```
+
+  `excluded` holds the personas another server runs (a habitant is in one place at a time) and
+  those whose name an account has. Off the network, the default: enabled, 1, none excluded.
+- **Counters.** The players the lobby shows for each game (`network::games()`) and the game's
+  menu count the habitants reported; the public status, the live feed and the web admin's
+  figures count the humans only, and the web admin shows the habitants apart.
+- **Admin.** The Habitants page of the web admin: the switch, the population factor (0 to 3) and
+  who runs where.
 
 ## In the mini-games
 

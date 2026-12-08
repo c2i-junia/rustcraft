@@ -24,6 +24,8 @@ The design, with the routes and their limits, is in
   SHA-256 only. It lasts 90 days after its last use.
 - Changing the password or using the recovery code ends every other session and revokes every
   certificate of the account. A deleted account keeps its row and, for 30 days, its name.
+- The name of a habitant of the official network ("Habitants") is taken, in any case: a sign-up
+  with it is refused as one with a name taken (409 `username_taken`). There is no renaming.
 - Sign-ups are counted in the `signups` table by a keyed hash of the IPv4 address or IPv6 /64
   (never the address itself): 10 an hour and 30 a day per address, 60 an hour from a trusted
   range, 200 an hour on the whole hub. Failed logins are counted in memory: 5 per name and
@@ -68,11 +70,11 @@ rustcraft-hub admin realms                           # id, name, owner, state, s
 
 The web admin, `https://hub.rustcraft.dev/admin/`, does what the admin commands do. Its sidebar
 groups its pages in four: **Overview** → Map (`/`); **Where players are** → Official server
-(`/official`), Realms (`/realms`), Friend invites (`/invites`); **People** → Players (`/players`,
+(`/official`), Habitants (`/habitants`), Realms (`/realms`), Friend invites (`/invites`); **People** → Players (`/players`,
 each player's file at `/players/<id>`), Moderation (`/moderation`: the inbox of reports and the
 mutes), Staff and rights (`/staff`); **The hub** → Machine (`/machine`), Releases (`/releases`),
 Performance (`/performance`, "Performance telemetry"), Log (`/log`). A moderator sees the Map,
-the Official server, Players and Moderation only. The addresses before this rework (`/network`, `/worlds`, `/accounts`, `/accounts/<id>`, `/audit`)
+the Official server, the Habitants, Players and Moderation only. The addresses before this rework (`/network`, `/worlds`, `/accounts`, `/accounts/<id>`, `/audit`)
 lead to the new ones. Each entry of the sidebar has the dot of its mode (gold for friend invites,
 jade for the official server, amethyst for realms, blue for the hub, pink for performance) and, when the API gives it,
 a badge: the players on the official server and in realms, the open reports, and on Releases the
@@ -239,7 +241,7 @@ commands still can.
   detail. A session gone (logged out, expired) takes its game with it.
 - The pages update by themselves: `GET /v1/admin/stream` is a stream of Server-Sent Events, on the
   session cookie, that only names what changed (`event: pulse`, `network`, `realms`, `reports`,
-  `accounts`, `update`, `config` or `invites`, `data: {}`), and the page reads it again
+  `accounts`, `update`, `config`, `invites` or `habitants`, `data: {}`), and the page reads it again
   (`hub/admin/src/lib/live.svelte.ts`, `onTopics`). A comment `: keepalive` goes every 25 s, and
   a stream ends after 15 minutes, which the browser opens again through the session check. In the
   hub, `AppState::notify(Topic)` tells the streams (`src/live.rs`); what changes outside its
@@ -461,6 +463,13 @@ Two accounts are friends once one sent a request and the other accepted it. The 
   to that player nor accepted by it, so that a block never shows; unblocking drops it as if
   declined. 20 requests per account in 10 minutes, then 429. The caps hold under concurrent
   requests: what binds an account changes under an advisory lock of its own.
+- A request to the name of a habitant ("Habitants") that no account has is answered `sent`, as
+  to a player that takes requests: kept in `habitant_friend_requests`
+  (`migrations/0035_habitant_friend_requests.sql`), shown among those sent with an account id
+  drawn for the habitant from the hub's secret (`--ip-secret`, the same for every player),
+  cancelled with `DELETE /v1/friends/requests/{account}`, counted in the 50 unanswered, and
+  never accepted: no friendship, no message, nothing on the habitant's side. A player of that
+  name, even suspended, comes first.
 - `POST /v1/friends/requests/{account}/accept`: 204, friends (404 when it sent none);
   `DELETE /v1/friends/requests/{account}`: 204, declines its request or cancels the one sent to
   it. `DELETE /v1/friends/{account}`: 204, no longer friends, their invites gone.
@@ -817,6 +826,37 @@ worlds only, and the overview counts the slots of each budget apart (`running` o
 
 Every server, of the network or not, takes 5 chat messages in 10 seconds from a player at most
 (commands are not counted, nor a solo world's player).
+
+### Habitants
+
+The habitants are the AI players of the official network (`docs/HABITANTS.md`): personas of
+`crates/habitants`, which the servers run as players without an account. The hub
+(`src/habitants.rs`):
+
+- keeps their names from the accounts ("Accounts") and answers a friend request to one as one to
+  a player that never answers ("Friends");
+- holds in memory which personas each server of the network runs: `PUT /v1/network/habitants
+  {"habitants": [id…]}`, on the realm token, every 30 s and at each change
+  (`network.report-habitants` of the mods), forgotten 90 s after a server's last report or with a
+  report of none. It answers the server's policy, `{"enabled", "population_factor",
+  "excluded"}`: the admins' switch (`habitants.enabled` of `hub_settings`, on by default), the
+  factor of the number of habitants a server would run (`habitants.population_factor`, 0 to 3,
+  1 by default), and the personas it must not run, those another server runs and those whose
+  name an account has (in any state). The mods read it with `network.habitants-policy`;
+- counts them among the players of their game where the players see the games: `GET
+  /v1/network/games` (the lobby's islands) and `GET /v1/network` (the game's menu). The public
+  status, the live feed, the peak of the day, the queue and the web admin's figures count the
+  humans only: `realms.players` never holds a habitant (the status probe and `set-phase` count no
+  bot);
+- shows them on the web admin's Habitants page (admins and moderators read it): `GET
+  /v1/admin/habitants`, the settings, who runs where now (realm, kind and game, persona, name,
+  archetype, level, since when, the friend requests it got) and the names accounts hold; `PUT
+  /v1/admin/habitants/settings {"enabled", "population_factor"}`, an admin's, audited
+  `habitants_set`, which the servers read at their next report. The overview of the Official
+  server page gives `habitants` beside `players`, and per game. The live topic `habitants` goes
+  when the habitants a server runs change, or the settings.
+
+What the habitants say stays on their servers: the hub sees none of it.
 
 ### Deploying the official network
 
