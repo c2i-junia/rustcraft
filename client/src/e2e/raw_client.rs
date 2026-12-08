@@ -26,7 +26,9 @@ const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 struct Progress {
     connected: bool,
     authenticated: bool,
-    /// The answers of the server to the commands of this client, in order.
+    /// The answers of the server to the commands of this client, in order: its lines of the
+    /// chat, a line of the language files (`ModLangChat`, as a mini-game tells a vote) written
+    /// `shared::markup::lang_line`.
     answers: Vec<String>,
 }
 
@@ -159,6 +161,10 @@ fn pump(
                         if message.author == "Server" =>
                     {
                         answers.push(message.content);
+                    }
+                    Ok(ServerToClientMessage::ModLangChat(text)) => {
+                        let args: Vec<&str> = text.args.iter().map(String::as_str).collect();
+                        answers.push(shared::markup::lang_line(&text.key, &args));
                     }
                     _ => (),
                 }
