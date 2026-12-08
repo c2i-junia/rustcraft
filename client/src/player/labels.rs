@@ -19,7 +19,6 @@ use crate::camera::CameraController;
 use crate::friends::here::{friend_names, is_friend};
 use crate::friends::Friends;
 use crate::i18n::tr;
-use crate::network::friends::FriendBridge;
 use crate::network::session::SessionOrigin;
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
@@ -571,14 +570,14 @@ pub fn paint_plates_system(
 }
 
 /// Marks the plates of the friends of the account: their name in green after a pip
-/// (`paint_plates_system`). Only where the names of the players are those of their accounts: on
-/// the official network, in a realm, in a friend's world or in one's own opened to friends; on
-/// a server of an address typed by hand, anyone may take a friend's name.
+/// (`paint_plates_system`). Only where the server checked that the names of the players are
+/// those of their accounts: on the official network and in a realm. A world opened to friends
+/// (one's own or a friend's, through the relay) runs offline and takes the name a guest gives, as
+/// does a server of an address typed by hand: anyone there may take a friend's name.
 #[allow(clippy::too_many_arguments)]
 pub fn label_friends_system(
     friends: Res<Friends>,
     origin: Option<Res<SessionOrigin>>,
-    bridge: Option<Res<FriendBridge>>,
     labels: Query<
         (Entity, &PlayerLabel, &PlateParts, Has<FriendPlate>),
         (Without<GhostLabel>, Without<NearLabel>),
@@ -588,7 +587,7 @@ pub fn label_friends_system(
     mut seen: Local<Option<(u64, bool)>>,
     mut commands: Commands,
 ) {
-    let trusted = names_are_accounts(origin.as_deref(), bridge.is_some());
+    let trusted = names_are_accounts(origin.as_deref());
     let now = (friends.revision(), trusted);
     if *seen == Some(now) && added.is_empty() {
         return;
@@ -615,17 +614,17 @@ pub fn label_friends_system(
     }
 }
 
-/// Whether the players of the session of `origin` are named as their accounts: everywhere but
-/// on a server of an address typed by hand, unless the relay leads to it (a friend's world).
-pub fn names_are_accounts(origin: Option<&SessionOrigin>, through_relay: bool) -> bool {
-    match origin {
-        Some(SessionOrigin::Server {
-            realm: None,
-            network: None,
-            ..
-        }) => through_relay,
-        _ => true,
-    }
+/// Whether the server of the session of `origin` checks that its players are named as their
+/// accounts (it trusts the hub's certificates): a server of the official network or a realm.
+pub fn names_are_accounts(origin: Option<&SessionOrigin>) -> bool {
+    matches!(
+        origin,
+        Some(SessionOrigin::Server { realm: Some(_), .. })
+            | Some(SessionOrigin::Server {
+                network: Some(_),
+                ..
+            })
+    )
 }
 
 /// Writes the title each player of the official network wears under its name, in its colour,
@@ -685,8 +684,9 @@ pub fn label_levels_system(
 mod tests {
     use super::*;
 
-    /// Friends are marked where the names are those of the accounts, not on a server typed by
-    /// hand, where anyone may take a friend's name.
+    /// Friends are marked where the server checks the names against the accounts, not on a
+    /// server typed by hand nor in a world opened to friends, where anyone may take a friend's
+    /// name.
     #[test]
     fn friends_are_marked_where_names_are_those_of_the_accounts() {
         use std::net::SocketAddr;
@@ -704,14 +704,15 @@ mod tests {
         let world = SessionOrigin::World {
             name: "Survie".into(),
         };
-        assert!(names_are_accounts(Some(&world), false));
-        assert!(names_are_accounts(
-            Some(&server(Some(uuid::Uuid::nil()), None)),
-            false
-        ));
-        assert!(!names_are_accounts(Some(&server(None, None)), false));
-        // a friend's world, through the relay
-        assert!(names_are_accounts(Some(&server(None, None)), true));
+        // a world of one's own, opened to friends or not: guests name themselves
+        assert!(!names_are_accounts(Some(&world)));
+        assert!(names_are_accounts(Some(&server(
+            Some(uuid::Uuid::nil()),
+            None
+        ))));
+        // typed by hand, or a friend's world through the relay
+        assert!(!names_are_accounts(Some(&server(None, None))));
+        assert!(!names_are_accounts(None));
     }
 
     fn at(distance: f32) -> Sight {

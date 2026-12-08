@@ -229,8 +229,16 @@ fn the_other_players_wear_plates_that_say_less_the_farther_they_are() {
     assert_eq!(texts_of(w, near), ["Lyra", "Spark", "♦12"]);
     assert_eq!(texts_of(w, mid), ["Spirit", "♦7"]);
 
-    // A friend of the account wears its name in green after a pip, whatever the case of its name
+    // A friend of the account wears its name in green after a pip, whatever the case of its name,
+    // where the server checks names against accounts: a realm, say
     use rustcraft_protocol::friends::{Friend, FriendsView, Presence};
+    w.insert_resource(crate::network::session::SessionOrigin::Server {
+        name: "A realm".into(),
+        ip: "127.0.0.1:8000".into(),
+        address: std::net::SocketAddr::from(([127, 0, 0, 1], 8000)),
+        realm: Some(uuid::Uuid::nil()),
+        network: None,
+    });
     w.resource_mut::<crate::friends::Friends>()
         .show_for_test(FriendsView {
             friends: vec![Friend {
