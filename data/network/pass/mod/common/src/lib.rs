@@ -383,6 +383,36 @@ pub fn sidebar(goals: [u32; 2], left: u64, rows: &[Row], viewer: Option<usize>) 
     lines
 }
 
+/// The cells (x, z) of a bridge of `side` across the corridor in the lane `lane`, in the order
+/// a bot lays them, from the edge of its base to that of the other: straight, or with `turn`
+/// (where in the middle half, 0–1, and to which side, -1 or 1) turning a block aside once, a
+/// step laid to the side of the block before so that each cell touches the one before by a
+/// face. A lane at an edge of the corridor turns toward its middle.
+pub fn bridge(side: usize, lane: i32, turn: Option<(f32, i32)>) -> Vec<(i32, i32)> {
+    let step = -toward(side);
+    let first = x_of(side, BASE_NEAR - 1);
+    let last = x_of(1 - side, BASE_NEAR - 1);
+    let length = (last - first).abs();
+    let mut cells = Vec::new();
+    let Some((at, aside)) = turn else {
+        return (0..=length).map(|i| (first + i * step, lane)).collect();
+    };
+    let kink = (length / 4 + (at.clamp(0.0, 1.0) * (length / 2) as f32) as i32).max(1);
+    let aside = match lane {
+        z if z >= CORRIDOR_HALF_Z - 1 => -1,
+        z if z <= -CORRIDOR_HALF_Z + 1 => 1,
+        _ => aside.signum(),
+    };
+    for i in 0..=length {
+        let x = first + i * step;
+        if i == kink {
+            cells.push((x - step, lane + aside));
+        }
+        cells.push((x, if i >= kink { lane + aside } else { lane }));
+    }
+    cells
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,5 +659,34 @@ mod tests {
             assert!(line.chars().count() - tags <= 40, "{line}");
         }
         assert_eq!(lines.last().unwrap(), &lang("minigame.spectating", &[]));
+    }
+
+    #[test]
+    fn a_bridge_crooked_or_not_goes_across_a_face_at_a_time() {
+        for side in 0..2 {
+            for lane in -(CORRIDOR_HALF_Z - 1)..=(CORRIDOR_HALF_Z - 1) {
+                for turn in [None, Some((0.0, 1)), Some((0.5, -1)), Some((0.99, 1))] {
+                    let cells = bridge(side, lane, turn);
+                    // from the edge of its base to that of the other
+                    assert_eq!(cells[0].0, x_of(side, BASE_NEAR - 1));
+                    assert_eq!(cells.last().unwrap().0, x_of(1 - side, BASE_NEAR - 1));
+                    for pair in cells.windows(2) {
+                        let ((x0, z0), (x1, z1)) = (pair[0], pair[1]);
+                        assert_eq!(
+                            (x0 - x1).abs() + (z0 - z1).abs(),
+                            1,
+                            "{side} {lane} {turn:?}"
+                        );
+                    }
+                    // inside the corridor, turned once at most
+                    assert!(cells.iter().all(|&(_, z)| z.abs() < CORRIDOR_HALF_Z));
+                    let lanes = cells
+                        .iter()
+                        .map(|&(_, z)| z)
+                        .collect::<std::collections::BTreeSet<_>>();
+                    assert_eq!(lanes.len(), if turn.is_some() { 2 } else { 1 });
+                }
+            }
+        }
     }
 }
