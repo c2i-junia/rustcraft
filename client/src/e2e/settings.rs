@@ -204,6 +204,9 @@ fn the_tabs_show_their_content_and_back_returns_to_the_menu() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_keyboard_alone_walks_the_tabs() {
     let mut h = controls();
+    // the hover under the pointer settles first: picking's insert of `Hovered` on a row that the
+    // tab's change despawns within the same frame is an error of Bevy's commands
+    h.frames(2);
     assert_eq!(h.focus_label().as_deref(), Some("Settings"));
     h.press(KeyCode::ArrowRight);
     h.wait_for(&render_distance(), SCREEN);
