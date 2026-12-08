@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::gravity::Gravity;
 
-/// A zone: the cells within `radius` of the column `centre` (by their centres), from `bottom`
-/// to `top`, both included.
+/// A zone: the cells whose centres are within `radius` of the centre of the column `centre`
+/// (`(x - cx)² + (z - cz)² < radius²`), from `bottom` to `top`, both included.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 pub struct Zone {
     pub centre: IVec2,
@@ -52,10 +52,10 @@ impl Zone {
         if cell.y < self.bottom || cell.y > self.top {
             return false;
         }
-        // by the cell's centre, exactly: (2 dx + 1)² + (2 dz + 1)² < (2 r)²
-        let dx = 2 * (i64::from(cell.x) - i64::from(self.centre.x)) + 1;
-        let dz = 2 * (i64::from(cell.z) - i64::from(self.centre.y)) + 1;
-        let r = 2 * i64::from(self.radius);
+        // from the centre of the column `centre` to the cell's, exactly
+        let dx = i64::from(cell.x) - i64::from(self.centre.x);
+        let dz = i64::from(cell.z) - i64::from(self.centre.y);
+        let r = i64::from(self.radius);
         dx * dx + dz * dz < r * r
     }
 
@@ -67,7 +67,7 @@ impl Zone {
     /// How far inside it `point` is, in blocks: the distance to its nearest side, its top or
     /// its bottom; 0 or less outside.
     pub fn depth_of(&self, point: Vec3) -> f32 {
-        let across = point.truncate().with_y(point.z) - self.centre.as_vec2();
+        let across = point.truncate().with_y(point.z) - (self.centre.as_vec2() + 0.5);
         let side = self.radius as f32 - across.length();
         let up = self.top as f32 + 1.0 - point.y;
         let down = point.y - self.bottom as f32;
@@ -155,13 +155,15 @@ mod tests {
         let z = zone(None, 3);
         assert!(z.holds_cell(IVec3::new(10, -500, -4)));
         assert!(z.holds_cell(IVec3::new(12, -392, -4)));
-        assert!(z.holds_cell(IVec3::new(7, -620, -4)));
-        // 12.5 - 10 = 2.5 < 3, 13.5 - 10 = 3.5
+        assert!(z.holds_cell(IVec3::new(8, -620, -4)));
+        // 2 < 3 out, 3 is not within
         assert!(!z.holds_cell(IVec3::new(13, -500, -4)));
+        assert!(!z.holds_cell(IVec3::new(7, -500, -4)));
         assert!(!z.holds_cell(IVec3::new(10, -391, -4)));
         assert!(!z.holds_cell(IVec3::new(10, -621, -4)));
-        // the corner (12, -2): (2.5² + 2.5²) = 12.5 > 9
-        assert!(!z.holds_cell(IVec3::new(12, -500, -2)));
+        // the corner (12, -2): 2² + 2² = 8 < 9, (12, -1): 2² + 3² = 13 > 9
+        assert!(z.holds_cell(IVec3::new(12, -500, -2)));
+        assert!(!z.holds_cell(IVec3::new(12, -500, -1)));
         // by the cell a point is in: -391.5 is in the cell -392
         assert!(!z.holds(Vec3::new(10.9, -390.5, -3.2)));
         assert!(z.holds(Vec3::new(10.9, -391.5, -3.2)));
