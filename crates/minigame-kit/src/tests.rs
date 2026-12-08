@@ -2732,7 +2732,7 @@ fn bots_fill_a_round_and_leave_their_place_to_players() {
     let (room, _) = round.host.room_of(2);
     assert_eq!(room.unwrap().players.len(), 4);
     // fewer asked: bots go; none asked, none stay
-    round.option(1, &["bots", "min"]).unwrap();
+    round.seats(1, "min").unwrap();
     round.ticks(1);
     assert_eq!(round.kit.state().roster.members.len(), 2);
     round.option(1, &["bots", "max"]).unwrap();
@@ -3019,7 +3019,7 @@ fn habitants_turned_off_leave_one_by_one_and_no_bot_takes_their_place() {
 fn habitants_turned_off_in_a_round_play_it_out_then_leave() {
     let mut round = with_habitants(2);
     round.join(1);
-    round.option(1, &["bots", "min"]).unwrap();
+    round.seats(1, "min").unwrap();
     round.ticks(20);
     let bot = habitants_of(&round)[0];
     round.vote(1).unwrap();
