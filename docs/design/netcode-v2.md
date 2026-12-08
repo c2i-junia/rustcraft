@@ -173,20 +173,32 @@ Per client, a jitter buffer of inputs by `InputSeq` (`server/src/network/input_q
   `simulate_player_movement` with the same input the client simulated.
 - `combat::interact` **never rewrites the input** the movement uses. What it refuses (a blow on
   no one, a trade, a leash) is reported as an event; the input the movement simulates is the
-  input received. The `rest` return value and `tie_to_post`'s rewritten input go.
+  input received. The `rest` return value and `tie_to_post`'s rewritten input go: a click
+  `interact`, `tie_to_post` or the rod took is only kept from the block interaction
+  (`TakenClicks`).
 - Teleports, respawns and transfers keep `spellbook`, `combat` and `forbidden_moves`
-  (`Player::set_movement_state` callers and `world/home.rs::respawn` audited for each).
-- `MovementState::approx_eq(&self, other) -> bool`: positions within `1e-3` block, velocities
-  within `1e-2` block/s, every discrete field equal. Reconciliation compares with it, not with
-  `==`.
+  (`Player::set_movement_state` callers and `world/home.rs::respawn` audited for each). They
+  start from `Player::movement_state()` (`MovementState::teleported`), never from
+  `..Default::default()`, and keep `in_storm`, `pearl_cooldown_ms` and `spellbook.known` too.
+- `MovementState::teleport_epoch: u16` is bumped by `/tp`, the mods' `teleport_feet`, the fall
+  out of the world, the respawn, the pearl and a portal crossing.
+- `MovementState::approx_eq(&self, other) -> bool`: every continuous value (position,
+  velocity, fall distance, ether, posture, rope length) within `STATE_EPSILON = 1e-3`, every
+  discrete field equal. Reconciliation compares with it, not with `==`.
+- Phase 1A brought this section forward on today's transport: `PlayerFrameInput::seq` (from 1,
+  strictly increasing; 0 is never dropped) and `PlayerUpdateEvent::last_ack_seq`; the server
+  drops a `seq` at or under `Player::last_input_seq`, and the client acknowledges and replays
+  by `seq`, never by `time_ms`.
 
 ### Correction smoothing
 
 - On a mismatch the client replays from the server's state, then puts the difference between
   the old and new predicted position in `VisualErrorOffset` (a client component), drawn on top
-  and decayed by `exp(-dt / 0.1 s)`; under 1 cm it is dropped.
-- A change of `teleport_epoch` (or of the local `MovementState::portal_rest`) clears the offset:
-  a teleport snaps.
+  and decayed by `exp(-dt / 0.045 s)`; once its `length_squared` is under `1e-8` it is dropped.
+  The body and the camera are drawn at position + offset; the simulation and the raycasts use
+  the logical position.
+- A change of `teleport_epoch` (a portal crossing bumps it), or an error over 4 blocks, clears
+  the offset: a teleport snaps.
 
 ## 4. Interpolation and hybrid combat (Phase 4)
 
@@ -208,33 +220,43 @@ Replaces `BoxHistory` (`server/src/mob/rewind.rs`).
 - The boxes of players **and mobs** at every real-time tick, `WORLD_HISTORY_TICKS = 16` ticks
   (267 ms) plus the sub-tick: a claim is lerped between the two ticks around
   `remote_tick + subtick`.
-- Cap per client: `min(RTT + interpolation delay + 30 ms, 250 ms)`, from the measured RTT, not
-  a fixed `REWIND_CAP_TICKS`.
+- Cap per client: `(RTT + interpolation delay + 30 ms).clamp(100 ms, 250 ms)`, from the
+  measured RTT (renet's, kept in `RoundTrips`), 250 ms while none is measured, not a fixed
+  `REWIND_CAP_TICKS`. Phase 1A applies it to `BoxHistory`.
+- Open point: the formula leaves out the server's wait for the input, up to one tick. At 20 Hz
+  (50 ms) the strafing scenario's refusals at 150 ms rise from 7.5 % (300 ms cap) to 21.7 %;
+  at 60 Hz (Phase 2) the wait falls to 17 ms. If Phase 4 still misses its 3 %, add one tick to
+  the cap or raise its top to 300 ms.
 - Projectiles fired by a lagged client are fast-forwarded by its one-way delay (capped like the
   rewind) at spawn.
 - `PRESENT_LEEWAY = 1.0` goes. The ray starts at the server-computed eye (`standing_eyes()` of
-  the player's state after the input's previous tick), not at a client-sent origin; the
-  only present-time test is a wall between striker and target in the present world.
+  the player's state after the input's previous tick); a client-told eye is taken at most
+  `EYE_LEEWAY = 0.5` block from it. The only present-time test is a wall between striker and
+  target in the present world.
 
 ### Hybrid Overwatch combat
 
 - **Geometry favours the shooter:** whether the blow's ray met the target's box is judged in the
   rewound world.
 - **Active defences favour the defender, at server present:** `guard`, `perfect_parry`,
-  `dodge`, `tech` and the respawn's `spawn_shield` are judged in the target's state at the tick
-  the blow lands, not rewound: a defence the target raised before the blow reached the server
-  holds.
+  `dodge`, `tech` and a spawn shield (`Player::damage_immune`, not saved; for the games to set)
+  are judged in the target's state at the tick the blow lands, not rewound: a defence the
+  target raised before the blow reached the server holds.
 - **No silent refusal:** every blow the server sees but does not land sends a
   `PlayerStruck` with its kind (`Dodged`, `Parried`, `PerfectParry`, `Shielded`) to the striker
-  and the target.
+  and the target. `Dodged` and `Shielded` are appended to `StruckKind`; a shielded target takes
+  no damage, push or hitstun.
+- `send_strikes_system` runs after `broadcast_player_updates_system`, so a blow's update and its
+  `PlayerStruck` leave in one order.
 
 ### Bots
 
 - `bot_ai::blunders` rolls once per decision, not per tick: the roll is keyed by
   `(bot, decision salt, decision window)` and held for the window (hysteresis); a target is
   switched only when another is nearer by 25 %.
-- A bot perceives its foes through `WorldHistory` at `now - reaction_ms` (its
-  `BotStyle::reaction_ms`), as a client sees them late, not at present.
+- A bot perceives its foes through `WorldHistory` at `now - perception`, as a client sees them
+  late, not at present: `perception = 0.45 × BotStyle::reaction_ms`, clamped to 100–150 ms (0
+  for an exact bot). Phase 1A reads `BoxHistory` the same way.
 
 ## 5. Voxel sync (Phase 5)
 
@@ -258,11 +280,13 @@ Replaces `BoxHistory` (`server/src/mob/rewind.rs`).
 
 ## Protocol
 
-- `PROTOCOL_ID` (`crates/protocol/src/lib.rs`) goes **141 → 142** once, in the commit that
-  merges `feat/netcode-v2` into `main`, after the rebase: the phases change the wire format
-  inside the branch without bumping it. If `main` moved past 141 meanwhile, the bump is to the
-  number after main's (`CLAUDE.md`, Git).
-- No compatibility with 141 clients: a 141 client is refused by the handshake as today.
+- `PROTOCOL_ID` (`crates/protocol/src/lib.rs`) went **141 → 143** in Phase 1A, inside the
+  branch: the number after main's 142 (`ZoneGravity::Outward`), taken on the rebase over it.
+  The later phases change the wire format without bumping it again. If `main` moves past 142
+  before the merge, the commit that merges `feat/netcode-v2` takes the number after main's
+  (`CLAUDE.md`, Git).
+- No compatibility with older clients: a 141 or 142 client is refused by the handshake as
+  today.
 
 ## Test harness
 
@@ -293,9 +317,10 @@ assertions in the column above. Until then, the assertions only guard today's ba
 | Phase | Lot | Closes |
 |---|---|---|
 | 0 | This file, `server/tests/netcode_v2.rs` | — |
+| 1A | `seq` acks, symmetric step, `approx_eq`, `teleport_epoch`, `VisualErrorOffset`, RTT rewind cap, `Dodged`/`Shielded`, bot perception, on today's transport | §3 and §4 in part |
 | 1 | Channels, `InputSeq`, `InputPacket`, `WorldSnapshot`, gameplay channel, chunk pacing | §2 |
 | 2 | 60/20 Hz sets, client fixed-step prediction, sub-tick, render alpha | §1 |
 | 3 | `ClientInputQueue`, clock nudging, symmetric step, `approx_eq`, `VisualErrorOffset`, `teleport_epoch` | §3 |
 | 4 | Unified `RemoteClock`, `WorldHistory`, hybrid combat events, bots, fireball entity | §4 |
 | 5 | `MiningProgress`, `BlockPredictionLedger`, inventory replay, protected zones | §5 |
-| merge | `PROTOCOL_ID` 141 → 142, `CHANGELOG.txt` entry | Protocol |
+| merge | `PROTOCOL_ID` past main's if needed, `CHANGELOG.txt` entry | Protocol |
