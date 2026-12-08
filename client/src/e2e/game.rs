@@ -328,7 +328,12 @@ pub(super) fn aimed_cells(w: &World, camera: Entity, player: Entity) -> Option<(
 #[track_caller]
 pub(super) fn hold_click(h: &mut Harness, locator: &L, button: MouseButton, frames: usize) {
     let center = h.center_of(locator);
-    h.move_cursor(center);
+    hold_click_at(h, center, button, frames);
+}
+
+/// Holds a click of `button` at `position` of the window for `frames` frames, then lets it go.
+pub(super) fn hold_click_at(h: &mut Harness, position: Vec2, button: MouseButton, frames: usize) {
+    h.move_cursor(position);
     h.frames(1);
     let window = h
         .world_mut()
@@ -414,9 +419,10 @@ fn the_click_that_closes_a_ui_does_not_reach_the_world() {
     let (target, cell) = aimed_cells(h.world(), camera, player).unwrap();
     assert!(is_block(h.world(), target) && !is_block(h.world(), cell));
 
-    // The click that closes the chat
+    // The click that closes the chat: one on the world, as a click on a button of the interface
+    // (the hotbar's) leaves the chat open
     h.press(KeyCode::KeyT);
-    hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 6);
+    hold_click_at(&mut h, Vec2::new(200., 150.), MouseButton::Right, 6);
     assert!(!h.is_visible(&L::marker::<ChatRoot>()));
     assert!(is_block(h.world(), target) && !is_block(h.world(), cell));
 
