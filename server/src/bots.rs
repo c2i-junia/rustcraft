@@ -1462,7 +1462,7 @@ mod tests {
             level: 12,
             title: Some("title_wanderer".into()),
         };
-        let mut try_name = |map: &mut ServerWorldMap, name: &str| {
+        let try_name = |map: &mut ServerWorldMap, name: &str| {
             spawn_habitant(map, name, feet, look.clone(), false)
         };
         for bad in [
