@@ -51,6 +51,14 @@ impl<G: Game> MiniGame<G> {
             .is_some_and(|member| member.bot)
     }
 
+    /// Whether `player` is a bot of the kit's own, ready as soon as it comes.
+    pub(super) fn always_ready(&self, player: PlayerId) -> bool {
+        self.state
+            .roster
+            .get(player)
+            .is_some_and(|member| member.always_ready())
+    }
+
     /// The bots of the round, in the order they came.
     pub(super) fn bots(&self) -> Vec<PlayerId> {
         self.state
@@ -100,6 +108,10 @@ impl<G: Game> MiniGame<G> {
             .filter(|&player| !self.is_bot(player))
             .count();
         let wanted = self.bots_wanted(humans);
+        if host.habitants() {
+            self.sync_habitants(host, wanted);
+            return;
+        }
         let bots = self.bots();
         if bots.len() == wanted {
             return;
@@ -111,7 +123,7 @@ impl<G: Game> MiniGame<G> {
             return;
         }
         for _ in bots.len()..wanted {
-            if self.add_bot(host).is_none() {
+            if self.add_bot(host, None).is_none() {
                 break;
             }
         }
@@ -120,11 +132,16 @@ impl<G: Game> MiniGame<G> {
     }
 
     /// Adds a bot to the waiting room: a habitant on the official network, else (or when the
-    /// server refuses one) a bot of the kit, `Bot` and a name of [`BOT_NAMES`].
-    pub(super) fn add_bot(&mut self, host: &mut dyn Host) -> Option<PlayerId> {
+    /// server refuses one) a bot of the kit, `Bot` and a name of [`BOT_NAMES`]. A habitant is
+    /// `persona` when it can.
+    pub(super) fn add_bot(
+        &mut self,
+        host: &mut dyn Host,
+        persona: Option<u32>,
+    ) -> Option<PlayerId> {
         let at = self.settings.waiting_spawn;
         let habitant = if host.habitants() {
-            self.spawn_habitant(host, at)
+            self.spawn_habitant(host, at, persona)
         } else {
             None
         };

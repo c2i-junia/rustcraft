@@ -53,7 +53,7 @@ pub fn waiting(
     let count = gathered.len();
     let voted = gathered
         .iter()
-        .filter(|member| member.bot || ready.contains(&member.id))
+        .filter(|member| member.always_ready() || ready.contains(&member.id))
         .count();
     let mut lines = vec![
         lang(

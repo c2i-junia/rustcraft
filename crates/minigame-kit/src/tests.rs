@@ -2784,10 +2784,11 @@ fn the_hub_is_told_at_once_the_players_a_round_takes() {
 /// 2026-12-08, 21:00 in Paris: an evening, many personas in a session.
 const EVENING_MS: u64 = 1_796_760_000_000;
 
-/// A game with bots on the official network: its bots are habitants.
-fn with_habitants() -> Round {
+/// A game with bots on the official network, of `min` players at least: its bots are habitants.
+fn with_habitants(min: u32) -> Round {
     let mut round = Round::new(Last {
         bots: true,
+        min_players: Some(min),
         ..Default::default()
     });
     round.host.habitants = true;
@@ -2807,13 +2808,34 @@ fn habitants_of(round: &Round) -> Vec<PlayerId> {
         .collect()
 }
 
+/// Ticks the waiting room until `count` habitants are there: the ticks each came at.
+fn gather(round: &mut Round, count: usize) -> Vec<u64> {
+    let mut came = Vec::new();
+    for _ in 0..60 * 20 {
+        round.ticks(1);
+        while came.len() < habitants_of(round).len() {
+            came.push(round.now);
+        }
+        if came.len() >= count {
+            break;
+        }
+    }
+    assert_eq!(habitants_of(round).len(), count, "came at {came:?}");
+    came
+}
+
 #[test]
 fn habitants_fill_the_round_as_personas_of_their_own_each_once() {
-    let mut round = with_habitants();
+    let mut round = with_habitants(4);
     round.join(1);
-    round.ticks(30 * 20);
+    let came = gather(&mut round, 3);
+    // one at a time, a second apart at least
+    assert!(
+        came.windows(2).all(|pair| pair[1] >= pair[0] + 20),
+        "{came:?}"
+    );
+    assert!(came[0] > round.now - 60 * 20 && came[0] >= 1000 + 20);
     let habitants = habitants_of(&round);
-    assert_eq!(habitants.len(), 3, "a round of four");
     let mut names = Vec::new();
     for &bot in &habitants {
         let name = round.host.names[&bot].clone();
@@ -2835,32 +2857,37 @@ fn habitants_fill_the_round_as_personas_of_their_own_each_once() {
 
 #[test]
 fn a_habitant_named_as_a_player_or_refused_gives_way_to_another_then_to_a_bot() {
-    let mut round = with_habitants();
+    let mut round = with_habitants(4);
     // the server finds every first choice taken: the kit tries another persona
-    round.host.taken = rustcraft_habitants::population()
+    let online = rustcraft_habitants::online_now(
+        EVENING_MS / 1000,
+        &[],
+        8,
+        rustcraft_habitants::POPULATION_SEED,
+    );
+    round.host.taken = online
         .iter()
-        .take(200)
-        .map(|persona| persona.name.clone())
+        .map(|&id| rustcraft_habitants::by_id(id).unwrap().name.clone())
         .collect();
     round.join(1);
-    round.ticks(30 * 20);
+    gather(&mut round, 3);
     for bot in habitants_of(&round) {
         let name = &round.host.names[&bot];
         assert!(!round.host.taken.contains(name), "{name}");
     }
 
     // a server that takes no habitant: the kit's own bots
-    let mut round = with_habitants();
+    let mut round = with_habitants(4);
     round.host.habitant_error = Some("no more bots".into());
     round.join(1);
-    round.ticks(30 * 20);
+    round.ticks(40 * 20);
     assert!(habitants_of(&round).is_empty());
     assert_eq!(round.host.bots.len(), 3);
 }
 
 #[test]
 fn the_level_of_a_habitant_follows_the_results_between_rounds() {
-    let mut round = with_habitants();
+    let mut round = with_habitants(2);
     round.join(1);
     round.option(1, &["bots", "min"]).unwrap();
     round.ticks(20);
@@ -2877,4 +2904,124 @@ fn the_level_of_a_habitant_follows_the_results_between_rounds() {
     assert!(after < before, "{after} after {before}");
     // its level is not changed in the middle of a round: only when the next begins
     assert_eq!(round.host.styles[&bot], style);
+}
+
+/// Ticks the results until the players wait again.
+fn until_waiting(round: &mut Round) {
+    for _ in 0..30 * 20 {
+        round.ticks(1);
+        if matches!(round.kit.phase(), Phase::Waiting { .. }) {
+            return;
+        }
+    }
+    panic!("still {:?}", round.kit.phase());
+}
+
+/// Changes the habitants of the round's state, as a save and a load would.
+fn with_state(round: &mut Round, change: impl FnOnce(&mut crate::KitState)) {
+    let bytes = round.kit.save();
+    let (mut state, game): (crate::KitState, Last) =
+        rustcraft_modapi::state::from_bytes(&bytes).unwrap();
+    change(&mut state);
+    round
+        .kit
+        .load(&rustcraft_modapi::state::to_bytes(&(&state, &game)));
+}
+
+#[test]
+fn habitants_say_they_are_ready_in_their_time_and_one_leaves_its_place_to_a_player() {
+    let mut round = with_habitants(4);
+    round.join(1);
+    gather(&mut round, 3);
+    let habitants = habitants_of(&round);
+    // the last come is not ready yet: a person takes its time
+    let (room, _) = round.host.room_of(1);
+    let last = room.unwrap().players.last().unwrap().clone();
+    assert!(!last.ready, "{last:?}");
+    round.ticks(30 * 20);
+    let ready: Vec<String> = round
+        .host
+        .told_lang_to(1)
+        .iter()
+        .filter(|text| text.key == "minigame.chat.ready")
+        .map(|text| text.args[0].clone())
+        .collect();
+    // the full room starts in a few seconds: the last may not have said it yet
+    assert!(ready.len() >= 2, "they said they are ready: {ready:?}");
+
+    // a player comes to the full room: one habitant leaves, as a player
+    let mut round = with_habitants(4);
+    round.join(1);
+    gather(&mut round, 3);
+    let before = habitants_of(&round);
+    round.join(2);
+    assert_eq!(round.host.bots_removed, vec![before[2]]);
+    assert_eq!(habitants_of(&round), before[..2].to_vec());
+    // and none comes back to it
+    round.ticks(4 * 20);
+    assert_eq!(habitants_of(&round).len(), 2);
+    assert!(habitants.iter().all(|bot| round.host.bots.contains(bot)));
+}
+
+#[test]
+fn habitants_play_again_with_the_players_or_leave_after_their_losses() {
+    let mut round = with_habitants(2);
+    round.join(1);
+    round.option(1, &["bots", "min"]).unwrap();
+    gather(&mut round, 1);
+    let bot = habitants_of(&round)[0];
+    round.vote(1).unwrap();
+    round.ticks(60 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    round.kit.player_died(&mut round.host, 1, Some(bot));
+    assert!(matches!(round.kit.phase(), Phase::Ending { .. }));
+    // the habitant chooses to play again in its time, and the player too
+    round.kit.command(&mut round.host, "again", &[], 1).unwrap();
+    until_waiting(&mut round);
+    assert_eq!(habitants_of(&round), vec![bot], "the same habitant stays");
+    let again: Vec<String> = round
+        .host
+        .told_lang_to(1)
+        .iter()
+        .filter(|text| text.key == "minigame.chat.wants_again")
+        .map(|text| text.args[0].clone())
+        .collect();
+    assert_eq!(again.len(), 2, "{again:?}");
+    assert!(round.host.bots_removed.is_empty());
+
+    // a habitant that lost too often leaves between two rounds, and another comes later
+    round.vote(1).unwrap();
+    round.ticks(60 * 20);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    // one who leaves after a few losses, and lost them
+    let quitter = rustcraft_habitants::population()
+        .iter()
+        .find(|persona| persona.habits().leaves_after_losses.is_some())
+        .unwrap();
+    with_state(&mut round, |state| {
+        state.habitants.people[0].persona = quitter.id;
+        state.habitants.people[0].mood.losses_in_row = 9;
+    });
+    round.kit.player_died(&mut round.host, bot, Some(1));
+    round.kit.command(&mut round.host, "again", &[], 1).unwrap();
+    until_waiting(&mut round);
+    assert_eq!(round.host.bots_removed, vec![bot], "it left");
+    gather(&mut round, 1);
+    assert_ne!(habitants_of(&round), vec![bot]);
+}
+
+#[test]
+fn habitants_do_not_play_again_among_themselves() {
+    let mut round = with_habitants(2);
+    round.join(1);
+    round.option(1, &["bots", "min"]).unwrap();
+    gather(&mut round, 1);
+    let bot = habitants_of(&round)[0];
+    round.vote(1).unwrap();
+    round.ticks(60 * 20);
+    round.kit.player_died(&mut round.host, 1, Some(bot));
+    // the player goes back to the lobby: the habitant does not wait alone
+    round.ticks(ENDING + 20);
+    assert_eq!(round.host.bots_removed, vec![bot]);
+    assert!(round.host.lobby.contains(&1));
 }

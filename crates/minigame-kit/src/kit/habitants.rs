@@ -6,14 +6,14 @@
 //!
 //! What the kit keeps of each ([`Habitant`]) is saved with its state, as the bots' minds.
 
-use rustcraft_habitants::{self as population, Mood, Persona, SkillTuner};
+use rustcraft_habitants::{self as population, Mood, MoodEvent, Persona, SkillTuner};
 use rustcraft_modapi::bots::HabitantLook;
 use rustcraft_modapi::{PlayerId, Vec3};
 use serde::{Deserialize, Serialize};
 
 use super::MiniGame;
 use crate::bot_ai::{chance, noise, Temper};
-use crate::game::{Game, Role};
+use crate::game::{Game, Phase, Role};
 use crate::host::Host;
 
 /// The skill of the median person of a game, on the 0–1 scale of the personas: the kit does not
@@ -26,8 +26,26 @@ pub const HUMAN_P90_SKILL: f32 = 0.8;
 /// [`online_now`](population::online_now), less likely to be drawn by another instance too.
 const POOL: usize = 24;
 
+/// How many of the last habitants who left the kit does not draw again.
+const GONE_KEPT: usize = 12;
+
+/// The ticks before the first habitant comes to a waiting room, and between two of them; a late
+/// one ([`Habits::late_to_waiting_room`](population::Habits)) comes later still.
+const FIRST_ARRIVAL: (u64, u64) = (20, 80);
+const NEXT_ARRIVAL: (u64, u64) = (30, 100);
+const LATE_ARRIVAL: (u64, u64) = (100, 300);
+
+/// The ticks a habitant takes to say it is ready, patient or not.
+const READY_TICKS: (u64, u64) = (40, 300);
+/// The ticks a habitant who replays at once takes to choose it on the results, and one who
+/// thinks it over.
+const AGAIN_SOON: (u64, u64) = (20, 100);
+const AGAIN_LATE: (u64, u64) = (100, 220);
+/// The ticks a habitant who leaves stays on the results.
+const LEAVE_TICKS: (u64, u64) = (40, 200);
+
 /// The tries at a habitant whose name the server finds taken, before the kit's own bot.
-const TRIES: usize = 4;
+const TRIES: usize = 8;
 
 /// A habitant of the round, as the kit keeps it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -42,6 +60,15 @@ pub struct Habitant {
     pub level: f32,
     /// When it came, in seconds since 1970.
     pub since: u64,
+    /// The tick it says it is ready at, while the players wait.
+    #[serde(default)]
+    pub ready_at: Option<u64>,
+    /// The tick it chooses to play again at, while the results show.
+    #[serde(default)]
+    pub again_at: Option<u64>,
+    /// The tick it leaves the server at.
+    #[serde(default)]
+    pub leave_at: Option<u64>,
 }
 
 impl Habitant {
@@ -77,6 +104,12 @@ pub struct Habitants {
     pub draws: u64,
     /// In the order they came.
     pub people: Vec<Habitant>,
+    /// The habitants on their way to the waiting room: the tick each comes at, and its persona.
+    #[serde(default)]
+    pub arrivals: Vec<(u64, u32)>,
+    /// The personas of the last habitants who left, not drawn again soon.
+    #[serde(default)]
+    pub gone: Vec<u32>,
 }
 
 impl Habitants {
@@ -84,6 +117,11 @@ impl Habitants {
     pub fn roll(&mut self) -> f32 {
         self.draws += 1;
         chance(self.seed ^ noise(self.draws))
+    }
+
+    /// A number of ticks within `(least, most)`.
+    pub fn ticks(&mut self, (least, most): (u64, u64)) -> u64 {
+        least + (self.roll() * (most - least) as f32) as u64
     }
 
     /// A number in `0..n` (0 for none).
@@ -125,7 +163,10 @@ impl<G: Game> MiniGame<G> {
             .filter_map(|player| host.name(player))
             .collect();
         let mut excluded: Vec<u32> = refused.to_vec();
-        excluded.extend(self.state.habitants.people.iter().map(|h| h.persona));
+        let habitants = &self.state.habitants;
+        excluded.extend(habitants.people.iter().map(|h| h.persona));
+        excluded.extend(habitants.arrivals.iter().map(|&(_, persona)| persona));
+        excluded.extend(habitants.gone.iter().copied());
         excluded.extend(
             population::population()
                 .iter()
@@ -151,11 +192,21 @@ impl<G: Game> MiniGame<G> {
     /// Adds a habitant to the waiting room, its feet at `at`: a persona drawn, its skin and level.
     /// When the server refuses its name, another; when it refuses a habitant otherwise (or the
     /// kit plays off the network), none.
-    pub(super) fn spawn_habitant(&mut self, host: &mut dyn Host, at: Vec3) -> Option<PlayerId> {
+    /// `persona` is the one to try first.
+    pub(super) fn spawn_habitant(
+        &mut self,
+        host: &mut dyn Host,
+        at: Vec3,
+        persona: Option<u32>,
+    ) -> Option<PlayerId> {
         let now = Self::unix_now(host);
         let mut refused = Vec::new();
+        let mut first = persona.and_then(population::by_id);
         for _ in 0..TRIES {
-            let persona = self.draw_persona(host, &refused)?;
+            let persona = match first.take() {
+                Some(persona) => persona,
+                None => self.draw_persona(host, &refused)?,
+            };
             let look = HabitantLook {
                 skin: u32::from(persona.skin),
                 level: persona.level_at(now),
@@ -171,6 +222,9 @@ impl<G: Game> MiniGame<G> {
                         tuner: SkillTuner::default(),
                         level,
                         since: now,
+                        ready_at: None,
+                        again_at: None,
+                        leave_at: None,
                     });
                     return Some(bot);
                 }
@@ -249,11 +303,174 @@ impl<G: Game> MiniGame<G> {
         }
     }
 
-    /// Forgets the habitant `bot`, gone.
+    /// Forgets the habitant `bot`, gone; its persona is not drawn again soon.
     pub(super) fn forget_habitant(&mut self, bot: PlayerId) {
-        self.state
+        let habitants = &mut self.state.habitants;
+        if let Some(habitant) = habitants.get(bot) {
+            habitants.gone.push(habitant.persona);
+            let extra = habitants.gone.len().saturating_sub(GONE_KEPT);
+            habitants.gone.drain(..extra);
+        }
+        habitants.people.retain(|habitant| habitant.id != bot);
+    }
+
+    /// The tick of the server now.
+    fn tick_now(&self) -> u64 {
+        self.state.last_now.unwrap_or(0)
+    }
+
+    /// While the players wait, brings the waiting room to `wanted` bots as people come: one at a
+    /// time, a few seconds apart, some late; those no longer wanted leave as players do, the
+    /// last come first.
+    pub(super) fn sync_habitants(&mut self, host: &mut dyn Host, wanted: usize) {
+        let now = self.tick_now();
+        let bots = self.bots();
+        if bots.len() >= wanted {
+            self.state.habitants.arrivals.clear();
+            if bots.len() > wanted {
+                for &bot in bots.iter().rev().take(bots.len() - wanted) {
+                    self.remove_bot(host, bot);
+                }
+                self.update_countdown(host);
+                self.tell_phase(host);
+            }
+            return;
+        }
+        let missing = wanted - bots.len();
+        let arrivals = &mut self.state.habitants.arrivals;
+        arrivals.sort_unstable();
+        arrivals.truncate(missing);
+        while self.state.habitants.arrivals.len() < missing {
+            let Some(persona) = self.draw_persona(host, &[]) else {
+                break;
+            };
+            let habitants = &mut self.state.habitants;
+            let rank = (bots.len() + habitants.arrivals.len()) as u64;
+            let mut at = now + habitants.ticks(FIRST_ARRIVAL);
+            for _ in 0..rank {
+                at += habitants.ticks(NEXT_ARRIVAL);
+            }
+            if habitants.roll() < persona.habits().late_to_waiting_room {
+                at += habitants.ticks(LATE_ARRIVAL);
+            }
+            habitants.arrivals.push((at, persona.id));
+        }
+        let due: Vec<u32> = self
+            .state
             .habitants
-            .people
-            .retain(|habitant| habitant.id != bot);
+            .arrivals
+            .iter()
+            .filter(|&&(at, _)| at <= now)
+            .map(|&(_, persona)| persona)
+            .collect();
+        if due.is_empty() {
+            return;
+        }
+        self.state.habitants.arrivals.retain(|&(at, _)| at > now);
+        for persona in due {
+            if self.add_bot(host, Some(persona)).is_none() {
+                break;
+            }
+        }
+        self.update_countdown(host);
+        self.tell_phase(host);
+    }
+
+    /// Each tick: the habitants say they are ready while the players wait, choose to play again
+    /// on the results, and leave when they decided to.
+    pub(super) fn live_habitants(&mut self, host: &mut dyn Host) {
+        if self.state.habitants.people.is_empty() {
+            return;
+        }
+        let now = self.tick_now();
+        let waiting = matches!(self.state.phase, Phase::Waiting { .. });
+        let ending = matches!(self.state.phase, Phase::Ending { .. }) && !self.series_goes_on();
+        let ids: Vec<PlayerId> = self.state.habitants.people.iter().map(|h| h.id).collect();
+        for bot in ids {
+            let Some(habitant) = self.state.habitants.get(bot) else {
+                continue;
+            };
+            let (ready_at, again_at, leave_at) =
+                (habitant.ready_at, habitant.again_at, habitant.leave_at);
+            let patience = habitant.persona().traits.patience;
+            if leave_at.is_some_and(|at| at <= now) {
+                self.remove_bot(host, bot);
+                continue;
+            }
+            if waiting && !self.state.ready.contains(&bot) && leave_at.is_none() {
+                match ready_at {
+                    Some(at) if at <= now => {
+                        let _ = self.vote(host, bot);
+                        self.set_habitant(bot, |h| h.ready_at = None);
+                    }
+                    Some(_) => {}
+                    None => {
+                        // the patient take their time
+                        let ticks = self.state.habitants.ticks(READY_TICKS);
+                        let ticks = (ticks as f32 * (0.5 + patience)) as u64;
+                        self.set_habitant(bot, |h| h.ready_at = Some(now + ticks));
+                    }
+                }
+            }
+            if ending && again_at.is_some_and(|at| at <= now) {
+                self.set_habitant(bot, |h| h.again_at = None);
+                if !self.state.again.contains(&bot) {
+                    let _ = self.choose_again(host, bot);
+                }
+            }
+        }
+    }
+
+    fn set_habitant(&mut self, bot: PlayerId, change: impl FnOnce(&mut Habitant)) {
+        if let Some(habitant) = self.state.habitants.get_mut(bot) {
+            change(habitant);
+        }
+    }
+
+    /// The round is over: each habitant feels its win or its loss, then decides whether it plays
+    /// again (soon, as its habit says, or after a while) or leaves: after too many losses, tired,
+    /// bored or tilted. Within a series, it plays on.
+    pub(super) fn habitants_decide(&mut self, host: &dyn Host) {
+        let now = self.tick_now();
+        let unix = Self::unix_now(host);
+        let standings = self.state.standings.clone();
+        let series = self.series_goes_on();
+        let ids: Vec<PlayerId> = self.state.habitants.people.iter().map(|h| h.id).collect();
+        for bot in ids {
+            let Some(standing) = standings.iter().find(|standing| standing.player == bot) else {
+                continue;
+            };
+            let habitants = &mut self.state.habitants;
+            let roll = habitants.roll();
+            let soon = habitants.roll();
+            let again_soon = habitants.ticks(AGAIN_SOON);
+            let again_late = habitants.ticks(AGAIN_LATE);
+            let leave = habitants.ticks(LEAVE_TICKS);
+            let Some(habitant) = habitants.get_mut(bot) else {
+                continue;
+            };
+            habitant.ready_at = None;
+            habitant.mood.on(if standing.won {
+                MoodEvent::Won
+            } else {
+                MoodEvent::Lost
+            });
+            if series {
+                continue;
+            }
+            let persona = habitant.persona();
+            let minutes = unix.saturating_sub(habitant.since) / 60;
+            // enough losses in a row and it goes, else the chance of a minute, once a round
+            let losses = persona.habits().leaves_after_losses;
+            let beaten = losses.is_some_and(|most| habitant.mood.losses_in_row >= most);
+            if beaten || habitant.mood.wants_to_leave(persona, minutes as u32, roll) {
+                habitant.leave_at = Some(now + leave);
+            } else if soon < persona.habits().replays_at_once {
+                habitant.again_at = Some(now + again_soon);
+            } else {
+                habitant.again_at = Some(now + again_late);
+            }
+        }
+        self.show_tempers();
     }
 }

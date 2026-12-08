@@ -210,6 +210,12 @@ impl Member {
     pub fn alive(&self) -> bool {
         self.role == Role::Participant && self.out.is_none()
     }
+
+    /// A bot of the kit's own, ready as soon as it comes; a habitant says it is ready as a
+    /// person does.
+    pub fn always_ready(&self) -> bool {
+        self.bot && self.temper.is_none()
+    }
 }
 
 /// The players of the round, and its clock: the part of the kit's state the games read.

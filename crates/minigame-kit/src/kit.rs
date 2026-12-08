@@ -440,6 +440,7 @@ impl<G: Game> MiniGame<G> {
         };
         self.state.last_now = Some(now);
         self.sync_bots(host);
+        self.live_habitants(host);
         match self.state.phase {
             Phase::Waiting {
                 countdown: Some(left),
@@ -538,11 +539,11 @@ impl<G: Game> MiniGame<G> {
             let least = (self.settings.min_players as usize).clamp(1, 2);
             self.settings.teams.len().max(least)
         };
-        // the bots are always ready
+        // the kit's bots are always ready
         gathered.len() >= least
             && gathered
                 .iter()
-                .all(|&player| self.state.ready.contains(&player) || self.is_bot(player))
+                .all(|&player| self.state.ready.contains(&player) || self.always_ready(player))
     }
 
     /// Starts the countdown once there are enough players, stops it when there are no longer,
@@ -742,6 +743,7 @@ impl<G: Game> MiniGame<G> {
         self.end_series_if_deserted();
         self.state.standings = standings;
         self.habitants_after_round();
+        self.habitants_decide(host);
         self.play_the_replay(host);
         let full = self.full_ending_ticks();
         self.state.ending_ticks = if self.series_goes_on() {
@@ -847,26 +849,32 @@ impl<G: Game> MiniGame<G> {
 
     /// Whether every player staying chose to play again, while the results show.
     fn everyone_chose(&self) -> bool {
-        // the bots choose nothing: they go
+        // the kit's bots choose nothing: they go; a habitant about to choose is waited for
         let staying: Vec<PlayerId> = self
             .staying()
             .into_iter()
             .filter(|&player| !self.is_bot(player))
             .collect();
+        let habitants = &self.state.habitants.people;
         !staying.is_empty()
             && staying
                 .iter()
                 .all(|player| self.state.again.contains(player))
+            && habitants.iter().all(|habitant| habitant.again_at.is_none())
     }
 
     /// The results are over: those who chose to play again wait for the next round here, and
     /// the others go back to the lobby; everyone does when no one chose to.
     fn close(&mut self, host: &mut dyn Host) {
-        let stayers: Vec<PlayerId> = self
+        let mut stayers: Vec<PlayerId> = self
             .staying()
             .into_iter()
             .filter(|player| self.state.again.contains(player))
             .collect();
+        // the bots do not play again among themselves
+        if stayers.iter().all(|&player| self.is_bot(player)) {
+            stayers.clear();
+        }
         if stayers.is_empty() {
             self.state.phase = Phase::Closed;
             for player in self.connected() {
@@ -1278,7 +1286,7 @@ impl<G: Game> MiniGame<G> {
         let gathered = self.gathered();
         let count = gathered
             .iter()
-            .filter(|&&player| self.state.ready.contains(&player) || self.is_bot(player))
+            .filter(|&&player| self.state.ready.contains(&player) || self.always_ready(player))
             .count();
         let key = if ready {
             "minigame.chat.ready"
@@ -1774,7 +1782,7 @@ impl<G: Game> MiniGame<G> {
             .filter(|member| member.connected && member.role == Role::Participant)
             .map(|member| WaitingPlayer {
                 name: member.name.clone(),
-                ready: member.bot || self.state.ready.contains(&member.id),
+                ready: member.always_ready() || self.state.ready.contains(&member.id),
             })
             .collect();
         WaitingRoom {
