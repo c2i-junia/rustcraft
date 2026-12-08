@@ -26,8 +26,7 @@ use shared::messages::{
 };
 use shared::{
     payload_to_game_message, ContentSource, GameFolderPaths, GameServerConfig, ModSource,
-    NewWorldSettings, STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL,
-    STC_STANDARD_CHANNEL,
+    NewWorldSettings,
 };
 
 use crate::pack_harness;
@@ -270,12 +269,7 @@ fn bench_flight() {
         client.last_pump = Instant::now();
         client.client.update(dt);
         if client.transport.update(dt, &mut client.client).is_ok() {
-            for channel in [
-                STC_STANDARD_CHANNEL,
-                STC_MOB_MOTION_CHANNEL,
-                STC_CHUNK_DATA_CHANNEL,
-                STC_AUTH_CHANNEL,
-            ] {
+            for channel in server::testing::STC_READ_ORDER {
                 while let Some(payload) = client.client.receive_message(channel) {
                     bytes += payload.len();
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
@@ -289,8 +283,10 @@ fn bench_flight() {
                                 held.remove(&chunk);
                             }
                         }
-                        ServerToClientMessage::PlayerUpdate(update) if update.id == CLIENT_ID => {
-                            position = update.movement.position;
+                        ServerToClientMessage::PlayerSnapshot(snapshot) => {
+                            if let Some(own) = snapshot.own {
+                                position = own.movement.position;
+                            }
                         }
                         _ => {}
                     }

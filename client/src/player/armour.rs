@@ -1,7 +1,7 @@
 //! The armour on the models of the players: boxes around the parts of the body, larger than the
 //! layers of the skin and cut from the texture of their material, laid out as a skin
 //! (`scripts/generate_armour.py`). The armour of the local player is read from its inventory,
-//! the others' is sent by the server (`PlayerUpdateEvent::worn`, `wings`). The wings worn in the
+//! the others' is sent by the server (`PlayerStateView::worn`, `wings`). The wings worn in the
 //! back slot are a pair of feathered wings on the back, folded along it, spread wide while the player
 //! glides and beating on each flap (`spread_wings`): the Ember Wings glowing at their tips, the
 //! Storm Wings dark and veined with lightning, the Veil Wings pale and translucent

@@ -233,7 +233,8 @@ pub fn explode(
     // The bodies around
     let reach = power * 2.0;
     for player in map.players.values_mut() {
-        if player.is_dead() || !player.game_mode.takes_damage() {
+        // a spawn shield takes the whole blast, its push too (`Player::damage_immune`)
+        if player.is_dead() || !player.game_mode.takes_damage() || player.damage_immune {
             continue;
         }
         let distance = player.position.distance(centre);
@@ -638,6 +639,23 @@ mod tests {
             far_one.health
         );
         assert!(far_one.velocity.x > 0.0, "{:?}", far_one.velocity);
+    }
+
+    /// A spawn shield (`Player::damage_immune`) takes the whole blast: no damage, no push.
+    #[test]
+    fn a_blast_does_nothing_to_a_player_under_a_spawn_shield() {
+        let mut map = floor();
+        player_at(&mut map, 1, Vec3::new(10.5, 1.0, 8.5));
+        map.players.get_mut(&1).unwrap().damage_immune = true;
+        let outcome = explode(
+            &mut map,
+            &WorldRules::default(),
+            &Blast::tnt(Vec3::new(8.5, 1.5, 8.5)),
+            &mut StdRng::seed_from_u64(1),
+        );
+        assert!(outcome.hits.is_empty());
+        assert_eq!(map.players[&1].health, 20);
+        assert_eq!(map.players[&1].velocity, Vec3::ZERO);
     }
 
     #[test]

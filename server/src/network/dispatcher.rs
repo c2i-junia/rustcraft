@@ -13,9 +13,8 @@ use crate::world::generation::WorldGeneration;
 use crate::world::locate::Locator;
 use crate::world::save::SaveRequestEvent;
 use crate::world::simulation::{
-    breathe_system, broadcast_player_updates_system, burn_system, generator_of,
-    handle_player_inputs_system, metabolism_system, status_effects_system,
-    tick_damage_timers_system, LoadedGenerator, PlayerInputsEvent,
+    breathe_system, burn_system, generator_of, handle_player_inputs_system, metabolism_system,
+    status_effects_system, tick_damage_timers_system, LoadedGenerator, PlayerInputsEvent,
 };
 use crate::world::weather::ServerWeather;
 use bevy::prelude::*;
@@ -24,8 +23,8 @@ use bevy_renet::{RenetReceive, RenetServer, RenetServerEvent};
 use shared::messages::{ChatConversation, ClientToServerMessage, MAX_CACHED_CHUNKS};
 use shared::world::{WorldRules, WorldSeed};
 use shared::{
-    GameFolderPaths, GameServerConfig, ServerPark, CTS_AUTH_CHANNEL, CTS_STANDARD_CHANNEL,
-    MAX_INPUTS_PER_TICK, TICKS_PER_SECOND,
+    GameFolderPaths, GameServerConfig, ServerPark, CTS_AUTH_CHANNEL, CTS_INPUT_CHANNEL,
+    CTS_STANDARD_CHANNEL, MAX_INPUTS_PER_TICK, TICKS_PER_SECOND,
 };
 use std::collections::HashMap;
 
@@ -266,7 +265,7 @@ pub fn register_systems(app: &mut App) {
                 // the blows of the tick after the states they changed, in the same order at
                 // every tick
                 (
-                    broadcast_player_updates_system,
+                    world::player_states::broadcast_player_states_system,
                     crate::mob::combat::send_strikes_system,
                 )
                     .chain(),
@@ -474,7 +473,14 @@ fn handle_client_messages_system(
     for client_id in server.clients_id() {
         let mut input_budget = MAX_INPUTS_PER_TICK;
         let mut dropped_inputs = 0;
-        // The order of `receive_game_message`, with the requests to join taken early
+        // The last input simulated, then the last one forwarded in this tick
+        let mut last_input_seq = world_map
+            .players
+            .get(&client_id)
+            .map_or(0, |player| player.last_input_seq);
+        // The order of `receive_game_message`, with the requests to join taken early. The
+        // inputs come on a channel of their own: those sent before the request to join are
+        // read before it, and ignored as the rest
         let mut joins = join_requests
             .0
             .remove(&client_id)
@@ -482,6 +488,7 @@ fn handle_client_messages_system(
             .into_iter();
         while let Some(Ok(message)) = server
             .receive_game_message_by_channel(client_id, CTS_STANDARD_CHANNEL)
+            .or_else(|| server.receive_game_message_by_channel(client_id, CTS_INPUT_CHANNEL))
             .or_else(|| joins.next().map(Ok))
             .or_else(|| server.receive_game_message(client_id))
         {
@@ -609,6 +616,7 @@ fn handle_client_messages_system(
                     dropped_inputs += handlers::player_inputs(
                         client_id,
                         inputs,
+                        &mut last_input_seq,
                         &mut input_budget,
                         &mut ev_player_inputs,
                     );

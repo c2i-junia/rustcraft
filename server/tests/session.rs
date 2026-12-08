@@ -35,7 +35,6 @@ use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, GameFolderPaths, GameServerConfig, HubTrust, ModSource, ServerAuth,
     DAY_DURATION_IN_TICKS, MAX_INVENTORY_SLOTS, MIDNIGHT_IN_DAY, NOON_IN_DAY, PROTOCOL_ID,
-    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
@@ -295,6 +294,7 @@ struct TestClient {
     client: RenetClient,
     transport: NetcodeClientTransport,
     inbox: Vec<ServerToClientMessage>,
+    players: server::testing::PlayerViews,
     mob_batches: shared::messages::mob::MobUnbatcher,
     /// The blocks this client knows, built like the game client does: from the chunks it
     /// receives and the block updates applied on top.
@@ -333,6 +333,7 @@ impl TestClient {
             client: RenetClient::new(get_shared_renet_config()),
             transport: NetcodeClientTransport::new(now, authentication, socket).unwrap(),
             inbox: Vec::new(),
+            players: server::testing::PlayerViews::new(client_id),
             mob_batches: Default::default(),
             world: ChunkMap::default(),
             chunk_arrivals: Vec::new(),
@@ -347,15 +348,11 @@ impl TestClient {
         self.last_pump = Instant::now();
         self.client.update(dt);
         if self.transport.update(dt, &mut self.client).is_ok() {
-            for channel in [
-                STC_STANDARD_CHANNEL,
-                STC_MOB_MOTION_CHANNEL,
-                STC_CHUNK_DATA_CHANNEL,
-                STC_AUTH_CHANNEL,
-            ] {
+            for channel in server::testing::STC_READ_ORDER {
                 while let Some(payload) = self.client.receive_message(channel) {
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
                     self.apply_to_world(&message);
+                    self.players.read(&message);
                     self.inbox.extend(self.mob_batches.unbatch(message));
                 }
             }
@@ -431,6 +428,26 @@ impl TestClient {
         let channel = message.get_channel_id();
         self.client
             .send_message(channel, game_message_to_payload(message));
+    }
+
+    /// Pumps until a view of a player accepted by `pick` is told (`PlayerViews`), takes it from
+    /// the queue and returns what `pick` extracted. Fails the test after `WAIT_TIMEOUT`.
+    fn wait_for_player<T>(
+        &mut self,
+        what: &str,
+        mut pick: impl FnMut(&server::testing::PlayerView) -> Option<T>,
+    ) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(found) = self.players.take(&mut pick) {
+                return found;
+            }
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "timed out waiting for {what}"
+            );
+            self.pump();
+        }
     }
 
     /// Pumps until a message accepted by `pick` arrives, removes it from the inbox and
@@ -528,10 +545,8 @@ fn solo_session_from_auth_to_exit() {
         ..Default::default()
     };
     client.send(ClientToServerMessage::PlayerInputs(vec![input]));
-    let update = client.wait_for("PlayerUpdate acknowledging the input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == 1234 => {
-            Some(u.clone())
-        }
+    let update = client.wait_for_player("PlayerUpdate acknowledging the input", |m| match m {
+        u if u.id == id && u.last_ack_time == 1234 => Some(u.clone()),
         _ => None,
     });
     assert_eq!(update.last_ack_time, 1234);
@@ -603,15 +618,16 @@ fn messages_before_authentication_are_ignored() {
 
     // The server is alive and handles inputs sent after authenticating.
     client.send(inputs_at(2000));
-    client.wait_for("PlayerUpdate acknowledging the input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == 2000 => Some(()),
+    client.wait_for_player("PlayerUpdate acknowledging the input", |m| match m {
+        u if u.id == id && u.last_ack_time == 2000 => Some(()),
         _ => None,
     });
     assert!(
-        !client.inbox.iter().any(|m| matches!(
-            m,
-            ServerToClientMessage::PlayerUpdate(u) if u.last_ack_time == 999
-        )),
+        !client
+            .players
+            .queued()
+            .iter()
+            .any(|u| u.last_ack_time == 999),
         "the input sent before authentication was processed"
     );
 
@@ -652,10 +668,8 @@ fn duplicate_username_is_disconnected_without_blocking_others() {
 
     // The first client is still served.
     first.send(inputs_at(77));
-    first.wait_for("PlayerUpdate acknowledging the input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == first_id && u.last_ack_time == 77 => {
-            Some(())
-        }
+    first.wait_for_player("PlayerUpdate acknowledging the input", |m| match m {
+        u if u.id == first_id && u.last_ack_time == 77 => Some(()),
         _ => None,
     });
 
@@ -728,24 +742,22 @@ fn a_message_with_too_many_inputs_is_only_simulated_up_to_the_cap() {
         })
         .collect();
     client.send(ClientToServerMessage::PlayerInputs(frames));
-    client.wait_for("PlayerUpdate acknowledging the cap-th input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == cap => Some(()),
+    client.wait_for_player("PlayerUpdate acknowledging the cap-th input", |m| match m {
+        u if u.id == id && u.last_ack_time == cap => Some(()),
         _ => None,
     });
     // A later input is simulated, so the excess was dropped, not delayed
     client.send(inputs_at(100_000));
-    client.wait_for("PlayerUpdate acknowledging the later input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == 100_000 => {
-            Some(())
-        }
+    client.wait_for_player("PlayerUpdate acknowledging the later input", |m| match m {
+        u if u.id == id && u.last_ack_time == 100_000 => Some(()),
         _ => None,
     });
     assert!(
-        !client.inbox.iter().any(|m| matches!(
-            m,
-            ServerToClientMessage::PlayerUpdate(u)
-                if u.id == id && (cap + 1..=cap + 50).contains(&u.last_ack_time)
-        )),
+        !client
+            .players
+            .queued()
+            .iter()
+            .any(|u| u.id == id && (cap + 1..=cap + 50).contains(&u.last_ack_time)),
         "an input beyond the cap was simulated"
     );
 
@@ -763,8 +775,8 @@ fn a_second_authentication_request_changes_nothing() {
 
     client.send(auth_request("renamed"));
     client.send(inputs_at(5));
-    client.wait_for("PlayerUpdate acknowledging the input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == 5 => Some(()),
+    client.wait_for_player("PlayerUpdate acknowledging the input", |m| match m {
+        u if u.id == id && u.last_ack_time == 5 => Some(()),
         _ => None,
     });
 
@@ -815,14 +827,10 @@ fn fly_away(client: &mut TestClient, first_time_ms: u64) -> Vec3 {
     client.send(ClientToServerMessage::PlayerInputs(frames));
 
     let id = client.id;
-    client.wait_for(
+    client.wait_for_player(
         "PlayerUpdate acknowledging the last flight input",
         |m| match m {
-            ServerToClientMessage::PlayerUpdate(u)
-                if u.id == id && u.last_ack_time == last_time_ms =>
-            {
-                Some(u.movement.position)
-            }
+            u if u.id == id && u.last_ack_time == last_time_ms => Some(u.movement.position),
             _ => None,
         },
     )
@@ -853,7 +861,7 @@ fn play(
     client: &mut TestClient,
     first_time_ms: u64,
     frames: &[&[NetworkAction]],
-) -> shared::messages::PlayerUpdateEvent {
+) -> server::testing::PlayerView {
     let inputs: Vec<PlayerFrameInput> = frames
         .iter()
         .zip(first_time_ms..)
@@ -867,10 +875,8 @@ fn play(
     let last_time_ms = first_time_ms + frames.len() as u64 - 1;
     client.send(ClientToServerMessage::PlayerInputs(inputs));
     let id = client.id;
-    client.wait_for("PlayerUpdate acknowledging the last input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == last_time_ms => {
-            Some(u.clone())
-        }
+    client.wait_for_player("PlayerUpdate acknowledging the last input", |m| match m {
+        u if u.id == id && u.last_ack_time == last_time_ms => Some(u.clone()),
         _ => None,
     })
 }
@@ -1069,12 +1075,11 @@ fn new_player_falls_onto_the_terrain_instead_of_through_it() {
         .collect();
     client.send(ClientToServerMessage::PlayerInputs(frames));
     let id = client.id;
-    let position = client.wait_for("PlayerUpdate acknowledging the last frame", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == last_time_ms => {
-            Some(u.movement.position)
-        }
-        _ => None,
-    });
+    let position =
+        client.wait_for_player("PlayerUpdate acknowledging the last frame", |m| match m {
+            u if u.id == id && u.last_ack_time == last_time_ms => Some(u.movement.position),
+            _ => None,
+        });
 
     // The terrain surface is around y = 62-70; falling through it ended around y = 28
     assert!(
@@ -1242,10 +1247,8 @@ fn land_and_aim_down(client: &mut TestClient) -> (Transform, IVec3) {
         .collect();
     client.send(ClientToServerMessage::PlayerInputs(frames));
     let id = client.id;
-    let position = client.wait_for("PlayerUpdate acknowledging the landing", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == last_time_ms => {
-            Some(u.movement.position)
-        }
+    let position = client.wait_for_player("PlayerUpdate acknowledging the landing", |m| match m {
+        u if u.id == id && u.last_ack_time == last_time_ms => Some(u.movement.position),
         _ => None,
     });
 
@@ -1528,9 +1531,8 @@ fn a_player_is_sent_its_own_inventory_and_not_the_others() {
     authenticate(&mut b, "second");
 
     let inventory_of = |client: &mut TestClient, id| {
-        client.wait_for("a PlayerUpdate", |m| match m {
-            ServerToClientMessage::PlayerUpdate(u) if u.id == id => Some(u.inventory.clone()),
-            _ => None,
+        client.wait_for_player("a view of the player", |u| {
+            (u.id == id).then(|| u.inventory.clone())
         })
     };
     assert!(inventory_of(&mut a, PLAYER_ID).is_some());
@@ -1655,10 +1657,8 @@ fn join(client: &mut TestClient, username: &str) -> Vec3 {
 fn sync_with_server(client: &mut TestClient, time_ms: u64) {
     let id = client.id;
     client.send(inputs_at(time_ms));
-    client.wait_for("PlayerUpdate acknowledging the input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == time_ms => {
-            Some(())
-        }
+    client.wait_for_player("PlayerUpdate acknowledging the input", |m| match m {
+        u if u.id == id && u.last_ack_time == time_ms => Some(()),
         _ => None,
     });
 }
@@ -1776,10 +1776,8 @@ fn send_inventory_actions(
         },
     ]));
     let id = client.id;
-    client.wait_for("PlayerUpdate acknowledging the actions", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == time_ms => {
-            u.inventory.clone()
-        }
+    client.wait_for_player("PlayerUpdate acknowledging the actions", |m| match m {
+        u if u.id == id && u.last_ack_time == time_ms => u.inventory.clone(),
         _ => None,
     })
 }
@@ -1874,14 +1872,10 @@ fn the_others_see_the_item_of_the_selected_hotbar_slot_in_a_players_hand() {
             },
         ]));
         holder.send_packets();
-        watcher.wait_for("the holder's update with that slot", |m| match m {
-            ServerToClientMessage::PlayerUpdate(u)
-                if u.id == PLAYER_ID && u.last_ack_time == time_ms =>
-            {
-                assert_eq!(u.held.map(|held| held.item), held, "slot {slot}");
-                Some(())
-            }
-            _ => None,
+        // the others are not told which input of a player the server simulated: the item is
+        // waited for
+        watcher.wait_for_player(&format!("the holder with slot {slot} selected"), |u| {
+            (u.id == PLAYER_ID && u.held.map(|held| held.item) == held).then_some(())
         });
     }
 }
@@ -1921,10 +1915,8 @@ fn a_piece_of_armour_is_put_on_saved_and_seen_by_the_others() {
         None,
         Some(ItemId::LeatherBoots),
     ]);
-    watcher.wait_for("the wearer in its armour", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == PLAYER_ID && u.worn == expected => {
-            Some(())
-        }
+    watcher.wait_for_player("the wearer in its armour", |m| match m {
+        u if u.id == PLAYER_ID && u.worn == expected => Some(()),
         _ => None,
     });
 }
@@ -1954,10 +1946,8 @@ fn the_others_see_the_accessories_worn_in_the_open_passive_slots() {
         stack(ItemId::GripGloves, 1)
     );
     let expected = WornPassives([Some(ItemId::KneePads), Some(ItemId::GripGloves), None, None]);
-    watcher.wait_for("the wearer in its accessories", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == PLAYER_ID && u.passives == expected => {
-            Some(())
-        }
+    watcher.wait_for_player("the wearer in its accessories", |m| match m {
+        u if u.id == PLAYER_ID && u.passives == expected => Some(()),
         _ => None,
     });
 }
@@ -1991,10 +1981,8 @@ fn a_player_who_joins_later_sees_the_armour_and_the_held_item_of_those_there() {
             },
         ]));
         clients[seen].send_packets();
-        clients[sees].wait_for("the other player as it is", |m| match m {
-            ServerToClientMessage::PlayerUpdate(u)
-                if u.id == id && u.last_ack_time == 1 && u.held.map(|held| held.item) == held =>
-            {
+        clients[sees].wait_for_player("the other player as it is", |m| match m {
+            u if u.id == id && u.held.map(|held| held.item) == held => {
                 assert_eq!(u.worn, WornArmour([helmet, None, None, None]));
                 Some(())
             }
@@ -2047,10 +2035,8 @@ fn a_player_killed_drops_its_armour_and_what_its_engraving_table_holds() {
     }
     victim.send(ClientToServerMessage::Respawn);
     let id = victim.id;
-    victim.wait_for("the respawned player, with nothing on it", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.health > 0 => {
-            (u.worn == WornArmour::default()).then_some(())
-        }
+    victim.wait_for_player("the respawned player, with nothing on it", |m| match m {
+        u if u.id == id && u.health > 0 => (u.worn == WornArmour::default()).then_some(()),
         _ => None,
     });
 }
@@ -2246,10 +2232,8 @@ fn a_furnace_is_crafted_at_a_table() {
     };
     client.send(ClientToServerMessage::PlayerInputs(vec![place, craft]));
     let id = client.id;
-    let inventory = client.wait_for("PlayerUpdate acknowledging the craft", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == 101 => {
-            Some(u.inventory.clone())
-        }
+    let inventory = client.wait_for_player("PlayerUpdate acknowledging the craft", |m| match m {
+        u if u.id == id && u.last_ack_time == 101 => Some(u.inventory.clone()),
         _ => None,
     });
 
@@ -2298,10 +2282,8 @@ fn a_furnace_fed_through_its_slots_lights_for_every_client_and_its_player_sees_i
     client.send(ClientToServerMessage::PlayerInputs(vec![place, fill]));
 
     let id = client.id;
-    let burning = client.wait_for("a PlayerUpdate with the furnace burning", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id => {
-            u.open_furnace.clone().filter(|furnace| furnace.is_lit())
-        }
+    let burning = client.wait_for_player("a PlayerUpdate with the furnace burning", |m| match m {
+        u if u.id == id => u.open_furnace.clone().filter(|furnace| furnace.is_lit()),
         _ => None,
     });
     assert_eq!(burning.input.map(|input| input.item_id), Some(ItemId::Sand));
@@ -2378,10 +2360,8 @@ fn a_bucket_pours_water_that_spreads_and_takes_it_back_dropping_what_does_not_fi
         right_click(102, 1),
     ]));
     let id = client.id;
-    let inventory = client.wait_for("PlayerUpdate acknowledging the bucket", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == 102 => {
-            u.inventory.clone()
-        }
+    let inventory = client.wait_for_player("PlayerUpdate acknowledging the bucket", |m| match m {
+        u if u.id == id && u.last_ack_time == 102 => u.inventory.clone(),
         _ => None,
     });
     assert_eq!(inventory.inner[&0], stack(ItemId::Bucket, 1));
@@ -2844,8 +2824,8 @@ fn a_survival_player_is_hurt_by_a_fall_dies_of_a_higher_one_and_respawns_at_the_
     assert_eq!(update.health, 0);
 
     client.send(ClientToServerMessage::Respawn);
-    let respawned = client.wait_for("PlayerUpdate after the respawn", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.health > 0 => Some(u.clone()),
+    let respawned = client.wait_for_player("PlayerUpdate after the respawn", |m| match m {
+        u if u.id == id && u.health > 0 => Some(u.clone()),
         _ => None,
     });
     assert_eq!(respawned.health, MAX_HEALTH);
@@ -3556,8 +3536,8 @@ fn a_world_is_played_from_its_first_tool_to_the_credits_and_reloaded() {
         mob: view.mob,
         offer: 0,
     });
-    client.wait_for("the coin", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == PLAYER_ID => u
+    client.wait_for_player("the coin", |m| match m {
+        u if u.id == PLAYER_ID => u
             .inventory
             .as_ref()
             .filter(|i| i.inner.values().any(|s| s.item_id == ItemId::Coin))
@@ -3652,10 +3632,11 @@ fn a_world_is_played_from_its_first_tool_to_the_credits_and_reloaded() {
 
 /// Where the server last said the player of `client` is.
 fn player_position(client: &TestClient) -> Option<Vec3> {
-    client.inbox.iter().rev().find_map(|m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == client.id => Some(u.movement.position),
-        _ => None,
-    })
+    client
+        .players
+        .latest(client.id)
+        .filter(|u| u.tick > 0)
+        .map(|u| u.movement.position)
 }
 
 /// A hub of the tests: its key, and the device of an account it signs certificates for.
@@ -4735,11 +4716,10 @@ const LOBBY_ZIP_GOLD: IVec3 = IVec3::new(-96, 80, -34);
 fn in_adventure_at(client: &mut TestClient, feet: Vec3) {
     let id = client.id;
     let centre = feet + Vec3::Y * shared::players::PLAYER_HEIGHT / 2.0;
-    client.wait_for("the player in adventure where it was put", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u)
-            if u.id == id
-                && u.game_mode == GameMode::Adventure
-                && (u.movement.position - centre).length() < 0.3 =>
+    client.wait_for_player("the player in adventure where it was put", |m| match m {
+        u if u.id == id
+            && u.game_mode == GameMode::Adventure
+            && (u.movement.position - centre).length() < 0.3 =>
         {
             Some(())
         }
@@ -4926,8 +4906,8 @@ fn items_when(
     pick: impl Fn(&[ItemId]) -> bool,
 ) -> Vec<ItemId> {
     let id = client.id;
-    client.wait_for(what, |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id => {
+    client.wait_for_player(what, |m| match m {
+        u if u.id == id => {
             let inventory = u.inventory.as_ref()?;
             let mut items: Vec<ItemId> = inventory.inner.values().map(|s| s.item_id).collect();
             items.sort_by_key(|item| format!("{item:?}"));
@@ -5059,8 +5039,8 @@ fn the_skyway_portal_queues_and_the_ecole_hands_its_gear_and_takes_it_back() {
     alex.inbox.clear();
     items_when(&mut alex, "the gear taken back", <[ItemId]>::is_empty);
     let id = alex.id;
-    alex.wait_for("the accessories unlocked", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.id == id => u
+    alex.wait_for_player("the accessories unlocked", |m| match m {
+        u if u.id == id => u
             .inventory
             .as_ref()
             .filter(|inventory| !inventory.accessories_locked())
@@ -5294,10 +5274,8 @@ fn the_ecole_zipline_is_caught_from_the_belvedere_and_ridden_down_to_its_gold() 
         time_ms += frames;
         client.send(ClientToServerMessage::PlayerInputs(inputs));
         let (id, last) = (client.id, time_ms - 1);
-        client.wait_for("the inputs of the ride acknowledged", |m| match m {
-            ServerToClientMessage::PlayerUpdate(u) if u.id == id && u.last_ack_time == last => {
-                Some(u.movement)
-            }
+        client.wait_for_player("the inputs of the ride acknowledged", |m| match m {
+            u if u.id == id && u.last_ack_time == last => Some(u.movement),
             _ => None,
         })
     };
@@ -6044,9 +6022,11 @@ fn an_arrival_at_the_lobby_is_not_hurt_in_the_crystal_at_the_origin() {
     let update = play(&mut alex, 1, &[idle; 20]);
     assert_eq!(update.burning_ticks, 0, "Alex burns at the spawn");
     assert_eq!(update.health, shared::players::game_mode::MAX_HEALTH);
-    let burnt = alex.inbox.iter().any(|m| {
-        matches!(m, ServerToClientMessage::PlayerUpdate(u) if u.id == alex.id && u.burning_ticks > 0)
-    });
+    let burnt = alex
+        .players
+        .queued()
+        .iter()
+        .any(|u| u.id == alex.id && u.burning_ticks > 0);
     assert!(!burnt, "Alex burnt on its arrival");
 }
 

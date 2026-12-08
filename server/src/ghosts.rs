@@ -856,6 +856,7 @@ impl Ghosts {
                 let update = BlockUpdate {
                     position: change.at,
                     block: after,
+                    generation: None,
                 };
                 steps.push((index, update));
             }
@@ -866,6 +867,7 @@ impl Ghosts {
             .map(|&at| BlockUpdate {
                 position: at,
                 block: places[&at],
+                generation: None,
             })
             .collect();
         Some(Scene {
@@ -917,6 +919,7 @@ impl Ghosts {
                 .map(|&at| BlockUpdate {
                     position: at,
                     block: chunks.get_block(at).copied(),
+                    generation: None,
                 })
                 .collect()
         };

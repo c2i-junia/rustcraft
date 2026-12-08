@@ -1,17 +1,23 @@
 //! A server without a network for the tests of `server/tests/`: the systems of a tick, run one
 //! tick per `App::update`, on a world the test builds, and nothing written.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
-use bevy_renet::RenetServer;
-use shared::messages::{PlayerFrameInput, PlayerId};
-use shared::world::WorldSeed;
+use bevy_renet::{RenetClient, RenetServer};
+use shared::messages::{PlayerFrameInput, PlayerId, ServerToClientMessage};
+use shared::players::{
+    accessories::WornPassives, armour::WornArmour, effects::StatusEffects, experience::Experience,
+    game_mode::DeathCause, game_mode::GameMode, hands::HandUses, wings::WingKind, Held, Inventory,
+    MovementState,
+};
+use shared::world::{Container, Furnace, WorldSeed};
 use shared::{GameFolderPaths, GameServerConfig, TICKS_PER_SECOND};
 
-use crate::init::{ServerLobby, ServerTime};
+use crate::init::{LobbyPlayer, ServerLobby, ServerTime};
 use crate::mods::Mods;
 use crate::network::dispatcher::{register_systems, setup_resources_and_events};
 use crate::world::data::ServerWorldMap;
@@ -128,5 +134,254 @@ pub fn load_chunks(app: &mut App, from: IVec3, to: IVec3) {
                 }
             }
         }
+    }
+}
+
+/// Connects a client to the server of `app` (made by `tick_app`) in memory, as the player `id`
+/// already in its world, joined: the test carries the packets between them
+/// (`RenetServer::get_packets_to_send`, `RenetClient::get_packets_to_send`) and updates both.
+pub fn connect_local(app: &mut App, id: PlayerId) -> RenetClient {
+    app.world_mut()
+        .resource_mut::<ServerLobby>()
+        .players
+        .insert(id, LobbyPlayer::new(format!("player {id}")));
+    // not `RenetServer::new_local_client`, whose client sends on the channels of the server
+    let mut client = RenetClient::new(shared::get_shared_renet_config());
+    client.set_connected();
+    app.world_mut()
+        .resource_mut::<RenetServer>()
+        .add_connection(id);
+    client
+}
+
+/// The number of each input the server took from its clients, by client, in the order its ticks
+/// simulated them (`record_inputs`).
+#[derive(Resource, Default)]
+pub struct TakenInputs(pub Vec<(PlayerId, u32)>);
+
+/// Records in `TakenInputs` each input the server of `app` takes from its clients, those it
+/// had already taken dropped.
+pub fn record_inputs(app: &mut App) {
+    app.init_resource::<TakenInputs>().add_systems(
+        Last,
+        |mut inputs: MessageReader<PlayerInputsEvent>, mut taken: ResMut<TakenInputs>| {
+            taken
+                .0
+                .extend(inputs.read().map(|ev| (ev.client_id, ev.input.seq)));
+        },
+    );
+}
+
+/// The pace of the chunks sent to the player `id` (`broadcast_world::ChunkPace`): the most
+/// chunks of a broadcast, and the most bytes of chunks in flight.
+pub fn chunk_pace(app: &App, id: PlayerId) -> Option<(usize, usize)> {
+    let sent = app
+        .world()
+        .resource::<ServerWorldMap>()
+        .sent_chunks
+        .get(&id)?;
+    Some((sent.pace.budget(), sent.pace.in_flight_cap()))
+}
+
+/// The channels the clients of the tests read, in this order: the snapshots last, after the
+/// states and the inventories they come with, which travel reliable.
+pub const STC_READ_ORDER: [u8; 5] = [
+    shared::STC_AUTH_CHANNEL,
+    shared::STC_GAMEPLAY_CHANNEL,
+    shared::STC_STANDARD_CHANNEL,
+    shared::STC_CHUNK_DATA_CHANNEL,
+    shared::STC_SNAPSHOT_CHANNEL,
+];
+
+/// What a client of the tests knows of a player: what the messages of the players tell of it
+/// in parts (`PlayerSnapshot`, `PlayerState`, `OwnInventory`, `OwnVitals`), put together.
+#[derive(Clone, Debug)]
+pub struct PlayerView {
+    pub id: PlayerId,
+    /// The tick of the last snapshot that moved it.
+    pub tick: u64,
+    pub movement: MovementState,
+    pub orientation: Quat,
+    /// The last input the server simulated, of the client's own player only.
+    pub last_ack_seq: u32,
+    pub last_ack_time: u64,
+    /// The inventory and the open containers, of the client's own player only, once sent.
+    pub inventory: Option<Inventory>,
+    pub open_chest: Option<Box<Container>>,
+    pub open_chest_half: Option<Box<Container>>,
+    pub open_furnace: Option<Box<Furnace>>,
+    pub health: u32,
+    pub air: u16,
+    pub food: u8,
+    pub experience: Experience,
+    pub burning_ticks: u16,
+    pub effects: StatusEffects,
+    pub game_mode: GameMode,
+    pub death_cause: Option<DeathCause>,
+    pub swinging: bool,
+    pub eat_ms: u32,
+    pub parries: u8,
+    pub hand_uses: HandUses,
+    pub held: Option<Held>,
+    pub worn: WornArmour,
+    pub passives: WornPassives,
+    pub wings: Option<WingKind>,
+    pub cape: bool,
+    pub off_hand: Option<Held>,
+}
+
+impl PlayerView {
+    fn new(id: PlayerId) -> Self {
+        Self {
+            id,
+            tick: 0,
+            movement: MovementState::default(),
+            orientation: Quat::IDENTITY,
+            last_ack_seq: 0,
+            last_ack_time: 0,
+            inventory: None,
+            open_chest: None,
+            open_chest_half: None,
+            open_furnace: None,
+            health: 0,
+            air: 0,
+            food: 0,
+            experience: Experience::default(),
+            burning_ticks: 0,
+            effects: StatusEffects::default(),
+            game_mode: GameMode::default(),
+            death_cause: None,
+            swinging: false,
+            eat_ms: 0,
+            parries: 0,
+            hand_uses: HandUses::default(),
+            held: None,
+            worn: WornArmour::default(),
+            passives: WornPassives::default(),
+            wings: None,
+            cape: false,
+            off_hand: None,
+        }
+    }
+}
+
+/// Puts together the messages of the players a client of the tests reads into a `PlayerView`
+/// of each, and queues the view of a player each time a snapshot moves it, as the server sent
+/// the whole state of each player every tick before netcode v2: the tests wait for the view they
+/// expect as they waited for that state. The state, inventory and vitals of the client's own
+/// player, sent when they change before the snapshot of their tick (`STC_READ_ORDER`), come with
+/// its next view; the state of another player queues its view at once, as that player may be
+/// too far for its motion to be sent.
+pub struct PlayerViews {
+    /// The client's own player, which `OwnInventory`, `OwnVitals` and `PlayerSnapshot::own`
+    /// are of.
+    own: PlayerId,
+    players: HashMap<PlayerId, PlayerView>,
+    queued: Vec<PlayerView>,
+}
+
+impl PlayerViews {
+    pub fn new(own: PlayerId) -> Self {
+        Self {
+            own,
+            players: HashMap::new(),
+            queued: Vec::new(),
+        }
+    }
+
+    /// Takes in what `message` tells of the players, if anything.
+    pub fn read(&mut self, message: &ServerToClientMessage) {
+        let own = self.own;
+        match message {
+            ServerToClientMessage::PlayerSnapshot(snapshot) => {
+                if let Some(motion) = &snapshot.own {
+                    self.queue(own, |view| {
+                        view.tick = snapshot.tick;
+                        view.movement = motion.movement;
+                        view.orientation = motion.orientation;
+                        view.last_ack_seq = motion.last_ack_seq;
+                        view.last_ack_time = motion.last_ack_time;
+                        view.parries = motion.parries;
+                    });
+                }
+                for motion in &snapshot.others {
+                    self.queue(motion.id, |view| {
+                        view.tick = snapshot.tick;
+                        view.movement = motion.movement;
+                        view.orientation = motion.orientation;
+                        view.swinging = motion.swinging;
+                        view.eat_ms = motion.eat_ms;
+                        view.parries = motion.parries;
+                        view.hand_uses = motion.hand_uses;
+                    });
+                }
+            }
+            ServerToClientMessage::PlayerState(state) => {
+                self.tell(state.id, |view| {
+                    view.health = state.health;
+                    view.game_mode = state.game_mode;
+                    view.death_cause = state.death_cause;
+                    view.held = state.held;
+                    view.worn = state.worn;
+                    view.passives = state.passives;
+                    view.wings = state.wings;
+                    view.cape = state.cape;
+                    view.off_hand = state.off_hand;
+                });
+                if state.id != own {
+                    self.queued.push(self.players[&state.id].clone());
+                }
+            }
+            ServerToClientMessage::OwnInventory(inventory) => self.tell(own, |view| {
+                view.inventory = Some(inventory.inventory.clone());
+                view.open_chest.clone_from(&inventory.open_chest);
+                view.open_chest_half.clone_from(&inventory.open_chest_half);
+                view.open_furnace.clone_from(&inventory.open_furnace);
+            }),
+            ServerToClientMessage::OwnVitals(vitals) => self.tell(own, |view| {
+                view.air = vitals.air;
+                view.food = vitals.food;
+                view.experience = vitals.experience;
+                view.burning_ticks = vitals.burning_ticks;
+                view.effects = vitals.effects.clone();
+            }),
+            _ => {}
+        }
+    }
+
+    fn tell(&mut self, id: PlayerId, change: impl FnOnce(&mut PlayerView)) {
+        change(
+            self.players
+                .entry(id)
+                .or_insert_with(|| PlayerView::new(id)),
+        );
+    }
+
+    fn queue(&mut self, id: PlayerId, change: impl FnOnce(&mut PlayerView)) {
+        self.tell(id, change);
+        self.queued.push(self.players[&id].clone());
+    }
+
+    /// The first view queued that `pick` accepts, with what `pick` made of it. It is taken from
+    /// the queue with the views of its player before it, which it is newer than.
+    pub fn take<T>(&mut self, mut pick: impl FnMut(&PlayerView) -> Option<T>) -> Option<T> {
+        let index = self.queued.iter().position(|view| pick(view).is_some())?;
+        let view = self.queued.remove(index);
+        let mut at = 0;
+        self.queued.retain(|older| {
+            at += 1;
+            at > index || older.id != view.id
+        });
+        pick(&view)
+    }
+
+    /// The views queued, oldest first.
+    pub fn queued(&self) -> &[PlayerView] {
+        &self.queued
+    }
+
+    /// What is known of the player `id` now.
+    pub fn latest(&self, id: PlayerId) -> Option<&PlayerView> {
+        self.players.get(&id)
     }
 }

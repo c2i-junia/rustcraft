@@ -11,8 +11,7 @@ use shared::world::{WorldGenSettings, WorldPreset};
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, GameFolderPaths, GameServerConfig, ModSource, NewWorldSettings,
-    ServerAuth, PROTOCOL_ID, STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL,
-    STC_STANDARD_CHANNEL,
+    ServerAuth, PROTOCOL_ID,
 };
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
@@ -94,6 +93,7 @@ struct TestClient {
     client: RenetClient,
     transport: NetcodeClientTransport,
     inbox: Vec<ServerToClientMessage>,
+    players: server::testing::PlayerViews,
     last_pump: Instant,
 }
 
@@ -113,6 +113,7 @@ impl TestClient {
             client: RenetClient::new(get_shared_renet_config()),
             transport: NetcodeClientTransport::new(now, authentication, socket).unwrap(),
             inbox: Vec::new(),
+            players: server::testing::PlayerViews::new(client_id),
             last_pump: Instant::now(),
         }
     }
@@ -122,14 +123,11 @@ impl TestClient {
         self.last_pump = Instant::now();
         self.client.update(dt);
         if self.transport.update(dt, &mut self.client).is_ok() {
-            for channel in [
-                STC_STANDARD_CHANNEL,
-                STC_MOB_MOTION_CHANNEL,
-                STC_CHUNK_DATA_CHANNEL,
-                STC_AUTH_CHANNEL,
-            ] {
+            for channel in server::testing::STC_READ_ORDER {
                 while let Some(payload) = self.client.receive_message(channel) {
-                    self.inbox.push(payload_to_game_message(&payload).unwrap());
+                    let message = payload_to_game_message(&payload).unwrap();
+                    self.players.read(&message);
+                    self.inbox.push(message);
                 }
             }
             let _ = self.transport.send_packets(&mut self.client);
@@ -141,6 +139,26 @@ impl TestClient {
         let channel = message.get_channel_id();
         self.client
             .send_message(channel, game_message_to_payload(message));
+    }
+
+    /// Pumps until a view of a player accepted by `pick` is told (`PlayerViews`), takes it from
+    /// the queue and returns what `pick` extracted. Fails the test after `WAIT_TIMEOUT`.
+    fn wait_for_player<T>(
+        &mut self,
+        what: &str,
+        mut pick: impl FnMut(&server::testing::PlayerView) -> Option<T>,
+    ) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(found) = self.players.take(&mut pick) {
+                return found;
+            }
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "timed out waiting for {what}"
+            );
+            self.pump();
+        }
     }
 
     fn wait_for<T>(
@@ -189,10 +207,7 @@ impl TestClient {
 
     /// The next inventory of its player the server tells it of.
     fn next_inventory(&mut self) -> Inventory {
-        self.wait_for("the inventory", |m| match m {
-            ServerToClientMessage::PlayerUpdate(update) => update.inventory.clone(),
-            _ => None,
-        })
+        self.wait_for_player("the inventory", |update| update.inventory.clone())
     }
 
     fn say(&mut self, content: &str) {

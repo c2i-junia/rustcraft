@@ -130,9 +130,7 @@ fn bench_broadcast_steady() {
     }
     let mut sent = SentChunks {
         chunks: render_cube(radius).into_iter().collect(),
-        progress: None,
-        portal_progress: None,
-        kept: Default::default(),
+        ..Default::default()
     };
     let mut samples = Vec::new();
     let reach = shared::world::ChunkReach::new(PLAYER_CHUNK, radius, chunks.portals());
@@ -165,6 +163,7 @@ fn bench_chunk_messages() {
     let message = || {
         ServerToClientMessage::WorldUpdate(WorldUpdate {
             tick: 1,
+            generation: 1,
             time: 1,
             new_map: nearest.clone(),
             mobs: Default::default(),
@@ -196,6 +195,7 @@ fn bench_chunk_messages() {
         .map(|batch| {
             game_message_to_payload(ServerToClientMessage::WorldUpdate(WorldUpdate {
                 tick: 1,
+                generation: 1,
                 time: 1,
                 new_map: batch.iter().cloned().collect(),
                 mobs: Default::default(),
@@ -325,6 +325,7 @@ fn bench_join_sending() {
         let (_, _, new_chunks) = world_messages_around(&chunks, &[], &reach, &mut sent);
         let message = game_message_to_payload(ServerToClientMessage::WorldUpdate(WorldUpdate {
             tick: ticks,
+            generation: 1,
             time: ticks,
             new_map: new_chunks
                 .into_iter()
@@ -394,12 +395,13 @@ fn bench_inputs_generation() {
     );
 }
 
-/// The bytes the updates of twenty players with a full inventory take on the wire each tick,
-/// every client being sent the update of every player.
+/// The bytes the states of twenty players with a full inventory take on the wire each tick
+/// (`player_states`): the snapshot of each client, its own motion and those of the others,
+/// at each tick; the inventory and the views of the players only when they change.
 #[test]
 #[ignore = "benchmark: run it in release with --ignored"]
 fn bench_player_updates() {
-    use shared::messages::PlayerUpdateEvent;
+    use shared::messages::{OwnInventory, OwnMotion, PlayerSnapshot, PLAYER_MOTIONS_PER_SNAPSHOT};
     use shared::world::{ItemId, ItemStack, ItemType};
     const PLAYERS: usize = 20;
     let mut player = Player::new(1, "p".into(), Vec3::ZERO, Transform::default());
@@ -413,46 +415,43 @@ fn bench_player_updates() {
             },
         );
     }
-    let size = |inventory| {
-        game_message_to_payload(ServerToClientMessage::PlayerUpdate(PlayerUpdateEvent {
-            id: player.id,
-            tick: 0,
-            movement: player.movement_state(),
-            orientation: player.camera_transform.rotation,
-            last_ack_time: 1234,
-            last_ack_seq: 1234,
-            inventory,
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        }))
-        .len()
+    let own = OwnMotion {
+        last_ack_seq: 1234,
+        last_ack_time: 1234,
+        inventory_seq: 1200,
+        movement: player.movement_state(),
+        orientation: player.camera_transform.rotation,
+        parries: 0,
     };
-    let with = size(Some(player.inventory.clone()));
-    let without = size(None);
+    let others = vec![super::player_states::motion(&player); PLAYER_MOTIONS_PER_SNAPSHOT];
+    let size = |message| game_message_to_payload(message).len();
+    let own_only = size(ServerToClientMessage::PlayerSnapshot(PlayerSnapshot {
+        tick: 0,
+        own: Some(own),
+        others: Vec::new(),
+    }));
+    let full = size(ServerToClientMessage::PlayerSnapshot(PlayerSnapshot {
+        tick: 0,
+        own: None,
+        others,
+    }));
+    let inventory = size(ServerToClientMessage::OwnInventory(OwnInventory {
+        seq: 1234,
+        inventory: player.inventory.clone(),
+        open_chest: None,
+        open_chest_half: None,
+        open_furnace: None,
+    }));
+    let view = size(ServerToClientMessage::PlayerState(
+        super::player_states::state_view(&player),
+    ));
+    let snapshots = (PLAYERS - 1).div_ceil(PLAYER_MOTIONS_PER_SNAPSHOT);
     println!(
-        "player updates, {PLAYERS} players: {with} bytes with the inventory, {without} without; \
-         {} KiB a tick if all carry it, {} KiB if only its owner's does",
-        PLAYERS * PLAYERS * with / 1024,
-        (PLAYERS * with + PLAYERS * (PLAYERS - 1) * without) / 1024
+        "player states, {PLAYERS} players: own snapshot {own_only} bytes, {} others in \
+         {full} bytes; {} KiB a tick of snapshots when all move near each other; on change \
+         only: the inventory {inventory} bytes, a view {view} bytes",
+        PLAYER_MOTIONS_PER_SNAPSHOT,
+        PLAYERS * (own_only + snapshots * full) / 1024,
     );
 }
 
@@ -536,6 +535,7 @@ fn bench_portal_area() {
             let payload =
                 game_message_to_payload(ServerToClientMessage::WorldUpdate(WorldUpdate {
                     tick: ticks,
+                    generation: 1,
                     time: ticks,
                     new_map: message
                         .iter()
@@ -751,12 +751,7 @@ fn bench_mob_broadcast() {
             for (id, client) in &mut clients {
                 client.update(step);
                 server.process_local_client(*id, client).unwrap();
-                for channel in [
-                    shared::STC_STANDARD_CHANNEL,
-                    shared::STC_CHUNK_DATA_CHANNEL,
-                    shared::STC_AUTH_CHANNEL,
-                    shared::STC_MOB_MOTION_CHANNEL,
-                ] {
+                for channel in shared::STC_CHANNELS {
                     while client.receive_message(channel).is_some() {}
                 }
             }

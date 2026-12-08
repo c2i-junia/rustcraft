@@ -61,49 +61,86 @@ pub struct PlayerSpawnEvent {
     pub skin: PlayerSkin,
 }
 
+/// What the server sends a client of the players at one of its ticks, on the unreliable
+/// snapshot channel (`STC_SNAPSHOT_CHANNEL`): a lost one is followed by the next tick's, never
+/// sent again, and none holds back another. The others of a tick may be split over several
+/// snapshots of that tick, the first carrying the client's own player.
 #[derive(Message, Serialize, Deserialize, PartialEq, Debug, Clone)]
-pub struct PlayerUpdateEvent {
-    pub id: PlayerId,
-    /// The state of the player once the server has simulated the input `last_ack_time`.
-    pub movement: MovementState,
-    pub orientation: Quat,
-    /// The server's tick this state is of: the others draw the player a little in the past,
-    /// between the states of the ticks around it, and drop a state older than the last one.
+pub struct PlayerSnapshot {
+    /// The server's tick (`ServerTime`) these states are of: the others draw the players a
+    /// little in the past, between the states of the ticks around it, and drop a state older
+    /// than the last one.
     pub tick: u64,
-    pub last_ack_time: u64,
+    /// The player of this client, for its prediction; none in the snapshots of a tick but the
+    /// first.
+    pub own: Option<OwnMotion>,
+    /// The other players in view that move, each at a rate that falls with its distance
+    /// (`server::world::player_states`), at most `PLAYER_MOTIONS_PER_SNAPSHOT`.
+    pub others: Vec<PlayerMotion>,
+}
+
+/// The most other players in one `PlayerSnapshot`: a snapshot stays within a packet or two,
+/// and a lost packet loses only its own.
+pub const PLAYER_MOTIONS_PER_SNAPSHOT: usize = 8;
+
+impl PlayerSnapshot {
+    /// The order the client takes the states of its own player in: by the last input the
+    /// server simulated, then by the tick. An unreliable snapshot may come late, after a newer
+    /// one, or twice: one not after the last taken is dropped, so that the acknowledgement and
+    /// the state never go back. The input first, for `/time set` moves the tick back.
+    pub fn own_order(&self) -> Option<(u32, u64)> {
+        self.own.map(|own| (own.last_ack_seq, self.tick))
+    }
+}
+
+/// The state of the player of a client after the last of its inputs the server simulated.
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub struct OwnMotion {
     /// The number of the last input of the player the server simulated
     /// (`PlayerFrameInput::seq`): the client's reconciliation is keyed by it, never by a clock.
     pub last_ack_seq: u32,
-    /// The inventory of the player, sent to that player only: the others never show it.
-    pub inventory: Option<Inventory>,
-    /// What the chest `inventory.open_chest` holds once the server has simulated the input
-    /// `last_ack_time`: the client takes it with the inventory. Boxed, as it is larger than
-    /// every other message. Sent to that player only, as the inventory.
-    pub open_chest: Option<Box<Container>>,
-    /// What the other half of a large chest holds, when `inventory.open_chest` is one half of
-    /// it (`container::large_chest`), as `open_chest`.
-    pub open_chest_half: Option<Box<Container>>,
-    /// What the furnace `inventory.open_furnace` holds once the server has simulated the input
-    /// `last_ack_time`, as `open_chest`, and boxed for the same reason.
-    pub open_furnace: Option<Box<Furnace>>,
-    pub health: u32,
-    /// The ticks of air the player has left (`Player::air`).
-    pub air: u16,
-    /// The food of the player (`Player::food`): the client's prediction refuses the sprint
-    /// with it as the server does.
-    pub food: u8,
-    /// The levels of the player (`Player::experience`), for its bar.
-    pub experience: Experience,
-    /// The ticks the player has left to burn (`Player::burning_ticks`).
-    pub burning_ticks: u16,
-    pub game_mode: GameMode,
-    /// What killed the player, while it is dead.
-    pub death_cause: Option<DeathCause>,
+    /// The time of that input (`PlayerFrameInput::time_ms`).
+    pub last_ack_time: u64,
+    /// The input the last inventory sent to the client is after (`OwnInventory::seq`): while
+    /// the client holds that one, its inventory is the server's after `last_ack_seq` too, the
+    /// server sending it again whenever it changes.
+    pub inventory_seq: u32,
+    pub movement: MovementState,
+    pub orientation: Quat,
+    /// The hits the shield of the player parried (`Player::parries`): each one is heard.
+    pub parries: u8,
+}
+
+/// Another player as a client draws it: where it is, how it moves and its pose, which its
+/// `MovementState` holds (the guard, the footwork, the seat, the bow drawn...), and what its
+/// hands do. Its inventory, its health and the rest are sent only when they change
+/// (`PlayerStateView`).
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
+pub struct PlayerMotion {
+    pub id: PlayerId,
+    pub movement: MovementState,
+    pub orientation: Quat,
     /// Whether the player swings its arm (`Player::is_swinging`): the others see it strike.
     pub swinging: bool,
     /// How long the player has been eating (`Player::eat_ms`): the others see the food at its
     /// mouth and hear it munch.
     pub eat_ms: u32,
+    /// The hits the shield of the player parried (`Player::parries`): each one is heard.
+    pub parries: u8,
+    /// How many times each hand of the player was used (`Player::hand_uses`): the others see
+    /// the hand used swing.
+    pub hand_uses: crate::players::hands::HandUses,
+}
+
+/// What every client sees of a player that changes now and then, sent to each on the gameplay
+/// channel when it changed, and when either of them joins.
+#[derive(Message, Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub struct PlayerStateView {
+    pub id: PlayerId,
+    pub health: u32,
+    pub game_mode: GameMode,
+    /// What killed the player, while it is dead.
+    pub death_cause: Option<DeathCause>,
     /// The item in the player's hand, from its selected hotbar slot (`Inventory::in_hand`): the
     /// others see it held, and its glint when it is enchanted.
     pub held: Option<Held>,
@@ -121,13 +158,41 @@ pub struct PlayerUpdateEvent {
     /// The item in the player's off hand (`Inventory::off_hand`): the others see it held in the
     /// left hand, and a torch there lights around it.
     pub off_hand: Option<Held>,
+}
+
+/// The inventory of the player of a client, and what the chest or the furnace it has open
+/// holds, sent to it alone on the gameplay channel when they changed, and when it joins.
+#[derive(Message, Serialize, Deserialize, PartialEq, Debug, Clone)]
+pub struct OwnInventory {
+    /// The last input of the player the server had simulated (`PlayerFrameInput::seq`): the
+    /// client replays on it the inventory actions of its inputs after it.
+    pub seq: u32,
+    pub inventory: Inventory,
+    /// What the chest `inventory.open_chest` holds, or the chest on the back of the mount
+    /// `inventory.open_pack`. Boxed, as it is larger than every other message.
+    pub open_chest: Option<Box<Container>>,
+    /// What the other half of a large chest holds, when `inventory.open_chest` is one half of
+    /// it (`container::large_chest`), as `open_chest`.
+    pub open_chest_half: Option<Box<Container>>,
+    /// What the furnace `inventory.open_furnace` holds, as `open_chest`.
+    pub open_furnace: Option<Box<Furnace>>,
+}
+
+/// What the HUD of the player of a client shows of its body, sent to it alone on the gameplay
+/// channel when it changed (the effects when a second of one goes), and when it joins.
+#[derive(Message, Serialize, Deserialize, PartialEq, Debug, Clone, Default)]
+pub struct OwnVitals {
+    /// The ticks of air the player has left (`Player::air`).
+    pub air: u16,
+    /// The food of the player (`Player::food`): the client's prediction refuses the sprint
+    /// with it as the server does.
+    pub food: u8,
+    /// The levels of the player (`Player::experience`), for its bar.
+    pub experience: Experience,
+    /// The ticks the player has left to burn (`Player::burning_ticks`).
+    pub burning_ticks: u16,
     /// The status effects on the player (`Player::effects`), which its HUD shows.
     pub effects: StatusEffects,
-    /// The hits the shield of the player parried (`Player::parries`): each one is heard.
-    pub parries: u8,
-    /// How many times each hand of the player was used (`Player::hand_uses`): the others see
-    /// the hand used swing.
-    pub hand_uses: crate::players::hands::HandUses,
 }
 
 /// A blow of a player on another that landed, or that a defence stopped (parried, dodged,
@@ -150,7 +215,7 @@ pub const STRUCK_SEEN: f32 = 64.0;
 pub struct PlayerFrameInput {
     /// The number of the input, from 1, one more for each input the client simulates (`InputSeq`
     /// of `docs/design/netcode-v2.md`): the server drops one not after the last it simulated, and
-    /// acknowledges by it (`PlayerUpdateEvent::last_ack_seq`). 0 for an input of no client (a
+    /// acknowledges by it (`OwnMotion::last_ack_seq`). 0 for an input of no client (a
     /// bot's, a test's), which is never dropped.
     pub seq: u32,
     pub time_ms: u64,

@@ -1,5 +1,5 @@
 //! The anvil: works the items of its two slots (`world::forge`) for the levels of a player. Only
-//! the server does it; a client sees it in the next `PlayerUpdate`.
+//! the server does it; a client sees it in the next `OwnInventory`.
 
 use super::inventory::{InventoryRefusal, ANVIL_LEFT_SLOT, ANVIL_RIGHT_SLOT};
 use super::progress::Achievement;

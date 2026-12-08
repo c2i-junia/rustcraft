@@ -1,9 +1,9 @@
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy_renet::{renet::ClientId, RenetServer};
+use bevy_renet::renet::ClientId;
 use rand::Rng;
 use shared::{
-    messages::{PlayerFrameInput, PlayerId, PlayerUpdateEvent},
+    messages::{PlayerFrameInput, PlayerId},
     players::{
         blocks::{CallerType, SpawnedMob},
         effects::EffectKind,
@@ -17,8 +17,8 @@ use shared::{
         Player,
     },
     world::{
-        depths::DepthTier, large_chest, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap,
-        ChunkReach, ItemId, ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
+        depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ItemId,
+        ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
     },
 };
 use std::path::Path;
@@ -31,7 +31,6 @@ use crate::{
         arrow::arrow,
         combat::{self, MobWorld},
     },
-    network::extensions::SendGameMessageExtension,
     world::{
         block_numbers::SavedNumbers,
         chunk_files::{read_chunk, CHUNKS_DIR},
@@ -567,6 +566,15 @@ pub fn handle_player_inputs_system(
     let mut plunges = Vec::new();
     let mut gusts = Vec::new();
     for ev in events.read() {
+        // An input already simulated, sent again with the next ones (`INPUT_REDUNDANCY`), is not
+        // simulated twice, and costs nothing more
+        if ev.input.seq != 0
+            && players
+                .get(&ev.client_id)
+                .is_some_and(|player| ev.input.seq <= player.last_input_seq)
+        {
+            continue;
+        }
         // A blow of the duel may strike with the left button up, and an axe hooks with the right
         let armed = players.get(&ev.client_id).is_some_and(|player| {
             player.fencing.may_strike()
@@ -592,11 +600,6 @@ pub fn handle_player_inputs_system(
             warn!("Ignoring inputs from unknown player {}", ev.client_id);
             continue;
         };
-        // An input already simulated, sent again, is not simulated twice
-        if ev.input.seq != 0 && ev.input.seq <= player.last_input_seq {
-            continue;
-        }
-
         // How the player fights, which its input's blow already follows
         player.combat = rules.combat;
         let mut mob_world = MobWorld {
@@ -1077,78 +1080,6 @@ pub fn metabolism_system(
 /// Sends every player's state to every client, once the tick has simulated the inputs and
 /// given the players the items they picked up. A player is sent its own inventory and open
 /// chest or furnace; the others only see it move.
-pub fn broadcast_player_updates_system(
-    world_map: Res<ServerWorldMap>,
-    mut server: ResMut<RenetServer>,
-    time: Res<ServerTime>,
-) {
-    shared::perf_scope!("server.broadcast_players");
-    for player in world_map.players.values() {
-        let update = |inventory, open_chest, open_chest_half, open_furnace| {
-            shared::messages::ServerToClientMessage::PlayerUpdate(PlayerUpdateEvent {
-                id: player.id,
-                movement: player.movement_state(),
-                orientation: player.camera_transform.rotation,
-                tick: time.0,
-                last_ack_time: player.last_input_processed,
-                last_ack_seq: player.last_input_seq,
-                inventory,
-                open_chest,
-                open_chest_half,
-                open_furnace,
-                health: player.health,
-                air: player.air,
-                food: player.food,
-                experience: player.experience,
-                burning_ticks: player.burning_ticks,
-                game_mode: player.game_mode,
-                death_cause: player.death_cause,
-                swinging: player.is_swinging,
-                eat_ms: player.eat_ms,
-                held: player.inventory.in_hand(player.hotbar_slot),
-                worn: player.inventory.worn(),
-                passives: player
-                    .inventory
-                    .worn_passives(player.game_mode.is_creative()),
-                wings: player.inventory.wings(),
-                cape: player.inventory.cape(),
-                off_hand: player.inventory.off_hand(),
-                effects: player.effects.clone(),
-                parries: player.parries,
-                hand_uses: player.hand_uses,
-            })
-        };
-        let open_chest = player
-            .inventory
-            .open_chest
-            .and_then(|chest| world_map.chunks.container(chest).cloned().map(Box::new))
-            .or_else(|| {
-                let pack = player.inventory.open_pack?;
-                world_map.mobs.get(&pack)?.pack.clone()
-            });
-        let open_furnace = player
-            .inventory
-            .open_furnace
-            .and_then(|furnace| world_map.chunks.furnace(furnace).cloned().map(Box::new));
-        // the other half of a large chest
-        let open_chest_half = player.inventory.open_chest.and_then(|chest| {
-            let (first, second) = large_chest(&world_map.chunks, chest)?;
-            let other = if first == chest { second } else { first };
-            world_map.chunks.container(other).cloned().map(Box::new)
-        });
-        server.broadcast_game_message_except(player.id, update(None, None, None, None));
-        server.send_game_message(
-            player.id,
-            update(
-                Some(player.inventory.clone()),
-                open_chest,
-                open_chest_half,
-                open_furnace,
-            ),
-        );
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

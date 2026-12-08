@@ -1,5 +1,5 @@
 //! The engraving table: spends the levels of a player on the enchantments of the item in its
-//! slot. Only the server does it; a client sees it in the next `PlayerUpdate`.
+//! slot. Only the server does it; a client sees it in the next `OwnInventory`.
 //!
 //! A table alone reaches the first level of each enchantment. The bookshelves around it, two
 //! blocks away on its level or the one above, with nothing solid between them and the table,

@@ -1348,7 +1348,8 @@ fn sweep_around(
 /// at `at`: the creatures and the other players within `SLAM_RADIUS` of it, measured to their
 /// boxes, are hurt by `SLAM_DAMAGE` and thrown back away from it as by a blow (`wound`,
 /// `Player::knock_back`), each once. The players only where the world lets them fight
-/// (`Duels::may_hurt`) and not still invulnerable from a hit; the tamed animals, the villagers,
+/// (`Duels::may_hurt`), not still invulnerable from a hit and not under a spawn shield
+/// (`Player::damage_immune`); the tamed animals, the villagers,
 /// the vehicles and the projectiles are spared, and a mob still invulnerable. Returns the
 /// players it killed, for the mods.
 pub fn slam(
@@ -1368,6 +1369,7 @@ pub fn slam(
             || target.is_dead()
             || !target.game_mode.takes_damage()
             || target.invulnerable_ticks > 0
+            || target.damage_immune
             || !map.duels.may_hurt(striker, target.id)
             || !reaches(Aabb3d::new(target.position, target.half_size()))
         {
@@ -1601,8 +1603,8 @@ fn gust_push(away: Vec3, up: Vec3) -> Vec3 {
 /// `eye` along `look`: the creatures, the other players and the dropped items in its cone
 /// (`gust_reaches`) are thrown away and lifted (`gust_push`), and hurt by nothing.
 /// The players only where the world lets them fight (`Duels::may_hurt`), and not those the
-/// damage spares (Creative); the projectiles and the vehicles are left, and a boss or a mob a
-/// mod pinned does not move, as under a blow.
+/// damage spares (Creative) or a spawn shield covers (`Player::damage_immune`); the projectiles
+/// and the vehicles are left, and a boss or a mob a mod pinned does not move, as under a blow.
 pub fn gust(map: &mut ServerWorldMap, striker: PlayerId, eye: Vec3, look: Vec3) {
     let Some(look) = look.try_normalize() else {
         return;
@@ -1611,6 +1613,7 @@ pub fn gust(map: &mut ServerWorldMap, striker: PlayerId, eye: Vec3, look: Vec3) 
         if target.id == striker
             || target.is_dead()
             || !target.game_mode.takes_damage()
+            || target.damage_immune
             || !map.duels.may_hurt(striker, target.id)
         {
             continue;
@@ -2833,6 +2836,15 @@ mod tests {
         pig.damage = pig.max_health() - 1;
         slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
         assert!(!map.mobs.contains_key(&1) && map.slain_mobs.contains(&1));
+        // Under a spawn shield, a player takes nothing of it, not even the push
+        map.duels.pvp = true;
+        let shielded = map.players.get_mut(&2).unwrap();
+        *shielded = player_at(2, 2.5);
+        shielded.damage_immune = true;
+        slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
+        let shielded = &map.players[&2];
+        assert_eq!(shielded.health, MAX_HEALTH);
+        assert_eq!(shielded.velocity, Vec3::ZERO);
     }
 
     #[test]
@@ -2895,6 +2907,12 @@ mod tests {
         assert!(item.velocity.x > 10.0 && item.velocity.y > 0.0);
         assert_eq!(map.dropped_items.get(far).unwrap().velocity, Vec3::ZERO);
         assert!(map.dropped_items.take_changes().0.contains(&near));
+        // A spawn shield takes the push too
+        let shielded = map.players.get_mut(&2).unwrap();
+        *shielded = player_at(2, 2.5);
+        shielded.damage_immune = true;
+        gust(&mut map, 1, eye, Vec3::X);
+        assert_eq!(map.players[&2].velocity, Vec3::ZERO);
         // Without pvp the players are spared, the creatures not
         map.players.get_mut(&2).unwrap().velocity = Vec3::ZERO;
         map.mobs.get_mut(&1).unwrap().velocity = Vec3::ZERO;

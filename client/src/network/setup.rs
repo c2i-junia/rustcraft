@@ -35,8 +35,7 @@ use crate::world::{
 };
 use rustcraft_protocol::{hub_host, normalize_address};
 use shared::messages::{
-    AuthRegisterRequest, DroppedItemsUpdate, PlayerId, PlayerSpawnEvent, PlayerUpdateEvent,
-    ServerToClientMessage,
+    AuthRegisterRequest, DroppedItemsUpdate, PlayerId, PlayerSpawnEvent, ServerToClientMessage,
 };
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -462,7 +461,7 @@ pub fn poll_network_messages(
     mut ev_chunk_load: MessageWriter<ChunkLoadEvent>,
     mut ev_player_spawn: MessageWriter<PlayerSpawnEvent>,
     mut mobs: ResMut<ClientMobs>,
-    mut ev_player_update: MessageWriter<PlayerUpdateEvent>,
+    mut news: ResMut<crate::player::PlayerNews>,
     mut ev_block_changed: MessageWriter<BlockChanged>,
     mut ev_dropped_items: MessageWriter<DroppedItemsUpdate>,
     mut chat: ResMut<CachedChatConversation>,
@@ -480,7 +479,7 @@ pub fn poll_network_messages(
         &mut ev_chunk_load,
         &mut ev_player_spawn,
         &mut mobs,
-        &mut ev_player_update,
+        &mut news,
         &mut ev_block_changed,
         &mut ev_dropped_items,
         &mut chat,

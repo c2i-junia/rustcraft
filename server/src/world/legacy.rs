@@ -11,7 +11,7 @@ use bevy::{
 };
 use serde::{Deserialize, Serialize};
 use shared::{
-    payload_to_game_message,
+    decode_stored,
     world::{
         global_block_to_chunk_pos, to_local_pos, BlockData, BlockDirection, BlockId, Chunk, MobId,
         ServerMob, WorldSeed,
@@ -139,8 +139,7 @@ fn cell_positions() -> impl Iterator<Item = IVec3> {
 /// Decodes a chunk file of format version 1: its blocks get level 0. Like `decode_chunk`, a
 /// file that does not hold exactly one chunk is an error.
 pub(super) fn decode_chunk_v1(bytes: &[u8]) -> Result<Chunk, String> {
-    let cells: Vec<Option<BlockDataV1>> =
-        payload_to_game_message(bytes).map_err(|err| err.to_string())?;
+    let cells: Vec<Option<BlockDataV1>> = decode_stored(bytes).map_err(|err| err.to_string())?;
     let volume = cell_positions().count();
     if cells.len() != volume {
         return Err(format!("{} cells instead of {volume}", cells.len()));
@@ -172,7 +171,7 @@ pub(super) fn encode_chunk_v1(chunk: &Chunk) -> Vec<u8> {
             })
         })
         .collect();
-    shared::game_message_to_payload(cells)
+    shared::encode_stored(cells)
 }
 
 #[cfg(test)]

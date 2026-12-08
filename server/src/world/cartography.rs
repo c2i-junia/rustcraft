@@ -85,7 +85,7 @@ impl PaperMaps {
             let map = std::fs::read(&path)
                 .map_err(|err| err.to_string())
                 .and_then(|bytes| {
-                    shared::payload_to_game_message::<PaperMap>(&bytes).map_err(|e| e.to_string())
+                    shared::decode_stored::<PaperMap>(&bytes).map_err(|e| e.to_string())
                 });
             match map {
                 Ok(map) => {
@@ -126,7 +126,7 @@ impl PaperMaps {
             let map = with_blocks(map, |block| blocks.write_block(block));
             let part = folder.join(format!("{id}.map.part"));
             let written = std::fs::create_dir_all(&folder)
-                .and_then(|()| std::fs::write(&part, shared::game_message_to_payload(&map)))
+                .and_then(|()| std::fs::write(&part, shared::encode_stored(&map)))
                 .and_then(|()| std::fs::rename(&part, folder.join(format!("{id}.map"))));
             if let Err(err) = written {
                 error!("Could not save the map {id}: {err}");
@@ -481,7 +481,7 @@ mod tests {
 
         // written as the world numbers it
         let bytes = std::fs::read(dir.path().join(MAPS_DIR).join(format!("{id}.map"))).unwrap();
-        let written = shared::payload_to_game_message::<PaperMap>(&bytes).unwrap();
+        let written = shared::decode_stored::<PaperMap>(&bytes).unwrap();
         assert_eq!(
             written.cells[0],
             Some(surface(BlockId::from_index(dirt as u16)))

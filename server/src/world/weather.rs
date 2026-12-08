@@ -430,7 +430,8 @@ mod tests {
         assert!(CLEAR_TICKS.contains(&weather.ticks_left));
     }
 
-    /// The messages the server sent to the local client `client`, decoded.
+    /// The messages of the gameplay and the standard channels the server sent to the local
+    /// client `client`, decoded, but the states of the players.
     fn received(
         app: &mut App,
         id: u64,
@@ -441,8 +442,20 @@ mod tests {
             .process_local_client(id, client)
             .unwrap();
         let mut messages = Vec::new();
-        while let Some(payload) = client.receive_message(shared::STC_STANDARD_CHANNEL) {
-            messages.push(shared::payload_to_game_message(&payload).unwrap());
+        let channels = [shared::STC_GAMEPLAY_CHANNEL, shared::STC_STANDARD_CHANNEL];
+        while let Some(payload) = channels
+            .iter()
+            .find_map(|&channel| client.receive_message(channel))
+        {
+            let message = shared::payload_to_game_message(&payload).unwrap();
+            if !matches!(
+                message,
+                ServerToClientMessage::PlayerState(_)
+                    | ServerToClientMessage::OwnInventory(_)
+                    | ServerToClientMessage::OwnVitals(_)
+            ) {
+                messages.push(message);
+            }
         }
         messages
     }

@@ -25,6 +25,7 @@ pub mod load_from_file;
 pub mod locate;
 pub mod logistics;
 pub mod orders;
+pub mod player_states;
 pub(crate) mod pool;
 pub mod portals;
 pub mod progress;

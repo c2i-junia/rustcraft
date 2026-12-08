@@ -25,8 +25,7 @@ use shared::world::{BlockId, ChunkMap};
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, ContentSource, GameFolderPaths, GameServerConfig, ModSource,
-    NewWorldSettings, PROTOCOL_ID, STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL,
-    STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
+    NewWorldSettings, PROTOCOL_ID,
 };
 
 /// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
@@ -95,6 +94,7 @@ pub struct TestClient {
     pub client: RenetClient,
     pub transport: NetcodeClientTransport,
     pub inbox: Vec<ServerToClientMessage>,
+    pub players: server::testing::PlayerViews,
     mob_batches: shared::messages::mob::MobUnbatcher,
     pub last_pump: Instant,
     /// The chunks the server sent, kept up to date by its updates.
@@ -120,6 +120,7 @@ impl TestClient {
             client: RenetClient::new(get_shared_renet_config()),
             transport: NetcodeClientTransport::new(now, authentication, socket).unwrap(),
             inbox: Vec::new(),
+            players: server::testing::PlayerViews::new(CLIENT_ID),
             mob_batches: Default::default(),
             last_pump: Instant::now(),
             world: ChunkMap::default(),
@@ -151,15 +152,11 @@ impl TestClient {
         self.last_pump = Instant::now();
         self.client.update(dt);
         if self.transport.update(dt, &mut self.client).is_ok() {
-            for channel in [
-                STC_STANDARD_CHANNEL,
-                STC_MOB_MOTION_CHANNEL,
-                STC_CHUNK_DATA_CHANNEL,
-                STC_AUTH_CHANNEL,
-            ] {
+            for channel in server::testing::STC_READ_ORDER {
                 while let Some(payload) = self.client.receive_message(channel) {
                     let message: ServerToClientMessage = payload_to_game_message(&payload).unwrap();
                     self.apply_to_world(&message);
+                    self.players.read(&message);
                     self.inbox.extend(self.mob_batches.unbatch(message));
                 }
             }
@@ -193,6 +190,26 @@ impl TestClient {
         let channel = message.get_channel_id();
         self.client
             .send_message(channel, game_message_to_payload(message));
+    }
+
+    /// Pumps until a view of a player accepted by `pick` is told (`PlayerViews`), takes it from
+    /// the queue and returns what `pick` extracted. Fails the test after `WAIT_TIMEOUT`.
+    pub fn wait_for_player<T>(
+        &mut self,
+        what: &str,
+        mut pick: impl FnMut(&server::testing::PlayerView) -> Option<T>,
+    ) -> T {
+        let start = Instant::now();
+        loop {
+            if let Some(found) = self.players.take(&mut pick) {
+                return found;
+            }
+            assert!(
+                start.elapsed() < WAIT_TIMEOUT,
+                "timed out waiting for {what}"
+            );
+            self.pump();
+        }
     }
 
     /// Pumps until a message accepted by `pick` arrives, and removes it from the inbox.

@@ -14,6 +14,10 @@ pub struct WorldUpdate {
     pub time: u64,
     pub new_map: HashMap<IVec3, Chunk>,
     pub mobs: HashMap<MobId, ServerMob>,
+    /// The generation of these copies of their chunks (`BlockUpdate::generation`): the
+    /// broadcast of the server that sent them, which only grows. 0 is that of the chunks a
+    /// client keeps and is told unchanged (`ChunksUnchanged`), always the first copy it has.
+    pub generation: u64,
 }
 
 /// The current state of one block, sent by the server after the block changed.
@@ -23,6 +27,12 @@ pub struct BlockUpdate {
     pub position: IVec3,
     /// The block now at `position`, `None` for air.
     pub block: Option<BlockData>,
+    /// The copy of its chunk the update is made on (`WorldUpdate::generation`). The update
+    /// travels on the gameplay channel and the chunk on its own, so either may come first: the
+    /// client holds an update back until it has that copy, and drops it once it has a later
+    /// one, which holds it (`world::block_order`). None for an update tied to no copy (a scene
+    /// of a ghost), applied to the chunk the client has, if it has it.
+    pub generation: Option<u64>,
 }
 
 /// What a client is told of a dropped item: enough to draw it and to move it until the next

@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use shared::messages::{PlayerSpawnEvent, PlayerUpdateEvent};
+use shared::messages::PlayerSpawnEvent;
 use shared::players::{Inventory, Player, ViewMode};
 
 use crate::state::{GameSet, GameState};
@@ -108,7 +108,9 @@ pub fn player_plugin(app: &mut App) {
         .insert_resource(ViewMode::FirstPerson)
         .insert_resource(Inventory::new())
         .add_message::<PlayerSpawnEvent>()
-        .add_message::<PlayerUpdateEvent>()
+        .init_resource::<PlayerNews>()
+        .init_resource::<OwnSync>()
+        .add_systems(OnEnter(GameState::PreGameLoading), forget_player_news)
         .add_message::<LocalPlayerMoved>()
         .add_message::<InventoryActionPredicted>()
         .add_message::<ghost::GhostUpdate>()

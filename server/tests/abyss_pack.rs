@@ -687,10 +687,7 @@ fn the_bench_world_of_the_abyss_spawns_its_player_in_creative_at_the_rim() {
         ServerToClientMessage::ModLook { yaw, pitch } => Some((*yaw, *pitch)),
         _ => None,
     });
-    let game_mode = client.wait_for("the player's state", |m| match m {
-        ServerToClientMessage::PlayerUpdate(update) => Some(update.game_mode),
-        _ => None,
-    });
+    let game_mode = client.wait_for_player("the player's state", |update| Some(update.game_mode));
     client.exit(server);
     assert_eq!(game_mode, GameMode::Creative);
     let feet = (spawn - Vec3::Y * 1.0).floor().as_ivec3();
@@ -733,10 +730,8 @@ fn a_player_at_the_bottom_of_the_shaft_is_not_taken_back_to_the_spawn() {
         })
         .collect();
     client.send(ClientToServerMessage::PlayerInputs(frames));
-    let position = client.wait_for("the answer to the last input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.last_ack_time == last => {
-            Some(u.movement.position)
-        }
+    let position = client.wait_for_player("the answer to the last input", |m| match m {
+        u if u.last_ack_time == last => Some(u.movement.position),
         _ => None,
     });
     client.exit(server);
@@ -766,10 +761,8 @@ fn a_world_keeps_the_floor_of_the_abyss_when_started_without_its_worldgen() {
         })
         .collect();
     client.send(ClientToServerMessage::PlayerInputs(frames));
-    let position = client.wait_for("the answer to the last input", |m| match m {
-        ServerToClientMessage::PlayerUpdate(u) if u.last_ack_time == last => {
-            Some(u.movement.position)
-        }
+    let position = client.wait_for_player("the answer to the last input", |m| match m {
+        u if u.last_ack_time == last => Some(u.movement.position),
         _ => None,
     });
     client.exit(server);

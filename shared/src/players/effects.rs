@@ -13,7 +13,7 @@ use super::game_mode::{DamageSource, MAX_HEALTH};
 use super::Player;
 use crate::TICKS_PER_SECOND;
 
-/// What an effect does. Append only: it travels in `PlayerUpdateEvent` and is saved.
+/// What an effect does. Append only: it travels in `OwnVitals` and is saved.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EffectKind {
     /// A point of health every `POISON_PERIOD` ticks, quicker by level, but never the last one.

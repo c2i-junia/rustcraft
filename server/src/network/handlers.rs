@@ -962,17 +962,27 @@ pub(super) fn exit(
 }
 
 /// Forwards the inputs to the simulation while `budget`, the inputs this client may still send
-/// in this tick, lasts. Returns how many were dropped.
+/// in this tick, lasts. Returns how many were dropped. An input up to `last_seq`, the last one
+/// simulated or forwarded, was sent again with the next ones (`INPUT_REDUNDANCY`): it is
+/// skipped, without a word and without counting against the budget.
 pub(super) fn player_inputs(
     client_id: ClientId,
     inputs: Vec<PlayerFrameInput>,
+    last_seq: &mut u32,
     budget: &mut usize,
     ev_player_inputs: &mut MessageWriter<PlayerInputsEvent>,
 ) -> usize {
-    let accepted = inputs.len().min(*budget);
-    *budget -= accepted;
-    let dropped = inputs.len() - accepted;
-    for input in inputs.into_iter().take(accepted) {
+    let mut dropped = 0;
+    for input in inputs {
+        if input.seq != 0 && input.seq <= *last_seq {
+            continue;
+        }
+        if *budget == 0 {
+            dropped += 1;
+            continue;
+        }
+        *budget -= 1;
+        *last_seq = (*last_seq).max(input.seq);
         ev_player_inputs.write(PlayerInputsEvent { client_id, input });
     }
     dropped

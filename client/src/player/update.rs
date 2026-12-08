@@ -1,4 +1,6 @@
 use super::{body_transform, PlayerBody};
+use std::collections::{BTreeMap, VecDeque};
+
 use crate::{
     camera::CameraController,
     network::{
@@ -21,9 +23,13 @@ use crate::{
     world::{BlockChanged, ClientWorldMap},
 };
 use bevy::camera::visibility::RenderLayers;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use shared::{
-    messages::{PlayerFrameInput, PlayerId, PlayerSpawnEvent, PlayerUpdateEvent},
+    messages::{
+        OwnInventory, OwnMotion, OwnVitals, PlayerFrameInput, PlayerId, PlayerSnapshot,
+        PlayerSpawnEvent, PlayerStateView,
+    },
     players::{
         blocks::CallerType, ether::lay_bridge, inventory::simulate_inventory_actions,
         movement::simulate_player_movement, Inventory, Player,
@@ -149,9 +155,114 @@ fn spawn_player_label(commands: &mut Commands, assets: &AssetServer, player: Ent
     spawn_plate(commands, assets, player, name, theme::text(), None);
 }
 
-/// Applies the states the server sends: the other players take them, and are drawn between
-/// them (`interpolation::interpolate_remote_players`), and the local player's prediction is
-/// checked against it and corrected if they differ.
+/// The most snapshots held while none is applied (as a world loads): the older ones are
+/// dropped, the later ones holding the players as they are now.
+const MOST_SNAPSHOTS_HELD: usize = 64;
+
+/// What the server sent of the players and was not applied yet (`network::world`), kept until
+/// it is, whatever the state of the game: the views, the inventory and the vitals are sent only
+/// when they change, never again, and a view may come before its player.
+#[derive(Resource, Default, Debug)]
+pub struct PlayerNews {
+    /// The snapshots, in the order they came, the latest `MOST_SNAPSHOTS_HELD`.
+    pub snapshots: VecDeque<PlayerSnapshot>,
+    /// The last view of each player not applied yet.
+    pub views: HashMap<PlayerId, PlayerStateView>,
+    /// The last inventory of the local player not applied yet.
+    pub inventory: Option<OwnInventory>,
+    /// The last vitals of the local player not applied yet.
+    pub vitals: Option<OwnVitals>,
+}
+
+impl PlayerNews {
+    pub fn snapshot(&mut self, snapshot: PlayerSnapshot) {
+        self.snapshots.push_back(snapshot);
+        while self.snapshots.len() > MOST_SNAPSHOTS_HELD {
+            self.snapshots.pop_front();
+        }
+    }
+}
+
+/// What the client holds of the state of its own player on the server.
+#[derive(Resource, Default, Debug)]
+pub struct OwnSync {
+    /// The order of the last state of its own player taken (`PlayerSnapshot::own_order`): one
+    /// not after it, late or sent twice, is dropped.
+    last: Option<(u32, u64)>,
+    /// The last inventory the server sent, the inventory being predicted from it.
+    base: Option<OwnInventory>,
+    /// The last input after which the inventory of the server was still `base`: the inventory
+    /// actions of the inputs after it are replayed on it.
+    base_holds_through: u32,
+    /// The inventories sent but not come yet (`OwnMotion::inventory_seq` after the one of
+    /// `base`), with the last input after which each one held.
+    coming: BTreeMap<u32, u32>,
+    /// Whether the inventory is to be predicted again from `base`.
+    stale: bool,
+}
+
+impl OwnSync {
+    /// The last input of the local player the server simulated, of the last state taken.
+    pub fn acknowledged(&self) -> u32 {
+        self.last.map_or(0, |(seq, _)| seq)
+    }
+
+    /// The state of the local player in `snapshot`, if it is after the last one taken.
+    fn take(&mut self, snapshot: &PlayerSnapshot) -> Option<OwnMotion> {
+        let order = snapshot.own_order()?;
+        if self.last.is_some_and(|last| order <= last) {
+            return None;
+        }
+        self.last = Some(order);
+        let own = snapshot.own?;
+        match &self.base {
+            // the inventory of the server did not change since the one the client holds
+            Some(base) if own.inventory_seq <= base.seq => {
+                self.base_holds_through = self.base_holds_through.max(own.last_ack_seq);
+            }
+            _ => {
+                let held = self.coming.entry(own.inventory_seq).or_default();
+                *held = (*held).max(own.last_ack_seq);
+            }
+        }
+        self.stale = true;
+        Some(own)
+    }
+
+    /// Takes `inventory`, the inventory of the server after the input `inventory.seq`, and
+    /// after the inputs the states taken since said it held through.
+    fn receive(&mut self, inventory: OwnInventory) {
+        let later = match inventory.seq.checked_add(1) {
+            Some(next) => self.coming.split_off(&next),
+            None => BTreeMap::new(),
+        };
+        let held = std::mem::replace(&mut self.coming, later);
+        self.base_holds_through = held.into_values().fold(inventory.seq, u32::max);
+        self.base = Some(inventory);
+        self.stale = true;
+    }
+
+    /// The first input the client still needs once the server acknowledged `acknowledged`: the
+    /// moves are replayed from it, the inventory actions after `base_holds_through`.
+    fn first_needed(&self, acknowledged: u32) -> u32 {
+        match self.base {
+            Some(_) => acknowledged.min(self.base_holds_through.saturating_add(1)),
+            None => acknowledged,
+        }
+    }
+}
+
+/// Forgets what the last session's server sent of the players.
+pub fn forget_player_news(mut news: ResMut<PlayerNews>, mut sync: ResMut<OwnSync>) {
+    *news = PlayerNews::default();
+    *sync = OwnSync::default();
+}
+
+/// Applies what the server sent of the players: the other players take their motions, and are
+/// drawn between them (`interpolation::interpolate_remote_players`), and their views once they
+/// are spawned; the local player's prediction is checked against its state and corrected if
+/// they differ, and its inventory predicted from the server's with the actions it has not
+/// applied yet.
 #[allow(clippy::type_complexity)]
 pub fn update_players_system(
     mut players: Query<(
@@ -165,7 +276,7 @@ pub fn update_players_system(
         Option<&mut VisualErrorOffset>,
     )>,
     (real_time, mut remote_clock): (Option<Res<Time<Real>>>, Option<ResMut<RemoteClock>>),
-    mut ev_player_update: MessageReader<PlayerUpdateEvent>,
+    (mut news, mut sync): (ResMut<PlayerNews>, ResMut<OwnSync>),
     mut unacknowledged_inputs: ResMut<UnacknowledgedInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
     client: Res<TargetServer>,
@@ -177,72 +288,114 @@ pub fn update_players_system(
     let Some(my_id) = client.session_token else {
         return;
     };
+    let news = news.as_mut();
+    let sync = sync.as_mut();
 
-    for event in ev_player_update.read() {
-        let Some((mut player, mut transform, held, worn, passives, off_hand, remote, error)) =
-            players
-                .iter_mut()
-                .find(|(player, ..)| player.id == event.id)
+    // What everyone sees of each player, once it is spawned
+    news.views.retain(|&id, view| {
+        let Some((mut player, _, held, worn, passives, off_hand, ..)) =
+            players.iter_mut().find(|(player, ..)| player.id == id)
         else {
-            continue;
+            return true;
         };
-
-        player.health = event.health;
-        player.air = event.air;
-        player.food = event.food;
-        player.experience = event.experience;
-        player.burning_ticks = event.burning_ticks;
-        player.effects = event.effects.clone();
-        player.parries = event.parries;
-        player.game_mode = event.game_mode;
-        player.death_cause = event.death_cause;
-        if event.id != my_id {
-            player.set_movement_state(event.movement);
-            player.camera_transform.rotation = event.orientation;
-            player.is_swinging = event.swinging;
-            player.hand_uses = event.hand_uses;
-            player.eat_ms = event.eat_ms;
+        player.health = view.health;
+        player.game_mode = view.game_mode;
+        player.death_cause = view.death_cause;
+        if id != my_id {
             if let Some(mut held) = held {
-                held.set_if_neq(HeldItem(event.held));
+                held.set_if_neq(HeldItem(view.held));
             }
             if let Some(mut worn) = worn {
                 worn.set_if_neq(Worn {
-                    armour: event.worn,
-                    wings: event.wings,
-                    cape: event.cape,
+                    armour: view.worn,
+                    wings: view.wings,
+                    cape: view.cape,
                 });
             }
             if let Some(mut passives) = passives {
-                passives.set_if_neq(WornAccessories(event.passives));
+                passives.set_if_neq(WornAccessories(view.passives));
             }
             if let Some(mut off_hand) = off_hand {
-                off_hand.set_if_neq(OffHandItem(event.off_hand));
+                off_hand.set_if_neq(OffHandItem(view.off_hand));
             }
+        }
+        false
+    });
+
+    let own_spawned = players.iter().any(|(player, ..)| player.id == my_id);
+    if own_spawned {
+        if let Some(vitals) = news.vitals.take() {
+            if let Some((mut player, ..)) = players.iter_mut().find(|(p, ..)| p.id == my_id) {
+                player.air = vitals.air;
+                player.food = vitals.food;
+                player.experience = vitals.experience;
+                player.burning_ticks = vitals.burning_ticks;
+                player.effects = vitals.effects;
+            }
+        }
+        if let Some(own_inventory) = news.inventory.take() {
+            sync.receive(own_inventory);
+        }
+    }
+
+    for snapshot in news.snapshots.drain(..) {
+        for motion in &snapshot.others {
+            if motion.id == my_id {
+                continue;
+            }
+            let Some((mut player, mut transform, .., remote, _)) = players
+                .iter_mut()
+                .find(|(player, ..)| player.id == motion.id)
+            else {
+                continue;
+            };
             // `Player::position` is the server's latest, for the game; the body drawn follows
             // a little behind, between the states of the ticks around
             match remote {
                 Some(mut remote) => {
                     let taken = remote.push(Snapshot {
-                        tick: event.tick,
-                        position: event.movement.position,
-                        orientation: event.orientation,
-                        gravity: event.movement.gravity,
+                        tick: snapshot.tick,
+                        position: motion.movement.position,
+                        orientation: motion.orientation,
+                        gravity: motion.movement.gravity,
                     });
-                    if let (true, Some(clock), Some(time)) =
-                        (taken, remote_clock.as_deref_mut(), real_time.as_deref())
+                    // one that came late, after a later one, is dropped whole
+                    if !taken {
+                        continue;
+                    }
+                    if let (Some(clock), Some(time)) =
+                        (remote_clock.as_deref_mut(), real_time.as_deref())
                     {
-                        clock.observe(time.elapsed_secs_f64(), event.tick);
+                        clock.observe(time.elapsed_secs_f64(), snapshot.tick);
                     }
                 }
-                None => transform.translation = event.movement.position,
+                None => transform.translation = motion.movement.position,
             }
-            continue;
+            player.set_movement_state(motion.movement);
+            player.camera_transform.rotation = motion.orientation;
+            player.is_swinging = motion.swinging;
+            player.hand_uses = motion.hand_uses;
+            player.eat_ms = motion.eat_ms;
+            player.parries = motion.parries;
         }
 
+        if !own_spawned {
+            continue;
+        }
+        let Some(own) = sync.take(&snapshot) else {
+            continue;
+        };
+        let Some((mut player, mut transform, .., error)) =
+            players.iter_mut().find(|(player, ..)| player.id == my_id)
+        else {
+            continue;
+        };
+        player.parries = own.parries;
         let before = (player.position, player.teleport_epoch);
         let laid = reconcile_prediction(
             &mut player,
-            event,
+            &own,
+            sync.first_needed(own.last_ack_seq),
             &mut unacknowledged_inputs.0,
             &mut tick_buffer.buffer,
             &mut world_map.blocks,
@@ -258,66 +411,76 @@ pub fn update_players_system(
             by_local_player: true,
         }));
         transform.translation = player.position;
-        // The inventory and the open chest or furnace resume from the server's, with the actions
-        // it has not applied yet
-        let Some(server_inventory) = &event.inventory else {
-            continue;
-        };
-        player.inventory = server_inventory.clone();
-        if let (Some(chest), Some(contents)) = (server_inventory.open_chest, &event.open_chest) {
-            world_map
-                .blocks
-                .insert_container(chest, (**contents).clone());
-            // and the other half of a large chest
-            let halves = shared::world::large_chest(&world_map.blocks, chest);
-            if let (Some((first, second)), Some(half)) = (halves, &event.open_chest_half) {
-                let other = if first == chest { second } else { first };
-                world_map.blocks.insert_container(other, (**half).clone());
-            }
+    }
+
+    // The inventory and the open chest or furnace resume from the server's, with the actions
+    // it has not applied yet
+    if !sync.stale {
+        return;
+    }
+    let (Some(base), Some((mut player, ..))) = (
+        &sync.base,
+        players.iter_mut().find(|(player, ..)| player.id == my_id),
+    ) else {
+        return;
+    };
+    sync.stale = false;
+    player.inventory = base.inventory.clone();
+    if let (Some(chest), Some(contents)) = (base.inventory.open_chest, &base.open_chest) {
+        world_map
+            .blocks
+            .insert_container(chest, (**contents).clone());
+        // and the other half of a large chest
+        let halves = shared::world::large_chest(&world_map.blocks, chest);
+        if let (Some((first, second)), Some(half)) = (halves, &base.open_chest_half) {
+            let other = if first == chest { second } else { first };
+            world_map.blocks.insert_container(other, (**half).clone());
         }
-        // The chest on the back of a donkey comes the same way
-        if let (Some(pack), Some(contents)) = (server_inventory.open_pack, &event.open_chest) {
-            world_map.blocks.packs.clear();
-            world_map.blocks.packs.insert(pack, (**contents).clone());
-        }
-        if let (Some(pos), Some(furnace)) = (server_inventory.open_furnace, &event.open_furnace) {
-            world_map.blocks.insert_furnace(pos, (**furnace).clone());
-        }
-        let not_applied = unacknowledged_inputs
-            .0
-            .iter()
-            .chain(tick_buffer.buffer.iter())
-            .filter(|input| input.seq > event.last_ack_seq);
-        for input in not_applied {
-            simulate_inventory_actions(
-                &mut player,
-                &mut world_map.blocks,
-                input,
-                CallerType::Client,
-            );
-        }
-        // only a real change marks the inventory changed: the server sends it every tick, and
-        // the screens that show it (the shop of a mod) rebuild on each change
-        if *inventory != player.inventory {
-            inventory.clone_from(&player.inventory);
-        }
+    }
+    // The chest on the back of a donkey comes the same way
+    if let (Some(pack), Some(contents)) = (base.inventory.open_pack, &base.open_chest) {
+        world_map.blocks.packs.clear();
+        world_map.blocks.packs.insert(pack, (**contents).clone());
+    }
+    if let (Some(pos), Some(furnace)) = (base.inventory.open_furnace, &base.open_furnace) {
+        world_map.blocks.insert_furnace(pos, (**furnace).clone());
+    }
+    let not_applied = unacknowledged_inputs
+        .0
+        .iter()
+        .chain(tick_buffer.buffer.iter())
+        .filter(|input| input.seq > sync.base_holds_through);
+    for input in not_applied {
+        simulate_inventory_actions(
+            &mut player,
+            &mut world_map.blocks,
+            input,
+            CallerType::Client,
+        );
+    }
+    // only a real change marks the inventory changed: it is predicted again at each state of
+    // the server, and the screens that show it (the shop of a mod) rebuild on each change
+    if *inventory != player.inventory {
+        inventory.clone_from(&player.inventory);
     }
 }
 
-/// Compares what the client predicted after the input `update` acknowledges (by its number,
+/// Compares what the client predicted after the input `own` acknowledges (by its number,
 /// `PlayerFrameInput::seq`, never by its time, which a clock may set back) with what the server
 /// computed. When they differ by more than the float noise of two machines
 /// (`MovementState::approx_eq`), the prediction resumes from the server's state: every input
 /// the server has not simulated yet is replayed on top of it, after the slabs of an open ether
-/// bridge it lays (`ether::lay_bridge`), as live. Returns the slabs it laid anew.
+/// bridge it lays (`ether::lay_bridge`), as live. The inputs before `keep_from`, or before the
+/// acknowledged one, are forgotten. Returns the slabs it laid anew.
 fn reconcile_prediction(
     player: &mut Player,
-    update: &PlayerUpdateEvent,
+    own: &OwnMotion,
+    keep_from: u32,
     unacknowledged_inputs: &mut Vec<PlayerFrameInput>,
     not_uploaded_inputs: &mut [PlayerFrameInput],
     blocks: &mut ChunkMap,
 ) -> Vec<IVec3> {
-    let acknowledged = update.last_ack_seq;
+    let acknowledged = own.last_ack_seq;
     let predicted = unacknowledged_inputs
         .iter()
         .find(|input| input.seq == acknowledged)
@@ -335,31 +498,31 @@ fn reconcile_prediction(
         );
         unacknowledged_inputs.clear();
     }
-    unacknowledged_inputs.retain(|input| input.seq >= acknowledged);
+    unacknowledged_inputs.retain(|input| input.seq >= acknowledged.min(keep_from));
 
-    if predicted.is_some_and(|predicted| predicted.approx_eq(&update.movement)) {
+    if predicted.is_some_and(|predicted| predicted.approx_eq(&own.movement)) {
         return Vec::new();
     }
     // A passenger is carried by the server, which no prediction foresees, nor that the server
     // lies the player down in a bed or wakes it
-    let carried = update
+    let carried = own
         .movement
         .riding
         .is_some_and(|riding| riding.is_carried())
         || predicted.is_some_and(|predicted| {
-            predicted.sleeping.is_some() != update.movement.sleeping.is_some()
+            predicted.sleeping.is_some() != own.movement.sleeping.is_some()
         });
     if let Some(predicted) = predicted.filter(|_| !carried) {
         warn!(
             "Player position mismatch: Client({predicted:?}) != Server({:?}) at input {acknowledged} (id={})",
-            update.movement, player.id
+            own.movement, player.id
         );
     }
 
     // Replay the inputs the server has not simulated yet, those not uploaded yet included, and
     // record what each of them now predicts, which later updates are checked against. Only
     // the movement is replayed: the blocks are not rolled back.
-    player.set_movement_state(update.movement);
+    player.set_movement_state(own.movement);
     let remaining_inputs = unacknowledged_inputs
         .iter_mut()
         .chain(not_uploaded_inputs.iter_mut())
@@ -447,6 +610,114 @@ mod tests {
 
     const PLAYER_ID: u64 = 1;
 
+    /// All the server said of a player at one of its ticks, as the tests build it: `deliver`
+    /// hands it to the client as the messages that carry it (`PlayerSnapshot`,
+    /// `PlayerStateView`, `OwnInventory`, `OwnVitals`).
+    #[derive(Clone)]
+    struct PlayerUpdateEvent {
+        id: PlayerId,
+        movement: MovementState,
+        orientation: Quat,
+        tick: u64,
+        last_ack_time: u64,
+        last_ack_seq: u32,
+        inventory: Option<Inventory>,
+        open_chest: Option<Box<shared::world::Container>>,
+        open_chest_half: Option<Box<shared::world::Container>>,
+        open_furnace: Option<Box<shared::world::Furnace>>,
+        health: u32,
+        air: u16,
+        food: u8,
+        experience: shared::players::experience::Experience,
+        burning_ticks: u16,
+        game_mode: GameMode,
+        death_cause: Option<shared::players::game_mode::DeathCause>,
+        swinging: bool,
+        eat_ms: u32,
+        held: Option<shared::players::Held>,
+        worn: shared::players::armour::WornArmour,
+        passives: shared::players::accessories::WornPassives,
+        wings: Option<shared::players::wings::WingKind>,
+        cape: bool,
+        off_hand: Option<shared::players::Held>,
+        effects: shared::players::effects::StatusEffects,
+        parries: u8,
+        hand_uses: shared::players::hands::HandUses,
+    }
+
+    impl PlayerUpdateEvent {
+        /// The state of the local player it carries, with an inventory after its last input.
+        fn own(&self) -> OwnMotion {
+            OwnMotion {
+                last_ack_seq: self.last_ack_seq,
+                last_ack_time: self.last_ack_time,
+                inventory_seq: self.last_ack_seq,
+                movement: self.movement,
+                orientation: self.orientation,
+                parries: self.parries,
+            }
+        }
+    }
+
+    /// Hands `update` to the client as the server sends it: the view of the player, and for the
+    /// local player its vitals and its inventory (when the update carries one), then the
+    /// snapshot.
+    fn deliver(app: &mut App, update: PlayerUpdateEvent) {
+        let mut news = app.world_mut().resource_mut::<PlayerNews>();
+        news.views.insert(
+            update.id,
+            PlayerStateView {
+                id: update.id,
+                health: update.health,
+                game_mode: update.game_mode,
+                death_cause: update.death_cause,
+                held: update.held,
+                worn: update.worn,
+                passives: update.passives,
+                wings: update.wings,
+                cape: update.cape,
+                off_hand: update.off_hand,
+            },
+        );
+        if update.id != PLAYER_ID {
+            news.snapshot(PlayerSnapshot {
+                tick: update.tick,
+                own: None,
+                others: vec![shared::messages::PlayerMotion {
+                    id: update.id,
+                    movement: update.movement,
+                    orientation: update.orientation,
+                    swinging: update.swinging,
+                    eat_ms: update.eat_ms,
+                    parries: update.parries,
+                    hand_uses: update.hand_uses,
+                }],
+            });
+            return;
+        }
+        news.vitals = Some(OwnVitals {
+            air: update.air,
+            food: update.food,
+            experience: update.experience,
+            burning_ticks: update.burning_ticks,
+            effects: update.effects.clone(),
+        });
+        if let Some(inventory) = &update.inventory {
+            news.inventory = Some(OwnInventory {
+                seq: update.last_ack_seq,
+                inventory: inventory.clone(),
+                open_chest: update.open_chest.clone(),
+                open_chest_half: update.open_chest_half.clone(),
+                open_furnace: update.open_furnace.clone(),
+            });
+        }
+        news.snapshot(PlayerSnapshot {
+            tick: update.tick,
+            own: Some(update.own()),
+            others: Vec::new(),
+        });
+    }
+
     fn input(time_ms: u64) -> PlayerFrameInput {
         PlayerFrameInput {
             seq: time_ms as u32,
@@ -457,7 +728,8 @@ mod tests {
 
     fn app_with_player() -> (App, Entity) {
         let mut app = App::new();
-        app.add_message::<PlayerUpdateEvent>()
+        app.init_resource::<PlayerNews>()
+            .init_resource::<OwnSync>()
             .init_resource::<ClientWorldMap>()
             .init_resource::<PlayerTickInputsBuffer>()
             .insert_resource(Inventory::new())
@@ -507,36 +779,39 @@ mod tests {
             enchanted: false,
         };
         for held in [Some(pickaxe), None] {
-            app.world_mut().write_message(PlayerUpdateEvent {
-                id: PLAYER_ID + 1,
-                tick: 0,
-                movement: MovementState::default(),
-                orientation: Quat::IDENTITY,
-                last_ack_time: 0,
-                last_ack_seq: 0,
-                inventory: None,
-                open_chest: None,
-                open_furnace: None,
-                open_chest_half: None,
-                health: shared::players::game_mode::MAX_HEALTH,
-                air: shared::players::air::MAX_AIR,
-                food: shared::players::hunger::MAX_FOOD,
-                experience: Default::default(),
-                burning_ticks: 0,
-                game_mode: Default::default(),
-                death_cause: None,
-                swinging: false,
-                eat_ms: 0,
-                held,
-                worn: Default::default(),
-                passives: Default::default(),
-                wings: None,
-                cape: false,
-                off_hand: held.map(|_| torch),
-                effects: Default::default(),
-                parries: 0,
-                hand_uses: Default::default(),
-            });
+            deliver(
+                &mut app,
+                PlayerUpdateEvent {
+                    id: PLAYER_ID + 1,
+                    tick: 0,
+                    movement: MovementState::default(),
+                    orientation: Quat::IDENTITY,
+                    last_ack_time: 0,
+                    last_ack_seq: 0,
+                    inventory: None,
+                    open_chest: None,
+                    open_furnace: None,
+                    open_chest_half: None,
+                    health: shared::players::game_mode::MAX_HEALTH,
+                    air: shared::players::air::MAX_AIR,
+                    food: shared::players::hunger::MAX_FOOD,
+                    experience: Default::default(),
+                    burning_ticks: 0,
+                    game_mode: Default::default(),
+                    death_cause: None,
+                    swinging: false,
+                    eat_ms: 0,
+                    held,
+                    worn: Default::default(),
+                    passives: Default::default(),
+                    wings: None,
+                    cape: false,
+                    off_hand: held.map(|_| torch),
+                    effects: Default::default(),
+                    parries: 0,
+                    hand_uses: Default::default(),
+                },
+            );
             app.update();
             assert_eq!(app.world().get::<HeldItem>(other), Some(&HeldItem(held)));
             assert_eq!(
@@ -606,7 +881,8 @@ mod tests {
         };
         reconcile_prediction(
             &mut client,
-            &update(&server, 10),
+            &update(&server, 10).own(),
+            u32::MAX,
             &mut sent,
             &mut [],
             &mut blocks,
@@ -629,7 +905,8 @@ mod tests {
         client.position.y += 100.0;
         reconcile_prediction(
             &mut client,
-            &update(&server, 20),
+            &update(&server, 20).own(),
+            u32::MAX,
             &mut sent,
             &mut [],
             &mut blocks,
@@ -706,7 +983,14 @@ mod tests {
             parries: 0,
             hand_uses: Default::default(),
         };
-        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &mut blocks);
+        reconcile_prediction(
+            &mut client,
+            &update.own(),
+            u32::MAX,
+            &mut sent,
+            &mut [],
+            &mut blocks,
+        );
 
         // The client replayed the drag: it sinks for 40 inputs of 50 ms, then swims up, as the
         // server does
@@ -758,36 +1042,39 @@ mod tests {
         app.world_mut().resource_mut::<ClientWorldMap>().blocks = blocks;
         app.world_mut().resource_mut::<UnacknowledgedInputs>().0 =
             vec![sprint(10), sprint(20), sprint(30)];
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: server.movement_state(),
-            orientation: Quat::IDENTITY,
-            last_ack_time: 10,
-            last_ack_seq: 10,
-            inventory: None,
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: server.health,
-            air: server.air,
-            food: 6,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: GameMode::Survival,
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: server.movement_state(),
+                orientation: Quat::IDENTITY,
+                last_ack_time: 10,
+                last_ack_seq: 10,
+                inventory: None,
+                open_chest: None,
+                open_furnace: None,
+                open_chest_half: None,
+                health: server.health,
+                air: server.air,
+                food: 6,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: GameMode::Survival,
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
+            },
+        );
         app.update();
 
         let client = app.world().get::<Player>(player).unwrap();
@@ -864,7 +1151,8 @@ mod tests {
         }
         reconcile_prediction(
             &mut client,
-            &acknowledging(&server, 3, 10_000),
+            &acknowledging(&server, 3, 10_000).own(),
+            u32::MAX,
             &mut sent,
             &mut [],
             &mut blocks,
@@ -881,7 +1169,8 @@ mod tests {
         simulate_player_movement(&mut expected, &blocks, &sent[1]);
         reconcile_prediction(
             &mut client,
-            &acknowledging(&server, 3, 10_000),
+            &acknowledging(&server, 3, 10_000).own(),
+            u32::MAX,
             &mut sent,
             &mut [],
             &mut blocks,
@@ -910,12 +1199,26 @@ mod tests {
 
         server.position.x += 4e-4;
         let update = acknowledging(&server, 1, 10);
-        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &mut blocks);
+        reconcile_prediction(
+            &mut client,
+            &update.own(),
+            u32::MAX,
+            &mut sent,
+            &mut [],
+            &mut blocks,
+        );
         assert_eq!(client.movement_state(), predicted);
 
         server.position.x += 2e-3;
         let update = acknowledging(&server, 1, 10);
-        reconcile_prediction(&mut client, &update, &mut sent, &mut [], &mut blocks);
+        reconcile_prediction(
+            &mut client,
+            &update.own(),
+            u32::MAX,
+            &mut sent,
+            &mut [],
+            &mut blocks,
+        );
         assert_eq!(client.position, server.position);
     }
 
@@ -929,8 +1232,7 @@ mod tests {
             .insert((CurrentPlayerMarker {}, VisualErrorOffset::default()));
         let mut server = Player::new(PLAYER_ID, "me".into(), Vec3::ZERO, Transform::default());
         server.position.x = 0.25;
-        app.world_mut()
-            .write_message(acknowledging(&server, 20, 20));
+        deliver(&mut app, acknowledging(&server, 20, 20));
         app.update();
         let world = app.world();
         assert_eq!(world.get::<Player>(player).unwrap().position.x, 0.25);
@@ -947,39 +1249,42 @@ mod tests {
         let (mut app, player) = app_with_player();
         let server_position = Vec3::new(1.0, 2.0, 3.0);
 
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: MovementState {
-                position: server_position,
-                ..default()
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: MovementState {
+                    position: server_position,
+                    ..default()
+                },
+                orientation: Quat::IDENTITY,
+                last_ack_time: 15,
+                last_ack_seq: 15,
+                inventory: Some(Inventory::new()),
+                open_chest: None,
+                open_furnace: None,
+                open_chest_half: None,
+                health: shared::players::game_mode::MAX_HEALTH,
+                air: shared::players::air::MAX_AIR,
+                food: shared::players::hunger::MAX_FOOD,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: Default::default(),
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
             },
-            orientation: Quat::IDENTITY,
-            last_ack_time: 15,
-            last_ack_seq: 15,
-            inventory: Some(Inventory::new()),
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        );
         app.update();
 
         assert_eq!(
@@ -1006,36 +1311,39 @@ mod tests {
         let mut server_inventory = Inventory::new();
         server_inventory.inner.insert(0, dirt);
 
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: MovementState::default(),
-            orientation: Quat::IDENTITY,
-            last_ack_time: 10,
-            last_ack_seq: 10,
-            inventory: Some(server_inventory),
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: MovementState::default(),
+                orientation: Quat::IDENTITY,
+                last_ack_time: 10,
+                last_ack_seq: 10,
+                inventory: Some(server_inventory),
+                open_chest: None,
+                open_furnace: None,
+                open_chest_half: None,
+                health: shared::players::game_mode::MAX_HEALTH,
+                air: shared::players::air::MAX_AIR,
+                food: shared::players::hunger::MAX_FOOD,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: Default::default(),
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
+            },
+        );
         app.update();
 
         let mut expected = Inventory::new();
@@ -1058,36 +1366,39 @@ mod tests {
             .inventory_actions
             .push(InventoryAction::TakeCraftResult);
 
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: MovementState::default(),
-            orientation: Quat::IDENTITY,
-            last_ack_time: 10,
-            last_ack_seq: 10,
-            inventory: Some(Inventory::new()),
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: MovementState::default(),
+                orientation: Quat::IDENTITY,
+                last_ack_time: 10,
+                last_ack_seq: 10,
+                inventory: Some(Inventory::new()),
+                open_chest: None,
+                open_furnace: None,
+                open_chest_half: None,
+                health: shared::players::game_mode::MAX_HEALTH,
+                air: shared::players::air::MAX_AIR,
+                food: shared::players::hunger::MAX_FOOD,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: Default::default(),
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
+            },
+        );
         app.update();
 
         // The live prediction reported it once already
@@ -1120,36 +1431,39 @@ mod tests {
         let mut server_chest = Container::default();
         server_chest.slots[0] = Some(stone);
 
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: MovementState::default(),
-            orientation: Quat::IDENTITY,
-            last_ack_time: 10,
-            last_ack_seq: 10,
-            inventory: Some(server_inventory),
-            open_chest: Some(Box::new(server_chest)),
-            open_furnace: None,
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: MovementState::default(),
+                orientation: Quat::IDENTITY,
+                last_ack_time: 10,
+                last_ack_seq: 10,
+                inventory: Some(server_inventory),
+                open_chest: Some(Box::new(server_chest)),
+                open_furnace: None,
+                open_chest_half: None,
+                health: shared::players::game_mode::MAX_HEALTH,
+                air: shared::players::air::MAX_AIR,
+                food: shared::players::hunger::MAX_FOOD,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: Default::default(),
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
+            },
+        );
         app.update();
 
         let inventory = &app.world().get::<Player>(player).unwrap().inventory;
@@ -1193,36 +1507,39 @@ mod tests {
             ..Default::default()
         };
 
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: MovementState::default(),
-            orientation: Quat::IDENTITY,
-            last_ack_time: 10,
-            last_ack_seq: 10,
-            inventory: Some(server_inventory),
-            open_chest: None,
-            open_furnace: Some(Box::new(server_furnace)),
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: MovementState::default(),
+                orientation: Quat::IDENTITY,
+                last_ack_time: 10,
+                last_ack_seq: 10,
+                inventory: Some(server_inventory),
+                open_chest: None,
+                open_furnace: Some(Box::new(server_furnace)),
+                open_chest_half: None,
+                health: shared::players::game_mode::MAX_HEALTH,
+                air: shared::players::air::MAX_AIR,
+                food: shared::players::hunger::MAX_FOOD,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: Default::default(),
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
+            },
+        );
         app.update();
 
         let inventory = &app.world().get::<Player>(player).unwrap().inventory;
@@ -1290,7 +1607,6 @@ mod tests {
     struct Script {
         time_ms: u64,
         delta_ms: u64,
-        is_tick: bool,
     }
 
     /// Gives the frame the scripted time instead of the one of the system clock.
@@ -1514,36 +1830,39 @@ mod tests {
             ..default()
         };
 
-        app.world_mut().write_message(PlayerUpdateEvent {
-            id: PLAYER_ID,
-            tick: 0,
-            movement: server,
-            orientation: Quat::IDENTITY,
-            last_ack_time: 10,
-            last_ack_seq: 10,
-            inventory: None,
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: shared::players::game_mode::MAX_HEALTH,
-            air: shared::players::air::MAX_AIR,
-            food: shared::players::hunger::MAX_FOOD,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        });
+        deliver(
+            &mut app,
+            PlayerUpdateEvent {
+                id: PLAYER_ID,
+                tick: 0,
+                movement: server,
+                orientation: Quat::IDENTITY,
+                last_ack_time: 10,
+                last_ack_seq: 10,
+                inventory: None,
+                open_chest: None,
+                open_furnace: None,
+                open_chest_half: None,
+                health: shared::players::game_mode::MAX_HEALTH,
+                air: shared::players::air::MAX_AIR,
+                food: shared::players::hunger::MAX_FOOD,
+                experience: Default::default(),
+                burning_ticks: 0,
+                game_mode: Default::default(),
+                death_cause: None,
+                swinging: false,
+                eat_ms: 0,
+                held: None,
+                worn: Default::default(),
+                passives: Default::default(),
+                wings: None,
+                cape: false,
+                off_hand: None,
+                effects: Default::default(),
+                parries: 0,
+                hand_uses: Default::default(),
+            },
+        );
         app.update();
 
         // Out of the orange portal, but the camera kept its yaw: the live prediction turns it
@@ -1577,7 +1896,8 @@ mod tests {
     impl Session {
         fn new(spawn: Vec3) -> Self {
             let mut app = App::new();
-            app.add_message::<PlayerUpdateEvent>()
+            app.init_resource::<PlayerNews>()
+                .init_resource::<OwnSync>()
                 .add_message::<LocalPlayerMoved>()
                 .add_message::<crate::spells::LocalCast>()
                 .add_message::<crate::player::blows::LocalSwing>()
@@ -1610,20 +1930,14 @@ mod tests {
                     state: TargetServerState::FullyReady,
                     connect_token: None,
                 })
-                .add_systems(
-                    PreUpdate,
-                    (
-                        pre_input_update_system,
-                        scripted_clock,
-                        upload_player_inputs_system.run_if(|script: Res<Script>| script.is_tick),
-                    )
-                        .chain(),
-                )
+                .add_systems(PreUpdate, (pre_input_update_system, scripted_clock).chain())
+                // as in the game: the inputs of the frame are sent once simulated
                 .add_systems(
                     Update,
                     (
                         camera_into_the_frame,
                         player_movement_system.run_if(local_player_is_simulated),
+                        upload_player_inputs_system,
                         update_players_system,
                     )
                         .chain(),
@@ -1687,7 +2001,7 @@ mod tests {
             }
             let update = PlayerUpdateEvent {
                 id: PLAYER_ID,
-                tick: 0,
+                tick: u64::from(tick),
                 movement: self.server_player.movement_state(),
                 orientation: Quat::IDENTITY,
                 last_ack_time: self.server_player.last_input_processed,
@@ -1740,16 +2054,15 @@ mod tests {
                 self.checked_updates += 1;
                 self.corrections += u32::from(!predicted.approx_eq(&update.movement));
             }
-            self.app.world_mut().write_message(update);
+            deliver(&mut self.app, update);
         }
 
         fn frame(&mut self) {
             let delta_ms = FRAME_TIMES_MS[self.frame as usize % FRAME_TIMES_MS.len()];
             self.frame += 1;
             self.time_ms += delta_ms;
-            let is_tick = self.frame.is_multiple_of(FRAMES_PER_TICK);
             let tick = self.frame / FRAMES_PER_TICK;
-            if is_tick {
+            if self.frame.is_multiple_of(FRAMES_PER_TICK) {
                 self.server_tick(tick);
             }
             self.deliver_update(tick);
@@ -1757,7 +2070,6 @@ mod tests {
             *self.app.world_mut().resource_mut::<Script>() = Script {
                 time_ms: self.time_ms,
                 delta_ms,
-                is_tick,
             };
             self.app.update();
             self.app
@@ -1988,5 +2300,74 @@ mod tests {
         assert!(corrected && turned_after);
         assert_eq!(session.corrections, 1);
         session.assert_the_client_predicted_the_server();
+    }
+
+    fn own_snapshot(tick: u64, last_ack_seq: u32, inventory_seq: u32) -> PlayerSnapshot {
+        PlayerSnapshot {
+            tick,
+            own: Some(OwnMotion {
+                last_ack_seq,
+                last_ack_time: 0,
+                inventory_seq,
+                movement: MovementState::default(),
+                orientation: Quat::IDENTITY,
+                parries: 0,
+            }),
+            others: Vec::new(),
+        }
+    }
+
+    fn own_inventory(seq: u32) -> OwnInventory {
+        OwnInventory {
+            seq,
+            inventory: Inventory::new(),
+            open_chest: None,
+            open_chest_half: None,
+            open_furnace: None,
+        }
+    }
+
+    /// The snapshots travel unreliable and unordered: one that comes after a later one, or
+    /// twice, is dropped, and a clock set back (a later tick before) does not make it stale.
+    #[test]
+    fn a_state_of_the_own_player_that_came_late_or_twice_is_dropped() {
+        let mut sync = OwnSync::default();
+        assert!(sync.take(&own_snapshot(10, 5, 0)).is_some());
+        assert!(sync.take(&own_snapshot(9, 4, 0)).is_none(), "late");
+        assert!(sync.take(&own_snapshot(10, 5, 0)).is_none(), "twice");
+        assert!(
+            sync.take(&own_snapshot(11, 5, 0)).is_some(),
+            "no input since"
+        );
+        assert!(
+            sync.take(&own_snapshot(3, 6, 0)).is_some(),
+            "the time set back"
+        );
+        assert_eq!(sync.acknowledged(), 6);
+    }
+
+    /// The inventory comes only when it changes: the inventory actions are replayed on the last
+    /// one after the last input it is known to have held through, and from the input that
+    /// changed it once a snapshot says a newer one is on its way.
+    #[test]
+    fn the_inventory_actions_are_replayed_from_the_last_input_the_inventory_held_through() {
+        let mut sync = OwnSync::default();
+        sync.receive(own_inventory(3));
+        assert_eq!(sync.first_needed(3), 3);
+
+        // the inventory of the server did not change through the input 7
+        sync.take(&own_snapshot(1, 7, 3)).unwrap();
+        assert_eq!(sync.first_needed(7), 7);
+
+        // the input 8 changed it, and the input 9 did not again: the new one is on its way
+        sync.take(&own_snapshot(2, 9, 8)).unwrap();
+        assert_eq!(
+            sync.first_needed(9),
+            8,
+            "replayed on the old one from the input 8"
+        );
+
+        sync.receive(own_inventory(8));
+        assert_eq!(sync.first_needed(9), 9, "it held through the input 9");
     }
 }

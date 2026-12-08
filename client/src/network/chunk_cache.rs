@@ -28,7 +28,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use shared::messages::{ClientToServerMessage, MAX_CACHED_CHUNKS};
 use shared::world::{world_position_to_chunk_position, Chunk};
-use shared::{game_message_to_payload, payload_to_game_message, GameFolderPaths};
+use shared::{decode_stored, encode_stored, GameFolderPaths};
 
 use crate::network::world::DecodingChunkMessages;
 use crate::world::ClientWorldMap;
@@ -39,7 +39,8 @@ pub const CACHE_FOLDER: &str = "cache/worlds";
 pub const MAX_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 /// The positions and hashes of the chunks of a world, and where they are in `CHUNKS_FILE`.
 const INDEX_FILE: &str = "index.bin";
-/// The chunks of a world, each encoded as on the wire (bincode, lz4), one after the other.
+/// The chunks of a world, each encoded as the files of a save (`shared::encode_stored`: bincode,
+/// lz4), one after the other.
 const CHUNKS_FILE: &str = "chunks.bin";
 /// The key of the world each server address last gave (`key_of_server`).
 const SERVERS_FILE: &str = "servers.ron";
@@ -86,7 +87,7 @@ impl CachedWorld {
     pub fn open(folder: &Path) -> Self {
         let index = fs::read(folder.join(INDEX_FILE))
             .ok()
-            .and_then(|bytes| payload_to_game_message::<Index>(&bytes).ok())
+            .and_then(|bytes| decode_stored::<Index>(&bytes).ok())
             .filter(|index| index.format == FORMAT)
             .unwrap_or_default();
         Self {
@@ -143,7 +144,7 @@ impl CachedWorld {
     /// The chunk at `position`, when it is kept and reads back as the hash it was kept with.
     pub fn load(&self, position: IVec3) -> Option<Chunk> {
         let (entry, bytes) = self.raw(position)?;
-        let chunk = payload_to_game_message::<Chunk>(&bytes).ok()?;
+        let chunk = decode_stored::<Chunk>(&bytes).ok()?;
         if chunk.content_hash() != entry.hash {
             return None;
         }
@@ -251,10 +252,7 @@ pub fn save_world(
         if chunk.uniform().is_some() {
             continue;
         }
-        kept.insert(
-            position,
-            (chunk.content_hash(), game_message_to_payload(&chunk)),
-        );
+        kept.insert(position, (chunk.content_hash(), encode_stored(&chunk)));
     }
     let new = kept.len();
     for &position in old.index.keys() {
@@ -293,7 +291,7 @@ pub fn save_world(
     // the chunks first: an index read with the chunks of before reads chunks whose hash is
     // not theirs, which are asked again
     write_replacing(&folder.join(CHUNKS_FILE), &data)?;
-    write_replacing(&folder.join(INDEX_FILE), &game_message_to_payload(&index))?;
+    write_replacing(&folder.join(INDEX_FILE), &encode_stored(&index))?;
     let saved = SavedWorld {
         chunks: index.chunks.len(),
         new,

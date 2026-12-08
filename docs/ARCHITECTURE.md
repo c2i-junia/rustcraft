@@ -31,13 +31,17 @@ with status 130.
 ## `shared`
 
 - `messages/`: `ClientToServerMessage` and `ServerToClientMessage`, and the structs they carry.
-- `codec.rs`: a message is encoded with bincode, then compressed with lz4. The decoders bound
-  the decompressed size before allocating.
+- `codec.rs`: a message is encoded with bincode, then compressed with lz4 from 128 bytes on, a
+  first byte telling which. The decoders bound the decompressed size before allocating. The
+  files on disk keep the format without that byte (`encode_stored`, `decode_stored`).
 - `channels.rs`: the renet channels and the channel of each message, how many bytes a
   connection may send per tick (`AVAILABLE_BYTES_PER_TICK`), and the size of the socket
-  buffers, enlarged by both ends so that a burst of chunks is not dropped by the kernel. All
-  are reliable and ordered but that of the motions of the mobs (`STC_MOB_MOTION_CHANNEL`),
-  unreliable, and first in the order renet shares the bandwidth of an update in.
+  buffers, enlarged by both ends so that a burst of chunks is not dropped by the kernel. The
+  inputs (`CTS_INPUT_CHANNEL`), and the snapshots of the players and the motions of the mobs
+  (`STC_SNAPSHOT_CHANNEL`), are unreliable, first in the order renet shares the bandwidth of an
+  update in: a lost one is followed by the next, never waited for. The rest is reliable and
+  ordered, on channels split by how long a message may wait (gameplay, standard, auth, chunks),
+  so that a burst of chunks never holds a block edit or a blow.
 - `world/`: `Chunk` (a cube of `CHUNK_SIZE`³ cells, held as the one cell they all are when
   they are of one kind, as the air above the ground and the stone below it, else as the kinds
   of cells it holds and a byte per cell naming its kind, else, past 256 kinds, as a dense
@@ -416,9 +420,13 @@ result from the same input.
 1. Each rendered frame, the client gathers the inputs of the frame in a `PlayerFrameInput`,
    applies it to its own copy of the player and of the blocks, and records the movement state
    it predicts.
-2. At the tick rate (20 Hz), the client uploads the inputs it has gathered.
-3. The server applies each input to its own state, which is the truth, and broadcasts a
-   `PlayerUpdate` holding the state reached and the time of the last input it processed.
+2. Each frame, once simulated, the client uploads its new inputs on an unreliable channel,
+   with the last ones the server has not acknowledged (`INPUT_REDUNDANCY`): a lost packet is
+   made up by the next ones.
+3. The server applies each input once, by its number (`PlayerFrameInput::seq`), to its own
+   state, which is the truth, and sends the client at each tick a `PlayerSnapshot` holding the
+   state reached and the number of the last input it processed; the inventory comes only when
+   it changes (`OwnInventory`).
 4. The client compares that state with what it predicted for that input. If they differ, it
    takes the server's state and replays the inputs the server has not processed yet
    (`client/src/player/update.rs`).

@@ -69,7 +69,7 @@ impl ViewModelMaterials {
 }
 
 /// The item a player holds: that of its selected hotbar slot. The local player's follows its
-/// hotbar (`track_the_local_held_item`), the others' the server (`PlayerUpdateEvent::held`).
+/// hotbar (`track_the_local_held_item`), the others' the server (`PlayerStateView::held`).
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HeldItem(pub Option<Held>);
 

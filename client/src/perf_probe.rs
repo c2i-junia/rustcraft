@@ -631,7 +631,7 @@ fn frame_end(
 fn dump_chunks(map: &ClientWorldMap, path: &std::path::Path) {
     let mut out = std::io::BufWriter::new(std::fs::File::create(path).expect("the dump file"));
     for pos in map.blocks.chunk_positions() {
-        let bytes = shared::game_message_to_payload(map.blocks.chunk(pos).unwrap());
+        let bytes = shared::encode_stored(map.blocks.chunk(pos).unwrap());
         for v in pos.to_array() {
             out.write_all(&v.to_le_bytes()).unwrap();
         }

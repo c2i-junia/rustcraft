@@ -257,8 +257,8 @@ fn read_dump(path: &Path) -> HashMap<IVec3, Chunk> {
     while at < bytes.len() {
         let pos = IVec3::new(int(at), int(at + 4), int(at + 8));
         let len = int(at + 12) as usize;
-        let chunk: Chunk = shared::payload_to_game_message(&bytes[at + 16..at + 16 + len])
-            .expect("a chunk of the dump");
+        let chunk: Chunk =
+            shared::decode_stored(&bytes[at + 16..at + 16 + len]).expect("a chunk of the dump");
         chunks.insert(pos, chunk);
         at += 16 + len;
     }

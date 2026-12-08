@@ -516,6 +516,10 @@ pub fn remove(world_map: &mut ServerWorldMap, id: PlayerId) -> bool {
     world_map.sent_chunks.remove(&id);
     world_map.sent_items.remove(&id);
     world_map.sent_mobs.remove(&id);
+    world_map.sent_players.remove(&id);
+    for sent in world_map.sent_players.values_mut() {
+        sent.forget(id);
+    }
     world_map.render_distances.remove(id);
     world_map.trades.end(id);
     world_map.mod_spawns.remove(&id);

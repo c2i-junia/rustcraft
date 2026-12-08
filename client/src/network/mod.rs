@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy_renet::{RenetClient, RenetReceive};
 
-use crate::state::GameState;
+use crate::state::{GameSet, GameState};
 use buffered_client::{CurrentFrameInputs, PlayerTickInputsBuffer, SyncTime};
 
 pub mod address;
@@ -73,9 +73,14 @@ pub fn network_plugin(app: &mut App) {
                     .or_else(in_state(GameState::PreGameLoading).and_then(authenticated)),
             ),
         )
+        // right after the inputs of the frame are simulated, before the server's states are
+        // taken (`GameSet::Reconciliation`)
         .add_systems(
-            FixedUpdate,
-            (upload_player_inputs_system).run_if(in_state(GameState::Game)),
+            Update,
+            upload_player_inputs_system
+                .after(GameSet::Simulation)
+                .before(GameSet::Reconciliation)
+                .run_if(in_state(GameState::Game)),
         )
         .add_systems(
             Update,

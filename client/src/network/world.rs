@@ -7,8 +7,9 @@ use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
 use shared::messages::{
     mob::MobUpdateEvent, BlockUpdate, ClientToServerMessage, DroppedItemsUpdate, FullChatMessage,
-    PlayerSpawnEvent, PlayerUpdateEvent, ServerToClientMessage, WorldUpdate,
+    PlayerSpawnEvent, ServerToClientMessage, WorldUpdate,
 };
+use shared::world::block_order::BlockOrder;
 
 use crate::audio::PlayNamedSound;
 use crate::camera::{frame_look, CameraController};
@@ -16,6 +17,7 @@ use crate::i18n::tr_lang;
 use crate::mob::ClientMobs;
 use crate::player::ghost::GhostUpdate;
 use crate::player::mod_rules::ModBuildZones;
+use crate::player::PlayerNews;
 use crate::portal::shot::ShotFired;
 use crate::ui::credits::CreditsDue;
 use crate::ui::hud::action_bar::ModActionBar;
@@ -38,7 +40,8 @@ use shared::players::blocks::PortalShot;
 use shared::players::movement::Look;
 use shared::world::SIX_OFFSETS;
 use shared::{
-    payload_to_game_message, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
+    payload_to_game_message, STC_CHUNK_DATA_CHANNEL, STC_GAMEPLAY_CHANNEL, STC_SNAPSHOT_CHANNEL,
+    STC_STANDARD_CHANNEL,
 };
 
 use crate::world::lightning::Strike;
@@ -90,6 +93,9 @@ pub struct DecodingChunkMessages {
     missing: Vec<IVec3>,
     /// The bytes received on the chunk channel in the session, as sent (compressed).
     received_bytes: u64,
+    /// The copy of each chunk the client holds, and the updates of blocks that came on the
+    /// gameplay channel before the copy they were made on (`BlockUpdate::generation`).
+    order: BlockOrder,
 }
 
 /// What a frame may spend on the messages of the chunk channel: `CHUNKS_APPLIED_PER_FRAME`
@@ -230,13 +236,41 @@ fn decode(
             None => missing.push(position),
         }
     }
+    // the copies a client keeps are the copy 0 of their chunks
     let update = WorldUpdate {
         tick: 0,
+        generation: 0,
         time: 0,
         new_map,
         mobs: HashMap::new(),
     };
     (Some(ServerToClientMessage::WorldUpdate(update)), missing)
+}
+
+/// Sets the block of `update` in the map, which ignores one in a chunk it does not have.
+fn apply_block_update(
+    world: &mut ClientWorldMap,
+    ev_block_changed: &mut MessageWriter<BlockChanged>,
+    BlockUpdate {
+        position, block, ..
+    }: BlockUpdate,
+) {
+    let before = world.blocks.get_block(position).copied();
+    match block {
+        Some(block) => world.blocks.set_block(position, block),
+        None => {
+            world.blocks.remove_block(position);
+        }
+    }
+    let after = world.blocks.get_block(position).copied();
+    if after != before {
+        ev_block_changed.write(BlockChanged {
+            position,
+            before,
+            after,
+            by_local_player: false,
+        });
+    }
 }
 
 pub fn update_world_from_network(
@@ -247,7 +281,7 @@ pub fn update_world_from_network(
     ev_chunk_load: &mut MessageWriter<ChunkLoadEvent>,
     ev_player_spawn: &mut MessageWriter<PlayerSpawnEvent>,
     mobs: &mut ClientMobs,
-    ev_player_update: &mut MessageWriter<PlayerUpdateEvent>,
+    news: &mut PlayerNews,
     ev_block_changed: &mut MessageWriter<BlockChanged>,
     ev_dropped_items: &mut MessageWriter<DroppedItemsUpdate>,
     chat: &mut ResMut<CachedChatConversation>,
@@ -259,11 +293,15 @@ pub fn update_world_from_network(
 ) {
     shared::perf_scope!("client.net.apply_messages");
     let mut messages = Vec::new();
-    while let Some(Ok(msg)) = client.receive_game_message_by_channel(STC_STANDARD_CHANNEL) {
-        messages.push(msg);
-    }
-    while let Some(Ok(msg)) = client.receive_game_message_by_channel(STC_MOB_MOTION_CHANNEL) {
-        messages.push(msg);
+    // the players spawned before their snapshots
+    for channel in [
+        STC_GAMEPLAY_CHANNEL,
+        STC_STANDARD_CHANNEL,
+        STC_SNAPSHOT_CHANNEL,
+    ] {
+        while let Some(Ok(msg)) = client.receive_game_message_by_channel(channel) {
+            messages.push(msg);
+        }
     }
     decoding.receive(client);
     // Those of the chunk channel after the others, while the frame's budget lasts, which counts
@@ -300,6 +338,10 @@ pub fn update_world_from_network(
                     for offset in SIX_OFFSETS {
                         ev_render.write(WorldRenderRequestUpdateEvent::ChunkToReload(pos + offset));
                     }
+                    // the updates made on this copy that came before it
+                    for update in decoding.order.install(pos, world_update.generation) {
+                        apply_block_update(world, ev_block_changed, update);
+                    }
                 }
 
                 for (id, mob) in world_update.mobs {
@@ -313,30 +355,19 @@ pub fn update_world_from_network(
                     let sky_as_before =
                         crate::world::lets_the_sky_down_as_before(&world.blocks, chunk_pos);
                     world.unload_chunk(chunk_pos, commands);
+                    decoding.order.unload(chunk_pos);
                     ev_chunk_load.write(ChunkLoadEvent::Unloaded {
                         chunk: chunk_pos,
                         sky_as_before,
                     });
                 }
             }
+            // Applied as they come, each on the copy of its chunk it was made on: one whose
+            // chunk is still on its channel, or being decoded, waits for it
             ServerToClientMessage::BlockUpdates(updates) => {
-                for BlockUpdate { position, block } in updates {
-                    let before = world.blocks.get_block(position).copied();
-                    // The map ignores an update for a chunk it does not have.
-                    match block {
-                        Some(block) => world.blocks.set_block(position, block),
-                        None => {
-                            world.blocks.remove_block(position);
-                        }
-                    }
-                    let after = world.blocks.get_block(position).copied();
-                    if after != before {
-                        ev_block_changed.write(BlockChanged {
-                            position,
-                            before,
-                            after,
-                            by_local_player: false,
-                        });
+                for update in updates {
+                    if let Some(update) = decoding.order.arrive(update) {
+                        apply_block_update(world, ev_block_changed, update);
                     }
                 }
             }
@@ -370,9 +401,12 @@ pub fn update_world_from_network(
             ServerToClientMessage::MobOutOfView(id) => {
                 mobs.out_of_view(id);
             }
-            ServerToClientMessage::PlayerUpdate(update) => {
-                ev_player_update.write(update);
+            ServerToClientMessage::PlayerSnapshot(snapshot) => news.snapshot(snapshot),
+            ServerToClientMessage::PlayerState(view) => {
+                news.views.insert(view.id, view);
             }
+            ServerToClientMessage::OwnInventory(inventory) => news.inventory = Some(inventory),
+            ServerToClientMessage::OwnVitals(vitals) => news.vitals = Some(vitals),
             ServerToClientMessage::PlayerLeft(id) => {
                 commands.queue(move |world: &mut World| crate::player::remove_player(world, id));
             }
@@ -380,6 +414,8 @@ pub fn update_world_from_network(
             ServerToClientMessage::AuthRegisterResponse(_)
             // read from the chunks kept as it is decoded: a `WorldUpdate` by now
             | ServerToClientMessage::ChunksUnchanged(_)
+            // no server of this protocol sends it
+            | ServerToClientMessage::RetiredPlayerUpdate
             | ServerToClientMessage::Dismissed(_)
             | ServerToClientMessage::Transfer { .. }
             | ServerToClientMessage::AuthChallenge { .. } => {}

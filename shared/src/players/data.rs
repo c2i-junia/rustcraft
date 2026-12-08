@@ -362,7 +362,7 @@ pub struct Player {
     pub width: f32,
     pub last_input_processed: u64,
     /// The number of the last input of the player simulated (`PlayerFrameInput::seq`), which
-    /// the server acknowledges (`PlayerUpdateEvent::last_ack_seq`); an input numbered at or below
+    /// the server acknowledges (`OwnMotion::last_ack_seq`); an input numbered at or below
     /// it is a copy, dropped. 0 before the first numbered input. Not saved: a client numbers the
     /// inputs of each session from 1.
     #[serde(skip)]

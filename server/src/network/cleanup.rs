@@ -15,6 +15,7 @@ pub fn cleanup_all_players_from_world(world_map: &mut ServerWorldMap) {
     world_map.sent_chunks.clear();
     world_map.sent_items.clear();
     world_map.sent_mobs.clear();
+    world_map.sent_players.clear();
     world_map.render_distances = Default::default();
 }
 
@@ -38,6 +39,10 @@ pub fn cleanup_player_from_world(
     world_map.sent_chunks.remove(player_id);
     world_map.sent_items.remove(player_id);
     world_map.sent_mobs.remove(player_id);
+    world_map.sent_players.remove(player_id);
+    for sent in world_map.sent_players.values_mut() {
+        sent.forget(*player_id);
+    }
     world_map.render_distances.remove(*player_id);
     world_map.trades.end(*player_id);
     world_map.mod_spawns.remove(player_id);
@@ -68,6 +73,7 @@ mod tests {
                     progress: None,
                     portal_progress: None,
                     kept: Default::default(),
+                    ..Default::default()
                 },
             );
             world_map.render_distances.set(id, 4, 6);

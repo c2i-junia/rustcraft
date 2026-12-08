@@ -30,9 +30,94 @@ const MAX_CHUNKS_PER_BROADCAST: usize = 64;
 /// the others: a few bytes each, but each one a chunk the client inserts.
 const MAX_UNIFORM_CHUNKS_PER_BROADCAST: usize = 8 * MAX_CHUNKS_PER_BROADCAST;
 /// The bytes on the channel of the chunks that a client has not acknowledged yet beyond which
-/// no new chunk is sent to it: a client that falls behind (a slow link) is not buried under
-/// chunks it receives seconds later, behind the updates of its blocks.
+/// no new chunk is sent to it, on a link that loses nothing: a client that falls behind (a slow
+/// link) is not buried under chunks it receives seconds later. Its pace lowers it
+/// (`ChunkPace`).
 const MOST_CHUNK_BYTES_IN_FLIGHT: usize = 4 * 1024 * 1024;
+/// The fewest chunks of varied cells a broadcast sends a client whose link is congested
+/// (`ChunkPace`): 80 a second, its world still coming around it.
+const MIN_CHUNKS_PER_BROADCAST: usize = 4;
+/// The fewest bytes of chunks a client whose link is congested may have in flight.
+const MIN_CHUNK_BYTES_IN_FLIGHT: usize = 256 * 1024;
+/// The packet loss above which a link is taken as congested.
+const CONGESTED_LOSS: f64 = 0.02;
+/// How far above the shortest round trip seen, in seconds, a round trip is taken as a queue
+/// building up on the path (as well as at twice the shortest).
+const QUEUED_ROUND_TRIP: f64 = 0.1;
+/// The broadcasts after a cut of the pace before it may be cut again for the same loss: renet
+/// measures the loss over seconds, and a loss that already cut it must not cut it at every tick.
+const PACE_CUT_COOLDOWN: u32 = 2 * shared::TICKS_PER_SECOND as u32;
+/// What a broadcast on a clean link adds to the pace: a pace cut to its floor is back to full in
+/// three seconds.
+const PACE_STEP: f64 = 1.0;
+const IN_FLIGHT_STEP: f64 = 64.0 * 1024.0;
+
+/// How fast a client is sent chunks, following its link (`RenetServer::network_info`), as TCP
+/// does its window: a loss above `CONGESTED_LOSS`, or a round trip that grew (a queue on the
+/// path), halves the chunks per broadcast and the bytes in flight, down to their floors; each
+/// broadcast on a clean link adds a little back, up to the most.
+#[derive(Debug, Clone)]
+pub struct ChunkPace {
+    /// The most chunks of varied cells per broadcast.
+    budget: f64,
+    /// The most bytes of chunks in flight.
+    in_flight: f64,
+    /// The shortest round trip seen, in seconds.
+    base_rtt: Option<f64>,
+    /// The loss at the last cut: a loss that grows past it cuts again at once.
+    cut_loss: f64,
+    /// The broadcasts until the same loss may cut again.
+    cooldown: u32,
+}
+
+impl Default for ChunkPace {
+    fn default() -> Self {
+        Self {
+            budget: MAX_CHUNKS_PER_BROADCAST as f64,
+            in_flight: MOST_CHUNK_BYTES_IN_FLIGHT as f64,
+            base_rtt: None,
+            cut_loss: 0.0,
+            cooldown: 0,
+        }
+    }
+}
+
+impl ChunkPace {
+    /// The most chunks of varied cells the next broadcast sends.
+    pub fn budget(&self) -> usize {
+        self.budget as usize
+    }
+
+    /// The bytes of chunks in flight past which none is sent.
+    pub fn in_flight_cap(&self) -> usize {
+        self.in_flight as usize
+    }
+
+    /// Follows the link at a broadcast: its round trip `rtt`, in seconds (0 until measured),
+    /// and its packet `loss`, from 0 to 1.
+    pub fn follow(&mut self, rtt: f64, loss: f64) {
+        self.cooldown = self.cooldown.saturating_sub(1);
+        if rtt > 0.0 {
+            self.base_rtt = Some(self.base_rtt.map_or(rtt, |base| base.min(rtt)));
+        }
+        let queued = self
+            .base_rtt
+            .is_some_and(|base| rtt > (2.0 * base).max(base + QUEUED_ROUND_TRIP));
+        let lossy = loss > CONGESTED_LOSS;
+        if lossy || queued {
+            if self.cooldown == 0 || loss > 2.0 * self.cut_loss.max(CONGESTED_LOSS) {
+                self.budget = (self.budget / 2.0).max(MIN_CHUNKS_PER_BROADCAST as f64);
+                self.in_flight = (self.in_flight / 2.0).max(MIN_CHUNK_BYTES_IN_FLIGHT as f64);
+                self.cut_loss = loss;
+                self.cooldown = PACE_CUT_COOLDOWN;
+            }
+        } else {
+            self.budget = (self.budget + PACE_STEP).min(MAX_CHUNKS_PER_BROADCAST as f64);
+            self.in_flight =
+                (self.in_flight + IN_FLIGHT_STEP).min(MOST_CHUNK_BYTES_IN_FLIGHT as f64);
+        }
+    }
+}
 /// The chunks within its render distance a broadcast looks at for a client at most, nearest
 /// first, past those it holds all of (`SentChunks::progress`): those the server has not made yet
 /// are looked at again on each tick, and while it falls behind a player flying at a render
@@ -76,8 +161,8 @@ pub fn broadcast_world_state(
             .filter(|&&pos| is_plate(chunks.get_block(pos)))
             .map(global_block_to_chunk_pos),
     );
-    // The contents of a chest and a furnace only reach the clients through the player
-    // updates, but their chunk must be saved with them
+    // The contents of a chest and a furnace only reach the clients with the inventories
+    // (`OwnInventory`), but their chunk must be saved with them
     let changed_contents = [
         chunks.take_changed_containers(),
         chunks.take_changed_furnaces(),
@@ -135,17 +220,21 @@ pub fn broadcast_world_state(
 
         let chunks_scope = shared::perf::scope("server.broadcast.chunks");
         let sent_chunks = world_map.sent_chunks.entry(player.id).or_default();
+        if let Ok(link) = server.network_info(client) {
+            sent_chunks.pace.follow(link.rtt, link.packet_loss);
+        }
         let in_flight = shared::CHANNEL_MAX_MEMORY
             .saturating_sub(server.channel_available_memory(client, STC_CHUNK_DATA_CHANNEL));
         // a client that keeps chunks is waited for, to say which
         let waiting = sent_chunks.kept.waits(std::time::Instant::now());
-        let most = if in_flight > MOST_CHUNK_BYTES_IN_FLIGHT || waiting {
+        let most = if in_flight > sent_chunks.pace.in_flight_cap() || waiting {
             0
         } else {
-            MAX_CHUNKS_PER_BROADCAST
+            sent_chunks.pace.budget()
         };
         let (unloads, block_updates, new_map) =
             world_messages_within(chunks, &changed, &reach, sent_chunks, most);
+        let generation = sent_chunks.broadcasts;
         let unchanged = std::mem::take(&mut sent_chunks.kept.unchanged);
         drop(chunks_scope);
         // A client is told of the items in the chunks it has, those sent now included
@@ -162,13 +251,15 @@ pub fn broadcast_world_state(
             server.send_game_message(client, ServerToClientMessage::DroppedItems(items));
         }
 
-        // One channel carries the three, in this order: a chunk is unloaded before it can be
-        // sent again
-        if !unloads.is_empty() {
-            server.send_game_message(client, ServerToClientMessage::ChunkUnloads(unloads));
-        }
+        // The updates of the blocks go on the gameplay channel, applied as they come, each on
+        // the copy of its chunk it names (`BlockUpdate::generation`), never behind the chunks
         if !block_updates.is_empty() {
             server.send_game_message(client, ServerToClientMessage::BlockUpdates(block_updates));
+        }
+        // One channel carries the chunks and these, in this order: a chunk is unloaded before
+        // it can be sent again
+        if !unloads.is_empty() {
+            server.send_game_message(client, ServerToClientMessage::ChunkUnloads(unloads));
         }
         if !unchanged.is_empty() {
             server.send_game_message(client, ServerToClientMessage::ChunksUnchanged(unchanged));
@@ -177,7 +268,7 @@ pub fn broadcast_world_state(
         let payloads = {
             let _work = tick_work(TickWork::Encode, true);
             shared::perf_scope!("server.broadcast.encode");
-            encode_world_updates(new_map, &reach, time.0, ts)
+            encode_world_updates(new_map, &reach, (time.0, generation), ts)
         };
         {
             let _work = tick_work(TickWork::Enqueue, true);
@@ -204,12 +295,13 @@ type NewChunks<'a> = std::collections::HashMap<IVec3, &'a Chunk>;
 const CHUNKS_PER_MESSAGE: usize = 32;
 
 /// The messages that carry `new_map` to a client whose player is in `player_chunk`, encoded,
-/// nearest chunks first. Each message copies its chunks and is encoded on its own task. They
-/// carry no mobs: those are sent on their own (`mob_messages`).
+/// nearest chunks first, at the server's `tick`, as copies of `generation`. Each message copies
+/// its chunks and is encoded on its own task. They carry no mobs: those are sent on their own
+/// (`mob_messages`).
 fn encode_world_updates(
     new_map: NewChunks<'_>,
     reach: &ChunkReach,
-    tick: u64,
+    (tick, generation): (u64, u64),
     time: u64,
 ) -> Vec<Vec<u8>> {
     let mut chunks: Vec<(IVec3, &Chunk)> = new_map.into_iter().collect();
@@ -228,6 +320,7 @@ fn encode_world_updates(
     let encode = |_: usize, chunks: &[(IVec3, &Chunk)]| {
         game_message_to_payload(ServerToClientMessage::WorldUpdate(WorldUpdate {
             tick,
+            generation,
             time,
             new_map: chunks
                 .iter()
@@ -660,10 +753,15 @@ fn world_messages_within<'a>(
     sent: &mut SentChunks,
     most: usize,
 ) -> (Vec<IVec3>, Vec<BlockUpdate>, NewChunks<'a>) {
+    sent.broadcasts += 1;
+    let generation = sent.broadcasts;
     let (unloads, held) = match &sent.progress {
         Some((then, held)) if then == reach => (Vec::new(), *held),
         _ => (take_chunks_to_unload(reach, &mut sent.chunks), 0),
     };
+    for chunk in &unloads {
+        sent.generations.remove(chunk);
+    }
     let (portal_chunks, portal_held) = match sent.portal_progress.take() {
         Some((then, list, held)) if then == *reach => (list, held),
         _ => (Arc::from(reach.portal_chunks()), 0),
@@ -672,7 +770,7 @@ fn world_messages_within<'a>(
     let lacking = || offsets[held..].iter().map(|&offset| reach.center + offset);
     let looked_at = || lacking().take(MOST_LOOKED_AT_PER_BROADCAST);
     let portal_lacking = || portal_chunks[portal_held..].iter().copied();
-    let updates = block_updates(chunks, changed, &sent.chunks);
+    let updates = block_updates(chunks, changed, &sent.chunks, &sent.generations);
     let mut new_chunks = NewChunks::new();
     let portal_varied = add_chunks_to_send(
         chunks,
@@ -680,6 +778,7 @@ fn world_messages_within<'a>(
         &mut sent.chunks,
         most * PORTAL_CHUNKS_PER_BROADCAST / MAX_CHUNKS_PER_BROADCAST,
         (&mut new_chunks, &mut sent.kept),
+        (&mut sent.generations, generation),
     );
     add_chunks_to_send(
         chunks,
@@ -687,6 +786,7 @@ fn world_messages_within<'a>(
         &mut sent.chunks,
         most - portal_varied,
         (&mut new_chunks, &mut sent.kept),
+        (&mut sent.generations, generation),
     );
     let now_held = lacking()
         .take_while(|chunk| sent.chunks.contains(chunk))
@@ -717,14 +817,23 @@ fn take_chunks_to_unload(reach: &ChunkReach, sent: &mut HashSet<IVec3>) -> Vec<I
     unloads
 }
 
-/// The current state of the blocks of `changed` in the chunks of `sent`.
-fn block_updates(chunks: &ChunkMap, changed: &[IVec3], sent: &HashSet<IVec3>) -> Vec<BlockUpdate> {
+/// The current state of the blocks of `changed` in the chunks of `sent`, each on the copy of its
+/// chunk the client was sent (`generations`).
+fn block_updates(
+    chunks: &ChunkMap,
+    changed: &[IVec3],
+    sent: &HashSet<IVec3>,
+    generations: &HashMap<IVec3, u64>,
+) -> Vec<BlockUpdate> {
     changed
         .iter()
-        .filter(|pos| sent.contains(&global_block_to_chunk_pos(pos)))
-        .map(|&position| BlockUpdate {
-            position,
-            block: chunks.get_block(position).copied(),
+        .filter_map(|&position| {
+            let chunk = global_block_to_chunk_pos(&position);
+            sent.contains(&chunk).then(|| BlockUpdate {
+                position,
+                block: chunks.get_block(position).copied(),
+                generation: generations.get(&chunk).copied(),
+            })
         })
         .collect()
 }
@@ -733,15 +842,17 @@ fn block_updates(chunks: &ChunkMap, changed: &[IVec3], sent: &HashSet<IVec3>) ->
 /// yet, at most `most` of varied cells: a chunk of one kind of cell, such as air or stone,
 /// weighs a few bytes on the wire, so those among them do not count, but for
 /// `MAX_UNIFORM_CHUNKS_PER_BROADCAST` of them at most; none at all when `most` is 0. They are
-/// recorded in `sent`. Says how many varied ones it added. One the client keeps with the same
-/// cells (`KeptChunks::held`) goes to `KeptChunks::unchanged` instead, and counts as one of a
-/// single kind of cell: its position is all that is sent.
+/// recorded in `sent`, as copies of `generation`. Says how many varied ones it added. One the
+/// client keeps with the same cells (`KeptChunks::held`) goes to `KeptChunks::unchanged`
+/// instead, as the copy 0, and counts as one of a single kind of cell: its position is all that
+/// is sent.
 fn add_chunks_to_send<'a>(
     chunks: &'a ChunkMap,
     active_chunks: impl IntoIterator<Item = IVec3>,
     sent: &mut HashSet<IVec3>,
     most: usize,
     (map, kept): (&mut NewChunks<'a>, &mut KeptChunks),
+    (generations, generation): (&mut HashMap<IVec3, u64>, u64),
 ) -> usize {
     let mut varied = 0;
     let mut uniform = 0;
@@ -762,9 +873,11 @@ fn add_chunks_to_send<'a>(
                 .is_some_and(|hash| hash == chunk.content_hash())
             {
                 kept.unchanged.push(c);
+                generations.insert(c, 0);
                 uniform += 1;
                 continue;
             }
+            generations.insert(c, generation);
             if chunk.uniform().is_none() {
                 varied += 1;
             } else {
@@ -973,6 +1086,7 @@ mod tests {
             sent,
             MAX_CHUNKS_PER_BROADCAST,
             (&mut map, &mut KeptChunks::default()),
+            (&mut HashMap::new(), 1),
         );
         map
     }
@@ -987,7 +1101,7 @@ mod tests {
         active_chunks: impl IntoIterator<Item = IVec3>,
         sent: &mut HashSet<IVec3>,
     ) -> (Vec<BlockUpdate>, NewChunks<'a>) {
-        let updates = block_updates(chunks, changed, sent);
+        let updates = block_updates(chunks, changed, sent, &HashMap::new());
         let new_chunks = get_world_map_chunks_to_send(chunks, active_chunks, sent);
         (updates, new_chunks)
     }
@@ -1046,14 +1160,19 @@ mod tests {
 
         let mut map = NewChunks::new();
         let mut sent = HashSet::new();
+        let mut generations = HashMap::new();
         add_chunks_to_send(
             &chunks,
             active_row(3),
             &mut sent,
             MAX_CHUNKS_PER_BROADCAST,
             (&mut map, &mut kept),
+            (&mut generations, 5),
         );
         assert_eq!(kept.unchanged, [IVec3::new(0, 0, 0), IVec3::new(1, 0, 0)]);
+        // the copies the client keeps are the copy 0, the one sent the copy of this broadcast
+        assert_eq!(generations[&IVec3::new(0, 0, 0)], 0);
+        assert_eq!(generations[&IVec3::new(2, 0, 0)], 5);
         assert_eq!(
             map.keys().copied().collect::<Vec<_>>(),
             [IVec3::new(2, 0, 0)]
@@ -1156,7 +1275,8 @@ mod tests {
                 updates,
                 vec![BlockUpdate {
                     position: pos,
-                    block: Some(stone())
+                    block: Some(stone()),
+                    generation: None,
                 }],
                 "client {client}"
             );
@@ -1193,7 +1313,8 @@ mod tests {
             updates,
             vec![BlockUpdate {
                 position: pos,
-                block: None
+                block: None,
+                generation: None,
             }]
         );
     }
@@ -1214,7 +1335,8 @@ mod tests {
             updates,
             vec![BlockUpdate {
                 position: IVec3::new(5, 5, 5),
-                block: None
+                block: None,
+                generation: None,
             }]
         );
     }
@@ -1417,7 +1539,7 @@ mod tests {
         let new_map: NewChunks<'_> = (0..70).map(|x| (IVec3::new(x, 0, 0), &air)).collect();
 
         let reach = ChunkReach::new(IVec3::ZERO, 70, &Default::default());
-        let payloads = encode_world_updates(new_map, &reach, 3, 4);
+        let payloads = encode_world_updates(new_map, &reach, (3, 1), 4);
 
         let updates: Vec<WorldUpdate> = payloads
             .iter()
@@ -1892,7 +2014,7 @@ mod tests {
             app.update();
             let mut server = app.world_mut().resource_mut::<RenetServer>();
             let queued = MAX_MEMORY_OF_A_CHANNEL
-                - server.channel_available_memory(1, shared::STC_STANDARD_CHANNEL);
+                - server.channel_available_memory(1, shared::STC_GAMEPLAY_CHANNEL);
             most_queued = most_queued.max(queued);
             // the server's loop turns 12 times a tick
             for _ in 0..12 {
@@ -1902,7 +2024,7 @@ mod tests {
                 server.process_local_client(1, &mut client).unwrap();
             }
             assert!(client.is_connected(), "dropped on tick {tick}");
-            for channel in [shared::STC_STANDARD_CHANNEL, shared::STC_MOB_MOTION_CHANNEL] {
+            for channel in [shared::STC_GAMEPLAY_CHANNEL, shared::STC_SNAPSHOT_CHANNEL] {
                 while let Some(payload) = client.receive_message(channel) {
                     match shared::payload_to_game_message(&payload).unwrap() {
                         ServerToClientMessage::MobStates(states) => {
@@ -1955,6 +2077,94 @@ mod tests {
         let (unloads, updates, new_chunks) = world_messages_around(chunks, &[], &reach, sent);
         assert!(updates.is_empty());
         (unloads, new_chunks)
+    }
+
+    /// Each update of a block names the copy of its chunk the client was sent, the number of
+    /// the broadcast that sent it: a chunk unloaded and sent again is a later copy.
+    #[test]
+    fn a_block_update_names_the_copy_of_its_chunk_the_client_has() {
+        let mut chunks = chunks_between(-KEPT - 2, KEPT + 8);
+        let mut sent = SentChunks::default();
+        let (_, first) = walk_to(&chunks, 0, &mut sent);
+        assert!(first.contains_key(&IVec3::ZERO));
+        assert_eq!(sent.generations[&IVec3::ZERO], 1);
+        let reach = ChunkReach::new(IVec3::ZERO, RENDER_DISTANCE, chunks.portals());
+        let at = IVec3::new(1, 2, 3);
+        chunks.set_block(at, stone());
+        let changed = chunks.take_changed_blocks();
+        let (_, updates, _) = world_messages_around(&chunks, &changed, &reach, &mut sent);
+        assert_eq!(
+            updates,
+            vec![BlockUpdate {
+                position: at,
+                block: Some(stone()),
+                generation: Some(1),
+            }]
+        );
+
+        // Away beyond the margin, then back: sent again, a later copy
+        walk_to(&chunks, KEPT + 5, &mut sent);
+        assert!(!sent.generations.contains_key(&IVec3::ZERO));
+        let (_, again) = walk_to(&chunks, 0, &mut sent);
+        assert!(again.contains_key(&IVec3::ZERO));
+        let generation = sent.generations[&IVec3::ZERO];
+        assert!(generation > 1, "{generation}");
+        chunks.remove_block(at);
+        let changed = chunks.take_changed_blocks();
+        let (_, updates, _) = world_messages_around(&chunks, &changed, &reach, &mut sent);
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].generation, Some(generation));
+    }
+
+    /// A loss halves the chunks a client is sent and the bytes it may have in flight, once
+    /// while renet measures the same loss, again after the cooldown or when the loss grows, down
+    /// to the floors; a clean link brings them back to the most in three seconds.
+    #[test]
+    fn the_chunk_pace_halves_on_loss_and_grows_back_on_a_clean_link() {
+        let mut pace = ChunkPace::default();
+        for _ in 0..100 {
+            pace.follow(0.05, 0.0);
+        }
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST);
+        assert_eq!(pace.in_flight_cap(), MOST_CHUNK_BYTES_IN_FLIGHT);
+
+        pace.follow(0.05, 0.03);
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST / 2);
+        assert_eq!(pace.in_flight_cap(), MOST_CHUNK_BYTES_IN_FLIGHT / 2);
+        for _ in 1..PACE_CUT_COOLDOWN {
+            pace.follow(0.05, 0.03);
+        }
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST / 2);
+        // a loss that doubles cuts at once
+        pace.follow(0.05, 0.07);
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST / 4);
+        // a loss that stays cuts after each cooldown, down to the floors
+        for _ in 0..20 * PACE_CUT_COOLDOWN {
+            pace.follow(0.05, 0.07);
+        }
+        assert_eq!(pace.budget(), MIN_CHUNKS_PER_BROADCAST);
+        assert_eq!(pace.in_flight_cap(), MIN_CHUNK_BYTES_IN_FLIGHT);
+
+        for _ in 0..3 * shared::TICKS_PER_SECOND {
+            pace.follow(0.05, 0.0);
+        }
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST);
+        assert_eq!(pace.in_flight_cap(), MOST_CHUNK_BYTES_IN_FLIGHT);
+    }
+
+    /// A round trip that grew well past the shortest seen is a queue on the path: the pace is
+    /// cut before anything is lost. One not measured yet (0) is no signal.
+    #[test]
+    fn a_round_trip_that_grows_cuts_the_chunk_pace() {
+        let mut pace = ChunkPace::default();
+        for _ in 0..10 {
+            pace.follow(0.0, 0.0);
+            pace.follow(0.04, 0.0);
+            pace.follow(0.07, 0.0);
+        }
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST);
+        pace.follow(0.3, 0.0);
+        assert_eq!(pace.budget(), MAX_CHUNKS_PER_BROADCAST / 2);
     }
 
     #[test]
@@ -2313,7 +2523,7 @@ mod tests {
         assert_eq!(new_chunks.len(), MAX_CHUNKS_PER_BROADCAST);
 
         // On the wire, the player's own chunks first, nearest to it first
-        let payloads = encode_world_updates(new_chunks, &reach, 0, 0);
+        let payloads = encode_world_updates(new_chunks, &reach, (0, 1), 0);
         let order: Vec<IVec3> = payloads
             .iter()
             .flat_map(

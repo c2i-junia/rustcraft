@@ -418,7 +418,7 @@ impl Inventory {
 }
 
 /// The accessories worn in the open passive slots, in their order: the others see them on the
-/// model of the player (`PlayerUpdateEvent::passives`).
+/// model of the player (`PlayerStateView::passives`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WornPassives(pub [Option<ItemId>; PASSIVE_SLOTS as usize]);
 

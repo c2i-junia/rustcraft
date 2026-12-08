@@ -2,10 +2,11 @@
 //! ticks around that moment, so that they slide and turn smoothly at any frame rate rather than
 //! jumping from one update to the next.
 //!
-//! The server sends the state of every player once a tick (`PlayerUpdateEvent::tick`). Each
-//! remote player keeps the last of them (`RemoteMotion`); every frame, the time drawn
-//! (`RemoteClock::render_tick`) is `INTERPOLATION_DELAY` behind the latest tick the server is
-//! estimated to have reached, and the player is placed between the two states around it. A move
+//! The server sends the state of the players in view in its snapshots (`PlayerSnapshot::tick`),
+//! of the nearest at each tick, of the farther ones less often, of one that does not move now
+//! and then. Each remote player keeps the last of them (`RemoteMotion`); every frame, the time
+//! drawn (`RemoteClock::render_tick`) is `INTERPOLATION_DELAY` behind the latest tick the server
+//! is estimated to have reached, and the player is placed between the two states around it. A move
 //! too fast to be walked, flown or fallen is a teleport: the player is put there at once. When
 //! no state came for a while, the player goes on with its last velocity for at most
 //! `MAX_EXTRAPOLATION_TICKS`, then waits where it is.

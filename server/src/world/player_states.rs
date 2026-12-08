@@ -1,0 +1,322 @@
+//! What the server sends each client of the players (`docs/design/netcode-v2.md`, §2).
+//!
+//! At each tick, on the unreliable snapshot channel (`PlayerSnapshot`): the motion of the
+//! client's own player, for its prediction, and those of the other players in view, at a rate
+//! that falls with their distance, when they changed or now and then. A lost snapshot is never
+//! sent again: the next one replaces it, and none waits behind another.
+//!
+//! On the gameplay channel, reliable, only when they changed: what every client sees of each
+//! player (`PlayerStateView`), and to its player alone its inventory with what it has open
+//! (`OwnInventory`) and what its HUD shows of its body (`OwnVitals`). A client that joins has
+//! none of them yet, and gets them all at its first tick.
+
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+use bevy_renet::RenetServer;
+use shared::messages::{
+    OwnInventory, OwnMotion, OwnVitals, PlayerId, PlayerMotion, PlayerSnapshot, PlayerStateView,
+    ServerToClientMessage, PLAYER_MOTIONS_PER_SNAPSHOT,
+};
+use shared::players::air::{bubble, BUBBLES};
+use shared::players::Player;
+use shared::world::large_chest;
+use shared::{state_hash, CHUNK_SIZE, TICKS_PER_SECOND};
+
+use crate::init::ServerTime;
+use crate::network::extensions::SendGameMessageExtension;
+use crate::world::data::ServerWorldMap;
+
+/// Within this distance of the player of a client, in blocks, the motion of another player is
+/// sent to it at each tick.
+pub const FULL_RATE_DISTANCE: f32 = 48.0;
+/// Within this one, at every other tick; beyond it, at one tick in four, up to the render
+/// distance of the client (and never nearer than this one), past which it is not sent.
+pub const HALF_RATE_DISTANCE: f32 = 96.0;
+/// The ticks after which the motion of a player that did not change is sent again, for a client
+/// that lost it.
+pub const HEARTBEAT_TICKS: u64 = TICKS_PER_SECOND;
+/// How many times a motion that stopped changing is sent again, at its rate: the last state of a
+/// player that stops is not left to a single packet.
+pub const SETTLE_REPEATS: u8 = 2;
+
+/// What a client was last sent of the players.
+#[derive(Default, Debug)]
+pub struct SentPlayers {
+    /// The last motion of each other player sent.
+    motions: HashMap<PlayerId, SentMotion>,
+    /// The hash of the last `PlayerStateView` of each player sent, its own one included.
+    views: HashMap<PlayerId, u64>,
+    /// The hash of the last `OwnInventory` sent, without its `seq`.
+    inventory: Option<u64>,
+    /// The `seq` of the last `OwnInventory` sent (`OwnMotion::inventory_seq`).
+    inventory_seq: u32,
+    /// The hash of what the HUD shows of the last `OwnVitals` sent (`vitals_key`).
+    vitals: Option<u64>,
+}
+
+impl SentPlayers {
+    /// Forgets `player`, which left: if it comes back, the client is sent all of it again.
+    pub fn forget(&mut self, player: PlayerId) {
+        self.motions.remove(&player);
+        self.views.remove(&player);
+    }
+}
+
+#[derive(Debug)]
+struct SentMotion {
+    motion: PlayerMotion,
+    tick: u64,
+    /// How many times it was sent since it last changed.
+    repeats: u8,
+}
+
+/// Every how many ticks the motion of a player `distance` blocks away is sent: none beyond
+/// `culled`.
+pub fn motion_period(distance: f32, culled: f32) -> Option<u64> {
+    if distance <= FULL_RATE_DISTANCE {
+        Some(1)
+    } else if distance <= HALF_RATE_DISTANCE {
+        Some(2)
+    } else if distance <= culled {
+        Some(4)
+    } else {
+        None
+    }
+}
+
+/// Sends each client its snapshot of the tick, and what changed of the players since the last.
+pub fn broadcast_player_states_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    mut server: ResMut<RenetServer>,
+    time: Res<ServerTime>,
+) {
+    shared::perf_scope!("server.broadcast_players");
+    let tick = time.0;
+    let world_map = world_map.as_mut();
+    let mut all_sent = std::mem::take(&mut world_map.sent_players);
+    let views: Vec<(PlayerId, PlayerStateView, u64)> = world_map
+        .players
+        .values()
+        .map(|player| {
+            let view = state_view(player);
+            let hash = state_hash(&view);
+            (player.id, view, hash)
+        })
+        .collect();
+    let motions: Vec<(PlayerId, Vec3, PlayerMotion)> = world_map
+        .players
+        .values()
+        .map(|player| (player.id, player.position, motion(player)))
+        .collect();
+    for player in world_map.players.values() {
+        // a bot has no connection to send to
+        if crate::bots::is_bot(player.id) {
+            continue;
+        }
+        let sent = all_sent.entry(player.id).or_default();
+        for (id, view, hash) in &views {
+            if sent.views.get(id) != Some(hash) {
+                sent.views.insert(*id, *hash);
+                server
+                    .send_game_message(player.id, ServerToClientMessage::PlayerState(view.clone()));
+            }
+        }
+        send_own_state(player, world_map, sent, &mut server);
+
+        let distance = world_map.render_distances.get(player.id) as f32 * CHUNK_SIZE as f32;
+        let culled = (distance + CHUNK_SIZE as f32).max(HALF_RATE_DISTANCE);
+        let mut others: Vec<(f32, PlayerMotion)> = Vec::new();
+        for (id, position, motion) in &motions {
+            if *id == player.id {
+                continue;
+            }
+            let distance = position.distance(player.position);
+            let Some(period) = motion_period(distance, culled) else {
+                continue;
+            };
+            // the players of a slower rate spread over the ticks
+            if (tick.wrapping_add(*id)) % period != 0 {
+                continue;
+            }
+            let last = sent.motions.get(id);
+            let changed = last.is_none_or(|last| last.motion != *motion);
+            let due = changed
+                || last.is_some_and(|last| {
+                    last.repeats < SETTLE_REPEATS || tick.abs_diff(last.tick) >= HEARTBEAT_TICKS
+                });
+            if !due {
+                continue;
+            }
+            let repeats = match last {
+                Some(last) if !changed => last.repeats.saturating_add(1),
+                _ => 0,
+            };
+            sent.motions.insert(
+                *id,
+                SentMotion {
+                    motion: *motion,
+                    tick,
+                    repeats,
+                },
+            );
+            others.push((distance, *motion));
+        }
+        // the nearest first
+        others.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let own = OwnMotion {
+            last_ack_seq: player.last_input_seq,
+            last_ack_time: player.last_input_processed,
+            inventory_seq: sent.inventory_seq,
+            movement: player.movement_state(),
+            orientation: player.camera_transform.rotation,
+            parries: player.parries,
+        };
+        let mut batches = others.chunks(PLAYER_MOTIONS_PER_SNAPSHOT);
+        let first = batches.next().unwrap_or_default();
+        server.send_game_message(
+            player.id,
+            ServerToClientMessage::PlayerSnapshot(PlayerSnapshot {
+                tick,
+                own: Some(own),
+                others: first.iter().map(|(_, motion)| *motion).collect(),
+            }),
+        );
+        for batch in batches {
+            server.send_game_message(
+                player.id,
+                ServerToClientMessage::PlayerSnapshot(PlayerSnapshot {
+                    tick,
+                    own: None,
+                    others: batch.iter().map(|(_, motion)| *motion).collect(),
+                }),
+            );
+        }
+    }
+    world_map.sent_players = all_sent;
+}
+
+/// Sends `player` its inventory, with what it has open, and its vitals, when they changed
+/// since they were last sent to it.
+fn send_own_state(
+    player: &Player,
+    world_map: &ServerWorldMap,
+    sent: &mut SentPlayers,
+    server: &mut RenetServer,
+) {
+    let chunks = &world_map.chunks;
+    let inventory = &player.inventory;
+    let open_chest = inventory
+        .open_chest
+        .and_then(|chest| chunks.container(chest))
+        .or_else(|| {
+            let pack = inventory.open_pack?;
+            world_map.mobs.get(&pack)?.pack.as_deref()
+        });
+    // the other half of a large chest
+    let open_chest_half = inventory.open_chest.and_then(|chest| {
+        let (first, second) = large_chest(chunks, chest)?;
+        let other = if first == chest { second } else { first };
+        chunks.container(other)
+    });
+    let open_furnace = inventory
+        .open_furnace
+        .and_then(|furnace| chunks.furnace(furnace));
+    let hash = state_hash(&(inventory, open_chest, open_chest_half, open_furnace));
+    if sent.inventory != Some(hash) {
+        sent.inventory = Some(hash);
+        sent.inventory_seq = player.last_input_seq;
+        server.send_game_message(
+            player.id,
+            ServerToClientMessage::OwnInventory(OwnInventory {
+                seq: player.last_input_seq,
+                inventory: inventory.clone(),
+                open_chest: open_chest.cloned().map(Box::new),
+                open_chest_half: open_chest_half.cloned().map(Box::new),
+                open_furnace: open_furnace.cloned().map(Box::new),
+            }),
+        );
+    }
+
+    let hash = vitals_key(player);
+    if sent.vitals != Some(hash) {
+        sent.vitals = Some(hash);
+        server.send_game_message(
+            player.id,
+            ServerToClientMessage::OwnVitals(OwnVitals {
+                air: player.air,
+                food: player.food,
+                experience: player.experience,
+                burning_ticks: player.burning_ticks,
+                effects: player.effects.clone(),
+            }),
+        );
+    }
+}
+
+/// What the HUD shows of the vitals of `player`, which change at each tick while it is under
+/// water, burns or has an effect: its bubbles, its food, its levels, whether it burns, and the
+/// seconds each effect has left. The vitals are sent again when it changes, with their values.
+fn vitals_key(player: &Player) -> u64 {
+    let bubbles: Vec<u8> = (0..BUBBLES)
+        .map(|index| bubble(player.air, index) as u8)
+        .collect();
+    let effects: Vec<_> = player
+        .effects
+        .0
+        .iter()
+        .map(|effect| (effect.kind, effect.level, effect.seconds_left()))
+        .collect();
+    state_hash(&(
+        bubbles,
+        player.food,
+        player.experience,
+        player.is_burning(),
+        effects,
+    ))
+}
+
+/// What every client sees of `player` that changes now and then.
+pub fn state_view(player: &Player) -> PlayerStateView {
+    PlayerStateView {
+        id: player.id,
+        health: player.health,
+        game_mode: player.game_mode,
+        death_cause: player.death_cause,
+        held: player.inventory.in_hand(player.hotbar_slot),
+        worn: player.inventory.worn(),
+        passives: player
+            .inventory
+            .worn_passives(player.game_mode.is_creative()),
+        wings: player.inventory.wings(),
+        cape: player.inventory.cape(),
+        off_hand: player.inventory.off_hand(),
+    }
+}
+
+/// How the other clients draw `player` at this tick.
+pub fn motion(player: &Player) -> PlayerMotion {
+    PlayerMotion {
+        id: player.id,
+        movement: player.movement_state(),
+        orientation: player.camera_transform.rotation,
+        swinging: player.is_swinging,
+        eat_ms: player.eat_ms,
+        parries: player.parries,
+        hand_uses: player.hand_uses,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rate_of_a_motion_falls_with_the_distance() {
+        let culled = 160.0;
+        assert_eq!(motion_period(0.0, culled), Some(1));
+        assert_eq!(motion_period(FULL_RATE_DISTANCE, culled), Some(1));
+        assert_eq!(motion_period(FULL_RATE_DISTANCE + 1.0, culled), Some(2));
+        assert_eq!(motion_period(HALF_RATE_DISTANCE + 1.0, culled), Some(4));
+        assert_eq!(motion_period(culled + 1.0, culled), None);
+    }
+}

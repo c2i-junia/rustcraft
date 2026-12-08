@@ -7,37 +7,56 @@
 //! for it: head-of-line blocking). The same seed always gives the same run.
 //!
 //! The scenarios drive a server without a network (`server::testing`) through two pipes, the
-//! client's inputs going up and the server's states coming down, as today's protocol sends them:
-//! inputs and player states on reliable ordered channels, at 20 Hz. The client side is mirrored
-//! here, from the code of `client` (which the server's tests cannot depend on): its estimate of
-//! the server's clock (`RemoteClock`), its interpolation of a remote player (`RemoteMotion`) and
-//! its prediction, which runs the very `simulate_player_movement` the server runs.
+//! client's inputs going up and the server's states coming down, as the protocol sent them
+//! before Phase 2: inputs and player states on reliable ordered channels, at 20 Hz. The client
+//! side is mirrored here, from the code of `client` (which the server's tests cannot depend on):
+//! its estimate of the server's clock (`RemoteClock`), its interpolation of a remote player
+//! (`RemoteMotion`) and its prediction, which runs the very `simulate_player_movement` the server
+//! runs.
 //!
 //! What a scenario measures today is printed. Its assertions hold on the current `main`: they
 //! check the harness and guard the baseline against getting worse. The phases of the design turn
 //! the measures marked `Phase N` into strict assertions as they land.
+//!
+//! The scenarios of Phase 2 run the server's very channels instead: a client linked to it in
+//! memory through renet (`Link`), each way losing its share of the packets, for the inputs and
+//! the snapshots sent unreliable, the states sent when they change, the block edits against a
+//! late chunk and the pace of the chunks.
 
 use std::collections::VecDeque;
 
 use bevy::math::bounding::Aabb3d;
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
+use std::time::Duration;
+
+use bevy_renet::{RenetClient, RenetServer};
 use rand::{rngs::StdRng, Rng, SeedableRng};
-use server::testing::{send_input, tick_app};
+use server::testing::{
+    chunk_pace, connect_local, record_inputs, send_input, tick_app, TakenInputs, STC_READ_ORDER,
+};
 use server::{ServerTime, ServerWorldMap};
-use shared::messages::{NetworkAction, PlayerFrameInput};
+use shared::messages::{
+    BlockUpdate, ClientToServerMessage, NetworkAction, PlayerFrameInput, PlayerSnapshot,
+    ServerToClientMessage,
+};
 use shared::players::constants::EYE_HEIGHT;
 use shared::players::game_mode::MAX_HEALTH;
 use shared::players::melee::REACH;
 use shared::players::movement::simulate_player_movement;
 use shared::players::{MovementState, Player, PLAYER_HEIGHT};
+use shared::world::block_order::BlockOrder;
 use shared::world::{aabb_ray_hit, BlockId, ChunkMap, ItemId, ItemStack, WorldRules};
+use shared::world::{BlockData, BlockDirection};
+use shared::{
+    game_message_to_payload, payload_to_game_message, ChannelResolvableExt, INPUT_REDUNDANCY,
+};
 
 /// The ms of a tick of the server, and of a frame of the simulated clients.
 const TICK_MS: f64 = 1000.0 / shared::TICKS_PER_SECOND as f64;
 /// How far behind the server a client draws the others (`INTERPOLATION_DELAY`), in ms.
 const INTERPOLATION_DELAY_MS: f64 = 2.0 * TICK_MS;
-/// renet's resend time of today's reliable channels (`shared::channels`), in ms.
+/// renet's resend time of the reliable channels before Phase 2 (`shared::channels`), in ms.
 const CURRENT_RESEND_MS: f64 = 300.0;
 
 // ---------------------------------------------------------------------------------------------
@@ -944,10 +963,10 @@ const WALKER: u64 = 1;
 
 /// A player whose client predicts its moves and sends them through `up`, numbered
 /// (`PlayerFrameInput::seq`), the server sending back through `down` the state after the last
-/// input it simulated, as `PlayerUpdate` does (`last_ack_seq`, `movement`). The client
-/// reconciles as `reconcile_prediction` does: an acknowledged state within float noise of its
-/// prediction (`MovementState::approx_eq`) keeps the prediction, any other one is taken and the
-/// inputs not acknowledged yet are replayed on top of it.
+/// input it simulated, as `PlayerSnapshot` does (`OwnMotion::last_ack_seq`, `movement`). The
+/// client reconciles as `reconcile_prediction` does: an acknowledged state within float noise of
+/// its prediction (`MovementState::approx_eq`) keeps the prediction, any other one is taken and
+/// the inputs not acknowledged yet are replayed on top of it.
 struct Walker {
     app: App,
     up: NetPipe<PlayerFrameInput>,
@@ -1207,4 +1226,465 @@ fn block_edits_over_the_pipes_are_measured() {
         // Today's floor: the click waits for the next tick, and the confirmation a round trip
         assert!(confirmed - clicked >= ping);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 2 over renet: the inputs and the snapshots unreliable, the states when they change, the
+// block edits against their chunks, and the pace of the chunks
+// ---------------------------------------------------------------------------------------------
+
+/// A client of the server of an `arena`, joined as the player `id`, linked to it in memory
+/// (`connect_local`) through renet's very channels (`shared::channels`). Each way drops its
+/// packets at its own seeded share, as a lossy path does; the others arrive at once.
+struct Link {
+    id: u64,
+    client: RenetClient,
+    rng: StdRng,
+    /// The share of the packets of the client lost on their way up, in [0, 1].
+    up_loss: f64,
+    /// The share of the packets of the server lost on their way down, in [0, 1].
+    down_loss: f64,
+    /// The packets of the client sent, and lost.
+    up: (usize, usize),
+    /// The packets of the server sent, and lost.
+    down: (usize, usize),
+    /// What the client read, with the tick of the server it came at, in the order it read it
+    /// (`STC_READ_ORDER`).
+    received: Vec<(u64, ServerToClientMessage)>,
+}
+
+impl Link {
+    fn new(app: &mut App, id: u64, (up_loss, down_loss): (f64, f64), seed: u64) -> Self {
+        Self {
+            id,
+            client: connect_local(app, id),
+            rng: StdRng::seed_from_u64(seed),
+            up_loss,
+            down_loss,
+            up: (0, 0),
+            down: (0, 0),
+            received: Vec::new(),
+        }
+    }
+
+    fn send(&mut self, message: ClientToServerMessage) {
+        let channel = message.get_channel_id();
+        self.client
+            .send_message(channel, game_message_to_payload(message));
+    }
+
+    /// A frame of the client, `dt` long: its clock moves, and the packets it has to send go up.
+    fn frame(&mut self, app: &mut App, dt: Duration) {
+        self.client.update(dt);
+        let mut server = app.world_mut().resource_mut::<RenetServer>();
+        for packet in self.client.get_packets_to_send() {
+            self.up.0 += 1;
+            if self.rng.gen_bool(self.up_loss) {
+                self.up.1 += 1;
+            } else {
+                server.process_packet_from(&packet, self.id).unwrap();
+            }
+        }
+    }
+
+    /// The packets the server has to send come down, and the client reads them.
+    fn receive(&mut self, app: &mut App) {
+        let tick = tick_of(app);
+        let mut server = app.world_mut().resource_mut::<RenetServer>();
+        for packet in server.get_packets_to_send(self.id).unwrap() {
+            self.down.0 += 1;
+            if self.rng.gen_bool(self.down_loss) {
+                self.down.1 += 1;
+            } else {
+                self.client.process_packet(&packet);
+            }
+        }
+        for channel in STC_READ_ORDER {
+            while let Some(payload) = self.client.receive_message(channel) {
+                let message = payload_to_game_message(&payload).unwrap();
+                self.received.push((tick, message));
+            }
+        }
+    }
+
+    /// Takes what the client read since the last time.
+    fn take(&mut self) -> Vec<(u64, ServerToClientMessage)> {
+        std::mem::take(&mut self.received)
+    }
+}
+
+/// One tick of the server of `app`, its clients `links` each a frame long: renet's clocks move a
+/// tick, what the clients have to send goes up, the server runs its tick, and what it sent comes
+/// down.
+fn tick_links(app: &mut App, links: &mut [&mut Link]) {
+    app.world_mut()
+        .resource_mut::<RenetServer>()
+        .update(server::testing::TICK);
+    for link in links.iter_mut() {
+        link.frame(app, server::testing::TICK);
+    }
+    app.update();
+    for link in links.iter_mut() {
+        link.receive(app);
+    }
+}
+
+/// A player standing at `(x, z)` on the floor of an `arena`.
+fn standing_player(id: u64, x: f32, z: f32) -> Player {
+    Player::new(
+        id,
+        format!("player {id}"),
+        standing(x, z),
+        Transform::default(),
+    )
+}
+
+/// The arena of the scenarios over renet, 128 blocks wide.
+fn link_arena(players: Vec<Player>) -> App {
+    arena(IVec3::new(-64, 0, -64), IVec3::new(63, 0, 63), players)
+}
+
+const OBSERVER: u64 = 11;
+const MOVER: u64 = 12;
+
+/// The packet of inputs of a frame, as `upload_player_inputs_system` sends it: its new input
+/// after the last `INPUT_REDUNDANCY` sent before it that the server did not acknowledge.
+fn input_packet(
+    unacknowledged: &VecDeque<PlayerFrameInput>,
+    acknowledged: u32,
+    new: &PlayerFrameInput,
+) -> Vec<PlayerFrameInput> {
+    let mut packet: Vec<PlayerFrameInput> = unacknowledged
+        .iter()
+        .rev()
+        .filter(|input| input.seq > acknowledged)
+        .take(INPUT_REDUNDANCY)
+        .cloned()
+        .collect();
+    packet.reverse();
+    packet.push(new.clone());
+    packet
+}
+
+/// Phase 2: the inputs go unreliable, one packet a frame at 60 Hz, each carrying again the last
+/// `INPUT_REDUNDANCY` inputs not acknowledged. At 5 % loss each way, the server simulates every
+/// input once, in order: a lost packet is made up by the next ones, and the copies of the inputs
+/// it already took are dropped.
+#[test]
+fn redundant_inputs_over_a_lossy_link_are_each_simulated_once_in_order() {
+    const TICKS: u32 = 600;
+    let mut app = link_arena(vec![standing_player(MOVER, 0.5, 0.5)]);
+    record_inputs(&mut app);
+    let mut link = Link::new(&mut app, MOVER, (0.05, 0.05), 81);
+    let mut rng = StdRng::seed_from_u64(82);
+    let mut unacknowledged = VecDeque::new();
+    let (mut acknowledged, mut seq) = (0, 0);
+    let mut yaw = 0.0f32;
+    let frame = Duration::from_micros(16_667);
+    for tick in 0..TICKS + 20 {
+        // The last inputs are followed by no others to carry them again: the end is clean
+        if tick == TICKS {
+            link.up_loss = 0.0;
+            link.down_loss = 0.0;
+        }
+        for (_, message) in link.take() {
+            if let ServerToClientMessage::PlayerSnapshot(PlayerSnapshot {
+                own: Some(own), ..
+            }) = message
+            {
+                acknowledged = acknowledged.max(own.last_ack_seq);
+            }
+        }
+        unacknowledged.retain(|input: &PlayerFrameInput| input.seq > acknowledged);
+        app.world_mut()
+            .resource_mut::<RenetServer>()
+            .update(server::testing::TICK);
+        for _ in 0..3 {
+            if tick < TICKS {
+                seq += 1;
+                yaw += rng.gen_range(-0.3..0.3);
+                let look = Vec3::new(yaw.sin(), -0.2, -yaw.cos());
+                let jump = rng.gen_bool(0.05).then_some(NetworkAction::JumpOrFlyUp);
+                let input = PlayerFrameInput {
+                    seq,
+                    time_ms: u64::from(seq) * 17,
+                    delta_ms: 17,
+                    inputs: jump.into_iter().collect(),
+                    camera: Transform::default().looking_to(look, Vec3::Y),
+                    ..Default::default()
+                };
+                let packet = input_packet(&unacknowledged, acknowledged, &input);
+                unacknowledged.push_back(input);
+                link.send(ClientToServerMessage::PlayerInputs(packet));
+            }
+            link.frame(&mut app, frame);
+        }
+        app.update();
+        link.receive(&mut app);
+    }
+    let taken: Vec<u32> = app
+        .world()
+        .resource::<TakenInputs>()
+        .0
+        .iter()
+        .filter(|(id, _)| *id == MOVER)
+        .map(|(_, seq)| *seq)
+        .collect();
+    println!(
+        "inputs at 5 % loss: {} packets up, {} lost; {} inputs sent, {} taken by the server",
+        link.up.0,
+        link.up.1,
+        seq,
+        taken.len()
+    );
+    assert!(link.up.1 > 50, "the link lost packets of inputs");
+    assert_eq!(
+        taken,
+        (1..=seq).collect::<Vec<_>>(),
+        "every input simulated, once, in order"
+    );
+    assert_eq!(player(&app, MOVER).last_input_seq, seq);
+}
+
+/// Phase 2: the snapshots of the players go unreliable. One lost is gone, never sent again nor
+/// waited for: each snapshot the observer gets is of the tick it came in, in order, and the
+/// next tick's follows a lost one, where a reliable ordered channel held every later one
+/// behind it until its resend.
+#[test]
+fn unreliable_snapshots_skip_the_lost_ones_and_never_wait_behind_them() {
+    const TICKS: u64 = 400;
+    let mut app = link_arena(vec![
+        standing_player(OBSERVER, 0.5, 0.5),
+        standing_player(MOVER, 8.5, 0.5),
+    ]);
+    let mut link = Link::new(&mut app, OBSERVER, (0.0, 0.1), 91);
+    // (the tick it came at, the tick it is of)
+    let mut motions: Vec<(u64, u64)> = Vec::new();
+    for tick in 0..TICKS {
+        // the mover strafes from side to side, a new motion at each tick
+        let side = if (tick / 20) % 2 == 0 {
+            NetworkAction::MoveLeft
+        } else {
+            NetworkAction::MoveRight
+        };
+        send_input(
+            &mut app,
+            MOVER,
+            PlayerFrameInput {
+                seq: tick as u32 + 1,
+                time_ms: (tick + 1) * TICK_MS as u64,
+                delta_ms: TICK_MS as u64,
+                inputs: [side].into(),
+                ..Default::default()
+            },
+        );
+        tick_links(&mut app, &mut [&mut link]);
+        for (came_at, message) in link.take() {
+            if let ServerToClientMessage::PlayerSnapshot(snapshot) = message {
+                if snapshot.others.iter().any(|motion| motion.id == MOVER) {
+                    motions.push((came_at, snapshot.tick));
+                }
+            }
+        }
+    }
+    let lags: Vec<u64> = motions.iter().map(|(came, of)| came - of).collect();
+    let missed = TICKS as usize - motions.len();
+    println!(
+        "snapshots at 10 % loss: {} of {TICKS} ticks came ({missed} lost), lag {:?} to {:?} ticks",
+        motions.len(),
+        lags.iter().min(),
+        lags.iter().max()
+    );
+    assert!(
+        motions.windows(2).all(|pair| pair[0].1 < pair[1].1),
+        "each snapshot after the one before, none twice"
+    );
+    assert_eq!(
+        lags.iter().min(),
+        lags.iter().max(),
+        "each snapshot came in the tick it was sent, none held back by a lost one"
+    );
+    assert!(
+        (TICKS as usize / 30..TICKS as usize / 5).contains(&missed),
+        "{missed} snapshots of {TICKS} lost at 10 % loss"
+    );
+}
+
+/// Phase 2: the block edits go on the gameplay channel, the chunks on theirs. A chunk that
+/// comes late, after an edit of it the server made since it sent it, must not undo the edit:
+/// the edit names the copy of its chunk it applies to (`BlockUpdate::generation`), and the
+/// client holds it until that copy is in (`BlockOrder`), as `network::world` does.
+#[test]
+fn a_block_edit_that_overtakes_its_chunk_is_applied_on_it_once_it_comes() {
+    let mut app = link_arena(vec![standing_player(OBSERVER, 0.5, 0.5)]);
+    let mut link = Link::new(&mut app, OBSERVER, (0.0, 0.0), 101);
+    let edited = IVec3::new(3, 1, 3);
+    let chunk = IVec3::ZERO;
+
+    // The chunk of the edit comes, and is held back as a resend would
+    let mut late = Vec::new();
+    for _ in 0..40 {
+        tick_links(&mut app, &mut [&mut link]);
+        for (_, message) in link.take() {
+            if let ServerToClientMessage::WorldUpdate(update) = message {
+                late.push(update);
+            }
+        }
+        if late
+            .iter()
+            .any(|update| update.new_map.contains_key(&chunk))
+        {
+            break;
+        }
+    }
+    assert!(
+        late.iter()
+            .any(|update| update.new_map.contains_key(&chunk)),
+        "the chunk of the edit was sent"
+    );
+
+    // The server edits the chunk the client has not got yet: the edit overtakes it
+    let dirt = BlockData::new(BlockId::Dirt, BlockDirection::Front);
+    app.world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .chunks
+        .set_block(edited, dirt);
+    let mut edits = Vec::new();
+    for _ in 0..5 {
+        tick_links(&mut app, &mut [&mut link]);
+        for (_, message) in link.take() {
+            if let ServerToClientMessage::BlockUpdates(updates) = message {
+                edits.extend(updates.into_iter().filter(|u| u.position == edited));
+            }
+        }
+    }
+    assert_eq!(edits.len(), 1, "the edit came, once");
+
+    let mut world = ChunkMap::default();
+    let mut order = BlockOrder::default();
+    let apply = |world: &mut ChunkMap, update: BlockUpdate| match update.block {
+        Some(block) => world.set_block(update.position, block),
+        None => {
+            world.remove_block(update.position);
+        }
+    };
+    // A client that applied the edit as it came would lose it under the late chunk
+    let mut naive = ChunkMap::default();
+    apply(&mut naive, edits[0].clone());
+    for edit in edits {
+        assert!(order.arrive(edit).is_none(), "held until its chunk comes");
+    }
+    for update in late {
+        for (position, data) in update.new_map {
+            world.insert_chunk(position, data.clone());
+            naive.insert_chunk(position, data);
+            for held in order.install(position, update.generation) {
+                apply(&mut world, held);
+            }
+        }
+    }
+    assert_eq!(
+        naive.get_block(edited),
+        None,
+        "the late chunk undid the edit"
+    );
+    assert_eq!(
+        world.get_block(edited),
+        Some(&dirt),
+        "the edit holds on its chunk"
+    );
+    assert_eq!(order.held_back(), 0);
+}
+
+/// Phase 2: the chunks are paced by what renet measures of the link of each client
+/// (`ChunkPace`): at 10 % loss the budget of a broadcast falls to half or less, never under its
+/// floor, while a clean link keeps it whole; clean again, it grows back.
+#[test]
+fn the_pace_of_the_chunks_falls_on_a_lossy_link_and_grows_back_on_a_clean_one() {
+    let mut app = link_arena(vec![
+        standing_player(OBSERVER, 0.5, 0.5),
+        standing_player(MOVER, 4.5, 0.5),
+    ]);
+    let mut lossy = Link::new(&mut app, OBSERVER, (0.0, 0.1), 111);
+    let mut clean = Link::new(&mut app, MOVER, (0.0, 0.0), 112);
+    let pace = |app: &App, id| chunk_pace(app, id).expect("a pace").0;
+    tick_links(&mut app, &mut [&mut lossy, &mut clean]);
+    let whole = pace(&app, MOVER);
+    for _ in 0..200 {
+        tick_links(&mut app, &mut [&mut lossy, &mut clean]);
+        lossy.take();
+        clean.take();
+    }
+    let throttled = pace(&app, OBSERVER);
+    println!(
+        "chunk pace: {whole} chunks a broadcast on a clean link, {throttled} after 10 s at 10 % \
+         loss ({} of {} packets lost)",
+        lossy.down.1, lossy.down.0
+    );
+    assert_eq!(pace(&app, MOVER), whole, "a clean link keeps its pace");
+    assert!(throttled <= whole / 2, "{throttled} of {whole}");
+    assert!(throttled >= 4, "the floor holds: {throttled}");
+
+    // Clean again: once the losses leave renet's window, the pace grows back
+    lossy.down_loss = 0.0;
+    for _ in 0..400 {
+        tick_links(&mut app, &mut [&mut lossy, &mut clean]);
+        lossy.take();
+        clean.take();
+    }
+    assert!(pace(&app, OBSERVER) > throttled);
+}
+
+/// Phase 2: the inventory, the vitals and the view of a player are sent when they change, not
+/// at each tick: a player who does nothing for 5 s is sent each of them once, at its join, and
+/// one item more is one inventory more.
+#[test]
+fn an_inventory_that_does_not_change_is_not_sent_again() {
+    let mut app = link_arena(vec![standing_player(OBSERVER, 0.5, 0.5)]);
+    let mut link = Link::new(&mut app, OBSERVER, (0.0, 0.0), 121);
+    let count = |received: &[(u64, ServerToClientMessage)]| {
+        let mut counts = [0; 4];
+        for (_, message) in received {
+            match message {
+                ServerToClientMessage::OwnInventory(_) => counts[0] += 1,
+                ServerToClientMessage::OwnVitals(_) => counts[1] += 1,
+                ServerToClientMessage::PlayerState(view) if view.id == OBSERVER => counts[2] += 1,
+                ServerToClientMessage::PlayerSnapshot(_) => counts[3] += 1,
+                _ => {}
+            }
+        }
+        counts
+    };
+    for _ in 0..100 {
+        tick_links(&mut app, &mut [&mut link]);
+    }
+    let [inventories, vitals, views, snapshots] = count(&link.take());
+    println!(
+        "5 s idle: {inventories} inventories, {vitals} vitals, {views} views, {snapshots} \
+         snapshots"
+    );
+    assert_eq!((inventories, vitals, views), (1, 1, 1));
+    assert_eq!(snapshots, 100, "a snapshot at each tick");
+
+    player_mut(&mut app, OBSERVER)
+        .inventory
+        .inner
+        .insert(1, stack(ItemId::Dirt, 3));
+    for _ in 0..20 {
+        tick_links(&mut app, &mut [&mut link]);
+    }
+    let received = link.take();
+    assert_eq!(count(&received)[0], 1, "one inventory more");
+    let last = received
+        .iter()
+        .rev()
+        .find_map(|(_, message)| match message {
+            ServerToClientMessage::OwnInventory(inventory) => Some(&inventory.inventory),
+            _ => None,
+        });
+    assert_eq!(
+        last.and_then(|inventory| inventory.inner.get(&1))
+            .map(|stack| stack.nb),
+        Some(3)
+    );
 }

@@ -136,9 +136,13 @@ pub mod telemetry;
 /// the players on each other (`ServerToClientMessage::PlayerStruck`).
 /// 142: a zone's gravity may pull away from its axis (`ZoneGravity::Outward`).
 /// 143: netcode v2 (`docs/design/netcode-v2.md`): the number of each input
-/// (`PlayerFrameInput::seq`) and the last one acknowledged (`PlayerUpdateEvent::last_ack_seq`),
-/// the teleports counted in the movement state (`MovementState::teleport_epoch`), and the blows
-/// dodged or shielded (`StruckKind::Dodged`, `Shielded`).
+/// (`PlayerFrameInput::seq`) and the last one acknowledged (`OwnMotion::last_ack_seq`), the
+/// teleports counted in the movement state (`MovementState::teleport_epoch`), and the blows
+/// dodged or shielded (`StruckKind::Dodged`, `Shielded`); the channels of `shared::channels`,
+/// the inputs and the snapshots unreliable, and a first byte of each message telling whether it
+/// is compressed; the state of the players split into `PlayerSnapshot`, `PlayerState`,
+/// `OwnInventory` and `OwnVitals` (`PlayerUpdate` retired), and the copy of its chunk each block
+/// update applies to (`WorldUpdate::generation`, `BlockUpdate::generation`).
 pub const PROTOCOL_ID: u64 = 143;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.

@@ -139,7 +139,9 @@ pub fn strike_where(
             player.burning_ticks = 0;
             continue;
         }
-        if !duels.may_hurt(caster, player.id) {
+        // a spawn shield takes nothing of a blow, its push and its spell too
+        // (`Player::damage_immune`)
+        if !duels.may_hurt(caster, player.id) || player.damage_immune {
             continue;
         }
         if blow.douses {

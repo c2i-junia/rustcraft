@@ -21,7 +21,7 @@ pub struct MobStates {
 }
 
 /// Where some mobs the client holds are and how they are turned, as of the server's tick
-/// `tick`, on the unreliable channel of the motions (`STC_MOB_MOTION_CHANNEL`): it may be lost,
+/// `tick`, on the unreliable channel of the snapshots (`STC_SNAPSHOT_CHANNEL`): it may be lost,
 /// or come late, after a later one, before the state of a mob that came into view or after the
 /// mob left it. Each mob is `MOTION_BYTES` bytes: its id, its position in 1/256 of a block and
 /// its rotation in 32 bits (`encode_rotation`).

@@ -1,7 +1,7 @@
 //! The light of what the players hold: a player holding a block that gives light, such as a
 //! torch, in either hand, lights the blocks around it as the block would, a level less a block,
 //! while it moves. Every player's items in hand are known (the local player's from its inventory,
-//! the others' from the server, `PlayerUpdateEvent::held` and `off_hand`), so each sees the torch
+//! the others' from the server, `PlayerStateView::held` and `off_hand`), so each sees the torch
 //! of the others light their way.
 //!
 //! The light of the placed blocks is worked out as the chunks are meshed (`lighting.rs`): doing

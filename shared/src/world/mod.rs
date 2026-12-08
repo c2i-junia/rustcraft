@@ -2,6 +2,7 @@ pub mod alchemy;
 pub mod anvil;
 pub mod biome;
 pub mod block_names;
+pub mod block_order;
 pub mod blocks;
 pub mod cartography;
 pub mod chunk;

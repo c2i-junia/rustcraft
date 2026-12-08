@@ -85,7 +85,10 @@ pub enum ServerToClientMessage {
     BlockUpdates(Vec<BlockUpdate>),
     PlayerSpawn(PlayerSpawnEvent),
     MobUpdate(MobUpdateEvent),
-    PlayerUpdate(PlayerUpdateEvent),
+    /// Retired with netcode v2 (protocol 143): the state of a player every tick, split into
+    /// `PlayerSnapshot` (unreliable, every tick), `PlayerState`, `OwnInventory` and `OwnVitals`
+    /// (reliable, when they change). Kept for the indices of the variants after it.
+    RetiredPlayerUpdate,
     /// The chunks the client must forget: its player went too far from them. The server
     /// forgets it sent them, and sends them again once the player comes back.
     ChunkUnloads(Vec<IVec3>),
@@ -184,7 +187,7 @@ pub enum ServerToClientMessage {
     /// The whole state of the mobs that came into the view of the client or whose look changed
     /// (reliable), a few dozens to a message.
     MobStates(MobStates),
-    /// Where the mobs that only moved are (unreliable, `STC_MOB_MOTION_CHANNEL`).
+    /// Where the mobs that only moved are (unreliable, `STC_SNAPSHOT_CHANNEL`).
     MobMotions(MobMotions),
     /// The player of this client goes to the server at `address` (`host:port`): the client
     /// leaves this one and joins that one with its usual proof, bound to `address`. A client
@@ -362,6 +365,18 @@ pub enum ServerToClientMessage {
     GlyphLearned(crate::players::spells::Glyph),
     /// A blow of a player on another near the player of this client (`PlayerStruck`).
     PlayerStruck(PlayerStruck),
+    /// The players at a tick of the server: the player of this client, for its prediction,
+    /// and the others in view that move (unreliable, `STC_SNAPSHOT_CHANNEL`).
+    PlayerSnapshot(PlayerSnapshot),
+    /// What every client sees of a player that changes now and then (its health, what it holds
+    /// and wears), when it changed.
+    PlayerState(PlayerStateView),
+    /// The inventory of the player of this client, and the chest or furnace it has open, when
+    /// they changed.
+    OwnInventory(OwnInventory),
+    /// The air, food, experience, fire and effects of the player of this client, when they
+    /// changed.
+    OwnVitals(OwnVitals),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -747,7 +762,7 @@ pub struct GhostFrame {
 }
 
 /// What the player of a ghost holds in each hand and wears, as the others saw it
-/// (`PlayerUpdateEvent::held`, `off_hand`, `worn`, `wings`).
+/// (`PlayerStateView::held`, `off_hand`, `worn`, `wings`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GhostGear {
     pub held: Option<crate::players::Held>,
@@ -1135,36 +1150,6 @@ mod tests {
                 splats: 0,
             },
         };
-        let update = PlayerUpdateEvent {
-            id: 0,
-            tick: 0,
-            movement: Default::default(),
-            orientation: Default::default(),
-            last_ack_time: 0,
-            last_ack_seq: 0,
-            inventory: Default::default(),
-            open_chest: None,
-            open_furnace: None,
-            open_chest_half: None,
-            health: 0,
-            air: 0,
-            food: 0,
-            experience: Default::default(),
-            burning_ticks: 0,
-            game_mode: Default::default(),
-            death_cause: None,
-            swinging: false,
-            eat_ms: 0,
-            held: None,
-            worn: Default::default(),
-            passives: Default::default(),
-            wings: None,
-            cape: false,
-            off_hand: None,
-            effects: Default::default(),
-            parries: 0,
-            hand_uses: Default::default(),
-        };
         for (message, expected) in [
             (ServerToClientMessage::AuthRegisterResponse(response), 0),
             (ServerToClientMessage::ChatMessage(chat), 1),
@@ -1175,7 +1160,7 @@ mod tests {
             (ServerToClientMessage::BlockUpdates(vec![]), 3),
             (ServerToClientMessage::PlayerSpawn(spawn), 4),
             (ServerToClientMessage::MobUpdate(mob), 5),
-            (ServerToClientMessage::PlayerUpdate(update), 6),
+            (ServerToClientMessage::RetiredPlayerUpdate, 6),
             (ServerToClientMessage::ChunkUnloads(vec![]), 7),
             (
                 ServerToClientMessage::DroppedItems(DroppedItemsUpdate::default()),
@@ -1402,6 +1387,40 @@ mod tests {
                 }),
                 79,
             ),
+            (
+                ServerToClientMessage::PlayerSnapshot(PlayerSnapshot {
+                    tick: 0,
+                    own: None,
+                    others: Vec::new(),
+                }),
+                80,
+            ),
+            (
+                ServerToClientMessage::PlayerState(PlayerStateView {
+                    id: 0,
+                    health: 0,
+                    game_mode: GameMode::Survival,
+                    death_cause: None,
+                    held: None,
+                    worn: Default::default(),
+                    passives: Default::default(),
+                    wings: None,
+                    cape: false,
+                    off_hand: None,
+                }),
+                81,
+            ),
+            (
+                ServerToClientMessage::OwnInventory(OwnInventory {
+                    seq: 0,
+                    inventory: Default::default(),
+                    open_chest: None,
+                    open_chest_half: None,
+                    open_furnace: None,
+                }),
+                82,
+            ),
+            (ServerToClientMessage::OwnVitals(OwnVitals::default()), 83),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1718,5 +1737,41 @@ mod tests {
         let payload = crate::game_message_to_payload(shot.clone());
         let received = crate::payload_to_game_message::<ServerToClientMessage>(&payload).unwrap();
         assert_eq!(format!("{received:?}"), format!("{shot:?}"));
+    }
+
+    /// A late snapshot of its own player, or one sent twice, is not after the last taken: the
+    /// acknowledgement never goes back. The input acknowledged orders them before the tick,
+    /// which `/time set` moves back.
+    #[test]
+    fn the_own_states_are_taken_in_the_order_of_the_inputs_then_of_the_ticks() {
+        let snapshot = |tick, last_ack_seq| PlayerSnapshot {
+            tick,
+            own: Some(OwnMotion {
+                last_ack_seq,
+                last_ack_time: 0,
+                inventory_seq: 0,
+                movement: Default::default(),
+                orientation: Default::default(),
+                parries: 0,
+            }),
+            others: Vec::new(),
+        };
+        let taken = snapshot(100, 50).own_order();
+        // late, from before
+        assert!(snapshot(99, 49).own_order() < taken);
+        assert!(snapshot(99, 50).own_order() < taken);
+        // twice
+        assert!(snapshot(100, 50).own_order() <= taken);
+        // after: a new input, or the same one at a later tick (a push of a mob, no input)
+        assert!(snapshot(101, 51).own_order() > taken);
+        assert!(snapshot(101, 50).own_order() > taken);
+        // the clock set back, with new inputs
+        assert!(snapshot(10, 51).own_order() > taken);
+        // a snapshot of the others only has none
+        let others = PlayerSnapshot {
+            own: None,
+            ..snapshot(102, 52)
+        };
+        assert_eq!(others.own_order(), None);
     }
 }

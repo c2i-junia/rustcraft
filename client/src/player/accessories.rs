@@ -3,7 +3,7 @@
 //! gloves on the hands, plates on the shins, soles under the feet, the ice axes hung at the back
 //! of the belt, a band round the ankles with a feather hanging from it, iron boots on copper
 //! nozzles, soles on springs and iron heels. The local player's are read
-//! from its inventory, the others' are sent by the server (`PlayerUpdateEvent::passives`).
+//! from its inventory, the others' are sent by the server (`PlayerStateView::passives`).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;

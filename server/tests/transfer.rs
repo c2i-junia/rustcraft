@@ -10,7 +10,6 @@ use shared::messages::{
 use shared::{
     game_message_to_payload, get_shared_renet_config, payload_to_game_message,
     ChannelResolvableExt, GameFolderPaths, GameServerConfig, ModSource, ServerAuth, PROTOCOL_ID,
-    STC_AUTH_CHANNEL, STC_CHUNK_DATA_CHANNEL, STC_MOB_MOTION_CHANNEL, STC_STANDARD_CHANNEL,
 };
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::thread;
@@ -91,12 +90,7 @@ impl TestClient {
         self.last_pump = Instant::now();
         self.client.update(dt);
         if self.transport.update(dt, &mut self.client).is_ok() {
-            for channel in [
-                STC_STANDARD_CHANNEL,
-                STC_MOB_MOTION_CHANNEL,
-                STC_CHUNK_DATA_CHANNEL,
-                STC_AUTH_CHANNEL,
-            ] {
+            for channel in server::testing::STC_READ_ORDER {
                 while let Some(payload) = self.client.receive_message(channel) {
                     self.inbox.push(payload_to_game_message(&payload).unwrap());
                 }

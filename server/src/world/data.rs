@@ -55,6 +55,8 @@ pub struct ServerWorldMap {
     /// For each connected client, the mobs it has been sent and holds, with the look it was last
     /// sent of each and whether it owes its motion (`broadcast_world::SentMob`).
     pub sent_mobs: HashMap<PlayerId, HashMap<MobId, crate::world::broadcast_world::SentMob>>,
+    /// What each client was last sent of the players (`player_states`).
+    pub sent_players: HashMap<PlayerId, crate::world::player_states::SentPlayers>,
     pub dropped_items: DroppedItems,
     /// The primed TNT, the blasts of the tick and the shields against them (`explosion`).
     pub tnt: crate::world::explosion::Tnts,
@@ -201,6 +203,15 @@ pub struct SentChunks {
     pub portal_progress: Option<(ChunkReach, Arc<[IVec3]>, usize)>,
     /// The chunks its client keeps of this world, which it is not sent whole while unchanged.
     pub kept: KeptChunks,
+    /// The generation of the copy of each chunk of `chunks` it was sent
+    /// (`WorldUpdate::generation`): the number of the broadcast that sent it (`broadcasts`), 0
+    /// for one it keeps unchanged. The updates of the blocks of a chunk name it
+    /// (`BlockUpdate::generation`), for the client to apply them on that copy.
+    pub generations: HashMap<IVec3, u64>,
+    /// How many broadcasts looked at it: the generation of the chunks the last one sent.
+    pub broadcasts: u64,
+    /// How many chunks it is sent, as its link allows.
+    pub pace: crate::world::broadcast_world::ChunkPace,
 }
 
 /// How long a client that keeps chunks (`AuthRegisterRequest::chunk_cache`) is waited for to

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{messages::PlayerId, world::MobKind};
 
-/// What a player may do. Append only: it travels in `PlayerUpdateEvent`.
+/// What a player may do. Append only: it travels in `PlayerStateView`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GameMode {
     /// The player has health, can die and cannot fly.
@@ -166,7 +166,7 @@ impl DamageSource {
     }
 }
 
-/// Why a player died, for the death screen. Append only: it travels in `PlayerUpdateEvent`.
+/// Why a player died, for the death screen. Append only: it travels in `PlayerStateView`.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeathCause {
     Fall,

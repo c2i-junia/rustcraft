@@ -1,7 +1,7 @@
-//! The chunks of a world, in its folder `chunks`: each encoded like a network message, bincode
-//! then lz4. A save writes them by regions of `REGION_SIZE^3` chunks, a file each,
-//! `<x>_<y>_<z>.region`: creating a file costs far more than writing it, and a large render
-//! distance saves tens of thousands of chunks. Worlds saved before have a file per chunk,
+//! The chunks of a world, in its folder `chunks`: each encoded as the files of a save are
+//! (`shared::encode_stored`), bincode then lz4. A save writes them by regions of `REGION_SIZE^3`
+//! chunks, a file each, `<x>_<y>_<z>.region`: creating a file costs far more than writing it, and
+//! a large render distance saves tens of thousands of chunks. Worlds saved before have a file per chunk,
 //! `<x>_<y>_<z>.bin`, still read for the chunks their regions do not hold.
 
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ use bevy::{
     log::{debug, warn},
     math::IVec3,
 };
-use shared::{game_message_to_payload, payload_to_game_message, world::Chunk, CHUNK_SIZE};
+use shared::{decode_stored, encode_stored, world::Chunk, CHUNK_SIZE};
 
 use super::format::{commit, write_atomically, write_pending, PendingFile, TEMPORARY_SUFFIX};
 
@@ -208,13 +208,13 @@ pub fn parse_chunk_file_name(name: &str) -> Option<IVec3> {
 }
 
 pub fn encode_chunk(chunk: &Chunk) -> Vec<u8> {
-    game_message_to_payload(chunk)
+    encode_stored(chunk)
 }
 
 /// Decodes the content of a chunk file. A file is not trusted: a truncated one, one that
 /// announces a huge size, or one that does not hold exactly one chunk is an error.
 pub fn decode_chunk(bytes: &[u8]) -> Result<Chunk, String> {
-    payload_to_game_message(bytes).map_err(|err| err.to_string())
+    decode_stored(bytes).map_err(|err| err.to_string())
 }
 
 /// Writes the file of the chunk at `chunk_pos` into `chunks_dir`, atomically.
@@ -550,7 +550,7 @@ mod tests {
                 }
             }
         }
-        let version_3 = game_message_to_payload(&cells);
+        let version_3 = encode_stored(&cells);
         assert!(version_3.len() > encode_chunk(&chunk).len());
         assert_eq!(decode_chunk(&version_3).unwrap(), chunk);
     }
@@ -579,10 +579,10 @@ mod tests {
     fn a_file_that_is_not_exactly_one_chunk_is_rejected() {
         let chunk = sample_chunk();
         // trailing bytes after a whole chunk
-        assert!(decode_chunk(&game_message_to_payload((&chunk, 0u8))).is_err());
+        assert!(decode_chunk(&encode_stored((&chunk, 0u8))).is_err());
         // something else than a chunk
-        assert!(decode_chunk(&game_message_to_payload("hello")).is_err());
-        assert!(decode_chunk(&game_message_to_payload(vec![chunk.clone(), chunk])).is_err());
+        assert!(decode_chunk(&encode_stored("hello")).is_err());
+        assert!(decode_chunk(&encode_stored(vec![chunk.clone(), chunk])).is_err());
         // garbage
         assert!(decode_chunk(&[0xff; 64]).is_err());
     }

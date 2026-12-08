@@ -11,7 +11,7 @@ use std::path::Path;
 use bevy::{log::warn, math::IVec3};
 use serde::{de::DeserializeOwned, Serialize};
 use shared::{
-    game_message_to_payload, payload_to_game_message_limited,
+    decode_stored_limited, encode_stored,
     world::{to_global_pos, BlockId, Chunk, ChunkMap, Container, Furnace, CHEST_SLOTS},
     CHUNK_SIZE,
 };
@@ -104,14 +104,14 @@ fn max_file_size<T: Stored>() -> u64 {
 }
 
 pub fn encode_containers<T: Stored>(containers: &ChunkContainers<T>) -> Vec<u8> {
-    game_message_to_payload(containers)
+    encode_stored(containers)
 }
 
 /// Decodes the content of a file. A file is not trusted: one that does not hold exactly the
 /// blocks of one chunk, at positions inside it, is an error.
 pub fn decode_containers<T: Stored>(bytes: &[u8]) -> Result<ChunkContainers<T>, String> {
     let containers: ChunkContainers<T> =
-        payload_to_game_message_limited(bytes, max_decompressed_size::<T>() as usize)
+        decode_stored_limited(bytes, max_decompressed_size::<T>() as usize)
             .map_err(|err| err.to_string())?;
     match containers
         .iter()

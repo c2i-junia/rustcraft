@@ -273,6 +273,12 @@ fn fly(
             return false;
         }
         if let Some(player) = struck {
+            // a spawn shield takes nothing of it, its push and its fire too: it falls off
+            // (`Player::damage_immune`)
+            if player.damage_immune {
+                fall_as_item(&flight, at - direction * 0.5, map);
+                return false;
+            }
             let source = DamageSource::Arrow(flight.shooter);
             let parry = player.parry_shot(at - direction * 2.0, flight.shot.damage);
             if let Some(Parry::Perfect { .. }) = parry {
@@ -710,6 +716,20 @@ mod tests {
         let target = &map(&w).players[&2];
         assert_eq!(target.health, MAX_HEALTH);
         assert_eq!(target.parries, 1);
+        assert!(map(&w).mobs.is_empty());
+        assert_eq!(map(&w).dropped_items.to_saved().len(), 1);
+    }
+
+    /// A spawn shield (`Player::damage_immune`) takes the arrow whole: it falls off.
+    #[test]
+    fn an_arrow_on_a_player_under_a_spawn_shield_does_nothing_and_falls_off() {
+        let mut target = player_at(2, 6.5);
+        target.damage_immune = true;
+        let mut w = world(Some(target));
+        shoot(&mut w, 10);
+        let target = &map(&w).players[&2];
+        assert_eq!(target.health, MAX_HEALTH);
+        assert_eq!(target.velocity, Vec3::ZERO);
         assert!(map(&w).mobs.is_empty());
         assert_eq!(map(&w).dropped_items.to_saved().len(), 1);
     }

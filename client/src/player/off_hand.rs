@@ -3,7 +3,7 @@
 //! the left arm, the mirror of the right hand's view model (`hand`). The left arm is seen while
 //! the off hand holds an item, and pushes forward when that item is used, as a torch placed
 //! (`PlayerAnimation::used`). The local player's follows its inventory, the others' the server
-//! (`PlayerUpdateEvent::off_hand`).
+//! (`PlayerStateView::off_hand`).
 
 use bevy::{camera::visibility::RenderLayers, prelude::*};
 use shared::players::hands::Hand;
