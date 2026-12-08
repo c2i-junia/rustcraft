@@ -261,8 +261,9 @@ pub fn draw_trails(
     }
 }
 
-/// Throws the golden specks of the glow from the blade of each player charging a held blow or
-/// winding up a finisher (`Fencing::charging`, `Fencing::winding_up`), rising and fading.
+/// Throws the golden specks of the glow from the blade of each player charging a held blow,
+/// winding up a finisher or diving in a plunge (`Fencing::charging`, `Fencing::winding_up`,
+/// `Fencing::plunging`), rising and fading.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn glow_charges(
     mut commands: Commands,
@@ -283,7 +284,8 @@ pub fn glow_charges(
     };
     let mut glowing = Vec::new();
     for (entity, player, local) in &players {
-        if !(player.fencing.charging() || player.fencing.winding_up()) {
+        let fencing = &player.fencing;
+        if !(fencing.charging() || fencing.winding_up() || fencing.plunging) {
             continue;
         }
         glowing.push(entity);
