@@ -262,6 +262,15 @@ off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
   `backs_off` (careful at low health), drawn with `bot_ai::roll` at the ticks the tactics think;
   `bot_ai::leaning(bot, salt)` is a bot's style, the same through the round (a favourite kit, a
   habit of rushing).
+- **Tactics.** Each game's AI (`mod/gameplay/src/bots.rs` of its pack, `docs/MINIGAMES.md`, Bots)
+  reads the temper and a style of the bot's own, stable through the round (`bot_ai::leaning`),
+  so that two habitants of one level still play apart: the kit a bot of The Cage takes, its
+  grudge against who put it out; the panic and the fear of the edge in Collapse; the late read
+  of a wall and the decoy fallen for in The Wall; the expert line dared in The Maze; the
+  defender and the crooked bridge in The Pass; the order and the overlooked mistakes in
+  Replica; the pad wished for in The Descent; the rusher, the steady and the hunter in Bed Wars.
+  None makes a round impossible to end: a wrong first choice is put right in time for most, a
+  line left after two falls, a mistake seen again before the copy ends.
 - **Speech.** The kit relays the hook `chat` (`MiniGame::chat`). Each person's line is classified
   for each habitant; one at most answers: the one it names, else one drawn among those it
   concerns. A second "are you a bot?" to the same habitant within five minutes becomes
