@@ -228,6 +228,8 @@ impl VoiceControl {
         }
     }
 
+    /// Read back by the tests.
+    #[cfg(test)]
     pub fn volume(&self) -> f32 {
         self.volume.get()
     }
@@ -252,6 +254,8 @@ impl VoiceControl {
         self.lowpass.set(placement.lowpass);
     }
 
+    /// Read back by the tests.
+    #[cfg(test)]
     pub fn placement(&self) -> Placement {
         Placement {
             left: self.left.get(),
@@ -811,9 +815,9 @@ mod tests {
         let peak = out.iter().flatten().fold(0f32, |m, s| m.max(s.abs()));
         assert!(peak <= ceiling, "{peak}");
         // long before the burst, nothing changed but the delay of the lookahead
-        for i in 100..4_000 {
+        for (i, frame) in out.iter().enumerate().take(4_000).skip(100) {
             let tone = ((i - 63) as f32 * 0.05).sin() * 0.3;
-            assert!((out[i][0] - tone).abs() < 1e-5, "{i}");
+            assert!((frame[0] - tone).abs() < 1e-5, "{i}");
         }
         // and long after, the gain came back up
         let late = 39_000;
@@ -826,8 +830,7 @@ mod tests {
         let ceiling = gain_of_db(-1.0);
         let mut limiter = Limiter::new(ceiling, 32, 0.1);
         let peak = (0..200)
-            .map(|i| limiter.process(if i == 50 { [4.0, -4.0] } else { [0.1, 0.1] }))
-            .flatten()
+            .flat_map(|i| limiter.process(if i == 50 { [4.0, -4.0] } else { [0.1, 0.1] }))
             .fold(0f32, |m, s| m.max(s.abs()));
         assert!(peak <= ceiling && peak > 0.8, "{peak}");
     }

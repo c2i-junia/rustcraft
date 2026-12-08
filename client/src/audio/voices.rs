@@ -41,6 +41,8 @@ pub struct VoiceSink {
 }
 
 impl VoiceSink {
+    /// Read back by the tests.
+    #[cfg(test)]
     pub fn volume(&self) -> Volume {
         Volume::Linear(self.control.volume())
     }
@@ -71,6 +73,8 @@ impl VoiceSink {
     }
 
     /// Where the voice is heard from now.
+    #[cfg(test)]
+    /// Read back by the tests.
     #[cfg(test)]
     pub fn placement(&self) -> Placement {
         self.control.placement()
