@@ -683,6 +683,23 @@ pub(crate) fn input_of(
         }
     }
 
+    // A hand that stopped a little short or long stands in the cell it fills: a step back out
+    // of it, as a player does (an exact bot stops where it was told)
+    if let (Some(cell), false) = (orders.place, style.exact) {
+        let half = player.width / 2.0 + 0.05;
+        let low = cell.as_vec3();
+        let inside = feet.x + half > low.x
+            && feet.x - half < low.x + 1.0
+            && feet.z + half > low.z
+            && feet.z - half < low.z + 1.0
+            && feet.y < low.y + 1.0
+            && feet.y + player.height > low.y;
+        if inside && chunks.get_block(cell).is_none() {
+            let away = Vec2::new(feet.x - centre(cell).x, feet.z - centre(cell).z);
+            wish = Some(away.normalize_or(Vec2::X));
+        }
+    }
+
     // Stuck: in place for a while though it wants to move
     let moved = Vec2::new(
         player.position.x - bot.last_position.x,
