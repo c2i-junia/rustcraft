@@ -628,7 +628,10 @@ fn a_pair_shares_an_island_and_its_upgrades() {
     let results = game.results(&hub);
     assert_eq!(game.block(rye), Some(block("ripe_rye")));
     assert_eq!(game.block(sapling), Some(block("oak_log")), "a tree grew");
-    assert_eq!(game.block(sapling + 5 * IVec3::Y), Some(block("oak_leaves")));
+    assert_eq!(
+        game.block(sapling + 5 * IVec3::Y),
+        Some(block("oak_leaves"))
+    );
     for id in [1, 2] {
         let r = of(&results, id);
         assert_eq!((r.placement, r.won, r.score), (1, true, 120), "{id}");
