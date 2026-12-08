@@ -49,8 +49,7 @@ pub enum Medal {
 impl Medal {
     pub const ALL: [Medal; 4] = [Medal::Ember, Medal::Gold, Medal::Silver, Medal::Bronze];
 
-    /// The key of its name in the lang files (`race.medal.<name>`), for the side panel and the
-    /// action bar.
+    /// The key of its name in the lang files (`race.medal.<name>`), for the side panel.
     pub fn name(self) -> &'static str {
         match self {
             Medal::Ember => "minigame.race.medal.ember",
@@ -60,7 +59,8 @@ impl Medal {
         }
     }
 
-    /// The key of `, <name> medal` in the lang files, after a time in the chat.
+    /// The key of `, <name> medal` in the lang files, after a time in the chat and the action
+    /// bar.
     fn chat_key(self) -> &'static str {
         match self {
             Medal::Ember => "minigame.race.chat.medal.ember",
@@ -168,7 +168,8 @@ pub fn clock(ms: u64) -> String {
 pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> LangText {
     match run.finished_ms {
         Some(time) => match medals.of(time) {
-            Some(medal) => lang("minigame.race.bar.medal", &[&clock(time), medal.name()]),
+            // ", gold medal", as in the chat: "médaille d'or" in French, not "médaille Or"
+            Some(medal) => lang("minigame.race.bar.medal", &[&clock(time), medal.chat_key()]),
             None => lang("minigame.race.bar.finished", &[&clock(time)]),
         },
         None => lang(
@@ -932,7 +933,7 @@ mod tests {
             action_bar(90_000, &done, &medals),
             lang(
                 "minigame.race.bar.medal",
-                &["0:38.4", "minigame.race.medal.gold"]
+                &["0:38.4", "minigame.race.chat.medal.gold"]
             )
         );
         let slow = Run {
