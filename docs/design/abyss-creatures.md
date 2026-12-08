@@ -173,6 +173,39 @@ clock still runs; the Veil's creatures follow the world clock.
 - The catch: a player it trusts who falls through the Veil fast is caught, once per world day:
   the serpent comes under them and the gameplay sets them down, unhurt, on the nearest safe
   ground above the Veil; an action bar line says so.
+- As built (`common::life::serpents`): its ring is the circle round the shaft's centre, 40 out
+  to 14 from the wall, with the most room to the needles (the most their radius reaches) and the
+  wall at the heights it swims, worked out once from the shape: 154 to 174 out on the test
+  sites, with 9 to 28 of room. A circle that wide turns its body, which trails straight behind
+  its head (the engine turns a flyer about y only), by under a degree a think, its tail some 4
+  outside the circle. It swims the ring the shaft's way round (one way per site, so that the
+  next serpent keeps it), to a point 10 ahead, its centre 10 to 22 under the Veil's top, a wave
+  of 2 minutes. Its breach lasts 30 s from dawn: a smooth rise over 10.5 s to 12 over the top
+  (its box 11 to 13 over it: the clouds the client draws rise to 6 over the top at their
+  masses, and their heads billow higher, so a lower breach hides in them), 9 s along the top, and a smooth dive. Off its ring by 8 for a minute
+  it is removed, and the shaft calls for another at once. The shaft calls for one once a day
+  from dawn to dawn, while none is in it (counted within `REACH` of the Veil's middle) and a
+  player is within 200 of the Veil's slab; it appears up the ring from that player, at the
+  farthest point still within 112 of it along x and z, so that it swims past them. The engine
+  stills every mob 8 chunks from every player: a serpent asleep so (120 off every player along x
+  or z) is put back the same way, unseen in the fog, except during the breach. Two awake: the
+  one nearest a player stays. A right click with a lantern fruit in hand feeds it (the fruit
+  taken); the fifth makes it trust the player, and a trusted player's click only says so. The
+  falls are watched every 4 ticks (the gameplay's `tick`): a drop of 3 to 16 between two looks
+  (15 to 80 blocks a second; more is a teleport) that takes a trusted player in survival or
+  adventure into the Veil by the next look, inside the shaft, catches them once a day: held
+  still where they enter the Veil (teleports, which still the body, so no fall adds up) for 1.2
+  s, the serpent's centre 2.6 under theirs (it swims there if within 24, else the others are
+  removed and one rises there out of the fog), then set down on the nearest of the tops of the
+  needles over the Veil (at least 4 over its top) out of the wyverns' guard of a nest, and the
+  lip at their angle: a cell of ground (not water, a plant, a web nor a soft block) with two of
+  air over it, the nearest the needle's axis within 4, from 3 over its top to 8 under; on the
+  lip 1 to 24 out of the wall, within 30 of `LIP_REF`. A needle's top is open grass the player
+  can walk off, where a bracket shelf of the wall is a narrow ledge over the void, so the tops
+  and the lip are the safe ground. Where nothing is loaded, the player is held 2.4 s more, then
+  let go. The trust (the fruits fed and the day of the last catch), the serpents' ids and the
+  day the shaft called are saved. Scales: a material, as the wyvern's.
+
 
 ## Items and blocks (`abyss.ron`)
 

@@ -67,3 +67,28 @@ shot snatcher_in_veil -16 -45 -33.5 -20 -45.5 -30
 command /summon abyss_snatcher -827.5 -93 107.5
 wait 1
 shot snatcher_under_veil -24 -99 -37 -30 -92 -30
+
+# the Veil Serpent: its ring is 168 out of the centre, swum against the angle (`--example plan`):
+# at (0, 168) it heads +x, its body trailing some 34 behind it toward -x. Summoned by a command
+# on its ring right before each shot, near the player, so that it is the one the gameplay keeps
+# (the shaft's own, and the one summoned before, are farther). A stand's world takes some 60 to
+# 75 s of the server's clock to load, and a shot comes 1.5 to 9 s after its command (the
+# serpent is then 8 to 50 on): the framings below are what came out once, take them again if
+# one misses it. Its breach lasts 30 s from dawn (6:00) and is highest from 10.5 to 19.5 s in,
+# its centre 12 over the Veil's top (-18): the stand starts an hour before dawn, for one shot
+# of it, from the side over the cloud sea. At noon, from 16 off at its side in the fog of the
+# Veil, its head (its box) out of the picture to the left; then, the serpent farther on, its
+# tail end alone at the left edge: the body is drawn though the box is off screen
+time 4.94
+stand -10 -10 140
+command /summon abyss_serpent -797.5 -18 305.5
+wait 0.5
+shot serpent_breach 0 -4 128 -6 -19 168
+time 12
+stand -10 -40 160
+command /summon abyss_serpent -797.5 -46 305.5
+wait 0.5
+shot serpent_in_veil -8 -40 152 -8 -46 168
+command /summon abyss_serpent -797.5 -46 305.5
+wait 0.5
+shot serpent_tail -2 -38 150 -2 -42 168

@@ -14,6 +14,7 @@ pub mod clock;
 pub mod deep;
 pub mod parasols;
 pub mod prowlers;
+pub mod serpents;
 pub mod snatchers;
 pub mod swifts;
 pub mod tortoises;
@@ -437,6 +438,18 @@ mod tests {
                 grabbed.clone().all(|p| p.iter().all(|v| v.is_finite())),
                 "{now}: {grabs:?}"
             );
+            let ring = serpents::ring(shape);
+            let mut serpents: Vec<(u128, serpents::Serpent)> = views
+                .iter()
+                .map(|view| {
+                    let stray = draws.next().is_multiple_of(2).then(|| draws.next());
+                    (view.id, serpents::Serpent { stray })
+                })
+                .collect();
+            let catches: Vec<P3> = (0..draws.next() % 2)
+                .map(|_| [0; 3].map(|_| finite_or_not(&mut draws)))
+                .filter(|p| p.iter().all(|v| v.is_finite()))
+                .collect();
             let orders = swifts::think(shape, now, &mut swifts, &views)
                 .into_iter()
                 .chain(tortoises::think(now, &mut tortoises, &views))
@@ -449,6 +462,14 @@ mod tests {
                     &ground,
                 ))
                 .chain(snatched)
+                .chain(serpents::think(
+                    shape,
+                    &ring,
+                    now,
+                    &mut serpents,
+                    &views,
+                    (&players, &catches),
+                ))
                 .chain(parasols::think(shape, now, &mut parasols, &views, &players))
                 .chain(wyverns::think(
                     shape,
@@ -511,6 +532,15 @@ mod tests {
                 ))
                 .chain(prowlers::spawns(shape, now, &players, |_, _| 0, &probe))
                 .chain(snatchers::spawns(shape, now, &players, |_, _| 0, |_| true))
+                .chain(serpents::spawn(
+                    shape,
+                    &ring,
+                    now,
+                    &players,
+                    0,
+                    &mut None,
+                    |_| true,
+                ))
                 .chain(
                     wyverns::spawns(
                         shape,

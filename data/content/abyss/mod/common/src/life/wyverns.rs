@@ -160,7 +160,7 @@ fn floor(nest: &Nest) -> P3 {
 }
 
 /// The day `now` falls in, counted from dawn to dawn.
-fn dawn_day(now: u64) -> u64 {
+pub(crate) fn dawn_day(now: u64) -> u64 {
     now / clock::DAY + u64::from(!clock::is_night(now))
 }
 

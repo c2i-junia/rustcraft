@@ -423,6 +423,19 @@ def veil_jelly():
     (BLOCKS / "AbyssVeilJelly.png").write_bytes(png_of(jelly))
 
 
+def serpent_scale():
+    """Pixel Perfection's armadillo scute as one of the Veil Serpent's scales: the pale
+    blue-grey of its back, with a sheen of mother-of-pearl, pink to cyan, across it."""
+    def scale(l, x, y):
+        grey = (40 + l * 0.66, 52 + l * 0.66, 74 + l * 0.66)
+        sheen = (x - y + 15) / 30
+        pearl = mix((246, 196, 230), (170, 240, 246), sheen)
+        return mix(grey, pearl, min(0.75, max(0.0, (l - 70) / 110)))
+
+    (ITEMS / "AbyssSerpentScale.png").write_bytes(
+        png_of(remap(pp("item/armadillo_scute.png"), scale)))
+
+
 if __name__ == "__main__":
     glyph()
     bracket()
@@ -438,3 +451,4 @@ if __name__ == "__main__":
     prowler_claw()
     climbing_claws()
     veil_jelly()
+    serpent_scale()

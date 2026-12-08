@@ -2,10 +2,11 @@
 //! and the points the server's tests look at: its rivers' curtains and the basins under them,
 //! the Vire's start and its floor at y 43, the Belvédère's tip, the south lip, le Doigt and the
 //! other needles, the wyverns' nests, the arch, the bracket staircases, the leaning trees, the
-//! swifts' colonies, the Green Deep's basins, terraces, islands and root bridges, the cradles
-//! under the galleries' mouths with their chambers, the Lagoon's trees and water, and which
-//! columns near the centre are open from the sky to the plunge pool. The engine's ground comes
-//! from a file the server's ignored test `the_ground_around_the_abyss` writes:
+//! swifts' colonies, the Veil Serpent's ring, the Green Deep's basins, terraces, islands and
+//! root bridges, the cradles under the galleries' mouths with their chambers, the Lagoon's
+//! trees and water, and which columns near the centre are open from the sky to the plunge pool.
+//! The engine's ground comes from a file the server's ignored test
+//! `the_ground_around_the_abyss` writes:
 //!
 //! ```text
 //! just build-mods abyss
@@ -244,6 +245,15 @@ fn main() {
             z - cz as f32
         );
     }
+
+    let ring = common::life::serpents::ring(&shape);
+    let way = common::life::serpents::way(&shape);
+    println!(
+        "serpent ring: radius {:.0} (room {:.1}), swum {} the angle",
+        ring.radius,
+        ring.room,
+        if way > 0.0 { "with" } else { "against" }
+    );
 
     // the Green Deep: the basins of the stairs, the terraces on the needles and the islands,
     // the root bridges between the needles

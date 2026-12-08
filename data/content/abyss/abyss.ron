@@ -14,7 +14,9 @@
 // their backs once a day and an egg laid beside them, and weavers string their webs between the
 // roots, angered only by whoever breaks one or hurts them; root prowlers stalk the players on
 // the roots and pounce at a back turned, and at night mist snatchers drag down into the Veil
-// whoever holds no light. It also finds the shaft for `/locate
+// whoever holds no light; in the Veil the Veil Serpent swims its ring, breaches at dawn, and,
+// fed five lantern fruits, catches a player who falls into it once a day. It also finds the
+// shaft for `/locate
 // abyss` and shows the titles of its bands. A block's texture is the one of its name.
 (
     blocks: {
@@ -254,6 +256,10 @@
             accessory: (slot: Passive, grants: [Climb]),
         ),
         "abyss_veil_jelly": (category: Nature),
+        "abyss_serpent_scale": (
+            name: (en: "Serpent Scale", fr: "Écaille de fendeur"),
+            category: Materials,
+        ),
     },
     // The creatures of the precipice, driven by the pack's gameplay. Their boxes are smaller
     // than their models (a wyvern's wings span 13 blocks): each model's origin is the bottom of
@@ -337,6 +343,15 @@
             model: "models/animated/AbyssSnatcher.glb", clips: [Attack, Idle, Walk],
             sounds: "abyss_snatcher",
             drops: [(item: "abyss_veil_jelly", count: Range(1, 2))],
+        ),
+        // peaceful, fed and trusted by the gameplay; its box is its head, its body trailing
+        // some 34 behind it out of the box, through the fog of the Veil
+        "abyss_serpent": (
+            name: (en: "Veil Serpent", fr: "Fendeur"),
+            health: 200, size: (3.0, 2.0, 3.0), walk_speed: 6.0, body: Flyer,
+            model: "models/animated/AbyssSerpent.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_serpent",
+            drops: [(item: "abyss_serpent_scale", count: Range(3, 5))],
         ),
     },
     // a wood of the game: what takes planks takes these

@@ -1336,7 +1336,8 @@ fn creatures_hatched_from_spawn_eggs_live_where_they_were_put() {
 /// prowler walk, the snatcher flies. The web is passed through and climbed, cushions a fall,
 /// is aimed at as a whole cell and gives a silk; three silks make two ropes as fibre does, and
 /// the tortoise's egg is a food. Two claws and leather make the climbing claws, a passive
-/// accessory that climbs as the ice axes do; the snatcher's jelly cushions a fall.
+/// accessory that climbs as the ice axes do; the snatcher's jelly cushions a fall. The Veil
+/// Serpent flies, peaceful, and drops 3 to 5 scales.
 #[test]
 fn the_pack_defines_its_creatures_under_the_veil() {
     use shared::content::BlockFlags;
@@ -1361,10 +1362,12 @@ fn the_pack_defines_its_creatures_under_the_veil() {
         ("abyss_weaver", 30, [1.4, 1.0, 1.4], 2.0, Some(strike), (item("abyss_weaver_silk"), 2, 4), "AbyssWeaver"),
         ("abyss_prowler", 24, [1.2, 1.1, 1.2], 4.5, Some(shove), (item("abyss_prowler_claw"), 1, 2), "AbyssProwler"),
         ("abyss_snatcher", 20, [1.6, 1.6, 1.6], 7.0, None, (item("abyss_veil_jelly"), 1, 2), "AbyssSnatcher"),
+        ("abyss_serpent", 200, [3.0, 2.0, 3.0], 6.0, None, (item("abyss_serpent_scale"), 3, 5), "AbyssSerpent"),
     ];
     for (name, health, size, speed, strike, (drop, min, max), model) in kinds {
         let props = content.mob(content.mob_named(name).expect(name));
-        assert_eq!(props.flies, name == "abyss_snatcher", "{name}");
+        let flies = matches!(name, "abyss_snatcher" | "abyss_serpent");
+        assert_eq!(props.flies, flies, "{name}");
         assert_eq!(props.health, health, "{name}");
         assert_eq!(props.size, size, "{name}");
         assert_eq!(props.walk_speed, speed, "{name}");
@@ -1797,6 +1800,163 @@ fn mist_snatchers_drag_down_who_holds_no_light_at_night_and_go_by_day() {
     }
     run(&mut mods, &mut world_map, DAY + 8..DAY + 404);
     assert_eq!(creatures(&world_map, "abyss_snatcher"), []);
+    assert!(mods.take_notices().is_empty());
+}
+
+/// `abyss_world`, loaded 200 around the centre from y -112 to 112: the Veil, and over it a floor
+/// of stone every 10 blocks from y -20 to 110, which holds a footing on each needle's top
+/// and on the lip, where the serpent sets a caught player down.
+fn serpent_world() -> (
+    tempfile::TempDir,
+    shared::GameFolderPaths,
+    Mods,
+    ServerWorldMap,
+    IVec3,
+) {
+    let (tmp, paths, mods, mut world_map, centre) = abyss_world();
+    let reach = IVec3::new(200, 0, 200);
+    world_map.chunks = ChunkMap::with_loaded_region(
+        centre - reach - IVec3::Y * 112,
+        centre + reach + IVec3::Y * 112,
+    );
+    for y in (-20..=110).step_by(10) {
+        let floor = centre + IVec3::Y * y;
+        world_map
+            .chunks
+            .fill_box(floor - reach, floor + reach, named("stone"));
+    }
+    (tmp, paths, mods, world_map, centre)
+}
+
+/// The serpents of `world_map`: their centres.
+fn serpents_at(world_map: &ServerWorldMap) -> Vec<Vec3> {
+    creatures(world_map, "abyss_serpent")
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// Drops the player `id` 8 blocks between two looks of the gameplay (4 ticks apart) from `from`
+/// at `now`, a multiple of 4: into the Veil at 40 blocks a second. Its centre afterwards.
+fn fall(mods: &mut Mods, world_map: &mut ServerWorldMap, id: u64, from: Vec3, now: u64) -> Vec3 {
+    world_map.players.get_mut(&id).unwrap().position = from;
+    run(mods, world_map, now..now + 4);
+    let into = from - Vec3::Y * 8.0;
+    world_map.players.get_mut(&id).unwrap().position = into;
+    run(mods, world_map, now + 4..now + 8);
+    into
+}
+
+/// One Veil Serpent appears in the Veil near a player over it, by day, and no other. Fed five
+/// lantern fruits by a player (each taken from the hand), it trusts them and eats no more.
+/// A player it trusts who falls fast into the Veil is held where it entered, the serpent under
+/// it, then set down unhurt on stone with two of air over it, over the Veil; once a day only,
+/// and never a player it does not trust. What it knows is kept across a reload. At dawn it is
+/// told up over the Veil's top.
+#[test]
+fn the_veil_serpent_is_fed_and_catches_a_trusted_faller_once_a_day() {
+    use shared::world::ItemStack;
+    let (_tmp, paths, mut mods, mut world_map, centre) = serpent_world();
+    let over = centre.as_vec3() + Vec3::new(60.5, -25.0, 20.5);
+    put_in(&mut world_map, 1, over);
+    put_in(&mut world_map, 2, over + Vec3::X * 20.0);
+    let noon = DAY + 6_000;
+    run(&mut mods, &mut world_map, noon..noon + 100);
+    let serpents = serpents_at(&world_map);
+    let [serpent] = serpents[..] else {
+        panic!("{serpents:?}");
+    };
+    assert!((-90.0..=VEIL_TOP).contains(&serpent.y), "{serpent}");
+    run(&mut mods, &mut world_map, noon + 100..noon + 400);
+    assert_eq!(serpents_at(&world_map).len(), 1);
+    let [(_, MobIntent::FlyTo(to))] = creatures(&world_map, "abyss_serpent")[..] else {
+        panic!("{:?}", creatures(&world_map, "abyss_serpent"));
+    };
+    assert!((-90.0..VEIL_TOP).contains(&to.y), "{to}");
+
+    // fed: five fruits, each from the hand, then no more
+    let fruit = content()
+        .item_named("abyss_lantern_fruit")
+        .expect("the fruit");
+    let stack = ItemStack {
+        item_id: fruit,
+        item_type: fruit.get_default_type(),
+        nb: 7,
+    };
+    let feeder = world_map.players.get_mut(&1).unwrap();
+    assert_eq!(feeder.inventory.add_item_to_inventory(stack), 0);
+    let id = creature_ids(&world_map, "abyss_serpent")[0];
+    for fed in 1..=6 {
+        mods.use_mob(1, id, &mut world_map);
+        assert_eq!(
+            carried(&world_map, 1, "abyss_lantern_fruit"),
+            7 - fed.min(5)
+        );
+    }
+
+    // the one it does not trust falls on
+    let into = fall(
+        &mut mods,
+        &mut world_map,
+        2,
+        over + Vec3::X * 20.0,
+        noon + 400,
+    );
+    assert_eq!(world_map.players[&2].position, into);
+    // the one it trusts is held where it entered the Veil, the serpent under it
+    let into = fall(&mut mods, &mut world_map, 1, over, noon + 408);
+    let held = |world_map: &ServerWorldMap| world_map.players[&1].position;
+    assert_eq!(held(&world_map), into);
+    run(&mut mods, &mut world_map, noon + 416..noon + 432);
+    assert_eq!(held(&world_map), into);
+    let serpents = serpents_at(&world_map);
+    let [serpent] = serpents[..] else {
+        panic!("{serpents:?}");
+    };
+    assert!(serpent.distance(into - Vec3::Y * 2.6) < 0.01, "{serpent}");
+    // then set down on the stone, two of air over it, over the Veil, unhurt
+    run(&mut mods, &mut world_map, noon + 432..noon + 440);
+    let player = &world_map.players[&1];
+    let feet = player.position - Vec3::Y * player.height / 2.0;
+    assert!(feet.y > VEIL_TOP + 1.0 && feet.y.fract() == 0.0, "{feet}");
+    let cell = feet.floor().as_ivec3();
+    assert_eq!(
+        block_of(&world_map.chunks, cell - IVec3::Y),
+        Some(named("stone"))
+    );
+    for up in 0..2 {
+        let air = block_of(&world_map.chunks, cell + IVec3::Y * up);
+        assert_ne!(air, Some(named("stone")), "{cell}");
+    }
+    assert_eq!((player.health, player.fall_distance), (20, 0.0));
+    let set_down = player.position;
+    run(&mut mods, &mut world_map, noon + 440..noon + 480);
+    assert_eq!(held(&world_map), set_down);
+
+    // not again this day
+    let into = fall(&mut mods, &mut world_map, 1, over, noon + 480);
+    run(&mut mods, &mut world_map, noon + 488..noon + 520);
+    assert_eq!(held(&world_map), into);
+
+    // what it knows is kept across a reload: the next day it catches them again
+    reload_gameplay(&paths);
+    mods.reload_all(&mut world_map);
+    let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
+    assert_eq!(told, ["Mod abyss reloaded"]);
+    let next = noon + 24_000;
+    let into = fall(&mut mods, &mut world_map, 1, over, next);
+    assert_eq!(held(&world_map), into);
+    run(&mut mods, &mut world_map, next + 8..next + 40);
+    assert_ne!(held(&world_map), into);
+
+    // at dawn, told up over the Veil's top (one appears again first: this one, still where it
+    // caught the player in a world where nothing moves, was removed astray)
+    let dawn = DAY + 48_000;
+    run(&mut mods, &mut world_map, dawn + 280..dawn + 330);
+    let [(_, MobIntent::FlyTo(to))] = creatures(&world_map, "abyss_serpent")[..] else {
+        panic!("{:?}", creatures(&world_map, "abyss_serpent"));
+    };
+    assert!(to.y > VEIL_TOP + 6.0, "{to}");
     assert!(mods.take_notices().is_empty());
 }
 

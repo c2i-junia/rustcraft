@@ -1,5 +1,9 @@
 // French: the key a language lacks takes its English text.
 {
+    "abyss.serpent.caught": "Le Fendeur te rattrape et te dépose hors du Voile",
+    "abyss.serpent.fed": "Le Fendeur a mangé : {0}/{1}",
+    "abyss.serpent.trusted": "Le Fendeur te fait déjà confiance",
+    "abyss.serpent.trusts": "Le Fendeur te fait confiance : il te rattrapera si tu tombes dans le Voile, une fois par jour",
     "abyss.tortoise.unripe": "Rien n’est encore mûr dans son jardin",
     "abyss.wyvern.fed": "La vouivre a mangé : {0}/{1}",
     "abyss.wyvern.tamed": "La vouivre est à toi : clic droit pour la monter",

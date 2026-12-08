@@ -1,5 +1,9 @@
 // English, complete: the text of every key.
 {
+    "abyss.serpent.caught": "The Veil Serpent caught you and set you down out of the Veil",
+    "abyss.serpent.fed": "The Veil Serpent ate: {0}/{1}",
+    "abyss.serpent.trusted": "The Veil Serpent already trusts you",
+    "abyss.serpent.trusts": "The Veil Serpent trusts you: it will catch you falling into the Veil, once a day",
     "abyss.tortoise.unripe": "Nothing is ripe in its garden yet",
     "abyss.wyvern.fed": "The wyvern ate: {0}/{1}",
     "abyss.wyvern.tamed": "The wyvern is yours: right-click it to ride",

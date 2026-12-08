@@ -9,8 +9,11 @@
 //! right click once a day and lay their eggs, the weavers weave their webs and attack only
 //! whoever breaks one or hurts them, the root prowlers stalk the players on the roots and pounce
 //! at a back turned, and at night the mist snatchers drag down into the Veil whoever holds no
-//! light (`players::held`, `players::off_hand`). `/summon` puts one of the pack's creatures at a
-//! point, for the pictures of the places (`mod/creatures.txt`).
+//! light (`players::held`, `players::off_hand`). The Veil Serpent swims its ring in the Veil and
+//! breaches at dawn; fed five lantern fruits, it trusts a player, and catches them once a day
+//! when they fall fast into the Veil, setting them down unhurt on safe ground over it (the falls
+//! are watched every 4 ticks, `tick`). `/summon` puts one of the pack's creatures at a point, for
+//! the pictures of the places (`mod/creatures.txt`).
 //!
 //! A creature a player put with a spawn egg (`mobs::hatched`) is out of that life: it lives
 //! around its egg point, anywhere in the world, and is never removed (the `think_hatched`s).
@@ -19,12 +22,13 @@
 use common::life::deep::Probe;
 use common::life::parasols::{self, Parasol};
 use common::life::prowlers::{self, Prowler};
+use common::life::serpents::{self, Catch, Ring, Serpent, Trust};
 use common::life::snatchers::{self, Grab, Snatcher};
 use common::life::swifts::{self, Swift};
 use common::life::tortoises::{self, Tortoise};
 use common::life::weavers::{self, Spot, Weaver, Web};
 use common::life::wyverns::{self, State, Wyvern};
-use common::life::{self, Order, Seen, View, P3};
+use common::life::{self, Order, Seen, View, P3, PLAYER_HALF_HEIGHT, THINK_TICKS};
 use common::{Band, Box3, Shape, REACH};
 use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::{content, terrain};
@@ -39,7 +43,7 @@ const SHAFT_Y: f32 = 50.0;
 /// The lantern fruits a wyvern eats before it is tamed for the player who fed it the last.
 const TAME_FEEDS: u8 = 3;
 /// The creatures `/summon` puts in the world: the pack's kinds.
-const CREATURES: [&str; 8] = [
+const CREATURES: [&str; 9] = [
     "abyss_swift",
     "abyss_parasol",
     "abyss_wyvern",
@@ -48,6 +52,7 @@ const CREATURES: [&str; 8] = [
     "abyss_weaver",
     "abyss_prowler",
     "abyss_snatcher",
+    "abyss_serpent",
 ];
 const SUMMON_USAGE: &str = "/summon <creature of the Abyss> <x> <y> <z>";
 
@@ -102,6 +107,17 @@ pub struct Abyss {
     prowlers: Vec<(u128, Prowler)>,
     snatchers: Vec<(u128, Snatcher)>,
     deep: Deep,
+    /// The Veil Serpent: its kind and its ring; what each one remembers, by id (their ids
+    /// saved: one may sleep far from every player, and be put back by a player); what it knows
+    /// of each player (saved); the day the shaft last called for one (saved); where each player
+    /// was at the last look at the falls, and when; and the players being caught.
+    serpent: MobKind,
+    ring: Ring,
+    serpents: Vec<(u128, Serpent)>,
+    trust: Vec<(PlayerId, Trust)>,
+    serpent_day: Option<u64>,
+    falls: Vec<(PlayerId, P3, u64)>,
+    catches: Vec<(PlayerId, Catch)>,
     /// The kinds `/summon` knows, by name.
     creatures: Vec<(&'static str, MobKind)>,
 }
@@ -224,6 +240,17 @@ struct SavedDeep {
 struct SavedWebs {
     deep: SavedDeep,
     webs: Vec<(u8, [i32; 3])>,
+}
+
+/// The state as it is saved since the Veil Serpent: `SavedWebs`, then the serpents' ids, the
+/// day the shaft last called for one, and what it knows of each player: the fruits it was fed
+/// and the day it last caught them. A state saved before is read as `SavedWebs`.
+#[derive(Serialize, Deserialize)]
+struct SavedSerpents {
+    webs: SavedWebs,
+    serpents: Vec<(u64, u64)>,
+    day: Option<u64>,
+    trust: Vec<(PlayerId, u8, Option<u64>)>,
 }
 
 /// A tortoise of `Abyss::tortoises` as it is saved: its id's two halves, then its `Tortoise`.
@@ -453,6 +480,179 @@ impl Abyss {
         for at in snatchers::spawns(&self.shape, now, &seen, count(snatcher), is_air) {
             mobs::spawn(snatcher, vec3(at));
         }
+        self.serpent_comes(now, &seen);
+    }
+
+    /// The Veil Serpent: one appears when the shaft calls for it, and one asleep far from every
+    /// player is put back where it comes to one (`serpents::spawn`, `serpents::relocate`).
+    fn serpent_comes(&mut self, now: u64, seen: &[Seen]) {
+        let is_air = |[x, y, z]: [i32; 3]| world::get_block(BlockPos { x, y, z }) == AIR;
+        let site = self.shape.site;
+        let veil = (common::VEIL_TOP + common::VEIL_BOTTOM) as f32 / 2.0;
+        let middle = vec3([site.x as f32 + 0.5, veil, site.z as f32 + 0.5]);
+        // the ones dead or removed are forgotten
+        self.serpents
+            .retain(|&(id, _)| mobs::position(mob_id(id)).is_some());
+        let in_shaft = mobs::count(self.serpent, middle, REACH as f32);
+        let before = self.serpent_day;
+        let (shape, ring) = (&self.shape, &self.ring);
+        if let Some(feet) = serpents::spawn(
+            shape,
+            ring,
+            now,
+            seen,
+            in_shaft,
+            &mut self.serpent_day,
+            is_air,
+        ) {
+            match mobs::spawn(self.serpent, vec3(feet)) {
+                Some(id) => self.serpents.push((id_of(id), Serpent::default())),
+                // its chunk not loaded yet: the shaft calls again at the next look
+                None => self.serpent_day = before,
+            }
+        }
+        for slot in 0..self.serpents.len() {
+            let id = self.serpents[slot].0;
+            let Some(at) = mobs::position(mob_id(id)) else {
+                continue;
+            };
+            let at = [at.x, at.y, at.z];
+            let Some(feet) = serpents::relocate(&self.shape, &self.ring, now, at, seen, is_air)
+            else {
+                continue;
+            };
+            if let Some(new) = mobs::spawn(self.serpent, vec3(feet)) {
+                mobs::remove(mob_id(id));
+                self.serpents[slot] = (id_of(new), Serpent::default());
+            }
+        }
+    }
+
+    /// Every look (`THINK_TICKS`): the players the serpent holds are held, then set down on safe
+    /// ground over the Veil (`serpents::set_down`); a player it trusts who falls fast into the
+    /// Veil is caught (`serpents::falls_through`), once a day.
+    fn watch_falls(&mut self, now: u64) {
+        let (players, seen) = players_seen();
+        let probe = self.deep.ground();
+        let shape = &self.shape;
+        self.catches.retain(|&(player, catch)| {
+            if !players.contains(&player) {
+                return false;
+            }
+            if let Some(feet) = catch.held(now) {
+                players::teleport(player, vec3(feet));
+                return true;
+            }
+            let Some(feet) = serpents::set_down(shape, catch.hold, &probe) else {
+                // no ground loaded: held a while more, then let go
+                let held = catch
+                    .held(now.saturating_sub(2 * serpents::HOLD_TICKS))
+                    .is_some();
+                if held {
+                    let [x, y, z] = catch.hold;
+                    players::teleport(player, vec3([x, y - PLAYER_HALF_HEIGHT, z]));
+                }
+                return held;
+            };
+            players::teleport(player, vec3(feet));
+            client::play_sound("mob/abyss_serpent/cry2", vec3(catch.under()), 1.0);
+            client::action_bar_lang(player, &client::lang("abyss.serpent.caught", &[]));
+            false
+        });
+        for (&player, seen) in players.iter().zip(&seen) {
+            let before = self
+                .falls
+                .iter()
+                .find(|(known, _, at)| *known == player && *at + THINK_TICKS == now)
+                .map(|&(_, at, _)| at);
+            let Some(before) = before else {
+                continue;
+            };
+            if !seen.prey
+                || self.catches.iter().any(|(held, _)| *held == player)
+                || !serpents::falls_through(&self.shape, before, seen.at)
+            {
+                continue;
+            }
+            let Some((_, trust)) = self.trust.iter_mut().find(|(known, _)| *known == player) else {
+                continue;
+            };
+            if trust.may_catch(now) {
+                trust.catch(now);
+                self.catch(player, seen.at, now);
+            }
+        }
+        self.falls = players
+            .iter()
+            .zip(&seen)
+            .map(|(&player, seen)| (player, seen.at, now))
+            .collect();
+    }
+
+    /// `player`, its centre at `at`, caught at `now`: held there, the serpent under it, swum
+    /// there if one is near, else risen there out of the fog (the others removed).
+    fn catch(&mut self, player: PlayerId, at: P3, now: u64) {
+        let catch = Catch {
+            hold: at,
+            since: now,
+        };
+        if let Some(feet) = catch.held(now) {
+            players::teleport(player, vec3(feet));
+        }
+        let under = catch.under();
+        let near = self.serpents.iter().any(|&(id, _)| {
+            mobs::position(mob_id(id)).is_some_and(|p| {
+                let [x, y, z] = under;
+                (p.x - x).hypot(p.y - y).hypot(p.z - z) <= serpents::CATCH_NEAR
+            })
+        });
+        if !near {
+            let feet = [under[0], under[1] - serpents::HALF_HEIGHT, under[2]];
+            if let Some(id) = mobs::spawn(self.serpent, vec3(feet)) {
+                for (old, _) in self.serpents.drain(..) {
+                    mobs::remove(mob_id(old));
+                }
+                self.serpents.push((id_of(id), Serpent::default()));
+            }
+        }
+        client::play_sound("mob/abyss_serpent/cry1", vec3(under), 1.0);
+        self.catches.push((player, catch));
+    }
+
+    /// A right click on the serpent: a lantern fruit in hand feeds it, and the fifth makes it
+    /// trust the player; one that trusts the player already says so, and eats no more.
+    fn feed_serpent(&mut self, player: PlayerId, mob: MobId) {
+        if self
+            .trust
+            .iter()
+            .any(|(known, trust)| *known == player && trust.trusted())
+        {
+            client::action_bar_lang(player, &client::lang("abyss.serpent.trusted", &[]));
+            return;
+        }
+        if players::held(player) != Some(self.fruit)
+            || players::take_item(player, self.fruit, 1) == 0
+        {
+            return;
+        }
+        let trust = match self.trust.iter_mut().find(|(known, _)| *known == player) {
+            Some((_, trust)) => trust,
+            None => {
+                self.trust.push((player, Trust::default()));
+                &mut self.trust.last_mut().expect("pushed above").1
+            }
+        };
+        let fed = trust.feed().unwrap_or(serpents::FEEDS);
+        if let Some(at) = mobs::position(mob) {
+            client::play_sound("mob/abyss_serpent/cry1", at, 0.8);
+        }
+        let text = if fed < serpents::FEEDS {
+            let (fed, needed) = (fed.to_string(), serpents::FEEDS.to_string());
+            client::lang("abyss.serpent.fed", &[&fed, &needed])
+        } else {
+            client::lang("abyss.serpent.trusts", &[])
+        };
+        client::action_bar_lang(player, &text);
     }
 
     /// Whether `player` holds a light in either hand: an item whose block gives light (a
@@ -558,21 +758,25 @@ impl Abyss {
 impl Gameplay for Abyss {
     fn init(reg: &mut Registry) -> Self {
         reg.locate_place("abyss");
-        reg.every(LOOK_TICKS);
+        // the falls into the Veil are watched every think; the rest, every look
+        reg.every(THINK_TICKS as u32);
         reg.on_blocks();
         // its right clicks are the pack's: feeding it, riding it once tamed
         let (swift, parasol) = (mob("abyss_swift"), mob("abyss_parasol"));
         let (wyvern, matriarch) = (mob("abyss_wyvern"), mob("abyss_matriarch"));
         let (tortoise, weaver) = (mob("abyss_tortoise"), mob("abyss_weaver"));
         let (prowler, snatcher) = (mob("abyss_prowler"), mob("abyss_snatcher"));
+        let serpent = mob("abyss_serpent");
         for kind in [
-            swift, parasol, wyvern, matriarch, tortoise, weaver, prowler, snatcher,
+            swift, parasol, wyvern, matriarch, tortoise, weaver, prowler, snatcher, serpent,
         ] {
             reg.think(kind);
         }
         // a tortoise's right click is its harvest
         reg.on_use_mob(wyvern);
         reg.on_use_mob(tortoise);
+        // the serpent's, its feeding
+        reg.on_use_mob(serpent);
         reg.command("summon", SUMMON_USAGE);
         let site = common::site(
             terrain::seed(),
@@ -580,9 +784,11 @@ impl Gameplay for Abyss {
             terrain::sea_level(),
             &reserved(),
         );
+        let shape = Shape::for_life(site, &terrain::surface_height);
         Self {
             shown: Vec::new(),
-            shape: Shape::for_life(site, &terrain::surface_height),
+            ring: serpents::ring(&shape),
+            shape,
             swift,
             parasol,
             wyvern,
@@ -607,6 +813,12 @@ impl Gameplay for Abyss {
             snatcher,
             prowlers: Vec::new(),
             snatchers: Vec::new(),
+            serpent,
+            serpents: Vec::new(),
+            trust: Vec::new(),
+            serpent_day: None,
+            falls: Vec::new(),
+            catches: Vec::new(),
             deep: Deep {
                 plants: [block("tall_grass"), block("fern")],
                 grass: block("grass"),
@@ -634,8 +846,11 @@ impl Gameplay for Abyss {
 
     /// Shows the titles of the bands, and peoples the shaft around the players.
     fn tick(&mut self, now: u64) {
-        self.show_titles();
-        self.people(now);
+        if now.is_multiple_of(u64::from(LOOK_TICKS)) {
+            self.show_titles();
+            self.people(now);
+        }
+        self.watch_falls(now);
     }
 
     /// What the swifts, the parasols, the wyverns or la Vieille do (`common::life`): a
@@ -709,6 +924,22 @@ impl Gameplay for Abyss {
                 });
             self.hold(&grabs, &players);
             orders
+        } else if kind == self.serpent {
+            let catches: Vec<P3> = self.catches.iter().map(|(_, c)| c.under()).collect();
+            let world = (&seen[..], &catches[..]);
+            let orders = serpents::think(
+                &self.shape,
+                &self.ring,
+                now,
+                &mut self.serpents,
+                &views,
+                world,
+            );
+            // one removed astray: the shaft calls for another at once
+            if orders.iter().any(|(_, order)| *order == Order::Remove) {
+                self.serpent_day = None;
+            }
+            orders
         } else {
             return Vec::new();
         };
@@ -740,6 +971,9 @@ impl Gameplay for Abyss {
     fn use_mob(&mut self, event: MobUseEvent) {
         if event.kind == self.tortoise {
             return self.harvest(event.player, event.mob);
+        }
+        if event.kind == self.serpent {
+            return self.feed_serpent(event.player, event.mob);
         }
         if event.kind != self.wyvern {
             return;
@@ -891,23 +1125,51 @@ impl Gameplay for Abyss {
             .iter()
             .map(|web| (web.flat as u8, web.hub))
             .collect();
-        state::to_bytes(&SavedWebs {
+        let webs = SavedWebs {
             deep: SavedDeep {
                 first,
                 tortoises,
                 weavers,
             },
             webs,
+        };
+        state::to_bytes(&SavedSerpents {
+            webs,
+            serpents: self.serpents.iter().map(|&(id, _)| halves(id)).collect(),
+            day: self.serpent_day,
+            trust: self
+                .trust
+                .iter()
+                .map(|&(player, t)| (player, t.fed, t.caught))
+                .collect(),
         })
     }
 
     /// A state that does not decode, such as one saved before the creatures, leaves the
     /// default: the titles are shown again, and the creatures are remembered anew. One saved
     /// before the creatures under the Veil is read without them, one saved before the webs were
-    /// kept in mind without the webs (a warning in the log for each layout tried).
+    /// kept in mind without the webs, one saved before the serpent without what it knows (a
+    /// warning in the log for each layout tried).
     fn load(&mut self, bytes: &[u8]) {
         let id = |(hi, lo)| id_of(MobId { hi, lo });
-        let deep = match state::from_bytes::<SavedWebs>(bytes) {
+        let webs = match state::from_bytes::<SavedSerpents>(bytes) {
+            Some(saved) => {
+                self.serpents = saved
+                    .serpents
+                    .iter()
+                    .map(|&halves| (id(halves), Serpent::default()))
+                    .collect();
+                self.serpent_day = saved.day;
+                self.trust = saved
+                    .trust
+                    .iter()
+                    .map(|&(player, fed, caught)| (player, Trust { fed, caught }))
+                    .collect();
+                Some(saved.webs)
+            }
+            None => state::from_bytes::<SavedWebs>(bytes),
+        };
+        let deep = match webs {
             Some(saved) => {
                 self.webs = saved
                     .webs
