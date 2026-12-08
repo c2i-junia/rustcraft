@@ -95,6 +95,15 @@ Chaque arme a son coup bref, son coup tenu, son plongeon et son bouton d’utili
 - **Bouclier en main** : un coup bref **cogne** : peu de dégâts, une poussée, et l’adversaire chancelle 0,25 s.
 - **Main nue** : un coup bref **bouscule** : 1 point et une forte poussée, de quoi jeter un adversaire dans le vide.
 
+### Pour le public
+
+- **Barres de duel** : quand deux joueurs ont échangé des coups à moins de 8 blocs l’un de l’autre pendant 3 secondes, sans personne d’autre dans leur combat, des barres apparaissent en haut de l’écran : le nom, la santé et la posture de chacun, et les coups qu’il a enchaînés (à partir de 2, avec au plus 1,5 s entre deux). Elles partent 4 secondes après le dernier échange. Tu vois ton propre duel, sinon celui du joueur que tu regardes, sinon le plus proche à moins de 32 blocs.
+- **Temps forts** : une ligne à gauche de l’écran pendant 4 secondes dit qui a fait quoi à qui : une parade parfaite punie d’une riposte dans les 1,5 s, une garde brisée, un écrasement contre un mur, un plongeon, et une éjection (un joueur frappé hors d’un rebord qui chute de 4 blocs). Tu vois ceux où tu es, ceux du joueur que tu regardes, et ceux à moins de 32 blocs.
+- **Caméra de duel** : quand la caméra de spectateur d’un mini-jeu suit un joueur en duel, elle cadre les deux combattants de côté, se rapproche un instant après une parade parfaite, et ralentit sur le coup fatal.
+- **Killcam** : abattu par un autre joueur, tu revois les 3 dernières secondes par ses yeux avant l’écran de mort. Saute ou clique pour la passer.
+- **[[mob:TrainingDummy|Mannequin d’entraînement]]** : un mannequin, par son œuf d’apparition en Créatif, qui ne tombe jamais et te dit au-dessus de ta barre les dégâts de chaque coup et comment il a tenu le rythme de la fenêtre dorée. Un clic droit accroupi le fait rendre les coups lentement, pour travailler ta garde et ta parade.
+- **Duel** : dans la salle d’attente de La Cage, l’option **Règles : Duel** fait d’une partie à deux un duel en croisant le fer : au meilleur des 3 manches, sans projection dont tomber ni centre à prendre, une santé qui ne revient pas, et une manche gagnée par le dernier debout, ou au temps par le plus de santé. Son panneau compte les duels gagnés par chaque joueur.
+
 ## Armes à distance
 
 Maintiens le bouton d’utilisation (clic droit) pour bander, relâche-le pour tirer.

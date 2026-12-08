@@ -760,11 +760,12 @@ last, a few within the rim, many over it.
 | Item of `common` | What it is |
 |---|---|
 | `cell`, `region()`, `surface` | a floor of 17 by 17 (`HALF` 8) of `polished_stone` at `FLOOR_Y` (64) over the void, ringed by a rim of `polished_basalt` one block high with posts 4 high every 3 cells and at the corners; at each end a base (`|x| >= BASE_U` 6) of its side's concrete (`orange_concrete` Braise west, `light_blue_concrete` Givre east) with the five pedestals of the kits along its edge; the gold centre, 3 by 3 (`ZONE` 1); the glass gallery south, near the origin, where the players wait and those out watch. The map mirrors itself across `x = 0`; the worldgen lays it and the game never changes it |
-| `Kit`, `KITS`, `pedestal_at`, `pedestal`, `kit_under` | the five kits and their pedestals: blade (`iron_block`: an `iron_sword`, swiftness for the round), bow (`oak_planks`: a `bow`, a `wooden_sword`, 16 `arrow`s), frost (`ice`: a `stone_sword`, a `snowball` whose right click slows those of another side in a cone 6 ahead for 3 s, every 6 s), ember (`copper_block`: a `stone_sword`, a `mother_ember` whose right click dashes its player 16 blocks a second ahead and 5 up and burns those of another side within 3 for 3 s, every 5 s), shield (`obsidian`: a `stone_sword`, a `shield`, an `iron_chestplate` worn, and blows that count two hits) |
+| `Kit`, `KITS`, `pedestal_at`, `pedestal`, `kit_under` | the five kits and their pedestals: blade (`iron_block`: an `iron_sword`, swiftness for the round), bow (`oak_planks`: a `bow`, a `dagger`, 16 `arrow`s), frost (`ice`: a `spear`, a `snowball` whose right click slows those of another side in a cone 6 ahead for 3 s, every 6 s), ember (`copper_block`: a `stone_axe`, a `mother_ember` whose right click dashes its player 16 blocks a second ahead and 5 up and burns those of another side within 3 for 3 s, every 5 s), shield (`obsidian`: a `stone_sword`, a `shield`, an `iron_chestplate` worn, and blows that count two hits) |
 | `Mode`, `base_of`, `start`, `melee_start` | two players a duel, the best of 7 rounds (4 to win); an even count from four two teams, first to 3 rounds; an odd count each for itself (two teams would be unfair), first to 3 rounds. The option Length of the waiting room (`arena.option.length`) makes any of them short: first to 2 rounds (`SHORT_WINS`, `decided_at`). A side chooses in the base of its parity (`base_of`); a melee then starts on a ring 5 out from the centre (`melee_start`) |
 | `knock`, `percent`, `HIT_DAMAGE` | the knock back of a hit, away from the one who struck, level, and up: `4 + 2` blocks a second a hit taken this round (at most 30) and `5 + 0.8` up (at most 12); `percent`, 15 a hit, is what the bar shows. A hit is a fall of health of `HIT_DAMAGE` (2) or more in a tick |
 | `Capture`, `feet_in_zone`, `outcome`, `decided` | the centre: a side alone in it fills its bar a tick at a time (wearing down another's hold twice as fast first), several hold it, none lets it wane; full after `CAPTURE_SECS` (8 s) it takes the round. Else the last side standing wins it; at `ROUND_SECS` (90 s) the side with more standing, then the one holding more of the centre, else a draw |
 | `placements`, `won`, `sidebar` | the places by rounds won; the side panel with the round, the rounds won and each player's kit, knock back % and outs |
+| `duel_outcome` | the round of the Duel rules: the last standing wins it; at `ROUND_SECS` the one with more health, else a draw |
 
 A round starts with everyone in its base, in adventure and with nothing in hand, for `CHOOSE_SECS`
 (6 s): the kit of the pedestal a player stands on is its own (blade if none, kept from the last
@@ -785,12 +786,28 @@ again `BETWEEN_SECS` (4 s) later, until a side has won enough or the rounds are 
 ceremony: the card's goal and rules (`arena.intro.*`), a bar of the time left of the choice or the
 fight, the rounds won by Braise and Givre and each player's knock back % (`arena.hud.choose`,
 `arena.hud.objective`), the centre's bar in the action bar (`arena.capture`), and in the results the
-rounds won by the player's side (`arena.results.rounds`). Its 7 native tests check the map and its
+rounds won by the player's side (`arena.results.rounds`).
+
+The option Rules of the waiting room (`arena.option.rules`: `cage`, the default, or `duel`)
+makes a game of two players a **Duel** (`docs/design/combat.md`, F4): the rule `combat` set to
+`crossed` and `natural_regen` off for the game (`rules::set_choice`, `rules::set`), the best of 3
+rounds (`SHORT_WINS`), a hit wounding without throwing anyone (no `players::launch`), the centre
+taking nothing, and a round won by the last standing or, at the time, by more health
+(`duel_outcome`). The card says so (`arena.intro.duel.*`, `arena.chat.welcome.duel_rules`), the
+bar shows each player's health (`arena.hud.duel`), and the side panel the duels each player has
+won on this server, saved with the mod (`Cages::duels_won`, `arena.sidebar.duels_won`), as the hub
+has no ladder of its own for the Duel: its results go to the hub as The Cage's (the game
+`arena`), wins and stats. A ranking of duels would need the hub to tell the mode of a result (a
+mode in the report, or a game `duel` of its own in the catalogue) and a rating to keep per
+account. With another count of players or the rules `cage`, the option changes nothing. Its 9
+native tests check the map and its
 symmetry, the pedestals, the starts, the knock back, the capture, the outcomes and the side panel;
 `server/tests/arena_pack.rs` plays a duel (the map, the choice of a kit and a player held in its
 base, hits that throw farther each time, a blow too weak to count, the frost's cone, the centre
 held 8 s and contested, falls, four rounds and the results, the way back to the lobby) and a melee
-of three (the bases of their parity, the ring, the ember's dash, a kill and a fall, three rounds).
+of three (the bases of their parity, the ring, the ember's dash, a kill and a fall, three rounds),
+and a Duel (crossing blades, a hit that throws nothing and stays, the centre that takes nothing, a
+kill, then a round at the time to more health, and the results).
 
 ## The Descent
 

@@ -232,6 +232,41 @@ bash too); the chop and the charge show as `Held`, the dive, the crush and the q
   damage, chain challenges; a Duel mode, best of 3 rounds, with a ranking on the hub; the Cage's
   kits revised.
 
+As built in lot 7, with no change of the protocol: the client already knew every player's health
+and posture. The duel bars (`client::player::duel`, `ui::hud::duel_bars`): two players who
+exchanged blows within 8 blocks of each other, and with no third, for 3 s; they go 4 s after the
+last exchange. A blow that hurts adds to its striker's chain and ends the other's; a parried
+blow ends its striker's; the counter shows from 2 hits, 1.5 s at most between two. Each player
+sees its own duel, else that of the player its spectator camera follows, else the nearest within
+32 blocks; under Classic the bars show no posture. The highlight feed (`ui::hud::highlights`,
+four lines of 4 s on the left): a perfect parry answered by a blow of the parrier within 1.5 s, a
+guard broken, a splat, a plunge (a `Plunge` blow), and a ring out (a player struck by another,
+thrown, who falls 4 blocks below where it was struck within 4 s); seen by those in it, those who
+follow one of them, and those within 32 blocks. The duel camera (`camera::staging`): following a
+player in a shown duel, the spectator camera sits 4.5 blocks from the middle of the two fighters,
+1.2 up, on the side of their line it was already on, looking at the middle; 0.8 s at 55 % of that
+distance after a perfect parry; after a kill it glides at a fifth of its rate for 1.2 s, and both
+bodies hold their pose for 1.2 s instead of 0.25 s (`blows::WATCHED_KILL_SLOW_MS`). The true slow
+motion stays the kit's replay of the end of a round, at half speed. The killcam
+(`player::killcam`) is a first-person one: the client records every player it sees each tick for
+3 s (`Tape`); slain by another player under Crossed, it plays them back as replay ghosts, the
+camera at the killer's eyes and the killer's body hidden, as a shot of the camera (bands, the jump
+key or a click skips it), then the death screen comes. A shot of the server (the replay of a
+round's end) takes its place. The training dummy (`MobKind::TrainingDummy`, a Creative egg,
+`server::mob::dummy`): it never moves, is healed after each blow, and tells its striker in the
+action bar the damage and, under Crossed, whether the blow chained in the golden window, how late
+it was, or that a finisher ended the chain. A right click while sneaking makes it spar (a plain one raises the guard): every 2.5 s a wind-up of
+0.6 s (its Attack clip), then a blow of 2 on the nearest player within 3 blocks, which tells how
+the guard went (none, through the side, perfect with the ms, too early with the ms, blocked,
+broken); a perfect parry staggers it. The Duel is an option of The Cage (Rules: Duel), not a game
+of its own (which would need a catalogue migration and an islet of the hub): two players, the
+best of 3, `combat` set to `crossed` and natural regeneration off for the game, no knock back
+launch nor capture, the last standing (else more health at the time) taking a round. The hub
+already counts its results as The Cage's; a Duel ladder would need the mode in the report (or a
+game of its own) and a rating per account, so the mod keeps each player's duels won and shows them
+in its side panel. The Cage's kits: frost holds a spear, ember a stone axe, bow a dagger beside
+its bow; The Pass has one loadout, not kits, and keeps it.
+
 ## Lots
 
 Each lot ships alone, playable, on `feat/combat` (worktree `../combat`). After each lot the

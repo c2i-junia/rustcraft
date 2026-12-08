@@ -95,6 +95,15 @@ Each weapon has its own tap, held blow, plunge and use button:
 - **Shield in hand**: a tap **bashes**: little damage, a push, and the foe staggers 0.25 s.
 - **Bare hand**: a tap **shoves**: 1 point and a big push, enough to throw a foe off an edge.
 
+### For the audience
+
+- **Duel bars**: when two players have traded blows within 8 blocks of each other for 3 seconds, with no one else in their fight, bars come at the top of the screen: each one's name, health and posture, and the hits it has chained (from 2, with no more than 1.5 s between two). They go 4 seconds after the last exchange. You see your own duel, else that of the player you watch, else the nearest within 32 blocks.
+- **Highlights**: a line on the left of the screen for 4 seconds names who did what to whom: a perfect parry answered by a riposte within 1.5 s, a guard broken, a splat into a wall, a plunge, and a ring out (a player struck off a ledge who falls 4 blocks). You see those you are in, those of the player you watch, and those within 32 blocks.
+- **Duel camera**: when the spectator camera of a mini-game follows a player in a duel, it frames both fighters from the side, comes closer for a moment after a perfect parry, and slows down on the killing blow.
+- **Killcam**: brought down by another player, you see the last 3 seconds again through its eyes before the death screen. Jump or click to skip it.
+- **[[mob:TrainingDummy|Training dummy]]**: a dummy from its spawn egg, in Creative, that never falls and tells you above the hotbar the damage of each blow and how it kept the rhythm of the golden window. Sneak and right-click it to make it strike back slowly, to practise your guard and your parry.
+- **Duel**: in the waiting room of The Cage, the option **Rules: Duel** makes a game of two players a duel under crossing blades: the best of 3 rounds, no knock back to fall from and no centre to take, health that does not come back, and a round won by the last one standing, or at the time by more health. Its side panel counts the duels each player has won.
+
 ## Ranged weapons
 
 Hold the use button (right click) to draw, release it to shoot.
