@@ -43,6 +43,10 @@ use crate::ui::widgets::toast::{show_toast, ToastKind};
 /// 10 s, the relay's host is resolved within a few.
 const JOIN_DEADLINE: Duration = Duration::from_secs(40);
 
+/// How long leaving the game may take for the friend to be joined after: a world is saved
+/// first. A leave that never ends forgets the join, whose ticket would be stale anyway.
+const LEAVE_DEADLINE: Duration = Duration::from_secs(60);
+
 /// Joins the friend `account` (`name`) where it is.
 #[derive(Event, Clone, Debug)]
 pub struct JoinFriend {
@@ -83,6 +87,8 @@ struct Refusal {
 /// The join of a friend under way: the hub, then the relay, are asked on a thread.
 #[derive(Resource)]
 pub struct FriendJoin {
+    /// The account it was asked for: another one logged in since drops its answer.
+    account: Uuid,
     name: String,
     since: Instant,
     answer: InFlight<Result<Ready, Refusal>>,
@@ -92,6 +98,7 @@ pub struct FriendJoin {
 #[derive(Resource)]
 struct JoinAfterLeaving {
     name: String,
+    since: Instant,
     /// Taken by the join: its bridge moves into the session.
     ready: Option<Ready>,
 }
@@ -109,9 +116,7 @@ pub(super) fn plugin(app: &mut App) {
             Update,
             (
                 finish_join.run_if(resource_exists::<FriendJoin>),
-                join_after_leaving
-                    .run_if(in_state(GameState::Menu))
-                    .run_if(resource_exists::<JoinAfterLeaving>),
+                join_after_leaving.run_if(resource_exists::<JoinAfterLeaving>),
                 send_pending_invites.run_if(resource_exists::<FriendsHosting>),
             ),
         )
@@ -121,7 +126,11 @@ pub(super) fn plugin(app: &mut App) {
             |mut pending: ResMut<PendingInvites>| {
                 pending.0.clear();
             },
-        );
+        )
+        // a game entered since: the join the menus waited for is no longer wanted
+        .add_systems(OnEnter(GameState::Game), |mut commands: Commands| {
+            commands.remove_resource::<JoinAfterLeaving>();
+        });
 }
 
 /// Asks the hub how to join the friend, on a thread, and starts the bridge of a world through
@@ -138,7 +147,9 @@ fn start_join(
         show_toast(&mut commands, tr("friends.log_in"), ToastKind::Info, font);
         return;
     };
-    if under_way.is_some() {
+    if let Some(under_way) = under_way {
+        let text = trf("friends.join.already", &[("name", &under_way.name)]);
+        show_toast(&mut commands, &text, ToastKind::Info, font);
         return;
     }
     let (client, hub, session, friend) = (
@@ -159,6 +170,7 @@ fn start_join(
         unauthorized: false,
     };
     commands.insert_resource(FriendJoin {
+        account: file.account,
         name: join.name.clone(),
         since: Instant::now(),
         answer: InFlight::spawn(Err(lost()), move || {
@@ -258,6 +270,17 @@ fn finish_join(
         None => return,
     };
     commands.remove_resource::<FriendJoin>();
+    // logged out, or in to another account, since: the ticket is not this player's
+    match &*entering.account {
+        Account::LoggedIn(file) if file.account == join.account => {}
+        _ => {
+            info!(
+                "The account changed during the join of {}, dropping it",
+                join.name
+            );
+            return;
+        }
+    }
     let font = load_font(&assets);
     let name = join.name.clone();
     let ready = match answer {
@@ -265,9 +288,7 @@ fn finish_join(
         Err(refusal) => {
             warn!("Cannot join the friend {name}: {}", refusal.message);
             if refusal.unauthorized {
-                if let Account::LoggedIn(file) = &*entering.account {
-                    end_revoked_session(&mut commands, file.account);
-                }
+                end_revoked_session(&mut commands, join.account);
                 return;
             }
             show_toast(&mut commands, &refusal.message, ToastKind::Error, font);
@@ -287,6 +308,7 @@ fn finish_join(
             info!("Leaving the game to join the friend {name}");
             commands.insert_resource(JoinAfterLeaving {
                 name,
+                since: Instant::now(),
                 ready: Some(ready),
             });
             match origin.as_deref() {
@@ -298,17 +320,31 @@ fn finish_join(
             }
         }
         // a session being opened: the player chose it last
-        GameState::PreGameLoading => {}
+        GameState::PreGameLoading => {
+            info!("A world is loading, not joining the friend {name}");
+            let text = trf("friends.join.busy", &[("name", &name)]);
+            show_toast(&mut commands, &text, ToastKind::Info, font);
+        }
     }
 }
 
-/// Joins the friend the game was left for, once the menus opened.
+/// Joins the friend the game was left for, once the menus opened; forgets it if the game was
+/// not left in time.
 fn join_after_leaving(
     mut after: ResMut<JoinAfterLeaving>,
+    state: Res<State<GameState>>,
     mut entering: Entering,
     mut commands: Commands,
 ) {
-    if !matches!(*entering.game, NextState::Unchanged) {
+    if after.since.elapsed() > LEAVE_DEADLINE {
+        warn!(
+            "The game was not left in time to join {}, forgetting it",
+            after.name
+        );
+        commands.remove_resource::<JoinAfterLeaving>();
+        return;
+    }
+    if *state.get() != GameState::Menu || !matches!(*entering.game, NextState::Unchanged) {
         return;
     }
     commands.remove_resource::<JoinAfterLeaving>();

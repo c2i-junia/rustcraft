@@ -399,14 +399,25 @@ impl HubClient {
     }
 
     /// `POST /v1/friends/sync`: tells the hub where the player is, as far as the game knows, and
-    /// gets the friends, the requests and the invites.
-    pub fn sync_friends(&self, session: &str, sync: &FriendsSync) -> Result<FriendsView, HubError> {
-        self.read(
-            self.agent
-                .post(self.url("/v1/friends/sync"))
-                .header("Authorization", bearer(session))
-                .send_json(sync),
-        )
+    /// gets the friends, the requests and the invites; with how long the hub asks to wait before
+    /// the next one, when it said (`Retry-After`, with `rate_limited`).
+    pub fn sync_friends(
+        &self,
+        session: &str,
+        sync: &FriendsSync,
+    ) -> (Result<FriendsView, HubError>, Option<Duration>) {
+        let response = self
+            .agent
+            .post(self.url("/v1/friends/sync"))
+            .header("Authorization", bearer(session))
+            .send_json(sync);
+        let wait = response
+            .as_ref()
+            .ok()
+            .and_then(|response| response.headers().get("retry-after"))
+            .and_then(|value| value.to_str().ok())
+            .and_then(retry_after);
+        (self.read(response), wait)
     }
 
     /// `POST /v1/friends/requests`: asks the player of this name to be friends.
@@ -560,6 +571,11 @@ impl HubClient {
             .read_json()
             .map_err(|e| HubError::Malformed(e.to_string()))
     }
+}
+
+/// The wait a `Retry-After` header asks for, in seconds (the hub never sends a date).
+fn retry_after(value: &str) -> Option<Duration> {
+    value.trim().parse().ok().map(Duration::from_secs)
 }
 
 fn bearer(session: &str) -> String {
@@ -1008,6 +1024,12 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_after_in_seconds_is_waited_and_a_date_is_not_understood() {
+        assert_eq!(retry_after(" 42"), Some(Duration::from_secs(42)));
+        assert_eq!(retry_after("Wed, 21 Oct 2026 07:28:00 GMT"), None);
+    }
+
+    #[test]
     fn the_friends_calls_go_to_their_routes_with_the_session() {
         let friend = Uuid::from_u128(7);
         let view = r#"{"friends":[{"account":"00000000-0000-0000-0000-000000000007","name":"Casey","presence":{"state":"hosting","guests":1,"max":4},"joinable":true}]}"#;
@@ -1030,14 +1052,14 @@ mod tests {
         ]);
         let client = HubClient::new(&hub.url);
 
-        let got = client
-            .sync_friends(
-                "tok",
-                &FriendsSync {
-                    activity: rustcraft_protocol::friends::Activity::Solo,
-                },
-            )
-            .unwrap();
+        let (got, wait) = client.sync_friends(
+            "tok",
+            &FriendsSync {
+                activity: rustcraft_protocol::friends::Activity::Solo,
+            },
+        );
+        let got = got.unwrap();
+        assert_eq!(wait, None);
         assert_eq!(got.friends[0].name, "Casey");
         assert!(got.friends[0].joinable);
         assert_eq!(

@@ -247,6 +247,16 @@ fn wheel_by_step(
 /// Spawns a card labelled `label` for screen readers at the end of `list`, in its slot, and
 /// returns the card, under which the caller spawns what it shows.
 pub fn spawn_list_card(commands: &mut Commands, list: Entity, label: &str) -> Entity {
+    spawn_list_card_in_slot(commands, list, label).1
+}
+
+/// `spawn_list_card`, returning the slot too: the child of `list` to move or despawn with the
+/// card.
+pub fn spawn_list_card_in_slot(
+    commands: &mut Commands,
+    list: Entity,
+    label: &str,
+) -> (Entity, Entity) {
     let slot = commands
         .spawn((
             CardSlot,
@@ -258,7 +268,7 @@ pub fn spawn_list_card(commands: &mut Commands, list: Entity, label: &str) -> En
             ChildOf(list),
         ))
         .id();
-    commands
+    let card = commands
         .spawn((
             ListCard,
             // the role before the label: the label's default node must not win
@@ -280,7 +290,8 @@ pub fn spawn_list_card(commands: &mut Commands, list: Entity, label: &str) -> En
             raised_bevel(),
             ChildOf(slot),
         ))
-        .id()
+        .id();
+    (slot, card)
 }
 
 /// The list holding `card`, and the slot of the card in it.

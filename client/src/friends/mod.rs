@@ -14,12 +14,13 @@ pub mod join;
 pub mod notify;
 pub mod presence;
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use rustcraft_protocol::friends::{
-    Activity, Friend, FriendsSync, FriendsView, SYNC_OPEN_SECS, SYNC_SECS,
+    Activity, FriendsSync, FriendsView, INVITE_SECS, SYNC_OPEN_SECS, SYNC_SECS,
 };
 use uuid::Uuid;
 
@@ -44,6 +45,21 @@ use presence::presence_line;
 /// after this one has lost its thread, and another may go.
 const SYNC_DEADLINE: Duration = Duration::from_secs(30);
 
+/// The longest wait between two syncs while the hub cannot be asked: the wait doubles at each
+/// failure up to it, unless the hub asks for longer (`Retry-After`).
+const BACKOFF_CAP: Duration = Duration::from_secs(60);
+
+/// The longest wait the hub may ask for between two syncs: a wrong header never stops them.
+const RETRY_AFTER_CAP: Duration = Duration::from_secs(600);
+
+/// How long a friend must have been offline for its coming online to be told: one missed by a
+/// slow sync and seen again is not news.
+const OFFLINE_BEFORE_TOLD: Duration = Duration::from_secs(60);
+
+/// How far apart the times an invite was sent, as two views tell them, may be for it to be the
+/// same invite: they are rounded to the second, and the view took time to come.
+const INVITE_SLACK: Duration = Duration::from_secs(10);
+
 /// The friends of the account logged in, as the hub told them last.
 #[derive(Resource, Default)]
 pub struct Friends {
@@ -63,10 +79,22 @@ pub struct Friends {
     /// What the last sync told the hub the player does: another activity syncs at once, so that
     /// friends see a world opened or left without waiting for the rhythm.
     told: Option<Activity>,
+    /// Counts each change of the view or of `error`, for what shows them to build again only
+    /// then.
+    revision: u64,
+    /// When the view came: its times (`sent_secs`, `expires_secs`, `seen_secs`) are as old.
+    received: Option<Instant>,
+    /// The syncs that failed in a row: the next one waits longer.
+    failures: u32,
+    /// When each friend was last seen online.
+    last_online: HashMap<Uuid, Instant>,
+    /// The invites told, by the account they were told to, who sent them and when: kept through
+    /// a new login, so that an invite told before is not told again.
+    told_invites: Vec<(Uuid, Uuid, Instant)>,
 }
 
-/// The answer to a sync, with the account it was asked for.
-type SyncAnswer = (Uuid, Result<FriendsView, HubError>);
+/// The answer to a sync, with the account it was asked for and the wait the hub asked for.
+type SyncAnswer = (Uuid, Result<FriendsView, HubError>, Option<Duration>);
 
 impl Friends {
     /// The friends, requests and invites, once the hub told them.
@@ -102,13 +130,14 @@ impl Friends {
         })
     }
 
-    /// The friend `account`, if it is one.
-    pub fn friend(&self, account: Uuid) -> Option<&Friend> {
-        self.view
-            .as_ref()?
-            .friends
-            .iter()
-            .find(|friend| friend.account == account)
+    /// Changes with the view and with `error`: what shows them builds again only then.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// How many seconds old the view is: its times are counted from then.
+    pub fn age_secs(&self) -> u64 {
+        self.received.map_or(0, |at| at.elapsed().as_secs())
     }
 
     /// The names of the friends, by name.
@@ -122,11 +151,45 @@ impl Friends {
         names
     }
 
-    /// Takes the view the hub gave instead of the last one, and returns what changed.
-    fn take(&mut self, view: FriendsView, online: bool) -> Vec<Notice> {
-        let found = notices(self.view.as_ref(), &view, online);
+    /// Takes the view the hub gave instead of the last one, and returns what changed: a friend
+    /// coming online only after `OFFLINE_BEFORE_TOLD` offline, an invite only once.
+    fn take(&mut self, view: FriendsView, online: bool, now: Instant) -> Vec<Notice> {
+        let mut found = notices(self.view.as_ref(), &view, online);
+        let me = self.account;
+        let told = &mut self.told_invites;
+        // those told long ago have expired since
+        let kept = Duration::from_secs(INVITE_SECS) + INVITE_SLACK * 6;
+        told.retain(|(_, _, sent)| now.saturating_duration_since(*sent) < kept);
+        found.retain(|notice| match notice {
+            Notice::Online { account, .. } => self
+                .last_online
+                .get(account)
+                .is_none_or(|seen| now.saturating_duration_since(*seen) >= OFFLINE_BEFORE_TOLD),
+            Notice::Invite(invite) => {
+                let sent = now
+                    .checked_sub(Duration::from_secs(invite.sent_secs))
+                    .unwrap_or(now);
+                let apart = |at: Instant| {
+                    at.saturating_duration_since(sent)
+                        .max(sent.saturating_duration_since(at))
+                };
+                let before = told.iter().any(|&(to, from, at)| {
+                    Some(to) == me && from == invite.from.account && apart(at) <= INVITE_SLACK
+                });
+                if let (false, Some(me)) = (before, me) {
+                    told.push((me, invite.from.account, sent));
+                }
+                !before
+            }
+            _ => true,
+        });
+        for friend in view.friends.iter().filter(|friend| friend.is_online()) {
+            self.last_online.insert(friend.account, now);
+        }
         self.view = Some(view);
         self.error = None;
+        self.received = Some(now);
+        self.revision += 1;
         found
     }
 }
@@ -220,9 +283,15 @@ fn sync_friends(
     let id = file.map(|file| file.account);
     let now = Instant::now();
     if friends.account != id {
+        let (revision, told_invites) = (
+            friends.revision + 1,
+            std::mem::take(&mut friends.told_invites),
+        );
         *friends = Friends {
             account: id,
             next: id.map(|_| now),
+            revision,
+            told_invites,
             ..default()
         };
     }
@@ -234,12 +303,19 @@ fn sync_friends(
     if let Some((sent, sync)) = &friends.sync {
         let sent = *sent;
         match sync.take() {
-            Some((asked, result)) => {
+            Some((asked, result, retry_after)) => {
                 friends.sync = None;
-                let next = if std::mem::take(&mut friends.again) {
-                    now
+                let again = std::mem::take(&mut friends.again);
+                let next = if result.is_ok() {
+                    friends.failures = 0;
+                    if again {
+                        now
+                    } else {
+                        now + every
+                    }
                 } else {
-                    now + every
+                    friends.failures = friends.failures.saturating_add(1);
+                    now + backoff(every, friends.failures, retry_after)
                 };
                 friends.next = Some(next);
                 if let Some(file) = file.filter(|file| file.account == asked) {
@@ -261,8 +337,8 @@ fn sync_friends(
             None => {}
         }
     }
-    // the screen just opened: no need to wait for the slower rhythm
-    if let Some(next) = friends.next {
+    // the screen just opened: no need to wait for the slower rhythm, unless the hub is down
+    if let (Some(next), 0) = (friends.next, friends.failures) {
         if next > now + every {
             friends.next = Some(now + every);
         }
@@ -271,7 +347,8 @@ fn sync_friends(
         return;
     };
     let activity = whereabouts.activity();
-    if now < next && friends.told.as_ref() == Some(&activity) {
+    // another activity goes at once, unless the hub is down
+    if now < next && (friends.told.as_ref() == Some(&activity) || friends.failures > 0) {
         return;
     }
     friends.told = Some(activity.clone());
@@ -287,10 +364,21 @@ fn sync_friends(
             (
                 asked,
                 Err(HubError::Unreachable("no thread to ask on".into())),
+                None,
             ),
-            move || (asked, client.sync_friends(&session, &sync)),
+            move || {
+                let (result, retry_after) = client.sync_friends(&session, &sync);
+                (asked, result, retry_after)
+            },
         ),
     ));
+}
+
+/// The wait before the next sync after `failures` failed in a row: twice longer at each, up to
+/// `BACKOFF_CAP`, or what the hub asked for.
+fn backoff(every: Duration, failures: u32, retry_after: Option<Duration>) -> Duration {
+    let doubled = every.saturating_mul(1 << failures.min(16)).min(BACKOFF_CAP);
+    retry_after.map_or(doubled, |asked| doubled.max(asked.min(RETRY_AFTER_CAP)))
 }
 
 /// Keeps the view the hub answered and tells what changed, or keeps why it could not answer.
@@ -303,7 +391,8 @@ fn take_answer(
 ) {
     match result {
         Ok(view) => {
-            let found = friends.take(view, !teller.settings.mute_friends_online);
+            let online = !teller.settings.mute_friends_online;
+            let found = friends.take(view, online, Instant::now());
             for notice in found {
                 tell(&notice, teller, commands);
             }
@@ -316,7 +405,11 @@ fn take_answer(
             if friends.error.is_none() {
                 warn!("Cannot sync the friends: {error}");
             }
-            friends.error = Some(calls::friends_error(&error, hub));
+            let error = calls::friends_error(&error, hub);
+            if friends.error.as_ref() != Some(&error) {
+                friends.error = Some(error);
+                friends.revision += 1;
+            }
         }
     }
 }
@@ -360,7 +453,7 @@ fn tell(notice: &Notice, teller: &mut Teller, commands: &mut Commands) {
             let text = trf("friends.notice.accepted", &[("name", name)]);
             show_toast(commands, &text, ToastKind::Info, font.clone());
         }
-        Notice::Online(name) => {
+        Notice::Online { name, .. } => {
             let text = trf("friends.notice.online", &[("name", name)]);
             show_toast(commands, &text, ToastKind::Info, font.clone());
         }
@@ -395,6 +488,8 @@ fn tell(notice: &Notice, teller: &mut Teller, commands: &mut Commands) {
 #[cfg(test)]
 mod tests {
     use std::net::SocketAddr;
+
+    use rustcraft_protocol::friends::{Friend, PlayInvite, Presence};
 
     use super::*;
 
@@ -436,25 +531,21 @@ mod tests {
 
     #[test]
     fn the_counts_are_those_of_the_view() {
-        use rustcraft_protocol::friends::{FriendRequest, Player, Presence};
+        use rustcraft_protocol::friends::{FriendRequest, Player};
         let mut friends = Friends::default();
         assert_eq!((friends.waiting(), friends.online()), (0, 0));
         let player = Player {
             account: Uuid::from_u128(2),
             name: "Robin".into(),
         };
-        let friend = |id: u128, name: &str, presence| Friend {
-            account: Uuid::from_u128(id),
+        let named = |id, name: &str, presence| Friend {
             name: name.into(),
-            presence,
-            joinable: false,
-            level: None,
-            friends_for_secs: 0,
+            ..friend(id, presence)
         };
         let view = FriendsView {
             friends: vec![
-                friend(1, "casey", Presence::Lobby),
-                friend(3, "Alex", Presence::Offline { seen_secs: None }),
+                named(1, "casey", Presence::Lobby),
+                named(3, "Alex", OFFLINE),
             ],
             incoming: vec![FriendRequest {
                 player,
@@ -462,9 +553,114 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert_eq!(friends.take(view, true), [Notice::Request("Robin".into())]);
+        let revision = friends.revision();
+        assert_eq!(
+            friends.take(view, true, Instant::now()),
+            [Notice::Request("Robin".into())]
+        );
         assert_eq!((friends.waiting(), friends.online()), (1, 1));
         assert_eq!(friends.names(), ["Alex", "casey"]);
-        assert_eq!(friends.friend(Uuid::from_u128(1)).unwrap().name, "casey");
+        assert_ne!(friends.revision(), revision);
+    }
+
+    fn friend(id: u128, presence: Presence) -> Friend {
+        Friend {
+            account: Uuid::from_u128(id),
+            name: format!("friend {id}"),
+            presence,
+            joinable: false,
+            level: None,
+            friends_for_secs: 0,
+        }
+    }
+
+    fn with(friends: Vec<Friend>, invites: Vec<PlayInvite>) -> FriendsView {
+        FriendsView {
+            friends,
+            invites,
+            ..Default::default()
+        }
+    }
+
+    const OFFLINE: Presence = Presence::Offline { seen_secs: None };
+
+    #[test]
+    fn a_friend_coming_online_is_told_only_after_a_minute_offline() {
+        let mut friends = Friends {
+            account: Some(Uuid::from_u128(9)),
+            ..Default::default()
+        };
+        let start = Instant::now();
+        let at = |secs| start + Duration::from_secs(secs);
+        let online = || with(vec![friend(1, Presence::Menus)], Vec::new());
+        let offline = || with(vec![friend(1, OFFLINE)], Vec::new());
+        assert!(friends.take(online(), true, at(0)).is_empty());
+        // a sync that missed it: offline 20 s, not news
+        assert!(friends.take(offline(), true, at(10)).is_empty());
+        assert!(friends.take(online(), true, at(20)).is_empty());
+        // gone for longer: told
+        assert!(friends.take(offline(), true, at(30)).is_empty());
+        assert_eq!(
+            friends.take(online(), true, at(90)),
+            [Notice::Online {
+                account: Uuid::from_u128(1),
+                name: "friend 1".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn an_invite_is_told_once_through_a_new_login_of_the_account() {
+        use rustcraft_protocol::friends::Player;
+        let me = Uuid::from_u128(9);
+        let invite = |sent_secs| PlayInvite {
+            from: Player {
+                account: Uuid::from_u128(1),
+                name: "Casey".into(),
+            },
+            place: Presence::Lobby,
+            sent_secs,
+            expires_secs: INVITE_SECS - sent_secs,
+        };
+        let start = Instant::now();
+        let mut friends = Friends {
+            account: Some(me),
+            ..Default::default()
+        };
+        let view = |sent| with(vec![friend(1, Presence::Lobby)], vec![invite(sent)]);
+        assert_eq!(friends.take(view(5), true, start).len(), 1);
+        // logged out and in again, 2 minutes later: the first view tells it no more
+        let mut again = Friends {
+            account: Some(me),
+            told_invites: std::mem::take(&mut friends.told_invites),
+            ..Default::default()
+        };
+        let later = start + Duration::from_secs(120);
+        assert!(again.take(view(125), true, later).is_empty());
+        // sent anew since: told
+        assert_eq!(again.take(view(1), true, later).len(), 1);
+        // another account is told it
+        let mut other = Friends {
+            account: Some(Uuid::from_u128(10)),
+            told_invites: std::mem::take(&mut again.told_invites),
+            ..Default::default()
+        };
+        assert_eq!(other.take(view(126), true, later).len(), 1);
+    }
+
+    #[test]
+    fn the_syncs_wait_longer_while_the_hub_fails_and_as_long_as_it_asks() {
+        let every = Duration::from_secs(3);
+        assert_eq!(backoff(every, 1, None), Duration::from_secs(6));
+        assert_eq!(backoff(every, 3, None), Duration::from_secs(24));
+        assert_eq!(backoff(every, 40, None), BACKOFF_CAP);
+        assert_eq!(
+            backoff(every, 1, Some(Duration::from_secs(120))),
+            Duration::from_secs(120)
+        );
+        assert_eq!(
+            backoff(every, 1, Some(Duration::from_secs(86_400))),
+            RETRY_AFTER_CAP
+        );
     }
 }

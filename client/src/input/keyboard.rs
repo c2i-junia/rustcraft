@@ -106,7 +106,7 @@ pub fn default_bindings() -> KeyMap {
     map.insert(GameAction::SpectatePrevious, vec![KeyCode::KeyB]);
     map.insert(GameAction::OpenProfile, vec![KeyCode::KeyJ]);
     // Beside J, the profile: free of every other action and of the item browser
-    map.insert(GameAction::OpenFriends, vec![KeyCode::KeyH]);
+    map.insert(GameAction::OpenFriends, vec![KeyCode::F2]);
     KeyMap { map }
 }
 
@@ -114,21 +114,38 @@ pub fn default_bindings() -> KeyMap {
 /// `MAX_KEYS_PER_ACTION` distinct keys, and `Escape` always pauses.
 pub fn get_bindings(game_folder_paths: &GameFolderPaths) -> KeyMap {
     let binds_path: PathBuf = game_folder_paths.game_folder_path.join(BINDS_PATH);
+    let saved = fs::read_to_string(binds_path.as_path())
+        .ok()
+        .and_then(|content| from_str::<KeyMap>(&content).ok());
+    over_defaults(saved)
+}
 
+/// The bindings `saved` over the default ones. An action the saved map does not know (one added
+/// since it was saved) gets its default keys but those the player already gave another action:
+/// a new action never shares a key silently, the player binds it in Controls.
+fn over_defaults(saved: Option<KeyMap>) -> KeyMap {
     let mut binds = default_bindings();
-
-    if let Ok(content) = fs::read_to_string(binds_path.as_path()) {
-        if let Ok(key_map) = from_str::<KeyMap>(&content) {
-            for (action, keys) in key_map.map {
+    if let Some(saved) = saved {
+        let saved: Vec<(GameAction, Vec<KeyCode>)> = saved
+            .map
+            .into_iter()
+            .map(|(action, keys)| {
                 let mut kept: Vec<KeyCode> = Vec::new();
                 for key in keys {
                     if !kept.contains(&key) && kept.len() < MAX_KEYS_PER_ACTION {
                         kept.push(key);
                     }
                 }
-                binds.map.insert(action, kept);
+                (action, kept)
+            })
+            .collect();
+        let taken: Vec<KeyCode> = saved.iter().flat_map(|(_, keys)| keys).copied().collect();
+        for (action, keys) in &mut binds.map {
+            if !saved.iter().any(|(known, _)| known == action) {
+                keys.retain(|key| !taken.contains(key));
             }
         }
+        binds.map.extend(saved);
     }
     binds.map.insert(GameAction::Escape, vec![KeyCode::Escape]);
 
@@ -233,6 +250,21 @@ pub fn write_keybindings(key_map: &KeyMap, paths: &GameFolderPaths) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_action_whose_default_key_the_player_took_is_left_unbound() {
+        let mut saved = default_bindings();
+        saved.map.remove(&GameAction::OpenFriends);
+        saved.map.insert(GameAction::OpenProfile, vec![KeyCode::F2]);
+        let binds = over_defaults(Some(saved));
+        assert_eq!(binds.map[&GameAction::OpenProfile], [KeyCode::F2]);
+        assert!(binds.map[&GameAction::OpenFriends].is_empty());
+        // a new action whose key is free gets it
+        let mut saved = default_bindings();
+        saved.map.remove(&GameAction::OpenFriends);
+        let binds = over_defaults(Some(saved));
+        assert_eq!(binds.map[&GameAction::OpenFriends], [KeyCode::F2]);
+    }
 
     #[test]
     fn saved_bindings_are_loaded_back_from_the_game_folder() {

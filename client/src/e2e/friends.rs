@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use accesskit::Role;
 use bevy::input::keyboard::KeyCode;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::math::Vec2;
 use bevy::prelude::State;
 use serde_json::{json, Value};
@@ -20,7 +21,7 @@ use crate::network::friends::{FriendBridge, FriendsHosting};
 use crate::network::session::SessionOrigin;
 use crate::state::GameState;
 use crate::ui::golden::scaled;
-use crate::ui::menus::friends::{FriendsRoot, PaneAct};
+use crate::ui::menus::friends::{FriendsPane, FriendsRoot};
 use crate::ui::menus::MenuState;
 use crate::ui::widgets::dialog::DialogPanel;
 
@@ -333,7 +334,7 @@ fn the_friends_open_over_a_solo_world_and_an_invite_opens_it_to_friends() {
             .is_some_and(|mut roots| roots.iter(world).next().is_none())
     });
     h.press(KeyCode::Escape);
-    h.press(KeyCode::KeyH);
+    h.press(KeyCode::F2);
     h.wait_for(&card("Casey"), SCREEN);
     h.click(&pane_button("Invite to play"));
     // the world opens to friends first, then the invite goes
@@ -341,5 +342,68 @@ fn the_friends_open_over_a_solo_world_and_an_invite_opens_it_to_friends() {
     wait_for_request(&mut h, &hub, "POST", &invite);
     h.wait_for(&L::text("Invite sent to Casey"), SCREEN);
     assert!(h.world().resource::<FriendsHosting>().code().is_some());
-    let _ = PaneAct::clone;
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_sync_changes_the_cards_in_place_and_keeps_the_focus_where_it_is() {
+    // the next views: Robin's game started, the invite runs out, Jordan is a friend now
+    let mut later = view();
+    later["friends"][1]["presence"]["phase"] = json!("waiting");
+    later["invites"][0]["expires_secs"] = json!(40);
+    later["friends"].as_array_mut().unwrap().push(json!({
+        "account": id(0x10), "name": "Jordan", "presence": {"state": "menus"},
+    }));
+    let hub = TestHub::routes(vec![(
+        "POST",
+        "/v1/friends/sync".into(),
+        vec![
+            Canned::ok(&view().to_string()),
+            Canned::ok(&later.to_string()),
+        ],
+    )]);
+    let mut h = friends_screen(&hub);
+    let casey = h.get(&card("Casey"));
+    let decline = h.get(&pane_button("Decline invite"));
+    h.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(decline, FocusCause::Navigated);
+    // the screen asks again every 3 s
+    let syncs = scaled(Duration::from_secs(10));
+    h.wait_for(&L::text("Playing Bed Wars \u{b7} waiting"), syncs);
+    h.wait_for(&card("Jordan"), SCREEN);
+    h.wait_for(&L::text("Invites you to play \u{b7} 40 s left"), SCREEN);
+    // the same card, the same button, still focused
+    assert_eq!(h.get(&card("Casey")), casey);
+    assert_eq!(h.get(&pane_button("Decline invite")), decline);
+    assert_eq!(h.world().resource::<InputFocus>().get(), Some(decline));
+    // the countdown goes on between two syncs
+    h.wait_for(&L::text("Invites you to play \u{b7} 38 s left"), syncs);
+    assert_eq!(h.world().resource::<InputFocus>().get(), Some(decline));
+}
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn a_long_name_breaks_inside_its_card_and_the_pane() {
+    let long = "W".repeat(20);
+    let mut view = view();
+    view["friends"][0]["name"] = json!(long);
+    view["invites"][0]["from"]["name"] = json!(long);
+    let hub = hub_with(view, Vec::new());
+    let mut h = main_menu(&hub);
+    h.click(&L::role(Role::Button, "Friends"));
+    h.wait_for(&card(&long), SCREEN);
+    h.wait_until(
+        "the toasts gone",
+        scaled(Duration::from_secs(12)),
+        |world| {
+            world
+                .try_query::<&crate::ui::widgets::toast::Toast>()
+                .is_some_and(|mut toasts| toasts.iter(world).next().is_none())
+        },
+    );
+    h.hover_at(Vec2::ZERO);
+    h.frames(2);
+    assert!(h.is_visible(&L::text(&long).within(L::marker::<FriendsPane>())));
+    h.assert_screenshot("menu_friends_long_name");
 }

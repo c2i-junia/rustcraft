@@ -8,9 +8,12 @@
 //! the selection and the focus kept. The calls it makes run on threads (`friends::calls`,
 //! `friends::join`).
 
+use std::collections::HashMap;
+
 use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
+    ecs::system::SystemParam,
     input::{keyboard::KeyboardInput, ButtonState},
     input_focus::{
         tab_navigation::{TabGroup, TabIndex},
@@ -47,11 +50,13 @@ use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::settings::{write_interface_settings, InterfaceSettings};
 use crate::ui::theme;
-use crate::ui::widgets::button::{button, ButtonVariant};
+use crate::ui::widgets::button::{button, set_label, ButtonVariant};
 use crate::ui::widgets::dialog::{set_dialog_width, spawn_dialog, Dialog, DialogClosed};
 use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
 use crate::ui::widgets::hints::{Hint, HINT_BAR_HEIGHT};
-use crate::ui::widgets::list::{spawn_list_card, spawn_scroll_list, CardSelected, WheelStep};
+use crate::ui::widgets::list::{
+    spawn_list_card_in_slot, spawn_scroll_list, CardSelected, WheelStep,
+};
 use crate::ui::widgets::raised_bevel;
 use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs};
@@ -212,9 +217,17 @@ struct Board {
     selected: Option<Item>,
     body: Option<Body>,
     pane: Option<Option<PaneModel>>,
+    /// What the body and the pane were last made from: the revision of the friends, the age of
+    /// their view in seconds and whether logged in. They are looked at again only when it
+    /// changes, or the tab or the selection does (`None`).
+    stamp: Option<(u64, u64, bool)>,
     /// The labels the tabs show, and the count of friends online.
     labels: Option<(Vec<String>, String)>,
+    /// The revision of the friends the labels were made from.
+    labels_stamp: Option<u64>,
     parts: Parts,
+    /// The buttons of the pane, those of its column then those paired, in its model's order.
+    pane_buttons: Vec<Entity>,
 }
 
 #[derive(Clone, Copy)]
@@ -224,6 +237,51 @@ struct Parts {
     body: Entity,
     /// The pane, while the body shows cards.
     pane: Option<Entity>,
+    /// The list of the cards, while the body shows cards.
+    list: Option<Entity>,
+    /// The column of the pane's title and lines.
+    facts: Option<Entity>,
+}
+
+/// The parts of a card that show its model, changed in place when it changes.
+#[derive(Component, Clone, Copy)]
+struct CardParts {
+    /// The card's slot in the list: what moves and goes with it.
+    slot: Entity,
+    list: Entity,
+    dot: Entity,
+    name: Entity,
+    level: Entity,
+    line: Entity,
+    tag: Entity,
+}
+
+/// The pane beside the cards.
+#[derive(Component)]
+pub struct FriendsPane;
+
+/// The texts, colours and backgrounds changed in place.
+#[derive(SystemParam)]
+struct Paint<'w, 's> {
+    texts: Query<'w, 's, &'static mut Text>,
+    colors: Query<'w, 's, &'static mut TextColor>,
+    backgrounds: Query<'w, 's, &'static mut BackgroundColor>,
+}
+
+impl Paint<'_, '_> {
+    /// Shows `text` on the text `entity`, in `color` if given.
+    fn set(&mut self, entity: Entity, text: &str, color: Option<Color>) {
+        if let Ok(mut shown) = self.texts.get_mut(entity) {
+            if shown.0 != text {
+                shown.0 = text.to_string();
+            }
+        }
+        if let (Some(color), Ok(mut shown)) = (color, self.colors.get_mut(entity)) {
+            if shown.0 != color {
+                shown.0 = color;
+            }
+        }
+    }
 }
 
 /// On the cards and the buttons of the pane: what is built again, whose focus moves to the
@@ -553,13 +611,18 @@ fn build_board(
         selected: None,
         body: None,
         pane: None,
+        stamp: None,
         labels: None,
+        labels_stamp: None,
         parts: Parts {
             tabs,
             online,
             body,
             pane: None,
+            list: None,
+            facts: None,
         },
+        pane_buttons: Vec::new(),
     });
     tabs
 }
@@ -571,17 +634,18 @@ fn choose_tab(change: On<TabChange>, mut boards: Query<&mut Board>) {
             board.tab = Tab::ALL[change.index];
             board.selected = None;
             board.body = None;
+            board.stamp = None;
         }
     }
 }
 
 /// What the body shows on `tab`.
-fn body_of(account: &Account, friends: &Friends, tab: Tab) -> Body {
-    if matches!(account, Account::LoggedOut) {
+fn body_of(logged_in: bool, view: Option<&FriendsView>, error: Option<&str>, tab: Tab) -> Body {
+    if !logged_in {
         return Body::LoggedOut;
     }
-    let Some(view) = friends.view() else {
-        return match friends.error() {
+    let Some(view) = view else {
+        return match error {
             Some(error) => Body::Failed(error.to_string()),
             None => Body::Loading,
         };
@@ -592,6 +656,32 @@ fn body_of(account: &Account, friends: &Friends, tab: Tab) -> Body {
     } else {
         Body::Cards(cards)
     }
+}
+
+/// `view` as it is `age` seconds after it came: its times counted on, the invites expired since
+/// gone.
+fn aged(view: &FriendsView, age: u64) -> FriendsView {
+    let mut view = view.clone();
+    if age == 0 {
+        return view;
+    }
+    for friend in &mut view.friends {
+        if let Presence::Offline {
+            seen_secs: Some(secs),
+        } = &mut friend.presence
+        {
+            *secs += age;
+        }
+    }
+    for request in view.incoming.iter_mut().chain(view.outgoing.iter_mut()) {
+        request.sent_secs += age;
+    }
+    for invite in &mut view.invites {
+        invite.sent_secs += age;
+        invite.expires_secs = invite.expires_secs.saturating_sub(age);
+    }
+    view.invites.retain(|invite| invite.expires_secs > 0);
+    view
 }
 
 /// The cards of `tab`: the friends, as the hub sorts them; the invites, then the requests
@@ -814,58 +904,113 @@ fn pane_of(view: &FriendsView, item: Item, in_game: bool) -> Option<PaneModel> {
     })
 }
 
-/// Builds the body and the pane again when what they show changed, keeping the selection and,
-/// when it was on them, the focus on the selected card.
+/// Shows what changed in the body and the pane, in place: a card keeps its entity, and with it
+/// its hover and the focus, and the list its scroll, while its item shows; the pane keeps its
+/// buttons while they do the same. Looked at only when the friends, the age of their view, the
+/// account, the tab or the selection changed.
 #[allow(clippy::too_many_arguments)]
 fn refresh_board(
     mut boards: Query<(&mut Board, &FriendsRoot)>,
     friends: Res<Friends>,
     account: Res<Account>,
-    focusables: Query<(), With<BoardFocus>>,
-    cards: Query<(Entity, &FriendCard)>,
+    cards: Query<(Entity, &FriendCard, &CardParts)>,
     mut list_focus: ListFocus,
+    mut paint: Paint,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
+    let logged_in = matches!(*account, Account::LoggedIn(_));
+    let age = friends.age_secs();
+    let stamp = (friends.revision(), age, logged_in);
+    let mut aged_view: Option<Option<FriendsView>> = None;
     for (mut board, root) in &mut boards {
+        if board.stamp == Some(stamp) {
+            continue;
+        }
+        board.stamp = Some(stamp);
+        let view = aged_view
+            .get_or_insert_with(|| friends.view().map(|view| aged(view, age)))
+            .as_ref();
         let font: Handle<Font> = assets.load(FONT_PATH);
         let in_game = root.context == FriendsContext::Game;
-        let body = body_of(&account, &friends, board.tab);
-        // the focus on a card or a button that is built again goes to the selected card
+        let body = body_of(logged_in, view, friends.error(), board.tab);
         let focused = list_focus.focus.get();
         let on_card = focused.is_some_and(|focused| cards.contains(focused));
-        let on_pane = !on_card && focused.is_some_and(|focused| focusables.contains(focused));
+        let on_pane = focused.is_some_and(|focused| board.pane_buttons.contains(&focused));
         let mut lost_focus = false;
         let mut selected_card = None;
-        if board.body.as_ref() != Some(&body) {
-            lost_focus |= on_card || on_pane;
-            let cards = match &body {
-                Body::Cards(cards) => cards.as_slice(),
-                _ => &[],
-            };
-            if !cards.iter().any(|card| Some(card.item) == board.selected) {
-                board.selected = cards.first().map(|card| card.item);
+        match (board.body.take(), &body, board.parts.list) {
+            (Some(Body::Cards(old)), Body::Cards(new), Some(list)) => {
+                let mut selected = board.selected;
+                let (card, lost) = update_cards(
+                    &mut commands,
+                    &mut paint,
+                    (&cards, list, focused),
+                    (&old, new),
+                    &mut selected,
+                    &font,
+                );
+                board.selected = selected;
+                selected_card = card;
+                lost_focus |= lost;
             }
-            let parts = board.parts;
-            let (pane, card) = show_body(
-                &mut commands,
-                (parts.body, &body, board.selected),
-                root.context,
-                &font,
-            );
-            board.parts.pane = pane;
-            selected_card = card;
-            board.pane = None;
-            board.body = Some(body);
+            (old, _, _) if old.as_ref() != Some(&body) => {
+                lost_focus |= on_card || on_pane;
+                let cards = match &body {
+                    Body::Cards(cards) => cards.as_slice(),
+                    _ => &[],
+                };
+                if !cards.iter().any(|card| Some(card.item) == board.selected) {
+                    board.selected = cards.first().map(|card| card.item);
+                }
+                let parts = board.parts;
+                let shown = show_body(
+                    &mut commands,
+                    (parts.body, &body, board.selected),
+                    root.context,
+                    &font,
+                );
+                board.parts.pane = shown.pane;
+                board.parts.list = shown.list;
+                board.parts.facts = None;
+                selected_card = shown.selected;
+                board.pane = None;
+                board.pane_buttons.clear();
+            }
+            _ => {}
         }
-        let pane = match (friends.view(), board.selected) {
+        board.body = Some(body);
+        let pane = match (view, board.selected) {
             (Some(view), Some(item)) => pane_of(view, item, in_game),
             _ => None,
         };
         if board.pane.as_ref() != Some(&pane) {
-            lost_focus |= on_pane;
             if let Some(entity) = board.parts.pane {
-                show_pane(&mut commands, entity, pane.as_ref(), &font);
+                let old = board.pane.take().flatten();
+                let focused_act = focused
+                    .and_then(|focused| board.pane_buttons.iter().position(|&b| b == focused))
+                    .and_then(|index| old.as_ref().and_then(|old| old.acts().nth(index)));
+                match (&old, &pane, board.parts.facts) {
+                    (Some(old), Some(new), Some(facts)) if old.same_buttons(new) => {
+                        show_facts(&mut commands, facts, new, &font);
+                        relabel_pane(&mut commands, &board.pane_buttons, old, new);
+                    }
+                    _ => {
+                        let (facts, buttons) =
+                            show_pane(&mut commands, entity, pane.as_ref(), &font);
+                        // the focus goes to the button that does the same, if any
+                        let again = focused_act.and_then(|act| {
+                            let index = pane.as_ref()?.acts().position(|a| a == act)?;
+                            buttons.get(index).copied()
+                        });
+                        match again {
+                            Some(button) => list_focus.focus.set(button, FocusCause::Navigated),
+                            None => lost_focus |= on_pane,
+                        }
+                        board.parts.facts = facts;
+                        board.pane_buttons = buttons;
+                    }
+                }
             }
             board.pane = Some(pane);
         }
@@ -874,8 +1019,8 @@ fn refresh_board(
             let card = selected_card.or_else(|| {
                 cards
                     .iter()
-                    .find(|(_, card)| Some(card.0) == board.selected)
-                    .map(|(entity, _)| entity)
+                    .find(|(_, card, _)| Some(card.0) == board.selected)
+                    .map(|(entity, ..)| entity)
             });
             match card {
                 Some(card) => list_focus.set(card, true),
@@ -885,15 +1030,120 @@ fn refresh_board(
     }
 }
 
+/// Brings the cards of `list` from `old` to `new` in place: the cards of the items still there
+/// keep their entity and show their new texts, those gone go, those new come, in the order of
+/// `new`. A selection gone moves to the first card. Returns the selected card, and whether the
+/// focused card went.
+fn update_cards(
+    commands: &mut Commands,
+    paint: &mut Paint,
+    (cards, list, focused): (
+        &Query<(Entity, &FriendCard, &CardParts)>,
+        Entity,
+        Option<Entity>,
+    ),
+    (old, new): (&[CardModel], &[CardModel]),
+    selected: &mut Option<Item>,
+    font: &Handle<Font>,
+) -> (Option<Entity>, bool) {
+    let mut shown: HashMap<Item, (Entity, CardParts)> = cards
+        .iter()
+        .filter(|(_, _, parts)| parts.list == list)
+        .map(|(entity, card, parts)| (card.0, (entity, *parts)))
+        .collect();
+    let before: HashMap<Item, &CardModel> = old.iter().map(|model| (model.item, model)).collect();
+    let mut slots = Vec::with_capacity(new.len());
+    let mut entities = HashMap::new();
+    for model in new {
+        let (card, parts) = match shown.remove(&model.item) {
+            Some((card, parts)) => {
+                let was = before.get(&model.item).copied();
+                if was != Some(model) {
+                    paint_card(commands, paint, (card, &parts), was, model);
+                }
+                (card, parts)
+            }
+            None => spawn_card(commands, list, model, font),
+        };
+        slots.push(parts.slot);
+        entities.insert(model.item, card);
+    }
+    let mut lost = false;
+    for (card, parts) in shown.into_values() {
+        lost |= focused == Some(card);
+        commands.entity(parts.slot).despawn();
+    }
+    // new cards come at the end: the list is ordered again only if that is not where they go
+    let kept = old.iter().map(|model| model.item);
+    let added = new.iter().map(|model| model.item);
+    let natural: Vec<Item> = kept
+        .filter(|item| entities.contains_key(item))
+        .chain(added.filter(|item| !before.contains_key(item)))
+        .collect();
+    if !natural
+        .iter()
+        .copied()
+        .eq(new.iter().map(|model| model.item))
+    {
+        commands.entity(list).replace_children(&slots);
+    }
+    if !new.iter().any(|model| Some(model.item) == *selected) {
+        *selected = new.first().map(|model| model.item);
+        if let Some(&card) = selected.and_then(|item| entities.get(&item)) {
+            // the list sends no `CardSelected` for a card selected here
+            commands.entity(card).insert((Selected, TabIndex(0)));
+        }
+    }
+    (selected.and_then(|item| entities.get(&item).copied()), lost)
+}
+
+/// Shows `model` on the card `card`, which showed `was`.
+fn paint_card(
+    commands: &mut Commands,
+    paint: &mut Paint,
+    (card, parts): (Entity, &CardParts),
+    was: Option<&CardModel>,
+    model: &CardModel,
+) {
+    if was.is_none_or(|was| was.name != model.name) {
+        commands
+            .entity(card)
+            .insert(AccessibleLabel::new(model.name.clone()));
+    }
+    paint.set(parts.name, &model.name, None);
+    let level = model.level.map(level_label).unwrap_or_default();
+    paint.set(parts.level, &level, None);
+    paint.set(parts.line, &model.line, None);
+    let (tag, color) = model.tag.clone().unwrap_or((String::new(), theme::muted()));
+    paint.set(parts.tag, &tag, Some(color));
+    if let Ok(mut dot) = paint.backgrounds.get_mut(parts.dot) {
+        let color = model.dot.unwrap_or(Color::NONE);
+        if dot.0 != color {
+            dot.0 = color;
+        }
+    }
+}
+
+/// What `show_body` built.
+struct Shown {
+    pane: Option<Entity>,
+    list: Option<Entity>,
+    selected: Option<Entity>,
+}
+
 /// Shows `body` in place of what the body showed: the cards, the one of `selected` selected,
-/// and the pane beside them, or what the tab says instead. Returns the pane and the selected
-/// card.
+/// and the pane beside them, or what the tab says instead.
 fn show_body(
     commands: &mut Commands,
     (entity, body, selected): (Entity, &Body, Option<Item>),
     context: FriendsContext,
     font: &Handle<Font>,
-) -> (Option<Entity>, Option<Entity>) {
+) -> Shown {
+    let nothing = Shown {
+        pane: None,
+        list: None,
+        selected: None,
+    };
     commands.entity(entity).despawn_related::<Children>();
     let cards = match body {
         Body::Cards(cards) => cards,
@@ -927,7 +1177,7 @@ fn show_body(
                     ChildOf(notice),
                 ));
             }
-            return (None, None);
+            return nothing;
         }
         Body::Loading => {
             show_notice(
@@ -936,7 +1186,7 @@ fn show_body(
                 (tr("friends.list.loading"), "", theme::muted()),
                 font,
             );
-            return (None, None);
+            return nothing;
         }
         Body::Failed(error) => {
             show_notice(
@@ -945,7 +1195,7 @@ fn show_body(
                 (tr("friends.list.failed"), error, theme::danger()),
                 font,
             );
-            return (None, None);
+            return nothing;
         }
         Body::Empty(tab) => {
             let (title, line) = match tab {
@@ -968,7 +1218,7 @@ fn show_body(
                 (tr(title), tr(line), theme::muted()),
                 font,
             );
-            return (None, None);
+            return nothing;
         }
     };
     let scroll = spawn_scroll_list(commands, WheelStep::Item);
@@ -994,19 +1244,24 @@ fn show_body(
             },
             BackgroundColor(theme::panel()),
             raised_bevel(),
+            FriendsPane,
             ChildOf(entity),
         ))
         .id();
     let mut chosen = None;
     for model in cards {
-        let card = spawn_card(commands, scroll.list, model, font);
+        let (card, _) = spawn_card(commands, scroll.list, model, font);
         if Some(model.item) == selected {
             // the list sends no `CardSelected` for a card selected here
             commands.entity(card).insert((Selected, TabIndex(0)));
             chosen = Some(card);
         }
     }
-    (Some(pane), chosen)
+    Shown {
+        pane: Some(pane),
+        list: Some(scroll.list),
+        selected: chosen,
+    }
 }
 
 /// The empty state of the body: `title`, and `line` under it in `color`.
@@ -1041,28 +1296,27 @@ fn show_notice(
     notice
 }
 
-/// Spawns the card of `model` at the end of `list`, and returns it.
+/// Spawns the card of `model` at the end of `list`, and returns it with its parts.
 fn spawn_card(
     commands: &mut Commands,
     list: Entity,
     model: &CardModel,
     font: &Handle<Font>,
-) -> Entity {
-    let card = spawn_list_card(commands, list, &model.name);
-    commands
-        .entity(card)
-        .insert((FriendCard(model.item), BoardFocus));
+) -> (Entity, CardParts) {
+    let (slot, card) = spawn_list_card_in_slot(commands, list, &model.name);
     // the dot, or as much room, so that the names line up
-    commands.spawn((
-        Node {
-            width: px(DOT_SIDE),
-            height: px(DOT_SIDE),
-            flex_shrink: 0.0,
-            ..default()
-        },
-        BackgroundColor(model.dot.unwrap_or(Color::NONE)),
-        ChildOf(card),
-    ));
+    let dot = commands
+        .spawn((
+            Node {
+                width: px(DOT_SIDE),
+                height: px(DOT_SIDE),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            BackgroundColor(model.dot.unwrap_or(Color::NONE)),
+            ChildOf(card),
+        ))
+        .id();
     let column = commands
         .spawn((
             Node {
@@ -1075,7 +1329,7 @@ fn spawn_card(
             ChildOf(card),
         ))
         .id();
-    let name = commands
+    let row = commands
         .spawn((
             Node {
                 min_width: px(0),
@@ -1084,46 +1338,97 @@ fn spawn_card(
                 ..default()
             },
             ChildOf(column),
-            children![text(&model.name, theme::font_m(), theme::text(), font)],
         ))
         .id();
-    if let Some(level) = model.level {
-        commands.spawn((
-            text(&level_label(level), theme::font_s(), theme::accent(), font),
-            ChildOf(name),
-        ));
-    }
-    commands.spawn((
-        Node {
-            min_width: px(0),
-            ..default()
-        },
-        ChildOf(column),
-        children![text(&model.line, theme::font_s(), theme::muted(), font)],
-    ));
-    if let Some((tag, color)) = &model.tag {
-        commands.spawn((
+    let name = commands
+        .spawn((
+            text(&model.name, theme::font_m(), theme::text(), font),
+            ChildOf(row),
+        ))
+        .id();
+    let level = model.level.map(level_label).unwrap_or_default();
+    let level = commands
+        .spawn((
+            text(&level, theme::font_s(), theme::accent(), font),
+            ChildOf(row),
+        ))
+        .id();
+    let line_box = commands
+        .spawn((
+            Node {
+                min_width: px(0),
+                ..default()
+            },
+            ChildOf(column),
+        ))
+        .id();
+    let line = commands
+        .spawn((
+            text(&model.line, theme::font_s(), theme::muted(), font),
+            ChildOf(line_box),
+        ))
+        .id();
+    let (tag, color) = model.tag.clone().unwrap_or((String::new(), theme::muted()));
+    let tag_box = commands
+        .spawn((
             Node {
                 flex_shrink: 0.0,
                 ..default()
             },
             ChildOf(card),
-            children![text(tag, theme::font_s(), *color, font)],
-        ));
-    }
-    card
+        ))
+        .id();
+    let tag = commands
+        .spawn((text(&tag, theme::font_s(), color, font), ChildOf(tag_box)))
+        .id();
+    let parts = CardParts {
+        slot,
+        list,
+        dot,
+        name,
+        level,
+        line,
+        tag,
+    };
+    commands
+        .entity(card)
+        .insert((FriendCard(model.item), BoardFocus, parts));
+    (card, parts)
 }
 
-/// Shows `model` in the pane, in place of what it showed.
+impl PaneModel {
+    /// What its buttons do, those of the column then those paired.
+    fn acts(&self) -> impl Iterator<Item = Act> + '_ {
+        self.buttons
+            .iter()
+            .map(|button| button.1)
+            .chain(self.pair.iter().map(|button| button.1))
+    }
+
+    /// Whether `other` has the same buttons, to the labels and whether they can be pressed.
+    fn same_buttons(&self, other: &PaneModel) -> bool {
+        self.item == other.item
+            && self.pair.len() == other.pair.len()
+            && self.acts().eq(other.acts())
+            && self
+                .buttons
+                .iter()
+                .map(|button| button.2)
+                .eq(other.buttons.iter().map(|button| button.2))
+    }
+}
+
+/// Shows `model` in the pane, in place of what it showed. Returns its column of facts and its
+/// buttons, in the order of `PaneModel::acts`.
 fn show_pane(
     commands: &mut Commands,
     pane: Entity,
     model: Option<&PaneModel>,
     font: &Handle<Font>,
-) {
+) -> (Option<Entity>, Vec<Entity>) {
     commands.entity(pane).despawn_related::<Children>();
     let Some(model) = model else {
-        return;
+        return (None, Vec::new());
     };
     let facts = commands
         .spawn((
@@ -1136,18 +1441,8 @@ fn show_pane(
             ChildOf(pane),
         ))
         .id();
-    commands.spawn((
-        text(&model.title, theme::font_l(), theme::text(), font),
-        Node {
-            margin: UiRect::bottom(px(theme::space_s())),
-            ..default()
-        },
-        ChildOf(facts),
-    ));
-    for (line, color) in &model.lines {
-        commands.spawn((text(line, theme::font_s(), *color, font), ChildOf(facts)));
-    }
-    let buttons = commands
+    show_facts(commands, facts, model, font);
+    let column = commands
         .spawn((
             ArrowNav,
             Node {
@@ -1159,19 +1454,21 @@ fn show_pane(
         ))
         .id();
     let name = model.title.clone();
+    let mut buttons = Vec::new();
     for (label, act, variant, enabled) in &model.buttons {
         let mut entity = commands.spawn((
             button(label, *variant, font.clone()),
             PaneAct(model.item, *act, name.clone()),
             BoardFocus,
-            ChildOf(buttons),
+            ChildOf(column),
         ));
         if !enabled {
             entity.insert(InteractionDisabled);
         }
+        buttons.push(entity.id());
     }
     if model.pair.is_empty() {
-        return;
+        return (Some(facts), buttons);
     }
     let pair = commands
         .spawn((
@@ -1179,23 +1476,81 @@ fn show_pane(
                 column_gap: px(theme::space_s()),
                 ..default()
             },
-            ChildOf(buttons),
+            ChildOf(column),
         ))
         .id();
     for (label, act) in &model.pair {
-        commands
-            .spawn((
-                button(label, ButtonVariant::Default, font.clone()),
-                PaneAct(model.item, *act, name.clone()),
-                BoardFocus,
-                ChildOf(pair),
-            ))
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                // halves of the width, whatever their labels
-                node.flex_grow = 1.0;
-                node.flex_basis = px(0);
-            });
+        let mut button = commands.spawn((
+            button(label, ButtonVariant::Default, font.clone()),
+            PaneAct(model.item, *act, name.clone()),
+            BoardFocus,
+            ChildOf(pair),
+        ));
+        buttons.push(button.id());
+        button.entry::<Node>().and_modify(|mut node| {
+            // halves of the width, whatever their labels
+            node.flex_grow = 1.0;
+            node.flex_basis = px(0);
+        });
+    }
+    (Some(facts), buttons)
+}
+
+/// Shows the title and the lines of `model` in the column `facts`: plain texts, built again.
+fn show_facts(commands: &mut Commands, facts: Entity, model: &PaneModel, font: &Handle<Font>) {
+    commands.entity(facts).despawn_related::<Children>();
+    let title = commands
+        .spawn((
+            text(&model.title, theme::font_l(), theme::text(), font),
+            Node {
+                margin: UiRect::bottom(px(theme::space_s())),
+                ..default()
+            },
+            ChildOf(facts),
+        ))
+        .id();
+    // a name of 20 wide letters breaks rather than leave the pane
+    commands
+        .entity(title)
+        .insert(TextLayout::linebreak(LineBreak::AnyCharacter));
+    for (line, color) in &model.lines {
+        commands.spawn((text(line, theme::font_s(), *color, font), ChildOf(facts)));
+    }
+}
+
+/// Shows the labels of `new` on the buttons `buttons` of `old`, which do the same, and whether
+/// they can be pressed.
+fn relabel_pane(commands: &mut Commands, buttons: &[Entity], old: &PaneModel, new: &PaneModel) {
+    let labels = |model: &PaneModel| -> Vec<(String, bool)> {
+        model
+            .buttons
+            .iter()
+            .map(|button| (button.0.clone(), button.3))
+            .chain(model.pair.iter().map(|button| (button.0.clone(), true)))
+            .collect()
+    };
+    let acts: Vec<Act> = new.acts().collect();
+    for (index, ((before, after), &button)) in labels(old)
+        .into_iter()
+        .zip(labels(new))
+        .zip(buttons)
+        .enumerate()
+    {
+        if before.0 != after.0 {
+            commands.entity(button).queue(set_label(&after.0));
+        }
+        if before.1 != after.1 {
+            if after.1 {
+                commands.entity(button).remove::<InteractionDisabled>();
+            } else {
+                commands.entity(button).insert(InteractionDisabled);
+            }
+        }
+        if old.title != new.title {
+            commands
+                .entity(button)
+                .insert(PaneAct(new.item, acts[index], new.title.clone()));
+        }
     }
 }
 
@@ -1208,6 +1563,13 @@ fn label_tabs(
     mut texts: Query<&mut Text>,
     mut commands: Commands,
 ) {
+    let revision = friends.revision();
+    if boards
+        .iter()
+        .all(|board| board.labels_stamp == Some(revision))
+    {
+        return;
+    }
     let view = friends.view();
     let wanted: Vec<String> = Tab::ALL.iter().map(|tab| tab.label(view)).collect();
     let online = match view {
@@ -1217,6 +1579,7 @@ fn label_tabs(
         _ => String::new(),
     };
     for mut board in &mut boards {
+        board.labels_stamp = Some(revision);
         let shown = (wanted.clone(), online.clone());
         if board.labels.as_ref() == Some(&shown) {
             continue;
@@ -1254,6 +1617,7 @@ fn select_card(
     for mut board in &mut boards {
         if board.selected != Some(card.0) {
             board.selected = Some(card.0);
+            board.stamp = None;
         }
     }
 }

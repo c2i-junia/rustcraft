@@ -2,6 +2,7 @@
 //! queue of notifications, the game compares the views (`rustcraft_protocol::friends`).
 
 use rustcraft_protocol::friends::{FriendsView, PlayInvite};
+use uuid::Uuid;
 
 /// Something worth a toast.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,7 +14,7 @@ pub enum Notice {
     /// This player accepted the request sent to it: they are friends now.
     Accepted(String),
     /// This friend came online.
-    Online(String),
+    Online { account: Uuid, name: String },
     /// A friend invites the player to play.
     Invite(PlayInvite),
 }
@@ -57,7 +58,10 @@ pub fn notices(before: Option<&FriendsView>, after: &FriendsView, online: bool) 
                 }
             }
             Some(was) if online && !was.is_online() && friend.is_online() => {
-                found.push(Notice::Online(friend.name.clone()));
+                found.push(Notice::Online {
+                    account: friend.account,
+                    name: friend.name.clone(),
+                });
             }
             Some(_) => {}
         }
@@ -78,7 +82,6 @@ pub fn notices(before: Option<&FriendsView>, after: &FriendsView, online: bool) 
 #[cfg(test)]
 mod tests {
     use rustcraft_protocol::friends::{Friend, FriendRequest, Player, Presence};
-    use uuid::Uuid;
 
     use super::*;
 
@@ -157,7 +160,10 @@ mod tests {
             notices(Some(&before), &after, true),
             [
                 Notice::Request("Robin".into()),
-                Notice::Online("Casey".into()),
+                Notice::Online {
+                    account: Uuid::from_u128(1),
+                    name: "Casey".into()
+                },
                 Notice::Accepted("Alex".into()),
             ]
         );
