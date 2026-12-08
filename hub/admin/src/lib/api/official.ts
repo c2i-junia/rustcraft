@@ -67,7 +67,10 @@ export interface NetworkConfig {
 export interface GameItem extends GameConfig {
 	rewards: Rewards;
 	rounds_week: number;
+	/** Humans only. */
 	players: number;
+	/** The habitants its instances run, apart. */
+	habitants: number;
 	instances: number;
 	/** The average wait for a round over 7 days, in seconds; none without one. */
 	avg_wait_secs: number | null;
@@ -112,7 +115,10 @@ export interface NetworkOverview {
 		/** `admin:<name>` who put the lobby asleep to sleep; none when it slept by itself. */
 		slept_by: string | null;
 	};
+	/** Humans only. */
 	players: number;
+	/** The habitants the lobbies and games run, apart. */
+	habitants: number;
 	/** The most players on the network today (UTC). */
 	peak_today: number;
 	queue: QueueNow;

@@ -2821,6 +2821,11 @@ async fn the_servers_report_their_habitants_and_learn_which_not_to_run() {
     assert_eq!(floor["players"], 3);
     let humans = network::games(&hub.state.db).await.unwrap();
     assert_eq!(humans.iter().find(|g| g.id == "floor").unwrap().players, 1);
+    // the public status counts the humans only: one in the lobby, one in the game
+    let public = rustcraft_hub::status::network_now(&hub.state)
+        .await
+        .unwrap();
+    assert_eq!(public.players, 2);
 
     // the admins' settings
     let mut conn = hub.state.db.acquire().await.unwrap();

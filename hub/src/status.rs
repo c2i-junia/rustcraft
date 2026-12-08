@@ -70,7 +70,8 @@ pub enum LobbyState {
 #[derive(Clone, Debug, Serialize)]
 pub struct NetworkNow {
     pub lobby: LobbyState,
-    /// The players of the lobbies and of the games under way.
+    /// The players of the lobbies and of the games under way: humans only, never the habitants
+    /// (`crate::habitants`), as the live feed and the web admin's figures.
     pub players: u32,
     /// The game instances under way.
     pub games: u32,

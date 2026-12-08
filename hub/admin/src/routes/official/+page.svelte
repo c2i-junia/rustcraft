@@ -96,7 +96,7 @@
 	}
 
 	onMount(load);
-	onTopics(['network', 'config', 'realms'], load);
+	onTopics(['network', 'config', 'realms', 'habitants'], load);
 
 	// The tabs, kept in the address (?tab=games)
 
@@ -263,6 +263,7 @@
 		const parts = [];
 		if (playing > 0) parts.push(`${playing} playing`);
 		if (waiting > 0) parts.push(`${waiting} waiting`);
+		if (game.habitants > 0) parts.push(plural(game.habitants, 'habitant'));
 		if (parts.length === 0 && mine.length > 0) parts.push('starting');
 		return parts.length > 0 ? parts.join(', ') : 'idle';
 	}
@@ -416,7 +417,10 @@
 							</div>
 							<div class="figure">
 								<span class="big">{overview.players}</span>
-								<span class="muted">players · peak today {overview.peak_today}</span>
+								<span class="muted"
+									>players · peak today {overview.peak_today}{#if overview.habitants > 0}
+										· {plural(overview.habitants, 'habitant')} apart{/if}</span
+								>
 							</div>
 							<div class="figure">
 								<span class="big">{overview.slots_used}/{overview.slots}</span>

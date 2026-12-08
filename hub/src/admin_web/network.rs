@@ -323,7 +323,10 @@ struct GameItem {
     rewards: Rewards,
     /// The rounds reported in the last 7 days.
     rounds_week: u32,
+    /// The players of its instances: humans only, as everywhere in the admin.
     players: u32,
+    /// The habitants its instances run, apart (`crate::habitants`).
+    habitants: u32,
     instances: u32,
     /// The average wait of its players for their round over 7 days, in seconds, and how many
     /// waits it averages (`network::waits`); none without one.
@@ -344,8 +347,10 @@ struct ConfigSummary {
 #[derive(Debug, Serialize)]
 struct Overview {
     lobby: Lobby,
-    /// The players of the lobbies and the games.
+    /// The players of the lobbies and the games: humans only.
     players: i64,
+    /// The habitants the lobbies and the games run, as their servers reported them.
+    habitants: u32,
     /// The most players online on the network today (UTC).
     peak_today: u32,
     /// Who waits for a round now, and the longest wait of the day.
@@ -374,6 +379,9 @@ async fn overview(
     .fetch_one(&state.db)
     .await?;
     let live = network::games(&state.db).await?;
+    let now = std::time::Instant::now();
+    let habitants = state.habitants.by_game(now);
+    let habitants_total: u32 = state.habitants.counts(now).values().sum();
     let week = rounds_week(&state.db).await?;
     let waited = waits::average_week(&state.db).await?;
     let games = catalogue
@@ -393,6 +401,7 @@ async fn overview(
                     .find(|(id, _)| *id == game.id)
                     .map_or(0, |&(_, rounds)| rounds),
                 players: now.map_or(0, |now| now.players),
+                habitants: habitants.get(&game.id).copied().unwrap_or(0),
                 instances: now.map_or(0, |now| now.instances),
                 avg_wait_secs: waited.get(&game.id).map(|&(avg, _)| avg),
                 waits_week: waited.get(&game.id).map_or(0, |&(_, n)| n),
@@ -407,6 +416,7 @@ async fn overview(
     Ok(Json(Overview {
         lobby: lobby(&state).await?,
         players,
+        habitants: habitants_total,
         peak_today,
         queue: waits::now(&state.db, &catalogue).await?,
         slots_used,
