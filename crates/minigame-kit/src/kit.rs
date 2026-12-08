@@ -1330,7 +1330,10 @@ impl<G: Game> MiniGame<G> {
             Some(choice) if spec.index_of(choice).is_some() => choice.clone(),
             Some(_) => {
                 let choices: Vec<&str> = spec.choices.iter().map(|(id, _)| id.as_str()).collect();
-                return Err(answer("minigame.command.one_of", &[id, &choices.join(", ")]));
+                return Err(answer(
+                    "minigame.command.one_of",
+                    &[id, &choices.join(", ")],
+                ));
             }
         };
         if choice == current {
