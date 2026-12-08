@@ -407,3 +407,22 @@ fn a_long_name_breaks_inside_its_card_and_the_pane() {
     assert!(h.is_visible(&L::text(&long).within(L::marker::<FriendsPane>())));
     h.assert_screenshot("menu_friends_long_name");
 }
+
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn without_friends_the_screen_tells_how_to_add_one_and_where_to_join_them() {
+    let hub = hub_with(json!({"friends": []}), Vec::new());
+    let mut h = main_menu(&hub);
+    wait_for_request(&mut h, &hub, "POST", "/v1/friends/sync");
+    h.click(&L::role(Role::Button, "Friends"));
+    h.wait_for(&L::text("No friends yet"), SCREEN);
+    assert!(h.is_visible(&L::text(
+        "Add a friend by their username above: once they accept, you can join each other."
+    )));
+    assert!(h.is_visible(&L::text(
+        "Then join them in one click wherever they play: the official server, a realm or their own world."
+    )));
+    h.hover_at(Vec2::ZERO);
+    h.frames(2);
+    h.assert_screenshot("menu_friends_empty");
+}

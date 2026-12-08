@@ -1212,12 +1212,24 @@ fn show_body(
                     "friends.list.empty_blocked_line",
                 ),
             };
-            show_notice(
+            let notice = show_notice(
                 commands,
                 entity,
                 (tr(title), tr(line), theme::muted()),
                 font,
             );
+            // no friend yet: where they can be joined, once they are
+            if *tab == Tab::Friends {
+                commands.spawn((
+                    text(
+                        tr("friends.list.empty_friends_where"),
+                        theme::font_s(),
+                        theme::muted(),
+                        font,
+                    ),
+                    ChildOf(notice),
+                ));
+            }
             return nothing;
         }
     };
