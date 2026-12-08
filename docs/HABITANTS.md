@@ -161,7 +161,7 @@ plans (`common::habitants`: `choose` weighs the activities, `plan` lays their st
 
 | Crate item | How the lobby uses it |
 |---|---|
-| `population_target`, `online_now`, `next_change` | every 10 s, with the people connected, the names of those present excluded, at most 8 habitants |
+| `population_target`, `online_now`, `next_change` | every 10 s, with the people connected and the hub's policy (`common::habitants::wanted`: none while off, the target times the factor), the names of those present and the personas the hub excludes left out, at most 8 habitants |
 | `Persona::skin`, `level_at`, `skill_at`; `Mood::skill_factor` | the look given to `bots::spawn_habitant`; the skill of `bots::style_of_skill`, set again each minute |
 | `Habits`, `Traits`, `Mood` | the weights of the activities: `seeks_embers` (La Voie du Vertige), `crouch_spam`, `follows_players`, `jumps_into_void`, `afk_chance` and `afk_minutes`, `stays_in_place` (strolling), curiosity (pads, crystal), skill (the parkour), boredom (pads, a portal), fatigue (standing) |
 | `is_afk` | the habitant stands still, no gesture, and reads nothing |
@@ -215,7 +215,20 @@ accounts and from its figures, and coordinates the servers:
   ```
 
   `excluded` holds the personas another server runs (a habitant is in one place at a time) and
-  those whose name an account has. Off the network, the default: enabled, 1, none excluded.
+  those whose name an account has. Off the network, the default: enabled, 1, none excluded. On
+  it, until the hub first answered (and while it cannot be reached before), the default of the
+  server: on for the `server` binary and the bench (`ServerOptions::habitants`), off for a
+  server of the tests (`NetworkHandle::set_habitants_default`), which so runs none unless it asks
+  for them or its hub's answer allows them; once it answered, its last answer holds.
+
+  The lobby and the kit both report at their start (none) and at each change: an arrival, a
+  departure, a walk into a portal. Turned off, the lobby's habitants leave one by one, 1 to 4 s
+  apart, within 10 s of the hub's answer, and those gone into a game come back no more; the kit's
+  leave a waiting room the same way, and those of a round play it out (and the series) and leave
+  on its results. A persona the hub excludes leaves likewise, and is drawn no more. Turned off,
+  a waiting room takes no bot at all, not even the kit's own, which would show: a person waits
+  for people. The population factor is the lobby's only: a round wants as many bots as the option
+  Bots says.
 - **Counters.** The players the lobby shows for each game (`network::games()`) and the game's
   menu count the habitants reported; the public status, the live feed and the web admin's
   figures count the humans only, and the web admin shows the habitants apart.

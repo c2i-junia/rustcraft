@@ -501,7 +501,11 @@ are set to the people's level between rounds, and talk in the chat (the kit rela
 (`/option bots off` is answered as an unknown option: a person who turned it off would see every
 habitant leave at once). The operators, and the server's tests of the network packs, set it with
 `/seats off|min|max` (`kit::SEATS`), an operator's command of every game of the kit, told to its
-author alone. Off the network, the bots stay the kit's own.
+author alone. Off the network, the bots stay the kit's own. The hub's policy has the last word
+(`Host::habitants_policy`, `docs/HABITANTS.md`, The hub): no persona it excludes is drawn, and
+while the admins turned the habitants off a waiting room takes no bot at all (those in it leave
+one by one, those of a round play it out); the kit tells the hub its habitants at its first tick
+and at each change (`Host::report_habitants`).
 
 **A game's AI.** Each pack moves its bots in `mod/gameplay/src/bots.rs`, a module of its own
 plugged by two lines of its `Game` (`has_bots`, `bot_tick`). It reads the world through the mod
@@ -1160,9 +1164,13 @@ host, height and signature), a plinth in `HALL_GAMES`, and its lang keys.
 **The habitants.** Le Brasier holds a few habitants (`docs/HABITANTS.md`), AI players of the
 network that its people cannot tell apart from one another (`gameplay/src/habitants.rs`, plans
 drawn by `common::habitants`). Every 10 s the lobby weighs how many it wants from the people
-connected (`population_target`, at most `common::habitants::MAX_HABITANTS`, 8: the server's bots
-share 1600 nodes of path search a tick), and who from their sessions (`online_now`, never one
-named as a person present); one comes or goes at a time, 45 to 150 s apart (`next_change`). One
+connected and the hub's policy (`common::habitants::wanted`: none while the admins turned them
+off, else `population_target` times its factor, at most `common::habitants::MAX_HABITANTS`, 8:
+the server's bots share 1600 nodes of path search a tick), and who from their sessions
+(`online_now`, never one named as a person present nor one the hub excludes); turned off, or
+excluded, those there leave one by one, 1 to 4 s apart (`common::habitants::departure`). It
+tells the hub the personas it runs (`network::report_habitants`) at its start and at each
+change; one comes or goes at a time, 45 to 150 s apart (`next_change`). One
 comes as a person does: `bots::spawn_habitant` on the spawn, the chat saying it joined, its level
 over its head, then what `player_joined` does for a person (`player_joined` is not called for a
 bot), its hand at its persona's skill as its mood lets it show (`bots::set_style`). Each then
@@ -1199,9 +1207,11 @@ Heart and of each islet, the Star over the crystal, the motes and their crests, 
 of the content, the region, and the plans of the habitants: their spots, pads and portals
 reached from the spawn, every ember of the Voie taken by their run, the parkour climbed and left,
 the jump over the void, who answers a line); the pack in a real server by `server/tests/session.rs`
-(`the_lobby_pack_...`, `each_host_of_the_lobby_...`, `the_skyway_portal_...`, after `just
-build-mods lobby`: an ember, a pad, a portal, the card of each host, the Skyway's portal and the
-signs of the École, its gear handed and taken back); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1
+(`the_lobby_pack_...`, `each_host_of_the_lobby_...`, `the_skyway_portal_...`,
+`the_lobby_sends_...`, `a_lobby_whose_hub_...`, after `just build-mods lobby`: an ember, a pad, a
+portal, the card of each host, the Skyway's portal and the signs of the École, its gear handed
+and taken back, no habitant until the hub allows them, one sent away when the hub excludes it,
+all when it turns them off); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1
 cargo test -p client e2e::hub -- --ignored`: the panorama from the spawn and up at the monument,
 the whole map from above, each islet, a portal, a pad's flight, the Hall; it prints the frame
 time from the spawn and from a portal with the 45 films shown and hidden).
