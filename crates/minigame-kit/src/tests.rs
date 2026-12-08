@@ -3194,3 +3194,28 @@ fn a_habitant_asked_twice_whether_it_is_a_bot_answers_plainly() {
         assert!(!rustcraft_habitants::speech::claims_human(text), "{text}");
     }
 }
+
+#[test]
+fn the_option_bots_is_hidden_where_the_bots_are_habitants() {
+    let mut round = with_habitants(4);
+    round.join(1);
+    round.join(2);
+    round.ticks(1);
+    assert!(round.host.options_of(1).iter().all(|(id, _)| *id != "bots"));
+    let usage = round.option(1, &[]).unwrap_err();
+    assert!(!usage.contains("bots"), "{usage}");
+    gather(&mut round, 2);
+    // still there for the tests and the operators: told to its author alone
+    round.option(1, &["bots", "off"]).unwrap();
+    round.ticks(1);
+    assert!(habitants_of(&round).is_empty());
+    let told = |player| {
+        round
+            .host
+            .told_lang_to(player)
+            .iter()
+            .filter(|text| text.key == "minigame.option.changed")
+            .count()
+    };
+    assert_eq!((told(1), told(2)), (1, 0));
+}

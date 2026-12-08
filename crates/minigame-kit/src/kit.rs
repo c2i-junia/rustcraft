@@ -1346,10 +1346,14 @@ impl<G: Game> MiniGame<G> {
             return Err(answer("minigame.command.only_players_rules", &[]));
         }
         let name = member.name.clone();
+        // the option Bots is not named where the bots are habitants, nor its change told to
+        // others than its author: it stays for the tests and the operators
+        let hidden = host.habitants();
         let ids: Vec<&str> = self
             .options
             .iter()
             .map(|option| option.id.as_str())
+            .filter(|&id| !(hidden && id == bots::BOTS))
             .collect();
         let Some(id) = args.first() else {
             return Err(answer(
@@ -1398,8 +1402,12 @@ impl<G: Game> MiniGame<G> {
         self.state.options = choices;
         self.settings = settings;
         self.state.ready.clear();
-        for other in self.connected() {
-            host.tell_lang(other, &line);
+        if hidden && id == bots::BOTS {
+            host.tell_lang(player, &line);
+        } else {
+            for other in self.connected() {
+                host.tell_lang(other, &line);
+            }
         }
         self.update_countdown(host);
         self.sync_bots(host);
@@ -1831,7 +1839,7 @@ impl<G: Game> MiniGame<G> {
                 }
                 Phase::Intro { .. } | Phase::Playing | Phase::Ending { .. } | Phase::Closed => None,
             };
-            let room = room.map(|room| (room, self.waiting_options()));
+            let room = room.map(|room| (room, self.waiting_options(host.habitants())));
             match self.rooms.iter_mut().find(|(id, _)| *id == player) {
                 Some((_, shown)) if *shown == room => continue,
                 Some((_, shown)) => *shown = room.clone(),
@@ -1846,10 +1854,12 @@ impl<G: Game> MiniGame<G> {
         }
     }
 
-    /// The options of the rules as the waiting room shows them: each with its choice now.
-    fn waiting_options(&self) -> Vec<WaitingOption> {
+    /// The options of the rules as the waiting room shows them: each with its choice now. With
+    /// `habitants`, not the option Bots: the habitants are players to the people.
+    fn waiting_options(&self, habitants: bool) -> Vec<WaitingOption> {
         self.options
             .iter()
+            .filter(|option| !(habitants && option.id == bots::BOTS))
             .map(|option| WaitingOption {
                 id: option.id.clone(),
                 label: option.label.clone(),

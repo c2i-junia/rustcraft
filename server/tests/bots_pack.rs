@@ -1,6 +1,7 @@
 //! The bots of the mini-games (`server/src/bots.rs`, the option Bots of the kit): a server of a
 //! game of the network runs whole, its systems ticking as a real one's (`testing::tick_app`), with
-//! one player and bots; the bots are moved by the server as its game orders. Each test plays a
+//! one player and bots (habitants, as the server is on the network); the bots are moved by the
+//! server as its game orders. Each test plays a
 //! round from the waiting room to the end of the results, the player doing nothing: the bots
 //! play, and win. The mods are built by `just build-mods <pack>`.
 
@@ -241,20 +242,22 @@ fn results(hub: &testing::FakeHub) -> Vec<Vec<(String, u64, bool)>> {
         .collect()
 }
 
-/// Ann alone asks for `bots` bots (`min` or `max`) and says she is ready: the bots come, named
-/// as bots, always ready, and the round begins at once.
+/// Ann alone asks for `bots` bots (`min` or `max`) and says she is ready: on the network the bots
+/// are habitants, who come one at a time, named as players, and say they are ready soon after
+/// her; the round then begins.
 fn fill_and_start(app: &mut App, bots_choice: &str, expected: usize) {
     assert_eq!(
         command(app, &format!("option bots {bots_choice}")),
         Some(String::new())
     );
-    ticks(app, 2);
-    let bots = bots(app);
-    assert_eq!(bots.len(), expected, "the bots of {bots_choice}");
-    for bot in &bots {
+    until(app, 60 * 20, "the habitants", |app| {
+        bots(app).len() == expected
+    });
+    for bot in &bots(app) {
         let name = &map(app).players[bot].name;
-        assert!(name.starts_with("Bot "), "{name}");
+        assert!(!name.starts_with("Bot "), "{name}");
     }
+    // the habitants say they are ready within four seconds of her
     assert_eq!(command(app, "start"), Some(String::new()));
 }
 

@@ -37,6 +37,8 @@ const LATE_ARRIVAL: (u64, u64) = (100, 300);
 
 /// The ticks a habitant takes to say it is ready, patient or not.
 const READY_TICKS: (u64, u64) = (40, 300);
+/// The ticks a habitant takes to say it is ready once every person is.
+const HURRY: (u64, u64) = (20, 80);
 /// The ticks a habitant who replays at once takes to choose it on the results, and one who
 /// thinks it over.
 const AGAIN_SOON: (u64, u64) = (20, 100);
@@ -404,6 +406,11 @@ impl<G: Game> MiniGame<G> {
         let now = self.tick_now();
         let waiting = matches!(self.state.phase, Phase::Waiting { .. });
         let ending = matches!(self.state.phase, Phase::Ending { .. }) && !self.series_goes_on();
+        let people_ready = self
+            .gathered()
+            .into_iter()
+            .filter(|&player| !self.is_bot(player))
+            .all(|player| self.state.ready.contains(&player));
         let ids: Vec<PlayerId> = self.state.habitants.people.iter().map(|h| h.id).collect();
         for bot in ids {
             let Some(habitant) = self.state.habitants.get(bot) else {
@@ -418,6 +425,13 @@ impl<G: Game> MiniGame<G> {
                 continue;
             }
             if waiting && !self.state.ready.contains(&bot) && leave_at.is_none() {
+                // everyone else ready: it does not keep them waiting
+                let hurry = now + HURRY.1;
+                if people_ready && ready_at.is_some_and(|at| at > hurry) {
+                    let ticks = self.state.habitants.ticks(HURRY);
+                    self.set_habitant(bot, |h| h.ready_at = Some(now + ticks));
+                    continue;
+                }
                 match ready_at {
                     Some(at) if at <= now => {
                         let _ = self.vote(host, bot);
@@ -428,6 +442,10 @@ impl<G: Game> MiniGame<G> {
                         // the patient take their time
                         let ticks = self.state.habitants.ticks(READY_TICKS);
                         let ticks = (ticks as f32 * (0.5 + patience)) as u64;
+                        let ticks = match people_ready {
+                            true => ticks.min(self.state.habitants.ticks(HURRY)),
+                            false => ticks,
+                        };
                         self.set_habitant(bot, |h| h.ready_at = Some(now + ticks));
                     }
                 }
