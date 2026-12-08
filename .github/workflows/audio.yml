@@ -1,0 +1,46 @@
+name: Audio
+
+# The sounds and the music against their loudness, their peaks and their harsh band
+# (`scripts/audio_lint.py`), only when they or their generators change: a few minutes, beside CI.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'data/sounds/**'
+      - 'data/music/**'
+      - 'scripts/sound_master.py'
+      - 'scripts/audio_lint.py'
+      - '.github/workflows/audio.yml'
+  pull_request:
+    paths:
+      - 'data/sounds/**'
+      - 'data/music/**'
+      - 'scripts/sound_master.py'
+      - 'scripts/audio_lint.py'
+      - '.github/workflows/audio.yml'
+
+jobs:
+  audio-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+
+    - name: Install ffmpeg
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ffmpeg
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.x'
+
+    - name: Install numpy and scipy
+      run: python3 -m pip install numpy scipy
+
+    - name: Lint the sounds
+      run: python3 scripts/audio_lint.py

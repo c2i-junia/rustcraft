@@ -133,6 +133,12 @@ check-content *args:
     cargo run --quiet --package server --bin server -- \
         --assets-folder-path {{justfile_directory()}}/data --check-content {{args}}
 
+# Checks the sounds and the music of data/ (`scripts/audio_lint.py`): each true peak under its
+# family's ceiling, and no harsh 2-5 kHz band. Needs ffmpeg, and a Python with numpy and scipy
+# (`PYTHON=... just audio-lint`). Extra arguments: `--tsv FILE` (every measure), path prefixes.
+audio-lint *args:
+    nice -n 19 "${PYTHON:-python3}" scripts/audio_lint.py {{args}}
+
 # Builds the mods of the packs to wasm: `<pack>/<crate>.wasm` from each `<pack>/mod/`. `--dev`
 # builds them quicker to rebuild, `--play` without the release's LTO; a pack's name builds that
 # one only.
