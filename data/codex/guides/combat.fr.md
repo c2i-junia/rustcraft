@@ -38,7 +38,7 @@ Un coup d’épée rechargé à 90 % au moins pendant que tu es **au sol** bala
 
 ### Usure des armes
 
-Chaque coup qui porte use une épée ou la masse de 1, et tout autre outil de 2 : une hache ou une pioche utilisée comme arme s’use deux fois plus vite. La lance et la hache de jet ne s’usent jamais. Répare les armes usées à l’[[Anvil|enclume]] (voir [[page:enchanting|enchantement et enclume]]).
+Chaque coup qui porte use une épée, la masse ou la [[Dagger|dague]] de 1, et tout autre outil de 2 : une hache ou une pioche utilisée comme arme s’use deux fois plus vite. La lance et la hache de jet ne s’usent jamais. Répare les armes usées à l’[[Anvil|enclume]] (voir [[page:enchanting|enchantement et enclume]]).
 
 ## Lames croisées
 
@@ -52,18 +52,18 @@ La règle /gamerule combat choisit comment les joueurs se battent : **crossed** 
 
 ### Coup tenu
 
-Maintiens le bouton 0,17 s pour charger le coup tenu de ton arme ; la lame luit d’or pour tout le monde. Relâche après 0,35 s de charge et l’épée **fend** : une ruée de 3 blocs, puis un coup lourd (dégâts x1,35, projeté à 8 blocs par seconde, 65 de posture). Relâche plus tôt et seul le premier coup a frappé. Lever ta garde pendant la charge est une **feinte** : elle te coûte 15 de posture.
+Maintiens le bouton 0,17 s pour charger le coup tenu de ton arme ; la lame luit d’or pour tout le monde. Relâche après 0,35 s de charge et il frappe, une fois l’arme rechargée (voir Arsenal plus bas ; l’épée **fend** : une ruée de 3 blocs, puis un coup lourd, dégâts x1,35, projeté à 8 blocs par seconde, 45 de posture). Relâche plus tôt et seul le premier coup a frappé. Lever ta garde pendant la charge est une **feinte** : elle te coûte 15 de posture.
 
 ### Garde et parade
 
-- Maintiens le bouton d’utilisation avec une épée, une hache, une lance ou la masse, sans bouclier dans la barre, pour lever ta **garde** : levée aussitôt, elle arrête tout coup venu de ta moitié avant, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
+- Maintiens le bouton d’utilisation avec une épée, une lance ou une dague, sans bouclier dans la barre, pour lever ta **garde** : levée aussitôt, elle arrête tout coup venu de ta moitié avant, et tu marches au tiers de ta vitesse. Elle n’arrête pas les tirs.
 - Une garde levée **0,17 s ou moins** avant un coup est une **parade parfaite** : aucun dégât, un éclat doré et un carillon, et ton assaillant chancelle 0,6 s. Ton coup suivant sur lui dans les 1,1 s est une **riposte** : dégâts x1,5.
 - Un bouclier se lève aussitôt lui aussi, et perd deux fois moins de posture. Sa parade parfaite ne fait chanceler personne, mais renvoie une flèche d’où elle vient.
 - La garde et le bouclier arrêtent les coups des créatures ; une parade parfaite fait attendre la créature avant qu’elle ne frappe de nouveau.
 
 ### Posture
 
-Ta posture compte 100 points, montrés sous la jauge de recharge tant qu’elle n’est pas pleine. Chaque coup que ta garde arrête l’entame : 18 pour un coup simple, 30 pour un coup final, 65 pour un coup tenu, 40 pour un coup lourd de créature ; une hache entame 1,6 fois plus, un bouclier deux fois moins. Elle revient à 28 par seconde après 0,9 s hors de garde. À 0, ta **garde est brisée** : tu chancelles 0,95 s, un coup sur toi dans les 1,3 s est une riposte, et ta posture revient à 55. Cela remplace les 5 secondes pendant lesquelles un bouclier était renversé.
+Ta posture compte 100 points, montrés sous la jauge de recharge tant qu’elle n’est pas pleine. Chaque coup que ta garde arrête l’entame : 18 pour un coup simple, 30 pour un coup final, 45 pour une fente, 35 pour une taille, 40 pour un plongeon ou un coup lourd de créature ; une hache entame 1,6 fois plus, un bouclier deux fois moins. Deux tailles d’une hache brisent une garde pleine : aucune autre arme n’y parvient en deux coups. Elle revient à 28 par seconde après 0,9 s hors de garde. À 0, ta **garde est brisée** : tu chancelles 0,95 s, un coup sur toi dans les 1,3 s est une riposte, et ta posture revient à 55. Cela remplace les 5 secondes pendant lesquelles un bouclier était renversé.
 
 ### Étourdissement
 
@@ -79,9 +79,21 @@ Un joueur frappé par un autre n’a plus de moment intouchable : il est **étou
 ### Coups d’élan
 
 - **Élan** : un coup porté en courant vers ton adversaire frappe plus fort et projette plus loin, jusqu’à 30 % de plus : rien au pas, d’autant plus que tu vas vite vers lui, tout à partir de 16 blocs par seconde (une glissade en descente, une ruée des Ailes d’Orage, un balancement du grappin). Un coup moins de 0,4 s après un saut contre un mur gagne au moins 15 %. Un coup qui gagne 10 % ou plus éclate en braises chaudes avec un choc plus lourd. La fente de l’épée est son propre élan et ne gagne rien de plus.
-- **Esquive** : au sol avec une épée, une hache, une lance ou la masse, la touche de glissade et de roulade te fait faire un pas de 3 blocs du côté que tu tiens, ou en arrière si tu ne tiens rien, et aucun coup d’un joueur ne te touche pendant 0,15 s. Tu peux esquiver depuis ta garde, pas quand tu es étourdi, et une fois toutes les 0,65 s. En sprintant, la touche fait toujours glisser, si tu portes les jambières de glisse. Aucun accessoire requis ; là où les glissades sont interdites, l’esquive l’est aussi.
+- **Esquive** : au sol avec une épée, une hache, une lance, la masse ou une dague, la touche de glissade et de roulade te fait faire un pas de 3 blocs (2 avec une dague) du côté que tu tiens, ou en arrière si tu ne tiens rien, et aucun coup d’un joueur ne te touche pendant 0,15 s. Tu peux esquiver depuis ta garde, pas quand tu es étourdi, et une fois toutes les 0,65 s. En sprintant, la touche fait toujours glisser, si tu portes les jambières de glisse. Aucun accessoire requis ; là où les glissades sont interdites, l’esquive l’est aussi.
 - **Fauchage** : glisser dans un joueur le fauche, une fois par glissade : 2 points de dégâts, soulevé et étourdi 0,4 s.
 - **Plongeon** : en l’air, à au moins un bloc et demi du sol, tiens la touche pour t’accroupir et clique avec une arme de mêlée : tu plonges droit vers le bas à 24 blocs par seconde. Là où tu atterris, une onde de choc secoue joueurs et créatures à moins de 2,8 blocs : x1,2 les dégâts de ton arme (7 avec une épée en fer), 40 de posture à une garde, 0,56 s d’étourdissement, projetés en haut et au loin. Aucune garde ne le pare parfaitement. Tu récupères ensuite 0,26 s, sans pouvoir frapper, te garder ni esquiver. Un saut depuis un sol plat est trop bas pour plonger.
+
+### Arsenal
+
+Chaque arme a son coup bref, son coup tenu, son plongeon et son bouton d’utilisation :
+
+- **Épée** : simple, simple, coup final ; tenue, la fente. Un coup plein au sol fauche aussi les joueurs à côté de sa cible et devant toi : un tiers du coup chacun.
+- **Hache** : tenue, une **taille** (dégâts x1,25, 35 de posture, 56 avec le poids de la hache) : deux brisent une garde pleine. Son plongeon frappe le sol et entame une garde comme ses coups. Le bouton d’utilisation **accroche** au lieu de garder : une garde ou un bouclier levé face à toi est écarté 1,5 s, une fois toutes les 2,5 s.
+- **Lance** : ses coups portent à 5 blocs ; tenue, une **charge** dont les dégâts croissent avec ta vitesse vers l’adversaire, jusqu’au double à 13 blocs par seconde (moitié plus en sprint). Son plongeon est un **piqué** : dégâts x1,5 à moins de 2 blocs. Sa longue garde repousse qui la frappe.
+- **Masse** : des coups lents qui projettent 2,2 fois plus loin ; tenue, un **séisme** qui secoue joueurs et créatures à moins de 3 blocs de tes pieds (dégâts x0,8, projetés en l’air), au sol seulement. Son plongeon **écrase** plus fort de plus haut : +10 % par bloc de chute au-delà d’un bloc et demi, jusqu’au double. Elle n’a pas de garde (un bouclier se lève toujours), mais elle tient bon pendant son élan : de sa charge jusqu’à 0,35 s après son coup, les coups que tu prends blessent sans étourdir ni projeter.
+- **[[Dagger|Dague]]** : rapide (0,3 s), légère, et **deux fois plus forte dans le dos** : un coup à moins de 60° de l’arrière de ton adversaire. Tenue, elle est **lancée** : dégâts x1,5 là où elle touche, et elle y retombe telle quelle, à ramasser. Son plongeon est celui de l’épée, et son esquive fait 2 blocs.
+- **Bouclier en main** : un coup bref **cogne** : peu de dégâts, une poussée, et l’adversaire chancelle 0,25 s.
+- **Main nue** : un coup bref **bouscule** : 1 point et une forte poussée, de quoi jeter un adversaire dans le vide.
 
 ## Armes à distance
 
@@ -114,7 +126,7 @@ Maintiens le bouton d’utilisation pour lever un [[Shield|bouclier]]. Il met 0,
 - Il arrête tous les coups et tirs venant de ta **moitié avant**, mesurée à plat sur le sol.
 - Il s’use des dégâts qu’il arrête (au moins 1 par coup) : 336 points en tout.
 - La charge d’un [[mob:Roller|Rouleur]] ou le coup de la [[mob:EmberMother|Mère des Braises]] le fait tomber pendant 5 secondes.
-- Il fonctionne depuis **n’importe quel emplacement de la barre rapide** tant que ta main tient une épée, une hache, une lance, la masse ou rien, donc tu peux te battre et parer en même temps.
+- Il fonctionne depuis **n’importe quel emplacement de la barre rapide** tant que ta main tient une épée, une hache, une lance, la masse, une dague ou rien, donc tu peux te battre et parer en même temps.
 - On ne peut pas le lever à cheval, en bandant un arc ou en tenant de la nourriture.
 
 ## Armure

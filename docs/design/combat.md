@@ -194,6 +194,32 @@ The dagger is content (`data/content/rustcraft/*.ron`: item, recipe, texture fro
 Perfection or drawn) plus a `WeaponClass::Dagger`; the backstab tests the striker behind the
 target's look (back 120°).
 
+As built in lot 6: each weapon's tap, held blow, plunge and right button are methods of
+`WeaponClass` (`tap_blow`, `held_blow`, `air_blow`, `guards`, `hooks`, `guard_push`,
+`super_armour`, `backstabs`, `dodge_ms`), the blows new variants of `fencing::Blow` (appended).
+A press still strikes the tap and holding charges the held blow, which strikes at the release
+once the weapon has recharged. The axe's chop is x1.25 and 35 posture (56 with the axe's x1.6):
+two break a full weapon guard; to keep it the only weapon that does, the lunge's posture drops
+from 65 to 45. The axe's air blow is the plunge itself (its blows already drain x1.6). The hook
+is a press of the right button with an axe and no shield to raise (a shield still rises): a raised
+guard or shield the hooker faces is pulled aside for 1.5 s (`Fencing::hooked`), cooldown 2.5 s
+whether it caught or not; on a Stumpling it knocks its bark aside. The spear's charge gains
+`speed / 13` (at most x2) instead of the momentum; its dive is x1.5 within 2 blocks; its guard
+throws the striker of a blocked blow back at 6 b/s. The mace's quake is x0.8, 30 posture, lift
+5 b/s, within 3 blocks of its feet, on the ground only (let go in the air, nothing); its crush
+is x(1 + 0.1 per block past 1.5), at most x2; its super armour lasts from the charge (or a
+finisher's wind-up) to 350 ms after each blow, and spares the stun and the throw only: a blow
+still hurts, and a perfect parry still staggers it (else nothing could punish a mace). The
+dagger (3 damage, iron, durability 250) strikes every 300 ms, twice as hard from within 60° of
+straight behind (taps only); its throw is x1.5 and flies as the throwing axe (`arrow::arrow`,
+0.6 of an arrow's speed), out of the hand and falling back as itself, worn as it was; its plunge
+is the sword's, its dodge 80 ms (2 blocks). The sword's sweep on players is a third of its blow
+and half its push, around a player or a creature it struck. A shield in the hand bashes (1, push
+x1.6, stagger 250 ms, posture 25) and a bare hand shoves (1, push x2.6 = 13 b/s, lift 4 b/s);
+neither chains into a finisher. New `StruckKind`s: `Backstab`, `Hooked` (no blow), `Shove` (a
+bash too); the chop and the charge show as `Held`, the dive, the crush and the quake as
+`Plunge`, the sweep's cuts as `Sweep`.
+
 ### F. For the audience (lot 7)
 
 - **F1 Duel bars**: two players fighting alone within 8 blocks for 3 s get health and posture

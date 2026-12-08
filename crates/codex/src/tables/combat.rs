@@ -10,7 +10,7 @@ use shared::world::{ItemId, ItemStack, ItemType, MobKind};
 
 /// The weapons the guide compares: every sword and axe, a pickaxe for the other tools, and the
 /// weapons of their own.
-const MELEE: [ItemId; 16] = [
+const MELEE: [ItemId; 17] = [
     ItemId::WoodenSword,
     ItemId::GoldenSword,
     ItemId::StoneSword,
@@ -27,6 +27,7 @@ const MELEE: [ItemId; 16] = [
     ItemId::Spear,
     ItemId::ThrowingAxe,
     ItemId::Mace,
+    ItemId::Dagger,
 ];
 
 /// The materials of the suits, from the softest; the guide names them in this order.

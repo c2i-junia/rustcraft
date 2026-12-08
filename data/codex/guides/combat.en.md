@@ -38,7 +38,7 @@ A sword blow at least 90% recharged while you stand **on the ground** also sweep
 
 ### Weapon wear
 
-Each blow that lands wears a sword or the mace by 1, and any other tool by 2: an axe or a pickaxe used as a weapon wears out twice as fast. The spear and the throwing axe never wear. Repair worn weapons at the [[Anvil]] (see [[page:enchanting|enchanting and the anvil]]).
+Each blow that lands wears a sword, the mace or the [[Dagger]] by 1, and any other tool by 2: an axe or a pickaxe used as a weapon wears out twice as fast. The spear and the throwing axe never wear. Repair worn weapons at the [[Anvil]] (see [[page:enchanting|enchanting and the anvil]]).
 
 ## Crossing blades
 
@@ -52,18 +52,18 @@ The rule /gamerule combat chooses how players fight: **crossed** (the default) o
 
 ### Held blow
 
-Hold the button 0.17 s to charge the held blow of your weapon; the blade glows gold for everyone. Let go after 0.35 s of charge and the sword **lunges**: a dash of 3 blocks, then a heavy blow (x1.35 damage, thrown 8 blocks a second, 65 posture). Let go earlier and only the first blow struck. Raising your guard while charging is a **feint**: it costs you 15 posture.
+Hold the button 0.17 s to charge the held blow of your weapon; the blade glows gold for everyone. Let go after 0.35 s of charge and it strikes, once the weapon has recharged (see Arsenal below; the sword **lunges**: a dash of 3 blocks, then a heavy blow, x1.35 damage, thrown 8 blocks a second, 45 posture). Let go earlier and only the first blow struck. Raising your guard while charging is a **feint**: it costs you 15 posture.
 
 ### Guard and parry
 
-- Hold the use button with a sword, an axe, a spear or the mace and no shield on the hotbar to raise your **guard**: up at once, it stops every blow from the front half of you, and you walk at a third of your speed. It does not stop shots.
+- Hold the use button with a sword, a spear or a dagger and no shield on the hotbar to raise your **guard**: up at once, it stops every blow from the front half of you, and you walk at a third of your speed. It does not stop shots.
 - A guard raised **0.17 s or less** before a blow is a **perfect parry**: no damage, a golden flash and a chime, and your striker staggers for 0.6 s. Your next blow on it within 1.1 s is a **riposte**: x1.5 damage.
 - A shield rises at once too, and loses half as much posture. Its perfect parry staggers no one, but sends an arrow back the way it came.
 - The guard and the shield stop the blows of creatures; a perfect parry makes the creature wait before it strikes again.
 
 ### Posture
 
-Your posture holds 100 points, shown under the recharge gauge while it is not full. Each blow your guard stops drains it: 18 for a plain blow, 30 for a finisher, 65 for a held blow, 40 for a heavy blow of a creature; an axe drains 1.6 times as much, and a shield half. It comes back at 28 a second after 0.9 s out of guard. At 0 your **guard breaks**: you stagger for 0.95 s, a blow on you within 1.3 s is a riposte, and your posture comes back to 55. This replaces the 5 seconds a shield was knocked down for.
+Your posture holds 100 points, shown under the recharge gauge while it is not full. Each blow your guard stops drains it: 18 for a plain blow, 30 for a finisher, 45 for a lunge, 35 for a chop, 40 for a plunge or a heavy blow of a creature; an axe drains 1.6 times as much, and a shield half. Two chops of an axe break a full guard: no other weapon does it in two blows. It comes back at 28 a second after 0.9 s out of guard. At 0 your **guard breaks**: you stagger for 0.95 s, a blow on you within 1.3 s is a riposte, and your posture comes back to 55. This replaces the 5 seconds a shield was knocked down for.
 
 ### Hitstun
 
@@ -79,9 +79,21 @@ A player hit by another one has no moment untouchable: it is **stunned** instead
 ### Momentum strikes
 
 - **Momentum**: a blow struck running at your foe hits harder and throws farther, by up to 30 %: nothing at a walk, more the faster you go toward it, all of it from 16 blocks a second (a slide downhill, a dash of the Storm Wings, a swing of the grapple). A blow within 0.4 s of a wall-kick gains 15 % at least. A blow that gains 10 % or more bursts into warm embers with a heavier thud. The sword's lunge is its own dash and gains nothing more.
-- **Dodge**: on the ground with a sword, an axe, a spear or the mace, the slide and roll key steps 3 blocks the way you hold, or back if you hold nothing, and no blow of a player touches you for 0.15 s. You can dodge out of your guard, not while stunned, and once every 0.65 s. Sprinting into the key still slides, when you wear the Slide Greaves. No accessory needed; where slides are forbidden, so is the dodge.
+- **Dodge**: on the ground with a sword, an axe, a spear, the mace or a dagger, the slide and roll key steps 3 blocks (2 with a dagger) the way you hold, or back if you hold nothing, and no blow of a player touches you for 0.15 s. You can dodge out of your guard, not while stunned, and once every 0.65 s. Sprinting into the key still slides, when you wear the Slide Greaves. No accessory needed; where slides are forbidden, so is the dodge.
 - **Sweep**: sliding into a player sweeps it off its feet, once a slide: 2 damage, lifted up and stunned for 0.4 s.
 - **Plunge**: in the air, at least a block and a half above the ground, hold sneak and click with a melee weapon: you dive straight down at 24 blocks a second. Where you land a shockwave shakes every player and creature within 2.8 blocks: x1.2 your weapon's damage (7 with an iron sword), 40 posture from a guard, 0.56 s of stun, thrown up and away. No guard parries it perfectly. You then recover for 0.26 s, unable to strike, guard or dodge. A jump from flat ground is too low to plunge.
+
+### Arsenal
+
+Each weapon has its own tap, held blow, plunge and use button:
+
+- **Sword**: light, light, finisher; held, the lunge. A full blow on the ground also sweeps the players beside its target and ahead of you: a third of it each.
+- **Axe**: held, a **chop** (x1.25 damage, 35 posture, 56 with the axe's weight): two break a full guard. Its plunge is a ground smash, which drains a guard as its blows do. The use button **hooks** instead of guarding: a raised guard or shield you face is pulled aside for 1.5 s, once every 2.5 s.
+- **Spear**: taps reach 5 blocks; held, a **charge** whose damage grows with your speed toward the foe, up to twice at 13 blocks a second (half again at a sprint). Its plunge is a **dive**: x1.5 damage within 2 blocks. Its long guard pushes back whoever strikes it.
+- **Mace**: slow blows that throw 2.2 times as far; held, a **quake** that shakes every player and creature within 3 blocks of your feet (x0.8 damage, thrown up), on the ground only. Its plunge **crushes** harder from higher: +10 % per block fallen past a block and a half, up to twice. It has no guard (a shield still rises), but it keeps its feet through its swing: from its charge until 0.35 s after its blow, the blows you take hurt but neither stun nor throw you.
+- **[[Dagger]]**: quick (0.3 s), light, and **twice as hard in the back**: a blow from within 60° of straight behind your foe. Held, it is **thrown**: x1.5 damage where it lands, and it falls there as itself, to be picked up again. Its plunge is the sword's, and its dodge steps 2 blocks.
+- **Shield in hand**: a tap **bashes**: little damage, a push, and the foe staggers 0.25 s.
+- **Bare hand**: a tap **shoves**: 1 point and a big push, enough to throw a foe off an edge.
 
 ## Ranged weapons
 
@@ -114,7 +126,7 @@ Hold the use button to raise a [[Shield]]. It takes 0.25 s to come up, and while
 - It stops every blow and shot from the **front half** of you, measured flat on the ground.
 - It wears by the damage it stops (at least 1 per hit): 336 points in all.
 - A [[mob:Roller]]'s charge or the [[mob:EmberMother]]'s blow knocks it down for 5 seconds.
-- It works from **any hotbar slot** while your hand holds a sword, an axe, a spear, the mace or nothing, so you can fight and block at once.
+- It works from **any hotbar slot** while your hand holds a sword, an axe, a spear, the mace, a dagger or nothing, so you can fight and block at once.
 - It cannot be raised while you ride, draw a bow, or hold food.
 
 ## Armour
