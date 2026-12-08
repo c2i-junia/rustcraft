@@ -201,9 +201,30 @@ pub fn to_window(point: Vec2, viewport: Vec2, window: Vec2) -> Vec2 {
     point * window / viewport
 }
 
+/// A point of the window of `window` logical pixels in the viewport of a camera whose viewport
+/// is `viewport` logical pixels: the inverse of `to_window`, for what is aimed or drawn at a
+/// point of the window (the crosshair, the ring of the spells).
+pub fn from_window(point: Vec2, window: Vec2, viewport: Vec2) -> Vec2 {
+    if window.x <= 0. || window.y <= 0. {
+        return point;
+    }
+    point * viewport / window
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_of_the_window_goes_to_the_viewport_and_back() {
+        let window = Vec2::new(1920., 1080.);
+        let viewport = Vec2::new(1536., 864.);
+        let middle = from_window(window / 2., window, viewport);
+        assert_eq!(middle, viewport / 2.);
+        let point = Vec2::new(1000., 300.);
+        let back = to_window(from_window(point, window, viewport), viewport, window);
+        assert!(back.distance(point) < 1e-3);
+    }
 
     #[test]
     fn the_picture_is_the_share_of_the_window_the_scale_says() {

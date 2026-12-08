@@ -217,9 +217,11 @@ pub fn crosshair_target(
     grand: bool,
 ) -> Option<(Vec3, Option<IVec3>)> {
     let (camera, transform) = camera;
-    let middle = Vec2::new(window.width(), window.height()) / 2.0;
+    // the middle of the viewport, smaller than the window under a render scale below 100 %
+    let size = Vec2::new(window.width(), window.height());
+    let viewport = camera.logical_viewport_size().unwrap_or(size);
     let ray = camera
-        .viewport_to_world(&GlobalTransform::from(*transform), middle)
+        .viewport_to_world(&GlobalTransform::from(*transform), viewport / 2.0)
         .ok()?;
     let reach = if grand { GRAND_REACH } else { REACH };
     // from the camera, which may be behind the player, as far as from the eyes

@@ -17,6 +17,7 @@ use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
 use crate::spells::{Phase, Ring};
+use crate::world::GraphicsSettings;
 
 fn player(w: &World) -> Player {
     let mut players = w
@@ -195,5 +196,17 @@ fn a_glyph_flicked_on_the_ring_casts_its_spell_and_a_click_a_spark() {
         player(h.world()).spellbook.ether >= MAX_ETHER - 0.5,
         "nothing cast after a cancel"
     );
+
+    // under a render scale below 100 %, the ring still about the crosshair
+    h.world_mut()
+        .resource_mut::<GraphicsSettings>()
+        .set_render_scale(75);
+    h.frames(10);
+    h.button_down(MouseButton::Right);
+    h.wait_until("the ring shown again", SERVER, |w| ring(w).open);
+    h.frames(10);
+    h.snapshot("ring_open_scaled");
+    h.button_up(MouseButton::Right);
+    h.frames(10);
     steady_time(&mut h, false);
 }

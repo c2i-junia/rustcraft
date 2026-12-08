@@ -21,6 +21,7 @@ use crate::camera::CameraController;
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::player::CurrentPlayerMarker;
 use crate::state::{GameSet, GameState};
+use crate::world::rendering::render_scale::from_window;
 use crate::world::ClientWorldMap;
 
 /// The ink, drawn over everything, and its glow, wider and fainter.
@@ -123,10 +124,14 @@ fn configure_gizmos(mut store: ResMut<GizmoConfigStore>) {
     runes.line.joints = GizmoLineJoint::Round(4);
 }
 
-/// The world point a screen point (logical px from the middle, y down) shows, `INK_DEPTH` in
-/// front of the camera.
+/// The world point a screen point (logical px of the window from its middle, y down) shows,
+/// `INK_DEPTH` in front of the camera, whose viewport is smaller than the window under a render
+/// scale below 100 %.
 fn on_screen(camera: (&Camera, &GlobalTransform), middle: Vec2, point: Vec2) -> Option<Vec3> {
-    let ray = camera.0.viewport_to_world(camera.1, middle + point).ok()?;
+    let window = middle * 2.0;
+    let viewport = camera.0.logical_viewport_size().unwrap_or(window);
+    let at = from_window(middle + point, window, viewport);
+    let ray = camera.0.viewport_to_world(camera.1, at).ok()?;
     Some(ray.origin + ray.direction.as_vec3() * INK_DEPTH)
 }
 
