@@ -1,0 +1,13 @@
+//! The habitants of the official network: AI players with a persona, a presence, a mood and a
+//! voice, meant to be told apart from people no more than an average player is. This crate holds
+//! the data and the decisions only; it calls nothing of the game.
+
+pub mod clock;
+pub mod names;
+pub mod persona;
+pub mod rng;
+
+pub use persona::{
+    by_id, by_name, is_habitant_name, population, Archetype, ChatStyle, Habits, Lang, Persona,
+    Traits, BUILT_IN_SKIN_COUNT, POPULATION_SEED, POPULATION_SIZE,
+};

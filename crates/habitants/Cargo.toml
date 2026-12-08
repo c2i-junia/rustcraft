@@ -1,0 +1,14 @@
+[package]
+name = "rustcraft-habitants"
+version = "0.1.0"
+edition = "2021"
+description = "The habitants of the official network: AI players with a persona, a presence, a mood and a voice. Data and decisions only."
+
+# Not a member of the root workspace, as `crates/minigame-kit`: a plain library shared by the kit
+# of the mini-games, the lobby's mod (both built for `wasm32-wasip2`) and the hub (native). It
+# calls nothing of the game: it only says who a habitant is and what it would do or say. Tested
+# natively (`cargo test --manifest-path crates/habitants/Cargo.toml`, as `scripts/check.sh` does).
+[workspace]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
