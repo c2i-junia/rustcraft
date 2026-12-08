@@ -25,6 +25,10 @@ pub enum WeaponClass {
     Mace,
     /// A pickaxe, a shovel or a hoe: a tool, not a weapon.
     Tool,
+    /// The quickest blows, light, which hurt twice as much from behind (`fencing::backstab`).
+    Dagger,
+    /// A shield held in the hand: it strikes as a hand does, but bashes under crossing blades.
+    Shield,
 }
 
 /// How a weapon recharges, in words for its tooltip.
@@ -44,6 +48,8 @@ impl WeaponClass {
             ItemId::Spear => return Self::Spear,
             ItemId::Mace => return Self::Mace,
             ItemId::ThrowingAxe => return Self::Axe,
+            ItemId::Dagger => return Self::Dagger,
+            ItemId::Shield => return Self::Shield,
             _ => {}
         }
         match item.tool().map(|tool| tool.kind) {
@@ -57,7 +63,8 @@ impl WeaponClass {
     /// The time it takes to recharge a blow, in ms.
     pub fn recharge_ms(self) -> u32 {
         match self {
-            Self::Hand => 400,
+            Self::Dagger => 300,
+            Self::Hand | Self::Shield => 400,
             Self::Sword => 500,
             Self::Tool => 650,
             Self::Spear => 750,
@@ -95,16 +102,101 @@ impl WeaponClass {
         self == Self::Axe
     }
 
+    /// Whether the weapon fights at close quarters, under crossing blades (`fencing`): the slide
+    /// and roll key dodges with it and it plunges from the air.
+    pub fn melee(self) -> bool {
+        matches!(
+            self,
+            Self::Sword | Self::Axe | Self::Spear | Self::Mace | Self::Dagger
+        )
+    }
+
     /// Whether the right button raises a guard with the weapon, under crossing blades
-    /// (`fencing`): a melee weapon.
+    /// (`fencing`): a sword, a spear or a dagger. The axe hooks instead (`hooks`), and the mace
+    /// has no guard; a shield guards for each of them.
     pub fn guards(self) -> bool {
-        matches!(self, Self::Sword | Self::Axe | Self::Spear | Self::Mace)
+        matches!(self, Self::Sword | Self::Spear | Self::Dagger)
+    }
+
+    /// Whether the right button hooks with the weapon, under crossing blades
+    /// (`fencing::Blow::Hook`): the axe pulls a raised guard aside.
+    pub fn hooks(self) -> bool {
+        self == Self::Axe
+    }
+
+    /// How fast the guard of the weapon pushes back the striker of a blow it stops, in blocks/s,
+    /// under crossing blades: the long guard of the spear keeps its foe at its point.
+    pub fn guard_push(self) -> f32 {
+        if self == Self::Spear {
+            super::fencing::SPEAR_GUARD_PUSH
+        } else {
+            0.0
+        }
     }
 
     /// The blow the weapon strikes when its button is held, then let go, under crossing blades
-    /// (`fencing`): the sword's lunge. The other weapons' come later.
+    /// (`fencing`): the sword's lunge, the axe's chop, the spear's charge, the mace's quake and
+    /// the dagger's throw.
     pub fn held_blow(self) -> Option<super::fencing::Blow> {
-        (self == Self::Sword).then_some(super::fencing::Blow::Lunge)
+        use super::fencing::Blow;
+        match self {
+            Self::Sword => Some(Blow::Lunge),
+            Self::Axe => Some(Blow::Chop),
+            Self::Spear => Some(Blow::Charge),
+            Self::Mace => Some(Blow::Quake),
+            Self::Dagger => Some(Blow::Throw),
+            Self::Hand | Self::Tool | Self::Shield => None,
+        }
+    }
+
+    /// The blow a tap of the button strikes, under crossing blades: a bare hand shoves, a shield
+    /// bashes, the rest strike a light blow, which chains (`chains`).
+    pub fn tap_blow(self) -> super::fencing::Blow {
+        use super::fencing::Blow;
+        match self {
+            Self::Hand => Blow::Shove,
+            Self::Shield => Blow::Bash,
+            _ => Blow::Light,
+        }
+    }
+
+    /// Whether the taps of the weapon chain into a finisher, under crossing blades.
+    pub fn chains(self) -> bool {
+        self.tap_blow() == super::fencing::Blow::Light
+    }
+
+    /// The blow of a plunge with the weapon, under crossing blades: the spear dives, the mace
+    /// crushes, the others plunge (the axe's is its ground smash, which drains a guard as its
+    /// blows do).
+    pub fn air_blow(self) -> super::fencing::Blow {
+        use super::fencing::Blow;
+        match self {
+            Self::Spear => Blow::Dive,
+            Self::Mace => Blow::Crush,
+            _ => Blow::Plunge,
+        }
+    }
+
+    /// Whether the blows taken during a swing of the weapon neither stun nor throw its striker,
+    /// under crossing blades (`fencing::Fencing::armoured`): the mace's.
+    pub fn super_armour(self) -> bool {
+        self == Self::Mace
+    }
+
+    /// Whether a blow of the weapon from behind its target hurts more (`fencing::backstab`):
+    /// the dagger's.
+    pub fn backstabs(self) -> bool {
+        self == Self::Dagger
+    }
+
+    /// How long the dash of a dodge with the weapon lasts, in ms (`fencing::DODGE_MS`): the
+    /// dagger's is shorter.
+    pub fn dodge_ms(self) -> u32 {
+        if self == Self::Dagger {
+            super::fencing::DAGGER_DODGE_MS
+        } else {
+            super::fencing::DODGE_MS
+        }
     }
 }
 
@@ -259,14 +351,24 @@ pub enum StruckKind {
     Momentum,
     /// The shockwave of the landing of a plunge of the striker (`fencing::Blow::Plunge`).
     Plunge,
-    /// The striker slid into the target and swept it off its feet (`fencing::Blow::Sweep`).
+    /// The striker slid into the target and swept it off its feet (`fencing::Blow::Sweep`), or
+    /// the target stood beside the one a sword's blow struck, and took a third of it
+    /// (`in_sweep`).
     Sweep,
+    /// A blow of a dagger from behind the target (`fencing::backstab`), twice as hard.
+    Backstab,
+    /// The hook of an axe pulled the raised guard of the target aside (`fencing::Blow::Hook`): no
+    /// blow, no damage, no guard for `fencing::HOOKED_MS`.
+    Hooked,
+    /// A shove of a bare hand or a bash of a shield (`fencing::Blow::Shove`, `Bash`): little
+    /// damage, a big push.
+    Shove,
 }
 
 impl StruckKind {
-    /// Whether it is a blow, not what a throw ended in (a splat, a tech).
+    /// Whether it is a blow, not what a throw ended in (a splat, a tech) nor a hook.
     pub fn is_blow(self) -> bool {
-        !matches!(self, Self::Splat | Self::Tech)
+        !matches!(self, Self::Splat | Self::Tech | Self::Hooked)
     }
 }
 

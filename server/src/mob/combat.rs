@@ -9,10 +9,11 @@ use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
     players::{
         blocks::{aim, held_item},
+        bow::BowShot,
         constants::{
             GUST_CONE_DEGREES, GUST_LIFT, GUST_PUSH, GUST_RANGE, SLAM_DAMAGE, SLAM_RADIUS,
         },
-        fencing::{self, Swing},
+        fencing::{self, Blow, Swing},
         game_mode::{DamageSource, MAX_HEALTH},
         hunger::BLOW_EXHAUSTION,
         melee::{self, Recharge, Strike, WeaponClass},
@@ -87,6 +88,12 @@ pub struct MobWorld<'a> {
     /// go, once per press (`ServerWorldMap::mod_mob_uses`).
     pub scripted: &'a [MobKind],
     pub scripted_uses: &'a mut Vec<(PlayerId, MobId)>,
+    /// The shockwaves of the blows of the duel around their striker (`fencing::Blow::radius`:
+    /// a mace's quake), with where they shake from, to be landed as the plunges are (`plunge`).
+    pub shockwaves: &'a mut Vec<(PlayerBlow, Vec3)>,
+    /// What the players threw by their blows (`fencing::Blow::Throw`: a dagger), to be added to
+    /// the world.
+    pub shots: &'a mut Vec<ServerMob>,
 }
 
 /// A player another one may strike: its id, its box as the striker saw it (`rewind`), which the
@@ -246,6 +253,9 @@ pub struct PlayerBlow {
     pub life_steal: u32,
     /// Whether it gained enough momentum to be shown so (`fencing::SHOWN_MOMENTUM`).
     pub momentum: bool,
+    /// Whether it is the sweep of a sword's blow on another target, which met this one beside
+    /// it (`sweep_foes`).
+    pub swept: bool,
 }
 
 /// Lands `blow` of `striker` on `target`, judged at present. Nothing happens unless the world
@@ -336,15 +346,19 @@ fn land_classic(
 }
 
 /// `land` under crossing blades (`fencing`). A target just up from a tech is untouchable: the
-/// blow swings for nothing. The guard of the target toward the striker, its shield's or its
-/// weapon's, stops the blow: raised just before, whole, and the striker of a weapon's guard
-/// staggers and takes ripostes; else the guard loses posture, and breaks when it has none left.
-/// The shockwave of a plunge is never parried perfectly (`Hit::Shockwave`).
+/// blow swings for nothing. An axe's hook pulls the raised guard of a target it faces aside
+/// (`Fencing::hook`), and hurts not. The guard of the target toward the striker, its shield's or
+/// its weapon's, stops the blow: raised just before, whole, and the striker of a weapon's guard
+/// staggers and takes ripostes; else the guard loses posture, and breaks when it has none left,
+/// and the long guard of a spear pushes the striker back (`WeaponClass::guard_push`). A
+/// shockwave (a plunge, a quake) is never parried perfectly (`Hit::Shockwave`).
 /// Else the blow hurts the target with no moment untouchable after (its hitstun stands for it;
-/// the moment a creature or a fall gave stays): half as much again for a riposte, less for each
-/// hit already taken in the chain (`fencing::chained_damage`), and the target is stunned and
-/// thrown (`Player::throw`: the push adds to its velocity, bent by the way it holds), by a
-/// finisher, a plunge and a sweep higher.
+/// the moment a creature or a fall gave stays): half as much again for a riposte, twice as much
+/// for a dagger's blow in its back (`fencing::backstab`), less for each hit already taken in the
+/// chain (`fencing::chained_damage`), and the target is stunned (a shield's bash staggers it)
+/// and thrown (`Player::throw`: the push adds to its velocity, bent by the way it holds), by a
+/// finisher, a plunge and a sweep higher; but neither while it swings a mace
+/// (`Fencing::armoured`).
 fn land_crossed(
     blow: &PlayerBlow,
     swing: Swing,
@@ -354,9 +368,19 @@ fn land_crossed(
     if target.fencing.untouchable_ms > 0 {
         return None;
     }
+    let look = target.camera_transform.forward().as_vec3();
+    if swing.blow == Blow::Hook {
+        let raised = shield::is_raised(target) || target.fencing.guard_ms > 0;
+        if !raised || !shield::in_front(look, target.position, striker.position) {
+            return None;
+        }
+        target.fencing.hook();
+        target.shield_ms = 0;
+        return Some(StruckKind::Hooked);
+    }
     let away = away_from(blow, striker, target);
     let posture = fencing::posture_damage(swing.blow, blow.breaks_shields, false);
-    let hit = if swing.blow == fencing::Blow::Plunge {
+    let hit = if swing.blow.radius().is_some() {
         Hit::Shockwave { posture }
     } else {
         Hit::Blow { posture }
@@ -381,17 +405,30 @@ fn land_crossed(
             Parry::Blocked | Parry::KnockedDown => {
                 // The guard takes the push, a little of it
                 target.throw(away, blow.strength * 0.3);
+                // and a spear's keeps the striker at its point
+                let push = WeaponClass::of(target.fencing.held()).guard_push();
+                if push > 0.0 && target.shield_ms == 0 {
+                    striker.throw(-away, push);
+                }
                 StruckKind::Parried
             }
         });
     }
     let riposte = target.fencing.take_riposte();
+    let backstab = WeaponClass::of(blow.held).backstabs()
+        && matches!(swing.blow, Blow::Light | Blow::Finisher)
+        && fencing::backstab(look, target.position, striker.position);
     let damage = fencing::chained_damage(blow.damage, target.chain_hits);
-    let damage = if riposte {
-        (damage as f32 * fencing::RIPOSTE_FACTOR).round() as u32
+    let factor = if riposte {
+        fencing::RIPOSTE_FACTOR
     } else {
-        damage
+        1.0
+    } * if backstab {
+        fencing::BACKSTAB_FACTOR
+    } else {
+        1.0
     };
+    let damage = (damage as f32 * factor).round() as u32;
     let untouchable = std::mem::take(&mut target.invulnerable_ticks);
     let hurt = target.hurt(damage, DamageSource::Player(striker.id));
     target.invulnerable_ticks = untouchable;
@@ -399,28 +436,38 @@ fn land_crossed(
         return None;
     }
     target.chain_hits = target.chain_hits.saturating_add(1);
-    target.fencing.stun(swing.blow.hitstun_ms());
-    target.throw(away, blow.strength);
-    target.fencing.thrown = !target.is_flying;
-    target.thrower = Some(striker.id);
-    if let (Some(lift), false) = (swing.blow.knock_back().1, target.is_flying) {
-        let frame = target.gravity;
-        let mut velocity = frame.to_local(target.velocity);
-        velocity.y = velocity.y.max(lift);
-        target.velocity = frame.to_world(velocity);
+    if !target.fencing.armoured() {
+        if swing.blow == Blow::Bash {
+            target.fencing.stagger(fencing::BASH_STAGGER_MS, 0);
+        } else {
+            target.fencing.stun(swing.blow.hitstun_ms());
+        }
+        target.throw(away, blow.strength);
+        target.fencing.thrown = !target.is_flying;
+        target.thrower = Some(striker.id);
+        if let (Some(lift), false) = (swing.blow.knock_back().1, target.is_flying) {
+            let frame = target.gravity;
+            let mut velocity = frame.to_local(target.velocity);
+            velocity.y = velocity.y.max(lift);
+            target.velocity = frame.to_world(velocity);
+        }
     }
     strike_back(blow, striker, damage);
     Some(if target.is_dead() {
         StruckKind::Kill
     } else if riposte {
         StruckKind::Riposte
-    } else if swing.blow == fencing::Blow::Plunge {
+    } else if backstab {
+        StruckKind::Backstab
+    } else if swing.blow.radius().is_some() {
         StruckKind::Plunge
-    } else if swing.blow == fencing::Blow::Sweep {
+    } else if swing.blow == Blow::Sweep || blow.swept {
         StruckKind::Sweep
-    } else if swing.blow == fencing::Blow::Lunge {
+    } else if matches!(swing.blow, Blow::Shove | Blow::Bash) {
+        StruckKind::Shove
+    } else if swing.blow.is_held() {
         StruckKind::Held
-    } else if swing.blow == fencing::Blow::Finisher {
+    } else if swing.blow == Blow::Finisher {
         StruckKind::Finisher
     } else if blow.momentum {
         StruckKind::Momentum
@@ -509,15 +556,18 @@ fn swing_of(player: &mut Player, input: &PlayerFrameInput, world: &mut MobWorld)
 }
 
 /// The blow of `player` on the player `target`, seen with its middle at `at`, with the swing
-/// `swing`, if it made one, into `blows`; the click is taken out of the input, as on a mob. Under
-/// crossing blades a blow but a lunge (whose dash is its own) gains the momentum of the player
-/// toward the target (`fencing::momentum`): that much more damage and throw.
+/// `swing`, if it made one, into `blows`; the click is taken out of the input, as on a mob (and
+/// the right one for an axe's hook). Under crossing blades a blow but a lunge (whose dash is its
+/// own) gains the momentum of the player toward the target (`fencing::momentum`): that much more
+/// damage and throw; a spear's charge gains by that speed instead (`fencing::charge_gain`). A
+/// full blow of a sword on the ground sweeps the other players beside the target
+/// (`sweep_foes`).
 fn strike_foe(
     player: &mut Player,
     input: &PlayerFrameInput,
     swing: Option<Swung>,
     (target, at): (PlayerId, Vec3),
-    blows: &mut Vec<PlayerBlow>,
+    (foes, blows): (&[Foe], &mut Vec<PlayerBlow>),
 ) -> PlayerFrameInput {
     let mut rest = input.clone();
     rest.inputs.remove(&NetworkAction::LeftClick);
@@ -525,36 +575,147 @@ fn strike_foe(
         return rest;
     };
     let mut blow = blow_of(player, input, swing, target);
-    if swing
-        .crossed
-        .is_some_and(|crossed| crossed.blow != fencing::Blow::Lunge)
-    {
+    if let Some(crossed) = swing.crossed {
         let toward = player
             .gravity
             .to_local(at - player.position)
             .xz()
             .normalize_or_zero();
-        let gained = fencing::momentum(player.pace.dot(toward), player.fencing.kick_momentum());
+        let speed = player.pace.dot(toward);
+        let gained = match crossed.blow {
+            Blow::Lunge => 0.0,
+            Blow::Hook => {
+                rest.inputs.remove(&NetworkAction::RightClick);
+                0.0
+            }
+            Blow::Charge => fencing::charge_gain(speed),
+            _ => fencing::momentum(speed, player.fencing.kick_momentum()),
+        };
         blow.damage = (blow.damage as f32 * (1.0 + gained)).round() as u32;
         blow.strength *= 1.0 + gained;
         blow.momentum = gained >= fencing::SHOWN_MOMENTUM;
     }
     blows.push(blow);
+    sweep_foes(player, input, swing, (Some(target), at), foes, blows);
     rest
 }
 
-/// The blow of a plunge of `player` landing in `input` (`MovementOutcome::plunged`): that of its
-/// weapon, as a blow of the duel (`fencing::Blow::Plunge`), to be landed on each player its
-/// shockwave meets (`plunge`); its target is the player itself until then.
-pub fn plunge_blow(player: &Player, input: &PlayerFrameInput) -> PlayerBlow {
+/// Under crossing blades, the sweep of a full blow of a sword of `player` on the ground
+/// (`melee::sweeps`) that met what stood with its middle at `at` (the player `struck`, or a
+/// creature): each other player beside it and ahead of the striker, where the striker saw it
+/// (`melee::in_sweep`), takes a third of the blow (`melee::sweep_damage`) and half its push.
+fn sweep_foes(
+    player: &Player,
+    input: &PlayerFrameInput,
+    swing: Swung,
+    (struck, at): (Option<PlayerId>, Vec3),
+    foes: &[Foe],
+    blows: &mut Vec<PlayerBlow>,
+) {
+    let Some(crossed) = swing.crossed else {
+        return;
+    };
+    let class = WeaponClass::of(held_item(player, input));
+    if !matches!(crossed.blow, Blow::Light | Blow::Finisher)
+        || !melee::sweeps(class, swing.charge, player.on_ground)
+    {
+        return;
+    }
+    let forward = input.camera.forward().as_vec3();
+    for foe in foes {
+        let center = Vec3::from(foe.hitbox.center());
+        if Some(foe.id) == struck || !melee::in_sweep(player.position, forward, at, center) {
+            continue;
+        }
+        let blow = blow_of(player, input, swing, foe.id);
+        blows.push(PlayerBlow {
+            damage: melee::sweep_damage(blow.damage),
+            strength: blow.strength * 0.5,
+            swept: true,
+            ..blow
+        });
+    }
+}
+
+/// Under crossing blades, the blow of the swing `swing` of `player` that strikes no target: a
+/// throw (`throw_dagger`) into `world.shots`, or a shockwave around its feet (a mace's quake)
+/// into `world.shockwaves`. Returns whether it was one.
+fn strike_around(
+    player: &mut Player,
+    input: &PlayerFrameInput,
+    swing: Swung,
+    world: &mut MobWorld,
+) -> bool {
+    let Some(crossed) = swing.crossed else {
+        return false;
+    };
+    if crossed.blow == Blow::Throw {
+        world.shots.extend(throw_dagger(player, input, crossed));
+        return true;
+    }
+    if crossed.blow.radius().is_none() {
+        return false;
+    }
+    let feet = player.position - player.gravity.up() * (player.height / 2.0);
+    let blow = blow_of(player, input, swing, player.id);
+    world.shockwaves.push((blow, feet));
+    true
+}
+
+/// The dagger of `player` in its hand, thrown by its held blow (`fencing::Blow::Throw`) along
+/// its look: out of the hand but in creative, it flies as a throwing axe does
+/// (`arrow::arrow`), hurts as the throw, and falls back as itself, worn as it was.
+fn throw_dagger(player: &mut Player, input: &PlayerFrameInput, swing: Swing) -> Option<ServerMob> {
+    let stack = *player.inventory.inner.get(&input.hotbar_slot)?;
+    if stack.item_id != ItemId::Dagger {
+        return None;
+    }
+    let creative = player.game_mode.is_creative();
+    if !creative {
+        player
+            .inventory
+            .remove_item_from_stack(input.hotbar_slot, 1);
+    }
+    let base = player
+        .effects
+        .weakened(stack.item_id.attack_damage() + stack.bonus_blow_damage());
+    let shot = BowShot {
+        power: 1.0,
+        damage: swing.damage(base),
+        recoverable: !creative,
+        ammo: ItemId::Dagger,
+        pierce: 0,
+        ammo_type: stack.item_type,
+        flame: 0,
+    };
+    let look = input.camera.forward().as_vec3();
+    Some(super::arrow::arrow(
+        player.id,
+        player.standing_eyes(),
+        look,
+        shot,
+    ))
+}
+
+/// The blow of a plunge of `player` landing in `input` after a fall of `fallen` blocks
+/// (`MovementOutcome::plunged`): that of its weapon, as its blow of the duel
+/// (`WeaponClass::air_blow`: a plunge, a spear's dive, a mace's crush, harder from higher,
+/// `fencing::crush_factor`), to be landed on each player its shockwave meets (`plunge`); its
+/// target is the player itself until then.
+pub fn plunge_blow(player: &Player, input: &PlayerFrameInput, fallen: f32) -> PlayerBlow {
+    let air = WeaponClass::of(held_item(player, input)).air_blow();
     let swing = Swung {
         charge: 1.0,
         crossed: Some(Swing {
-            blow: fencing::Blow::Plunge,
+            blow: air,
             aerial: false,
         }),
     };
-    blow_of(player, input, swing, player.id)
+    let mut blow = blow_of(player, input, swing, player.id);
+    if air == Blow::Crush {
+        blow.damage = (blow.damage as f32 * fencing::crush_factor(fallen)).round() as u32;
+    }
+    blow
 }
 
 /// The blow of `player` on the player `target` with the swing `swing` of the weapon it holds in
@@ -599,6 +760,7 @@ fn blow_of(
             weapon.enchantment_level(Enchantment::LifeSteal) * LIFE_STEAL_PER_LEVEL
         }),
         momentum: false,
+        swept: false,
     }
 }
 
@@ -613,6 +775,8 @@ pub fn interact(
     let right = input.is_pressed(NetworkAction::RightClick);
     // Every input counts toward the recharge, whatever the player aims at
     let swing = swing_of(player, input, &mut world);
+    // A throw and a quake strike no one target
+    let swing = swing.filter(|&swing| !strike_around(player, input, swing, &mut world));
     // A blow of the duel may strike with the button up: kept, wound up or charged
     let left = input.is_pressed(NetworkAction::LeftClick) || swing.is_some();
     let feed_wait = world.feed_waits.entry(player.id).or_default();
@@ -640,7 +804,13 @@ pub fn interact(
         .filter(|&(_, d)| aimed.is_none_or(|(_, mob)| d < mob));
     if let Some((foe, _)) = foe {
         let target = (foe.id, Vec3::from(foe.hitbox.center()));
-        return Some(strike_foe(player, input, swing, target, world.blows));
+        return Some(strike_foe(
+            player,
+            input,
+            swing,
+            target,
+            (world.foes, world.blows),
+        ));
     }
     let (id, _) = aimed?;
     let mob = world.mobs.get_mut(&id)?;
@@ -835,7 +1005,24 @@ pub fn interact(
     let position = mob.position;
     let mut sweep = None;
     let mut rallies = false;
-    if left {
+    // An axe's hook knocks the guard of a Stumpling aside, and hurts not
+    let hook = swing
+        .and_then(|swing| swing.crossed)
+        .map(|crossed| crossed.blow)
+        == Some(Blow::Hook);
+    if left && hook {
+        rest.inputs.remove(&NetworkAction::LeftClick);
+        rest.inputs.remove(&NetworkAction::RightClick);
+        if mob.kind.guards()
+            && mob.guard_down == 0
+            && shield::in_front(mob.rotation * Vec3::Z, mob.position, player.position)
+        {
+            mob.guard_down = GUARD_DOWN_TICKS;
+            mob.parries = mob.parries.wrapping_add(1);
+            world.changed.insert(id);
+        }
+    }
+    if left && !hook {
         rest.inputs.remove(&NetworkAction::LeftClick);
         // A blow on a mob still invulnerable swings for nothing
         if let (Some(swing), false) = (swing, villager) {
@@ -929,9 +1116,17 @@ pub fn interact(
     if rallies {
         super::companions::rally(world.mobs, &player.name, id);
     }
-    if let Some(damage) = sweep {
+    if let (Some(damage), Some(swing)) = (sweep, swing) {
         let forward = input.camera.forward().as_vec3();
         sweep_around(player, id, position, forward, damage, &mut world, rng);
+        sweep_foes(
+            player,
+            input,
+            swing,
+            (None, position),
+            world.foes,
+            world.blows,
+        );
     }
     Some(rest)
 }
@@ -1164,10 +1359,14 @@ pub fn plunge(
     at: Vec3,
     rng: &mut impl Rng,
 ) -> Vec<PlayerStruck> {
+    let radius = blow
+        .swing
+        .and_then(|swing| swing.blow.radius())
+        .unwrap_or(fencing::PLUNGE_RADIUS);
     let reaches = |player: &Player| {
         let hitbox = Aabb3d::new(player.position, player.half_size());
         let near = at.clamp(hitbox.min.into(), hitbox.max.into());
-        near.distance(at) <= fencing::PLUNGE_RADIUS
+        near.distance(at) <= radius
     };
     let shaken: Vec<PlayerId> = map
         .players
@@ -1194,13 +1393,7 @@ pub fn plunge(
             });
         }
     }
-    shake_mobs(
-        map,
-        blow.striker,
-        (at, fencing::PLUNGE_RADIUS),
-        blow.damage,
-        rng,
-    );
+    shake_mobs(map, blow.striker, (at, radius), blow.damage, rng);
     struck
 }
 
@@ -1271,6 +1464,7 @@ pub fn sweep_sliders(map: &mut ServerWorldMap) -> Vec<PlayerStruck> {
             held: None,
             life_steal: 0,
             momentum: false,
+            swept: false,
         };
         let Some(kind) = land(&blow, slider, other, &map.duels) else {
             continue;
@@ -1594,6 +1788,8 @@ mod tests {
         blows: Vec<PlayerBlow>,
         scripted: Vec<MobKind>,
         scripted_uses: Vec<(PlayerId, MobId)>,
+        shockwaves: Vec<(PlayerBlow, Vec3)>,
+        shots: Vec<ServerMob>,
         rng: StdRng,
     }
 
@@ -1612,6 +1808,8 @@ mod tests {
                 blows: Vec::new(),
                 scripted: Vec::new(),
                 scripted_uses: Vec::new(),
+                shockwaves: Vec::new(),
+                shots: Vec::new(),
                 rng: StdRng::seed_from_u64(1),
             }
         }
@@ -1638,6 +1836,8 @@ mod tests {
                 blows: &mut self.blows,
                 scripted: &self.scripted,
                 scripted_uses: &mut self.scripted_uses,
+                shockwaves: &mut self.shockwaves,
+                shots: &mut self.shots,
             };
             interact(player, &input, world, &mut self.rng);
             for mob in self.mobs.values_mut() {
@@ -1783,6 +1983,7 @@ mod tests {
             held: Some(ItemId::IronSword),
             life_steal: 0,
             momentum: false,
+            swept: false,
         };
         let duels = Duels::default();
         assert_eq!(
@@ -2095,7 +2296,8 @@ mod tests {
         // The mob is ahead and to the right of the player, who looks at it
         let at = Vec3::new(2.5, 0.5, -2.0);
         let mut arena = Arena::with(ServerMob::new(MobKind::Pig, at));
-        let mut player = fighter(3, None);
+        // A bare hand shoves under crossing blades, much farther
+        let mut player = classic(fighter(3, None));
         player.camera_transform.look_at(at, Vec3::Y);
         arena.tick(&mut player, &NetworkAction::LeftClick, true);
         let pig = &arena.mobs[&7];

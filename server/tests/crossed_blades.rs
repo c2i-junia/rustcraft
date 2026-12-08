@@ -5,7 +5,11 @@
 //! And the living knockback (D1 to D3): a player thrown into a wall splats and takes a riposte,
 //! and one that techs its landing is up at once, untouchable a moment. And the momentum strikes
 //! (E1 to E3): a blow struck running hits harder, a dodge makes a blow swing for nothing, and the
-//! shockwave of a plunge shakes the players near where it lands, not those farther.
+//! shockwave of a plunge shakes the players near where it lands, not those farther. And the
+//! arsenal (F): two chops of an axe break a full guard, its hook pulls a guard aside, a dagger
+//! stabs twice as hard in the back and is thrown, a mace keeps its feet through its swing and
+//! shakes the ground, a sword's sweep cuts the players beside its target, and the long guard of
+//! a spear pushes back; none of it under the classic rules.
 
 use bevy::math::{IVec3, Vec3};
 use bevy::prelude::{App, Transform};
@@ -52,6 +56,8 @@ fn stack(item_id: ItemId) -> ItemStack {
 struct Fight {
     app: App,
     time_ms: u64,
+    /// Whether the target looks away from the striker, north, rather than at it.
+    turned: bool,
 }
 
 impl Fight {
@@ -82,7 +88,11 @@ impl Fight {
         rules.set("natural_regen", false);
         rules.combat = combat;
         app.insert_resource(rules);
-        let mut fight = Self { app, time_ms: 0 };
+        let mut fight = Self {
+            app,
+            time_ms: 0,
+            turned: false,
+        };
         // On their feet
         fight.ticks(10, &[]);
         fight
@@ -132,7 +142,11 @@ impl Fight {
         for id in [STRIKER, TARGET, MATE] {
             let toward = if id == TARGET { STRIKER } else { TARGET };
             let eye = self.player(id).position + Vec3::Y * EYE_HEIGHT;
-            let at = self.player(toward).position;
+            let at = if id == TARGET && self.turned {
+                eye + Vec3::NEG_Z
+            } else {
+                self.player(toward).position
+            };
             let inputs = buttons
                 .iter()
                 .filter(|(who, _)| *who == id)
@@ -208,8 +222,18 @@ fn a_perfect_parry_staggers_the_striker_who_then_takes_a_riposte() {
     assert_eq!(posture, fencing::MAX_POSTURE - Blow::Light.posture());
 }
 
+/// The striker's held blow, the target out of reach until it strikes: its tap at the press
+/// swings at the air, then the button stays down `held` ticks and is let go with the target back
+/// in place. Each tick the target holds `target`.
+fn held_blow(fight: &mut Fight, held: u32, target: &'static [NetworkAction]) {
+    fight.player_mut(TARGET).position = standing(0.5, -12.5);
+    fight.ticks(held + 1, &[(STRIKER, LEFT), (TARGET, target)]);
+    fight.place();
+    fight.tick(&[(TARGET, target)]);
+}
+
 #[test]
-fn an_axe_breaks_a_guard_and_the_next_blow_is_a_riposte() {
+fn two_chops_of_an_axe_break_a_full_guard_and_the_next_blow_is_a_riposte() {
     let mut fight = Fight::new(
         CombatStyle::Crossed,
         [
@@ -219,30 +243,26 @@ fn an_axe_breaks_a_guard_and_the_next_blow_is_a_riposte() {
         ],
     );
     fight.ticks(6, &[(TARGET, RIGHT)]);
-    // Held, the axe strikes as it recharges: light, light, then a finisher, which breaks it
-    let mut broken_at = None;
-    for tick in 0..70 {
-        fight.place();
-        fight.tick(&[(STRIKER, LEFT), (TARGET, RIGHT)]);
-        if fight.player(TARGET).fencing.stagger_ms > 0 {
-            broken_at = Some(tick);
-            break;
-        }
-    }
-    let broken_at = broken_at.expect("the guard broke");
-    assert!(
-        (40..=45).contains(&broken_at),
-        "on the third blow: {broken_at}"
-    );
+    // Held a second, let go: a chop, blocked, which drains more than half the posture
+    held_blow(&mut fight, 20, RIGHT);
+    let target = fight.player(TARGET);
+    assert_eq!(target.health, MAX_HEALTH, "blocked");
+    let chop = fencing::posture_damage(Blow::Chop, true, false);
+    assert!(chop > fencing::MAX_POSTURE / 2.0);
+    assert_eq!(target.fencing.posture, fencing::MAX_POSTURE - chop);
+    assert_eq!(target.fencing.stagger_ms, 0);
+    // The second breaks it
+    held_blow(&mut fight, 20, RIGHT);
     let target = fight.player(TARGET);
     assert_eq!(target.health, MAX_HEALTH, "every blow blocked");
+    assert!(target.fencing.stagger_ms > 0, "broken");
     assert_eq!(target.fencing.posture, fencing::BROKEN_POSTURE);
     assert_eq!(target.fencing.guard_ms, 0, "the guard is down");
     // Staggered, it cannot raise it again
     fight.place();
     fight.tick(&[(TARGET, RIGHT)]);
     assert_eq!(fight.player(TARGET).fencing.guard_ms, 0);
-    // The axe's next blow, 1.2 s after the finisher, is a riposte
+    // The axe's next blow, once recharged, is a riposte
     let axe = ItemId::IronAxe.attack_damage();
     for _ in 0..30 {
         fight.place();
@@ -250,9 +270,203 @@ fn an_axe_breaks_a_guard_and_the_next_blow_is_a_riposte() {
         if fight.health(TARGET) < MAX_HEALTH {
             break;
         }
+        fight.tick(&[]);
     }
     let riposte = (axe as f32 * fencing::RIPOSTE_FACTOR).round() as u32;
     assert_eq!(fight.health(TARGET), MAX_HEALTH - riposte);
+}
+
+#[test]
+fn the_hook_of_an_axe_pulls_a_raised_guard_aside_but_not_under_the_classic_rules() {
+    for combat in [CombatStyle::Crossed, CombatStyle::Classic] {
+        let mut fight = Fight::new(
+            combat,
+            [
+                (STRIKER, ItemId::IronAxe),
+                (TARGET, ItemId::IronSword),
+                (MATE, ItemId::IronSword),
+            ],
+        );
+        let shield = stack(ItemId::Shield);
+        fight
+            .player_mut(TARGET)
+            .inventory
+            .inner
+            .insert(OFFHAND_SLOT, shield);
+        fight.ticks(8, &[(TARGET, RIGHT)]);
+        assert!(fight.player(TARGET).shield_ms > 0, "raised");
+        fight.tick(&[(STRIKER, RIGHT), (TARGET, RIGHT)]);
+        let target = fight.player(TARGET);
+        assert_eq!(target.health, MAX_HEALTH, "a hook hurts not");
+        if combat == CombatStyle::Classic {
+            assert!(target.shield_ms > 0);
+            continue;
+        }
+        assert!(target.fencing.hooked());
+        assert_eq!(target.shield_ms, 0, "pulled aside");
+        // Still held, it stays down: the mate's blow lands
+        fight.place();
+        fight.tick(&[(MATE, LEFT), (TARGET, RIGHT)]);
+        assert_eq!(fight.player(TARGET).shield_ms, 0);
+        assert_eq!(fight.health(TARGET), MAX_HEALTH - sword());
+        // A second later than the hook's 1.5 s, it is up again
+        fight.ticks(30, &[(TARGET, RIGHT)]);
+        assert!(fight.player(TARGET).shield_ms > 0);
+    }
+}
+
+#[test]
+fn a_daggers_blow_in_the_back_does_twice_the_damage_but_not_under_the_classic_rules() {
+    let dagger = ItemId::Dagger.attack_damage();
+    assert!(dagger > 1 && dagger < ItemId::StoneSword.attack_damage());
+    for (combat, turned, dealt) in [
+        (CombatStyle::Crossed, false, dagger),
+        (CombatStyle::Crossed, true, 2 * dagger),
+        (CombatStyle::Classic, true, dagger),
+    ] {
+        let mut fight = Fight::new(
+            combat,
+            [
+                (STRIKER, ItemId::Dagger),
+                (TARGET, ItemId::Stick),
+                (MATE, ItemId::Stick),
+            ],
+        );
+        fight.turned = turned;
+        fight.tick(&[]);
+        fight.tick(&[(STRIKER, LEFT)]);
+        assert_eq!(
+            MAX_HEALTH - fight.health(TARGET),
+            dealt,
+            "{combat:?}, turned {turned}"
+        );
+    }
+}
+
+#[test]
+fn a_dagger_held_then_let_go_is_thrown_and_falls_back_as_itself() {
+    let mut fight = Fight::new(
+        CombatStyle::Crossed,
+        [
+            (STRIKER, ItemId::Dagger),
+            (TARGET, ItemId::Stick),
+            (MATE, ItemId::Stick),
+        ],
+    );
+    held_blow(&mut fight, 12, &[]);
+    assert!(
+        fight.player(STRIKER).inventory.inner.get(&0).is_none(),
+        "out of the hand"
+    );
+    let mut hit = false;
+    for _ in 0..10 {
+        hit |= fight.health(TARGET) < MAX_HEALTH;
+        fight.place();
+        fight.tick(&[]);
+    }
+    assert!(hit);
+    let thrown = Blow::Throw.factor() * ItemId::Dagger.attack_damage() as f32;
+    assert_eq!(fight.health(TARGET), MAX_HEALTH - thrown.round() as u32);
+    let world_map = fight.app.world().resource::<ServerWorldMap>();
+    let dropped: Vec<ItemId> = world_map
+        .dropped_items
+        .to_saved()
+        .iter()
+        .map(|item| item.stack.item_id)
+        .collect();
+    assert_eq!(dropped, [ItemId::Dagger]);
+}
+
+#[test]
+fn a_mace_keeps_its_feet_through_its_swing_but_not_after_it() {
+    let mut fight = Fight::new(
+        CombatStyle::Crossed,
+        [
+            (STRIKER, ItemId::Stick),
+            (TARGET, ItemId::Mace),
+            (MATE, ItemId::IronSword),
+        ],
+    );
+    // The mate strikes the target in the tick the target's mace strikes the striker
+    fight.tick(&[(TARGET, LEFT), (MATE, LEFT)]);
+    assert!(fight.health(STRIKER) < MAX_HEALTH, "the mace landed");
+    let target = fight.player(TARGET);
+    assert_eq!(target.health, MAX_HEALTH - sword(), "hurt all the same");
+    assert_eq!(target.fencing.hitstun_ms, 0, "not stunned");
+    assert!(!target.fencing.thrown, "not thrown");
+    // Half a second after its blow, a blow stuns it
+    fight.ticks(10, &[]);
+    fight.place();
+    fight.tick(&[(MATE, LEFT)]);
+    let target = fight.player(TARGET);
+    assert!(target.health < MAX_HEALTH - sword());
+    assert!(target.fencing.hitstun_ms > 0);
+}
+
+#[test]
+fn a_maces_held_blow_shakes_the_players_within_3_blocks() {
+    let mut fight = Fight::new(
+        CombatStyle::Crossed,
+        [
+            (STRIKER, ItemId::Mace),
+            (TARGET, ItemId::Stick),
+            (MATE, ItemId::Stick),
+        ],
+    );
+    // As `held_blow`, the mate 4 blocks east of the striker
+    fight.player_mut(TARGET).position = standing(0.5, -12.5);
+    fight.ticks(29, &[(STRIKER, LEFT)]);
+    fight.place();
+    fight.player_mut(MATE).position = standing(4.5, 0.5);
+    fight.tick(&[]);
+    let quake = Blow::Quake.factor() * ItemId::Mace.attack_damage() as f32;
+    assert_eq!(fight.health(TARGET), MAX_HEALTH - quake.round() as u32);
+    assert!(fight.player(TARGET).fencing.thrown);
+    assert_eq!(fight.health(MATE), MAX_HEALTH, "out of reach");
+}
+
+#[test]
+fn a_swords_blow_sweeps_the_player_beside_its_target_but_not_under_the_classic_rules() {
+    for combat in [CombatStyle::Crossed, CombatStyle::Classic] {
+        let mut fight = Fight::new(
+            combat,
+            [
+                (STRIKER, ItemId::IronSword),
+                (TARGET, ItemId::Stick),
+                (MATE, ItemId::Stick),
+            ],
+        );
+        // The mate beside the target, a block and a half from it
+        fight.player_mut(MATE).position = standing(2.0, -1.5);
+        fight.tick(&[]);
+        fight.tick(&[(STRIKER, LEFT)]);
+        assert_eq!(fight.health(TARGET), MAX_HEALTH - sword());
+        let swept = match combat {
+            CombatStyle::Crossed => melee::sweep_damage(sword()),
+            CombatStyle::Classic => 0,
+        };
+        assert_eq!(fight.health(MATE), MAX_HEALTH - swept, "{combat:?}");
+    }
+}
+
+#[test]
+fn the_long_guard_of_a_spear_pushes_the_striker_back() {
+    for (guard, pushed) in [(ItemId::Spear, true), (ItemId::IronSword, false)] {
+        let mut fight = Fight::new(
+            CombatStyle::Crossed,
+            [
+                (STRIKER, ItemId::IronSword),
+                (TARGET, guard),
+                (MATE, ItemId::Stick),
+            ],
+        );
+        fight.ticks(6, &[(TARGET, RIGHT)]);
+        fight.tick(&[(STRIKER, LEFT), (TARGET, RIGHT)]);
+        assert_eq!(fight.health(TARGET), MAX_HEALTH, "blocked");
+        // South, away from the target
+        let back = fight.player(STRIKER).velocity.z;
+        assert_eq!(back > 1.0, pushed, "{guard:?}: {back}");
+    }
 }
 
 #[test]

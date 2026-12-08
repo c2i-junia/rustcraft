@@ -24,13 +24,13 @@ use crate::mob::{Mob, MobHold, MobHurt};
 /// How long a blow on a player of `kind` holds the picture, in ms: a light one briefly, a
 /// critical one or a finisher longer, a held blow, a riposte or a guard knocked down or broken
 /// longer still, a perfect parry more, and a killing blow longest. A momentum blow and a wall
-/// splat hold as a critical blow, a plunge's shockwave as a held blow, a sweep a little more than
-/// a light blow; a tech holds nothing.
+/// splat hold as a critical blow, a plunge's shockwave and a stab in the back as a held blow, a
+/// sweep, a hook and a shove a little more than a light blow; a tech holds nothing.
 pub fn hold_ms(kind: StruckKind) -> u32 {
     match kind {
         StruckKind::Tech => 0,
         StruckKind::Plain | StruckKind::Parried => 55,
-        StruckKind::Sweep => 75,
+        StruckKind::Sweep | StruckKind::Hooked | StruckKind::Shove => 75,
         StruckKind::Critical | StruckKind::Finisher | StruckKind::Splat | StruckKind::Momentum => {
             95
         }
@@ -38,7 +38,8 @@ pub fn hold_ms(kind: StruckKind) -> u32 {
         | StruckKind::GuardBroken
         | StruckKind::Held
         | StruckKind::Riposte
-        | StruckKind::Plunge => 115,
+        | StruckKind::Plunge
+        | StruckKind::Backstab => 115,
         StruckKind::PerfectParry => 140,
         StruckKind::Kill => 170,
     }
@@ -437,6 +438,9 @@ mod tests {
         assert_eq!(hold_ms(StruckKind::Momentum), 95);
         assert_eq!(hold_ms(StruckKind::Plunge), 115);
         assert!(hold_ms(StruckKind::Plain) < hold_ms(StruckKind::Sweep));
+        assert_eq!(hold_ms(StruckKind::Backstab), 115);
+        assert_eq!(hold_ms(StruckKind::Hooked), hold_ms(StruckKind::Shove));
+        assert!(hold_ms(StruckKind::Plain) < hold_ms(StruckKind::Shove));
         // A mob's are short
         assert!(mob_hold_ms(true) < hold_ms(StruckKind::Critical));
         assert!(mob_hold_ms(false) < mob_hold_ms(true));

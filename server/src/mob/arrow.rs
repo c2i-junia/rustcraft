@@ -56,6 +56,7 @@ pub fn arrow(shooter: PlayerId, from: Vec3, direction: Vec3, shot: BowShot) -> S
     let speed = match shot.ammo {
         ItemId::Bolt => ARROW_SPEED * 1.3,
         ItemId::ThrowingAxe => ARROW_SPEED * 0.55,
+        ItemId::Dagger => ARROW_SPEED * 0.6,
         potion if potion.is_splash_potion() => ARROW_SPEED * 0.45,
         _ => ARROW_SPEED,
     };
@@ -164,15 +165,22 @@ fn ammo_stack(ammo: ItemId) -> ItemStack {
     }
 }
 
-/// Drops what flew where it ended, if it may be picked up again: a throwing axe falls back as
-/// itself, an arrow parried by a shield falls off it.
+/// Whether what flies falls back as itself where it ends, rather than sticking: a throwing
+/// axe, and a dagger thrown by its held blow (`fencing::Blow::Throw`).
+fn falls_back(ammo: ItemId) -> bool {
+    ammo == ItemId::ThrowingAxe || ammo == ItemId::Dagger
+}
+
+/// Drops what flew where it ended, if it may be picked up again: a throwing axe or a dagger
+/// falls back as itself (a dagger worn as it was), an arrow parried by a shield falls off it.
 fn fall_as_item(flight: &ArrowFlight, at: Vec3, map: &mut ServerWorldMap) {
     if flight.shot.recoverable {
-        map.dropped_items.spawn(DroppedItem::new(
-            ammo_stack(flight.shot.ammo),
-            at,
-            Vec3::ZERO,
-        ));
+        let stack = ItemStack {
+            item_type: flight.shot.ammo_type,
+            ..ammo_stack(flight.shot.ammo)
+        };
+        map.dropped_items
+            .spawn(DroppedItem::new(stack, at, Vec3::ZERO));
     }
 }
 
@@ -286,7 +294,7 @@ fn fly(
                 let burning = flame_seconds(flight.shot.flame) * shared::TICKS_PER_SECOND as u32;
                 player.burning_ticks = player.burning_ticks.max(burning as _);
             }
-            if parried || flight.shot.ammo == ItemId::ThrowingAxe {
+            if parried || falls_back(flight.shot.ammo) {
                 fall_as_item(&flight, at - direction * 0.5, map);
             }
             return false;
@@ -321,7 +329,7 @@ fn fly(
                 arrow.position = at;
                 continue;
             }
-            if flight.shot.ammo == ItemId::ThrowingAxe {
+            if falls_back(flight.shot.ammo) {
                 fall_as_item(&flight, at, map);
             }
             return false;
@@ -333,7 +341,7 @@ fn fly(
                 burst(&flight, at - direction * STUCK_BACK, map, rng);
                 return false;
             }
-            if flight.shot.ammo == ItemId::ThrowingAxe {
+            if falls_back(flight.shot.ammo) {
                 fall_as_item(&flight, at - direction * STUCK_BACK, map);
                 return false;
             }

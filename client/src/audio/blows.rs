@@ -22,15 +22,18 @@ use crate::portal::PortalCamera;
 /// The sounds of a blow of `kind` on a player wearing `armour`, played together. A guard that
 /// stops a blow also knocks, as each parry of a shield does (`Player::parries`). A wall splat
 /// thuds, a tech whooshes; a momentum blow thuds over its impact, a plunge's shockwave cracks
-/// over it, and a sweep whooshes over it.
+/// over it, and a sweep whooshes over it. A stab in the back cracks as a critical blow, a hook
+/// clashes and whooshes the guard aside, and a shove thuds.
 pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item = Sound> {
     let (sound, over) = match kind {
         StruckKind::Parried => (Sound::GuardClash, None),
         StruckKind::PerfectParry => (Sound::GuardClash, Some(Sound::ParryChime)),
         StruckKind::ShieldDown | StruckKind::GuardBroken => (Sound::GuardBreak, None),
-        StruckKind::Critical | StruckKind::Riposte | StruckKind::Finisher | StruckKind::Held => {
-            (Sound::Impact(armour), Some(Sound::CriticalHit))
-        }
+        StruckKind::Critical
+        | StruckKind::Riposte
+        | StruckKind::Finisher
+        | StruckKind::Held
+        | StruckKind::Backstab => (Sound::Impact(armour), Some(Sound::CriticalHit)),
         StruckKind::Plain | StruckKind::Kill => (Sound::Impact(armour), None),
         // The body on the wall, and the armour it wears
         StruckKind::Splat => (Sound::SlamThud, Some(Sound::Impact(armour))),
@@ -40,6 +43,8 @@ pub fn blow_sounds(kind: StruckKind, armour: ImpactArmour) -> impl Iterator<Item
         // The thud of the landing is the diver's (`player::air_moves`)
         StruckKind::Plunge => (Sound::Impact(armour), Some(Sound::CriticalHit)),
         StruckKind::Sweep => (Sound::Impact(armour), Some(Sound::DashWhoosh)),
+        StruckKind::Hooked => (Sound::GuardClash, Some(Sound::DashWhoosh)),
+        StruckKind::Shove => (Sound::SlamThud, None),
     };
     std::iter::once(sound).chain(over)
 }
@@ -175,5 +180,20 @@ mod tests {
             sounds(StruckKind::Sweep),
             [Sound::Impact(armour), Sound::DashWhoosh]
         );
+    }
+
+    #[test]
+    fn a_backstab_cracks_a_hook_clashes_and_whooshes_and_a_shove_thuds() {
+        let armour = ImpactArmour::Mail;
+        let sounds = |kind| blow_sounds(kind, armour).collect::<Vec<_>>();
+        assert_eq!(
+            sounds(StruckKind::Backstab),
+            [Sound::Impact(armour), Sound::CriticalHit]
+        );
+        assert_eq!(
+            sounds(StruckKind::Hooked),
+            [Sound::GuardClash, Sound::DashWhoosh]
+        );
+        assert_eq!(sounds(StruckKind::Shove), [Sound::SlamThud]);
     }
 }

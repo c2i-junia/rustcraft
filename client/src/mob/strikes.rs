@@ -276,7 +276,7 @@ pub fn show_player_strikes(
                 );
                 continue;
             }
-            StruckKind::Plunge | StruckKind::Sweep => {
+            StruckKind::Plunge | StruckKind::Sweep | StruckKind::Shove => {
                 let feet = at - Vec3::Y * PLAYER_HEIGHT * 0.45;
                 shards(
                     &mut commands,
@@ -298,6 +298,17 @@ pub fn show_player_strikes(
                 (&looks.gold, CRITICAL_SPARKS)
             }
             StruckKind::Kill => (&looks.gold, KILL_SPARKS),
+            StruckKind::Backstab => (&looks.gold, FINISHER_SPARKS),
+            StruckKind::Hooked => {
+                shards(
+                    &mut commands,
+                    &mut rng,
+                    (mesh, &looks.steel),
+                    point,
+                    SHARDS / 2,
+                );
+                (&looks.blue, PLAIN_SPARKS)
+            }
             StruckKind::PerfectParry => (&looks.gold, PERFECT_SPARKS),
             StruckKind::Parried => (&looks.blue, PARRIED_SPARKS),
             StruckKind::ShieldDown | StruckKind::GuardBroken => {

@@ -109,7 +109,7 @@ pub fn posture_label(posture: f32) -> String {
 /// recharged, and what is left of the golden window, for a melee weapon only.
 pub fn crossed_gauge(player: &Player, held: Option<ItemId>) -> (f32, Option<f32>) {
     let golden = WeaponClass::of(held)
-        .guards()
+        .melee()
         .then(|| player.fencing.golden(held))
         .flatten();
     (player.fencing.recharge(held), golden)

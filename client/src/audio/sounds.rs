@@ -266,15 +266,15 @@ pub enum SwingWeight {
 }
 
 impl SwingWeight {
-    /// The swing of a weapon of `class`; none for a hand or a tool, which mine more than they
-    /// fight, and would whoosh at every block.
+    /// The swing of a weapon of `class`; none for a hand, a shield or a tool, which mine more
+    /// than they fight, and would whoosh at every block. A dagger whooshes as a sword.
     pub fn of(class: WeaponClass) -> Option<Self> {
         match class {
-            WeaponClass::Sword => Some(Self::Sword),
+            WeaponClass::Sword | WeaponClass::Dagger => Some(Self::Sword),
             WeaponClass::Axe => Some(Self::Axe),
             WeaponClass::Spear => Some(Self::Spear),
             WeaponClass::Mace => Some(Self::Mace),
-            WeaponClass::Hand | WeaponClass::Tool => None,
+            WeaponClass::Hand | WeaponClass::Tool | WeaponClass::Shield => None,
         }
     }
 

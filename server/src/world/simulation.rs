@@ -566,9 +566,17 @@ pub fn handle_player_inputs_system(
     let mut plunges = Vec::new();
     let mut gusts = Vec::new();
     for ev in events.read() {
-        let armed = players
-            .get(&ev.client_id)
-            .is_some_and(|player| player.fencing.may_strike());
+        // A blow of the duel may strike with the left button up, and an axe hooks with the right
+        let armed = players.get(&ev.client_id).is_some_and(|player| {
+            player.fencing.may_strike()
+                || ev
+                    .input
+                    .is_pressed(shared::messages::NetworkAction::RightClick)
+                    && shared::players::melee::WeaponClass::of(shared::players::blocks::held_item(
+                        player, &ev.input,
+                    ))
+                    .hooks()
+        });
         let foes = combat::foes(
             players.values(),
             ev.client_id,
@@ -596,6 +604,8 @@ pub fn handle_player_inputs_system(
             blows: &mut blows,
             scripted: &world_map.mod_events.mobs,
             scripted_uses: &mut world_map.mod_mob_uses,
+            shockwaves: &mut plunges,
+            shots: &mut born,
         };
         let rest = combat::interact(player, &ev.input, mob_world, &mut rng);
         let input = rest.as_ref().unwrap_or(&ev.input);
@@ -798,9 +808,9 @@ pub fn handle_player_inputs_system(
             let feet = player.position - player.gravity.up() * (player.height / 2.0);
             slams.push((player.id, feet));
         }
-        if outcome.plunged {
+        if let Some(fallen) = outcome.plunged {
             let feet = player.position - player.gravity.up() * (player.height / 2.0);
-            plunges.push((combat::plunge_blow(player, input), feet));
+            plunges.push((combat::plunge_blow(player, input, fallen), feet));
         }
         if let Some(look) = outcome.gusted {
             gusts.push((player.id, player.eye_position(), look));
@@ -850,7 +860,7 @@ pub fn handle_player_inputs_system(
         }
     }
 
-    // The shockwaves of the plunges that landed, and the sweeps of the sliders
+    // The shockwaves of the plunges that landed and of the quakes, and the sweeps of the sliders
     let mut struck = Vec::new();
     for (blow, at) in plunges {
         struck.extend(combat::plunge(world_map, &blow, at, &mut rng));

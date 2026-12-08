@@ -958,10 +958,7 @@ fn weapon_notes(item: shared::world::ItemId) -> Vec<String> {
     if let Some(key) = ranged {
         return vec![tr(key).to_string()];
     }
-    if !matches!(
-        class,
-        WeaponClass::Sword | WeaponClass::Axe | WeaponClass::Spear | WeaponClass::Mace
-    ) {
+    if !class.melee() {
         return Vec::new();
     }
     let pace = tr(match class.pace() {

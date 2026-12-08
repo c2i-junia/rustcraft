@@ -58,8 +58,8 @@ pub struct ActionsOutcome {
     /// splatted against a wall (`MovementOutcome::splatted`).
     pub teched: bool,
     pub splatted: bool,
-    /// Whether a plunge landed (`MovementOutcome::plunged`).
-    pub plunged: bool,
+    /// The blocks a plunge that landed fell (`MovementOutcome::plunged`).
+    pub plunged: Option<f32>,
     /// Where the player looked when it blew the Gust Bellows (`MovementOutcome::gusted`).
     pub gusted: Option<bevy::math::Vec3>,
     /// The shots of the portal gun.

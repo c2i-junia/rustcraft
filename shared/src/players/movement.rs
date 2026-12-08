@@ -123,9 +123,10 @@ pub struct MovementOutcome {
     /// Whether the player, thrown by a blow, splats against a wall in this input
     /// (`fencing::splats`): for the server to show it to the players near.
     pub splatted: bool,
-    /// Whether a plunge landed in this input (`fencing::Fencing::land_plunge`): for the server
-    /// to shake what is around (`fencing::PLUNGE_RADIUS`).
-    pub plunged: bool,
+    /// The blocks a plunge that landed in this input fell (`fencing::Fencing::land_plunge`): for
+    /// the server to shake what is around (`fencing::PLUNGE_RADIUS`), a mace's crush harder from
+    /// higher (`fencing::crush_factor`).
+    pub plunged: Option<f32>,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -705,8 +706,8 @@ pub(super) fn move_in_frame(
         landed = Some(0.0);
     }
     // The landing of a plunge shakes the ground around (the server's)
-    let plunged = landed.is_some() && player.fencing.plunging;
-    if plunged {
+    let plunged = landed.filter(|_| player.fencing.plunging);
+    if plunged.is_some() {
         player.fencing.land_plunge();
     }
     // A bounce cap takes the fall, and throws a player that does not sneak back up, a glider
@@ -1383,8 +1384,9 @@ pub(super) fn walking_speed(player: &Player) -> f32 {
 /// weapon in hand, where the rules let it slide (`WorldRules::sliding`, no accessory needed), not
 /// `blocked` (in a liquid or on its chain), no hard landing waiting for its roll, not dashing, not
 /// stunned, and the last dodge cooled down. It dashes `fencing::DODGE_MS` as a lunge does
-/// (`Footwork::bracer_ms`), the way the keys lead (`direction`), or else back from the look
-/// (`look`), all in the frame. Returns whether it dodged.
+/// (`Footwork::bracer_ms`; a dagger's shorter, `WeaponClass::dodge_ms`), the way the keys lead
+/// (`direction`), or else back from the look (`look`), all in the frame. Returns whether it
+/// dodged.
 fn dodge(
     player: &mut Player,
     action: &PlayerFrameInput,
@@ -1404,8 +1406,11 @@ fn dodge(
         || player.footwork.bracer_ms > 0
         || player.forbidden_moves.forbids(AccessoryMove::Slide)
         || !player.fencing.may_dodge()
-        || !super::melee::WeaponClass::of(super::blocks::held_item(player, action)).guards()
     {
+        return false;
+    }
+    let class = super::melee::WeaponClass::of(super::blocks::held_item(player, action));
+    if !class.melee() {
         return false;
     }
     let Some(heading) = direction
@@ -1416,7 +1421,7 @@ fn dodge(
         return false;
     };
     let footwork = &mut player.footwork;
-    footwork.bracer_ms = super::fencing::DODGE_MS;
+    footwork.bracer_ms = class.dodge_ms();
     footwork.bracer_heading = heading;
     player.fencing.dodge();
     true
@@ -2505,7 +2510,7 @@ mod tests {
         loop {
             let outcome = simulate_player_movement(&mut player, &world, &frame(&[]));
             inputs += 1;
-            if outcome.plunged {
+            if outcome.plunged.is_some() {
                 break;
             }
             assert!(inputs < 20, "lands at once");

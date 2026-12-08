@@ -35,12 +35,18 @@
 //!   at `PLUNGE_SPEED` (`plunging`); its landing shakes what is within `PLUNGE_RADIUS` (the
 //!   server's), and its diver recovers `PLUNGE_RECOVERY_MS`. A slide into a player sweeps it up
 //!   (`Blow::Sweep`, the server's).
+//! - **Arsenal.** Each weapon has its tap, held blow, plunge and right button
+//!   (`WeaponClass::tap_blow`, `held_blow`, `air_blow`, `guards`, `hooks`): the axe chops and
+//!   hooks a raised guard aside (`HOOKED_MS`), the spear charges and its guard pushes back, the
+//!   mace shakes the ground, crushes from the height it fell and keeps its feet through its swing
+//!   (`Fencing::armoured`), the dagger throws itself and stabs in the back (`backstab`), a bare
+//!   hand shoves and a shield bashes.
 //!
 //! The state (`Fencing`) steps with each input (`step_player`), in the movement the client
 //! predicts and replays (it is part of the `MovementState`) as the server does; the server
 //! changes it when a blow lands (`Fencing::drain`, `stagger`, `stun`).
 
-use bevy::math::Vec2;
+use bevy::math::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 use super::melee::WeaponClass;
@@ -143,6 +149,34 @@ pub const PLUNGE_RADIUS: f32 = 2.8;
 pub const PLUNGE_RECOVERY_MS: u32 = 260;
 /// The damage of the sweep of a slide into a player.
 pub const SWEEP_DAMAGE: u32 = 2;
+/// How long the dash of a dodge with a dagger lasts, in ms: 2 blocks at `LUNGE_SPEED`.
+pub const DAGGER_DODGE_MS: u32 = 80;
+/// How long an axe's hook keeps the guard of its target down, in ms, and how long before the
+/// axe hooks again.
+pub const HOOKED_MS: u32 = 1500;
+pub const HOOK_COOLDOWN_MS: u32 = 2500;
+/// How fast the long guard of a spear pushes back the striker of a blow it stops, in blocks/s.
+pub const SPEAR_GUARD_PUSH: f32 = 6.0;
+/// How long after a blow of a mace its striker keeps its feet, in ms (`Fencing::armoured`).
+pub const ARMOUR_MS: u32 = 350;
+/// What a dagger's blow from behind its target multiplies the damage by, and the cosine of the
+/// widest angle from the back of the target its striker stands at: the back 120°.
+pub const BACKSTAB_FACTOR: f32 = 2.0;
+pub const BACKSTAB_COS: f32 = 0.5;
+/// What a spear's charge gains from the speed of its striker toward the target: up to
+/// `MOST_CHARGE` more damage at `CHARGE_TOP_SPEED` blocks/s and beyond, from nothing standing.
+pub const CHARGE_TOP_SPEED: f32 = 13.0;
+pub const MOST_CHARGE: f32 = 1.0;
+/// How far a mace's quake, a spear's dive and the other plunges reach, in blocks, to the boxes
+/// they meet.
+pub const QUAKE_RADIUS: f32 = 3.0;
+pub const DIVE_RADIUS: f32 = 2.0;
+/// What each block a mace's crush fell beyond `PLUNGE_MIN_DROP` adds to its damage, and the
+/// most it multiplies it by.
+pub const CRUSH_PER_BLOCK: f32 = 0.1;
+pub const MOST_CRUSH: f32 = 2.0;
+/// How long a shield's bash staggers its target, in ms.
+pub const BASH_STAGGER_MS: u32 = 250;
 /// The longest the rest since the last blow and a raised guard are counted, in ms.
 const MOST_MS: u16 = u16::MAX;
 
@@ -159,6 +193,25 @@ pub enum Blow {
     Plunge,
     /// A slide into a player, which lifts it.
     Sweep,
+    /// The axe's held blow: heavy, it drains a guard fast.
+    Chop,
+    /// The spear's held blow: it hurts by the speed its striker runs at the target
+    /// (`charge_gain`).
+    Charge,
+    /// The mace's held blow: a shockwave around its striker's feet (`QUAKE_RADIUS`).
+    Quake,
+    /// The dagger's held blow: the dagger is thrown, and flies as a throwing axe does.
+    Throw,
+    /// The spear's plunge: a narrower shockwave, harder (`DIVE_RADIUS`).
+    Dive,
+    /// The mace's plunge: its damage grows with the height it fell (`crush_factor`).
+    Crush,
+    /// A tap of a shield held in the hand: it pushes and staggers (`BASH_STAGGER_MS`).
+    Bash,
+    /// A tap of a bare hand: a point of damage, and a big push.
+    Shove,
+    /// The right button of an axe: it pulls a raised guard aside (`HOOKED_MS`), and hurts not.
+    Hook,
 }
 
 impl Blow {
@@ -166,9 +219,15 @@ impl Blow {
     pub fn factor(self) -> f32 {
         match self {
             Self::Light | Self::Finisher | Self::Sweep => 1.0,
+            Self::Charge | Self::Crush | Self::Bash | Self::Shove => 1.0,
             Self::Lunge => 1.35,
             // 7 with an iron sword
             Self::Plunge => 1.2,
+            // 10 with an iron axe
+            Self::Chop => 1.25,
+            Self::Quake => 0.8,
+            Self::Throw | Self::Dive => 1.5,
+            Self::Hook => 0.0,
         }
     }
 
@@ -176,20 +235,27 @@ impl Blow {
     pub fn posture(self) -> f32 {
         match self {
             Self::Light | Self::Sweep => 18.0,
-            Self::Finisher => 30.0,
-            Self::Lunge => 65.0,
-            Self::Plunge => 40.0,
+            Self::Finisher | Self::Quake | Self::Dive => 30.0,
+            // Below half: two lunges leave a guard standing, two chops of an axe break it
+            Self::Lunge => 45.0,
+            Self::Chop => 35.0,
+            Self::Plunge | Self::Charge | Self::Crush => 40.0,
+            Self::Bash => 25.0,
+            Self::Shove => 10.0,
+            Self::Throw | Self::Hook => 0.0,
         }
     }
 
     /// How long the player it hurts is stunned, in ms.
     pub fn hitstun_ms(self) -> u32 {
         match self {
-            Self::Light => 230,
+            Self::Light | Self::Shove => 230,
             Self::Finisher => 520,
-            Self::Lunge => 480,
-            Self::Plunge => 560,
-            Self::Sweep => 400,
+            Self::Lunge | Self::Chop | Self::Charge => 480,
+            Self::Plunge | Self::Dive | Self::Crush => 560,
+            Self::Sweep | Self::Quake => 400,
+            // A bash staggers instead (`BASH_STAGGER_MS`); a thrown dagger is a shot
+            Self::Bash | Self::Throw | Self::Hook => 0,
         }
     }
 
@@ -204,7 +270,36 @@ impl Blow {
             Self::Plunge => (1.2, Some(6.0)),
             // Up off its feet, barely pushed along
             Self::Sweep => (0.5, Some(8.0)),
+            Self::Chop => (1.3, None),
+            Self::Charge | Self::Bash => (1.6, None),
+            // 6.6 blocks/s with the mace's weight, up off the ground
+            Self::Quake => (0.6, Some(5.0)),
+            Self::Dive => (0.8, Some(5.0)),
+            Self::Crush => (1.0, Some(6.0)),
+            // 13 blocks/s: out of the ring
+            Self::Shove => (2.6, Some(4.0)),
+            Self::Throw | Self::Hook => (0.0, None),
         }
+    }
+
+    /// How far from where it lands the blow shakes what is around, in blocks, if it is a
+    /// shockwave rather than a blow on one target: the plunges and the mace's quake. No guard
+    /// parries a shockwave perfectly.
+    pub fn radius(self) -> Option<f32> {
+        match self {
+            Self::Plunge | Self::Crush => Some(PLUNGE_RADIUS),
+            Self::Dive => Some(DIVE_RADIUS),
+            Self::Quake => Some(QUAKE_RADIUS),
+            _ => None,
+        }
+    }
+
+    /// Whether it is the held blow of a weapon (`WeaponClass::held_blow`).
+    pub fn is_held(self) -> bool {
+        matches!(
+            self,
+            Self::Lunge | Self::Chop | Self::Charge | Self::Quake | Self::Throw
+        )
     }
 }
 
@@ -230,9 +325,12 @@ pub struct Hands {
     pub held: Option<ItemId>,
     /// Whether the left button is down.
     pub attack: bool,
-    /// Whether the right button asks for the guard: down with a melee weapon, no shield to
-    /// raise.
+    /// Whether the right button asks for the guard: down with a weapon that guards, no shield
+    /// to raise.
     pub guard: bool,
+    /// Whether the right button asks for the hook: down with a weapon that hooks, no shield to
+    /// raise.
+    pub hook: bool,
     /// Whether a shield is up.
     pub shield: bool,
     /// Whether the player aims at a bed, which its blade breaks: the button held breaks it, and
@@ -252,12 +350,14 @@ impl Hands {
     pub fn of(player: &Player, action: &PlayerFrameInput, world: &ChunkMap) -> Self {
         let held = super::blocks::held_item(player, action);
         let attack = action.is_pressed(NetworkAction::LeftClick);
-        let guard = action.is_pressed(NetworkAction::RightClick)
+        let class = WeaponClass::of(held);
+        let right = action.is_pressed(NetworkAction::RightClick)
             && !action.is_pressed(NetworkAction::LowerBow)
-            && WeaponClass::of(held).guards()
             && held.is_none_or(|held| super::bow::full_draw_ms(held).is_none())
             && player.riding.is_none()
             && super::shield::shield_slot(player, action.hotbar_slot).is_none();
+        let guard = right && class.guards();
+        let hook = right && class.hooks();
         let breaks = attack
             && WeaponClass::of(held).held_blow().is_some()
             && super::blocks::aims_at_bed(player, world, action);
@@ -273,12 +373,13 @@ impl Hands {
             && !player.footwork.slamming
             && player.footwork.bracer_ms == 0
             && player.footwork.rope.is_none()
-            && WeaponClass::of(held).guards()
+            && class.melee()
             && high_enough(player, world);
         Self {
             held,
             attack,
             guard,
+            hook,
             shield: player.shield_ms > 0,
             breaks,
             on_ground: player.on_ground,
@@ -364,6 +465,14 @@ pub struct Fencing {
     pub dodging: bool,
     /// What is left of the time a blow gains `KICK_MOMENTUM` after a wall-kick, in ms.
     kicked_ms: u16,
+    /// Whether the right button asked for the hook in the last input.
+    hook_down: bool,
+    /// What is left before the next hook, and of the time the guard is pulled aside by a hook
+    /// taken, in ms.
+    pub hook_cooldown_ms: u16,
+    pub hooked_ms: u16,
+    /// What is left of the time the player keeps its feet after a blow of its mace, in ms.
+    armour_ms: u16,
 }
 
 impl Default for Fencing {
@@ -399,6 +508,10 @@ impl Default for Fencing {
             dodges: 0,
             dodging: false,
             kicked_ms: 0,
+            hook_down: false,
+            hook_cooldown_ms: 0,
+            hooked_ms: 0,
+            armour_ms: 0,
         }
     }
 }
@@ -479,6 +592,32 @@ impl Fencing {
         self.recovery_ms = PLUNGE_RECOVERY_MS as u16;
         self.plunges = self.plunges.wrapping_add(1);
         self.blows = self.blows.wrapping_add(1);
+    }
+
+    /// The item held at the last input.
+    pub fn held(&self) -> Option<ItemId> {
+        self.weapon.flatten()
+    }
+
+    /// Whether the blows the player takes neither stun nor throw it: in the swing of a weapon
+    /// with super armour (`WeaponClass::super_armour`), from the charge of its held blow or the
+    /// wind-up of its finisher to `ARMOUR_MS` after the blow.
+    pub fn armoured(&self) -> bool {
+        self.armour_ms > 0
+            || (self.charging() || self.pending.is_some())
+                && WeaponClass::of(self.held()).super_armour()
+    }
+
+    /// The hook of an axe pulls the guard of the player aside: no guard nor shield for
+    /// `HOOKED_MS`.
+    pub fn hook(&mut self) {
+        self.hooked_ms = HOOKED_MS as u16;
+        self.guard_ms = 0;
+    }
+
+    /// Whether the guard of the player is pulled aside by a hook.
+    pub fn hooked(&self) -> bool {
+        self.hooked_ms > 0
     }
 
     /// Whether the held blow is charging, which glows.
@@ -597,6 +736,9 @@ impl Fencing {
         };
         self.recharge_ms = (class.recharge_ms() + recovery) as u16;
         self.blows = self.blows.wrapping_add(1);
+        if class.super_armour() {
+            self.armour_ms = ARMOUR_MS as u16;
+        }
         Swing {
             blow,
             aerial: !hands.on_ground
@@ -606,8 +748,13 @@ impl Fencing {
         }
     }
 
-    /// A tap struck now: light, or the finisher of a chain, which winds up first.
+    /// A tap struck now: light, or the finisher of a chain, which winds up first; a shove or a
+    /// bash for a hand or a shield, which do not chain.
     fn tap(&mut self, class: WeaponClass, hands: &Hands) -> Option<Swing> {
+        if !class.chains() {
+            self.chain = 0;
+            return Some(self.strike(class.tap_blow(), class, hands));
+        }
         let chained = u32::from(self.rest_ms) <= u32::from(self.recharge_ms) + GOLDEN_MS;
         let step = if chained { self.chain + 1 } else { 1 };
         if step >= 3 {
@@ -644,6 +791,9 @@ impl Fencing {
         self.recovery_ms = self.recovery_ms.saturating_sub(delta);
         self.dodge_cooldown_ms = self.dodge_cooldown_ms.saturating_sub(delta);
         self.kicked_ms = self.kicked_ms.saturating_sub(delta);
+        self.hook_cooldown_ms = self.hook_cooldown_ms.saturating_sub(delta);
+        self.hooked_ms = self.hooked_ms.saturating_sub(delta);
+        self.armour_ms = self.armour_ms.saturating_sub(delta);
         self.air_ms = if hands.on_ground || hands.flies_or_swims {
             0
         } else {
@@ -654,8 +804,9 @@ impl Fencing {
         let plunged = self.plunging || self.recovery_ms > 0;
         let mut stepped = Stepped::default();
 
-        // The guard, up at once
-        let guards = hands.guard && !stunned && !plunged && self.pending.is_none();
+        // The guard, up at once, unless a hook pulled it aside
+        let guards =
+            hands.guard && !stunned && !plunged && self.pending.is_none() && self.hooked_ms == 0;
         self.guard_ms = if guards { add(self.guard_ms, delta) } else { 0 };
         let guarding = self.guard_ms > 0 || hands.shield;
         if guarding && self.charge_ms > 0 {
@@ -678,6 +829,8 @@ impl Fencing {
         let pressed = hands.attack && !self.down;
         let released = !hands.attack && self.down;
         self.down = hands.attack;
+        let hooks = hands.hook && !self.hook_down;
+        self.hook_down = hands.hook;
         if pressed {
             self.held_ms = 0;
             self.dropped = false;
@@ -716,6 +869,16 @@ impl Fencing {
             self.buffered = None;
             return stepped;
         }
+        // The hook, on a press of the right button, between the blows
+        if hooks && self.hook_cooldown_ms == 0 && self.pending.is_none() {
+            self.hook_cooldown_ms = HOOK_COOLDOWN_MS as u16;
+            self.buffered = None;
+            stepped.swing = Some(Swing {
+                blow: Blow::Hook,
+                aerial: false,
+            });
+            return stepped;
+        }
         if let Some((blow, left)) = self.pending {
             if u32::from(left) > u32::from(delta) {
                 self.pending = Some((blow, left - delta));
@@ -736,16 +899,19 @@ impl Fencing {
             return stepped;
         }
         let wanted = if released && charged {
-            class.held_blow()
+            // A quake shakes the ground under its striker: in the air it is dropped
+            class
+                .held_blow()
+                .filter(|&blow| blow != Blow::Quake || hands.on_ground)
         } else if pressed {
-            Some(Blow::Light)
+            Some(class.tap_blow())
         } else {
             None
         };
         if let Some(blow) = wanted {
             let early = u32::from(self.recharge_ms).saturating_sub(u32::from(self.rest_ms));
-            // A lunge charged waits for its recharge, whatever it takes
-            if !ready && (blow == Blow::Lunge || early <= BUFFER_MS) {
+            // A held blow charged waits for its recharge, whatever it takes
+            if !ready && (blow.is_held() || early <= BUFFER_MS) {
                 self.buffered = Some(blow);
             }
         }
@@ -755,13 +921,17 @@ impl Fencing {
         let blow = match (wanted, self.buffered.take()) {
             (Some(blow), _) | (None, Some(blow)) => Some(blow),
             // Held, the weapons with no held blow strike again once recharged
-            (None, None) => (hands.attack && class.held_blow().is_none()).then_some(Blow::Light),
+            (None, None) => (hands.attack && class.held_blow().is_none()).then(|| class.tap_blow()),
         };
         match blow {
             Some(Blow::Lunge) => {
                 self.chain = 0;
                 self.pending = Some((Blow::Lunge, LUNGE_MS as u16));
                 stepped.lunges = true;
+            }
+            Some(blow) if blow.is_held() => {
+                self.chain = 0;
+                stepped.swing = Some(self.strike(blow, class, hands));
             }
             Some(_) => stepped.swing = self.tap(class, hands),
             None => {}
@@ -844,6 +1014,26 @@ fn high_enough(player: &Player, world: &ChunkMap) -> bool {
         let below = player.position + down * (PLUNGE_MIN_DROP * step as f32 / steps as f32);
         !super::collision::check_box_collision(&below, player.position, half, &[], world)
     })
+}
+
+/// Whether a blow from `from` on a player at `at` looking along `look` comes from its back: from
+/// within 60° of straight behind it, on the horizontal plane (the back 120°).
+pub fn backstab(look: Vec3, at: Vec3, from: Vec3) -> bool {
+    let toward = (from - at).with_y(0.0).normalize_or_zero();
+    let back = -look.with_y(0.0).normalize_or_zero();
+    toward != Vec3::ZERO && back != Vec3::ZERO && toward.dot(back) >= BACKSTAB_COS
+}
+
+/// What a spear's charge struck at `speed` blocks/s toward its target gains, a share added to
+/// its damage: nothing standing, up to `MOST_CHARGE` at `CHARGE_TOP_SPEED`, straight between.
+pub fn charge_gain(speed: f32) -> f32 {
+    MOST_CHARGE * (speed / CHARGE_TOP_SPEED).clamp(0.0, 1.0)
+}
+
+/// What a mace's crush that fell `fallen` blocks multiplies its damage by: `CRUSH_PER_BLOCK`
+/// more for each block beyond `PLUNGE_MIN_DROP`, up to `MOST_CRUSH`.
+pub fn crush_factor(fallen: f32) -> f32 {
+    (1.0 + CRUSH_PER_BLOCK * (fallen - PLUNGE_MIN_DROP).max(0.0)).min(MOST_CRUSH)
 }
 
 /// Whether a thrown player stopped by a wall it went into at `into` blocks/s splats.
@@ -1015,9 +1205,10 @@ mod tests {
     #[test]
     fn weapons_with_no_held_blow_strike_again_while_the_button_is_held() {
         let mut fencing = Fencing::default();
-        let struck = run(&mut fencing, AXE, true, 2000);
+        let pickaxe = Some(ItemId::IronPickaxe);
+        let struck = run(&mut fencing, pickaxe, true, 1200);
         let times: Vec<u32> = struck.iter().map(|(t, _)| *t).collect();
-        assert_eq!(times, [10, 1010]);
+        assert_eq!(times, [10, 660]);
         assert!(!fencing.charging());
     }
 
@@ -1073,7 +1264,7 @@ mod tests {
         assert_eq!(posture_damage(Blow::Light, true, false), 18.0 * 1.6);
         assert_eq!(posture_damage(Blow::Finisher, false, true), 15.0);
         assert!(!fencing.drain(posture_damage(Blow::Lunge, false, false)));
-        assert_eq!(fencing.posture, 35.0);
+        assert_eq!(fencing.posture, 55.0);
         // Two blows of an axe break it
         assert!(!fencing.drain(posture_damage(Blow::Light, true, false)));
         assert!(fencing.drain(posture_damage(Blow::Light, true, false)));
@@ -1315,6 +1506,224 @@ mod tests {
         assert_eq!(plunge.damage(ItemId::IronSword.attack_damage()), 7);
         assert_eq!(Blow::Plunge.posture(), 40.0);
         assert_eq!(Blow::Plunge.hitstun_ms(), 560);
+    }
+
+    /// Holds the button of `held` for `ms` from a rested fencing, then lets it go: the blows
+    /// struck by the release and the 200 ms after.
+    fn held_blow(held: Option<ItemId>, on_ground: bool, ms: u32) -> Vec<Blow> {
+        let mut fencing = Fencing::default();
+        let step = |fencing: &mut Fencing, attack| {
+            fencing.step(&Hands {
+                on_ground,
+                ..hands(held, attack, 10)
+            })
+        };
+        // The first press strikes the tap at once
+        for _ in 0..ms / 10 {
+            step(&mut fencing, true);
+        }
+        (0..20)
+            .filter_map(|_| step(&mut fencing, false).swing.map(|swing| swing.blow))
+            .collect()
+    }
+
+    #[test]
+    fn each_weapon_strikes_its_own_held_blow() {
+        assert_eq!(held_blow(AXE, true, 1200), [Blow::Chop]);
+        assert_eq!(held_blow(Some(ItemId::Spear), true, 900), [Blow::Charge]);
+        assert_eq!(held_blow(Some(ItemId::Mace), true, 1500), [Blow::Quake]);
+        assert_eq!(held_blow(Some(ItemId::Dagger), true, 600), [Blow::Throw]);
+        // A quake let go in the air shakes nothing
+        assert!(held_blow(Some(ItemId::Mace), false, 1500).is_empty());
+        // Let go before the charge, nothing more than the tap
+        assert!(held_blow(AXE, true, 400).is_empty());
+        // A held blow charged waits for the recharge of the tap: an axe held 600 ms chops 1 s
+        // after its tap
+        let mut fencing = Fencing::default();
+        run(&mut fencing, AXE, true, 600);
+        assert!(fencing.charged());
+        assert_eq!(run(&mut fencing, AXE, false, 500), [(410, Blow::Chop)]);
+        for held in [None, Some(ItemId::Shield), Some(ItemId::IronPickaxe)] {
+            assert_eq!(WeaponClass::of(held).held_blow(), None, "{held:?}");
+        }
+    }
+
+    #[test]
+    fn two_chops_of_an_axe_break_a_full_guard_and_two_of_no_other_held_blow_do() {
+        let chop = posture_damage(Blow::Chop, true, false);
+        assert!(2.0 * chop >= MAX_POSTURE && chop < MAX_POSTURE, "{chop}");
+        let mut fencing = Fencing::default();
+        assert!(!fencing.drain(chop));
+        assert!(fencing.drain(chop));
+        // Two of a shield's guard do not
+        assert!(2.0 * posture_damage(Blow::Chop, true, true) < MAX_POSTURE);
+        for class in [
+            WeaponClass::Sword,
+            WeaponClass::Spear,
+            WeaponClass::Mace,
+            WeaponClass::Dagger,
+        ] {
+            for blow in [class.held_blow().unwrap(), class.air_blow(), Blow::Finisher] {
+                let drained = posture_damage(blow, class.breaks_shields(), false);
+                assert!(2.0 * drained < MAX_POSTURE, "{class:?} {blow:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bare_hand_shoves_and_a_shield_bashes_and_neither_chains() {
+        let mut fencing = Fencing::default();
+        let mut struck = Vec::new();
+        for _ in 0..4 {
+            struck.extend(click(&mut fencing, None, 390).into_iter().map(|(_, b)| b));
+        }
+        assert_eq!(struck, [Blow::Shove; 4]);
+        let shield = Some(ItemId::Shield);
+        let mut fencing = Fencing::default();
+        assert_eq!(click(&mut fencing, shield, 10), [(10, Blow::Bash)]);
+        assert_eq!(Blow::Shove.factor(), 1.0);
+        assert!(Blow::Shove.knock_back().0 > Blow::Finisher.knock_back().0);
+        assert_eq!(Blow::Bash.hitstun_ms(), 0, "it staggers instead");
+    }
+
+    #[test]
+    fn the_right_button_of_an_axe_hooks_once_a_press_every_two_and_a_half_seconds() {
+        let hook = |attack| Hands {
+            hook: true,
+            ..hands(AXE, attack, 10)
+        };
+        let mut fencing = Fencing::default();
+        let swing = fencing.step(&hook(false)).swing.unwrap();
+        assert_eq!(swing.blow, Blow::Hook);
+        assert_eq!(fencing.blows, 0, "no swing of the blade");
+        assert_eq!(fencing.recharge(AXE), 1.0, "the blow stays recharged");
+        // Held, it does not hook again
+        for _ in 0..100 {
+            assert_eq!(fencing.step(&hook(false)).swing, None);
+        }
+        // Pressed again within the cooldown, nothing; after it, a hook
+        fencing.step(&hands(AXE, false, 10));
+        assert_eq!(fencing.step(&hook(false)).swing, None);
+        fencing.step(&hands(AXE, false, 10));
+        run(&mut fencing, AXE, false, HOOK_COOLDOWN_MS - 1030);
+        assert_eq!(fencing.hook_cooldown_ms, 0);
+        assert!(fencing.step(&hook(false)).swing.is_some());
+        // The axe guards not, the mace neither; the sword, the spear and the dagger do
+        assert!(!WeaponClass::Axe.guards() && WeaponClass::Axe.hooks());
+        assert!(!WeaponClass::Mace.guards() && !WeaponClass::Mace.hooks());
+        for class in [WeaponClass::Sword, WeaponClass::Spear, WeaponClass::Dagger] {
+            assert!(class.guards(), "{class:?}");
+        }
+    }
+
+    #[test]
+    fn a_guard_hooked_aside_stays_down_for_one_and_a_half_seconds() {
+        let guard = Hands {
+            guard: true,
+            ..hands(SWORD, false, 10)
+        };
+        let mut fencing = Fencing::default();
+        fencing.step(&guard);
+        fencing.hook();
+        assert_eq!(fencing.guard_ms, 0);
+        for _ in 0..149 {
+            fencing.step(&guard);
+            assert_eq!(fencing.guard_ms, 0);
+        }
+        assert!(fencing.hooked());
+        fencing.step(&guard);
+        assert!(!fencing.hooked());
+        fencing.step(&guard);
+        assert!(fencing.guard_ms > 0);
+    }
+
+    #[test]
+    fn a_mace_keeps_its_feet_through_its_charge_and_350_ms_after_its_blow() {
+        let mace = Some(ItemId::Mace);
+        let mut fencing = Fencing::default();
+        assert!(!fencing.armoured());
+        click(&mut fencing, mace, 340);
+        assert!(fencing.armoured());
+        run(&mut fencing, mace, false, 10);
+        assert!(!fencing.armoured());
+        // Charging its quake
+        run(&mut fencing, mace, false, 1500);
+        run(&mut fencing, mace, true, 200);
+        assert!(fencing.charging() && fencing.armoured());
+        // A sword has none
+        let mut fencing = Fencing::default();
+        click(&mut fencing, SWORD, 10);
+        assert!(!fencing.armoured());
+    }
+
+    #[test]
+    fn a_blow_from_the_back_120_degrees_of_its_target_is_a_backstab() {
+        let (look, at) = (Vec3::NEG_Z, Vec3::ZERO);
+        assert!(
+            backstab(look, at, Vec3::new(0.0, 0.0, 2.0)),
+            "straight behind"
+        );
+        let aside = |degrees: f32| {
+            let angle = degrees.to_radians();
+            Vec3::new(angle.sin(), 0.5, angle.cos()) * 2.0
+        };
+        assert!(backstab(look, at, aside(55.0)));
+        assert!(backstab(look, at, aside(-55.0)));
+        assert!(!backstab(look, at, aside(65.0)));
+        assert!(!backstab(look, at, Vec3::new(2.0, 0.0, 0.0)), "beside");
+        assert!(!backstab(look, at, Vec3::new(0.0, 0.0, -2.0)), "in front");
+        assert!(!backstab(look, at, at), "in it");
+        assert!(WeaponClass::Dagger.backstabs() && !WeaponClass::Sword.backstabs());
+    }
+
+    #[test]
+    fn a_dagger_recharges_in_300_ms_and_dodges_2_blocks() {
+        let dagger = Some(ItemId::Dagger);
+        assert_eq!(WeaponClass::of(dagger), WeaponClass::Dagger);
+        assert_eq!(WeaponClass::Dagger.recharge_ms(), 300);
+        assert_eq!(WeaponClass::Dagger.pace(), super::super::melee::Pace::Quick);
+        let mut fencing = Fencing::default();
+        let mut struck = click(&mut fencing, dagger, 290);
+        struck.extend(
+            click(&mut fencing, dagger, 290)
+                .into_iter()
+                .map(|(t, b)| (t + 300, b)),
+        );
+        assert_eq!(struck, [(10, Blow::Light), (310, Blow::Light)]);
+        let blocks = |ms: u32| LUNGE_SPEED * ms as f32 / 1000.0;
+        assert!((blocks(WeaponClass::Dagger.dodge_ms()) - 2.0).abs() < 1e-3);
+        assert!((blocks(WeaponClass::Sword.dodge_ms()) - 3.0).abs() < 1e-3);
+        assert!(WeaponClass::Dagger.melee() && !WeaponClass::Shield.melee());
+    }
+
+    #[test]
+    fn each_weapon_plunges_its_own_way() {
+        assert_eq!(WeaponClass::Sword.air_blow(), Blow::Plunge);
+        assert_eq!(WeaponClass::Axe.air_blow(), Blow::Plunge);
+        assert_eq!(WeaponClass::Dagger.air_blow(), Blow::Plunge);
+        assert_eq!(WeaponClass::Spear.air_blow(), Blow::Dive);
+        assert_eq!(WeaponClass::Mace.air_blow(), Blow::Crush);
+        assert_eq!(Blow::Dive.radius(), Some(DIVE_RADIUS));
+        assert!(DIVE_RADIUS < PLUNGE_RADIUS && Blow::Dive.factor() > Blow::Plunge.factor());
+        assert_eq!(Blow::Quake.radius(), Some(3.0));
+        assert_eq!(Blow::Light.radius(), None);
+        // The crush grows with the height fallen, up to twice
+        assert_eq!(crush_factor(0.0), 1.0);
+        assert_eq!(crush_factor(PLUNGE_MIN_DROP), 1.0);
+        assert!((crush_factor(6.5) - 1.5).abs() < 1e-5);
+        assert_eq!(crush_factor(11.5), MOST_CRUSH);
+        assert_eq!(crush_factor(80.0), MOST_CRUSH);
+    }
+
+    #[test]
+    fn a_spears_charge_gains_with_the_speed_of_its_striker_up_to_twice() {
+        assert_eq!(charge_gain(0.0), 0.0);
+        assert_eq!(charge_gain(-6.0), 0.0, "backing away");
+        assert!((charge_gain(6.5) - 0.5).abs() < 1e-5, "a sprint");
+        assert_eq!(charge_gain(CHARGE_TOP_SPEED), MOST_CHARGE);
+        assert_eq!(charge_gain(30.0), MOST_CHARGE);
+        assert_eq!(WeaponClass::Spear.guard_push(), SPEAR_GUARD_PUSH);
+        assert_eq!(WeaponClass::Sword.guard_push(), 0.0);
     }
 
     #[test]

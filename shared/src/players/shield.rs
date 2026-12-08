@@ -82,10 +82,7 @@ pub fn shield_slot(player: &Player, selected: u32) -> Option<u32> {
         .inner
         .get(&selected)
         .map(|stack| stack.item_id);
-    let free_hand = matches!(
-        WeaponClass::of(in_hand),
-        WeaponClass::Sword | WeaponClass::Axe | WeaponClass::Spear | WeaponClass::Mace
-    ) || in_hand.is_none();
+    let free_hand = WeaponClass::of(in_hand).melee() || in_hand.is_none();
     if !free_hand {
         return None;
     }
@@ -96,7 +93,8 @@ pub fn shield_slot(player: &Player, selected: u32) -> Option<u32> {
 
 /// Raises the shield while the right button is down, and lowers it otherwise: part of the
 /// movement, which a client replays. A press a block took (`Player::place_wait_ms`) raises
-/// nothing, nor one while the bow is drawn or the shield knocked down, which counts down here.
+/// nothing, nor one while the bow is drawn or the shield knocked down, which counts down here,
+/// nor, under crossing blades, while stunned or hooked aside by an axe (`Fencing::hooked`).
 pub fn raise_shield(player: &mut Player, action: &PlayerFrameInput) {
     let delta = action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32;
     player.shield_disabled_ms = player.shield_disabled_ms.saturating_sub(delta);
@@ -105,7 +103,8 @@ pub fn raise_shield(player: &mut Player, action: &PlayerFrameInput) {
         && !action.is_pressed(NetworkAction::LowerBow)
         && player.bow_draw_ms == 0
         && player.shield_disabled_ms == 0
-        && !(player.combat == CombatStyle::Crossed && player.fencing.stunned())
+        && !(player.combat == CombatStyle::Crossed
+            && (player.fencing.stunned() || player.fencing.hooked()))
         && player.riding.is_none()
         && (raised_ms > 0 || player.place_wait_ms == 0)
         && shield_slot(player, action.hotbar_slot).is_some()
