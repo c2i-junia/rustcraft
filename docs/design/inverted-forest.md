@@ -45,7 +45,7 @@ All heights absolute (`common/src/lib.rs`). `W` is la Fenêtre's centre column
 | -408 to about -460 | La Dalle's underside away from the window, rolling (inverted hills and dells), the forest's ground | `inverted` |
 | down to about -520 | The forest: trees hanging 20 to 90 blocks, pillars, the cavern's walls | `inverted` |
 | -620 (`DIVIDE_Y`) | La Ligne de partage: over it the gravity pulls up, under it down | (engine zones) |
-| -780 (`LAKE_TOP`) | The great lake's water top, over its glowing bed | `inverted` |
+| -780 (`LAKE_TOP`) | The great lake's water top, 2 to 4 over its glowing bed | `inverted` |
 | -816 (`DEEP_FLOOR_Y`) | The region's bottom | |
 
 The cavern under la Dalle stays within `CAVERN_RADIUS` (300) of the centre column. The hall's
@@ -96,6 +96,27 @@ the `Pull` way.
   where nothing is loaded: the lake's glow under, la Dalle's dark over.
 - The gravity crystals' facing set by the worldgen (`Cells::set_facing` of the mod API).
 - The bands' titles: "The Drowned Caves", "The Inverted Forest".
+
+## What the polish settled (in-game pictures)
+
+The deep's stands are at the end of `data/content/abyss/mod/places.txt` (seed 42); the forest's
+shots are upside down (`up -1`), as its player sees it.
+
+- The look of each zone (`worldgen::zones`): the forest deep green, brightness 9, a pale mint
+  haze from 40 blocks out, thick by 620 (`underwater.rs`, `ZONE_FOG_*`), so that the lake reads
+  as a pale glow overhead and the near trees stay dark against it; the hall its own, between the
+  caves' and the forest's (brightness 12), and a reach zone, so that the forest shows through
+  la Fenêtre from it; the caves teal, brightness 12, still dark but for their crystals. The
+  brightness is a share of a cave's darkest light, which is faint: under 5 it barely shows.
+- With the physical sky the chunks fade into the atmosphere's sky, not the fog: inside a zone
+  the zone's fog wins (`shaders::sky_fog`), its colour passed through the tone curve as the
+  sky's fog is, and so are the backdrop's colours. The seas of the Veil are not drawn from inside
+  a zone: where the chunks between are not loaded, nothing stood in front of them.
+- The fall is 5 by 5 round a core of lake light 3 by 3, which shows through its water: a
+  ribbon of light rising from the forest to the lake, as in the concept, where the plain water
+  read as a dark stick. The lake is 2 to 4 deep over its bed of lake light, which then shows.
+- The sun's reflection in the lake shows as a soft glow under it, seen from the forest; it is
+  kept.
 
 ## Non-goals
 

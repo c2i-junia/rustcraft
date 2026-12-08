@@ -386,6 +386,14 @@ fn a_file_of_places_is_read_from_the_centre() {
     assert!(parse("centre 0 0").is_err());
     let far = parse("seed 7\ncentre 0 0\nrender 28\n").unwrap();
     assert_eq!(far.render, 28);
+    // the camera's up holds for the shots after it: -y where the gravity pulls up
+    let turned = parse(
+        "seed 7\ncentre 0 0\nstand 0 0 0\nshot a 0 0 0 1 1 1\nup -1\nshot b 0 0 0 1 1 1\n\
+         up 1\nshot c 0 0 0 1 1 1\n",
+    )
+    .unwrap();
+    let ups: Vec<Vec3> = turned.stands[0].shots.iter().map(|shot| shot.up).collect();
+    assert_eq!(ups, [Vec3::Y, Vec3::NEG_Y, Vec3::Y]);
     // the hour holds for the shots after it, from stand to stand
     let hours = parse(
         "seed 7\ncentre 0 0\nstand 0 0 0\nshot a 0 0 0 1 1 1\ntime 17.5\nshot b 0 0 0 1 1 1\n\
