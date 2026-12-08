@@ -151,6 +151,23 @@ being AFK, someone writes its name.
 `cargo run --manifest-path crates/habitants/Cargo.toml --example chat [seed]` prints what the eight
 first habitants would say on each trigger.
 
+## In the lobby
+
+Le Brasier, the lobby of the network (`data/network/lobby/mod`), is where the habitants live
+between games; `docs/MINIGAMES.md` (The hub: Le Brasier) tells how. Its map crate draws their
+plans (`common::habitants`: `choose` weighs the activities, `plan` lays their steps over the map,
+`answer` picks who answers a line), its gameplay carries them out with the server's bots
+(`gameplay/src/habitants.rs`):
+
+| Crate item | How the lobby uses it |
+|---|---|
+| `population_target`, `online_now`, `next_change` | every 10 s, with the people connected, the names of those present excluded, at most 8 habitants |
+| `Persona::skin`, `level_at`, `skill_at`; `Mood::skill_factor` | the look given to `bots::spawn_habitant`; the skill of `bots::style_of_skill`, set again each minute |
+| `Habits`, `Traits`, `Mood` | the weights of the activities: `seeks_embers` (La Voie du Vertige), `crouch_spam`, `follows_players`, `jumps_into_void`, `afk_chance` and `afk_minutes`, `stays_in_place` (strolling), curiosity (pads, crystal), skill (the parkour), boredom (pads, a portal), fatigue (standing) |
+| `is_afk` | the habitant stands still, no gesture, and reads nothing |
+| `Mood::on`, `wants_to_leave` | a minute, idle or not, a greeting, a mockery, a "gg", a silly fall; leaving before its session ends, not back for 30 minutes at least |
+| `classify`, `should_speak`, `compose` | the answers, one habitant a line at most; `Join`, `Leave`, `FoundEmber`, `StupidDeath`, `BackFromAfk`; a second `AskedIfBot` to the same habitant within 5 minutes becomes `InsistedIfBot` |
+
 ## The guardrails
 
 - **Honesty.** On "are you a bot?" a habitant dodges or jokes ("mdr", "?", "c toi le bot", "bip

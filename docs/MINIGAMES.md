@@ -1139,6 +1139,38 @@ labels, which fill a tick's quota of messages. The lobby calls no `set_phase`, w
 counts the players of a lobby itself. A new game gets an islet in `ISLETS` (its slot, colour, film,
 host, height and signature), a plinth in `HALL_GAMES`, and its lang keys.
 
+**The habitants.** Le Brasier holds a few habitants (`docs/HABITANTS.md`), AI players of the
+network that its people cannot tell apart from one another (`gameplay/src/habitants.rs`, plans
+drawn by `common::habitants`). Every 10 s the lobby weighs how many it wants from the people
+connected (`population_target`, at most `common::habitants::MAX_HABITANTS`, 8: the server's bots
+share 1600 nodes of path search a tick), and who from their sessions (`online_now`, never one
+named as a person present); one comes or goes at a time, 45 to 150 s apart (`next_change`). One
+comes as a person does: `bots::spawn_habitant` on the spawn, the chat saying it joined, its level
+over its head, then what `player_joined` does for a person (`player_joined` is not called for a
+bot), its hand at its persona's skill as its mood lets it show (`bots::set_style`). Each then
+does one thing after another, drawn from its habits, traits and mood
+(`common::habitants::choose`): strolls over its island and stops to look about, takes a pad
+(launched and steered as a person, `fly`), tries the parkour of The Maze, runs La Voie du Vertige
+after the embers (an explorer most), looks at the crystal or at the statues of the Hall, goes AFK
+a few minutes (and as its session says, `is_afk`), follows a person a while, crouches again and
+again in front of one (a joker), rarely jumps into the void for a laugh, or walks into the portal
+of a game: it stands in its film the time the hub takes to find a place, then leaves as a
+transferred person does (the chat says it left), and comes back 5 to 15 minutes later, as from a
+game. The jumps of the parkours miss now and then, the more for a weaker player, and a fall is a
+fall. A habitant has no account: the lobby watches it as a person for its falls and the pads,
+but queues it for nothing, counts none of its embers, lends it nothing at the École and shows it
+no line nor panel (`watch_bot`). With nobody in the lobby they only stand: no path is searched
+for no one, and the hub's probe, which counts the people alone, lets the lobby sleep as before.
+
+They talk through the chat hook (`Registry::on_chat`): a line of a person is classified for each
+habitant (`classify`), and one at most answers (`common::habitants::answer`): the one it names,
+else the one that last talked with its author, else another; it answers or not as its persona
+and mood say (`should_speak`), late and in its style (`compose`, each line queued after the time
+to read and type it). A second "are you a bot?" to the same habitant within 5 minutes is an
+insistence, always answered plainly. A habitant greets at times on arriving, says goodbye at
+times on leaving, may say something on an ember or a silly fall, and when back from AFK if
+someone named it meanwhile.
+
 Its `common` is tested natively, as the Abyss's: `CARGO_TARGET_DIR=target/mods/network-lobby
 cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
 x86_64-unknown-linux-gnu --release` (the spawn, the crystal, every portal, host and pad reached from
@@ -1146,7 +1178,9 @@ the spawn by walking and by the pads, the 36 flights both ways clear of every bl
 to their landing whatever the keys and the lag, the parkour of
 The Maze and the stair of The Descent, the jumps of La Voie du Vertige, the waterfalls of the
 Heart and of each islet, the Star over the crystal, the motes and their crests, every block
-of the content, the region); the pack in a real server by `server/tests/session.rs`
+of the content, the region, and the plans of the habitants: their spots, pads and portals
+reached from the spawn, every ember of the Voie taken by their run, the parkour climbed and left,
+the jump over the void, who answers a line); the pack in a real server by `server/tests/session.rs`
 (`the_lobby_pack_...`, `each_host_of_the_lobby_...`, `the_skyway_portal_...`, after `just
 build-mods lobby`: an ember, a pad, a portal, the card of each host, the Skyway's portal and the
 signs of the École, its gear handed and taken back); its pictures by `client/src/e2e/hub.rs` (ignored: `UI_SNAPSHOTS=1
