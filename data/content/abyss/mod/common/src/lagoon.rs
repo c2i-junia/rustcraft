@@ -227,7 +227,8 @@ fn ground_of(shape: &Shape, x: i32, z: i32, r: f32, angle: f32, wall: f32) -> i3
     if n < CHANNEL_UNDER {
         g = g.min(CHANNEL + (CHANNEL_DEPTH * n).round() as i32);
     }
-    g.clamp(FLOOR_Y, HIGHEST)
+    // les Yeux open the floor down into the drowned caves
+    crate::drowned::eye_ground(shape, x, z, g.clamp(FLOOR_Y, HIGHEST))
 }
 
 /// The Lagoon's ground at the column `(x, z)` of the shape: the height of its top cell, under
@@ -238,11 +239,13 @@ pub fn floor_ground(shape: &Shape, x: i32, z: i32) -> i32 {
     ground_of(shape, x, z, r, angle, wall_radius(shape, TALUS_Y, angle))
 }
 
-/// The Lagoon's ground in a column: the height of its top cell, and whether that is moss.
+/// The Lagoon's ground in a column: the height of its top cell, whether that is moss, and
+/// whether the column is on an eye's rim of travertine (`drowned`).
 #[derive(Clone, Copy)]
 pub(crate) struct Floor {
     pub(crate) ground: i32,
     moss: bool,
+    rim: bool,
 }
 
 impl Column<'_> {
@@ -255,6 +258,7 @@ impl Column<'_> {
             Floor {
                 ground: ground_of(shape, self.x, self.z, self.r, self.angle, wall),
                 moss: plane(&shape.site, MOSS.0, MOSS.1, dx, dz) > MOSS.2,
+                rim: crate::drowned::on_rim(shape, self.x, self.z),
             }
         })
     }
@@ -266,12 +270,14 @@ pub(crate) fn floor_cell(column: &Column, y: i32) -> Option<Cell> {
     if y > HIGHEST {
         return None;
     }
-    let Floor { ground, moss } = column.floor();
+    let Floor { ground, moss, rim } = column.floor();
     let material = if y > ground {
         if y > WATER_TOP {
             return None;
         }
         Material::Water
+    } else if rim {
+        Material::Travertine
     } else if y == ground {
         if moss {
             Material::Moss
@@ -292,7 +298,7 @@ pub(crate) fn cover(column: &Column, y: i32) -> Option<Material> {
     if !(WATER_TOP + 2..=HIGHEST + 1).contains(&y) {
         return None;
     }
-    let Floor { ground, moss } = column.floor();
+    let Floor { ground, moss, .. } = column.floor();
     if y != ground + 1 || moss || column.r >= column.radius(ground) {
         return None;
     }
@@ -420,11 +426,20 @@ pub(crate) fn plan_trees(
             let near_basin = crate::basins::near(shape, (wx, wz), (lowest, highest), reach + 2.0);
             // (its crown may meet an aerial root's props, which go on through its leaves)
             let near_root = crate::roots::near_aerial(shape, (wx, wz), side as f32 + 2.0);
+            // (and its crown over the Lagoon's floor, not over an eye's water)
+            let near_eye = crate::drowned::near_eye(shape, (wx, wz), reach + 1.0);
             let near_trunk = trees.iter().any(|t: &FloorTree| {
                 let half = if t.trunk > THIN_MOST { 1.0 } else { 0.5 };
                 (t.x as f32 + half - wx).hypot(t.z as f32 + half - wz) < TRUNKS_APART
             });
-            if near_needle || near_curtain || near_cradle || near_basin || near_root || near_trunk {
+            if near_needle
+                || near_curtain
+                || near_cradle
+                || near_basin
+                || near_root
+                || near_trunk
+                || near_eye
+            {
                 continue;
             }
             let tree = FloorTree {

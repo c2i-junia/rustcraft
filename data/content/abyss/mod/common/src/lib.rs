@@ -31,6 +31,7 @@ pub use basins::{basins, Basin};
 pub use brackets::{staircases, Shelf, Staircase};
 pub use chunk::*;
 pub use cradles::{cradles, Cradle};
+pub use drowned::{drowned_layout, Bell, DrownedLayout};
 pub use galleries::*;
 pub use gardens::{islands, terraces, Terrace};
 pub use lagoon::{floor_ground, floor_trees, FloorTree, TreeKind};
@@ -402,12 +403,24 @@ impl Column<'_> {
     /// lower than `engine_surface`.
     pub fn surface(&self, engine_surface: i32) -> Option<i32> {
         let hiding: Vec<(i32, i32)> = self.hiding_rows().collect();
-        // under the floor every cell is `Keep`, so the search ends there at the latest; the
-        // open cells, most of those of the shaft, are passed over for a look at their bounds
-        let y = (FLOOR_Y - 1..=engine_surface)
+        // under the floor every cell hides the sky but in an eye's hole (`drowned`), whose water
+        // goes on down into the caves, so the search ends there at the latest; the open cells,
+        // most of those of the shaft, are passed over for a look at their bounds
+        let y = (self.lowest_surface()..=engine_surface)
             .rev()
             .find(|&y| !self.open(y, &hiding) && hides(self.cell_with(y, false)))?;
         (y < engine_surface).then_some(y)
+    }
+
+    /// The lowest a surface may be: under the floor in an eye's hole, whose water does not hide
+    /// the sky down to the caves' rock, else the cell under the floor.
+    fn lowest_surface(&self) -> i32 {
+        let at = (self.x as f32, self.z as f32);
+        if drowned::near_eye(self.shape, at, 0.0) && self.floor().ground < FLOOR_Y {
+            SLAB_TOP + 1
+        } else {
+            FLOOR_Y - 1
+        }
     }
 
     /// The rows of the column where what the shape plans in it may put a cell that hides the
@@ -444,7 +457,7 @@ impl Column<'_> {
 impl Column<'_> {
     /// `surface` the long way, every cell looked at: what it is checked against.
     pub(crate) fn scanned_surface(&self, engine_surface: i32) -> Option<i32> {
-        let y = (FLOOR_Y - 1..=engine_surface)
+        let y = (self.lowest_surface()..=engine_surface)
             .rev()
             .find(|&y| hides(self.cell(y)))?;
         (y < engine_surface).then_some(y)
