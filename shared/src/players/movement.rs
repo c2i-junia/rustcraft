@@ -6,8 +6,9 @@ use crate::{
     players::{
         accessories::AccessoryMove,
         air_moves::{
-            air_jump, cape, charge_spring, give_air_jumps_back, glide_thrust, land_slam, refuel,
-            slam, spring_velocity, thrust,
+            air_jump, cape, charge_spring, count_down_dash, dash, end_dash, give_air_jumps_back,
+            glide_thrust, gust, land_slam, recharge_gusts, refuel, slam, spring_velocity,
+            start_dash, thrust,
         },
         constants::{
             BOUNCE_GAIN, BOUNCE_HEIGHT, BOUNCE_MAX_HEIGHT, BOUNCE_SHOW_MS, CLIMB_REFILL, COYOTE_MS,
@@ -110,6 +111,9 @@ pub struct MovementOutcome {
     /// Whether a slam of the Anvil Heels landed in this input (`air_moves::land_slam`): for the
     /// server to push and hurt what is around (`SLAM_RADIUS`).
     pub slammed: bool,
+    /// Where the player looked, a direction of the world, when it blew the Gust Bellows in this
+    /// input (`air_moves::gust`): for the server to push what is before it (`GUST_RANGE`).
+    pub gusted: Option<Vec3>,
 }
 
 /// The timing windows of a walker's moves, counted in ms of input: what lets a jump leave an
@@ -210,6 +214,26 @@ pub struct Footwork {
     pub slamming: bool,
     /// How many slams landed, wrapping: the client hears and shows each one.
     pub slams: u8,
+    /// Whether the key of the accessory (`NetworkAction::UseAccessory`) was held in the last
+    /// input: a press of it blows the Gust Bellows or dashes with the Dash Bracer.
+    pub accessory_key_held: bool,
+    /// The charges of the Gust Bellows spent, in ms of ground to give them back
+    /// (`GUST_RECHARGE_MS` a charge, `GUST_CHARGES` in all): 0 is full.
+    pub gust_spent_ms: u32,
+    /// How many gusts the player blew, wrapping: the client hears and shows each one.
+    pub gusts: u8,
+    /// Left of the dash of the Dash Bracer under way (`DASH_MS`), not the Storm Wings' one
+    /// (`dash_ms`).
+    pub bracer_ms: u32,
+    /// The heading across of the last dash of the Dash Bracer, a unit vector of the frame.
+    pub bracer_heading: Vec2,
+    /// Left of the cooldown of the Dash Bracer (`DASH_COOLDOWN_MS`): the HUD shows it.
+    pub bracer_cooldown_ms: u32,
+    /// Whether the dash of the Dash Bracer was spent in the air since the player last touched
+    /// the ground, or what else gives the air jump back.
+    pub air_dashed: bool,
+    /// How many dashes of the Dash Bracer the player made, wrapping: the client hears each one.
+    pub bracer_dashes: u8,
 }
 
 /// A mantle: the player rises from `from` to the height of `to`, the top of a ledge, then goes
@@ -322,6 +346,7 @@ fn move_player(
     // A dead player waits for its respawn, its grapple let go
     if player.is_dead() {
         player.footwork.slamming = false;
+        player.footwork.bracer_ms = 0;
         player.footwork.rope = None;
         player.footwork.zip = None;
         player.footwork.cling = None;
@@ -360,6 +385,7 @@ fn move_player(
     if let Some(mut outcome) = seated {
         player.footwork.sliding = false;
         player.footwork.slamming = false;
+        player.footwork.bracer_ms = 0;
         player.footwork.mantle = None;
         player.footwork.rope = None;
         player.footwork.zip = None;
@@ -370,6 +396,10 @@ fn move_player(
     }
     // The crystals around decide where the gravity pulls
     let regravitated = regravitate(player, world_map);
+    if regravitated.is_some() {
+        // A dash goes across the frame it started in
+        player.footwork.bracer_ms = 0;
+    }
     if regravitated.is_some()
         && !is_terrain_loaded_toward(player.position, player.gravity, world_map)
     {
@@ -382,6 +412,7 @@ fn move_player(
     if let Some(outcome) = super::zipline::ride_zipline(player, world_map, action) {
         player.footwork.cling = None;
         player.footwork.slamming = false;
+        player.footwork.bracer_ms = 0;
         give_air_jumps_back(player);
         return MovementOutcome {
             regravitated,
@@ -413,6 +444,11 @@ pub(super) fn move_in_frame(
     let slide_key = action.is_pressed(NetworkAction::SlideOrRoll);
     let slide_pressed = slide_key && !player.footwork.slide_key_held;
     player.footwork.slide_key_held = slide_key;
+    // The key of the accessory, a press of which blows the bellows or dashes with the bracer
+    let use_key = action.is_pressed(NetworkAction::UseAccessory);
+    let use_tapped = use_key && !player.footwork.accessory_key_held;
+    player.footwork.accessory_key_held = use_key;
+    count_down_dash(player, action.delta_ms.min(MAX_FRAME_DELTA_MS) as u32);
     // The hook is thrown from the eyes and caught in the world, before the player turns into
     // its frame, which takes the anchor of the chain with it
     update_grapple(player, world_map, action);
@@ -437,12 +473,14 @@ pub(super) fn move_in_frame(
     if in_liquid || player.is_flying {
         player.fall_distance = 0.0;
     }
-    // A slam ends in a liquid, in flight and on the chain
+    // A slam and a dash end in a liquid, in flight and on the chain
     if in_liquid || player.is_flying || roped {
         player.footwork.slamming = false;
+        player.footwork.bracer_ms = 0;
     }
-    // A slam takes the presses of jump, for its bounce: no wall-kick, air jump nor wings
-    let slamming = player.footwork.slamming;
+    // A slam takes the presses of jump, for its bounce, and a dash, which goes level: no
+    // wall-kick, air jump nor wings
+    let jump_taken = player.footwork.slamming || player.footwork.bracer_ms > 0;
     // A mantle climbs on whatever the keys say, until it is over
     if player.footwork.mantle.is_some() {
         if !in_liquid && !player.is_flying {
@@ -464,6 +502,7 @@ pub(super) fn move_in_frame(
     );
     if axes == Climb::Climbed {
         player.footwork.slamming = false;
+        player.footwork.bracer_ms = 0;
         give_air_jumps_back(player);
         count_footwork(player, action, false, delta_ms as u32);
         world_map.leave(player);
@@ -474,7 +513,7 @@ pub(super) fn move_in_frame(
     let kick = if axes == Climb::Kicked {
         None
     } else {
-        wall_kick_away(player, world_map, action, in_liquid || roped || slamming)
+        wall_kick_away(player, world_map, action, in_liquid || roped || jump_taken)
     };
     if let Some(away) = kick {
         wall_kick(player, away);
@@ -485,13 +524,13 @@ pub(super) fn move_in_frame(
     // Then a press in the air jumps again with the Gust Anklet, rather than open the wings
     let air_jumped = kick.is_none()
         && axes != Climb::Kicked
-        && air_jump(player, world_map, action, in_liquid || roped || slamming);
+        && air_jump(player, world_map, action, in_liquid || roped || jump_taken);
     update_glide(
         player,
         world_map,
         action,
         in_liquid,
-        kick.is_some() || air_jumped || slamming,
+        kick.is_some() || air_jumped || jump_taken,
     );
     let was_sprinting = player.is_sprinting;
     update_stance(player, action, in_liquid);
@@ -509,6 +548,13 @@ pub(super) fn move_in_frame(
         in_liquid,
         direction,
     );
+    // A press of the key of the accessory blows the Gust Bellows, along the look, or dashes
+    // with the Dash Bracer, toward the keys
+    let look = world_map.to_local(action.camera.forward().as_vec3());
+    let gusted = gust(player, look, use_tapped, in_liquid || roped)
+        .then(|| action.camera.forward().as_vec3());
+    let top = world_map.to_local(action.camera.up().as_vec3());
+    start_dash(player, direction, look, top, use_tapped, in_liquid || roped);
     if player.footwork.sliding {
         // A slide goes on by its speed, the keys do not walk
         direction *= Vec3::Y;
@@ -529,6 +575,7 @@ pub(super) fn move_in_frame(
         direction -= Vec3::new(heading.x, 0.0, heading.y) * against;
     }
     let mut jumped = false;
+    let mut dashed = false;
     let gliding = player.is_gliding;
     // The rising columns lift gliders as thermals do, and carry walkers up
     let column = column_lift(player, world_map.map, action);
@@ -555,6 +602,10 @@ pub(super) fn move_in_frame(
             }
             ride_wind(player, world_map.map, kind.glide(), delta);
         }
+    } else if dash(player, delta, delta_ms as u32) {
+        // Level and straight: the keys do not walk, nor does the gravity pull
+        dashed = true;
+        direction = Vec3::ZERO;
     } else {
         jumped = apply_vertical_velocity(player, delta, was_sliding);
         climb(player, world_map, action, direction);
@@ -585,7 +636,7 @@ pub(super) fn move_in_frame(
         // A glider lands as hard as it goes into the ground, not as high as it came from
         landed = landed.map(|_| impact_height(impact.min(0.0)));
         player.is_gliding = !player.on_ground;
-    } else if !in_liquid && !levitating {
+    } else if !in_liquid && !levitating && !dashed {
         finish_gravity(player, delta);
     }
     if roped {
@@ -622,6 +673,7 @@ pub(super) fn move_in_frame(
     }
     refuel(player, world_map.map, column, delta_ms as u32);
     if player.on_ground {
+        recharge_gusts(player, delta_ms as u32);
         player.footwork.flaps = 0;
         player.footwork.hover_ms = 0;
         let refill = delta_ms as u32 * CLIMB_REFILL;
@@ -649,7 +701,7 @@ pub(super) fn move_in_frame(
         if player.on_ground || near.is_some() {
             slide_on_the_ground(player, world_map, delta);
         }
-    } else if player.on_ground {
+    } else if player.on_ground && !dashed {
         brake_on_the_ground(player, direction, delta);
     }
     // Into a floor or a ceiling portal already, the player goes on out of the twin, its
@@ -670,21 +722,29 @@ pub(super) fn move_in_frame(
         if player.is_gliding && lost > 0.0 {
             crashed = Some(lost);
         }
+        if dashed {
+            end_dash(player, lost > 0.0);
+        }
+    } else if dashed {
+        // Into a portal, the dash ends there
+        end_dash(player, true);
     }
     tighten_rope(player, world_map);
     let exhaustion = exhaustion(player, player.position - start, in_liquid, jumped);
     world_map.leave(player);
     let turned = pass_through_portal(player, world_map, start);
     if turned.is_some() {
-        // A chain does not go through a portal, nor a slam
+        // A chain does not go through a portal, nor a slam or a dash
         player.footwork.rope = None;
         player.footwork.slamming = false;
+        player.footwork.bracer_ms = 0;
     }
     if walks
         && turned.is_none()
         && !player.on_ground
         && !player.is_gliding
         && !player.footwork.slamming
+        && player.footwork.bracer_ms == 0
         && player.may(AccessoryMove::Mantle)
     {
         // Into the frame again, exactly: swaps and sign flips
@@ -710,6 +770,7 @@ pub(super) fn move_in_frame(
         cast,
         spell: None,
         slammed,
+        gusted,
     }
 }
 

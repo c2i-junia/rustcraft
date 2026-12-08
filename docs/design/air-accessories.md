@@ -1,5 +1,8 @@
 # Air accessories
 
+Status: all three lots (B1 Air, B2 Body, B3 Active) are built on `feat/air-accessories`; see
+As built.
+
 Design of seven new movement accessories on `feat/air-accessories`. Proposal artifact (French,
 with a jump bench): https://claude.ai/artifact/4ACJDRddS2bCAiY39T9xJZ. On 2026-12-08 the owner
 said "c'est super, implémente ces 7 accessoires" and picked the seven of the bench. The
@@ -206,4 +209,35 @@ goldens the lot changes; clippy on the edited crates; `cargo fmt`. No full `just
   model (`player::armour`, `spread_capes`), the lower crouch of a charge (`player::stance`), the
   creak, the twang, the streak, the thud and the ring of dust (`player::air_moves`), the boxes of
   the soles and the heels. Textures: `scripts/generate_air_accessories.py`; sounds:
+  `scripts/generate_feature_sounds.py`. Protocol 136 still.
+- **B3.** In `shared::players::air_moves` as well: `gust` and `recharge_gusts`, `start_dash`,
+  `dash`, `end_dash` and `count_down_dash`; the `GUST_*` and `DASH_*` constants. Both take a
+  press of the key of the accessory (`Footwork::accessory_key_held`), in `move_in_frame` after
+  the slide (a slide ends in a dash) and before the walker's branch. Their state in the
+  `Footwork`: `gust_spent_ms` (0 is full, `GUST_RECHARGE_MS` a charge, given back by the ms on
+  the ground), `gusts` (a wrapping count), and the bracer's, named apart from the Storm Wings'
+  `dash_ms`: `bracer_ms`, `bracer_heading`, `bracer_cooldown_ms`, `air_dashed` and
+  `bracer_dashes` (a wrapping count). The rules `gusting` and `dashing`. The air dash comes back
+  with the air jump: `give_air_jumps_back` gives both. A gust aimed up a little lifts the player
+  off the ground (its coyote time over) and lowers the fall to what its speed then ends; one
+  aimed across on the ground is braked as any momentum. The dash runs in place of the walker's
+  branch: level, the gravity off (on the ground, only the half that keeps it there, so that it
+  steps up as a walk does and goes off an edge, level), the keys, the jump and the ground's brake
+  idle; the input it ends in goes the rest at `DASH_EXIT`, so it goes 5 blocks on any input
+  length. A wall (any velocity lost across) or a portal ends it with what is left, no more than
+  `DASH_EXIT`; a liquid, flight, the chain, the ice axes, a turned gravity, a zipline, a seat,
+  death end it too, and no mantle starts during it. A dash or a slam takes the presses of jump
+  (no wall-kick, air jump nor wings). The gust's look is `MovementOutcome::gusted` (and
+  `ActionsOutcome::gusted`), a direction of the world: the server gathers the gusts of the tick
+  and applies each after the inputs from the blower's eyes (`mob::combat::gust`). A box is in
+  the cone (`GUST_RANGE` 6, `GUST_CONE_DEGREES` 60 from side to side) by its point nearest the
+  axis, so that a creature low before the player is; it is thrown away from the eyes at
+  `GUST_PUSH` (12 blocks/s), never down, and up by `GUST_LIFT` (4): the players that may be
+  fought (`Duels::may_hurt`) and take damage (`Player::launch`), every mob but the projectiles,
+  the vehicles, the bosses and the pinned, and the dropped items. No damage, no provoking. The
+  HUD's active slot (`ui::hud::active_accessory`) shades the gusts spent and the bracer's
+  cooldown as a rune's rest; its label counts the gusts. The client: the puff of wind from the
+  eyes along the look, the dash's streak, the bellows' breath and the whoosh
+  (`player::air_moves`), for every player. The active slot is not drawn on the model, so
+  neither are they. Textures: `scripts/generate_air_accessories.py`; sounds:
   `scripts/generate_feature_sounds.py`. Protocol 136 still.

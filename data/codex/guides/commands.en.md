@@ -87,6 +87,8 @@ One rule per family of moves, which the games of the official network set for th
 - *slow_falling*: the [[DownCape|Down Cape]] holds a fall while Jump is held. Off, it holds nothing.
 - *charged_jumping*: the [[SpringSoles|Spring Soles]] charge a jump while Sneak is held on the ground, and raise a bounce. Off, the jump is a plain one.
 - *slamming*: the [[AnvilHeels|Anvil Heels]] slam down on a press of Sneak in the air. Off, they do not.
+- *gusting*: the [[GustBellows|Gust Bellows]] blow on a press of the accessory key. Off, they blow nothing.
+- *dashing*: the [[DashBracer|Dash Bracer]] dashes on a press of the accessory key. Off, it does not.
 
 ## /difficulty
 

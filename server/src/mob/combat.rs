@@ -8,7 +8,9 @@ use shared::{
     messages::{NetworkAction, PlayerFrameInput, PlayerId},
     players::{
         blocks::{aim, held_item},
-        constants::{SLAM_DAMAGE, SLAM_RADIUS},
+        constants::{
+            GUST_CONE_DEGREES, GUST_LIFT, GUST_PUSH, GUST_RANGE, SLAM_DAMAGE, SLAM_RADIUS,
+        },
         game_mode::{DamageSource, MAX_HEALTH},
         hunger::BLOW_EXHAUSTION,
         melee::{self, Recharge, Strike, WeaponClass},
@@ -851,6 +853,78 @@ pub fn slam(
         map.slain_mobs.insert(id);
     }
     killed
+}
+
+/// The way a gust blown from `eye` along `look` (a unit vector) throws what fills the box from
+/// `min` to `max`, if the box reaches into its cone (`GUST_RANGE` long, `GUST_CONE_DEGREES`
+/// wide): away from the eye, through the middle of the box. The box is reached by its point
+/// nearest the axis of the cone, at the depth of its middle, so that a creature low on the
+/// ground before the player is.
+fn gust_reaches(eye: Vec3, look: Vec3, min: Vec3, max: Vec3) -> Option<Vec3> {
+    let middle = (min + max) / 2.0;
+    let depth = (middle - eye).dot(look).clamp(0.0, GUST_RANGE);
+    let near = (eye + look * depth).clamp(min, max);
+    let to = near - eye;
+    let distance = to.length();
+    let half_angle = (GUST_CONE_DEGREES / 2.0).to_radians();
+    let within =
+        distance <= 1e-3 || distance <= GUST_RANGE && to.dot(look) >= distance * half_angle.cos();
+    within.then(|| (middle - eye).try_normalize().unwrap_or(look))
+}
+
+/// The velocity a gust gives what it throws `away`, `up` its up: `GUST_PUSH` away, but never
+/// down into the ground, and `GUST_LIFT` up, so that it leaves the ground.
+fn gust_push(away: Vec3, up: Vec3) -> Vec3 {
+    let push = away * GUST_PUSH;
+    push + up * (GUST_LIFT - push.dot(up).min(0.0))
+}
+
+/// A gust of the Gust Bellows of `striker` (`MovementOutcome::gusted`), blown from its eyes at
+/// `eye` along `look`: the creatures, the other players and the dropped items in its cone
+/// (`gust_reaches`) are thrown away and lifted (`gust_push`), and hurt by nothing.
+/// The players only where the world lets them fight (`Duels::may_hurt`), and not those the
+/// damage spares (Creative); the projectiles and the vehicles are left, and a boss or a mob a
+/// mod pinned does not move, as under a blow.
+pub fn gust(map: &mut ServerWorldMap, striker: PlayerId, eye: Vec3, look: Vec3) {
+    let Some(look) = look.try_normalize() else {
+        return;
+    };
+    for target in map.players.values_mut() {
+        if target.id == striker
+            || target.is_dead()
+            || !target.game_mode.takes_damage()
+            || !map.duels.may_hurt(striker, target.id)
+        {
+            continue;
+        }
+        let half = target.half_size();
+        let (min, max) = (target.position - half, target.position + half);
+        if let Some(away) = gust_reaches(eye, look, min, max) {
+            target.launch(gust_push(away, target.gravity.up()));
+        }
+    }
+    for (&id, mob) in map.mobs.iter_mut() {
+        if mob.kind.is_projectile() || mob.kind.is_vehicle() || mob.kind.is_boss() || mob.pinned {
+            continue;
+        }
+        let half = Vec3::new(mob.width, mob.height, mob.depth) / 2.0;
+        let Some(away) = gust_reaches(eye, look, mob.position - half, mob.position + half) else {
+            continue;
+        };
+        mob.velocity = gust_push(away, Vec3::Y);
+        mob.on_ground = false;
+        map.changed_mobs.insert(id);
+    }
+    for id in map.dropped_items.ids() {
+        let reached = map
+            .dropped_items
+            .get(id)
+            .and_then(|item| gust_reaches(eye, look, item.position, item.position));
+        if let (Some(away), Some(item)) = (reached, map.dropped_items.get_mut(id)) {
+            item.velocity = gust_push(away, Vec3::Y);
+            item.on_ground = false;
+        }
+    }
 }
 
 /// The points of health a blow that lands with the Thornwarden's blade gives back.
@@ -1759,5 +1833,74 @@ mod tests {
         pig.damage = pig.max_health() - 1;
         slam(&mut map, 1, feet, &mut StdRng::seed_from_u64(1));
         assert!(!map.mobs.contains_key(&1) && map.slain_mobs.contains(&1));
+    }
+
+    #[test]
+    fn a_gust_pushes_what_is_in_its_cone_away_and_hurts_nothing() {
+        use shared::players::game_mode::GameMode;
+        let mut map = ServerWorldMap::default();
+        // The blower's eyes at 1.6 over the origin, looking east
+        let eye = Vec3::new(0.0, 1.6, 0.0);
+        let player_at = |id: PlayerId, x: f32| {
+            let mut player = Player::new(id, format!("P{id}"), Vec3::ZERO, Transform::default());
+            player.game_mode = GameMode::Survival;
+            player.position = Vec3::new(x, player.half_size().y, 0.0);
+            player
+        };
+        for (id, x) in [(1, 0.0), (2, 2.5)] {
+            map.players.insert(id, player_at(id, x));
+        }
+        let mob_at = |x: f32, z: f32| {
+            let kind = MobKind::Pig;
+            ServerMob::new(kind, Vec3::new(x, kind.size().y / 2.0, z))
+        };
+        // In the cone, low on the ground; behind; beyond 6 blocks; off to the side
+        map.mobs.insert(1, mob_at(3.0, 0.0));
+        map.mobs.insert(2, mob_at(-3.0, 0.0));
+        map.mobs.insert(3, mob_at(8.0, 0.0));
+        map.mobs.insert(4, mob_at(3.0, 4.0));
+        let stack = ItemStack {
+            item_id: ItemId::Dirt,
+            item_type: ItemId::Dirt.get_default_type(),
+            nb: 1,
+        };
+        let near = map.dropped_items.spawn(DroppedItem::new(
+            stack,
+            Vec3::new(4.0, 0.2, 0.5),
+            Vec3::ZERO,
+        ));
+        let far = map.dropped_items.spawn(DroppedItem::new(
+            stack,
+            Vec3::new(9.0, 0.2, 0.0),
+            Vec3::ZERO,
+        ));
+        map.dropped_items.take_changes();
+        gust(&mut map, 1, eye, Vec3::X);
+        let pig = &map.mobs[&1];
+        assert!(
+            pig.velocity.x > 10.0 && pig.velocity.y > 0.0 && !pig.on_ground,
+            "{}",
+            pig.velocity
+        );
+        assert_eq!(pig.damage, 0);
+        assert!(map.changed_mobs.contains(&1));
+        for id in [2, 3, 4] {
+            assert_eq!(map.mobs[&id].velocity, Vec3::ZERO, "mob {id}");
+        }
+        let other = &map.players[&2];
+        assert!(other.velocity.x > 10.0, "{}", other.velocity);
+        assert_eq!(other.health, MAX_HEALTH);
+        assert_eq!(map.players[&1].velocity, Vec3::ZERO);
+        let item = map.dropped_items.get(near).unwrap();
+        assert!(item.velocity.x > 10.0 && item.velocity.y > 0.0);
+        assert_eq!(map.dropped_items.get(far).unwrap().velocity, Vec3::ZERO);
+        assert!(map.dropped_items.take_changes().0.contains(&near));
+        // Without pvp the players are spared, the creatures not
+        map.players.get_mut(&2).unwrap().velocity = Vec3::ZERO;
+        map.mobs.get_mut(&1).unwrap().velocity = Vec3::ZERO;
+        map.duels.pvp = false;
+        gust(&mut map, 1, eye, Vec3::X);
+        assert_eq!(map.players[&2].velocity, Vec3::ZERO);
+        assert!(map.mobs[&1].velocity.x > 10.0);
     }
 }

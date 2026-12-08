@@ -779,7 +779,8 @@ interface client {
 /// `blinking` (the ether runes: the ether step, the rising column, the ether bridge) and
 /// `climbing` (the ice axes bite the walls), `air_jumping` (the Gust Anklet's air jump),
 /// `rocketing` (the Rocket Boots' thrust), `slow_falling` (the Down Cape's slow fall),
-/// `charged_jumping` (the Spring Soles' charged jump) and `slamming` (the Anvil Heels' slam).
+/// `charged_jumping` (the Spring Soles' charged jump), `slamming` (the Anvil Heels' slam),
+/// `gusting` (the Gust Bellows' gust) and `dashing` (the Dash Bracer's dash).
 /// `flapping` also holds the wingbeats of the flying
 /// mounts, which then only glide down. Every rule is on when the server starts; they are not
 /// saved.

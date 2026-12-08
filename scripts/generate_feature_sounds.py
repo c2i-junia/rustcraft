@@ -21,7 +21,7 @@ raised, an ether bridge opened and one of its slabs fading; and the ice axes bit
 wall, and the wingbeat of a ridden wyvern; and the air accessories: the whoof of an air jump,
 the Rocket Boots catching fire, their roar, a seamless loop, and their cough as the fuel runs
 out; the creak of the Spring Soles fully charged and the twang of their jump, and the thud of
-the Anvil Heels' slam.
+the Anvil Heels' slam; the blow of the Gust Bellows and the whoosh of the Dash Bracer.
 
 Built with the primitives of `generate_sounds.py` (its seed, its loudness and its output), so
 that they sound of a piece with the others; every sound is synthesised here, entirely original
@@ -1017,6 +1017,27 @@ def build_slam_thud(rng):
     return finish(outdoors(rng, boom + knock + ring + grit + dust, 0.2), -15)
 
 
+def build_gust_bellows(rng):
+    """A gust of the Gust Bellows: the creak of the leather squeezed, then a hard breath of air
+    out of the nozzle, a whistle in it, trailing off."""
+    d = 0.7
+    creak = band(colored(rng, d, 1), 300, 1200, order=2) * curve(d, (0, 0), (0.02, 0.3), (0.06, 0))
+    blow = whoosh(rng, d, 250, 2600, 0.03, 0.18)
+    whistle = sweep(d, 1700, 1250, 0.25) * curve(d, (0, 0), (0.05, 0.12), (0.3, 0.03), (0.5, 0))
+    puff = thump(rng, d, 160, 80, 0.03) * 0.3
+    return finish(outdoors(rng, creak * 0.5 + blow + whistle + puff, 0.18), -19)
+
+
+def build_dash_whoosh(rng):
+    """A dash of the Dash Bracer: a short sharp whoosh of air torn past, rising then cut, a ring
+    of the bronze in it."""
+    d = 0.4
+    rush = band(colored(rng, d, 1), 600, 5000, order=2) * curve(d, (0, 0), (0.08, 1.0), (0.2, 0.25), (d, 0))
+    low = whoosh(rng, d, 120, 900, 0.03, 0.08) * 0.6
+    ring = modes(rng, d, [(1320, 0.08, 1.0), (2790, 0.04, 0.4)]) * 0.05
+    return finish(outdoors(rng, rush + low + ring, 0.12), -20)
+
+
 # --- signal -----------------------------------------------------------------
 
 
@@ -1349,6 +1370,8 @@ def main():
     write_ogg("player/spring_creak", build_spring_creak)
     write_ogg("player/spring_jump", build_spring_jump)
     write_ogg("player/slam_thud", build_slam_thud)
+    write_ogg("player/gust_bellows", build_gust_bellows)
+    write_ogg("player/dash_whoosh", build_dash_whoosh)
 
 
 if __name__ == "__main__":

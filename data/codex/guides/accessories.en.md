@@ -9,7 +9,7 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 | Slot | Takes | Input |
 |---|---|---|
 | Back | One pair of wings, or the down cape | Jump while falling |
-| Active | A grapple or a rune | The accessory key (V) |
+| Active | A grapple, a rune, the gust bellows or the dash bracer | The accessory key (V) |
 | Passive, 4 | Knee pads, gloves, greaves, soles, ice axes, the anklet, the rocket boots, the spring soles, the anvil heels | The keys you already use |
 
 - Two passive slots are open at the start; each harness buckle (below) opens one more, for good. In Creative, all four are open.
@@ -38,6 +38,8 @@ Its tooltip names the move it gives and how to make it, and the first time a mov
 | [[EtherStepRune]] | Active | Ether step | Press V | Ether shards; see [[guide:runes|the runes]] |
 | [[RisingColumnRune]] | Active | Rising column | Press V | Ether shards |
 | [[EtherBridgeRune]] | Active | Ether bridge | Press V | Ether shards |
+| [[GustBellows]] | Active | Gust, 3 charges | Press V: thrown opposite to your look, what is before you blown away | Leather, copper and a [[GustFeather|gust feather]] |
+| [[DashBracer]] | Active | Dash | Press V: 5 blocks toward your keys, once in the air | Bronze, a crystal shard and a feather |
 
 The four of the body come early: the knee pads and the gloves need no iron.
 
@@ -77,6 +79,18 @@ The fuel lasts a second of full thrust, a flame gauge on the left of the wing fe
 
 {{recipe AnvilHeels}}
 
+## The bellows and the bracer
+
+Both go in the active slot, on the accessory key (V), one at a time.
+
+- The [[GustBellows|gust bellows]] blow along your look and throw you the other way at 10 blocks a second, on top of how you move, on the ground or in the air. Aim down to rise a block and a half, or to brake a fall: it then lands only as hard as you are left going. Aim behind you to go forward. The creatures, the other players (where PvP allows it) and the dropped items within 6 blocks before you, in a cone of 60°, are blown away, unhurt. Three gusts, one given back for each second on the ground.
+- The [[DashBracer|dash bracer]] dashes 5 blocks in a fifth of a second toward the keys you hold, or where you look, level, with no fall on the way, and leaves you at 9 blocks a second. A wall ends it. One dash in the air until you touch the ground, or whatever gives the air jump back, and 1.2 seconds between two. A slide ends in a dash.
+- Neither works while gliding, flying, swimming, on the grapple's chain or climbing.
+
+{{recipe GustBellows}}
+
+{{recipe DashBracer}}
+
 ## Harness buckles
 
 A buckle opens one more passive slot, for good: hold it and press the right button, and it is used up. The first one you use opens the third slot, the second the fourth, in any order. Each kind opens its slot once: a second buckle of a kind you used is refused, and kept. The tooltip of a closed slot names the buckles that would open it.
@@ -93,5 +107,6 @@ A buckle opens one more passive slot, for good: hold it and press the right butt
 ## Good to know
 
 - The others see what you wear: pads on the knees, gloves, plates on the shins, spiked soles, the ice axes at the belt, the anklet's band and feather, the rocket boots, the spring soles, the iron heels, and your wings or your cape. They see the ring of wind of your air jumps, the flames of your boots, your cape spread, your crouch charging the springs and the dust of your slams, and hear them.
-- The worn active accessory shows beside the hotbar with its key; a rune at rest darkens its slot under a bright line, which goes down until the rune can be cast again.
+- The worn active accessory shows beside the hotbar with its key; a rune at rest darkens its slot under a bright line, which goes down until the rune can be cast again. The dash bracer's cooldown shows the same way, and the gusts the bellows spent as a third of the slot each.
+- The others see the puff of your gusts and the streak of your dashes, and hear them.
 - Servers and the games of the official network can turn moves off, whatever you wear: */gamerule* in the [[guide:commands|commands]].

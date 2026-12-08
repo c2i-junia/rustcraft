@@ -11,10 +11,15 @@ data/graphics/base_textures/items/ and a 9x9 HUD icon:
 - SpringSoles.png: the Crampon Soles' leather sole on two iron coil springs, a red pad of
   bounce cap between them.
 - AnvilHeels.png: the Leather Boots of the pack, a block of dark iron under each heel.
+- GustBellows.png: leather bellows on wooden handles, a gust feather on the board, a copper
+  nozzle blowing wind.
+- DashBracer.png: a bronze bracer set with a purple crystal shard, a feather at its wrist and
+  streaks of speed behind it.
 
 Pixel Perfection has none of them (Minecraft has none): the feather and the boots are derived
-from the pack's textures already here, the anklet and the cape drawn in the leather and rope
-palette of generate_body_accessories.py.
+from the pack's textures already here, the anklet, the cape, the bellows and the bracer drawn
+in the leather and rope palette of generate_body_accessories.py and the pack's bronze, copper
+and crystal shard.
 
 Usage: python3 scripts/generate_air_accessories.py
 """
@@ -272,6 +277,85 @@ def anvil_heels():
     return out
 
 
+BELLOWS = {
+    "o": "#2b2f36",  # outline
+    "h": "#8f6a3e",  # wooden handle
+    "H": "#6b4c2a",  # wooden handle, shaded
+    "L": "#8a5a32",  # leather
+    "d": "#5e3b1f",  # leather, shaded
+    "t": "#b07a48",  # leather, lit
+    "s": "#4a2e17",  # the pleats
+    "f": "#c6e6f2",  # gust feather
+    "F": "#86b6d2",  # gust feather, shaded
+    "k": "#7a3f22",  # copper, shaded
+    "c": "#b8663a",  # copper
+    "C": "#e39a5f",  # copper, lit
+    "w": "#d8f2fa",  # wind
+}
+
+
+def gust_bellows():
+    """Leather bellows seen from above, their two handles at the back, a gust feather laid on
+    the upper board, the pleats along the side, a copper nozzle at the front blowing wind."""
+    rows = [
+        "................",
+        "............w...",
+        "..............w.",
+        "oo.........w....",
+        "oHoooooo......w.",
+        ".ohttttLoo..w...",
+        "..otLLLffLoo....",
+        "..oLLLfFLLLdoco.",
+        "..oLLfFLLLLdkCCw",
+        "..osssssssssokco",
+        "..oLLLLLLLLdoo..",
+        "..odLLLLLLdoo...",
+        ".ohdddddddo.....",
+        "oHoooooooo......",
+        "oo..............",
+        "................",
+    ]
+    return from_rows(rows, BELLOWS)
+
+
+BRACER = {
+    "o": "#2b2f36",  # outline
+    "b": "#e0bd74",  # bronze, lit
+    "B": "#bc9144",  # bronze
+    "k": "#7d5d21",  # bronze, shaded
+    "p": "#9b77e0",  # crystal shard
+    "P": "#dcc8fb",  # crystal shard, lit
+    "q": "#6d48b8",  # crystal shard, shaded
+    "f": "#ddcbc7",  # feather
+    "F": "#af8b8b",  # feather, shaded
+    "w": "#d8f2fa",  # streak of speed
+}
+
+
+def dash_bracer():
+    """A bronze bracer seen from the side, wider at the elbow, a purple crystal shard set in its
+    middle, a feather tied at the wrist, and streaks of speed behind it."""
+    rows = [
+        "................",
+        "................",
+        "...oooooooooo...",
+        "w.obbbbbbbbBBo..",
+        "..obBBBoooBBBko.",
+        "w.obBBoPpoBBBko.",
+        "..obBopPppoBBko.",
+        "w.obBoppqqoBBko.",
+        "..obBBoqqoBBBko.",
+        "w.obBBBooBBBBko.",
+        "..obBBBBBBBBkko.",
+        "...okkkkkkkkko..",
+        "....ooooooooFo..",
+        "...........ofFo.",
+        "............oFfo",
+        ".............oo.",
+    ]
+    return from_rows(rows, BRACER)
+
+
 def write(path, image):
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path)
@@ -286,6 +370,8 @@ def main():
     write(ITEMS / "DownCape.png", down_cape())
     write(ITEMS / "SpringSoles.png", spring_soles())
     write(ITEMS / "AnvilHeels.png", anvil_heels())
+    write(ITEMS / "GustBellows.png", gust_bellows())
+    write(ITEMS / "DashBracer.png", dash_bracer())
 
 
 if __name__ == "__main__":

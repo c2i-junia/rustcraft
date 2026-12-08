@@ -5,8 +5,10 @@
 //! as the fuel runs out (`Footwork::rocket_spent_ms`); the creak of the Spring Soles as their
 //! charge fills (`Footwork::spring_ms`) and their twang on a charged jump (`Footwork::sprung`);
 //! a streak behind a slam of the Anvil Heels (`Footwork::slamming`), and a thud and a ring of
-//! dust where it lands (`Footwork::slams`). The roar of the local player's boots is a loop of
-//! `audio::glide`.
+//! dust where it lands (`Footwork::slams`); a puff of wind blown along the look and the breath
+//! of the Gust Bellows on each gust (`Footwork::gusts`); a whoosh on each dash of the Dash
+//! Bracer (`Footwork::bracer_dashes`) and a streak behind it while it goes
+//! (`Footwork::bracer_ms`). The roar of the local player's boots is a loop of `audio::glide`.
 
 use std::collections::HashMap;
 
@@ -52,6 +54,13 @@ const DUST_SPECKS: usize = 28;
 const DUST_SPEED: f32 = 6.0;
 /// Specks a second left behind a slam.
 const STREAK_RATE: f32 = 90.0;
+/// How many specks of wind a gust blows, how fast along the look, in blocks/s, and how wide
+/// they spread across it, a share of their speed.
+const PUFF_SPECKS: usize = 36;
+const PUFF_SPEED: f32 = 14.0;
+const PUFF_SPREAD: f32 = 0.45;
+/// Specks a second left behind a dash.
+const DASH_STREAK_RATE: f32 = 160.0;
 /// How far apart the heels are, from the middle of the body, in blocks.
 const HEEL_SPREAD: f32 = 0.12;
 /// How long the boots must have been cold, in seconds, for the pop of their burner to be heard
@@ -66,6 +75,8 @@ pub struct Seen {
     spring_ms: u32,
     sprung: u8,
     slams: u8,
+    gusts: u8,
+    bracer_dashes: u8,
     /// Seconds since the boots last thrust.
     cold: f32,
 }
@@ -140,6 +151,8 @@ pub fn show_air_moves(
             spring_ms: footwork.spring_ms,
             sprung: footwork.sprung,
             slams: footwork.slams,
+            gusts: footwork.gusts,
+            bracer_dashes: footwork.bracer_dashes,
             cold: 0.0,
         };
         let before = seen.get(&player.id).copied().unwrap_or(now);
@@ -197,6 +210,48 @@ pub fn show_air_moves(
                     rng.gen_range(0.4..0.7),
                     rng.gen_range(0.08..0.14),
                     out * speed + up * rng.gen_range(0.5..2.0),
+                ));
+            }
+        }
+        if footwork.gusts != before.gusts {
+            // From the eyes along the look, as the camera of the player turns it
+            let eyes = drawn.translation + (player.eye_position() - player.position);
+            let look = player.camera_transform.forward().as_vec3();
+            sounds.write(PlaySound::at(Sound::GustBellows, eyes));
+            let side = player.camera_transform.right().as_vec3();
+            let top = player.camera_transform.up().as_vec3();
+            for _ in 0..PUFF_SPECKS {
+                let across = side * rng.gen_range(-1.0..1.0) + top * rng.gen_range(-1.0..1.0);
+                let speed = PUFF_SPEED * rng.gen_range(0.5..1.0);
+                let out = (look + across * PUFF_SPREAD).normalize_or(look);
+                commands.queue(spawn_particle(
+                    mesh.clone(),
+                    wind.clone(),
+                    eyes + look * 0.6 + across * 0.1,
+                    rng.gen_range(0.3..0.5),
+                    rng.gen_range(0.05..0.1),
+                    out * speed,
+                ));
+            }
+        }
+        if footwork.bracer_dashes != before.bracer_dashes {
+            sounds.write(PlaySound::at(Sound::DashWhoosh, drawn.translation));
+        }
+        if footwork.bracer_ms > 0 && !player.is_dead() {
+            // Specks of air left behind along the body as it goes
+            let specks = DASH_STREAK_RATE * time.delta_secs();
+            let count =
+                specks.floor() as usize + usize::from(rng.gen_range(0.0..1.0) < specks.fract());
+            for _ in 0..count {
+                let across = Vec3::new(rng.gen_range(-0.25..0.25), 0.0, rng.gen_range(-0.25..0.25));
+                let along = rng.gen_range(0.1..player.height);
+                commands.queue(spawn_particle(
+                    mesh.clone(),
+                    streak.clone(),
+                    feet + player.gravity.to_world(across) + up * along,
+                    rng.gen_range(0.12..0.25),
+                    rng.gen_range(0.04..0.07),
+                    Vec3::ZERO,
                 ));
             }
         }

@@ -54,6 +54,8 @@ pub struct ActionsOutcome {
     pub cast: Option<super::ether::Cast>,
     /// Whether a slam of the Anvil Heels landed (`MovementOutcome::slammed`).
     pub slammed: bool,
+    /// Where the player looked when it blew the Gust Bellows (`MovementOutcome::gusted`).
+    pub gusted: Option<bevy::math::Vec3>,
     /// The shots of the portal gun.
     pub shots: Vec<PortalShot>,
     /// The `Scripted` blocks the player clicked (`BlockInteractions::used`).
@@ -120,6 +122,7 @@ pub fn simulate_player_actions(
         crashed: movement.crashed,
         cast: movement.cast,
         slammed: movement.slammed,
+        gusted: movement.gusted,
         shots: interactions.shots,
         used: interactions.used,
         used_items: interactions.used_items,

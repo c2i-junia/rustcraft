@@ -121,10 +121,12 @@ pub mod telemetry;
 /// (`EtherColumn::height`), the spells seen and their impacts, the glyphs learned, the death
 /// by a spell, and the hexes of the mobs (`ServerMob::hex`).
 /// 138: the air accessories: the moves `AccessoryMove::AirJump`, `Rocket`, `SlowFall`,
-/// `ChargedJump` and `Slam`, their state in the `Footwork` (`air_jumps`, `air_jumped`,
-/// `opening_held`, `rocket_spent_ms`, `rocketing`, `caped`, `spring_ms`, `sprung`, `slamming`,
-/// `slams`), their rules (`ForbiddenMoves::air_jumping`, `rocketing`, `slow_falling`,
-/// `charged_jumping`, `slamming`) and the cape on the back (`PlayerUpdateEvent::cape`).
+/// `ChargedJump`, `Slam`, `Gust` and `Dash`, their state in the `Footwork` (`air_jumps`,
+/// `air_jumped`, `opening_held`, `rocket_spent_ms`, `rocketing`, `caped`, `spring_ms`, `sprung`,
+/// `slamming`, `slams`, `accessory_key_held`, `gust_spent_ms`, `gusts`, `bracer_ms`,
+/// `bracer_heading`, `bracer_cooldown_ms`, `air_dashed`, `bracer_dashes`), their rules
+/// (`ForbiddenMoves::air_jumping`, `rocketing`, `slow_falling`, `charged_jumping`, `slamming`,
+/// `gusting`, `dashing`) and the cape on the back (`PlayerUpdateEvent::cape`).
 pub const PROTOCOL_ID: u64 = 138;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.

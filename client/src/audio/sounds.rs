@@ -315,6 +315,10 @@ pub enum Sound {
     SpringJump,
     /// The landing of a slam of the Anvil Heels: a heavy thud and grit thrown out.
     SlamThud,
+    /// A gust of the Gust Bellows: the leather squeezed and a hard breath of air.
+    GustBellows,
+    /// A dash of the Dash Bracer: a short sharp whoosh.
+    DashWhoosh,
     /// The local player is hurt.
     Hurt,
     /// A button of the interface is pressed.
@@ -516,6 +520,8 @@ impl Sound {
                 Sound::SpringCreak,
                 Sound::SpringJump,
                 Sound::SlamThud,
+                Sound::GustBellows,
+                Sound::DashWhoosh,
             ])
             .chain(Self::FEATURES)
             .chain(
@@ -701,6 +707,8 @@ impl Sound {
             Sound::SpringCreak => one("player/spring_creak"),
             Sound::SpringJump => one("player/spring_jump"),
             Sound::SlamThud => one("player/slam_thud"),
+            Sound::GustBellows => one("player/gust_bellows"),
+            Sound::DashWhoosh => one("player/dash_whoosh"),
             Sound::BowLoose => one("bow/loose"),
             Sound::ArmourOn(material) => one(&format!("armour/{}_on", armour_name(material))),
             Sound::ArmourOff(material) => one(&format!("armour/{}_off", armour_name(material))),

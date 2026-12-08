@@ -353,3 +353,27 @@ pub const SLAM_RADIUS: f32 = 3.0;
 pub const SLAM_DAMAGE: u32 = 4;
 /// How high a jump pressed as a slam lands bounces, in blocks.
 pub const SLAM_BOUNCE_HEIGHT: f32 = 2.0;
+
+// The active air accessories (`air_moves`): the Gust Bellows' gust and the Dash Bracer's dash.
+/// How fast a gust of the Gust Bellows throws the player opposite to its look, in blocks/s,
+/// added to its velocity.
+pub const GUST_RECOIL: f32 = 10.0;
+/// The gusts the bellows hold, and the ms on the ground that give one back.
+pub const GUST_CHARGES: u32 = 3;
+pub const GUST_RECHARGE_MS: u32 = 1000;
+/// How far along the look, in blocks, and how wide, in degrees from side to side, the cone a
+/// gust pushes the creatures, the other players and the dropped items in (the server's
+/// `mob::combat::gust`).
+pub const GUST_RANGE: f32 = 6.0;
+pub const GUST_CONE_DEGREES: f32 = 60.0;
+/// How fast a gust throws what it pushes away, in blocks/s, and up, so that it leaves the
+/// ground.
+pub const GUST_PUSH: f32 = 12.0;
+pub const GUST_LIFT: f32 = 4.0;
+/// How fast and how long a dash of the Dash Bracer goes, across: 5 blocks.
+pub const DASH_SPEED: f32 = 25.0;
+pub const DASH_MS: u32 = 200;
+/// The horizontal speed a dash leaves the player with, in its heading, in blocks/s.
+pub const DASH_EXIT: f32 = 9.0;
+/// The ms of input between the starts of two dashes.
+pub const DASH_COOLDOWN_MS: u32 = 1200;

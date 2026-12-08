@@ -9,7 +9,7 @@ Son infobulle nomme le mouvement qu’il donne et comment le faire, et la premi�
 | Emplacement | Prend | Touche |
 |---|---|---|
 | Dos | Une paire d’ailes, ou la cape de duvet | Sauter en tombant |
-| Actif | Un grappin ou une rune | La touche d’accessoire (V) |
+| Actif | Un grappin, une rune, le soufflet de rafale ou le brassard de ruée | La touche d’accessoire (V) |
 | Passif, 4 | Genouillères, gants, jambières, semelles, piolets, la chevillière, les bottes-fusées, les semelles-ressort, les talons d’enclume | Les touches que tu utilises déjà |
 
 - Deux emplacements passifs sont ouverts au départ ; chaque boucle de harnais (plus bas) en ouvre un de plus, pour de bon. En créatif, les quatre sont ouverts.
@@ -38,6 +38,8 @@ Son infobulle nomme le mouvement qu’il donne et comment le faire, et la premi�
 | [[EtherStepRune|Rune du Pas d’éther]] | Actif | Pas d’éther | Appuyer sur V | Éclats d’éther ; voir [[guide:runes|les runes]] |
 | [[RisingColumnRune|Rune de la Colonne ascendante]] | Actif | Colonne ascendante | Appuyer sur V | Éclats d’éther |
 | [[EtherBridgeRune|Rune du Pont d’éther]] | Actif | Pont d’éther | Appuyer sur V | Éclats d’éther |
+| [[GustBellows|Soufflet de rafale]] | Actif | Rafale, 3 charges | Appuyer sur V : projeté à l’opposé du regard, ce qui est devant soufflé au loin | Cuir, cuivre et une [[GustFeather|plume de rafale]] |
+| [[DashBracer|Brassard de ruée]] | Actif | Ruée | Appuyer sur V : 5 blocs vers tes touches, une fois en l’air | Bronze, un éclat de cristal et une plume |
 
 Les quatre du corps viennent tôt : les genouillères et les gants ne demandent pas de fer.
 
@@ -77,6 +79,18 @@ Le carburant dure une seconde de pleine poussée, une jauge de flamme à gauche 
 
 {{recipe AnvilHeels}}
 
+## Le soufflet et le brassard
+
+Tous deux se portent dans l’emplacement actif, sur la touche d’accessoire (V), un à la fois.
+
+- Le [[GustBellows|soufflet de rafale]] souffle dans la direction du regard et te projette à l’opposé à 10 blocs par seconde, en plus de ta vitesse, au sol comme en l’air. Vise le sol pour t’élever d’un bloc et demi, ou pour freiner une chute : elle n’atterrit alors qu’aussi fort que la vitesse qui te reste. Vise derrière toi pour aller de l’avant. Les créatures, les autres joueurs (là où on peut les combattre) et les objets au sol à 6 blocs ou moins devant toi, dans un cône de 60°, sont soufflés au loin, sans blessure. Trois rafales, une rendue par seconde passée au sol.
+- Le [[DashBracer|brassard de ruée]] te fait foncer de 5 blocs en un cinquième de seconde vers les touches que tu tiens, ou là où tu regardes, à l’horizontale, sans chute en chemin, et te laisse à 9 blocs par seconde. Un mur l’arrête. Une ruée en l’air jusqu’à toucher le sol, ou ce qui rend le saut aérien, et 1,2 seconde entre deux. Une glissade se finit en ruée.
+- Ni l’un ni l’autre ne marche en planant, en vol, en nageant, à la chaîne du grappin ni en escaladant.
+
+{{recipe GustBellows}}
+
+{{recipe DashBracer}}
+
 ## Boucles de harnais
 
 Une boucle ouvre un emplacement passif de plus, pour de bon : tiens-la et appuie sur le bouton droit, et elle est consommée. La première que tu utilises ouvre le troisième emplacement, la seconde le quatrième, dans n’importe quel ordre. Chaque sorte ouvre son emplacement une fois : une seconde boucle d’une sorte déjà utilisée est refusée, et gardée. L’infobulle d’un emplacement fermé nomme les boucles qui l’ouvriraient.
@@ -93,5 +107,6 @@ Une boucle ouvre un emplacement passif de plus, pour de bon : tiens-la et appui
 ## Bon à savoir
 
 - Les autres voient ce que tu portes : des coques aux genoux, des gants, des plaques sur les tibias, des semelles à pointes, les piolets à la ceinture, la bande et la plume de la chevillière, les bottes-fusées, les semelles-ressort, les talons de fer, et tes ailes ou ta cape. Ils voient l’anneau de vent de tes sauts aériens, les flammes de tes bottes, ta cape déployée, ton accroupi qui charge les ressorts et la poussière de tes écrasements, et les entendent.
-- L’accessoire actif porté s’affiche à côté de la barre d’objets avec sa touche ; une rune au repos assombrit son emplacement sous une ligne claire, qui descend jusqu’à ce qu’elle puisse resservir.
+- L’accessoire actif porté s’affiche à côté de la barre d’objets avec sa touche ; une rune au repos assombrit son emplacement sous une ligne claire, qui descend jusqu’à ce qu’elle puisse resservir. Le repos du brassard de ruée s’y montre de même, et les rafales dépensées du soufflet, un tiers de l’emplacement chacune.
+- Les autres voient la bouffée de tes rafales et la traînée de tes ruées, et les entendent.
 - Les serveurs et les jeux du réseau officiel peuvent couper des mouvements, quoi que tu portes : */gamerule* dans les [[guide:commands|commandes]].

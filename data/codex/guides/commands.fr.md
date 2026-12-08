@@ -87,6 +87,8 @@ Une règle par famille de mouvements, que les jeux du réseau officiel règlent 
 - *slow_falling* : la [[DownCape|cape de duvet]] retient une chute tant que Sauter est tenu. Coupée, elle ne retient rien.
 - *charged_jumping* : les [[SpringSoles|semelles-ressort]] chargent un saut tant que S’accroupir est tenu au sol, et relèvent un rebond. Coupée, le saut est ordinaire.
 - *slamming* : les [[AnvilHeels|talons d’enclume]] écrasent sur un appui de S’accroupir en l’air. Coupée, ils n’écrasent pas.
+- *gusting* : le [[GustBellows|soufflet de rafale]] souffle sur un appui de la touche d’accessoire. Coupée, il ne souffle rien.
+- *dashing* : le [[DashBracer|brassard de ruée]] fonce sur un appui de la touche d’accessoire. Coupée, il ne fonce pas.
 
 ## /difficulty
 

@@ -143,7 +143,9 @@ fn pieces(granted: AccessoryMove) -> Vec<Piece> {
         | AccessoryMove::Grapple
         | AccessoryMove::Blink
         | AccessoryMove::RisingColumn
-        | AccessoryMove::EtherBridge => Vec::new(),
+        | AccessoryMove::EtherBridge
+        | AccessoryMove::Gust
+        | AccessoryMove::Dash => Vec::new(),
     }
 }
 

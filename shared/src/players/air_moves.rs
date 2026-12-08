@@ -11,16 +11,22 @@
 //! drop the player straight down on a press of sneak in the air (`slam`), and their landing
 //! (`land_slam`) is told to the server, which hurts what is around.
 //!
+//! And the active slot, on the key of the accessory: the Gust Bellows blow along the look and
+//! throw the player the other way (`gust`), out of three charges the ground gives back
+//! (`recharge_gusts`), what is before it pushed away by the server; the Dash Bracer dashes 5
+//! blocks across (`start_dash`, `dash`, `end_dash`), once in the air and with a cooldown.
+//!
 //! It is in the shared simulation, called by `movement::move_in_frame` in the frame of the
 //! player's gravity, so that the client predicts it: its state, the air jumps spent, the fuel
-//! spent and whether the boots thrust, the cape holds, the charge, the slam, is in the
-//! `Footwork` of the `MovementState`.
+//! spent and whether the boots thrust, the cape holds, the charge, the slam, the gusts spent,
+//! the dash, is in the `Footwork` of the `MovementState`.
 
 use bevy::prelude::*;
 
 use super::accessories::AccessoryMove;
 use super::constants::{
-    AIR_JUMPS, CAPE_FALL, GRAVITY, ROCKET_ENGAGE, ROCKET_FUEL_MS, ROCKET_GLIDE_THRUST,
+    AIR_JUMPS, CAPE_FALL, DASH_COOLDOWN_MS, DASH_EXIT, DASH_MS, DASH_SPEED, GRAVITY, GUST_CHARGES,
+    GUST_RECHARGE_MS, GUST_RECOIL, ROCKET_ENGAGE, ROCKET_FUEL_MS, ROCKET_GLIDE_THRUST,
     ROCKET_REFUEL, ROCKET_THERMAL_REFUEL_MS, ROCKET_THRUST, SLAM_BOUNCE_HEIGHT, SLAM_MIN_DROP,
     SLAM_SPEED, SPRING_CHARGE_MS, SPRING_HEIGHT,
 };
@@ -39,10 +45,12 @@ pub fn fuel_left(rocket_spent_ms: u32) -> f32 {
     1.0 - rocket_spent_ms.min(ROCKET_FUEL_MS) as f32 / ROCKET_FUEL_MS as f32
 }
 
-/// Gives the air jumps of the Gust Anklet back: on the ground, on a ladder, in a liquid, on a
-/// hooked grapple, a wall-kick, a bounce, a zipline or the ice axes.
+/// Gives the air jumps of the Gust Anklet back, and the air dash of the Dash Bracer: on the
+/// ground, on a ladder, in a liquid, on a hooked grapple, a wall-kick, a bounce, a zipline or
+/// the ice axes.
 pub fn give_air_jumps_back(player: &mut Player) {
     player.footwork.air_jumps = 0;
+    player.footwork.air_dashed = false;
 }
 
 /// The air jump of the Gust Anklet, on a press of jump (`NetworkAction::Glide`) by `player` in
@@ -309,6 +317,165 @@ pub(super) fn land_slam(player: &mut Player) {
     footwork.jump_spent = true;
     player.velocity.y = (2.0 * -GRAVITY * SLAM_BOUNCE_HEIGHT).sqrt();
     player.on_ground = false;
+}
+
+/// The whole charges of the Gust Bellows left, of `GUST_CHARGES`, with `gust_spent_ms` spent.
+pub fn gusts_left(gust_spent_ms: u32) -> u32 {
+    let full = GUST_CHARGES * GUST_RECHARGE_MS;
+    (full - gust_spent_ms.min(full)) / GUST_RECHARGE_MS
+}
+
+/// A gust of the Gust Bellows, on a press of the key of the accessory (`tapped`) by `player`
+/// looking along `look`, in the frame of its gravity: on foot, in the air or on the ground, not
+/// gliding, flying, mantling, climbing, slamming nor `blocked` (in a liquid or on its chain),
+/// with a charge left (`gusts_left`), where they are worn and the rules let them
+/// (`Player::may(AccessoryMove::Gust)`). `GUST_RECOIL` opposite to the look is added to its
+/// velocity: aimed down, it rises, off the ground if it stood; a fall it brakes lands as hard
+/// as the player then goes. A charge is spent. Returns whether it blew: the server then pushes
+/// what is before it (`MovementOutcome::gusted`).
+pub(super) fn gust(player: &mut Player, look: Vec3, tapped: bool, blocked: bool) -> bool {
+    let footwork = &player.footwork;
+    if !tapped
+        || blocked
+        || player.is_flying
+        || player.is_gliding
+        || footwork.mantle.is_some()
+        || footwork.cling.is_some()
+        || footwork.slamming
+        || gusts_left(footwork.gust_spent_ms) == 0
+        || !player.may(AccessoryMove::Gust)
+    {
+        return false;
+    }
+    let Some(look) = look.try_normalize() else {
+        return false;
+    };
+    let recoil = -look * GUST_RECOIL;
+    player.velocity += recoil;
+    if recoil.y > 0.0 {
+        player.on_ground = false;
+        player.footwork.coyote_ms = 0;
+        player.fall_distance = player
+            .fall_distance
+            .min(impact_height(player.velocity.y.min(0.0)));
+    }
+    let footwork = &mut player.footwork;
+    footwork.gust_spent_ms += GUST_RECHARGE_MS;
+    footwork.gusts = footwork.gusts.wrapping_add(1);
+    true
+}
+
+/// Gives the charges of the Gust Bellows back by an input of `delta_ms` spent on the ground:
+/// one a `GUST_RECHARGE_MS`.
+pub(super) fn recharge_gusts(player: &mut Player, delta_ms: u32) {
+    let footwork = &mut player.footwork;
+    footwork.gust_spent_ms = footwork.gust_spent_ms.saturating_sub(delta_ms);
+}
+
+/// The heading across of a camera looking along `look` with `top` the top of its view, both in
+/// the frame of the player: where it looks, or where the top of the view leans when it looks
+/// straight up or down (as `movement::Look::upright`). None when neither gives one.
+fn heading_of(look: Vec3, top: Vec3) -> Option<Vec2> {
+    let lean = (1.0 - look.y * look.y).max(0.0).sqrt();
+    (look.xz() * lean - top.xz() * look.y).try_normalize()
+}
+
+/// Counts the cooldown of the Dash Bracer down by an input of `delta_ms`.
+pub(super) fn count_down_dash(player: &mut Player, delta_ms: u32) {
+    let footwork = &mut player.footwork;
+    footwork.bracer_cooldown_ms = footwork.bracer_cooldown_ms.saturating_sub(delta_ms);
+}
+
+/// Starts a dash of the Dash Bracer, on a press of the key of the accessory (`tapped`) by
+/// `player`, in the frame of its gravity: on foot, not gliding (the Storm Wings dash their own
+/// way), flying, mantling, climbing, slamming, already dashing nor `blocked` (in a liquid or on
+/// its chain), its cooldown over (`DASH_COOLDOWN_MS`), on the ground or with its air dash left,
+/// where it is worn and the rules let it (`Player::may(AccessoryMove::Dash)`). It goes toward
+/// the keys (`direction`), or the heading of the look (`look`, `top`) when none is held, for
+/// `DASH_MS` (`dash`). A slide ends in it. Returns whether it started.
+pub(super) fn start_dash(
+    player: &mut Player,
+    direction: Vec3,
+    look: Vec3,
+    top: Vec3,
+    tapped: bool,
+    blocked: bool,
+) -> bool {
+    let footwork = &player.footwork;
+    if !tapped
+        || blocked
+        || player.is_flying
+        || player.is_gliding
+        || footwork.mantle.is_some()
+        || footwork.cling.is_some()
+        || footwork.slamming
+        || footwork.bracer_ms > 0
+        || footwork.bracer_cooldown_ms > 0
+        || !player.on_ground && footwork.air_dashed
+        || !player.may(AccessoryMove::Dash)
+    {
+        return false;
+    }
+    let Some(heading) = direction
+        .xz()
+        .try_normalize()
+        .or_else(|| heading_of(look, top))
+    else {
+        return false;
+    };
+    let in_the_air = !player.on_ground;
+    let footwork = &mut player.footwork;
+    footwork.bracer_ms = DASH_MS;
+    footwork.bracer_heading = heading;
+    footwork.bracer_cooldown_ms = DASH_COOLDOWN_MS;
+    footwork.air_dashed |= in_the_air;
+    footwork.bracer_dashes = footwork.bracer_dashes.wrapping_add(1);
+    footwork.sliding = false;
+    true
+}
+
+/// One input of `delta` seconds, `delta_ms` of it, of a dash of the Dash Bracer under way: the
+/// player goes across at `DASH_SPEED` in its heading, level, the gravity off (on the ground,
+/// only the half that keeps it there, so that it steps up and goes off an edge), and in the
+/// input the dash ends in, the rest of the input at `DASH_EXIT`: it goes 5 blocks whatever the
+/// inputs. Returns whether it dashes: the keys, the jump and the gravity then do nothing.
+pub(super) fn dash(player: &mut Player, delta: f32, delta_ms: u32) -> bool {
+    let footwork = &mut player.footwork;
+    if footwork.bracer_ms == 0 {
+        return false;
+    }
+    let left = footwork.bracer_ms.min(delta_ms);
+    footwork.bracer_ms -= left;
+    let speed = if delta_ms == 0 {
+        DASH_SPEED
+    } else {
+        (DASH_SPEED * left as f32 + DASH_EXIT * (delta_ms - left) as f32) / delta_ms as f32
+    };
+    let across = footwork.bracer_heading * speed;
+    let down = if player.on_ground {
+        GRAVITY * delta / 2.0
+    } else {
+        0.0
+    };
+    player.velocity = Vec3::new(across.x, down, across.y);
+    true
+}
+
+/// After the move of an input of a dash: a dash over leaves the player at `DASH_EXIT` in its
+/// heading; one `stopped` by a wall ends there, with what the wall left of its speed, no more
+/// than `DASH_EXIT`.
+pub(super) fn end_dash(player: &mut Player, stopped: bool) {
+    let footwork = &mut player.footwork;
+    let across = if stopped {
+        footwork.bracer_ms = 0;
+        player.velocity.xz().clamp_length_max(DASH_EXIT)
+    } else if footwork.bracer_ms == 0 {
+        footwork.bracer_heading * DASH_EXIT
+    } else {
+        return;
+    };
+    player.velocity.x = across.x;
+    player.velocity.z = across.y;
 }
 
 #[cfg(test)]

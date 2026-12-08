@@ -101,11 +101,16 @@ pub enum AccessoryMove {
     /// A drop straight down on a press of sneak in the air, which hurts around where it lands
     /// (the Anvil Heels).
     Slam,
+    /// A blow of wind along the look on a press of the key of the accessory, which throws the
+    /// player the other way and pushes away what is before it (the Gust Bellows, active).
+    Gust,
+    /// A short dash across on a press of the key of the accessory (the Dash Bracer, active).
+    Dash,
 }
 
 impl AccessoryMove {
     /// Every move, in their order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Roll,
         Self::Slide,
         Self::Mantle,
@@ -121,6 +126,8 @@ impl AccessoryMove {
         Self::SlowFall,
         Self::ChargedJump,
         Self::Slam,
+        Self::Gust,
+        Self::Dash,
     ];
 }
 
@@ -434,6 +441,8 @@ impl ForbiddenMoves {
             AccessoryMove::SlowFall => self.slow_falling,
             AccessoryMove::ChargedJump => self.charged_jumping,
             AccessoryMove::Slam => self.slamming,
+            AccessoryMove::Gust => self.gusting,
+            AccessoryMove::Dash => self.dashing,
         }
     }
 }

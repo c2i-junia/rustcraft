@@ -85,6 +85,12 @@ pub struct WorldRules {
     /// The players may slam with the Anvil Heels worn (`players::air_moves`): off, a press of
     /// sneak in the air drops nothing.
     pub slamming: bool,
+    /// The players may blow with the Gust Bellows worn (`players::air_moves`): off, a press of
+    /// the key of the accessory blows nothing.
+    pub gusting: bool,
+    /// The players may dash with the Dash Bracer worn (`players::air_moves`): off, a press of the
+    /// key of the accessory dashes nothing.
+    pub dashing: bool,
     /// The points of health a rift pearl takes from its thrower where it lands
     /// (`pearl::PEARL_DAMAGE` by default).
     pub rift_pearl_damage: u32,
@@ -126,6 +132,10 @@ pub struct ForbiddenMoves {
     pub charged_jumping: bool,
     /// The slam of the Anvil Heels (`WorldRules::slamming` off).
     pub slamming: bool,
+    /// The gust of the Gust Bellows (`WorldRules::gusting` off).
+    pub gusting: bool,
+    /// The dash of the Dash Bracer (`WorldRules::dashing` off).
+    pub dashing: bool,
 }
 
 impl Default for WorldRules {
@@ -156,6 +166,8 @@ impl Default for WorldRules {
             slow_falling: true,
             charged_jumping: true,
             slamming: true,
+            gusting: true,
+            dashing: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
         }
@@ -164,7 +176,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 25] = [
+    pub const NAMES: [&'static str; 27] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -190,6 +202,8 @@ impl WorldRules {
         "slow_falling",
         "charged_jumping",
         "slamming",
+        "gusting",
+        "dashing",
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
@@ -197,7 +211,7 @@ impl WorldRules {
 
     /// The names of the rules of the moves (`ForbiddenMoves`), one per family, as `NAMES`
     /// spells them.
-    pub const MOVE_NAMES: [&'static str; 16] = [
+    pub const MOVE_NAMES: [&'static str; 18] = [
         "sliding",
         "mantling",
         "wall_kicking",
@@ -214,6 +228,8 @@ impl WorldRules {
         "slow_falling",
         "charged_jumping",
         "slamming",
+        "gusting",
+        "dashing",
     ];
 
     /// The moves these rules forbid.
@@ -235,6 +251,8 @@ impl WorldRules {
             slow_falling: !self.slow_falling,
             charged_jumping: !self.charged_jumping,
             slamming: !self.slamming,
+            gusting: !self.gusting,
+            dashing: !self.dashing,
         }
     }
 
@@ -266,6 +284,8 @@ impl WorldRules {
             "slow_falling" => &mut self.slow_falling,
             "charged_jumping" => &mut self.charged_jumping,
             "slamming" => &mut self.slamming,
+            "gusting" => &mut self.gusting,
+            "dashing" => &mut self.dashing,
             _ => return None,
         })
     }
@@ -355,6 +375,8 @@ mod tests {
                 slow_falling: false,
                 charged_jumping: false,
                 slamming: false,
+                gusting: false,
+                dashing: false,
                 ..WorldRules::default()
             }
         );
@@ -386,6 +408,8 @@ mod tests {
                 forbidden.slow_falling,
                 forbidden.charged_jumping,
                 forbidden.slamming,
+                forbidden.gusting,
+                forbidden.dashing,
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }

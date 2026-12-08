@@ -2,7 +2,8 @@ use super::*;
 use crate::gravity::Gravity;
 use crate::players::accessories::{BACK_SLOT, BUCKLES, PASSIVE_SLOT_START};
 use crate::players::constants::{
-    GRAVITY, JUMP_VELOCITY, SPEED, SPRING_BOUNCE, SPRINT_SPEED_MULTIPLIER, VEIL_HOVER_MS,
+    DASH_COOLDOWN_MS, DASH_EXIT, DASH_MS, GRAVITY, GUST_CHARGES, GUST_RECHARGE_MS, GUST_RECOIL,
+    JUMP_VELOCITY, SPEED, SPRING_BOUNCE, SPRINT_SPEED_MULTIPLIER, VEIL_HOVER_MS,
 };
 use crate::players::game_mode::GameMode;
 use crate::players::grapple::Rope;
@@ -968,4 +969,337 @@ fn a_slam_onto_a_bounce_cap_lands_as_a_sneak() {
     assert!(outcome.slammed);
     simulate(&mut player, &world, &[], 10);
     assert!(player.on_ground && player.footwork.bounce_ms == 0);
+}
+
+// The active slot: the Gust Bellows and the Dash Bracer
+
+const USE: [NetworkAction; 1] = [NetworkAction::UseAccessory];
+
+fn bellows() -> ItemId {
+    ItemId::from_name("gust_bellows").expect("the content defines the Gust Bellows")
+}
+
+fn bracer() -> ItemId {
+    ItemId::from_name("dash_bracer").expect("the content defines the Dash Bracer")
+}
+
+/// A player standing on the floor with `item` in its active slot.
+fn holding(item: ItemId) -> Player {
+    let mut player = wearing(&[]);
+    player
+        .inventory
+        .inner
+        .insert(crate::players::accessories::ACTIVE_SLOT, one(item));
+    player
+}
+
+/// An input of `actions` looking along `look`.
+fn looking(actions: &[NetworkAction], look: Vec3) -> PlayerFrameInput {
+    let up = if look.xz() == Vec2::ZERO {
+        Vec3::NEG_Z
+    } else {
+        Vec3::Y
+    };
+    PlayerFrameInput {
+        camera: Transform::default().looking_to(look, up),
+        ..frame(actions)
+    }
+}
+
+#[test]
+fn a_gust_throws_the_player_opposite_to_its_look_with_the_bellows_only() {
+    let world = flat_world();
+    // Aimed down, it rises off the ground
+    let mut player = holding(bellows());
+    let outcome = simulate_player_movement(&mut player, &world, &looking(&USE, Vec3::NEG_Y));
+    assert!(!player.on_ground);
+    let expected = GUST_RECOIL + GRAVITY * 0.016;
+    assert!(
+        (player.velocity.y - expected).abs() < 1e-3,
+        "{}",
+        player.velocity
+    );
+    assert!(outcome.gusted.unwrap().distance(Vec3::NEG_Y) < 1e-5);
+    assert_eq!(player.footwork.gusts, 1);
+    // Aimed ahead in the air, it throws back, keeping what it carried
+    let mut flier = holding(bellows());
+    flier.on_ground = false;
+    flier.position.y = STANDING + 10.0;
+    flier.velocity = Vec3::new(2.0, 0.0, 0.0);
+    simulate_player_movement(&mut flier, &world, &looking(&USE, Vec3::NEG_Z));
+    assert!(
+        (flier.velocity.z - GUST_RECOIL).abs() < 1e-3 && (flier.velocity.x - 2.0).abs() < 1e-3,
+        "{}",
+        flier.velocity
+    );
+    // Aimed down in a fall, it brakes it, and the landing counts what is left of its speed
+    let mut faller = holding(bellows());
+    faller.on_ground = false;
+    faller.position.y = STANDING + 30.0;
+    faller.velocity.y = -12.0;
+    faller.fall_distance = 20.0;
+    simulate_player_movement(&mut faller, &world, &looking(&USE, Vec3::NEG_Y));
+    assert!(faller.fall_distance < 1.0, "{}", faller.fall_distance);
+    // Held, the key blows once
+    simulate(&mut player, &world, &USE, 5);
+    assert_eq!(player.footwork.gusts, 1);
+
+    // Without the bellows, or where the rule forbids them, a press blows nothing
+    let mut forbidden = holding(bellows());
+    forbidden.forbidden_moves.gusting = true;
+    for mut player in [holding(bracer()), wearing(&[bellows()]), forbidden] {
+        let outcome = simulate_player_movement(&mut player, &world, &looking(&USE, Vec3::NEG_Y));
+        assert!(player.on_ground && outcome.gusted.is_none());
+        assert_eq!(player.footwork.gusts, 0);
+    }
+}
+
+#[test]
+fn the_bellows_hold_three_charges_given_back_one_a_second_on_the_ground() {
+    let world = flat_world();
+    let mut player = holding(bellows());
+    // Aimed up, the gusts push the player into the floor, where it stays
+    let blow = |player: &mut Player| {
+        let outcome = simulate_player_movement(player, &world, &looking(&USE, Vec3::Y));
+        simulate_player_movement(player, &world, &looking(&[], Vec3::Y));
+        outcome.gusted.is_some()
+    };
+    assert!(blow(&mut player) && blow(&mut player) && blow(&mut player));
+    assert!(player.on_ground);
+    assert_eq!(gusts_left(player.footwork.gust_spent_ms), 0);
+    assert!(!blow(&mut player));
+    assert_eq!(player.footwork.gusts, 3);
+    // A second on the ground gives one back, and no more
+    let spent = player.footwork.gust_spent_ms;
+    simulate(&mut player, &world, &[], GUST_RECHARGE_MS / 16 + 1);
+    assert_eq!(gusts_left(player.footwork.gust_spent_ms), 1);
+    assert_eq!(
+        spent - player.footwork.gust_spent_ms,
+        (GUST_RECHARGE_MS / 16 + 1) * 16
+    );
+    assert!(blow(&mut player));
+    assert!(!blow(&mut player));
+    // None comes back in the air
+    let mut flier = holding(bellows());
+    flier.on_ground = false;
+    flier.position.y = STANDING + 40.0;
+    flier.footwork.gust_spent_ms = GUST_CHARGES * GUST_RECHARGE_MS;
+    simulate(&mut flier, &world, &[], 60);
+    assert!(!flier.on_ground);
+    assert_eq!(
+        flier.footwork.gust_spent_ms,
+        GUST_CHARGES * GUST_RECHARGE_MS
+    );
+}
+
+#[test]
+fn no_gust_gliding_in_flight_in_a_liquid_nor_on_the_chain() {
+    let world = flat_world();
+    let down = |player: &mut Player, world: &ChunkMap| {
+        simulate_player_movement(player, world, &looking(&USE, Vec3::NEG_Y))
+            .gusted
+            .is_some()
+    };
+    let mut glider = holding(bellows());
+    glider
+        .inventory
+        .inner
+        .insert(BACK_SLOT, one(ItemId::Elytra));
+    glider.on_ground = false;
+    glider.position.y = 100.0;
+    glider.is_gliding = true;
+    glider.velocity = Vec3::new(0.0, -3.0, -10.0);
+    assert!(!down(&mut glider, &world));
+    let mut flyer = holding(bellows());
+    flyer.game_mode = GameMode::Creative;
+    flyer.is_flying = true;
+    flyer.on_ground = false;
+    flyer.position.y = 100.0;
+    assert!(!down(&mut flyer, &world));
+    let mut pool = flat_world();
+    pool.fill_box(IVec3::new(-5, 64, -5), IVec3::new(5, 70, 5), BlockId::Water);
+    let mut swimmer = holding(bellows());
+    swimmer.on_ground = false;
+    swimmer.position.y = 67.0;
+    assert!(!down(&mut swimmer, &pool));
+    let mut climber = holding(bellows());
+    climber.footwork.mantle = Some(crate::players::movement::Mantle {
+        from: climber.position,
+        to: climber.position + Vec3::Y,
+        elapsed_ms: 0,
+        exit: Vec2::ZERO,
+    });
+    assert!(!down(&mut climber, &world));
+    for player in [glider, flyer, swimmer, climber] {
+        assert_eq!(player.footwork.gusts, 0);
+    }
+}
+
+/// Dashes `player`, keys `actions` held with the key of the accessory pressed in the first
+/// input, until the dash is over: returns how far it went across.
+fn dash_through(player: &mut Player, world: &ChunkMap, actions: &[NetworkAction]) -> f32 {
+    let start = player.position;
+    let pressed = [actions, USE.as_slice()].concat();
+    simulate(player, world, &pressed, 1);
+    assert!(player.footwork.bracer_ms > 0, "it dashes");
+    for _ in 0..100 {
+        if player.footwork.bracer_ms == 0 {
+            break;
+        }
+        simulate(player, world, actions, 1);
+    }
+    assert_eq!(player.footwork.bracer_ms, 0);
+    (player.position - start).xz().length()
+}
+
+#[test]
+fn a_dash_goes_5_blocks_across_and_leaves_at_9_blocks_a_second() {
+    let world = flat_world();
+    // No key held: along the look, here north
+    let mut player = holding(bracer());
+    let (x, y) = (player.position.x, player.position.y);
+    let gone = dash_through(&mut player, &world, &[]);
+    // 5 blocks, and the 8 ms of the last input left at the exit speed
+    assert!((gone - 5.0).abs() < 0.1, "{gone}");
+    assert!(player.position.z < 0.0 && (player.position.x - x).abs() < 1e-4);
+    assert!((player.position.y - y).abs() < 0.01 && player.on_ground);
+    assert!(
+        (player.velocity.xz() - Vec2::new(0.0, -DASH_EXIT)).length() < 1e-3,
+        "{}",
+        player.velocity
+    );
+    assert_eq!(player.footwork.bracer_dashes, 1);
+    // A key held: where it leads
+    let mut strafer = holding(bracer());
+    dash_through(&mut strafer, &world, &[NetworkAction::MoveRight]);
+    assert!(strafer.position.x > 5.0, "{}", strafer.position);
+    // Then the ground brakes it as any momentum
+    simulate(&mut player, &world, &[], 120);
+    assert!(player.velocity.xz().length() < 0.1, "{}", player.velocity);
+
+    // Without the bracer, or where the rule forbids it, a press dashes nothing
+    let mut forbidden = holding(bracer());
+    forbidden.forbidden_moves.dashing = true;
+    for mut player in [holding(bellows()), wearing(&[bracer()]), forbidden] {
+        simulate(&mut player, &world, &USE, 1);
+        assert_eq!(player.footwork.bracer_ms, 0);
+        assert_eq!(player.footwork.bracer_dashes, 0);
+    }
+}
+
+#[test]
+fn a_dash_in_the_air_is_level_and_its_fall_does_not_grow() {
+    let world = flat_world();
+    let mut player = holding(bracer());
+    player.on_ground = false;
+    player.position.y = STANDING + 40.0;
+    player.velocity.y = -10.0;
+    player.fall_distance = 3.0;
+    let height = player.position.y;
+    let gone = dash_through(&mut player, &world, &[]);
+    assert!((gone - 5.0).abs() < 0.1, "{gone}");
+    assert!((player.position.y - height).abs() < 1e-4);
+    assert_eq!(player.fall_distance, 3.0);
+    assert_eq!(player.velocity.y, 0.0);
+    assert!(player.footwork.air_dashed);
+}
+
+#[test]
+fn one_dash_in_the_air_given_back_on_landing_and_a_cooldown_between_two() {
+    let world = flat_world();
+    let mut player = holding(bracer());
+    player.on_ground = false;
+    player.position.y = STANDING + 60.0;
+    dash_through(&mut player, &world, &[]);
+    // The cooldown over, still in the air, the dash is spent
+    simulate(&mut player, &world, &[], DASH_COOLDOWN_MS / 16 + 1);
+    assert!(!player.on_ground && player.footwork.bracer_cooldown_ms == 0);
+    simulate(&mut player, &world, &USE, 1);
+    assert_eq!(player.footwork.bracer_dashes, 1);
+    // On the ground it is back
+    land(&mut player, &world, &[]);
+    assert!(!player.footwork.air_dashed);
+    dash_through(&mut player, &world, &[]);
+    assert_eq!(player.footwork.bracer_dashes, 2);
+    // On the ground, not before the cooldown is over
+    let mut runner = holding(bracer());
+    dash_through(&mut runner, &world, &[]);
+    simulate(&mut runner, &world, &[], 20);
+    simulate(&mut runner, &world, &USE, 1);
+    assert_eq!(runner.footwork.bracer_dashes, 1);
+    simulate(&mut runner, &world, &[], DASH_COOLDOWN_MS / 16);
+    simulate(&mut runner, &world, &USE, 1);
+    assert_eq!(runner.footwork.bracer_dashes, 2);
+}
+
+#[test]
+fn a_wall_ends_a_dash() {
+    let mut world = flat_world();
+    // A wall whose face is at z = -2
+    world.fill_box(
+        IVec3::new(-10, 64, -10),
+        IVec3::new(10, 80, -3),
+        BlockId::Stone,
+    );
+    let mut player = holding(bracer());
+    simulate(&mut player, &world, &USE, 1);
+    // 2.2 blocks to go, at 0.4 an input: it hits the wall in the 6th input, under half through
+    // the dash, which ends there
+    simulate(&mut player, &world, &[], 5);
+    const { assert!(6 * 16 < DASH_MS) };
+    assert_eq!(player.footwork.bracer_ms, 0);
+    assert!(player.position.z > -2.0 && player.velocity.z == 0.0);
+    assert!(player.position.z < -1.4, "{}", player.position);
+}
+
+#[test]
+fn a_dash_out_of_a_slide_but_not_gliding_in_flight_in_a_liquid_nor_mantling() {
+    let world = flat_world();
+    // Out of a slide, the slide ends
+    let mut slider = holding(bracer());
+    slider
+        .inventory
+        .inner
+        .insert(PASSIVE_SLOT_START, one(ItemId::SlideGreaves));
+    simulate(&mut slider, &world, &RUN, 20);
+    let slide = [RUN.as_slice(), &[NetworkAction::SlideOrRoll]].concat();
+    simulate(&mut slider, &world, &slide, 1);
+    assert!(slider.footwork.sliding);
+    simulate(&mut slider, &world, &[NetworkAction::UseAccessory], 1);
+    assert!(slider.footwork.bracer_ms > 0 && !slider.footwork.sliding);
+
+    let dashes = |player: &mut Player, world: &ChunkMap| {
+        simulate(player, world, &USE, 1);
+        player.footwork.bracer_dashes > 0
+    };
+    let mut glider = holding(bracer());
+    glider
+        .inventory
+        .inner
+        .insert(BACK_SLOT, one(ItemId::Elytra));
+    glider.on_ground = false;
+    glider.position.y = 100.0;
+    glider.is_gliding = true;
+    glider.velocity = Vec3::new(0.0, -3.0, -10.0);
+    assert!(!dashes(&mut glider, &world));
+    let mut flyer = holding(bracer());
+    flyer.game_mode = GameMode::Creative;
+    flyer.is_flying = true;
+    flyer.on_ground = false;
+    flyer.position.y = 100.0;
+    assert!(!dashes(&mut flyer, &world));
+    let mut pool = flat_world();
+    pool.fill_box(IVec3::new(-5, 64, -5), IVec3::new(5, 70, 5), BlockId::Water);
+    let mut swimmer = holding(bracer());
+    swimmer.on_ground = false;
+    swimmer.position.y = 67.0;
+    assert!(!dashes(&mut swimmer, &pool));
+    let mut climber = holding(bracer());
+    climber.footwork.mantle = Some(crate::players::movement::Mantle {
+        from: climber.position,
+        to: climber.position + Vec3::Y,
+        elapsed_ms: 0,
+        exit: Vec2::ZERO,
+    });
+    assert!(!dashes(&mut climber, &world));
 }

@@ -556,9 +556,10 @@ pub fn handle_player_inputs_system(
     drop(ask_scope);
 
     // The blows of the players on each other, landed once all the inputs are in, and the
-    // slams of the Anvil Heels, which reach the other players
+    // slams of the Anvil Heels and the gusts of the Gust Bellows, which reach the other players
     let mut blows = Vec::new();
     let mut slams = Vec::new();
+    let mut gusts = Vec::new();
     for ev in events.read() {
         let foes = combat::foes(players.values(), ev.client_id, &ev.input);
         let Some(player) = players.get_mut(&ev.client_id) else {
@@ -757,6 +758,9 @@ pub fn handle_player_inputs_system(
             let feet = player.position - player.gravity.up() * (player.height / 2.0);
             slams.push((player.id, feet));
         }
+        if let Some(look) = outcome.gusted {
+            gusts.push((player.id, player.eye_position(), look));
+        }
         if fell_out(player.position.y, floor) {
             fall_out_of_the_world(player, spawn);
         }
@@ -789,6 +793,10 @@ pub fn handle_player_inputs_system(
                 killer: Some(blow.striker),
             });
         }
+    }
+
+    for (striker, eye, look) in gusts {
+        combat::gust(world_map, striker, eye, look);
     }
 
     for (striker, at) in slams {
