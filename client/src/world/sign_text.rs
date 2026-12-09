@@ -37,7 +37,7 @@ const LIFT: f32 = 0.004;
 /// The game's font, the one of its menus and of the sign editor.
 static FONT: LazyLock<Option<FontRef<'static>>> = LazyLock::new(|| {
     FontRef::try_from_slice(include_bytes!(
-        "../../../data/fonts/RustCraftRegular-Bmg3.otf"
+        "../../../assets/fonts/RustCraftRegular-Bmg3.otf"
     ))
     .inspect_err(|err| warn!("The font of the signs cannot be read: {err}"))
     .ok()

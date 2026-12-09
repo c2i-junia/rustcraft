@@ -10,7 +10,7 @@ import struct
 import zlib
 from pathlib import Path
 
-GRAPHICS = Path(__file__).resolve().parents[2] / "data" / "graphics"
+GRAPHICS = Path(__file__).resolve().parents[2] / "assets" / "graphics"
 ITEMS = GRAPHICS / "base_textures" / "items"
 WORN = GRAPHICS / "armour"
 HUD = GRAPHICS / "hud"

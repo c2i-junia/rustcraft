@@ -1,4 +1,4 @@
-//! The standings of a Game Night, in the lobby (`data/network/lobby/`, built by `just build-mods
+//! The standings of a Game Night, in the lobby (`games/lobby/`, built by `just build-mods
 //! lobby`) off the network: the night a hub would send is given to the client as its server
 //! would, and its standings show in the middle of the screen with the vote; a click on an option
 //! sends `/night vote <n>` to the server, which, off the network, answers that the night is the

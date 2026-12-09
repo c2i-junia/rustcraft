@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Procedurally generates the sounds of the wizard spells into data/sounds/spells/: the staff raised
+"""Procedurally generates the sounds of the wizard spells into assets/sounds/spells/: the staff raised
 to trace, a glyph that fizzles, an empty ether pool, a glyph learnt from a tablet, the sting of
 each school's glyph flaring (fire, wall, frost, storm, blink, bloom, lift, gust), the spark bolt,
 the firebolt, the meteor (call, fall, impact), the stone wall, the frost, the storm's charge, the

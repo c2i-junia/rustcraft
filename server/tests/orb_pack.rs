@@ -1,4 +1,4 @@
-//! The Orb (`data/network/orb/`), the network pack as a server of the official network runs it
+//! The Orb (`games/orb/`), the network pack as a server of the official network runs it
 //! (`--network-pack orb --ephemeral --world-type void`): its worldgen lays the stadium in a void
 //! world, and its gameplay plays a match of spell football with a hub of the tests. The orb of
 //! ether is moved and touched here as the spells and the bodies would have (`server::mob::orb`,

@@ -291,7 +291,7 @@ impl Mods {
 
     /// `start_with`, and the mods of the network packs `network`, by name and folder, among
     /// those of the packs: a network pack is a pack like the others, but for where it is
-    /// (`data/network/`, never read but by `--network-pack`). Fails when one has the name of a
+    /// (`games/`, never read but by `--network-pack`). Fails when one has the name of a
     /// pack of the content.
     pub fn start_with_network(
         packs_dir: Option<&Path>,

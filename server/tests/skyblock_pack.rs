@@ -1,4 +1,4 @@
-//! Skyblock (`data/network/skyblock/`), the network pack as a server of the official network runs
+//! Skyblock (`games/skyblock/`), the network pack as a server of the official network runs
 //! it (`--network-pack skyblock --ephemeral --world-type void`): its gameplay lays its saved map,
 //! `maps/skyblock.ron`, in a void world, and plays a round with a hub of the tests. The liquids
 //! flow here as on a server (`server::LiquidFlow`), so that the stone generator of each island

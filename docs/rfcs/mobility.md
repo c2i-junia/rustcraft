@@ -38,7 +38,7 @@ Three rules:
 - Creative flight, riding, sleeping, sitting, ladders and liquids keep their behaviour unless a
   lot says otherwise.
 - Every lot: targeted tests in `shared` (movement maths, client/server parity), the client's
-  poses/sounds/HUD, `CHANGELOG.txt`, `data/lang/{en,fr}.ron`, the Codex/wiki pages that describe
+  poses/sounds/HUD, `CHANGELOG.txt`, `assets/lang/{en,fr}.ron`, the Codex/wiki pages that describe
   the moves, and `just check` green at the end.
 - `PROTOCOL_ID` is bumped once per lot that changes the protocol, on top of main's value at
   merge time (see `CLAUDE.md`).
@@ -193,7 +193,7 @@ and the thermals are scanned in the world (`Turned::map`), up the world's column
 
 ### 4. Chain grapple
 
-- Iron tool (recipe in `data/content/rustcraft/`). Use it to throw a hook along the look: a ray to
+- Iron tool (recipe in `assets/content/rustcraft/`). Use it to throw a hook along the look: a ray to
   the first solid block within 18 blocks. The hook holds on its own; held, the chain pulls the
   player in; jump lets go (grapple v2, `grapple.md`, which replaces the first version below).
 - Rope constraint in the shared simulation: pendulum swing, the movement keys push the swing,
@@ -259,7 +259,7 @@ reaches the arm up it in the frame of the body.
   in line of sight). Use the cable to hang with a pulley and slide along it by gravity, keeping
   momentum. The server stores the segments, like rails.
 
-As built: the blocks are data (`data/content/rustcraft/ziplines.ron`) with engine ids
+As built: the blocks are data (`assets/content/rustcraft/ziplines.ron`) with engine ids
 (`BlockId::BounceMushroomCap`, `BounceMushroomStem`, `ZiplinePost`, `ItemId::ZiplineCable`),
 textures from Pixel Perfection (the red mushroom block, its stem and inside, the iron chain).
 
@@ -419,7 +419,7 @@ the same. Off, `sliding` starts no slide (so no long jump) and a hard landing hu
 no roll; `mantling` starts no mantle; `wall_kicking` gives no kick; `flapping` gives no flap,
 dash nor hover (the wings still glide, and the thermals still lift); `bouncing` lands softly on a
 cap, as a sneak would. The mod API has the names in `rules::MOVES` (`crates/modapi`) and in its
-WIT doc. The kits of Le Brasier (`data/network/*/mod/gameplay`, `Game::setup`) set theirs:
+WIT doc. The kits of Le Brasier (`games/*/mod/gameplay`, `Game::setup`) set theirs:
 
 | Kit | Loadout lent, locked | sliding | mantling | wall_kicking | gliding | flapping | grappling | ziplining | bouncing | blinking | climbing |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -450,7 +450,7 @@ would climb over, and Collapse's floors would be climbed back to. The Descent is
   slab that fades behind the player. The server places and removes them.
 - **Light tether**: the grapple's later tier, with a longer reach (28), the same rules and the same pull.
 
-As built: the runes are tools of data (`data/content/rustcraft/runes.ron`) with engine ids
+As built: the runes are tools of data (`assets/content/rustcraft/runes.ron`) with engine ids
 (`ItemId::EtherStepRune`, `RisingColumnRune`, `EtherBridgeRune`, `LightTether`, appended), each a
 stone tablet with a glyph drawn by `tools/assetgen/generate_ether.py`. The resource is the ether shard
 (`ether_shard`), two from four crystal shards (the crystal caves' glowcrystal) round a feather;
@@ -523,7 +523,7 @@ turns all three runes off; a column or a bridge already cast runs its course.
   mod API.
 
 As built, the ice axes (`shared::players::ice_axes`): the ice axe is a tool of data
-(`data/content/rustcraft/tools.ron`, 250 uses, engine id `ItemId::IceAxe`, appended), two iron
+(`assets/content/rustcraft/tools.ron`, 250 uses, engine id `ItemId::IceAxe`, appended), two iron
 ingots over a stick over leather (the pick and the adze on a shaft, a wrist loop), its texture
 drawn by `tools/assetgen/generate_ice_axe.py` (Pixel Perfection has none). One item, needed in both
 hands: the main hand and the off hand (`holds_ice_axes`). `climb_wall` runs in `move_in_frame`
@@ -572,7 +572,7 @@ The mod API gains `mobs::tame(mob, Option<player>)` and `mobs::owner(mob)` (the 
 engine's `ServerMob::owner`, a name, saved with the mob and sent to the clients, which burst
 hearts over a pack kind tamed as over an animal) and `players::held(player)`; adding functions
 keeps the older mods loading. Untaming gets the riders off. The Abyss's gameplay
-(`data/content/abyss/mod/gameplay`) registers its wyvern with `on_use_mob`: a wild one held a
+(`assets/content/abyss/mod/gameplay`) registers its wyvern with `on_use_mob`: a wild one held a
 lantern fruit eats it (taken, a cry, "n/3" on the action bar), the third tames it for the feeder
 (`TAME_FEEDS` 3, the pack's own fruit, from the giants' crowns). The counts are in memory only:
 the mod's saved state is postcard, which a new field would break, so a restart starts them

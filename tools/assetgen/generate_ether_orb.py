@@ -1,4 +1,4 @@
-"""Builds the orb of ether of The Orb, data/models/animated/EtherOrb.glb, voxel by voxel in
+"""Builds the orb of ether of The Orb, assets/models/animated/EtherOrb.glb, voxel by voxel in
 Blender, with the voxels, the palettes and the exporter of generate_hostiles.py
 (`MobKind::EtherOrb`, 0.9 across): a ball of teal ether, paler toward its glowing heart, girdled
 by two rings of runes of gold set crosswise, so that its spin and its roll show. It glows: its palette is also its emission. Its clips: Idle
@@ -78,4 +78,4 @@ gh.MOBS["EtherOrb"] = ("EtherOrb", orb, clips)
 gh.LINEAR.add("EtherOrb")  # a steady turn
 
 if __name__ == "__main__":
-    gh.export("EtherOrb", ROOT / "data" / "models" / "animated" / "EtherOrb.glb")
+    gh.export("EtherOrb", ROOT / "assets" / "models" / "animated" / "EtherOrb.glb")

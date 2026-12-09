@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the RUSTCRAFT title of the main menu (#218, #231): `data/graphics/title.png`, pixel
+"""Draws the RUSTCRAFT title of the main menu (#218, #231): `assets/graphics/title.png`, pixel
 art at its own small size, which the menu shows scaled by a whole number of screen pixels a
 pixel, sampled to the nearest (`ui::menus::home`), so that it is sharp at every size of the
 window. Its size is `TITLE_TEXELS` there: change both together.
@@ -10,7 +10,7 @@ below. It is lit by the daylight of the celestial menu (#231): the top of each s
 the light, its underside and right side fall in shade, and the depth is a cool sky grey-blue.
 No glow, no gradient beyond that.
 
-    python3 tools/assetgen/generate_title.py   # writes data/graphics/title.png with ImageMagick
+    python3 tools/assetgen/generate_title.py   # writes assets/graphics/title.png with ImageMagick
 """
 
 import random
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-OUT = Path(__file__).resolve().parents[2] / "data/graphics/title.png"
+OUT = Path(__file__).resolve().parents[2] / "assets/graphics/title.png"
 SEED = 218
 
 # The letters, 8 cells high, `#` filled

@@ -19,7 +19,7 @@ use crate::content::ExperiencePreset;
 use crate::messages::FeatureMessage;
 use crate::world::{CombatStyle, WorldRules};
 
-/// The ids of the official modules of the base game, as `data/content/rustcraft/pack.ron`
+/// The ids of the official modules of the base game, as `assets/content/rustcraft/pack.ron`
 /// declares them, and of the official packs.
 pub mod ids {
     pub const CORE: &str = "rustcraft:core";
@@ -35,7 +35,7 @@ pub mod ids {
     pub const PORTALS: &str = "rustcraft:portals";
     pub const GRAVITY: &str = "rustcraft:gravity";
     pub const MINIGAMES: &str = "rustcraft:minigames";
-    /// The Abyss, a pack (`data/content/abyss/`).
+    /// The Abyss, a pack (`assets/content/abyss/`).
     pub const ABYSS: &str = "abyss";
 }
 

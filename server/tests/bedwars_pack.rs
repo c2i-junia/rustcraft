@@ -1,4 +1,4 @@
-//! Bed Wars (`data/network/bedwars/`), the network pack as a server of the official network runs
+//! Bed Wars (`games/bedwars/`), the network pack as a server of the official network runs
 //! it (`--network-pack bedwars --ephemeral --world-type void`): its gameplay lays one of its saved
 //! maps, `maps/<name>.ron` (The Forge, The Orchard, The Glacier: the option `map`), in a void
 //! world, and plays a duel (buying, bridging, a bed broken, a final kill), a game of two teams of

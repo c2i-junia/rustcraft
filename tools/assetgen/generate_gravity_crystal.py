@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PIL import Image
 
-TEXTURES = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures"
+TEXTURES = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures"
 SIZE = 16
 
 

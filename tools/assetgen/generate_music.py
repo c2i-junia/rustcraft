@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Procedurally composes the game's music into data/music/.
+"""Procedurally composes the game's music into assets/music/.
 
 Every piece is written and played here, from a fixed seed: the output is reproducible and
 entirely original (MIT, like the code). A piece is a chord progression in a key, looped for
@@ -33,7 +33,7 @@ SR = 44100
 ROOT = Path(__file__).resolve().parents[2]
 ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
 ARGS = [arg for arg in sys.argv[1:] if arg not in ("--only", ONLY)]
-OUT = Path(ARGS[0]) if ARGS else ROOT / "data" / "music"
+OUT = Path(ARGS[0]) if ARGS else ROOT / "assets" / "music"
 SEED = 1000
 
 MAJOR = [0, 2, 4, 5, 7, 9, 11]

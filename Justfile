@@ -33,7 +33,7 @@ release: create-game-folders build-mods
 play *args: create-game-folders (build-mods "--play")
     cargo run --profile play --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
-        --assets-folder-path {{justfile_directory()}}/data {{args}}
+        --assets-folder-path {{justfile_directory()}}/assets {{args}}
 
 # The `release` profile, Bevy linked statically, no file watchers, the mods with their LTO. Slow
 # to rebuild (1 to 3 min after an edit): iterate with `just play`. Extra arguments go to the client.
@@ -41,7 +41,7 @@ play *args: create-game-folders (build-mods "--play")
 play-release *args: create-game-folders build-mods
     cargo run --release --no-default-features --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
-        --assets-folder-path {{justfile_directory()}}/data {{args}}
+        --assets-folder-path {{justfile_directory()}}/assets {{args}}
 
 # The cargo profile of `just client` and `just server`: `dev`, `play` (release speed, quick to
 # rebuild) or `release`, set before the recipe: `just profile=play client 2`.
@@ -55,7 +55,7 @@ client n="1" *args="": create-game-folders build-mods
     RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,warn}" \
     cargo run --profile {{profile}} --package rustcraft-game --bin client -- \
         --game-folder-path {{justfile_directory()}}/.run/client-{{n}} \
-        --assets-folder-path {{justfile_directory()}}/data \
+        --assets-folder-path {{justfile_directory()}}/assets \
         --player-name {{ if n == "1" { "PlayerOne" } else if n == "2" { "PlayerTwo" } else { "Player" + n } }} {{args}}
 
 # Runs a dedicated server on port 8000, with its game folder in .run/server. Extra arguments
@@ -72,9 +72,12 @@ generate-release-folder: build-mods
     mkdir -p release
     mkdir -p release release/saves release/data release/bin
 
-    # copy paste data folder, with the built mods of the packs but not their sources
-    cp -r data release/
+    # the assets, with the built mods of the packs but not their sources, and the packs of the
+    # network in data/network (with their sources), as the game reads them from its data folder
+    cp -r assets/. release/data/
     rm -rf release/data/content/*/mod
+    mkdir -p release/data/network
+    cp -r games/. release/data/network/
 
     # add config files 
     touch release/servers.ron
@@ -88,7 +91,7 @@ generate-release-folder: build-mods
     cp target/release/client release/bin/rustcraft
     cp target/release/server release/bin/rustcraft-server
 
-    # the launcher of the desktop, which names the icon in data/icons/hicolor
+    # the launcher of the desktop, which names the icon in assets/icons/hicolor
     if [ "$(uname -s)" = Linux ]; then cp deploy/linux/rustcraft.desktop release/; fi
 
 generate-release-folder-server: build-mods
@@ -103,7 +106,7 @@ generate-release-folder-server: build-mods
     # the content files, which define the blocks and items: run the server with
     # `--assets-folder-path data` from the release folder
     mkdir -p release/data
-    cp -r data/content release/data/
+    cp -r assets/content release/data/
     # the built mods of the packs stay, their sources go
     rm -rf release/data/content/*/mod
 
@@ -131,7 +134,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
     set -e
     share="${XDG_DATA_HOME:-$HOME/.local/share}"
     mkdir -p "$share/icons" "$share/applications"
-    cp -r data/icons/hicolor "$share/icons/"
+    cp -r assets/icons/hicolor "$share/icons/"
     sed 's|^Exec=.*|Exec={{exec}}|' deploy/linux/rustcraft.desktop > "$share/applications/rustcraft.desktop"
     gtk-update-icon-cache -q -t "$share/icons/hicolor" 2>/dev/null || true
     update-desktop-database -q "$share/applications" 2>/dev/null || true
@@ -143,16 +146,16 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 brp seconds="240" *args="": create-game-folders build-mods
     tools/dev/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
-        --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne {{args}}
+        --assets-folder-path {{justfile_directory()}}/assets --player-name PlayerOne {{args}}
 
-# Validates the content files (`data/content/rustcraft/*.ron`) as the game reads them, without a
+# Validates the content files (`assets/content/rustcraft/*.ron`) as the game reads them, without a
 # world, a window or a network: the errors name the file and the key. Pass a folder of `*.ron`
 # files to check that one instead. Builds the server only. See docs/CONTENT.md.
 check-content *args:
     cargo run --quiet --package server --bin server -- \
-        --assets-folder-path {{justfile_directory()}}/data --check-content {{args}}
+        --assets-folder-path {{justfile_directory()}}/assets --check-content {{args}}
 
-# Checks the sounds and the music of data/ (`tools/assetgen/audio_lint.py`): each true peak under its
+# Checks the sounds and the music of assets/ (`tools/assetgen/audio_lint.py`): each true peak under its
 # family's ceiling, and no harsh 2-5 kHz band. Needs ffmpeg, and a Python with numpy and scipy
 # (`PYTHON=... just audio-lint`). Extra arguments: `--tsv FILE` (every measure), path prefixes.
 audio-lint *args:
@@ -166,11 +169,11 @@ build-mods *args:
 
 # Builds the mods of PACK at each save of their sources (`tools/dev/mod-dev.sh`), quick to
 # rebuild: a server watching its content folder, or a game of the bench, loads each new `.wasm`
-# with the mod's state. PACK may be a network pack (`data/network/<game>`).
+# with the mod's state. PACK may be a network pack (`games/<game>`).
 mod-dev PACK:
     tools/dev/mod-dev.sh {{PACK}}
 
-# Plays GAME, a game of the official network (`data/network/GAME`), on the bench: no hub, no
+# Plays GAME, a game of the official network (`games/GAME`), on the bench: no hub, no
 # official server, its mod swapped in at each build of `just mod-dev GAME` (docs/MINIGAMES.md,
 # "The bench"). With N above 1, a dedicated bench server on port 8000 and N clients that join it
 # (.run/client-1 to N), killed together on Ctrl+C. GAME may be a pack of the content
@@ -182,18 +185,18 @@ bench GAME N="1": create-game-folders
     if [ "{{N}}" = 1 ]; then
         exec cargo run --profile play --package rustcraft-game --bin client -- \
             --game-folder-path {{justfile_directory()}}/.run/client-1 \
-            --assets-folder-path {{justfile_directory()}}/data --bench {{GAME}}
+            --assets-folder-path {{justfile_directory()}}/assets --bench {{GAME}}
     fi
     # built first, so that the runs below only start them (the `play` profile links Bevy
     # dynamically: its binaries run through cargo)
     tools/dev/cargo.sh build --profile play --package server --bin server --package rustcraft-game --bin client
     trap 'kill 0' EXIT
     cargo run --profile play --package server --bin server -- --port 8000 --game-folder-path {{justfile_directory()}}/.run/server \
-        --assets-folder-path {{justfile_directory()}}/data --network-pack {{GAME}} --bench &
+        --assets-folder-path {{justfile_directory()}}/assets --network-pack {{GAME}} --bench &
     for i in $(seq 1 {{N}}); do
         mkdir -p {{justfile_directory()}}/.run/client-$i
         cargo run --profile play --package rustcraft-game --bin client -- --game-folder-path {{justfile_directory()}}/.run/client-$i \
-            --assets-folder-path {{justfile_directory()}}/data --player-name Bench$i \
+            --assets-folder-path {{justfile_directory()}}/assets --player-name Bench$i \
             --join 127.0.0.1:8000 &
     done
     wait -n
@@ -323,7 +326,7 @@ hot *dx_args: create-game-folders
     RUST_LOG="${RUST_LOG:-info,bevy_ecs::system=debug,wgpu=error,naga=warn}" \
     dx serve --hot-patch {{dx_args}} \
         -p rustcraft-game --bin client --no-default-features --features hot \
-        "--args=--game-folder-path {{justfile_directory()}}/.run/client-1 --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne"
+        "--args=--game-folder-path {{justfile_directory()}}/.run/client-1 --assets-folder-path {{justfile_directory()}}/assets --player-name PlayerOne"
 
 # --- Hygiene tools, local only: none of them runs in the CI. Each says how to install its tool.
 

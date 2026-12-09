@@ -1,5 +1,5 @@
 //! The ceremony of a round of a mini-game of the official network, on a server running Collapse
-//! (`data/network/floor/`, built by `just build-mods floor`) off the network: the intro
+//! (`games/floor/`, built by `just build-mods floor`) off the network: the intro
 //! card and its countdown, the bar at the top while the round runs, then the results with the
 //! cursor free, and Play again, which keeps the player in the instance, ready for the next round.
 //! The chat open when the results show stays open with what was typed, as it does over a click on

@@ -1,9 +1,9 @@
 //! The reference runs of The Skyway (`docs/rfcs/skyway.md`, lot 3): one scripted run per module
 //! of the pack and per line, replayed through the game's own movement simulation.
 //!
-//! Each module (`data/network/skyway/maps/<module>.ron`) is laid alone in an empty world, its
+//! Each module (`games/skyway/maps/<module>.ron`) is laid alone in an empty world, its
 //! zipline strung, and a runner with the kit of its section is put on its `start` mark, standing,
-//! looking east along the course. The inputs of `data/network/skyway/runs/<module>.ron` are then
+//! looking east along the course. The inputs of `games/skyway/runs/<module>.ron` are then
 //! played one by one through `simulate_player_actions`, as the server plays a client's, until the
 //! runner's feet are in the zone of the module's checkpoint: the run's time is the number of
 //! inputs it took. A run that falls under the fall line of its section, or runs out of inputs
@@ -17,7 +17,7 @@
 //! Their expert run is there only where the module has a purple line.
 //!
 //! The times go to `common`, which derives the medals from them: the test writes
-//! `data/network/skyway/mod/common/src/runs.rs` under `UPDATE_RUNS=1`, and otherwise checks that
+//! `games/skyway/mod/common/src/runs.rs` under `UPDATE_RUNS=1`, and otherwise checks that
 //! it would write the same, so that a run, a module or the physics changed without its times
 //! fails here. `SKYWAY_TRACE=<module>` (e.g. `piste-0`) prints each input of that module's runs,
 //! to write or mend one; `SKYWAY_ONLY=<module>` replays that module alone and writes nothing.

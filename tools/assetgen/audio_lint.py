@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks every sound and piece of music in data/ against the families of `sound_master.py`.
+"""Checks every sound and piece of music in assets/ against the families of `sound_master.py`.
 
 A file fails when its true peak is above its family's ceiling, or when more than -8 dB of its
 energy (about 16 %) is in 2-5 kHz, where the ear is the most sensitive, unless it is set under
@@ -9,7 +9,7 @@ decoded by ffmpeg.
 
 Requirements: numpy, scipy, ffmpeg.
 Usage: python3 tools/assetgen/audio_lint.py [--tsv FILE] [PREFIX ...]
-  PREFIX   only the files under data/ whose path starts with it (`sounds/mob/`)
+  PREFIX   only the files under assets/ whose path starts with it (`sounds/mob/`)
   --tsv    also writes every measure: path, family, loudest 100 ms, integrated (LUFS), true
            peak (dBTP), share of 2-5 kHz and above 6 kHz (dB)
 """
@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sound_master import PRESENCE_LIMIT, SR, band_share, family_of, harshness_drop, high_share, integrated, level, momentary_max, true_peak  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / "data"
+DATA = ROOT / "assets"
 # The encoder moves the loudness of a file by a few tenths of a dB
 LOUDNESS_TOLERANCE = 0.5
 

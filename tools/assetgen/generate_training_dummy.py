@@ -1,4 +1,4 @@
-"""Builds the training dummy, data/models/animated/TrainingDummy.glb, voxel by voxel in Blender,
+"""Builds the training dummy, assets/models/animated/TrainingDummy.glb, voxel by voxel in Blender,
 with the voxels, the palettes and the exporter of generate_hostiles.py (`MobKind::TrainingDummy`,
 0.6 wide and 1.9 tall): a sack of straw bound with rope on a post set in a wooden foot, a red and
 white target on its chest, a stitched face, and a wooden arm holding a stick of a sword. Its
@@ -82,4 +82,4 @@ def clips():
 gh.MOBS["TrainingDummy"] = ("TrainingDummy", dummy, clips)
 
 if __name__ == "__main__":
-    gh.export("TrainingDummy", ROOT / "data" / "models" / "animated" / "TrainingDummy.glb")
+    gh.export("TrainingDummy", ROOT / "assets" / "models" / "animated" / "TrainingDummy.glb")

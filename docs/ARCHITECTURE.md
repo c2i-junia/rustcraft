@@ -3,7 +3,7 @@
 Rustcraft's root Cargo workspace has six member crates: `shared`, `server`, `client`,
 `crates/protocol`, `crates/codex` and `crates/game`. Beside it, separate Cargo workspaces build
 on their own: `hub`, `crates/modapi`, `crates/minigame-kit`, `crates/habitants`, and the WASM
-mods of the packs (`data/content/*/mod`, `data/network/*/mod`). This page says what each crate
+mods of the packs (`assets/content/*/mod`, `games/*/mod`). This page says what each crate
 holds, how a client and a server talk, and in which order things happen. The details live in
 the doc comments of the files named here.
 
@@ -23,7 +23,7 @@ behind them and the names the code gives them (`realm`, `network`, `hosting`) ar
 | `hub` (a separate Cargo project, not a member of the workspace) | The hub: accounts, device certificates and hosted worlds, served by `rustcraft-hub serve` over axum and Postgres; see `hub/README.md`. | `rustcraft-protocol` |
 | `hub/realm-agent`, `hub/agent-protocol` (members of the hub's workspace) | The realm agent, `rustcraft-realm-agent`: the only part of the hub with Docker's socket, which runs the hosted worlds in containers on the hub's requests over a Unix socket; `rustcraft-agent-protocol` holds those requests and their responses. | `rustcraft-protocol`, `bollard` |
 | `shared` | What both sides must agree on: the network messages and their encoding, the block containers, the player simulation. | `rustcraft-protocol` |
-| `crates/codex` | The Codex, the game's own wiki: the markup of its texts, its guides and their tables, and the texts they embed (`data/lang`, `data/codex/guides`). Only the client reads it, so that saving a text does not rebuild the server. Its example `wiki_export` writes the data of wiki.rustcraft.dev. | `shared` |
+| `crates/codex` | The Codex, the game's own wiki: the markup of its texts, its guides and their tables, and the texts they embed (`assets/lang`, `assets/codex/guides`). Only the client reads it, so that saving a text does not rebuild the server. Its example `wiki_export` writes the data of wiki.rustcraft.dev. | `shared` |
 | `server` | The authority on the world: it simulates the inputs of the players, generates and saves the world, and sends the changes. A library, plus the `server` binary for a dedicated server. | `shared` |
 | `client` | The game window: menus, rendering, inputs, and the prediction of the local player. A library: in solo mode it starts the server it is handed (`client/src/local_server.rs`) in a thread of its own process. It does not depend on `server`, so the two build side by side and an edit of the server does not rebuild it; its tests take `server` as a dev-dependency. | `shared`, `codex` |
 | `crates/game` | The game's binary, `client`: it hands the client the functions of the server it embeds (`server::init`, the server's measures), then runs it. | `client`, `server` |
@@ -111,7 +111,7 @@ before they had theirs, `LEGACY_BLOCK_NAMES` (`world/block_names.rs`) and `LEGAC
 ## Content registry
 
 The properties of the blocks, the items, the recipes, the smelting, the fuels, the families of
-items and the mobs are data, `data/content/rustcraft/*.ron`, read into one table, `Content`
+items and the mobs are data, `assets/content/rustcraft/*.ron`, read into one table, `Content`
 (`shared/src/content/`: `files.rs` reads the files, `blocks.rs`, `items.rs`, `recipes.rs`,
 `families.rs`, `mobs.rs` and `look.rs` hold what they define). `docs/CONTENT.md` documents the
 files, and `docs/rfcs/content-registry.md` the design.
@@ -156,13 +156,13 @@ files, and `docs/rfcs/content-registry.md` the design.
 
 The behaviour of new content runs as mods: Rust compiled to WebAssembly components, loaded by
 the server with wasmtime (`server/src/mods/`). A pack, a folder of `content/` beside
-`rustcraft/` (`data/content/abyss/`), holds its `.ron` files, read after the base game's
+`rustcraft/` (`assets/content/abyss/`), holds its `.ron` files, read after the base game's
 (`Content::load_packs`), and up to two components, built from its `mod/` by `just build-mods`
 and not committed: `gameplay.wasm` and `worldgen.wasm`. The contract is
 `crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.3.0`), the guest SDK `crates/modapi`. How
 to write one: `docs/MODS.md`; the design: `docs/rfcs/wasm-mods.md`.
 
-- **Network packs** (`data/network/<pack>/`): the maps and games of the official network,
+- **Network packs** (`games/<pack>/`): the maps and games of the official network,
   packs with a `mod/` and its `gameplay.wasm` and `worldgen.wasm` but no content (Decision 6).
   They are never read but by `--network-pack <pack>` (repeatable, `init::ServerOptions`), whose
   folders `Mods::start_with_network` adds to those of the content's packs, in the order of all
@@ -600,7 +600,7 @@ throws it faster, out of the player's reach, and it cannot be picked up for 40 t
 not saved: a loaded item takes the shorter one.
 
 The recipes, the smelting, the fuels and the families of items are content: written in
-`data/content/rustcraft/` (`crafting.ron`, `palette.ron`, `palette_dyes.ron`, `recipes.ron`, tried
+`assets/content/rustcraft/` (`crafting.ron`, `palette.ron`, `palette_dyes.ron`, `recipes.ron`, tried
 in the order of the files), read into `Content::crafting` (`shared/src/content/recipes.rs`)
 and reloaded with the rest of the content, so a recipe edited there applies after `/reload`.
 The palette of the builder (the woods, the rocks, the colours) is written as families, once for
@@ -1179,7 +1179,7 @@ of the potions. The recipe view lists the distillations (`BrowserCard::Distillin
 
 ### Hostile mobs
 
-The numbers of every kind of mob are content: `data/content/rustcraft/mobs.ron` gives each kind
+The numbers of every kind of mob are content: `assets/content/rustcraft/mobs.ron` gives each kind
 of `MobKind` its health, size, walking speed, hunt and strike, experience, whether it is
 tameable and what it eats, its drops, and its model, the clips of the model, the lift of its box
 above the model and the folder of its sounds; they are read into `Content::mobs`
@@ -1520,7 +1520,7 @@ volleys of embers, calls Cinderlings (2, one more per player, 5 at most) and res
 under it she hunts, strikes and lights the ground (40 fires at most). Her bar is `BossBar`, sent
 when it changes to the players near, and plays the boss music (`ui/hud/boss.rs`). A fatal blow
 leaves her to `boss_system`, which drops her loot; gone any other way, she sleeps anew. Beaten: `boss_defeated` in `world.ron`, the lava is obsidian, and `Victory` shows
-the credits (`ui/credits.rs`, read from `data/credits.txt`; `spawn_credits` serves any screen).
+the credits (`ui/credits.rs`, read from `assets/credits.txt`; `spawn_credits` serves any screen).
 
 ### The guardians of the dungeons
 
@@ -1691,7 +1691,7 @@ it (`audio/blocks.rs`, `signal_sound`). A right click on a lever, a button, a se
 gauge is simulated by both sides (`use_signal_block`), the ejector opens as a chest of nine slots
 (`OpenContents::Ejector`). The blocks and items of the signal are engine blocks and items, named in
 Rust because their behaviour is; their properties (break times, boxes, drops, light, flags) and their
-recipes are in `data/content/rustcraft/signal.ron`.
+recipes are in `assets/content/rustcraft/signal.ron`.
 
 The rules: a wire carries the highest power around it, one less than a wire it is linked to (beside
 it, or a block up or down where nothing blocks the way: `linked_wires`), and gives its power to the
@@ -2173,7 +2173,7 @@ The client has one plugin per domain, registered by `game_plugin`: `camera`, `in
 (`ui::menus::menu_plugin`), and so do the sounds (`audio::audio_plugin`), heard in the menus
 too. The gameplay sends messages (`BlockChanged`, `LocalPlayerMoved`, `PortalOpened`) that
 `audio` turns into sounds, a portal that opens and a passing through one included, from files
-of other sounds; the sound files in `data/sounds/` are made by `tools/assetgen/generate_sounds.py`, and
+of other sounds; the sound files in `assets/sounds/` are made by `tools/assetgen/generate_sounds.py`, and
 mastered by family by `tools/assetgen/sound_master.py` (`just audio-lint` checks them). Each
 creature has its voice (`audio/creatures.rs`): a `CreatureVoice` on each mob drawn times its
 cries, and follows the actions the server sends: a hostile that starts to `Chase` is heard
@@ -2188,19 +2188,19 @@ that goes down was taken), a click on a disabled offer or enchantment (refused),
 after a second out of it, and the resources of the HUD (`DepthReached`, `JustEarned`, `NearBoss`,
 a `Credits` spawned: the victory in a game). Each is rate-limited; the stings play on the Music
 volume, the screens' on the Interface one, the first-step hints none. The music (`audio/music.rs`) is made by
-`tools/assetgen/generate_music.py` into `data/music/`: a `MusicScheduler` plays one piece at a time,
+`tools/assetgen/generate_music.py` into `assets/music/`: a `MusicScheduler` plays one piece at a time,
 with minutes of silence between them, chosen for the mood of the moment it starts in (the title
 in the menus, the day, the night, the underground below y 50). It fades a piece out early only
 when the kind of moment changes: leaving the menus, or a boss fight, which later code asks for
 with `MusicMoodOverride(Some(MusicMood::Boss))`. It plays on the Music volume. The sheep
-model, `data/models/animated/Sheep.glb`, is built in Blender by `tools/assetgen/generate_sheep.py`, and
+model, `assets/models/animated/Sheep.glb`, is built in Blender by `tools/assetgen/generate_sheep.py`, and
 those of the other animals by `tools/assetgen/generate_animals.py`. `GameState`
 goes from `Menu` to `PreGameLoading` (connection and textures) to `Game`.
 
 ## UI widgets
 
 `ui/theme.rs` holds the tokens of the visual system: colours, spacing, font sizes and bevels,
-read from `data/ui/theme.ron` at start-up (a copy built into the game stands in when the file is
+read from `assets/ui/theme.ron` at start-up (a copy built into the game stands in when the file is
 missing) and through a function each, `theme::accent()`. A dev build reads the file again when it
 is saved (`ui/theme/watch.rs`) and rebuilds the screens shown (`RebuildScreens`).
 `ui/widgets/` holds one file per widget, plus `focus.rs` (Tab navigation, the focus ring, arrow

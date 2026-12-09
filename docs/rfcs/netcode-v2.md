@@ -24,7 +24,7 @@ any more expensive to simulate.
 | Combat | `combat::interact` may return a rewritten input (`rest`) that the rest of the tick moves with; `fencing::step_player` runs from `combat` on the server and from `simulate_player_movement` on the client (`Player::fencing_stepped` guards the double step). | `server/src/mob/combat.rs`, `shared/src/players/{fencing,movement}.rs` |
 | Blocks | `BlockData::breaking_progress: u8` stored in the chunk; block edits travel with chunks (`BlockUpdates` on `STC_CHUNK_DATA_CHANNEL`), behind any chunk the channel is sending. | `shared/src/world/blocks.rs`, `shared/src/channels.rs` |
 | Bots | `bot_ai::blunders` rolls afresh every call: a bot re-picks between targets tick to tick (dithering). | `crates/minigame-kit/src/bot_ai.rs` |
-| Bed Wars fireball | A block (`blocks.fireball`) handled by the pack's mod, not an entity with a motion. | `data/network/bedwars/mod/gameplay/src/lib.rs` |
+| Bed Wars fireball | A block (`blocks.fireball`) handled by the pack's mod, not an entity with a motion. | `games/bedwars/mod/gameplay/src/lib.rs` |
 
 The measures of these limits are in `server/tests/netcode_v2.rs` (see "Test harness").
 

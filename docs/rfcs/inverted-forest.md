@@ -153,7 +153,7 @@ the `Pull` way.
 
 ## What the polish settled (in-game pictures)
 
-The deep's stands are at the end of `data/content/abyss/mod/places.txt` (seed 42); the forest's
+The deep's stands are at the end of `assets/content/abyss/mod/places.txt` (seed 42); the forest's
 shots are upside down (`up -1`), as its player sees it.
 
 - The look of each zone (`worldgen::zones`): the forest deep green, brightness 9, a pale mint

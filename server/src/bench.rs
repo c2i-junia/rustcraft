@@ -152,7 +152,7 @@ pub fn read_catalogue(text: &str) -> Vec<BenchGame> {
 }
 
 /// The catalogue file of the repository whose data folder is `assets`: `hub/network.example.toml`
-/// beside `data/`. Empty when there is none, as in a release folder.
+/// beside `assets/`. Empty when there is none, as in a release folder.
 pub fn catalogue_beside(assets: &Path) -> Vec<BenchGame> {
     let file = assets.join("../hub/network.example.toml");
     std::fs::read_to_string(file)

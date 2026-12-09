@@ -153,7 +153,7 @@ first habitants would say on each trigger.
 
 ## In the lobby
 
-Le Brasier, the lobby of the network (`data/network/lobby/mod`), is where the habitants live
+Le Brasier, the lobby of the network (`games/lobby/mod`), is where the habitants live
 between games; `docs/MINIGAMES.md` (The hub: Le Brasier) tells how. Its map crate draws their
 plans (`common::habitants`: `choose` weighs the activities, `plan` lays their steps over the map,
 `answer` picks who answers a line), its gameplay carries them out with the server's bots
@@ -196,7 +196,7 @@ players are: no prefix, no mark on a name plate, no banner in a game. The words,
 are online, players controlled by AI may fill the games; they earn no reward and appear in no
 ranking", stand:
 
-- in the game, in the Codex's guide Multiplayer, section The official server (`data/codex/
+- in the game, in the Codex's guide Multiplayer, section The official server (`assets/codex/
   guides/multiplayer.en.md` and `.fr.md`, the paragraph "AI players" / "Les joueurs IA");
 - on the website, in the footer of the home page (`web/site/src/routes/+page.svelte`), seen
   whether the status of the official server loads or not.

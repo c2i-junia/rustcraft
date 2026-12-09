@@ -3,7 +3,7 @@
 Rustcraft has four ways to play with others, one service behind them, and a few words that are
 easy to mix up. This page says what each one is, what the game calls it, and what the code calls
 it. How to use each of them is in the [README](../README.md#multiplayer) and in the game's
-Multiplayer guide (`data/codex/guides/multiplayer.en.md`).
+Multiplayer guide (`assets/codex/guides/multiplayer.en.md`).
 
 ## The one question
 
@@ -72,7 +72,7 @@ right. They name the same things.
 | Invite friends, Join a friend | `friends` in the client (`network/friends.rs`, `FriendsHosting`), `hosting` and `relay` in the hub (`/v1/hosting`, `hub/src/hosting/`) | `hosting` here is the host's session on the relay. It has nothing to do with realms. |
 | Server | `server`, the `rustcraft-server` binary; `servers.ron` for the list | |
 | Realm | `realm` (`/v1/realms`, `hub/src/realms/`, `hub/realm-agent`, `--realm`); `hosted` in the client (`network/hosted.rs`, `ui/menus/multi/hosted.rs`) | Older documents and the changelog say "hosted world". |
-| Official server | `network` ("the official network": `hub/src/network/`, `data/network/`, `client/src/network/official.rs`) | "Network" is the lobby and the game instances together. |
+| Official server | `network` ("the official network": `hub/src/network/`, `games/`, `client/src/network/official.rs`) | "Network" is the lobby and the game instances together. |
 | Lobby | `lobby`, a profile of the official network | A world of the official server. Not the hub. |
 | Realm creator (web admin) | The `host` role (`rustcraft-hub admin grant <user> host`) | The right to create realms, up to a quota. Inviting friends needs no role. |
 

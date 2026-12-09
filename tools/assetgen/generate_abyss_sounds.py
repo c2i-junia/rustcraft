@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Synthesises the voices of the creatures of the precipice of the Abyss pack
-(`generate_abyss_creatures.py`) into data/sounds/mob/<name>/cry1.ogg, cry2.ogg and hurt.ogg, with
+(`generate_abyss_creatures.py`) into assets/sounds/mob/<name>/cry1.ogg, cry2.ogg and hurt.ogg, with
 the primitives of `generate_sounds.py` (a glottal buzz through vowel formants, banks of damped
 modes, filtered noise, its loudness normalisation): the Strata Wyvern's low rasping call, la
 Vieille's, lower and longer, the Rock Swift's high chirp and the Parasol's soft glassy chime; under

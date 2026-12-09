@@ -1,11 +1,11 @@
 //! The panorama behind the main menu (#209, #231), taken from the game itself: Le Brasier, the
-//! lobby of the official network (`data/network/lobby/mod/common`), opened from the bench as a
+//! lobby of the official network (`games/lobby/mod/common`), opened from the bench as a
 //! player would (its `worldgen` lays the map, its `gameplay` sets the golden morning): the Heart
 //! and its meadows, the monument at its centre (the Heartcrystal, its halos and the Star of the
 //! Heart), the ring of islets and the motes of land between them, their waterfalls and vines,
 //! and the sea of clouds under them, seen from the air south of the Heart. The camera looks
 //! along each axis, and the blurred pictures make the faces of the cubemap of `PANORAMA_FACES`,
-//! written to `data/graphics/panorama/`. Run it again with `tools/dev/panorama.sh`; the lobby's
+//! written to `assets/graphics/panorama/`. Run it again with `tools/dev/panorama.sh`; the lobby's
 //! mods must be built (`just build-mods`).
 //!
 //! Each picture is taken with a field of view wider than the 90° of a face, and blurred whole:

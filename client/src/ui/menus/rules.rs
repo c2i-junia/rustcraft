@@ -1,5 +1,5 @@
 //! The world rules as the menus show them (`RulesEditor`): a row per rule, grouped by what it
-//! is about, built from the settings of the official modules (`data/content/rustcraft/pack.ron`).
+//! is about, built from the settings of the official modules (`assets/content/rustcraft/pack.ron`).
 //! A switch for a rule that is on or off, a segmented control for one of a few words, a slider
 //! for a number. Simple shows the eight rules everyone knows, Advanced every rule. The rules of a
 //! module off are shown greyed, without a control.

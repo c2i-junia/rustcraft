@@ -1,4 +1,4 @@
-"""Builds the creatures of the seas and the deep caves, data/models/animated/<Name>.glb, voxel by
+"""Builds the creatures of the seas and the deep caves, assets/models/animated/<Name>.glb, voxel by
 voxel in Blender, with the parts, palettes and exporter of `generate_hostiles.py`: the two fish
 of the shoals, Glintfin and Shoalback; the Mossback of the damp caves; the Shardling of the
 crystal caverns; and the Slagcrawler of the basalt galleries. Their clips are Attack, Idle and
@@ -235,7 +235,7 @@ def main():
             h.render(scene, out / f"{name}.png", 600, 600)
         return
     for name in args or CREATURES:
-        h.export(name, h.ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        h.export(name, h.ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":

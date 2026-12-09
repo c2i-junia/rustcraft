@@ -1,4 +1,4 @@
-"""Builds the villagers, data/models/animated/{Farmer,Smith,Cartographer,Fisher,Shepherd,
+"""Builds the villagers, assets/models/animated/{Farmer,Smith,Cartographer,Fisher,Shepherd,
 Librarian,Healer,Mason}.glb, voxel by voxel in
 Blender, with the voxels, the palettes and the exporter of generate_hostiles.py: short round people,
 all of one build, told apart by what they wear. Their clips are Idle and Walk.
@@ -389,4 +389,4 @@ if __name__ == "__main__":
         preview(Path(gh.ARGS[gh.ARGS.index("--render") + 1]))
     else:
         for villager in gh.ARGS or VILLAGERS:
-            gh.export(villager, ROOT / "data" / "models" / "animated" / f"{villager}.glb")
+            gh.export(villager, ROOT / "assets" / "models" / "animated" / f"{villager}.glb")

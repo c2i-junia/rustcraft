@@ -1,4 +1,4 @@
-"""Draws the icon of the rift pearl, data/graphics/base_textures/items/RiftPearl.png: a deep teal
+"""Draws the icon of the rift pearl, assets/graphics/base_textures/items/RiftPearl.png: a deep teal
 pearl 11 pixels wide with a pale glint and a dark rift across. Pixel Perfection has no such item
 (its ender pearl is another design), so it is drawn here, with no dependency.
 
@@ -26,5 +26,5 @@ def color(x,y):
 raw=b''.join(b'\x00'+b''.join(bytes(color(x,y)) for x in range(W)) for y in range(H))
 def chunk(t,d): return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
 png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',W,H,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw,9))+chunk(b'IEND',b'')
-OUT = Path(__file__).resolve().parents[2] / 'data/graphics/base_textures/items/RiftPearl.png'
+OUT = Path(__file__).resolve().parents[2] / 'assets/graphics/base_textures/items/RiftPearl.png'
 OUT.write_bytes(png)

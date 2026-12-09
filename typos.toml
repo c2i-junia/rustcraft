@@ -5,8 +5,8 @@
 extend-exclude = [
     # French texts: the language file, the Codex's guides, the wiki's data exported from them,
     # the speech of the villagers
-    "data/lang/fr.ron",
-    "data/codex/guides/*.fr.md",
+    "assets/lang/fr.ron",
+    "assets/codex/guides/*.fr.md",
     "web/wiki/src/lib/data/",
     "crates/habitants/src/speech/bank_fr.rs",
     "crates/habitants/src/speech/",
@@ -19,11 +19,11 @@ extend-exclude = [
     "*.svg",
     "*.vox",
     "*.wit",
-    "data/graphics/",
-    "data/models/",
-    "data/sounds/",
-    "data/music/",
-    "data/fonts/",
+    "assets/graphics/",
+    "assets/models/",
+    "assets/sounds/",
+    "assets/music/",
+    "assets/fonts/",
     "client/tests/golden/",
     # History: an entry is not rewritten after its release
     "CHANGELOG.md",

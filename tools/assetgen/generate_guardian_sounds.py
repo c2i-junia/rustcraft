@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes the voices of the guardians of the dungeons (`generate_guardians.py`) and of the great
 structures (`generate_structure_guardians.py`) in
-data/sounds/mob/, as variations of the voices of the earlier creatures, as
+assets/sounds/mob/, as variations of the voices of the earlier creatures, as
 `generate_bestiary_sounds.py` does: each is pitched and sped by a factor, and coloured by a
 filter.
 

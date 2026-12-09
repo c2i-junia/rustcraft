@@ -8,7 +8,7 @@ import struct
 import zlib
 from pathlib import Path
 
-BLOCKS = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures" / "blocks"
+BLOCKS = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures" / "blocks"
 COLOURS = {
     # copper, hewn stone, obsidian, teal, diamond, shade
     "C": "d98a56", "c": "b06a3c", "k": "7d4726", "S": "8b8d92", "s": "75777d", "r": "5c5e66", "o": "1c1d2b",

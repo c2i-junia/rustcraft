@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the skins shipped with the game, in data/graphics/skins/.
+"""Draws the skins shipped with the game, in assets/graphics/skins/.
 
 A skin is a 64x64 image in the usual layout of block-people skins: each part of the body (head,
 body, arms, legs) is a box whose six faces are laid out around a cross at a fixed place of the
@@ -17,7 +17,7 @@ import random
 
 from PIL import Image
 
-OUT = os.path.join("data", "graphics", "skins")
+OUT = os.path.join("assets", "graphics", "skins")
 
 # Where each box of the first layer starts in the image, and its size in pixels (w, h, d)
 HEAD = ((0, 0), (8, 8, 8))

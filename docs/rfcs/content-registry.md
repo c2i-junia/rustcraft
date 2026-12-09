@@ -5,7 +5,7 @@ effort figure below is an estimate from reading the code, not a measurement.
 
 ## 0. Decision in one page
 
-1. **Content becomes data files** under `data/content/rustcraft/`, RON, **one file per feature**
+1. **Content becomes data files** under `assets/content/rustcraft/`, RON, **one file per feature**
    (`jungle.ron`, `palette.ron`, `forge.ron`), each holding its blocks, items, recipes, smelting
    and mob stats. Adding a feature adds a file; it does not edit shared lists.
 2. **Properties are read from one dense table** indexed by the block number, held in a
@@ -204,7 +204,7 @@ by design.
 
 ### 2.1 Format: RON
 
-RON, not TOML. The repo already speaks RON everywhere (`data/lang/*.ron`, `<Name>.anim.ron`,
+RON, not TOML. The repo already speaks RON everywhere (`assets/lang/*.ron`, `<Name>.anim.ron`,
 `world.ron`, player files; `ron = "0.6"` in the three crates), and the definitions are serde
 enums with payloads (`Shape::Door{top, open}`, hitbox boxes), which RON writes directly. The
 PoC's `blocks.toml` (209 lines, 29 blocks) converts mechanically; its field set
@@ -214,7 +214,7 @@ PoC's `blocks.toml` (209 lines, 29 blocks) converts mechanically; its field set
 ### 2.2 Layout: one file per feature
 
 ```
-data/content/rustcraft/
+assets/content/rustcraft/
   terrain.ron  wood.ron  jungle.ron  palette.ron  forge.ron  farming.ron  mobs.ron ...
 ```
 
@@ -250,7 +250,7 @@ Rules that keep files short:
   conversion exists (`items.rs:771-796`) — and stays the texture file name, the lang key and
   the name in RON saves, so no PNG, lang line or save is renamed.
 - **Display names inline** (`name: (en:, fr:)`), falling back to `item.<Pascal>` in
-  `data/lang/*.ron`. The 361 existing `item.*` lines stay where they are; new content does
+  `assets/lang/*.ron`. The 361 existing `item.*` lines stay where they are; new content does
   not touch the two lang files.
 - **Tags** (`"#planks"`) replace `ItemTag` (`crafting.rs:27-60`) and the hand lists such as
   `fire_wood` (`furnace.rs:114`).
@@ -355,7 +355,7 @@ stats, model table and clip table no longer need match arms in three crates.
 
 ### 4.1 Server
 
-1. A `notify` watcher thread (debounced ~200 ms) on `data/content/` sends "changed" over a
+1. A `notify` watcher thread (debounced ~200 ms) on `assets/content/` sends "changed" over a
    channel. The server is `MinimalPlugins` with no asset server (`server/src/init.rs:190`),
    so `notify` directly is simpler than adding `AssetPlugin`. A `/reload` chat command does
    the same by hand.
@@ -441,7 +441,7 @@ session on this repo, including tests; they are judgment calls, not measurements
 |---|---|---|---|---|
 | 0 | **Texture hot reload** (client only): `file_watcher`, rebuild array + `BlockLooks` + item atlas on image change, `respawn_every_group`. Extract "rebuild textures" as a function for lot 2. | 0.5-1 | none | Edit a PNG, see it in game |
 | 1 | **Property table, generated from the match arms.** `Content`, `BlockProps`, `content()`, `install`. `Content::builtin()` fills the table by calling today's functions (renamed `builtin_*`); public getters read the table. Same for items. Run the mesh / worldgen benches before and after. | 2 | none | Nothing visible; all reads go through one seam |
-| 2 | **Override files + live reload.** `data/content/rustcraft/*.ron` may override pure-data fields of existing blocks/items by name. Server watcher, validation, `Content` message at join and on change, client install + selective remesh, `/reload`. | 2-2.5 | `PROTOCOL_ID` +1 (last content-driven bump) | **Edit hardness / light / drops / tools in a file, see it without restart** |
+| 2 | **Override files + live reload.** `assets/content/rustcraft/*.ron` may override pure-data fields of existing blocks/items by name. Server watcher, validation, `Content` message at join and on change, client install + selective remesh, `/reload`. | 2-2.5 | `PROTOCOL_ID` +1 (last content-driven bump) | **Edit hardness / light / drops / tools in a file, see it without restart** |
 | 3 | **Files become the source for block and item data.** A one-shot dump writes the full files from `builtin()`; a test asserts files == builtin; then delete the match arms (`blocks.rs` ~1000 lines, `items.rs` ~600). `Behaviour` enum and flags introduced here. Face textures / tint / sway from `voxel.rs:195-355` move to `look`. | 3 | none | Agents edit data, not matches, for existing-shaped content |
 | 4 | **`BlockId(u16)`** with `engine_blocks!` consts; `index()`; name serde in RON; world name list + chunk palette remap; legacy list; join name check. Data-only blocks become possible (placed by commands, worldgen, Luau). | 3 | `FORMAT_VERSION` 6; `PROTOCOL_ID` +1 | New block with no Rust (no item yet) |
 | 5 | **`ItemId(u16)`**, same treatment; implicit item per block; container / furnace file remap; item browser and i18n by table; remove the `"… / 361"` literals (`client/src/ui/hud/item_browser/display.rs:875-995`, `client/src/e2e/item_browser.rs:168-422`). | 3 | `PROTOCOL_ID` +1 | **New placeable, craftable-later block from a file, live** |
@@ -493,7 +493,7 @@ Compared with going straight to `BlockId(u16)` as the PoC did:
 
 | Feature | Today | After |
 |---|---|---|
-| **Jungle wood** (`b47456a9`: logs, planks, leaves, recipes) | 29 files; Rust in 12: `blocks.rs`, `items.rs`, `crafting.rs`, `voxel.rs`, `sounds.rs`, item browser (3), `commands.rs`, `constants.rs`, `worldgen_dump.rs`, e2e; + `PROTOCOL_ID`, counts in tests, 2 lang files | `data/content/rustcraft/jungle.ron` + PNGs. No Rust, no protocol bump, no count to fix, no rebuild. Rebase conflicts: none (new file). |
+| **Jungle wood** (`b47456a9`: logs, planks, leaves, recipes) | 29 files; Rust in 12: `blocks.rs`, `items.rs`, `crafting.rs`, `voxel.rs`, `sounds.rs`, item browser (3), `commands.rs`, `constants.rs`, `worldgen_dump.rs`, e2e; + `PROTOCOL_ID`, counts in tests, 2 lang files | `assets/content/rustcraft/jungle.ron` + PNGs. No Rust, no protocol bump, no count to fix, no rebuild. Rebase conflicts: none (new file). |
 | **Palette** (`0f283217`) | 208 files, +3714 lines, 2804 in `shared/src`; 30 non-image files | `palette.ron` with three families (order of 150 lines) + the 177 PNGs + `generate_palette.py`. The signs-on-screen part of that commit stays Rust. |
 | **Horses + boats** (`1932a822`, 50 files) | enum variant + matches in `mobs.rs`, `hostiles.rs`, `models.rs`, `sounds.rs`, i18n | Riding/rowing logic stays Rust; stats, models, clips, sounds, drops go in `mobs.ron`. Rough guess: a third fewer files. |
 | **Tuning** (hardness, light, drop rates, recipe) | edit Rust, rebuild 3 crates, restart, walk back | save the file; visible in the running game |
@@ -508,7 +508,7 @@ without compiling, and an agent can leave one game running across many edits.
 
 1. **RON vs the PoC's TOML** — I recommend RON for consistency; if the teammate's mod track
    has external authors in mind, TOML is defensible and the loader cost is the same.
-2. **Inline display names** vs keeping every string in `data/lang/*.ron` — inline is fewer
+2. **Inline display names** vs keeping every string in `assets/lang/*.ron` — inline is fewer
    touch points and no merge conflicts; it splits translations across files.
 3. **Whether lot 0-2 is enough for now.** If the pain is mostly tuning, stop after lot 2 and
    revisit. If it is mostly "agents edit too many files per feature", lots 3-7 are the payoff.

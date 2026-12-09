@@ -8,11 +8,11 @@ a build of the game. The design, with its reasons, is `docs/rfcs/wasm-mods.md`.
 Every Rust example of this page is a file of the repository, named above it: the shaft pack
 (`server/tests/fixtures/packs/shaft/`), which uses every part of the API once, or the probe pack
 of the server's tests (`server/tests/fixtures/packs/probe/`). The shaft is the first Abyss, kept
-as the worked example; the game's own pack is `data/content/abyss/`.
+as the worked example; the game's own pack is `assets/content/abyss/`.
 
 ## What a pack is
 
-A pack is a folder of `data/content/`, beside the base game's `rustcraft/`. It holds:
+A pack is a folder of `assets/content/`, beside the base game's `rustcraft/`. It holds:
 
 ```
 server/tests/fixtures/packs/shaft/
@@ -31,13 +31,13 @@ server/tests/fixtures/packs/shaft/
   timers, a state) and `worldgen.wasm` (what the pack adds to the chunks the world generates). A
   crate named `gameplay` builds the first, a crate named `worldgen` the second: the file is
   named after the crate.
-- Its assets are not in the pack: textures go in `data/graphics/base_textures/`, sounds in
-  `data/sounds/`, models in `data/models/animated/`, as for the base game. A pack's own sounds
+- Its assets are not in the pack: textures go in `assets/graphics/base_textures/`, sounds in
+  `assets/sounds/`, models in `assets/models/animated/`, as for the base game. A pack's own sounds
   are best kept in a folder of its name (`sounds/abyss/seal_open.ogg`).
 - The `.wasm` files are built, never committed. A release carries them, without the `mod/`
   sources; players never build.
 
-A network pack, a map or a game of the official network, is a folder of `data/network/` laid
+A network pack, a map or a game of the official network, is a folder of `games/` laid
 out the same, with no `.ron`: it defines no block nor item. A server runs its mods only with
 `--network-pack <pack>` (with `--ephemeral --world-type void`, which the realm agent passes): a
 game or a solo world never loads it. `just build-mods [pack...]` and `just mod-dev <pack>` build it
@@ -46,7 +46,7 @@ The games of the network are written with the kit of the mini-games, `crates/min
 (phases, countdown, teams, spectators, side panel, results and the way back to the lobby):
 `docs/MINIGAMES.md`.
 
-`mod/` is excluded from the root workspace (`exclude = [..., "data/content", ...]` in the root
+`mod/` is excluded from the root workspace (`exclude = [..., "assets/content", ...]` in the root
 `Cargo.toml`), so `cargo build`, `clippy` and `test` of the game never see it. The repository's
 `.cargo/config.toml` still applies to it: its `dev` profile uses the Cranelift backend, which
 cannot emit wasm, so a mod is never built in `dev`, only in `release` or `mod-dev`, which the
@@ -178,7 +178,7 @@ just build-mods --dev abyss  # profile mod-dev: quick to rebuild (0.2 s for a ch
 just mod-dev abyss           # builds the pack at each save under its mod/ or crates/modapi/
 ```
 
-`tools/dev/build-mods.sh` builds each `mod/Cargo.toml` of `data/content/*/` and of
+`tools/dev/build-mods.sh` builds each `mod/Cargo.toml` of `assets/content/*/` and of
 `server/tests/fixtures/packs/*/` for `wasm32-wasip2` (a target `rust-toolchain.toml` installs),
 in `target/mods/<pack>/`, and copies each component to `<pack>/<crate>.wasm` through a
 temporary name, so that a server never reads half a file; a component whose bytes did not
@@ -327,7 +327,7 @@ is text. The limits of a line (40 characters, 80 for the action bar) count what 
 tags, and a cut never splits a tag.
 
 **Texts of the language files.** `client::lang(key, &[args])` makes a `LangText`: a key of the
-game's language files (`data/lang/*.ron`) and its arguments, which each client shows in its own
+game's language files (`assets/lang/*.ron`) and its arguments, which each client shows in its own
 language, its `{0}`, `{1}`... replaced by the arguments in order (`{0:<8}` pads the value with
 spaces to 8 characters, `{0:>8}` before it, to align a column). `show_title_lang`,
 `action_bar_lang` and `players::tell_lang` take them (the action bar's colour tags work in a
@@ -646,7 +646,7 @@ The rules:
   `shared/src/world/liquid.rs`), or the flow changes it then. A source with air beside it
   spreads, one with air under it pours: a waterfall is falling water (`FALLING_LEVEL`) under a
   cell of level 1 beside a source that rests on something, landing on a liquid whose cell under
-  the fall is falling water too (the Abyss's falls, `data/content/abyss/mod/common`).
+  the fall is falling water too (the Abyss's falls, `assets/content/abyss/mod/common`).
 - Packs run in the order of their names, each on what the one before left.
 - **Surface.** A worldgen that lowers the ground (a shaft, a crater) says so with `surface(x, z)`:
   the height of the surface block of the column once its chunks are changed, `None` (the
@@ -923,7 +923,7 @@ keys>, second seal: <...>; moths: <n>, dimmed: <n>`, and `/abyss moth` `A glass 
 
 ## The game's pack: the Abyss
 
-`data/content/abyss/` is the pack the game ships: a shaft 400 blocks across somewhere in each
+`assets/content/abyss/` is the pack the game ships: a shaft 400 blocks across somewhere in each
 world, from the land down to a lake at y -256. Its first layer is a precipice: an irregular lip
 over a sheer, banded wall, a sea of clouds (the Veil, a `veil` of y -40 to -90 with its flock)
 out of which leaning needles rise, three rivers falling into it as curtains, and the traces of
@@ -950,7 +950,7 @@ design, with its numbers, is `docs/rfcs/abyss-rim-v2.md` for the first layer and
   them, in `--release`):
 
   ```sh
-  CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path data/content/abyss/mod/Cargo.toml \
+  CARGO_TARGET_DIR=target/mods/abyss cargo test --manifest-path assets/content/abyss/mod/Cargo.toml \
       -p common --target x86_64-unknown-linux-gnu --profile mod-test
   ```
 
@@ -984,7 +984,7 @@ design, with its numbers, is `docs/rfcs/abyss-rim-v2.md` for the first layer and
 - **In the game.** `mod/places.txt` lists the places of seed 42 to look at, for the client's
   e2e test of places, whose `pack abyss` line has its solo server run the pack's built mods (and
   `render 28` shows the far wall):
-  `UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt
+  `UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/assets/content/abyss/mod/places.txt
   cargo test -p client e2e::places -- --ignored` saves them in `target/ui-snapshots/`.
   `mod/creatures.txt` shows the creatures under the Veil, each put at a known spot by a
   `summon` line, which sends the gameplay's operator command `/summon <creature> <x> <y> <z>`,

@@ -21,7 +21,7 @@ if ! command -v inotifywait >/dev/null; then
 fi
 
 sources=
-for manifest in data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
+for manifest in assets/content/*/mod/Cargo.toml games/*/mod/Cargo.toml \
     server/tests/fixtures/packs/*/mod/Cargo.toml; do
     folder="${manifest%/mod/Cargo.toml}"
     if [ -f "$manifest" ] && [ "${folder##*/}" = "$pack" ]; then

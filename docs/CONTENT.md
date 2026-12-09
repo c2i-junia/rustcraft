@@ -1,7 +1,7 @@
 # Content files
 
 The blocks, items, recipes, smelting, fuel, tags, families and mobs of the base game are
-data, in `data/content/rustcraft/*.ron`. Adding a block, a recipe or a wood is an edit to those
+data, in `assets/content/rustcraft/*.ron`. Adding a block, a recipe or a wood is an edit to those
 files plus its textures: no Rust, no protocol bump, no rebuild.
 
 ```
@@ -17,8 +17,8 @@ files.
 
 ## Where the files are
 
-Every `*.ron` of `data/content/rustcraft/` is read, in the order of its name, then those of each
-other folder of `data/content/`, a pack (`data/content/<pack>/`), folders in the order of their
+Every `*.ron` of `assets/content/rustcraft/` is read, in the order of its name, then those of each
+other folder of `assets/content/`, a pack (`assets/content/<pack>/`), folders in the order of their
 names. The names are what matters, not the file nor the folder: they are shared by the game and
 every pack (a pack prefixes its own, `abyss_rootstone`), and a block or an item is defined in one file
 only (two files that define it are an error naming both). A new file, `amber.ron`, is enough for
@@ -27,7 +27,7 @@ and its mobs their behaviour: `docs/MODS.md`.
 Each file is one `( ... )` with any of these keys, all optional: `blocks`, `items`, `tags`,
 `recipes`, `smelting`, `fuel`, `families`, `mobs`. `//` comments are fine. The names are
 snake_case, as the commands name them (`oak_log`); the texture of a block or an item is named
-in PascalCase (`OakLog`), in `data/graphics/base_textures/blocks/` and `.../items/`.
+in PascalCase (`OakLog`), in `assets/graphics/base_textures/blocks/` and `.../items/`.
 
 Unknown fields are errors (`lite: 9` fails and names `lite`), so a typo cannot pass silently.
 
@@ -53,7 +53,7 @@ A field left out takes its default:
 
 | Field | Meaning | Default |
 |---|---|---|
-| `name: (en: .., fr: ..)` | Display name, per language; one language may be left out | the language files (`data/lang/`), else the name |
+| `name: (en: .., fr: ..)` | Display name, per language; one language may be left out | the language files (`assets/lang/`), else the name |
 | `like: "block"` | Takes every field it leaves out from that block (itself completed first), but `name` and `aliases` | none |
 | `aliases: [..]` | Former names, see Renaming | none |
 | `look` | `Solid`, `Transparent`, `Liquid`, `Decoration` | `Solid` |
@@ -74,7 +74,7 @@ A field left out takes its default:
 | `behaviour` | `None`, `Furnace(lit: false)` or `Scripted` (a right click on it goes to the mod of its pack, `docs/rfcs/wasm-mods.md`); any other behaviour is a Rust change | `None` |
 | `sapling`, `soil: [..]`, `toggled`, `top`, `hardens` | Block or item names for leaves, plants, doors and gates, concrete | none |
 | `palette: (form, base, item)` | A slab, stairs, door, trapdoor or gate of a base block (`Form`) | none |
-| `ambience: "sound"` | A loop the block is heard by, `data/sounds/<sound>.ogg` (`"waterfall"`): the client counts these blocks in each chunk it draws and plays the loop from their middle, from up to 4 of the nearest such chunks within 64 blocks, louder the nearer and the more blocks; the loops of one sound together are no louder than the loudest of them. A liquid is heard where it falls only (water: `"waterfall"`) | none |
+| `ambience: "sound"` | A loop the block is heard by, `assets/sounds/<sound>.ogg` (`"waterfall"`): the client counts these blocks in each chunk it draws and plays the loop from their middle, from up to 4 of the nearest such chunks within 64 blocks, louder the nearer and the more blocks; the loops of one sound together are no louder than the loudest of them. A liquid is heard where it falls only (water: `"waterfall"`) | none |
 
 `like` is the way to make a variant:
 
@@ -262,7 +262,7 @@ colour of wool. It is in `families`, and it holds the keys `blocks`, `items`, `t
 - The recipes of a family follow those of the file, member after member.
 
 **A new wood** (`palette.ron`, the first family) is a word in its `each` list, and its
-textures in `data/graphics/base_textures/blocks/`: `<Wood>Log`, `<Wood>LogTop`,
+textures in `assets/graphics/base_textures/blocks/`: `<Wood>Log`, `<Wood>LogTop`,
 `<Wood>Planks`, `<Wood>Door`, `<Wood>DoorTop`, `<Wood>Trapdoor`, as `JungleLog` for the jungle.
 The log, planks, slab, stairs, door, trapdoor and fence gate, their recipes, their fuel, the
 `#planks` tag and the log's charcoal smelting come with the word. A new rock or dye colour is
@@ -345,7 +345,7 @@ exactly as the game does and exits 0 only when they are valid. On stdout it prin
 warnings (a new name close to an existing one, likely a typo), a count of the notes (other new
 names, family members a file writes out; `--verbose` lists them) and a summary. On stderr it
 prints the first error only, as `error: <file>: <key>: <reason>`, for example
-`error: data/content/rustcraft/amber.ron: block "amber": light 99 is above 15`. Fix it and run
+`error: assets/content/rustcraft/amber.ron: block "amber": light 99 is above 15`. Fix it and run
 again for the next one. A syntax or unknown-field error names the file and the key, with the
 position of a syntax error.
 
@@ -356,9 +356,9 @@ files the server reads: those of the base game, then those of every pack beside 
 mods of the packs are then loaded too, and their `init` run (`docs/MODS.md`).
 
 Speed: the check itself takes about 0.5 s, but `just check-content` is `cargo run -p server`,
-so it first rebuilds the server when `shared/` or `server/` changed (not for `data/lang/*.ron` or
-`data/codex/guides/*.md`, which only the client embeds); on a cold `target/` that is a full
-server build. Editing `data/content/*.ron` alone rebuilds nothing.
+so it first rebuilds the server when `shared/` or `server/` changed (not for `assets/lang/*.ron` or
+`assets/codex/guides/*.md`, which only the client embeds); on a cold `target/` that is a full
+server build. Editing `assets/content/*.ron` alone rebuilds nothing.
 
 In a running server (solo included), the files are watched: a moment (0.2 s) after one is
 saved, all of them are read again. `/reload` does it at once, for the files edited somewhere

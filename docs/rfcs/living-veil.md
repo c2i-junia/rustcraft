@@ -102,4 +102,4 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
 2. The motion fine-tuned (gyre, flow map, tongues) and the plumes under the waterfalls.
 3. The light fine-tuned: shadows of the rock, bounce, night windows, overcast, lightning.
 4. The cost: measured on the GPU (`BENCH_GPU`), steps by quality, half resolution if needed.
-5. The seams: the waterfalls, the e2e views of the Abyss (`data/content/abyss/mod/places.txt`).
+5. The seams: the waterfalls, the e2e views of the Abyss (`assets/content/abyss/mod/places.txt`).

@@ -1,5 +1,5 @@
 //! The waiting room of a mini-game of the official network, on a server running Collapse
-//! (`data/network/floor/`, built by `just build-mods floor`) off the network: the panel shows in
+//! (`games/floor/`, built by `just build-mods floor`) off the network: the panel shows in
 //! place of the side panel, the key G and a click on Ready (the chat open, which stays open with
 //! its text) say the player is ready, a click on an option of the rules or its key (Y for the
 //! first) changes it for both and takes the votes back, and once the other player is ready too,
@@ -31,7 +31,7 @@ pub(super) fn spawn_floor_server_with_clock() -> (SocketAddr, server::ServerCloc
     (spawn("floor", pack, &[], clock.clone()), clock)
 }
 
-/// A server of the network pack `name` (`data/network/<name>/`) in a void world, writing
+/// A server of the network pack `name` (`games/<name>/`) in a void world, writing
 /// nothing, as the hub starts one, but off the network.
 pub(super) fn spawn_pack_server(name: &str) -> SocketAddr {
     spawn_pack_server_with_ops(name, &[])

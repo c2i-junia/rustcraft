@@ -1,4 +1,4 @@
-"""Builds the creatures of the precipice of the Abyss pack, data/models/animated/<Name>.glb, voxel
+"""Builds the creatures of the precipice of the Abyss pack, assets/models/animated/<Name>.glb, voxel
 by voxel in Blender: the Strata Wyvern (AbyssWyvern), la Vieille, its matriarch (AbyssMatriarch),
 the Rock Swift (AbyssSwift) and the Parasol (AbyssParasol). Their shapes are those of the
 vision's concept models (`tools/assetgen/abyss_life/creatures.py`: `vouivre`, `vouivre(old=True)`,
@@ -823,7 +823,7 @@ def main():
         previews(Path(args[args.index("--render") + 1]), args[args.index("--render") + 2:] or list(CREATURES))
         return
     for name in args or CREATURES:
-        export(name, h.ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        export(name, h.ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 //! The loudest scenes of the game played offline through the mix, from the files of
-//! `data/sounds/`, at the default volumes and the gains the game gives them: the output must stay
+//! `assets/sounds/`, at the default volumes and the gains the game gives them: the output must stay
 //! under the ceiling, never reaching full scale, however many loud sounds come together.
 //! `cargo test -p client --lib -- audio::scenes --nocapture` prints the peaks of each, before and
 //! after the limiter, which is what `mix::MIX_HEADROOM_DB` is tuned on.

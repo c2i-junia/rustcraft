@@ -209,7 +209,7 @@ on both sides of the prediction: pulling a hooked player is left out.
 | Shield | Holding | Shield bash: pushes, staggers 250 ms | — | — | Full guard, double posture | Perfect parry reflects arrows and spells |
 | Fist | Ring out | Shove: 1 point, big knockback | — | — | — | Useful at the edge of the void, in the Cage |
 
-The dagger is content (`data/content/rustcraft/*.ron`: item, recipe, texture from Pixel
+The dagger is content (`assets/content/rustcraft/*.ron`: item, recipe, texture from Pixel
 Perfection or drawn) plus a `WeaponClass::Dagger`; the backstab tests the striker behind the
 target's look (back 120°).
 
@@ -304,4 +304,4 @@ when it is merged).
 
 Each lot: shared logic with unit tests in `shared` (pure functions where possible, as `melee.rs`
 does), server tests in `server/tests/` or `server/src/mob/combat.rs` tests, a `CHANGELOG.txt`
-entry, Codex/wiki text if a page covers combat, and FR/EN strings in `data/lang/`.
+entry, Codex/wiki text if a page covers combat, and FR/EN strings in `assets/lang/`.

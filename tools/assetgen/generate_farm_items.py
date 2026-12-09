@@ -15,8 +15,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ITEMS = ROOT / "data" / "graphics" / "base_textures" / "items"
-BLOCKS = ROOT / "data" / "graphics" / "base_textures" / "blocks"
+ITEMS = ROOT / "assets" / "graphics" / "base_textures" / "items"
+BLOCKS = ROOT / "assets" / "graphics" / "base_textures" / "blocks"
 PACK = "https://raw.githubusercontent.com/Athemis/PixelPerfectionCE/master/assets/minecraft/textures/"
 
 # (our picture, the pack's picture, ImageMagick's recolouring)

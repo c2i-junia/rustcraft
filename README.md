@@ -551,7 +551,7 @@ just generate-release-folder
 
 ## Mods
 
-The mods of the packs (`data/content/<pack>/mod/`) are built to `.wasm` files beside their pack, which git ignores: `just play`, `just debug`, `just release`, `just test`, `just check` and the release folders build them first.
+The mods of the packs (`assets/content/<pack>/mod/`) are built to `.wasm` files beside their pack, which git ignores: `just play`, `just debug`, `just release`, `just test`, `just check` and the release folders build them first.
 
 ```sh
 just build-mods              # every pack; `just build-mods abyss` for one

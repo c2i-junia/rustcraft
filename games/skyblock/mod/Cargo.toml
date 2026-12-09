@@ -1,0 +1,50 @@
+# The mods of Skyblock (`skyblock`), a game of the official network. `common` holds the map (written
+# as the saved map `maps/skyblock.ron`): the eight home islands on their ring and Le Comptoir in
+# the middle, the stone generator and its forge's table of ores, the merchant's shop, the island
+# level and the rules of scoring, a plain library tested natively (`--target
+# x86_64-unknown-linux-gnu --profile mod-test`, as `tools/dev/check.sh` does); `gameplay`
+# (`gameplay.wasm`) lays the map with the kit's `Arena` and plays the round with the kit of the
+# mini-games (`docs/MINIGAMES.md`). The pack has no worldgen: the map is a saved map, laid in a
+# void world and put back each round.
+[workspace]
+resolver = "2"
+members = ["common", "gameplay"]
+
+[workspace.dependencies]
+common = { path = "common" }
+rustcraft-modapi = { path = "../../../crates/modapi" }
+rustcraft-minigame-kit = { path = "../../../crates/minigame-kit" }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# Built at each save while a mod is worked on: `tools/dev/build-mods.sh --dev`.
+[profile.mod-dev]
+inherits = "release"
+opt-level = 1
+lto = false
+codegen-units = 256
+incremental = true
+strip = false
+
+# Built by `just play` (`tools/dev/build-mods.sh --play`): the release's code without its LTO, so
+# that an edit of a mod or of the SDK rebuilds in seconds.
+[profile.mod-play]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+
+# The native tests of `common` (`tools/dev/check.sh`, or `--profile mod-test` while they are
+# iterated on): no LTO, as for `mod-play`.
+[profile.mod-test]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

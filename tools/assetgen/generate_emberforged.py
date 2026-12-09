@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_village_textures import read, write  # noqa: E402
 
-GRAPHICS = Path(__file__).resolve().parents[2] / "data" / "graphics"
+GRAPHICS = Path(__file__).resolve().parents[2] / "assets" / "graphics"
 ITEMS = GRAPHICS / "base_textures" / "items"
 ARMOUR = GRAPHICS / "armour"
 

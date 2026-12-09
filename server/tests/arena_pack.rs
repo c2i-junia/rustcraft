@@ -1,4 +1,4 @@
-//! The Cage (`data/network/arena/`), the network pack as a server of the official network runs it
+//! The Cage (`games/arena/`), the network pack as a server of the official network runs it
 //! (`--network-pack arena --ephemeral --world-type void`): its worldgen lays the cage over the
 //! void, its bases with their pedestals, the gold centre and the gallery, and its gameplay plays a
 //! duel and a melee of three with a hub of the tests. The players stand where a client would have

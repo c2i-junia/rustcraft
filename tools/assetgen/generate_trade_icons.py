@@ -8,7 +8,7 @@ import struct
 import zlib
 from pathlib import Path
 
-GRAPHICS = Path(__file__).resolve().parents[2] / "data" / "graphics"
+GRAPHICS = Path(__file__).resolve().parents[2] / "assets" / "graphics"
 COLOURS = {
     ".": "00000000", "o": "5a2f14ff", "d": "8f5423ff", "m": "c0782fff", "l": "e09c48ff", "h": "f6cf86ff",
     "p": "d9c496ff", "q": "b89b66ff", "w": "efe2bdff", "e": "6b5230ff", "r": "a8342aff", "b": "2f5f7aff",

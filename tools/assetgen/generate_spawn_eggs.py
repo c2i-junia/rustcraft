@@ -9,7 +9,7 @@ import struct
 import zlib
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures" / "items"
+OUT = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures" / "items"
 EGGS = {
     "Fox": ("#c9652b", "#f0e4d2"),
     "Sheep": ("#f3efe6", "#dcae8e"),

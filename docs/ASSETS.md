@@ -3,7 +3,7 @@
 An audit before the first release, of 25.11.2026. "Verified" is what was read or compared; anything else
 is marked as uncertain. It is not legal advice, and `LICENSE.txt` remains the license of the project.
 
-Names are those under `data/graphics/`, without `base_textures/` and `.png`. Of the 495 PNG files:
+Names are those under `assets/graphics/`, without `base_textures/` and `.png`. Of the 495 PNG files:
 
 | Origin | Files | State |
 |---|---|---|
@@ -187,8 +187,8 @@ Not run again to compare their output.
 - `tools/assetgen/generate_trade_icons.py` (2): items/Coin, hud/directions
 - `tools/assetgen/generate_title.py` (after the audit): title, the RUSTCRAFT of the main menu, in place
   of the one of H
-- `tools/assetgen/generate_app_icon.py` (after the audit, outside `data/graphics/`): the icon of the game,
-  `data/icons/hicolor/` (an SVG and 8 PNGs)
+- `tools/assetgen/generate_app_icon.py` (after the audit, outside `assets/graphics/`): the icon of the game,
+  `assets/icons/hicolor/` (an SVG and 8 PNGs)
 - `tools/assetgen/generate_skins.py` (12): skins/Baker, skins/Courier, skins/Fisher, skins/Gardener,
   skins/Guard, skins/Healer, skins/Miner, skins/Ranger, skins/Sailor, skins/Scholar, skins/Smith,
   skins/Wanderer
@@ -242,7 +242,7 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
 
 ## Sounds, music and models
 
-- The 265 files of `data/sounds/` and the 8 of `data/music/`: synthesised by `tools/assetgen/generate_sounds.py`
+- The 265 files of `assets/sounds/` and the 8 of `assets/music/`: synthesised by `tools/assetgen/generate_sounds.py`
   (the voices of the donkey and the mule among them),
   `tools/assetgen/generate_feature_sounds.py` (the 84 of the armour, the bow, the experience, the engraving
   table, the anvil, the trade, the villagers, the breeding, the progress, the melee, the mounts, the
@@ -255,7 +255,7 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
   2-5 kHz band); the few that no generator here makes (the glass moth's, the seal's, the TNT's)
   by `tools/assetgen/master_unsourced.py`, from the files as they were at `fcd233cf`. `just audio-lint`
   (`tools/assetgen/audio_lint.py`) checks them all.
-- The 39 models of `data/models/animated/`: built by `tools/assetgen/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
+- The 39 models of `assets/models/animated/`: built by `tools/assetgen/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
   but `GlassMoth.glb`, of the shaft pack (below). Not run again either.
 
 ## Added after the audit, from Nova_Wostra's pack (10)
@@ -401,7 +401,7 @@ pearl in flight, models/animated/ThrownPearl.glb, by `tools/assetgen/generate_th
 ## Added after the audit, the shaft pack (13)
 
 The first Abyss, now the test pack `server/tests/fixtures/packs/shaft/`; its files stay in
-`data/`. Copied, renamed, from the branch `feat/ombilic` of this repository (`git show
+`assets/`. Copied, renamed, from the branch `feat/ombilic` of this repository (`git show
 feat/ombilic:...`), whose `docs/ASSETS.md` and `docs/ressources.txt` say where they come from.
 Not compared here with the packs nor with Minecraft. Licences **unconfirmed** unless said otherwise.
 
@@ -426,7 +426,7 @@ Not compared here with the packs nor with Minecraft. Licences **unconfirmed** un
 
 ## Added after the audit, the Abyss pack (10)
 
-The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` says.
+The blocks of the game's pack, `assets/content/abyss/`, as `docs/ressources.txt` says.
 
 - From Nova_Wostra's pack, `block/`: as B, not cleared by a license, **unconfirmed** (6).
   blocks/AbyssRootstone (`rooted_dirt`), blocks/AbyssRoot and blocks/AbyssRootTop
@@ -440,7 +440,7 @@ The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` s
 
 ## Added after the audit, the life of the precipice (16)
 
-The blocks and items of the Abyss pack's precipice, `data/content/abyss/`, as `docs/ressources.txt`
+The blocks and items of the Abyss pack's precipice, `assets/content/abyss/`, as `docs/ressources.txt`
 says, made by `tools/assetgen/abyss_textures.py` from Nova_Wostra's pack (fetched from its
 `assets/minecraft/textures/`), not compared with CE.
 

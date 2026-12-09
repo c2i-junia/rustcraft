@@ -30,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_village_textures import write  # noqa: E402
 
-GRAPHICS = Path(__file__).resolve().parents[2] / "data" / "graphics"
+GRAPHICS = Path(__file__).resolve().parents[2] / "assets" / "graphics"
 
 # Keep in step with `FEATHER_LENGTHS` and `FEATHER_WIDTH` in client/src/player/armour.rs
 FEATHER_LENGTHS = [24, 22, 19, 16, 12]

@@ -3,7 +3,7 @@
 #
 #   tools/dev/build-mods.sh [--dev | --play] [pack...]
 #
-# For each pack folder of `data/content/`, `data/network/` (the packs of the official network,
+# For each pack folder of `assets/content/`, `games/` (the packs of the official network,
 # which a server runs only with `--network-pack`) and `server/tests/fixtures/packs/` that has a
 # `mod/Cargo.toml` (or only those named, each of which must have one), builds that workspace for `wasm32-wasip2`, in
 # `target/mods/<pack>/` (`target/mods/network-<pack>/` for a network pack), and puts each of its components beside the pack's files as
@@ -59,7 +59,7 @@ build() {
 # names of all, between spaces.
 packs=
 all=" "
-for manifest in data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
+for manifest in assets/content/*/mod/Cargo.toml games/*/mod/Cargo.toml \
     server/tests/fixtures/packs/*/mod/Cargo.toml; do
     [ -f "$manifest" ] || continue
     folder="${manifest%/mod/Cargo.toml}"
@@ -70,7 +70,7 @@ for manifest in data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
         *) continue ;;
     esac
     case "$folder" in
-        data/network/*) target="target/mods/network-$pack" ;;
+        games/*) target="target/mods/network-$pack" ;;
         *) target="target/mods/$pack" ;;
     esac
     packs="$packs $manifest:$folder:$target"

@@ -2,7 +2,7 @@
 # the hub uses this file as it is, built in. The hub reads it only to make the first version of
 # the network's configuration, which it keeps in its database: after that, the games and seasons
 # are changed on the web admin's Official server page. Each game is a network pack of the
-# server, `data/network/<id>/`, which an instance runs with `--network-pack <id>`.
+# server, `games/<id>/`, which an instance runs with `--network-pack <id>`.
 #
 # - `id`: the pack's name, a lowercase letter then up to 31 lowercase letters, digits, `-`, `_`.
 # - `name`: its English name, for the lists.

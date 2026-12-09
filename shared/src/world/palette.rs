@@ -1,7 +1,7 @@
 //! The palette of the builder: the slabs, stairs, doors, trapdoors and fence gates of each wood,
 //! the slabs, stairs and low walls of each rock, the polished and chiseled rocks, and the sixteen
 //! dyes with the wool, glass, terracotta and concrete they colour. The content files write them
-//! as families (`data/content/rustcraft/palette.ron`, `palette_dyes.ron`); what is left here is
+//! as families (`assets/content/rustcraft/palette.ron`, `palette_dyes.ron`); what is left here is
 //! what the engine does with them.
 //!
 //! Each of these blocks has a `Form`, and a `base`: the plain block it is made of, which it breaks,

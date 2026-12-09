@@ -1,4 +1,4 @@
-"""Makes the icons of the wares of Bed Wars that have no item of the game (data/content/rustcraft/
+"""Makes the icons of the wares of Bed Wars that have no item of the game (assets/content/rustcraft/
 minigames.ron), 16x16 each:
 
 - GoldenApple and Fireball are Pixel Perfection's golden_apple.png and fire_charge.png as they are;

@@ -16,13 +16,13 @@ bun run data       # reads the game's tables again into src/lib/data/game.json (
 - `src/lib/data/game.json` is written by `crates/codex/examples/wiki_export.rs` from the game's own code:
   items, blocks, recipes, smelting, alchemy, creatures, biomes, enchantments, effects, trades,
   achievements, and the English and French names. Run `bun run data` after changing the game.
-- The textures are copied from `data/graphics/base_textures` into `static/textures` by
+- The textures are copied from `assets/graphics/base_textures` into `static/textures` by
   `scripts/textures.ts`, before `dev` and `build`. They are not committed twice.
 - The words of the item, creature and biome pages are the game's own, those its Codex shows:
-  the `codex.*` keys of `data/lang/en.ron`, written in the Codex's markup
+  the `codex.*` keys of `assets/lang/en.ron`, written in the Codex's markup
   (`crates/codex/src/markup.rs`), exported as blocks and lines that `src/lib/components/markup/`
   draws. Edit them there, in English and in French, and run `bun run data`.
-- The guides are the Codex's too: `data/codex/guides/<slug>.{en,fr}.md`, in the same markup,
+- The guides are the Codex's too: `assets/codex/guides/<slug>.{en,fr}.md`, in the same markup,
   listed in `crates/codex/src/guides.rs`. Their tables of numbers are worked out from the game
   (`{{table <guide>.<name> | headings...}}`, in `crates/codex/src/tables/`), and exported
   worked out; `src/routes/guides/[slug]` draws them. Numbers written in their prose are kept
@@ -43,12 +43,12 @@ bun run data       # reads the game's tables again into src/lib/data/game.json (
 
 ## Creature portraits
 
-`data/graphics/creatures/*.png`, the portraits of the Codex and of the wiki, are rendered from the
+`assets/graphics/creatures/*.png`, the portraits of the Codex and of the wiki, are rendered from the
 game's models by Blender, as found in the wild (without saddle, armour or chest), and copied into
 `static/creatures` with the textures. Render them again when a model changes:
 
 ```sh
-blender -b -P web/wiki/scripts/render_creatures.py -- data/models/animated data/graphics/creatures [Kind…]
+blender -b -P web/wiki/scripts/render_creatures.py -- assets/models/animated assets/graphics/creatures [Kind…]
 ```
 
 ## Publishing

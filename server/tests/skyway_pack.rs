@@ -1,4 +1,4 @@
-//! The Skyway (`data/network/skyway/`), the network pack as a server of the official network runs
+//! The Skyway (`games/skyway/`), the network pack as a server of the official network runs
 //! it (`--network-pack skyway --ephemeral --world-type void`): its worldgen lays the waiting box
 //! and the start in a void world, its gameplay places the four modules of the month's course
 //! (saved maps) and plays a round with two players and a hub of the tests. An operator's

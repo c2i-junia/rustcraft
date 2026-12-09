@@ -1,4 +1,4 @@
-"""Builds the guardians of the dungeons, data/models/animated/<Name>.glb, voxel by voxel in
+"""Builds the guardians of the dungeons, assets/models/animated/<Name>.glb, voxel by voxel in
 Blender, with the parts, palettes and exporter of `generate_hostiles.py`: the Thornwarden of the
 ruins, the Hollow King of the crypts and the Obsidian Sentinel of the sanctuaries. Their clips
 are Attack, Idle and Walk, as the hostiles' (glTF animations 0, 1 and 2); colours marked `*`
@@ -238,7 +238,7 @@ def main():
             h.render(scene, out / f"{name}.png", 600, 600)
         return
     for name in args or CREATURES:
-        h.export(name, h.ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        h.export(name, h.ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":

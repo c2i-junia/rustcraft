@@ -2,7 +2,7 @@
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
 `bedwars`, `skyway`, `skyblock`) is a network pack: a
-folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
+folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
 happens in its round, and the kit runs the rest, from the waiting room to the way back to the
@@ -200,7 +200,7 @@ mobs that a replay does not show.
 `Game::hud` makes the bar: by default the clock of the round, each participant when they are 6 or
 fewer (else how many are left), and with teams how many are left of each. A player's colour is
 `Ctx::colour_of` (the kit's `COLOURS`, in the order of arrival, or of its team); its texts may be
-keys of `data/lang/*.ron`, as the labels, stats, goal and rules (`rule(icon, key)`).
+keys of `assets/lang/*.ron`, as the labels, stats, goal and rules (`rule(icon, key)`).
 
 **The end of the server.** A mod cannot stop its server: once everyone is back in the lobby the
 instance is empty, in phase `ending`, and the hub stops it after its idle timeout
@@ -209,13 +209,13 @@ meanwhile, but it holds a place of `--network-max-running` until then.
 
 ## A game
 
-The worked example is Collapse (once Breaking Ground), `data/network/floor/`: its `common` holds
+The worked example is Collapse (once Breaking Ground), `games/floor/`: its `common` holds
 the map, the spawns and the rules of play (tested natively), its `worldgen` lays the map in a void
 world, its `gameplay` is the `Game`, and `server/tests/floor_pack.rs` plays whole games of it with
 a hub of the tests. The sketch below is its first core, one round of crumbling floors; the game
 itself (below, "Collapse") plays three rounds, each with a hazard and a modifier.
 
-A game where a death only ends a round is The Cage, `data/network/arena/`
+A game where a death only ends a round is The Cage, `games/arena/`
 (`server/tests/arena_pack.rs`): its `on_death` puts the player out of the round and brings it back
 at once where it respawns (`Host::respawn`, `players::respawn`), and its `on_respawn` sends it to
 the gallery with nothing in hand, to watch the end of the round. The shield's chestplate is worn
@@ -328,7 +328,7 @@ everyone is ready), an intro of 5 s, results of 15 s, no teams, and waiting and 
 (`teams: vec!["Red".into(), "Blue".into()]`, `spectator_spawn`, `idle_mode`, `intro_secs`,
 `ending_secs`, `stage` and `stage_radius`, the place the intro's shot turns about, `winners_secs`,
 `replay_secs`). `display_name` (by default the title), `intro_goal` and `intro_rules` are the
-card's, keys of `data/lang/*.ron` or plain text; each pack sets its own in English and French.
+card's, keys of `assets/lang/*.ron` or plain text; each pack sets its own in English and French.
 
 **The compass of return.** `return_compass`, opt-in (`Some(item("compass"))`), gives every
 participant in play a compass in the last slot of its hotbar (`RETURN_COMPASS_SLOT`, 8) for as
@@ -430,7 +430,7 @@ then the last out first; the score is the seconds survived) and `team_standings(
 players of the best team share the first place; each takes its team's score). A game with its
 own ranking returns its `Standing { player, placement, won, score, time_ms }` list.
 
-The texts the kit shows as titles are keys of `data/lang/*.ron` (`minigame.*`); its chat lines
+The texts the kit shows as titles are keys of `assets/lang/*.ron` (`minigame.*`); its chat lines
 and its side panel are in English, as the server's other messages.
 
 ## Bots
@@ -537,7 +537,7 @@ interface `bots` have them now (`slide`, `use_item` at `look_at`, `use_accessory
 
 ## The Maze
 
-The Maze (`data/network/course/`, Le Dédale in French, 1 to 8 players; the pack keeps its id
+The Maze (`games/course/`, Le Dédale in French, 1 to 8 players; the pack keeps its id
 `course`) is the second example, a race rather than a survival: the game ranks its players
 itself, and nobody is out but at the gates of a race of three or more.
 
@@ -554,7 +554,7 @@ itself, and nobody is out but at the gates of a race of three or more.
 | `ranking`, `sidebar`, `action_bar` | the live ranking (the farthest checkpoint, then the soonest reached; a finisher by its time), the side panel (the time left, the medals' times, the next gate's places left, the players) and the clock over the hotbar, with the medal at the finish |
 
 The race itself is the kit's, `rustcraft_minigame_kit::race`, shared with The Skyway
-(`data/network/skyway/`): `Medal`, `Medals`, `gate_places`, `Run`, `ranking`, `clock`,
+(`games/skyway/`): `Medal`, `Medals`, `gate_places`, `Run`, `ranking`, `clock`,
 `action_bar` and `sidebar` (which `common` re-exports), and `Race`, the state of a round on a
 `Track` (the game's course: its checkpoints' zones, its falls, where a fall takes back to, the
 starts, the medals, and the course its ghosts are kept under). `Race::start` and `Race::tick` do
@@ -588,7 +588,7 @@ finish) its gap to it in the chat line ("Checkpoint 2/3 at 0:41.2 (+1.2 s)").
 
 ## Replica
 
-Replica (`data/network/replica/`, 1 to 6 players) is a game of building, scored by the game
+Replica (`games/replica/`, 1 to 6 players) is a game of building, scored by the game
 itself, so that two players make a duel: five rounds, each with a model of coloured wool to copy.
 
 | Item of `common` | What it is |
@@ -634,7 +634,7 @@ return, in her last slot and given back once her inventory is emptied, taking he
 
 ## The Wall
 
-The Wall (`data/network/wall/`, 1 to 8 players) is a game of dodging: walls of blocks with holes
+The Wall (`games/wall/`, 1 to 8 players) is a game of dodging: walls of blocks with holes
 sweep a platform over the void, one wave after another, faster and faster, and a player a wall
 catches is pushed ahead of it, off the end.
 
@@ -671,7 +671,7 @@ results), a game alone, and a game alone played again on the platform laid again
 
 ## Collapse
 
-Collapse (`data/network/floor/`, the pack id `floor` it had as Breaking Ground, 2 to 6 players)
+Collapse (`games/floor/`, the pack id `floor` it had as Breaking Ground, 2 to 6 players)
 is a game of standing: three floors of snow over the void, the snow under a player's feet
 crumbles a second after it steps on it, and the last one up wins the round. Three rounds, each
 with one of three hazards and a modifier.
@@ -709,7 +709,7 @@ reported.
 
 ## The Pass
 
-The Pass (`data/network/pass/`, La Passe in French, 2 players) is the duel of the bridges:
+The Pass (`games/pass/`, La Passe in French, 2 players) is the duel of the bridges:
 Braise and Givre each hold a base across a corridor of void, with its goal at its back, and a side
 scores by building to the other base and dropping into its goal.
 
@@ -753,7 +753,7 @@ owner made it a duel only (`max_players` 2, in the game's `Settings` and the hub
 
 ## The Cage
 
-The Cage (`data/network/arena/`, the pack keeps its id; La Cage in French, 2 to 4 players) is a
+The Cage (`games/arena/`, the pack keeps its id; La Cage in French, 2 to 4 players) is a
 fight of knock back on a floor over the void: each hit a player takes throws it farther than the
 last, a few within the rim, many over it.
 
@@ -811,7 +811,7 @@ kill, then a round at the time to more health, and the results).
 
 ## The Descent
 
-The Descent (`data/network/descent/`, La Descente in French, 1 to 4 players) is the network's
+The Descent (`games/descent/`, La Descente in French, 1 to 4 players) is the network's
 co-op: a cordée goes down into the Abyss, level by level, under a shared ember that burns down.
 Each level deeper pays more, a guardian keeps the way down, and its signature is the choice at
 the bottom of each level: climb back with the loot, or risk it for one more level. Nothing
@@ -856,7 +856,7 @@ falling.
 
 ## Bed Wars
 
-Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 16 players, always a single
+Bed Wars (`games/bedwars/`, Guerre des lits in French, 2 to 16 players, always a single
 game: no Match) is the classic
 PvP bed game, made first for the duel. Each team holds a base over the void and its
 bed (two bedrolls of its colour): while the bed stands, a player of the team who dies (or falls)
@@ -1167,7 +1167,7 @@ round).
 **Its items.** The shop shows every offer's goods as the item it is, in the shop as in the hand:
 the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fireball, the
 bridge egg, the Dream Defender, the bed bug, the magic milk and the compact tower are items of
-the game made for it (`data/content/rustcraft/minigames.ron`, icons by
+the game made for it (`assets/content/rustcraft/minigames.ron`, icons by
 `tools/assetgen/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
 food of its own (Regeneration II, crafted from an apple in eight gold ingots). The rift pearl is
 the game's tide pearl, and the shop names it so ("Tide pearl"): the game's rift pearl would fly
@@ -1178,7 +1178,7 @@ the mod enchants (`players::enchant`) show their gem and their glint as any ench
 
 ## The Skyway
 
-The Skyway (`data/network/skyway/`, La Haute Voie in French, 1 to 16 players) is a race like The
+The Skyway (`games/skyway/`, La Haute Voie in French, 1 to 16 players) is a race like The
 Maze, on the kit's race (`rustcraft_minigame_kit::race`, above): a course from a meadow into the
 sky in four sections, each asking for one move of the mobility, with more gear at each checkpoint.
 Its design is `docs/rfcs/skyway.md`. The rules are The Maze's: no fight, hunger, mobs, drops or
@@ -1209,7 +1209,7 @@ To add or change a module:
 
 1. Write its builder in `modules.rs` (a new variant: a new name in `TITLES`, and `VARIANTS` and
    `build` one higher), then `UPDATE_MAPS=1` on the native tests of `common` writes its map:
-   `cd data/network/skyway/mod && CARGO_TARGET_DIR=../../../../target/mods/network-skyway cargo
+   `cd games/skyway/mod && CARGO_TARGET_DIR=../../../../target/mods/network-skyway cargo
    test -p common --target x86_64-unknown-linux-gnu --release`.
 2. Write its two runs in `runs/<module>.ron`. `SKYWAY_ONLY=<module>` replays that module alone,
    `SKYWAY_TRACE=<module>` prints each input's feet, speed and state.
@@ -1269,7 +1269,7 @@ native tests of `common` check the modules, the 81 courses and their medals.
 
 ## Skyblock
 
-Skyblock (`data/network/skyblock/`, Skyblock in both languages, 1 to 8 players, always a single
+Skyblock (`games/skyblock/`, Skyblock in both languages, 1 to 8 players, always a single
 round: no Match) is a race of islands over the void. Every player, or every pair, starts on the
 same tiny island, with a tree, a stone generator and a merchant: mine, farm, smelt, trade, take on
 challenges and the sky's orders. Every block placed on the island raises its level, and the
@@ -1466,7 +1466,7 @@ lobby has its islet, the tenth of the ring (see "The hub: Le Brasier").
 
 ## The Orb
 
-The Orb (`data/network/orb/`, L'Orbe in French, 2 to 8 players) is spell football, made to show
+The Orb (`games/orb/`, L'Orbe in French, 2 to 8 players) is spell football, made to show
 every spell of the wizards (`docs/rfcs/orb.md`): Braise (west goal) and Givre (east goal) push
 the orb of ether, a mob of the engine (`MobKind::EtherOrb`, `server/src/mob/orb.rs`) that only
 spells, blows, blasts and bodies move, into the other side's goal.
@@ -1507,7 +1507,7 @@ queues for it there (`common::OFF_RING`), and the bench opens it.
 
 ## The hub: Le Brasier
 
-The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
+The lobby (`games/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,
 and not a game: its gameplay is a plain `Gameplay`, without the kit. Its map is a green island
 floating in a golden late morning over a sea of clouds, the Heart, and a ring of ten islets, one
 per mode, each a district of its mode, all laid by its worldgen over the void; The Maze's
@@ -1589,7 +1589,7 @@ Every arrival is emptied, healed, fed, put in adventure at `SPAWN`, which it res
 are off but `natural_regen` (no fight, hunger, mob, fall damage, drops, day cycle nor weather).
 Walking into a portal's zone, or `/play <game>` (a command for all), asks the hub a place
 (`network::queue`), once at a time: another ask while the hub has not answered is refused. Each
-`QueueOutcome` is told in the action bar (keys `lobby.queue.*` of `data/lang/*.ron`) and in the
+`QueueOutcome` is told in the action bar (keys `lobby.queue.*` of `assets/lang/*.ron`) and in the
 chat (in English, with the hub's reason for `Failed`); the name of an islet near shows in the
 action bar (`lobby.portal.<game>`). A right click on the host of an islet (`Registry::on_use_mob`
 for its kind; two islets may share a kind, so the host is the mob clicked, or else the one of its
@@ -1654,7 +1654,7 @@ times on leaving, may say something on an ember or a silly fall, and when back f
 someone named it meanwhile.
 
 Its `common` is tested natively, as the Abyss's: `CARGO_TARGET_DIR=target/mods/network-lobby
-cargo test --manifest-path data/network/lobby/mod/Cargo.toml -p common --target
+cargo test --manifest-path games/lobby/mod/Cargo.toml -p common --target
 x86_64-unknown-linux-gnu --release` (the spawn, the crystal, every portal, host and pad reached from
 the spawn by walking and by the pads, the 36 flights both ways clear of every block and steered
 to their landing whatever the keys and the lag, the parkour of
@@ -1690,7 +1690,7 @@ A group has 8 members at most (`PARTY_MEMBERS`) and ends once one member is left
 from the network for 5 minutes leaves it. Each server of the network tells the hub, every 2 s
 (`POLL_EVERY`, `PUT /v1/network/parties`), the accounts connected to it, and hands each player
 what the hub answers: the lines of what happened to its group (keys `party.*` of
-`data/lang/*.ron`, an invite over the hotbar too), the transfer to where its leader took the
+`assets/lang/*.ron`, an invite over the hotbar too), the transfer to where its leader took the
 group, and, in a lobby, the panel of its group (`ServerToClientMessage::Party`), at the top left
 of the screen under the effects, which a game takes away.
 
@@ -1752,7 +1752,7 @@ points of the last game, the vote's three buttons with their votes and what the 
 worth, or the finale and its two players, or the podium, then the countdown and Ready. In a
 night, the results of a round have no Play again, and `/again` is refused
 (`game_night.no_again`); `/start` in the standings goes to the hub. The lines of what happens
-(`game_night.*` of `data/lang/*.ron`) are the group's notices. The crown (`network_crowns`) shows
+(`game_night.*` of `assets/lang/*.ron`) are the group's notices. The crown (`network_crowns`) shows
 as ♛ before the winner's name in the chat and in the group's panel.
 
 A member who drops leaves the night to the others; one who comes back, or joins the group, plays
@@ -1805,7 +1805,7 @@ week whose rounds give it twice, in "Seasons".
 The Workshop (L'Atelier) sells cosmetics for shards: looks only, nothing that changes a round,
 and nothing drawn at random. Its catalogue is data shared by the hub, the server and the client
 (`rustcraft_protocol::cosmetics::COSMETICS`): each cosmetic has an id (its name and description
-are the keys `cosmetic.<id>` and `cosmetic.<id>.desc` of `data/lang/*.ron`), a kind, how it is
+are the keys `cosmetic.<id>` and `cosmetic.<id>.desc` of `assets/lang/*.ron`), a kind, how it is
 had (its price in shards, or the Braise level, the trophy or the tier of a season's track that
 earns it), and two colours.
 
@@ -1990,7 +1990,7 @@ change of `worldgen.wasm` shows in the chunks generated from then on: **Restart 
 the pause menu opens the game again on a new world. **Back to lobby** comes back to the bench's
 menu; a game the lobby's queue would send to opens at once.
 
-The lobby (`data/network/lobby`) is on the bench too, first, run as the network's lobby: its
+The lobby (`games/lobby`) is on the bench too, first, run as the network's lobby: its
 portals and `/play <game>` open that game on a world of its own (a few seconds of loading, where
 the network moves a player to an instance already running), and Back to lobby from a game opened
 so goes back to a new lobby. **Leave the bench**, in the pause menu, goes back to the bench's
@@ -2006,7 +2006,7 @@ the other games compiled meanwhile, so that a portal or `/play` finds them ready
 Before a push, `just build-mods <game>` builds it in release, as the official network runs it.
 
 The bench's menu has the games of the network in a category, and the packs of the content
-(`data/content/<pack>`, the Abyss) in another, to work on a pack's worldgen: each opens a new
+(`assets/content/<pack>`, the Abyss) in another, to work on a pack's worldgen: each opens a new
 world of a random seed, never saved, with the mods of the content's packs last built, its player
 in Creative at the edge of the well the pack's worldgen dug around `/locate <pack>`, looking into
 it (`server::bench::spawn_at_rim`: the nearest rim the sky wells show, on its ground). Rebuild

@@ -449,7 +449,7 @@ impl RealmKind {
     }
 }
 
-/// Whether `id` may name a game of the official network (and its pack, `data/network/<id>/`):
+/// Whether `id` may name a game of the official network (and its pack, `games/<id>/`):
 /// 1 to 32 characters, a lowercase letter then lowercase letters, digits, `-` and `_`.
 pub fn is_game_id(id: &str) -> bool {
     let mut bytes = id.bytes();

@@ -20,13 +20,13 @@ them at once.
 - **A variant of The Maze with its own game.** It keeps The Maze's race: a race against the
   clock, three checkpoints, gates that put out the last of a race of three or more, the medals
   (Ember, gold, silver, bronze), and each runner racing another's best ghost.
-  - It is its own pack and game id, `data/network/skyway` / `skyway`, so that it has its own
+  - It is its own pack and game id, `games/skyway` / `skyway`, so that it has its own
     portal, queue, rewards and records.
   - Its ghosts and records are its own: the courses are named `skyway-00`, … . A Skyway time
     is never compared with a Maze time.
   - The race bookkeeping is shared with The Maze rather than copied, where that can be done
     without changing The Maze. The Maze's tests (`server/tests/course_pack.rs`, the native tests
-    of `data/network/course/mod`) stay green.
+    of `games/course/mod`) stay green.
 - **Four sections, one move each.** Each section has a normal line, in its colour, and an expert
   line, in purple (`purple_concrete`), as in The Maze.
   1. **La Piste** (lime): the body. Low bars to slide under, gaps only a slide-jump clears,
@@ -285,7 +285,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
 
 ### Lot 3
 
-- **The reference runs.** `data/network/skyway/runs/<module>.ron` holds two scripted runs per
+- **The reference runs.** `games/skyway/runs/<module>.ron` holds two scripted runs per
   module, `normal` and `expert`: 24 runs. `server/tests/skyway_runs.rs` replays them.
   - A run is a list of steps, `(ticks: N, keys: "W R", look: (yaw, pitch), slot: S, on: "block")`.
     Each step holds its keys for N inputs of 16 ms: `W`/`S`/`A`/`D` move, `R` sprints, `J` jumps
@@ -307,7 +307,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
     1. Mend the run with `SKYWAY_TRACE=<module>` (each input's feet, speed and state) and
        `SKYWAY_ONLY=<module>` (that module alone, nothing written).
     2. Run `UPDATE_RUNS=1 cargo test -p server --test it skyway_runs::`. It writes
-       `data/network/skyway/mod/common/src/runs.rs`: each module's times and the FNV-1a
+       `games/skyway/mod/common/src/runs.rs`: each module's times and the FNV-1a
        fingerprint of its map.
     - Without `UPDATE_RUNS`, the test fails when the file it would write differs.
     - The native test `each_module_keeps_the_map_its_runs_were_recorded_on` of `common` fails
@@ -429,7 +429,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   | `skyway-40` | 48.91 s | 38.66 s | 39 s | 49 s | 60 s | 85.5 s |
   | `skyway-80` | 49.87 s | 39.98 s | 40 s | 50.5 s | 61 s | 87 s |
 
-- **The lobby** (`data/network/lobby/mod/common/src/ecole.rs`).
+- **The lobby** (`games/lobby/mod/common/src/ecole.rs`).
   - **The gate.** The Skyway has no islet of its own, so its portal is a `Gate`. It is a frame
     of the islets' make (`frame`, now by colour), magenta with an ember film, on The Maze's islet
     beside The Maze's frame. There is a walk of six blocks between the two frames. It has its own
@@ -474,7 +474,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
     - the gear taken back on the plaza;
     - the gate queuing `skyway`.
 - **Docs.**
-  - The Codex guide `data/codex/guides/skyway.{en,fr}.md`, listed in `shared/src/codex/guides.rs`
+  - The Codex guide `assets/codex/guides/skyway.{en,fr}.md`, listed in `shared/src/codex/guides.rs`
     and in the wiki's nav (`/guides/skyway`, rendered from the export like every guide; the wiki
     has no page per mini-game).
   - The Skyway's section in `docs/MINIGAMES.md`: the pack, the modules and the runs, the month,

@@ -16,7 +16,7 @@ In scope:
 - a wasmtime host in the server (solo embeds a server, so solo has mods);
 - a guest SDK crate, so that a mod is plain Rust;
 - hot reload with state, a time and memory budget, errors told to the operators;
-- packs: `data/content/<pack>/`, data and mods side by side;
+- packs: `assets/content/<pack>/`, data and mods side by side;
 - mob kinds defined by a pack, driven by a `think` hook;
 - three generic messages for the client (sound, title, mod commands);
 - the Abyss pack, and the removal of the Luau proof of concept.
@@ -33,7 +33,7 @@ content, a stable public API, pack-local assets, other guest languages.
 | D3 | Guests target `wasm32-wasip2`; the host links `wasmtime-wasi` with an empty context | rustc emits the component itself, with no extra tool (no `wasm-tools`), on Linux and Windows. `std` imports WASI even when unused, so the host must provide it; the context grants nothing (no files, no environment, no network, no stdio) |
 | D4 | Two worlds, two components per pack: `gameplay.wasm` and `worldgen.wasm` | The purity of worldgen is in its types: its world imports nothing of the live world, so its instances can run on any thread. One component with both would need a stub of every gameplay import on the worker threads |
 | D5 | The `.wasm` files are **built, not committed** (`just build-mods`, ignored by git) | One source of truth, no stale or unreviewable binary in the history. The cost is one rustup target, installed from `rust-toolchain.toml` wherever the game is built. Section 11 says who builds them |
-| D6 | A mod is a standalone cargo workspace inside its pack (`data/content/<pack>/mod/`), excluded from the root workspace, built into `target/mods/` | `cargo build`, `clippy` and `test` of the root workspace never see the guests; a third-party pack is a folder to copy |
+| D6 | A mod is a standalone cargo workspace inside its pack (`assets/content/<pack>/mod/`), excluded from the root workspace, built into `target/mods/` | `cargo build`, `clippy` and `test` of the root workspace never see the guests; a third-party pack is a folder to copy |
 | D7 | Server-side only. A block with a mod `on_use` is declared in data (`behaviour: Scripted`): the shared `use_block` consumes the click on both sides and predicts no change | The client and the server still compute the same thing from the same input; the effect comes back one round trip later |
 | D8 | Mob kinds are data-definable: `MobKind::Pack(u16)`, defined in a pack's `.ron`, always scripted (option (a) of the study) | A pack that cannot add a creature proves little, and `MobKind` growth caused 4 of Ombilic's 15 protocol bumps. The cost is bounded by giving pack kinds no engine behaviour at all: a body (walker or flyer) and a `think` hook |
 | D9 | The API is coarse: bulk queries run in the engine, `think` and random ticks are batched | A boundary crossing costs 60-140 ns; a loop over cells in the guest would cost a call per cell |
@@ -45,7 +45,7 @@ content, a stable public API, pack-local assets, other guest languages.
 ## 3. Architecture
 
 ```
-data/content/abyss/                    server process (FixedUpdate, 20 Hz)
+assets/content/abyss/                    server process (FixedUpdate, 20 Hz)
   abyss.ron  ----------------------->  Content (shared/src/content/)  --Content msg-->  clients
   mod/ (cargo workspace)
     gameplay/  --cargo-->  gameplay.wasm  -->  Mods (server/src/mods/): 1 Store per pack,
@@ -441,7 +441,7 @@ Layout:
 
 ```
 crates/modapi/                  WIT + SDK; not a member of the root workspace
-data/content/abyss/
+assets/content/abyss/
   abyss.ron
   gameplay.wasm, worldgen.wasm  built, ignored by git
   mod/Cargo.toml                [workspace] members = gameplay, worldgen, common
@@ -450,13 +450,13 @@ data/content/abyss/
 
 - `rust-toolchain.toml` gains `targets = ["wasm32-wasip2"]`: rustup installs it with the
   toolchain on a developer's machine, in CI, in the Docker builder and on the Windows runner.
-- The root `Cargo.toml` excludes `crates/modapi`, `data/content` and `server/tests/fixtures`; the repo's
+- The root `Cargo.toml` excludes `crates/modapi`, `assets/content` and `server/tests/fixtures`; the repo's
   `.cargo/config.toml` still applies to the guests, and its `[profile.dev] codegen-backend =
   "cranelift"` cannot build wasm, so guests are never built in `dev`: `release` (opt `s`,
   LTO, `panic = "abort"`, stripped) and `mod-dev` (inherits `release`; opt 1, no LTO,
   incremental).
 - `tools/dev/build-mods.sh [--dev] [pack]` (POSIX sh): for each `mod/Cargo.toml` under
-  `data/content/*/` and `server/tests/fixtures/packs/*/`, `cargo build --target
+  `assets/content/*/` and `server/tests/fixtures/packs/*/`, `cargo build --target
   wasm32-wasip2` with `CARGO_TARGET_DIR=target/mods`, then copies each `cdylib` to
   `<pack>/<crate>.wasm` through a temporary name. `just build-mods` runs it.
 - **Who builds**: `just check` and `just test` (before the tests: the server's tests load
@@ -476,7 +476,7 @@ data/content/abyss/
 
 Small on purpose; every part of the API is used once.
 
-- **Data** (`data/content/abyss/abyss.ron`): blocks `abyss_slate`, `abyss_glassrock`,
+- **Data** (`assets/content/abyss/abyss.ron`): blocks `abyss_slate`, `abyss_glassrock`,
   `abyss_seal` (unbreakable, `Scripted`), `abyss_lamp` (light 14), `abyss_lamp_dim` (light
   6, drops the lamp), `abyss_moth_nest`; item `abyss_key` and its recipe; a lamp recipe; the
   mob `glass_moth`. Textures, the model and the sounds are copies of files of `feat/ombilic`
@@ -502,7 +502,7 @@ Small on purpose; every part of the API is used once.
 
 ## 13. Testing
 
-- **SDK and guests**: `cargo clippy` for wasm; `data/content/abyss/mod/common` (the site and
+- **SDK and guests**: `cargo clippy` for wasm; `assets/content/abyss/mod/common` (the site and
   the strata, pure) has native unit tests, run by `just check`.
 - **Host, unit** (`server/src/mods/`): limits, tables, clamping, the bulk queries against a
   hand-made `ChunkMap`.

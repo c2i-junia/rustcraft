@@ -1,5 +1,5 @@
 """Draws RustCraft Accents, the pixel font of the letters French needs that the RustCraft pixel
-font (data/fonts/RustCraftRegular-Bmg3.otf) lacks: é è ï œ, the accented capitals, the curly
+font (assets/fonts/RustCraftRegular-Bmg3.otf) lacks: é è ï œ, the accented capitals, the curly
 quotes, the ellipsis, the degree sign, the multiplication sign, the no-break spaces, and the crown
 of the winner of a Game Night (♛). The client gives it as the
 fallback of the pixel font, glyph by glyph (client/src/ui/fonts.rs).
@@ -19,7 +19,7 @@ from pathlib import Path
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 
-OUT = Path(__file__).resolve().parents[2] / "data" / "fonts" / "RustCraftAccents.ttf"
+OUT = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "RustCraftAccents.ttf"
 PIXEL = 100
 
 # The bodies, top row first; the bottom row of the body sits on the baseline unless a glyph says

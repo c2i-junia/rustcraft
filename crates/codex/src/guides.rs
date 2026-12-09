@@ -1,4 +1,4 @@
-//! The guides of the Codex, in `data/codex/guides/<slug>.<language>.md`: the game shows them,
+//! The guides of the Codex, in `assets/codex/guides/<slug>.<language>.md`: the game shows them,
 //! and the wiki renders them from its export. A guide not yet translated is shown in English.
 //!
 //! A guide of a module or a pack that may be off in a world starts with a line naming it,

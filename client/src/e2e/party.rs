@@ -1,4 +1,4 @@
-//! The panel of the group of the official network, in the lobby (`data/network/lobby/`, built by
+//! The panel of the group of the official network, in the lobby (`games/lobby/`, built by
 //! `just build-mods lobby`) off the network: the group a hub would send is given to the client
 //! as its server would, and the panel shows at the top left, clear of the lobby's side panel at
 //! the right and of the hotbar.

@@ -9,7 +9,7 @@ import struct
 import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures"
+ROOT = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures"
 SIZE = 16
 
 

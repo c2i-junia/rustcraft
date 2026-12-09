@@ -24,8 +24,8 @@ use crate::camera::CameraController;
 use crate::i18n::{language, tr_lang, Language};
 use crate::state::{GameSet, GameState};
 
-static REGULAR: &[u8] = include_bytes!("../../../data/fonts/RustCraftRegular-Bmg3.otf");
-static ACCENTS: &[u8] = include_bytes!("../../../data/fonts/RustCraftAccents.ttf");
+static REGULAR: &[u8] = include_bytes!("../../../assets/fonts/RustCraftRegular-Bmg3.otf");
+static ACCENTS: &[u8] = include_bytes!("../../../assets/fonts/RustCraftAccents.ttf");
 
 /// The units of the em of the pixel font in one of its pixels.
 const UNITS_PER_CELL: f32 = 100.0;

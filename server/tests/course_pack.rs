@@ -1,4 +1,4 @@
-//! The Maze (`data/network/course/`), the network pack as a server of the official network runs
+//! The Maze (`games/course/`), the network pack as a server of the official network runs
 //! it (`--network-pack course --ephemeral --world-type void`): its worldgen lays the layouts of
 //! jumps in a void world, and its gameplay plays the month's, a whole round with two players, from
 //! the waiting to the way back to the lobby, with a hub of the tests: one runs the course

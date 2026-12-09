@@ -1,4 +1,4 @@
-//! The Wall (`data/network/wall/`), the network pack as a server of the official network runs it
+//! The Wall (`games/wall/`), the network pack as a server of the official network runs it
 //! (`--network-pack wall --ephemeral --world-type void`): its worldgen lays the platform and the
 //! gallery in a void world, and its gameplay plays a duel of rounds, and a game alone, with a hub
 //! of the tests. The players stand where a client would have put them; a fall off the platform is

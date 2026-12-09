@@ -1,4 +1,4 @@
-//! Pictures of The Pass and The Cage (`data/network/pass/`, `data/network/arena/`, built by
+//! Pictures of The Pass and The Cage (`games/pass/`, `games/arena/`, built by
 //! `just build-mods pass arena`), each on a server of its pack off the network with a friend, for
 //! a human to look at: the start of a point and a goal of The Pass, the choice of the kits and the
 //! fight of The Cage, and each map from above.

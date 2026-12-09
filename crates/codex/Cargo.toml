@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 # The Codex, the game's own wiki: the markup of its texts, its guides and its tables, and the
-# texts they read at run time (`data/lang`, `data/codex/guides`), which no build embeds. Only the
+# texts they read at run time (`assets/lang`, `assets/codex/guides`), which no build embeds. Only the
 # client reads them: in `shared`, it rebuilt the server and its tests as well.
 [dependencies]
 shared = { path = "../../shared" }

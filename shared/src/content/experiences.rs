@@ -1,5 +1,5 @@
 //! The experiences: ready-made choices of modules, packs and rules a new world starts from
-//! (`data/experiences/*.ron`), from the classic game to everything on. A world keeps what it
+//! (`assets/experiences/*.ron`), from the classic game to everything on. A world keeps what it
 //! was made with in its manifest (`WorldManifest`), not the experience: editing one changes
 //! only the worlds made after.
 //!
@@ -97,7 +97,7 @@ fn sort(experiences: &mut [ExperiencePreset]) {
 }
 
 /// The experiences of the game's own files, built into it: what a game whose
-/// `data/experiences/` cannot be read lists.
+/// `assets/experiences/` cannot be read lists.
 ///
 /// # Panics
 ///
@@ -114,31 +114,31 @@ pub fn builtin_experiences() -> Vec<ExperiencePreset> {
     experiences
 }
 
-/// The files of `data/experiences/`, by name.
+/// The files of `assets/experiences/`, by name.
 const BUILTIN: [(&str, &str); 6] = [
     (
         "classic.ron",
-        include_str!("../../../data/experiences/classic.ron"),
+        include_str!("../../../assets/experiences/classic.ron"),
     ),
     (
         "survival.ron",
-        include_str!("../../../data/experiences/survival.ron"),
+        include_str!("../../../assets/experiences/survival.ron"),
     ),
     (
         "full.ron",
-        include_str!("../../../data/experiences/full.ron"),
+        include_str!("../../../assets/experiences/full.ron"),
     ),
     (
         "mobility.ron",
-        include_str!("../../../data/experiences/mobility.ron"),
+        include_str!("../../../assets/experiences/mobility.ron"),
     ),
     (
         "magic_abyss.ron",
-        include_str!("../../../data/experiences/magic_abyss.ron"),
+        include_str!("../../../assets/experiences/magic_abyss.ron"),
     ),
     (
         "custom.ron",
-        include_str!("../../../data/experiences/custom.ron"),
+        include_str!("../../../assets/experiences/custom.ron"),
     ),
 ];
 

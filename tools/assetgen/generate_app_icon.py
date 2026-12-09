@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the icon of the game, a rust-coloured block: `data/icons/hicolor/`, laid out like the
+"""Draws the icon of the game, a rust-coloured block: `assets/icons/hicolor/`, laid out like the
 icon theme it is installed into (the SVG, and PNGs from 16 to 512 px drawn from it by
 `rsvg-convert`, the renderer of GNOME's icons).
 
@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "data/icons/hicolor"
+ROOT = Path(__file__).resolve().parents[2] / "assets/icons/hicolor"
 SIZES = [16, 24, 32, 48, 64, 128, 256, 512]
 GRAIN = 8
 # Base colour, light and grain of the faces: top, front left, front right

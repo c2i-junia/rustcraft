@@ -1,4 +1,4 @@
-"""Builds the hostiles of the biomes, data/models/animated/<Name>.glb, voxel by voxel in Blender,
+"""Builds the hostiles of the biomes, assets/models/animated/<Name>.glb, voxel by voxel in Blender,
 with the parts, palettes and exporter of `generate_hostiles.py`: the Dunelurker of the dunes, the
 Snatchling of the jungle, the Rimeback of the snows and the Frost Shard it throws, the Brinefang
 of the open sea, and the Gloomborer and the Hushstalker of the deep rock. Their clips are Attack,
@@ -377,7 +377,7 @@ def main():
             h.render(scene, out / f"{name}.png", 600, 600)
         return
     for name in args or CREATURES:
-        h.export(name, h.ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        h.export(name, h.ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":

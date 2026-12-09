@@ -21,7 +21,7 @@
 - Limits: batch ≤ 512 KiB decompressed; ≤ 4 batches per minute per installation; snapshot ≤ 8 MiB compressed; spool ≤ 50 MB; snapshots 3/session, 10/day/installation, 60 s apart.
 - Retention: seconds 30 days, minutes and events 90 days, snapshots 14 days and 5 GiB total; `telemetry_daily` forever.
 - Hub migration file: `hub/migrations/0024_telemetry.sql` (rename to the next free number if main took 0024 before merge).
-- UI strings in `data/lang/*.ron`, EN and FR. Repo text, code and commits in English, Conventional Commits, no co-author line.
+- UI strings in `assets/lang/*.ron`, EN and FR. Repo text, code and commits in English, Conventional Commits, no co-author line.
 - CPU: at most 16 cores in total across all agents (`taskset`, `CARGO_BUILD_JOBS`).
 
 ## Review Focus
@@ -121,7 +121,7 @@ All derive `Serialize, Deserialize, Clone, Debug, PartialEq`. `client` and `serv
 
 ### Task T2: Client sender
 
-**Files:** Create `client/src/perf_report/telemetry/{mod,batch,spool,send}.rs`; Modify `client/src/perf_report/mod.rs` (recorder present when `perf_report || telemetry`), `client/src/world/...GraphicsSettings` (field `telemetry: bool`, default false, serde default), `client/src/ui/menus/settings/video.rs` (row under "Performance report" + note + "Erase my sent data" button), `data/lang/en.ron`, `data/lang/fr.ron`, `client/src/main.rs` (spans wanted when telemetry on), CLAUDE.md "Where things are" (one paragraph).
+**Files:** Create `client/src/perf_report/telemetry/{mod,batch,spool,send}.rs`; Modify `client/src/perf_report/mod.rs` (recorder present when `perf_report || telemetry`), `client/src/world/...GraphicsSettings` (field `telemetry: bool`, default false, serde default), `client/src/ui/menus/settings/video.rs` (row under "Performance report" + note + "Erase my sent data" button), `assets/lang/en.ron`, `assets/lang/fr.ron`, `client/src/main.rs` (spans wanted when telemetry on), CLAUDE.md "Where things are" (one paragraph).
 
 **Interfaces:** Consumes T0. `batch::make(recorder: &Recorder, cursor: &mut Cursor, ...) -> ClientBatch` (pure, unit-tested): seconds with `t > cursor.t`, events after it, systems/zones/passes summed over the minute; hitch culprit by the viewer's rule (render when wait render + extract > main; else the main zone ≥ 25 % of the frame, `report.*` ignored; else the longest non-wrapper system; else Unknown) — reuse `report::is_wrapper`. A session starts when the game enters a world (loading included) and ends on leaving it (`ended: true` batch). Seconds outside a world are not sent. `spool::Spool { dir }` with `push(bytes)`, `oldest() -> Option<PathBuf>`, cap 50 MB. `send` thread: registers once (`<game folder>/telemetry/installation.ron`), sends oldest first, ≤ 4/min, backoff 30 s → 10 min on errors, drops a batch on 400/413, keeps on 429/5xx/network. Account bearer added when an account of the same hub is logged in. Hub URL from `HubUrl`. After each accepted batch, its JSON is written in clear (pretty) to `<game folder>/telemetry/last-batch.json`. "Erase my sent data" calls `DELETE /v1/telemetry/installations/{id}`, then removes the spool and `installation.ron`.
 

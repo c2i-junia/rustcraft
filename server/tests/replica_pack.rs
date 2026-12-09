@@ -1,4 +1,4 @@
-//! Replica (`data/network/replica/`), the network pack as a server of the official network runs
+//! Replica (`games/replica/`), the network pack as a server of the official network runs
 //! it (`--network-pack replica --ephemeral --world-type void`): its worldgen lays the plots and
 //! the pads of the models in a void world, and its gameplay plays a whole game of five rounds
 //! with two players, with a hub of the tests. The blocks the players put and break are those a

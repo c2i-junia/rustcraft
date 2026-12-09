@@ -1,4 +1,4 @@
-"""Builds the three minecarts, data/models/animated/Minecart.glb, ChestMinecart.glb and
+"""Builds the three minecarts, assets/models/animated/Minecart.glb, ChestMinecart.glb and
 FurnaceMinecart.glb, voxel by voxel in Blender, with the voxels, the palettes and the exporter of
 generate_hostiles.py: a tub of riveted iron 14 voxels wide, 20 long and 10 high on four wheels,
 empty for a rider (`shared::players::riding::seat_offset`), with a chest of oak in it, or with a
@@ -85,4 +85,4 @@ gh.MOBS["FurnaceMinecart"] = ("FurnaceMinecart", furnace_minecart, clips)
 
 if __name__ == "__main__":
     for name in ("Minecart", "ChestMinecart", "FurnaceMinecart"):
-        gh.export(name, ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        gh.export(name, ROOT / "assets" / "models" / "animated" / f"{name}.glb")

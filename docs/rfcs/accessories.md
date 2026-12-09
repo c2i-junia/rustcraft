@@ -72,7 +72,7 @@ Six new inventory slots, appended after `OFFHAND_SLOT` in the numbering of the i
 | Ether step / rising column / ether bridge runes | existing runes | active | blink / column / bridge | existing recipes |
 
 Recipes for the new items are starting points: early ones need no iron, so the first move comes in
-the first hour. Ids are appended (`ItemId` order is saved), names in `data/lang/{en,fr}.ron`.
+the first hour. Ids are appended (`ItemId` order is saved), names in `assets/lang/{en,fr}.ron`.
 
 Moves now gated:
 
@@ -134,7 +134,7 @@ engine moves (`accessory` in the content registry).
   client and checked by the server (see `mobility.md`).
 - Saves of existing worlds load: wings found in the chest slot move to the back slot; nothing else
   is given (existing players lose roll, slide, mantle and wall-kick until they craft them).
-- Every lot: targeted tests in `shared`, the client's UI, `CHANGELOG.txt`, `data/lang/{en,fr}.ron`,
+- Every lot: targeted tests in `shared`, the client's UI, `CHANGELOG.txt`, `assets/lang/{en,fr}.ron`,
   the Codex/wiki pages it changes, and `just check` green at the end.
 - `PROTOCOL_ID` is bumped once for the whole branch, on top of main's value at merge time; the save
   format version once if a lot changes it.

@@ -1,7 +1,7 @@
 //! Pictures of the places of a file, for a human to look at: any place of any world, a pack's
 //! included, without a test of its own.
 //!
-//! The file `RUSTCRAFT_PLACES` names gives the seed of the world, the packs of `data/content/`
+//! The file `RUSTCRAFT_PLACES` names gives the seed of the world, the packs of `assets/content/`
 //! whose built mods the world runs (none without a `pack` line), a centre, then the places to
 //! stand at, each followed by the pictures taken from there:
 //!
@@ -548,7 +548,7 @@ fn enter_at(
     h
 }
 
-/// Copies the built `.wasm` of each pack of `packs` (`data/content/<pack>/`) into `content`, the
+/// Copies the built `.wasm` of each pack of `packs` (`assets/content/<pack>/`) into `content`, the
 /// folder of packs of the solo server of a test: its mods run, and the content stays the game's.
 /// Each pack is checked first (`server::mods::testing::assert_built`): a stale `.wasm`, built for
 /// another mod API, gave pictures without the pack and no failure.

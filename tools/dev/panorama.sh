@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Takes the panorama of the main menu again from the game (#209, #231): the six blurred faces of
-# `data/graphics/panorama/`, seen from the air over the south edge of Le Brasier, the lobby of the
+# `assets/graphics/panorama/`, seen from the air over the south edge of Le Brasier, the lobby of the
 # official network, in its golden morning (the Heart and its monument, the ring of islets, the
 # sea of clouds), by the e2e test `e2e::panorama` (where the point and the blur are set;
 # `PANORAMA_EYE=x,y,z` tries another point, in the coordinates of the lobby, without a build). The

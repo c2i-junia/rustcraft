@@ -16,7 +16,7 @@ import struct
 import zlib
 from pathlib import Path
 
-BLOCKS = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures" / "blocks"
+BLOCKS = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures" / "blocks"
 
 
 def load(name):

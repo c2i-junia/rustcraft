@@ -1,4 +1,4 @@
-"""Builds the hostile mobs, data/models/animated/<Name>.glb, voxel by voxel in Blender.
+"""Builds the hostile mobs, assets/models/animated/<Name>.glb, voxel by voxel in Blender.
 
 Seven mobs on the 1/16 m grid of the sheep: Stumpling, Drowner, Cinderling and GustOwl, the
 mobs that lead to a death of their own (blows, drowning, fire, falls), and Gnawer, Bramble and
@@ -1019,7 +1019,7 @@ def main():
         previews(Path(ARGS[ARGS.index("--render") + 1]), ARGS[ARGS.index("--render") + 2:] or list(MOBS))
         return
     for name in ARGS or MOBS:
-        export(name, ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        export(name, ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":

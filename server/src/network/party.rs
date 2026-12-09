@@ -24,7 +24,7 @@
 //! `/party` (`Command::Party`) goes to the hub from a thread too, and its lines come back here.
 //! A player whose portal the hub refused because its group's leader alone chooses the game is
 //! told so in its language (`Mods::party_refusals`). A mod starts a Game Night for a player as
-//! its `/night` (`Mods::night_asks`, the lectern of the lobby). The texts are keys of `data/lang/*.ron`
+//! its `/night` (`Mods::night_asks`, the lectern of the lobby). The texts are keys of `assets/lang/*.ron`
 //! (`party.*`), which the clients translate.
 
 use std::collections::HashMap;

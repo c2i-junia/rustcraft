@@ -20,7 +20,7 @@
                 "--game-folder-path",
                 "${workspaceFolder}/.run/client-1",
                 "--assets-folder-path",
-                "${workspaceFolder}/data"
+                "${workspaceFolder}/assets"
             ],
             "cwd": "${workspaceFolder}",
         },

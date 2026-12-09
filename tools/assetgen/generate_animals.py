@@ -1,4 +1,4 @@
-"""Builds the voxel models of the animals other than the sheep, data/models/animated/<Kind>.glb.
+"""Builds the voxel models of the animals other than the sheep, assets/models/animated/<Kind>.glb.
 
 They share the voxels, the palette and the way to move of the sheep (generate_sheep.py): rigid
 parts of 1/16 m voxels, no skinning, feet on the origin, facing -Y in Blender. The exporter sorts
@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_sheep import FPS, ROOT, VOX, add_clip, box, deg, palette_material, part_object  # noqa: E402
 
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-OUT_DIR = Path(ARGS[0]) if ARGS else ROOT / "data" / "models" / "animated"
+OUT_DIR = Path(ARGS[0]) if ARGS else ROOT / "assets" / "models" / "animated"
 EYE = "#1f1a1a"
 
 

@@ -1,6 +1,6 @@
 //! The sounds of the game and the files they are played from. The files are made by
 //! `tools/assetgen/generate_sounds.py` and, for the later features,
-//! `tools/assetgen/generate_feature_sounds.py`, in `data/sounds/`.
+//! `tools/assetgen/generate_feature_sounds.py`, in `assets/sounds/`.
 
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;

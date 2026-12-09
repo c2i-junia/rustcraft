@@ -31,7 +31,7 @@ export type Item = {
 	potionColor: [number, number, number] | null;
 	repair: string | null;
 	enchantments: string[];
-	/// What the Codex says of it, in markup (`codex.item.*` of `data/lang`).
+	/// What the Codex says of it, in markup (`codex.item.*` of `assets/lang`).
 	note: TextBlock[] | null;
 };
 
@@ -82,7 +82,7 @@ export type Mob = {
 	eats: string[];
 	egg: string | null;
 	trades: Trade[];
-	/// What the Codex says of it (`codex.mob.*` of `data/lang`).
+	/// What the Codex says of it (`codex.mob.*` of `assets/lang`).
 	codex: { summary: Line | null; spawns: Line | null; behaviour: Line | null; speed: Line | null };
 	loot: { item: string; count: { min: number; max: number } | { chance: number }; when: 'Always' | 'NotSheared' | 'Saddled' | 'Otherwise' }[];
 	damage: number | null;

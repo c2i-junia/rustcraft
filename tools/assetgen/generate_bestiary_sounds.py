@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the voices of the hostiles of the biomes (`generate_bestiary.py`) in data/sounds/mob/,
+"""Makes the voices of the hostiles of the biomes (`generate_bestiary.py`) in assets/sounds/mob/,
 as variations of the voices of the earlier creatures (themselves synthesised by
 `generate_sounds.py` and `generate_feature_sounds.py`): each is pitched and sped by a factor,
 and coloured by a filter, so that it sounds of a piece with the others and is still its own.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sound_master import master  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-MOB = ROOT / "data" / "sounds" / "mob"
+MOB = ROOT / "assets" / "sounds" / "mob"
 RATE = 44100
 
 # creature: (the voice it is made from, its pitch factor, its filter)

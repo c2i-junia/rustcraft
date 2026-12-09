@@ -6,7 +6,7 @@
 #
 # BENCH_DIR holds the base game folders: base/game (the owner's world "Abyss test", with its mobs)
 # and base_nomobs/game (the same with `mobs: {}` in its world.ron). The assets are this
-# worktree's data/ (build the abyss pack first: `just build-mods abyss`).
+# worktree's assets/ (build the abyss pack first: `just build-mods abyss`).
 #
 # Scenarios: all at 1280x720, shaders High, minimap on, vsync off (gamescope -r 1000, present
 # mode Immediate), camera pinned on the rim looking into the hole.
@@ -20,7 +20,7 @@
 #         from before lot 4 ignores): thousands of mobs in view, sent in batches
 #   F64u  F64 with one message for each mob, as before the batches (RUSTCRAFT_BENCH_MOB_BATCH=0)
 #   W64   a new world (base_new/game: the owner's seed and world type, no chunk yet, the abyss
-#         pack of data/) joined directly at RD 64; measured 90 s after joining, while it is made
+#         pack of assets/) joined directly at RD 64; measured 90 s after joining, while it is made
 #   W64w  W64 with the player taken 16 blocks east every 2 s, 20 times, from 5 s in (320 blocks)
 # The terrain views, all in the world without mobs at RD 64 (base_nomobs), like N64:
 #   G64r  N64 at 2000x1045: the rim, the GPU headline
@@ -96,7 +96,7 @@ setsid gamescope --backend headless -W $w -H $h -w $w -h $h -r 1000 -- env -u WA
   ${walk:+RUSTCRAFT_PERF_WALK=$walk} ${world:+RUSTCRAFT_PERF_WORLD=$world} \
   ${report:+RUSTCRAFT_PERF_REPORT=1} ${fly:+RUSTCRAFT_PERF_FLY=$fly} ${tp:+RUSTCRAFT_PERF_TP=$tp} ${mob_view:+RUSTCRAFT_BENCH_MOB_VIEW=$mob_view} ${mob_batch:+RUSTCRAFT_BENCH_MOB_BATCH=$mob_batch} \
   ${RUN_ENV:-} \
-  taskset -c "${CPUSET:-0-15}" "$bin" --game-folder-path "$out/game" --assets-folder-path "$WT/data" \
+  taskset -c "${CPUSET:-0-15}" "$bin" --game-folder-path "$out/game" --assets-folder-path "$WT/assets" \
   > "$out/log.txt" 2>&1 &
 leader=$!
 python3 "$here/threads.py" "$out/game" "$out/threads.jsonl" 2>/dev/null &

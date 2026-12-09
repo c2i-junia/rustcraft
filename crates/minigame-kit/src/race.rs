@@ -1,5 +1,5 @@
-//! The bookkeeping of a race against the clock, shared by The Maze (`data/network/course/`) and
-//! The Skyway (`data/network/skyway/`): from a start through checkpoints to a finish (three by
+//! The bookkeeping of a race against the clock, shared by The Maze (`games/course/`) and
+//! The Skyway (`games/skyway/`): from a start through checkpoints to a finish (three by
 //! default, [`SECTIONS`] sections; a track may have more, [`Track::finish`]), a fall taking a
 //! runner back to its last checkpoint. The game says where its checkpoints are and when
 //! a runner fell ([`Track`]); [`Race`] does the rest:

@@ -69,7 +69,7 @@ impl Locator {
         Self::of(Target::TextContaining(crate::i18n::tr(part).to_string()))
     }
 
-    /// A visible `Text` that shows the text of the language key `key` (`data/lang/`), in the
+    /// A visible `Text` that shows the text of the language key `key` (`assets/lang/`), in the
     /// language of the test (`i18n::tr`): the test names what the element says, not its English
     /// words, so it holds when a label is reworded. Panics at once, naming it, when no language
     /// file has `key`; a failure to find it names the key and its text.
@@ -82,7 +82,7 @@ impl Locator {
     #[track_caller]
     pub fn lang(key: &str) -> Locator {
         let Some(text) = crate::i18n::tr_known(key) else {
-            panic!("no language key {key:?} in data/lang/");
+            panic!("no language key {key:?} in assets/lang/");
         };
         let template = Template::of(text);
         assert!(
@@ -114,7 +114,7 @@ impl Locator {
     #[track_caller]
     pub fn role_lang(role: Role, key: &str) -> Locator {
         let Some(label) = crate::i18n::tr_known(key) else {
-            panic!("no language key {key:?} in data/lang/");
+            panic!("no language key {key:?} in assets/lang/");
         };
         Self::of(Target::Role(role, label.to_string()))
     }

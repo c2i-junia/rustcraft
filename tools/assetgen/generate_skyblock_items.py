@@ -1,5 +1,5 @@
-"""Draws the icon of the sky coin (`sky_coin`, data/content/rustcraft/minigames.ron), the currency
-of Skyblock's merchants (data/network/skyblock/), 16x16: a gold coin, its rim lit at the top left,
+"""Draws the icon of the sky coin (`sky_coin`, assets/content/rustcraft/minigames.ron), the currency
+of Skyblock's merchants (games/skyblock/), 16x16: a gold coin, its rim lit at the top left,
 with a small floating island on a sky-blue face, a cloud beside it. Minecraft has no coin to take
 from Pixel Perfection, so it is ours, drawn from the shape and the palette below.
 

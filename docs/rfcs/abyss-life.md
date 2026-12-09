@@ -112,7 +112,7 @@ Names in English and French; textures from Pixel Perfection first (CLAUDE.md), e
 | `abyss_swift` | Rock Swift / Pique-roc | Flyer | 2 | (0.5, 0.3, 0.5) | 10.0 | none | none |
 | `abyss_parasol` | Parasol / Ombrelle | Flyer | 4 | (1.2, 1.2, 1.2) | 1.2 | none | silk `Range(1, 2)` |
 
-Their models are voxel `.glb` files (`data/models/animated/AbyssWyvern.glb`, `AbyssMatriarch`,
+Their models are voxel `.glb` files (`assets/models/animated/AbyssWyvern.glb`, `AbyssMatriarch`,
 `AbyssSwift`, `AbyssParasol`), built by `tools/assetgen/generate_abyss_creatures.py` with the parts,
 palettes and exporter of `tools/assetgen/generate_hostiles.py`, at a voxel size of their own, from the
 vision's designs (`tools/assetgen/abyss_life/creatures.py`: `vouivre`, `vouivre(old=True)`,
@@ -126,7 +126,7 @@ vision's designs (`tools/assetgen/abyss_life/creatures.py`: `vouivre`, `vouivre(
 | Parasol | bell about 2.4 across, tentacles 3 long | the bell pulses, tentacles trail | slower pulse | pulse |
 
 The wyverns' backs take the cliff's banded colours; the parasol's bell and the swift's throat
-glow (`*` colours). Each kind has `cry1`, `cry2` and `hurt` sounds in `data/sounds/mob/<name>/`,
+glow (`*` colours). Each kind has `cry1`, `cry2` and `hurt` sounds in `assets/sounds/mob/<name>/`,
 made by a script, as the bestiary's.
 
 ## The shape gains (worldgen, `common`)
@@ -230,7 +230,7 @@ again once).
 
 ## What the views showed
 
-The views of `e2e::places` (`data/content/abyss/mod/places.txt`, its `life_*` shots: seed 42, on
+The views of `e2e::places` (`assets/content/abyss/mod/places.txt`, its `life_*` shots: seed 42, on
 the real GPU, each stand in the shaft and waiting for its creatures with `wait`; dusk and night
 stands start their world at their hour, so that the server's clock is at it too) were taken and
 looked at against the vision's renders.

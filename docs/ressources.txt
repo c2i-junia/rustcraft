@@ -40,7 +40,7 @@ The origin and the license of every texture, sound and font: docs/ASSETS.md.
 
 XSSheep's and Nova_Wostra's Pixel Perfection (resource pack):
 https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
--> The textures of the wooden tools (data/graphics/base_textures/items/Wooden*.png), of the
+-> The textures of the wooden tools (assets/graphics/base_textures/items/Wooden*.png), of the
    crafting table (blocks/CraftingTable*.png, items/CraftingTable.png) and of the chest
    (blocks/Chest*.png), cut from the pack's entity/chest/normal.png; the faces of the large
    chest (blocks/ChestLeft.png, ChestRight.png, ChestSide.png, ChestBack*.png, ChestTopOpen*.png) are cut from
@@ -113,7 +113,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    turned to bronze and amber by tools/assetgen/generate_ombilic_lights.py (both scripts of that branch).
    The glass moth (models/animated/GlassMoth.glb) was built by tools/assetgen/generate_ombilic_creatures.py
    and its voice (sounds/mob/glass_moth/) by tools/assetgen/generate_ombilic_sounds.py, of that branch.
--> The Abyss pack (data/content/abyss): the rootstone (blocks/AbyssRootstone.png), the pack's
+-> The Abyss pack (assets/content/abyss): the rootstone (blocks/AbyssRootstone.png), the pack's
    block/rooted_dirt.png; the root (blocks/AbyssRoot.png, AbyssRootTop.png), its
    mangrove_roots_side and _top; the hanging leaves (blocks/AbyssHangingLeaves.png), its
    azalea_leaves; the liana (blocks/AbyssLiana.png), its cave_vines_plant. The hanging roots and
@@ -122,7 +122,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    The chain under the broken arch (blocks/AbyssChain.png), its block/iron_chain.png (Minecraft's
    chain), its links centred on the tile. The glyph of the Bornes (blocks/AbyssGlyph.png) is our
    chiseled slate with an amber sign, drawn by tools/assetgen/abyss_textures.py.
--> The life of the Abyss's precipice (data/content/abyss), from XSSheep's and Nova_Wostra's Pixel Perfection,
+-> The life of the Abyss's precipice (assets/content/abyss), from XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, put together or recoloured by
    tools/assetgen/abyss_textures.py: the bracket fungus (blocks/AbyssBracket, AbyssBracketTop,
    AbyssBracketBottom), the pack's block/brown_mushroom_block, mushroom_stem and
@@ -135,16 +135,16 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    pale blue-white. The lantern fruit's pod (blocks/AbyssLanternFruitPod, in its colours), the
    windplume (blocks/AbyssPlume), the wyvern egg (blocks/AbyssWyvernEgg) and the wyvern scale
    (items/AbyssWyvernScale) are our own, drawn by the same script.
--> The Green Deep's blocks (data/content/abyss): the travertine (blocks/AbyssTravertine) is the
+-> The Green Deep's blocks (assets/content/abyss): the travertine (blocks/AbyssTravertine) is the
    block/calcite of XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, warmed to a cream (its red, green
    and blue times 0.98, 0.90 and 0.72); the blossom (blocks/AbyssBlossom) is its
    block/cherry_leaves, as it is; the glowcap (blocks/AbyssGlowcap) is our Mushroom with its cap
    recoloured cyan.
--> The waymark of the drowned caves (data/content/abyss, blocks/AbyssWaymark): the
+-> The waymark of the drowned caves (assets/content/abyss, blocks/AbyssWaymark): the
    block/ochre_froglight_side of XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is.
--> The creatures under the Abyss's Veil (data/content/abyss), from XSSheep's and Nova_Wostra's
+-> The creatures under the Abyss's Veil (assets/content/abyss), from XSSheep's and Nova_Wostra's
    Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, by
    tools/assetgen/abyss_textures.py: the weaver's web (blocks/AbyssWeb), its block/cobweb turned a
    cooler silver; the weaver's silk (items/AbyssWeaverSilk), its item/string turned amber; the
@@ -192,24 +192,24 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The animated texture of the water (blocks/Water.png, 16 frames), the pack's
    block/water_still.png, and its animation (blocks/Water.anim.ron) from its .mcmeta.
 -> The colour maps of the grass and of the leaves by climate
-   (data/graphics/base_textures/colormap/{grass,foliage}.png), the pack's colormap/ smoothed
+   (assets/graphics/base_textures/colormap/{grass,foliage}.png), the pack's colormap/ smoothed
    into gradients by tools/assetgen/smooth_colormap.py: the pack paints them as flat regions.
 -> The overlay of the sides of the grass block (blocks/GrassSideOverlay.png), the pack's
    block/grass_block_side_overlay.png.
 -> The texture of the torch (blocks/Torch.png, items/Torch.png), the pack's block/torch.png,
    drawn as Minecraft's model of the torch.
--> The hearts of the health bar (data/graphics/hud/heart_*.png), the pack's
+-> The hearts of the health bar (assets/graphics/hud/heart_*.png), the pack's
    gui/sprites/hud/heart/{container,full,half}.png.
--> The bubbles of the air bar (data/graphics/hud/air.png, air_bursting.png), the pack's
+-> The bubbles of the air bar (assets/graphics/hud/air.png, air_bursting.png), the pack's
    gui/sprites/hud/air.png and air_bursting.png.
--> The drumsticks of the food bar (data/graphics/hud/food_{full,half,empty}.png), the pack's
+-> The drumsticks of the food bar (assets/graphics/hud/food_{full,half,empty}.png), the pack's
    gui/sprites/hud/food_{full,half,empty}.png.
 -> The textures of the furnace (blocks/Furnace.png, blocks/FurnaceSide.png,
    blocks/FurnaceTop.png, blocks/FurnaceBottom.png) and of the lit furnace
    (blocks/LitFurnace.png), the pack's block/furnace_{front,side,top,bottom,front_on}.png,
    following its model.
--> The flame and the arrow of the furnace dialog (data/graphics/hud/furnace_flame.png,
-   data/graphics/hud/furnace_arrow.png), the pack's
+-> The flame and the arrow of the furnace dialog (assets/graphics/hud/furnace_flame.png,
+   assets/graphics/hud/furnace_arrow.png), the pack's
    gui/sprites/container/furnace/{lit_progress,burn_progress}.png, and their silhouettes
    (furnace_*_empty.png), drawn white from them.
 -> The textures of the ingots, the diamond and the charcoal (items/IronIngot.png,
@@ -251,7 +251,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> Also drawn for Rustcraft: AcaciaSapling, Barrel, BarrelTop, Bedroll, Berries, BerryBush, BrickStairs, Campfire, CampfireFlame, Door, DoorTop, Fence, FullRainCisternTop, GlassPane, HewnStoneStairs, JungleSapling, Ladder, OakSapling, RainCistern, RainCisternTop, RawMutton, RipeBerryBush, RipeRye, RoastMutton, Rye, RyeBread, RyeSprout, Sign, Spear, SpruceSapling, TilledSoil, WillowSapling, WoodenStairs, Wool, YoungRye.
 -> Gloomrock, CobbledGloomrock: drawn for Rustcraft by tools/assetgen/generate_gloomrock.py.
 -> DepthsCompass*, EmberHeart: drawn for Rustcraft by tools/assetgen/generate_boss.py; the model of the Ember Mother by tools/assetgen/generate_hostiles.py.
--> The armour (items/{Leather,Bronze,Iron,Diamond}{Helmet,Chestplate,Leggings,Boots}.png, data/graphics/armour/, hud/armour_*.png, hud/slot_*.png): drawn for Rustcraft by tools/assetgen/generate_armour.py.
+-> The armour (items/{Leather,Bronze,Iron,Diamond}{Helmet,Chestplate,Leggings,Boots}.png, assets/graphics/armour/, hud/armour_*.png, hud/slot_*.png): drawn for Rustcraft by tools/assetgen/generate_armour.py.
 -> The engraving table (blocks/EngravingTable.png, EngravingTableTop.png): drawn for Rustcraft by tools/assetgen/generate_engraving_table.py.
 -> The coats and the saddle of the horses (models/animated/Horse*.glb) and the boat (models/animated/Boat.glb): built for Rustcraft by tools/assetgen/generate_animals.py and tools/assetgen/generate_boat.py.
 -> The furniture (blocks/{Color}Bedroll, {Color}Lantern, {Color}Banner, FlowerPot, ItemFrame, the paintings DawnPainting, MeadowPainting, HarbourPainting, StillLifePainting, ValleyPainting*, SeascapePainting*, ForestPainting*; items/{Color}Bedroll, {Color}Carpet, {Color}Banner, {Wood}Table, {Wood}Chair, WidePainting): drawn for Rustcraft by tools/assetgen/generate_furniture.py. blocks/Bookshelf and items/Book, FlowerPot, ItemFrame, Painting: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
@@ -282,7 +282,7 @@ tools/assetgen/generate_abyss_sounds.py (the voices of the Strata Wyvern, la Vie
 the Parasol of the Abyss pack),
 tools/assetgen/make_waterfall_sound.py (the waterfall's loop, sounds/waterfall.ogg),
 tools/assetgen/make_portal_hum.py (the hum of the portal films of the mods, sounds/portal/hum.ogg) and
-tools/assetgen/generate_music.py (the eight pieces of music in data/music/).
+tools/assetgen/generate_music.py (the eight pieces of music in assets/music/).
 
 ---- OTHER ----
 logo : 

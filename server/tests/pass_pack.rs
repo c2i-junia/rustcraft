@@ -1,4 +1,4 @@
-//! The Pass (`data/network/pass/`), the network pack as a server of the official network runs it
+//! The Pass (`games/pass/`), the network pack as a server of the official network runs it
 //! (`--network-pack pass --ephemeral --world-type void`): its worldgen lays the two bases, their
 //! goals, the keystone, the pens and the gallery in a void world, and its gameplay plays a duel of
 //! points with a hub of the tests. The players stand where a client would have put them, and put

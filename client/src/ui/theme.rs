@@ -117,7 +117,7 @@ fn read(path: &Path) -> Result<Theme, String> {
 
 /// The theme built into the game: `ui/theme.ron` of the source tree.
 static BUILT_IN: LazyLock<Theme> = LazyLock::new(|| {
-    ron::from_str(include_str!("../../../data/ui/theme.ron"))
+    ron::from_str(include_str!("../../../assets/ui/theme.ron"))
         .unwrap_or_else(|e| panic!("the built-in theme cannot be read: {e}"))
 });
 
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn a_wrong_colour_is_named() {
         let err = ron::from_str::<Theme>(
-            &include_str!("../../../data/ui/theme.ron").replace("\"#111318\"", "\"#11131\""),
+            &include_str!("../../../assets/ui/theme.ron").replace("\"#111318\"", "\"#11131\""),
         )
         .unwrap_err();
         assert!(err.to_string().contains("#11131"), "{err}");

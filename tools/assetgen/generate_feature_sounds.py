@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Procedurally generates the sounds of the later features into data/sounds/: the armour, the
+"""Procedurally generates the sounds of the later features into assets/sounds/: the armour, the
 bow and its arrows, the experience, the engraving table, the anvil, the trade and the villagers' voices,
 the breeding and the taming, a mob falling into water, and the stings of the progress (a depth
 reached, an achievement, a boss, the victory, the credits, a skin imported), and the critical

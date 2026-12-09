@@ -4,17 +4,17 @@ on:
   push:
     branches:
       - main
-    # What the image is built from: the server, what it embeds (data/lang, data/codex) and the
+    # What the image is built from: the server, what it embeds (assets/lang, assets/codex) and the
     # packs; client/Cargo.toml for the workspace
     paths:
       - 'server/**'
       - 'shared/**'
       - 'crates/**'
       - 'client/Cargo.toml'
-      - 'data/content/**'
-      - 'data/network/**'
-      - 'data/lang/**'
-      - 'data/codex/**'
+      - 'assets/content/**'
+      - 'games/**'
+      - 'assets/lang/**'
+      - 'assets/codex/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'

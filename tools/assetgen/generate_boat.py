@@ -1,4 +1,4 @@
-"""Builds the boat, data/models/animated/Boat.glb, voxel by voxel in Blender, with the voxels, the
+"""Builds the boat, assets/models/animated/Boat.glb, voxel by voxel in Blender, with the voxels, the
 palettes and the exporter of generate_hostiles.py: a hull of oak planks 2 m long, 1.25 m wide and
 0.5 m high, its bow narrowed, two benches (the driver's at the back, the passenger's at the front,
 `shared::players::riding::seat_offset`) and a pair of oars. Its three clips (Attack, Idle, Walk)
@@ -59,4 +59,4 @@ def clips():
 gh.MOBS["Boat"] = ("Boat", boat, clips)
 
 if __name__ == "__main__":
-    gh.export("Boat", ROOT / "data" / "models" / "animated" / "Boat.glb")
+    gh.export("Boat", ROOT / "assets" / "models" / "animated" / "Boat.glb")

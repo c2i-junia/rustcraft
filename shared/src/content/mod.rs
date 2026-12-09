@@ -1,6 +1,6 @@
 //! The properties of the blocks and the items, held in one table that every reader shares: the
 //! getters of `BlockId` and `ItemId` read it, on any thread, with nothing passed to them. The
-//! table is read from the content files (`files`), `data/content/rustcraft/*.ron`.
+//! table is read from the content files (`files`), `assets/content/rustcraft/*.ron`.
 //!
 //! The table of the process is a snapshot that is never changed in place: `install` puts a new
 //! one in its stead, and the old one is leaked, so that a reference taken from `content()` stays

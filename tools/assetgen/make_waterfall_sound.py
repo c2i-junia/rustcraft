@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesises the waterfall loop into data/sounds/waterfall.ogg: the sound the blocks that
+"""Synthesises the waterfall loop into assets/sounds/waterfall.ogg: the sound the blocks that
 declare `ambience: "waterfall"` are heard by (docs/CONTENT.md).
 
 A seamless 8 s loop of falling water: a deep brown rumble where the water lands, a pink roar

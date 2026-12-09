@@ -1,6 +1,6 @@
 # The Abyss, Act I: the world generation of the Rim and the Hanging Woods
 
-Spec of the first slice of the Abyss mod (`data/content/abyss/`). Checked against `main`
+Spec of the first slice of the Abyss mod (`assets/content/abyss/`). Checked against `main`
 1aeb9bc5 and `feat/ombilic` a68c76f3.
 
 > **Superseded in part.** The Rim of this spec (its tiers, ramps, consoles and waterfalls) is

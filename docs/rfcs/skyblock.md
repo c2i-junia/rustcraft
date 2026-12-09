@@ -5,7 +5,7 @@ creative") and is away: the decisions below are taken without a review, and each
 What the built game does differently is in "As built" at the end; the rules as played are in
 `docs/MINIGAMES.md` (Skyblock).
 
-A game of the official network (`data/network/skyblock/`, game id `skyblock`, "Skyblock" in both
+A game of the official network (`games/skyblock/`, game id `skyblock`, "Skyblock" in both
 languages). Every player, or every pair, starts on the same tiny island over the void, with a
 tree and a stone generator. The round is a race to grow the richest island: mine the generator,
 farm, smelt, trade with the island's merchant, take on challenges and the sky's orders. The

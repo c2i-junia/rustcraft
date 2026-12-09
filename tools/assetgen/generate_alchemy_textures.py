@@ -24,7 +24,7 @@ from pathlib import Path
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[2] / "data" / "graphics"
+ROOT = Path(__file__).resolve().parents[2] / "assets" / "graphics"
 ITEMS = ROOT / "base_textures" / "items"
 BLOCKS = ROOT / "base_textures" / "blocks"
 HUD = ROOT / "hud"

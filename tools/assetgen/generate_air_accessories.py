@@ -1,5 +1,5 @@
 """Draws the textures of the air accessories (docs/rfcs/air-accessories.md), 16x16 items in
-data/graphics/base_textures/items/ and a 9x9 HUD icon:
+assets/graphics/base_textures/items/ and a 9x9 HUD icon:
 
 - GustFeather.png: the Feather of the pack, blown pale blue, a streak of wind by its tip.
 - GustAnklet.png: a leather band laced with rope, a gust feather hanging from it.
@@ -29,8 +29,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-ITEMS = ROOT / "data" / "graphics" / "base_textures" / "items"
-HUD = ROOT / "data" / "graphics" / "hud"
+ITEMS = ROOT / "assets" / "graphics" / "base_textures" / "items"
+HUD = ROOT / "assets" / "graphics" / "hud"
 
 OUTLINE = (43, 47, 54, 255)
 

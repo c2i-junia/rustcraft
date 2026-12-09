@@ -6,7 +6,7 @@
 # (skipped by `git push --no-verify`).
 #
 # Clippy runs on the root workspace when a crate of it changed (shared, server, client, crates/,
-# Cargo.*, .cargo/), and on the hub's when hub/ changed; a change of data/ or docs/ only needs
+# Cargo.*, .cargo/), and on the hub's when hub/ changed; a change of assets/, games/ or docs/ only needs
 # the formatting. PREPUSH_RUNNER, when set, prefixes the cargo commands (a wrapper that queues
 # or limits the builds of a machine, for instance).
 set -euo pipefail

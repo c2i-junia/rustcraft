@@ -3,7 +3,7 @@ ceiling with headroom, and a softening of the band the ear is most sensitive to.
 
 Every generator writes its files through `master(name, x)` (`generate_sounds.write_ogg`, the
 bestiary's and the guardians' variations, `generate_music.master`), and `audio_lint.py` checks
-the files against the same families. `name` is the file's path under `data/sounds/` without its
+the files against the same families. `name` is the file's path under `assets/sounds/` without its
 extension (`mob/gnawer/cry1`), or `music/<piece>` for the music.
 
 What it does, in order:

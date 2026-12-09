@@ -11,7 +11,7 @@ use bevy::{ecs::system::NonSendMarker, prelude::*, window::PrimaryWindow, winit:
 pub const APP_ID: &str = "rustcraft";
 
 /// Drawn by `tools/assetgen/generate_app_icon.py`.
-const ICON_PNG: &[u8] = include_bytes!("../../data/icons/hicolor/256x256/apps/rustcraft.png");
+const ICON_PNG: &[u8] = include_bytes!("../../assets/icons/hicolor/256x256/apps/rustcraft.png");
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, set_window_icon);

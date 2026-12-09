@@ -41,7 +41,7 @@ ARG RUSTCRAFT_BRANCH
 # Like `just generate-release-folder-server`, but with the features of the server alone: the
 # workspace unification of .cargo/config.toml would turn on the `dev` feature of the client, and
 # link Bevy as a shared library the image does not have. The mods of the packs are built too
-# (`tools/dev/build-mods.sh`, which builds those of the network packs of `data/network/` as well),
+# (`tools/dev/build-mods.sh`, which builds those of the network packs of `games/` as well),
 # and the content goes to /content and the network packs to /network with them but without
 # their sources. The cache mounts keep the dependencies between builds.
 RUN --mount=type=cache,target=/root/.cargo/registry \
@@ -51,9 +51,9 @@ RUN --mount=type=cache,target=/root/.cargo/registry \
     --config 'resolver.feature-unification="selected"' \
     && cp target/release/server /rustcraft-server \
     && sh tools/dev/build-mods.sh \
-    && cp -r data/content /content \
+    && cp -r assets/content /content \
     && rm -rf /content/*/mod \
-    && cp -r data/network /network \
+    && cp -r games /network \
     && rm -rf /network/*/mod \
     && for pack in /network/*/; do \
         [ -f "$pack/gameplay.wasm" ] || [ -f "$pack/worldgen.wasm" ] \

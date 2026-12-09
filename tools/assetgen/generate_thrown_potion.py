@@ -1,4 +1,4 @@
-"""Builds the splash potion in flight, data/models/animated/ThrownPotion.glb, voxel by voxel in
+"""Builds the splash potion in flight, assets/models/animated/ThrownPotion.glb, voxel by voxel in
 Blender, with the voxels, the palettes and the exporter of generate_hostiles.py: a round flask of
 glass 4 voxels wide, its liquid a deep violet, with a neck and a cork (`MobKind::ThrownPotion`,
 0.25 wide). Its clips: Walk (its flight) tumbles it end over end, Idle and Attack stand still.
@@ -39,4 +39,4 @@ def clips():
 gh.MOBS["ThrownPotion"] = ("ThrownPotion", potion, clips)
 
 if __name__ == "__main__":
-    gh.export("ThrownPotion", ROOT / "data" / "models" / "animated" / "ThrownPotion.glb")
+    gh.export("ThrownPotion", ROOT / "assets" / "models" / "animated" / "ThrownPotion.glb")

@@ -1,4 +1,4 @@
-"""Builds the sheep model, data/models/animated/Sheep.glb, voxel by voxel in Blender.
+"""Builds the sheep model, assets/models/animated/Sheep.glb, voxel by voxel in Blender.
 
 The sheep is made of 1/16 m voxels, one per pixel of a block texture, in six rigid parts
 (body, head, four legs) and a tail. Its fleece has bevelled edges and is covered with 2x2
@@ -25,7 +25,7 @@ import bpy
 
 ROOT = Path(__file__).resolve().parents[2]
 ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-OUT = Path(ARGS[0]) if ARGS else ROOT / "data" / "models" / "animated" / "Sheep.glb"
+OUT = Path(ARGS[0]) if ARGS else ROOT / "assets" / "models" / "animated" / "Sheep.glb"
 VOX = 1 / 16
 FPS = 24
 PALETTE_SIZE = 16

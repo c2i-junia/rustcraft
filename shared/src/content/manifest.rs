@@ -1,6 +1,6 @@
 //! The manifests of the packs: the `pack.ron` at the root of a pack's folder, which names the
 //! pack, its version, what it needs and what it brings. The base game's own pack
-//! (`data/content/rustcraft/pack.ron`) also splits the game into its official modules
+//! (`assets/content/rustcraft/pack.ron`) also splits the game into its official modules
 //! (`ModuleDef`): which content files each owns, and which world rules (`WorldRules`) it holds.
 //!
 //! A folder without `pack.ron` is still a pack: a third-party pack made before the manifests
@@ -33,7 +33,7 @@ pub const PACK_FILE: &str = "pack.ron";
 /// The newest version of the manifest's layout this game reads.
 pub const MANIFEST_SCHEMA: u32 = 1;
 
-/// The id of the base game's pack, `data/content/rustcraft/`.
+/// The id of the base game's pack, `assets/content/rustcraft/`.
 pub const CORE_PACK: &str = "rustcraft";
 
 /// What kind of pack it is, which the menus sort them by.
@@ -48,7 +48,7 @@ pub enum PackCategory {
     ContentPack,
     /// Gameplay changes by code (`gameplay.wasm`).
     Mod,
-    /// A game of the network (`data/network/*/`).
+    /// A game of the network (`games/*/`).
     Minigame,
     /// Textures, sounds and models only.
     ResourcePack,
@@ -556,7 +556,7 @@ impl DiscoveredPack {
     }
 }
 
-/// The base game's pack in `base` (`data/content/rustcraft/`), then every pack beside it
+/// The base game's pack in `base` (`assets/content/rustcraft/`), then every pack beside it
 /// (`pack_folders`), in the order of their folders' names.
 pub fn discover_pack_manifests(base: &Path) -> Result<Vec<DiscoveredPack>, String> {
     let mut packs = vec![DiscoveredPack::read(base)?];
@@ -567,7 +567,7 @@ pub fn discover_pack_manifests(base: &Path) -> Result<Vec<DiscoveredPack>, Strin
 }
 
 /// Every pack of the folder `dir`, one per subfolder, in the order of their names: the network
-/// packs of `data/network/`.
+/// packs of `games/`.
 pub fn discover_packs_in(dir: &Path) -> Result<Vec<DiscoveredPack>, String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(Vec::new());

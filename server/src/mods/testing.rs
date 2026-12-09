@@ -20,7 +20,7 @@ pub fn fixture(pack: &str, file: &str) -> PathBuf {
     dir.join(file)
 }
 
-/// `dir`, the folder of a pack (of `data/content/`, `data/network/` or of the tests), after
+/// `dir`, the folder of a pack (of `assets/content/`, `games/` or of the tests), after
 /// checking that its mods can run as its sources are today (`super::built::check_built`).
 /// Panics, naming the pack, the file, the cause and the command that rebuilds it, when they
 /// cannot: a test that starts a server with a stale mod would fail later on a timeout, with no

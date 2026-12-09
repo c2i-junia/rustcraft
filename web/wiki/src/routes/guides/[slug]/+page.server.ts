@@ -1,4 +1,4 @@
-// A guide written in the Codex's markup (`data/codex/guides`): the game shows the same text.
+// A guide written in the Codex's markup (`assets/codex/guides`): the game shows the same text.
 import { error } from '@sveltejs/kit';
 import { game, recipesFor, withRefs } from '#lib/server/game.ts';
 

@@ -24,7 +24,7 @@ locator in the end-to-end tests; see "Writing tests" in [AGENTS.md](./AGENTS.md#
 the formatting, and clippy on what changed. `just install-hooks` makes git run it before each
 push.
 
-A change of the content alone (`data/content/**/*.ron`) needs no build: `just check-content`
+A change of the content alone (`assets/content/**/*.ron`) needs no build: `just check-content`
 names the file, the key and the reason of the first error ([docs/CONTENT.md](./docs/CONTENT.md)).
 
 Three more checks are local only, each with a tool to install (the recipe says how when it is

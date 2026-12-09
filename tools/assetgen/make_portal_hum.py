@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Synthesises the hum of the portal films into data/sounds/portal/hum.ogg: the low drone heard
+"""Synthesises the hum of the portal films into assets/sounds/portal/hum.ogg: the low drone heard
 near a film of light of a mod (`scenery`, client/src/scenery/films.rs).
 
 A seamless 6 s loop: a deep drone of a fundamental and its fifth, each doubled a little off so

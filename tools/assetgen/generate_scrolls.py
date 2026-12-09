@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from generate_village_textures import read, write  # noqa: E402
 
-ITEMS = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures" / "items"
+ITEMS = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures" / "items"
 
 # Our name: the wax of its seal and of its ribbon
 SCROLLS = {

@@ -17,5 +17,5 @@
       ("Writing tests" in `AGENTS.md`: no new golden, no literal count or text of the content)
 - [ ] A change players or operators can see has its file in `changelog.d/`
 - [ ] A change of the network protocol increments `PROTOCOL_ID` (`crates/protocol/src/lib.rs`)
-- [ ] New texts have their key in every file of `data/lang/`
+- [ ] New texts have their key in every file of `assets/lang/`
 - [ ] The docs that describe what changed are up to date (`README.md`, `docs/`, `hub/README.md`)

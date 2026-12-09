@@ -18,10 +18,11 @@ files above the root of the repository reads it before anything else, if it exis
   hands the client the server it embeds for Singleplayer), `crates/codex` (the Codex and the
   texts it reads) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
 - Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
-  and the mods of the packs (`data/content/*/mod`, `data/network/*/mod`).
-- Assets are in `data/`, their generators in `tools/assetgen/`, the development scripts in
-  `tools/dev/`, recipes in `Justfile`, and the architecture in `docs/ARCHITECTURE.md`. Never
-  `find /`.
+  and the mods of the packs (`assets/content/*/mod`, `games/*/mod`).
+- Assets are in `assets/`, the packs of the official network in `games/` (a release puts them
+  in `data/` and `data/network/` beside `bin/`), the generators of the assets in
+  `tools/assetgen/`, the development scripts in `tools/dev/`, recipes in `Justfile`, and the
+  architecture in `docs/ARCHITECTURE.md`. Never `find /`.
 - UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches.
   Writing and updating the UI tests (goldens, end-to-end): `docs/TESTING.md`.
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
@@ -57,8 +58,8 @@ files above the root of the repository reads it before anything else, if it exis
 
 What a change rebuilds:
 
-- `data/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
-- `data/lang/*.ron` and `data/codex/guides/*.md`: nothing. The client and `crates/codex` read
+- `assets/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
+- `assets/lang/*.ron` and `assets/codex/guides/*.md`: nothing. The client and `crates/codex` read
   them at run time.
 - A crate of ours: itself and the crates that depend on it. `shared` or `crates/protocol`
   rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
@@ -187,7 +188,7 @@ A line ending in `// hygiene: <reason>` passes; give a reason that a reviewer wo
 ## Content
 
 Blocks, items, recipes, smelting, fuel, tags, families, aliases and mobs are data, in
-`data/content/rustcraft/*.ron`: adding or tuning one is an edit there, with no Rust and no build.
+`assets/content/rustcraft/*.ron`: adding or tuning one is an edit there, with no Rust and no build.
 Then run `just check-content` instead of building: it names the file, the key and the reason of
 the first error (about 0.5 s once the server is built; it builds the server, never the client).
 In a running game or server, `/reload` reads them again. Schema and examples: `docs/CONTENT.md`.
@@ -197,9 +198,10 @@ when the pack has none: `docs/TEXTURES.md`.
 
 ## Mods
 
-A pack is a folder of `data/content/` beside `rustcraft/` (the Abyss: `data/content/abyss/`),
-with its mods' sources in `mod/`. `just build-mods [--dev] [pack...]` builds them to
-`<pack>/*.wasm` (ignored by git, never committed), in `target/mods/`, for `wasm32-wasip2`, never
+A pack is a folder of `assets/content/` beside `rustcraft/` (the Abyss: `assets/content/abyss/`),
+or of `games/` for a game of the official network, with its mods' sources in `mod/`.
+`just build-mods [--dev] [pack...]` builds them to `<pack>/*.wasm` (ignored by git, never
+committed), in `target/mods/`, for `wasm32-wasip2`, never
 in `dev`; packs named build those only (`just build-mods lobby skyblock`). Run it before the
 server's tests that load mods (`server/tests/mods_*.rs`, `*_pack.rs`) and the end-to-end tests
 of a pack; `just test` and `just check` do it themselves. Such a test checks its packs first

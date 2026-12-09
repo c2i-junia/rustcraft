@@ -7,7 +7,7 @@ pack (XSSheep's, kept up by Nova_Wostra): https://github.com/NovaWostra/Pixel-Pe
   `assets/minecraft/textures/block/`, named like Minecraft's ids: `wooden_pickaxe.png`,
   `oak_planks.png`. A file is fetched from
   `https://raw.githubusercontent.com/NovaWostra/Pixel-Perfection-Chorus-Eddit/main/<path>`.
-- Here they go in `data/graphics/base_textures/items/` and `.../blocks/`, named after the
+- Here they go in `assets/graphics/base_textures/items/` and `.../blocks/`, named after the
   content name of the item or the block in PascalCase (its Rust name): `wooden_pickaxe.png`
   becomes `WoodenPickaxe.png`. An item with no texture in `items/` shows the block texture of
   the same name, so a block item needs one only when its icon differs.

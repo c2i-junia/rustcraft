@@ -15,7 +15,7 @@ import sys
 import zlib
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures" / "blocks"
+OUT = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures" / "blocks"
 
 # Our name: the pack's file, copied as it is
 COPIED = {

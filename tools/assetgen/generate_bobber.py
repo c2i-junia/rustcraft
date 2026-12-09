@@ -1,4 +1,4 @@
-"""Builds the float of the fishing rod, data/models/animated/Bobber.glb, voxel by voxel in Blender,
+"""Builds the float of the fishing rod, assets/models/animated/Bobber.glb, voxel by voxel in Blender,
 with the voxels, the palettes and the exporter of generate_hostiles.py: a body 4 voxels wide, red
 above and white below, with a quill on top (`MobKind::Bobber`, 0.25 wide and 0.375 tall). Its
 clips: Idle bobs gently on the water, Walk (its flight) stands still, and Attack, played once at a
@@ -41,4 +41,4 @@ def clips():
 gh.MOBS["Bobber"] = ("Bobber", bobber, clips)
 
 if __name__ == "__main__":
-    gh.export("Bobber", ROOT / "data" / "models" / "animated" / "Bobber.glb")
+    gh.export("Bobber", ROOT / "assets" / "models" / "animated" / "Bobber.glb")

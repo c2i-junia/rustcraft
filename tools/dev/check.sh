@@ -64,7 +64,7 @@ cargo fmt --all -- --check
 # path in their workspaces (`common`) have the same hash, and one would link against the other's.
 tools/dev/build-mods.sh
 for manifest in crates/modapi/Cargo.toml crates/minigame-kit/Cargo.toml \
-    crates/habitants/Cargo.toml data/content/*/mod/Cargo.toml data/network/*/mod/Cargo.toml \
+    crates/habitants/Cargo.toml assets/content/*/mod/Cargo.toml games/*/mod/Cargo.toml \
     server/tests/fixtures/packs/*/mod/Cargo.toml; do
     [ -f "$manifest" ] || continue
     echo "check: fmt and clippy of $manifest"
@@ -72,7 +72,7 @@ for manifest in crates/modapi/Cargo.toml crates/minigame-kit/Cargo.toml \
         crates/modapi/*) target=target/mods/modapi ;;
         crates/minigame-kit/*) target=target/mods/minigame-kit ;;
         crates/habitants/*) target=target/mods/habitants ;;
-        data/network/*) target="target/mods/network-$(basename "$(dirname "$(dirname "$manifest")")")" ;;
+        games/*) target="target/mods/network-$(basename "$(dirname "$(dirname "$manifest")")")" ;;
         *) target="target/mods/$(basename "$(dirname "$(dirname "$manifest")")")" ;;
     esac
     CARGO_TARGET_DIR="$target" cargo fmt --manifest-path "$manifest" --all -- --check
@@ -88,34 +88,34 @@ native=(
     # The shaft of the shaft pack
     "target/mods/shaft server/tests/fixtures/packs/shaft/mod/Cargo.toml -p common"
     # The shape of the Abyss
-    "target/mods/abyss data/content/abyss/mod/Cargo.toml -p common"
+    "target/mods/abyss assets/content/abyss/mod/Cargo.toml -p common"
     # The map, the hazards, the modifiers and the scoring of Collapse
-    "target/mods/network-floor data/network/floor/mod/Cargo.toml -p common"
+    "target/mods/network-floor games/floor/mod/Cargo.toml -p common"
     # The layouts of The Maze, their jumps checked against the player's physics
-    "target/mods/network-course data/network/course/mod/Cargo.toml -p common"
+    "target/mods/network-course games/course/mod/Cargo.toml -p common"
     # The map of the network's lobby
-    "target/mods/network-lobby data/network/lobby/mod/Cargo.toml -p common"
+    "target/mods/network-lobby games/lobby/mod/Cargo.toml -p common"
     # The map, the kits, the knock back and the rules of play of The Cage
-    "target/mods/network-arena data/network/arena/mod/Cargo.toml -p common"
+    "target/mods/network-arena games/arena/mod/Cargo.toml -p common"
     # The plots, the models and the scoring of Replica
-    "target/mods/network-replica data/network/replica/mod/Cargo.toml -p common"
+    "target/mods/network-replica games/replica/mod/Cargo.toml -p common"
     # The platform, the walls and their holes, the waves and the scoring of The Wall
-    "target/mods/network-wall data/network/wall/mod/Cargo.toml -p common"
+    "target/mods/network-wall games/wall/mod/Cargo.toml -p common"
     # The map, the goals, the corridor and its zones, the starts and the scoring of The Pass
-    "target/mods/network-pass data/network/pass/mod/Cargo.toml -p common"
+    "target/mods/network-pass games/pass/mod/Cargo.toml -p common"
     # The course of The Skyway, its modules and their saved files, the kit of each checkpoint
-    "target/mods/network-skyway data/network/skyway/mod/Cargo.toml -p common"
+    "target/mods/network-skyway games/skyway/mod/Cargo.toml -p common"
     # The stadium, the kick-offs, the goals, the touches and the scoring of The Orb
-    "target/mods/network-orb data/network/orb/mod/Cargo.toml -p common"
+    "target/mods/network-orb games/orb/mod/Cargo.toml -p common"
     # The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
     # the revives
-    "target/mods/network-descent data/network/descent/mod/Cargo.toml -p common"
+    "target/mods/network-descent games/descent/mod/Cargo.toml -p common"
     # The map and its saved file, the bases, their beds, forges and stalls, the modes, the
     # timeline, the shop, the throws and the scoring of Bed Wars
-    "target/mods/network-bedwars data/network/bedwars/mod/Cargo.toml -p common"
+    "target/mods/network-bedwars games/bedwars/mod/Cargo.toml -p common"
     # The map of Skyblock and its saved file, the islands, their generators, zones and stalls,
     # the forge's table of ores, the shop and the island level
-    "target/mods/network-skyblock data/network/skyblock/mod/Cargo.toml -p common"
+    "target/mods/network-skyblock games/skyblock/mod/Cargo.toml -p common"
     # The kit of the network's mini-games, its rounds played against a fake host
     "target/mods/minigame-kit crates/minigame-kit/Cargo.toml"
     # The habitants: their personas, presence, mood and speech, and the guardrails of their lines

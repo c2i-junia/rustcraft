@@ -1,4 +1,4 @@
-//! The Abyss pack (`data/content/abyss`) on a new world of seed 7: its gameplay finds the shaft
+//! The Abyss pack (`assets/content/abyss`) on a new world of seed 7: its gameplay finds the shaft
 //! for `/locate abyss`, through a real server, and its worldgen carves it into the chunks there,
 //! through the generator the server makes. Each test copies the content files of the game and of
 //! the pack, with the pack's built `.wasm`, into a temporary assets folder. The `.wasm` are built
@@ -478,7 +478,7 @@ fn the_lip_has_its_falls_and_the_vire_a_floor() {
         .count();
     assert_eq!(runs, 3);
     // the Vire's first floor, as the pack's example `plan` prints it for seed 7: a change of the
-    // shape that moves the Vire moves it, and `data/content/abyss/mod/common/examples/plan.rs`
+    // shape that moves the Vire moves it, and `assets/content/abyss/mod/common/examples/plan.rs`
     // says how to print it again (`ABYSS_SEED=7` for the ground file)
     let start = centre + IVec3::new(22, 79, 197);
     assert_eq!(chunks.block(start), Some(named("hewn_stone")));
@@ -2165,7 +2165,7 @@ fn summon_puts_a_creature_of_the_abyss_at_a_point() {
 
 /// Not a check: writes the engine's ground around the Abyss of the seed `ABYSS_SEED` (7 by
 /// default) to the file `ABYSS_GROUND`, for the pack's example `plan`, which prints the key points
-/// of its shape (`data/content/abyss/mod/common/examples/plan.rs` says how).
+/// of its shape (`assets/content/abyss/mod/common/examples/plan.rs` says how).
 #[test]
 #[ignore = "writes the ground for the plan example: ABYSS_GROUND=<file> [ABYSS_SEED=<seed>]"]
 fn the_ground_around_the_abyss() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Procedurally generates the game's sound effects into data/sounds/.
+"""Procedurally generates the game's sound effects into assets/sounds/.
 
 Every sound is synthesised with a fixed seed, so the output is reproducible and
 entirely original (MIT, like the code). Crumbly materials (grass, dirt, sand,
@@ -34,7 +34,7 @@ SR = 44100
 ROOT = Path(__file__).resolve().parents[2]
 ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else ""
 ARGS = [arg for arg in sys.argv[1:] if arg not in ("--only", ONLY)]
-OUT = Path(ARGS[0]) if ARGS else ROOT / "data" / "sounds"
+OUT = Path(ARGS[0]) if ARGS else ROOT / "assets" / "sounds"
 SEED = 91  # issue #91
 
 

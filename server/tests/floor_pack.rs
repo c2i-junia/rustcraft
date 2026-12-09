@@ -1,4 +1,4 @@
-//! Collapse (`data/network/floor/`, once Breaking Ground), the network pack as a server of the
+//! Collapse (`games/floor/`, once Breaking Ground), the network pack as a server of the
 //! official network runs it (`--network-pack floor --ephemeral --world-type void`): its worldgen
 //! lays the three floors of snow in a void world, and its gameplay plays a whole game of three
 //! rounds with three players, from the waiting to the way back to the lobby, and a duel, with a

@@ -73,7 +73,7 @@ runs:
     with:
       path: ~/.cache/rustcraft/wasm
       key: >-
-        wasm-${{ runner.os }}-${{ hashFiles('data/content/*/mod/**', 'data/network/*/mod/**',
+        wasm-${{ runner.os }}-${{ hashFiles('assets/content/*/mod/**', 'games/*/mod/**',
         'crates/modapi/**', 'crates/minigame-kit/**', 'Cargo.lock') }}
       restore-keys: wasm-${{ runner.os }}-
 
@@ -83,7 +83,7 @@ runs:
     with:
       path: ~/.cache/rustcraft/wasm
       key: >-
-        wasm-${{ runner.os }}-${{ hashFiles('data/content/*/mod/**', 'data/network/*/mod/**',
+        wasm-${{ runner.os }}-${{ hashFiles('assets/content/*/mod/**', 'games/*/mod/**',
         'crates/modapi/**', 'crates/minigame-kit/**', 'Cargo.lock') }}
       restore-keys: wasm-${{ runner.os }}-
 

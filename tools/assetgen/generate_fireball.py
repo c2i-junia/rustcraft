@@ -1,4 +1,4 @@
-"""Builds the fireball a mod launches, data/models/animated/Fireball.glb, voxel by voxel in
+"""Builds the fireball a mod launches, assets/models/animated/Fireball.glb, voxel by voxel in
 Blender, with the voxels, the palettes and the exporter of generate_hostiles.py: a glowing cube of
 fire 6 voxels wide (0.375), a white-hot core under orange and red flames, with tongues of flame on
 its faces out to 8 voxels (`MobKind::Fireball`, the Bed Wars fireball, a box of 0.375). Its clips:
@@ -55,4 +55,4 @@ gh.MOBS["Fireball"] = ("Fireball", fireball, clips)
 gh.LINEAR.add("Fireball")
 
 if __name__ == "__main__":
-    gh.export("Fireball", ROOT / "data" / "models" / "animated" / "Fireball.glb")
+    gh.export("Fireball", ROOT / "assets" / "models" / "animated" / "Fireball.glb")

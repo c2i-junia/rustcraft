@@ -1,6 +1,6 @@
-//! Pictures of The Descent, Bed Wars, Skyblock, The Skyway and The Orb (`data/network/descent/`,
-//! `data/network/bedwars/`, `data/network/skyblock/`, `data/network/skyway/`,
-//! `data/network/orb/`, built by `just build-mods descent bedwars skyblock skyway orb`), each on a
+//! Pictures of The Descent, Bed Wars, Skyblock, The Skyway and The Orb (`games/descent/`,
+//! `games/bedwars/`, `games/skyblock/`, `games/skyway/`,
+//! `games/orb/`, built by `just build-mods descent bedwars skyblock skyway orb`), each on a
 //! server of its pack off the network, for a human to look at: the camp, the card, the first level,
 //! its guardian awake, its brazier and cairn, and the results of a run lost; for each map of Bed
 //! Wars, a base close and whole, the bars and panel of a round, the shops, the middle, an island of
@@ -950,7 +950,7 @@ fn snapshot_the_skyway_advanced() {
     }
 }
 
-/// A duel of The Orb (`data/network/orb/`, built by `just build-mods orb`): the kick-off from the
+/// A duel of The Orb (`games/orb/`, built by `just build-mods orb`): the kick-off from the
 /// player's half, the orb on the centre spot, the orb thrown by the glyph ready in the staff, the
 /// goal of Givre from the pitch, and the stadium from above. Saved with `UI_SNAPSHOTS=1`, as
 /// `orb_*`.

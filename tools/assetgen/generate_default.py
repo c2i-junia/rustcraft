@@ -5,7 +5,7 @@ import struct
 import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2] / "data/graphics"
+ROOT = Path(__file__).resolve().parents[2] / "assets/graphics"
 TARGETS = [
     "base_textures/blocks/_Default.png",
     "custom_textures/blocks/_Default.png",

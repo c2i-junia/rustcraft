@@ -14,7 +14,7 @@ from PIL import Image
 
 from generate_ether import tablet
 
-GRAPHICS = Path(__file__).resolve().parents[2] / "data" / "graphics"
+GRAPHICS = Path(__file__).resolve().parents[2] / "assets" / "graphics"
 BLOCKS = GRAPHICS / "base_textures" / "blocks"
 ITEMS = GRAPHICS / "base_textures" / "items"
 HUD = GRAPHICS / "hud"

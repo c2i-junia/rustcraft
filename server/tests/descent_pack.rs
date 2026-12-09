@@ -1,4 +1,4 @@
-//! The Descent (`data/network/descent/`), the network pack as a server of the official network
+//! The Descent (`games/descent/`), the network pack as a server of the official network
 //! runs it (`--network-pack descent --ephemeral --world-type void`): its gameplay lays its saved
 //! maps (the camp and the five levels under it) in a void world and plays runs with a hub of the
 //! tests. The players stand where their moves would have taken them, as a client's moves put

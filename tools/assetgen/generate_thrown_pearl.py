@@ -1,4 +1,4 @@
-"""Builds the rift pearl in flight, data/models/animated/ThrownPearl.glb, voxel by voxel in
+"""Builds the rift pearl in flight, assets/models/animated/ThrownPearl.glb, voxel by voxel in
 Blender, with the voxels, the palettes and the exporter of generate_hostiles.py: a round pearl 4
 voxels wide, deep teal with a pale glint and a dark rift across (`MobKind::ThrownPearl`, 0.25
 wide). Its clips: Walk (its flight) spins it, Idle and Attack stand still.
@@ -47,4 +47,4 @@ def clips():
 gh.MOBS["ThrownPearl"] = ("ThrownPearl", pearl, clips)
 
 if __name__ == "__main__":
-    gh.export("ThrownPearl", ROOT / "data" / "models" / "animated" / "ThrownPearl.glb")
+    gh.export("ThrownPearl", ROOT / "assets" / "models" / "animated" / "ThrownPearl.glb")

@@ -9,7 +9,7 @@ import struct
 import zlib
 from pathlib import Path
 
-BLOCKS = Path(__file__).resolve().parents[2] / "data" / "graphics" / "base_textures" / "blocks"
+BLOCKS = Path(__file__).resolve().parents[2] / "assets" / "graphics" / "base_textures" / "blocks"
 SIZE = 16
 # From the darkest to the lightest: joints and cracks, then the rock's shades
 SHADES = ["1c1d23", "26272e", "2e2f37", "363740", "3e3f49", "474954", "52545f"]

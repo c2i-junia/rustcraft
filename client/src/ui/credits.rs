@@ -1,4 +1,4 @@
-//! The credits (`data/credits.txt`), which scroll up over the whole window until their end, or
+//! The credits (`assets/credits.txt`), which scroll up over the whole window until their end, or
 //! until the player skips them. They show over the game once the Ember Mother is beaten, with the
 //! statistics of the player after their opening, and from the Credits button of the About tab
 //! of the settings (`open_credits`): without them from the menus, with them in a game.
@@ -17,7 +17,7 @@ use crate::ui::menus::progress::stat_values;
 use crate::ui::theme;
 use crate::ui::widgets::focus::keep_focus_inside;
 
-const CREDITS: &str = include_str!("../../../data/credits.txt");
+const CREDITS: &str = include_str!("../../../assets/credits.txt");
 
 /// How fast they scroll, in logical px a second, and faster while Space is held.
 const SPEED: f32 = 42.0;

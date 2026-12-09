@@ -30,7 +30,7 @@ pub fn check_settings(settings: &RealmSettings) -> Result<(), String> {
     allowed(&settings.difficulty, &DIFFICULTIES, "the difficulty")
 }
 
-/// The pack of the lobby of the official network, `data/network/lobby/`.
+/// The pack of the lobby of the official network, `games/lobby/`.
 pub const LOBBY_PACK: &str = "lobby";
 
 /// Checks the kind and game of a start, and gives the network pack the server loads: none for

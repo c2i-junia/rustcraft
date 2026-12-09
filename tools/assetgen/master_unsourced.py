@@ -32,7 +32,7 @@ UNSOURCED = [
 
 def main():
     for name in UNSOURCED:
-        rel = f"data/sounds/{name}.ogg"
+        rel = f"assets/sounds/{name}.ogg"
         source = subprocess.run(["git", "-C", str(ROOT), "show", f"{SOURCE}:{rel}"], capture_output=True, check=True).stdout
         probe = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels", "-of", "csv=p=0", "-"],

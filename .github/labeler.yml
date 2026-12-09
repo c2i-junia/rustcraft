@@ -7,8 +7,8 @@
       - any-glob-to-any-file:
           - client/src/ui/**
           - client/src/i18n/**
-          - data/lang/**
-          - data/ui/**
+          - assets/lang/**
+          - assets/ui/**
 
 "area:rendering":
   - changed-files:
@@ -17,8 +17,8 @@
           - client/src/camera/**
           - client/src/portal/**
           - client/src/scenery/**
-          - data/graphics/**
-          - data/models/**
+          - assets/graphics/**
+          - assets/models/**
 
 "area:gameplay":
   - changed-files:
@@ -26,7 +26,7 @@
           - shared/src/players/**
           - shared/src/world/**
           - server/src/world/**
-          - data/content/**
+          - assets/content/**
 
 "area:multiplayer":
   - changed-files:
@@ -44,7 +44,7 @@
 "area:minigames":
   - changed-files:
       - any-glob-to-any-file:
-          - data/network/**
+          - games/**
           - crates/minigame-kit/**
           - crates/habitants/**
 
@@ -53,14 +53,14 @@
       - any-glob-to-any-file:
           - crates/modapi/**
           - server/src/mods/**
-          - data/content/*/mod/**
+          - assets/content/*/mod/**
           - docs/MODS.md
 
 "area:audio":
   - changed-files:
       - any-glob-to-any-file:
-          - data/sounds/**
-          - data/music/**
+          - assets/sounds/**
+          - assets/music/**
           - client/src/audio/**
           - tools/assetgen/audio_lint.py
           - tools/assetgen/sound_master.py

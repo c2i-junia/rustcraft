@@ -1,0 +1,94 @@
+# The creatures under the Veil of seed 42 (docs/rfcs/abyss-creatures.md), for the e2e
+# `places` pictures (client/src/e2e/places.rs), in --release:
+# UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/assets/content/abyss/mod/creatures.txt tools/dev/headless.sh 1500 cargo test --release -p client --lib -- --ignored --exact e2e::places::snapshot_the_places_of_a_file
+# Each creature is summoned (`summon`, the gameplay's `/summon`) at a spot of the plan of seed 42
+# (`--example plan`, as places.txt says) where its kind appears: a tortoise on the wide grass of
+# the Lagoon by the west wall; a weaver on two roots where its web hangs wide and free (found
+# with `common::life::weavers::plan` over the shape's roots). A summon is the stand's, from the
+# centre, its feet at the point. The cameras see their creature through air only.
+seed 42
+pack abyss
+centre -798 137
+
+# a garden tortoise on the Lagoon's grass, 5 by 5 and open over it, at (-160, -249, 8); from the
+# side, then from the south-east, a while after (it grazes or walks round its home: the camera
+# stays 20 off it)
+stand -150 -240 22
+summon abyss_tortoise -160 -248 8
+wait 4
+shot tortoise -149 -244 16 -160 -246.5 8
+wait 20
+shot tortoise_later -146.3 -241.5 21.7 -160 -246.5 8
+
+# a weaver on the grip of root bridge 4 on its needle (feet at (95, -125, 6)): just come; then
+# its web, planned in its first 36 s and woven a cell a second, hung across z at z 9 round its
+# hub (87, -133, 9) between the grip and the needle, from its open side
+stand 92 -128 22
+summon abyss_weaver 95 -125 6
+wait 3
+shot weaver 91.6 -122.8 11.9 95 -124.5 6
+wait 220
+shot weaver_web 87 -131 34 87 -133 9
+
+# a weaver on a root wrapping needle 6, by the Lagoon's floor (feet at (-57, -244, -122)): its
+# web across x at x -57, round its hub (-57, -236, -128)
+stand -45 -238 -120
+summon abyss_weaver -57 -244 -122
+wait 220
+shot weaver_web_lagoon -33 -235 -127 -57 -236 -128
+
+# a root prowler on the roots round the grip of root bridge 4, summoned by a command (absolute:
+# the centre is at x -797.5, z 137.5) with its feet at (95, -125, 6) right before its first
+# shot, the player in Creative 4.5 off on the same roots (feet at (93, -127, 2)); then the
+# player is made a prey. The player looks north (-z) all along (the shots move the camera
+# only), so the prowler, south of it, is at its back: it pounces at once (and, the player never
+# turning, kills the player a shot or two later: a shot takes seconds)
+stand 93 -126.5 2
+command /summon abyss_prowler -702.5 -125 143.5
+wait 1.5
+shot prowler 87 -123 2 94.5 -125.5 5.5
+command /gamemode survival
+wait 0.3
+shot prowler_pounce_1 86.5 -123 1 91.5 -126.3 2.5
+wait 0.3
+shot prowler_pounce_2 86.5 -123 1 91.5 -126.3 2.5
+
+# mist snatchers at midnight in the open column (-30, -30) of the Veil (no cell but air within
+# 10): one summoned with its back out of the Veil's top (-30), seen from over it; one inside,
+# 10 east, seen from 5 off; one under its bottom (-90), seen from under it against the Veil
+time 0
+stand -30 -60 -22
+command /summon abyss_snatcher -827.5 -31 107.5
+wait 0.3
+shot snatcher_veil_top -24 -21 -36 -30 -30 -30
+command /summon abyss_snatcher -817.5 -46 107.5
+wait 0.3
+shot snatcher_in_veil -16 -45 -33.5 -20 -45.5 -30
+command /summon abyss_snatcher -827.5 -93 107.5
+wait 1
+shot snatcher_under_veil -24 -99 -37 -30 -92 -30
+
+# the Veil Serpent: its ring is 168 out of the centre, swum against the angle (`--example plan`):
+# at (0, 168) it heads +x, its body trailing some 34 behind it toward -x. Summoned by a command
+# on its ring right before each shot, near the player, so that it is the one the gameplay keeps
+# (the shaft's own, and the one summoned before, are farther). A stand's world takes some 60 to
+# 75 s of the server's clock to load, and a shot comes 1.5 to 9 s after its command (the
+# serpent is then 8 to 50 on): the framings below are what came out once, take them again if
+# one misses it. Its breach lasts 30 s from dawn (6:00) and is highest from 10.5 to 19.5 s in,
+# its centre 12 over the Veil's top (-18): the stand starts an hour before dawn, for one shot
+# of it, from the side over the cloud sea. At noon, from 16 off at its side in the fog of the
+# Veil, its head (its box) out of the picture to the left; then, the serpent farther on, its
+# tail end alone at the left edge: the body is drawn though the box is off screen
+time 4.94
+stand -10 -10 140
+command /summon abyss_serpent -797.5 -18 305.5
+wait 0.5
+shot serpent_breach 0 -4 128 -6 -19 168
+time 12
+stand -10 -40 160
+command /summon abyss_serpent -797.5 -46 305.5
+wait 0.5
+shot serpent_in_veil -8 -40 152 -8 -46 168
+command /summon abyss_serpent -797.5 -46 305.5
+wait 0.5
+shot serpent_tail -2 -38 150 -2 -42 168

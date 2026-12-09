@@ -1,4 +1,4 @@
-"""Builds the guardians of the great structures, data/models/animated/<Name>.glb, voxel by voxel
+"""Builds the guardians of the great structures, assets/models/animated/<Name>.glb, voxel by voxel
 in Blender, with the parts, palettes and exporter of `generate_hostiles.py`: the Dunecaller of
 the sunken desert temple, the Iron Castellan of the ruined mountain fortress and the Tidecaller
 of the drowned city. Their clips are Attack, Idle and Walk, as the hostiles' (glTF animations 0,
@@ -323,7 +323,7 @@ def main():
             h.render(scene, out / f"{name}.png", 600, 600)
         return
     for name in args or CREATURES:
-        h.export(name, h.ROOT / "data" / "models" / "animated" / f"{name}.glb")
+        h.export(name, h.ROOT / "assets" / "models" / "animated" / f"{name}.glb")
 
 
 if __name__ == "__main__":
