@@ -825,6 +825,15 @@ impl Gameplay for ProbeV3 {
 | Memory | 64 MiB per gameplay instance, 64 MiB per worldgen instance | the allocation fails, and the mod traps |
 | State | 1 MiB | refused |
 
+What makes a tick long is mostly the calls of the host, each across the sandbox's edge, and the
+work that grows with the round: a name looked up (`item`, `block`, `mob`) is a call of the host,
+to look up once; a cell read with `get_block` in a loop over a list that grows (an island being
+built, a wall) is read again each tick, where a mod can go on from where it stopped and read the
+whole list again now and then; a box read with `find_in_box` on every island in one tick is
+better spread over a few ticks. `server::perf::take_mod_times` gives the time of each hook while
+the measures are on (`shared::perf::set_enabled`); Skyblock's `bots_pack::skyblock_tick_times`
+prints those of a round, tick by tick.
+
 Time never cuts a call nor disables a mod: a call cut in the middle would leave what it changed
 half done. A mod that never returns holds its thread (the server's tick, or a thread that
 generates chunks), and the log reads `Mod <pack>: a call has run 10 s more without returning;

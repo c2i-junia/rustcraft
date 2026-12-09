@@ -630,3 +630,102 @@ fn skyblock_alone_with_a_bot() {
         bots(app).is_empty()
     });
 }
+
+/// How long Skyblock's calls take in each tick of a round of its eight islands, seven of them
+/// the bots': the average, the worst ticks, minute by minute. The server of a test is built in
+/// debug, so the host's side of each call (the reads and writes of the world) is slower than on a
+/// release server; the mod's own code is its release wasm, as in production. Opt-in:
+/// `just build-mods skyblock`, then `cargo test -p server --test it --
+/// bots_pack::skyblock_tick_times --ignored --nocapture` (`SKYBLOCK_LOG=1` shows the mod's log).
+/// The habitants come one at a time, and the round may start before the last: the first line
+/// says how many islands it played.
+#[test]
+#[ignore]
+fn skyblock_tick_times() {
+    if std::env::var_os("SKYBLOCK_LOG").is_some() {
+        let _ = bevy::log::tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .try_init();
+    }
+    shared::perf::set_enabled(true);
+    let content = content();
+    let hub = hub();
+    let mut app = game_server(
+        "skyblock",
+        content.path(),
+        &hub,
+        (IVec3::new(-5, 2, -5), IVec3::new(4, 5, 4)),
+        Vec3::new(0.5, 65.0, 0.5),
+    );
+    let length = std::env::var("SKYBLOCK_LENGTH").unwrap_or_else(|_| "short".into());
+    assert!(command(&mut app, &format!("option length {length}")).is_some());
+    // an island for each habitant: the round starts by itself once they fill most of them
+    let playing = |app: &App| map(app).players[&ANN].game_mode == GameMode::Survival;
+    assert_eq!(command(&mut app, "seats max"), Some(String::new()));
+    until(&mut app, 60 * 20, "the habitants", |app| {
+        bots(app).len() >= 6 || playing(app)
+    });
+    if !playing(&app) {
+        let _ = command(&mut app, "start");
+    }
+    until(&mut app, 60 * 20, "the go", playing);
+    let islanders = map(&app)
+        .players
+        .values()
+        .filter(|p| p.game_mode == GameMode::Survival)
+        .count();
+    server::perf::take_mod_times();
+    let mut per_tick: Vec<f32> = Vec::new();
+    let mut hooks: Vec<(String, f32, f32, u32)> = Vec::new();
+    for _ in 0..25 * 60 * 20 {
+        if !results(&hub).is_empty() {
+            break;
+        }
+        ticks(&mut app, 1);
+        let mut used = 0.0;
+        for (hook, sum) in server::perf::take_mod_times() {
+            used += sum.total_ms;
+            match hooks.iter_mut().find(|h| h.0 == hook) {
+                Some(h) => {
+                    h.1 += sum.total_ms;
+                    h.2 = h.2.max(sum.max_ms);
+                    h.3 += sum.runs;
+                }
+                None => hooks.push((hook, sum.total_ms, sum.max_ms, sum.runs)),
+            }
+        }
+        per_tick.push(used);
+    }
+    let stats = |ticks: &[f32]| {
+        let mut sorted = ticks.to_vec();
+        sorted.sort_by(f32::total_cmp);
+        let at = |q: f32| sorted[((sorted.len() - 1) as f32 * q) as usize];
+        format!(
+            "avg {:.2} ms, p50 {:.2}, p99 {:.2}, max {:.2}, over 5 ms {}, over 20 ms {}",
+            ticks.iter().sum::<f32>() / ticks.len() as f32,
+            at(0.5),
+            at(0.99),
+            at(1.0),
+            ticks.iter().filter(|&&t| t > 5.0).count(),
+            ticks.iter().filter(|&&t| t > 20.0).count(),
+        )
+    };
+    eprintln!(
+        "skyblock, {islanders} islands, {} ticks: {}",
+        per_tick.len(),
+        stats(&per_tick)
+    );
+    for (minute, ticks) in per_tick.chunks(60 * 20).enumerate() {
+        eprintln!("  minute {minute}: {}", stats(ticks));
+    }
+    let mut worst: Vec<(usize, f32)> = per_tick.iter().copied().enumerate().collect();
+    worst.sort_by(|a, b| b.1.total_cmp(&a.1));
+    eprintln!(
+        "  worst ticks (tick of the round, ms): {:?}",
+        &worst[..10.min(worst.len())]
+    );
+    for (hook, total, max, runs) in hooks {
+        eprintln!("  {hook}: {runs} calls, {total:.0} ms in all, max {max:.2} ms");
+    }
+    shared::perf::set_enabled(false);
+}
