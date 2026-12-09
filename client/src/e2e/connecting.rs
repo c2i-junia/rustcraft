@@ -114,8 +114,8 @@ fn nowhere() -> GameFolder {
 #[track_caller]
 fn join_nowhere() -> Harness {
     let mut h = Harness::start(nowhere(), Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Nowhere");
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     h
@@ -154,7 +154,7 @@ fn cube(center: IVec3) -> impl Iterator<Item = IVec3> {
 fn the_connecting_card_is_drawn_on_its_first_frame() {
     let mut h = join_nowhere();
     h.frames(1);
-    assert!(h.is_visible(&L::role(Role::Button, "Cancel")));
+    assert!(h.is_visible(&L::role_lang(Role::Button, "common.cancel")));
     assert!(h.is_visible(&card_title("Joining \"Nowhere\"")));
     // laid out once: no font still loading would move its text later, on the card or in the
     // hint bar
@@ -195,10 +195,16 @@ fn the_connecting_card_shows_its_steps_and_cancel_or_escape_returns_to_the_serve
     for text in ["127.0.0.1:9", "Connecting", "Loading chunks", "Spawning"] {
         h.wait_for(&L::text(text).within(L::marker::<ConnectingCard>()), SCREEN);
     }
-    assert!(h.is_visible(&L::role(Role::ProgressIndicator, "Progress")));
-    assert_eq!(h.focus_label().as_deref(), Some("Cancel"));
+    assert!(h.is_visible(&L::role_lang(
+        Role::ProgressIndicator,
+        "connecting.progress"
+    )));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("common.cancel"))
+    );
 
-    h.click(&L::role(Role::Button, "Cancel"));
+    h.click(&L::role_lang(Role::Button, "common.cancel"));
     h.wait_for_game_state(GameState::Menu, SCREEN);
     h.frames(2);
     assert_eq!(h.menu_state(), MenuState::Multi);
@@ -227,17 +233,17 @@ fn cancel_returns_to_the_world_it_was_opening() {
         .with_played_world("Recent", 0, hour)
         .with_played_world("Survie", 0, 24 * hour);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     let survie = L::role(Role::ListItem, "Survie");
     h.wait_for(&survie, SCREEN);
     h.click(&survie);
-    h.click(&L::role(Role::Button, "Play"));
+    h.click(&L::role_lang(Role::Button, "worlds.play"));
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     assert!(h.is_visible(&card_title("Opening \"Survie\"")));
-    assert!(h.is_visible(&L::text("Starting the world").within(L::marker::<ConnectingCard>())));
+    assert!(h.is_visible(&L::lang("connecting.starting").within(L::marker::<ConnectingCard>())));
 
-    h.click(&L::role(Role::Button, "Cancel"));
+    h.click(&L::role_lang(Role::Button, "common.cancel"));
     h.wait_for_game_state(GameState::Menu, SCREEN);
     h.frames(2);
     assert_eq!(h.menu_state(), MenuState::Solo);
@@ -249,12 +255,12 @@ fn cancel_returns_to_the_world_it_was_opening() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_world_opens_once_the_chunks_around_the_player_are_loaded() {
     let mut h = Harness::start(GameFolder::new().with_world("Survie"), Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Survie");
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     assert!(h.is_visible(&card_title("Opening \"Survie\"")));
-    assert!(h.is_visible(&L::text("Starting the world").within(L::marker::<ConnectingCard>())));
+    assert!(h.is_visible(&L::lang("connecting.starting").within(L::marker::<ConnectingCard>())));
 
     // the first frame of the game: the terrain around the player is already shown
     h.wait_for_game_state(GameState::Game, SERVER);
@@ -273,8 +279,8 @@ fn a_world_opens_once_the_chunks_around_the_player_are_loaded() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_world_cancelled_while_loading_chunks_opens_again_from_nothing() {
     let mut h = Harness::start(GameFolder::new().with_world("Survie"), Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Survie");
     h.wait_until("Loading chunks", SERVER, |w| {
         w.get_resource::<ConnectWatch>()
@@ -303,12 +309,12 @@ fn a_world_cancelled_while_loading_chunks_opens_again_from_nothing() {
 
     // opened again at once, the world waits on its card for the cancelled world's server, and
     // Cancel still goes back to the list
-    let closing = L::text(CLOSING_LAST_WORLD).within(L::marker::<ConnectingCard>());
+    let closing = L::lang(CLOSING_LAST_WORLD).within(L::marker::<ConnectingCard>());
     h.play_world("Survie");
     h.wait_for(&closing, SCREEN);
     h.frames(3);
     assert_eq!(h.game_state(), GameState::PreGameLoading);
-    h.click(&L::role(Role::Button, "Cancel"));
+    h.click(&L::role_lang(Role::Button, "common.cancel"));
     h.wait_for_game_state(GameState::Menu, SCREEN);
     h.frames(2);
     assert_eq!(h.menu_state(), MenuState::Solo);
@@ -329,14 +335,14 @@ fn a_server_that_never_answers_times_out_then_says_it_runs_another_version() {
     let mut h = Harness::start(nowhere(), Options::default());
     h.world_mut()
         .insert_resource(ConnectTimeout(CONNECT_TIMEOUT));
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     // offline, as an old server without a status port reads: it may still be joined
     h.wait_for(
-        &L::text("Offline").within(L::role(Role::ListItem, "Nowhere")),
+        &L::lang("servers.status.offline").within(L::role(Role::ListItem, "Nowhere")),
         SERVER,
     );
-    let join = h.get(&L::role(Role::Button, "Join"));
+    let join = h.get(&L::role_lang(Role::Button, "servers.join"));
     assert!(h.world().get::<InteractionDisabled>(join).is_none());
 
     let t0 = Instant::now();
@@ -371,8 +377,11 @@ fn a_server_that_never_answers_times_out_then_says_it_runs_another_version() {
     h.wait_for(&incompatible, SERVER);
     // trying again cannot help: only the way back is offered
     h.frames(1);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(TRY_AGAIN)).within(incompatible)));
-    assert_eq!(h.focus_label().as_deref(), Some("Back to Servers"));
+    assert!(!h.is_visible(&L::lang(TRY_AGAIN).within(incompatible)));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("connect.back_servers"))
+    );
 
     h.press(KeyCode::Escape);
     h.wait_for_game_state(GameState::Menu, SCREEN);
@@ -393,8 +402,8 @@ fn an_invalid_player_name_is_said_before_connecting() {
         ..default()
     };
     let mut h = Harness::start(nowhere(), options);
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Nowhere");
     let invalid_name = error_card("Your name is not accepted");
     h.wait_for(&invalid_name, SCREEN);
@@ -402,13 +411,16 @@ fn an_invalid_player_name_is_said_before_connecting() {
     assert!(!h.world().contains_resource::<NetcodeClientTransport>());
     // trying again cannot help: only the way back is offered
     h.frames(1);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(TRY_AGAIN)).within(invalid_name)));
-    assert_eq!(h.focus_label().as_deref(), Some("Back to Servers"));
+    assert!(!h.is_visible(&L::lang(TRY_AGAIN).within(invalid_name)));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("connect.back_servers"))
+    );
 
     h.hover_at(Vec2::ZERO);
     h.assert_screenshot("connect_error");
 
-    h.click(&L::role(Role::Button, "Back to Servers"));
+    h.click(&L::role_lang(Role::Button, "connect.back_servers"));
     h.wait_until("the server list", SCREEN, |w| {
         *w.resource::<State<MenuState>>().get() == MenuState::Multi
     });
@@ -429,16 +441,19 @@ fn a_world_that_cannot_load_says_why_and_returns_to_its_card() {
         .with_world("Alpha")
         .with_broken_world("Broken");
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Broken");
-    let title = "Cannot open \"Broken\"";
+    let title = &crate::i18n::trf("connect.cannot_open", &[("name", &"Broken")]);
     h.wait_for(&error_card(title), SERVER);
-    assert!(h.is_visible(&L::text_containing("could not be loaded").within(error_card(title))));
+    assert!(h.is_visible(&L::lang("connect.load_failed").within(error_card(title))));
     // opening the world again would stop the same way: only the way back is offered
     h.frames(1);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(TRY_AGAIN)).within(error_card(title))));
-    assert_eq!(h.focus_label().as_deref(), Some("Back to Worlds"));
+    assert!(!h.is_visible(&L::lang(TRY_AGAIN).within(error_card(title))));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("connect.back_worlds"))
+    );
 
     h.press(KeyCode::Escape);
     h.wait_until("the world list", SCREEN, |w| {
@@ -450,8 +465,8 @@ fn a_world_that_cannot_load_says_why_and_returns_to_its_card() {
     // the server that stopped was waited for: the world is not said to be still closing
     h.play_world("Broken");
     h.wait_for(&error_card(title), SERVER);
-    assert!(h.is_visible(&L::text_containing("could not be loaded").within(error_card(title))));
-    assert!(!h.is_visible(&L::text_containing("still closing")));
+    assert!(h.is_visible(&L::lang("connect.load_failed").within(error_card(title))));
+    assert!(!h.is_visible(&L::lang("connect.still_closing")));
 
     // the world is deleted while its card shows: the list focuses another one
     fs::remove_dir_all(h.folder().join(SAVE_PATH).join("Broken")).unwrap();
@@ -473,10 +488,10 @@ fn a_long_error_stays_inside_its_card_at_800x600() {
         ..default()
     };
     let mut h = Harness::start(GameFolder::new().with_broken_world(&name), options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world(&name);
-    let title = format!("Cannot open \"{name}\"");
+    let title = crate::i18n::trf("connect.cannot_open", &[("name", &name)]);
     h.wait_for(&error_card(&title), SERVER);
     h.frames(1);
     let panel = L::marker::<DialogPanel>().within(error_card(&title));
@@ -490,7 +505,7 @@ fn a_long_error_stays_inside_its_card_at_800x600() {
         .width();
     for text in [
         L::text(&title).within(error_card(&title)),
-        L::text_containing("could not be loaded").within(error_card(&title)),
+        L::lang("connect.load_failed").within(error_card(&title)),
     ] {
         let rect = h.rect_of(&text);
         assert!(
@@ -520,15 +535,15 @@ fn a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_car
         .with_servers(&[("Local test", &ip)])
         .with_world("Survie");
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.wait_for(
         &L::text("1 / 64").within(L::role(Role::ListItem, "Local test")),
         SERVER,
     );
 
     h.join_server_card("Local test");
-    let refused = "\"Local test\" refused you";
+    let refused = &crate::i18n::trf("connect.refused", &[("name", &"Local test")]);
     h.wait_for(&error_card(refused), SERVER);
     assert!(h.is_visible(&L::text_containing("\"Tester\"").within(error_card(refused))));
     assert_eq!(h.focus_label().as_deref(), Some(crate::i18n::tr(TRY_AGAIN)));
@@ -573,8 +588,8 @@ fn a_refused_join_says_why_and_a_stopped_server_sends_the_player_back_to_its_car
 
     // and the next session opens
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Survie");
     h.wait_for_game_state(GameState::Game, SERVER);
 }
@@ -595,16 +610,13 @@ fn a_player_off_the_whitelist_or_kicked_is_told_why_on_the_error_card() {
     let ip = format!("127.0.0.1:{}", addr.port());
     let folder = GameFolder::new().with_servers(&[("Local test", &ip)]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Local test");
 
-    let dismissed = "Disconnected from \"Local test\"";
+    let dismissed = &crate::i18n::trf("connect.dismissed", &[("name", &"Local test")]);
     h.wait_for(&error_card(dismissed), SERVER);
-    assert!(h.is_visible(
-        &L::text_containing("You are not on the whitelist of this server.")
-            .within(error_card(dismissed))
-    ));
+    assert!(h.is_visible(&L::lang("server.not_whitelisted").within(error_card(dismissed))));
     assert_eq!(h.game_state(), GameState::Menu);
     assert_eq!(h.focus_label().as_deref(), Some(crate::i18n::tr(TRY_AGAIN)));
 
@@ -621,8 +633,11 @@ fn a_player_off_the_whitelist_or_kicked_is_told_why_on_the_error_card() {
     );
     h.wait_for(&error_card(dismissed), SERVER);
     assert!(h.is_visible(
-        &L::text_containing("You were kicked from the server: see you")
-            .within(error_card(dismissed))
+        &L::text(&crate::i18n::trf(
+            "server.kicked_reason",
+            &[("reason", &"see you")]
+        ))
+        .within(error_card(dismissed))
     ));
     assert_eq!(h.game_state(), GameState::Menu);
     admin.leave();
@@ -639,14 +654,14 @@ fn a_session_forgets_what_the_last_was_told_while_it_loaded() {
     use shared::world::MobKind;
 
     let mut h = Harness::start(nowhere(), Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
     h.world_mut().resource_mut::<NearBoss>().0 = Some(BossBar {
         kind: MobKind::EmberMother,
         health: 100,
         max_health: 200,
     });
     h.world_mut().resource_mut::<CreditsDue>().0 = true;
-    h.click(&L::text("Multiplayer"));
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Nowhere");
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     assert_eq!(*h.world().resource::<NearBoss>(), NearBoss(None));

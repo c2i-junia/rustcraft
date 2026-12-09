@@ -37,12 +37,12 @@ use crate::ui::widgets::hints::HintBar;
 
 /// The pause menu, found by its role and title.
 fn pause_menu() -> L {
-    L::role(Role::Dialog, crate::i18n::tr(PAUSE_TITLE))
+    L::role_lang(Role::Dialog, PAUSE_TITLE)
 }
 
-/// A button, found by its role and label.
-fn button(label: &str) -> L {
-    L::role(Role::Button, label)
+/// A button, found by its role and the language key of its label.
+fn button(key: &str) -> L {
+    L::role_lang(Role::Button, key)
 }
 
 /// The rectangle of `entity`, in physical pixels.
@@ -99,13 +99,16 @@ fn the_pause_menu_opens_on_back_to_game_and_escape_returns_to_the_game() {
     h.key_up(KeyCode::Escape);
     // the world under the title
     assert!(h.is_visible(&L::text("Pause").within(pause_menu())));
-    assert_eq!(h.focus_label().as_deref(), Some("Back to game"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("pause.back"))
+    );
     let labels = [
-        "Back to game",
-        "Progress",
-        "Settings",
-        "Save now",
-        "Save and quit to title",
+        "pause.back",
+        "progress.title",
+        "settings.title",
+        "pause.save_now",
+        "pause.save_quit",
     ];
     let heights: Vec<f32> = labels
         .iter()
@@ -115,7 +118,7 @@ fn the_pause_menu_opens_on_back_to_game_and_escape_returns_to_the_game() {
         heights.windows(2).all(|pair| pair[0] < pair[1]),
         "{heights:?}"
     );
-    assert!(h.is_visible(&L::text("Esc").within(L::marker::<HintBar>())));
+    assert!(h.is_visible(&L::lang("keycap.Esc").within(L::marker::<HintBar>())));
 
     // the hotbar and the reticle are back in the frame the menu is gone
     h.key_down(KeyCode::Escape);
@@ -136,16 +139,25 @@ fn the_keyboard_alone_drives_the_pause_menu() {
     h.press(KeyCode::Escape);
     h.wait_for(&pause_menu(), SCREEN);
     h.press(KeyCode::ArrowDown);
-    assert_eq!(h.focus_label().as_deref(), Some("Progress"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("progress.title"))
+    );
     h.press(KeyCode::ArrowDown);
-    assert_eq!(h.focus_label().as_deref(), Some("Codex"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("codex.title"))
+    );
     h.press(KeyCode::ArrowDown);
-    assert_eq!(h.focus_label().as_deref(), Some("Settings"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("settings.title"))
+    );
     assert_eq!(h.focus_ring(), theme::accent());
 
     // Enter opens the settings, and Escape gives the focus back to Settings
     h.press(KeyCode::Enter);
-    h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
+    h.wait_for(&L::role_lang(Role::Tab, "settings.controls"), SCREEN);
     h.press(KeyCode::Escape);
     assert_eq!(h.count::<SettingsRoot>(), 0);
     assert_eq!(h.count::<PauseMenu>(), 1);
@@ -156,12 +168,12 @@ fn the_keyboard_alone_drives_the_pause_menu() {
     );
     assert_eq!(h.focus_ring(), theme::accent());
     h.press(KeyCode::Enter);
-    h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
+    h.wait_for(&L::role_lang(Role::Tab, "settings.controls"), SCREEN);
     h.press(KeyCode::Escape);
 
     // opened by a click, too
-    h.click(&button("Settings"));
-    h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
+    h.click(&button("settings.title"));
+    h.wait_for(&L::role_lang(Role::Tab, "settings.controls"), SCREEN);
     h.press(KeyCode::Escape);
     let focused = h.focused();
     assert_eq!(
@@ -182,7 +194,10 @@ fn the_keyboard_alone_drives_the_pause_menu() {
     for _ in 0..5 {
         h.press(KeyCode::ArrowUp);
     }
-    assert_eq!(h.focus_label().as_deref(), Some("Back to game"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("pause.back"))
+    );
     h.press(KeyCode::Enter);
     assert_eq!(h.count::<PauseMenu>(), 0);
     assert!(*h.world().resource::<UIMode>() == UIMode::Closed);
@@ -199,8 +214,8 @@ fn the_settings_over_the_pause_menu_leave_no_hotbar_beneath_their_hints() {
     let mut h = enter_world_with(GameFolder::new().with_world("Hints"), "Hints", small);
     h.press(KeyCode::Escape);
     h.wait_for(&pause_menu(), SCREEN);
-    h.click(&button("Settings"));
-    h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
+    h.click(&button("settings.title"));
+    h.wait_for(&L::role_lang(Role::Tab, "settings.controls"), SCREEN);
 
     let hints = h.get(&L::marker::<HintBar>().within(L::marker::<SettingsRoot>()));
     let mut hud = h.find(&L::marker::<Hotbar>());
@@ -223,10 +238,10 @@ fn the_settings_over_the_pause_menu_leave_no_hotbar_beneath_their_hints() {
 fn the_pause_menu_resumes_saves_and_leaves() {
     let mut h = enter_world(GameFolder::new().with_world("Pause"), "Pause");
     h.press(KeyCode::Escape);
-    h.wait_for(&button("Back to game"), SCREEN);
+    h.wait_for(&button("pause.back"), SCREEN);
     h.snapshot("pause");
-    h.click(&button("Back to game"));
-    assert!(!h.is_visible(&button("Back to game")));
+    h.click(&button("pause.back"));
+    assert!(!h.is_visible(&button("pause.back")));
 
     let player = h
         .folder()
@@ -239,34 +254,43 @@ fn the_pause_menu_resumes_saves_and_leaves() {
 
     // The settings open over the game, which goes on beneath them
     h.press(KeyCode::Escape);
-    let save = h.get(&button("Save now"));
+    let save = h.get(&button("pause.save_now"));
     let surface = |h: &Harness| h.world().get::<BackgroundColor>(save).unwrap().0;
-    h.hover(&button("Save now"));
+    h.hover(&button("pause.save_now"));
     h.frames(1);
     assert_eq!(surface(&h), theme::raise_hover());
-    h.click(&button("Settings"));
-    h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
+    h.click(&button("settings.title"));
+    h.wait_for(&L::role_lang(Role::Tab, "settings.controls"), SCREEN);
     assert!(is_in(h.world(), GameState::Game));
     assert!(*h.world().resource::<UIMode>() == UIMode::Opened);
     // The buttons of the pause menu beneath them are out of the cursor's reach
-    h.hover(&button("Save now"));
+    h.hover(&button("pause.save_now"));
     h.frames(1);
     assert_eq!(surface(&h), theme::raise());
     // A key bound in the settings does not also do what it does in the game
-    h.click(&L::role(Role::Button, "Jump, secondary key"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.click(&L::role(
+        Role::Button,
+        &crate::i18n::trf(
+            "controls.slot.secondary",
+            &[("action", &crate::i18n::tr("action.jump"))],
+        ),
+    ));
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("E").within(L::row("Jump")), SCREEN);
+    h.wait_for(
+        &L::text("E").within(L::row(crate::i18n::tr("action.jump"))),
+        SCREEN,
+    );
     assert!(!h.is_visible(&L::marker::<InventoryRoot>()));
     h.press(KeyCode::Delete);
-    h.click(&L::role(Role::Tab, "Audio"));
-    h.wait_for(&L::role(Role::Slider, "Master"), SCREEN);
+    h.click(&L::role_lang(Role::Tab, "settings.audio"));
+    h.wait_for(&L::role_lang(Role::Slider, "audio.master"), SCREEN);
     // Escape closes the settings, and only them
     h.press(KeyCode::Escape);
     assert!(!h.is_visible(&L::marker::<SettingsRoot>()));
     h.frames(2);
-    assert!(h.is_visible(&button("Back to game")));
-    h.click(&button("Back to game"));
+    assert!(h.is_visible(&button("pause.back")));
+    h.click(&button("pause.back"));
     // No click on the settings reached the "Save now" beneath them
     assert!(!player.exists());
     h.press(KeyCode::Escape);
@@ -299,9 +323,9 @@ fn save_and_quit_shows_saving_until_the_world_is_saved(
 ) {
     let release = hold_the_local_server(h);
     let before = written();
-    h.click(&button("Save and quit to title"));
+    h.click(&button("pause.save_quit"));
     h.frames(1);
-    assert!(h.is_visible(&L::text(SAVING).within(pause_menu())));
+    assert!(h.is_visible(&L::lang(SAVING).within(pause_menu())));
     assert_eq!(h.game_state(), GameState::Game);
     let world = h.world_mut();
     let disabled: Vec<bool> = world
@@ -313,9 +337,9 @@ fn save_and_quit_shows_saving_until_the_world_is_saved(
     assert_eq!(disabled, [true; 9]);
 
     h.press(KeyCode::Escape);
-    h.click(&button("Back to game"));
+    h.click(&button("pause.back"));
     assert!(h.is_visible(&pause_menu()));
-    assert!(h.is_visible(&L::text(SAVING).within(pause_menu())));
+    assert!(h.is_visible(&L::lang(SAVING).within(pause_menu())));
     assert_eq!(h.game_state(), GameState::Game);
 
     release.send(()).unwrap();
@@ -336,16 +360,16 @@ fn save_now_says_when_the_world_is_saved(
     written: &impl Fn() -> SystemTime,
     seeded: SystemTime,
 ) {
-    h.click(&button("Save now"));
+    h.click(&button("pause.save_now"));
     let saving = h.get(&button(SAVING));
     assert!(h.world().get::<InteractionDisabled>(saving).is_some());
-    let saved = L::role(Role::Status, crate::i18n::tr(WORLD_SAVED));
+    let saved = L::role_lang(Role::Status, WORLD_SAVED);
     h.wait_for(&saved, SERVER);
     h.snapshot("world saved");
     let toast = h.get(&saved);
     assert!(player.exists());
     assert!(written() > seeded);
-    let save = h.get(&button("Save now"));
+    let save = h.get(&button("pause.save_now"));
     assert_eq!(save, saving);
     assert!(h.world().get::<InteractionDisabled>(save).is_none());
     assert_eq!(h.focused(), save);
@@ -366,18 +390,18 @@ fn the_pause_menu_of_a_server_disconnects_back_to_its_card() {
     let ip = format!("127.0.0.1:{}", addr.port());
     let folder = GameFolder::new().with_servers(&[("Local test", &ip)]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Local test");
     h.wait_for_game_state(GameState::Game, SERVER);
 
     // A server is not the player's to save
     h.press(KeyCode::Escape);
-    h.wait_for(&button("Disconnect").within(pause_menu()), SCREEN);
-    assert!(!h.is_visible(&button("Save now")));
-    assert!(!h.is_visible(&button("Save and quit to title")));
+    h.wait_for(&button("pause.disconnect").within(pause_menu()), SCREEN);
+    assert!(!h.is_visible(&button("pause.save_now")));
+    assert!(!h.is_visible(&button("pause.save_quit")));
 
-    h.click(&button("Disconnect"));
+    h.click(&button("pause.disconnect"));
     h.wait_until("the server list", SERVER, |w| {
         is_in(w, GameState::Menu) && *w.resource::<State<MenuState>>().get() == MenuState::Multi
     });
@@ -422,10 +446,10 @@ fn closing_the_window_in_a_world_saves_then_quits() {
     h.wait_for(&pause_menu(), SCREEN);
     let release = hold_the_local_server(&mut h);
     let before = written();
-    h.click(&button("Save and quit to title"));
+    h.click(&button("pause.save_quit"));
     // a close while the world is written waits for it too, with no confirmation
     h.request_close();
-    assert!(h.is_visible(&L::text(crate::i18n::tr(QUITTING_TITLE))));
+    assert!(h.is_visible(&L::lang(QUITTING_TITLE)));
     assert!(!h.has_exited());
 
     release.send(()).unwrap();
@@ -438,13 +462,13 @@ fn closing_the_window_in_a_world_saves_then_quits() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn closing_the_window_while_a_world_starts_waits_for_it() {
     let mut h = main_menu_with(GameFolder::new().with_world("Slow"));
-    h.click(&L::text("Singleplayer"));
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Slow");
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     assert_eq!(h.game_state(), GameState::PreGameLoading);
     let release = hold_the_local_server(&mut h);
     h.request_close();
-    let card = L::role(Role::Dialog, crate::i18n::tr(QUITTING_TITLE));
+    let card = L::role_lang(Role::Dialog, QUITTING_TITLE);
     assert!(h.is_visible(&card));
     assert!(!h.has_exited());
 
@@ -459,7 +483,7 @@ fn closing_the_window_while_a_world_starts_waits_for_it() {
     h.frames(2);
     assert_eq!(h.menu_state(), menu);
     assert_eq!(h.game_state(), GameState::Menu);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
+    assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
     assert!(h.is_visible(&card));
     assert!(!h.has_exited());
 
@@ -480,7 +504,7 @@ fn closing_the_window_during_gameplay_saves_then_quits() {
     let release = hold_the_local_server(&mut h);
     let before = written();
     h.request_close();
-    assert!(h.is_visible(&L::role(Role::Dialog, crate::i18n::tr(QUITTING_TITLE))));
+    assert!(h.is_visible(&L::role_lang(Role::Dialog, QUITTING_TITLE)));
     assert!(!h.has_exited());
     h.frames(3);
     assert!(!h.has_exited());

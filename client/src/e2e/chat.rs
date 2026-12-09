@@ -460,7 +460,7 @@ fn typing_in_the_chat_keeps_the_game_keys_quiet() {
     // Escape closes the chat, and the pause menu does not open
     h.press(KeyCode::Escape);
     assert!(!h.is_visible(&L::marker::<ChatRoot>()));
-    assert!(!h.is_visible(&L::role(Role::Button, "Back to game")));
+    assert!(!h.is_visible(&L::role_lang(Role::Button, "pause.back")));
 
     // The closed field holds no key
     h.press(KeyCode::KeyE);
@@ -470,7 +470,7 @@ fn typing_in_the_chat_keeps_the_game_keys_quiet() {
     h.press(KeyCode::KeyE);
     assert!(!h.is_visible(&L::marker::<InventoryRoot>()));
     h.press(KeyCode::Escape);
-    assert!(h.is_visible(&L::role(Role::Button, "Back to game")));
+    assert!(h.is_visible(&L::role_lang(Role::Button, "pause.back")));
     for key in [
         KeyCode::F3,
         KeyCode::F4,

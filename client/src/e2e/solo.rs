@@ -59,15 +59,31 @@ fn open_world_list(folder: GameFolder) -> Harness {
 
 fn open_world_list_with(folder: GameFolder, options: Options) -> Harness {
     let mut h = Harness::start(folder, options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
-    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
+    h.wait_for(&L::lang(WORLDS_TITLE), SCREEN);
     h
 }
 
 /// The card of the world `name`.
 fn card(name: &str) -> L {
     L::role(Role::ListItem, name)
+}
+
+/// The dialog that asks before deleting the world `name`.
+fn delete_dialog(name: &str) -> L {
+    L::role(
+        Role::Dialog,
+        &crate::i18n::trf("worlds.delete_title", &[("world", &name)]),
+    )
+}
+
+/// The dialog that renames the world `name`.
+fn rename_dialog(name: &str) -> L {
+    L::role(
+        Role::Dialog,
+        &crate::i18n::trf("worlds.rename_title", &[("world", &name)]),
+    )
 }
 
 /// The names of the world cards, from the top of the list.
@@ -109,7 +125,7 @@ impl Harness {
     pub(super) fn play_world(&mut self, world: &str) {
         self.wait_for(&card(world), SCREEN);
         self.click(&card(world));
-        self.click(&L::role(Role::Button, "Play"));
+        self.click(&L::role_lang(Role::Button, "worlds.play"));
     }
 }
 
@@ -127,7 +143,7 @@ fn the_world_list_matches_its_golden() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_empty_world_list_matches_its_golden() {
     let mut h = open_world_list(GameFolder::new());
-    h.wait_for(&L::text("No worlds yet"), SCREEN);
+    h.wait_for(&L::lang("worlds.empty"), SCREEN);
     h.hover_at(Vec2::ZERO);
     h.assert_screenshot("menu_solo_empty");
 }
@@ -141,9 +157,14 @@ fn the_saved_worlds_are_listed_by_last_played_and_the_first_is_shown_in_the_deta
         card_names(&mut h),
         ["Creative build", "Survie", "Test world 3"]
     );
-    for text in ["Survie", "Day 4 \u{b7} Seed 3", "played 3 days ago", "1 KB"] {
+    for text in [
+        "Survie".to_string(),
+        crate::i18n::trf("worlds.day_seed", &[("day", &4), ("seed", &3)]),
+        crate::i18n::trf("worlds.played_days", &[("n", &3)]),
+        "1 KB".to_string(),
+    ] {
         assert!(
-            h.is_visible(&L::text(text).within(card("Survie"))),
+            h.is_visible(&L::text(&text).within(card("Survie"))),
             "{text}"
         );
     }
@@ -171,9 +192,12 @@ fn the_saved_worlds_are_listed_by_last_played_and_the_first_is_shown_in_the_deta
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_keyboard_alone_walks_the_worlds_and_plays_one() {
     let mut h = main_menu_with(three_worlds());
-    assert_eq!(h.focus_label().as_deref(), Some("Singleplayer"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.singleplayer"))
+    );
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
+    h.wait_for(&L::lang(WORLDS_TITLE), SCREEN);
     assert_eq!(h.focus_label().as_deref(), Some("Creative build"));
     // the Enter that opened the list did not play its first world
     h.frames(3);
@@ -191,7 +215,10 @@ fn the_keyboard_alone_walks_the_worlds_and_plays_one() {
 
     // Tab crosses the list in one stop, to the pane
     h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Play"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("worlds.play"))
+    );
     h.key_down(KeyCode::ShiftLeft);
     h.press(KeyCode::Tab);
     h.key_up(KeyCode::ShiftLeft);
@@ -206,7 +233,7 @@ fn the_keyboard_alone_walks_the_worlds_and_plays_one() {
 
 /// The Delete button of the detail pane.
 fn pane_delete() -> L {
-    L::role(Role::Button, "Delete").within(L::marker::<WorldDetail>())
+    L::role_lang(Role::Button, "worlds.delete").within(L::marker::<WorldDetail>())
 }
 
 /// Deletes the world `name` through the detail pane and the dialog.
@@ -214,9 +241,9 @@ fn pane_delete() -> L {
 fn delete_through_the_pane(h: &mut Harness, name: &str) {
     h.click(&card(name));
     h.click(&pane_delete());
-    let dialog = L::role(Role::Dialog, &format!("Delete \"{name}\"?"));
+    let dialog = delete_dialog(name);
     h.wait_for(&dialog, SCREEN);
-    h.click(&L::role(Role::Button, "Delete").within(dialog));
+    h.click(&L::role_lang(Role::Button, "worlds.delete").within(dialog));
     h.frames(2);
 }
 
@@ -227,10 +254,13 @@ fn delete_asks_first_and_the_focus_moves_to_the_next_world() {
     let survie = h.folder().join(SAVE_PATH).join("Survie");
     h.click_when_ready(&card("Survie"));
     h.press(KeyCode::Delete);
-    let dialog = L::role(Role::Dialog, "Delete \"Survie\"?");
+    let dialog = delete_dialog("Survie");
     h.wait_for(&dialog, SCREEN);
-    assert!(h.is_visible(&L::text("Its 1 KB of saves will be deleted for good.")));
-    assert_eq!(h.focus_label().as_deref(), Some("Cancel"));
+    assert!(h.is_visible(&L::lang("worlds.delete_body")));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("common.cancel"))
+    );
     // opened by a key, after a click: the ring shows where Enter goes
     assert!(h.world().resource::<InputFocusVisible>().0);
 
@@ -242,7 +272,7 @@ fn delete_asks_first_and_the_focus_moves_to_the_next_world() {
 
     h.click(&pane_delete());
     h.wait_for(&dialog, SCREEN);
-    h.click(&L::role(Role::Button, "Delete").within(dialog));
+    h.click(&L::role_lang(Role::Button, "worlds.delete").within(dialog));
     h.frames(2);
     assert!(!survie.exists());
     assert_eq!(card_names(&mut h), ["Creative build", "Test world 3"]);
@@ -252,9 +282,12 @@ fn delete_asks_first_and_the_focus_moves_to_the_next_world() {
     delete_through_the_pane(&mut h, "Test world 3");
     assert_eq!(h.focus_label().as_deref(), Some("Creative build"));
     delete_through_the_pane(&mut h, "Creative build");
-    assert!(h.is_visible(&L::text("No worlds yet")));
+    assert!(h.is_visible(&L::lang("worlds.empty")));
     assert!(!h.is_visible(&L::marker::<WorldDetail>()));
-    assert_eq!(h.focus_label().as_deref(), Some("New world"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("worlds.new"))
+    );
 }
 
 #[cfg(unix)]
@@ -272,9 +305,9 @@ fn a_failed_delete_shows_what_is_left_on_disk_and_says_why() {
     fs::write(locked.join("region"), "x").unwrap();
     h.click_when_ready(&card("Survie"));
     h.click(&pane_delete());
-    let dialog = L::role(Role::Dialog, "Delete \"Survie\"?");
+    let dialog = delete_dialog("Survie");
     h.wait_for(&dialog, SCREEN);
-    let confirm = h.center_of(&L::role(Role::Button, "Delete").within(dialog));
+    let confirm = h.center_of(&L::role_lang(Role::Button, "worlds.delete").within(dialog));
     // world.ron goes before the delete fails: the world is half deleted, and no longer listed
     fs::remove_file(survie.join(WORLD_FILE)).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
@@ -286,7 +319,7 @@ fn a_failed_delete_shows_what_is_left_on_disk_and_says_why() {
     let on_disk: Vec<String> = list_worlds(&saves).into_iter().map(|w| w.name).collect();
     assert_eq!(card_names(&mut h), on_disk);
     assert_eq!(card_names(&mut h), ["Creative build", "Test world 3"]);
-    let failure = L::text(DELETE_PERMISSION).within(L::marker::<WorldDetail>());
+    let failure = L::lang(DELETE_PERMISSION).within(L::marker::<WorldDetail>());
     assert!(h.is_visible(&failure));
     // another world selected, the message goes
     h.click(&card("Test world 3"));
@@ -308,9 +341,9 @@ fn a_failed_delete_of_the_last_world_says_why_in_the_empty_list() {
     fs::write(locked.join("region"), "x").unwrap();
     h.click_when_ready(&card("Survie"));
     h.click(&pane_delete());
-    let dialog = L::role(Role::Dialog, "Delete \"Survie\"?");
+    let dialog = delete_dialog("Survie");
     h.wait_for(&dialog, SCREEN);
-    let confirm = h.center_of(&L::role(Role::Button, "Delete").within(dialog));
+    let confirm = h.center_of(&L::role_lang(Role::Button, "worlds.delete").within(dialog));
     fs::remove_file(survie.join(WORLD_FILE)).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
     h.click_at(confirm);
@@ -318,15 +351,15 @@ fn a_failed_delete_of_the_last_world_says_why_in_the_empty_list() {
     // put back before anything can panic: a failed test drops nothing
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
 
-    assert!(h.is_visible(&L::text("No worlds yet")));
-    assert!(h.is_visible(&L::text(DELETE_PERMISSION)));
+    assert!(h.is_visible(&L::lang("worlds.empty")));
+    assert!(h.is_visible(&L::lang(DELETE_PERMISSION)));
 }
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn escape_from_delete_gives_the_focus_back_to_its_opener() {
     let mut h = world_list();
-    let dialog = L::role(Role::Dialog, "Delete \"Survie\"?");
+    let dialog = delete_dialog("Survie");
     h.click_when_ready(&card("Survie"));
     h.press(KeyCode::Delete);
     h.wait_for(&dialog, SCREEN);
@@ -346,10 +379,16 @@ fn escape_from_delete_gives_the_focus_back_to_its_opener() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_empty_screen_tabs_past_the_hidden_pane() {
     let mut h = open_world_list(GameFolder::new());
-    h.wait_for(&L::text("No worlds yet"), SCREEN);
-    assert_eq!(h.focus_label().as_deref(), Some("New world"));
+    h.wait_for(&L::lang("worlds.empty"), SCREEN);
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("worlds.new"))
+    );
     h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Back"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("common.back"))
+    );
 }
 
 #[test]
@@ -357,13 +396,13 @@ fn the_empty_screen_tabs_past_the_hidden_pane() {
 fn closing_new_world_gives_the_focus_back_to_its_opener() {
     let mut h = world_list();
     h.click_when_ready(&new_world_button());
-    h.wait_for(
-        &L::role(Role::Dialog, crate::i18n::tr(NEW_WORLD_TITLE)),
-        SCREEN,
-    );
+    h.wait_for(&L::role_lang(Role::Dialog, NEW_WORLD_TITLE), SCREEN);
     h.press(KeyCode::Escape);
     assert!(!dialog_is_open(&mut h));
-    assert_eq!(h.focus_label().as_deref(), Some("New world"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("worlds.new"))
+    );
 
     h.click(&card("Survie"));
     ctrl_n(&mut h);
@@ -377,19 +416,19 @@ fn closing_new_world_gives_the_focus_back_to_its_opener() {
 fn the_key_hints_follow_the_focus() {
     let bar = || L::marker::<HintBar>();
     let mut h = world_list();
-    h.wait_for(&L::text("Del").within(bar()), SCREEN);
+    h.wait_for(&L::lang("keycap.Del").within(bar()), SCREEN);
     h.press(KeyCode::Tab);
     h.frames(1);
-    assert!(!h.is_visible(&L::text("Del").within(bar())));
+    assert!(!h.is_visible(&L::lang("keycap.Del").within(bar())));
     assert!(h.is_visible(&L::text("Tab").within(bar())));
     ctrl_n(&mut h);
     h.frames(1);
-    assert!(h.is_visible(&L::text("Create").within(bar())));
+    assert!(h.is_visible(&L::lang("hint.Create").within(bar())));
     drop(h);
 
     let mut h = open_world_list(GameFolder::new());
     h.wait_for(&L::text("Ctrl+N").within(bar()), SCREEN);
-    assert!(!h.is_visible(&L::text("Del").within(bar())));
+    assert!(!h.is_visible(&L::lang("keycap.Del").within(bar())));
 }
 
 #[test]
@@ -449,8 +488,9 @@ fn a_long_name_stays_inside_its_card_at_800x600() {
     let pane_name = h.rect_of(&L::text(&name).within(L::marker::<WorldDetail>()));
     assert!(inside(pane, pane_name), "{pane_name:?} in {pane:?}");
     // the name takes two lines of the pane: its buttons stay inside it
-    for action in ["Play", "Rename", "Delete"] {
-        let button = h.rect_of(&L::role(Role::Button, action).within(L::marker::<WorldDetail>()));
+    for action in ["worlds.play", "worlds.rename", "worlds.delete"] {
+        let button =
+            h.rect_of(&L::role_lang(Role::Button, action).within(L::marker::<WorldDetail>()));
         assert!(inside(pane, button), "{action}: {button:?} in {pane:?}");
     }
 }
@@ -483,17 +523,17 @@ fn a_ten_digit_seed_keeps_its_card_as_tall_as_the_others_at_800x600() {
 
 /// The New world button of the world list.
 fn new_world_button() -> L {
-    L::role(Role::Button, "New world")
+    L::role_lang(Role::Button, "worlds.new")
 }
 
 /// The Create button of the New world dialog.
 fn create_button() -> L {
-    L::role(Role::Button, "Create")
+    L::role_lang(Role::Button, "worlds.create")
 }
 
 /// Whether the New world dialog is open.
 fn dialog_is_open(h: &mut Harness) -> bool {
-    h.is_visible(&L::role(Role::Dialog, crate::i18n::tr(NEW_WORLD_TITLE)))
+    h.is_visible(&L::role_lang(Role::Dialog, NEW_WORLD_TITLE))
 }
 
 /// The names of the folders in the saves folder, sorted.
@@ -518,12 +558,12 @@ fn new_world_opens_a_dialog_with_a_free_name_ready_to_replace() {
     let mut h = open_world_list(GameFolder::new().with_world("New world"));
     h.wait_for(&card("New world"), SCREEN);
     h.click(&new_world_button());
-    h.wait_for(
-        &L::role(Role::Dialog, crate::i18n::tr(NEW_WORLD_TITLE)),
-        SCREEN,
-    );
+    h.wait_for(&L::role_lang(Role::Dialog, NEW_WORLD_TITLE), SCREEN);
     h.frames(2);
-    assert_eq!(h.focus_label().as_deref(), Some("Name"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("worlds.field.name"))
+    );
     assert_eq!(h.value_of::<WorldNameInput>(), "New world 2");
     h.type_text("Base");
     assert_eq!(h.value_of::<WorldNameInput>(), "Base");
@@ -554,7 +594,7 @@ fn ctrl_n_then_enter_creates_one_world_on_disk_first_selected_and_focused() {
     // Made by the keyboard, it is selected and has the focus, and its ring
     assert_eq!(h.focus_label().as_deref(), Some("Entered"));
     assert_eq!(selected_world(&mut h).as_deref(), Some("Entered"));
-    assert!(h.is_visible(&L::text("played just now").within(card("Entered"))));
+    assert!(h.is_visible(&L::lang("worlds.played_now").within(card("Entered"))));
     let world = h.world_mut();
     let focused = world.resource::<InputFocus>().get().unwrap();
     assert_eq!(
@@ -587,8 +627,8 @@ fn the_game_mode_and_the_difficulty_are_chosen_with_the_world() {
 
     ctrl_n(&mut h);
     h.type_text("Made");
-    h.click(&L::role(Role::RadioButton, "Creative"));
-    h.click(&L::role(Role::RadioButton, "Hard"));
+    h.click(&L::role_lang(Role::RadioButton, "worlds.mode.creative"));
+    h.click(&L::role_lang(Role::RadioButton, "worlds.difficulty.hard"));
     h.frames(3);
     h.snapshot("new_world_choices");
     h.click(&create_button());
@@ -616,8 +656,8 @@ fn the_new_world_dialog_fits_the_smallest_window() {
         ..Options::default()
     };
     let mut h = Harness::start(GameFolder::new(), options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.wait_for(&new_world_button(), SCREEN);
     ctrl_n(&mut h);
     h.frames(3);
@@ -649,7 +689,7 @@ fn the_name_is_checked_as_you_type_and_nothing_moves() {
     ];
 
     h.type_text("bad/name");
-    h.wait_for(&L::text(INVALID_WORLD_NAME), SCREEN);
+    h.wait_for(&L::lang(INVALID_WORLD_NAME), SCREEN);
     assert!(create_disabled(&mut h));
     assert_eq!(h.center_of(&create_button()).y, y);
     h.press(KeyCode::Enter);
@@ -660,10 +700,10 @@ fn the_name_is_checked_as_you_type_and_nothing_moves() {
     for _ in 0..8 {
         h.press(KeyCode::Backspace);
     }
-    h.wait_for(&L::text(EMPTY_WORLD_NAME), SCREEN);
+    h.wait_for(&L::lang(EMPTY_WORLD_NAME), SCREEN);
     assert!(create_disabled(&mut h));
     h.type_text("survie");
-    h.wait_for(&L::text(WORLD_EXISTS), SCREEN);
+    h.wait_for(&L::lang(WORLD_EXISTS), SCREEN);
     assert!(create_disabled(&mut h));
     assert_eq!(h.center_of(&create_button()).y, y);
     h.type_text("2");
@@ -675,12 +715,12 @@ fn the_name_is_checked_as_you_type_and_nothing_moves() {
 
     h.press(KeyCode::Tab);
     h.type_text("4294967296");
-    h.wait_for(&L::text(INVALID_SEED), SCREEN);
+    h.wait_for(&L::lang(INVALID_SEED), SCREEN);
     assert!(create_disabled(&mut h));
     assert_eq!(h.center_of(&create_button()).y, y);
     h.press(KeyCode::Backspace);
     h.frames(2);
-    assert!(!h.is_visible(&L::text(INVALID_SEED)));
+    assert!(!h.is_visible(&L::lang(INVALID_SEED)));
     assert!(!create_disabled(&mut h));
     assert_eq!(h.center_of(&create_button()).y, y);
 }
@@ -696,7 +736,7 @@ fn a_failed_create_says_why_and_keeps_the_dialog_open() {
     ctrl_n(&mut h);
     h.type_text("Taken");
     h.press(KeyCode::Enter);
-    let failure = L::text("A folder with this name already exists");
+    let failure = L::lang("worlds.folder_exists");
     h.wait_for(&failure, SCREEN);
     assert!(dialog_is_open(&mut h));
     assert_eq!(card_names(&mut h), ["Survie"]);
@@ -721,7 +761,7 @@ fn escape_cancels_the_dialog_and_stays_on_the_list() {
         ["Creative build", "Survie", "Test world 3"]
     );
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -730,10 +770,7 @@ fn escape_cancels_the_dialog_and_stays_on_the_list() {
 fn a_typed_name_and_create_add_a_world_then_new_world_opens_fresh() {
     let mut h = world_list();
     h.click_when_ready(&new_world_button());
-    h.wait_for(
-        &L::role(Role::Dialog, crate::i18n::tr(NEW_WORLD_TITLE)),
-        SCREEN,
-    );
+    h.wait_for(&L::role_lang(Role::Dialog, NEW_WORLD_TITLE), SCREEN);
     h.type_text("One");
     h.click(&create_button());
     h.wait_for(&card("One"), SCREEN);
@@ -752,24 +789,24 @@ fn a_typed_name_and_create_add_a_world_then_new_world_opens_fresh() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn rename_renames_the_folder_and_keeps_the_place_of_the_world() {
     let mut h = world_list();
-    let rename = L::role(Role::Button, "Rename");
-    let dialog = || L::role(Role::Dialog, "Rename \"Survie\"");
+    let rename = L::role_lang(Role::Button, "worlds.rename");
+    let dialog = || rename_dialog("Survie");
     h.click_when_ready(&card("Survie"));
     h.click(&rename);
     h.wait_for(&dialog(), SCREEN);
     h.frames(2);
     assert_eq!(h.value_of::<WorldNameInput>(), "Survie");
-    let confirm = L::role(Role::Button, "Rename").within(dialog());
+    let confirm = L::role_lang(Role::Button, "worlds.rename").within(dialog());
     let disabled = |h: &mut Harness| {
         let button = h.get(&confirm);
         h.world().get::<InteractionDisabled>(button).is_some()
     };
     assert!(disabled(&mut h));
-    assert!(!h.is_visible(&L::text(WORLD_EXISTS)));
+    assert!(!h.is_visible(&L::lang(WORLD_EXISTS)));
 
     h.type_text("Creative build");
     h.frames(2);
-    assert!(h.is_visible(&L::text(WORLD_EXISTS)));
+    assert!(h.is_visible(&L::lang(WORLD_EXISTS)));
     assert!(disabled(&mut h));
     for _ in 0..14 {
         h.press(KeyCode::Backspace);
@@ -788,12 +825,14 @@ fn rename_renames_the_folder_and_keeps_the_place_of_the_world() {
         ["Creative build", "Base", "Test world 3"]
     );
     assert_eq!(h.focus_label().as_deref(), Some("Base"));
-    assert!(h.is_visible(&L::text("played 3 days ago").within(card("Base"))));
+    assert!(h.is_visible(
+        &L::text(&crate::i18n::trf("worlds.played_days", &[("n", &3)])).within(card("Base"))
+    ));
 
     h.click(&rename);
-    h.wait_for(&L::role(Role::Dialog, "Rename \"Base\""), SCREEN);
+    h.wait_for(&rename_dialog("Base"), SCREEN);
     h.press(KeyCode::Escape);
-    assert!(!h.is_visible(&L::role(Role::Dialog, "Rename \"Base\"")));
+    assert!(!h.is_visible(&rename_dialog("Base")));
     let focused = h.world().resource::<InputFocus>().get();
     assert_eq!(focused, Some(h.get(&rename)));
     assert_eq!(selected_world(&mut h).as_deref(), Some("Base"));
@@ -808,11 +847,8 @@ fn rename_renames_the_folder_and_keeps_the_place_of_the_world() {
 #[track_caller]
 fn open_rename(h: &mut Harness, world: &str) {
     h.click_when_ready(&card(world));
-    h.click(&L::role(Role::Button, "Rename"));
-    h.wait_for(
-        &L::role(Role::Dialog, &format!("Rename \"{world}\"")),
-        SCREEN,
-    );
+    h.click(&L::role_lang(Role::Button, "worlds.rename"));
+    h.wait_for(&rename_dialog(world), SCREEN);
     h.frames(2);
 }
 
@@ -821,10 +857,10 @@ fn open_rename(h: &mut Harness, world: &str) {
 fn rename_is_disabled_from_the_first_frame_of_its_dialog() {
     let mut h = world_list();
     h.click_when_ready(&card("Survie"));
-    h.click(&L::role(Role::Button, "Rename"));
-    let dialog = L::role(Role::Dialog, "Rename \"Survie\"");
+    h.click(&L::role_lang(Role::Button, "worlds.rename"));
+    let dialog = rename_dialog("Survie");
     h.wait_for(&dialog, SCREEN);
-    let confirm = h.get(&L::role(Role::Button, "Rename").within(dialog));
+    let confirm = h.get(&L::role_lang(Role::Button, "worlds.rename").within(dialog));
     assert!(h.world().get::<InteractionDisabled>(confirm).is_some());
 }
 
@@ -836,7 +872,7 @@ fn a_rename_that_only_changes_the_case_renames_the_world() {
     h.type_text("survie");
     h.press(KeyCode::Enter);
     h.frames(3);
-    assert!(!h.is_visible(&L::role(Role::Dialog, "Rename \"Survie\"")));
+    assert!(!h.is_visible(&rename_dialog("Survie")));
     assert_eq!(
         saved_folders(&h),
         ["Creative build", "Test world 3", "survie"]
@@ -859,10 +895,13 @@ fn a_failed_rename_says_why_and_keeps_the_focus_in_its_dialog() {
     open_rename(&mut h, "Survie");
     h.type_text("Taken");
     h.press(KeyCode::Enter);
-    let failure = L::text("A folder with this name already exists");
+    let failure = L::lang("worlds.folder_exists");
     h.wait_for(&failure, SCREEN);
-    assert!(h.is_visible(&L::role(Role::Dialog, "Rename \"Survie\"")));
-    assert_eq!(h.focus_label().as_deref(), Some("Name"));
+    assert!(h.is_visible(&rename_dialog("Survie")));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("worlds.field.name"))
+    );
     assert_eq!(selected_world(&mut h).as_deref(), Some("Survie"));
     assert_eq!(
         card_names(&mut h),
@@ -879,15 +918,15 @@ fn a_failed_rename_says_why_and_keeps_the_focus_in_its_dialog() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn back_and_escape_return_to_the_main_menu() {
     let mut h = world_list();
-    h.click(&L::role(Role::Button, "Back"));
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.click(&L::role_lang(Role::Button, "common.back"));
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 
-    h.click(&L::text("Singleplayer"));
+    h.click(&L::lang("home.singleplayer"));
     h.wait_for(&card("Creative build"), SCREEN);
     assert_eq!(h.focus_label().as_deref(), Some("Creative build"));
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 

@@ -72,9 +72,9 @@ fn status_list() -> Harness {
 fn open_server_list_with(folder: GameFolder, probe: StatusProbe) -> Harness {
     let mut h = Harness::start(folder, Default::default());
     h.world_mut().insert_resource(probe);
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
-    h.wait_for(&L::text(SERVERS_TITLE), SCREEN);
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
+    h.wait_for(&L::lang(SERVERS_TITLE), SCREEN);
     h
 }
 
@@ -82,7 +82,7 @@ fn open_server_list_with(folder: GameFolder, probe: StatusProbe) -> Harness {
 #[track_caller]
 pub(super) fn wait_for_answers(h: &mut Harness) {
     let start = Instant::now();
-    while h.is_visible(&L::text("Pinging...")) {
+    while h.is_visible(&L::lang("servers.status.pinging")) {
         assert!(
             start.elapsed() < scaled(SCREEN),
             "the servers never answered"
@@ -129,9 +129,9 @@ fn pane() -> L {
     L::marker::<ServerDetail>()
 }
 
-/// The button `label` of the detail pane.
-fn pane_button(label: &str) -> L {
-    L::role(Role::Button, label).within(pane())
+/// The button of the detail pane whose label is the text of the language key `key`.
+fn pane_button(key: &str) -> L {
+    L::role_lang(Role::Button, key).within(pane())
 }
 
 /// Whether the element has `InteractionDisabled`.
@@ -142,17 +142,20 @@ fn is_disabled(h: &mut Harness, locator: &L) -> bool {
 
 /// The Add server dialog.
 fn dialog() -> L {
-    L::role(Role::Dialog, crate::i18n::tr(ADD_SERVER_TITLE))
+    L::role_lang(Role::Dialog, ADD_SERVER_TITLE)
 }
 
 /// The Remove dialog of the server `name`.
 fn remove_dialog(name: &str) -> L {
-    L::role(Role::Dialog, &format!("Remove \"{name}\"?"))
+    L::role(
+        Role::Dialog,
+        &crate::i18n::trf("servers.remove_title", &[("name", &name)]),
+    )
 }
 
 /// The Add button of the Add server dialog.
 fn add_button() -> L {
-    L::role(Role::Button, "Add")
+    L::role_lang(Role::Button, "servers.add_button")
 }
 
 /// Presses Ctrl+N on the server list, and waits for the Add server dialog.
@@ -200,9 +203,9 @@ fn shift_tab(h: &mut Harness) {
 #[track_caller]
 fn remove_through_the_pane(h: &mut Harness, name: &str) {
     h.click(&card(name));
-    h.click(&pane_button("Remove"));
+    h.click(&pane_button("common.remove"));
     h.wait_for(&remove_dialog(name), SCREEN);
-    h.click(&L::role(Role::Button, "Remove").within(remove_dialog(name)));
+    h.click(&L::role_lang(Role::Button, "common.remove").within(remove_dialog(name)));
     h.frames(2);
 }
 
@@ -217,7 +220,7 @@ impl Harness {
     pub(super) fn join_server_card(&mut self, name: &str) {
         self.wait_for(&card(name), SCREEN);
         self.click(&card(name));
-        self.click(&L::role(Role::Button, "Join"));
+        self.click(&L::role_lang(Role::Button, "servers.join"));
     }
 
     /// Whether the focus is on the text field marked with `M`.
@@ -249,9 +252,9 @@ fn the_default_server_list_shows_the_official_server_first() {
     wait_for_answers(&mut h);
     assert_eq!(card_names(&mut h), ["Official server", "localhost"]);
     // selected, it can be joined, but neither edited nor removed
-    assert!(!is_disabled(&mut h, &pane_button("Join")));
-    assert!(is_disabled(&mut h, &pane_button("Edit")));
-    assert!(is_disabled(&mut h, &pane_button("Remove")));
+    assert!(!is_disabled(&mut h, &pane_button("servers.join")));
+    assert!(is_disabled(&mut h, &pane_button("servers.edit")));
+    assert!(is_disabled(&mut h, &pane_button("common.remove")));
     h.hover_at(Vec2::ZERO);
     h.assert_screenshot("menu_multi_default");
 }
@@ -261,7 +264,7 @@ fn the_default_server_list_shows_the_official_server_first() {
 fn the_empty_server_list_matches_its_golden() {
     let folder = GameFolder::new().with_servers(&[]);
     let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
-    h.wait_for(&L::text("No servers yet"), SCREEN);
+    h.wait_for(&L::lang("servers.empty"), SCREEN);
     h.hover_at(Vec2::ZERO);
     h.assert_screenshot("menu_multi_empty");
 }
@@ -288,11 +291,11 @@ fn the_servers_are_listed_with_their_status() {
     assert!(h.is_visible(&L::text("18 / 20").within(card("Creative"))));
     assert_eq!(bars(&mut h, "Creative"), 2);
     for (name, word) in [
-        ("Old friends", "Incompatible"),
-        ("Friends", "Offline"),
-        ("Typo", "Unknown host"),
+        ("Old friends", "servers.status.incompatible"),
+        ("Friends", "servers.status.offline"),
+        ("Typo", "servers.status.unknown_host"),
     ] {
-        assert!(h.is_visible(&L::text(word).within(card(name))), "{name}");
+        assert!(h.is_visible(&L::lang(word).within(card(name))), "{name}");
     }
 }
 
@@ -309,8 +312,8 @@ fn the_first_server_is_selected_and_shown_in_the_detail_pane() {
     h.click(&card("Old friends"));
     h.frames(1);
     assert_eq!(selected_server(&mut h).as_deref(), Some("Old friends"));
-    assert!(h.is_visible(&L::text("Incompatible version").within(pane())));
-    assert!(is_disabled(&mut h, &pane_button("Join")));
+    assert!(h.is_visible(&L::lang("servers.status.incompatible_version").within(pane())));
+    assert!(is_disabled(&mut h, &pane_button("servers.join")));
     // Enter on the card of a server of another version joins nothing
     h.press(KeyCode::Enter);
     h.frames(3);
@@ -326,7 +329,7 @@ fn refresh_pings_every_server_again() {
         StatusProbe(slow_status),
     );
     h.wait_for(&L::text("3 / 20").within(card("Survival")), SCREEN);
-    let pinging = |name| L::text("Pinging...").within(card(name));
+    let pinging = |name| L::lang("servers.status.pinging").within(card(name));
 
     // looked at in the frame of the key or the click: an answer comes in a later one at best,
     // however slow the frames are
@@ -336,7 +339,7 @@ fn refresh_pings_every_server_again() {
     h.key_up(KeyCode::F5);
     h.wait_for(&L::text("3 / 20").within(card("Survival")), SCREEN);
 
-    h.click(&L::role(Role::Button, "Refresh"));
+    h.click(&L::role_lang(Role::Button, "servers.refresh"));
     assert!(h.is_visible(&pinging("Survival")));
     assert!(h.is_visible(&pinging("Friends")));
     h.wait_for(&L::text("3 / 20").within(card("Survival")), SCREEN);
@@ -348,7 +351,7 @@ fn nothing_listening_shows_offline() {
     let folder = GameFolder::new().with_servers(&[("Nowhere", "127.0.0.1:9")]);
     let mut h = open_server_list_with(folder, StatusProbe::default());
     h.wait_for(
-        &L::text("Offline").within(card("Nowhere")),
+        &L::lang("servers.status.offline").within(card("Nowhere")),
         Duration::from_secs(5),
     );
 }
@@ -403,11 +406,17 @@ fn the_keyboard_alone_adds_a_server_sees_it_online_and_joins() {
 
     let mut h = main_menu_with(GameFolder::new());
     h.press(KeyCode::ArrowDown);
-    assert_eq!(h.focus_label().as_deref(), Some("Multiplayer"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.multiplayer"))
+    );
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text(SERVERS_TITLE), SCREEN);
+    h.wait_for(&L::lang(SERVERS_TITLE), SCREEN);
     // listed first by default, the official server has the focus
-    assert_eq!(h.focus_label().as_deref(), Some("Official server"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.official"))
+    );
     // the Enter that opened the list did not join its first server
     h.frames(3);
     assert_eq!(h.game_state(), GameState::Menu);
@@ -446,11 +455,11 @@ fn join_hands_a_host_name_over_with_the_default_port() {
     let folder = GameFolder::new().with_servers(&[("Home", "localhost")]);
     let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
     h.wait_for(&card("Home"), SCREEN);
-    h.click(&pane_button("Join"));
+    h.click(&pane_button("servers.join"));
     h.wait_for_game_state(GameState::PreGameLoading, SCREEN);
     let default = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8000);
     assert_eq!(target_address(&h), Some(default));
-    h.click(&L::role(Role::Button, "Cancel"));
+    h.click(&L::role_lang(Role::Button, "common.cancel"));
     h.wait_for_game_state(GameState::Menu, SCREEN);
     h.frames(2);
     assert_eq!(h.menu_state(), MenuState::Multi);
@@ -498,9 +507,15 @@ fn a_join_still_looking_up_is_dropped_by_another_card_or_a_dialog() {
         .insert_resource(AddressResolver(gated_resolve));
     h.wait_for(&card("Survival"), SCREEN);
     wait_for_answers(&mut h);
-    let looking_up = || L::text("Looking up home.example...").within(pane());
+    let looking_up = || {
+        L::text(&crate::i18n::trf(
+            "servers.looking_up",
+            &[("host", &"home.example")],
+        ))
+        .within(pane())
+    };
 
-    h.click(&pane_button("Join"));
+    h.click(&pane_button("servers.join"));
     assert!(h.is_visible(&looking_up()));
     h.click(&card("Survival"));
     assert!(!h.is_visible(&looking_up()));
@@ -510,7 +525,7 @@ fn a_join_still_looking_up_is_dropped_by_another_card_or_a_dialog() {
     assert_eq!(h.menu_state(), MenuState::Multi);
 
     h.click(&card("Home"));
-    h.click(&pane_button("Join"));
+    h.click(&pane_button("servers.join"));
     assert!(h.is_visible(&looking_up()));
     add_dialog(&mut h);
     finish_the_lookup(&mut h, 2);
@@ -540,11 +555,11 @@ fn join_stays_enabled_for_offline_and_unknown_host_servers() {
         h.click(&card(name));
         h.frames(1);
         assert_eq!(selected_server(&mut h).as_deref(), Some(name));
-        assert!(!is_disabled(&mut h, &pane_button("Join")), "{name}");
+        assert!(!is_disabled(&mut h, &pane_button("servers.join")), "{name}");
     }
     h.click(&card("Old friends"));
     h.frames(1);
-    assert!(is_disabled(&mut h, &pane_button("Join")));
+    assert!(is_disabled(&mut h, &pane_button("servers.join")));
 }
 
 #[test]
@@ -553,9 +568,13 @@ fn a_host_that_is_not_found_is_said_in_the_pane() {
     let mut h = status_list();
     h.world_mut().insert_resource(AddressResolver(no_such_host));
     h.click(&card("Typo"));
-    h.click(&pane_button("Join"));
+    h.click(&pane_button("servers.join"));
     h.wait_for(
-        &L::text("Cannot find nowhere.invalid").within(pane()),
+        &L::text(&crate::i18n::trf(
+            "servers.cannot_find",
+            &[("host", &"nowhere.invalid")],
+        ))
+        .within(pane()),
         SCREEN,
     );
     h.frames(2);
@@ -596,7 +615,7 @@ fn a_server_removed_then_added_again_is_asked_again() {
     h.type_text("10.0.0.1:8000");
     h.press(KeyCode::Enter);
     h.wait_for(&card("Again"), SCREEN);
-    assert!(h.is_visible(&L::text("Pinging...").within(card("Again"))));
+    assert!(h.is_visible(&L::lang("servers.status.pinging").within(card("Again"))));
     assert!(!h.is_visible(&L::text("3 / 20").within(card("Again"))));
 }
 
@@ -607,8 +626,14 @@ fn remove_asks_first_and_the_focus_moves_to_the_next_server() {
     h.click(&card("Creative"));
     h.press(KeyCode::Delete);
     h.wait_for(&remove_dialog("Creative"), SCREEN);
-    assert!(h.is_visible(&L::text("10.0.0.2 will leave your server list.")));
-    assert_eq!(h.focus_label().as_deref(), Some("Cancel"));
+    assert!(h.is_visible(&L::text(&crate::i18n::trf(
+        "servers.remove_body",
+        &[("address", &"10.0.0.2")]
+    ))));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("common.cancel"))
+    );
 
     h.press(KeyCode::Escape);
     assert!(!h.is_visible(&remove_dialog("Creative")));
@@ -616,9 +641,9 @@ fn remove_asks_first_and_the_focus_moves_to_the_next_server() {
     assert_eq!(h.menu_state(), MenuState::Multi);
     assert_eq!(saved_names(&h).len(), 5);
 
-    h.click(&pane_button("Remove"));
+    h.click(&pane_button("common.remove"));
     h.wait_for(&remove_dialog("Creative"), SCREEN);
-    h.click(&L::role(Role::Button, "Remove").within(remove_dialog("Creative")));
+    h.click(&L::role_lang(Role::Button, "common.remove").within(remove_dialog("Creative")));
     h.frames(2);
     let left = ["Survival", "Old friends", "Friends", "Typo"];
     assert_eq!(saved_names(&h), left);
@@ -629,9 +654,12 @@ fn remove_asks_first_and_the_focus_moves_to_the_next_server() {
     for name in left {
         remove_through_the_pane(&mut h, name);
     }
-    assert!(h.is_visible(&L::text("No servers yet")));
+    assert!(h.is_visible(&L::lang("servers.empty")));
     assert!(!h.is_visible(&pane()));
-    assert_eq!(h.focus_label().as_deref(), Some("Add server"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("servers.add"))
+    );
 }
 
 #[cfg(unix)]
@@ -644,9 +672,10 @@ fn a_failed_remove_keeps_the_server_and_says_why_in_the_pane() {
     let folder = h.folder().to_path_buf();
     let file = saved_file(&h);
     h.click(&card("Creative"));
-    h.click(&pane_button("Remove"));
+    h.click(&pane_button("common.remove"));
     h.wait_for(&remove_dialog("Creative"), SCREEN);
-    let confirm = h.center_of(&L::role(Role::Button, "Remove").within(remove_dialog("Creative")));
+    let confirm =
+        h.center_of(&L::role_lang(Role::Button, "common.remove").within(remove_dialog("Creative")));
     // the list is written through a file next to it, which a read-only folder refuses
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
     h.click_at(confirm);
@@ -657,7 +686,7 @@ fn a_failed_remove_keeps_the_server_and_says_why_in_the_pane() {
     assert_eq!(saved_file(&h), file);
     assert_eq!(card_names(&mut h).len(), 5);
     assert_eq!(selected_server(&mut h).as_deref(), Some("Creative"));
-    let failure = L::text("No permission to write here").within(pane());
+    let failure = L::lang("error.no_permission").within(pane());
     assert!(h.is_visible(&failure));
     // another server selected, the message goes
     h.click(&card("Survival"));
@@ -674,12 +703,12 @@ fn a_removed_localhost_stays_removed_and_the_official_server_stays() {
     remove_through_the_pane(&mut h, "localhost");
     // neither its button nor its key removes the official server
     h.click(&card("Official server"));
-    assert!(is_disabled(&mut h, &pane_button("Remove")));
+    assert!(is_disabled(&mut h, &pane_button("common.remove")));
     h.press(KeyCode::Delete);
     h.frames(2);
     assert!(!h.is_visible(&remove_dialog("Official server")));
     h.press(KeyCode::Escape);
-    h.click_when_ready(&L::text("Multiplayer"));
+    h.click_when_ready(&L::lang("home.multiplayer"));
     h.wait_for(&card("Official server"), SCREEN);
     assert_eq!(card_names(&mut h), ["Official server"]);
 }
@@ -695,7 +724,10 @@ fn the_longest_address_wraps_inside_the_remove_dialog_at_800x600() {
     h.press(KeyCode::Delete);
     h.wait_for(&remove_dialog("Long"), SCREEN);
     h.frames(2);
-    let body = L::text(&format!("{address} will leave your server list."));
+    let body = L::text(&crate::i18n::trf(
+        "servers.remove_body",
+        &[("address", &address)],
+    ));
     let entity = h.get(&body);
     let panel = h.world().get::<ChildOf>(entity).unwrap().parent();
     let world = h.world();
@@ -717,22 +749,31 @@ fn the_longest_address_wraps_inside_the_remove_dialog_at_800x600() {
 fn an_unreadable_server_list_is_said_and_never_overwritten() {
     let folder = GameFolder::new().with_file(SERVER_LIST_SAVE_NAME, "not ron");
     let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
-    h.wait_for(&L::text("Cannot read servers.ron"), SCREEN);
-    assert!(is_disabled(&mut h, &L::role(Role::Button, "Add server")));
-    assert!(is_disabled(&mut h, &L::role(Role::Button, "Refresh")));
-    assert_eq!(h.focus_label().as_deref(), Some("Back"));
+    h.wait_for(&L::lang("servers.unreadable"), SCREEN);
+    assert!(is_disabled(
+        &mut h,
+        &L::role_lang(Role::Button, "servers.add")
+    ));
+    assert!(is_disabled(
+        &mut h,
+        &L::role_lang(Role::Button, "servers.refresh")
+    ));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("common.back"))
+    );
     // the hints name no key the screen ignores
     let bar = || L::marker::<HintBar>();
     h.frames(2);
-    assert!(h.is_visible(&L::text("Back").within(bar())));
-    assert!(!h.is_visible(&L::text("Add server").within(bar())));
-    assert!(!h.is_visible(&L::text("Refresh").within(bar())));
+    assert!(h.is_visible(&L::lang("hint.Back").within(bar())));
+    assert!(!h.is_visible(&L::lang("servers.add").within(bar())));
+    assert!(!h.is_visible(&L::lang("servers.refresh").within(bar())));
 
     ctrl(&mut h, KeyCode::KeyN);
     h.frames(2);
     assert!(!dialog_is_open(&mut h));
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
     assert_eq!(saved_file(&h), "not ron");
 }
@@ -742,12 +783,12 @@ fn an_unreadable_server_list_is_said_and_never_overwritten() {
 fn an_empty_server_list_offers_no_refresh_until_a_server_is_added() {
     let folder = GameFolder::new().with_servers(&[]);
     let mut h = open_server_list_with(folder, StatusProbe(fixed_status));
-    h.wait_for(&L::text("No servers yet"), SCREEN);
+    h.wait_for(&L::lang("servers.empty"), SCREEN);
     let bar = || L::marker::<HintBar>();
-    let refresh = L::role(Role::Button, "Refresh");
+    let refresh = L::role_lang(Role::Button, "servers.refresh");
     h.frames(2);
     assert!(is_disabled(&mut h, &refresh));
-    assert!(!h.is_visible(&L::text("Refresh").within(bar())));
+    assert!(!h.is_visible(&L::lang("servers.refresh").within(bar())));
     assert!(h.is_visible(&L::text("Ctrl+N").within(bar())));
 
     add_dialog(&mut h);
@@ -758,7 +799,7 @@ fn an_empty_server_list_offers_no_refresh_until_a_server_is_added() {
     h.wait_for(&card("Home"), SCREEN);
     h.frames(2);
     assert!(!is_disabled(&mut h, &refresh));
-    assert!(h.is_visible(&L::text("Refresh").within(bar())));
+    assert!(h.is_visible(&L::lang("servers.refresh").within(bar())));
 }
 
 #[test]
@@ -774,7 +815,7 @@ fn list_keys_do_nothing_while_a_dialog_is_open() {
     // the Add server dialog alone: neither a second one nor the Remove dialog
     assert_eq!(h.find(&L::marker::<DialogRoot>()).len(), 1);
     assert!(dialog_is_open(&mut h));
-    assert!(!h.is_visible(&L::text("Pinging...")));
+    assert!(!h.is_visible(&L::lang("servers.status.pinging")));
     assert_eq!(card_names(&mut h), names);
 }
 
@@ -783,30 +824,30 @@ fn list_keys_do_nothing_while_a_dialog_is_open() {
 fn the_key_hints_follow_the_focus() {
     let bar = || L::marker::<HintBar>();
     let mut h = status_list();
-    h.wait_for(&L::text("Del").within(bar()), SCREEN);
+    h.wait_for(&L::lang("keycap.Del").within(bar()), SCREEN);
     assert!(h.is_visible(&L::text("F5").within(bar())));
     h.press(KeyCode::Tab);
     h.frames(1);
-    assert!(!h.is_visible(&L::text("Del").within(bar())));
+    assert!(!h.is_visible(&L::lang("keycap.Del").within(bar())));
     assert!(h.is_visible(&L::text("Ctrl+N").within(bar())));
     add_dialog(&mut h);
     h.frames(1);
-    assert!(h.is_visible(&L::text("Add").within(bar().within(dialog()))));
+    assert!(h.is_visible(&L::lang("servers.add_button").within(bar().within(dialog()))));
 }
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn back_and_escape_return_to_the_main_menu() {
     let mut h = server_list();
-    h.click_when_ready(&L::role(Role::Button, "Back"));
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.click_when_ready(&L::role_lang(Role::Button, "common.back"));
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 
-    h.click(&L::text("Multiplayer"));
+    h.click(&L::lang("home.multiplayer"));
     h.wait_for(&card("localhost"), SCREEN);
     assert_eq!(h.focus_label().as_deref(), Some("localhost"));
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -823,8 +864,8 @@ fn a_long_name_and_address_stay_inside_their_card_at_800x600() {
     };
     let mut h = Harness::start(GameFolder::new().with_servers(&[(&name, &address)]), small);
     h.world_mut().insert_resource(StatusProbe(fixed_status));
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.wait_for(&card(&name), SCREEN);
     wait_for_answers(&mut h);
     h.frames(2);
@@ -851,10 +892,13 @@ fn a_long_name_and_address_stay_inside_their_card_at_800x600() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn add_server_opens_a_dialog_with_a_free_name_ready_to_replace() {
     let mut h = server_list();
-    h.click_when_ready(&L::text("Add server"));
+    h.click_when_ready(&L::lang("servers.add"));
     h.wait_for(&dialog(), SCREEN);
     h.frames(2);
-    assert_eq!(h.focus_label().as_deref(), Some("Name"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("servers.field.name"))
+    );
     assert_eq!(h.value_of::<ServerNameInput>(), "My server");
     h.type_text("Home");
     assert_eq!(h.value_of::<ServerNameInput>(), "Home");
@@ -879,7 +923,7 @@ fn the_fields_copy_cut_and_paste_through_the_system_clipboard() {
     h.frames(1);
     assert_eq!(h.value_of::<ServerAddressInput>(), "10.0.0.2:8000");
 
-    h.click(&L::role(Role::TextInput, "Name"));
+    h.click(&L::role_lang(Role::TextInput, "servers.field.name"));
     ctrl(&mut h, KeyCode::KeyA);
     h.type_text("Home");
     ctrl(&mut h, KeyCode::KeyA);
@@ -930,10 +974,10 @@ fn a_new_server_is_listed_and_saved() {
     assert_eq!(saved_names(&h), ["localhost", "Friends", "Home", "One"]);
 
     // With the mouse: a click on a field focuses it, and Add adds the server
-    h.click_when_ready(&L::text("Add server"));
+    h.click_when_ready(&L::lang("servers.add"));
     h.wait_for(&dialog(), SCREEN);
-    let name = L::role(Role::TextInput, "Name");
-    let address = L::role(Role::TextInput, "Address");
+    let name = L::role_lang(Role::TextInput, "servers.field.name");
+    let address = L::role_lang(Role::TextInput, "servers.field.address");
     h.click(&address);
     h.frames(2);
     assert!(h.has_focus::<ServerAddressInput>());
@@ -984,7 +1028,7 @@ fn the_server_is_checked_as_you_type_and_nothing_moves() {
 
     h.press(KeyCode::Tab);
     h.type_text("not an ip");
-    h.wait_for(&L::text(INVALID_ADDRESS), SCREEN);
+    h.wait_for(&L::lang(INVALID_ADDRESS), SCREEN);
     assert!(add_disabled(&mut h));
     assert_eq!(h.center_of(&add_button()).y, y);
     h.press(KeyCode::Enter);
@@ -993,15 +1037,15 @@ fn the_server_is_checked_as_you_type_and_nothing_moves() {
     assert_eq!(saved_file(&h), file);
 
     backspace(&mut h, 9);
-    h.wait_for(&L::text(EMPTY_ADDRESS), SCREEN);
+    h.wait_for(&L::lang(EMPTY_ADDRESS), SCREEN);
     assert!(add_disabled(&mut h));
     h.type_text("host:0");
-    h.wait_for(&L::text(INVALID_PORT), SCREEN);
+    h.wait_for(&L::lang(INVALID_PORT), SCREEN);
     assert!(add_disabled(&mut h));
     assert_eq!(h.center_of(&add_button()).y, y);
     backspace(&mut h, 6);
     h.type_text("192.168.1.20");
-    h.wait_for(&L::text(SERVER_EXISTS), SCREEN);
+    h.wait_for(&L::lang(SERVER_EXISTS), SCREEN);
     assert!(add_disabled(&mut h));
     assert_eq!(h.center_of(&add_button()).y, y);
     backspace(&mut h, 12);
@@ -1014,10 +1058,10 @@ fn the_server_is_checked_as_you_type_and_nothing_moves() {
 
     shift_tab(&mut h);
     backspace(&mut h, "My server".len());
-    h.wait_for(&L::text(EMPTY_SERVER_NAME), SCREEN);
+    h.wait_for(&L::lang(EMPTY_SERVER_NAME), SCREEN);
     assert!(add_disabled(&mut h));
     h.type_text("friends");
-    h.wait_for(&L::text(SERVER_NAME_EXISTS), SCREEN);
+    h.wait_for(&L::lang(SERVER_NAME_EXISTS), SCREEN);
     assert!(add_disabled(&mut h));
     assert_eq!(h.center_of(&add_button()).y, y);
     assert_eq!(saved_file(&h), file);
@@ -1039,7 +1083,7 @@ fn escape_in_a_field_closes_only_the_dialog() {
     assert_eq!(saved_file(&h), file);
 
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -1047,15 +1091,20 @@ fn escape_in_a_field_closes_only_the_dialog() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn edit_changes_the_server_in_place_and_pings_a_new_address() {
     let mut h = status_list();
-    let edit_dialog = |name: &str| L::role(Role::Dialog, &format!("Edit \"{name}\""));
-    let save = || L::role(Role::Button, "Save").within(edit_dialog("Friends"));
+    let edit_dialog = |name: &str| {
+        L::role(
+            Role::Dialog,
+            &crate::i18n::trf("servers.edit_title", &[("name", &name)]),
+        )
+    };
+    let save = || L::role_lang(Role::Button, "common.save").within(edit_dialog("Friends"));
     let messages = [
         crate::i18n::tr(SERVER_NAME_EXISTS),
         crate::i18n::tr(SERVER_EXISTS),
         crate::i18n::tr(EMPTY_SERVER_NAME),
     ];
     h.click(&card("Friends"));
-    h.click(&L::role(Role::Button, "Edit"));
+    h.click(&L::role_lang(Role::Button, "servers.edit"));
     h.wait_for(&edit_dialog("Friends"), SCREEN);
     h.frames(2);
     assert_eq!(h.value_of::<ServerNameInput>(), "Friends");
@@ -1066,7 +1115,7 @@ fn edit_changes_the_server_in_place_and_pings_a_new_address() {
     }
 
     h.type_text("Survival");
-    h.wait_for(&L::text(SERVER_NAME_EXISTS), SCREEN);
+    h.wait_for(&L::lang(SERVER_NAME_EXISTS), SCREEN);
     assert!(is_disabled(&mut h, &save()));
     // its own name in another case is not taken
     ctrl(&mut h, KeyCode::KeyA);
@@ -1082,7 +1131,7 @@ fn edit_changes_the_server_in_place_and_pings_a_new_address() {
     h.press(KeyCode::Tab);
     ctrl(&mut h, KeyCode::KeyA);
     h.type_text("10.0.0.1");
-    h.wait_for(&L::text(SERVER_EXISTS), SCREEN);
+    h.wait_for(&L::lang(SERVER_EXISTS), SCREEN);
     assert!(is_disabled(&mut h, &save()));
     ctrl(&mut h, KeyCode::KeyA);
     h.type_text("10.0.0.9");
@@ -1097,13 +1146,13 @@ fn edit_changes_the_server_in_place_and_pings_a_new_address() {
     h.wait_for(&L::text("1 / 8").within(card("Pals")), SCREEN);
 
     let file = saved_file(&h);
-    h.click(&L::role(Role::Button, "Edit"));
+    h.click(&L::role_lang(Role::Button, "servers.edit"));
     h.wait_for(&edit_dialog("Pals"), SCREEN);
     h.press(KeyCode::Escape);
     h.frames(2);
     assert!(!h.is_visible(&edit_dialog("Pals")));
     assert_eq!(saved_file(&h), file);
-    let edit = h.get(&pane_button("Edit"));
+    let edit = h.get(&pane_button("servers.edit"));
     assert_eq!(h.world().resource::<InputFocus>().get(), Some(edit));
 }
 
@@ -1152,12 +1201,16 @@ fn the_official_server_says_which_friends_play_on_it() {
     h.wait_for(&card("localhost"), SCREEN);
     wait_for_answers(&mut h);
     // nothing while the friends are not known
-    assert!(!h.is_visible(&L::text("2 friends here")));
+    assert!(!h.is_visible(&L::text(&crate::i18n::trf(
+        "friends.here.many",
+        &[("count", &2)]
+    ))));
     h.world_mut()
         .resource_mut::<Friends>()
         .show_for_test(friends_about());
     h.wait_for(
-        &L::text("2 friends here").within(card("Official server")),
+        &L::text(&crate::i18n::trf("friends.here.many", &[("count", &2)]))
+            .within(card("Official server")),
         SCREEN,
     );
     for line in [
@@ -1176,7 +1229,10 @@ fn the_official_server_says_which_friends_play_on_it() {
         .filter(|title| !title.is_empty())
         .collect();
     assert_eq!(titles, ["Casey, Robin"]);
-    assert!(!h.is_visible(&L::text("2 friends here").within(card("localhost"))));
+    assert!(!h.is_visible(
+        &L::text(&crate::i18n::trf("friends.here.many", &[("count", &2)]))
+            .within(card("localhost"))
+    ));
     h.hover_at(Vec2::ZERO);
     h.frames(2);
     h.assert_screenshot("menu_multi_friends");
@@ -1186,9 +1242,10 @@ fn the_official_server_says_which_friends_play_on_it() {
     view.friends[1].presence = rustcraft_protocol::friends::Presence::Menus;
     h.world_mut().resource_mut::<Friends>().show_for_test(view);
     h.wait_for(
-        &L::text("Casey is here").within(card("Official server")),
+        &L::text(&crate::i18n::trf("friends.here.one", &[("name", &"Casey")]))
+            .within(card("Official server")),
         SCREEN,
     );
-    h.wait_for(&L::text("1 friend here").within(pane()), SCREEN);
+    h.wait_for(&L::lang("friends.here.title_one").within(pane()), SCREEN);
     assert!(!h.is_visible(&L::text("Robin \u{b7} Bed Wars")));
 }

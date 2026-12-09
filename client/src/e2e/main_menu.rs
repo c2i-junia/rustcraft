@@ -44,9 +44,9 @@ fn the_skin_shows_beside_the_buttons_and_fits_every_window() {
         h.snapshot("home");
         let window = Rect::from_corners(Vec2::ZERO, Vec2::new(width as f32, height as f32));
         let preview = h.rect_of(&L::marker::<SkinPreview>());
-        let skin = h.rect_of(&L::role(Role::Button, crate::i18n::tr(SKINS_TITLE)));
-        let top = h.rect_of(&L::role(Role::Button, "Singleplayer"));
-        let bottom = h.rect_of(&L::role(Role::Button, "Quit game"));
+        let skin = h.rect_of(&L::role_lang(Role::Button, SKINS_TITLE));
+        let top = h.rect_of(&L::role_lang(Role::Button, "home.singleplayer"));
+        let bottom = h.rect_of(&L::role_lang(Role::Button, "home.quit"));
         let hints = h.rect_of(&L::marker::<HintBar>());
         let name = h.rect_of(&L::role(Role::Button, "Tester"));
         let at = format!("at {width}x{height}");
@@ -92,11 +92,11 @@ fn the_skin_shows_beside_the_buttons_and_fits_every_window() {
         h.press(KeyCode::Tab);
     }
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text(IMPORT_NOTE), SCREEN);
+    h.wait_for(&L::lang(IMPORT_NOTE), SCREEN);
     h.click(&L::text("Miner"));
     h.frames(2);
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     h.wait_for_ui_images();
     h.frames(5);
     h.snapshot("home_as_a_miner");
@@ -128,7 +128,7 @@ fn the_panorama_turns_under_the_main_menu_only() {
         ..Options::default()
     };
     let mut h = Harness::start(GameFolder::new(), options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.wait_until("the panorama", STARTUP, |w| {
         let mut shown = w
             .try_query_filtered::<(), With<MaterialNode<PanoramaMaterial>>>()
@@ -143,8 +143,8 @@ fn the_panorama_turns_under_the_main_menu_only() {
         "the panorama turns"
     );
 
-    h.click(&L::text("Singleplayer"));
-    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
+    h.click(&L::lang("home.singleplayer"));
+    h.wait_for(&L::lang(WORLDS_TITLE), SCREEN);
     h.frames(2);
     let world = h.world_mut();
     let panoramas = world
@@ -168,12 +168,15 @@ fn closing_the_window_in_the_menus_quits_at_once() {
 fn escape_asks_before_quitting_with_cancel_focused() {
     let mut h = main_menu();
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text(crate::i18n::tr(QUIT_TITLE)), SCREEN);
-    assert_eq!(h.focus_label().as_deref(), Some("Cancel"));
+    h.wait_for(&L::lang(QUIT_TITLE), SCREEN);
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("common.cancel"))
+    );
     assert!(!h.has_exited());
     // opened from the keyboard, the dialog shows where Enter goes
     h.frames(1);
-    let cancel = h.get(&L::role(Role::Button, "Cancel"));
+    let cancel = h.get(&L::role_lang(Role::Button, "common.cancel"));
     assert_eq!(
         h.world().get::<Outline>(cancel).unwrap().color,
         theme::accent()
@@ -184,14 +187,14 @@ fn escape_asks_before_quitting_with_cancel_focused() {
 
     // Escape closes the dialog, and the same key does not open it again
     h.press(KeyCode::Escape);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
+    assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
     h.frames(2);
-    assert!(
-        !h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))),
-        "the dialog reopened"
-    );
+    assert!(!h.is_visible(&L::lang(QUIT_TITLE)), "the dialog reopened");
     assert!(!h.has_exited());
-    assert_eq!(h.focus_label().as_deref(), Some("Singleplayer"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.singleplayer"))
+    );
     assert!(
         h.text_of(&hints).ends_with("Esc Quit"),
         "{}",
@@ -200,18 +203,21 @@ fn escape_asks_before_quitting_with_cancel_focused() {
 
     // The keypad Enter on Cancel closes it too
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text(crate::i18n::tr(QUIT_TITLE)), SCREEN);
+    h.wait_for(&L::lang(QUIT_TITLE), SCREEN);
     h.press(KeyCode::NumpadEnter);
     h.frames(2);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
+    assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
     assert!(!h.has_exited());
 
     // The Quit game button asks too, and Tab then Enter quits
-    h.click(&L::text("Quit game"));
-    h.wait_for(&L::text(crate::i18n::tr(QUIT_TITLE)), SCREEN);
+    h.click(&L::lang("home.quit"));
+    h.wait_for(&L::lang(QUIT_TITLE), SCREEN);
     assert!(!h.has_exited());
     h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Quit"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.quit_confirm"))
+    );
     h.press(KeyCode::Enter);
     h.frames(2);
     assert!(h.has_exited());
@@ -224,7 +230,7 @@ fn the_credits_open_from_the_main_menu_and_escape_leaves_them() {
         let mut h = main_menu();
         h.resize(width, height);
         h.snapshot("menu");
-        h.click_when_ready(&L::role(Role::Button, crate::i18n::tr(CREDITS_LABEL)));
+        h.click_when_ready(&L::role_lang(Role::Button, CREDITS_LABEL));
         h.wait_for(&L::marker::<Credits>(), SCREEN);
         // no key reaches the menu under them
         for key in [KeyCode::Tab, KeyCode::ArrowDown, KeyCode::Enter] {
@@ -232,7 +238,7 @@ fn the_credits_open_from_the_main_menu_and_escape_leaves_them() {
         }
         h.frames(2);
         assert_eq!(h.menu_state(), MenuState::Main);
-        assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
+        assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
             h.frames(5);
@@ -242,10 +248,7 @@ fn the_credits_open_from_the_main_menu_and_escape_leaves_them() {
         h.press(KeyCode::Escape);
         h.frames(2);
         assert!(h.find(&L::marker::<Credits>()).is_empty());
-        assert!(
-            !h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))),
-            "Escape asked to quit"
-        );
+        assert!(!h.is_visible(&L::lang(QUIT_TITLE)), "Escape asked to quit");
         assert_eq!(
             h.focus_label().as_deref(),
             Some(crate::i18n::tr(CREDITS_LABEL))
@@ -263,20 +266,26 @@ fn the_keyboard_alone_opens_a_screen() {
         let button = h.get(&L::role(Role::Button, label));
         h.world().get::<Outline>(button).unwrap().color
     };
-    assert_eq!(h.focus_label().as_deref(), Some("Singleplayer"));
-    assert_eq!(ring(&mut h, "Singleplayer"), Color::NONE);
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.singleplayer"))
+    );
+    assert_eq!(
+        ring(&mut h, crate::i18n::tr("home.singleplayer")),
+        Color::NONE
+    );
 
     // the arrows walk the column, then go across to the skin; the data folder of the tests has
     // the sources of the network's games, so the bench shows
     for (key, label) in [
-        (KeyCode::ArrowDown, "Multiplayer"),
+        (KeyCode::ArrowDown, crate::i18n::tr("home.multiplayer")),
         (KeyCode::ArrowDown, "Friends"),
         (KeyCode::ArrowDown, crate::i18n::tr("home.bench")),
         (KeyCode::ArrowDown, crate::i18n::tr(CREDITS_LABEL)),
-        (KeyCode::ArrowDown, "Settings"),
-        (KeyCode::ArrowRight, "Quit game"),
+        (KeyCode::ArrowDown, crate::i18n::tr("home.settings")),
+        (KeyCode::ArrowRight, crate::i18n::tr("home.quit")),
         (KeyCode::ArrowRight, crate::i18n::tr(SKINS_TITLE)),
-        (KeyCode::ArrowLeft, "Quit game"),
+        (KeyCode::ArrowLeft, crate::i18n::tr("home.quit")),
         (KeyCode::ArrowUp, crate::i18n::tr(CREDITS_LABEL)),
     ] {
         h.press(key);
@@ -284,9 +293,15 @@ fn the_keyboard_alone_opens_a_screen() {
     }
     // Tab takes them in the order they read
     h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Settings"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.settings"))
+    );
     h.press(KeyCode::Tab);
-    assert_eq!(h.focus_label().as_deref(), Some("Quit game"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.quit"))
+    );
     h.press(KeyCode::Tab);
     assert_eq!(h.focus_label().as_deref(), Some("Tester"));
     h.press(KeyCode::Tab);
@@ -299,11 +314,17 @@ fn the_keyboard_alone_opens_a_screen() {
         h.press(KeyCode::Tab);
     }
     h.key_up(KeyCode::ShiftLeft);
-    assert_eq!(h.focus_label().as_deref(), Some("Settings"));
-    assert_eq!(ring(&mut h, "Settings"), theme::accent());
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.settings"))
+    );
+    assert_eq!(
+        ring(&mut h, crate::i18n::tr("home.settings")),
+        theme::accent()
+    );
 
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text("Controls"), SCREEN);
+    h.wait_for(&L::lang("settings.controls"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Settings);
 }
 
@@ -328,7 +349,7 @@ fn the_main_menu_shows_the_version_and_the_key_hints() {
         (center.y - hints.center().y).abs() < 2.0,
         "the version is at {center}"
     );
-    assert!(h.is_visible(&L::text("Esc").within(L::marker::<HintBar>())));
+    assert!(h.is_visible(&L::lang("keycap.Esc").within(L::marker::<HintBar>())));
 }
 
 #[test]
@@ -336,10 +357,10 @@ fn the_main_menu_shows_the_version_and_the_key_hints() {
 fn two_harnesses_run_side_by_side() {
     let mut first = main_menu();
     let mut second = main_menu();
-    first.click(&L::text("Settings"));
-    second.click(&L::text("Multiplayer"));
-    first.wait_for(&L::text("Controls"), SCREEN);
-    second.wait_for(&L::text(SERVERS_TITLE), SCREEN);
+    first.click(&L::lang("home.settings"));
+    second.click(&L::lang("home.multiplayer"));
+    first.wait_for(&L::lang("settings.controls"), SCREEN);
+    second.wait_for(&L::lang(SERVERS_TITLE), SCREEN);
     assert_eq!(first.menu_state(), MenuState::Settings);
     assert_eq!(second.menu_state(), MenuState::Multi);
     assert_ne!(first.folder(), second.folder());
@@ -370,13 +391,13 @@ fn the_logo_and_the_buttons_share_the_middle_of_the_window() {
         ..default()
     };
     let mut h = Harness::start(GameFolder::new(), full_hd);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.wait_for_ui_images();
     h.frames(1);
     let logo = logo_rect(&mut h);
-    let wide = h.rect_of(&L::role(Role::Button, "Singleplayer"));
-    let settings = h.rect_of(&L::role(Role::Button, "Settings"));
-    let quit = h.rect_of(&L::role(Role::Button, "Quit game"));
+    let wide = h.rect_of(&L::role_lang(Role::Button, "home.singleplayer"));
+    let settings = h.rect_of(&L::role_lang(Role::Button, "home.settings"));
+    let quit = h.rect_of(&L::role_lang(Role::Button, "home.quit"));
     assert!((logo.center().x - 960.0).abs() < 1.0, "{logo:?}");
     assert!((wide.center().x - 960.0).abs() < 1.0, "{wide:?}");
     assert!(logo.max.y < wide.min.y);
@@ -396,7 +417,7 @@ fn the_logo_and_the_buttons_share_the_middle_of_the_window() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_logo_is_sharp_at_every_size() {
     let mut h = Harness::start(GameFolder::new(), Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.wait_for_ui_images();
     let texels = {
         let world = h.world_mut();
@@ -438,7 +459,7 @@ fn first_launch(folder: GameFolder) -> Harness {
         ..Options::default()
     };
     let mut h = Harness::start(folder, options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h
 }
 
@@ -446,11 +467,11 @@ fn first_launch(folder: GameFolder) -> Harness {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_first_launch_asks_for_a_name_and_saves_it() {
     let mut h = first_launch(GameFolder::new());
-    let dialog = || L::role(Role::Dialog, crate::i18n::tr(CHOOSE_NAME_TITLE));
+    let dialog = || L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE);
     h.wait_for(&dialog(), SCREEN);
     h.frames(2);
     h.snapshot("choose_your_name");
-    let save = h.get(&L::role(Role::Button, "Save").within(dialog()));
+    let save = h.get(&L::role_lang(Role::Button, "common.save").within(dialog()));
     assert!(h.world().get::<InteractionDisabled>(save).is_some());
 
     h.type_text("Steve");
@@ -463,20 +484,20 @@ fn the_first_launch_asks_for_a_name_and_saves_it() {
     assert_eq!(h.world().resource::<CurrentPlayerProfile>().name, "Steve");
     assert!(h.is_visible(&L::role(Role::Button, "Steve")));
     assert!(saved_name(&h).unwrap().contains("\"Steve\""));
-    assert_eq!(h.focus_label().as_deref(), Some("Singleplayer"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("home.singleplayer"))
+    );
 }
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_first_launch_dismissed_plays_as_player_and_saves_nothing() {
     let mut h = first_launch(GameFolder::new());
-    h.wait_for(
-        &L::role(Role::Dialog, crate::i18n::tr(CHOOSE_NAME_TITLE)),
-        SCREEN,
-    );
+    h.wait_for(&L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE), SCREEN);
     h.press(KeyCode::Escape);
     h.frames(3);
-    assert!(!h.is_visible(&L::role(Role::Dialog, crate::i18n::tr(CHOOSE_NAME_TITLE))));
+    assert!(!h.is_visible(&L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE)));
     assert_eq!(
         h.world().resource::<CurrentPlayerProfile>().name,
         DEFAULT_PLAYER_NAME
@@ -491,7 +512,7 @@ fn a_saved_name_is_used_without_asking() {
     let mut h = first_launch(folder);
     h.frames(5);
     assert!(h
-        .find(&L::role(Role::Dialog, crate::i18n::tr(CHOOSE_NAME_TITLE)))
+        .find(&L::role_lang(Role::Dialog, CHOOSE_NAME_TITLE))
         .is_empty());
     assert_eq!(h.world().resource::<CurrentPlayerProfile>().name, "Alex");
     assert!(h.is_visible(&L::role(Role::Button, "Alex")));
@@ -511,11 +532,11 @@ fn the_name_given_on_the_command_line_wins_over_the_saved_one() {
 fn the_name_button_changes_the_name() {
     let mut h = main_menu();
     h.click(&L::role(Role::Button, "Tester"));
-    let dialog = || L::role(Role::Dialog, crate::i18n::tr(PLAYER_NAME_TITLE));
+    let dialog = || L::role_lang(Role::Dialog, PLAYER_NAME_TITLE);
     h.wait_for(&dialog(), SCREEN);
     h.frames(2);
     assert_eq!(h.value_of::<PlayerNameInput>(), "Tester");
-    let save = h.get(&L::role(Role::Button, "Save").within(dialog()));
+    let save = h.get(&L::role_lang(Role::Button, "common.save").within(dialog()));
     assert!(h.world().get::<InteractionDisabled>(save).is_some());
 
     h.type_text("Notch");

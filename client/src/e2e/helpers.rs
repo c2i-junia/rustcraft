@@ -21,7 +21,7 @@ use crate::ui::menus::solo::dialogs::NEW_WORLD_TITLE;
 #[track_caller]
 pub fn main_menu() -> Harness {
     let mut h = Harness::new();
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h
 }
 
@@ -29,7 +29,7 @@ pub fn main_menu() -> Harness {
 #[track_caller]
 pub fn main_menu_with(folder: GameFolder) -> Harness {
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h
 }
 
@@ -44,10 +44,7 @@ pub fn ctrl(h: &mut Harness, key: KeyCode) {
 #[track_caller]
 pub fn ctrl_n(h: &mut Harness) {
     ctrl(h, KeyCode::KeyN);
-    h.wait_for(
-        &L::role(Role::Dialog, crate::i18n::tr(NEW_WORLD_TITLE)),
-        SCREEN,
-    );
+    h.wait_for(&L::role_lang(Role::Dialog, NEW_WORLD_TITLE), SCREEN);
 }
 
 /// Whether the game is in the state `state`.
