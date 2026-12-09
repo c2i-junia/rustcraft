@@ -879,7 +879,7 @@ fn a_long_name_and_address_stay_inside_their_card_at_800x600() {
         assert!(inside(pane_rect, in_pane), "{in_pane:?} in {pane_rect:?}");
     }
     // the name and the address take more lines of the pane: its buttons stay inside it
-    for action in ["Join", "Remove"] {
+    for action in ["servers.join", "common.remove"] {
         let button = h.rect_of(&pane_button(action));
         assert!(
             inside(pane_rect, button),
