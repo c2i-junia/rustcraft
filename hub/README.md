@@ -1030,9 +1030,11 @@ game's netcode (renetcode) crosses unchanged, and its servers see a UDP client l
 5. **The datagrams.** Then only binary messages: a text one closes with 1003, one larger than
    `--gateway-max-datagram` (1500 bytes) with 1009 (one over 64 KiB fails as it is read, and is
    closed with 1009 too). Each connection has a UDP socket of its own, bound to an ephemeral port
-   and connected to the server: each browser has an address of its own (the relay locks a guest
-   to it), only that server's datagrams come back, and those larger than the most are dropped. A
-   send the server refuses (its port not open yet) is a datagram lost, as UDP loses it.
+   and connected to the server: each browser has an address of its own, only that server's
+   datagrams come back, and those larger than the most are dropped. A new connection has a new
+   address: the relay locks a guest to the address of its first packet, so a guest whose
+   connection ends asks `POST /v1/hosting/join` again. A send the server refuses (its port not
+   open yet) is a datagram lost, as UDP loses it.
 6. **Its rate.** At most `--gateway-up-packets` datagrams (2000) and `--gateway-up-bytes` (2 MiB)
    from the browser in a second, past which it closes with 4008: a game sends a few hundred small
    datagrams a second. Nothing caps the server's side, whose chunks come at several MB/s in
@@ -1066,6 +1068,28 @@ datagrams stay on the machine (from the hub's container to the worlds' published
 the gateway of its network, as the probes, and to the relay on its own loopback), so the
 firewall opens no new port. A reload of Caddy closes the WebSockets it carries (its
 `stream_close_delay`, none by default): the games in browsers reconnect.
+
+### The gateway alone
+
+`rustcraft-web-gateway`, a binary of the hub's crate, runs the same gateway with no database and
+no account, to play the browser game against a server on this machine. It expects the same
+first message, `{"session": …}`, and takes any session; it reaches only its `--allow` targets,
+which `to` names as they are, and takes the pages of this machine on any port by default.
+
+```sh
+cd hub
+cargo run --bin rustcraft-web-gateway -- --listen 127.0.0.1:8090 --allow 127.0.0.1:8000-8001
+# the page opens ws://127.0.0.1:8090/v1/gateway?to=127.0.0.1:8000 (8001: its status port)
+```
+
+| Flag | Default |
+|---|---|
+| `--listen` | `127.0.0.1:8090` |
+| `--allow` | (required: comma-separated `ip:port` or `ip:port-port`) |
+| `--origins` | `http://localhost:*,http://127.0.0.1:*,http://[::1]:*` |
+| `--gateway-…` | the hub's limits and their variables, below |
+
+It logs at `debug` (`RUST_LOG` changes it).
 
 ## Realm agent
 
