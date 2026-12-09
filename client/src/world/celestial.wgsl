@@ -144,13 +144,14 @@ fn stars(dir: vec3<f32>) -> vec3<f32> {
     }
     let grid = 200.0;
     let p = (uv * 0.5 + 0.5) * grid;
+    // How many cells a pixel spans: a star is at least a pixel wide. Before the cells without a
+    // star leave: WebGPU takes derivatives in uniform control flow only
+    let footprint = max(fwidth(p.x), fwidth(p.y));
     let cell = floor(p);
     let h = hash33(vec3(cell, face * 7.0 + 3.0));
     if h.x > 0.07 {
         return vec3(0.0);
     }
-    // How many cells a pixel spans: a star is at least a pixel wide
-    let footprint = max(fwidth(p.x), fwidth(p.y));
     let size = max(footprint * (0.6 + 1.2 * h.y * h.y), 0.08);
     let center = cell + 0.3 + 0.4 * h.yz;
     let offset = abs(p - center);

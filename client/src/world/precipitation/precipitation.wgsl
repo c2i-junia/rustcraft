@@ -534,11 +534,11 @@ fn ring(uv: vec2<f32>, age: f32) -> f32 {
 
 // How much of the droplets of a splash cover `uv` (in blocks from its foot) at `age`: a bright
 // tick where the drop hits, a crown of water rising around it, and three to five droplets
-// thrown up and out, falling back.
-fn droplets(uv: vec2<f32>, age: f32, seed: f32, on_water: bool) -> f32 {
+// thrown up and out, falling back. `pixel` is how many blocks a pixel spans there,
+// `length(fwidth(uv))`.
+fn droplets(uv: vec2<f32>, pixel: f32, age: f32, seed: f32, on_water: bool) -> f32 {
     let time = age * SPLASH_LIFE;
     let scale = select(1.0, 0.7, on_water);
-    let pixel = length(fwidth(uv));
     var cover = 0.0;
     let count = 3u + u32(seed * 2.999);
     for (var k = 0u; k < count; k++) {
@@ -601,10 +601,10 @@ fn columns(radius: f32, width: f32) -> f32 {
 
 // How much of the sheet of rain covers its point at `world`, `angle` around the eye at
 // `radius`: two layers of fine streaks falling, slanted by the wind and swept by its gusts,
-// over a faint veil; nothing where the rain stops, nor where no rain falls.
-fn sheet_cover(world: vec3<f32>, angle: f32, radius: f32, index: f32) -> f32 {
+// over a faint veil; nothing where the rain stops, nor where no rain falls. `pixel` is how many
+// blocks a pixel spans around the eye there, `fwidth(angle * radius)`.
+fn sheet_cover(world: vec3<f32>, angle: f32, radius: f32, pixel: f32, index: f32) -> f32 {
     let around = angle * radius;
-    let pixel = fwidth(around);
     let column = floor(world.xz);
     if world.y < stop_height(column) || column_kind(column) != RAIN {
         return 0.0;
@@ -640,6 +640,10 @@ fn behind_world(position: vec4<f32>) -> bool {
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    // How many blocks a pixel spans, for the splashes and for the sheets: derivatives are taken
+    // in uniform control flow, before the kinds part ways (WebGPU refuses them after)
+    let splash_pixel = length(fwidth(in.uv));
+    let sheet_pixel = fwidth(in.uv.x * in.uv.y);
     if in.world_y < in.stop || behind_world(in.position) {
         discard;
     }
@@ -655,11 +659,11 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             cover = ring(in.uv, in.shape.y);
         }
         case SPLASH_CROWN: {
-            cover = droplets(in.uv, in.shape.y, in.shape.z, in.shape.w > 0.5);
+            cover = droplets(in.uv, splash_pixel, in.shape.y, in.shape.z, in.shape.w > 0.5);
         }
         case SHEET: {
             let world = vec3(in.world_xz.x, in.world_y, in.world_xz.y);
-            cover = sheet_cover(world, in.uv.x, in.uv.y, in.shape.x);
+            cover = sheet_cover(world, in.uv.x, in.uv.y, sheet_pixel, in.shape.x);
         }
         default: {
             discard;
