@@ -559,6 +559,17 @@ fn is_solid(chunks: &ChunkMap, cell: IVec3) -> bool {
         .is_some_and(|block| !matches!(block.id.get_hitbox(), BlockHitbox::None))
 }
 
+/// Whether a step of a bot of width `width` from `feet` along `step` (across, of length one)
+/// lands on ground: a block to step up on, or one under it, at most the drop a bot takes
+/// (`WALKER.max_drop`) below its feet.
+fn ground_after_step(chunks: &ChunkMap, feet: Vec3, step: Vec2, width: f32) -> bool {
+    let reach = width / 2.0 + 0.5;
+    let x = (feet.x + step.x * reach).floor() as i32;
+    let z = (feet.z + step.y * reach).floor() as i32;
+    let y = (feet.y + 0.01).floor() as i32;
+    (0..=WALKER.max_drop + 1).any(|down| is_solid(chunks, IVec3::new(x, y - down, z)))
+}
+
 /// The point a bot aims at to lay a block in the empty cell `cell`: the middle of the face of a
 /// solid block next to it, the one under it first, then those beside it, then the one over it.
 fn place_aim(chunks: &ChunkMap, cell: IVec3, eyes: Vec3) -> Option<Vec3> {
@@ -659,11 +670,14 @@ pub(crate) fn input_of(
                 ARRIVE_DISTANCE
             };
             if orders.goal.is_none() && flat.length() < TOO_CLOSE && (goal.y - feet.y).abs() < 1.5 {
-                // in its target, its strikes would leave from inside it: a step back
+                // in its target, its strikes would leave from inside it: a step back, or aside,
+                // where there is ground (a person looks before stepping back off a ledge)
                 bot.status.arrived = true;
                 bot.path.clear();
                 let away = Vec2::new(-flat.x, -flat.y).normalize_or(Vec2::X);
-                wish = Some(away);
+                wish = [away, away.perp(), -away.perp()]
+                    .into_iter()
+                    .find(|&step| ground_after_step(chunks, feet, step, player.width));
             } else if flat.length() < near && (goal.y - feet.y).abs() < 1.5 {
                 bot.status.arrived = true;
                 bot.path.clear();
@@ -714,6 +728,11 @@ pub(crate) fn input_of(
                 };
                 let flat = Vec2::new(waypoint.x - feet.x, waypoint.z - feet.z);
                 wish = Some(flat.normalize_or_zero()).filter(|wish| *wish != Vec2::ZERO);
+                // a target no way reaches (thrown over the void, flying) is not followed off a
+                // ledge: the bot waits at its edge
+                if orders.goal.is_none() {
+                    wish = wish.filter(|&step| ground_after_step(chunks, feet, step, player.width));
+                }
             }
         }
     }
@@ -1285,6 +1304,79 @@ mod tests {
         let at = feet(&mut app, bot);
         assert!(jumped);
         assert!((at.y - 1.0).abs() < 0.1 && at.z > 5.5, "over the gap: {at}");
+    }
+
+    /// A bot in the player it attacks steps back out of it, but never off a ledge: at the edge
+    /// of the floor, with its target on the inside, it steps aside and stays on the floor.
+    #[test]
+    fn a_bot_too_close_to_its_target_steps_back_but_not_off_a_ledge() {
+        // the floor ends at x = 13: the bot stands on its last block, its target just inside
+        let step_back = |at_x: f32| {
+            let mut app = app();
+            let (bot, target) = {
+                let mut map = map(&mut app);
+                let bot = spawn(&mut map, "Ann", Vec3::new(at_x, 1.0, 0.5)).unwrap();
+                let target = spawn(&mut map, "Bob", Vec3::new(at_x - 0.3, 1.0, 0.5)).unwrap();
+                map.players.get_mut(&target).unwrap().game_mode = GameMode::Creative;
+                map.bots.set_style(bot, BotStyle::exact());
+                map.bots.set_style(target, BotStyle::exact());
+                map.bots.order(
+                    bot,
+                    BotOrders {
+                        attack: Some(target),
+                        ..Default::default()
+                    },
+                );
+                (bot, target)
+            };
+            let start = feet(&mut app, bot);
+            for _ in 0..40 {
+                ticks(&mut app, 1);
+                // the target stays where it is, as close
+                let at = Vec3::new(at_x - 0.3, 1.0 + PLAYER_HEIGHT / 2.0, 0.5);
+                map(&mut app).players.get_mut(&target).unwrap().position = at;
+            }
+            (start, feet(&mut app, bot))
+        };
+        let (start, end) = step_back(0.6);
+        assert!(end.x - start.x > 0.1, "on open ground it steps back: {end}");
+        let (_, end) = step_back(12.7);
+        assert!(
+            end.y > 0.5 && end.x < 13.0,
+            "at the edge it stays on the floor: {end}"
+        );
+    }
+
+    /// A bot does not follow the player it attacks off a ledge: thrown over the void, out of
+    /// reach of any way, it is waited for at the edge.
+    #[test]
+    fn a_bot_does_not_follow_its_target_off_a_ledge() {
+        let mut app = app();
+        // the floor ends at x = 13; the target hangs over the void beyond it
+        let over_the_void = Vec3::new(17.5, 2.0 + PLAYER_HEIGHT / 2.0, 0.5);
+        let (bot, target) = {
+            let mut map = map(&mut app);
+            let bot = spawn(&mut map, "Ann", Vec3::new(8.5, 1.0, 0.5)).unwrap();
+            let target = spawn(&mut map, "Bob", Vec3::new(17.5, 2.0, 0.5)).unwrap();
+            map.players.get_mut(&target).unwrap().game_mode = GameMode::Creative;
+            map.bots.set_style(bot, BotStyle::exact());
+            map.bots.set_style(target, BotStyle::exact());
+            map.bots.order(
+                bot,
+                BotOrders {
+                    attack: Some(target),
+                    ..Default::default()
+                },
+            );
+            (bot, target)
+        };
+        for _ in 0..80 {
+            ticks(&mut app, 1);
+            map(&mut app).players.get_mut(&target).unwrap().position = over_the_void;
+        }
+        let end = feet(&mut app, bot);
+        assert!(end.x > 11.0, "it goes after it to the edge: {end}");
+        assert!(end.y > 0.5 && end.x < 13.0, "it stays on the floor: {end}");
     }
 
     #[test]
