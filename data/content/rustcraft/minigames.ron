@@ -1,8 +1,9 @@
 // The wares of the mini-games that no item of the game was: Bed Wars sells them
 // (data/network/bedwars/), and its mod takes their right clicks (`reg.on_use_item`) in place of
-// what they would do. Outside a game, the golden apple is a food of its own; the others do
-// nothing. Their icons: scripts/generate_bedwars_items.py. The sky coin is the currency of
-// Skyblock's merchants (data/network/skyblock/); its icon: scripts/generate_skyblock_items.py.
+// what they would do; and the mobs its mod drives. Outside a game, the golden apple is a food of
+// its own; the others do nothing. Their icons: scripts/generate_bedwars_items.py. The sky coin
+// is the currency of Skyblock's merchants (data/network/skyblock/); its icon:
+// scripts/generate_skyblock_items.py.
 (
     items: {
         // Eaten, 4 hunger and Regeneration II for 5 s; in Bed Wars, eaten at once.
@@ -30,10 +31,59 @@
             stack: 16, category: Tools,
             name: (en: "Bridge Egg", fr: "Œuf-pont"),
         ),
+        // Bed Wars: used at its team's base, it calls a Dream Defender, which guards the base
+        // for 4 minutes.
+        "dream_defender": (
+            stack: 16, category: Tools,
+            name: (en: "Dream Defender", fr: "Défenseur des rêves"),
+        ),
+        // Bed Wars: thrown in an arc, a bug comes out where it lands and bites the enemies.
+        "bed_bug": (
+            stack: 16, category: Tools,
+            name: (en: "Bed Bug", fr: "Punaise de lit"),
+        ),
+        // Bed Wars: drunk, the enemy traps spare its drinker for 30 s.
+        "magic_milk": (
+            stack: 16, category: Tools,
+            name: (en: "Magic Milk", fr: "Lait magique"),
+        ),
+        // Bed Wars: a narrow, tall tower of the team's wool rises under its user, a ladder behind.
+        "compact_tower": (
+            stack: 16, category: Tools,
+            name: (en: "Compact Tower", fr: "Tour compacte"),
+        ),
         // Skyblock: what the merchant of each island pays and asks.
         "sky_coin": (
             category: Materials,
             name: (en: "Sky Coin", fr: "Pièce céleste"),
+        ),
+    },
+    // The mobs of Bed Wars, kinds of a pack that only its mod moves (`docs/MODS.md`, Mob kinds):
+    // the Dream Defender and the bed bug its players call, the dragons of its sudden death.
+    // Their numbers make them a delay, not a win: a defender falls to a dozen blows of an iron
+    // sword, a bug to two, a dragon to a long fight.
+    mobs: {
+        "bedwars_defender": (
+            name: (en: "Dream Defender", fr: "Défenseur des rêves"),
+            health: 60, size: (1.2, 2.7, 1.2), walk_speed: 2.2,
+            strike: (damage: 3, reach: 2.0, cooldown: 30, knock_back: 4.0),
+            model: "models/animated/IronCastellan.glb", clips: [Attack, Idle, Walk],
+            sounds: "iron_castellan",
+        ),
+        "bedwars_bed_bug": (
+            name: (en: "Bed Bug", fr: "Punaise de lit"),
+            health: 6, size: (0.6, 0.6, 0.6), walk_speed: 3.0,
+            strike: (damage: 1, reach: 1.0, cooldown: 15, knock_back: 0.0),
+            model: "models/animated/Gnawer.glb", clips: [Attack, Idle, Walk],
+            sounds: "gnawer",
+        ),
+        "bedwars_dragon": (
+            name: (en: "Dragon", fr: "Dragon"),
+            health: 120, size: (2.4, 1.4, 2.4), walk_speed: 5.0, body: Flyer,
+            strike: (damage: 4, reach: 2.5, cooldown: 30, knock_back: 6.0),
+            // the Abyss's wyvern, its wings 13 blocks wide
+            model: "models/animated/AbyssWyvern.glb", clips: [Attack, Idle, Walk],
+            sounds: "abyss_wyvern",
         ),
     },
     recipes: [

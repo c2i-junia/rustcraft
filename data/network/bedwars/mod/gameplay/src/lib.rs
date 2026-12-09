@@ -19,11 +19,15 @@
 //! new one is laid over the old. A round is always a single one: no Match.
 
 mod bots;
+mod dragons;
+mod mobs;
 mod npc;
 mod presentation;
+mod wares;
 
 use std::collections::BTreeSet;
 
+use common::items::{Foe, BUG_KIND, DEFENDER_KIND, DRAGON_KIND};
 use common::presentation::{Cause, Counter};
 use common::{
     Base, Chip, Event, Flight, Holding, HudTeam, Landing, MapDef, Mode, Resource, Row, Tab,
@@ -169,6 +173,9 @@ struct Tower {
     team: usize,
     owner: PlayerId,
     cells: Vec<TowerCell>,
+    /// The cells of a compact tower's ladder, the others wool.
+    #[serde(default)]
+    ladders: Vec<[i32; 3]>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -215,6 +222,9 @@ struct BedWars {
     cues: Vec<presentation::Cue>,
     #[serde(skip)]
     shown: presentation::Shown,
+    /// The wares of `wares`, the mobs of `mobs` and of `dragons`.
+    #[serde(default)]
+    extras: wares::Extras,
 }
 
 /// A TNT placed, which lit itself: the id of the primed TNT of the base game (`world::prime_tnt`)
@@ -442,6 +452,7 @@ impl BedWars {
 
     /// Removes the keepers, what flies and what a bridge has still to lay.
     fn clear(&mut self, host: &mut dyn Host) {
+        self.clear_creatures(host);
         self.dismiss_keepers(host);
         for flying in self.flying.drain(..) {
             if let Some(cell) = flying.shown {
@@ -649,7 +660,8 @@ impl BedWars {
                 continue;
             }
             let intruder = (0..self.fighters.len())
-                .find(|&i| self.fighters[i].team != t && feet[i].is_some_and(|at| base.near(at)));
+                .filter(|&i| self.fighters[i].team != t && feet[i].is_some_and(|at| base.near(at)))
+                .find(|&i| !self.extras.immune_to_traps(self.fighters[i].player, now));
             if let Some(i) = intruder {
                 self.spring(ctx, t, i, now);
             }
@@ -685,8 +697,7 @@ impl BedWars {
             );
             ctx.host.play_sound_for(f.player, "ui/boss_bar", 1.0, 1.4);
         }
-        ctx.host
-            .action_bar_lang(who, &lang("bedwars.trap.you", &[]));
+        self.bar(ctx.host, intruder, now, &lang("bedwars.trap.you", &[]));
         ctx.host.play_sound_for(who, "ui/refused", 1.0, 0.8);
     }
 
@@ -801,6 +812,7 @@ impl BedWars {
         let mut done = Vec::new();
         for k in 0..self.towers.len() {
             let wool = block(TEAMS[self.towers[k].team].wool);
+            let ladder = block("ladder");
             let owner = self.towers[k].owner;
             for _ in 0..common::TOWER_CELLS_PER_TICK {
                 if self.towers[k].cells.is_empty() {
@@ -816,7 +828,12 @@ impl BedWars {
                 if lift && !standing {
                     continue;
                 }
-                world::set_block(pos(at), wool);
+                let laid = if self.towers[k].ladders.contains(&at) {
+                    ladder
+                } else {
+                    wool
+                };
+                world::set_block(pos(at), laid);
                 self.placed.insert(at);
                 if lift {
                     let feet = [at[0] as f32 + 0.5, (at[1] + 1) as f32, at[2] as f32 + 0.5];
@@ -1092,6 +1109,7 @@ impl BedWars {
                     team: self.fighters[index].team,
                     owner: player,
                     cells: common::tower_cells(feet),
+                    ladders: Vec::new(),
                 });
                 host.set_cooldown(player, used, common::USE_COOLDOWN);
                 client::play_sound("player/rising_column", vec3(eyes), 1.0);
@@ -1117,6 +1135,9 @@ impl BedWars {
     /// The shop of the keeper `counter` as the fighter `index` sees it.
     fn shop(&self, index: usize, open: bool, counter: Counter) -> Shop {
         let holding = self.holding(index);
+        // the quick buy is edited at the shopkeeper's only
+        let editing =
+            counter == Counter::Items && self.extras.editing(self.fighters[index].player).is_some();
         let offer = |ware: Ware| {
             let offer = ware.offer(&holding);
             let (note, arg) = &offer.note;
@@ -1128,7 +1149,7 @@ impl BedWars {
                 cost: item(offer.cost.0.item()),
                 cost_count: offer.cost.1,
                 note: lang(note, &[arg]),
-                enabled: offer.enabled,
+                enabled: offer.enabled || editing,
                 enchanted: ware.enchanted(),
             }
         };
@@ -1137,7 +1158,7 @@ impl BedWars {
             .iter()
             .map(|&tab| {
                 let offers = match tab {
-                    Tab::Quick => common::QUICK.iter().map(|&w| offer(w)).collect(),
+                    Tab::Quick => self.quick_offers(index, offer),
                     tab => common::WARES
                         .iter()
                         .filter(|w| w.tab() == tab)
@@ -1152,7 +1173,10 @@ impl BedWars {
             })
             .collect();
         Shop {
-            title: lang(counter.title(), &[TEAMS[holding.team].name]),
+            title: match editing {
+                false => lang(counter.title(), &[TEAMS[holding.team].name]),
+                true => lang("bedwars.shop.edit", &[]),
+            },
             command: "buy".to_string(),
             tabs,
             open,
@@ -1166,6 +1190,9 @@ impl BedWars {
             .index_of(player)
             .filter(|&i| self.playing() && self.fighting(ctx, i))
             .ok_or_else(|| client::lang_line("bedwars.command.not_playing", &[]))?;
+        if let Some(answer) = self.quick_click(ctx, index, id) {
+            return answer;
+        }
         let ware = id
             .and_then(Ware::of)
             .ok_or_else(|| client::lang_line("bedwars.command.no_offer", &[]))?;
@@ -1232,7 +1259,8 @@ impl BedWars {
             | Ware::HealPool
             | Ware::Alarm
             | Ware::Snare
-            | Ware::Rally => {
+            | Ware::Rally
+            | Ware::DragonBuff => {
                 self.upgrade(ctx, team, index, ware);
             }
             _ => ctx.host.give_item(player, goods, offer.count),
@@ -1257,6 +1285,7 @@ impl BedWars {
             Ware::HealPool => side.upgrades.heal_pool = true,
             Ware::Alarm => side.traps.push(Trap::Alarm),
             Ware::Snare => side.traps.push(Trap::Snare),
+            Ware::DragonBuff => side.upgrades.dragon_buff = true,
             _ => side.traps.push(Trap::Rally),
         }
         let name = ctx.name(self.fighters[buyer].player);
@@ -1285,6 +1314,7 @@ impl Game for BedWars {
     fn setup(reg: &mut Registry) -> Self {
         reg.on_blocks();
         reg.command_for_all("buy", "/buy <offer>");
+        reg.command_for_all("qb", "/qb [<slot> <ware> | reset]");
         // the void and the others are the danger: no hunger, no mob of its own, nothing
         // dropped on a death (the killer takes the resources), the day held
         for (rule, value) in [
@@ -1348,6 +1378,7 @@ impl Game for BedWars {
             bridges: Vec::new(),
             lit: Vec::new(),
             towers: Vec::new(),
+            extras: wares::Extras::default(),
         }
     }
 
@@ -1452,6 +1483,7 @@ impl Game for BedWars {
             })
             .collect();
         self.lay_bases(ctx.host);
+        self.extras = wares::Extras::default();
         let now = ctx.now();
         for index in 0..self.fighters.len() {
             let Fighter { player, team, .. } = self.fighters[index];
@@ -1493,6 +1525,7 @@ impl Game for BedWars {
         self.generators(elapsed);
         self.flights(ctx, now);
         self.tnts(ctx, now);
+        self.creatures(ctx, now, elapsed);
         if elapsed.is_multiple_of(TICKS_PER_SECOND) {
             self.upkeep(ctx, now);
         }
@@ -1845,6 +1878,7 @@ impl Game for BedWars {
                 let id = args.first().and_then(|a| a.parse().ok());
                 self.buy(ctx, player, id)
             }
+            "qb" => self.quick_command(player, args),
             _ => Err(client::lang_line("minigame.command.nothing", &[name])),
         }
     }
@@ -1877,11 +1911,22 @@ impl Gameplay for TheBedWars {
         for counter in Counter::ALL {
             reg.on_use_mob(mob(counter.kind()));
         }
+        for name in wares::USED {
+            reg.on_use_item(item(name));
+        }
+        for kind in [DEFENDER_KIND, BUG_KIND, DRAGON_KIND] {
+            reg.think(mob(kind));
+        }
         TheBedWars { kit }
     }
 
     fn use_item(&mut self, event: ItemUseEvent) {
         let alive = self.playing(event.player);
+        let now = self.kit.state().last_now.unwrap_or(0);
+        let game = self.kit.game_mut();
+        if game.use_ware(&mut ModHost, alive, event.player, event.item, now) {
+            return;
+        }
         self.kit
             .game_mut()
             .throw(&mut ModHost, alive, event.player, event.item);
@@ -1898,6 +1943,9 @@ impl Gameplay for TheBedWars {
         else {
             return;
         };
+        // a shop opened shows the quick buy to buy from, not to edit
+        self.kit.game_mut().extras.stop_editing(event.player);
+        let game = self.kit.game();
         let shop = game.shop(index, true, BedWars::counter_of(event.kind));
         ModHost.set_shop(event.player, Some(&shop));
         ModHost.play_sound_for(event.player, "ui/trade_open", 1.0, 1.0);
@@ -1905,6 +1953,26 @@ impl Gameplay for TheBedWars {
 
     fn command(&mut self, name: &str, args: &[String], player: PlayerId) -> Result<String, String> {
         Gameplay::command(&mut self.kit, name, args, player)
+    }
+
+    /// The Dream Defenders, the bed bugs and the dragons (`mobs`): they go at the players of the
+    /// other teams fighting.
+    fn think(&mut self, kind: MobKind, mobs: &[MobView]) -> Vec<(MobId, Intent)> {
+        let game = self.kit.game();
+        let foes: Vec<Foe> = game
+            .fighters
+            .iter()
+            .filter(|f| f.back_at.is_none() && self.playing(f.player))
+            .filter(|f| players::mode(f.player) == Some(GameMode::Survival))
+            .filter_map(|f| {
+                Some(Foe {
+                    player: f.player,
+                    team: f.team,
+                    at: arr(players::position(f.player)?),
+                })
+            })
+            .collect();
+        self.kit.game_mut().think(kind, mobs, &foes)
     }
 
     fn tick(&mut self, now: u64) {

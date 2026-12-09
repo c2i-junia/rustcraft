@@ -17,6 +17,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod bots;
+pub mod items;
 pub mod maps;
 pub mod presentation;
 
@@ -590,8 +591,9 @@ pub enum Event {
     CrystalsIII,
     /// Every bed still standing is broken: the next death is the last.
     BedsGone,
-    /// The void rises, a block every `VOID_RISE_SECS`, up the islands and over them: the last
-    /// standing on the highest ground wins.
+    /// The dragons come (`items::dragons`), and `VOID_DELAY_SECS` later the void rises, a block
+    /// every `VOID_RISE_SECS`, up the islands and over them: the last standing on the highest
+    /// ground wins.
     SuddenDeath,
     /// The round ends: the teams standing are ranked.
     End,
@@ -613,8 +615,8 @@ impl Event {
 }
 
 /// The timeline, in seconds from the start: the generators rise until 7 minutes, the beds go at
-/// 9, the void rises from 10:30 and has swallowed the islands by about 11:40 and every tower by
-/// 12:50; the round ends at 13 at the latest.
+/// 9, the dragons come at 10:30, the void rises from 11:15 and has swallowed the islands by about
+/// 12:06 and every tower by 12:57; the round ends at 13 at the latest.
 pub const TIMELINE: [(u64, Event); 7] = [
     (150, Event::DiamondsII),
     (240, Event::CrystalsII),
@@ -625,9 +627,10 @@ pub const TIMELINE: [(u64, Event); 7] = [
     (780, Event::End),
 ];
 
-/// The sudden death: the void rises a block every `VOID_RISE_SECS`, from `FALL_Y` up to
-/// `VOID_TOP`, over the highest block a player may place.
-pub const VOID_RISE_SECS: u64 = 4;
+/// The sudden death: `VOID_DELAY_SECS` after the dragons come, the void rises a block every
+/// `VOID_RISE_SECS`, from `FALL_Y` up to `VOID_TOP`, over the highest block a player may place.
+pub const VOID_DELAY_SECS: u64 = 45;
+pub const VOID_RISE_SECS: u64 = 3;
 pub const VOID_TOP: f32 = (BUILD_HIGH + 2) as f32;
 
 /// The height under which feet fell into the void, `secs` into the round.
@@ -635,7 +638,7 @@ pub fn void_y(secs: u64) -> f32 {
     let start = TIMELINE
         .iter()
         .find(|&&(_, e)| e == Event::SuddenDeath)
-        .map_or(u64::MAX, |&(at, _)| at);
+        .map_or(u64::MAX, |&(at, _)| at + VOID_DELAY_SECS);
     if secs < start {
         return FALL_Y;
     }
@@ -763,10 +766,16 @@ pub enum Ware {
     GoldenApple,
     Leap,
     Tower,
+    // the wares of `items`
+    DreamDefender,
+    BedBug,
+    MagicMilk,
+    CompactTower,
+    DragonBuff,
 }
 
 /// Every ware, in the order of their tabs.
-pub const WARES: [Ware; 36] = [
+pub const WARES: [Ware; 41] = [
     Ware::Wool,
     Ware::Clay,
     Ware::Glass,
@@ -795,6 +804,10 @@ pub const WARES: [Ware; 36] = [
     Ware::Tower,
     Ware::BridgeEgg,
     Ware::RiftPearl,
+    Ware::CompactTower,
+    Ware::MagicMilk,
+    Ware::BedBug,
+    Ware::DreamDefender,
     Ware::Sharpness,
     Ware::Protection,
     Ware::Haste,
@@ -803,6 +816,7 @@ pub const WARES: [Ware; 36] = [
     Ware::Alarm,
     Ware::Snare,
     Ware::Rally,
+    Ware::DragonBuff,
 ];
 
 /// The quick buy, the first tab, whose first nine the keys 1 to 9 buy: what a round buys most,
@@ -864,6 +878,9 @@ pub struct Upgrades {
     pub forge: u8,
     /// Regeneration near the base.
     pub heal_pool: bool,
+    /// One more dragon of the team at the sudden death (`items::dragons`).
+    #[serde(default)]
+    pub dragon_buff: bool,
 }
 
 /// The diamonds each level of an upgrade costs, the last its top.
@@ -946,7 +963,8 @@ impl Ware {
             Arrows | Bow | PowerBow => Tab::Ranged,
             GoldenApple | Healing | Swiftness | Leap | Fireball | Tnt | Tower | BridgeEgg
             | RiftPearl => Tab::Utility,
-            Sharpness | Protection | Haste | Forge | HealPool => Tab::Upgrades,
+            DreamDefender | BedBug | MagicMilk | CompactTower => Tab::Utility,
+            Sharpness | Protection | Haste | Forge | HealPool | DragonBuff => Tab::Upgrades,
             Alarm | Snare | Rally => Tab::Traps,
         }
     }
@@ -991,6 +1009,11 @@ impl Ware {
             GoldenApple => "bedwars.ware.golden_apple",
             Leap => "bedwars.ware.leap",
             Tower => "bedwars.ware.tower",
+            DreamDefender => "bedwars.ware.dream_defender",
+            BedBug => "bedwars.ware.bed_bug",
+            MagicMilk => "bedwars.ware.magic_milk",
+            CompactTower => "bedwars.ware.compact_tower",
+            DragonBuff => "bedwars.ware.dragon_buff",
         }
     }
 
@@ -1153,6 +1176,9 @@ impl Ware {
             Alarm => trap("signal_lamp"),
             Snare => trap("splash_slowness_potion"),
             Rally => trap(LEAP),
+            DreamDefender | BedBug | MagicMilk | CompactTower | DragonBuff => {
+                items::offer(self, holding, plain)
+            }
         }
     }
 }

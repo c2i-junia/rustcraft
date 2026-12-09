@@ -636,7 +636,8 @@ fn the_void_rises_in_the_sudden_death_over_the_islands_and_every_tower() {
         .iter()
         .find(|(_, e)| *e == Event::SuddenDeath)
         .unwrap()
-        .0;
+        .0
+        + VOID_DELAY_SECS;
     let end = TIMELINE.last().unwrap().0;
     assert_eq!(void_y(0), FALL_Y);
     assert_eq!(void_y(start - 1), FALL_Y);

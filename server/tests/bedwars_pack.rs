@@ -3,7 +3,9 @@
 //! maps, `maps/<name>.ron` (The Forge, The Orchard, The Glacier: the option `map`), in a void
 //! world, and plays a duel (buying, bridging, a bed broken, a final kill), a game of two teams of
 //! two (upgrades, traps, throws), eight teams of one, four of four, with a hub of the tests, the
-//! map changing between two rounds. Nothing picks up what the generators drop here: the tests
+//! map changing between two rounds; and Hypixel's wares (a Dream Defender, a bed bug, a magic
+//! milk, a compact tower) and the dragons of the sudden death. The mobs do not move here (no
+//! physics runs): the tests read what the mod tells them (`MobIntent`). Nothing picks up what the generators drop here: the tests
 //! give the players their resources. Its mod is built by `just build-mods bedwars`.
 
 use std::path::{Path, PathBuf};
@@ -11,18 +13,19 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::math::{IVec3, Vec3};
+use bevy::prelude::Transform;
 use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
 use server::SavedMap;
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
-use shared::content::{install, Content};
+use shared::content::{content as installed, install, Content};
 use shared::messages::LangText;
 use shared::players::blocks::UsedItem;
 use shared::players::game_mode::{DamageSource, GameMode};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
-    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, ItemStack, MobId, MobKind,
-    WorldGenSettings, WorldPreset,
+    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, ItemStack, MobId, MobIntent,
+    MobKind, WorldGenSettings, WorldPreset,
 };
 
 /// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
@@ -94,6 +97,17 @@ fn block(name: &str) -> BlockId {
 
 fn item(name: &str) -> ItemId {
     ItemId::from_name(name).unwrap()
+}
+
+/// The kind of mob `name`, of the game or of a pack.
+fn kind(name: &str) -> MobKind {
+    let content = installed();
+    let index = content
+        .mob_names
+        .iter()
+        .position(|n| n == name)
+        .unwrap_or_else(|| panic!("a mob {name}"));
+    content.mob_kind(index).unwrap()
 }
 
 /// A player's result, as the hub got it.
@@ -213,6 +227,7 @@ impl Game {
             self.mods.set_now(self.now);
             self.mods.tick(self.now, &mut self.world_map);
             self.mods.events(&mut self.world_map);
+            self.mods.think(self.now, &mut self.world_map);
             if self.closes_ticks {
                 self.mods.end_tick();
             }
@@ -286,6 +301,20 @@ impl Game {
             .filter(|(_, mob)| mob.kind == kind)
             .map(|(&id, mob)| (id, mob.position))
             .collect()
+    }
+
+    /// What the mod told the mob `id` to do.
+    fn intent(&self, id: MobId) -> MobIntent {
+        self.world_map.mobs[&id].intent
+    }
+
+    /// `player` looks along `look`.
+    fn look(&mut self, player: u64, look: Vec3) {
+        self.world_map
+            .players
+            .get_mut(&player)
+            .unwrap()
+            .camera_transform = Transform::default().looking_to(look, Vec3::Y);
     }
 
     /// `player` breaks the block at `at`, as the server tells the mods.
@@ -415,6 +444,11 @@ const KNOCKBACK_SWORD: u32 = 33;
 const GOLDEN_APPLE: u32 = 34;
 const LEAP: u32 = 35;
 const TOWER: u32 = 36;
+const DREAM_DEFENDER: u32 = 37;
+const BED_BUG: u32 = 38;
+const MAGIC_MILK: u32 = 39;
+const COMPACT_TOWER: u32 = 40;
+const DRAGON_BUFF: u32 = 41;
 
 /// The ticks a player waits in the gallery after a death while its bed stands
 /// (`common::RESPAWN_SECS`), and one more.
@@ -959,13 +993,13 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     // the sudden death: the void rises past Bob, hanging low, and he falls for good, Ann on her
     // tower wins before the end of the round
     game.stand(2, Vec3::new(0.5, 51.0, 20.5));
-    game.tick(600 * 20);
+    game.tick(670 * 20);
     assert_ne!(
         game.feet(2),
         GALLERY,
-        "over the void until the sudden death"
+        "over the void until 45 s into the sudden death"
     );
-    game.tick(50 * 20);
+    game.tick(20 * 20);
     let results = game.results(&hub);
     assert_eq!(game.feet(2), GALLERY, "the void rose over him");
     assert_eq!((of(&results, 1).placement, of(&results, 1).won), (1, true));
@@ -1128,4 +1162,253 @@ fn the_map_chosen_between_two_rounds_is_laid_over_the_last() {
             }
         }
     }
+}
+
+#[test]
+fn a_defender_guards_its_base_a_bug_bites_milk_spares_a_trap_and_a_compact_tower_rises() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2, 3, 4]);
+    game.ready(&[1, 2, 3, 4]);
+    // Ann and Bob hold the west, Cid and Dan the east
+    let (west, east) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
+    let (iron, gold, diamond) = (item("iron_ingot"), item("gold_ingot"), item("diamond"));
+    game.give(1, iron, 120 + 24 + 24);
+    for ware in [DREAM_DEFENDER, BED_BUG, COMPACT_TOWER] {
+        game.buy(1, ware);
+    }
+    for goods in ["dream_defender", "bed_bug", "compact_tower"] {
+        assert_eq!(game.count(1, item(goods)), 1, "{goods} bought");
+    }
+    assert_eq!(game.count(1, iron), 0);
+
+    // a Dream Defender is called at one's own base only
+    let defender = item("dream_defender");
+    game.stand(1, east + Vec3::new(-5.0, 0.0, 0.0));
+    game.use_item(1, defender, None);
+    game.tick(1);
+    assert_eq!(game.count(1, defender), 1, "not at her base: kept");
+    let defenders = kind("bedwars_defender");
+    assert!(game.mobs(defenders).is_empty());
+    game.stand(1, west);
+    game.use_item(1, defender, None);
+    game.tick(1);
+    assert_eq!(game.count(1, defender), 0, "called");
+    let [(guard, _)] = game.mobs(defenders)[..] else {
+        panic!("one defender: {:?}", game.mobs(defenders));
+    };
+    // Bob, her teammate, by it, Cid of the east in the base: it goes at Cid, never at Bob
+    game.stand(2, west + Vec3::new(1.0, 0.0, 0.0));
+    game.stand(3, west + Vec3::new(5.0, 0.0, 2.0));
+    game.tick(8);
+    assert_eq!(game.intent(guard), MobIntent::Attack(3), "the enemy");
+    // Cid gone home, it guards its base, by Bob
+    game.stand(3, east);
+    game.tick(8);
+    assert_eq!(game.intent(guard), MobIntent::Stand, "nobody to go at");
+    // drawn away from its base, it walks back
+    let away = game.world_map.mobs[&guard].position + Vec3::new(8.0, 0.0, 0.0);
+    game.world_map.mobs.get_mut(&guard).unwrap().position = away;
+    game.tick(8);
+    assert!(
+        matches!(game.intent(guard), MobIntent::WalkTo(home) if home.distance(west) < 2.0),
+        "{:?}",
+        game.intent(guard)
+    );
+
+    // a bed bug thrown at a wall of wool: a bug comes out there and goes at the nearest enemy
+    let wall = west.floor().as_ivec3() + IVec3::new(3, 0, 0);
+    for up in 0..3 {
+        game.place_block(1, wall + IVec3::Y * up, "orange_wool");
+    }
+    game.stand(1, west);
+    game.look(1, Vec3::X);
+    game.stand(3, west + Vec3::new(1.0, 0.0, 4.0));
+    game.use_item(1, item("bed_bug"), None);
+    game.tick(12);
+    assert_eq!(game.count(1, item("bed_bug")), 0, "thrown");
+    let bugs = kind("bedwars_bed_bug");
+    let [(bug, at)] = game.mobs(bugs)[..] else {
+        panic!("one bug: {:?}", game.mobs(bugs));
+    };
+    assert!(at.distance(west) < 4.0, "by the wall: {at}");
+    assert_eq!(game.intent(bug), MobIntent::Attack(3));
+    // its time over, it is gone; the defender stays
+    game.tick(16 * 20);
+    assert!(game.mobs(bugs).is_empty(), "the bug lives 15 s");
+    assert_eq!(game.mobs(defenders).len(), 1);
+
+    // the east sets a trap; Ann drinks a magic milk and comes in: it does not spring
+    game.stand(3, east);
+    game.give(3, diamond, 3);
+    game.buy(3, ALARM);
+    assert_eq!(game.count(3, diamond), 2);
+    game.give(1, gold, 4);
+    game.buy(1, MAGIC_MILK);
+    game.use_item(1, item("magic_milk"), None);
+    game.tick(1);
+    assert_eq!(game.count(1, item("magic_milk")), 0, "drunk");
+    game.stand(1, east + Vec3::new(-5.0, 0.0, 0.0));
+    game.tick(25);
+    game.stand(1, west);
+    game.buy(3, ALARM);
+    assert_eq!(
+        game.count(3, diamond),
+        0,
+        "the first trap still waits: the second costs 2"
+    );
+    // the milk worn off, the first springs on her
+    game.tick(30 * 20);
+    game.stand(1, east + Vec3::new(-5.0, 0.0, 0.0));
+    game.tick(25);
+    game.stand(1, west);
+    game.give(3, diamond, 2);
+    game.buy(3, ALARM);
+    assert_eq!(
+        game.count(3, diamond),
+        0,
+        "one trap sprang: the third costs 2, not 3"
+    );
+
+    // the compact tower: narrow and tall, a ladder behind its user
+    let feet = west + Vec3::new(2.0, 0.0, -2.0);
+    game.stand(1, feet);
+    game.look(1, Vec3::X);
+    game.use_item(1, item("compact_tower"), None);
+    game.tick(30);
+    assert_eq!(game.count(1, item("compact_tower")), 0);
+    let at = feet.floor().as_ivec3();
+    assert_eq!(game.feet(1).y, feet.y + 6.0, "on top of its pillar");
+    let wool = Some(block("orange_wool"));
+    for level in 0..7 {
+        for side in [IVec3::X, IVec3::Z, -IVec3::Z, -2 * IVec3::X] {
+            assert_eq!(
+                game.block(at + side + IVec3::Y * level),
+                wool,
+                "{side} at {level}"
+            );
+        }
+        assert_eq!(
+            game.block(at - IVec3::X + IVec3::Y * level),
+            Some(block("ladder")),
+            "the ladder at {level}"
+        );
+    }
+    assert_eq!(
+        game.block(at + IVec3::new(1, 7, 0)),
+        wool,
+        "a merlon in front"
+    );
+    assert_eq!(
+        game.block(at + IVec3::new(1, 0, 1)),
+        None,
+        "no corner: narrow"
+    );
+    // what it laid is the players': it breaks for good
+    game.break_block(2, at + IVec3::X);
+    assert_eq!(game.block(at + IVec3::X), None);
+
+    // the defender goes after its four minutes
+    game.tick(240 * 20);
+    assert!(game.mobs(defenders).is_empty(), "gone after its time");
+}
+
+#[test]
+fn the_dragons_come_at_the_sudden_death_go_at_the_enemies_and_break_what_was_placed() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let west = game.on_mark("spawn0");
+    // Ann's team buys the Dragon Buff: one more dragon
+    game.give(1, item("diamond"), 5);
+    game.buy(1, DRAGON_BUFF);
+    assert_eq!(game.count(1, item("diamond")), 0, "bought");
+    let dragons = kind("bedwars_dragon");
+    game.tick(620 * 20);
+    assert!(
+        game.mobs(dragons).is_empty(),
+        "none before the sudden death"
+    );
+    game.tick(12 * 20);
+    let all = game.mobs(dragons);
+    assert_eq!(all.len(), 3, "one each, one more for the buff: {all:?}");
+    // two over the west, one over the east
+    let over_west = all
+        .iter()
+        .filter(|(_, at)| at.distance(west) < 20.0)
+        .count();
+    assert_eq!(over_west, 2, "{all:?}");
+
+    // Bob comes to the west: Ann's dragons go at him, never at her
+    game.stand(2, west + Vec3::new(4.0, 0.0, 0.0));
+    game.tick(8);
+    for (id, at) in game.mobs(dragons) {
+        if at.distance(west) < 20.0 {
+            assert_eq!(game.intent(id), MobIntent::Attack(2), "{at}");
+        } else {
+            assert_ne!(
+                game.intent(id),
+                MobIntent::Attack(2),
+                "Bob's own dragon: {at}"
+            );
+        }
+    }
+
+    // a dragon over a block placed breaks it, never the map
+    let placed = west.floor().as_ivec3() + IVec3::new(3, 0, 2);
+    game.place_block(1, placed, "orange_wool");
+    let floor = placed - IVec3::Y;
+    let map_block = game.block(floor);
+    assert!(map_block.is_some(), "the island under it");
+    let (id, _) = game.mobs(dragons)[0];
+    game.world_map.mobs.get_mut(&id).unwrap().position =
+        placed.as_vec3() + Vec3::new(0.5, 1.2, 0.5);
+    game.tick(8);
+    assert_eq!(game.block(placed), None, "broken by the dragon");
+    assert_eq!(game.block(floor), map_block, "the map stands");
+
+    // the round ends: the dragons go
+    game.kill(2, DamageSource::Player(1));
+    let results = game.results(&hub);
+    assert_eq!(of(&results, 1).placement, 1);
+    assert!(game.mobs(dragons).is_empty(), "gone with the round");
+}
+
+#[test]
+fn a_player_edits_its_quick_buy_in_the_shop_and_with_qb() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let qb = |game: &mut Game, args: &str| {
+        let answer = game
+            .mods
+            .run_command(&format!("qb {args}"), 1, &mut game.world_map);
+        answer.expect("/qb is the pack's")
+    };
+    let listed = qb(&mut game, "");
+    assert!(listed.contains("1 wool, 2 stone_sword"), "{listed}");
+    // a slot set by name, a team upgrade refused
+    assert!(qb(&mut game, "6 dream_defender").contains("bedwars.quick.set"));
+    assert!(qb(&mut game, "7 dragon_buff").contains("bedwars.quick.no_ware"));
+    assert!(qb(&mut game, "16 wool").contains("bedwars.quick.usage"));
+    assert!(qb(&mut game, "").contains("6 dream_defender, 7 clay"));
+
+    // in the shop: the card of the editing, a ware picked (not bought), a slot clicked
+    let iron = item("iron_ingot");
+    game.give(1, iron, 40);
+    game.buy(1, 1000);
+    game.buy(1, 21);
+    assert_eq!(game.count(1, iron), 40, "picked, not bought");
+    assert_eq!(game.count(1, item("fireball")), 0);
+    game.buy(1, 1003);
+    game.buy(1, 1000);
+    assert!(qb(&mut game, "").contains("3 fireball"));
+    // done editing: a click buys again
+    game.buy(1, 21);
+    assert_eq!(game.count(1, item("fireball")), 1, "bought");
+    // and back as it was
+    qb(&mut game, "reset");
+    assert!(qb(&mut game, "").contains("3 bronze_armour, 4 pickaxe"));
 }
