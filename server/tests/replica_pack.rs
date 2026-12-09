@@ -37,13 +37,7 @@ const NEXT_PLOT: IVec3 = IVec3::new(12, 0, 0);
 /// The folder of the pack, its mods built.
 fn replica_pack() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/replica");
-    for file in ["gameplay.wasm", "worldgen.wasm"] {
-        assert!(
-            dir.join(file).is_file(),
-            "{} is not built: run just build-mods replica",
-            dir.join(file).display()
-        );
-    }
+    server::mods::testing::assert_built(&dir);
     dir
 }
 

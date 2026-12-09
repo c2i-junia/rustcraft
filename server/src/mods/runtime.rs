@@ -508,8 +508,18 @@ impl Runtime {
     }
 }
 
+/// Whether the gameplay component `component`, compiled for `engine`, links with the imports of
+/// the server and has the exports it calls (`built::check_built`).
+pub(super) fn links(engine: &Engine, component: &Component) -> wasmtime::Result<()> {
+    let mut linker = Linker::<HostState>::new(engine);
+    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    Gameplay::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+    GameplayPre::new(linker.instantiate_pre(component)?)?;
+    Ok(())
+}
+
 /// The configuration of the engine of the mods, which their compiled code is made for.
-fn engine_config() -> Config {
+pub(super) fn engine_config() -> Config {
     let mut config = Config::new();
     config
         .concurrency_support(false)
@@ -637,15 +647,8 @@ impl Pack {
         store.limiter(|state| &mut state.limits);
         watch(&mut store, name);
         let start = Instant::now();
-        let gameplay =
-            Gameplay::instantiate(&mut store, &component, &runtime.linker).map_err(|err| {
-                let err = format!("{err:#}");
-                if err.contains("rustcraft:modapi") {
-                    "built for another version of the mod API: rebuild it".to_string()
-                } else {
-                    err
-                }
-            })?;
+        let gameplay = Gameplay::instantiate(&mut store, &component, &runtime.linker)
+            .map_err(|err| super::built::link_error(name, &format!("{err:#}")))?;
 
         store.data_mut().registering = true;
         let init = gameplay.call_init(&mut store);

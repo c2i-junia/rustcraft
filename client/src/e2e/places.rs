@@ -550,11 +550,12 @@ fn enter_at(
 
 /// Copies the built `.wasm` of each pack of `packs` (`data/content/<pack>/`) into `content`, the
 /// folder of packs of the solo server of a test: its mods run, and the content stays the game's.
-/// It checks that each `.wasm` exists, not that the server loads it: a stale one, built for
-/// another mod API, gives pictures without the pack and no failure (`just build-mods` first).
+/// Each pack is checked first (`server::mods::testing::assert_built`): a stale `.wasm`, built for
+/// another mod API, gave pictures without the pack and no failure.
 fn copy_mods(packs: &[String], content: &std::path::Path) {
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content");
     for pack in packs {
+        server::mods::testing::assert_built(source.join(pack));
         let to = content.join(pack);
         std::fs::create_dir_all(&to).expect("a folder for the pack");
         for file in ["gameplay.wasm", "worldgen.wasm"] {
@@ -563,10 +564,6 @@ fn copy_mods(packs: &[String], content: &std::path::Path) {
                 std::fs::copy(&from, to.join(file)).expect("a copied mod");
             }
         }
-        assert!(
-            std::fs::read_dir(&to).unwrap().next().is_some(),
-            "{pack} has no built mod: run just build-mods {pack}"
-        );
     }
 }
 

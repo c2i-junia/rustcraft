@@ -51,11 +51,7 @@ const DIAMOND_BLOCK: u32 = 63;
 
 fn skyblock_pack() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/skyblock");
-    assert!(
-        dir.join("gameplay.wasm").is_file(),
-        "{} is not built: run just build-mods skyblock",
-        dir.join("gameplay.wasm").display()
-    );
+    server::mods::testing::assert_built(&dir);
     dir
 }
 

@@ -27,13 +27,7 @@ const ANN: u64 = 1;
 /// The folder of the pack `pack`, its mods built.
 fn pack_dir(pack: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../data/network/{pack}"));
-    let gameplay = dir.join("gameplay.wasm");
-    assert!(
-        gameplay.is_file(),
-        "{} is not built: run just build-mods {pack}",
-        gameplay.display()
-    );
-    dir
+    server::mods::testing::assert_built(dir)
 }
 
 /// A folder of packs holding the game's content, installed in the process.

@@ -201,7 +201,7 @@ Rules of the contract:
   read the ground of seed 0 until the server made its generator.
 - **Versioning**: v0.x is internal and free to change. The version is in every import name
   (`rustcraft:modapi/world@0.2.0`), so a mod built for another version fails to link, and the
-  host tells it as "built for another version of the mod API: rebuild it".
+  host tells it as "built for another version of the mod API: run just build-mods <pack>".
 
 ### The guest SDK (`crates/modapi`, package `rustcraft-modapi`)
 

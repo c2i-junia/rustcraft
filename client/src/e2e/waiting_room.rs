@@ -52,11 +52,7 @@ pub(super) fn spawn_pack_server_at(name: &str, pack: PathBuf, ops: &[&str]) -> S
 }
 
 fn spawn(name: &str, pack: PathBuf, ops: &[&str], clock: server::ServerClock) -> SocketAddr {
-    assert!(
-        pack.join("gameplay.wasm").is_file(),
-        "{} is not built: run just build-mods {name}",
-        pack.display()
-    );
+    server::mods::testing::assert_built(&pack);
     let folder = GameFolder::new();
     if !ops.is_empty() {
         let ops: Vec<server::Entry> = ops.iter().map(|&name| server::Entry::named(name)).collect();

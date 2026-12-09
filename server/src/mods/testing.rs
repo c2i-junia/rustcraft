@@ -8,16 +8,29 @@ fn packs() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs")
 }
 
-/// The file `file` of the test pack `pack`, such as `gameplay.wasm`. Panics when it does not
-/// exist: its mods are not built.
+/// The file `file` of the test pack `pack`, such as `gameplay.wasm`. Panics when it is not
+/// built, or older than the sources of the pack (`super::built::check_component`), with the
+/// command that builds it. Its imports and exports are not checked: some are built for another
+/// API on purpose (`gameplay_old_api.wasm`).
 pub fn fixture(pack: &str, file: &str) -> PathBuf {
-    let path = packs().join(pack).join(file);
-    assert!(
-        path.is_file(),
-        "{} is not built: run just build-mods",
-        path.display()
-    );
-    path
+    let dir = packs().join(pack);
+    if let Err(why) = super::built::check_component(&dir, file) {
+        panic!("{why}");
+    }
+    dir.join(file)
+}
+
+/// `dir`, the folder of a pack (of `data/content/`, `data/network/` or of the tests), after
+/// checking that its mods can run as its sources are today (`super::built::check_built`).
+/// Panics, naming the pack, the file, the cause and the command that rebuilds it, when they
+/// cannot: a test that starts a server with a stale mod would fail later on a timeout, with no
+/// word of the mod. Call it on every pack a test loads, before starting the server.
+pub fn assert_built(dir: impl AsRef<Path>) -> PathBuf {
+    let dir = dir.as_ref();
+    if let Err(why) = super::built::check_built(dir) {
+        panic!("{why}");
+    }
+    dir.to_path_buf()
 }
 
 /// Copies the test pack `pack` into `content`, a folder of packs: its content files and its
@@ -36,6 +49,7 @@ pub fn copy_pack(pack: &str, content: &Path) {
 /// Copies the `gameplay.wasm` of the test pack `pack` alone into `content`, a folder of packs:
 /// its mod runs, and the content stays the game's.
 pub fn copy_mod(pack: &str, content: &Path) {
+    assert_built(packs().join(pack));
     let to = content.join(pack);
     std::fs::create_dir_all(&to).expect("a folder for the pack");
     std::fs::copy(fixture(pack, "gameplay.wasm"), to.join("gameplay.wasm"))

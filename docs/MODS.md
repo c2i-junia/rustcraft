@@ -40,7 +40,7 @@ server/tests/fixtures/packs/shaft/
 A network pack, a map or a game of the official network, is a folder of `data/network/` laid
 out the same, with no `.ron`: it defines no block nor item. A server runs its mods only with
 `--network-pack <pack>` (with `--ephemeral --world-type void`, which the realm agent passes): a
-game or a solo world never loads it. `just build-mods [pack]` and `just mod-dev <pack>` build it
+game or a solo world never loads it. `just build-mods [pack...]` and `just mod-dev <pack>` build it
 as the others; its name must differ from those of the packs of the content.
 The games of the network are written with the kit of the mini-games, `crates/minigame-kit/`
 (phases, countdown, teams, spectators, side panel, results and the way back to the lobby):
@@ -173,6 +173,7 @@ pub fn use_seal(keys: &mut [u32; 2], site: &Site, event: UseEvent) {
 ```
 just build-mods              # every pack, profile release: <pack>/gameplay.wasm, worldgen.wasm
 just build-mods abyss        # that pack only
+just build-mods lobby floor  # those packs only; an unknown name fails with the list of the packs
 just build-mods --dev abyss  # profile mod-dev: quick to rebuild (0.2 s for a change)
 just mod-dev abyss           # builds the pack at each save under its mod/ or crates/modapi/
 ```
@@ -180,12 +181,15 @@ just mod-dev abyss           # builds the pack at each save under its mod/ or cr
 `scripts/build-mods.sh` builds each `mod/Cargo.toml` of `data/content/*/` and of
 `server/tests/fixtures/packs/*/` for `wasm32-wasip2` (a target `rust-toolchain.toml` installs),
 in `target/mods/<pack>/`, and copies each component to `<pack>/<crate>.wasm` through a
-temporary name, so that a server never reads half a file. `just mod-dev` needs `inotifywait`
-(inotify-tools).
+temporary name, so that a server never reads half a file; a component whose bytes did not
+change is touched instead, so that a `.wasm` is never older than its sources. `just mod-dev`
+needs `inotifywait` (inotify-tools).
 
 `just check`, `just test`, `just play`, `just debug`, `just brp`, `just release` and both
 release folders build the mods first. A server whose pack has `mod/Cargo.toml` and no `.wasm`
-starts without the mod and tells it (`Mod abyss is not built: run just build-mods`).
+starts without the mod and tells it (`Mod abyss is not built: run just build-mods abyss`). One
+whose `.wasm` is older than a file of its `mod/` or of a crate its `Cargo.toml` reaches by a path
+(`crates/modapi`, `crates/minigame-kit`...) logs a warning, and loads it all the same.
 
 **Compiled code.** A `.wasm` is compiled to machine code when it is loaded (Cranelift, on
 every core): the Abyss's worldgen takes a few hundred milliseconds. The code is kept, by the
@@ -338,7 +342,8 @@ clamped to `0..=1`, a NaN to 0. A point of `walk-to` or `fly-to` farther than 12
 its mob on an axis (`INTENT_REACH`) is brought back to 128 blocks; a `locate` answer out of the
 world is "No <place> was found". The contract
 itself is `crates/modapi/wit/modapi.wit`, package `rustcraft:modapi@0.3.0`; a mod built for
-another version fails to load (`built for another version of the mod API: rebuild it`).
+another version fails to load (`built for another version of the mod API: run just build-mods
+<pack> (<error>)`).
 
 **The official network.** The interface `network` is bound on every server, and works on a
 server of the official network only: one the hub runs with `--realm` as its lobby or as an
@@ -874,7 +879,8 @@ the first who joins.
 | Line | When |
 |---|---|
 | `Mod <pack> loaded` | at the start (the log only) |
-| `Mod <pack> is not built: run just build-mods` | at the start: `mod/Cargo.toml` and no `.wasm` |
+| `Mod <pack> is not built: run just build-mods <pack>` | at the start: `mod/Cargo.toml` and no `.wasm` |
+| `Mod <pack>: <file> is older than <source>, one of its sources: run just build-mods <pack>` | at the start, a pack with sources (the log only) |
 | `Mod <pack> not loaded: <reason>` | at the start; the pack runs no mod |
 | `Mod <pack> reloaded` | a reload of its gameplay or worldgen mod (everyone; once for both) |
 | `Mod <pack> not reloaded: <reason>` | a reload that failed; the old instance keeps running |
@@ -896,7 +902,7 @@ the first who joins.
 The reasons:
 
 - of a load: `cannot read <file>: <error>`, `<file> is not a component: <error>`, `built for
-  another version of the mod API: rebuild it`, `it is not a worldgen component: <error>`, `its
+  another version of the mod API: run just build-mods <pack> (<error>)`, `it is not a worldgen component: <error>`, `its
   worldgen cannot be instantiated: <error>`, the message of a panic in `init` with its place
   (`no block is named <name> (at <file>:<line>:<column>)`), `its worldgen init failed:
   <panic>`, `its worldgen surface failed: <panic>`, `its worldgen veil failed: <panic>`, and
@@ -1002,7 +1008,13 @@ design, with its numbers, is `docs/design/abyss-rim-v2.md` for the first layer a
 ## Tests
 
 The server's tests that load mods need them built: run `just build-mods` first (`just test` and
-`just check` do). A test whose `.wasm` is missing fails with `run just build-mods`. The probe
+`just check` do). A test checks each pack it loads before it starts a server, with
+`server::mods::testing::assert_built(<pack folder>)` (`copy_mod`, `copy_pack` and `fixture` do it
+for the packs of the tests): it fails at once, naming the pack, the file, the cause and the
+command, when a `.wasm` is missing, older than its sources, not a component, or built for
+another mod API (its imports or exports are not those of the server), instead of a timeout with
+no word of the mod: `Mod lobby: <file> is older than <source>, one of its sources: run just
+build-mods lobby`. `server::mods::built::check_built` is the check. The probe
 pack, `server/tests/fixtures/packs/probe/`, is the host's test mod: its `/probe` commands loop,
 panic, allocate and count, call each import of `players`, `rules` and `network` (`net`, `queue`, `lobby`, `phase`,
 `report`, `profile`, `games`), and list the events and the answers of the network it

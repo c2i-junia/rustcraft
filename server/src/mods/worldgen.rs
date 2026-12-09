@@ -22,7 +22,7 @@ use shared::world::{
     ZoneLook, SKY_WELL_STEP,
 };
 use shared::CHUNK_SIZE;
-use wasmtime::component::{HasSelf, Linker, ResourceTable};
+use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{
     Deterministic, HostMonotonicClock, HostWallClock, WasiCtx, WasiCtxBuilder, WasiCtxView,
@@ -187,6 +187,16 @@ pub struct WorldgenMods {
     packs: RwLock<Vec<Arc<WorldgenPack>>>,
     /// What is to be told, from the threads that generate chunks.
     notices: Mutex<Vec<Notice>>,
+}
+
+/// Whether the worldgen component `component`, compiled for `engine`, links with the imports of
+/// the server and has the exports it calls (`built::check_built`).
+pub(super) fn links(engine: &Engine, component: &Component) -> wasmtime::Result<()> {
+    let mut linker = Linker::<WorldgenState>::new(engine);
+    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    Worldgen::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
+    WorldgenPre::new(linker.instantiate_pre(component)?)?;
+    Ok(())
 }
 
 impl WorldgenMods {
@@ -470,10 +480,8 @@ impl WorldgenMods {
                 if err.contains(&format!("@{API_VERSION}`")) {
                     // an import of this version that the world `worldgen` lacks
                     format!("it is not a worldgen component: {err}")
-                } else if err.contains("rustcraft:modapi") {
-                    "built for another version of the mod API: rebuild it".to_string()
                 } else {
-                    err
+                    super::built::link_error(pack, &err)
                 }
             })?;
         let mut pack = WorldgenPack {

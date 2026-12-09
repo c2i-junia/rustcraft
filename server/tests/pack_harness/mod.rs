@@ -78,14 +78,9 @@ pub fn game_folder(source: &Path, pack: &str) -> (tempfile::TempDir, GameFolderP
             }
         }
     }
+    server::mods::testing::assert_built(source);
     for wasm in ["gameplay.wasm", "worldgen.wasm"] {
-        let built = source.join(wasm);
-        assert!(
-            built.is_file(),
-            "{} is not built: run just build-mods",
-            built.display()
-        );
-        std::fs::copy(&built, content.join(pack).join(wasm)).unwrap();
+        std::fs::copy(source.join(wasm), content.join(pack).join(wasm)).unwrap();
     }
     (tmp, paths)
 }

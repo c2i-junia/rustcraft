@@ -17,6 +17,7 @@
 //! (`events_system`). The rules of the world it sets are the server's from the next tick
 //! (`Mods::sync_rules`, in `flush_system`).
 
+pub mod built;
 mod host;
 mod maps;
 mod network;
@@ -345,6 +346,14 @@ impl Mods {
             hub,
         };
         for (name, dir) in mods.folders() {
+            // a component older than its sources may run, and do what they no longer say
+            for file in built::COMPONENTS {
+                if dir.join(file).is_file() {
+                    if let Err(stale) = built::check_component(&dir, file) {
+                        warn!("{stale}");
+                    }
+                }
+            }
             if dir.join("gameplay.wasm").is_file() {
                 match mods.load_pack(&name, &dir) {
                     Ok(()) => info!("Mod {name} loaded"),
@@ -356,7 +365,7 @@ impl Mods {
                 && dir.join("mod").join("Cargo.toml").is_file()
             {
                 mods.notices.push(Notice::operators(format!(
-                    "Mod {name} is not built: run just build-mods"
+                    "Mod {name} is not built: run just build-mods {name}"
                 )));
             }
         }
@@ -1841,7 +1850,7 @@ mod tests {
             ["abyss", "rustcraft"]
         );
         let told: Vec<String> = mods.take_notices().into_iter().map(|n| n.text).collect();
-        assert_eq!(told, ["Mod abyss is not built: run just build-mods"]);
+        assert_eq!(told, ["Mod abyss is not built: run just build-mods abyss"]);
 
         let lobby = vec![("lobby".to_string(), network.join("lobby"))];
         let mut mods =
@@ -1858,8 +1867,8 @@ mod tests {
         assert_eq!(
             told,
             [
-                "Mod abyss is not built: run just build-mods",
-                "Mod lobby is not built: run just build-mods"
+                "Mod abyss is not built: run just build-mods abyss",
+                "Mod lobby is not built: run just build-mods lobby"
             ]
         );
 

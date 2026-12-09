@@ -62,11 +62,7 @@ fn on(level: i32, local: IVec3) -> Vec3 {
 
 fn descent_pack() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/descent");
-    assert!(
-        dir.join("gameplay.wasm").is_file(),
-        "{} is not built: run just build-mods descent",
-        dir.join("gameplay.wasm").display()
-    );
+    server::mods::testing::assert_built(&dir);
     dir
 }
 

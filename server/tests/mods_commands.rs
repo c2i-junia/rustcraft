@@ -242,9 +242,10 @@ fn a_pack_with_sources_and_no_wasm_is_told_to_the_operator() {
     let (addr, server) = start_server(&paths);
     let mut client = TestClient::join(addr, "prober");
 
-    assert_eq!(
-        client.wait_for_chat(),
-        "Mod ghost is not built: run just build-mods"
+    let told = client.wait_for_chat();
+    assert!(
+        told.contains("ghost") && told.contains("just build-mods ghost"),
+        "the pack and the command that builds it: {told}"
     );
     // the other packs run
     assert_eq!(client.ask("/probe count"), "1");
@@ -257,9 +258,10 @@ fn a_mod_built_for_another_version_of_the_api_is_told_to_be_rebuilt() {
     let (addr, server) = start_server(&paths);
     let mut client = TestClient::join(addr, "prober");
 
-    assert_eq!(
-        client.wait_for_chat(),
-        "Mod probe not loaded: built for another version of the mod API: rebuild it"
+    let told = client.wait_for_chat();
+    assert!(
+        told.contains("not loaded") && told.contains("just build-mods probe"),
+        "the pack is not loaded, and the command that rebuilds it: {told}"
     );
     assert_eq!(client.ask("/probe count"), "Unknown command: /probe count");
     client.exit(server);

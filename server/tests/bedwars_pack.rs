@@ -40,11 +40,7 @@ const GALLERY: Vec3 = Vec3::new(0.5, 101.0, 0.5);
 /// The folder of the pack, its mod built.
 fn bedwars_pack() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/bedwars");
-    assert!(
-        dir.join("gameplay.wasm").is_file(),
-        "{} is not built: run just build-mods bedwars",
-        dir.join("gameplay.wasm").display()
-    );
+    server::mods::testing::assert_built(&dir);
     dir
 }
 

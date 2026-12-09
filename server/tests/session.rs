@@ -4712,10 +4712,7 @@ impl TestServer {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../data/network")
             .join(pack);
-        assert!(
-            folder.join("gameplay.wasm").is_file() && folder.join("worldgen.wasm").is_file(),
-            "the {pack} pack is not built: run just build-mods {pack}"
-        );
+        server::mods::testing::assert_built(&folder);
         server::set_profile_lookup(hub_profile);
         let tmp = tempfile::tempdir().unwrap();
         let socket =

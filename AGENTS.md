@@ -188,11 +188,16 @@ when the pack has none: `docs/TEXTURES.md`.
 ## Mods
 
 A pack is a folder of `data/content/` beside `rustcraft/` (the Abyss: `data/content/abyss/`),
-with its mods' sources in `mod/`. `just build-mods [--dev] [pack]` builds them to
+with its mods' sources in `mod/`. `just build-mods [--dev] [pack...]` builds them to
 `<pack>/*.wasm` (ignored by git, never committed), in `target/mods/`, for `wasm32-wasip2`, never
-in `dev`. Run it before the server's tests that load mods (`server/tests/mods_*.rs`,
-`abyss_pack.rs`, `shaft_pack.rs`); `just test` and `just check` do it themselves. `just mod-dev
-<pack>` rebuilds a pack at each save. How to write a mod: `docs/MODS.md`.
+in `dev`; packs named build those only (`just build-mods lobby skyblock`). Run it before the
+server's tests that load mods (`server/tests/mods_*.rs`, `*_pack.rs`) and the end-to-end tests
+of a pack; `just test` and `just check` do it themselves. Such a test checks its packs first
+(`server::mods::testing::assert_built`) and fails with `Mod <pack>: <file> <cause>: run just
+build-mods <pack>` when a `.wasm` is missing, older than its sources (its `mod/`,
+`crates/modapi`, `crates/minigame-kit`) or built for another mod API: run that command, do not
+look elsewhere. A test helper that loads a pack calls it. `just mod-dev <pack>` rebuilds a pack
+at each save. How to write a mod: `docs/MODS.md`.
 
 While iterating on the Abyss's native tests, build them with `--profile mod-test`, not the
 `--release` of `scripts/check.sh`: about 8 s to rebuild after an edit, against 40 to 65 s with

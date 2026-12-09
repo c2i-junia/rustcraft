@@ -29,13 +29,7 @@ const SEED: u32 = 7;
 /// The folder of the pack, its mods built.
 fn orb_pack() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/orb");
-    for file in ["gameplay.wasm", "worldgen.wasm"] {
-        assert!(
-            dir.join(file).is_file(),
-            "{} is not built: run just build-mods orb",
-            dir.join(file).display()
-        );
-    }
+    server::mods::testing::assert_built(&dir);
     dir
 }
 

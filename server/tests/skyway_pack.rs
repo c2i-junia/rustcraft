@@ -115,13 +115,7 @@ const TIME_LIMIT_SECS: u64 = 4 * 60;
 /// The folder of the pack, its mods built.
 fn skyway_pack() -> PathBuf {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/skyway");
-    for file in ["gameplay.wasm", "worldgen.wasm"] {
-        assert!(
-            dir.join(file).is_file(),
-            "{} is not built: run just build-mods skyway",
-            dir.join(file).display()
-        );
-    }
+    server::mods::testing::assert_built(&dir);
     dir
 }
 
