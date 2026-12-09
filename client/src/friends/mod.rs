@@ -11,6 +11,7 @@
 
 pub mod calls;
 pub mod here;
+pub mod host;
 pub mod join;
 pub mod notify;
 pub mod presence;

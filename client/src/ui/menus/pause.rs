@@ -8,7 +8,6 @@ use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
     camera::visibility::VisibilitySystems,
-    clipboard::Clipboard,
     ecs::system::SystemParam,
     input_focus::{
         tab_navigation::{TabGroup, TabIndex},
@@ -23,14 +22,14 @@ use shared::messages::WaitingRoomView;
 use shared::world::WorldRules;
 use shared::{ActiveFeatures, GameFolderPaths, SaveCounter};
 
-use crate::account::Account;
+use crate::friends::host::{HostingAction, HostingControls};
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
-use crate::network::friends::{close_to_friends, open_to_friends, FriendsHosting};
+use crate::network::friends::FriendsHosting;
 use crate::network::leave::{leaving, LeaveGame, Leaving};
 use crate::network::save::send_save_request_to_server;
 use crate::network::session::{end_session, SessionOrigin};
-use crate::network::{LocalSaves, LocalServerAddress, LocalSoloHost};
+use crate::network::LocalSaves;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{load_font, FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::fade_chat_messages_system;
@@ -589,59 +588,20 @@ impl RulesOfTheWorld<'_, '_> {
 #[derive(Component)]
 struct FriendsCode;
 
-/// What the buttons of the world open to friends work on.
-#[derive(SystemParam)]
-pub(crate) struct FriendsControls<'w> {
-    friends: Option<ResMut<'w, FriendsHosting>>,
-    account: Option<Res<'w, Account>>,
-    server: Option<Res<'w, LocalServerAddress>>,
-    solo: Option<Res<'w, LocalSoloHost>>,
-    clipboard: Option<ResMut<'w, Clipboard>>,
-}
-
-/// Opens the world to friends with the account, or closes it; copies its code.
+/// Opens the world to friends with the account, or closes it; copies its code
+/// (`friends::host`, which the friends' drawer shares).
 fn act_on_friends(
     action: PauseButton,
-    controls: &mut FriendsControls,
+    controls: &mut HostingControls,
     commands: &mut Commands,
     assets: &AssetServer,
 ) {
-    let Some(friends) = controls.friends.as_deref_mut() else {
-        return;
+    let action = match action {
+        PauseButton::Friends => HostingAction::Toggle,
+        PauseButton::CopyCode => HostingAction::CopyCode,
+        _ => return,
     };
-    let toast = |commands: &mut Commands, text: &str, kind| {
-        show_toast(commands, text, kind, assets.load(FONT_PATH));
-    };
-    match (action, &*friends) {
-        (PauseButton::Friends, FriendsHosting::Closed) => {
-            match (controls.account.as_deref(), controls.server.as_deref()) {
-                (Some(Account::LoggedIn(file)), Some(server)) => {
-                    open_to_friends(friends, file, server.0);
-                }
-                (Some(Account::LoggedIn(_)), None) => {}
-                _ => toast(commands, tr("friends.log_in"), ToastKind::Info),
-            }
-        }
-        (PauseButton::Friends, FriendsHosting::Open { .. }) => {
-            close_to_friends(
-                friends,
-                controls.solo.as_deref(),
-                controls.account.as_deref(),
-            );
-        }
-        (PauseButton::CopyCode, FriendsHosting::Open { code, .. }) => {
-            let copied = controls
-                .clipboard
-                .as_deref_mut()
-                .is_some_and(|clipboard| clipboard.set_text(code.clone()).is_ok());
-            if copied {
-                toast(commands, tr("friends.copied"), ToastKind::Info);
-            } else {
-                toast(commands, tr("friends.copy_failed"), ToastKind::Error);
-            }
-        }
-        _ => {}
-    }
+    controls.act(action, commands, assets);
 }
 
 /// Keeps the buttons of the world open to friends in step with it: the label of Open to
@@ -713,7 +673,7 @@ pub(crate) fn act_on_pause_button(
     saves: Option<Res<LocalSaves>>,
     mut client: ResMut<RenetClient>,
     mut game: ResMut<NextState<GameState>>,
-    mut friends: FriendsControls,
+    mut friends: HostingControls,
     rules: RulesOfTheWorld,
     assets: Res<AssetServer>,
     mut commands: Commands,
