@@ -1484,8 +1484,9 @@ hub: `kills`, `crates`, `power_ups`, and `waves` in the arcade. Its native tests
 the starts and their shelters, the cross, the chains, the power-ups and the kit's caps, the
 sudden death, the waves and the standings; `server/tests/bombercraft_pack.rs` plays a versus of
 three (a cross that kills, a chain, the bombs given back, a sapper on its own bomb, the results),
-an arcade alone (the waves, their kills, a power-up picked up, the clock) and a sudden death that
-crushes a sapper. No bots yet, and no entry of the hub's catalogue yet: the bench opens it.
+an arcade alone (the waves, their kills, a power-up picked up, the clock), a sudden death that
+crushes a sapper, and the game on the bench's server, where a client's right click drops a bomb
+that blows. No bots yet, and no entry of the hub's catalogue yet: the bench opens it.
 
 ## The hub: Le Brasier
 

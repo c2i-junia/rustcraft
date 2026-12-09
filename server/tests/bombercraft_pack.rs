@@ -20,6 +20,8 @@ use shared::players::game_mode::GameMode;
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{Biomes, BlockId, ChunkMap, ItemId, WorldGenSettings, WorldPreset, WorldRules};
 
+use crate::pack_harness;
+
 /// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/how-to/run-the-tests.md`).
 const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const SEED: u32 = 11;
@@ -586,4 +588,62 @@ fn the_sudden_death_closes_the_arena_on_the_sapper_left_in_its_corner() {
     let (ann, bob) = (line(&results, 1), line(&results, 2));
     assert_eq!((bob.placement, bob.won), (1, true), "{bob:?}");
     assert_eq!((ann.placement, ann.won), (2, false), "{ann:?}");
+}
+
+/// The game on the bench, as `just bench bombercraft` opens it: a client joins the bench's
+/// server alone, starts the arcade, and its right click with the bombs in hand drops one at its
+/// feet, which blows there.
+#[test]
+fn on_the_bench_a_right_click_drops_a_bomb_that_blows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = shared::paths::source_assets();
+    bombercraft_pack();
+    let paths = shared::GameFolderPaths {
+        game_folder_path: tmp.path().to_path_buf(),
+        assets_folder_path: data,
+    };
+    let socket = server::acquire_local_ephemeral_udp_socket(std::net::IpAddr::V4(
+        std::net::Ipv4Addr::LOCALHOST,
+    ))
+    .unwrap();
+    let addr = socket.local_addr().unwrap();
+    server::testing::generation_at_full_priority();
+    let config = shared::GameServerConfig {
+        world_name: "solo".to_string(),
+        is_solo: true,
+        solo_host: None,
+        saves: None,
+        max_render_distance: 2,
+        max_players: shared::MAX_PLAYERS,
+        new_world: Default::default(),
+        auth: Default::default(),
+        content: shared::ContentSource::WatchedFiles,
+        mods: shared::ModSource::Packs,
+    };
+    let server =
+        thread::spawn(move || server::bench::run(socket, config, paths, "bombercraft").unwrap());
+    let mut client = pack_harness::TestClient::join(addr, "ann");
+    client.send(shared::messages::ClientToServerMessage::ChatMessage(
+        shared::messages::ChatMessageRequest {
+            content: "/start".to_string(),
+        },
+    ));
+    // the arcade's bar, once the intro is over
+    client.wait_for("the arcade", |message| match message {
+        shared::messages::ServerToClientMessage::RoundHud(Some(hud))
+            if hud.objective == "bombercraft.hud.arcade" =>
+        {
+            Some(())
+        }
+        _ => None,
+    });
+    // in her corner, the bombs in the first slot
+    let (x, z) = column((1, 1));
+    let at = IVec3::new(x, FLOOR_Y + 1, z);
+    let eye = on((1, 1)) + Vec3::Y * PLAYER_HEIGHT;
+    client.right_click(pack_harness::camera(eye, false));
+    client.wait_for_world("the flames of the bomb", |world| {
+        pack_harness::block_of(world, at) == named("fire")
+    });
+    client.exit(server);
 }
