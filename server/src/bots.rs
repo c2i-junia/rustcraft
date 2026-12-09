@@ -901,9 +901,9 @@ pub(crate) fn input_of(
 /// `RESPAWN_TICKS`, and hands the input of each living bot to the simulation, as a client's.
 /// Runs with the messages of the clients, before the simulation, at every real-time tick: the
 /// bots decide at the world ticks (`step`, their timers count world ticks) and their keys stay
-/// held through the real-time ticks until the next, each input one fixed step long, as a
-/// client's (`shared::fixed_step_ms`). Without real-time ticks (an app of the tests that counts
-/// none), every run is a world tick of one input of a world tick.
+/// held through the real-time ticks until the next, in the slot each holds then, each input one
+/// fixed step long, as a client's (`shared::fixed_step_ms`). Without real-time ticks (an app of
+/// the tests that counts none), every run is a world tick of one input of a world tick.
 pub fn bots_system(
     server: Option<ResMut<RenetServer>>,
     lobby: Option<Res<ServerLobby>>,
@@ -967,8 +967,19 @@ pub fn bots_system(
             .bots
             .held
             .iter()
-            .filter(|(id, _)| players.get(id).is_some_and(|player| !player.is_dead()))
-            .cloned()
+            .filter_map(|(id, input)| {
+                let player = players.get(id).filter(|player| !player.is_dead())?;
+                // in the slot it holds now: one its mod selected since it decided
+                // (`select_slot`), as a client told so takes it
+                let hotbar_slot = player.hotbar_slot;
+                Some((
+                    *id,
+                    PlayerFrameInput {
+                        hotbar_slot,
+                        ..input.clone()
+                    },
+                ))
+            })
             .collect()
     };
     for (id, mut input) in decided {
@@ -1346,6 +1357,25 @@ mod tests {
         }
         // cobblestone by hand, after a reaction and a turn of the camera
         assert!(took < 260, "broken in {took} ticks");
+    }
+
+    /// The slot its mod selects for a bot after it decided (`select_slot`, after the simulation
+    /// of a world tick) is the one it holds through the real-time ticks until the next, not the
+    /// one of the keys it holds on.
+    #[test]
+    fn a_slot_selected_between_two_world_ticks_is_held_until_the_next() {
+        let mut app = app();
+        app.init_resource::<RealtimeTick>();
+        let bot = spawn(&mut map(&mut app), "Ann", Vec3::new(0.5, 1.0, 0.5)).unwrap();
+        map(&mut app).bots.set_style(bot, BotStyle::exact());
+        app.update();
+        assert_eq!(map(&mut app).players[&bot].hotbar_slot, 0);
+        map(&mut app).players.get_mut(&bot).unwrap().hotbar_slot = 8;
+        for _ in 1..shared::WORLD_TICK_RATIO {
+            app.world_mut().resource_mut::<RealtimeTick>().0 += 1;
+            app.update();
+            assert_eq!(map(&mut app).players[&bot].hotbar_slot, 8);
+        }
     }
 
     #[test]
