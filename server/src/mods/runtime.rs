@@ -939,6 +939,42 @@ impl Pack {
         std::mem::take(&mut self.store.get().data_mut().outbox)
     }
 
+    /// The lines told and the titles shown waiting in the outbox, taken out of it
+    /// (`Mods::take_told`).
+    pub(super) fn take_told(&mut self) -> Vec<(PlayerId, LangText)> {
+        let plain = |text: &str| LangText {
+            key: text.to_string(),
+            args: Vec::new(),
+        };
+        let outbox = &mut self.store.get().data_mut().outbox;
+        let mut told = Vec::new();
+        outbox.retain(|outgoing| {
+            match outgoing {
+                Outgoing::Tell { player, text } => told.push((*player, plain(text))),
+                Outgoing::LangChat { player, text } => told.push((*player, text.clone())),
+                Outgoing::Title {
+                    player,
+                    title,
+                    subtitle,
+                } => {
+                    told.push((*player, plain(title)));
+                    told.push((*player, plain(subtitle)));
+                }
+                Outgoing::LangTitle {
+                    player,
+                    title,
+                    subtitle,
+                } => {
+                    told.push((*player, title.clone()));
+                    told.push((*player, subtitle.clone()));
+                }
+                _ => return true,
+            }
+            false
+        });
+        told
+    }
+
     /// The changes of the rules the mod asked for since the last call, in order.
     pub(super) fn take_rule_sets(&mut self) -> Vec<(&'static str, bool)> {
         std::mem::take(&mut self.store.get().data_mut().rule_sets)
