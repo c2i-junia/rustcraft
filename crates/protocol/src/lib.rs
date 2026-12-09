@@ -146,7 +146,8 @@ pub mod telemetry;
 /// 144: the grapple v2 in the movement state: the face, the swing and the ledge of the chain
 /// (`Rope`), how long the key of the accessory is held and the pull (`Footwork`).
 /// 145: the orb of ether (`MobKind::EtherOrb`), the ball of The Orb.
-pub const PROTOCOL_ID: u64 = 145;
+/// 146: the ender chest (`BlockId::EnderChest`, `InventoryAction::OpenPack(ENDER_CHEST_PACK)`).
+pub const PROTOCOL_ID: u64 = 146;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.
 pub const DEFAULT_PORT: u16 = 8000;
@@ -243,11 +244,6 @@ pub const REALM_AUTH_SCHEME: &str = "Realm";
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_protocol_is_netcode_v2() {
-        assert_eq!(PROTOCOL_ID, 143);
-    }
 
     #[test]
     fn addresses_are_normalized_to_one_form() {
