@@ -243,6 +243,7 @@ impl Worldgen for Abyss {
             hanging_fern: block("abyss_hanging_fern"),
             glowmoss: block("abyss_glowmoss"),
             lake_light: block("abyss_lake_light"),
+            waymark: block("abyss_waymark"),
             soft: common::BlockSet::of(SOFT.map(block)),
             submerged: common::BlockSet::of(["kelp", "seagrass"].map(block)),
             canopy: common::BlockSet::of(CANOPY.map(block)),

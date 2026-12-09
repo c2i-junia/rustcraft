@@ -118,6 +118,14 @@
             light: 6,
             drops: [(1, "abyss_glowmoss", 1)],
         ),
+        // the waymarks of the drowned caves: lines of warm light with an arrow's head every few
+        // blocks on their ceilings and floors, pointing the way on to la Salle du Seuil
+        "abyss_waymark": (
+            name: (en: "Waymark", fr: "Balise"),
+            like: "glowcrystal",
+            light: 14,
+            drops: [(1, "abyss_waymark", 1)],
+        ),
         // the light under the great lake's water
         "abyss_lake_light": (
             name: (en: "Lake Light", fr: "Lueur du lac"),

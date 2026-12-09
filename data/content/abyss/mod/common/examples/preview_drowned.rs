@@ -1,6 +1,6 @@
 //! Pictures of the drowned caves under the Lagoon, drawn natively one pixel per block (or more,
 //! close up): the network from above (each column's highest open cell, shaded by its depth, the
-//! bells' air in yellow), top-down slices at several heights, vertical sections through each eye
+//! bells' air in yellow; and with the waymarks in white), top-down slices at several heights, vertical sections through each eye
 //! toward the cathedral, through the cathedral along two axes, and along the dry passage from the
 //! last bell to the hall's door (its line unrolled); written as PNG files to `$ABYSS_PREVIEW`
 //! (default `target/mods/abyss/preview-drowned/`). It asserts nothing.
@@ -74,6 +74,7 @@ fn material(m: Material) -> [u8; 3] {
         Material::CrystalAmber | Material::ClusterAmber => [255, 170, 40],
         Material::CrystalViolet | Material::ClusterViolet => [190, 100, 255],
         Material::Glowmoss => [90, 210, 120],
+        Material::Waymark => [255, 236, 170],
         Material::Grass | Material::Moss => [92, 160, 64],
         Material::Dirt => [134, 96, 67],
         Material::Rootstone => [110, 72, 48],
@@ -117,6 +118,8 @@ fn draw_site(folder: &Path, name: &str, shape: &Shape) {
     let side = (2 * HALF) as usize;
     // from above and the slices, each column worked out once
     let mut above = Vec::with_capacity(side * side * 3);
+    // and the waymarks over it, dimmed
+    let mut marks = Vec::with_capacity(side * side * 3);
     let mut slices = vec![Vec::with_capacity(side * side * 3); SLICES.len()];
     let (door, window) = (hall_door(&site), window_centre(&site));
     for z in -HALF..HALF {
@@ -157,8 +160,20 @@ fn draw_site(folder: &Path, name: &str, shape: &Shape) {
                 pixel = [255, 0, 0];
             }
             above.extend(pixel);
+            let marked = (SLAB_TOP + 1..FLOOR_Y).any(|y| c.cell(y) == Cell::Put(Material::Waymark));
+            marks.extend(if marked {
+                [255, 255, 255]
+            } else {
+                pixel.map(|v| v / 3)
+            });
         }
     }
+    write(
+        &folder.join(format!("{name}_waymarks.png")),
+        side,
+        side,
+        &marks,
+    );
     write(
         &folder.join(format!("{name}_above.png")),
         side,

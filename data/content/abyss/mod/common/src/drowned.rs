@@ -22,6 +22,7 @@
 //! cells and the engine's bedrock.
 
 mod bodies;
+mod guide;
 mod plan;
 
 use std::f32::consts::TAU;
@@ -163,6 +164,8 @@ pub(crate) struct Prim {
     pub(crate) amber: i32,
     pub(crate) min: (i32, i32),
     pub(crate) max: (i32, i32),
+    /// Its way on to the door, for the waymarks (`guide`).
+    pub(crate) guide: Option<guide::Guide>,
 }
 
 /// A cone of one material, from its base (radius `r`) to its tip: a crystal spire, a stalactite.
@@ -381,6 +384,7 @@ struct Hit {
     wl: i32,
     zone: Zone,
     amber: i32,
+    guide: Option<guide::Guide>,
 }
 
 /// What the caves put in a column, worked out once (`Column::drowned`): the forms whose skin
@@ -562,6 +566,7 @@ fn column_hits(column: &Column) -> DrownedColumn {
                 wl: prim.wl,
                 zone: prim.zone,
                 amber: prim.amber,
+                guide: prim.guide,
             });
         } else {
             let cone = &plan.cones[n - plan.prims.len()];
@@ -643,6 +648,19 @@ impl DrownedColumn {
         colour
     }
 
+    /// The way on of a cell of a ceiling or a floor at `y`: of the forms whose surface layer
+    /// holds it, the one whose way on is the shortest.
+    fn guide(&self, y: i32) -> Option<&guide::Guide> {
+        if !self.carved(y - 1) && !self.carved(y + 1) {
+            return None;
+        }
+        self.hits
+            .iter()
+            .filter(|h| holds(h.near, y))
+            .filter_map(|h| h.guide.as_ref())
+            .min_by(|a, b| a.base().total_cmp(&b.base()))
+    }
+
     fn cell(&self, column: &Column, y: i32) -> Option<Cell> {
         if let Some(material) = self.solid(y) {
             return Some(Cell::Put(material));
@@ -690,6 +708,10 @@ impl DrownedColumn {
         let Some(zone) = near else {
             return Some(Cell::Face(Material::Gloomrock));
         };
+        // the waymarks on the ceilings and the floors, pointing the way on to the door
+        if zone != Zone::Eye && self.guide(y).is_some_and(|g| g.marks(x, z)) {
+            return Some(Cell::Put(Material::Waymark));
+        }
         // the surface layer: patches of crystals, a few alone, glowmoss on the floors
         let h = hash(site, CELL_SALT, x, y, z);
         let patches = if zone == Zone::Eye {
@@ -917,6 +939,93 @@ pub(super) mod tests {
                     "{site:?}: from {eye:?} to the door {door:?}: {need:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_waymarks_point_toward_the_door() {
+        // from the open cell under or over each waymark, a few blocks on the way it points, the
+        // door is nearer (counted in steps through the open cells), at nearly every waymark
+        const AHEAD: f32 = 6.0;
+        for (shape, scan) in scans() {
+            let site = shape.site;
+            let door = hall_door(&site);
+            let mut steps: HashMap<(i32, i32, i32), u32> = HashMap::new();
+            let mut queue = std::collections::VecDeque::new();
+            for y in SLAB_TOP + 1..=SLAB_TOP + 2 {
+                steps.insert((door.0, y, door.1), 0);
+                queue.push_back((door.0, y, door.1));
+            }
+            while let Some((x, y, z)) = queue.pop_front() {
+                let here = steps[&(x, y, z)];
+                for (dx, dy, dz) in [
+                    (1, 0, 0),
+                    (-1, 0, 0),
+                    (0, 1, 0),
+                    (0, -1, 0),
+                    (0, 0, 1),
+                    (0, 0, -1),
+                ] {
+                    let next = (x + dx, y + dy, z + dz);
+                    if next.1 > FLOOR_Y
+                        || steps.contains_key(&next)
+                        || !open(scan.at(next.0, next.1, next.2))
+                    {
+                        continue;
+                    }
+                    steps.insert(next, here + 1);
+                    queue.push_back(next);
+                }
+            }
+            let (mut marks, mut right, mut wrong) = (0, 0, Vec::new());
+            for (&(x, z), cells) in &scan.cells {
+                let c = column(shape, x, z, TEST_GROUND);
+                let here = c.drowned.get_or_init(|| column_hits(&c));
+                for (k, cell) in cells.iter().enumerate() {
+                    if *cell != Cell::Put(Material::Waymark) {
+                        continue;
+                    }
+                    marks += 1;
+                    let y = SCAN_LO + k as i32;
+                    let on = here.guide(y).expect("a waymark's guide").on();
+                    let by = if open(scan.at(x, y - 1, z)) {
+                        y - 1
+                    } else {
+                        y + 1
+                    };
+                    let Some(&from) = steps.get(&(x, by, z)) else {
+                        continue;
+                    };
+                    let (ax, az) = (
+                        (x as f32 + 0.5 + on[0] * AHEAD).floor() as i32,
+                        (z as f32 + 0.5 + on[1] * AHEAD).floor() as i32,
+                    );
+                    // the nearest to the door of the open cells round the point ahead
+                    let ahead = (-2..=2)
+                        .flat_map(|dx| {
+                            (-2..=2).flat_map(move |dz| (-4..=4).map(move |dy| (dx, dy, dz)))
+                        })
+                        .filter_map(|(dx, dy, dz)| steps.get(&(ax + dx, by + dy, az + dz)))
+                        .min();
+                    match ahead {
+                        Some(&to) if to < from => right += 1,
+                        _ => wrong.push((x, y, z, from, ahead.copied())),
+                    }
+                }
+            }
+            println!(
+                "{site:?}: {marks} waymarks, {right} pointing toward the door, {} not",
+                wrong.len()
+            );
+            for w in wrong.iter().take(12) {
+                println!("  {w:?}");
+            }
+            assert!(marks > 0, "{site:?}: no waymark");
+            assert!(
+                wrong.len() * 20 <= right,
+                "{site:?}: {} waymarks of {marks} point away from the door",
+                wrong.len()
+            );
         }
     }
 

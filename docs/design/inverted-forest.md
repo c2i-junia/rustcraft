@@ -32,6 +32,7 @@ falls through la Fenêtre all the way down to the lake: seen from the forest, a 
 | D7 | Les Yeux (asked after a first look, 2026-12-08: "les caves d'eau sont beaucoup trop serrées") | One eye in each body of water of the Lagoon (pools, channels, the plunge pool), all joined to the caves, which are wider |
 | D8 | The caves' shape (2026-12-08: "les cavernes d'eau sont beaucoup trop fermés et linéaire, j'imaginais des cavernes aquatiques beaucoup plus extensives et larges") | The galleries become naves, drowned halls 26 to 48 across with bays, pillars and stalactites, joining the eyes' chambers in a web (loops), their air up to 14 high |
 | D9 | Flying in Creative (2026-12-08) | A flyer turns with the gravity (crystals and zones) as a walker does |
+| D10 | Finding the way (2026-12-09: "c'est pas clair du tout où on devrait aller, fais en sorte que ça soit super clair d'où faut aller pour arriver à la forêt inversée") | Waymarks: lines of warm light (`abyss_waymark`) with an arrow's head every 8 blocks, on the ceilings and floors of the whole network, each pointing the shortest way on to the hall's door, as exit signs do; in the loops and the dead ends too, which they lead back out of |
 
 ## The drowned caves' network
 
@@ -64,7 +65,17 @@ falls through la Fenêtre all the way down to the lake: seen from the forest, a 
   than 12 over its own goes down under it (6 at a time, three times at most) before it shares
   that line. The routes are drawn before the naves, which make way for them. The cathedral joins the last bell the same way, then the dry
   passage leads to the door. The naves' pillars and stalactites are left out where a tunnel goes by.
-- The plan takes about 110 ms natively (the bodies about 100 of it), once per site.
+- The waymarks (`drowned/guide.rs`): the forms that carve cells together (or a row apart) are
+  joined, and the shortest way from each to the dry passage is found over them, a swim with no
+  air over it counting 1.6 times its length. Each form of the way or of a dead end gets a line
+  across its ceiling and its floor, toward the form 7 blocks on along its way at least, and a
+  cell of rock just over or under a carved cell is a waymark on that line (a thread of light, 1
+  or 2 wide, to follow where the water's haze hides the rest) or on an arrow's head along it (a
+  `>` 5 wide every 8 blocks, its tip toward the door), the line being that of the form nearest
+  the door among those the cell borders. In the air they read from afar; under water the haze
+  leaves 8 to 10 blocks of them.
+- The plan takes about 120 ms natively (the bodies about 100 of it, the waymarks under 10),
+  once per site.
 
 ## The layout
 
@@ -122,8 +133,8 @@ the `Pull` way.
    caves, `Face(Stone(Slate))` for la Dalle and the cavern) before bedrock.
 3. The caves are swum through: no more than 40 blocks of swimming between two air (the air lasts
    15 s, `shared/src/players/air.rs`), every passage at least 3 wide and 3 high, and the way is
-   told by the crystals' colours (teal on the way, amber within 12 of an air bell, violet in a
-   dead end). An air bell is a dome over the water whose air a player can stand or tread in.
+   told by the waymarks (lines of light and arrows pointing on to the door, D10) and the crystals'
+   colours (teal on the way, amber within 12 of an air bell, violet in a dead end). An air bell is a dome over the water whose air a player can stand or tread in.
 4. The water stays put: a water cell touches air only through its top (as the Lagoon's), and the
    bells' water lines are flat.
 5. The forest is dark but readable: glowing moss, lanterns of light (crystals, the lantern

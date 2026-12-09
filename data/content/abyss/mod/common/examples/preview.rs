@@ -116,6 +116,7 @@ fn material(material: Material) -> [u8; 3] {
         Material::HangingGrass | Material::HangingFern => [50, 120, 70],
         Material::Glowmoss => [60, 200, 150],
         Material::LakeLight => [200, 255, 245],
+        Material::Waymark => [255, 236, 170],
     }
 }
 

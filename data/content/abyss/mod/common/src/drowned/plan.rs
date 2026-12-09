@@ -297,6 +297,7 @@ impl Planner<'_> {
             amber: i32::MIN,
             min: (x0.floor() as i32, z0.floor() as i32),
             max: (x1.ceil() as i32, z1.ceil() as i32),
+            guide: None,
         });
         self.prims.len() - 1
     }
@@ -1971,5 +1972,6 @@ pub(crate) fn plan(shape: &Shape) -> DrownedPlan {
         ..DrownedPlan::default()
     };
     plan.index(&site);
+    plan.guide(&site);
     plan
 }

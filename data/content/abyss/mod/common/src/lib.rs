@@ -175,6 +175,9 @@ pub enum Material {
     HangingFern,
     Glowmoss,
     LakeLight,
+    /// The drowned caves' waymarks: lines of light with arrows' heads on their ceilings and
+    /// floors, pointing the way on.
+    Waymark,
 }
 
 /// Where a gravity crystal pulls, toward the block that holds it.
@@ -650,6 +653,7 @@ pub const PALETTE: Palette = Palette {
     hanging_fern: 57,
     glowmoss: 58,
     lake_light: 59,
+    waymark: 60,
     soft: BlockSet::EMPTY,
     submerged: BlockSet::EMPTY,
     canopy: BlockSet::EMPTY,

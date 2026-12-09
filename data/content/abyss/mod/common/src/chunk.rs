@@ -84,6 +84,7 @@ pub struct Palette {
     pub hanging_fern: u16,
     pub glowmoss: u16,
     pub lake_light: u16,
+    pub waymark: u16,
     /// The engine's blocks that are not ground: logs, leaves and plants, which a face leaves as
     /// they are, so that no stone or moss hangs in a tree.
     pub soft: BlockSet,
@@ -149,6 +150,7 @@ impl Palette {
             Material::HangingFern => self.hanging_fern,
             Material::Glowmoss => self.glowmoss,
             Material::LakeLight => self.lake_light,
+            Material::Waymark => self.waymark,
         }
     }
 }

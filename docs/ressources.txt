@@ -141,6 +141,9 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    and blue times 0.98, 0.90 and 0.72); the blossom (blocks/AbyssBlossom) is its
    block/cherry_leaves, as it is; the glowcap (blocks/AbyssGlowcap) is our Mushroom with its cap
    recoloured cyan.
+-> The waymark of the drowned caves (data/content/abyss, blocks/AbyssWaymark): the
+   block/ochre_froglight_side of XSSheep's and Nova_Wostra's Pixel Perfection,
+   https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is.
 -> The creatures under the Abyss's Veil (data/content/abyss), from XSSheep's and Nova_Wostra's
    Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, by
    scripts/abyss_textures.py: the weaver's web (blocks/AbyssWeb), its block/cobweb turned a
