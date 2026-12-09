@@ -238,12 +238,12 @@ mod tests {
     #[test]
     fn an_override_of_no_rule_is_refused() {
         let experience = ExperiencePreset::parse(
-            r#"(id: "x", name: (en: "x"), rule_overrides: {"keep_inventory": "true"})"#,
+            r#"(id: "x", name: (en: "x"), rule_overrides: {"no_such_rule": "true"})"#,
         )
         .unwrap();
         let err = experience
             .apply_rule_overrides(&mut WorldRules::default())
             .unwrap_err();
-        assert!(err.contains("keep_inventory"), "{err}");
+        assert!(err.contains("no_such_rule"), "{err}");
     }
 }
