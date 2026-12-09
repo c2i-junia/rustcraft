@@ -230,6 +230,10 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     ] {
         assert!(h.is_visible(&L::text(text)), "{text}");
     }
+    // While the player plays, the cursor is locked and the UI is not picked: a click needs the
+    // cursor free, as the chat leaves it
+    h.press(KeyCode::KeyT);
+    h.wait_for(&L::marker::<ChatRoot>(), SERVER);
     h.click(&L::lang("minigame.option.match.single"));
     h.wait_for(&L::lang("minigame.option.match.bo3"), SERVER);
     h.wait_for(
@@ -240,15 +244,19 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
         SERVER,
     );
     assert!(room(&h).is_some_and(|room| !room.ready));
+    h.press(KeyCode::Escape);
     // the key of the first option gives it its next value too, and back
     h.press(KeyCode::KeyY);
     h.wait_for(&L::lang("minigame.option.match.bo5"), SERVER);
     h.press(KeyCode::KeyY);
     h.wait_for(&L::lang("minigame.option.match.single"), SERVER);
+    h.press(KeyCode::KeyT);
+    h.wait_for(&L::marker::<ChatRoot>(), SERVER);
     h.click(&L::lang("minigame.option.match.single"));
     h.wait_for(&L::lang("minigame.option.match.bo3"), SERVER);
     h.click(&L::lang("waiting_room.ready"));
     h.wait_for(&L::lang("waiting_room.unready"), SERVER);
+    h.press(KeyCode::Escape);
 
     // A second player: the room, still in place of the panel, has both, the first still ready,
     // and the rules as they were changed
