@@ -363,6 +363,45 @@ fn label_node(look: MarkLook, corner: Vec2) -> Node {
     node
 }
 
+/// The box the label of `shown` takes on the map, about: its glyphs are about 0.6 of its size
+/// wide, with the padding of `label_node` on each side.
+fn label_box(shown: &Shown) -> Rect {
+    let width = shown.label.chars().count() as f32 * LABEL_FONT_SIZE * 0.6 + 4.0;
+    let size = shown.look.size();
+    let (left, top) = if shown.look == MarkLook::Held {
+        let left = if shown.corner.x > MAP_SIZE as f32 / 2.0 {
+            shown.corner.x - 1.0 - width
+        } else {
+            shown.corner.x + size + 1.0
+        };
+        (left, shown.corner.y)
+    } else {
+        (
+            shown.corner.x + size + 1.0,
+            shown.corner.y - LABEL_FONT_SIZE - 1.0,
+        )
+    };
+    Rect::new(left, top, left + width, top + LABEL_FONT_SIZE + 2.0)
+}
+
+/// Leaves out the label of each mark of `marks` (the nearest player first) that would cover the
+/// label of one before it: in a crowd, a round full of bots, the names drawn stay readable, the
+/// nearest ones.
+fn declutter<'a>(marks: impl IntoIterator<Item = &'a mut Shown>) {
+    let mut kept: Vec<Rect> = Vec::new();
+    for mark in marks {
+        if mark.label.is_empty() {
+            continue;
+        }
+        let rect = label_box(mark);
+        if kept.iter().any(|other| !other.intersect(rect).is_empty()) {
+            mark.label.clear();
+        } else {
+            kept.push(rect);
+        }
+    }
+}
+
 /// Spawns the mark of `target` as `shown` says, in `view`.
 fn spawn_mark(
     commands: &mut Commands,
@@ -421,7 +460,11 @@ fn spawn_mark(
         }
     }
     mark.insert(node);
-    if !shown.label.is_empty() {
+    if matches!(shown.look, MarkLook::Player | MarkLook::Held) {
+        let mut label = label_node(shown.look, shown.corner);
+        if shown.label.is_empty() {
+            label.display = Display::None;
+        }
         mark.with_child((
             MinimapDotLabel,
             Text::new(shown.label.clone()),
@@ -433,7 +476,7 @@ fn spawn_mark(
             TextColor(theme::experience_hi()),
             TextLayout::default().with_no_wrap(),
             BackgroundColor(theme::bevel_lo().with_alpha(0.8)),
-            label_node(shown.look, shown.corner),
+            label,
         ));
     }
 }
@@ -481,6 +524,21 @@ pub fn place_minimap_dots(
         );
         shown.insert(entity, mark);
     }
+    // the names of a crowd, the nearest first, none over another
+    let mut nearest: Vec<(f32, Entity)> = others
+        .iter()
+        .map(|(entity, transform, _)| {
+            let away = transform.translation().distance_squared(player.translation);
+            (away, entity)
+        })
+        .collect();
+    nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut named: Vec<(Entity, Shown)> = nearest
+        .into_iter()
+        .filter_map(|(_, entity)| shown.remove(&entity).map(|mark| (entity, mark)))
+        .collect();
+    declutter(named.iter_mut().map(|(_, mark)| mark));
+    shown.extend(named);
     for (entity, transform, mob) in &mobs {
         let look = if mob.is_some_and(|mob| mob.kind.is_hostile()) {
             MarkLook::Hostile
@@ -529,9 +587,15 @@ pub fn place_minimap_dots(
                 if text.0 != here.label {
                     text.0.clone_from(&here.label);
                 }
-                let wanted = label_node(here.look, here.corner);
-                if (label.left, label.right) != (wanted.left, wanted.right) {
-                    (label.left, label.right) = (wanted.left, wanted.right);
+                let mut wanted = label_node(here.look, here.corner);
+                if here.label.is_empty() {
+                    wanted.display = Display::None;
+                }
+                if (label.left, label.right, label.display)
+                    != (wanted.left, wanted.right, wanted.display)
+                {
+                    (label.left, label.right, label.display) =
+                        (wanted.left, wanted.right, wanted.display);
                 }
             }
         }
@@ -788,6 +852,78 @@ mod tests {
             .single(&world)
             .unwrap();
         assert_eq!(label.0, "Lou");
+    }
+
+    #[test]
+    fn the_names_of_a_crowd_at_the_edge_do_not_cover_one_another() {
+        let held = |x: f32, y: f32, label: &str| Shown {
+            corner: Vec2::new(x, y),
+            look: MarkLook::Held,
+            angle: 0.0,
+            label: label.to_owned(),
+        };
+        // the nearest first: the second on the first's line goes, the third a line lower stays
+        let mut marks = [
+            held(MAP_SIZE as f32 - 10.0, 40.0, "Bot Kit 89 m"),
+            held(MAP_SIZE as f32 - 10.0, 44.0, "Bot Cleo 92 m"),
+            held(MAP_SIZE as f32 - 10.0, 60.0, "Bot Ivo 95 m"),
+            held(MAP_SIZE as f32 - 10.0, 46.0, "Bot Ada 99 m"),
+        ];
+        declutter(marks.iter_mut());
+        let labels: Vec<&str> = marks.iter().map(|mark| mark.label.as_str()).collect();
+        assert_eq!(labels, ["Bot Kit 89 m", "", "Bot Ivo 95 m", ""]);
+    }
+
+    #[test]
+    fn a_name_left_out_is_hidden_and_comes_back_when_room_is_made() {
+        let (mut world, _) = world_with(&[Vec3::new(900.0, 64.0, 0.0)]);
+        let lou = world
+            .spawn((
+                Player {
+                    name: "Lou".into(),
+                    ..default()
+                },
+                GlobalTransform::from_xyz(150.5, 64.0, 0.5),
+            ))
+            .id();
+        let max = world
+            .spawn((
+                Player {
+                    name: "Max".into(),
+                    ..default()
+                },
+                GlobalTransform::from_xyz(160.5, 64.0, 1.5),
+            ))
+            .id();
+        place(&mut world);
+        world.flush();
+        let shown = |world: &mut World, target: Entity| {
+            let label = world
+                .query::<(&MinimapDot, &Children)>()
+                .iter(world)
+                .find(|(dot, _)| dot.target == target)
+                .map(|(_, children)| children.iter().collect::<Vec<_>>())
+                .unwrap()
+                .into_iter()
+                .find_map(|child| {
+                    world
+                        .get::<Node>(child)
+                        .filter(|_| world.get::<MinimapDotLabel>(child).is_some())
+                })
+                .unwrap()
+                .display;
+            label != Display::None
+        };
+        assert!(shown(&mut world, lou), "the nearest named");
+        assert!(!shown(&mut world, max), "behind Lou's name");
+        // Max goes north: its name has room
+        world
+            .entity_mut(max)
+            .insert(GlobalTransform::from_xyz(0.5, 64.0, -160.5));
+        place(&mut world);
+        world.flush();
+        assert!(shown(&mut world, lou));
+        assert!(shown(&mut world, max));
     }
 
     #[test]
