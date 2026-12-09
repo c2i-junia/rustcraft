@@ -1,6 +1,6 @@
 # Testing the UI
 
-`just check` and `just test` run these tests with the rest of the suite; `just test-fast` leaves the end-to-end ones out, and `just test-smoke` runs only their smoke tests (see "Levels"). See "Checks" in the [README](../README.md#contributing).
+`just check` and `just test` run these tests with the rest of the suite; `just test-fast` leaves the end-to-end ones out, and `just test-smoke` runs only their smoke tests (see "Levels"). See "Checks" in [CONTRIBUTING.md](../CONTRIBUTING.md#checks).
 
 ## Levels
 
@@ -20,7 +20,7 @@ The tests run at three levels: what costs the most runs less often, never not at
 
 A CI that is always red no longer tells anything. A test red on `main` that is not fixed within the hour goes into quarantine: `#[ignore = "flaky/broken: #NNN"]`, with an issue (label `bug`) holding the failure of the CI, and is enabled again by the commit that fixes it. In the CI, nextest (profile `ci`, and `smoke`) runs a failing test once more and reports it FLAKY when it then passes, instead of failing the run; the seas of clouds and the portal seams get two more tries. A FLAKY in a run is still a bug to look at.
 
-Most reds were not bugs but tests that froze a detail of the content (a count of items, the text of a button, a golden screenshot): how to write a test that does not is in "Writing tests" of [CLAUDE.md](../CLAUDE.md#writing-tests). `scripts/test-hygiene.sh` refuses a diff that adds such a test; `just prepush` and the CI's job `test-hygiene` run it.
+Most reds were not bugs but tests that froze a detail of the content (a count of items, the text of a button, a golden screenshot): how to write a test that does not is in "Writing tests" of [AGENTS.md](../AGENTS.md#writing-tests). `scripts/test-hygiene.sh` refuses a diff that adds such a test; `just prepush` and the CI's job `test-hygiene` run it.
 
 ## UI screenshots
 On Linux, the tests also draw the UI off screen and compare it with the golden screenshots of `client/tests/golden/`. They draw with lavapipe, the software renderer of Mesa (`vulkan-swrast` on Arch, `mesa-vulkan-drivers` on Ubuntu/Debian and Fedora), so that every machine draws the same pixels.
