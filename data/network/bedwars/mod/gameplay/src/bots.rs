@@ -10,6 +10,8 @@
 //! - then it bridges, sneaking along the edge of the last block it laid, from the middle of its
 //!   base's front to the middle island, then on to the front of the nearest enemy base standing
 //!   (`common::bots::way`), and breaks its bed from before its foot, through any wool over it;
+//!   a hole of its way away (the enemy's bridge starts on another line of the middle), it first
+//!   walks to the block beside it, round the dais, then bridges from its edge;
 //! - the bed broken, it hunts the players of that team.
 //!
 //! The second bot of a team and those after it stay home: they cover the bed, and go after a
@@ -61,6 +63,8 @@ const CELL_TICKS: u64 = 4 * 20;
 const SHOP_NEAR: f32 = 5.5;
 /// The ticks between two purchases of a bot.
 const BUY_TICKS: u64 = 10;
+/// How near the block beside the next hole of its way a bot walks there before it bridges.
+const EDGE_NEAR: f32 = 2.0;
 
 /// The bits of `BotMind::step`: it is bridging (until its wool is gone), it covered its bed (or
 /// gave up), and from the 8th bit, the block of the cover it is at.
@@ -97,6 +101,17 @@ fn style(ctx: &Ctx, bot: PlayerId) -> Style {
 fn tick_between(bot: PlayerId, salt: u64, (least, most): (u64, u64)) -> u64 {
     let secs = least as f32 + bot_ai::leaning(bot, salt) * (most - least) as f32;
     (secs * TICKS_PER_SECOND as f32) as u64
+}
+
+/// Where a bot stands to lay the block of the hole `cell`: on the block beside it nearest
+/// `feet`, at the height of the hole. None when no block is beside it.
+fn edge_of(cell: [i32; 3], feet: Vec3) -> Option<Vec3> {
+    [[1, 0], [-1, 0], [0, 1], [0, -1]]
+        .into_iter()
+        .map(|[dx, dz]| [cell[0] + dx, cell[1], cell[2] + dz])
+        .filter(|&beside| world::get_block(pos(beside)) != AIR)
+        .map(|[x, y, z]| in_cell([x, y + 1, z]))
+        .min_by(|a, b| bot_ai::across(feet, *a).total_cmp(&bot_ai::across(feet, *b)))
 }
 
 /// The feet of a player standing in the cell `feet`.
@@ -206,6 +221,14 @@ impl BedWars {
             .find(|&cell| world::get_block(pos(cell)) == AIR);
         if let Some(cell) = hole {
             let goal = in_cell([cell[0], cell[1] + 1, cell[2]]);
+            // a hole away (the enemy's bridge across the middle from the end of its own): first
+            // to the block beside it, which a path reaches round the dais, then on its edge
+            if let Some(stand) = edge_of(cell, feet) {
+                if bot_ai::across(feet, stand) > EDGE_NEAR {
+                    ctx.set_mind(bot, mind);
+                    return bot_ai::go_to(stand, false);
+                }
+            }
             if mind.step & BRIDGING == 0 {
                 // a look over the void before the first block, as a person does
                 mind.step |= BRIDGING;
