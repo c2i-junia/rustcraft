@@ -82,10 +82,10 @@ pub const MIN_RENDER_SCALE: u32 = 50;
 /// memory of the processor, pays the most for. Saved in `video.ron`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Multisampling {
-    /// On, but on an integrated GPU.
-    Auto,
-    /// As the game always drew without the shaders, the default.
+    /// On, except on an integrated GPU: the default.
     #[default]
+    Auto,
+    /// Always on when the shaders are off.
     On,
     Off,
 }
