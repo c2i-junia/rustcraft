@@ -6,12 +6,11 @@
 use bevy::prelude::*;
 
 use crate::network::leave::leaving;
-use crate::network::session::SessionOrigin;
 use crate::state::GameState;
 use crate::ui::hud::{respawn_hud, UiDialog};
 use crate::ui::menus::death::DeathScreen;
 use crate::ui::menus::journal::JournalRoot;
-use crate::ui::menus::pause::{spawn_pause_menu, PauseMenu};
+use crate::ui::menus::pause::{spawn_pause_menu, PauseContext, PauseMenu};
 use crate::ui::menus::settings::SettingsRoot;
 use crate::ui::menus::{modal_open, MenuState};
 use crate::ui::quit::QuittingCard;
@@ -104,24 +103,13 @@ fn rebuild_in_game_screens(world: &mut World) {
 /// Spawns the pause menu again if it is open.
 fn respawn_pause_menu(
     menus: Query<Entity, With<PauseMenu>>,
-    origin: Option<Res<SessionOrigin>>,
-    recorder: Option<Res<crate::perf_report::recorder::Recorder>>,
-    graphics: Option<Res<crate::world::GraphicsSettings>>,
-    room: Option<Res<crate::ui::hud::waiting_room::WaitingRoom>>,
-    bench: Option<Res<crate::bench::BenchSession>>,
-    assets: Res<AssetServer>,
+    context: PauseContext,
     mut commands: Commands,
 ) {
     for menu in &menus {
         info!("rebuild: rebuilding the pause menu");
         commands.entity(menu).despawn();
-        spawn_pause_menu(
-            &mut commands,
-            &assets,
-            (origin.as_deref(), bench.is_some()),
-            recorder.is_some() && graphics.as_deref().is_some_and(crate::perf_report::reports),
-            room.as_ref().and_then(|room| room.0.as_ref()),
-        );
+        spawn_pause_menu(&mut commands, &context);
     }
 }
 

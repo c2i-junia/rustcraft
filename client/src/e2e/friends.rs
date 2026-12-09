@@ -29,6 +29,7 @@ use crate::ui::menus::friends::{
 use crate::ui::menus::pause::PauseMenu;
 use crate::ui::menus::MenuState;
 use crate::ui::widgets::dialog::{DialogPanel, DialogRoot};
+use crate::ui::widgets::friends_button::{FriendsButton, FRIENDS_LABEL};
 
 const CASEY: u128 = 0xca5e;
 const ROBIN: u128 = 0x40b1;
@@ -466,12 +467,12 @@ fn the_drawer_slides_over_a_solo_world_and_an_invite_opens_it_to_friends() {
     assert_eq!(h.world().resource::<InputFocus>().get(), None);
     // from the game menu, its button opens the drawer, and gets the focus back
     h.press(KeyCode::Escape);
-    h.click(&L::role_lang(Role::Button, "pause.friends"));
+    h.click(&L::marker::<FriendsButton>().within(L::marker::<PauseMenu>()));
     wait_for_the_drawer(&mut h);
     h.press(KeyCode::Escape);
     wait_for_no_drawer(&mut h);
     assert_eq!(count::<PauseMenu>(&h), 1);
-    assert_eq!(h.focus_label().as_deref(), Some(tr("pause.friends")));
+    assert_eq!(h.focus_label().as_deref(), Some(tr(FRIENDS_LABEL)));
     // and the key of the friends opens it over the game menu
     h.press(KeyCode::F2);
     wait_for_the_drawer(&mut h);

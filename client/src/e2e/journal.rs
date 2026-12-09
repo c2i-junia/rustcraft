@@ -114,15 +114,16 @@ fn the_journal_shows_each_tab_and_closes_back_to_where_it_was_opened() {
     // from the pause menu, Escape goes back to it, the focus on the button that opened it
     h.press(KeyCode::Escape);
     h.wait_for(&pause, SCREEN);
-    h.click(&L::role_lang(Role::Button, JournalTab::Progress.key()));
+    h.click(&L::role_lang(Role::Button, "journal.title").within(L::marker::<PauseMenu>()));
     h.wait_for(&journal, SCREEN);
-    wait_for_tab(&mut h, JournalTab::Progress);
+    // on the tab seen last
+    wait_for_tab(&mut h, JournalTab::Map);
     h.press(KeyCode::Escape);
     h.frames(2);
     assert!(h.find(&journal).is_empty());
     assert!(h.is_visible(&pause));
     assert_eq!(
         h.focus_label().as_deref(),
-        Some(JournalTab::Progress.label())
+        Some(crate::i18n::tr("journal.title"))
     );
 }

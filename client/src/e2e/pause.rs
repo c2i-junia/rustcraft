@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 use std::sync::mpsc::{channel, Sender};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use accesskit::Role;
 use bevy::{
@@ -22,17 +22,22 @@ use super::helpers::{is_in, main_menu_with};
 use super::locator::{is_inside, is_shown, Locator as L};
 use super::multi::selected_server;
 use super::seed::GameFolder;
-use crate::constants::SAVE_PATH;
+use crate::constants::{INTERFACE_SETTINGS_PATH, SAVE_PATH};
 use crate::network::{hash_string_to_u64, LocalServerHandle};
 use crate::state::GameState;
 use crate::ui::hud::hotbar::Hotbar;
 use crate::ui::hud::{HudBottom, InventoryCell, InventoryRoot, UIMode};
-use crate::ui::menus::pause::{PauseButton, PauseMenu, PAUSE_TITLE, SAVING, WORLD_SAVED};
+use crate::ui::menus::pause::{
+    PauseButton, PauseMenu, SaveState, SaveStateLine, PAUSE_TITLE, SAVING, WORLD_SAVED,
+};
 use crate::ui::menus::settings::controls::PRESS_A_KEY;
 use crate::ui::menus::settings::SettingsRoot;
 use crate::ui::menus::{MenuState, QUIT_TITLE};
 use crate::ui::quit::QUITTING_TITLE;
+use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
+use crate::ui::widgets::dev_pill::DevPill;
+use crate::ui::widgets::friends_button::{FriendsButton, FRIENDS_LABEL};
 use crate::ui::widgets::hints::HintBar;
 
 /// The pause menu, found by its role and title.
@@ -103,12 +108,13 @@ fn the_pause_menu_opens_on_back_to_game_and_escape_returns_to_the_game() {
         h.focus_label().as_deref(),
         Some(crate::i18n::tr("pause.back"))
     );
+    // the way out of the world apart at the foot of the buttons, the save beneath it
     let labels = [
         "pause.back",
-        "progress.title",
+        "journal.title",
         "settings.title",
-        "pause.save_now",
         "pause.save_quit",
+        "pause.save_now",
     ];
     let heights: Vec<f32> = labels
         .iter()
@@ -119,6 +125,10 @@ fn the_pause_menu_opens_on_back_to_game_and_escape_returns_to_the_game() {
         "{heights:?}"
     );
     assert!(h.is_visible(&L::lang("keycap.Esc").within(L::marker::<HintBar>())));
+    // the friends in their corner; no developer pill out of the developer mode
+    assert!(h.is_visible(&L::marker::<FriendsButton>().within(pause_menu())));
+    assert!(h.find(&L::marker::<DevPill>()).is_empty());
+    h.assert_layout_sane();
 
     // the hotbar and the reticle are back in the frame the menu is gone
     h.key_down(KeyCode::Escape);
@@ -138,21 +148,12 @@ fn the_keyboard_alone_drives_the_pause_menu() {
     let mut h = enter_world(GameFolder::new().with_world("Keys"), "Keys");
     h.press(KeyCode::Escape);
     h.wait_for(&pause_menu(), SCREEN);
-    h.press(KeyCode::ArrowDown);
     assert_eq!(
         h.focus_label().as_deref(),
-        Some(crate::i18n::tr("progress.title"))
+        Some(crate::i18n::tr("pause.back"))
     );
-    h.press(KeyCode::ArrowDown);
-    assert_eq!(
-        h.focus_label().as_deref(),
-        Some(crate::i18n::tr("codex.title"))
-    );
-    h.press(KeyCode::ArrowDown);
-    assert_eq!(
-        h.focus_label().as_deref(),
-        Some(crate::i18n::tr("settings.title"))
-    );
+    // the arrows go down the buttons, by the Journal, to the settings
+    h.press_until(KeyCode::ArrowDown, "settings.title", 8);
     assert_eq!(h.focus_ring(), theme::accent());
 
     // Enter opens the settings, and Escape gives the focus back to Settings
@@ -183,24 +184,68 @@ fn the_keyboard_alone_drives_the_pause_menu() {
     // closed by a key: the ring shows where Enter goes
     assert_eq!(h.focus_ring(), theme::accent());
 
-    // Tab stays in the menu, and so does a click beside its buttons
-    for _ in 0..5 {
-        h.press(KeyCode::Tab);
-        assert!(h.focus_in_pause_menu());
-    }
+    // Tab stays in the menu and goes through the small Save now and the Friends button; so
+    // does a click beside its buttons
+    h.tab_until("pause.save_now", 12);
+    assert!(h.focus_in_pause_menu());
+    h.tab_until(FRIENDS_LABEL, 12);
+    assert!(h.focus_in_pause_menu());
+    h.tab_until("pause.back", 12);
     h.click_at(Vec2::new(10., 10.));
     assert!(h.focus_in_pause_menu());
+    // the arrows reach the corner of the friends too, and come back
+    h.press_until(KeyCode::ArrowUp, FRIENDS_LABEL, 12);
+    h.press_until(KeyCode::ArrowDown, "pause.back", 12);
 
-    for _ in 0..5 {
-        h.press(KeyCode::ArrowUp);
-    }
-    assert_eq!(
-        h.focus_label().as_deref(),
-        Some(crate::i18n::tr("pause.back"))
-    );
     h.press(KeyCode::Enter);
     assert_eq!(h.count::<PauseMenu>(), 0);
     assert!(*h.world().resource::<UIMode>() == UIMode::Closed);
+}
+
+/// The developer pill of the top-left corner, with the tool of the performance report, and the
+/// Friends button of the top-right one fit a small window beside the panel. The pill comes and
+/// goes with the developer mode, even turned on in the settings opened from the menu.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_developer_pill_follows_the_developer_mode_and_the_corners_fit_a_small_window() {
+    let folder = GameFolder::new()
+        .with_world("Corners")
+        .with_file("video.ron", "(perf_report: true)")
+        .with_file(INTERFACE_SETTINGS_PATH, "(developer_mode: true)");
+    let small = Options {
+        width: 800,
+        height: 600,
+        ..default()
+    };
+    let mut h = enter_world_with(folder, "Corners", small);
+    h.press(KeyCode::Escape);
+    h.wait_for(&pause_menu(), SCREEN);
+    let report = button("pause.perf_report").within(L::marker::<DevPill>());
+    h.wait_for(&report, SCREEN);
+    assert!(h.is_visible(&L::marker::<FriendsButton>().within(pause_menu())));
+    h.frames(2);
+    h.assert_layout_sane();
+    h.snapshot("pause_800x600");
+    // the arrows reach the pill too
+    h.press_until(KeyCode::ArrowUp, "pause.perf_report", 12);
+
+    let developer = |h: &mut Harness, on: bool| {
+        h.world_mut()
+            .resource_mut::<InterfaceSettings>()
+            .developer_mode = on;
+        h.frames(2);
+    };
+    developer(&mut h, false);
+    assert!(h.find(&L::marker::<DevPill>()).is_empty());
+    assert!(h.find(&button("pause.perf_report")).is_empty());
+    // turned on over the menu, in the settings opened from it: the pill is there once they
+    // close
+    h.click(&button("settings.title"));
+    h.wait_for(&L::role_lang(Role::Tab, "settings.controls"), SCREEN);
+    developer(&mut h, true);
+    h.press(KeyCode::Escape);
+    h.wait_for(&report, SCREEN);
+    assert!(h.focus_in_pause_menu());
 }
 
 #[test]
@@ -329,12 +374,12 @@ fn save_and_quit_shows_saving_until_the_world_is_saved(
     assert_eq!(h.game_state(), GameState::Game);
     let world = h.world_mut();
     let disabled: Vec<bool> = world
-        .query::<(&PauseButton, Has<InteractionDisabled>)>()
+        .query_filtered::<Has<InteractionDisabled>, Or<(With<PauseButton>, With<FriendsButton>)>>()
         .iter(world)
-        .map(|(_, disabled)| disabled)
         .collect();
-    // the 8 of a world, and Copy code, hidden while the world is not open to friends
-    assert_eq!(disabled, [true; 9]);
+    // every button of the menu waits, the Friends one too
+    assert!(!disabled.is_empty());
+    assert!(disabled.iter().all(|&disabled| disabled), "{disabled:?}");
 
     h.press(KeyCode::Escape);
     h.click(&button("pause.back"));
@@ -360,11 +405,15 @@ fn save_now_says_when_the_world_is_saved(
     written: &impl Fn() -> SystemTime,
     seeded: SystemTime,
 ) {
+    let state = L::marker::<SaveStateLine>().within(pause_menu());
     h.click(&button("pause.save_now"));
     let saving = h.get(&button(SAVING));
     assert!(h.world().get::<InteractionDisabled>(saving).is_some());
     let saved = L::role_lang(Role::Status, WORLD_SAVED);
     h.wait_for(&saved, SERVER);
+    // the state of the save beside the button says it is fresh
+    h.frames(2);
+    assert_eq!(h.text_of(&state), SaveState::Saved(Duration::ZERO).text());
     h.snapshot("world saved");
     let toast = h.get(&saved);
     assert!(player.exists());
@@ -400,6 +449,12 @@ fn the_pause_menu_of_a_server_disconnects_back_to_its_card() {
     h.wait_for(&button("pause.disconnect").within(pause_menu()), SCREEN);
     assert!(!h.is_visible(&button("pause.save_now")));
     assert!(!h.is_visible(&button("pause.save_quit")));
+    assert!(h.find(&L::marker::<SaveStateLine>()).is_empty());
+    // named after the server
+    assert!(h.is_visible(&L::text("Local test").within(pause_menu()))); // hygiene: the name the test gave its server
+    h.frames(2);
+    h.assert_layout_sane();
+    h.snapshot("pause_server");
 
     h.click(&button("pause.disconnect"));
     h.wait_until("the server list", SERVER, |w| {

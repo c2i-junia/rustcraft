@@ -10,6 +10,7 @@ use super::game::enter_world;
 use super::harness::{SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
+use crate::constants::INTERFACE_SETTINGS_PATH;
 use crate::i18n::tr;
 use crate::perf_report::recorder::Recorder;
 use crate::perf_report::REPORTS_FOLDER;
@@ -33,7 +34,12 @@ fn reports(folder: &Path) -> Vec<PathBuf> {
 fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving() {
     let folder = GameFolder::new()
         .with_world("Perf")
-        .with_file("video.ron", "(perf_report: true)");
+        .with_file("video.ron", "(perf_report: true)")
+        // its button is a tool of the developer mode
+        .with_file(
+            INTERFACE_SETTINGS_PATH,
+            "(hints: Off, developer_mode: true)",
+        );
     let mut h = enter_world(folder, "Perf");
     h.wait_until("a second of play recorded", SERVER, |w| {
         w.get_resource::<Recorder>().is_some_and(|r| {
@@ -49,7 +55,7 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
     h.wait_for(&L::text(tr("perf_report.marked")), SCREEN);
 
     h.press(KeyCode::Escape);
-    h.click(&L::role(Role::Button, tr("pause.perf_report")));
+    h.click(&L::role_lang(Role::Button, "pause.perf_report"));
     let written = h.folder().join(REPORTS_FOLDER);
     h.wait_until("the report written", SERVER, |_| {
         let reports = reports(&written);
@@ -97,7 +103,7 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
     assert!(text.contains("ticks/s (20 expected)"), "{text}");
     assert!(text.contains("Messages received by kind:"), "{text}");
 
-    h.click(&L::role(Role::Button, "Save and quit to title"));
+    h.click(&L::role_lang(Role::Button, "pause.save_quit"));
     h.wait_for(&L::lang("home.singleplayer"), SERVER);
     h.wait_until("a report written on leaving", SERVER, |_| {
         reports(&written).len() == 2
