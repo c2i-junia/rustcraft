@@ -16,6 +16,10 @@
 //! cobblestone for the Stonecutter while it is to do. As a person, a bot stops now and then
 //! (`bot_ai::hesitation`), and a weak or tired one more: its level grows as a beginner's.
 
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
 use common::bots::{
     FILLERS, FURNACE, HELD, IRON_PICKAXE, KEEP_COBBLESTONE, PICKAXES, SMELTING, STONE_PICKAXE,
 };
@@ -27,14 +31,16 @@ use rustcraft_minigame_kit::{Ctx, TICKS_PER_SECOND};
 use rustcraft_modapi::bots::{standing, Orders};
 use rustcraft_modapi::prelude::*;
 
-use crate::{pos, Skyblock};
+use crate::{block, item, pos, Skyblock};
 
 /// The hotbar of a bot: its pickaxe, the blocks it lays, and its furnace or sapling.
 const PICK_SLOT: u8 = 0;
 const BLOCK_SLOT: u8 = 1;
 const PLANT_SLOT: u8 = 2;
 /// The seconds between two "crafts" of a bot.
-pub(crate) const CRAFT_SECS: u64 = 12;
+const CRAFT_SECS: u64 = 12;
+/// The ticks between the crafts of two bots.
+const CRAFT_STAGGER: u64 = 2;
 /// The ticks between two purchases of a bot at its merchant.
 const BUY_TICKS: u64 = 15;
 /// How near its merchant a bot trades (the game's reach is 6 blocks).
@@ -85,6 +91,51 @@ fn laying(mind: &mut BotMind, now: u64, cell: [i32; 3], stand: [i32; 3], slot: u
     }
     mind.cell = None;
     Task::Skip(cell)
+}
+
+/// The cells of a widening and the top block each is laid from (`Island::widen_cells`).
+type Widening = Rc<Vec<([i32; 3], [i32; 3])>>;
+
+thread_local! {
+    /// The widening of each island at each level of Expansion, worked out once in the instance:
+    /// it never changes, and working it out takes longer than all the rest of a bot's tick.
+    static WIDENINGS: RefCell<BTreeMap<(usize, usize), Widening>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
+/// The widening of the island of the team `team` at `expansion`.
+fn widening(team: usize, expansion: usize) -> Widening {
+    WIDENINGS.with(|all| {
+        all.borrow_mut()
+            .entry((team, expansion))
+            .or_insert_with(|| Rc::new(common::island_of(team).widen_cells(expansion)))
+            .clone()
+    })
+}
+
+/// What a bot holds, each item counted once in its tick: a count is a call of the host, and its
+/// task asks for some of them again and again.
+struct Holds {
+    bot: PlayerId,
+    counted: RefCell<Vec<(&'static str, u32)>>,
+}
+
+impl Holds {
+    fn of(bot: PlayerId) -> Self {
+        Holds {
+            bot,
+            counted: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn count(&self, name: &'static str) -> u32 {
+        if let Some(&(_, n)) = self.counted.borrow().iter().find(|(c, _)| *c == name) {
+            return n;
+        }
+        let n = players::count_item(self.bot, item(name));
+        self.counted.borrow_mut().push((name, n));
+        n
+    }
 }
 
 /// The feet of a player standing on the top block `under`.
@@ -184,7 +235,8 @@ impl Skyblock {
         let bot = f.player;
         let side = &self.sides[f.team];
         let island = common::island_of(f.team);
-        let count = |name: &str| players::count_item(bot, item(name));
+        let holds = Holds::of(bot);
+        let count = |name: &'static str| holds.count(name);
 
         // a challenge or the order it holds the items for
         for c in side.done.next() {
@@ -205,7 +257,8 @@ impl Skyblock {
         let coins = count(COIN);
         let forge = side.upgrades.forge as usize;
         let expansion = side.upgrades.expansion as usize;
-        let full = self.widen_cell(f.team, expansion).is_none();
+        let widen = self.widen_cell(f.team, expansion);
+        let full = widen.is_none();
         if FORGE_COSTS.get(forge).is_some_and(|&cost| coins >= cost) {
             return Task::Trade(Ware::Forge.id());
         }
@@ -249,7 +302,7 @@ impl Skyblock {
                 return laying(mind, now, cell, stand, PLANT_SLOT);
             }
         }
-        if let Some((cell, stand)) = self.sapling_spot(index) {
+        if let Some((cell, stand)) = self.sapling_spot(index, &holds) {
             return laying(mind, now, cell, stand, PLANT_SLOT);
         }
 
@@ -275,7 +328,7 @@ impl Skyblock {
             mind.step &= !SELLING;
         }
         if mind.step & BUILDING != 0 && spare > 0 {
-            if let Some((cell, stand)) = self.widen_cell(f.team, expansion) {
+            if let Some((cell, stand)) = widen {
                 return laying(mind, now, cell, stand, BLOCK_SLOT);
             }
         }
@@ -286,24 +339,48 @@ impl Skyblock {
 
     /// The first cell of its island's widening that is still air, from a top block that stands.
     fn widen_cell(&self, team: usize, expansion: usize) -> Option<([i32; 3], [i32; 3])> {
-        common::island_of(team)
-            .widen_cells(expansion)
-            .into_iter()
-            .find(|&(cell, stand)| {
-                !self.skipped.contains(&cell)
-                    && world::get_block(pos(cell)) == AIR
-                    && world::get_block(pos(stand)) != AIR
-            })
+        let cells = widening(team, expansion);
+        let mut laid = self.widened.borrow_mut();
+        if laid.len() <= team {
+            laid.resize(team + 1, (expansion, 0));
+        }
+        if laid[team].0 != expansion {
+            laid[team] = (expansion, 0);
+        }
+        // the cells before the one found last time are not read again: none of them could be
+        // laid then, and a cell's stand comes before it, so the bot laying the one found does
+        // not change that; a block of the top level placed or broken by a player, or anything
+        // else within a second, does (`rescan_widening`)
+        let from = laid[team].1.min(cells.len());
+        let found = cells[from..].iter().position(|&(cell, stand)| {
+            !self.skipped.contains(&cell)
+                && world::get_block(pos(cell)) == AIR
+                && world::get_block(pos(stand)) != AIR
+        });
+        laid[team].1 = from + found.unwrap_or(cells.len() - from);
+        found.map(|i| cells[from + i])
+    }
+
+    /// The cells of the widening of the team `t` (of every team with none) read again from the
+    /// first: a block of the top level may have come or gone (each second, and when a player
+    /// places or breaks one).
+    pub(crate) fn rescan_widening(&self, t: Option<usize>) {
+        let mut laid = self.widened.borrow_mut();
+        match t {
+            Some(t) => {
+                if let Some(entry) = laid.get_mut(t) {
+                    entry.1 = 0;
+                }
+            }
+            None => laid.clear(),
+        }
     }
 
     /// A free spot for a sapling the bot `index` holds, and where it stands to plant it; none
     /// when it holds none.
-    fn sapling_spot(&self, index: usize) -> Option<([i32; 3], [i32; 3])> {
+    fn sapling_spot(&self, index: usize, holds: &Holds) -> Option<([i32; 3], [i32; 3])> {
         let f = &self.islanders[index];
-        let holds = common::SAPLINGS
-            .iter()
-            .any(|&s| players::count_item(f.player, item(s)) > 0);
-        if !holds {
+        if !common::SAPLINGS.iter().any(|&s| holds.count(s) > 0) {
             return None;
         }
         let grass = block(common::GRASS);
@@ -321,9 +398,17 @@ impl Skyblock {
     }
 
     /// Every few seconds, each bot's "crafting": the first recipe it can make, then its hotbar
-    /// put in order.
-    pub(crate) fn bots_craft(&mut self, ctx: &mut Ctx) {
+    /// put in order. The bots craft a few ticks apart (`CRAFT_STAGGER`), so that the
+    /// crafts of the eight islands do not all fall in one tick.
+    pub(crate) fn bots_craft(&mut self, ctx: &mut Ctx, elapsed: u64) {
+        let every = CRAFT_SECS * TICKS_PER_SECOND;
         for index in 0..self.islanders.len() {
+            let due = elapsed
+                .checked_sub(index as u64 * CRAFT_STAGGER)
+                .is_some_and(|at| at > 0 && at.is_multiple_of(every));
+            if !due {
+                continue;
+            }
             let bot = self.islanders[index].player;
             if !ctx.is_bot(bot) || !ctx.is_alive(bot) {
                 continue;

@@ -18,7 +18,7 @@ use rustcraft_minigame_kit::Ctx;
 use rustcraft_modapi::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::{lang, vec3, Skyblock};
+use crate::{item, lang, vec3, Skyblock};
 
 /// The order open: its slot in the round, its id, the second of the round it closes at, and
 /// the teams that delivered it, the first first.

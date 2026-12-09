@@ -1399,6 +1399,18 @@ level grows as a beginner's, below a player who farms and builds. Bots report no
 | `bots` (`mine_stand`, `shop_stand`, `widen_cells`, `sapling_spots`, `furnace_spot`, recipes, `HELD`) | what the bots read of an island and what their crafting gives |
 | `Mode`, `per_team`, `length_secs`, `sidebar`, `Life`, `Mine`, `Row` | the modes and lengths, the side panel |
 
+**The cost of a tick.** With its islands filled by bots, the mod's calls take about 1.2 ms a tick
+on average and 7 ms at worst on the debug server of the tests (they took 3 to 6 ms on average at
+the end of a round, and past 20 ms when the Fertile winds blew on every island; the budget is
+20 ms, `docs/MODS.md`), because the work that grows with the round is kept out of the tick: the
+widening of each island is worked out once (`bots::widening`) and a bot's tick reads its cells
+from the one it found last (read again from the first once a second, and when a player places or
+breaks a block of the top level); a bot counts each item once in its tick; the items and blocks
+named are looked up once in the instance; the gusts of the Fertile winds fall a tick apart from
+one island to the next, and the bots' crafts two ticks apart, not all in one tick. The opt-in
+test `bots_pack::skyblock_tick_times` plays a round with an island for each habitant and prints
+the time of each tick (`--ignored --nocapture`).
+
 **Tests.** The 19 native tests of `common` check the saved map, the islands apart and their
 cells, the zones (never touching, at most 32 boxes), the generator (cobblestone, never obsidian),
 the forge's rows, the draw, the points, the dealing of the players, the shop and its ids, the side

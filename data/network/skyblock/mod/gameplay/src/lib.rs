@@ -25,6 +25,7 @@
 mod bots;
 mod life;
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::challenges::{self, Done};
@@ -84,6 +85,33 @@ fn kept(mob: MobId) -> (u64, u64) {
 
 fn lang(key: &str, args: &[&str]) -> LangText {
     client::lang(key, args)
+}
+
+thread_local! {
+    /// The items and the blocks looked up by name, each once in the instance: a lookup is a call
+    /// of the host, and the bots, the side panel and the shops name dozens of them a tick.
+    static ITEMS: RefCell<BTreeMap<String, ItemId>> = const { RefCell::new(BTreeMap::new()) };
+    static BLOCKS: RefCell<BTreeMap<String, BlockId>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// The item named `name` (`content::item`, looked up once).
+fn item(name: &str) -> ItemId {
+    if let Some(id) = ITEMS.with(|items| items.borrow().get(name).copied()) {
+        return id;
+    }
+    let id = rustcraft_modapi::content::item(name);
+    ITEMS.with(|items| items.borrow_mut().insert(name.to_string(), id));
+    id
+}
+
+/// The block named `name` (`content::block`, looked up once).
+fn block(name: &str) -> BlockId {
+    if let Some(id) = BLOCKS.with(|blocks| blocks.borrow().get(name).copied()) {
+        return id;
+    }
+    let id = rustcraft_modapi::content::block(name);
+    BLOCKS.with(|blocks| blocks.borrow_mut().insert(name.to_string(), id));
+    id
 }
 
 /// The block named `name`, none when the content has none (`content::block` would trap).
@@ -251,6 +279,12 @@ struct Skyblock {
     traveller: bool,
     /// The cells the bots tried to lay a block in, in vain: left for the round.
     skipped: BTreeSet<[i32; 3]>,
+    /// For each island, the level of Expansion of its widening (`bots::widening`) and the cell
+    /// of it its bot found to lay last (its length when none): a bot's tick reads the cells from
+    /// there only. Read again from the first once a second, and when a player places or breaks
+    /// a block of the top level.
+    #[serde(skip)]
+    widened: RefCell<Vec<(usize, usize)>>,
 }
 
 impl Skyblock {
@@ -440,10 +474,14 @@ impl Skyblock {
     }
 
     /// The Fertile winds: on each island that bought them, a gust every few seconds grows each
-    /// crop of its zone a stage, and each sapling into its tree one time in a few.
+    /// crop of its zone a stage, and each sapling into its tree one time in a few. The island `t`
+    /// has its gusts `t` ticks after the first's, so that a tick reads one zone, not eight.
     fn winds(&mut self, elapsed: u64) {
-        let for_all = self.is_on(Event::Winds, elapsed / TICKS_PER_SECOND);
         for t in 0..self.sides.len() {
+            let Some(elapsed) = elapsed.checked_sub(t as u64) else {
+                continue;
+            };
+            let for_all = self.is_on(Event::Winds, elapsed / TICKS_PER_SECOND);
             let mut level = self.sides[t].upgrades.winds as usize;
             if for_all {
                 level = common::shop::WINDS_SECS.len();
@@ -828,6 +866,7 @@ impl Game for Skyblock {
             order: None,
             traveller: false,
             skipped: BTreeSet::new(),
+            widened: RefCell::new(Vec::new()),
         }
     }
 
@@ -898,6 +937,7 @@ impl Game for Skyblock {
             .collect();
         self.placed.clear();
         self.skipped.clear();
+        self.rescan_widening(None);
         self.rounds += 1;
         self.draw = Draw(self.rounds.wrapping_mul(0x5851_F42D_4C95_7F2D) ^ ctx.now());
         let secs = common::length_secs(ctx.option(LENGTH));
@@ -946,9 +986,9 @@ impl Game for Skyblock {
         if elapsed.is_multiple_of(TICKS_PER_SECOND) {
             self.upkeep(ctx);
         }
-        if elapsed > 0 && elapsed.is_multiple_of(bots::CRAFT_SECS * TICKS_PER_SECOND) {
-            self.bots_craft(ctx);
-        }
+        // an island's widening read again each second, one island a tick
+        self.rescan_widening(Some((elapsed % TICKS_PER_SECOND) as usize));
+        self.bots_craft(ctx, elapsed);
         if left == 0 {
             self.finish(ctx);
         }
@@ -983,6 +1023,9 @@ impl Game for Skyblock {
         };
         let BlockPos { x, y, z } = event.pos;
         let at = [x, y, z];
+        if y == common::SURFACE_Y {
+            self.rescan_widening(None);
+        }
         let generator = (0..self.sides.len()).any(|t| common::island_of(t).generator() == at);
         if generator {
             world::set_block(event.pos, AIR);
@@ -1021,6 +1064,9 @@ impl Game for Skyblock {
         let at = [x, y, z];
         if let Some((team, points)) = self.placed.remove(&at) {
             self.sides[team].points = self.sides[team].points.saturating_sub(points);
+        }
+        if y == common::SURFACE_Y {
+            self.rescan_widening(None);
         }
         let generator = (0..self.sides.len()).any(|t| common::island_of(t).generator() == at);
         let formed = self.blocks.ores.iter().position(|&b| b == event.block);
@@ -1075,6 +1121,7 @@ impl Game for Skyblock {
         self.sides.clear();
         self.placed.clear();
         self.skipped.clear();
+        self.rescan_widening(None);
         self.timeline.clear();
         self.fired = 0;
         self.order = None;
