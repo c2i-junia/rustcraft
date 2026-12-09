@@ -217,6 +217,7 @@ mod tests {
             .init_state::<GameState>()
             // What the camera systems read once the game state is reached
             .add_message::<bevy::input::mouse::MouseMotion>()
+            .add_message::<crate::mob::strikes::PlayerStruckSeen>()
             .insert_resource(shared::players::ViewMode::FirstPerson)
             .insert_resource(crate::ui::hud::UIMode::Closed)
             .init_resource::<ButtonInput<KeyCode>>()
@@ -224,6 +225,7 @@ mod tests {
             .init_resource::<crate::world::ClientWorldMap>()
             .init_resource::<crate::world::RenderDistance>()
             .insert_resource(crate::world::time::ClientTime(0))
+            .init_resource::<crate::player::killcam::Killcam>()
             .add_plugins(camera_plugin);
         app.update();
         app
