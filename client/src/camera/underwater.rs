@@ -21,8 +21,18 @@ const NIGHT_SKY_COLOR: Color = Color::srgb_u8(10, 13, 26);
 /// The colour the sky warms to while the sun is on the horizon.
 const WARM_SKY_COLOR: Color = Color::srgb_u8(235, 140, 80);
 const UNDERWATER_COLOR: Color = Color::srgb_u8(30, 62, 130);
+/// Where the fog with the eyes under water starts and where it hides everything, in blocks:
+/// clear enough to see across a lake and down to the floor of the sea.
+const UNDERWATER_FOG_START: f32 = 4.0;
+const UNDERWATER_FOG_END: f32 = 64.0;
 /// The colour of the fog with the eyes in lava, which hides all but what is at arm's length.
 pub(crate) const LAVA_FOG_COLOR: Color = Color::srgb_u8(210, 70, 10);
+
+/// Whether `fog` is that of the water or the lava the eyes are in (`underwater_fog_system`),
+/// which no sky shows through.
+pub fn is_liquid_fog(fog: &DistanceFog) -> bool {
+    fog.color == UNDERWATER_COLOR || fog.color == LAVA_FOG_COLOR
+}
 
 /// The colour of the sky at the world clock `tick`, after the height of the sun: dark at
 /// night, `SKY_COLOR` by day, warm while the sun is near the horizon.
@@ -70,8 +80,8 @@ pub use shared::world::liquid::eye_in_liquid as eye_under_water;
 const ZONE_FOG_START: f32 = 40.0;
 const ZONE_FOG_END: f32 = 620.0;
 
-/// Under water, a fog the colour of the water hides what is more than a few blocks away; in
-/// lava, an orange one all but what is within two blocks. In each, the sun and the moon, which
+/// Under water, a fog the colour of the water hides what is a few chunks away, or the edge of
+/// the chunks shown when they end nearer; in lava, an orange one all but what is within two blocks. In each, the sun and the moon, which
 /// no fog hides, are hidden. In the sea of clouds of a veil, none: its clouds part around the
 /// camera (`VeilParams::bubble`). Out of them, a fog the colour of the sky of the hour hides
 /// the edge of the chunks shown: it thickens over the last part of the render distance, and the
@@ -97,6 +107,9 @@ pub fn underwater_fog_system(
     mut commands: Commands,
 ) {
     let distance = granted_render_distance(Some(&render_distance), server_limit.as_deref());
+    // Every chunk within the render distance of the chunk of the player is shown: the edge is
+    // at least this far from the player along x and z
+    let edge = (distance * CHUNK_SIZE as u32) as f32;
     for (entity, transform, mut camera, fog) in &mut cameras {
         let liquid = eye_liquid(&world_map.blocks, transform.translation);
         // in a zone of the worldgen mods (`zone_look`), its fog over the sky's
@@ -114,11 +127,13 @@ pub fn underwater_fog_system(
         }
         let (color, clear, start, end) = match liquid {
             Some(BlockId::Lava) => (LAVA_FOG_COLOR, LAVA_FOG_COLOR, 0.0, 2.0),
-            Some(_) => (UNDERWATER_COLOR, UNDERWATER_COLOR, 2.0, 16.0),
+            Some(_) => (
+                UNDERWATER_COLOR,
+                UNDERWATER_COLOR,
+                UNDERWATER_FOG_START,
+                UNDERWATER_FOG_END.min(edge),
+            ),
             None => {
-                // Every chunk within the render distance of the chunk of the player is shown: the
-                // edge is at least this far from the player along x and z
-                let edge = (distance * CHUNK_SIZE as u32) as f32;
                 let overcast = Overcast::current(weather.as_deref());
                 let (start, end) = overcast.fog_range(edge);
                 let flash = lightning.as_ref().map_or(0., |lightning| lightning.flash());
@@ -251,7 +266,7 @@ mod tests {
         let sun_visibility = |app: &App| *app.world().get::<Visibility>(sun).unwrap();
 
         app.update();
-        assert_eq!(fog_of(&app, camera), (UNDERWATER_COLOR, 16.0));
+        assert_eq!(fog_of(&app, camera), (UNDERWATER_COLOR, UNDERWATER_FOG_END));
         // The sun and the moon, beyond any fog, are not seen through the water
         assert_eq!(sun_visibility(&app), Visibility::Hidden);
 
@@ -273,6 +288,18 @@ mod tests {
         app.insert_resource(ServerRenderDistanceLimit(8));
         app.update();
         assert_eq!(fog_of(&app, camera), (SKY_COLOR, 8.0 * 16.0));
+
+        // Under water too, the fog ends no farther than the chunks shown, whose edge would show
+        app.insert_resource(ServerRenderDistanceLimit(2));
+        app.world_mut()
+            .get_mut::<Transform>(camera)
+            .unwrap()
+            .translation
+            .y = 2.5;
+        app.update();
+        let (color, end) = fog_of(&app, camera);
+        assert_eq!(color, UNDERWATER_COLOR);
+        assert!(end <= 2.0 * CHUNK_SIZE as f32, "{end}");
     }
 
     #[test]
@@ -367,7 +394,12 @@ mod tests {
         // under the water held in the veil, the water's fog
         assert_eq!(
             at(&mut app, -78.5),
-            (UNDERWATER_COLOR, 2.0, 16.0, Visibility::Hidden)
+            (
+                UNDERWATER_COLOR,
+                UNDERWATER_FOG_START,
+                UNDERWATER_FOG_END,
+                Visibility::Hidden
+            )
         );
     }
 
@@ -424,7 +456,7 @@ mod tests {
             .translation
             .y = 2.5;
         app.update();
-        assert_eq!(fog_of(&app, camera), (UNDERWATER_COLOR, 16.0));
+        assert_eq!(fog_of(&app, camera), (UNDERWATER_COLOR, UNDERWATER_FOG_END));
     }
 
     #[test]
@@ -481,7 +513,7 @@ mod tests {
         for tick in [MIDNIGHT_IN_DAY, NOON_IN_DAY] {
             app.insert_resource(ClientTime(tick));
             app.update();
-            assert_eq!(fog_of(&app, camera), (UNDERWATER_COLOR, 16.0));
+            assert_eq!(fog_of(&app, camera), (UNDERWATER_COLOR, UNDERWATER_FOG_END));
             assert_eq!(clear_color_of(&app, camera), UNDERWATER_COLOR);
         }
     }

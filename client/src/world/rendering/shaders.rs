@@ -44,7 +44,7 @@ use bevy::shader::ShaderRef;
 use wgpu::DeviceType;
 
 use super::volumetric_fog::{drawn_in, one_camera_offset, HazePerCamera};
-use crate::camera::{underwater_fog_system, CameraController};
+use crate::camera::{is_liquid_fog, underwater_fog_system, CameraController};
 use crate::portal::PortalCamera;
 use crate::shader_assets::{embed_shader, embedded_shader};
 use crate::world::celestial::{celestial_light_system, smoothstep, CelestialRoot, SkyLight};
@@ -919,8 +919,7 @@ fn sky_fog(
         return;
     }
     for (mut camera, mut fog) in &mut cameras {
-        let under_water = matches!(fog.falloff, FogFalloff::Linear { end, .. } if end <= 16.);
-        if under_water {
+        if is_liquid_fog(&fog) {
             continue;
         }
         if fog.color.alpha() != 0. {
@@ -1159,6 +1158,70 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use shared::world::WeatherKind;
     use shared::NOON_IN_DAY;
+
+    /// With the physical sky, the sky's fog turns transparent so that the chunks fade into the
+    /// sky itself, but the fog of the water the eyes are in, which no sky shows through, stays
+    /// the water's, as far as it reaches.
+    #[test]
+    fn with_the_physical_sky_the_fog_of_the_water_stays_the_waters() {
+        use crate::world::time::ClientTime;
+        use crate::world::ClientWorldMap;
+        use shared::world::{BlockId, ChunkMap};
+
+        let quality = ShaderQuality::ALL
+            .into_iter()
+            .find(|quality| ShaderFeatures::of(*quality).sky)
+            .unwrap();
+        let mut blocks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
+        blocks.fill_box(IVec3::ZERO, IVec3::new(15, 3, 15), BlockId::Water);
+        let mut app = App::new();
+        app.insert_resource(GraphicsSettings {
+            shaders: quality,
+            ..default()
+        })
+        .insert_resource(ClientWorldMap {
+            blocks,
+            ..default()
+        })
+        .insert_resource(ClientTime(NOON_IN_DAY))
+        .insert_resource(RenderDistance { distance: 16 })
+        .add_systems(
+            Update,
+            (underwater_fog_system, sky_fog.after(underwater_fog_system)),
+        );
+        let camera = app
+            .world_mut()
+            .spawn((
+                Camera::default(),
+                Transform::from_xyz(5.5, 2.5, 5.5),
+                CameraController::default(),
+            ))
+            .id();
+        let fog_and_clear = |app: &mut App, y: f32| {
+            app.world_mut()
+                .get_mut::<Transform>(camera)
+                .unwrap()
+                .translation
+                .y = y;
+            app.update();
+            app.update();
+            let fog = app.world().get::<DistanceFog>(camera).unwrap().color;
+            let ClearColorConfig::Custom(clear) =
+                app.world().get::<Camera>(camera).unwrap().clear_color
+            else {
+                panic!("a custom clear colour");
+            };
+            (fog, clear)
+        };
+
+        let (fog, clear) = fog_and_clear(&mut app, 2.5);
+        assert_eq!(fog.alpha(), 1.0, "{fog:?}");
+        assert_eq!(clear, fog);
+        // above the water, the sky's
+        let (fog, clear) = fog_and_clear(&mut app, 10.5);
+        assert_eq!(fog.alpha(), 0.0, "{fog:?}");
+        assert_eq!(clear, Color::BLACK);
+    }
 
     const RAIN_OVERCAST: Overcast = Overcast {
         level: 1.,
