@@ -638,6 +638,9 @@ fn a_chest_keeps_what_is_put_in_it() {
     h.wait_until("the lid shut", SERVER, lid_shut);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
     h.wait_for(&L::text(CHEST_TITLE), SCREEN);
+    // the screen shows the contents kept from before at once: the click waits for the server
+    // to have opened the chest again, or it takes nothing
+    h.wait_until("the lid open again", SERVER, lid_open);
     h.click(&L::cell(CHEST_SLOT_START));
     h.wait_until("the stone in the cursor", SERVER, |w| {
         floating(w) == Some((ItemId::Stone, 5)) && in_chest(w, chest, 0).is_none()

@@ -98,7 +98,7 @@ impl SimClock {
 
     /// How fast the clock runs against the real time.
     #[cfg(test)]
-    fn rate(&self) -> f64 {
+    pub(crate) fn rate(&self) -> f64 {
         self.rate
     }
 

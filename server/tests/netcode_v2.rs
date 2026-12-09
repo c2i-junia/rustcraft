@@ -52,9 +52,11 @@ use shared::players::constants::EYE_HEIGHT;
 use shared::players::game_mode::MAX_HEALTH;
 use shared::players::melee::REACH;
 use shared::players::movement::simulate_player_movement;
-use shared::players::{MovementState, Player, PLAYER_HEIGHT};
+use shared::players::{MovementState, Player, ViewMode, PLAYER_HEIGHT};
 use shared::world::block_order::BlockOrder;
-use shared::world::{aabb_ray_hit, BlockId, ChunkMap, ItemId, ItemStack, WorldRules};
+use shared::world::{
+    aabb_ray_hit, BlockId, ChunkMap, FaceDirectionExt, ItemId, ItemStack, WorldRules,
+};
 use shared::world::{BlockData, BlockDirection};
 use shared::{
     fixed_step_ms, game_message_to_payload, payload_to_game_message, ChannelResolvableExt,
@@ -1847,4 +1849,945 @@ fn an_inventory_that_does_not_change_is_not_sent_again() {
             .map(|stack| stack.nb),
         Some(3)
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// End to end over an impaired link: the server's very channels through the pipes
+// ---------------------------------------------------------------------------------------------
+
+/// A renet client of the server of an `arena`, joined as the player `id`, linked to it through
+/// two pipes that carry renet's very packets: each packet is late by its one-way delay and
+/// jitter, may be lost (renet sends a reliable message again, an unreliable one is gone) and may
+/// overtake another, as on a path of the Internet.
+struct ImpairedLink {
+    id: u64,
+    client: RenetClient,
+    up: NetPipe<Vec<u8>>,
+    down: NetPipe<Vec<u8>>,
+}
+
+impl ImpairedLink {
+    fn new(app: &mut App, id: u64, config: PipeConfig, seed: u64) -> Self {
+        Self {
+            id,
+            client: connect_local(app, id),
+            up: NetPipe::new(config, seed),
+            down: NetPipe::new(config, seed ^ 0xd0e5),
+        }
+    }
+
+    /// The client's frame at `t`: its clock moves a tick, it takes the packets come by `t` and
+    /// reads their messages (`STC_READ_ORDER`).
+    fn receive(&mut self, t: f64) -> Vec<ServerToClientMessage> {
+        self.client.update(REALTIME_TICK);
+        for (_, packet) in self.down.recv(t) {
+            self.client.process_packet(&packet);
+        }
+        let mut messages = Vec::new();
+        for channel in STC_READ_ORDER {
+            while let Some(payload) = self.client.receive_message(channel) {
+                messages.push(payload_to_game_message(&payload).unwrap());
+            }
+        }
+        messages
+    }
+
+    /// The client sends `message` in the frame at `t`, with what renet has to send then.
+    fn send(&mut self, t: f64, messages: Vec<ClientToServerMessage>) {
+        for message in messages {
+            let channel = message.get_channel_id();
+            self.client
+                .send_message(channel, game_message_to_payload(message));
+        }
+        for packet in self.client.get_packets_to_send() {
+            self.up.send(t, packet);
+        }
+    }
+
+    /// Before the server's tick at `t`: its clock moves a tick, and the packets come by `t` reach
+    /// it.
+    fn arrive(&mut self, app: &mut App, t: f64) {
+        let mut server = app.world_mut().resource_mut::<RenetServer>();
+        server.update(REALTIME_TICK);
+        for (_, packet) in self.up.recv(t) {
+            server.process_packet_from(&packet, self.id).unwrap();
+        }
+    }
+
+    /// After the server's tick at `t`: what it sent leaves.
+    fn depart(&mut self, app: &mut App, t: f64) {
+        let mut server = app.world_mut().resource_mut::<RenetServer>();
+        for packet in server.get_packets_to_send(self.id).unwrap() {
+            self.down.send(t, packet);
+        }
+    }
+}
+
+const SHOOTER: u64 = 21;
+const DODGER: u64 = 22;
+const CHEATER: u64 = 23;
+
+/// The hotbar of the shooter: dirt, a sword of Knockback II, a bow; arrows in the bag.
+const DIRT_SLOT: u32 = 0;
+const SWORD_SLOT: u32 = 1;
+const BOW_SLOT: u32 = 2;
+
+/// What the client of the shooter does at its next frame.
+#[derive(Clone, Default)]
+struct Intent {
+    keys: Vec<NetworkAction>,
+    /// Where it looks from its eye.
+    look: Vec3,
+    hotbar_slot: u32,
+    /// A press of the left button in the last step of the frame.
+    click: bool,
+    /// The right button held.
+    right: bool,
+    /// A placement predicted in the last step of the frame, against the block aimed at.
+    place: bool,
+    /// Casts a fireball in the last step of the frame (the mod's use of the item, which the
+    /// test does for it once the server takes the input).
+    cast: bool,
+}
+
+/// The client of the shooter as the game runs it, mirrored from `client`: its clock of fixed
+/// steps nudged by the margin of the server's queue of its inputs (`SimClock`), its inputs sent
+/// unreliable with the last `INPUT_REDUNDANCY` not acknowledged again, its prediction of its
+/// moves reconciled with the server's states, the dodger drawn on its estimate of the server's
+/// clock (`RemoteClock`, `RemoteMotion`), its edits of the blocks predicted and settled by the
+/// block updates that acknowledge them (`BlockPredictionLedger`).
+struct ShooterClient {
+    link: ImpairedLink,
+    seq: u32,
+    acknowledged: u32,
+    unacknowledged: VecDeque<PlayerFrameInput>,
+    /// The ms of fixed steps the clock holds and has not run, and its rate.
+    held_ms: f64,
+    rate: f64,
+    clock: ClientClock,
+    track: Track,
+    me: Player,
+    /// The blocks as the client has them.
+    blocks: ChunkMap,
+    /// The cells it predicted an edit in, with the input of the edit, not settled yet.
+    ledger: std::collections::HashMap<IVec3, u32>,
+    /// The cells whose predicted edit the server undid.
+    undone: Vec<IVec3>,
+    /// The inputs whose click was a cast, with where it looked.
+    casts: VecDeque<(u32, Vec3)>,
+    /// The blows clicked and not judged yet: the input of each.
+    clicks: VecDeque<u32>,
+    /// What the server said of the cells: each update, in the order it came.
+    updates: Vec<BlockUpdate>,
+    acks: usize,
+    mismatches: usize,
+    /// The left button held in the last input sent.
+    held_left: bool,
+}
+
+impl ShooterClient {
+    /// The client's frame at `t` (`phase` ms after the last tick), doing `intent`.
+    fn frame(&mut self, t: f64, phase: f64, intent: &Intent) {
+        for message in self.link.receive(t) {
+            match message {
+                ServerToClientMessage::PlayerSnapshot(snapshot) => {
+                    self.clock.observe(t, snapshot.tick);
+                    for motion in &snapshot.others {
+                        if motion.id == DODGER {
+                            self.track.push(snapshot.tick, motion.position);
+                        }
+                    }
+                    if let Some(own) = snapshot.own {
+                        self.rate = if own.input_buffer_margin < 0 {
+                            1.015
+                        } else if own.input_buffer_margin >= 2 {
+                            0.985
+                        } else {
+                            1.0
+                        };
+                        self.reconcile(own.last_ack_seq, own.movement);
+                    }
+                }
+                ServerToClientMessage::OwnInventory(inventory) => {
+                    self.me.inventory = inventory.inventory;
+                }
+                ServerToClientMessage::BlockUpdates(updates) => {
+                    for update in updates.updates {
+                        self.updates.push(update.clone());
+                        // held back while an edit of the cell predicted later waits
+                        if self
+                            .ledger
+                            .get(&update.position)
+                            .is_some_and(|&seq| seq > updates.ack_input_seq)
+                        {
+                            continue;
+                        }
+                        if let Some(seq) = self.ledger.remove(&update.position) {
+                            let predicted = self.blocks.get_block(update.position).copied();
+                            if predicted != update.block {
+                                self.undone.push(update.position);
+                            }
+                            let _ = seq;
+                        }
+                        match update.block {
+                            Some(block) => self.blocks.set_block(update.position, block),
+                            None => {
+                                self.blocks.remove_block(update.position);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        // The fixed steps of the frame: a lead of `INPUT_BUFFER_TARGET` at first
+        let first = self.seq == 0;
+        self.held_ms += TICK_MS * self.rate;
+        let mut steps = (self.held_ms / TICK_MS).floor() as u32;
+        self.held_ms -= f64::from(steps) * TICK_MS;
+        if first {
+            steps += INPUT_BUFFER_TARGET as u32;
+        }
+        let render_tick = self.clock.render_tick(t);
+        let eye = self.me.eye_position();
+        let camera = Transform::from_translation(eye).looking_to(intent.look, Vec3::Y);
+        let mut new = 0;
+        for step in 1..=steps {
+            let last = step == steps;
+            let mut inputs: Vec<NetworkAction> = intent.keys.clone();
+            let clicks = last && intent.click && !self.held_left;
+            if clicks {
+                inputs.push(NetworkAction::LeftClick);
+            }
+            if intent.right || (last && intent.place) {
+                inputs.push(NetworkAction::RightClick);
+            }
+            self.seq += 1;
+            let mut input = PlayerFrameInput {
+                seq: self.seq,
+                time_ms: (f64::from(self.seq) * TICK_MS) as u64,
+                delta_ms: fixed_step_ms(u64::from(self.seq)),
+                inputs: inputs.into_iter().collect(),
+                camera,
+                hotbar_slot: intent.hotbar_slot,
+                remote_tick: render_tick,
+                interpolation_ms: self.clock.delay_ms(),
+                subtick_frac: if last && (clicks || intent.place || intent.cast) {
+                    (phase / TICK_MS * 256.0).clamp(0.0, 255.0) as u8
+                } else {
+                    0
+                },
+                ..Default::default()
+            };
+            if last && intent.place {
+                // as `interactions` predicts it: against the block aimed at
+                let target = shared::world::raycast(
+                    &self.blocks,
+                    &camera,
+                    &self.me.position,
+                    ViewMode::FirstPerson,
+                );
+                if let Some(target) = target {
+                    let cell = target.position + target.face.to_ivec3();
+                    self.blocks
+                        .set_block(cell, BlockData::new(BlockId::Dirt, BlockDirection::Front));
+                    self.ledger.insert(cell, self.seq);
+                    input.predicted_block = Some(cell);
+                }
+            }
+            simulate_player_movement(&mut self.me, &self.blocks, &input);
+            input.predicted = self.me.movement_state();
+            if clicks {
+                self.clicks.push_back(self.seq);
+            }
+            if last && intent.cast {
+                self.casts.push_back((self.seq, intent.look));
+            }
+            self.held_left = input.is_pressed(NetworkAction::LeftClick);
+            self.unacknowledged.push_back(input);
+            new += 1;
+        }
+        let acknowledged = self.acknowledged;
+        let mut packet: Vec<PlayerFrameInput> = self
+            .unacknowledged
+            .iter()
+            .rev()
+            .filter(|input| input.seq > acknowledged)
+            .take(INPUT_REDUNDANCY + new)
+            .cloned()
+            .collect();
+        packet.reverse();
+        let messages = if packet.is_empty() {
+            Vec::new()
+        } else {
+            vec![ClientToServerMessage::PlayerInputs(packet)]
+        };
+        self.link.send(t, messages);
+    }
+
+    /// As `reconcile_prediction`: the state of an acknowledged input that differs from the one
+    /// predicted is taken, and the later inputs replayed on it.
+    fn reconcile(&mut self, acked: u32, state: MovementState) {
+        if acked <= self.acknowledged {
+            return;
+        }
+        self.acknowledged = acked;
+        let predicted = self
+            .unacknowledged
+            .iter()
+            .find(|input| input.seq == acked)
+            .map(|input| input.predicted);
+        self.unacknowledged.retain(|input| input.seq > acked);
+        let Some(predicted) = predicted else {
+            return;
+        };
+        self.acks += 1;
+        if predicted.approx_eq(&state) {
+            return;
+        }
+        self.mismatches += 1;
+        self.me.set_movement_state(state);
+        for input in &mut self.unacknowledged {
+            simulate_player_movement(&mut self.me, &self.blocks, input);
+            input.predicted = self.me.movement_state();
+        }
+    }
+
+    /// The dodger where the client draws it at `t`.
+    fn drawn_dodger(&self, t: f64) -> Option<Vec3> {
+        self.track.sample(self.clock.render_tick(t)?)
+    }
+}
+
+/// How the dodger moves.
+#[derive(Clone, Copy, PartialEq)]
+enum Dodge {
+    /// Stands, thrown by each blow.
+    Stand,
+    /// Strafes crouched from side to side, switching every 30 ticks.
+    Strafe,
+}
+
+/// One server, three players: the shooter, whose client plays over an `ImpairedLink`; the
+/// dodger, moved by the test; and a cheater whose hacked client floods the server with inputs.
+struct Impaired {
+    app: App,
+    client: ShooterClient,
+    phase: f64,
+    dodge: Dodge,
+    /// The cheater's flood: inputs of its numbers sent at each tick, when on.
+    flood: Option<u32>,
+    cheater_seq: u32,
+    /// The inputs of the shooter the server took, in the order it took them.
+    taken: Vec<u32>,
+    /// The inputs of the cheater the server took.
+    cheater_taken: Vec<u32>,
+    /// The blows clicked the server judged, and those it refused.
+    blows: usize,
+    refused: usize,
+    /// The fireballs launched, and where each burst, with the dodger's box middle then.
+    fireballs: Vec<server::fireball::FireballState>,
+    bursts: Vec<(Vec3, Vec3)>,
+    /// The ticks the dodger was hurt at.
+    hurt: Vec<u64>,
+}
+
+impl Impaired {
+    fn new(config: PipeConfig, seed: u64) -> Self {
+        let mut shooter = standing_player(SHOOTER, 0.5, 0.5);
+        let knockback_two = stack(ItemId::IronSword, 1)
+            .enchanted(shared::world::Enchantment::Knockback)
+            .and_then(|sword| sword.enchanted(shared::world::Enchantment::Knockback))
+            .expect("a sword takes Knockback II");
+        for (slot, item) in [
+            (DIRT_SLOT, stack(ItemId::Dirt, 2)),
+            (SWORD_SLOT, knockback_two),
+            (BOW_SLOT, stack(ItemId::Bow, 1)),
+            (12, stack(ItemId::Arrow, 32)),
+        ] {
+            shooter.inventory.inner.insert(slot, item);
+        }
+        let me = shooter.clone();
+        let mut app = arena(
+            IVec3::new(-64, 0, -192),
+            IVec3::new(63, 0, 63),
+            vec![
+                shooter,
+                standing_player(DODGER, 0.5, -1.5),
+                standing_player(CHEATER, 24.5, 0.5),
+            ],
+        );
+        record_inputs(&mut app);
+        let blocks = app.world().resource::<ServerWorldMap>().chunks.clone();
+        let link = ImpairedLink::new(&mut app, SHOOTER, config, seed);
+        let mut session = Self {
+            app,
+            client: ShooterClient {
+                link,
+                seq: 0,
+                acknowledged: 0,
+                unacknowledged: VecDeque::new(),
+                held_ms: 0.0,
+                rate: 1.0,
+                clock: ClientClock::default(),
+                track: Track::default(),
+                me,
+                blocks,
+                ledger: Default::default(),
+                undone: Vec::new(),
+                casts: VecDeque::new(),
+                clicks: VecDeque::new(),
+                updates: Vec::new(),
+                acks: 0,
+                mismatches: 0,
+                held_left: false,
+            },
+            phase: 8.0,
+            dodge: Dodge::Stand,
+            flood: None,
+            cheater_seq: 0,
+            taken: Vec::new(),
+            cheater_taken: Vec::new(),
+            blows: 0,
+            refused: 0,
+            fireballs: Vec::new(),
+            bursts: Vec::new(),
+            hurt: Vec::new(),
+        };
+        // On their feet
+        for _ in 0..30 {
+            session.step(&Intent {
+                look: Vec3::NEG_Z,
+                ..Default::default()
+            });
+        }
+        session
+    }
+
+    fn dodger_input(&mut self, tick: u64) -> PlayerFrameInput {
+        let dodger = player(&self.app, DODGER);
+        let shooter = player(&self.app, SHOOTER).position;
+        let eye = dodger.eye_position();
+        let camera = Transform::from_translation(eye).looking_at(shooter.with_y(eye.y), Vec3::Y);
+        let inputs: Vec<NetworkAction> = match self.dodge {
+            Dodge::Stand => Vec::new(),
+            Dodge::Strafe => {
+                let side = if (tick / 30).is_multiple_of(2) {
+                    NetworkAction::MoveLeft
+                } else {
+                    NetworkAction::MoveRight
+                };
+                vec![side, NetworkAction::SneakOrFlyDown]
+            }
+        };
+        PlayerFrameInput {
+            time_ms: (tick as f64 * TICK_MS) as u64,
+            delta_ms: fixed_step_ms(tick),
+            inputs: inputs.into_iter().collect(),
+            camera,
+            ..Default::default()
+        }
+    }
+
+    /// One tick of the server, and the frame of the shooter's client `phase` ms before it.
+    fn step(&mut self, intent: &Intent) {
+        let tick = tick_of(&self.app);
+        let t = (tick as f64 - 1.0) * TICK_MS + self.phase;
+        self.client.frame(t, self.phase, intent);
+
+        let at = tick as f64 * TICK_MS;
+        self.client.link.arrive(&mut self.app, at);
+        let dodger = self.dodger_input(tick);
+        send_input(&mut self.app, DODGER, dodger);
+        if let Some(per_tick) = self.flood {
+            // a hacked client: many inputs a tick, each claiming a long frame, all running
+            let look = Vec3::NEG_Z;
+            let burst: Vec<PlayerFrameInput> = (0..per_tick)
+                .map(|_| {
+                    self.cheater_seq += 1;
+                    PlayerFrameInput {
+                        seq: self.cheater_seq,
+                        time_ms: u64::from(self.cheater_seq) * 100,
+                        delta_ms: 100,
+                        inputs: [NetworkAction::MoveForward, NetworkAction::Sprint].into(),
+                        camera: Transform::default().looking_to(look, Vec3::Y),
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            push_inputs(&mut self.app, CHEATER, burst);
+        }
+        self.app.update();
+        self.client.link.depart(&mut self.app, at);
+
+        // What the tick took of the inputs
+        let taken = std::mem::take(&mut self.app.world_mut().resource_mut::<TakenInputs>().0);
+        let shooter_taken = taken
+            .iter()
+            .filter(|(id, _)| *id == SHOOTER)
+            .map(|(_, seq)| *seq)
+            .collect::<Vec<_>>();
+        self.cheater_taken.extend(
+            taken
+                .iter()
+                .filter(|(id, _)| *id == CHEATER)
+                .map(|(_, seq)| *seq),
+        );
+        let latest = shooter_taken.iter().max().copied();
+        self.taken.extend(shooter_taken);
+
+        // The fireballs of the casts the tick took, as the mod launches them
+        while let Some(&(seq, look)) = self.client.casts.front() {
+            if latest.is_none_or(|latest| latest < seq) {
+                break;
+            }
+            self.client.casts.pop_front();
+            let eye = player(&self.app, SHOOTER).eye_position();
+            let mut map = self.app.world_mut().resource_mut::<ServerWorldMap>();
+            let id = server::fireball::launch(&mut map, SHOOTER, eye + look * 0.8, look * 18.0, 60);
+            self.fireballs
+                .push(server::fireball::FireballState::Flying(eye));
+            self.track_fireball(id);
+        }
+        self.follow_fireballs();
+
+        // The blows the tick judged, and whether they hurt
+        let mut struck = false;
+        while let Some(&seq) = self.client.clicks.front() {
+            if latest.is_none_or(|latest| latest < seq) {
+                break;
+            }
+            self.client.clicks.pop_front();
+            struck = true;
+        }
+        let dodger = player_mut(&mut self.app, DODGER);
+        let hurt = dodger.health < MAX_HEALTH;
+        dodger.health = MAX_HEALTH;
+        if hurt {
+            self.hurt.push(tick);
+        }
+        if struck {
+            self.blows += 1;
+            self.refused += usize::from(!hurt);
+        }
+    }
+
+    fn track_fireball(&mut self, id: shared::world::MobId) {
+        FIREBALLS.with(|ids| ids.borrow_mut().push(id));
+    }
+
+    /// Notes where each fireball launched burst, with the dodger's box middle at that tick.
+    fn follow_fireballs(&mut self) {
+        let dodger = player(&self.app, DODGER).position;
+        let map = self.app.world().resource::<ServerWorldMap>();
+        FIREBALLS.with(|ids| {
+            ids.borrow_mut()
+                .retain(|&id| match server::fireball::state(map, id) {
+                    Some(server::fireball::FireballState::Burst(at)) => {
+                        self.bursts.push((at, dodger));
+                        false
+                    }
+                    Some(server::fireball::FireballState::Flying(_)) => true,
+                    None => false,
+                });
+        });
+    }
+
+    fn run(&mut self, ticks: u32, mut intent: impl FnMut(&Self) -> Intent) {
+        for _ in 0..ticks {
+            let intent = intent(self);
+            self.step(&intent);
+        }
+    }
+
+    /// The direction from the shooter's eye to where its client draws the dodger's box middle.
+    fn aim_at_dodger(&self) -> Option<Vec3> {
+        let t = (tick_of(&self.app) as f64 - 1.0) * TICK_MS + self.phase;
+        let drawn = self.client.drawn_dodger(t)?;
+        Some((drawn - self.client.me.eye_position()).normalize())
+    }
+}
+
+thread_local! {
+    /// The fireballs in flight of the scenario of this thread.
+    static FIREBALLS: std::cell::RefCell<Vec<shared::world::MobId>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The whole netcode at once over a path of 100 ms round trip, ±20 ms of jitter and 2 % loss each
+/// way, the server's very channels carried through the pipes, the shooter's client run as the
+/// game runs it: unreliable redundant inputs into the server's queue, its clock nudged by the
+/// queue's margin. Along the way, a cheater floods the server with inputs; the shooter walks,
+/// places a block, mines it, and has a placement refused (`NoTarget`) on a block the server took
+/// away meanwhile; then shoots arrows and fireballs at a dodger strafing ahead; then strikes it
+/// with a sword of Knockback II, chasing it as it is thrown (last, since the chase leaves the
+/// chunks the server keeps loaded, which then read as solid underground). Every input of the shooter is
+/// taken once, in order; no prediction of its moves is corrected; the cheater gains no speed;
+/// no predicted block outlives its acknowledgement, and the client's blocks end as the server's;
+/// the blows and the shots seen on screen land.
+#[test]
+fn an_impaired_link_carries_inputs_blows_shots_and_block_edits_end_to_end() {
+    let config = PipeConfig::unreliable(30.0, 40.0, 2.0);
+    let mut s = Impaired::new(config, 131);
+    s.run(240, |_| Intent {
+        look: Vec3::NEG_Z,
+        ..Default::default()
+    });
+
+    // The flood: 12 inputs of 100 ms a tick, while the shooter walks a square
+    let cheater_from = player(&s.app, CHEATER).position;
+    s.flood = Some(12);
+    let walk = [
+        NetworkAction::MoveForward,
+        NetworkAction::MoveLeft,
+        NetworkAction::MoveBackward,
+        NetworkAction::MoveRight,
+    ];
+    let mut tick = 0;
+    s.run(240, |_| {
+        tick += 1;
+        Intent {
+            keys: vec![walk[(tick / 60) % 4].clone()],
+            look: Vec3::NEG_Z,
+            ..Default::default()
+        }
+    });
+    s.flood = None;
+    let cheater_ticks = s.cheater_taken.len();
+    let cheated = (player(&s.app, CHEATER).position - cheater_from)
+        .with_y(0.0)
+        .length();
+    // The most an honest sprinter goes in as many ticks
+    let mut honest = standing_player(99, 24.5, 0.5);
+    let world = s.app.world().resource::<ServerWorldMap>().chunks.clone();
+    for _ in 0..60 {
+        simulate_player_movement(&mut honest, &world, &PlayerFrameInput::default());
+    }
+    let honest_from = honest.position;
+    for seq in 1..=cheater_ticks as u32 {
+        let input = PlayerFrameInput {
+            seq,
+            delta_ms: fixed_step_ms(u64::from(seq)),
+            inputs: [NetworkAction::MoveForward, NetworkAction::Sprint].into(),
+            camera: Transform::default().looking_to(Vec3::NEG_Z, Vec3::Y),
+            ..Default::default()
+        };
+        simulate_player_movement(&mut honest, &world, &input);
+    }
+    let honest_run = (honest.position - honest_from).with_y(0.0).length();
+    println!(
+        "flood: {} inputs sent, {cheater_ticks} taken in 240 ticks; cheater ran {cheated:.2} \
+         blocks, an honest sprinter {honest_run:.2}",
+        s.cheater_seq
+    );
+    assert!(
+        cheater_ticks <= 241,
+        "one input of the cheater a tick at most"
+    );
+    assert!(
+        s.cheater_taken.windows(2).all(|pair| pair[0] < pair[1]),
+        "the cheater's inputs taken in order, each once"
+    );
+    assert!(
+        cheated <= honest_run + 0.05,
+        "the cheater ran {cheated} blocks, an honest sprinter {honest_run}"
+    );
+
+    // A block of dirt placed two blocks north, confirmed
+    s.run(30, |_| Intent {
+        look: Vec3::NEG_Z,
+        ..Default::default()
+    });
+    let feet = s.client.me.position.floor().as_ivec3();
+    let ground = IVec3::new(feet.x, 0, feet.z - 2);
+    let placed = ground + IVec3::Y;
+    let eye = s.client.me.eye_position();
+    let on_ground = (ground.as_vec3() + Vec3::new(0.5, 1.0, 0.5) - eye).normalize();
+    s.step(&Intent {
+        look: on_ground,
+        hotbar_slot: DIRT_SLOT,
+        place: true,
+        ..Default::default()
+    });
+    assert!(
+        s.client.ledger.contains_key(&placed),
+        "the client predicted the dirt at {placed}"
+    );
+    s.run(60, |_| Intent {
+        look: on_ground,
+        hotbar_slot: DIRT_SLOT,
+        ..Default::default()
+    });
+    let server_block = |s: &Impaired, at: IVec3| {
+        s.app
+            .world()
+            .resource::<ServerWorldMap>()
+            .chunks
+            .get_block(at)
+            .map(|block| block.id)
+    };
+    assert_eq!(server_block(&s, placed), Some(BlockId::Dirt));
+    assert!(s.client.ledger.is_empty(), "the placement settled");
+    assert_eq!(
+        s.client.blocks.get_block(placed).map(|block| block.id),
+        Some(BlockId::Dirt)
+    );
+
+    // Mined, the button held: it breaks, and never comes back
+    let side = (placed.as_vec3() + Vec3::new(0.5, 0.5, 1.0) - eye).normalize();
+    let mut ticks = 0;
+    while server_block(&s, placed).is_some() {
+        s.step(&Intent {
+            keys: Vec::new(),
+            look: side,
+            hotbar_slot: DIRT_SLOT,
+            click: true,
+            ..Default::default()
+        });
+        // held: a press then the button down
+        s.client.held_left = false;
+        ticks += 1;
+        assert!(ticks < 600, "the dirt never broke");
+    }
+    s.run(60, |_| Intent {
+        look: Vec3::NEG_Z,
+        ..Default::default()
+    });
+    assert_eq!(s.client.blocks.get_block(placed), None);
+    let broken_at = s
+        .client
+        .updates
+        .iter()
+        .rposition(|update| update.position == placed && update.block.is_none())
+        .expect("the client was told the dirt broke");
+    assert!(
+        s.client.updates[broken_at..]
+            .iter()
+            .all(|update| update.position != placed || update.block.is_none()),
+        "the broken dirt came back"
+    );
+
+    // A placement against a floating block another hand takes away meanwhile: the server finds
+    // nothing to place against (`NoTarget`), and the ghost goes
+    let floating = ground + IVec3::new(0, 3, 0);
+    let dirt = BlockData::new(BlockId::Dirt, BlockDirection::Front);
+    s.app
+        .world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .chunks
+        .set_block(floating, dirt);
+    let mut waited = 0;
+    while s.client.blocks.get_block(floating).is_none() {
+        s.step(&Intent {
+            look: Vec3::NEG_Z,
+            ..Default::default()
+        });
+        waited += 1;
+        assert!(waited < 600, "the floating block never came");
+    }
+    let dirt_before = player(&s.app, SHOOTER)
+        .inventory
+        .inner
+        .get(&DIRT_SLOT)
+        .map_or(0, |stack| stack.nb);
+    let eye = s.client.me.eye_position();
+    let under = (floating.as_vec3() + Vec3::new(0.5, 0.0, 0.5) - eye).normalize();
+    let ghost = floating - IVec3::Y;
+    s.app
+        .world_mut()
+        .resource_mut::<ServerWorldMap>()
+        .chunks
+        .remove_block(floating);
+    s.step(&Intent {
+        look: under,
+        hotbar_slot: DIRT_SLOT,
+        place: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        s.client.blocks.get_block(ghost).map(|block| block.id),
+        Some(BlockId::Dirt),
+        "the client predicted a block under the floating one"
+    );
+    s.run(90, |_| Intent {
+        look: Vec3::NEG_Z,
+        hotbar_slot: DIRT_SLOT,
+        ..Default::default()
+    });
+    assert_eq!(server_block(&s, ghost), None, "the server refused it");
+    assert!(s.client.undone.contains(&ghost), "the ghost was undone");
+    assert!(s.client.ledger.is_empty(), "no ghost left waiting");
+    for cell in [placed, floating, ghost] {
+        assert_eq!(
+            s.client.blocks.get_block(cell),
+            s.app
+                .world()
+                .resource::<ServerWorldMap>()
+                .chunks
+                .get_block(cell),
+            "the client's {cell} is the server's"
+        );
+    }
+    let dirt_after = player(&s.app, SHOOTER)
+        .inventory
+        .inner
+        .get(&DIRT_SLOT)
+        .map_or(0, |stack| stack.nb);
+    assert_eq!(dirt_after, dirt_before, "the refused block cost nothing");
+    assert_eq!(
+        s.client
+            .me
+            .inventory
+            .inner
+            .get(&DIRT_SLOT)
+            .map_or(0, |stack| stack.nb),
+        dirt_after,
+        "the client's dirt is the server's"
+    );
+
+    // Arrows at the dodger strafing crouched 5 blocks ahead
+    {
+        let at = s.client.me.position + Vec3::new(0.0, 0.0, -5.0);
+        player_mut(&mut s.app, DODGER).teleport(at, shared::gravity::Gravity::Down);
+    }
+    s.dodge = Dodge::Strafe;
+    s.run(90, |s| Intent {
+        look: s.aim_at_dodger().unwrap_or(Vec3::NEG_Z),
+        hotbar_slot: BOW_SLOT,
+        ..Default::default()
+    });
+    let mut arrow_hits = 0;
+    for _ in 0..5 {
+        let hurt_before = s.hurt.len();
+        // drawn fully, aimed at the dodger as drawn, then let go
+        s.run(70, |s| Intent {
+            look: s.aim_at_dodger().unwrap_or(Vec3::NEG_Z),
+            hotbar_slot: BOW_SLOT,
+            right: true,
+            ..Default::default()
+        });
+        s.run(40, |s| Intent {
+            look: s.aim_at_dodger().unwrap_or(Vec3::NEG_Z),
+            hotbar_slot: BOW_SLOT,
+            ..Default::default()
+        });
+        arrow_hits += usize::from(s.hurt.len() > hurt_before);
+    }
+
+    // Fireballs, cast at the dodger as drawn
+    for _ in 0..4 {
+        s.run(1, |s| Intent {
+            look: s.aim_at_dodger().unwrap_or(Vec3::NEG_Z),
+            hotbar_slot: BOW_SLOT,
+            cast: true,
+            ..Default::default()
+        });
+        s.run(90, |s| Intent {
+            look: s.aim_at_dodger().unwrap_or(Vec3::NEG_Z),
+            hotbar_slot: BOW_SLOT,
+            ..Default::default()
+        });
+    }
+    let fireball_hits = s
+        .bursts
+        .iter()
+        .filter(|(at, dodger)| {
+            let half = Vec3::new(0.3, PLAYER_HEIGHT / 2.0, 0.3) + 0.25;
+            at.clamp(*dodger - half, *dodger + half).distance(*at) < 0.3
+        })
+        .count();
+    println!(
+        "projectiles at a strafing dodger: {arrow_hits}/5 arrows and {fireball_hits}/{} \
+         fireballs hit",
+        s.fireballs.len()
+    );
+    assert!(arrow_hits >= 4, "{arrow_hits} of 5 arrows hit");
+    assert_eq!(s.fireballs.len(), 4, "every cast launched a fireball");
+    assert!(
+        fireball_hits >= 3,
+        "{fireball_hits} of 4 fireballs burst on the dodger"
+    );
+
+    // The blows of a sword of Knockback II, the dodger thrown north at each, the shooter after it
+    s.dodge = Dodge::Stand;
+    {
+        let at = s.client.me.position + Vec3::new(0.0, 0.0, -1.5);
+        player_mut(&mut s.app, DODGER).teleport(at, shared::gravity::Gravity::Down);
+    }
+    s.run(60, |_| Intent {
+        look: Vec3::NEG_Z,
+        hotbar_slot: SWORD_SLOT,
+        ..Default::default()
+    });
+    // only the blows count from now on, not the hits of the mining
+    s.client.clicks.clear();
+    (s.blows, s.refused) = (0, 0);
+    let mut last_click = 0u32;
+    let mut frame = 0u32;
+    let thrown_from = player(&s.app, DODGER).position.z;
+    while s.blows < 20 {
+        frame += 1;
+        assert!(frame < 9000, "the shooter lost the dodger");
+        let intent = match s.aim_at_dodger() {
+            Some(look) => {
+                let t = (tick_of(&s.app) as f64 - 1.0) * TICK_MS + s.phase;
+                let drawn = s.client.drawn_dodger(t).unwrap();
+                let eye = s.client.me.eye_position();
+                let within = drawn.distance(eye) < REACH;
+                let click = within && frame - last_click >= CLICK_EVERY as u32;
+                if click {
+                    last_click = frame;
+                }
+                let far = (drawn - s.client.me.position).with_y(0.0).length() > 2.0;
+                Intent {
+                    keys: if far {
+                        vec![NetworkAction::MoveForward, NetworkAction::Sprint]
+                    } else {
+                        Vec::new()
+                    },
+                    look,
+                    hotbar_slot: SWORD_SLOT,
+                    click,
+                    ..Default::default()
+                }
+            }
+            None => Intent {
+                look: Vec3::NEG_Z,
+                hotbar_slot: SWORD_SLOT,
+                ..Default::default()
+            },
+        };
+        s.step(&intent);
+    }
+    let thrown = thrown_from - player(&s.app, DODGER).position.z;
+    let (blows, blows_refused) = (s.blows, s.refused);
+    println!(
+        "knockback II combo: {blows_refused}/{blows} blows refused, the dodger thrown {thrown:.0} \
+         blocks"
+    );
+    assert!(thrown > 10.0, "the blows threw the dodger");
+    assert!(
+        blows_refused <= 1,
+        "{blows_refused} of {blows} blows seen on screen refused"
+    );
+
+    // The inputs and the prediction over it all
+    let sent = s.client.seq;
+    let made_up = sent as usize - s.taken.len();
+    println!(
+        "impaired link: {sent} inputs sent, {} taken, {made_up} made up; {} acknowledged states, \
+         {} mispredicted; up {:?}, down {:?}",
+        s.taken.len(),
+        s.client.acks,
+        s.client.mismatches,
+        s.client.link.up.stats,
+        s.client.link.down.stats
+    );
+    assert!(s.client.link.up.stats.lost > 0 && s.client.link.down.stats.lost > 0);
+    assert!(
+        s.taken.windows(2).all(|pair| pair[0] < pair[1]),
+        "each input of the shooter taken once, in order"
+    );
+    assert!(made_up <= sent as usize / 100, "{made_up} inputs made up");
 }

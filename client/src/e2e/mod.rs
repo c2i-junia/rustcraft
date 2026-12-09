@@ -47,6 +47,7 @@ mod minigame_shots;
 mod minimap;
 mod mobs;
 mod multi;
+mod netcode;
 mod official;
 mod panorama;
 mod party;
