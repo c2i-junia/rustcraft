@@ -1294,13 +1294,15 @@ fn follow_cameras_with_haze(
 }
 
 /// The water reflects the screen and refracts what lies under it, or is blended over it as
-/// before the shaders.
+/// before the shaders. It does only with the effects on: `chunk.wgsl` draws what lies under it
+/// with the water's own shading (`EFFECT_WATER`), and opaque without it, the water would be a
+/// slab of its texture.
 fn apply_water_features(
     graphics: Res<GraphicsSettings>,
     materials: Res<MaterialResource>,
     mut chunk_materials: ResMut<Assets<ChunkMaterial>>,
 ) {
-    let water = features(&graphics).water;
+    let water = features(&graphics).water && graphics.effects;
     let Some(handle) = materials.chunk_materials.get(&GlobalMaterial::Liquids) else {
         return;
     };
@@ -1312,20 +1314,21 @@ fn apply_water_features(
     } else {
         material.extension.shading.effects & !EFFECT_SSR
     };
-    if material.extension.shading.effects == effects {
+    let alpha_mode = if water {
+        AlphaMode::Opaque
+    } else {
+        AlphaMode::Blend
+    };
+    // (the settings shade the material anew without `EFFECT_SSR`, before or after this)
+    if material.extension.shading.effects == effects && material.base.alpha_mode == alpha_mode {
         return;
     }
     let mut material = chunk_materials.get_mut(handle).unwrap();
     material.extension.shading.effects = effects;
-    if water {
-        // Opaque, the water is drawn after the other opaque faces, with a copy of them
-        // (`specular_transmission > 0`), and stays out of the depth prepass
-        material.base.alpha_mode = AlphaMode::Opaque;
-        material.base.specular_transmission = 1.;
-    } else {
-        material.base.alpha_mode = AlphaMode::Blend;
-        material.base.specular_transmission = 0.;
-    }
+    // Opaque, the water is drawn after the other opaque faces, with a copy of them
+    // (`specular_transmission > 0`), and stays out of the depth prepass
+    material.base.alpha_mode = alpha_mode;
+    material.base.specular_transmission = if water { 1. } else { 0. };
 }
 
 /// With the physical sky, above the water, the chunks fade into the sky itself, which
@@ -1581,6 +1584,95 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
     use shared::world::WeatherKind;
     use shared::NOON_IN_DAY;
+
+    /// The liquids' material is opaque only while `chunk.wgsl` draws what lies under the water
+    /// (`water_surface`), which takes the water's own shading (`EFFECT_WATER`, on with the
+    /// effects) and the screen's (`EFFECT_SSR`): with either off, an opaque material showed the
+    /// water as a slab of its texture. The target frame rate turns the effects off before the
+    /// shaders, and the two systems run in either order.
+    #[test]
+    fn the_water_is_opaque_only_while_its_shader_draws_what_lies_under_it() {
+        use crate::world::rendering::{
+            apply_graphics_settings_system, BlockLayers, ChunkShading, EFFECT_WATER, MAX_TILES,
+        };
+        use crate::world::{ClientWorldMap, WorldRenderRequestUpdateEvent};
+
+        let water_systems_first = [true, false];
+        for water_first in water_systems_first {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .init_resource::<Assets<ChunkMaterial>>()
+                .init_resource::<ClientWorldMap>()
+                .add_message::<WorldRenderRequestUpdateEvent>()
+                .insert_resource(GraphicsSettings::default());
+            if water_first {
+                app.add_systems(
+                    Update,
+                    (apply_water_features, apply_graphics_settings_system).chain(),
+                );
+            } else {
+                app.add_systems(
+                    Update,
+                    (apply_graphics_settings_system, apply_water_features).chain(),
+                );
+            }
+            let liquids =
+                app.world_mut()
+                    .resource_mut::<Assets<ChunkMaterial>>()
+                    .add(ChunkMaterial {
+                        base: StandardMaterial {
+                            alpha_mode: AlphaMode::Blend,
+                            ..default()
+                        },
+                        extension: BlockLayers {
+                            table: [UVec4::ZERO; MAX_TILES],
+                            layers: default(),
+                            climate: default(),
+                            grass_colors: default(),
+                            foliage_colors: default(),
+                            shading: ChunkShading::new(&GraphicsSettings::default(), true),
+                            weather: default(),
+                            occlusion: default(),
+                            held_lights: default(),
+                            veil_shading: default(),
+                            veil_shade_map: default(),
+                        },
+                    });
+            let mut materials = MaterialResource::default();
+            materials
+                .chunk_materials
+                .insert(GlobalMaterial::Liquids, liquids.clone());
+            app.insert_resource(materials);
+
+            for shaders in ShaderQuality::ALL {
+                for effects in [true, false, true, false] {
+                    app.insert_resource(GraphicsSettings {
+                        shaders,
+                        effects,
+                        ..default()
+                    });
+                    app.update();
+                    app.update();
+                    let material = app
+                        .world()
+                        .resource::<Assets<ChunkMaterial>>()
+                        .get(&liquids)
+                        .unwrap()
+                        .clone();
+                    let drawn = EFFECT_WATER | EFFECT_SSR;
+                    let shader_draws_under = material.extension.shading.effects & drawn == drawn;
+                    let opaque = material.base.alpha_mode == AlphaMode::Opaque;
+                    let case = format!("{shaders:?}, effects {effects}, water first {water_first}");
+                    assert_eq!(opaque, shader_draws_under, "{case}");
+                    // the water still reflects the screen where the shaders and the effects
+                    // both draw it
+                    if ShaderFeatures::of(shaders).water && effects {
+                        assert!(opaque, "{case}");
+                    }
+                }
+            }
+        }
+    }
 
     /// With the physical sky, the sky's fog turns transparent so that the chunks fade into the
     /// sky itself, but the fog of the water the eyes are in, which no sky shows through, stays

@@ -37,14 +37,15 @@ const LEAST_FRAMES: u64 = 24;
 pub struct WarmUp;
 
 /// The settings the pipelines of the world depend on: the effects of the shaders, the
-/// shadows, the edges smoothed by MSAA and whether the world is drawn into an image of the
-/// render scale.
+/// shadows, the edges smoothed by MSAA, whether the world is drawn into an image of the
+/// render scale, and the effects, without which the water is blended (`apply_water_features`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct PipelineSettings {
     shaders: ShaderQuality,
     shadows: bool,
     msaa: Multisampling,
     scaled: bool,
+    effects: bool,
 }
 
 impl PipelineSettings {
@@ -54,6 +55,7 @@ impl PipelineSettings {
             shadows: graphics.shadows,
             msaa: graphics.msaa,
             scaled: graphics.render_scale < 100,
+            effects: graphics.effects,
         }
     }
 }
