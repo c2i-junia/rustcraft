@@ -142,7 +142,8 @@ pub fn workshop_plugin(app: &mut App) {
             (
                 workshop_keys,
                 show_workshop.run_if(resource_changed::<Workshop>),
-                (turn_mannequin, dress_mannequin),
+                // only while the Workshop shows its mannequin
+                (turn_mannequin, dress_mannequin).run_if(any_with_component::<Mannequin>),
             )
                 .chain()
                 .run_if(in_state(GameState::Game)),

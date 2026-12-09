@@ -145,6 +145,8 @@ pub fn setup_inventory(
                             InventoryRoot,
                             Visibility::Hidden,
                             Node {
+                                // Out of the layout while closed (`lay_out_inventory_root`)
+                                display: Display::None,
                                 flex_direction: FlexDirection::Column,
                                 row_gap: px(theme::space_m()),
                                 ..default()

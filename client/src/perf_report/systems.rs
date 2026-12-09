@@ -458,28 +458,41 @@ pub fn take_seconds() -> Vec<SystemSecond> {
 /// longest first (name, ms, place), and starts over. Those that run schedules are left out.
 pub fn take_frame(count: usize) -> Vec<FrameSystem> {
     let timings = TIMINGS.lock().unwrap();
-    let mut frame: Vec<(&Arc<Timing>, u64, Place)> = timings
+    // The longest `count` of each place, the longest first, kept as the names are read: no list
+    // of every name that ran, no sort of it, and only the names kept are cloned. Called on each
+    // frame of a recording, which times thousands of names.
+    let mut longest: [Vec<(u64, usize)>; 16] = Default::default();
+    for (index, t) in timings.iter().enumerate() {
+        let ns = t.frame_ns.swap(0, Ordering::Relaxed);
+        if ns == 0 || count == 0 {
+            continue;
+        }
+        let place = Place::from_u8(t.place.load(Ordering::Relaxed));
+        if place == Place::Wrapper {
+            continue;
+        }
+        let kept = &mut longest[place as usize];
+        if kept.len() == count && kept.last().is_some_and(|&(shortest, _)| shortest >= ns) {
+            continue;
+        }
+        let at = kept.partition_point(|&(other, _)| other >= ns);
+        kept.insert(at, (ns, index));
+        kept.truncate(count);
+    }
+    let mut frame: Vec<FrameSystem> = longest
         .iter()
-        .map(|t| {
+        .flatten()
+        .map(|&(ns, index)| {
+            let t = &timings[index];
             (
-                t,
-                t.frame_ns.swap(0, Ordering::Relaxed),
+                t.name.clone(),
+                ns as f32 / 1e6,
                 Place::from_u8(t.place.load(Ordering::Relaxed)),
             )
         })
-        .filter(|(_, ns, place)| *ns > 0 && *place != Place::Wrapper)
         .collect();
-    frame.sort_unstable_by_key(|(_, ns, _)| std::cmp::Reverse(*ns));
-    let mut taken = [0usize; 16];
+    frame.sort_by(|a, b| b.1.total_cmp(&a.1));
     frame
-        .into_iter()
-        .filter(|(_, _, place)| {
-            let n = &mut taken[*place as usize];
-            *n += 1;
-            *n <= count
-        })
-        .map(|(t, ns, place)| (t.name.clone(), ns as f32 / 1e6, place))
-        .collect()
 }
 
 #[cfg(test)]

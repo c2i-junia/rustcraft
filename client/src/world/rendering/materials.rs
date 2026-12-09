@@ -781,6 +781,30 @@ pub fn rebuild_textures(build: &mut TextureBuild) -> bool {
 
 /// Builds the block textures and the item atlas again when one of their images changes, as
 /// when a dev build sees its file saved while the game runs, and meshes every chunk again.
+/// Whether a texture of the blocks or the items was modified on disk: the run condition of
+/// `reload_modified_textures_system`, which takes 6 assets and resources mutably. Images made or
+/// changed by the game (the minimap, the climate map...) send `Modified` events too, which this
+/// sorts out without holding them.
+pub fn block_or_item_texture_modified(
+    mut events: MessageReader<AssetEvent<Image>>,
+    blocks: Option<Res<AtlasHandles<BlockId>>>,
+    items: Option<Res<AtlasHandles<ItemId>>>,
+) -> bool {
+    let (Some(blocks), Some(items)) = (blocks, items) else {
+        events.clear();
+        return false;
+    };
+    let mut modified = false;
+    for event in events.read() {
+        if let AssetEvent::Modified { id } = event {
+            let is_texture = |(handle, _): &(Handle<Image>, String)| handle.id() == *id;
+            modified |=
+                blocks.handles.iter().any(is_texture) || items.handles.iter().any(is_texture);
+        }
+    }
+    modified
+}
+
 pub fn reload_modified_textures_system(
     mut events: MessageReader<AssetEvent<Image>>,
     mut build: TextureBuild,

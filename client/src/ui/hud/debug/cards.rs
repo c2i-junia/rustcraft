@@ -115,9 +115,10 @@ pub fn write_performance(
     mut written: Local<Option<u64>>,
     mut texts: Query<(&Field, &mut Text)>,
     mut bars: Query<(&GraphBar, &mut Node, &mut BackgroundColor)>,
+    new_bars: Query<(), Added<GraphBar>>,
 ) {
     let current = bucket_of(time.elapsed());
-    let redraw = *drawn != Some(current);
+    let redraw = *drawn != Some(current) || !new_bars.is_empty();
     let rewrite = *written != Some(rate.generation);
     let graph = (redraw || rewrite).then(|| frame_graph(&frames.0, current));
     if rewrite {

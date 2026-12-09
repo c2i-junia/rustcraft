@@ -72,9 +72,14 @@ pub enum Field {
     Protocol,
 }
 
-/// The bar `n` of the frame time graph, from the left.
+/// The bar `n` of the frame time graph, from the left. Spawned only while the overlay is shown
+/// (`spawn_graph_bars`): the UI walks every node each frame, hidden or not.
 #[derive(Component)]
 pub struct GraphBar(pub usize);
+
+/// The plot of the frame time graph, which holds its bars while the overlay is shown.
+#[derive(Component)]
+pub struct GraphPlot;
 
 /// The colour of the biome on the maps, before its name.
 #[derive(Component)]
@@ -432,21 +437,10 @@ pub fn setup_hud(
                 ..default()
             },
             BackgroundColor(theme::slot()),
+            GraphPlot,
             ChildOf(perf),
         ))
         .id();
-    for n in 0..GRAPH_BARS {
-        commands.spawn((
-            GraphBar(n),
-            Node {
-                width: px(GRAPH_BAR_WIDTH),
-                height: px(0),
-                ..default()
-            },
-            BackgroundColor(theme::text()),
-            ChildOf(plot),
-        ));
-    }
     for (fps, color) in [(60.0, theme::ok()), (30.0, theme::danger())] {
         let ms: f32 = 1000.0 / fps;
         let height = graph_bar_height(ms);
@@ -729,6 +723,48 @@ pub fn toggle_hud_system(
         }
         (_, false) => Visibility::Hidden,
     };
+}
+
+/// Spawns the bars of the frame time graph when the overlay is shown, and despawns them when it
+/// is hidden: 140 nodes the UI would otherwise walk each frame for nothing. They are spawned
+/// before the plot's guide lines, which are absolute and drawn over them either way.
+pub fn spawn_graph_bars(
+    mut commands: Commands,
+    overlay: Query<&Visibility, With<HudRoot>>,
+    plots: Query<Entity, With<GraphPlot>>,
+    bars: Query<Entity, With<GraphBar>>,
+) {
+    let shown = overlay
+        .iter()
+        .any(|visibility| *visibility == Visibility::Visible);
+    if !shown {
+        for bar in &bars {
+            commands.entity(bar).despawn();
+        }
+        return;
+    }
+    if !bars.is_empty() {
+        return;
+    }
+    for plot in &plots {
+        let spawned: Vec<Entity> = (0..GRAPH_BARS)
+            .map(|n| {
+                commands
+                    .spawn((
+                        GraphBar(n),
+                        Node {
+                            width: px(GRAPH_BAR_WIDTH),
+                            height: px(0),
+                            ..default()
+                        },
+                        BackgroundColor(theme::text()),
+                    ))
+                    .id()
+            })
+            .collect();
+        // First among the children, where they were spawned with the overlay
+        commands.entity(plot).insert_children(0, &spawned);
+    }
 }
 
 /// Takes the hidden overlay out of the layout, so that it leaves no gap at the top of its

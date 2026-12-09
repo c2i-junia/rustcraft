@@ -27,6 +27,10 @@ use crate::state::GameState;
 const MAX_END_WAIT_TICKS: f64 = 60.0;
 /// How long a mob takes to go from one clip to the next.
 const CLIP_TRANSITION: Duration = Duration::from_millis(250);
+/// How many models of mobs are put in the world in a frame, at most (`attach_mob_models`): each
+/// spawns a scene of a few dozen entities, and the 50 mobs around a player joining took a frame
+/// of 25 to 47 ms at once.
+const MODELS_PER_FRAME: usize = 5;
 
 /// The mobs the server told of and not drawn yet, with the server's tick of what it told, the
 /// motions it told of since (`MobMotions`), those it took back (`Removal`), and the projectiles
@@ -201,6 +205,11 @@ pub struct Mob {
 #[derive(Component)]
 pub struct MobModel;
 
+/// The scene of the model of a mob not drawn yet, loading: `attach_mob_models` puts it in the
+/// world once it is loaded, a few a frame, the nearest first.
+#[derive(Component)]
+pub struct PendingModel(Handle<WorldAsset>);
+
 /// How big a mob of `server` is drawn, against an adult of its kind.
 fn scale_of(server: &ServerMob) -> f32 {
     if server.is_young() {
@@ -324,9 +333,24 @@ impl Mob {
 /// nodes of the clips of its graph, which a reload of the content does not change.
 #[derive(Component)]
 pub struct MobAnimator {
-    mob: Entity,
+    pub(super) mob: Entity,
     playing: MobClip,
     nodes: HashMap<MobClip, AnimationNodeIndex>,
+    /// The graph of the clips, kept while the player is frozen without it (`culling`).
+    pub(super) graph: Handle<AnimationGraph>,
+}
+
+#[cfg(test)]
+impl MobAnimator {
+    /// The animator of the model of `mob`, playing its idle clip of `graph`.
+    pub(super) fn new(mob: Entity, graph: Handle<AnimationGraph>) -> Self {
+        Self {
+            mob,
+            playing: MobClip::Idle,
+            nodes: HashMap::new(),
+            graph,
+        }
+    }
 }
 
 pub fn apply_mob_updates(
@@ -503,7 +527,7 @@ fn take_update(mob: &mut Mob, tick: u64, server: &ServerMob) -> bool {
 }
 
 /// The entity of a mob: its position is the middle of its hitbox, its model stands on the
-/// bottom of it.
+/// bottom of it, once its scene is loaded and its turn comes (`attach_mob_models`).
 fn spawn_mob(
     commands: &mut Commands,
     id: MobId,
@@ -520,13 +544,52 @@ fn spawn_mob(
             Transform::from_translation(server.position).with_rotation(server.rotation),
             Visibility::default(),
             DespawnOnExit(GameState::Game),
-            children![(
-                WorldAssetRoot(scene),
-                MobModel,
-                model_transform(server.kind, scale_of(server), server.sitting),
-            )],
+            PendingModel(scene),
         ))
         .id()
+}
+
+/// Puts in the world the models of the mobs whose scenes are loaded, `MODELS_PER_FRAME` at most
+/// in a frame, the nearest to the camera first: the scenes of many mobs spawned in one frame
+/// made a long one. A scene that failed to load is put in too, as it was before, to show nothing.
+pub fn attach_mob_models(
+    mut commands: Commands,
+    pending: Query<(Entity, &Mob, &Transform, &PendingModel)>,
+    cameras: Query<&GlobalTransform, (With<Camera3d>, Without<crate::portal::PortalCamera>)>,
+    asset_server: Res<AssetServer>,
+) {
+    use bevy::asset::RecursiveDependencyLoadState;
+    if pending.is_empty() {
+        return;
+    }
+    let eye = cameras.iter().next().map(GlobalTransform::translation);
+    let mut ready: Vec<(f32, Entity, &Mob, &PendingModel)> = pending
+        .iter()
+        .filter(|(.., model)| {
+            matches!(
+                asset_server.recursive_dependency_load_state(&model.0),
+                RecursiveDependencyLoadState::Loaded | RecursiveDependencyLoadState::Failed(_)
+            )
+        })
+        .map(|(entity, mob, transform, model)| {
+            let distance = eye.map_or(0.0, |eye| eye.distance_squared(transform.translation));
+            (distance, entity, mob, model)
+        })
+        .collect();
+    if ready.len() > MODELS_PER_FRAME {
+        ready.select_nth_unstable_by(MODELS_PER_FRAME, |a, b| a.0.total_cmp(&b.0));
+        ready.truncate(MODELS_PER_FRAME);
+    }
+    for (_, entity, mob, model) in ready {
+        commands
+            .entity(entity)
+            .remove::<PendingModel>()
+            .with_child((
+                WorldAssetRoot(model.0.clone()),
+                MobModel,
+                model_transform(mob.kind, mob.scale, mob.sitting),
+            ));
+    }
 }
 
 /// Scales the model of each mob that grew up, or was first drawn young.
@@ -616,12 +679,13 @@ pub fn setup_mob_animators(
             active.repeat();
         }
         commands.entity(entity).insert((
-            AnimationGraphHandle(graph),
+            AnimationGraphHandle(graph.clone()),
             transitions,
             MobAnimator {
                 mob: mob_entity,
                 playing: clip,
                 nodes: kind_animations.nodes.clone(),
+                graph,
             },
         ));
     }
@@ -716,9 +780,11 @@ fn armour_part(armour: ItemId) -> &'static str {
     }
 }
 
-/// Shows the gear of each steed (`shows_part`) and hides the rest.
+/// Shows the gear of each steed (`shows_part`) and hides the rest: of a steed told of anew, or
+/// whose model was just spawned (`ModelReady`).
+#[allow(clippy::type_complexity)]
 pub fn show_saddles(
-    mobs: Query<(Entity, &Mob)>,
+    mobs: Query<(Entity, &Mob), Or<(Changed<Mob>, Added<super::culling::ModelReady>)>>,
     children: Query<&Children>,
     mut parts: Query<(&Name, &mut Visibility), Without<Mob>>,
 ) {

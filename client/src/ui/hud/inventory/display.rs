@@ -332,6 +332,65 @@ pub fn close_inventory_system(
     *was_open = is_open;
 }
 
+/// Takes the closed inventory out of the layout (`Display::None`), and puts it back once open:
+/// hidden, its hundred cells were laid out, stacked and clipped each frame all the same. Its
+/// `Visibility` stays what says it is open. Run before the focus of its cells is set, by
+/// `style_inventory_panel`, and before the layout, for a change made later in the frame.
+#[allow(clippy::type_complexity)]
+pub fn lay_out_inventory_root(
+    mut roots: Query<(&Visibility, Option<&mut Node>), With<InventoryRoot>>,
+) {
+    for (visibility, node) in &mut roots {
+        let Some(mut node) = node else {
+            continue;
+        };
+        let display = if *visibility == Visibility::Hidden {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+/// Whether `display_inventory_system` has something to show: always while the inventory is open
+/// or a stack is held, which follows the cursor; closed, only its hotbar shows, which changes
+/// with the inventory, the selected slot, the gestures, the keys, the item pictures (a compass's
+/// turns with the player) or the focus. It walks every cell of the inventory: idle, it did so
+/// each frame for nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn inventory_display_stale(
+    inventory: Res<Inventory>,
+    root: Query<Ref<Visibility>, With<InventoryRoot>>,
+    hotbar: Query<Ref<Hotbar>>,
+    new_cells: Query<(), Added<InventoryCell>>,
+    (gestures, key_map): (Res<CellGestures>, Option<Res<KeyMap>>),
+    (focus, focus_visible): (Res<InputFocus>, Res<InputFocusVisible>),
+    materials: Res<crate::world::MaterialResource>,
+    needles: (
+        Option<Res<crate::player::compass::CompassNeedle>>,
+        Option<Res<crate::player::compass::HomeNeedle>>,
+    ),
+) -> bool {
+    let root_stale = root
+        .iter()
+        .any(|visibility| *visibility == Visibility::Visible || visibility.is_changed());
+    root_stale
+        || inventory.is_changed()
+        || inventory.floating.is_some()
+        || hotbar.iter().any(|hotbar| hotbar.is_changed())
+        || !new_cells.is_empty()
+        || gestures.is_changed()
+        || key_map.is_some_and(|keys| keys.is_changed())
+        || focus.is_changed()
+        || focus_visible.is_changed()
+        || materials.is_changed()
+        || needles.0.is_some_and(|needle| needle.is_changed())
+        || needles.1.is_some_and(|needle| needle.is_changed())
+}
+
 /// Shows every slot in its cell and the floating stack centred on the cursor, or on the focused
 /// slot while the focus shows, and selects the cell of the selected hotbar slot, whether the
 /// inventory is open or not.
@@ -599,14 +658,16 @@ pub fn grid_in_use(inventory: &Inventory) -> u32 {
 /// Draws the panel, a raised bevel on its background, while the inventory is open: closed, only
 /// the hotbar shows. Open, the panel stands in the middle of the window, the hotbar its bottom
 /// row (#193); closed, the hotbar is back at the bottom.
+#[allow(clippy::type_complexity)]
 pub fn style_inventory_panel(
-    inventory_root: Query<&Visibility, With<InventoryRoot>>,
+    mut inventory_root: Query<(&Visibility, Option<&mut Node>), With<InventoryRoot>>,
     mut panel: Query<(&mut BackgroundColor, &mut BorderColor), With<InventoryDialog>>,
-    mut bottom: Query<&mut Node, With<HudBottom>>,
+    mut bottom: Query<&mut Node, (With<HudBottom>, Without<InventoryRoot>)>,
 ) {
     let is_open = inventory_root
         .single()
-        .is_ok_and(|visibility| *visibility == Visibility::Visible);
+        .is_ok_and(|(visibility, _)| *visibility == Visibility::Visible);
+    lay_out_inventory_root(inventory_root.reborrow());
     let (background, border) = if is_open {
         (
             theme::panel(),

@@ -127,7 +127,6 @@ pub fn world_plugin(app: &mut App) {
                 update_climate_map_system,
                 (apply_graphics_settings_system, night_vision_system).chain(),
                 apply_vertical_sync_system.run_if(resource_changed::<GraphicsSettings>),
-                reload_modified_textures_system.run_if(on_message::<AssetEvent<Image>>),
                 (
                     content::apply_received_content_system
                         .run_if(resource_exists::<content::ReceivedContent>),
@@ -173,6 +172,13 @@ pub fn world_plugin(app: &mut App) {
             FixedPostUpdate,
             time_update_system.run_if(in_state(GameState::Game)),
         );
+    // Only a dev build watches the files of the assets: a release one never sees a texture
+    // modified, and need not look at each image the game itself changes
+    #[cfg(feature = "dev")]
+    app.add_systems(
+        Update,
+        reload_modified_textures_system.run_if(block_or_item_texture_modified),
+    );
 }
 
 /// The value of the constant `name`, an `f32`, in the WGSL `source`: for the tests that tie the

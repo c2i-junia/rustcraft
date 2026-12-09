@@ -129,4 +129,25 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
             crate::perf_report::plugin,
             crate::friends::plugin,
         ));
+    run_serial_schedules_on_one_thread(app);
+}
+
+/// Runs `First`, `PreUpdate`, `Update` and `Last` on the main thread, one system after another.
+/// Their systems are short and mostly chained or ordered one after the other: the multi-threaded
+/// executor spent more time handing each one to a thread, and waking the threads, than it won
+/// running a few side by side. `PostUpdate` keeps it, where the layout of the UI, the transforms,
+/// the visibility and the animations are long enough to overlap.
+fn run_serial_schedules_on_one_thread(app: &mut App) {
+    use bevy::ecs::schedule::{InternedScheduleLabel, ScheduleLabel, SingleThreadedExecutor};
+    let labels: [InternedScheduleLabel; 4] = [
+        First.intern(),
+        PreUpdate.intern(),
+        Update.intern(),
+        Last.intern(),
+    ];
+    for label in labels {
+        app.edit_schedule(label, |schedule| {
+            schedule.set_executor(SingleThreadedExecutor::new());
+        });
+    }
 }

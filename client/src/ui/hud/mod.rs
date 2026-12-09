@@ -11,7 +11,7 @@ use crate::ui::hud::corner::{spawn_top_left_column, spawn_top_right_column};
 use crate::ui::hud::debug::*;
 use crate::ui::hud::fps_counter::{
     cycle_fps_counter_system, draw_fps_graph, record_frame_time, reset_frame_times,
-    show_fps_counter, spawn_fps_counter, FrameTimes,
+    show_fps_counter, spawn_fps_counter, spawn_frame_bars, FrameTimes,
 };
 use crate::ui::hud::hotbar::{
     select_hotbar_slot_with_keys, select_hotbar_slot_with_wheel, show_selected_item_name, Hotbar,
@@ -237,7 +237,7 @@ pub fn hud_plugin(app: &mut App) {
                     toggle_inventory_system,
                     follow_trade,
                     close_inventory_system,
-                    sync_inventory_focus,
+                    (lay_out_inventory_root, sync_inventory_focus).chain(),
                     // Before a press on a cell cancels a drag, and before the drawer closes
                     throw_held_stack_system.before(item_browser::drawer_keys),
                     click_inventory_cells_system,
@@ -245,7 +245,7 @@ pub fn hud_plugin(app: &mut App) {
                     drag_inventory_cells_system,
                     shift_drag_inventory_cells_system,
                     wheel_inventory_cells_system,
-                    display_inventory_system,
+                    display_inventory_system.run_if(inventory_display_stale),
                     (display_crafting_system, display_ejector_slots_system).chain(),
                     (show_armour_outlines, show_accessory_slots),
                     clear_grid_ghost,
@@ -271,6 +271,8 @@ pub fn hud_plugin(app: &mut App) {
                     .run_if(|trade: Res<OpenTrade>| trade.0.is_some() || trade.is_changed()),
                 // before Bevy reads the font of the field and applies its edits
                 match_the_field_font.before(UiSystems::Content),
+                // the inventory opened or closed after `style_inventory_panel`
+                lay_out_inventory_root.before(UiSystems::Layout),
                 fit_chat_width.before(UiSystems::Layout),
                 settle_chat_scroll.after(UiSystems::Layout),
             )
@@ -299,9 +301,10 @@ pub fn hud_plugin(app: &mut App) {
             (
                 fps_text_update_system.run_if(fps_text_shown),
                 show_fps_counter,
-                (record_frame_time, draw_fps_graph).chain(),
+                (record_frame_time, spawn_frame_bars, draw_fps_graph).chain(),
                 average_frame_rate.before(fps_text_update_system),
                 // The texts of the overlay are written only while it is shown
+                spawn_graph_bars.before(write_performance),
                 (
                     write_performance.after(record_frame_time),
                     write_adaptive_quality,
@@ -511,6 +514,7 @@ pub fn hud_plugin(app: &mut App) {
             crate::ui::credits::forget_credits,
         ),
     );
+    gate_ui_pointer(app);
     crate::ui::credits::credits_plugin(app);
     progress::progress_plugin(app);
     first_steps::first_steps_plugin(app);
@@ -525,6 +529,38 @@ pub fn hud_plugin(app: &mut App) {
     item_browser::item_browser_plugin(app);
     codex::codex_plugin(app);
     sign::sign_plugin(app);
+}
+
+/// Whether the pointer can point at the UI: not while the player plays, the cursor locked and
+/// hidden in the middle of the window (`handle_mouse_system`), where no button is.
+pub fn pointer_on_ui(state: Option<Res<State<GameState>>>, ui_mode: Option<Res<UIMode>>) -> bool {
+    let playing = state.is_some_and(|state| *state.get() == GameState::Game)
+        && ui_mode.is_some_and(|mode| *mode == UIMode::Closed);
+    !playing
+}
+
+/// Stops Bevy looking for the nodes under the pointer while the player plays
+/// (`pointer_on_ui`): it walked every node of the HUD each frame for a cursor that points at
+/// none. The picking backends then find nothing, so that what was hovered is left as the
+/// cursor leaves it; the interactions of the buttons, which `UiSystems::Focus` keeps, are let
+/// go likewise.
+fn gate_ui_pointer(app: &mut App) {
+    use bevy::picking::PickingSystems;
+    app.configure_sets(PreUpdate, PickingSystems::Backend.run_if(pointer_on_ui))
+        .configure_sets(PreUpdate, UiSystems::Focus.run_if(pointer_on_ui))
+        .add_systems(
+            PreUpdate,
+            let_go_of_the_buttons
+                .before(UiSystems::Focus)
+                .run_if(not(pointer_on_ui)),
+        );
+}
+
+/// Lets go of the buttons hovered or pressed when the player went back to playing.
+fn let_go_of_the_buttons(mut interactions: Query<&mut Interaction>) {
+    for mut interaction in &mut interactions {
+        interaction.set_if_neq(Interaction::None);
+    }
 }
 
 /// The schedule that spawns the HUD: the reticle, the panel at the bottom with the hotbar and the

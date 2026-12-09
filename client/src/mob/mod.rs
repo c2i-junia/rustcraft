@@ -3,6 +3,7 @@ use bevy::prelude::*;
 use crate::state::GameState;
 
 mod attitude;
+mod culling;
 mod dying;
 mod fireball;
 mod fishing;
@@ -39,12 +40,12 @@ pub fn mob_plugin(app: &mut App) {
         .init_resource::<hearts::Hearts>()
         .init_resource::<strikes::StrikeSparks>()
         .add_message::<strikes::PlayerStruckSeen>()
+        .add_observer(culling::mark_ready_models)
         .add_systems(
             Update,
             (
-                apply_mob_updates,
-                strikes::show_strikes,
-                strikes::show_player_strikes,
+                (apply_mob_updates, attach_mob_models).chain(),
+                (strikes::show_strikes, strikes::show_player_strikes).chain(),
                 scale_mob_models,
                 hearts::show_hearts,
                 hurt::flash_hurt_mobs,
@@ -58,6 +59,7 @@ pub fn mob_plugin(app: &mut App) {
                 setup_mob_animators,
                 play_mob_clips,
                 hold_struck_mobs,
+                (culling::freeze_unseen_mobs, culling::shade_distant_mobs),
                 fishing::show_bites,
                 (potions::show_bursts, fireball::trail_fireballs),
                 fishing::draw_lines,

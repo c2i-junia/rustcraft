@@ -36,9 +36,14 @@ pub struct FpsCounter;
 #[derive(Component)]
 pub struct FpsGraph;
 
-/// The bar `n` of the graph, from the left.
+/// The bar `n` of the graph, from the left. Spawned only while the graph is shown
+/// (`spawn_frame_bars`): the UI walks every node each frame, hidden or not.
 #[derive(Component)]
 pub struct FrameBar(usize);
+
+/// The plot of the graph, which holds its bars while it is shown.
+#[derive(Component)]
+pub struct FramePlot;
 
 /// A stat under the graph, over the frames of the graph.
 #[derive(Component, Clone, Copy)]
@@ -184,6 +189,7 @@ pub fn spawn_fps_counter(
                 ..default()
             },
             BackgroundColor(theme::slot()),
+            FramePlot,
             ChildOf(graph),
         ))
         .id();
@@ -209,18 +215,6 @@ pub fn spawn_fps_counter(
                 bottom: px(height + 1.0),
                 ..default()
             },
-            ChildOf(plot),
-        ));
-    }
-    for n in 0..BARS {
-        commands.spawn((
-            FrameBar(n),
-            Node {
-                width: px(BAR_WIDTH),
-                height: px(0),
-                ..default()
-            },
-            BackgroundColor(theme::text()),
             ChildOf(plot),
         ));
     }
@@ -302,6 +296,40 @@ pub fn show_fps_counter(
     }
 }
 
+/// Spawns the bars of the graph when it is shown, and despawns them when it is not: 200 nodes
+/// the UI would otherwise walk each frame for nothing.
+pub fn spawn_frame_bars(
+    mut commands: Commands,
+    settings: Res<InterfaceSettings>,
+    plots: Query<Entity, With<FramePlot>>,
+    bars: Query<Entity, With<FrameBar>>,
+) {
+    let shown = settings.fps_counter == FpsCounterChoice::Graph;
+    if !shown {
+        for bar in &bars {
+            commands.entity(bar).despawn();
+        }
+        return;
+    }
+    if !bars.is_empty() {
+        return;
+    }
+    for plot in &plots {
+        for n in 0..BARS {
+            commands.spawn((
+                FrameBar(n),
+                Node {
+                    width: px(BAR_WIDTH),
+                    height: px(0),
+                    ..default()
+                },
+                BackgroundColor(theme::text()),
+                ChildOf(plot),
+            ));
+        }
+    }
+}
+
 /// Shows the next choice of the FPS counter on its key, and saves it.
 pub fn cycle_fps_counter_system(
     keyboard_input: Res<ButtonInput<KeyCode>>,
@@ -334,10 +362,13 @@ pub fn draw_fps_graph(
     frames: Res<FrameTimes>,
     mut drawn: Local<Option<u64>>,
     mut bars: Query<(&FrameBar, &mut Node, &mut BackgroundColor)>,
+    new_bars: Query<(), Added<FrameBar>>,
     mut stats: Query<(&GraphStat, &mut Text, &mut TextColor)>,
 ) {
     let current = bucket_of(time.elapsed());
-    if settings.fps_counter != FpsCounterChoice::Graph || *drawn == Some(current) {
+    if settings.fps_counter != FpsCounterChoice::Graph
+        || (*drawn == Some(current) && new_bars.is_empty())
+    {
         return;
     }
     *drawn = Some(current);
@@ -347,8 +378,11 @@ pub fn draw_fps_graph(
             Some(ms) => (bar_height(ms), fps_color(1000.0 / ms as f64)),
             None => (0.0, theme::text()),
         };
-        node.height = px(height);
-        color.0 = bar_color;
+        // A write marks the node changed, which lays the UI out again: only on a change
+        if node.height != px(height) {
+            node.height = px(height);
+        }
+        color.set_if_neq(BackgroundColor(bar_color));
     }
     for (stat, mut text, mut color) in &mut stats {
         let Some(values) = &graph.stats else {
