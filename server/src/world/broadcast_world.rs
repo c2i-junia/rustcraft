@@ -148,6 +148,11 @@ pub fn broadcast_block_changes_system(
     if changed.is_empty() && changed_cracks.is_empty() {
         return;
     }
+    // Mark changed chunks dirty at 60 Hz too, so an exit save between two world ticks
+    // never drops a block edit made after the last world broadcast.
+    world_map
+        .dirty_chunks
+        .extend(changed.iter().map(global_block_to_chunk_pos));
     shared::perf_scope!("server.broadcast.blocks");
 
     for client in server.clients_id() {
