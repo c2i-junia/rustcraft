@@ -565,7 +565,7 @@ mod tests {
         let top = f32::from(VEIL.top);
         for seed in 0..12u64 {
             let mut flock = Flock::of(&well, splitmix64(seed)).unwrap();
-            assert_eq!(flock.birds.len(), 30);
+            assert_eq!(flock.birds.len(), usize::from(VEIL.flock));
             // random starts: anywhere over the flight, in any direction
             let mut rng = seed;
             for bird in &mut flock.birds {
