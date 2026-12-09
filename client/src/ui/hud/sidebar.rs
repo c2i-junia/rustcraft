@@ -1,6 +1,6 @@
 //! The side panel a mod of the server shows to the local player, on the right of the screen,
 //! halfway down: a title over at most 15 lines, which the server cut to 40 characters
-//! (`ServerToClientMessage::ModSidebar`). It stays until the server changes it or takes it away,
+//! (`ServerToClientMessage::ModSidebar`), below the minimap. It stays until the server changes it or takes it away,
 //! hidden while the waiting room of a mini-game shows in its place (`super::waiting_room`). A
 //! title that is a key of the language files, the name of a game, is translated, and so is a
 //! line that is a text of the language files (`shared::markup::LANG_MARK`), with its arguments,
@@ -8,10 +8,12 @@
 //! parts.
 
 use bevy::prelude::*;
+use bevy::ui::UiGlobalTransform;
 
 use crate::i18n::{tr, tr_lang};
 use crate::state::GameState;
 use crate::ui::assets::FONT_PATH;
+use crate::ui::hud::corner::TopRightColumn;
 use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::markup::spawn_spans;
 use crate::ui::theme;
@@ -70,6 +72,29 @@ pub fn spawn_sidebar(mut commands: Commands) {
         Pickable::IGNORE,
         DespawnOnExit(GameState::Game),
     ));
+}
+
+/// Keeps the panel's column below the column of the top-right corner (the minimap, the FPS
+/// counter), as it was laid out last frame: centred on the whole height, a panel of 15 lines ran
+/// under the minimap at 1280 by 720.
+pub fn keep_sidebar_below_the_corner(
+    corner: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<TopRightColumn>>,
+    mut roots: Query<&mut Node, With<SidebarRoot>>,
+) {
+    let bottom = corner
+        .iter()
+        .filter(|(node, _, visibility)| visibility.get() && node.size().y > 0.0)
+        .map(|(node, transform, _)| {
+            (transform.translation.y + node.size().y / 2.0) * node.inverse_scale_factor()
+                + theme::space_s()
+        })
+        .fold(0.0, f32::max);
+    let top = px(bottom);
+    for mut root in &mut roots {
+        if root.top != top {
+            root.top = top;
+        }
+    }
 }
 
 /// Draws the panel again when the server changed it, when a waiting room came or went, or when

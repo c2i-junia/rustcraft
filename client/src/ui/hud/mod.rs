@@ -383,7 +383,11 @@ pub fn hud_plugin(app: &mut App) {
         .add_systems(SpawnHud, sidebar::spawn_sidebar)
         .add_systems(
             Update,
-            sidebar::draw_sidebar.run_if(in_state(GameState::Game)),
+            (
+                sidebar::draw_sidebar,
+                sidebar::keep_sidebar_below_the_corner,
+            )
+                .run_if(in_state(GameState::Game)),
         );
     app.init_resource::<waiting_room::WaitingRoom>()
         .add_message::<waiting_room::WaitingRoomCommand>()

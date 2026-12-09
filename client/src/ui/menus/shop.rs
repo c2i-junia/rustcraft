@@ -3,7 +3,7 @@
 //! pay it. A click on a card, or the keys 1 to 9, 0, - and = on the first twelve offers of the tab
 //! shown (each card shows its key, `SCREEN_KEYS`), run the shop's command with the offer's id (`/buy 12`), as a line of the chat; the
 //! mod answers with the shop again. Left and Right change the tab, wherever the focus is. The
-//! resources the shop asks for are counted in its header.
+//! resources the shop asks for are counted in its header (only those carried, when they are many).
 //!
 //! A shop that `open`s opens the screen; another only updates the screen open, and is dropped
 //! once the player closed it (Escape). `None` closes it.
@@ -449,6 +449,9 @@ fn spawn_shop(
     keep_focus_inside(commands, root, Some(bar));
 }
 
+/// The resources the header counts all, zeros too; past them, only those carried.
+const PURSE_ALL: usize = 6;
+
 /// The title, and how many of each resource the shop asks for the player carries.
 fn fill_header(
     commands: &mut Commands,
@@ -467,13 +470,23 @@ fn fill_header(
         .spawn((
             Node {
                 column_gap: px(theme::space_m()),
+                row_gap: px(theme::space_xs()),
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::FlexEnd,
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 1.0,
                 ..default()
             },
             ChildOf(header),
         ))
         .id();
-    for item in resources(view) {
+    // a shop that asks for many things (the merchant of Skyblock buys all a farm yields) counts
+    // only those the player carries: its 25 zeros ran off the panel
+    let mut counted = resources(view);
+    if counted.len() > PURSE_ALL {
+        counted.retain(|&item| carried(inventory, item) > 0);
+    }
+    for item in counted {
         commands.spawn((
             Node {
                 column_gap: px(theme::space_xs()),

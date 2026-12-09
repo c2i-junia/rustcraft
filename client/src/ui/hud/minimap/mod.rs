@@ -18,6 +18,7 @@ use crate::ui::hud::codex::biome_name;
 use crate::ui::hud::corner::TopRightColumn;
 use crate::ui::hud::debug::debug_font;
 use crate::ui::hud::debug::in_gameplay;
+use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::settings::{InterfaceSettings, MinimapChoice};
 use crate::ui::theme;
 use crate::ui::widgets::raised_bevel;
@@ -503,12 +504,19 @@ fn write_minimap_context(
     }
 }
 
-/// Shows the minimap as the settings ask. Hidden under the menus, by `hide_hud_under_menus`, it
-/// keeps its room, so that the FPS counter under it does not move.
-fn show_minimap(settings: Res<InterfaceSettings>, mut roots: Query<&mut Node, With<MinimapRoot>>) {
+/// Shows the minimap as the settings ask, but while the waiting room of a mini-game shows: the
+/// room's panel, under it at the right, is the taller (eight players and their options ran under
+/// the minimap at 1280 by 720), and a waiting player goes nowhere. Hidden under the menus, by
+/// `hide_hud_under_menus`, it keeps its room, so that the FPS counter under it does not move.
+fn show_minimap(
+    settings: Res<InterfaceSettings>,
+    room: Option<Res<WaitingRoom>>,
+    mut roots: Query<&mut Node, With<MinimapRoot>>,
+) {
+    let waiting = room.is_some_and(|room| room.0.is_some());
     let display = match settings.minimap {
-        MinimapChoice::On => Display::Flex,
-        MinimapChoice::Off => Display::None,
+        MinimapChoice::On if !waiting => Display::Flex,
+        _ => Display::None,
     };
     for mut node in &mut roots {
         if node.display != display {
