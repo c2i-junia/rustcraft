@@ -270,6 +270,7 @@ impl BedWars {
         if index == self.map && self.arena.map() == MAPS[index].name {
             return;
         }
+        self.empty_team_chests();
         self.arena.forget(host);
         self.map = index;
         let [x, y, z] = common::MAP_AT;
@@ -279,6 +280,27 @@ impl BedWars {
                 "the map {} could not be laid: {err}",
                 MAPS[index].name
             ));
+        }
+    }
+
+    /// Takes the teams' chests away with what they hold, for the map laid next to put them back
+    /// empty.
+    fn empty_team_chests(&self) {
+        for base in self.bases() {
+            let cell = base.team_chest();
+            if world::get_block(pos(cell)) == block(common::TEAM_CHEST) {
+                world::set_block(pos(cell), AIR);
+            }
+        }
+    }
+
+    /// Keeps the chest of each base in play for its team, none for a base in play no more; and
+    /// gives each player a new ender chest.
+    fn keep_team_chests(&self) {
+        for (t, base) in self.bases().iter().enumerate() {
+            let team = (t < self.sides.len() && self.sides[t].out_order == 0)
+                .then(|| &TEAMS[t].name["bedwars.team.".len()..]);
+            world::set_chest_team(pos(base.team_chest()), team);
         }
     }
 
@@ -1062,6 +1084,8 @@ impl BedWars {
                 self.outs += 1;
                 self.sides[t].out_order = self.outs;
                 self.team_out(ctx, t);
+                // its chest is anyone's once it is out, as on the big servers
+                world::set_chest_team(pos(self.base(t).team_chest()), None);
             }
         }
         let standing = (0..self.sides.len())
@@ -1537,6 +1561,7 @@ impl Game for BedWars {
             })
             .collect();
         self.lay_bases(ctx.host);
+        self.keep_team_chests();
         self.extras = wares::Extras::default();
         let now = ctx.now();
         for index in 0..self.fighters.len() {
@@ -1546,6 +1571,8 @@ impl Game for BedWars {
                 .set_spawn(player, Some(vec3(common::WAITING_SPAWN)));
             ctx.host
                 .set_team(player, Some(&TEAMS[team].name["bedwars.team.".len()..]));
+            // its own, empty: what it put in a round before is not of this one
+            players::clear_ender_chest(player);
             self.send_home(ctx.host, index, now);
         }
         self.smiths = vec![None; self.mode.teams];
@@ -1772,6 +1799,7 @@ impl Game for BedWars {
     /// The players chose to play again: the map as it was saved, what the last round left gone.
     fn reset(&mut self, ctx: &mut Ctx) {
         self.clear(ctx.host);
+        self.empty_team_chests();
         if let Err(err) = self.arena.lay(ctx.host) {
             ctx.host
                 .log(&format!("the map could not be put back: {err}"));

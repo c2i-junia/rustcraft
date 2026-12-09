@@ -255,6 +255,15 @@ pub(crate) const BED_AT: i32 = 3;
 pub(crate) const FORGE_AT: i32 = 8;
 pub(crate) const SHOP_AT: [i32; 2] = [0, -6];
 pub(crate) const UPGRADES_AT: [i32; 2] = [0, 6];
+/// The team's chest and the ender chest, each at the end of the row of the buyers of a stall
+/// on the side of the bed (`Base::in_booth`): beside the spawn, kept free of blocks and never
+/// broken, out of the way to the counter.
+pub(crate) const TEAM_CHEST_AT: [i32; 2] = [SHOP_AT[0] + 1, SHOP_AT[1] + 2];
+pub(crate) const ENDER_CHEST_AT: [i32; 2] = [UPGRADES_AT[0] + 1, UPGRADES_AT[1] - 2];
+/// The block of the team's chest, which its team shares (`world.set-chest-team`), and of the
+/// ender chest, which opens each player's own.
+pub const TEAM_CHEST: &str = "chest";
+pub const ENDER_CHEST: &str = "ender_chest";
 
 impl Base {
     /// The column `a` blocks out from the middle (away from the middle of the map) and `b` to
@@ -371,6 +380,18 @@ impl Base {
     /// the shopkeeper's, and his feet.
     pub fn upgrades(&self) -> [i32; 3] {
         let [x, z] = self.at(UPGRADES_AT[0], UPGRADES_AT[1]);
+        [x, SURFACE_Y + 1, z]
+    }
+
+    /// The cell of the team's chest, beside the spawn on the shopkeeper's side.
+    pub fn team_chest(&self) -> [i32; 3] {
+        let [x, z] = self.at(TEAM_CHEST_AT[0], TEAM_CHEST_AT[1]);
+        [x, SURFACE_Y + 1, z]
+    }
+
+    /// The cell of the ender chest, beside the spawn on the side of the keeper of the upgrades.
+    pub fn ender_chest(&self) -> [i32; 3] {
+        let [x, z] = self.at(ENDER_CHEST_AT[0], ENDER_CHEST_AT[1]);
         [x, SURFACE_Y + 1, z]
     }
 

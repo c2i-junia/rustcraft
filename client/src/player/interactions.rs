@@ -429,6 +429,10 @@ fn opened(
         Some(BlockId::Furnace | BlockId::LitFurnace | BlockId::Alembic) => {
             Some(InventoryAction::OpenFurnace(position))
         }
+        // the player's own chest, the same from every ender chest (`ENDER_CHEST_PACK`)
+        Some(BlockId::EnderChest) => {
+            Some(InventoryAction::OpenPack(shared::world::ENDER_CHEST_PACK))
+        }
         _ => None,
     }
 }

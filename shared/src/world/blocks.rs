@@ -563,6 +563,9 @@ engine_blocks! {
     /// Eight of them in a square around a wizard make a circle of a ritual
     /// (`spells::ritual_circle`).
     RuneStone,
+    /// Opens its user's own chest (`ENDER_CHEST_PACK`): the same contents from every ender
+    /// chest, never another player's.
+    EnderChest,
 }
 
 impl BlockId {
@@ -1216,7 +1219,8 @@ mod tests {
     use super::*;
     use crate::world::ItemType;
 
-    const ALL_BLOCKS: [BlockId; 434] = BlockId::ENGINE;
+    // every block the engine names, however many there are
+    const ALL_BLOCKS: [BlockId; BlockId::ENGINE.len()] = BlockId::ENGINE;
 
     /// Blocks that cannot be broken by hand.
     const UNBREAKABLE_BLOCKS: [BlockId; 4] = [
@@ -1889,7 +1893,8 @@ mod tests {
                 | BlockId::GrapplingRamHead
                 | BlockId::Ejector
                 | BlockId::Funnel
-                | BlockId::Harvester => Some(0),
+                | BlockId::Harvester
+                | BlockId::EnderChest => Some(0),
                 BlockId::IronOre
                 | BlockId::IronBlock
                 | BlockId::TinOre

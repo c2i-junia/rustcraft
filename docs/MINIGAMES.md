@@ -892,7 +892,10 @@ with a chimney, its shopkeeper (a `smith` mob, the item shop) in a stall at one 
 spawn like a little shop (posts, low walls open over them, a window of its team's glass, a
 roof), traded with over the counter, and across the spawn from him the keeper of the team
 upgrades (a `librarian`) in a stall the same, turned, each pinned there (`Host::pin_mob`,
-`mobs::pin`: he neither walks nor is pushed nor knocked back, and turns to the nearest player); something of the theme beside the
+`mobs::pin`: he neither walks nor is pushed nor knocked back, and turns to the nearest player); at the bed's end of the
+row before each counter, the team's chest (a `chest`, kept for its team with `world::set_chest_team` while it plays,
+anyone's once it is out, emptied each round) and an ender chest (`ender_chest`: each player's own chest, the same from
+every base, emptied each round with `players::clear_ender_chest`), never broken nor walled (`protected`); something of the theme beside the
 bed's nook, and its floor rimmed with its concrete. The middle island has the crystal generator on a dais of two steps under a tower of
 four pillars and a stepped roof, a ring of path and four landmarks on its diagonals; four islands
 of diamonds, 5 blocks wide, lie on the diagonals 32 or 33 out each way, each pad in a ring of

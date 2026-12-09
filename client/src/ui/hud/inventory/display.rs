@@ -1,8 +1,8 @@
 use super::gestures::{planned_drag, CellGestures};
 use super::setup::hud_bottom_padding;
 use super::{
-    ANVIL_TITLE, CHEST_TITLE, CRAFTING_TABLE_TITLE, ENGRAVING_TITLE, FURNACE_TITLE,
-    INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
+    ANVIL_TITLE, CHEST_TITLE, CRAFTING_TABLE_TITLE, ENDER_CHEST_TITLE, ENGRAVING_TITLE,
+    FURNACE_TITLE, INVENTORY_TITLE, LARGE_CHEST_TITLE, PACK_TITLE,
 };
 use crate::constants::MAX_HOTBAR_SLOTS;
 use crate::i18n::{tr, trf};
@@ -689,6 +689,9 @@ pub fn display_crafting_system(
         inventory.open_furnace,
         inventory.open_table,
     ) {
+        _ if inventory.open_pack == Some(shared::world::ENDER_CHEST_PACK) => {
+            crate::i18n::tr(ENDER_CHEST_TITLE)
+        }
         _ if inventory.open_pack.is_some() => crate::i18n::tr(PACK_TITLE),
         (Some(at), _, _)
             if world_map

@@ -47,6 +47,9 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    those by scripts/generate_large_chest.py, and the inside of a chest drawn open
    (blocks/ChestInside*.png, ChestLidInside*.png) from the same entity/chest/normal.png by
    scripts/generate_chest_inside.py.
+-> The ender chest (blocks/EnderChest.png, EnderChestSide.png, EnderChestTop.png), cut from the
+   pack's entity/chest/ender.png: the front and the side are the lid's and the base's, the top
+   the lid's.
 -> The beds: the faces of each half of a bed (blocks/<Bedroll>HeadTop.png, ...FootTop,
    ...HeadSides, ...FootSides, BedBottom.png, BedLeg.png) cut from the pack's
    entity/bed/<colour>.png by scripts/generate_beds.py, and the icons of the bedrolls

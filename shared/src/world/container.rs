@@ -9,6 +9,11 @@ use crate::world::{BlockData, BlockDirection, BlockId, ChunkMap, ItemStack};
 /// Number of slots of a chest: three rows of nine.
 pub const CHEST_SLOTS: u32 = 27;
 
+/// The id under which a player opens its own ender chest (`BlockId::EnderChest`), as the pack
+/// of a mob (`InventoryAction::OpenPack`): no mob has it. The server lends each player its own
+/// contents under it, the same from every ender chest.
+pub const ENDER_CHEST_PACK: crate::world::MobId = crate::world::MobId::MAX;
+
 /// The stacks of a chest, slot after slot. A fixed array, so that a message or a file can never
 /// announce more slots than a chest has.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]

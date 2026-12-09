@@ -943,6 +943,38 @@ impl world::Host for HostState {
             })
             .collect();
     }
+
+    fn set_chest_team(&mut self, pos: BlockPos, team: Option<String>) -> bool {
+        let Some(pos) = in_world(pos) else {
+            return false;
+        };
+        let holds = self
+            .world
+            .chunks
+            .get_block(pos)
+            .is_some_and(|block| block.id.is_container());
+        if !holds {
+            return false;
+        }
+        let teams = &mut self.world.chest_teams;
+        match team
+            .map(|team| cut(team, TEAM_BYTES))
+            .filter(|team| !team.is_empty())
+        {
+            Some(team) => {
+                if !teams.contains_key(&pos)
+                    && teams.len() >= crate::world::private_chests::MOST_TEAM_CHESTS
+                {
+                    return false;
+                }
+                teams.insert(pos, team);
+            }
+            None => {
+                teams.remove(&pos);
+            }
+        }
+        true
+    }
 }
 
 /// The most cells of the list `only` of `explode`, and the most boxes of `set-blast-shields`.
@@ -1271,6 +1303,10 @@ impl players::Host for HostState {
             let kept = accessory_slots();
             player.inventory.inner.retain(|slot, _| kept.contains(slot));
         }
+    }
+
+    fn clear_ender_chest(&mut self, player: PlayerId) {
+        self.world.ender_chests.remove(&player);
     }
 
     fn mode(&mut self, player: PlayerId) -> Option<types::GameMode> {

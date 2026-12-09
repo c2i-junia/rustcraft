@@ -24,8 +24,8 @@ use shared::players::blocks::UsedItem;
 use shared::players::game_mode::{DamageSource, GameMode};
 use shared::players::{Player, PLAYER_HEIGHT};
 use shared::world::{
-    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, ItemId, ItemStack, MobId, MobIntent,
-    MobKind, WorldGenSettings, WorldPreset,
+    Biomes, BlockData, BlockDirection, BlockId, ChunkMap, Container, ItemId, ItemStack, MobId,
+    MobIntent, MobKind, WorldGenSettings, WorldPreset,
 };
 
 /// What a wait gives up after: a hang, never a loaded machine, is that slow (`docs/TESTING.md`).
@@ -653,6 +653,95 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     assert_eq!(game.block(bed1), Some(block("light_blue_bedroll")));
     assert_eq!(game.block(game.mark("bed3")), Some(block("purple_bedroll")));
     assert!(game.mobs(MobKind::Smith).is_empty());
+}
+
+/// A chest holding a diamond.
+fn holding_a_diamond() -> Container {
+    let mut chest = Container::default();
+    let diamond = item("diamond");
+    chest.slots[0] = Some(ItemStack {
+        item_id: diamond,
+        item_type: diamond.get_default_type(),
+        nb: 1,
+    });
+    chest
+}
+
+#[test]
+fn a_team_keeps_its_chest_until_it_is_out_and_each_round_starts_with_empty_chests() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    // something Ann kept in her ender chest before the round
+    game.world_map.ender_chests.insert(1, holding_a_diamond());
+    game.ready(&[1, 2]);
+
+    // her ender chest is a new one for the round
+    let empty = |game: &Game, id| {
+        game.world_map
+            .ender_chests
+            .get(&id)
+            .is_none_or(Container::is_empty)
+    };
+    assert!(empty(&game, 1), "a new ender chest");
+
+    // each base has its chest and its ender chest; a team's chest is kept for its team
+    let (chest0, chest1) = (game.mark("chest0"), game.mark("chest1"));
+    for t in 0..2 {
+        assert!(
+            game.block(game.mark(&format!("chest{t}"))).is_some(),
+            "chest {t}"
+        );
+        assert!(
+            game.block(game.mark(&format!("ender{t}"))).is_some(),
+            "ender chest {t}"
+        );
+    }
+    let kept_for = |game: &Game, chest: IVec3| game.world_map.chest_teams.get(&chest).cloned();
+    let ann_team = game.world_map.duels.team(1).map(str::to_owned);
+    let bob_team = game.world_map.duels.team(2).map(str::to_owned);
+    assert!(ann_team.is_some() && ann_team != bob_team);
+    assert_eq!(
+        kept_for(&game, chest0),
+        ann_team,
+        "Ann's base's chest is her team's"
+    );
+    assert_eq!(
+        kept_for(&game, chest1),
+        bob_team,
+        "Bob's base's chest is his team's"
+    );
+
+    // Ann fills her team's chest and her ender chest
+    game.world_map
+        .chunks
+        .insert_container(chest0, holding_a_diamond());
+    game.world_map.ender_chests.insert(1, holding_a_diamond());
+
+    // Bob's bed broken, his death is final: his team is out, its chest anyone's
+    game.break_block(1, game.mark("bed1"));
+    game.kill(2, DamageSource::Player(1));
+    game.tick(2);
+    assert_eq!(kept_for(&game, chest1), None, "once out, anyone's");
+
+    // both play again: the chests are empty in the next round
+    game.tick(20);
+    for id in [1, 2] {
+        let chosen = game.mods.run_command("again", id, &mut game.world_map);
+        assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
+    }
+    // the results over, the next round starts by itself (both chose to play again)
+    game.tick(60 * 20);
+    assert_ne!(game.feet(1), GALLERY, "the next round started");
+    assert!(game.block(chest0).is_some(), "the chest back");
+    assert!(
+        game.world_map
+            .chunks
+            .container(chest0)
+            .is_none_or(Container::is_empty),
+        "the team's chest emptied"
+    );
+    assert!(empty(&game, 1), "the ender chest emptied");
 }
 
 #[test]

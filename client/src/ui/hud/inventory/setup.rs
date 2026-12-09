@@ -38,6 +38,7 @@ pub const CHEST_TITLE: &str = "inventory.chest";
 pub const LARGE_CHEST_TITLE: &str = "inventory.large_chest";
 /// The title of the dialog while the chest on the back of a donkey or a mule is open.
 pub const PACK_TITLE: &str = "inventory.pack";
+pub const ENDER_CHEST_TITLE: &str = "inventory.ender_chest";
 /// The label of the button that sorts the open chest or the backpack, and its hint.
 pub const SORT_LABEL: &str = "inventory.sort";
 pub const SORT_HINT: &str = "inventory.sort.hint";

@@ -207,6 +207,11 @@ interface %world {
   /// before: the spawn of a lobby, the map of an arena. Kept until the server stops, never
   /// saved; an empty list lifts them.
   set-blast-shields: func(zones: list<region>);
+  /// Keeps the chest at `pos` for `team` (`players.set-team`): a player of another team, or of
+  /// none, no longer opens it; none gives it back to everyone. False, and nothing changes, for
+  /// a cell that holds no chest, barrel or other block that holds items, or past 256 chests kept
+  /// at once. Kept until the server stops, never saved.
+  set-chest-team: func(pos: block-pos, team: option<string>) -> bool;
   /// Lights the TNT block at `pos`, as a flint and steel does: it becomes a primed TNT, drawn
   /// blinking on the clients, whose fuse burns `fuse` ticks (at most 1200). With `blast`, it
   /// then blows up as any TNT; without, it vanishes then, for the mod to blow it up itself
@@ -262,6 +267,9 @@ interface players {
   /// Empties the inventory of `player`, its armour and its off hand included, never its
   /// accessory slots: those are the accessory functions' (`set-accessory`, `lock-accessories`).
   clear-inventory: func(player: player-id);
+  /// Empties the ender chest of `player`, its own chest that every ender chest opens: a game
+  /// gives a new one each round. Kept until the server stops, never saved.
+  clear-ender-chest: func(player: player-id);
   /// The game mode of `player`, if it is connected.
   mode: func(player: player-id) -> option<game-mode>;
   /// Sets the game mode of `player`; one that may not fly lands it.

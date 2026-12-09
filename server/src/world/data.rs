@@ -141,6 +141,10 @@ pub struct ServerWorldMap {
     /// Who may hurt whom among the players: `WorldRules::pvp`, kept here by
     /// `world::rules::apply_rules_system`, and the teams of the mods (`players.set-team`).
     pub duels: crate::mob::combat::Duels,
+    /// The contents of each player's ender chest (`world::private_chests`). Not saved.
+    pub ender_chests: HashMap<PlayerId, shared::world::Container>,
+    /// The chests the mods keep for a team (`world.set-chest-team`), by their cells. Not saved.
+    pub chest_teams: HashMap<IVec3, String>,
     /// The boxes of the players and of the mobs over the last ticks, which a blow, an arrow or
     /// a fireball is judged against where its striker saw them (`mob::rewind`). Not saved.
     pub history: crate::mob::rewind::WorldHistory,

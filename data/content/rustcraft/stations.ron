@@ -33,6 +33,7 @@
         "brown_bedroll": (look: Decoration, hardness: 0.2, collision: Aabb((min: (0, 0, 0), max: (1, 0.5625, 1))), usable: true),
         "green_bedroll": (look: Decoration, hardness: 0.2, collision: Aabb((min: (0, 0, 0), max: (1, 0.5625, 1))), usable: true),
         "black_bedroll": (look: Decoration, hardness: 0.2, collision: Aabb((min: (0, 0, 0), max: (1, 0.5625, 1))), usable: true),
+        "ender_chest": (light: 7, hardness: 22.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, faces: (top: "EnderChestTop", bottom: "EnderChestTop", sides: "EnderChestSide", front: "EnderChest")),
         "alembic": (hardness: 0.5, tools: [Pickaxe], needs_tool: (kind: Pickaxe, level: 0), usable: true, faces: (top: "AlembicTop")),
     },
     items: {
@@ -62,5 +63,6 @@
         "green_bedroll": (category: Stations),
         "black_bedroll": (category: Stations),
         "alembic": (category: Stations),
+        "ender_chest": (category: Stations),
     },
 )

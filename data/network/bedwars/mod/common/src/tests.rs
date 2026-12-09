@@ -202,6 +202,34 @@ fn the_maps_differ_and_are_picked_by_name_or_at_random() {
 }
 
 #[test]
+fn each_base_has_its_team_chest_and_an_ender_chest_reached_from_the_spawn_and_never_broken() {
+    for map in &MAPS {
+        for (t, base) in map.bases().iter().enumerate() {
+            let walk = walkable(map, feet(base.spawn()));
+            for (cell_at, name) in [
+                (base.team_chest(), TEAM_CHEST),
+                (base.ender_chest(), ENDER_CHEST),
+            ] {
+                let [x, y, z] = cell_at;
+                assert_eq!(cell(map, x, y, z), Some(name), "{} base {t}", map.name);
+                assert!(solid(map, [x, y - 1, z]), "on the island");
+                // within reach of a cell the spawn walks to
+                let near = walk.iter().any(|&[wx, wy, wz]| {
+                    let d = [wx - x, wy - y, wz - z];
+                    d.iter().map(|v| v * v).sum::<i32>() <= 4
+                });
+                assert!(near, "{} base {t}: {name} reached", map.name);
+                // no player breaks it nor walls it in
+                assert!(protected(map, cell_at), "{} base {t}: {name}", map.name);
+                for other in [base.spawn(), base.forge()] {
+                    assert_ne!(feet(other), cell_at, "{name} in the way");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn each_base_has_its_bed_its_forge_its_shopkeeper_and_looks_at_the_middle() {
     for map in &MAPS {
         let solid = |at| solid(map, at);

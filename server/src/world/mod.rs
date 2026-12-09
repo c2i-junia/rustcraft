@@ -28,6 +28,7 @@ pub mod orders;
 pub mod player_states;
 pub(crate) mod pool;
 pub mod portals;
+pub mod private_chests;
 pub mod progress;
 pub mod rules;
 pub mod save;

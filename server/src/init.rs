@@ -716,6 +716,8 @@ fn load_world(
         mod_events: Default::default(),
         mod_spawns: HashMap::new(),
         duels: Default::default(),
+        ender_chests: Default::default(),
+        chest_teams: Default::default(),
         history: Default::default(),
         player_strikes: Vec::new(),
         training_reports: Vec::new(),

@@ -146,20 +146,21 @@ pub mod content {
 pub mod world {
     pub use crate::api::world::{
         copy, drop_item, explode, fill, find_in_box, find_nearest, flood_remove, get_block,
-        is_loaded, now, prime_tnt, primed_tnt, set_blast_shields, set_block, set_rail,
-        set_time_of_day, string_zipline, Blast, BlastHit, BlastResult, RailShape,
+        is_loaded, now, prime_tnt, primed_tnt, set_blast_shields, set_block, set_chest_team,
+        set_rail, set_time_of_day, string_zipline, Blast, BlastHit, BlastResult, RailShape,
     };
 }
 
 /// The players of the server.
 pub mod players {
     pub use crate::api::players::{
-        accessories, account, add_effect, all, clear_effects, clear_inventory, count_item, enchant,
-        equip, give_item, health, held, launch, lock_accessories, look, mode, name, nearest,
-        off_hand, open_trade, position, respawn, select_slot, set_accessory, set_build_zones,
-        set_cooldown, set_damage_immune, set_ether, set_game_mode, set_glyphs, set_health,
-        set_hunger, set_slot, set_spawn, set_team, take_item, team, teleport, teleport_facing,
-        tell, tell_lang, unlock_accessories, Effect, Enchantment, TradeOffer, WornAccessories,
+        accessories, account, add_effect, all, clear_effects, clear_ender_chest, clear_inventory,
+        count_item, enchant, equip, give_item, health, held, launch, lock_accessories, look, mode,
+        name, nearest, off_hand, open_trade, position, respawn, select_slot, set_accessory,
+        set_build_zones, set_cooldown, set_damage_immune, set_ether, set_game_mode, set_glyphs,
+        set_health, set_hunger, set_slot, set_spawn, set_team, take_item, team, teleport,
+        teleport_facing, tell, tell_lang, unlock_accessories, Effect, Enchantment, TradeOffer,
+        WornAccessories,
     };
 
     /// The slot of the off hand, the left one, for [`set_slot`]: after the 36 of the inventory.

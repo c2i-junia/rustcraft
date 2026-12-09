@@ -18,7 +18,8 @@
 //! banded with its colour, banners and lanterns of its colour), the forge at the back between
 //! four pillars with a chimney behind it, the shopkeeper's stall (the item shop) at one side of the
 //! spawn and the stall of the keeper of the team upgrades at the other (little shops: a window of
-//! its colour), something of the theme beside the bed's nook, the floor rimmed with its concrete. The middle: a plaza on a hanging island, a dais of two steps with the crystal pad on
+//! its colour), the team's chest before the first and the ender chest before the other,
+//! something of the theme beside the bed's nook, the floor rimmed with its concrete. The middle: a plaza on a hanging island, a dais of two steps with the crystal pad on
 //! top under a tower of four pillars and a stepped roof, and four landmarks on its diagonals.
 //! An island of diamonds: a disk of radius 5 with its pad in a ring of trim and four pillars of
 //! light around it.
@@ -651,6 +652,11 @@ fn lay_base(built: &mut Built, map: &MapDef, base: &Base, team: &Team) {
     stall(&mut s, theme, team, UPGRADES_AT);
     kiosk(&mut s, map.style, theme);
     corners(&mut s, map.style, theme);
+    // the team's chest and the ender chest, facing the way from the spawn to the stalls
+    let [a, b] = crate::TEAM_CHEST_AT;
+    s.turned(a, b, 1, crate::TEAM_CHEST, 0, -b.signum());
+    let [a, b] = crate::ENDER_CHEST_AT;
+    s.turned(a, b, 1, crate::ENDER_CHEST, 0, -b.signum());
 }
 
 /// Over the way from the spawn to the front: two pillars and a lintel of the team's colour,
@@ -1106,6 +1112,8 @@ pub fn marks(map: &MapDef) -> BTreeMap<String, [i32; 3]> {
         marks.insert(format!("shop{t}"), local(base.shop()));
         marks.insert(format!("upgrades{t}"), local(base.upgrades()));
         marks.insert(format!("forge{t}"), local(feet(base.forge())));
+        marks.insert(format!("chest{t}"), local(base.team_chest()));
+        marks.insert(format!("ender{t}"), local(base.ender_chest()));
     }
     marks
 }

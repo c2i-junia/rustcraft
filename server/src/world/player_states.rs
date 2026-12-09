@@ -222,6 +222,9 @@ fn send_own_state(
         .and_then(|chest| chunks.container(chest))
         .or_else(|| {
             let pack = inventory.open_pack?;
+            if pack == shared::world::ENDER_CHEST_PACK {
+                return world_map.ender_chests.get(&player.id);
+            }
             world_map.mobs.get(&pack)?.pack.as_deref()
         });
     // the other half of a large chest

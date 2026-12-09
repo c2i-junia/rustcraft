@@ -723,6 +723,21 @@ pub fn handle_player_inputs_system(
         let (eyes, eyes_gravity) = (player.standing_eyes(), player.gravity);
         // The chest on the back of a donkey the player uses is lent to the map meanwhile
         let pack = crate::mob::pack::lend(player, input, mob_world.mobs, mob_world.chunks);
+        // and so is its own ender chest; a chest kept for another team does not open
+        let ender = super::private_chests::lend_ender(
+            player,
+            input,
+            &world_map.ender_chests,
+            mob_world.chunks,
+        );
+        let guarded = super::private_chests::guard_chests(
+            player,
+            input,
+            &world_map.duels,
+            &world_map.chest_teams,
+            mob_world.chunks,
+        );
+        let input: &PlayerFrameInput = &guarded;
         // The items whose clicks go to the mods, as the clients are told them
         if player.scripted_items != world_map.mod_events.items {
             player
@@ -775,6 +790,12 @@ pub fn handle_player_inputs_system(
             pack,
             &mut world_map.mobs,
             &mut world_map.changed_mobs,
+            chunks,
+        );
+        super::private_chests::take_back_ender(
+            ender,
+            player.id,
+            &mut world_map.ender_chests,
             chunks,
         );
         let home = &mut world_map.home;
