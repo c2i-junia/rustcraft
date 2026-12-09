@@ -594,6 +594,13 @@ mod tests {
         assert!(err.reason.contains("extra.ron"), "{err}");
     }
 
+    /// How many kinds of mobs the game's own files add after the engine's (the mini-games'
+    /// mobs of `minigames.ron`): a pack's kinds are numbered after them.
+    fn base_packs() -> u16 {
+        let content = Content::load(&game_folder()).unwrap();
+        (content.mob_names.len() - MobKind::ALL.len()) as u16
+    }
+
     /// A pack's file of one kind of mob, `name`, which flies when `body` is `Flyer`.
     fn moth(name: &str, body: &str) -> String {
         format!(
@@ -607,12 +614,13 @@ mod tests {
 
     #[test]
     fn a_file_defines_a_new_kind_of_mob_numbered_after_the_engines() {
+        let p0 = base_packs();
         let file = moth("probe_moth", "Flyer");
         let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &file)]);
         let (content, ..) = Content::load_packs(&base, None).unwrap();
         let kind = content.mob_named("probe_moth").expect("the pack's kind");
-        assert_eq!(kind, MobKind::Pack(0));
-        let first = MobKind::ALL.len();
+        assert_eq!(kind, MobKind::Pack(p0));
+        let first = MobKind::ALL.len() + usize::from(p0);
         assert_eq!(kind.index(), first);
         assert_eq!(content.mob_kind(first), Some(kind));
         assert_eq!(content.mob_kind(first + 1), None);
@@ -633,11 +641,12 @@ mod tests {
         let walker = moth("probe_moth", "Walker").replace("body: Walker,", "");
         let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &walker)]);
         let (content, ..) = Content::load_packs(&base, None).unwrap();
-        assert!(!content.mob(MobKind::Pack(0)).flies);
+        assert!(!content.mob(MobKind::Pack(p0)).flies);
     }
 
     #[test]
     fn a_spawn_egg_names_a_kind_of_a_pack_or_of_the_engine_by_its_name() {
+        let p0 = base_packs();
         let eggs = r#"(items: {
             "probe_moth_spawn_egg": (spawned_mob: probe_moth, category: Mobs),
             "probe_owl_spawn_egg": (spawned_mob: gust_owl, category: Mobs),
@@ -649,7 +658,7 @@ mod tests {
             let egg = content.item_named(name).expect("the egg");
             content.item(egg).spawned_mob
         };
-        assert_eq!(spawned("probe_moth_spawn_egg"), Some(MobKind::Pack(0)));
+        assert_eq!(spawned("probe_moth_spawn_egg"), Some(MobKind::Pack(p0)));
         assert_eq!(spawned("probe_owl_spawn_egg"), Some(MobKind::GustOwl));
         assert_eq!(spawned("fox_spawn_egg"), Some(MobKind::Fox));
 
@@ -670,11 +679,12 @@ mod tests {
 
     #[test]
     fn a_flying_pack_kind_may_be_a_mount_but_not_a_walking_one() {
+        let p0 = base_packs();
         let mount = moth("probe_moth", "Flyer")
             .replace("walk_speed: 1.6,", "walk_speed: 1.6, mount: true,");
         let (_folder, base) = content_with_packs(&[("probe", "probe.ron", &mount)]);
         let (content, ..) = Content::load_packs(&base, None).unwrap();
-        assert!(content.mob(MobKind::Pack(0)).mount);
+        assert!(content.mob(MobKind::Pack(p0)).mount);
 
         let walker = moth("probe_moth", "Walker")
             .replace("walk_speed: 1.6,", "walk_speed: 1.6, mount: true,");
@@ -717,22 +727,24 @@ mod tests {
 
     #[test]
     fn a_reload_keeps_the_number_of_a_pack_kind() {
-        let (folder, base) = content_with_packs(&[("probe", "b.ron", &moth("b_moth", "Flyer"))]);
+        // fresh kinds are numbered by name: these sort after the game's own (`bedwars_*`)
+        let p0 = base_packs();
+        let (folder, base) = content_with_packs(&[("probe", "z.ron", &moth("z_moth", "Flyer"))]);
         let (first, ..) = Content::load_packs(&base, None).unwrap();
-        assert_eq!(first.mob_named("b_moth"), Some(MobKind::Pack(0)));
+        assert_eq!(first.mob_named("z_moth"), Some(MobKind::Pack(p0)));
         // a kind named before it comes after it, and one the files drop keeps its place
         let probe = folder.path().join("probe");
-        std::fs::remove_file(probe.join("b.ron")).unwrap();
-        std::fs::write(probe.join("a.ron"), moth("a_moth", "Walker")).unwrap();
+        std::fs::remove_file(probe.join("z.ron")).unwrap();
+        std::fs::write(probe.join("y.ron"), moth("y_moth", "Walker")).unwrap();
         let (again, ..) = Content::load_packs(&base, Some(&first)).unwrap();
-        assert_eq!(again.mob_named("b_moth"), Some(MobKind::Pack(0)));
-        assert_eq!(again.mob_named("a_moth"), Some(MobKind::Pack(1)));
-        assert_eq!(again.mob(MobKind::Pack(0)), first.mob(MobKind::Pack(0)));
-        assert!(!again.mob(MobKind::Pack(1)).flies);
+        assert_eq!(again.mob_named("z_moth"), Some(MobKind::Pack(p0)));
+        assert_eq!(again.mob_named("y_moth"), Some(MobKind::Pack(p0 + 1)));
+        assert_eq!(again.mob(MobKind::Pack(p0)), first.mob(MobKind::Pack(p0)));
+        assert!(!again.mob(MobKind::Pack(p0 + 1)).flies);
         // the same files numbered afresh
         let (fresh, ..) = Content::load_packs(&base, None).unwrap();
-        assert_eq!(fresh.mob_named("a_moth"), Some(MobKind::Pack(0)));
-        assert_eq!(fresh.mob_named("b_moth"), None);
+        assert_eq!(fresh.mob_named("y_moth"), Some(MobKind::Pack(p0)));
+        assert_eq!(fresh.mob_named("z_moth"), None);
     }
 
     #[test]
@@ -776,6 +788,9 @@ mod tests {
             "{err}"
         );
         let mut short = Content::load(&game_folder()).unwrap();
+        // the game's own pack kinds (the mini-games') aside, the last kind is an engine's
+        short.mobs.truncate(MobKind::ALL.len());
+        short.mob_names.truncate(MobKind::ALL.len());
         short.mobs.pop();
         assert!(short.flaw().is_some(), "not one name per kind");
         short.mob_names.pop();
