@@ -29,6 +29,29 @@ La Haute Voie (*The Skyway*) est une course du réseau officiel pour 1 à 16 jou
 - Chaque parcours a ses records et ses fantômes. Un serveur qui passe à un nouveau mois pose le nouveau parcours à sa manche suivante, avant l’intro.
 - Un opérateur tape */skyway* pour voir le parcours et ses modules, */skyway <0-80>* pour en poser un autre entre deux manches, et */skyway month* pour revenir à celui du mois.
 
+## Le parcours avancé
+
+Pendant que tu attends la manche, choisis l’option **Parcours** : *Classique*, le parcours du mois, ou *Avancé*, un parcours bien plus long qui ne change jamais. Il a treize étapes, douze points de passage et l’arrivée, et chaque étape te prête son propre équipement et demande ses mouvements ; le titre d’une étape te dit ce qu’elle prête et comment t’en servir. Une manche du parcours avancé dure 20 minutes au plus, et il a ses propres records, fantômes et médailles.
+
+| Étape | Ton équipement | Ses mouvements |
+|---|---|---|
+| 1. Les Haies | Aucun : ton corps | Sauts longs au sortir d’une glissade, rétablissements, rebonds au mur, roulades |
+| 2. Les Ressorts | [[SpringSoles|Semelles-ressort]] | Accroupis-toi, puis saute, pour bondir sur des rebords qu’un saut n’atteint pas |
+| 3. Les Rafales | [[GustAnklet|Chevillière de rafale]] | Un second saut en l’air, par-dessus les vides et sur les marches |
+| 4. La Ruée | [[DashBracer|Brassard de ruée]], chevillière | Une ruée en l’air là où tu regardes, un second saut pour aller plus loin |
+| 5. Les Crochets | [[ChainGrapple|Grappin à chaîne]], chevillière | Des balancements d’ancre en ancre, des tractions sur les rebords |
+| 6. La Paroi | [[IceAxe|Piolets]] | Des murs de glace où s’accrocher, grimper et traverser, un bond de l’un à l’autre |
+| 7. Les Fusées | [[RocketBoots|Bottes-fusées]], chevillière | Des bonds sur la poussée des fusées, puis un saut en l’air quand elles sont vides |
+| 8. Le Soufflet | [[GustBellows|Soufflet de rafale]], chevillière | Des rafales qui te soufflent à l’opposé de ton regard : en haut des murs et des marches, par-dessus les vides, dans une soufflerie |
+| 9. La Plongée | [[DownCape|Cape de duvet]], [[AnvilHeels|talons d’enclume]] | Une chute lente et dirigée sous des rideaux de roche, des plongées sur des aiguilles, un rebond prolongé en vol plané |
+| 10. La Lumière | [[LightTether|Lien de lumière]] | Un grappin qui porte loin, même en tombant |
+| 11. Les Tyroliennes | Grappin à chaîne, chevillière | Trois tyroliennes dans le ciel, une prise en l’air, le grappin en bas |
+| 12. L’Envol | [[Elytra|Ailes de Braise]], bottes-fusées | Un vol plané depuis une jetée, un foyer de feux de camp dont la chaleur te monte sur une terrasse, des fenêtres de braise en piqué, des champignons vers un dernier vol |
+| 13. La Couronne | Grappin à chaîne, ailes, chevillière | Sauts en glissade, une cheminée, une chaîne de grappin vers un saut en l’air, une traction, une tyrolienne, un vol à travers une couronne de braise jusqu’à l’or |
+
+- Sur les tyroliennes, fais un clic droit sous le câble pour l’attraper et accroupis-toi pour lâcher : tu peux attraper le câble suivant en tombant.
+- Une chute te ramène au point de passage de l’étape, avec son équipement.
+
 ## Les médailles
 
 Chaque parcours a ses propres temps de médailles, tirés de courses de référence : chaque module est couru une fois par sa ligne normale et une fois par sa ligne experte, par des commandes que le jeu rejoue avec ses propres mouvements.
@@ -40,8 +63,9 @@ Chaque parcours a ses propres temps de médailles, tirés de courses de référe
 | Argent | Les lignes normales, deux cinquièmes plus lent |
 | Bronze | Deux fois les lignes normales |
 
-- *skyway-53*, le parcours de décembre 2026, demande 43 s pour la braise, 54 s pour l’or, 59,5 s pour l’argent et 84,5 s pour le bronze.
-- Sur les 81 parcours, la braise demande de 36 à 44 s, et aucun bronze plus de 89,5 s.
+- *skyway-53*, le parcours de décembre 2026, demande 40,5 s pour la braise, 51,5 s pour l’or, 58,5 s pour l’argent et 83 s pour le bronze.
+- Sur les 81 parcours, la braise demande de 38 à 44 s, et aucun bronze plus de 89 s.
+- Le parcours avancé demande 3:42 pour la braise, 4:40 pour l’or, 5:13 pour l’argent et 7:27,5 pour le bronze.
 
 ## L’École de l’Élan
 

@@ -1,6 +1,7 @@
 //! The bookkeeping of a race against the clock, shared by The Maze (`data/network/course/`) and
-//! The Skyway (`data/network/skyway/`): from a start through three checkpoints to a finish, a fall
-//! taking a runner back to its last checkpoint. The game says where its checkpoints are and when
+//! The Skyway (`data/network/skyway/`): from a start through checkpoints to a finish (three by
+//! default, [`SECTIONS`] sections; a track may have more, [`Track::finish`]), a fall taking a
+//! runner back to its last checkpoint. The game says where its checkpoints are and when
 //! a runner fell ([`Track`]); [`Race`] does the rest:
 //!
 //! - each runner's progress, its time once it finished, and the medal of its time ([`Medals`]);
@@ -23,7 +24,8 @@ use crate::game::{Ctx, ResultLine, Standing, TICKS_PER_SECOND};
 use crate::ghost;
 use crate::hud::MAX_ENTRIES;
 
-/// The sections of a race, between its checkpoints.
+/// The sections of a race, between its checkpoints, unless its track says otherwise
+/// ([`Track::finish`]).
 pub const SECTIONS: usize = 4;
 /// The checkpoints of a race, the start (0) and the finish ([`FINISH`]) included.
 pub const CHECKPOINTS: usize = SECTIONS + 1;
@@ -115,14 +117,23 @@ impl Medals {
 /// `players`: once that many players passed a gate, those still behind it are out. The last
 /// gate leaves two for the end; a race of fewer than three has no gate.
 pub fn gate_places(players: usize) -> Option<[usize; SECTIONS - 1]> {
-    if players < 3 {
+    let places = gate_places_of(players, SECTIONS)?;
+    Some(std::array::from_fn(|gate| places[gate]))
+}
+
+/// [`gate_places`] in a race of `sections` sections: a gate at each of its `sections - 1`
+/// checkpoints.
+pub fn gate_places_of(players: usize, sections: usize) -> Option<Vec<usize>> {
+    let gates = sections.saturating_sub(1);
+    if players < 3 || gates == 0 {
         return None;
     }
     let out = players - 2;
-    Some(std::array::from_fn(|gate| {
-        let gate = gate + 1;
-        players - (gate * out).div_ceil(SECTIONS - 1)
-    }))
+    Some(
+        (1..=gates)
+            .map(|gate| players - (gate * out).div_ceil(gates))
+            .collect(),
+    )
 }
 
 /// How far a player went: its last checkpoint, when it reached it (milliseconds since the
@@ -166,6 +177,11 @@ pub fn clock(ms: u64) -> String {
 /// The text over the hotbar of a player of the round, `elapsed_ms` since the start: its time
 /// and its checkpoint, or its final time and its medal; a text of the lang files.
 pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> LangText {
+    action_bar_of(elapsed_ms, run, medals, FINISH)
+}
+
+/// [`action_bar`] on a track whose finish is the checkpoint `finish`.
+pub fn action_bar_of(elapsed_ms: u64, run: &Run, medals: &Medals, finish: usize) -> LangText {
     match run.finished_ms {
         Some(time) => match medals.of(time) {
             // ", gold medal", as in the chat: "médaille d'or" in French, not "médaille Or"
@@ -177,7 +193,7 @@ pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> LangText {
             &[
                 &clock(elapsed_ms),
                 &run.checkpoint.to_string(),
-                &(FINISH - 1).to_string(),
+                &(finish - 1).to_string(),
             ],
         ),
     }
@@ -185,7 +201,7 @@ pub fn action_bar(elapsed_ms: u64, run: &Run, medals: &Medals) -> LangText {
 
 /// A line of the side panel with a run: `{key}_time` with its time if it finished, else
 /// `{key}_cp` with its checkpoint, after `args`.
-fn progress_line(key: &str, args: &[&str], run: &Run) -> String {
+fn progress_line(key: &str, args: &[&str], run: &Run, finish: usize) -> String {
     let mut all: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
     let key = match run.finished_ms {
         Some(time) => {
@@ -194,7 +210,7 @@ fn progress_line(key: &str, args: &[&str], run: &Run) -> String {
         }
         None => {
             all.push(run.checkpoint.to_string());
-            all.push((FINISH - 1).to_string());
+            all.push((finish - 1).to_string());
             format!("{key}_cp")
         }
     };
@@ -218,6 +234,18 @@ pub fn sidebar(
     gate: Option<Gate>,
     ranked: &[(String, Run, u32)],
     viewer: Option<usize>,
+) -> Vec<String> {
+    sidebar_of(seconds_left, medals, gate, ranked, viewer, FINISH)
+}
+
+/// [`sidebar`] on a track whose finish is the checkpoint `finish`.
+pub fn sidebar_of(
+    seconds_left: u64,
+    medals: &Medals,
+    gate: Option<Gate>,
+    ranked: &[(String, Run, u32)],
+    viewer: Option<usize>,
+    finish: usize,
 ) -> Vec<String> {
     let time = |medal| clock(medals.time(medal));
     let medal_pair = |a: Medal, b: Medal| {
@@ -259,6 +287,7 @@ pub fn sidebar(
             "minigame.race.sidebar.row",
             &[&placement.to_string(), &name],
             run,
+            finish,
         ));
     }
     if shown < ranked.len() {
@@ -269,9 +298,12 @@ pub fn sidebar(
     }
     lines.push(String::new());
     lines.push(match viewer.and_then(|index| ranked.get(index)) {
-        Some((_, run, placement)) => {
-            progress_line("minigame.race.sidebar.you", &[&placement.to_string()], run)
-        }
+        Some((_, run, placement)) => progress_line(
+            "minigame.race.sidebar.you",
+            &[&placement.to_string()],
+            run,
+            finish,
+        ),
         None => lang_line("minigame.spectating", &[]),
     });
     lines
@@ -283,8 +315,8 @@ pub trait Track {
     /// The course the hub keeps the ghosts and records of its runs under: a run of one course
     /// is no ghost on another.
     fn ghost_course(&self) -> String;
-    /// The checkpoint whose zone the feet `at` are in, if any (0 the start, [`FINISH`] the
-    /// finish).
+    /// The checkpoint whose zone the feet `at` are in, if any (0 the start, [`Track::finish`]
+    /// the finish).
     fn checkpoint_at(&self, at: [f32; 3]) -> Option<usize>;
     /// Whether the feet `at` of a player whose last checkpoint is `checkpoint` fell off.
     fn fallen(&self, at: [f32; 3], checkpoint: usize) -> bool;
@@ -294,12 +326,16 @@ pub trait Track {
     fn start_positions(&self, count: usize) -> Vec<[f32; 3]>;
     /// The medals of its times.
     fn medals(&self) -> Medals;
+    /// The index of its finish among its checkpoints: its sections, [`FINISH`] by default.
+    fn finish(&self) -> usize {
+        FINISH
+    }
 }
 
 /// What happened to a runner in a tick of [`Race::tick`], for the game to add its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
-    /// It reached `checkpoint` for the first time ([`FINISH`]: it finished). The race already
+    /// It reached `checkpoint` for the first time (the track's finish: it finished). The race already
     /// told it its time, and at the finish showed its medal; the title of a checkpoint is the
     /// game's.
     Reached { player: PlayerId, checkpoint: usize },
@@ -311,7 +347,7 @@ pub enum Moment {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 struct Progress {
     player: PlayerId,
-    /// Its last checkpoint: 0 the start, `FINISH` the finish.
+    /// Its last checkpoint: 0 the start, the track's finish the finish.
     checkpoint: usize,
     /// When it reached it, in milliseconds since the start.
     reached_ms: u64,
@@ -366,8 +402,10 @@ pub struct Race {
     /// The bests asked of the hub, by the number of the request.
     loads: Vec<(u64, PlayerId)>,
     /// The places of each gate, in a race of three or more, and how many gates closed.
-    gates: Option<[usize; SECTIONS - 1]>,
+    gates: Option<Vec<usize>>,
     closed: usize,
+    /// The index of the finish of the track of the round ([`Track::finish`]).
+    finish: usize,
 }
 
 impl Race {
@@ -381,7 +419,18 @@ impl Race {
             loads: Vec::new(),
             gates: None,
             closed: 0,
+            finish: FINISH,
         }
+    }
+
+    /// Makes the rounds from the next on last `limit_secs` at most: a track of another length.
+    pub fn set_limit_secs(&mut self, limit_secs: u64) {
+        self.limit_secs = limit_secs;
+    }
+
+    /// The index of the finish of the track of the round.
+    pub fn finish(&self) -> usize {
+        self.finish
     }
 
     fn get(&self, player: PlayerId) -> Progress {
@@ -503,7 +552,7 @@ impl Race {
 
     /// The next gate still open, and how many of its places are left.
     pub fn next_gate(&self, ctx: &Ctx) -> Option<Gate> {
-        let places = *self.gates?.get(self.closed)?;
+        let places = *self.gates.as_ref()?.get(self.closed)?;
         let checkpoint = self.closed + 1;
         let through = ctx
             .participants()
@@ -564,7 +613,8 @@ impl Race {
     pub fn start(&mut self, ctx: &mut Ctx, track: &dyn Track, welcome: &str) {
         self.progress.clear();
         let players = ctx.alive();
-        self.gates = gate_places(players.len());
+        self.finish = track.finish();
+        self.gates = gate_places_of(players.len(), self.finish);
         self.closed = 0;
         let start = vec3(track.respawn(0));
         let course = track.ghost_course();
@@ -588,7 +638,7 @@ impl Race {
         }
         self.start_chases(ctx);
         ctx.tell_all_lang(&lang(welcome, &[]));
-        if let Some(places) = self.gates {
+        if let Some(places) = &self.gates {
             ctx.tell_all_lang(&lang("minigame.race.chat.gates", &[&places[0].to_string()]));
         }
     }
@@ -601,6 +651,7 @@ impl Race {
         let now = ctx.elapsed_ms();
         let show = ctx.elapsed_ticks().is_multiple_of(2);
         let medals = track.medals();
+        let finish = self.finish;
         for player in ctx.alive() {
             let Some(centre) = ctx.host.position(player) else {
                 continue;
@@ -625,7 +676,7 @@ impl Race {
                         .and_then(|chase| ctx.host.ghost_time_near(chase.ghost, centre))
                         .map(|ghost_ms| format!(" ({})", ghost::gap(now, u64::from(ghost_ms))))
                         .unwrap_or_default();
-                    if index == FINISH {
+                    if index == finish {
                         self.get_mut(player).finished_ms = Some(now);
                         let time = clock(now);
                         let medal = medals.of(now);
@@ -643,7 +694,7 @@ impl Race {
                             "minigame.race.chat.checkpoint",
                             &[
                                 &index.to_string(),
-                                &(FINISH - 1).to_string(),
+                                &(finish - 1).to_string(),
                                 &clock(now),
                                 &gap,
                             ],
@@ -667,7 +718,7 @@ impl Race {
                 });
             }
             if show || changed {
-                let text = action_bar(now, &self.run(player), &medals);
+                let text = action_bar_of(now, &self.run(player), &medals, finish);
                 ctx.host.action_bar_lang(player, &text);
             }
         }
@@ -771,7 +822,7 @@ impl Race {
                 label: ctx.name(player),
                 value: match run.finished_ms {
                     Some(ms) => clock(ms),
-                    None => format!("{}/{FINISH}", run.checkpoint),
+                    None => format!("{}/{}", run.checkpoint, self.finish),
                 },
                 color: ctx.colour_of(player),
                 you: player == viewer,
@@ -801,18 +852,24 @@ impl Race {
             .into_iter()
             .map(|(player, run, placement)| (ctx.name(player), run, placement))
             .collect();
-        sidebar(
+        sidebar_of(
             self.seconds_left(ctx),
             medals,
             self.next_gate(ctx),
             &named,
             viewer,
+            self.finish,
         )
     }
 }
 
 /// A line of the results: a finisher's time and its medal; the checkpoints of the others.
 pub fn result_line(medals: &Medals, standing: &Standing) -> ResultLine {
+    result_line_of(medals, standing, FINISH)
+}
+
+/// [`result_line`] on a track whose finish is the checkpoint `finish`.
+pub fn result_line_of(medals: &Medals, standing: &Standing, finish: usize) -> ResultLine {
     match standing.time_ms {
         Some(ms) => ResultLine {
             score: clock(ms),
@@ -822,7 +879,7 @@ pub fn result_line(medals: &Medals, standing: &Standing) -> ResultLine {
                 .to_string(),
         },
         None => ResultLine {
-            score: format!("{}/{FINISH}", standing.score),
+            score: format!("{}/{finish}", standing.score),
             stat: "course.results.checkpoints".to_string(),
         },
     }
@@ -846,6 +903,17 @@ mod tests {
             assert!(places.windows(2).all(|p| p[0] >= p[1]));
             assert_eq!(places[SECTIONS - 2], 2, "two for the end");
         }
+        // a longer track: a gate at each of its checkpoints, two for the end
+        let places = gate_places_of(16, 13).unwrap();
+        assert_eq!(places.len(), 12);
+        assert!(places.windows(2).all(|p| p[0] >= p[1]), "{places:?}");
+        assert_eq!((places[0], places[11]), (14, 2));
+        assert_eq!(gate_places_of(16, 1), None);
+        assert_eq!(
+            gate_places(7).map(Vec::from),
+            gate_places_of(7, SECTIONS),
+            "the same as before"
+        );
     }
 
     #[test]

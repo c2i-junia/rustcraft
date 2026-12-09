@@ -25,8 +25,17 @@
 //! first, the chain grapple at the second, the Ember Wings at the third, kept to the finish. Each
 //! is an accessory, lent with those of the body ([`body`]) as one locked loadout ([`loadout`]).
 //!
+//! The waiting room offers a second route, **Advanced** ([`Route`], `advanced`): thirteen
+//! sections in a lane of their own beside the classic course, one module each, twelve
+//! checkpoints and the finish, each section lending its own gear ([`advanced::STAGES`]): the
+//! body, the spring soles, the gust anklet, the dash bracer, the chain grapple, the ice axes,
+//! the rocket boots, the gust bellows, the down cape and the anvil heels, the light tether, the
+//! ziplines, then the wings. It stays laid for good; its records and ghosts are
+//! `skyway-advanced`.
+//!
 //! A plain library with no import of the game, tested natively.
 
+pub mod advanced;
 pub mod modules;
 
 use std::collections::BTreeMap;
@@ -51,6 +60,8 @@ pub const SPECTATOR_SPAWN: [f32; 3] = WAITING_SPAWN;
 
 /// The start: a square of gold east of the box, its centre block and its half side.
 pub const START: [i32; 3] = [10, 64, 0];
+/// The start of the advanced route, in its own lane north of the classic course's.
+pub const ADVANCED_START: [i32; 3] = [10, 64, -24];
 const START_HALF: i32 = 2;
 /// The half side of the checkpoints between the start and the finish, and of the finish.
 const CHECKPOINT_HALF: i32 = 1;
@@ -59,6 +70,65 @@ const FINISH_HALF: i32 = 2;
 /// The longest a round lasts, in seconds: then the players still on the course are ranked by
 /// how far they went. Over twice the bronze time of every course (the tests check it).
 pub const TIME_LIMIT_SECS: u64 = 4 * 60;
+/// The same, on the advanced route.
+pub const ADVANCED_TIME_LIMIT_SECS: u64 = 20 * 60;
+
+/// The two routes of the Skyway, which the players of the waiting room choose (the option
+/// [`Route::OPTION`]): the classic course of the month, four sections, or the advanced route,
+/// thirteen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Route {
+    #[default]
+    Classic,
+    Advanced,
+}
+
+impl Route {
+    pub const ALL: [Route; 2] = [Route::Classic, Route::Advanced];
+    /// The id of the option of the waiting room.
+    pub const OPTION: &'static str = "route";
+
+    /// The id of its choice in the option.
+    pub fn id(self) -> &'static str {
+        match self {
+            Route::Classic => "classic",
+            Route::Advanced => "advanced",
+        }
+    }
+
+    /// The route of the choice `choice`: the classic one but for `advanced`.
+    pub fn of(choice: &str) -> Self {
+        if choice == Route::Advanced.id() {
+            Route::Advanced
+        } else {
+            Route::Classic
+        }
+    }
+
+    /// The centre block of its gold start.
+    pub fn start(self) -> [i32; 3] {
+        match self {
+            Route::Classic => START,
+            Route::Advanced => ADVANCED_START,
+        }
+    }
+
+    /// Its start, as a pad.
+    pub fn start_pad(self) -> Pad {
+        Pad {
+            centre: self.start(),
+            half: START_HALF,
+        }
+    }
+
+    /// The longest its round lasts, in seconds.
+    pub fn time_limit_secs(self) -> u64 {
+        match self {
+            Route::Classic => TIME_LIMIT_SECS,
+            Route::Advanced => ADVANCED_TIME_LIMIT_SECS,
+        }
+    }
+}
 /// How far under the lowest block of its section a player's feet go before it is taken back to
 /// its last checkpoint.
 pub const FALL_MARGIN: i32 = 4;
@@ -317,7 +387,7 @@ pub struct Reference {
 }
 
 mod runs;
-pub use runs::{REFERENCES, RUN_TICK_MS};
+pub use runs::{ADVANCED_REFERENCES, REFERENCES, RUN_TICK_MS};
 
 /// FNV-1a, 64 bits: what tells a module's map changed since its runs were recorded.
 pub fn fingerprint(text: &str) -> u64 {
@@ -335,10 +405,15 @@ fn sprint_inputs(blocks: f32) -> u32 {
 /// first module's `start` mark (3 blocks), and at each checkpoint from the edge of its zone to the
 /// next `start` mark (3.8 blocks).
 pub fn transition_inputs() -> u32 {
+    transition_inputs_of(SECTIONS)
+}
+
+/// The same for a course of `sections` modules.
+pub fn transition_inputs_of(sections: usize) -> u32 {
     let start = (START_HALF + 1) as f32;
     let reach = CHECKPOINT_HALF as f32 + 0.5 + PLAYER_WIDTH / 2.0 - 0.1;
     let checkpoint = reach + CHECKPOINT_HALF as f32 + 1.0;
-    sprint_inputs(start) + (SECTIONS as u32 - 1) * sprint_inputs(checkpoint)
+    sprint_inputs(start) + (sections as u32 - 1) * sprint_inputs(checkpoint)
 }
 
 /// The reference times of the course of `variants`, in ms: along the normal lines, and along the
@@ -358,8 +433,18 @@ pub fn reference_ms(variants: &[usize; SECTIONS]) -> [u64; 2] {
 /// times are computed, ember 1.15 of them; the Skyway's are runs, ember itself: the other
 /// factors are The Maze's over 1.15.
 pub fn medals(variants: &[usize; SECTIONS]) -> Medals {
+    medals_of(reference_ms(variants))
+}
+
+/// The medals of the advanced route, from its modules' runs as the classic course's.
+pub fn advanced_medals() -> Medals {
+    medals_of(advanced::reference_ms())
+}
+
+/// The medals of a course whose reference times are `[normal, best]`, in ms.
+fn medals_of(times: [u64; 2]) -> Medals {
     let round = |ms: f32| (ms / 500.0).ceil() as u64 * 500;
-    let [normal, best] = reference_ms(variants).map(|ms| ms as f32);
+    let [normal, best] = times.map(|ms| ms as f32);
     Medals([
         round(best),
         round(best * 1.45 / 1.15),
@@ -425,15 +510,17 @@ impl Placed {
     }
 }
 
-/// The course of a month: the start, then the module of each section, laid one after the other.
+/// A course: the start, then the module of each section, laid one after the other. The classic
+/// route's is the course of a month; the advanced route's is always the same.
 #[derive(Clone, Debug)]
 pub struct Course {
-    /// The variant of each section's module.
+    pub route: Route,
+    /// The variant of each section's module, on the classic route.
     pub variants: [usize; SECTIONS],
     /// The modules, the first section's first.
     pub modules: Vec<Placed>,
-    /// The start, the three checkpoints and the finish.
-    pub pads: [Pad; CHECKPOINTS],
+    /// The start, the checkpoints and the finish.
+    pub pads: Vec<Pad>,
     pub medals: Medals,
 }
 
@@ -443,47 +530,56 @@ impl Default for Course {
     }
 }
 
+/// Lays `maps`, each a module's name and map, from `start`: each `start` mark against the east
+/// edge of the pad before, at the height of its feet, on its centre row. The modules laid and
+/// the pads: the start, each module's checkpoint, the last one the finish.
+fn lay(start: Pad, maps: Vec<(String, Map)>) -> (Vec<Placed>, Vec<Pad>) {
+    let count = maps.len();
+    let mut pads = vec![start];
+    let mut modules = Vec::with_capacity(count);
+    for (section, (name, map)) in maps.into_iter().enumerate() {
+        let before = pads[section];
+        let [sx, sy, sz] = map.at("start");
+        let corner = [
+            before.centre[0] + before.half + 1 - sx,
+            before.centre[1] + 1 - sy,
+            before.centre[2] - sz,
+        ];
+        let world = |[x, y, z]: [i32; 3]| [corner[0] + x, corner[1] + y, corner[2] + z];
+        let [x, y, z] = world(map.at("checkpoint"));
+        pads.push(Pad {
+            centre: [x, y - 1, z],
+            half: if section + 1 == count {
+                FINISH_HALF
+            } else {
+                CHECKPOINT_HALF
+            },
+        });
+        modules.push(Placed {
+            name,
+            corner,
+            size: map.size,
+            marks: map
+                .marks
+                .iter()
+                .map(|(name, &at)| (name.clone(), world(at)))
+                .collect(),
+        });
+    }
+    (modules, pads)
+}
+
 impl Course {
-    /// Lays the module `variants[k]` of each section `k`: each `start` against the east edge of
-    /// the checkpoint before, at the height of its feet, on its centre row.
+    /// The classic course of `variants`: the module `variants[k]` of each section `k`.
     pub fn new(variants: [usize; SECTIONS]) -> Self {
-        let start = Pad {
-            centre: START,
-            half: START_HALF,
-        };
-        let mut pads = [start; CHECKPOINTS];
-        let mut modules = Vec::with_capacity(SECTIONS);
-        for (section, &variant) in variants.iter().enumerate() {
-            let map = module(section, variant);
-            let before = pads[section];
-            let [sx, sy, sz] = map.at("start");
-            let corner = [
-                before.centre[0] + before.half + 1 - sx,
-                before.centre[1] + 1 - sy,
-                before.centre[2] - sz,
-            ];
-            let world = |[x, y, z]: [i32; 3]| [corner[0] + x, corner[1] + y, corner[2] + z];
-            let [x, y, z] = world(map.at("checkpoint"));
-            pads[section + 1] = Pad {
-                centre: [x, y - 1, z],
-                half: if section + 1 == FINISH {
-                    FINISH_HALF
-                } else {
-                    CHECKPOINT_HALF
-                },
-            };
-            modules.push(Placed {
-                name: module_name(section, variant),
-                corner,
-                size: map.size,
-                marks: map
-                    .marks
-                    .iter()
-                    .map(|(name, &at)| (name.clone(), world(at)))
-                    .collect(),
-            });
-        }
+        let maps = variants
+            .iter()
+            .enumerate()
+            .map(|(section, &variant)| (module_name(section, variant), module(section, variant)))
+            .collect();
+        let (modules, pads) = lay(Route::Classic.start_pad(), maps);
         Self {
+            route: Route::Classic,
             variants,
             modules,
             pads,
@@ -491,7 +587,30 @@ impl Course {
         }
     }
 
-    /// The course numbered `layout` ([`Course::layout`]), the last one past them.
+    /// The advanced route: the module of each of its stages.
+    pub fn advanced() -> Self {
+        let maps = (0..advanced::STAGES.len())
+            .map(|stage| (advanced::module_name(stage), advanced::build(stage).map))
+            .collect();
+        let (modules, pads) = lay(Route::Advanced.start_pad(), maps);
+        Self {
+            route: Route::Advanced,
+            variants: [0; SECTIONS],
+            modules,
+            pads,
+            medals: advanced_medals(),
+        }
+    }
+
+    /// The course of `route`: the classic one numbered `layout`, or the advanced one.
+    pub fn of(route: Route, layout: usize) -> Self {
+        match route {
+            Route::Classic => Self::of_layout(layout),
+            Route::Advanced => Self::advanced(),
+        }
+    }
+
+    /// The classic course numbered `layout` ([`Course::layout`]), the last one past them.
     pub fn of_layout(layout: usize) -> Self {
         let mut rest = layout.min(LAYOUTS - 1);
         let mut variants = [0; SECTIONS];
@@ -502,9 +621,9 @@ impl Course {
         Self::new(variants)
     }
 
-    /// The index of this assembly among all of them, which names its records and ghosts on the
-    /// hub (`skyway-00` to `skyway-80`): the variants as the digits of a number in base 3, the
-    /// first section's lowest.
+    /// The index of a classic course among all of them, which names its records and ghosts on
+    /// the hub (`skyway-00` to `skyway-80`): the variants as the digits of a number in base 3,
+    /// the first section's lowest. 0 for the advanced route.
     pub fn layout(&self) -> usize {
         let mut index = 0;
         for section in (0..SECTIONS).rev() {
@@ -513,44 +632,123 @@ impl Course {
         index
     }
 
-    /// The checkpoint `index` (0 the start, [`FINISH`] the finish).
-    pub fn checkpoint(&self, index: usize) -> Pad {
-        self.pads[index.min(FINISH)]
+    /// The index of the finish among the pads: the number of sections.
+    pub fn finish(&self) -> usize {
+        self.pads.len() - 1
     }
 
-    /// The posts of the zipline to string, top first, in the world: those of the module that has
-    /// them.
+    /// The checkpoint `index` (0 the start, [`Course::finish`] the finish).
+    pub fn checkpoint(&self, index: usize) -> Pad {
+        self.pads[index.min(self.finish())]
+    }
+
+    /// The posts of the ziplines to string, top first, in the world: each pair of marks
+    /// `zip_top`/`zip_bottom`, or `zip_top_<n>`/`zip_bottom_<n>`, of a module.
+    pub fn ziplines(&self) -> Vec<([i32; 3], [i32; 3])> {
+        let mut lines = Vec::new();
+        for module in &self.modules {
+            for (name, &top) in &module.marks {
+                let Some(suffix) = name.strip_prefix("zip_top") else {
+                    continue;
+                };
+                if let Some(bottom) = module.at(&format!("zip_bottom{suffix}")) {
+                    lines.push((top, bottom));
+                }
+            }
+        }
+        lines
+    }
+
+    /// The posts of the classic course's zipline, top first: the islets'.
     pub fn zipline(&self) -> Option<([i32; 3], [i32; 3])> {
-        self.modules
-            .iter()
-            .find_map(|module| Some((module.at("zip_top")?, module.at("zip_bottom")?)))
+        self.ziplines().first().copied()
     }
 
     /// The height under which the feet of a player whose last checkpoint is `index` fell: some
     /// blocks under the bottom of its section's module and of its checkpoint.
     pub fn fall_y(&self, index: usize) -> f32 {
-        let module = &self.modules[index.min(SECTIONS - 1)];
+        let module = &self.modules[index.min(self.modules.len() - 1)];
         let lowest = module.corner[1].min(self.checkpoint(index).centre[1]);
         (lowest - FALL_MARGIN) as f32
     }
 
     /// The box of the start, the gold square east of the waiting box: a region of the worldgen.
     pub fn start_region(&self) -> ([i32; 3], [i32; 3]) {
-        let [x, y, z] = START;
-        (
-            [x - START_HALF, y, z - START_HALF],
-            [x + START_HALF, y, z + START_HALF],
-        )
+        start_region_of(self.route)
     }
+
+    /// What a runner whose last checkpoint is `checkpoint` is lent ([`loadout`]).
+    pub fn loadout(&self, checkpoint: usize) -> Vec<&'static str> {
+        match self.route {
+            Route::Classic => loadout(checkpoint),
+            Route::Advanced => advanced::loadout(checkpoint),
+        }
+    }
+
+    /// Every piece the route lends to some checkpoint: what a runner may not keep beyond its
+    /// own loadout.
+    pub fn gear(&self) -> Vec<&'static str> {
+        let mut all: Vec<&'static str> = (0..=self.finish())
+            .flat_map(|checkpoint| self.loadout(checkpoint))
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
+    /// The key of the title of the section after the checkpoint `index`.
+    pub fn section_key(&self, index: usize) -> String {
+        match self.route {
+            Route::Classic => section_key(index),
+            Route::Advanced => advanced::section_key(index),
+        }
+    }
+
+    /// The key of the line under that title: what the checkpoint `index` gave.
+    pub fn gear_key(&self, index: usize) -> &'static str {
+        match self.route {
+            Route::Classic => given_at(index).map_or("skyway.gear.none", Gear::key),
+            Route::Advanced => advanced::gear_key(index),
+        }
+    }
+
+    /// The name of each module, for the operators.
+    pub fn titles(&self) -> Vec<&'static str> {
+        match self.route {
+            Route::Classic => self
+                .variants
+                .iter()
+                .enumerate()
+                .map(|(section, &variant)| modules::TITLES[section][variant])
+                .collect(),
+            Route::Advanced => advanced::STAGES.iter().map(|stage| stage.name).collect(),
+        }
+    }
+}
+
+/// The box of the gold start of `route`.
+fn start_region_of(route: Route) -> ([i32; 3], [i32; 3]) {
+    let [x, y, z] = route.start();
+    (
+        [x - START_HALF, y, z - START_HALF],
+        [x + START_HALF, y, z + START_HALF],
+    )
 }
 
 impl Track for Course {
     fn ghost_course(&self) -> String {
-        format!("skyway-{:02}", self.layout())
+        match self.route {
+            Route::Classic => format!("skyway-{:02}", self.layout()),
+            Route::Advanced => "skyway-advanced".to_string(),
+        }
+    }
+
+    fn finish(&self) -> usize {
+        Course::finish(self)
     }
 
     fn checkpoint_at(&self, at: [f32; 3]) -> Option<usize> {
-        (0..CHECKPOINTS).find(|&index| self.checkpoint(index).zone_holds(at))
+        (0..self.pads.len()).find(|&index| self.checkpoint(index).zone_holds(at))
     }
 
     fn fallen(&self, at: [f32; 3], checkpoint: usize) -> bool {
@@ -564,7 +762,7 @@ impl Track for Course {
     /// Spread on the start, each in the middle of a block, in rows across the way.
     fn start_positions(&self, count: usize) -> Vec<[f32; 3]> {
         let side = (2 * START_HALF + 1) as usize;
-        let [x0, y, z0] = START;
+        let [x0, y, z0] = self.route.start();
         (0..count)
             .map(|i| {
                 let row = (i / side % side) as i32;
@@ -583,19 +781,23 @@ impl Track for Course {
     }
 }
 
-/// What the worldgen lays at `(x, y, z)`: the glass box at the spawn and the gold start. The
-/// modules are saved maps the gameplay places.
+/// What the worldgen lays at `(x, y, z)`: the glass box at the spawn and the gold starts of
+/// both routes. The modules are saved maps the gameplay places.
 pub fn cell(x: i32, y: i32, z: i32) -> Option<&'static str> {
     let inside = x.abs() <= BOX_HALF && z.abs() <= BOX_HALF;
     let wall = x.abs() == BOX_HALF || z.abs() == BOX_HALF;
     if inside && (y == BOX_Y || (wall && y > BOX_Y && y <= BOX_Y + BOX_WALL)) {
         return Some(GLASS);
     }
-    let start = Pad {
-        centre: START,
-        half: START_HALF,
-    };
-    (y == START[1] && start.holds(x, z)).then_some(GOLD)
+    Route::ALL
+        .into_iter()
+        .any(|route| y == route.start()[1] && route.start_pad().holds(x, z))
+        .then_some(GOLD)
+}
+
+/// The regions of the worldgen's gold starts, one a route.
+pub fn start_regions() -> Vec<([i32; 3], [i32; 3])> {
+    Route::ALL.into_iter().map(start_region_of).collect()
 }
 
 /// The highest block the worldgen lays in the column `(x, z)`, if any.

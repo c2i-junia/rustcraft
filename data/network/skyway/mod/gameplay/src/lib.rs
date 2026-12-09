@@ -12,6 +12,10 @@
 //! `/skyway <course>` lays another course between two rounds, kept until `/skyway month` lays the
 //! month's again or the server restarts.
 //!
+//! The waiting room chooses the route (the option `route`): that classic course, or the advanced
+//! route (`common::advanced`), always the same, thirteen stages laid for good in a lane of their
+//! own, each lending its own gear, its ghosts and records `skyway-advanced`.
+//!
 //! Every move is allowed but the ether runes (`blinking`), and the rest of the rules are The
 //! Maze's: no fight, hunger, mobs, drops or fall damage, the time and the weather still, and
 //! adventure. The moves the items give come with the kit of each checkpoint (`common::kit`),
@@ -22,11 +26,11 @@
 //! movement state, so the flaps are recharged and the stamina full. Nobody keeps a piece before
 //! its checkpoint: one picked up, thrown by another runner, is taken back at once.
 
-use common::{Course, Gear, FINISH, LAYOUTS, TIME_LIMIT_SECS};
+use common::{Course, Route, LAYOUTS, TIME_LIMIT_SECS};
 use rustcraft_minigame_kit::race::{self, Moment, Race, Track};
 use rustcraft_minigame_kit::{
-    rule, Arena, Ctx, Game, Host, MiniGame, ModHost, Phase, ResultLine, Settings, Standing,
-    TICKS_PER_SECOND,
+    options, rule, Arena, Ctx, Game, GameOption, Host, MiniGame, ModHost, Phase, ResultLine,
+    Settings, Standing, TICKS_PER_SECOND,
 };
 use rustcraft_modapi::client::{CameraKey, CameraSubject, RoundHud};
 use rustcraft_modapi::network::LoadedGhost;
@@ -98,6 +102,20 @@ mod layout {
     }
 }
 
+/// The route of the round kept across a reload as the id of its choice.
+mod route {
+    use common::Route;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(route: &Route, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(route.id())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Route, D::Error> {
+        Ok(Route::of(&String::deserialize(from)?))
+    }
+}
+
 /// The modules of the course, laid as saved maps.
 fn arenas(course: &Course) -> Vec<Arena> {
     course
@@ -127,8 +145,10 @@ fn describe(course: &Course) -> String {
     format!("{}: {}", course.ghost_course(), titles.join(", "))
 }
 
-/// The state of the round: the race on the course (kept as its number), whether an operator
-/// forced that course, the modules laid, and whether the zipline of the islets is strung.
+/// The state of the round: the classic course (kept as its number), whether an operator forced
+/// it, its modules laid and whether its zipline is strung; the route of the round, the advanced
+/// route (built again after a reload), its modules and which of its ziplines are strung; the
+/// race.
 #[derive(Serialize, Deserialize)]
 struct Skyway {
     #[serde(with = "layout")]
@@ -138,9 +158,36 @@ struct Skyway {
     race: Race,
     modules: Vec<Arena>,
     strung: bool,
+    #[serde(default, with = "route")]
+    route: Route,
+    #[serde(skip, default = "Course::advanced")]
+    advanced: Course,
+    #[serde(default)]
+    advanced_modules: Vec<Arena>,
+    #[serde(default)]
+    advanced_strung: Vec<bool>,
+}
+
+/// The course of `route`: the classic `course` or the `advanced` one.
+fn track_of<'a>(route: Route, course: &'a Course, advanced: &'a Course) -> &'a Course {
+    match route {
+        Route::Classic => course,
+        Route::Advanced => advanced,
+    }
 }
 
 impl Skyway {
+    /// The course of the round's route.
+    fn track(&self) -> &Course {
+        track_of(self.route, &self.course, &self.advanced)
+    }
+
+    /// The route the waiting room chose, its course's time limit on the race.
+    fn choose_route(&mut self, ctx: &Ctx) {
+        self.route = Route::of(ctx.option(Route::OPTION));
+        self.race.set_limit_secs(self.route.time_limit_secs());
+    }
+
     /// Lays the course `layout` in place of the one laid, when it is another: the modules of the
     /// one before taken out of the world (their placements forgotten, their loaded cells
     /// emptied), those of the new one placed, its zipline strung again, and the bests of the
@@ -159,33 +206,41 @@ impl Skyway {
         self.strung = false;
     }
 
-    /// Gives `player` the kit of `checkpoint`, and nothing else: its inventory emptied, then the
-    /// kit and the accessories of the body lent, its accessory slots locked
-    /// (`common::loadout`): the ice axes in a passive slot, the grapple in the active slot, the
-    /// wings on the back.
+    /// Gives `player` the kit of `checkpoint` on the round's route, and nothing else: its
+    /// inventory emptied, then its loadout lent, its accessory slots locked
+    /// (`Course::loadout`): on the classic route the ice axes in a passive slot, the grapple in
+    /// the active slot, the wings on the back; on the advanced route each stage's own gear.
     fn give_kit(&self, ctx: &mut Ctx, player: PlayerId, checkpoint: usize) {
         ctx.host.clear_inventory(player);
-        let loadout: Vec<ItemId> = common::loadout(checkpoint).into_iter().map(item).collect();
+        let loadout: Vec<ItemId> = self
+            .track()
+            .loadout(checkpoint)
+            .into_iter()
+            .map(item)
+            .collect();
         ctx.host.lock_accessories(player, &loadout);
     }
 
     /// The title of the section after `checkpoint`, with what was given there.
-    fn title(ctx: &mut Ctx, player: PlayerId, checkpoint: usize) {
-        let given = common::given_at(checkpoint).map_or("skyway.gear.none", Gear::key);
-        let title = lang(&common::section_key(checkpoint));
-        ctx.host.show_title_lang(player, &title, &lang(given));
+    fn title(&self, ctx: &mut Ctx, player: PlayerId, checkpoint: usize) {
+        let track = self.track();
+        let title = lang(&track.section_key(checkpoint));
+        ctx.host
+            .show_title_lang(player, &title, &lang(track.gear_key(checkpoint)));
     }
 
-    /// Takes back from each runner the pieces of the checkpoints it has not reached, picked up
-    /// from another's throw.
+    /// Takes back from each runner the pieces the route lends that its checkpoint does not,
+    /// picked up from another's throw.
     fn police(&self, ctx: &mut Ctx) {
+        let track = self.track();
+        let gear = track.gear();
         for player in ctx.alive() {
-            let checkpoint = self.race.run(player).checkpoint;
-            for gear in Gear::ALL {
-                if gear.checkpoint() <= checkpoint {
+            let lent = track.loadout(self.race.run(player).checkpoint);
+            for &name in &gear {
+                if lent.contains(&name) {
                     continue;
                 }
-                let piece = item(gear.item());
+                let piece = item(name);
                 let count = ctx.host.count_item(player, piece);
                 if count > 0 {
                     ctx.host.take_item(player, piece, count);
@@ -194,13 +249,23 @@ impl Skyway {
         }
     }
 
-    /// Strings the zipline of the islets once its posts are loaded; the world keeps it after.
-    fn string_zipline(&mut self, ctx: &mut Ctx) {
-        if self.strung || !ctx.elapsed_ticks().is_multiple_of(TICKS_PER_SECOND) {
+    /// Strings the ziplines of both routes once their posts are loaded, each second until they
+    /// all are; the world keeps them after.
+    fn string_ziplines(&mut self, ctx: &mut Ctx) {
+        if !ctx.elapsed_ticks().is_multiple_of(TICKS_PER_SECOND) {
             return;
         }
-        if let Some((top, bottom)) = self.course.zipline() {
-            self.strung = ctx.host.string_zipline(pos(top), pos(bottom));
+        if !self.strung {
+            if let Some((top, bottom)) = self.course.zipline() {
+                self.strung = ctx.host.string_zipline(pos(top), pos(bottom));
+            }
+        }
+        let lines = self.advanced.ziplines();
+        self.advanced_strung.resize(lines.len(), false);
+        for (strung, (top, bottom)) in self.advanced_strung.iter_mut().zip(lines) {
+            if !*strung {
+                *strung = ctx.host.string_zipline(pos(top), pos(bottom));
+            }
         }
     }
 }
@@ -214,13 +279,47 @@ impl Game for Skyway {
         let course = Course::of_layout(layout_now());
         let mut modules = arenas(&course);
         lay(&mut modules, &mut ModHost);
+        let advanced = Course::advanced();
+        let mut advanced_modules = arenas(&advanced);
+        lay(&mut advanced_modules, &mut ModHost);
         Skyway {
             course,
             forced: false,
             race: Race::new(TIME_LIMIT_SECS),
             modules,
             strung: false,
+            route: Route::Classic,
+            advanced,
+            advanced_modules,
+            advanced_strung: Vec::new(),
         }
+    }
+
+    /// The route, classic or advanced.
+    fn options(&self) -> Vec<GameOption> {
+        let routes = [
+            (Route::Classic.id(), "skyway.route.classic"),
+            (Route::Advanced.id(), "skyway.route.advanced"),
+        ];
+        vec![GameOption::new(
+            Route::OPTION,
+            "skyway.option.route",
+            &routes,
+        )]
+    }
+
+    /// The advanced route's goal, its kit, and its first stage's loadout from the box on.
+    fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
+        if Route::of(options::choice(choices, Route::OPTION)) == Route::Advanced {
+            settings.loadout = Some(self.advanced.loadout(0).into_iter().map(item).collect());
+            settings.intro_goal = "skyway.intro.goal.advanced".to_string();
+            settings.intro_rules = vec![
+                rule("light_blue_wool", "skyway.intro.checkpoints.advanced"),
+                rule("chain_grapple", "skyway.intro.kit.advanced"),
+                rule("gold_block", "course.intro.medals"),
+            ];
+        }
+        settings
     }
 
     fn settings(&self) -> Settings {
@@ -242,8 +341,9 @@ impl Game for Skyway {
     /// `SHOT_REACH` of the box alone, whose ground the players have.
     fn intro_shot(&self, _: &Ctx) -> Option<CameraSubject> {
         let [bx, _, bz] = common::WAITING_SPAWN;
-        let tops: Vec<[f32; 3]> = (0..common::CHECKPOINTS)
-            .map(|index| self.course.checkpoint(index).top())
+        let track = self.track();
+        let tops: Vec<[f32; 3]> = (0..=track.finish())
+            .map(|index| track.checkpoint(index).top())
             .take_while(|[x, _, z]| (x - bx).hypot(z - bz) <= SHOT_REACH)
             .collect();
         if tops.len() < 2 {
@@ -263,30 +363,36 @@ impl Game for Skyway {
     }
 
     /// The round's course is laid before its intro, whose camera flies over it: the month's,
-    /// unless an operator forced another.
+    /// unless an operator forced another; or the advanced route, always laid.
     fn on_intro(&mut self, ctx: &mut Ctx) {
+        self.choose_route(ctx);
         let layout = common::round_layout(self.course.layout(), self.forced, layout_now());
         self.switch(ctx, layout);
     }
 
-    /// The round starts on the month's course (laid by `on_intro`, or here for a round with no
-    /// intro), unless an operator forced another.
+    /// The round starts on the route the waiting room chose: the month's course (laid by
+    /// `on_intro`, or here for a round with no intro) unless an operator forced another, or the
+    /// advanced route.
     fn on_start(&mut self, ctx: &mut Ctx) {
+        self.choose_route(ctx);
         let layout = common::round_layout(self.course.layout(), self.forced, layout_now());
         self.switch(ctx, layout);
-        self.race.start(ctx, &self.course, "skyway.chat.welcome");
+        let track = track_of(self.route, &self.course, &self.advanced);
+        self.race.start(ctx, track, "skyway.chat.welcome");
         for player in ctx.alive() {
             self.give_kit(ctx, player, 0);
-            Self::title(ctx, player, 0);
+            self.title(ctx, player, 0);
         }
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
-        for moment in self.race.tick(ctx, &self.course) {
+        let track = track_of(self.route, &self.course, &self.advanced);
+        let finish = track.finish();
+        for moment in self.race.tick(ctx, track) {
             match moment {
-                Moment::Reached { player, checkpoint } if checkpoint < FINISH => {
+                Moment::Reached { player, checkpoint } if checkpoint < finish => {
                     self.give_kit(ctx, player, checkpoint);
-                    Self::title(ctx, player, checkpoint);
+                    self.title(ctx, player, checkpoint);
                 }
                 Moment::Fell { player, checkpoint } => {
                     self.give_kit(ctx, player, checkpoint);
@@ -295,7 +401,7 @@ impl Game for Skyway {
             }
         }
         self.police(ctx);
-        self.string_zipline(ctx);
+        self.string_ziplines(ctx);
     }
 
     /// Nobody is out: a player who dies (it should not, with no fall damage) respawns at its
@@ -334,10 +440,15 @@ impl Game for Skyway {
     }
 
     /// The players chose to play again: their progress goes, the ghosts of the round stop, and
-    /// the modules are put back as they were saved.
+    /// the modules of the route they played are put back as they were saved. The other route's
+    /// stay as they are: nobody ran them, and the advanced route's alone spend over a million
+    /// cells, half a tick's quota of saved maps.
     fn reset(&mut self, ctx: &mut Ctx) {
         self.race.reset(ctx);
-        lay(&mut self.modules, ctx.host);
+        match self.route {
+            Route::Classic => lay(&mut self.modules, ctx.host),
+            Route::Advanced => lay(&mut self.advanced_modules, ctx.host),
+        }
     }
 
     /// `/skyway`: the course laid; `/skyway <course>` lays another one while the players wait,
@@ -386,11 +497,12 @@ impl Game for Skyway {
     }
 
     fn result_line(&self, _: &Ctx, standing: &Standing) -> ResultLine {
-        race::result_line(&self.course.medals, standing)
+        let track = self.track();
+        race::result_line_of(&track.medals, standing, track.finish())
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
-        self.race.sidebar(ctx, viewer, &self.course.medals)
+        self.race.sidebar(ctx, viewer, &self.track().medals)
     }
 }
 

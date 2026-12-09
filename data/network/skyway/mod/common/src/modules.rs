@@ -21,6 +21,7 @@ pub const EXPERT_BLOCK: &str = "purple_concrete";
 /// The blocks of the props.
 pub const ANCHOR: &str = "iron_block";
 pub const LANTERN: &str = "hanging_lantern";
+pub const LAMP: &str = "lantern";
 pub const CAP: &str = "bounce_mushroom_cap";
 pub const STEM: &str = "bounce_mushroom_stem";
 pub const POST: &str = "zipline_post";
@@ -100,6 +101,19 @@ pub enum Feat {
         anchor: [i32; 3],
         to: [i32; 3],
     },
+    /// A hook thrown on the swing from the iron block `from` to the iron block `anchor`, further
+    /// on: the chain goes to it, the speed kept, without a touch of the ground.
+    Rehook { from: [i32; 3], anchor: [i32; 3] },
+    /// A pull up a cliff from the floor block `from` to the iron block `lip`, the edge of the
+    /// floor on top of it, onto which the pull vaults: too high for a mantle.
+    Vault { from: [i32; 3], lip: [i32; 3] },
+    /// A drop off the floor block `from` onto the mushroom `cap`, and a hook thrown at the top of
+    /// its bounce to the iron block `anchor`: the swing starts at the bounce's height.
+    Catch {
+        from: [i32; 3],
+        cap: [i32; 3],
+        anchor: [i32; 3],
+    },
     /// A step off the floor block `from` onto the bounce mushroom `cap` (its centre), which
     /// throws the runner up to the floor block `to`.
     Bounce {
@@ -112,6 +126,15 @@ pub enum Feat {
     Launch { cap: [i32; 3] },
     /// A zipline from the post `top` down to the post `bottom`, strung by the gameplay.
     Zip { top: [i32; 3], bottom: [i32; 3] },
+    /// A hook thrown at the iron block `anchor` by the rider of the zipline from the post `top`
+    /// to the post `bottom`, let go on its way: the swing on it, with the speed of the ride,
+    /// carries the rider to the floor block `to`, the west edge of the landing.
+    ZipHook {
+        top: [i32; 3],
+        bottom: [i32; 3],
+        anchor: [i32; 3],
+        to: [i32; 3],
+    },
     /// A glide from over the floor block `from` (or, after a `Launch`, from where the bounce
     /// leaves the runner) to the floor block `to`, the nearest of the landing, using `flaps`
     /// flaps of the wings.
@@ -160,60 +183,79 @@ pub fn build(section: usize, variant: usize) -> Module {
 }
 
 /// The rows of the normal line (the centre's) and of the expert line.
-const NORMAL: [i32; 2] = [MID - 1, MID + 1];
-const EXPERT: [i32; 2] = [MID + 3, MID + 5];
+pub(crate) const NORMAL: [i32; 2] = [MID - 1, MID + 1];
+pub(crate) const EXPERT: [i32; 2] = [MID + 3, MID + 5];
 
 /// A line as it is walked east while it is built: its rows and block, the next column and the
 /// level of the floor it is on (the block's height: the feet stand one higher).
 #[derive(Clone, Copy, Debug)]
-struct Walk {
-    line: Line,
-    rows: [i32; 2],
-    block: &'static str,
-    x: i32,
-    level: i32,
+pub(crate) struct Walk {
+    pub(crate) line: Line,
+    pub(crate) rows: [i32; 2],
+    pub(crate) block: &'static str,
+    pub(crate) x: i32,
+    pub(crate) level: i32,
 }
 
 impl Walk {
-    fn mid(&self) -> i32 {
+    pub(crate) fn mid(&self) -> i32 {
         (self.rows[0] + self.rows[1]) / 2
     }
 
-    fn at(&self, x: i32, y: i32) -> [i32; 3] {
+    pub(crate) fn at(&self, x: i32, y: i32) -> [i32; 3] {
         [x, y, self.mid()]
     }
 }
 
-/// A module being built: a scratch map larger than any module, the moves noted, the section, and
-/// whether its floors are solid down to its bottom (y 0) or one block thick.
-struct Build {
-    map: Map,
-    feats: Vec<(Line, Feat)>,
-    section: usize,
-    solid: bool,
+/// A module being built: a scratch map larger than any module, the moves noted, the colour of its
+/// section, whether it ends on the gold finish, and whether its floors are solid down to its
+/// bottom (y 0) or one block thick.
+pub(crate) struct Build {
+    pub(crate) map: Map,
+    pub(crate) feats: Vec<(Line, Feat)>,
+    pub(crate) colour: &'static str,
+    pub(crate) last: bool,
+    pub(crate) solid: bool,
 }
 
-const SCRATCH: [i32; 3] = [120, 48, WIDTH];
+pub(crate) const SCRATCH: [i32; 3] = [120, 48, WIDTH];
 
 impl Build {
-    /// A module of `section` whose runner comes in at the level `start`: the fork across both
-    /// lines' rows, three columns long, and the `start` mark over its west end.
+    /// A module of the classic `section` whose runner comes in at the level `start`.
     fn new(section: usize, start: i32, solid: bool) -> Self {
+        Self::of(COLOURS[section], section + 1 == SECTIONS, start, solid)
+    }
+
+    /// A module in `colour`, the last of its course when `last`, whose runner comes in at the
+    /// level `start`: the fork across both lines' rows, three columns long, and the `start` mark
+    /// over its west end.
+    pub(crate) fn of(colour: &'static str, last: bool, start: i32, solid: bool) -> Self {
+        Self::sized(SCRATCH, colour, last, start, solid)
+    }
+
+    /// The same on a scratch map of `size`.
+    pub(crate) fn sized(
+        size: [i32; 3],
+        colour: &'static str,
+        last: bool,
+        start: i32,
+        solid: bool,
+    ) -> Self {
         let mut build = Build {
-            map: Map::new(SCRATCH),
+            map: Map::new(size),
             feats: Vec::new(),
-            section,
+            colour,
+            last,
             solid,
         };
-        let colour = COLOURS[section];
         build.floor(colour, [0, 2], start, [NORMAL[0], EXPERT[1]]);
         build.map.mark("start", [0, start + 1, MID]);
         build
     }
 
-    fn walk(&self, line: Line, level: i32) -> Walk {
+    pub(crate) fn walk(&self, line: Line, level: i32) -> Walk {
         let (rows, block) = match line {
-            Line::Normal => (NORMAL, COLOURS[self.section]),
+            Line::Normal => (NORMAL, self.colour),
             Line::Expert => (EXPERT, EXPERT_BLOCK),
         };
         Walk {
@@ -225,26 +267,26 @@ impl Build {
         }
     }
 
-    fn note(&mut self, walk: &Walk, feat: Feat) {
+    pub(crate) fn note(&mut self, walk: &Walk, feat: Feat) {
         self.feats.push((walk.line, feat));
     }
 
     /// A floor of `block` from column `xs[0]` to `xs[1]` at `level` across `rows`, solid down to
     /// the bottom in a solid module.
-    fn floor(&mut self, block: &'static str, xs: [i32; 2], level: i32, rows: [i32; 2]) {
+    pub(crate) fn floor(&mut self, block: &'static str, xs: [i32; 2], level: i32, rows: [i32; 2]) {
         let low = if self.solid { 0 } else { level };
         self.map
             .fill([xs[0], low, rows[0]], [xs[1], level, rows[1]], block);
     }
 
     /// `n` columns of floor at the line's level.
-    fn run(&mut self, walk: &mut Walk, n: i32) {
+    pub(crate) fn run(&mut self, walk: &mut Walk, n: i32) {
         self.floor(walk.block, [walk.x, walk.x + n - 1], walk.level, walk.rows);
         walk.x += n;
     }
 
     /// `n` empty columns crossed by `jump`, to a floor `rise` higher.
-    fn gap(&mut self, walk: &mut Walk, n: i32, rise: i32, jump: Jump) {
+    pub(crate) fn gap(&mut self, walk: &mut Walk, n: i32, rise: i32, jump: Jump) {
         let from = walk.at(walk.x - 1, walk.level);
         self.note(
             walk,
@@ -260,7 +302,7 @@ impl Build {
     }
 
     /// A wall two blocks high, climbed by a mantle: the next run is on its top.
-    fn up(&mut self, walk: &mut Walk) {
+    pub(crate) fn up(&mut self, walk: &mut Walk) {
         let at = walk.at(walk.x, walk.level + 1);
         self.note(walk, Feat::Mantle { at, rise: 2 });
         self.map.fill(
@@ -273,7 +315,7 @@ impl Build {
 
     /// A step `drop` blocks down; four and more is a high step, a landing that would hurt, where
     /// a roll saves time.
-    fn down(&mut self, walk: &mut Walk, drop: i32) {
+    pub(crate) fn down(&mut self, walk: &mut Walk, drop: i32) {
         if drop >= 4 {
             let from = walk.at(walk.x - 1, walk.level);
             self.note(walk, Feat::Drop { from, drop });
@@ -283,7 +325,7 @@ impl Build {
 
     /// A chute of `n` columns (even) going down half a block a column, slabs and blocks in turn:
     /// a slide speeds up down it. Returns the jump a gap at its foot asks for.
-    fn chute(&mut self, walk: &mut Walk, n: i32) -> Jump {
+    pub(crate) fn chute(&mut self, walk: &mut Walk, n: i32) -> Jump {
         let top = walk.level;
         for i in 0..n {
             let x = walk.x + i;
@@ -310,21 +352,21 @@ impl Build {
     /// A chimney climbed by wall kicks, its ledges `steps` apart one a side in turn, its exit on
     /// its east wall: four columns, the west wall with a door at the floor, two inside, the east
     /// wall, walled on both sides of the line's rows.
-    fn chimney(&mut self, walk: &mut Walk, steps: &[i32]) {
+    pub(crate) fn chimney(&mut self, walk: &mut Walk, steps: &[i32]) {
         let (floor, ledges, top) = self.shaft(walk, steps);
         self.note(walk, Feat::Chimney { floor, ledges, top });
     }
 
     /// A flue `height` high: a chimney with no ledge, climbed with the axes kicking from wall to
     /// wall.
-    fn flue(&mut self, walk: &mut Walk, height: i32) {
+    pub(crate) fn flue(&mut self, walk: &mut Walk, height: i32) {
         let (floor, _, top) = self.shaft(walk, &[height]);
         self.note(walk, Feat::Flue { floor, top });
     }
 
     /// The walls and ledges of a chimney of `steps` (`chimney`): its floor's cell in its west
     /// column, its ledges and its top.
-    fn shaft(&mut self, walk: &mut Walk, steps: &[i32]) -> ([i32; 3], Vec<i32>, i32) {
+    pub(crate) fn shaft(&mut self, walk: &mut Walk, steps: &[i32]) -> ([i32; 3], Vec<i32>, i32) {
         let x = walk.x;
         let floor = walk.level;
         let top = floor + steps.iter().sum::<i32>();
@@ -361,7 +403,7 @@ impl Build {
 
     /// Faces of `face` climbed with the ice axes, `heights` high, each set back a column from the
     /// one under it, a ledge of the line's block on top of each.
-    fn faces(&mut self, walk: &mut Walk, face: &'static str, heights: &[i32]) {
+    pub(crate) fn faces(&mut self, walk: &mut Walk, face: &'static str, heights: &[i32]) {
         let floor = walk.level;
         let mut level = floor;
         for (k, height) in heights.iter().enumerate() {
@@ -397,7 +439,7 @@ impl Build {
 
     /// An iron anchor at `at` under a small islet of `block` over it, hanging lanterns on both
     /// sides of it: a target for the grapple.
-    fn anchor(&mut self, at: [i32; 3], block: &'static str) {
+    pub(crate) fn anchor(&mut self, at: [i32; 3], block: &'static str) {
         let [x, y, z] = at;
         self.map
             .fill([x - 2, y + 1, z - 1], [x + 2, y + 1, z + 1], block);
@@ -406,8 +448,18 @@ impl Build {
         self.map.set([x, y, z + 1], Some(LANTERN));
     }
 
+    /// A lip of iron along the west edge of a floor at `level`, in the column `x` across `rows`,
+    /// a lantern standing on each of its ends: a ledge a pull of the grapple vaults onto.
+    pub(crate) fn lip(&mut self, x: i32, level: i32, rows: [i32; 2]) {
+        self.map
+            .fill([x, level, rows[0]], [x, level, rows[1]], ANCHOR);
+        for z in rows {
+            self.map.set([x, level + 1, z], Some(LAMP));
+        }
+    }
+
     /// A bounce mushroom: its cap of three by three centred on `at`, on a stem down to the bottom.
-    fn mushroom(&mut self, at: [i32; 3]) {
+    pub(crate) fn mushroom(&mut self, at: [i32; 3]) {
         let [x, y, z] = at;
         self.map.fill([x - 1, y, z - 1], [x + 1, y, z + 1], CAP);
         if y > 0 {
@@ -417,13 +469,10 @@ impl Build {
 
     /// A brazier: campfires across `half` rows each side of `at`'s, three columns long, on a
     /// pillar of the section's colour down to the bottom.
-    fn brazier(&mut self, walk: &Walk, at: [i32; 3], half: i32) {
+    pub(crate) fn brazier(&mut self, walk: &Walk, at: [i32; 3], half: i32) {
         let [x, y, z] = at;
-        self.map.fill(
-            [x - 1, 0, z - half],
-            [x + 1, y - 1, z + half],
-            COLOURS[self.section],
-        );
+        self.map
+            .fill([x - 1, 0, z - half], [x + 1, y - 1, z + half], self.colour);
         self.map
             .fill([x - 1, y, z - half], [x + 1, y, z + half], BRAZIER);
         self.note(walk, Feat::Thermal { at, half });
@@ -431,7 +480,7 @@ impl Build {
 
     /// A ring of ember blocks lying flat, two blocks out from `centre` on every side: a halo
     /// under the line of a glide, which no glider flies into.
-    fn ring(&mut self, walk: &Walk, centre: [i32; 3]) {
+    pub(crate) fn ring(&mut self, walk: &Walk, centre: [i32; 3]) {
         let [x, y, z] = centre;
         for dx in -2i32..=2 {
             for dz in -2i32..=2 {
@@ -445,7 +494,7 @@ impl Build {
 
     /// Brings both lines to the same column at the same level, lays the merge across both and the
     /// checkpoint (or the finish), and cuts the map to what it holds.
-    fn end(mut self, title: &'static str, mut lines: [Walk; 2]) -> Module {
+    pub(crate) fn end(mut self, title: &'static str, mut lines: [Walk; 2]) -> Module {
         assert_eq!(lines[0].level, lines[1].level, "{title}: the lines meet");
         let x = lines[0].x.max(lines[1].x);
         for walk in &mut lines {
@@ -455,19 +504,23 @@ impl Build {
             }
         }
         let level = lines[0].level;
-        self.floor(
-            COLOURS[self.section],
-            [x, x + 1],
-            level,
-            [NORMAL[0], EXPERT[1]],
-        );
+        self.floor(self.colour, [x, x + 1], level, [NORMAL[0], EXPERT[1]]);
         self.pad(title, x + 2, level)
+    }
+
+    /// Lays the merge of a module with no expert line, two columns across both lines east of
+    /// `walk`, and the checkpoint (or the finish): `end` would lay the expert walk's floor in
+    /// purple all the way, a shortcut.
+    pub(crate) fn end_alone(mut self, title: &'static str, walk: Walk) -> Module {
+        let x = walk.x;
+        self.floor(self.colour, [x, x + 1], walk.level, [NORMAL[0], EXPERT[1]]);
+        self.pad(title, x + 2, walk.level)
     }
 
     /// The checkpoint east of the column `x` at `level`, or the gold finish for the last section,
     /// and the cut map.
-    fn pad(mut self, title: &'static str, x: i32, level: i32) -> Module {
-        let (block, half) = if self.section + 1 == SECTIONS {
+    pub(crate) fn pad(mut self, title: &'static str, x: i32, level: i32) -> Module {
+        let (block, half) = if self.last {
             (GOLD, 2)
         } else {
             (CHECKPOINT, 1)
@@ -476,7 +529,7 @@ impl Build {
         self.map.fill(
             [x, low, MID - half],
             [x + 2 * half, level, MID + half],
-            COLOURS[self.section],
+            self.colour,
         );
         self.map.fill(
             [x, level, MID - half],
@@ -659,18 +712,19 @@ fn islet(build: &mut Build, block: &'static str, xs: [i32; 2], level: i32, rows:
 
 /// The high islet where both lines meet, from column `x` at `level`, six long, its zipline's top
 /// post on a mast of three one column from its east end: the cable runs over the head of a player
-/// on the last column, who catches it from under it. Then the landing islet down the zipline, its
-/// post on a pillar of two at its east end, and the checkpoint just past it.
+/// on the last column, who catches it from under it; a floor a line laid there already stays. Then
+/// the landing islet down the zipline, its post on a pillar of two at its east end, and the
+/// checkpoint just past it.
 fn iles_end(mut build: Build, title: &'static str, x: i32, level: i32, landing: i32) -> Module {
     let orange = COLOURS[2];
     let normal = build.walk(Line::Normal, level);
-    islet(
-        &mut build,
-        orange,
-        [x, x + 5],
-        level,
-        [NORMAL[0], EXPERT[1]],
-    );
+    for column in x..=x + 5 {
+        for row in NORMAL[0]..=EXPERT[1] {
+            if build.map.get([column, level, row]).is_none() {
+                build.map.set([column, level, row], Some(orange));
+            }
+        }
+    }
     build
         .map
         .fill([x + 4, level + 1, MID], [x + 4, level + 3, MID], POST);
@@ -689,8 +743,10 @@ fn iles_end(mut build: Build, title: &'static str, x: i32, level: i32, landing: 
     build.pad(title, post + 1, landing)
 }
 
-/// The swings: an anchor over the gap to the second islet, a mushroom up to the high islet; the
-/// expert line drops onto a mushroom at once, up to its own islet, and swings to the high one.
+/// The volley: a swing over the void to a long islet, then a swing off its end, at the top of
+/// which an anchor high over the high islet is hooked and pulled up to; the expert line drops onto a
+/// mushroom, hooks a high anchor at the top of its bounce, and flies from that swing onto the high
+/// islet, which it slows down on along an apron.
 fn iles_swings() -> Module {
     let orange = COLOURS[2];
     let mut build = Build::new(2, 10, false);
@@ -706,42 +762,44 @@ fn iles_swings() -> Module {
             to: [18, 10, MID],
         },
     );
-    islet(&mut build, orange, [18, 22], 10, NORMAL);
-    build.mushroom([26, 2, MID]);
+    islet(&mut build, orange, [18, 26], 10, NORMAL);
+    build.anchor([32, 17, MID], orange);
     build.note(
         &normal,
-        Feat::Bounce {
-            from: [22, 10, MID],
-            cap: [26, 2, MID],
-            to: [29, 18, MID],
+        Feat::Swing {
+            from: [26, 10, MID],
+            anchor: [32, 17, MID],
+            to: [50, 18, MID],
+        },
+    );
+    build.anchor([51, 24, MID], orange);
+    build.note(
+        &normal,
+        Feat::Rehook {
+            from: [32, 17, MID],
+            anchor: [51, 24, MID],
         },
     );
     let ez = expert.mid();
     build.mushroom([6, 3, ez]);
+    build.anchor([16, 26, ez], EXPERT_BLOCK);
     build.note(
         &expert,
-        Feat::Bounce {
+        Feat::Catch {
             from: [2, 10, ez],
             cap: [6, 3, ez],
-            to: [10, 18, ez],
+            anchor: [16, 26, ez],
         },
     );
-    islet(&mut build, EXPERT_BLOCK, [10, 14], 18, EXPERT);
-    build.anchor([22, 25, ez], EXPERT_BLOCK);
-    build.note(
-        &expert,
-        Feat::Swing {
-            from: [14, 18, ez],
-            anchor: [22, 25, ez],
-            to: [29, 18, ez],
-        },
-    );
-    iles_end(build, TITLES[2][0], 29, 18, 10)
+    // the swing on it flings the expert far onto the high islet: an apron on to slow down on
+    islet(&mut build, EXPERT_BLOCK, [50, 60], 18, EXPERT);
+    iles_end(build, TITLES[2][0], 50, 18, 10)
 }
 
-/// The bounces: two mushrooms in a row up to a high islet, and a swing down from it to where
-/// the lines meet; the expert line drops far onto a mushroom at the bottom, up to its islet, and
-/// takes one long swing.
+/// The bounces: a mushroom up to an islet, a pull up its cliff onto the lip of a higher one, and
+/// a swing down from it to where the lines meet; the expert line drops far onto a mushroom at
+/// the bottom, hooks an anchor at the top of the bounce, hooks a second one at the top of that
+/// swing, and lets go of it over its strip of the high islet.
 fn iles_bounces() -> Module {
     let orange = COLOURS[2];
     let mut build = Build::new(2, 14, false);
@@ -757,109 +815,119 @@ fn iles_bounces() -> Module {
             to: [14, 18, MID],
         },
     );
-    islet(&mut build, orange, [14, 17], 18, NORMAL);
-    build.mushroom([20, 10, MID]);
+    islet(&mut build, orange, [14, 18], 18, NORMAL);
+    // a cliff of the islet's block up to a lip of iron, six blocks higher
+    build
+        .map
+        .fill([22, 18, NORMAL[0]], [28, 23, NORMAL[1]], orange);
+    build.floor(orange, [22, 28], 24, NORMAL);
+    build.lip(22, 24, NORMAL);
     build.note(
         &normal,
-        Feat::Bounce {
-            from: [17, 18, MID],
-            cap: [20, 10, MID],
-            to: [24, 22, MID],
+        Feat::Vault {
+            from: [18, 18, MID],
+            lip: [22, 24, MID],
         },
     );
-    islet(&mut build, orange, [24, 27], 22, NORMAL);
-    build.anchor([33, 28, MID], orange);
+    build.anchor([36, 29, MID], orange);
     build.note(
         &normal,
         Feat::Swing {
-            from: [27, 22, MID],
-            anchor: [33, 28, MID],
-            to: [38, 18, MID],
+            from: [28, 24, MID],
+            anchor: [36, 29, MID],
+            to: [44, 18, MID],
         },
     );
     let ez = expert.mid();
     build.mushroom([7, 0, ez]);
+    build.anchor([18, 29, ez], EXPERT_BLOCK);
     build.note(
         &expert,
-        Feat::Bounce {
+        Feat::Catch {
             from: [2, 14, ez],
             cap: [7, 0, ez],
-            to: [12, 18, ez],
+            anchor: [18, 29, ez],
         },
     );
-    islet(&mut build, EXPERT_BLOCK, [12, 16], 18, EXPERT);
-    build.anchor([27, 24, ez], EXPERT_BLOCK);
+    build.anchor([38, 30, ez], EXPERT_BLOCK);
     build.note(
         &expert,
-        Feat::Swing {
-            from: [16, 18, ez],
-            anchor: [27, 24, ez],
-            to: [38, 18, ez],
+        Feat::Rehook {
+            from: [18, 29, ez],
+            anchor: [38, 30, ez],
         },
     );
-    iles_end(build, TITLES[2][1], 38, 18, 8)
+    // the expert's own strip of the high islet, a long one to land on fast
+    islet(&mut build, EXPERT_BLOCK, [44, 54], 18, EXPERT);
+    iles_end(build, TITLES[2][1], 44, 18, 8)
 }
 
-/// The archipelago: three swings from islet to islet, then a mushroom up to the high islet; the
-/// expert line's first swing, on a long chain, skips an islet.
+/// The archipelago: lanterns over the void, three anchors hooked one from the swing on the other
+/// without a touch of the ground, then a mushroom up to the high islet; the expert line swings on
+/// a long chain to a far anchor, and flies from that swing onto its strip of the high islet.
 fn iles_archipelago() -> Module {
     let orange = COLOURS[2];
     let mut build = Build::new(2, 10, false);
     let normal = build.walk(Line::Normal, 10);
     let expert = build.walk(Line::Expert, 10);
     islet(&mut build, orange, [3, 6], 10, NORMAL);
-    let islets = [[15, 18], [27, 30], [39, 42]];
-    let anchors = [11, 23, 35];
-    let mut from = 6;
-    for (xs, anchor) in islets.into_iter().zip(anchors) {
-        build.anchor([anchor, 16, MID], orange);
+    let anchors = [[12, 17, MID], [24, 18, MID], [35, 18, MID]];
+    build.anchor(anchors[0], orange);
+    build.note(
+        &normal,
+        Feat::Swing {
+            from: [6, 10, MID],
+            anchor: anchors[0],
+            to: [38, 10, MID],
+        },
+    );
+    for pair in anchors.windows(2) {
+        build.anchor(pair[1], orange);
         build.note(
             &normal,
-            Feat::Swing {
-                from: [from, 10, MID],
-                anchor: [anchor, 16, MID],
-                to: [xs[0], 10, MID],
+            Feat::Rehook {
+                from: pair[0],
+                anchor: pair[1],
             },
         );
-        islet(&mut build, orange, xs, 10, NORMAL);
-        from = xs[1];
     }
+    islet(&mut build, orange, [38, 43], 10, NORMAL);
     let ez = expert.mid();
-    build.anchor([15, 19, ez], EXPERT_BLOCK);
+    build.anchor([12, 18, ez], EXPERT_BLOCK);
     build.note(
         &expert,
         Feat::Swing {
             from: [2, 10, ez],
-            anchor: [15, 19, ez],
-            to: [27, 10, ez],
+            anchor: [12, 18, ez],
+            to: [38, 10, ez],
         },
     );
-    islet(&mut build, EXPERT_BLOCK, [27, 30], 10, EXPERT);
-    build.anchor([35, 16, ez], EXPERT_BLOCK);
+    build.anchor([30, 20, ez], EXPERT_BLOCK);
     build.note(
         &expert,
-        Feat::Swing {
-            from: [30, 10, ez],
-            anchor: [35, 16, ez],
-            to: [39, 10, ez],
+        Feat::Rehook {
+            from: [12, 18, ez],
+            anchor: [30, 20, ez],
         },
     );
-    islet(&mut build, EXPERT_BLOCK, [39, 42], 10, EXPERT);
+    islet(&mut build, EXPERT_BLOCK, [38, 43], 10, EXPERT);
+    // the expert's own strip of the high islet, a long one to land on fast
+    islet(&mut build, EXPERT_BLOCK, [49, 59], 18, EXPERT);
     // one mushroom across both lines up to the high islet
-    build.map.fill([44, 2, NORMAL[0]], [46, 2, EXPERT[1]], CAP);
-    build.map.fill([45, 0, MID], [45, 1, MID], STEM);
+    build.map.fill([45, 2, NORMAL[0]], [47, 2, EXPERT[1]], CAP);
+    build.map.fill([46, 0, MID], [46, 1, MID], STEM);
     for walk in [&normal, &expert] {
         let z = walk.mid();
         build.note(
             walk,
             Feat::Bounce {
-                from: [42, 10, z],
-                cap: [45, 2, z],
-                to: [48, 18, z],
+                from: [43, 10, z],
+                cap: [46, 2, z],
+                to: [49, 18, z],
             },
         );
     }
-    iles_end(build, TITLES[2][2], 48, 18, 10)
+    iles_end(build, TITLES[2][2], 49, 18, 10)
 }
 
 // Le Grand Vol (red): a launch, a glide with the Ember Wings, braziers whose thermals give the

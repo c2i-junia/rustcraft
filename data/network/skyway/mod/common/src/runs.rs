@@ -45,19 +45,19 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
     ],
     [
         Reference {
-            map: 0x62e6175e0d0bcb88,
-            normal: 618,
-            expert: 575,
+            map: 0xd7e4de8fb6ce4006,
+            normal: 722,
+            expert: 626,
         },
         Reference {
-            map: 0x8d477406ab16ac1c,
-            normal: 787,
-            expert: 492,
+            map: 0x1ca310cf1b223250,
+            normal: 810,
+            expert: 762,
         },
         Reference {
-            map: 0x13b37f97b1817649,
-            normal: 821,
-            expert: 743,
+            map: 0x868137f2411aaa57,
+            normal: 777,
+            expert: 618,
         },
     ],
     [
@@ -77,4 +77,74 @@ pub const REFERENCES: [[Reference; 3]; 4] = [
             expert: 503,
         },
     ],
+];
+
+/// Each module's of the advanced route, by stage: the hash of its map and the inputs each line's
+/// run took (the normal run's again for a module with no expert line).
+pub const ADVANCED_REFERENCES: [Reference; 13] = [
+    Reference {
+        map: 0xbc1d6c78924695b0,
+        normal: 499,
+        expert: 475,
+    },
+    Reference {
+        map: 0x6dcad2eeefaf3170,
+        normal: 1303,
+        expert: 1065,
+    },
+    Reference {
+        map: 0xc00c738ae6c15109,
+        normal: 1223,
+        expert: 1102,
+    },
+    Reference {
+        map: 0x3ec9b8971e0aaa92,
+        normal: 1192,
+        expert: 1053,
+    },
+    Reference {
+        map: 0x8391227ab9f72b4e,
+        normal: 1287,
+        expert: 1287,
+    },
+    Reference {
+        map: 0x6ac1b048e9ed322d,
+        normal: 880,
+        expert: 611,
+    },
+    Reference {
+        map: 0x8af3470712a6bdf6,
+        normal: 1286,
+        expert: 1014,
+    },
+    Reference {
+        map: 0x5f772b1090c01f2a,
+        normal: 1267,
+        expert: 1003,
+    },
+    Reference {
+        map: 0x3c3c5b609cfbdab4,
+        normal: 1503,
+        expert: 1183,
+    },
+    Reference {
+        map: 0x977b217174ea95da,
+        normal: 1478,
+        expert: 1478,
+    },
+    Reference {
+        map: 0x988fe4dcb6909859,
+        normal: 908,
+        expert: 793,
+    },
+    Reference {
+        map: 0x6c5c43f05a7f3464,
+        normal: 1449,
+        expert: 1234,
+    },
+    Reference {
+        map: 0xc8754154aa2f6f29,
+        normal: 1320,
+        expert: 1104,
+    },
 ];

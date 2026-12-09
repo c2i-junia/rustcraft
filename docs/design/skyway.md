@@ -505,3 +505,136 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
   grapple. Both failed on the old maps.
 - **The times.** The runs are unchanged; each Îles expert run is one input faster (`iles-0` 618 /
   575, `iles-1` 787 / 492, `iles-2` 821 / 743). No course's medals change.
+
+## Grapple v2 and the advanced route (2026-12-09)
+
+The owner found the chain grapple hard to control and asked for a study, then for its
+recommendations built, Les Îles crochets made fun on the new grapple, and a second, far longer
+route of twelve checkpoints or more using every move of the game. The grapple's own design is
+`docs/design/grapple.md`.
+
+### Les Îles crochets on the new grapple
+
+The new grapple lifts on the hook, swings at once off a ledge with the run-up, keeps the speed of
+a fall, pulls onto ledges (hold V) and lets go on Jump. The three modules are rebuilt around
+those verbs, each still with a normal and an expert line and the zipline down to the checkpoint:
+
+- `iles-0`, the volley: a swing over the void to a long islet, a swing off its end, and at the
+  top of it a hook on an anchor over the high islet, pulled up to. The expert line drops onto a
+  mushroom, hooks a high anchor at the top of the bounce and flies from that swing onto the high
+  islet, slowing down along an apron.
+- `iles-1`, the bounces: a mushroom up to an islet, a pull up its cliff onto an iron lip six
+  blocks higher, a swing down to the merge. The expert line drops far onto a mushroom, hooks at
+  the top of the bounce, hooks a second anchor at the top of that swing and lets go over its
+  strip.
+- `iles-2`, the archipelago: anchors hooked one from the top of the swing on the other,
+  without a touch of the ground, then a mushroom up to the high islet. The expert line swings
+  on a long chain to a far anchor and flies from that swing onto its strip.
+
+New moves the physics tests check (`common/src/tests.rs`), each against the game's numbers:
+
+| Feat | What it checks |
+|---|---|
+| `Rehook { from, anchor }` | the next anchor is within reach from the top of the swing on `from`, the ray free |
+| `Vault { from, lip }` | a pull from the floor to an iron lip too high for a mantle, the lip lit |
+| `Catch { from, cap, anchor }` | a drop onto a mushroom, and the anchor within reach at the top of the bounce |
+| `ZipHook { top, bottom, anchor, to }` | from some point of a zipline's cable, the anchor within reach up and ahead, and the swing able to carry the rider to `to` |
+
+A zipline's landing check accepts a cable whose end hangs over another cable (caught in the
+air), or a `ZipHook` leaving from it.
+
+### The advanced route
+
+- **The choice.** The waiting room's option `route` (`Route`, `skyway.option.route`): Classic,
+  the month's course, or Advanced. The advanced route is laid once at setup in a lane of its own
+  north of the classic course (`ADVANCED_START`, z −24) and never changes; its records and
+  ghosts are `skyway-advanced`; a round of it lasts 20 minutes at most.
+- **The stages.** Thirteen modules (`common/src/advanced/<name>.rs`, `maps/adv-<nn>-<name>.ron`),
+  one per section, twelve light blue checkpoints and the gold finish. Each `Stage` names its
+  colour, its loadout (locked in the accessory slots, given again on a fall), the pieces its line
+  `needs`, and the key of its gear line, shown under its title at the checkpoint before it.
+- **The runs.** `runs/adv-<nn>-<name>.ron` as the classic runs, with `kit` and `needs`:
+  `skyway_runs.rs` replays the normal run again without each piece it needs and expects a fall,
+  so no stage can be run without the gear it is about. A stage has an expert line in purple only
+  where a shortcut is worth it; the expert run then touches purple at two steps at least and is
+  faster.
+
+| # | Stage | Colour | Gear | The moves |
+|---|---|---|---|---|
+| 1 | Les Haies | lime | the body | long jumps, mantles, a chimney of kicks, a roll, a chute into a long jump |
+| 2 | Les Ressorts | yellow | spring soles | steps and towers only a sprung jump reaches, a hurdle, sprung mantles |
+| 3 | Les Rafales | cyan | gust anklet | gaps for no jump, walls for no mantle, a side kick, a kick back, a saved drop, a geyser |
+| 4 | La Ruée | orange | dash bracer, anklet | dashes over gaps, into cliffs and a mantle, a slalom aslant, a dash off a geyser's top |
+| 5 | Les Crochets | red | chain grapple, anklet | every verb of the grapple: a pull onto a lip, a slingshot, four anchors in a chain, a swing steered aside, a swing let out low |
+| 6 | La Paroi | white | ice axe | a face, a traverse over the void, a leap caught in the air, a flue, a face under a roof |
+| 7 | Les Fusées | pink | rocket boots, anklet | far hops on the thrust, walls climbed into a mantle, a gap past the fuel |
+| 8 | Le Soufflet | light gray | gust bellows, anklet | a wall a gust down climbs, gaps a gust back crosses, a stair, a wind tunnel, a well |
+| 9 | La Plongée | blue | down cape, anvil heels | floats over voids, a curtain to drop under, needles slammed, a bounce floated on |
+| 10 | La Lumière | gray | light tether | a great arc, a pull up 22 blocks, a light caught in a fall, a slingshot, two lights in a chain |
+| 11 | Les Tyroliennes | brown | chain grapple, anklet | three ziplines down the sky, the next caught in the air, a swing at the bottom |
+| 12 | L'Envol | magenta | ember wings, rocket boots | a glide, a hearth of campfires, windows of ember, mushrooms into a last glide |
+| 13 | La Couronne | green | all of it | long jumps, kicks, a grapple chain into an air jump, a pull, a zipline, a glide through a crown of ember |
+
+- **The times.** Each stage's runs (inputs of 16 ms), the stages with no expert line counting
+  their normal run for both:
+
+| # | Stage | Normal | Expert |
+|---|---|---|---|
+| 1 | Les Haies | 7.98 s | 7.60 s |
+| 2 | Les Ressorts | 20.85 s | 17.04 s |
+| 3 | Les Rafales | 19.57 s | 17.63 s |
+| 4 | La Ruée | 19.07 s | 16.85 s |
+| 5 | Les Crochets | 20.59 s | — |
+| 6 | La Paroi | 14.08 s | 9.78 s |
+| 7 | Les Fusées | 20.58 s | 16.22 s |
+| 8 | Le Soufflet | 20.27 s | 16.05 s |
+| 9 | La Plongée | 24.05 s | 18.93 s |
+| 10 | La Lumière | 23.65 s | — |
+| 11 | Les Tyroliennes | 14.53 s | 12.69 s |
+| 12 | L'Envol | 23.18 s | 19.74 s |
+| 13 | La Couronne | 21.12 s | 17.66 s |
+
+  With the sprints between them, the route's normal time is 4:17.1 and its expert time 3:42.0:
+  the ember asks 3:42, gold 4:40, silver 5:13 and bronze 7:27.5, under half of the round's 20
+  minutes. A ghost keeps 10 minutes now (`MAX_GHOST_TICKS`, 12 000 ticks, about 84 KB, under the
+  hub's 128 KiB), so a slow run of the route is kept whole.
+- **The classic courses.** The Îles' new runs (`iles-0` 722 / 626 inputs, `iles-1` 810 / 762,
+  `iles-2` 777 / 618, were 618 / 575, 787 / 492 and 821 / 743) move the medals: `skyway-53` asks
+  40.5, 51.5, 58.5 and 83 s (was 43, 54, 59.5 and 84.5 s), the embers of the 81 courses are 38
+  to 44 s, the slowest bronze 89 s.
+
+### Tests and pictures
+
+- The native tests of `common` check every module's feats against the physics and its map
+  against its file; `server/tests/skyway_runs.rs` replays the 13 stages' runs and their needs;
+  `server/tests/skyway_pack.rs`'s
+  `the_advanced_route_chosen_in_the_waiting_room_lends_each_stage_its_own_gear` plays a round
+  on it in a real server (each stage's loadout, the finish, the ghost to the hub).
+- `client/src/e2e/minigame_shots.rs`'s `snapshot_the_skyway_advanced` (ignored, `UI_SNAPSHOTS=1`)
+  takes the waiting room with the route chosen and each stage from above.
+
+### Open points
+
+- **Gear the runs do not prove.** A stage's `needs` are checked by replaying its normal run
+  without each piece: that run fails, but another way may exist. La Plongée's needles can be
+  floated over and the ledge after them dropped onto, so the anvil heels are lent but not needed;
+  its expert line floats over one void (9 wide, 6 down: a long jump out of a slide falls 2.5
+  short), then is the body's, rolls and long jumps.
+- **No feat for the accessories.** The physics tests have feats for the body, the grapple, the
+  ziplines, the wings and the bounces, none for the air jump, the dash, the rockets, the gusts,
+  the cape, the slam or the tether's reach: those gaps are checked by the replayed runs only.
+  The trace of `skyway_runs.rs` does not show a dash under way, the air jumps or the gusts spent.
+- **Glass screens.** Les Rafales, La Ruée, Le Soufflet and La Plongée stand a wall of glass on
+  row 8 between their lines, so that the expert line's floors are no stepping stones across the
+  normal line's gaps. From afar they read as large glass walls.
+- **No expert line** on Les Crochets and La Lumière.
+- **The times are the tool's.** The runs are tool-assisted and brisk (about 20 s a stage on
+  the normal lines): a first run of the route takes far longer than its bronze (7:27.5), and a
+  round of 20 minutes ranks those still on it by how far they went.
+- **The jump buffer.** Holding Jump through a landing jumps again; the runs avoid it, the game
+  is unchanged.
+- **Cost.** The advanced route's thirteen maps are 1.1 million cells, laid once at setup and
+  put back only after a round on that route (`Game::reset`): putting both routes back after
+  every round spent over half of a tick's quota of saved maps, and a `/skyway <n>` in the same
+  tick then failed to lay its course.
+- **The École** does not train the moves of the advanced route's accessories.

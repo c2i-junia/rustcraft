@@ -1183,6 +1183,8 @@ fall damage, adventure, a death eliminates no one, gates for a race of three or 
 | `kit(checkpoint)`, `Gear`, `given_at`, `body(checkpoint)`, `loadout(checkpoint)` | the gear of each checkpoint: nothing at the start, the ice axes (a passive slot) from the first, the chain grapple (the active slot) from the second, the wings (the back) from the third; lent with the accessories of the body (grip gloves, slide greaves, crampon soles, and the knee pads until the axes take their slot) as one loadout, the accessory slots locked (`players::lock_accessories`); a fall gives it again. `server/tests/skyway_runs.rs` lends its runner the same |
 | `layout_of_month(month)`, `month_of`, `round_layout` | the course of the month, the same on every server (December 2026 `skyway-53`, January 2027 `skyway-12`), and the course of a round: the month's unless an operator forced one |
 | `medals(variants)`, `runs::RUNS`, `reference_ms` | the medals of a course from its reference runs (below) |
+| `Route`, `Course::advanced()`, `Course::of(route, layout)` | the route a waiting room chose (the option `route`, `classic` or `advanced`) and its course |
+| `advanced::STAGES`, `Stage`, `advanced::reference_ms`, `advanced_medals` | the thirteen stages of the advanced route (below): name, colour, loadout, the pieces its line needs, the key of its gear line; its times and medals |
 
 **The modules and the runs.** Each module is built by its function of `modules.rs` and saved as
 `maps/<section>-<variant>.ron`; the native tests check every move of `feats` against the physics
@@ -1215,8 +1217,25 @@ and lets go of the race's bests of the old course.
 **The medals.** N is the course's normal time (its modules' normal runs) and E its expert time
 (their expert runs), each plus the 140 inputs (2.24 s) of the sprints between them. The ember is
 E, gold E × 1.45 / 1.15, silver N × 1.4 / 1.15, bronze N × 2 / 1.15, each rounded up to half a
-second: `skyway-53` asks 43, 54, 59.5 and 84.5 s; over the 81 courses the ember is 36 to 44 s and
-the slowest bronze 89.5 s.
+second: `skyway-53` asks 40.5, 51.5, 58.5 and 83 s; over the 81 courses the ember is 38 to 44 s
+and the slowest bronze 89 s.
+
+**The advanced route.** The waiting room offers the option `route` (`/option route advanced`):
+the classic course of the month, or the advanced route, always the same, laid for good at setup
+in a lane of its own north of the classic one (`ADVANCED_START`, z −24). It has thirteen
+sections, one module each (`common/src/advanced/<name>.rs`, saved as
+`maps/adv-<nn>-<name>.ron`), twelve checkpoints and the finish, a round of 20 minutes at most
+(`ADVANCED_TIME_LIMIT_SECS`), and records and ghosts of its own (`skyway-advanced`). Each stage
+lends its own gear (`Stage::loadout`, locked as the classic kit, given again after a fall) and
+asks for its moves: the body, the spring soles, the gust anklet, the dash bracer, the chain
+grapple, the ice axes, the rocket boots, the gust bellows, the down cape and the anvil heels, the
+light tether, the ziplines, then the wings; its title shows the stage's gear line
+(`skyway.gear.adv.<name>`). A stage has an expert line in purple only where a shortcut is worth
+it. Its run, `runs/adv-<nn>-<name>.ron`, also names its `kit` and the pieces it `needs`:
+`skyway_runs.rs` replays the normal run again without each of them and expects it to fail, so a
+stage cannot be run without the gear it is about. Its maps are written and its runs recorded as
+the classic modules', and its medals come from its runs the same way (`advanced_medals`, the
+transitions of thirteen sections): 3:42, 4:40, 5:13 and 7:27.5.
 
 **The hub's catalogue.** The game is `skyway` in `hub/network.example.toml` (1 to 16 players,
 `participation` 2, `finish` 5, `best_time` 10). The live hub reads that file only for its first
@@ -1232,9 +1251,9 @@ list moves the featured weeks of the seasons after it.
 **The lobby.** It has its islet on the ring, east of the Heart (the one of Trapline, a game
 removed), and the École de l'Élan stands on a terrace of The Maze's islet (see "The hub: Le
 Brasier"). `server/tests/skyway_pack.rs` plays rounds on two courses
-(the kit per checkpoint, the falls, the zipline, the ghosts, `/skyway`), `skyway_runs.rs`
-replays the 24 runs, and the native tests of `common` check the modules, the 81 courses and their
-medals.
+(the kit per checkpoint, the falls, the zipline, the ghosts, `/skyway`) and one on the advanced
+route (each stage's gear, its ghost), `skyway_runs.rs` replays the runs of both routes, and the
+native tests of `common` check the modules, the 81 courses and their medals.
 
 ## Skyblock
 

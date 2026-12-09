@@ -1,4 +1,6 @@
-use super::modules::{build, ANCHOR, BRAZIER, CAP, CHUTE, EXPERT_BLOCK, LANTERN, POST, RING, STEM};
+use super::modules::{
+    build, ANCHOR, BRAZIER, CAP, CHUTE, EXPERT_BLOCK, LAMP, LANTERN, POST, RING, STEM,
+};
 use super::physics::*;
 use super::*;
 use std::path::PathBuf;
@@ -7,7 +9,7 @@ fn maps_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../maps")
 }
 
-/// Every module: its section, its map's name and the module.
+/// Every module of the classic course: its section, its map's name and the module.
 fn all_modules() -> Vec<(usize, String, Module)> {
     (0..SECTIONS)
         .flat_map(|section| {
@@ -16,6 +18,22 @@ fn all_modules() -> Vec<(usize, String, Module)> {
                 (section, name, build(section, variant))
             })
         })
+        .collect()
+}
+
+/// Every module of the advanced route: its stage, its map's name and the module.
+fn advanced_modules() -> Vec<(usize, String, Module)> {
+    (0..advanced::STAGES.len())
+        .map(|stage| (stage, advanced::module_name(stage), advanced::build(stage)))
+        .collect()
+}
+
+/// Every module of both routes, by its map's name.
+fn every_module() -> Vec<(String, Module)> {
+    all_modules()
+        .into_iter()
+        .chain(advanced_modules())
+        .map(|(_, name, module)| (name, module))
         .collect()
 }
 
@@ -94,7 +112,7 @@ fn line_at(a: [f32; 3], b: [f32; 3], x: f32) -> (f32, f32) {
 #[test]
 fn the_saved_maps_are_those_the_crate_builds() {
     let update = std::env::var_os("UPDATE_MAPS").is_some();
-    for (_, name, module) in all_modules() {
+    for (name, module) in every_module() {
         let path = maps_dir().join(format!("{name}.ron"));
         let text = module.map.to_ron();
         if update {
@@ -112,7 +130,6 @@ fn the_saved_maps_are_those_the_crate_builds() {
 fn each_module_starts_open_and_ends_on_its_checkpoint() {
     let mut titles = Vec::new();
     for (section, name, module) in all_modules() {
-        let map = &module.map;
         assert!(
             module.title.starts_with(SECTION_NAMES[section]),
             "{name}: {}",
@@ -121,6 +138,43 @@ fn each_module_starts_open_and_ends_on_its_checkpoint() {
         titles.push(module.title);
         let variant = name[name.len() - 1..].parse::<usize>().unwrap();
         assert_eq!(module.title, modules::TITLES[section][variant], "{name}");
+        starts_open_and_ends(&name, &module, COLOURS[section], section + 1 == FINISH);
+        assert!(module.map.palette.contains(&EXPERT_BLOCK), "{name}");
+        // both lines ask for something
+        for line in [Line::Normal, Line::Expert] {
+            assert!(
+                module.feats.iter().any(|(on, _)| *on == line),
+                "{name}: {line:?}"
+            );
+        }
+    }
+    titles.sort();
+    titles.dedup();
+    assert_eq!(titles.len(), 12, "a name each");
+    for (stage, name, module) in advanced_modules() {
+        let colour = advanced::STAGES[stage].colour;
+        let last = stage + 1 == advanced::STAGES.len();
+        assert_eq!(
+            module.title,
+            format!("adv-{}", advanced::STAGES[stage].name)
+        );
+        starts_open_and_ends(&name, &module, colour, last);
+        // the normal line asks for something, and the expert line too where there is one
+        assert!(
+            module.feats.iter().any(|(on, _)| *on == Line::Normal),
+            "{name}"
+        );
+        let purple = module.map.palette.contains(&EXPERT_BLOCK);
+        let expert = module.feats.iter().any(|(on, _)| *on == Line::Expert);
+        assert_eq!(purple, expert, "{name}: a purple line asks for something");
+    }
+}
+
+/// The checks of every module: it starts open on its centre row, ends on its checkpoint (the
+/// finish when `last`) at its east face, its marks in its box, in `colour`.
+fn starts_open_and_ends(name: &str, module: &Module, colour: &str, last: bool) {
+    {
+        let map = &module.map;
         assert_eq!(map.size[2], WIDTH, "{name}");
         let [sx, sy, sz] = map.at("start");
         assert_eq!(sx, 0, "{name}: the start on the west face");
@@ -130,7 +184,7 @@ fn each_module_starts_open_and_ends_on_its_checkpoint() {
         assert_eq!(map.get([sx, sy + 1, sz]), None, "{name}");
         assert!(map.get([sx, sy - 1, sz]).is_some(), "{name}");
         let [x, y, z] = map.at("checkpoint");
-        let (pad, half) = if section + 1 == FINISH {
+        let (pad, half) = if last {
             (GOLD, FINISH_HALF)
         } else {
             (CHECKPOINT, CHECKPOINT_HALF)
@@ -148,27 +202,16 @@ fn each_module_starts_open_and_ends_on_its_checkpoint() {
         for (mark, at) in &map.marks {
             assert!(map.index(*at).is_some(), "{name}: {mark} in its box");
         }
-        // its own colour, the expert line's purple, and no checkpoint block but its own
-        assert!(map.palette.contains(&COLOURS[section]), "{name}");
-        assert!(map.palette.contains(&EXPERT_BLOCK), "{name}");
+        // its own colour, and no checkpoint block but its own
+        assert!(map.palette.contains(&colour), "{name}");
         let checkpoints = map
             .cells
             .iter()
             .filter(|&&cell| cell > 0 && map.palette[cell as usize - 1] == CHECKPOINT)
             .count();
-        let expected = if section + 1 == FINISH { 0 } else { 9 };
+        let expected = if last { 0 } else { 9 };
         assert_eq!(checkpoints, expected, "{name}");
-        // both lines ask for something
-        for line in [Line::Normal, Line::Expert] {
-            assert!(
-                module.feats.iter().any(|(on, _)| *on == line),
-                "{name}: {line:?}"
-            );
-        }
     }
-    titles.sort();
-    titles.dedup();
-    assert_eq!(titles.len(), 12, "a name each");
 }
 
 /// Checks the move `feat` of `module` against the physics, and that its blocks are there.
@@ -317,7 +360,12 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
             // too tall for the kicks of a jump, within what the axes climb on a whole stamina
             assert!((top - y) as f32 > chimney_step(), "{name}: {feat:?}");
             assert!(top - y <= EXPERT_CLIMB, "{name}: {feat:?}");
-            assert_eq!(line, Line::Expert, "{name}: a flue is for the axes' kicks");
+            // on the classic route the flue is the expert line's; a stage of the advanced
+            // route may teach it on its normal line
+            assert!(
+                line == Line::Expert || name.starts_with("adv-"),
+                "{name}: a flue is for the axes' kicks"
+            );
         }
         Feat::Climb { foot, height } => {
             let [x, y, z] = foot;
@@ -347,6 +395,11 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
             assert!(map.get(to).is_some() && map.get([to[0] - 1, to[1], z]).is_none());
             // too far to jump
             assert!(to[0] - x - 1 > long_jump_gap(), "{name}: {feat:?}");
+            // a swing that goes on to another hook lands where the last one takes it
+            let goes_on = module
+                .feats
+                .iter()
+                .any(|(_, f)| matches!(f, Feat::Rehook { from, .. } if *from == anchor));
             // in reach from the eyes at the edge, the ray free
             let eyes = [x as f32 + 1.0, y as f32 + 1.0 + EYES, z as f32 + 0.5];
             let hook = centre(anchor);
@@ -358,22 +411,149 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
             // the swing back up to the height it left at reaches over the landing, not higher
             let body = [eyes[0], y as f32 + 1.9, eyes[2]];
             let mirror = 2.0 * hook[0] - body[0];
-            assert!(to[0] as f32 <= mirror, "{name}: {feat:?} lands ({mirror})");
-            assert!(to[1] <= y, "{name}: {feat:?} never climbs");
+            if !goes_on {
+                assert!(to[0] as f32 <= mirror, "{name}: {feat:?} lands ({mirror})");
+                assert!(to[1] <= y, "{name}: {feat:?} never climbs");
+            }
             // the arc is free of blocks
             let rope = distance(body, [hook[0], hook[1], body[2]]);
             let start = (body[1] - hook[1]).atan2(body[0] - hook[0]);
-            let end = std::f32::consts::PI - start;
+            // the mirror of the start across the vertical under the hook
+            let end = -std::f32::consts::PI - start;
             let steps = 64;
             for step in 0..=steps {
                 let angle = start + (end - start) * step as f32 / steps as f32;
                 let bx = hook[0] + rope * angle.cos();
                 let by = hook[1] + rope * angle.sin();
-                if bx > to[0] as f32 - 0.3 {
+                // over the landing: its top is reached past its edge
+                if bx + BODY_WIDTH / 2.0 > to[0] as f32 {
                     break;
+                }
+                // jumped off: the body past the edge it left
+                if bx - BODY_WIDTH / 2.0 < (x + 1) as f32 {
+                    continue;
                 }
                 assert!(by - 0.9 > 0.0, "{name}: {feat:?} over the bottom");
                 assert!(!body_hits(map, bx, by - 0.9, z), "{name}: {feat:?} at {bx}");
+            }
+        }
+        Feat::ZipHook {
+            top,
+            bottom,
+            anchor,
+            to,
+        } => {
+            assert_eq!(map.get(anchor), Some(ANCHOR), "{name}: {feat:?}");
+            for side in [-1, 1] {
+                let at = [anchor[0], anchor[1], anchor[2] + side];
+                assert_eq!(map.get(at), Some(LANTERN), "{name}: lit");
+            }
+            assert!(
+                module.feats.iter().any(|(_, f)| matches!(f,
+                    Feat::Zip { top: t, bottom: b } if *t == top && *b == bottom)),
+                "{name}: {feat:?} off a zipline"
+            );
+            // from some point of the cable's hanging part, the eyes of its rider reach the
+            // anchor, ahead and up, the ray free, and the swing back up reaches over the landing
+            let tie = |post: [i32; 3]| {
+                [
+                    post[0] as f32 + 0.5,
+                    post[1] as f32 + ZIPLINE_TIE,
+                    post[2] as f32 + 0.5,
+                ]
+            };
+            let (a, b) = (tie(top), tie(bottom));
+            let length = distance(a, b);
+            let hook = centre(anchor);
+            let from = (0..=(length * 4.0) as i32).any(|step| {
+                let along = (step as f32 / 4.0).clamp(1.0, length - 1.0) / length;
+                let eyes = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * along);
+                let eyes = [eyes[0], eyes[1] - 2.1 + EYES, eyes[2]];
+                distance(eyes, hook) <= ANCHOR_REACH
+                    && hook[0] > eyes[0] + 4.0
+                    && hook[1] > eyes[1] + 4.0
+                    && (to[0] as f32) <= 2.0 * hook[0] - eyes[0]
+                    && (to[1] as f32) < eyes[1] - EYES
+                    && segment(eyes, hook)
+                        .into_iter()
+                        .all(|at| at == anchor || !solid(map, at))
+            });
+            assert!(from, "{name}: {feat:?} from no point of the cable");
+            assert!(map.get(to).is_some() && map.get([to[0] - 1, to[1], to[2]]).is_none());
+        }
+        Feat::Rehook { from, anchor } => {
+            for hook in [from, anchor] {
+                assert_eq!(map.get(hook), Some(ANCHOR), "{name}: {feat:?}");
+                for side in [-1, 1] {
+                    let at = [hook[0], hook[1], hook[2] + side];
+                    assert_eq!(map.get(at), Some(LANTERN), "{name}: lit");
+                }
+            }
+            assert_eq!(from[2], anchor[2], "{name}: {feat:?} on its line");
+            assert!(anchor[0] > from[0] + 4, "{name}: {feat:?} further on");
+            // within the reach of a player swinging on the first, which carries it up to a rope
+            // of a few blocks toward the second, in sight of it
+            let (a, b) = (centre(from), centre(anchor));
+            assert!(distance(a, b) <= ANCHOR_REACH + 6.0, "{name}: {feat:?}");
+            let near = |at: [i32; 3], hook: [i32; 3]| (0..3).all(|i| (at[i] - hook[i]).abs() <= 2);
+            for at in segment(a, b) {
+                assert!(
+                    near(at, from) || near(at, anchor) || !solid(map, at),
+                    "{name}: {feat:?} {at:?} in the way"
+                );
+            }
+        }
+        Feat::Vault { from, lip } => {
+            let [x, y, z] = from;
+            assert!(map.get(from).is_some(), "{name}: {feat:?}");
+            assert_eq!(map.get(lip), Some(ANCHOR), "{name}: {feat:?}");
+            for side in [-1, 1] {
+                assert_eq!(
+                    map.get([lip[0], lip[1] + 1, lip[2] + side]),
+                    Some(LAMP),
+                    "{name}"
+                );
+            }
+            // room on top of the lip, and too high for a mantle
+            for up in 1..=2 {
+                assert_eq!(map.get([lip[0], lip[1] + up, lip[2]]), None, "{name}: room");
+            }
+            let rise = (lip[1] - y) as f32;
+            assert!(rise > jump_apex() + MANTLE_MAX_RISE, "{name}: {feat:?}");
+            // in reach from the eyes at the edge, the ray to its west face free
+            let eyes = [x as f32 + 1.0, y as f32 + 1.0 + EYES, z as f32 + 0.5];
+            let face = [
+                lip[0] as f32 - 0.01,
+                lip[1] as f32 + 0.5,
+                lip[2] as f32 + 0.5,
+            ];
+            assert!(distance(eyes, face) <= ANCHOR_REACH, "{name}: {feat:?}");
+            for at in segment(eyes, face) {
+                assert!(!solid(map, at), "{name}: {at:?} in the way");
+            }
+        }
+        Feat::Catch { from, cap, anchor } => {
+            assert!(map.get(from).is_some(), "{name}: {feat:?}");
+            assert_eq!(map.get(cap), Some(CAP), "{name}");
+            assert_eq!(map.get(anchor), Some(ANCHOR), "{name}: {feat:?}");
+            for side in [-1, 1] {
+                let at = [anchor[0], anchor[1], anchor[2] + side];
+                assert_eq!(map.get(at), Some(LANTERN), "{name}: lit");
+            }
+            // the top of the bounce of a drop from `from`, a block lower, its eyes within reach
+            // of the anchor, under it
+            let fallen = (from[1] - cap[1]) as f32;
+            assert!(fallen >= 2.0, "{name}: {feat:?}");
+            let feet = (cap[1] + 1) as f32 + bounce(fallen) - 1.0;
+            let eyes = [cap[0] as f32 + 0.5, feet + EYES, cap[2] as f32 + 0.5];
+            let hook = centre(anchor);
+            assert!(distance(eyes, hook) <= ANCHOR_REACH, "{name}: {feat:?}");
+            assert!(hook[1] > eyes[1] + 1.0, "{name}: {feat:?} above the top");
+            for cy in cap[1] + 1..=feet as i32 + 2 {
+                assert_eq!(map.get([cap[0], cy, cap[2]]), None, "{name}: {feat:?}");
+            }
+            for at in segment(eyes, hook) {
+                assert!(at == anchor || !solid(map, at), "{name}: {at:?} in the way");
             }
         }
         Feat::Bounce { from, cap, to } => {
@@ -492,10 +672,21 @@ fn check(name: &str, module: &Module, line: Line, feat: &Feat) {
                         && free),
                 "{name}: the zipline is not caught from its islet: {catches:?}"
             );
-            // the rider stops over the landing, a short drop above it
+            // the rider stops over the landing, a short drop above it; or over another cable,
+            // a short drop under it, caught in the air; or the grapple goes on from there
             let stop = [bottom[0] - 1, bottom[1], bottom[2]];
+            let under = module.feats.iter().any(|(_, f)| match *f {
+                Feat::Zip { top: t, bottom: b } if t[0] < stop[0] && stop[0] < b[0] => {
+                    let (ta, tb) = (tie(t), tie(b));
+                    let at = stop[0] as f32 + 0.5;
+                    let y = ta[1] + (tb[1] - ta[1]) * (at - ta[0]) / (tb[0] - ta[0]);
+                    (1.0..=4.0).contains(&(tie(bottom)[1] - y))
+                }
+                Feat::ZipHook { bottom: b, .. } => b == bottom,
+                _ => false,
+            });
             assert!(
-                (2..=5).any(|down| map.get([stop[0], stop[1] - down, stop[2]]).is_some()),
+                under || (2..=5).any(|down| map.get([stop[0], stop[1] - down, stop[2]]).is_some()),
                 "{name}: a landing under the end"
             );
         }
@@ -598,7 +789,7 @@ fn every_move_of_every_module_is_within_the_physics() {
     assert_eq!(long_jump_gap(), 4);
     assert!((jump_apex() - 1.25).abs() < 0.01);
     assert!((chimney_step() - 5.05).abs() < 0.02, "{}", chimney_step());
-    for (_, name, module) in all_modules() {
+    for (name, module) in every_module() {
         for (line, feat) in &module.feats {
             check(&name, &module, *line, feat);
         }
@@ -667,8 +858,22 @@ fn each_section_asks_for_its_moves() {
             }
             2 => {
                 assert!(any(&normal, &|f| matches!(f, Feat::Swing { .. })), "{name}");
-                assert!(any(&all, &|f| matches!(f, Feat::Bounce { .. })), "{name}");
-                assert!(any(&expert, &|f| matches!(f, Feat::Swing { .. })), "{name}");
+                assert!(
+                    any(&all, &|f| matches!(
+                        f,
+                        Feat::Bounce { .. } | Feat::Catch { .. }
+                    )),
+                    "{name}"
+                );
+                assert!(
+                    any(&expert, &|f| matches!(
+                        f,
+                        Feat::Swing { .. } | Feat::Catch { .. }
+                    )),
+                    "{name}"
+                );
+                // a swing goes on to another hook without a touch of the ground
+                assert!(any(&all, &|f| matches!(f, Feat::Rehook { .. })), "{name}");
                 let zips = all.iter().filter(|f| matches!(f, Feat::Zip { .. })).count();
                 assert_eq!(zips, 1, "{name}");
                 let map = &module.map;
@@ -681,17 +886,34 @@ fn each_section_asks_for_its_moves() {
                 assert!(any(&all, &|f| matches!(f, Feat::Ring { .. })), "{name}");
             }
         }
-        // every anchor and mushroom of the map is one a move uses, and lit
+        props_are_used(&name, &module);
+    }
+    for (_, name, module) in advanced_modules() {
+        props_are_used(&name, &module);
+    }
+}
+
+/// Every anchor of `module`'s map is one a move hooks, and every stem is under a cap.
+fn props_are_used(name: &str, module: &Module) {
+    let all: Vec<&Feat> = module.feats.iter().map(|(_, feat)| feat).collect();
+    {
         let map = &module.map;
         for x in 0..map.size[0] {
             for y in 0..map.size[1] {
                 for z in 0..map.size[2] {
-                    if map.get([x, y, z]) == Some(ANCHOR) {
+                    let at = [x, y, z];
+                    if map.get(at) == Some(ANCHOR) {
                         assert!(
-                            all.iter().any(
-                                |f| matches!(f, Feat::Swing { anchor, .. } if *anchor == [x, y, z])
-                            ),
-                            "{name}: an anchor of no swing"
+                            all.iter().any(|f| match **f {
+                                Feat::Swing { anchor, .. }
+                                | Feat::Rehook { anchor, .. }
+                                | Feat::Catch { anchor, .. }
+                                | Feat::ZipHook { anchor, .. } => anchor == at,
+                                Feat::Vault { lip, .. } =>
+                                    lip[0] == x && lip[1] == y && (lip[2] - z).abs() <= 1,
+                                _ => false,
+                            }),
+                            "{name}: an anchor of no swing at {at:?}"
                         );
                     }
                     if map.get([x, y, z]) == Some(STEM) {
@@ -959,4 +1181,153 @@ fn the_medals_of_every_course_come_from_its_runs() {
     };
     assert_eq!(normal, u64::from(inputs(|r| r.normal)) * RUN_TICK_MS);
     assert!(best <= u64::from(inputs(|r| r.expert)) * RUN_TICK_MS);
+}
+
+#[test]
+fn the_advanced_route_leads_from_its_start_to_the_finish_in_its_own_lane() {
+    let course = Course::advanced();
+    let stages = advanced::STAGES.len();
+    assert_eq!(course.route, Route::Advanced);
+    assert_eq!(course.finish(), stages);
+    assert_eq!(course.modules.len(), stages);
+    assert_eq!(course.ghost_course(), "skyway-advanced");
+    assert_eq!(course.checkpoint(0).centre, ADVANCED_START);
+    assert_eq!(
+        Course::of(Route::Advanced, 7).ghost_course(),
+        "skyway-advanced"
+    );
+    assert_eq!(Course::of(Route::Classic, 7).layout(), 7);
+    for (section, module) in course.modules.iter().enumerate() {
+        let before = course.checkpoint(section);
+        let after = course.checkpoint(section + 1);
+        assert_eq!(module.corner[0], before.centre[0] + before.half + 1);
+        assert_eq!(
+            module.at("start"),
+            Some([module.corner[0], before.centre[1] + 1, before.centre[2]])
+        );
+        assert!(module.contains(after.centre), "{section}");
+        for other in &course.modules[section + 1..] {
+            assert!(other.corner[0] >= module.corner[0] + module.size[0]);
+        }
+        assert_eq!(module.name, advanced::module_name(section));
+        // in a band of its own, apart from every classic course's
+        let north = module.corner[2] + module.size[2];
+        assert!(north < START[2] - MID, "{section}: {north}");
+        assert!(
+            module.corner[1] > 0,
+            "{section}: over the bottom of the world"
+        );
+    }
+    assert_eq!(course.checkpoint(stages).half, 2, "the finish");
+    for index in 0..=stages {
+        let feet = course.respawn(index);
+        assert_eq!(course.checkpoint_at(feet), Some(index), "{index}");
+        assert!(!course.fallen(feet, index));
+        let module = &course.modules[index.min(stages - 1)];
+        for at in module.marks.values() {
+            assert!(at[1] as f32 > course.fall_y(index), "{at:?}");
+        }
+    }
+    for module in &course.modules {
+        for (name, at) in &module.marks {
+            if name == "checkpoint" || name == "start" {
+                continue;
+            }
+            let feet = [at[0] as f32 + 0.5, at[1] as f32, at[2] as f32 + 0.5];
+            assert_eq!(course.checkpoint_at(feet), None, "{name}");
+        }
+    }
+    // its start, laid by the worldgen as the classic one's
+    for at in course.start_positions(16) {
+        assert_eq!(course.checkpoint_at(at), Some(0), "{at:?}");
+        let [x, y, z] = at;
+        assert_eq!(
+            cell_at(x.floor() as i32, y as i32 - 1, z.floor() as i32),
+            Some(GOLD)
+        );
+    }
+    assert_eq!(start_regions().len(), 2);
+    assert_eq!(Route::of("advanced"), Route::Advanced);
+    assert_eq!(Route::of("classic"), Route::Classic);
+    assert_eq!(Route::of(""), Route::Classic);
+}
+
+#[test]
+fn each_stage_lends_its_gear_and_its_run_names_it() {
+    let course = Course::advanced();
+    for (stage, name, _) in advanced_modules() {
+        let it = advanced::STAGES[stage];
+        assert_eq!(course.loadout(stage), it.loadout, "{name}");
+        assert!(it.loadout.len() <= 6, "{name}");
+        for piece in it.needs {
+            assert!(it.loadout.contains(piece), "{name}: {piece}");
+        }
+        assert!(!it.needs.is_empty(), "{name}: a stage asks for its gear");
+        assert_eq!(course.gear_key(stage), it.gear);
+        assert_eq!(
+            course.section_key(stage),
+            format!("skyway.section.adv.{}", it.name)
+        );
+        // its reference run is run with that loadout, and without each piece it needs
+        let path = maps_dir().join(format!("../runs/{name}.ron"));
+        let run = std::fs::read_to_string(&path).unwrap_or_default();
+        let list = |pieces: &[&str]| {
+            let quoted: Vec<String> = pieces.iter().map(|p| format!("\"{p}\"")).collect();
+            format!("[{}]", quoted.join(", "))
+        };
+        let kit = format!("kit: {},", list(it.loadout));
+        let needs = format!("needs: {},", list(it.needs));
+        assert!(run.contains(&kit), "{name}: its run has no `{kit}`");
+        assert!(run.contains(&needs), "{name}: its run has no `{needs}`");
+    }
+    // kept to the finish
+    let last = advanced::STAGES.len() - 1;
+    assert_eq!(
+        course.loadout(course.finish()),
+        advanced::STAGES[last].loadout
+    );
+    let gear = course.gear();
+    for stage in advanced::STAGES {
+        for piece in stage.loadout {
+            assert!(gear.contains(piece));
+        }
+    }
+    assert_eq!(Course::default().gear(), {
+        let mut all = loadout(FINISH);
+        all.push("knee_pads");
+        all.sort_unstable();
+        all
+    });
+}
+
+#[test]
+fn the_advanced_route_keeps_the_maps_its_runs_were_recorded_on_and_its_medals_come_from_them() {
+    assert_eq!(ADVANCED_REFERENCES.len(), advanced::STAGES.len());
+    for (stage, name, module) in advanced_modules() {
+        let run = ADVANCED_REFERENCES[stage];
+        assert_eq!(
+            fingerprint(&module.map.to_ron()),
+            run.map,
+            "{name} changed since its reference run: record it again \
+             (data/network/skyway/runs/{name}.ron, then UPDATE_RUNS=1 on server/tests/skyway_runs.rs)"
+        );
+        if module.map.palette.contains(&EXPERT_BLOCK) {
+            assert!(run.expert < run.normal, "{name}: purple pays: {run:?}");
+        } else {
+            assert_eq!(run.expert, run.normal, "{name}: {run:?}");
+        }
+    }
+    let course = Course::advanced();
+    let [normal, best] = advanced::reference_ms();
+    let times = course.medals.0;
+    assert!(best <= normal);
+    assert!(times.windows(2).all(|t| t[0] < t[1]), "{times:?}");
+    assert!(times.iter().all(|t| t % 500 == 0), "{times:?}");
+    assert!(times[0] >= best && times[0] < best + 500, "{times:?}");
+    assert!(times[2] > normal, "{times:?}");
+    assert!(
+        2 * times[3] < ADVANCED_TIME_LIMIT_SECS * 1000,
+        "{times:?}: the time limit"
+    );
+    assert_eq!(Route::Advanced.time_limit_secs(), ADVANCED_TIME_LIMIT_SECS);
 }

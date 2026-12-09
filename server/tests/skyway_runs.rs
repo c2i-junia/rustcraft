@@ -11,6 +11,11 @@
 //! runs touch purple at their key points. Each module's expert run must be faster than its normal
 //! run.
 //!
+//! The modules of the advanced route (`maps/adv-<nn>-<name>.ron`) are run the same way; their
+//! runs name the loadout of their stage (`kit`), worn in place of a section's, and the pieces of
+//! it the run cannot do without (`needs`): the run is replayed again without each, and must fail.
+//! Their expert run is there only where the module has a purple line.
+//!
 //! The times go to `common`, which derives the medals from them: the test writes
 //! `data/network/skyway/mod/common/src/runs.rs` under `UPDATE_RUNS=1`, and otherwise checks that
 //! it would write the same, so that a run, a module or the physics changed without its times
@@ -44,16 +49,21 @@ const VARIANTS: usize = 3;
 /// How far under the lowest block of its section a runner's feet go before it fell
 /// (`common::FALL_MARGIN`).
 const FALL_MARGIN: f32 = 4.0;
-/// The half side of the checkpoint ending a module: the finish's for the last section.
-const CHECKPOINT_HALF: [i32; 4] = [1, 1, 1, 2];
 /// Where a module is laid: its lowest corner.
 const ORIGIN: IVec3 = IVec3::new(0, 64, 0);
 
-/// The runs of a module, as `runs/<module>.ron` writes them.
+/// The runs of a module, as `runs/<module>.ron` writes them: for a module of the advanced route,
+/// the loadout of its stage and the pieces it needs; its expert run only where it has a purple
+/// line.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RunsFile {
+    #[serde(default)]
+    kit: Option<Vec<String>>,
+    #[serde(default)]
+    needs: Vec<String>,
     normal: Vec<Step>,
+    #[serde(default)]
     expert: Vec<Step>,
 }
 
@@ -86,7 +96,12 @@ enum Line {
 /// A module laid alone, ready for a run.
 struct Laid {
     name: String,
-    section: usize,
+    /// Its section on the classic course; none on the advanced route.
+    section: Option<usize>,
+    /// The half side of its checkpoint: the finish's for the last module of a route.
+    half: i32,
+    /// Whether it has an expert line, in purple.
+    purple: bool,
     world: ChunkMap,
     /// The feet on the `start` mark, and the centre column and height of the checkpoint's top.
     start: Vec3,
@@ -123,9 +138,28 @@ fn fingerprint(text: &str) -> u64 {
     })
 }
 
+/// The modules of the advanced route, by the names of their maps, in their order.
+fn advanced_names() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(pack().join("maps"))
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().ok()?;
+            let stem = name.strip_suffix(".ron")?;
+            stem.starts_with("adv-").then(|| stem.to_string())
+        })
+        .collect();
+    names.sort();
+    names
+}
+
 /// Lays the module `name` of `section` alone in an empty world.
 fn lay(section: usize, variant: usize) -> Laid {
-    let name = format!("{}-{variant}", SECTIONS[section]);
+    lay_named(&format!("{}-{variant}", SECTIONS[section]), Some(section))
+}
+
+/// Lays the module whose map is `name` alone in an empty world.
+fn lay_named(name: &str, section: Option<usize>) -> Laid {
+    let name = name.to_string();
     let text = std::fs::read_to_string(pack().join("maps").join(format!("{name}.ron"))).unwrap();
     let map = SavedMap::parse(&text).unwrap_or_else(|err| panic!("{name}: {err}"));
     let size = map.size;
@@ -144,13 +178,22 @@ fn lay(section: usize, variant: usize) -> Laid {
         }
     }
     let mark = |name: &str| map.marks.get(name).map(|&at| ORIGIN + at);
-    if let (Some(top), Some(bottom)) = (mark("zip_top"), mark("zip_bottom")) {
-        assert!(world.ziplines_mut().insert(Zipline::new(top, bottom)));
+    for (mark_name, &top) in &map.marks {
+        let Some(suffix) = mark_name.strip_prefix("zip_top") else {
+            continue;
+        };
+        let bottom = mark(&format!("zip_bottom{suffix}")).expect("a bottom post");
+        assert!(world
+            .ziplines_mut()
+            .insert(Zipline::new(ORIGIN + top, bottom)));
     }
     let cell = |at: IVec3| Vec3::new(at.x as f32 + 0.5, at.y as f32, at.z as f32 + 0.5);
+    let finish = text.contains("\"gold_block\"");
     Laid {
         name,
         section,
+        half: if finish { 2 } else { 1 },
+        purple: text.contains("\"purple_concrete\""),
         world,
         start: cell(mark("start").expect("a start")),
         checkpoint: cell(mark("checkpoint").expect("a checkpoint")),
@@ -172,13 +215,29 @@ fn stack(item_id: ItemId) -> ItemStack {
 /// in a passive slot, the grapple in the active slot, the wings on the back, then the
 /// accessories of the body (`common::body`), whose moves the lines take, in the passive slots
 /// the axes leave; in adventure, the ether runes forbidden, its hand empty, no harness buckle.
-fn runner(laid: &Laid) -> (Player, u32) {
+/// On the advanced route, the loadout `kit` of its stage instead.
+fn runner(laid: &Laid, kit: Option<&[String]>) -> (Player, u32) {
     let centre = laid.start + Vec3::Y * (PLAYER_HEIGHT / 2.0 + 1e-3);
     let mut player = Player::new(1, "runner".into(), centre, Transform::default());
     player.game_mode = GameMode::Adventure;
     player.forbidden_moves.blinking = true;
     player.on_ground = true;
-    let section = laid.section;
+    if let Some(kit) = kit {
+        let loadout: Vec<ItemId> = kit
+            .iter()
+            .map(|name| {
+                content()
+                    .item_named(name)
+                    .unwrap_or_else(|| panic!("no item {name}"))
+            })
+            .collect();
+        player
+            .inventory
+            .lock_accessories(&loadout)
+            .unwrap_or_else(|err| panic!("{}: the loadout {kit:?}: {err:?}", laid.name));
+        return (player, 0);
+    }
+    let section = laid.section.expect("a section of the classic course");
     let kit = [
         (1, ItemId::IceAxe),
         (2, ItemId::ChainGrapple),
@@ -279,6 +338,16 @@ fn trace(player: &Player, tick: u32, step: usize) -> String {
             flags.push_str(name);
         }
     }
+    if let Some(rope) = f.rope {
+        let _ = write!(
+            flags,
+            " len {:.2} lift {:?} at ({:.1} {:.1})",
+            rope.length,
+            rope.lift_to,
+            rope.anchor.x - ORIGIN.x as f32,
+            rope.anchor.y - ORIGIN.y as f32
+        );
+    }
     format!(
         "{tick:5} s{step:<3} {:7.2} {:6.2} {:6.2}  v {:6.2} {:6.2} {:6.2}  k{} f{} st{}{flags}",
         feet.x - ORIGIN.x as f32,
@@ -295,12 +364,18 @@ fn trace(player: &Player, tick: u32, step: usize) -> String {
 
 /// Plays `steps` on `laid`: the inputs the runner took to reach the checkpoint, or why it did
 /// not.
-fn replay(laid: &mut Laid, line: Line, steps: &[Step], tracing: bool) -> Result<u32, String> {
-    let (mut player, mut slot) = runner(laid);
+fn replay(
+    laid: &mut Laid,
+    kit: Option<&[String]>,
+    line: Line,
+    steps: &[Step],
+    tracing: bool,
+) -> Result<u32, String> {
+    let (mut player, mut slot) = runner(laid, kit);
     let mut look = (0.0, 0.0);
     let mut tick = 0;
     let mut jump_held = false;
-    let half = CHECKPOINT_HALF[laid.section];
+    let half = laid.half;
     for (index, step) in steps.iter().enumerate() {
         look = step.look.unwrap_or(look);
         slot = step.slot.unwrap_or(slot);
@@ -355,8 +430,12 @@ fn replay(laid: &mut Laid, line: Line, steps: &[Step], tracing: bool) -> Result<
     ))
 }
 
-/// What `common/src/runs.rs` holds: the hash of each module's map and its runs' times.
-fn runs_rs(times: &BTreeMap<(usize, usize), (u64, u32, u32)>) -> String {
+/// What `common/src/runs.rs` holds: the hash of each module's map and its runs' times, those of
+/// the classic course by section and variant, then those of the advanced route.
+fn runs_rs(
+    times: &BTreeMap<(usize, usize), (u64, u32, u32)>,
+    advanced: &[(u64, u32, u32)],
+) -> String {
     let mut out = String::new();
     out.push_str(
         "//! The times of the reference runs of the modules, written by `server/tests/skyway_runs.rs`\n\
@@ -383,7 +462,105 @@ fn runs_rs(times: &BTreeMap<(usize, usize), (u64, u32, u32)>) -> String {
         out.push_str("    ],\n");
     }
     out.push_str("];\n");
+    out.push_str(
+        "\n/// Each module's of the advanced route, by stage: the hash of its map and the inputs each line's\n\
+         /// run took (the normal run's again for a module with no expert line).\n",
+    );
+    let _ = writeln!(
+        out,
+        "pub const ADVANCED_REFERENCES: [Reference; {}] = [",
+        advanced.len()
+    );
+    for (map, normal, expert) in advanced {
+        let _ = writeln!(
+            out,
+            "    Reference {{\n        map: 0x{map:016x},\n        normal: {normal},\n        expert: {expert},\n    }},"
+        );
+    }
+    out.push_str("];\n");
     out
+}
+
+/// Plays the runs of `laid`: its normal and expert runs (the expert one only where it has a
+/// purple line), and, on the advanced route, the normal run again without each piece it needs.
+/// The hash of its map and the inputs of each run, the normal one's again for no expert line,
+/// or nothing when a run failed, said in `failures`.
+fn run_module(laid: &mut Laid, trace: Option<&str>, failures: &mut Vec<String>) -> (u64, u32, u32) {
+    let path = pack().join("runs").join(format!("{}.ron", laid.name));
+    let text =
+        std::fs::read_to_string(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    // `look: (90, 0)` rather than `look: Some((90, 0))`
+    let runs: RunsFile = ron::from_str(&format!("#![enable(implicit_some)]\n{text}"))
+        .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    let tracing = trace == Some(laid.name.as_str());
+    let kit = runs.kit.as_deref();
+    assert_eq!(
+        kit.is_some(),
+        laid.section.is_none(),
+        "{}: a kit on the advanced route only",
+        laid.name
+    );
+    let mut ticks = [0; 2];
+    let lines: Vec<(Line, &Vec<Step>)> = if laid.purple || laid.section.is_some() {
+        vec![(Line::Normal, &runs.normal), (Line::Expert, &runs.expert)]
+    } else {
+        if !runs.expert.is_empty() {
+            failures.push(format!("{}: an expert run but no purple line", laid.name));
+        }
+        vec![(Line::Normal, &runs.normal)]
+    };
+    for (index, (line, steps)) in lines.into_iter().enumerate() {
+        if line == Line::Expert {
+            let on_purple = steps
+                .iter()
+                .filter(|step| step.on.as_deref() == Some("purple_concrete"))
+                .count();
+            if on_purple < 2 {
+                failures.push(format!(
+                    "{} {line:?}: touches purple at {on_purple} steps, not at least 2",
+                    laid.name
+                ));
+            }
+        }
+        match replay(laid, kit, line, steps, tracing) {
+            Ok(took) => {
+                println!(
+                    "{} {line:?}: {took} inputs, {:.2} s",
+                    laid.name,
+                    (u64::from(took) * RUN_TICK_MS) as f32 / 1000.0
+                );
+                ticks[index] = took;
+            }
+            Err(err) => failures.push(format!("{} {line:?}: {err}", laid.name)),
+        }
+    }
+    if ticks[1] == 0 && !laid.purple && laid.section.is_none() {
+        ticks[1] = ticks[0];
+    } else if ticks.iter().all(|&took| took > 0) && ticks[1] >= ticks[0] {
+        // the expert line is the faster: purple always pays
+        failures.push(format!(
+            "{}: the expert run ({} inputs) is not faster than the normal run ({})",
+            laid.name, ticks[1], ticks[0]
+        ));
+    }
+    // without a piece it needs, the normal run fails
+    if let Some(kit) = kit {
+        for piece in &runs.needs {
+            assert!(
+                kit.contains(piece),
+                "{}: needs {piece}, not lent",
+                laid.name
+            );
+            let without: Vec<String> = kit.iter().filter(|p| *p != piece).cloned().collect();
+            if let Ok(took) = replay(laid, Some(&without), Line::Normal, &runs.normal, false) {
+                failures.push(format!(
+                    "{}: the normal run reaches the checkpoint without {piece} ({took} inputs)",
+                    laid.name
+                ));
+            }
+        }
+    }
+    (laid.hash, ticks[0], ticks[1])
 }
 
 #[test]
@@ -392,6 +569,7 @@ fn every_module_is_run_through_on_both_lines_in_its_reference_time() {
     let only = std::env::var("SKYWAY_ONLY").ok();
     let trace = std::env::var("SKYWAY_TRACE").ok();
     let mut times = BTreeMap::new();
+    let mut advanced = Vec::new();
     let mut failures = Vec::new();
     for section in 0..SECTIONS.len() {
         for variant in 0..VARIANTS {
@@ -399,59 +577,23 @@ fn every_module_is_run_through_on_both_lines_in_its_reference_time() {
             if only.as_ref().is_some_and(|only| *only != laid.name) {
                 continue;
             }
-            let path = pack().join("runs").join(format!("{}.ron", laid.name));
-            let text = std::fs::read_to_string(&path)
-                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-            // `look: (90, 0)` rather than `look: Some((90, 0))`
-            let runs: RunsFile = ron::from_str(&format!("#![enable(implicit_some)]\n{text}"))
-                .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-            let tracing = trace.as_deref() == Some(laid.name.as_str());
-            let mut ticks = [0; 2];
-            for (index, (line, steps)) in
-                [(Line::Normal, &runs.normal), (Line::Expert, &runs.expert)]
-                    .into_iter()
-                    .enumerate()
-            {
-                if line == Line::Expert {
-                    let on_purple = steps
-                        .iter()
-                        .filter(|step| step.on.as_deref() == Some("purple_concrete"))
-                        .count();
-                    if on_purple < 2 {
-                        failures.push(format!(
-                            "{} {line:?}: touches purple at {on_purple} steps, not at least 2",
-                            laid.name
-                        ));
-                    }
-                }
-                match replay(&mut laid, line, steps, tracing) {
-                    Ok(took) => {
-                        println!(
-                            "{} {line:?}: {took} inputs, {:.2} s",
-                            laid.name,
-                            (u64::from(took) * RUN_TICK_MS) as f32 / 1000.0
-                        );
-                        ticks[index] = took;
-                    }
-                    Err(err) => failures.push(format!("{} {line:?}: {err}", laid.name)),
-                }
-            }
-            // the expert line is the faster: purple always pays
-            if ticks.iter().all(|&took| took > 0) && ticks[1] >= ticks[0] {
-                failures.push(format!(
-                    "{}: the expert run ({} inputs) is not faster than the normal run ({})",
-                    laid.name, ticks[1], ticks[0]
-                ));
-            }
-            times.insert((section, variant), (laid.hash, ticks[0], ticks[1]));
+            let run = run_module(&mut laid, trace.as_deref(), &mut failures);
+            times.insert((section, variant), run);
         }
+    }
+    for name in advanced_names() {
+        if only.as_ref().is_some_and(|only| *only != name) {
+            continue;
+        }
+        let mut laid = lay_named(&name, None);
+        advanced.push(run_module(&mut laid, trace.as_deref(), &mut failures));
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
     if only.is_some() {
         return;
     }
     let file = pack().join("mod/common/src/runs.rs");
-    let written = runs_rs(&times);
+    let written = runs_rs(&times, &advanced);
     if std::env::var_os("UPDATE_RUNS").is_some() {
         std::fs::write(&file, written).unwrap();
     } else {
@@ -485,7 +627,7 @@ fn the_zipline_of_the_islets_is_caught_standing_under_it() {
         }
         let under = foot + IVec3::X;
         for slot in [1, 4] {
-            let (mut player, _) = runner(&laid);
+            let (mut player, _) = runner(&laid, None);
             // A grapple held, besides the one worn, in hand at slot 1
             player
                 .inventory

@@ -1,8 +1,7 @@
 //! The Skyway's worldgen, as the pack's `worldgen.wasm`: lays the glass box the players wait in,
-//! at the spawn of a void world, and the gold start east of it (`common::cell`). The modules of
-//! the course are saved maps, which the gameplay places.
+//! at the spawn of a void world, and the gold starts of both routes east of it (`common::cell`).
+//! The modules of the courses are saved maps, which the gameplay places.
 
-use common::Course;
 use rustcraft_modapi::prelude::*;
 
 /// The blocks the worldgen lays, by their names in `common`.
@@ -36,7 +35,8 @@ impl Worldgen for Start {
                 common::BOX_HALF,
             ],
         );
-        let regions = vec![region(walls), region(Course::default().start_region())];
+        let mut regions = vec![region(walls)];
+        regions.extend(common::start_regions().into_iter().map(region));
         let start = Self {
             glass: block(common::GLASS),
             gold: block(common::GOLD),

@@ -1,10 +1,11 @@
-//! Pictures of The Descent, Bed Wars and Skyblock (`data/network/descent/`,
-//! `data/network/bedwars/`, `data/network/skyblock/`, built by `just build-mods descent bedwars
-//! skyblock`), each on a server of its pack off the network, for a human to look at: the camp, the
-//! card, the first level, its guardian awake, its brazier and cairn, and the results of a run lost;
-//! for each map of Bed Wars, a base close and whole, the bars and panel of a round, the shops, the
-//! middle, an island of diamonds and the map from above; a home island of Skyblock, its generator,
-//! its merchant's shop, Le Comptoir and the ring of islands.
+//! Pictures of The Descent, Bed Wars, Skyblock and The Skyway (`data/network/descent/`,
+//! `data/network/bedwars/`, `data/network/skyblock/`, `data/network/skyway/`, built by `just
+//! build-mods descent bedwars skyblock skyway`), each on a server of its pack off the network, for
+//! a human to look at: the camp, the card, the first level, its guardian awake, its brazier and
+//! cairn, and the results of a run lost; for each map of Bed Wars, a base close and whole, the bars
+//! and panel of a round, the shops, the middle, an island of diamonds and the map from above; a
+//! home island of Skyblock, its generator, its merchant's shop, Le Comptoir and the ring of
+//! islands; the stages of the Skyway's advanced route.
 
 use std::time::{Duration, Instant};
 
@@ -638,4 +639,85 @@ fn snapshot_skyblock() {
     h.snapshot("skyblock_ring");
     overview(&mut h, Vec3::new(30., 50., 40.), Vec3::new(0., 62., 0.));
     h.snapshot("skyblock_below");
+}
+
+/// A number triple of a saved map of the Skyway, read from its text after `key`: its `size:` or
+/// one of its marks (`"start":`).
+fn map_triple(text: &str, key: &str) -> IVec3 {
+    let rest = &text[text.find(key).unwrap_or_else(|| panic!("no {key}")) + key.len()..];
+    let inside = &rest[rest.find('(').unwrap() + 1..rest.find(')').unwrap()];
+    let n: Vec<i32> = inside
+        .split(',')
+        .map(|n| n.trim().parse().unwrap())
+        .collect();
+    IVec3::new(n[0], n[1], n[2])
+}
+
+/// The stages of the Skyway's advanced route as its gameplay lays them (`common::lay`), from its
+/// gold start at (10, 64, -24): each stage's lowest corner, its size, and the feet on the pad it
+/// starts from.
+fn skyway_stages() -> Vec<(IVec3, IVec3, Vec3)> {
+    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/skyway/maps");
+    let mut names: Vec<_> = std::fs::read_dir(&maps)
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.starts_with("adv-"))
+        .collect();
+    names.sort();
+    let feet = |at: IVec3| Vec3::new(at.x as f32 + 0.5, at.y as f32 + 1.0, at.z as f32 + 0.5);
+    let (mut centre, mut half) = (IVec3::new(10, 64, -24), 2);
+    let mut stages = Vec::new();
+    for name in names {
+        let text = std::fs::read_to_string(maps.join(name)).unwrap();
+        let start = map_triple(&text, "\"start\":");
+        let corner = IVec3::new(
+            centre.x + half + 1 - start.x,
+            centre.y + 1 - start.y,
+            centre.z - start.z,
+        );
+        stages.push((corner, map_triple(&text, "size:"), feet(centre)));
+        (centre, half) = (corner + map_triple(&text, "\"checkpoint\":") - IVec3::Y, 1);
+    }
+    stages
+}
+
+/// The Skyway's advanced route, alone: the waiting room with the route chosen, then each of its
+/// thirteen stages from above its south side, the player put on the pad it starts from, the
+/// stage's title and gear line over the picture. The player an operator, to go from stage to
+/// stage (`/tp`). Saved with `UI_SNAPSHOTS=1`, as `skyway_advanced_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_the_skyway_advanced() {
+    let addr = spawn_pack_server_with_ops("skyway", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 16)")
+        .with_servers(&[("Skyway", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Skyway");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.command("/option route advanced");
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    h.frames(30);
+    h.snapshot("skyway_advanced_room");
+    h.press(KeyCode::KeyG);
+    h.wait_until("the race", Duration::from_secs(30), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
+    for (stage, (corner, size, pad)) in skyway_stages().into_iter().enumerate() {
+        h.command(&format!("/tp {} {} {}", pad.x, pad.y, pad.z));
+        h.wait_until("on the pad", SERVER, |w| {
+            let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+            players
+                .as_mut()
+                .and_then(|q| q.single(w).ok())
+                .is_some_and(|at| at.translation.distance(pad) < 3.)
+        });
+        let middle = corner.as_vec3() + size.as_vec3() * Vec3::new(0.5, 0.4, 0.5);
+        let back = (size.x as f32 * 0.5).max(24.);
+        let from = middle + Vec3::new(0., size.y as f32 * 0.3 + 10., -back);
+        overview(&mut h, from, middle);
+        h.snapshot(&format!("skyway_advanced_{:02}", stage + 1));
+    }
 }

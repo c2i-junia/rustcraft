@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use bevy::math::{IVec3, Vec3};
 use server::hub::RealmLink;
 use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkInstance};
-use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
+use server::{PendingTransfers, SavedMap, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
 use shared::markup::lang_line;
 use shared::players::accessories::{passive_slots, ACTIVE_SLOT, BACK_SLOT, PASSIVE_SLOT_START};
@@ -55,8 +55,8 @@ const COURSE_00: Course = Course {
         Vec3::new(10.5, 65.0, 0.5),
         Vec3::new(61.5, 65.0, 0.5),
         Vec3::new(82.5, 95.0, 0.5),
-        Vec3::new(152.5, 95.0, 0.5),
-        Vec3::new(198.5, 99.0, 0.5),
+        Vec3::new(173.5, 95.0, 0.5),
+        Vec3::new(219.5, 99.0, 0.5),
     ],
     falls: [60.0, 60.0, 80.0, 90.0, 90.0],
     features: &[
@@ -66,16 +66,16 @@ const COURSE_00: Course = Course {
         // the chimney and the ice
         (71, 68, 0, "basalt"),
         (77, 77, 0, "ice"),
-        // an anchor, lit, and a mushroom
+        // an anchor, lit, and the expert line's mushroom
         (97, 101, 0, "iron_block"),
         (97, 101, -1, "hanging_lantern"),
         (97, 101, 1, "hanging_lantern"),
-        (110, 86, 0, "bounce_mushroom_cap"),
+        (89, 87, 4, "bounce_mushroom_cap"),
         // the brazier, and the edge of a ring lying under the glide
-        (177, 96, 2, "campfire"),
-        (166, 105, 0, "ember_heart"),
+        (197, 96, 0, "campfire"),
+        (187, 105, 0, "ember_heart"),
     ],
-    zipline: [IVec3::new(117, 105, 0), IVec3::new(150, 97, 0)],
+    zipline: [IVec3::new(138, 105, 0), IVec3::new(171, 97, 0)],
 };
 
 /// The last course, another module in every section: piste-chute, cheminee-steps,
@@ -86,8 +86,8 @@ const COURSE_80: Course = Course {
         Vec3::new(10.5, 65.0, 0.5),
         Vec3::new(61.5, 67.0, 0.5),
         Vec3::new(87.5, 97.0, 0.5),
-        Vec3::new(176.5, 97.0, 0.5),
-        Vec3::new(236.5, 99.0, 0.5),
+        Vec3::new(177.5, 97.0, 0.5),
+        Vec3::new(237.5, 99.0, 0.5),
     ],
     falls: [60.0, 62.0, 82.0, 92.0, 92.0],
     features: &[
@@ -96,15 +96,15 @@ const COURSE_80: Course = Course {
         (71, 70, 0, "basalt"),
         (74, 75, 0, "ice"),
         // the anchors of both lines, and the mushroom
-        (100, 102, 0, "iron_block"),
-        (124, 102, 4, "iron_block"),
-        (124, 102, 5, "hanging_lantern"),
+        (101, 103, 0, "iron_block"),
+        (101, 104, 4, "iron_block"),
+        (101, 104, 5, "hanging_lantern"),
         (134, 88, 0, "bounce_mushroom_cap"),
         // the brazier, and the edge of a ring lying under the glide
-        (208, 98, 1, "campfire"),
-        (198, 106, 0, "ember_heart"),
+        (208, 98, -1, "campfire"),
+        (199, 106, 0, "ember_heart"),
     ],
-    zipline: [IVec3::new(141, 107, 0), IVec3::new(174, 99, 0)],
+    zipline: [IVec3::new(142, 107, 0), IVec3::new(175, 99, 0)],
 };
 
 /// The feet of a player in the box at the spawn, where the players wait and those out watch.
@@ -260,6 +260,21 @@ impl Game {
                 }
             }
         }
+        // and those of the advanced route, beside it
+        let route = advanced();
+        let [low, high] = [route.low, route.high].map(|at| at.div_euclid(IVec3::splat(16)));
+        for x in low.x..=high.x {
+            for y in low.y..=high.y {
+                for z in low.z..=high.z {
+                    let at = IVec3::new(x, y, z);
+                    if !world_map.chunks.is_chunk_loaded(at) {
+                        world_map
+                            .chunks
+                            .insert_chunk(at, generator.generate_chunk(at));
+                    }
+                }
+            }
+        }
         // the first call of the mod lays the modules it placed when it started
         mods.events(&mut world_map);
         for &(id, name) in players {
@@ -372,6 +387,20 @@ impl Game {
         )
     }
 
+    /// Everything `player` carries, sorted: its inventory, its off hand and every accessory slot.
+    fn lent(&self, player: u64) -> Vec<ItemId> {
+        let inventory = &self.world_map.players[&player].inventory;
+        assert!(inventory.accessories_locked(), "lent, locked");
+        let mut items: Vec<ItemId> = (0..36)
+            .chain([OFFHAND_SLOT, ACTIVE_SLOT, BACK_SLOT])
+            .chain(passive_slots())
+            .filter_map(|slot| inventory.inner.get(&slot))
+            .map(|stack| stack.item_id)
+            .collect();
+        items.sort();
+        items
+    }
+
     /// The accessories of the body `player` wears in its passive slots, in their order.
     fn body(&self, player: u64) -> Vec<ItemId> {
         let inventory = &self.world_map.players[&player].inventory;
@@ -424,6 +453,84 @@ fn check_map(game: &Game, course: &Course) {
 fn fallen(course: &Course, index: usize) -> Vec3 {
     let [from, to] = [course.points[index], course.points[(index + 1).min(4)]];
     Vec3::new((from.x + to.x) / 2.0, course.falls[index] - 5.0, 0.5)
+}
+
+/// The advanced route as the test reads it from the pack (`maps/adv-*.ron`, `runs/adv-*.ron`),
+/// its stages laid one after the other from its gold start as `common::lay` lays them.
+struct Advanced {
+    /// The feet on the start, on each checkpoint and on the finish.
+    points: Vec<Vec3>,
+    /// The height under which a runner whose last checkpoint is each one fell.
+    falls: Vec<f32>,
+    /// What each stage lends: the `kit` of its runs.
+    kits: Vec<Vec<ItemId>>,
+    /// The lowest and the highest cells of the route.
+    low: IVec3,
+    high: IVec3,
+}
+
+/// The gold start of the advanced route (`common::ADVANCED_START`) and its half width.
+const ADVANCED_START: IVec3 = IVec3::new(10, 64, -24);
+const START_HALF: i32 = 2;
+/// How far under its module a runner's feet go before it fell (`common::FALL_MARGIN`).
+const FALL_MARGIN: i32 = 4;
+
+fn advanced() -> Advanced {
+    #[derive(serde::Deserialize)]
+    struct Runs {
+        kit: Vec<String>,
+    }
+    let pack = skyway_pack();
+    let mut names: Vec<String> = std::fs::read_dir(pack.join("maps"))
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter_map(|file| Some(file.strip_suffix(".ron")?.to_string()))
+        .filter(|name| name.starts_with("adv-"))
+        .collect();
+    names.sort();
+    assert!(names.len() >= 12, "{names:?}");
+    let feet = |at: IVec3| Vec3::new(at.x as f32 + 0.5, at.y as f32, at.z as f32 + 0.5);
+    let (mut centre, mut half) = (ADVANCED_START, START_HALF);
+    let mut route = Advanced {
+        points: vec![feet(ADVANCED_START + IVec3::Y)],
+        falls: Vec::new(),
+        kits: Vec::new(),
+        low: ADVANCED_START - IVec3::splat(START_HALF),
+        high: ADVANCED_START + IVec3::splat(START_HALF),
+    };
+    for name in &names {
+        let text = std::fs::read_to_string(pack.join("maps").join(format!("{name}.ron"))).unwrap();
+        let map = SavedMap::parse(&text).unwrap_or_else(|err| panic!("{name}: {err}"));
+        let start = map.marks["start"];
+        let corner = IVec3::new(
+            centre.x + half + 1 - start.x,
+            centre.y + 1 - start.y,
+            centre.z - start.z,
+        );
+        route
+            .falls
+            .push((corner.y.min(centre.y) - FALL_MARGIN) as f32);
+        let checkpoint = corner + map.marks["checkpoint"];
+        route.points.push(feet(checkpoint));
+        (centre, half) = (checkpoint - IVec3::Y, 1);
+        route.low = route.low.min(corner);
+        route.high = route.high.max(corner + map.size);
+        let runs = std::fs::read_to_string(pack.join("runs").join(format!("{name}.ron"))).unwrap();
+        let runs: Runs = ron::from_str(&format!("#![enable(implicit_some)]\n{runs}"))
+            .unwrap_or_else(|err| panic!("{name}: {err}"));
+        let mut kit: Vec<ItemId> = runs
+            .kit
+            .iter()
+            .map(|piece| {
+                shared::content::content()
+                    .item_named(piece)
+                    .unwrap_or_else(|| panic!("no item {piece}"))
+            })
+            .collect();
+        kit.sort();
+        route.kits.push(kit);
+    }
+    route
 }
 
 #[test]
@@ -741,5 +848,83 @@ fn another_course_lays_other_modules_with_their_zipline_and_the_same_kit() {
     assert_eq!(
         game.command("skyway"),
         month.replace("skyway.command.course_now", "skyway.command.course")
+    );
+}
+
+#[test]
+fn the_advanced_route_chosen_in_the_waiting_room_lends_each_stage_its_own_gear() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[(1, "ann")], &COURSE_00);
+    let route = advanced();
+    let id = |name: &str| BlockId::from_name(name).unwrap();
+    let finish = route.points.len() - 1;
+    // Ann chooses the advanced route while she waits
+    let answer = game
+        .mods
+        .run_command("option route advanced", 1, &mut game.world_map);
+    assert_eq!(answer.as_deref(), Some(""), "everyone was told");
+    let refused = game
+        .mods
+        .run_command("option route expert", 1, &mut game.world_map);
+    assert_eq!(
+        refused.as_deref(),
+        Some(lang_line("minigame.command.one_of", &["route", "classic, advanced"]).as_str())
+    );
+
+    // The round: on the route's own gold start, with the gear of its first stage
+    game.begin();
+    let points = &route.points;
+    assert_eq!(game.block(under(points[0])), Some(id("gold_block")));
+    let at = game.feet(1);
+    assert_eq!(game.block(under(at)), Some(id("gold_block")), "{at}");
+    assert!(at.distance(points[0]) < 3.0, "on the advanced start: {at}");
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[0]));
+    assert_eq!(game.lent(1), route.kits[0]);
+
+    // Each checkpoint lends the gear of the stage after it, given again by a fall into it
+    for index in 1..finish {
+        game.tick(20, 1);
+        game.put(1, points[index]);
+        assert_eq!(
+            game.block(under(points[index])),
+            Some(id("light_blue_wool")),
+            "{index}"
+        );
+        assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[index]));
+        assert_eq!(
+            game.lent(1),
+            route.kits[index],
+            "the gear of stage {}",
+            index + 1
+        );
+        let below = Vec3::new(
+            points[index].x + 4.0,
+            route.falls[index] - 5.0,
+            points[index].z,
+        );
+        game.put(1, below);
+        assert_eq!(game.feet(1), points[index], "back on checkpoint {index}");
+        assert_eq!(game.lent(1), route.kits[index], "{index}");
+    }
+
+    // The gold finish: her run goes to the hub as a ghost of the advanced route
+    game.tick(20, 1);
+    game.put(1, points[finish]);
+    assert_eq!(game.block(under(points[finish])), Some(id("gold_block")));
+    assert_eq!(game.world_map.mod_spawns.get(&1), Some(&points[finish]));
+    let mut transfers = PendingTransfers::with_tokens();
+    let saved = format!("PUT /v1/network/ghosts/skyway-advanced/{}", account(1));
+    let start = Instant::now();
+    while hub.requests(&saved).is_empty() {
+        game.mods
+            .network_answers(&mut game.world_map, &mut transfers);
+        assert!(start.elapsed() < WAIT_TIMEOUT, "never sent the ghost");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        hub.requests(&format!("PUT /v1/network/ghosts/skyway-00/{}", account(1)))
+            .is_empty(),
+        "never a ghost of the classic course"
     );
 }

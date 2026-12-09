@@ -29,6 +29,29 @@ The Skyway (*La Haute Voie*) is a race of the official network for 1 to 16 playe
 - Each course has its own records and ghosts. A server running into a new month lays the new course at its next round, before the intro.
 - An operator types */skyway* to see the course and its modules, */skyway <0-80>* to lay another between two rounds, and */skyway month* to come back to the month's.
 
+## The advanced route
+
+While you wait for the round, choose the **Route** option: *Classic*, the course of the month, or *Advanced*, a far longer route that never changes. It has thirteen stages, twelve checkpoints and the finish, and each stage lends you its own gear and asks for its moves; the title of a stage tells you what it lends and how to use it. A round of the advanced route lasts 20 minutes at most, and it has its own records, ghosts and medals.
+
+| Stage | Your gear | Its moves |
+|---|---|---|
+| 1. Les Haies | None: your body | Long jumps out of slides, mantles, wall kicks, rolls |
+| 2. Les Ressorts | [[SpringSoles|Spring soles]] | Crouch, then jump, to spring onto ledges a jump does not reach |
+| 3. Les Rafales | [[GustAnklet|Gust anklet]] | A second jump in the air, over gaps and up steps |
+| 4. La Ruée | [[DashBracer|Dash bracer]], gust anklet | A dash in the air where you look, a second jump to reach further |
+| 5. Les Crochets | [[ChainGrapple|Chain grapple]], gust anklet | Swings from anchor to anchor, pulls onto ledges |
+| 6. La Paroi | [[IceAxe|Ice axes]] | Walls of ice to cling to, climb and cross, a leap from one to the next |
+| 7. Les Fusées | [[RocketBoots|Rocket boots]], gust anklet | Hops on the rockets' thrust, then a jump in the air past their fuel |
+| 8. Le Soufflet | [[GustBellows|Gust bellows]], gust anklet | Gusts that blow you away from where you look: up walls and steps, across gaps, through a wind tunnel |
+| 9. La Plongée | [[DownCape|Down cape]], [[AnvilHeels|anvil heels]] | A slow, steered fall under curtains of rock, slams onto needles, a bounce glided far |
+| 10. La Lumière | [[LightTether|Light tether]] | A grapple that reaches far, even while you fall |
+| 11. Les Tyroliennes | Chain grapple, gust anklet | Three ziplines down the sky, a catch in the air, the grapple at the bottom |
+| 12. L’Envol | [[Elytra|Ember wings]], rocket boots | A glide off a pier, a hearth of campfires whose heat lifts you onto a terrace, windows of ember down a dive, mushrooms into a last glide |
+| 13. La Couronne | Chain grapple, wings, gust anklet | Slide jumps, a chimney of kicks, a grapple chain into an air jump, a pull, a zipline, a glide through a crown of ember to the gold |
+
+- On the ziplines, right-click under the cable to catch it and sneak to let go: you can catch the next cable while you fall.
+- A fall takes you back to the stage's checkpoint, with its gear.
+
 ## The medals
 
 Each course has its own medal times, from reference runs: every module is run once along its normal line and once along its expert line, by inputs the game replays through its own movement.
@@ -40,8 +63,9 @@ Each course has its own medal times, from reference runs: every module is run on
 | Silver | The normal lines, two fifths slower |
 | Bronze | Twice the normal lines |
 
-- *skyway-53*, December 2026's course, asks 43 s for the ember, 54 s for gold, 59.5 s for silver and 84.5 s for bronze.
-- Over the 81 courses, the ember asks 36 to 44 s, and no bronze more than 89.5 s.
+- *skyway-53*, December 2026's course, asks 40.5 s for the ember, 51.5 s for gold, 58.5 s for silver and 83 s for bronze.
+- Over the 81 courses, the ember asks 38 to 44 s, and no bronze more than 89 s.
+- The advanced route asks 3:42 for the ember, 4:40 for gold, 5:13 for silver and 7:27.5 for bronze.
 
 ## The École de l'Élan
 
