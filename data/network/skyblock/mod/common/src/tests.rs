@@ -351,26 +351,298 @@ fn the_shop_fits_the_screen_and_each_offer_has_its_id() {
 
 #[test]
 fn the_side_panel_fits_fifteen_lines() {
-    let mut rows: Vec<Row> = TEAMS
-        .iter()
-        .enumerate()
-        .map(|(t, team)| Row {
-            name: team.name,
-            tag: team.tag,
-            points: t as u32 * 37,
-            mine: t == 2,
-        })
-        .collect();
-    let mine = Mine {
+    let rows = |mine: usize| -> Vec<Row> {
+        TEAMS
+            .iter()
+            .enumerate()
+            .map(|(t, team)| Row {
+                name: team.name,
+                tag: team.tag,
+                points: t as u32 * 37,
+                mine: t == mine,
+            })
+            .collect()
+    };
+    let mine = || Mine {
         points: 245,
         forge: 2,
         coins: 17,
+        done: challenges::Done::default(),
     };
-    let lines = sidebar("12:00", Some(mine), &mut rows);
-    assert!(lines.len() <= 15, "{}", lines.len());
+    let life = Life {
+        order: Some(("skyblock.order.iron".to_string(), 75, None)),
+        next: Some(("skyblock.event.starfall", 40)),
+    };
+    let lines = sidebar("12:00", Some(mine()), &life, &mut rows(2));
+    assert!(lines.len() <= SIDEBAR_LINES, "{}", lines.len());
     assert!(lines[2].contains("\u{1F}2\u{1F}45"), "level 2, 45 %");
-    // the best first
-    assert!(lines[6].contains(TEAMS[7].name));
+    assert!(lines[3].contains("\u{1F}II\u{1F}17"), "forge II, 17 coins");
+    assert!(lines[5].contains("skyblock.challenge.stonecutter"));
+    assert!(
+        lines.iter().any(|l| l.contains("\u{1F}1:15")),
+        "the order's time"
+    );
+    assert!(lines.iter().any(|l| l.contains("starfall\u{1F}0:40")));
+    // the best first, the viewer's island always shown, even the lowest
+    let islands: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("sidebar.island"))
+        .collect();
+    assert!(islands[0].contains(TEAMS[7].name));
+    let lines = sidebar("12:00", Some(mine()), &life, &mut rows(0));
+    assert!(lines.len() <= SIDEBAR_LINES, "{}", lines.len());
+    assert!(lines.last().unwrap().contains(TEAMS[0].name));
+    // a spectator sees every island
+    let lines = sidebar("12:00", None, &Life::default(), &mut rows(9));
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.contains("sidebar.island"))
+            .count(),
+        8
+    );
+}
+
+#[test]
+fn the_challenges_open_tier_after_tier_each_once() {
+    use challenges::{Done, Goal, Progress, Tier, CHALLENGES, FIRST_ID, TO_OPEN};
+    // 24, six a tier, their ids following each other, no ware's id among them
+    assert_eq!(CHALLENGES.len(), 24);
+    for (i, c) in CHALLENGES.iter().enumerate() {
+        assert_eq!(c.id, FIRST_ID + i as u32);
+        assert_eq!(c.index(), i);
+        assert_eq!(challenges::of(c.id), Some(c));
+        assert!(Ware::of(c.id).is_none());
+        assert!(c.reward.1 >= 1);
+    }
+    for tier in Tier::ALL {
+        let n = CHALLENGES.iter().filter(|c| c.tier == tier).count();
+        assert_eq!(n, 6, "{tier:?}");
+        assert!(n > TO_OPEN, "a choice in each tier");
+    }
+    assert!(CHALLENGES.iter().any(|c| c.goal.is_delivery()));
+    assert!(CHALLENGES.iter().any(|c| !c.goal.is_delivery()));
+    // the rarer the tier, the more it is worth
+    assert!(Tier::ALL.windows(2).all(|w| w[0].points() < w[1].points()));
+    // the shop's tab of the challenges, with the order on top, fits its 27 offers
+    assert!(CHALLENGES.len() < 27);
+
+    // the Novice open alone; four of them open the Artisan, and so on
+    let mut done = Done::default();
+    assert_eq!(done.open_tiers(), 1);
+    assert!(done.is_open(Tier::Novice) && !done.is_open(Tier::Artisan));
+    let of_tier = |tier: Tier| CHALLENGES.iter().filter(move |c| c.tier == tier);
+    for c in of_tier(Tier::Novice).take(3) {
+        done.add(c);
+    }
+    assert_eq!(done.open_tiers(), 1, "three are not enough");
+    // done twice counts once
+    done.add(&CHALLENGES[0]);
+    assert_eq!(done.count(), 3);
+    done.add(&CHALLENGES[3]);
+    assert_eq!(done.open_tiers(), 2);
+    // the next ones: the Novice left first, then the Artisan
+    let next: Vec<&str> = done.next().map(|c| c.name).collect();
+    assert_eq!(&next[..3], ["first_forge", "homestead", "smith"]);
+    // Artisan done does not open the Master before the Explorer
+    for c in of_tier(Tier::Artisan).take(4) {
+        done.add(c);
+    }
+    assert_eq!(done.open_tiers(), 3);
+    for c in of_tier(Tier::Master) {
+        done.add(c);
+    }
+    assert_eq!(done.open_tiers(), 3, "the Explorer stays to do");
+    for c in of_tier(Tier::Explorer).take(4) {
+        done.add(c);
+    }
+    assert_eq!(done.open_tiers(), 4);
+
+    // the milestones read the island
+    let placed = vec!["furnace".to_string()];
+    let progress = Progress {
+        level: 10,
+        forge: 2,
+        expansion: 0,
+        animals: 1,
+        placed: &placed,
+    };
+    assert!(Goal::Place("furnace").reached(&progress));
+    assert!(!Goal::Place("chest").reached(&progress));
+    assert!(Goal::Level(10).reached(&progress));
+    assert!(Goal::Forge(2).reached(&progress) && !Goal::Forge(3).reached(&progress));
+    assert!(!Goal::Expansion(1).reached(&progress));
+    assert!(!Goal::Animals(2).reached(&progress));
+    assert!(!Goal::Deliver("cobblestone", 1).reached(&progress));
+    let goals: Vec<&str> = challenges::placed_goals().collect();
+    assert_eq!(goals, ["furnace", "chest", "diamond_block"]);
+}
+
+#[test]
+fn the_timeline_scales_with_the_length_its_orders_never_overlap() {
+    use timeline::{Event, LAST_ORDER, ORDERS_PER_ROUND, ORDER_SECS};
+    for choice in ["short", "normal", "long"] {
+        let length = length_secs(choice);
+        let moments = timeline::timeline(length);
+        assert_eq!(moments.len(), 8, "{choice}");
+        // in order, within the round
+        assert!(moments.windows(2).all(|w| w[0].at < w[1].at), "{choice}");
+        assert!(moments.iter().all(|m| m.end() <= length && m.lasts > 0));
+        let orders: Vec<_> = moments
+            .iter()
+            .filter(|m| matches!(m.event, Event::Order(_)))
+            .collect();
+        assert_eq!(orders.len(), ORDERS_PER_ROUND);
+        for (slot, m) in orders.iter().enumerate() {
+            assert_eq!(m.event, Event::Order(slot as u8));
+            assert!(m.lasts <= ORDER_SECS);
+        }
+        // an order closes before the next opens
+        assert!(orders.windows(2).all(|w| w[0].end() <= w[1].at), "{choice}");
+        // each event comes once
+        for event in [Event::Starfall, Event::Merchant, Event::Winds] {
+            assert_eq!(moments.iter().filter(|m| m.event == event).count(), 1);
+        }
+    }
+    // the 15 minutes of the design
+    let normal = timeline::timeline(900);
+    let at = |event| normal.iter().find(|m| m.event == event).unwrap().at;
+    assert_eq!(at(Event::Order(0)), 120);
+    assert_eq!(at(Event::Starfall), 240);
+    assert_eq!(at(Event::Merchant), 450);
+    assert_eq!(at(Event::Winds), 600);
+    assert_eq!(at(Event::Order(LAST_ORDER)), 780);
+    assert!(normal
+        .iter()
+        .all(|m| !matches!(m.event, Event::Order(_)) || m.lasts == 120));
+    // a short round is two thirds of it: the first order at 1:20, the last at 8:40, closing
+    // with the round
+    let short = timeline::timeline(600);
+    assert_eq!(short[0].at, 80);
+    let last = short.last().unwrap();
+    assert_eq!((last.at, last.end()), (520, 600));
+    let long = timeline::timeline(1200);
+    assert_eq!(long[0].at, 160);
+    // the next moment and the seconds to it
+    assert_eq!(
+        timeline::next(&normal, 0).map(|(m, s)| (m.at, s)),
+        Some((120, 120))
+    );
+    assert_eq!(timeline::next(&normal, 120).map(|(m, _)| m.at), Some(240));
+    assert!(timeline::next(&normal, 780).is_none());
+    assert!(normal[1].on(240) && normal[1].on(269) && !normal[1].on(270));
+}
+
+#[test]
+fn the_orders_of_a_round_fit_their_time_and_the_last_is_worth_double() {
+    use timeline::{draw_orders, order, order_points, stage, LAST_ORDER, ORDERS, ORDER_OFFER};
+    let ids: HashSet<u8> = ORDERS.iter().map(|o| o.id).collect();
+    assert_eq!(ids.len(), ORDERS.len(), "unique");
+    for o in ORDERS {
+        assert_eq!(order(o.id), Some(&o));
+        assert!(o.count >= 1 && o.stage <= 3);
+        assert!(ORDER_OFFER + u32::from(o.id) > challenges::CHALLENGES.last().unwrap().id);
+    }
+    // two at least for each stage, three for the last, which two slots share
+    for s in 0..=3 {
+        let n = ORDERS.iter().filter(|o| o.stage == s).count();
+        assert!(n >= if s == 3 { 3 } else { 2 }, "stage {s}: {n}");
+    }
+    for seed in 0..200 {
+        let drawn = draw_orders(&mut Draw(seed));
+        for (slot, id) in drawn.iter().enumerate() {
+            let o = order(*id).unwrap();
+            assert_eq!(o.stage, stage(slot as u8), "seed {seed}");
+        }
+        let unique: HashSet<u8> = drawn.iter().copied().collect();
+        assert_eq!(unique.len(), drawn.len(), "never one twice");
+    }
+    assert_eq!(draw_orders(&mut Draw(5)), draw_orders(&mut Draw(5)));
+    assert!((0..LAST_ORDER).all(|s| order_points(s) < order_points(s + 1)));
+    assert_eq!(order_points(LAST_ORDER), 2 * order_points(LAST_ORDER - 1));
+}
+
+#[test]
+fn the_stars_fall_by_their_weights_and_the_traveller_sells_apart() {
+    use timeline::{star, HALF_FORGE, STARS, TRAVELLER};
+    let mut seen = [0u32; STARS.len()];
+    let mut draw = Draw(9);
+    for _ in 0..10_000 {
+        seen[star(draw.below(1000))] += 1;
+    }
+    assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
+    assert!(seen[0] > seen[9] * 3, "coins far more often than diamonds");
+    let ids: HashSet<u32> = TRAVELLER.iter().map(|t| t.0).chain([HALF_FORGE]).collect();
+    assert_eq!(ids.len(), TRAVELLER.len() + 1);
+    for id in ids {
+        assert!(Ware::of(id).is_none() && challenges::of(id).is_none());
+    }
+}
+
+#[test]
+fn a_bot_widens_its_island_from_its_middle_never_into_the_basin() {
+    for t in 0..TEAMS.len() {
+        let island = island_of(t);
+        for expansion in 0..ZONE_RADII.len() {
+            let cells = island.widen_cells(expansion);
+            assert!(!cells.is_empty());
+            for (i, (cell, stand)) in cells.iter().enumerate() {
+                assert_eq!(block_at(*cell), None, "air before it is laid");
+                assert!(island.in_zone(*cell, expansion), "{cell:?}");
+                // its stand stands on the island, or on a cell laid before it
+                let laid = cells[..i].iter().any(|(c, _)| c == stand);
+                assert!(solid(*stand) || laid, "{t}: {cell:?} from {stand:?}");
+                let [x, y, z] = *stand;
+                assert!(!island.kept([x, y + 1, z]));
+                // next to it
+                assert_eq!((cell[0] - x).abs() + (cell[2] - z).abs(), 1);
+            }
+        }
+        // the bot's places on the island, with room over them
+        for at in [island.mine_stand(), island.shop_stand()] {
+            assert!(solid(at), "{t}: {at:?}");
+            let [x, y, z] = at;
+            assert_eq!(block_at([x, y + 1, z]), None);
+            assert_eq!(block_at([x, y + 2, z]), None);
+        }
+        let [gx, _, gz] = island.generator();
+        let [sx, _, sz] = island.mine_stand();
+        assert_eq!((gx - sx).abs() + (gz - sz).abs(), 1, "beside the generator");
+        let [mx, _, mz] = island.shop_feet().map(|v| v.floor() as i32);
+        let [px, _, pz] = island.shop_stand();
+        assert!(((mx - px).pow(2) + (mz - pz).pow(2)) <= 9, "at the counter");
+        for (spot, stand) in island
+            .sapling_spots()
+            .into_iter()
+            .chain([island.furnace_spot()])
+        {
+            let [x, y, z] = spot;
+            assert_eq!(block_at([x, y - 1, z]), Some(GRASS), "{t}: {spot:?}");
+            assert_eq!(block_at(spot), None);
+            assert!(island.in_zone(spot, 0));
+            assert!(solid(stand));
+            let [sx, sy, sz] = stand;
+            assert_eq!(block_at([sx, sy + 1, sz]), None);
+            assert_eq!((sx - x).abs() + (sz - z).abs(), 1);
+        }
+    }
+    // the recipes take what a bot holds, and give it
+    use bots::{FURNACE, HELD, IRON_PICKAXE, PICKAXES, SMELTING, STONE_PICKAXE};
+    for r in SMELTING
+        .iter()
+        .chain(&[FURNACE, IRON_PICKAXE, STONE_PICKAXE])
+    {
+        assert!(HELD.contains(&r.takes) && HELD.contains(&r.gives), "{r:?}");
+    }
+    for p in PICKAXES {
+        assert!(HELD.contains(&p));
+    }
+    for c in &challenges::CHALLENGES {
+        assert!(HELD.contains(&c.reward.0), "{}", c.name);
+    }
+    for (item, ..) in timeline::STARS {
+        assert!(HELD.contains(&item), "{item}");
+    }
 }
 
 #[test]
@@ -395,4 +667,19 @@ fn the_winds_grow_every_crop_to_its_ripe_stage_and_every_sapling_into_its_tree()
         "the trunk where the sapling was"
     );
     assert!(cells.iter().filter(|(_, p)| *p == TreePart::Log).count() == 5);
+}
+
+#[test]
+fn the_generator_yields_what_the_content_drops_to_a_pickaxe_good_enough() {
+    assert_eq!(generator_yield("cobblestone", 0), Some(("cobblestone", 1)));
+    assert_eq!(generator_yield("coal_ore", 0), Some(("coal", 1)));
+    assert_eq!(generator_yield("iron_ore", 0), None, "a wooden pickaxe");
+    assert_eq!(generator_yield("iron_ore", 1), Some(("iron_ore", 1)));
+    assert_eq!(generator_yield("diamond_ore", 1), None);
+    assert_eq!(generator_yield("diamond_ore", 2), Some(("diamond", 1)));
+    for ore in ORES {
+        assert!(generator_yield(ore, 3).is_some(), "{ore}");
+    }
+    assert_eq!(pickaxe_level("stone_pickaxe"), Some(1));
+    assert_eq!(pickaxe_level("stone_sword"), None);
 }

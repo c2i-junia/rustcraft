@@ -1,7 +1,9 @@
 //! The merchant's shop: what he buys (Sell), what he sells (Buy), the upgrades of the island and
 //! the blocks of the showcase, each paid in sky coins. A ware has a number, the id of its offer,
 //! which the command `/buy` takes. The tabs are listed in [`Tab::ALL`]: a tab is added there and
-//! in [`Ware::tab`] (the Challenges of lot 3 come first).
+//! in [`Ware::tab`]. The tab of the challenges (with the sky's order) comes first, and the
+//! travelling merchant's last while he stays: the gameplay makes both (`challenges`,
+//! `timeline`).
 
 use serde::{Deserialize, Serialize};
 
@@ -13,31 +15,38 @@ pub const COIN: &str = "sky_coin";
 /// The tabs of the shop, in their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
+    Challenges,
     Sell,
     Buy,
     Upgrades,
     Showcase,
+    Traveller,
 }
 
 impl Tab {
+    /// The tabs of the wares, in their order.
     pub const ALL: [Tab; 4] = [Tab::Sell, Tab::Buy, Tab::Upgrades, Tab::Showcase];
 
     pub fn key(self) -> &'static str {
         match self {
+            Tab::Challenges => "skyblock.tab.challenges",
             Tab::Sell => "skyblock.tab.sell",
             Tab::Buy => "skyblock.tab.buy",
             Tab::Upgrades => "skyblock.tab.upgrades",
             Tab::Showcase => "skyblock.tab.showcase",
+            Tab::Traveller => "skyblock.tab.traveller",
         }
     }
 
     /// The item drawn before it.
     pub fn icon(self) -> &'static str {
         match self {
+            Tab::Challenges => "book",
             Tab::Sell => COIN,
             Tab::Buy => "oak_sapling",
             Tab::Upgrades => "furnace",
             Tab::Showcase => "diamond_block",
+            Tab::Traveller => "diamond_pickaxe",
         }
     }
 }

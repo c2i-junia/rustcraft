@@ -16,7 +16,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod bots;
+pub mod challenges;
 pub mod shop;
+pub mod timeline;
 
 pub const TICKS_PER_SECOND: u64 = 20;
 
@@ -412,7 +415,7 @@ fn basin_cells() -> Vec<([i32; 3], BasinPart)> {
 }
 
 /// Whether `(a, b)` of an island's frame is on its L.
-fn in_l(a: i32, b: i32) -> bool {
+pub(crate) fn in_l(a: i32, b: i32) -> bool {
     a.abs() <= ISLAND_HALF && b.abs() <= ISLAND_HALF && !(a >= 1 && b >= 1)
 }
 
@@ -735,6 +738,36 @@ pub fn forged(tier: usize, roll: u32) -> usize {
     0
 }
 
+/// The level of the blocks a pickaxe harvests (the game's `ToolTier::mining_level`); none for
+/// what is no pickaxe.
+pub fn pickaxe_level(item: &str) -> Option<u32> {
+    Some(match item {
+        "wooden_pickaxe" | "golden_pickaxe" => 0,
+        "stone_pickaxe" | "bronze_pickaxe" => 1,
+        "iron_pickaxe" => 2,
+        "diamond_pickaxe" => 3,
+        _ => return None,
+    })
+}
+
+/// What a block of the generator's cell (one of [`ORES`]) yields to a pickaxe of `level`: the
+/// item and how many, as the content drops it (`ores.ron`); none when the pickaxe is too weak.
+/// The gameplay gives it to the miner's hand: what the engine drops there pops back into the
+/// cell and sinks into the water under it, out of reach.
+pub fn generator_yield(block: &str, level: u32) -> Option<(&'static str, u32)> {
+    let (item, needs) = match block {
+        "cobblestone" => ("cobblestone", 0),
+        "coal_ore" => ("coal", 0),
+        "copper_ore" => ("copper_ore", 0),
+        "iron_ore" => ("iron_ore", 1),
+        "tin_ore" => ("tin_ore", 1),
+        "gold_ore" => ("gold_ore", 2),
+        "diamond_ore" => ("diamond", 2),
+        _ => return None,
+    };
+    (level >= needs).then_some((item, 1))
+}
+
 /// A small random draw of the round (SplitMix64), seeded when it starts: the same seed draws the
 /// same ores.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -942,18 +975,40 @@ pub struct Row<'a> {
     pub mine: bool,
 }
 
-/// What the viewer of the side panel holds: its island's points, its forge's tier, its coins.
+/// What the viewer of the side panel holds: its island's points, its forge's tier, its coins,
+/// the challenges its team did.
 pub struct Mine {
     pub points: u32,
     pub forge: usize,
     pub coins: u32,
+    pub done: challenges::Done,
 }
 
-/// The side panel: the time left, the viewer's level and its progress, its forge, its coins,
-/// then the islands, the best first; lines of the lang files, 14 at most.
-pub fn sidebar(left: &str, mine: Option<Mine>, rows: &mut [Row]) -> Vec<String> {
+/// What goes on in the round, for the side panel: the order open (the key of its name, its
+/// seconds left, the name of the team that took it first) and the next moment of the timeline
+/// (the key of its name, its seconds to come).
+#[derive(Default)]
+pub struct Life {
+    pub order: Option<(String, u64, Option<&'static str>)>,
+    pub next: Option<(&'static str, u64)>,
+}
+
+/// The side panel holds 15 lines at most.
+pub const SIDEBAR_LINES: usize = 15;
+/// The challenges to come it names.
+const NEXT_CHALLENGES: usize = 2;
+
+/// `secs` as `m:ss`.
+pub fn mm_ss(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// The side panel: the time left, the viewer's level and its progress, its forge and its coins,
+/// its challenges and the next two, the order open and the next event, then the islands, the
+/// best first, as many as there is room for, the viewer's always; lines of the lang files.
+pub fn sidebar(left: &str, mine: Option<Mine>, life: &Life, rows: &mut [Row]) -> Vec<String> {
     let mut lines = vec![lang("skyblock.sidebar.left", &[left])];
-    if let Some(mine) = mine {
+    if let Some(mine) = &mine {
         let (level, percent) = level(mine.points);
         lines.push(String::new());
         lines.push(lang(
@@ -964,12 +1019,46 @@ pub fn sidebar(left: &str, mine: Option<Mine>, rows: &mut [Row]) -> Vec<String> 
             0 => "skyblock.sidebar.forge_none".to_string(),
             tier => roman(tier as u32).to_string(),
         };
-        lines.push(lang("skyblock.sidebar.forge", &[&forge]));
-        lines.push(lang("skyblock.sidebar.coins", &[&mine.coins.to_string()]));
+        lines.push(lang(
+            "skyblock.sidebar.forge",
+            &[&forge, &mine.coins.to_string()],
+        ));
+        lines.push(lang(
+            "skyblock.sidebar.challenges",
+            &[
+                &mine.done.count().to_string(),
+                &challenges::CHALLENGES.len().to_string(),
+            ],
+        ));
+        for c in mine.done.next().take(NEXT_CHALLENGES) {
+            lines.push(lang("skyblock.sidebar.next_challenge", &[&c.key()]));
+        }
+    }
+    if life.order.is_some() || life.next.is_some() {
+        lines.push(String::new());
+    }
+    if let Some((order, secs, first)) = &life.order {
+        lines.push(match first {
+            None => lang("skyblock.sidebar.order", &[order, &mm_ss(*secs)]),
+            Some(team) => lang("skyblock.sidebar.order_taken", &[order, team]),
+        });
+    }
+    if let Some((event, secs)) = life.next {
+        lines.push(lang("skyblock.sidebar.next", &[event, &mm_ss(secs)]));
     }
     lines.push(String::new());
     rows.sort_by_key(|row| std::cmp::Reverse(row.points));
-    for row in rows.iter() {
+    let room = SIDEBAR_LINES.saturating_sub(lines.len()).max(1);
+    let mine_at = rows.iter().position(|row| row.mine);
+    for (i, row) in rows.iter().enumerate() {
+        // the last line of room kept for the viewer's island when it is lower
+        let shown = match mine_at {
+            Some(m) if m >= room => i + 1 < room || i == m,
+            _ => i < room,
+        };
+        if !shown {
+            continue;
+        }
         let mark = if row.mine { ">" } else { " " };
         let tag = format!("{{{}}}", row.tag);
         let (level, _) = level(row.points);
