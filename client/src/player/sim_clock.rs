@@ -39,6 +39,7 @@ use crate::state::KeyMap;
 pub const MAX_STEPS_PER_FRAME: u32 = 6;
 /// The most fixed steps a frame runs: its own, those the server made up meanwhile
 /// (`SimClock::coasted`), and one to catch up (`SimClock::catch_up`).
+#[cfg(test)]
 pub const MAX_FRAME_STEPS: u32 = MAX_STEPS_PER_FRAME + MAX_COAST_TICKS + 1;
 /// How much faster or slower the clock runs to bring the inputs back to the depth the server
 /// aims at: 1.5 %, a step every 1.1 s, too little to be felt.
