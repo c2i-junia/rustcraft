@@ -125,9 +125,6 @@ struct Game {
     world_map: ServerWorldMap,
     map: SavedMap,
     now: u64,
-    /// Whether each tick ends as a server ends it, giving the mods their quotas back. Off by
-    /// default: the start of a round of sixteen goes past the quota of a tick (on main too).
-    closes_ticks: bool,
 }
 
 impl Game {
@@ -202,7 +199,6 @@ impl Game {
             world_map,
             map: saved_map(map),
             now: 0,
-            closes_ticks: false,
         };
         if let Some(&first) = players.first() {
             game.option(first, &format!("map {map}"));
@@ -228,9 +224,8 @@ impl Game {
             self.mods.tick(self.now, &mut self.world_map);
             self.mods.events(&mut self.world_map);
             self.mods.think(self.now, &mut self.world_map);
-            if self.closes_ticks {
-                self.mods.end_tick();
-            }
+            // the end of the server's tick: the quotas of the next one start again
+            self.mods.end_tick();
         }
         let notices = self.mods.take_notices();
         assert!(notices.is_empty(), "the pack still runs: {notices:?}");
@@ -241,6 +236,8 @@ impl Game {
         for &id in players {
             let answer = self.mods.run_command("start", id, &mut self.world_map);
             assert_eq!(answer.as_deref(), Some(""), "everyone was told");
+            // one a tick, as players are: each one ready is told to every player
+            self.tick(1);
         }
         self.tick(8 * 20 + 1);
     }
@@ -695,6 +692,22 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     assert_eq!(of(&results, 1).stats["final_kills"], 1);
 }
 
+/// The start of a round told to each of `players` within its first ticks, none of it lost to the
+/// quota of a tick (the harness asserts no notice either): its team as a title, the rules in the
+/// chat.
+fn told_the_start(game: &mut Game, players: &[u64]) {
+    game.tick(3);
+    let told = game.mods.take_told();
+    for &id in players {
+        assert!(was_told(&told, id, "bedwars.you", None), "{id}'s team");
+        assert!(was_told(&told, id, "bedwars.protect", None), "{id}'s goal");
+        assert!(
+            was_told(&told, id, "bedwars.chat.teams", None),
+            "{id}: the rules"
+        );
+    }
+}
+
 /// Whether `player` was told (in its chat, or as a title or the line under it) the text of
 /// `key`, with `args` when given.
 fn was_told(told: &[(u64, LangText)], player: u64, key: &str, args: Option<&[&str]>) -> bool {
@@ -715,7 +728,6 @@ fn two_keepers_a_base_the_forge_shared_and_the_round_told_as_hypixel_tells_it() 
     let content = content();
     let hub = hub();
     let mut game = Game::start(content.path(), &hub, &[1, 2, 3, 4]);
-    game.closes_ticks = true;
     game.ready(&[1, 2, 3, 4]);
     let (west, east) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
 
@@ -1019,6 +1031,7 @@ fn eight_play_one_a_team_on_the_glacier_each_at_its_base_of_its_colour() {
     let mut game = Game::start_on(content.path(), &hub, &players, "glacier");
     game.option(1, "team_size solo");
     game.ready(&players);
+    told_the_start(&mut game, &players);
 
     // the eight bases of the map, each its player, its bed of its colour and its shopkeeper
     let beds = [
@@ -1083,6 +1096,7 @@ fn sixteen_play_four_a_team_on_the_four_bases_of_a_square() {
     let mut game = Game::start(content.path(), &hub, &players);
     game.option(1, "team_size squad");
     game.ready(&players);
+    told_the_start(&mut game, &players);
 
     // dealt in blocks of four, each block at its base
     for (i, &id) in players.iter().enumerate() {
@@ -1139,10 +1153,6 @@ fn the_map_chosen_between_two_rounds_is_laid_over_the_last() {
     }
     game.tick(2);
 
-    // a server closes each tick of the mods, which gives them their quotas back: the harness
-    // does not, and the map placed then put back has spent the cells of saved maps of a tick
-    game.mods.end_tick();
-    game.mods.take_notices();
     // waiting again: the Orchard chosen, its round starts on it
     game.option(1, "map orchard");
     game.ready(&[1, 2]);

@@ -101,6 +101,32 @@ impl BedWars {
         self.cues.push(Cue { at, player, play });
     }
 
+    /// The start of the round told: each fighter's team and goal as a title on the next tick, the
+    /// rules in the chat on the one after. The start's own tick is full already (the trip home,
+    /// the kit's intro, bar, panel and shot of each player): sixteen players would go past the
+    /// quota of a tick.
+    pub(crate) fn greet(&mut self, ctx: &mut Ctx, now: u64) {
+        let rules = match self.mode.duel() {
+            true => "bedwars.chat.duel",
+            false => "bedwars.chat.teams",
+        };
+        for index in 0..self.fighters.len() {
+            let (player, team) = (self.fighters[index].player, self.fighters[index].team);
+            let title = Play::Title {
+                title: owned("bedwars.you", &[TEAMS[team].name]),
+                subtitle: owned("bedwars.protect", &[]),
+            };
+            self.cue(now + 1, player, title);
+        }
+        for player in ctx.connected() {
+            let tell = Play::Tell {
+                key: rules.to_string(),
+                args: Vec::new(),
+            };
+            self.cue(now + 2, player, tell);
+        }
+    }
+
     /// The cues whose tick came, played: each tick, in and out of a round.
     pub(crate) fn play_cues(&mut self, host: &mut dyn Host, now: u64) {
         if self.cues.iter().all(|cue| cue.at > now) {

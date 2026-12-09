@@ -1493,24 +1493,12 @@ impl Game for BedWars {
             ctx.host
                 .set_team(player, Some(&TEAMS[team].name["bedwars.team.".len()..]));
             self.send_home(ctx.host, index, now);
-            ctx.host.show_title_lang(
-                player,
-                &lang("bedwars.you", &[TEAMS[team].name]),
-                &lang("bedwars.protect", &[]),
-            );
         }
         self.smiths = vec![None; self.mode.teams];
         self.keepers = vec![None; self.mode.teams];
         self.upkeep(ctx, now);
         self.step = Step::Playing { start: now };
-        let told = if self.mode.duel() {
-            lang("bedwars.chat.duel", &[])
-        } else {
-            lang("bedwars.chat.teams", &[])
-        };
-        for player in ctx.connected() {
-            ctx.host.tell_lang(player, &told);
-        }
+        self.greet(ctx, now);
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
