@@ -16,6 +16,7 @@ use shared::world::{
 };
 use shared::{HOTBAR_SLOTS, MAX_INVENTORY_SLOTS};
 
+use super::capabilities::{BOTS, GHOSTS, NETWORK};
 use super::network::{NetworkHandle, NetworkInstance};
 use super::runtime::rustcraft::modapi::types::{BlockPos, PlayerId, Region, Vec3 as WitVec3};
 use super::runtime::rustcraft::modapi::{
@@ -1032,6 +1033,33 @@ fn put_cell(chunks: &mut ChunkMap, pos: IVec3, block: Option<BlockData>) -> bool
 }
 
 impl HostState {
+    /// Whether the pack's manifest grants `capability` (`PackCapabilities`): when it does not,
+    /// the call is refused, and the first refusal of each capability is warned of.
+    fn granted(&mut self, capability: &'static str) -> bool {
+        if self.capabilities.allows(capability) {
+            return true;
+        }
+        if self.denied.insert(capability) {
+            warn!(
+                "[{}] the pack's manifest does not grant \"{capability}\": its calls to \
+                 `{capability}` are refused (add it to `capabilities` in its pack.ron)",
+                self.pack
+            );
+        }
+        false
+    }
+
+    /// `granted`, as the error of a call that returns one.
+    fn require(&mut self, capability: &'static str) -> Result<(), String> {
+        if self.granted(capability) {
+            Ok(())
+        } else {
+            Err(format!(
+                "the pack's manifest does not grant the \"{capability}\" capability"
+            ))
+        }
+    }
+
     /// Whether a message may go to `player`: never to a bot, which no one plays, and while the
     /// quota of the messages of the tick lasts.
     fn message_to(&mut self, player: PlayerId) -> bool {
@@ -1041,6 +1069,9 @@ impl HostState {
 
 impl bots::Host for HostState {
     fn spawn(&mut self, name: String, at: WitVec3) -> Option<PlayerId> {
+        if !self.granted(BOTS) {
+            return None;
+        }
         let feet = point(at)?;
         crate::bots::spawn(&mut self.world, &name, feet)
     }
@@ -1052,6 +1083,7 @@ impl bots::Host for HostState {
         look: bots::HabitantLook,
         quiet: bool,
     ) -> Result<PlayerId, String> {
+        self.require(BOTS)?;
         let feet = point(at).unwrap_or(Vec3::NAN);
         let look = crate::bots::HabitantLook {
             skin: usize::try_from(look.skin).unwrap_or(usize::MAX),
@@ -1063,6 +1095,9 @@ impl bots::Host for HostState {
     }
 
     fn remove(&mut self, bot: PlayerId) -> bool {
+        if !self.granted(BOTS) {
+            return false;
+        }
         crate::bots::remove(&mut self.world, bot)
     }
 
@@ -1075,6 +1110,9 @@ impl bots::Host for HostState {
     }
 
     fn order(&mut self, bot: PlayerId, orders: bots::BotOrders) -> bool {
+        if !self.granted(BOTS) {
+            return false;
+        }
         let orders = crate::bots::BotOrders {
             goal: orders.goal.and_then(point),
             direct: orders.direct,
@@ -1114,6 +1152,9 @@ impl bots::Host for HostState {
     }
 
     fn say(&mut self, bot: PlayerId, text: String) -> bool {
+        if !self.granted(BOTS) {
+            return false;
+        }
         if !self.world.bots.contains(bot) || !crate::network::broadcast_chat::chat_text_fits(&text)
         {
             return false;
@@ -1123,6 +1164,9 @@ impl bots::Host for HostState {
     }
 
     fn set_style(&mut self, bot: PlayerId, style: bots::BotStyle) -> bool {
+        if !self.granted(BOTS) {
+            return false;
+        }
         let style = crate::bots::BotStyle {
             exact: style.exact,
             skill: style.skill,
@@ -1712,6 +1756,25 @@ impl players::Host for HostState {
             return false;
         };
         player.inventory.lock_accessories(&loadout).is_ok()
+    }
+
+    fn data_get(&mut self, player: PlayerId, key: String) -> Option<String> {
+        let player = self.world.players.get(&player)?;
+        player.mod_data_get(&self.pack, &key).map(str::to_string)
+    }
+
+    fn data_set(&mut self, player: PlayerId, key: String, value: String) -> Result<(), String> {
+        let Some(player) = self.world.players.get_mut(&player) else {
+            return Err(format!("no player {player} is connected"));
+        };
+        player.mod_data_set(&self.pack, &key, &value)
+    }
+
+    fn data_remove(&mut self, player: PlayerId, key: String) -> bool {
+        self.world
+            .players
+            .get_mut(&player)
+            .is_some_and(|player| player.mod_data_remove(&self.pack, &key))
     }
 
     fn unlock_accessories(&mut self, player: PlayerId) -> bool {
@@ -2394,6 +2457,7 @@ impl network::Host for HostState {
     }
 
     fn queue(&mut self, player: PlayerId, game: String) -> Result<(), String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         if !is_game_id(&game) {
             return Err(format!("{game} is not the id of a game"));
@@ -2403,16 +2467,19 @@ impl network::Host for HostState {
     }
 
     fn to_lobby(&mut self, player: PlayerId) -> Result<(), String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         let account = self.account_of(player)?;
         handle.place(&self.pack, player, account, None)
     }
 
     fn set_phase(&mut self, phase: network::Phase) -> Result<(), String> {
+        self.require(NETWORK)?;
         self.send_phase(phase, None)
     }
 
     fn set_phase_max(&mut self, phase: network::Phase, max_players: u32) -> Result<(), String> {
+        self.require(NETWORK)?;
         self.send_phase(phase, Some(max_players))
     }
 
@@ -2425,6 +2492,7 @@ impl network::Host for HostState {
         results: Vec<network::GameResult>,
         stats: Vec<network::RoundStat>,
     ) -> Result<(), String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         let account_of = |account: &str| {
             uuid::Uuid::parse_str(account)
@@ -2478,12 +2546,14 @@ impl network::Host for HostState {
     }
 
     fn profile(&mut self, player: PlayerId) -> Result<(), String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         let account = self.account_of(player)?;
         handle.profile(&self.pack, player, account)
     }
 
     fn games(&mut self) -> Result<(), String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         handle.games(&self.pack)
     }
@@ -2495,6 +2565,7 @@ impl network::Host for HostState {
         account: String,
         time_ms: u64,
     ) -> Result<(), String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         if !is_course_id(&course) {
             return Err(format!("{course} is not the id of a course"));
@@ -2511,6 +2582,7 @@ impl network::Host for HostState {
     }
 
     fn load_ghost(&mut self, course: String, account: Option<String>) -> Result<u64, String> {
+        self.require(NETWORK)?;
         let handle = self.network()?.clone();
         if !is_course_id(&course) {
             return Err(format!("{course} is not the id of a course"));
@@ -2525,6 +2597,7 @@ impl network::Host for HostState {
     }
 
     fn start_night(&mut self, player: PlayerId) -> Result<(), String> {
+        self.require(NETWORK)?;
         self.network()?;
         self.account_of(player)?;
         self.outbox.push(Outgoing::StartNight { player });
@@ -2532,6 +2605,7 @@ impl network::Host for HostState {
     }
 
     fn open_screen(&mut self, player: PlayerId, screen: String) -> Result<(), String> {
+        self.require(NETWORK)?;
         self.network()?;
         self.account_of(player)?;
         if !SCREENS.contains(&screen.as_str()) {
@@ -2542,6 +2616,7 @@ impl network::Host for HostState {
     }
 
     fn set_hall(&mut self, plinths: Vec<network::Plinth>) -> Result<(), String> {
+        self.require(NETWORK)?;
         if self.network()?.instance() != &NetworkInstance::Lobby {
             return Err("the Hall of Records stands in the lobby only".to_string());
         }
@@ -2595,6 +2670,9 @@ impl network::Host for HostState {
     }
 
     fn report_habitants(&mut self, ids: Vec<u32>) {
+        if !self.granted(NETWORK) {
+            return;
+        }
         if let Some(network) = &self.network {
             network.report_habitants(ids);
         }
@@ -2603,6 +2681,9 @@ impl network::Host for HostState {
 
 impl ghosts::Host for HostState {
     fn record_start(&mut self, player: PlayerId) -> bool {
+        if !self.granted(GHOSTS) {
+            return false;
+        }
         let world = &mut self.world;
         match world.players.get(&player) {
             Some(player) => {
@@ -2614,6 +2695,9 @@ impl ghosts::Host for HostState {
     }
 
     fn record_last(&mut self, player: PlayerId, ticks: u32) -> bool {
+        if !self.granted(GHOSTS) {
+            return false;
+        }
         let world = &mut self.world;
         match world.players.get(&player) {
             Some(player) => {
@@ -2625,6 +2709,9 @@ impl ghosts::Host for HostState {
     }
 
     fn record_stop(&mut self, player: PlayerId) -> Option<u64> {
+        if !self.granted(GHOSTS) {
+            return None;
+        }
         let world = &mut self.world;
         world.ghosts.record_stop(player, world.players.get(&player))
     }
@@ -2654,7 +2741,7 @@ impl ghosts::Host for HostState {
         start_tick: i32,
         options: ghosts::PlayOptions,
     ) -> Option<u64> {
-        if !self.spent.spend(Quota::Messages) {
+        if !self.granted(GHOSTS) || !self.spent.spend(Quota::Messages) {
             return None;
         }
         self.world
@@ -2671,7 +2758,7 @@ impl ghosts::Host for HostState {
         options: ghosts::PlayOptions,
         speed: f32,
     ) -> Option<u64> {
-        if !self.spent.spend(Quota::Messages) {
+        if !self.granted(GHOSTS) || !self.spent.spend(Quota::Messages) {
             return None;
         }
         let speed = finite_or(speed, 1.0);
@@ -2689,7 +2776,7 @@ impl ghosts::Host for HostState {
         options: ghosts::PlayOptions,
         speed: f32,
     ) -> Option<u64> {
-        if !self.spent.spend(Quota::Messages) {
+        if !self.granted(GHOSTS) || !self.spent.spend(Quota::Messages) {
             return None;
         }
         let speed = finite_or(speed, 1.0);
@@ -2705,10 +2792,16 @@ impl ghosts::Host for HostState {
     }
 
     fn stop(&mut self, playback: u64) {
+        if !self.granted(GHOSTS) {
+            return;
+        }
         self.world.ghosts.stop(playback);
     }
 
     fn forget(&mut self, ghost: u64) {
+        if !self.granted(GHOSTS) {
+            return;
+        }
         self.world.ghosts.forget(ghost);
     }
 }
@@ -2716,6 +2809,7 @@ impl ghosts::Host for HostState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mods::capabilities::PackCapabilities;
     use crate::mods::runtime::Terrain;
     use crate::mods::ModLimits;
     use shared::players::Player;
@@ -3528,5 +3622,81 @@ mod tests {
         assert!(text.args.iter().all(|arg| arg.len() == LANG_ARG_BYTES));
         assert_eq!((*volume, *pitch), (0.0, 2.0));
         assert_eq!(bar, &("{ember}".to_owned() + &"x".repeat(ACTION_BAR_CHARS)));
+    }
+
+    #[test]
+    fn each_pack_reads_and_writes_only_its_own_data_on_a_player() {
+        let mut state = state();
+        let player = Player::new(1, "steve".into(), Vec3::ZERO, Default::default());
+        state.world.players.insert(1, player);
+
+        state.pack = "a".into();
+        assert_eq!(players::Host::data_get(&mut state, 1, "score".into()), None);
+        players::Host::data_set(&mut state, 1, "score".into(), "3".into()).unwrap();
+        state.pack = "b".into();
+        assert_eq!(players::Host::data_get(&mut state, 1, "score".into()), None);
+        players::Host::data_set(&mut state, 1, "score".into(), "7".into()).unwrap();
+        assert!(players::Host::data_set(&mut state, 1, "".into(), "x".into()).is_err());
+        assert!(players::Host::data_set(&mut state, 2, "score".into(), "1".into()).is_err());
+        assert_eq!(players::Host::data_get(&mut state, 2, "score".into()), None);
+        assert!(!players::Host::data_remove(&mut state, 2, "score".into()));
+
+        let text = ron::ser::to_string(&state.world.players[&1]).unwrap();
+        let saved: Player = ron::de::from_str(&text).unwrap();
+        assert_eq!(saved.mod_data_get("a", "score"), Some("3"));
+        assert_eq!(saved.mod_data_get("b", "score"), Some("7"));
+
+        assert!(players::Host::data_remove(&mut state, 1, "score".into()));
+        assert_eq!(players::Host::data_get(&mut state, 1, "score".into()), None);
+        state.pack = "a".into();
+        assert_eq!(
+            players::Host::data_get(&mut state, 1, "score".into()).as_deref(),
+            Some("3"),
+            "b's removal left a's key"
+        );
+    }
+
+    #[test]
+    fn a_pack_restricted_by_its_manifest_is_refused_the_privileged_interfaces() {
+        let mut state = state();
+        let player = Player::new(1, "steve".into(), Vec3::ZERO, Default::default());
+        state.world.players.insert(1, player);
+        state.capabilities = PackCapabilities::from_list(&["world", "players"]);
+
+        assert_eq!(
+            bots::Host::spawn(
+                &mut state,
+                "Ada".into(),
+                WitVec3 {
+                    x: 0.5,
+                    y: 1.0,
+                    z: 0.5
+                }
+            ),
+            None
+        );
+        assert!(state.world.bots.ids().is_empty());
+        assert!(!ghosts::Host::record_start(&mut state, 1));
+        let err = network::Host::games(&mut state).unwrap_err();
+        assert!(err.contains("\"network\" capability"), "{err}");
+        assert_eq!(
+            state.denied.iter().copied().collect::<Vec<_>>(),
+            vec![BOTS, GHOSTS, NETWORK]
+        );
+        // the interfaces it was granted answer as ever
+        assert_eq!(players::Host::all(&mut state), vec![1]);
+
+        state.capabilities = PackCapabilities::from_list(&["gameplay"]);
+        assert!(ghosts::Host::record_start(&mut state, 1));
+        assert!(bots::Host::spawn(
+            &mut state,
+            "Ada".into(),
+            WitVec3 {
+                x: 0.5,
+                y: 1.0,
+                z: 0.5
+            }
+        )
+        .is_some());
     }
 }

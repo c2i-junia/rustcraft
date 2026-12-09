@@ -155,12 +155,12 @@ pub mod world {
 pub mod players {
     pub use crate::api::players::{
         accessories, account, add_effect, all, clear_effects, clear_ender_chest, clear_inventory,
-        count_item, enchant, equip, give_item, health, held, launch, lock_accessories, look, mode,
-        name, nearest, off_hand, open_trade, party, position, respawn, select_slot, set_accessory,
-        set_build_zones, set_cooldown, set_damage_immune, set_ether, set_game_mode, set_glyphs,
-        set_health, set_hunger, set_slot, set_spawn, set_team, take_item, team, teleport,
-        teleport_facing, tell, tell_lang, unlock_accessories, Effect, Enchantment, TradeOffer,
-        WornAccessories,
+        count_item, data_get, data_remove, data_set, enchant, equip, give_item, health, held,
+        launch, lock_accessories, look, mode, name, nearest, off_hand, open_trade, party, position,
+        respawn, select_slot, set_accessory, set_build_zones, set_cooldown, set_damage_immune,
+        set_ether, set_game_mode, set_glyphs, set_health, set_hunger, set_slot, set_spawn,
+        set_team, take_item, team, teleport, teleport_facing, tell, tell_lang, unlock_accessories,
+        Effect, Enchantment, TradeOffer, WornAccessories,
     };
 
     /// The slot of the off hand, the left one, for [`set_slot`]: after the 36 of the inventory.

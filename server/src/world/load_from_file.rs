@@ -424,6 +424,7 @@ pub fn load_player_data(
             player.effects = saved.effects;
             player.spellbook = saved.spellbook;
             player.inventory = saved.inventory;
+            player.mod_data = saved.mod_data;
             // A block is used only while the player is there
             player.inventory.close_blocks();
             // The wings were worn in the chest slot before they went on the back

@@ -88,15 +88,33 @@ struct Tables {
 /// The tables in use, installed by `load` or `install`.
 static TABLES: RwLock<Option<Tables>> = RwLock::new(None);
 
-/// Reads the files of every language from `folder`, or says which one cannot be read.
+/// Reads the files of every language from `folder`, the `lang/` of an assets folder, with the
+/// texts of the packs of that assets folder (`load_pack_translations`), or says which file of
+/// `folder` cannot be read.
 fn read(folder: &Path) -> Result<Tables, String> {
+    let content_dir = shared::content::folder(folder.parent().unwrap_or(folder));
+    read_with(folder, |language| {
+        load_pack_translations(&content_dir, None, language.code())
+    })
+}
+
+/// Reads the files of every language from `folder`, each completed by the texts `extra` gives
+/// for its language: those of the packs (`load_pack_translations`). A key of `folder` wins over
+/// the same key of `extra`, so that a pack cannot change a text of the game.
+fn read_with(
+    folder: &Path,
+    extra: impl Fn(Language) -> HashMap<String, String>,
+) -> Result<Tables, String> {
     let mut languages = Vec::with_capacity(Language::ALL.len());
     for language in Language::ALL {
         let path = folder.join(format!("{}.ron", language.code()));
         let source = std::fs::read_to_string(&path)
             .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
-        let texts = ron::from_str(&source)
+        let mut texts: HashMap<String, String> = ron::from_str(&source)
             .map_err(|e| format!("{} cannot be read: {e}", path.display()))?;
+        for (key, text) in extra(language) {
+            texts.entry(key).or_insert(text);
+        }
         languages.push(Table { texts });
     }
     let languages: &'static [Table] = languages.leak();
@@ -146,6 +164,56 @@ pub fn load(assets_folder: &Path) {
     }
     let folder = lang_folder(assets_folder);
     install(read(&folder).unwrap_or_else(|e| panic!("{e}")));
+}
+
+/// The texts in the language `lang_code` of the packs beside the base game's folder
+/// `content_dir` (`discover_pack_manifests`), of those `enabled_packs` names by id when it is
+/// given. Each pack keeps them in `<pack>/<assets.lang>/<code>.ron`, `lang/` by default, a map
+/// from a key to its text as the game's files are. The keys are those of the pack's English
+/// file, so that every language has the same: a text its file of `lang_code` lacks is the
+/// English one. A file that cannot be read is left out with a warning, never stopping the game;
+/// when two packs write a key, the first in the order of their folders wins.
+pub fn load_pack_translations(
+    content_dir: &Path,
+    enabled_packs: Option<&[String]>,
+    lang_code: &str,
+) -> HashMap<String, String> {
+    let packs = match shared::content::discover_pack_manifests(content_dir) {
+        Ok(packs) => packs,
+        Err(e) => {
+            bevy::log::warn!("The language files of the packs are not read: {e}");
+            return HashMap::new();
+        }
+    };
+    let read_file = |path: &Path| -> Option<HashMap<String, String>> {
+        let source = std::fs::read_to_string(path).ok()?;
+        ron::from_str(&source)
+            .inspect_err(|e| bevy::log::warn!("{} cannot be read: {e}", path.display()))
+            .ok()
+    };
+    let mut texts = HashMap::new();
+    // the first is the base game, whose texts are those of the assets' `lang/`
+    for pack in packs.iter().skip(1) {
+        if enabled_packs.is_some_and(|enabled| !enabled.contains(&pack.manifest.id)) {
+            continue;
+        }
+        let folder = pack
+            .path
+            .join(pack.manifest.assets.lang.as_deref().unwrap_or("lang"));
+        let Some(english) = read_file(&folder.join("en.ron")) else {
+            continue;
+        };
+        let mut own = if lang_code == "en" {
+            HashMap::new()
+        } else {
+            read_file(&folder.join(format!("{lang_code}.ron"))).unwrap_or_default()
+        };
+        for (key, text) in english {
+            let text = own.remove(&key).unwrap_or(text);
+            texts.entry(key).or_insert(text);
+        }
+    }
+    texts
 }
 
 /// The tables in use. The tests, for which `load` reads nothing, read those of the source tree.
@@ -902,5 +970,59 @@ mod tests {
             translate_server_answer("Time set to night").as_deref(),
             Some("Time set to night")
         );
+    }
+
+    #[test]
+    fn the_texts_of_a_pack_load_and_fall_back_on_its_english() {
+        let content = tempfile::tempdir().unwrap();
+        let base = content.path().join("rustcraft");
+        let pack = content.path().join("glow");
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::create_dir_all(pack.join("lang")).unwrap();
+        std::fs::write(
+            pack.join("pack.ron"),
+            r#"(id: "glow", version: "1.0.0", name: (en: "Glow", fr: "Lueur"))"#,
+        )
+        .unwrap();
+        std::fs::write(
+            pack.join("lang/en.ron"),
+            r#"{"glow.title": "Glowcaps", "glow.hint": "Mind the spores"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            pack.join("lang/fr.ron"),
+            r#"{"glow.title": "Luisants", "glow.extra": "Sans anglais"}"#,
+        )
+        .unwrap();
+        let english = load_pack_translations(&base, None, "en");
+        assert_eq!(english.len(), 2);
+        assert_eq!(english["glow.title"], "Glowcaps");
+        let french = load_pack_translations(&base, None, "fr");
+        assert_eq!(french["glow.title"], "Luisants");
+        assert_eq!(french["glow.hint"], "Mind the spores");
+        // a key English lacks is not read, so that every language has the same keys
+        assert!(!french.contains_key("glow.extra"));
+        // a pack off is not read
+        let none: &[String] = &[];
+        assert!(load_pack_translations(&base, Some(none), "en").is_empty());
+        let on = ["glow".to_string()];
+        assert_eq!(load_pack_translations(&base, Some(&on), "fr").len(), 2);
+        // the game's texts win over those of a pack
+        let lang = tempfile::tempdir().unwrap();
+        for language in Language::ALL {
+            let code = language.code();
+            std::fs::write(
+                lang.path().join(format!("{code}.ron")),
+                format!(r#"{{"glow.title": "Game {code}"}}"#),
+            )
+            .unwrap();
+        }
+        let tables = read_with(lang.path(), |language| {
+            load_pack_translations(&base, None, language.code())
+        })
+        .unwrap();
+        let french = &tables.languages[Language::French.index()].texts;
+        assert_eq!(french["glow.title"], "Game fr");
+        assert_eq!(french["glow.hint"], "Mind the spores");
     }
 }

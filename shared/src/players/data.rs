@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use bevy::{
@@ -561,6 +562,11 @@ pub struct Player {
     /// do the blows of the mobs. Only the server sets it. Not saved.
     #[serde(skip)]
     pub damage_immune: bool,
+    /// Persistent key-value data stored per pack/mod (`pack_id -> (key -> value)`),
+    /// saved with the player in `players/<name>.ron`. Bounded by `MOD_DATA_KEYS`,
+    /// `MOD_DATA_KEY_BYTES` and `MOD_DATA_VALUE_BYTES` (`Player::mod_data_set`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mod_data: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 /// What the movement simulation carries over from one input to the next. The server sends it
@@ -1076,9 +1082,72 @@ impl Player {
             scripted_items: Vec::new(),
             teleport_epoch: 0,
             damage_immune: false,
+            mod_data: BTreeMap::new(),
         }
     }
+
+    /// The value a pack's mod stored under `key` for this player.
+    pub fn mod_data_get(&self, pack: &str, key: &str) -> Option<&str> {
+        self.mod_data.get(pack)?.get(key).map(String::as_str)
+    }
+
+    /// Stores `value` under `key` for the pack `pack`, refused when the key is empty or longer
+    /// than `MOD_DATA_KEY_BYTES`, the value longer than `MOD_DATA_VALUE_BYTES`, or when the pack
+    /// already holds `MOD_DATA_KEYS` other keys.
+    pub fn mod_data_set(&mut self, pack: &str, key: &str, value: &str) -> Result<(), String> {
+        if key.is_empty() {
+            return Err("the key is empty".to_string());
+        }
+        if key.len() > MOD_DATA_KEY_BYTES {
+            return Err(format!(
+                "the key is {} bytes, over {MOD_DATA_KEY_BYTES}",
+                key.len()
+            ));
+        }
+        if value.len() > MOD_DATA_VALUE_BYTES {
+            return Err(format!(
+                "the value is {} bytes, over {MOD_DATA_VALUE_BYTES}",
+                value.len()
+            ));
+        }
+        let entries = self.mod_data.entry(pack.to_string()).or_default();
+        if !entries.contains_key(key) && entries.len() >= MOD_DATA_KEYS {
+            if entries.is_empty() {
+                self.mod_data.remove(pack);
+            }
+            return Err(format!("the pack already stores {MOD_DATA_KEYS} keys"));
+        }
+        entries.insert(key.to_string(), value.to_string());
+        Ok(())
+    }
+
+    /// Removes what the pack `pack` stored under `key`: whether there was something.
+    pub fn mod_data_remove(&mut self, pack: &str, key: &str) -> bool {
+        let Some(entries) = self.mod_data.get_mut(pack) else {
+            return false;
+        };
+        let removed = entries.remove(key).is_some();
+        if entries.is_empty() {
+            self.mod_data.remove(pack);
+        }
+        removed
+    }
+
+    /// The keys the pack `pack` stored for this player, in order.
+    pub fn mod_data_keys(&self, pack: &str) -> Vec<&str> {
+        self.mod_data
+            .get(pack)
+            .map(|entries| entries.keys().map(String::as_str).collect())
+            .unwrap_or_default()
+    }
 }
+
+/// The most keys a pack stores per player (`Player::mod_data_set`).
+pub const MOD_DATA_KEYS: usize = 64;
+/// The longest key of a pack's data on a player, in bytes.
+pub const MOD_DATA_KEY_BYTES: usize = 256;
+/// The longest value of a pack's data on a player, in bytes.
+pub const MOD_DATA_VALUE_BYTES: usize = 4096;
 
 impl Default for Player {
     fn default() -> Self {
@@ -1691,5 +1760,70 @@ mod tests {
         );
         assert_eq!(inventory.inner[&0], worn);
         assert_eq!(inventory.inner[&1], stack(ItemId::WoodenPickaxe, 1));
+    }
+
+    #[test]
+    fn mod_data_is_set_read_and_removed_per_pack() {
+        let mut player = Player::default();
+        assert_eq!(player.mod_data_get("a", "score"), None);
+        player.mod_data_set("a", "score", "3").unwrap();
+        player.mod_data_set("b", "score", "7").unwrap();
+        assert_eq!(player.mod_data_get("a", "score"), Some("3"));
+        assert_eq!(player.mod_data_get("b", "score"), Some("7"));
+        player.mod_data_set("a", "score", "4").unwrap();
+        assert_eq!(player.mod_data_get("a", "score"), Some("4"));
+        assert_eq!(player.mod_data_keys("a"), vec!["score"]);
+        assert!(player.mod_data_keys("c").is_empty());
+
+        assert!(player.mod_data_remove("a", "score"));
+        assert!(!player.mod_data_remove("a", "score"));
+        assert!(!player.mod_data_remove("c", "score"));
+        assert_eq!(player.mod_data_get("a", "score"), None);
+        assert!(!player.mod_data.contains_key("a"), "an empty pack goes");
+        assert_eq!(player.mod_data_get("b", "score"), Some("7"));
+    }
+
+    #[test]
+    fn mod_data_refuses_what_is_over_its_quotas() {
+        let mut player = Player::default();
+        assert!(player.mod_data_set("a", "", "v").is_err());
+        let long_key = "k".repeat(MOD_DATA_KEY_BYTES + 1);
+        assert!(player.mod_data_set("a", &long_key, "v").is_err());
+        let key = "k".repeat(MOD_DATA_KEY_BYTES);
+        assert!(player.mod_data_set("a", &key, "v").is_ok());
+        let long_value = "v".repeat(MOD_DATA_VALUE_BYTES + 1);
+        assert!(player.mod_data_set("a", "x", &long_value).is_err());
+        let value = "v".repeat(MOD_DATA_VALUE_BYTES);
+        assert!(player.mod_data_set("a", "x", &value).is_ok());
+
+        let mut full = Player::default();
+        for i in 0..MOD_DATA_KEYS {
+            full.mod_data_set("a", &i.to_string(), "v").unwrap();
+        }
+        assert!(full.mod_data_set("a", "one more", "v").is_err());
+        assert!(
+            full.mod_data_set("a", "0", "again").is_ok(),
+            "an update fits"
+        );
+        assert!(full.mod_data_set("b", "other", "v").is_ok(), "per pack");
+        assert_eq!(full.mod_data_keys("a").len(), MOD_DATA_KEYS);
+    }
+
+    #[test]
+    fn mod_data_survives_ron_and_is_left_out_when_empty() {
+        let player = Player::default();
+        let text = ron::ser::to_string(&player).unwrap();
+        assert!(!text.contains("mod_data"), "{text}");
+        let back: Player = ron::de::from_str(&text).unwrap();
+        assert!(back.mod_data.is_empty());
+
+        let mut player = Player::default();
+        player.mod_data_set("a", "score", "3").unwrap();
+        player.mod_data_set("b", "score", "\"quoted\" 7").unwrap();
+        let text = ron::ser::to_string(&player).unwrap();
+        assert!(text.contains("mod_data"), "{text}");
+        let back: Player = ron::de::from_str(&text).unwrap();
+        assert_eq!(back.mod_data, player.mod_data);
+        assert_eq!(back.mod_data_get("b", "score"), Some("\"quoted\" 7"));
     }
 }

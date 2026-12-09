@@ -533,7 +533,7 @@ pub(super) fn engine_item_name(id: ItemId) -> String {
 
 /// Numbers after `known` each name of `defined`, with the file that defines it, that `known`
 /// lacks, in the order of the names. Returns those, which must be names a block or an item may
-/// have (`is_content_name`).
+/// have (`content_name_flaw`).
 fn number_new<'a>(
     kind: &str,
     known: &mut Vec<String>,
@@ -544,12 +544,10 @@ fn number_new<'a>(
         if known.contains(name) || new.iter().any(|(other, _)| other == name) {
             continue;
         }
-        if !is_content_name(name) {
+        if let Some(reason) = content_name_flaw(kind, name) {
             return Err(ContentError {
                 file: path.clone(),
-                reason: format!(
-                    "{kind} \"{name}\": a name is words in lowercase joined by _, as oak_log"
-                ),
+                reason,
             });
         }
         new.push((name.clone(), path.clone()));
@@ -579,14 +577,61 @@ impl NewName {
     }
 }
 
-/// Whether `name` may name a block or an item: words in lowercase and digits joined by `_`,
+/// The namespace of the names written bare: those of the base game.
+pub const BASE_NAMESPACE: &str = "rustcraft";
+
+/// The namespace and the local part of the content name `name`: `("abyss", "glowcap")` for
+/// `abyss:glowcap`, and `(BASE_NAMESPACE, name)` for a bare name such as `dirt`. Splits at the
+/// first `:` only; whether the name is well formed is `is_content_name`'s.
+pub fn split_namespace(name: &str) -> (&str, &str) {
+    name.split_once(':').unwrap_or((BASE_NAMESPACE, name))
+}
+
+/// `name` as the content stores it: without its `rustcraft:` prefix, so that `rustcraft:dirt`
+/// names what `dirt` names. Other names are returned as they are.
+pub fn canonical_name(name: &str) -> &str {
+    match split_namespace(name) {
+        (BASE_NAMESPACE, local) => local,
+        _ => name,
+    }
+}
+
+/// Whether `word` is one part of a content name: words in lowercase and digits joined by `_`,
 /// which reads back from its Rust name (`pascal_case`), as `oak_log` from `OakLog`.
-pub(super) fn is_content_name(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_lowercase())
-        && name
+fn is_content_word(word: &str) -> bool {
+    word.starts_with(|c: char| c.is_ascii_lowercase())
+        && word
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-        && snake_case(&pascal_case(name)) == name
+        && snake_case(&pascal_case(word)) == word
+}
+
+/// Whether `name` may name a block, an item, a kind of mob or a tag: a bare name (`oak_log`,
+/// of the base game), or a namespace and a name joined by one `:` (`abyss:glowcap`), each words
+/// in lowercase and digits joined by `_`.
+pub(super) fn is_content_name(name: &str) -> bool {
+    match name.split_once(':') {
+        None => is_content_word(name),
+        Some((namespace, local)) => is_content_word(namespace) && is_content_word(local),
+    }
+}
+
+/// What is wrong with `name` as the name of a new `kind`, `None` when it may be one: written
+/// as `is_content_name` says, and bare rather than in the base game's namespace.
+fn content_name_flaw(kind: &str, name: &str) -> Option<String> {
+    if !is_content_name(name) {
+        return Some(format!(
+            "{kind} \"{name}\": a name is words in lowercase joined by _, as oak_log, \
+             optionally after a namespace and one :, as abyss:glowcap"
+        ));
+    }
+    if canonical_name(name) != name {
+        return Some(format!(
+            "{kind} \"{name}\": a name of the base game is written bare, as {}",
+            canonical_name(name)
+        ));
+    }
+    None
 }
 
 /// The blocks, items and kinds of mobs by their names in the files.
@@ -630,21 +675,21 @@ impl Names {
 
     fn mob(&self, field: &str, name: &str) -> Result<MobKind, String> {
         self.mobs
-            .get(name)
+            .get(canonical_name(name))
             .copied()
             .ok_or_else(|| format!("{field}: no mob is named \"{name}\""))
     }
 
     fn block(&self, field: &str, name: &str) -> Result<BlockId, String> {
         self.blocks
-            .get(name)
+            .get(canonical_name(name))
             .copied()
             .ok_or_else(|| format!("{field}: no block is named \"{name}\""))
     }
 
     pub fn item(&self, field: &str, name: &str) -> Result<ItemId, String> {
         self.items
-            .get(name)
+            .get(canonical_name(name))
             .copied()
             .ok_or_else(|| format!("{field}: no item is named \"{name}\""))
     }
@@ -672,6 +717,11 @@ impl Names {
                             "\"{alias}\" is not words in lowercase joined by _"
                         )));
                     }
+                    if canonical_name(alias) != alias {
+                        return Err(fail(format!(
+                            "\"{alias}\" is of the base game: it is written bare"
+                        )));
+                    }
                     if self.blocks.insert(alias.clone(), block).is_some() {
                         return Err(fail(format!("\"{alias}\" already names a block")));
                     }
@@ -691,6 +741,11 @@ impl Names {
                     if !is_content_name(alias) {
                         return Err(fail(format!(
                             "\"{alias}\" is not words in lowercase joined by _"
+                        )));
+                    }
+                    if canonical_name(alias) != alias {
+                        return Err(fail(format!(
+                            "\"{alias}\" is of the base game: it is written bare"
                         )));
                     }
                     if self.items.insert(alias.clone(), item).is_some() {
@@ -2389,6 +2444,77 @@ pub(super) mod tests {
         assert_eq!(
             crate::payload_to_game_message::<Content>(&payload).unwrap(),
             content
+        );
+    }
+
+    #[test]
+    fn a_namespace_is_split_off_and_the_base_one_is_dropped() {
+        assert_eq!(split_namespace("dirt"), ("rustcraft", "dirt"));
+        assert_eq!(split_namespace("abyss:glowcap"), ("abyss", "glowcap"));
+        assert_eq!(split_namespace("rustcraft:dirt"), ("rustcraft", "dirt"));
+        assert_eq!(canonical_name("rustcraft:dirt"), "dirt");
+        assert_eq!(canonical_name("dirt"), "dirt");
+        assert_eq!(canonical_name("abyss:glowcap"), "abyss:glowcap");
+        assert_eq!(canonical_name("rustcrafty:dirt"), "rustcrafty:dirt");
+    }
+
+    #[test]
+    fn a_content_name_is_bare_or_in_one_namespace() {
+        for name in ["oak_log", "abyss:glowcap", "my_mod:iron_gear", "a1:b2"] {
+            assert!(is_content_name(name), "{name}");
+        }
+        for name in [
+            ":foo", "foo:", "a:b:c", "Foo:bar", "a :b", "foo:Bar", ":", "1a:b",
+        ] {
+            assert!(!is_content_name(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_pack_names_its_blocks_items_and_mobs_in_its_namespace() {
+        let file = r#"(
+            blocks: {"abyss:glowcap": (like: "stone")},
+            items: {"my_mod:iron_gear": (stack: 16)},
+            mobs: {"abyss:glow_moth": (
+                health: 4, size: (0.6, 0.4, 0.6), walk_speed: 1.6,
+                model: "models/animated/Fox.glb", clips: [Idle, Walk], sounds: "fox",
+            )},
+        )"#;
+        let (_content, base) = content_with_packs(&[("abyss", "glow.ron", file)]);
+        let (content, ..) = Content::load_packs(&base, None).unwrap();
+        assert!(content.block_named("abyss:glowcap").is_some());
+        assert!(content.item_named("abyss:glowcap").is_some());
+        assert!(content.item_named("my_mod:iron_gear").is_some());
+        assert!(content.mob_named("abyss:glow_moth").is_some());
+        // a reference in the base game's namespace names the bare name
+        let names = Names::new(&content.block_names, &content.item_names);
+        assert_eq!(
+            names.block("like", "rustcraft:stone"),
+            names.block("like", "stone")
+        );
+        assert!(names.block("like", "rustcraft:stone").is_ok());
+    }
+
+    #[test]
+    fn a_malformed_namespaced_name_is_refused_with_a_clear_error() {
+        for name in [":foo", "foo:", "a:b:c", "Foo:bar", "a :b"] {
+            let file = format!(r#"(blocks: {{"{name}": ()}})"#);
+            let error = load(&[("bad.ron", &file)]).unwrap_err();
+            assert_eq!(error.file.file_name().unwrap(), "bad.ron");
+            assert!(
+                error
+                    .reason
+                    .contains(&format!("block \"{name}\": a name is words"))
+                    && error.reason.contains("abyss:glowcap"),
+                "{error}"
+            );
+        }
+        let error = load(&[("bad.ron", r#"(items: {"rustcraft:ruby": ()})"#)]).unwrap_err();
+        assert!(
+            error
+                .reason
+                .contains("item \"rustcraft:ruby\": a name of the base game is written bare"),
+            "{error}"
         );
     }
 }

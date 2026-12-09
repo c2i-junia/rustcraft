@@ -266,6 +266,7 @@ impl TestHub {
                 std::env::temp_dir().join(format!("{database}-telemetry")),
             ))),
             habitants: Default::default(),
+            packs: Default::default(),
         };
         Self {
             app: router(state.clone()),

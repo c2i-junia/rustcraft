@@ -23,6 +23,7 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+use super::capabilities::PackCapabilities;
 use super::host::Spent;
 use super::network::NetworkHandle;
 use super::Notice;
@@ -415,6 +416,11 @@ pub(crate) struct HostState {
     pub(super) dir: Option<PathBuf>,
     /// The saved maps the mod read, by name, read again by the next instance.
     pub(super) maps: HashMap<String, Arc<SavedMap>>,
+    /// What its `pack.ron` lets the mod ask of the server (`capabilities`): every capability
+    /// unless the manifest restricts it.
+    pub(super) capabilities: PackCapabilities,
+    /// The capabilities the mod was refused, each warned of once (`HostState::granted`).
+    pub(super) denied: std::collections::BTreeSet<&'static str>,
     limits: StoreLimits,
     wasi: WasiCtx,
     table: ResourceTable,
@@ -442,6 +448,8 @@ impl HostState {
             network: None,
             dir: None,
             maps: HashMap::new(),
+            capabilities: PackCapabilities::unrestricted(),
+            denied: std::collections::BTreeSet::new(),
             limits: StoreLimitsBuilder::new()
                 .memory_size(limits.gameplay_bytes)
                 .trap_on_grow_failure(true)
@@ -643,6 +651,7 @@ impl Pack {
         let mut state = HostState::new(name, limits, terrain);
         state.network = network;
         state.dir = Some(dir.to_path_buf());
+        state.capabilities = PackCapabilities::of_pack_dir(name, dir);
         let mut store = Store::new(&runtime.engine, state);
         store.limiter(|state| &mut state.limits);
         watch(&mut store, name);

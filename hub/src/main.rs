@@ -107,6 +107,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         probe: Arc::new(Probe::new(args.probe_socket)),
         telemetry: Arc::new(Telemetry::new(args.telemetry_dir)),
         habitants: Default::default(),
+        packs: Default::default(),
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;

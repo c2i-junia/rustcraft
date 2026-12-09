@@ -413,6 +413,16 @@ interface players {
   /// in their slots, unlocked. False for a player not connected or whose accessories are not
   /// lent.
   unlock-accessories: func(player: player-id) -> bool;
+  /// The value this pack stored under `key` for `player`, kept with the player's save across
+  /// sessions; none for a player not connected or a key not set. Each pack reads and writes
+  /// only its own keys: another pack's are out of its reach.
+  data-get: func(player: player-id, key: string) -> option<string>;
+  /// Stores `value` under `key` for `player`, for this pack, saved with the player. Refused for
+  /// a player not connected, an empty key, a key over 256 bytes, a value over 4096 bytes, or a
+  /// new key past the 64 this pack may keep per player.
+  data-set: func(player: player-id, key: string, value: string) -> result<_, string>;
+  /// Removes what this pack stored under `key` for `player`: whether there was something.
+  data-remove: func(player: player-id, key: string) -> bool;
 }
 
 /// The bots: players with no connection, which the mod adds to fill a game. A bot is a player

@@ -18,6 +18,8 @@
 //! (`Mods::sync_rules`, in `flush_system`).
 
 pub mod built;
+mod capabilities;
+pub use capabilities::PackCapabilities;
 mod host;
 mod maps;
 mod network;
