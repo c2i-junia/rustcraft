@@ -1,4 +1,4 @@
-appdata/
+.run/
 release/
 /*rustcraft*/
 *.tar.gz

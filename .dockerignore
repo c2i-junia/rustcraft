@@ -1,6 +1,6 @@
 target/
 **/target/
-appdata/
+.run/
 release/
 website/
 hub/target/

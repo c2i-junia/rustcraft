@@ -18,7 +18,7 @@
             },
             "args": [
                 "--game-folder-path",
-                "${workspaceFolder}/appdata/client-1",
+                "${workspaceFolder}/.run/client-1",
                 "--assets-folder-path",
                 "${workspaceFolder}/data"
             ],

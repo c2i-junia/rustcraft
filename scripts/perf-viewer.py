@@ -2,11 +2,11 @@
 """Serves the perf viewer (tools/perf-viewer/) on http://127.0.0.1 with the reports of the game
 folders, and opens it in the browser.
 
-    just perf-viewer                 # the reports of appdata/*/perf-reports
+    just perf-viewer                 # the reports of .run/*/perf-reports
     just perf-viewer FOLDER...       # and those of other folders (a game folder or its perf-reports)
 
 The page lists the reports at /reports.json (newest first) and reads one at /reports/<path>.
-Only the folders given (and appdata's) are served, read only, on this machine alone.
+Only the folders given (and .run's) are served, read only, on this machine alone.
 """
 
 import json
@@ -23,7 +23,7 @@ PORT = 8765
 
 
 def report_folders(args):
-    folders = sorted(ROOT.glob("appdata/*/perf-reports"))
+    folders = sorted(ROOT.glob(".run/*/perf-reports"))
     for arg in args:
         folder = Path(arg).expanduser().resolve()
         if (folder / "perf-reports").is_dir():

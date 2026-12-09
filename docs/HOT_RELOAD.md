@@ -25,7 +25,7 @@ edges of crates the default build uses (rustix, tempfile, socket2, errno...): pu
 back as they were, so that the lock differs only by the crates hot patching needs.
 
 dx starts the game from `target/dx/`, not from the repository: the recipe passes the absolute
-paths of `data/` and `appdata/client-1`, and `BEVY_ASSET_ROOT` for the fonts and sounds. It
+paths of `data/` and `.run/client-1`, and `BEVY_ASSET_ROOT` for the fonts and sounds. It
 touches `crates/game/src/main.rs` (the game's binary) first: dx fails to start an unchanged client ("Missing linker args
 for fat link").
 

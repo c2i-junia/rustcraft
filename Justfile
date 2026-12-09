@@ -3,21 +3,23 @@ default:
     @just --list
 
 remove-game-folders:
-    rm -rf appdata
+    rm -rf .run
 
 create-game-folders:
-    mkdir -p appdata
+    # The run folders were in appdata/ before: keep their worlds
+    if [ -d appdata ] && [ ! -e .run ]; then mv appdata .run; fi
+    mkdir -p .run
 
     # client 1
-    mkdir -p appdata/client-1 appdata/client-1/saves
-    touch appdata/client-1/servers.ron
+    mkdir -p .run/client-1 .run/client-1/saves
+    touch .run/client-1/servers.ron
 
     # client 2
-    mkdir -p appdata/client-2 appdata/client-2/saves
-    touch appdata/client-2/servers.ron
+    mkdir -p .run/client-2 .run/client-2/saves
+    touch .run/client-2/servers.ron
 
     # server
-    mkdir -p appdata/server appdata/server/saves
+    mkdir -p .run/server .run/server/saves
 
 debug: create-game-folders build-mods
     scripts/cargo.sh build
@@ -30,7 +32,7 @@ release: create-game-folders build-mods
 # arguments go to the client.
 play *args: create-game-folders (build-mods "--play")
     cargo run --profile play --package rustcraft-game --bin client -- \
-        --game-folder-path {{justfile_directory()}}/appdata/client-1 \
+        --game-folder-path {{justfile_directory()}}/.run/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
 
 # The `release` profile, Bevy linked statically, no file watchers, the mods with their LTO. Slow
@@ -38,30 +40,30 @@ play *args: create-game-folders (build-mods "--play")
 # Runs the client as the players get it, for the best frame rate.
 play-release *args: create-game-folders build-mods
     cargo run --release --no-default-features --package rustcraft-game --bin client -- \
-        --game-folder-path {{justfile_directory()}}/appdata/client-1 \
+        --game-folder-path {{justfile_directory()}}/.run/client-1 \
         --assets-folder-path {{justfile_directory()}}/data {{args}}
 
 # The cargo profile of `just client` and `just server`: `dev`, `play` (release speed, quick to
 # rebuild) or `release`, set before the recipe: `just profile=play client 2`.
 profile := "dev"
 
-# Runs client N, with its own game folder (appdata/client-N) and its own name (PlayerOne,
+# Runs client N, with its own game folder (.run/client-N) and its own name (PlayerOne,
 # PlayerTwo, then PlayerN): two clients and `just server` test multiplayer on one machine. Extra
 # arguments go to the client. RUST_LOG replaces the debug logs of our crates.
 client n="1" *args="": create-game-folders build-mods
-    mkdir -p {{justfile_directory()}}/appdata/client-{{n}}/saves
+    mkdir -p {{justfile_directory()}}/.run/client-{{n}}/saves
     RUST_LOG="${RUST_LOG:-client=debug,server=debug,shared=debug,warn}" \
     cargo run --profile {{profile}} --package rustcraft-game --bin client -- \
-        --game-folder-path {{justfile_directory()}}/appdata/client-{{n}} \
+        --game-folder-path {{justfile_directory()}}/.run/client-{{n}} \
         --assets-folder-path {{justfile_directory()}}/data \
         --player-name {{ if n == "1" { "PlayerOne" } else if n == "2" { "PlayerTwo" } else { "Player" + n } }} {{args}}
 
-# Runs a dedicated server on port 8000, with its game folder in appdata/server. Extra arguments
+# Runs a dedicated server on port 8000, with its game folder in .run/server. Extra arguments
 # go to the server. RUST_LOG replaces the debug logs of our crates.
 server *args: create-game-folders build-mods
     RUST_LOG="${RUST_LOG:-server=debug,shared=debug,warn}" \
     cargo run --profile {{profile}} --package server --bin server -- \
-        --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server {{args}}
+        --port 8000 --game-folder-path {{justfile_directory()}}/.run/server {{args}}
 
 generate-release-folder: build-mods
     scripts/cargo.sh build --release --no-default-features
@@ -140,7 +142,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 # Run it in the background; docs/BRP.md lists the calls. Extra arguments go to the client.
 brp seconds="240" *args="": create-game-folders build-mods
     scripts/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
-        --game-folder-path {{justfile_directory()}}/appdata/client-1 \
+        --game-folder-path {{justfile_directory()}}/.run/client-1 \
         --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne {{args}}
 
 # Validates the content files (`data/content/rustcraft/*.ron`) as the game reads them, without a
@@ -171,7 +173,7 @@ mod-dev PACK:
 # Plays GAME, a game of the official network (`data/network/GAME`), on the bench: no hub, no
 # official server, its mod swapped in at each build of `just mod-dev GAME` (docs/MINIGAMES.md,
 # "The bench"). With N above 1, a dedicated bench server on port 8000 and N clients that join it
-# (appdata/client-1 to N), killed together on Ctrl+C. GAME may be a pack of the content
+# (.run/client-1 to N), killed together on Ctrl+C. GAME may be a pack of the content
 # (`just bench abyss`): a new world of it, in Creative at the edge of its shaft (N is then 1).
 bench GAME N="1": create-game-folders
     #!/usr/bin/env bash
@@ -179,18 +181,18 @@ bench GAME N="1": create-game-folders
     scripts/build-mods.sh --dev {{GAME}}
     if [ "{{N}}" = 1 ]; then
         exec cargo run --profile play --package rustcraft-game --bin client -- \
-            --game-folder-path {{justfile_directory()}}/appdata/client-1 \
+            --game-folder-path {{justfile_directory()}}/.run/client-1 \
             --assets-folder-path {{justfile_directory()}}/data --bench {{GAME}}
     fi
     # built first, so that the runs below only start them (the `play` profile links Bevy
     # dynamically: its binaries run through cargo)
     scripts/cargo.sh build --profile play --package server --bin server --package rustcraft-game --bin client
     trap 'kill 0' EXIT
-    cargo run --profile play --package server --bin server -- --port 8000 --game-folder-path {{justfile_directory()}}/appdata/server \
+    cargo run --profile play --package server --bin server -- --port 8000 --game-folder-path {{justfile_directory()}}/.run/server \
         --assets-folder-path {{justfile_directory()}}/data --network-pack {{GAME}} --bench &
     for i in $(seq 1 {{N}}); do
-        mkdir -p {{justfile_directory()}}/appdata/client-$i
-        cargo run --profile play --package rustcraft-game --bin client -- --game-folder-path {{justfile_directory()}}/appdata/client-$i \
+        mkdir -p {{justfile_directory()}}/.run/client-$i
+        cargo run --profile play --package rustcraft-game --bin client -- --game-folder-path {{justfile_directory()}}/.run/client-$i \
             --assets-folder-path {{justfile_directory()}}/data --player-name Bench$i \
             --join 127.0.0.1:8000 &
     done
@@ -208,7 +210,7 @@ bench-build OUT:
 bench-rim *args:
     scripts/bench-rim/bench.sh {{args}}
 
-# The perf viewer (tools/perf-viewer/): the performance reports of appdata/*/perf-reports, and of
+# The perf viewer (tools/perf-viewer/): the performance reports of .run/*/perf-reports, and of
 # the FOLDERS given (game folders or their perf-reports), drawn in the browser from the .json the
 # game writes beside each report. Served on http://127.0.0.1:8765 until Ctrl+C.
 perf-viewer *folders:
@@ -319,7 +321,7 @@ hot *dx_args: create-game-folders
     RUST_LOG="${RUST_LOG:-info,bevy_ecs::system=debug,wgpu=error,naga=warn}" \
     dx serve --hot-patch {{dx_args}} \
         -p rustcraft-game --bin client --no-default-features --features hot \
-        "--args=--game-folder-path {{justfile_directory()}}/appdata/client-1 --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne"
+        "--args=--game-folder-path {{justfile_directory()}}/.run/client-1 --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne"
 
 # --- Hygiene tools, local only: none of them runs in the CI. Each says how to install its tool.
 
