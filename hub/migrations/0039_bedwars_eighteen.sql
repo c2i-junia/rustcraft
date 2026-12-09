@@ -5,15 +5,15 @@
 -- Wars.
 INSERT INTO network_config_versions (version, content, author, note)
 SELECT version + 1,
-       regexp_replace(content, E'(id = "bedwars"\n(?:[a-z_]+ = [^\n]*\n)*max_players = )16\n',
+       regexp_replace(content, E'(id = "bedwars"\n(?:(?:[a-z_]+ = |#)[^\n]*\n)*max_players = )16\n',
                       E'\\118\n'),
        'hub',
        'Bed Wars takes 18 players'
 FROM network_config_versions
 WHERE version = (SELECT max(version) FROM network_config_versions)
-  AND content ~ E'id = "bedwars"\n(?:[a-z_]+ = [^\n]*\n)*max_players = 16\n';
+  AND content ~ E'id = "bedwars"\n(?:(?:[a-z_]+ = |#)[^\n]*\n)*max_players = 16\n';
 
 UPDATE network_config_draft
-SET content = regexp_replace(content, E'(id = "bedwars"\n(?:[a-z_]+ = [^\n]*\n)*max_players = )16\n',
+SET content = regexp_replace(content, E'(id = "bedwars"\n(?:(?:[a-z_]+ = |#)[^\n]*\n)*max_players = )16\n',
                              E'\\118\n')
-WHERE content ~ E'id = "bedwars"\n(?:[a-z_]+ = [^\n]*\n)*max_players = 16\n';
+WHERE content ~ E'id = "bedwars"\n(?:(?:[a-z_]+ = |#)[^\n]*\n)*max_players = 16\n';

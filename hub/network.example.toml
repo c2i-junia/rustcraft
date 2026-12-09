@@ -69,11 +69,12 @@ max_players = 4
 # the loot the cordée brought up is its score: a coin each, 60 at most
 rewards = { participation = 2, win = 5, score = 1, score_cap = 60 }
 
+# Bed Wars: eight teams of one or two, six of three, four of four. (The comment stays above
+# the game: the migrations of its max_players read the lines between `id` and `max_players`.)
 [[games]]
 id = "bedwars"
 name = "Bed Wars"
 min_players = 2
-# eight teams of one or two, six of three, four of four
 max_players = 18
 rewards = { participation = 2, win = 10 }
 

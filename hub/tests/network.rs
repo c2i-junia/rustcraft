@@ -638,10 +638,16 @@ async fn the_queue_sends_players_to_a_waiting_game_or_starts_one() {
     // The servers read the catalogue, with the instances now
     let (status, games) = realm_call(&hub, "GET", "/v1/network/games", lobby, None).await;
     assert_eq!(status, 200);
+    // the bounds are the catalogue's (`network.example.toml`), the counts the queue's
+    let floor = rustcraft_hub::network::catalogue::Catalogue::default()
+        .game("floor")
+        .cloned()
+        .unwrap();
     assert_eq!(
         games[0],
-        json!({"id": "floor", "name": "Collapse", "min_players": 2, "max_players": 12,
-               "players": 15, "instances": 2, "rounds_week": 0})
+        json!({"id": "floor", "name": floor.name, "min_players": floor.min_players,
+               "max_players": floor.max_players, "players": 15, "instances": 2,
+               "rounds_week": 0})
     );
     assert_eq!(games[1]["id"], "course");
     assert_eq!(games[1]["instances"], 0);
