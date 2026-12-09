@@ -28,7 +28,9 @@ use std::sync::Arc;
 use bevy::math::IVec3;
 use serde::Deserialize;
 use shared::content::content;
-use shared::world::{global_block_to_chunk_pos, BlockData, BlockDirection, ChunkMap};
+use shared::world::{
+    global_block_to_chunk_pos, BlockData, BlockDirection, ChunkMap, PalettedCells,
+};
 
 /// The version of the format `to_ron` writes and `parse` reads.
 pub const VERSION: u32 = 1;
@@ -254,11 +256,15 @@ impl SavedMap {
 
     /// The block of the cell at `local` from the lowest corner, unturned: none for air.
     pub fn cell(&self, local: IVec3) -> Option<BlockData> {
-        let index = (local.y * self.size.z + local.z) * self.size.x + local.x;
-        match self.cells[index as usize] {
+        match self.cells[self.index(local)] {
             0 => None,
             cell => Some(self.palette[usize::from(cell) - 1]),
         }
+    }
+
+    /// Where the cell at `local` from the lowest corner is in `cells`.
+    fn index(&self, local: IVec3) -> usize {
+        ((local.y * self.size.z + local.z) * self.size.x + local.x) as usize
     }
 
     /// How many cells are not air.
@@ -395,30 +401,30 @@ pub fn lay_chunk(
     let corner = chunk * shared::CHUNK_SIZE;
     let low = min.max(corner);
     let high = max.min(corner + IVec3::splat(shared::CHUNK_SIZE - 1));
-    let mut written = 0;
-    for y in low.y..=high.y {
-        for z in low.z..=high.z {
-            for x in low.x..=high.x {
-                let world = IVec3::new(x, y, z);
-                let Some(local) = placement.to_local(world) else {
-                    continue;
-                };
-                let saved = map.cell(local).map(|block| placement.turn(block));
-                let here = chunks.get_block(world).copied().map(kept);
-                if here == saved {
-                    continue;
-                }
-                match saved {
-                    Some(block) => chunks.set_block(world, block),
-                    None => {
-                        chunks.remove_block(world);
-                    }
-                }
-                written += 1;
-            }
+    // The cells of the map turned with it, by their number; and where the cells of the box are
+    // in the map's, the same steps all along it, a placement turning the box as a whole
+    let palette: Vec<Option<BlockData>> = std::iter::once(None)
+        .chain(map.palette.iter().map(|&block| Some(placement.turn(block))))
+        .collect();
+    let index = |world: IVec3| {
+        let local = placement.to_local(world).expect("within the box");
+        map.index(local) as isize
+    };
+    let first = index(low);
+    let steps = [IVec3::X, IVec3::Y, IVec3::Z].map(|step| {
+        let next = low + step;
+        match next.cmple(high).all() {
+            true => index(next) - first,
+            false => 0,
         }
-    }
-    written
+    });
+    let cells = PalettedCells {
+        palette: &palette,
+        numbers: &map.cells,
+        first,
+        steps,
+    };
+    chunks.lay_cells(low, high, &cells)
 }
 
 /// The folder of the game folder `/savemap` writes the maps in.
@@ -770,6 +776,51 @@ mod tests {
             Some(block("stone").id)
         );
         assert_eq!(chunks.get_block(air), None);
+    }
+
+    /// Whichever way a map is turned, each of its cells is laid where its placement puts it,
+    /// across the edges of the chunks.
+    #[test]
+    fn a_map_laid_at_each_turn_holds_each_cell_where_its_placement_puts_it() {
+        let mut chunks = world();
+        let at = IVec3::new(-3, 0, -3);
+        let kinds = [
+            BlockId::Stone,
+            BlockId::Cobblestone,
+            BlockId::Basalt,
+            BlockId::Slate,
+        ];
+        for x in 0..3 {
+            for y in 0..2 {
+                for z in 0..4 {
+                    let n = (x + 3 * z + 12 * y) as usize;
+                    if !n.is_multiple_of(5) {
+                        let direction = [BlockDirection::Front, BlockDirection::Right][n % 2];
+                        let block = BlockData::new(kinds[n % kinds.len()], direction);
+                        chunks.set_block(at + IVec3::new(x, y, z), block);
+                    }
+                }
+            }
+        }
+        let map = SavedMap::capture(&chunks, at, at + IVec3::new(2, 1, 3)).unwrap();
+        for turns in 0..4 {
+            let placement = Placement::new(IVec3::new(-1, 6, -2), turns, map.size);
+            for chunk in placement.chunks() {
+                lay_chunk(&map, &placement, &mut chunks, chunk);
+            }
+            for x in 0..map.size.x {
+                for y in 0..map.size.y {
+                    for z in 0..map.size.z {
+                        let local = IVec3::new(x, y, z);
+                        assert_eq!(
+                            chunks.get_block(placement.to_world(local)).copied(),
+                            map.cell(local).map(|block| placement.turn(block)),
+                            "{turns} turns, at {local}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

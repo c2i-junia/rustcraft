@@ -154,6 +154,16 @@ impl<T> Held<T> {
     }
 }
 
+/// The cells of a box, as a saved map holds them (`ChunkMap::lay_cells`): each by its number in
+/// `palette`, the number of the cell `low + (x, y, z)` of the box at `first + x * steps[0] + y *
+/// steps[1] + z * steps[2]` in `numbers`.
+pub struct PalettedCells<'a> {
+    pub palette: &'a [Option<BlockData>],
+    pub numbers: &'a [u16],
+    pub first: isize,
+    pub steps: [isize; 3],
+}
+
 fn sorted(positions: impl Iterator<Item = IVec3>) -> Vec<IVec3> {
     let mut positions: Vec<IVec3> = positions.collect();
     positions.sort_by_key(|pos| (pos.x, pos.y, pos.z));
@@ -366,6 +376,51 @@ impl ChunkMap {
         self.cracks.set(pos, 0, None);
         self.part_large_chest(pos, Some(removed));
         Some(removed)
+    }
+
+    /// Puts the cells of `cells` into the box `low..=high`, which lies in one chunk, where they
+    /// differ from those there (the breaking of a block aside): how many it wrote. Nothing when
+    /// the chunk is not loaded. Built with `shared`, it goes through a box of a few hundred
+    /// thousand cells, such as a saved map's, in a few milliseconds even in a dev build.
+    pub fn lay_cells(&mut self, low: IVec3, high: IVec3, cells: &PalettedCells) -> u32 {
+        let chunk_pos = global_block_to_chunk_pos(&low);
+        debug_assert_eq!(
+            chunk_pos,
+            global_block_to_chunk_pos(&high),
+            "within one chunk"
+        );
+        let Some(chunk) = self.chunks.get(&chunk_pos) else {
+            return 0;
+        };
+        let corner = chunk_pos * crate::CHUNK_SIZE;
+        let [step_x, step_y, step_z] = cells.steps;
+        let mut differ = Vec::new();
+        for x in 0..=high.x - low.x {
+            for y in 0..=high.y - low.y {
+                let row = cells.first + x as isize * step_x + y as isize * step_y;
+                for z in 0..=high.z - low.z {
+                    let number = cells.numbers[(row + z as isize * step_z) as usize];
+                    let laid = cells.palette[usize::from(number)];
+                    let at = low + IVec3::new(x, y, z);
+                    let here = chunk.get(at - corner).map(|block| BlockData {
+                        breaking_progress: 0,
+                        ..*block
+                    });
+                    if here != laid {
+                        differ.push((at, laid));
+                    }
+                }
+            }
+        }
+        for &(at, laid) in &differ {
+            match laid {
+                Some(block) => self.set_block(at, block),
+                None => {
+                    self.remove_block(at);
+                }
+            }
+        }
+        differ.len() as u32
     }
 
     /// The cracks of the blocks being mined (`mining`).
