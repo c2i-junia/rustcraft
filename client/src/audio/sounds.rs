@@ -1132,10 +1132,7 @@ mod tests {
             assert_eq!(
                 calls.contains(&CreatureCall::Hurt),
                 // A struck boat knocks (`Sound::BoatHit`); a dummy, of straw, says nothing
-                !kind.is_projectile()
-                    && !kind.is_vehicle()
-                    && !kind.is_dummy()
-                    && !kind.is_orb(),
+                !kind.is_projectile() && !kind.is_vehicle() && !kind.is_dummy() && !kind.is_orb(),
                 "{kind:?}"
             );
             for &call in calls {

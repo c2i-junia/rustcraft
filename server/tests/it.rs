@@ -70,6 +70,8 @@ mod netcode_v2;
 mod new_block_live;
 #[path = "new_world.rs"]
 mod new_world;
+#[path = "orb_pack.rs"]
+mod orb_pack;
 #[path = "pass_pack.rs"]
 mod pass_pack;
 #[path = "placeholder_block.rs"]

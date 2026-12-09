@@ -285,8 +285,9 @@ mod tests {
         assert_eq!(featured(&catalogue, 2, 1).as_deref(), Some("descent"));
         assert_eq!(featured(&catalogue, 2, 3).as_deref(), Some("skyway"));
         assert_eq!(featured(&catalogue, 2, 4).as_deref(), Some("skyblock"));
-        assert_eq!(featured(&catalogue, 2, 5).as_deref(), Some("floor"));
-        assert_eq!(featured(&catalogue, 3, 1).as_deref(), Some("arena"));
+        assert_eq!(featured(&catalogue, 2, 5).as_deref(), Some("orb"));
+        assert_eq!(featured(&catalogue, 2, 6).as_deref(), Some("floor"));
+        assert_eq!(featured(&catalogue, 3, 1).as_deref(), Some("course"));
         let mut small = Catalogue::default();
         small.games.truncate(4);
         assert_eq!(featured(&small, 1, 5).as_deref(), Some("floor"));

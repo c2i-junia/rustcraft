@@ -988,10 +988,12 @@ async fn the_skyway_joins_the_configuration_of_the_database() {
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: every game before The Skyway, which came last then (Skyblock, added
-    // after it, is not there yet)
+    // as the live hub had it: every game before The Skyway, which came last then (Skyblock and The
+    // Orb, added after it, are not there yet)
     let mut after = Catalogue::default();
-    after.games.retain(|game| game.id != "skyblock");
+    after
+        .games
+        .retain(|game| game.id != "skyblock" && game.id != "orb");
     let mut before = after.clone();
     assert_eq!(before.games.last().unwrap().id, "skyway");
     before.games.pop();
@@ -1041,8 +1043,11 @@ async fn skyblock_joins_the_configuration_of_the_database() {
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: every game but Skyblock, which comes last in the file
-    let mut before = Catalogue::default();
+    // as the live hub had it: every game before Skyblock (The Orb, added after it, is not there
+    // yet)
+    let mut after = Catalogue::default();
+    after.games.retain(|game| game.id != "orb");
+    let mut before = after.clone();
     assert_eq!(before.games.last().unwrap().id, "skyblock");
     before.games.pop();
     sqlx::query(
@@ -1072,15 +1077,12 @@ async fn skyblock_joins_the_configuration_of_the_database() {
             .unwrap();
     assert_eq!(versions.len(), 2, "{versions:?}");
     assert_eq!(versions[1].0, 2);
-    assert_eq!(
-        Catalogue::parse(&versions[1].1).unwrap(),
-        Catalogue::default()
-    );
+    assert_eq!(Catalogue::parse(&versions[1].1).unwrap(), after);
     let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
         .fetch_one(db)
         .await
         .unwrap();
-    assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+    assert_eq!(Catalogue::parse(&draft).unwrap(), after);
 }
 
 /// The migration that lets Bed Wars take 16 players in a configuration already in the database:
@@ -1146,4 +1148,55 @@ async fn bed_wars_takes_sixteen_in_the_configuration_of_the_database() {
         .await
         .unwrap();
     assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+}
+
+/// The migration that adds The Orb to a configuration already in the database: a new version
+/// with it after the other games, and the draft too. A configuration that names it is left alone.
+#[tokio::test]
+async fn the_orb_joins_the_configuration_of_the_database() {
+    let hub = TestHub::start().await;
+    let db = &hub.state.db;
+    let migration = include_str!("../migrations/0038_orb.sql");
+    sqlx::query("DELETE FROM network_config_versions")
+        .execute(db)
+        .await
+        .unwrap();
+    // as the live hub had it: every game but The Orb, which comes last in the file
+    let after = Catalogue::default();
+    let mut before = after.clone();
+    assert_eq!(before.games.last().unwrap().id, "orb");
+    before.games.pop();
+    sqlx::query(
+        "INSERT INTO network_config_versions (version, content, author) VALUES (1, $1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO network_config_draft (content, base_version, author) VALUES ($1, 1, 'hub')",
+    )
+    .bind(before.to_toml())
+    .execute(db)
+    .await
+    .unwrap();
+
+    // twice: the second finds it there
+    for _ in 0..2 {
+        sqlx::raw_sql(migration).execute(db).await.unwrap();
+    }
+
+    let versions: Vec<(i32, String)> =
+        sqlx::query_as("SELECT version, content FROM network_config_versions ORDER BY version")
+            .fetch_all(db)
+            .await
+            .unwrap();
+    assert_eq!(versions.len(), 2, "{versions:?}");
+    assert_eq!(versions[1].0, 2);
+    assert_eq!(Catalogue::parse(&versions[1].1).unwrap(), after);
+    let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert_eq!(Catalogue::parse(&draft).unwrap(), after);
 }

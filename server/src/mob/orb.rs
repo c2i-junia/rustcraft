@@ -7,11 +7,11 @@
 //! read for the goals.
 
 use bevy::math::Vec3;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::Quat;
 use shared::messages::PlayerId;
 use shared::players::Player;
 use shared::world::{ChunkMap, ServerMob};
-use bevy::platform::collections::HashMap;
 
 use super::behavior::collides_at;
 
@@ -211,8 +211,16 @@ mod tests {
     fn pitch() -> ChunkMap {
         let mut chunks =
             ChunkMap::with_loaded_region(IVec3::new(-32, 48, -32), IVec3::new(31, 95, 31));
-        chunks.fill_box(IVec3::new(-20, 64, -20), IVec3::new(19, 64, 19), BlockId::Stone);
-        chunks.fill_box(IVec3::new(10, 65, -20), IVec3::new(10, 69, 19), BlockId::Stone);
+        chunks.fill_box(
+            IVec3::new(-20, 64, -20),
+            IVec3::new(19, 64, 19),
+            BlockId::Stone,
+        );
+        chunks.fill_box(
+            IVec3::new(10, 65, -20),
+            IVec3::new(10, 69, 19),
+            BlockId::Stone,
+        );
         chunks
     }
 
@@ -314,7 +322,11 @@ mod tests {
         player.velocity = Vec3::new(5.0, 0.0, 0.0);
         let players = HashMap::from([(3, player)]);
         step(&mut mob, &chunks, &players, 0.05);
-        assert!(mob.velocity.x >= 5.0, "it took the runner's speed: {}", mob.velocity);
+        assert!(
+            mob.velocity.x >= 5.0,
+            "it took the runner's speed: {}",
+            mob.velocity
+        );
         assert_eq!(mob.touched.map(|(who, _)| who), Some(3));
     }
 }

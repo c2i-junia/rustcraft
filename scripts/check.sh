@@ -105,6 +105,8 @@ native=(
     "target/mods/network-pass data/network/pass/mod/Cargo.toml -p common"
     # The course of The Skyway, its modules and their saved files, the kit of each checkpoint
     "target/mods/network-skyway data/network/skyway/mod/Cargo.toml -p common"
+    # The stadium, the kick-offs, the goals, the touches and the scoring of The Orb
+    "target/mods/network-orb data/network/orb/mod/Cargo.toml -p common"
     # The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
     # the revives
     "target/mods/network-descent data/network/descent/mod/Cargo.toml -p common"

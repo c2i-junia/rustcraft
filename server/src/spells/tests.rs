@@ -416,7 +416,10 @@ fn every_spell_throws_an_orb_of_ether_and_none_hurts_it() {
         let target = Vec3::new(8.5, 1.0, 0.5);
         cast(&mut map, spell, grand, target);
         run(&mut map, 4000);
-        let orb = map.mobs.get(&orb).unwrap_or_else(|| panic!("{spell:?} {grand}: gone"));
+        let orb = map
+            .mobs
+            .get(&orb)
+            .unwrap_or_else(|| panic!("{spell:?} {grand}: gone"));
         assert_eq!(orb.damage, 0, "{spell:?} {grand}: unhurt");
         assert_eq!(orb.hex.burning, 0, "{spell:?} {grand}: unburnt");
         assert_ne!(orb.velocity, Vec3::ZERO, "{spell:?} {grand}: thrown");

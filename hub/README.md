@@ -866,7 +866,7 @@ port (its realms take the slots, UDP 25000 to 25039, which step 9 opens), no new
 servers are at `play.rustcraft.dev`, as the hosted worlds). The server's image carries the
 network packs (`lobby`, `floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`, `bedwars`, `skyway`, `skyblock`), their mods built from `data/network/` by
 `scripts/build-mods.sh`, in `/usr/local/share/rustcraft/network/`, where `--network-pack` finds
-them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (11: a lobby and one of each of the 10 games) and
+them. `compose.yaml` sets the budgets, `HUB_NETWORK_MAX_RUNNING` (12: a lobby and one of each of the 11 games) and
 `HUB_NETWORK_LOBBY_PLAYERS` (40), and gives the hub the catalogue of the games as
 `HUB_NETWORK_CONFIG`: `network.example.toml` as it is versioned, or another file of `hub/` that
 `HUB_NETWORK_FILE` names in `hub/.env`.
@@ -1204,7 +1204,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--realm-base-port` | `HUB_REALM_BASE_PORT` | `25000` (the agent's `base_port`) |
 | `--realm-slots` | `HUB_REALM_SLOTS` | `20` (the agent's `slots`) |
 | `--max-running` | `HUB_MAX_RUNNING` | `3` (hosted worlds running at once) |
-| `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `11` (realms of the official network running at once, besides) |
+| `--network-max-running` | `HUB_NETWORK_MAX_RUNNING` | `12` (realms of the official network running at once, besides) |
 | `--network-lobby-players` | `HUB_NETWORK_LOBBY_PLAYERS` | `40` (the players of a lobby: the agent's `[profiles.lobby]` `max_players`) |
 | `--network-config` | `HUB_NETWORK_CONFIG` | the first version of the network's configuration, when the database has none; `network.example.toml`, built in, when not given |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
