@@ -748,7 +748,10 @@ mod tests {
                 "{name}"
             );
         }
-        assert_eq!(defs.len(), 30);
+        let total = WorldRules::NAMES.len()
+            + WorldRules::NUMBER_NAMES.len()
+            + WorldRules::CHOICE_NAMES.len();
+        assert_eq!(defs.len(), total);
         assert_eq!(defs.iter().filter(|def| def.simple()).count(), 8);
     }
 

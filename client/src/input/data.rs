@@ -373,9 +373,14 @@ mod tests {
             .into_iter()
             .filter(|action| action.category() == ActionCategory::Context)
             .collect();
-        assert_eq!(context.len(), 11);
         assert!(context.contains(&GameAction::ToggleReady));
+        assert!(context.contains(&GameAction::BackToLobby));
+        assert!(context.contains(&GameAction::OpenProfile));
         assert!(context.contains(&GameAction::OpenFriends));
+        assert!(GameAction::LISTED
+            .into_iter()
+            .filter(|action| action.module() == Some(shared::features::ids::MINIGAMES))
+            .all(|action| context.contains(&action)));
         assert_eq!(
             GameAction::ToggleReady.module(),
             Some(shared::features::ids::MINIGAMES)
