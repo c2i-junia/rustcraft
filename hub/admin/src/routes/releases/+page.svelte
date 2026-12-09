@@ -84,7 +84,7 @@
 		const behind = chain?.hub.behind;
 		const ok = await ask({
 			title: 'Deploy main?',
-			description: `The machine fetches main${behind ? ` (${plural(behind, 'commit')} ahead)` : ''}, stops every world (they save, players are disconnected), builds the images, restarts the hub and checks it answers. It takes about ten minutes; if the new hub does not answer, it goes back by itself.${upToDate ? ' The hub already runs main: nothing will be rebuilt.' : ''}`,
+			description: `The machine fetches main${behind ? ` (${plural(behind, 'commit')} ahead)` : ''}, builds the images while the server stays open, then stops every world (they save, players are disconnected), restarts the hub and checks it answers. It takes about ten minutes, of which the server is closed about 20 seconds; if the new hub does not answer, it goes back by itself.${upToDate ? ' The hub already runs main: nothing will be rebuilt.' : ''}`,
 			confirmLabel: 'Deploy main',
 			run: () => releasesApi.deploy()
 		});

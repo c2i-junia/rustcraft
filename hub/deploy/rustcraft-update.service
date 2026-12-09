@@ -13,6 +13,6 @@ EnvironmentFile=-/etc/default/rustcraft-update
 ExecStart=/usr/local/sbin/rustcraft-update.sh
 # A first build of the game takes long with 2 jobs; the script fails and goes back after this
 TimeoutStartSec=3h
-# The build yields to the hub, Postgres and Caddy, which keep running meanwhile
+# The build yields to the hub, Postgres, Caddy and the worlds, which keep running meanwhile
 Nice=10
 IOSchedulingClass=idle

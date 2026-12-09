@@ -8,16 +8,20 @@
 #   fetching      git fetch, then a fast-forward of the checkout, to the head of the branch or to
 #                 the commit of the request (`"commit"`, which rustcraft-autoupdate.sh names:
 #                 one of the branch's, which its CI passed on)
-#   saving_worlds the running worlds are stopped: their servers save as they stop, and the
-#                 build needs the memory they hold. The hub starts none until the update ends.
-#   building      the images of the worlds, the hub and the agent, tagged `:next`
+#   building      the images of the worlds, the hub and the agent, tagged `:next`, while the
+#                 hub and the worlds keep running: the official server stays open
+#   saving_worlds the running worlds are stopped: their servers save as they stop. From this
+#                 step to the end the hub starts none (it reads this status), so that none runs
+#                 the old image once the new hub runs
 #   restarting    a dump of the database, the `:next` images become the current ones (the
 #                 current ones `:previous`), and Compose restarts the hub and the agent
 #   checking      the hub must answer /healthz within 2 minutes
-# A failure before `restarting` changes nothing but the checkout, which goes back. A failure
-# after puts the `:previous` images back, restores the dump when the update brought new
-# migrations, and restarts the hub on them (`"reverted": true`). Either way the status is
-# `failed`, with the step and the last lines of the log.
+# The server is closed from `saving_worlds` to the end only: about 20 s, against the minutes of
+# the build when it came first. A failure before `restarting` changes nothing but the checkout,
+# which goes back (worlds stopped by `saving_worlds` start again on the current images, as
+# players ask for them). A failure after puts the `:previous` images back, restores the dump
+# when the update brought new migrations, and restarts the hub on them (`"reverted": true`).
+# Either way the status is `failed`, with the step and the last lines of the log.
 #
 # status.json also tells the kind of request (`update` or `rollback`), the PROTOCOL_ID of the
 # checkout before and after the fetch (`from_protocol`, `to_protocol`), and when each step
@@ -348,16 +352,7 @@ main() {
         return
     fi
 
-    step saving_worlds
-    fail_with "Stopping the worlds failed."
-    local worlds
-    worlds=$(docker ps --format '{{.Names}}' | grep -E '^rustcraft-realm-[0-9a-f-]{36}$' || true)
-    if [[ -n $worlds ]]; then
-        # their servers save on SIGTERM; 30 s as the agent gives them
-        # shellcheck disable=SC2086
-        docker stop -t 30 $worlds >> "$log" 2>&1
-    fi
-
+    # the hub and the worlds keep running meanwhile: the server closes only after the build
     step building
     fail_with "Building the server failed."
     local build=(docker build --progress=plain --build-arg "CARGO_BUILD_JOBS=$jobs")
@@ -372,6 +367,22 @@ main() {
     "${hub_build[@]}" -f "$repo/hub/Dockerfile" --target hub -t rustcraft-hub:next "$repo" >> "$log" 2>&1
     "${hub_build[@]}" -f "$repo/hub/Dockerfile" --target realm-agent -t rustcraft-realm-agent:next \
         "$repo" >> "$log" 2>&1
+
+    step saving_worlds
+    fail_with "Stopping the worlds failed."
+    # The hub starts no world from this step on, but one it began just before may still be
+    # making its container: the pause lets it appear, and the second look stops one that
+    # appeared while the first ones stopped.
+    sleep 2
+    local look worlds
+    for look in 1 2; do
+        worlds=$(docker ps --format '{{.Names}}' | grep -E '^rustcraft-realm-[0-9a-f-]{36}$' || true)
+        [[ -n $worlds ]] || break
+        echo "== stopping the worlds (look $look)" >> "$log"
+        # their servers save on SIGTERM; 30 s as the agent gives them
+        # shellcheck disable=SC2086
+        docker stop -t 30 $worlds >> "$log" 2>&1
+    done
 
     step restarting
     fail_with "Restarting the hub failed."

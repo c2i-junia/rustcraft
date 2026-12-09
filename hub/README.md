@@ -519,7 +519,7 @@ made. Their code is in `src/network/`.
   those with fewer than `--network-lobby-players`. When none runs, or all are full, it starts one
   and answers `{"lobby": "starting", …}`, as it does while one starts: ask again in a few seconds.
   Two players asking together start one lobby. When a new lobby is needed and the network's
-  budget is spent, 503 `no_free_slot`; while the hub updates, 503 `updating`.
+  budget is spent, 503 `no_free_slot`; while an update switches to the new images, 503 `updating`.
 - The network's realms take slots (`--realm-slots`) on a budget of their own,
   `--network-max-running`, which `--max-running` does not count, nor they it.
 - `GET /v1/realms/{id}/config` of a lobby or a game answers `{"public": true, "kind", "game",
@@ -1574,13 +1574,19 @@ the hub, which sees neither Docker nor the checkout, leaves a request file in
 
 1. `fetching`: `git fetch` and a fast-forward of `/srv/rustcraft-hub` to `origin/main`. When the
    images are already those of that commit, it ends there.
-2. `saving_worlds`: the running worlds are stopped (their servers save on SIGTERM). The hub
-   starts none until the update ends (503 `updating`): the build needs their memory.
-3. `building`: the images of the worlds, the hub and the agent, tagged `:next`, with 2 jobs.
+2. `building`: the images of the worlds, the hub and the agent, tagged `:next`, with 2 jobs,
+   while the hub and the worlds keep running: players join and play as usual meanwhile.
+3. `saving_worlds`: the running worlds are stopped (their servers save on SIGTERM). From this
+   step to the end the hub starts none (503 `updating`), so that none runs the old image under
+   the new hub.
 4. `restarting`: a dump of the database (`/var/backups/rustcraft-hub/hub-before-update.dump`),
    the current images are tagged `:previous` and the `:next` ones take their names, and Compose
    restarts the hub and the agent.
 5. `checking`: the hub must answer `/healthz` within 2 minutes.
+
+The official server is closed from step 3 to the end only, about 20 seconds; it was closed for
+the whole build (6 to 8 minutes) when the worlds stopped first. A rollback closes it for its
+whole run (`rolling_back`, `checking`).
 
 Any failure goes back: before step 4 only the checkout changed, and it is reset; after, the
 `:previous` images take their names again, the dump is restored if the update brought
@@ -1595,8 +1601,9 @@ at `finished_at`). Readers of the older status ignore them; the whole log is `up
 updater installs its own new version, if the update brought one. The worlds start on the new
 image at their next start.
 
-The first build is long with 2 jobs; the next ones reuse the cache of the dependencies. Building needs memory the machine lacks: a swap file of 8 GB, used only when
-memory runs out.
+The first build is long with 2 jobs; the next ones reuse the cache of the dependencies. Building needs memory the machine lacks, beside the worlds that run meanwhile: a swap file of 8 GB, used only when
+memory runs out. The agent gives the worlds' containers no swap ("Realm agent"), so the build is
+what swaps, never a world.
 
 ```sh
 fallocate -l 8G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile

@@ -1402,10 +1402,10 @@ pub fn ghost_bytes(data: &str) -> Option<Vec<u8>> {
 pub enum UpdateStep {
     /// Fetching the latest code.
     Fetching,
-    /// Stopping the hosted worlds, which save as they stop.
-    SavingWorlds,
-    /// Building the images of the worlds, the hub and its agent.
+    /// Building the images of the worlds, the hub and its agent, while they keep running.
     Building,
+    /// Stopping the worlds, which save as they stop, before the switch to the new images.
+    SavingWorlds,
     /// Restarting the hub on the new images.
     Restarting,
     /// Checking that the new hub answers.

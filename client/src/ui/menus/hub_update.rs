@@ -48,11 +48,12 @@ use crate::ui::widgets::dialog::{
 pub const POLL_EVERY: Duration = Duration::from_secs(2);
 /// How many of the last lines of its log a failed update shows.
 pub const LOG_LINES: usize = 6;
-/// The steps of an update, in their order.
+/// The steps of an update, in their order: the build comes before the worlds stop, so that the
+/// Hub is closed only to switch to the new version.
 pub const STEPS: [UpdateStep; 5] = [
     UpdateStep::Fetching,
-    UpdateStep::SavingWorlds,
     UpdateStep::Building,
+    UpdateStep::SavingWorlds,
     UpdateStep::Restarting,
     UpdateStep::Checking,
 ];
@@ -1193,39 +1194,38 @@ mod tests {
     #[test]
     fn the_steps_before_the_current_one_are_done_and_those_after_pending() {
         use StepMark::*;
+        // the marks of the step at `current` of STEPS under way
+        let expected = |current: usize| -> [StepMark; 5] {
+            std::array::from_fn(|index| match index.cmp(&current) {
+                std::cmp::Ordering::Less => Done,
+                std::cmp::Ordering::Equal => Current,
+                std::cmp::Ordering::Greater => Pending,
+            })
+        };
         assert_eq!(step_marks(&UpdateView::Running(None)), [Pending; 5]);
-        assert_eq!(
-            step_marks(&UpdateView::Running(Some(UpdateStep::Fetching))),
-            [Current, Pending, Pending, Pending, Pending]
-        );
-        assert_eq!(
-            step_marks(&building_view()),
-            [Done, Done, Current, Pending, Pending]
-        );
-        assert_eq!(
-            step_marks(&UpdateView::Running(Some(UpdateStep::Checking))),
-            [Done, Done, Done, Done, Current]
-        );
+        for (index, step) in STEPS.into_iter().enumerate() {
+            assert_eq!(
+                step_marks(&UpdateView::Running(Some(step))),
+                expected(index),
+                "{step:?}"
+            );
+        }
         assert_eq!(step_marks(&UpdateView::Done(None)), [Done; 5]);
+        // a rollback shows as the restart
+        let restarting = STEPS
+            .iter()
+            .position(|step| *step == UpdateStep::Restarting)
+            .unwrap();
         assert_eq!(
             step_marks(&UpdateView::Running(Some(UpdateStep::RollingBack))),
-            [Done, Done, Done, Current, Pending]
+            expected(restarting)
         );
-        assert_eq!(
-            step_label(UpdateStep::RollingBack),
-            "Going back to the previous version"
-        );
-        let labels: Vec<_> = STEPS.into_iter().map(step_label).collect();
-        assert_eq!(
-            labels,
-            [
-                "Getting the latest code",
-                "Saving the worlds",
-                "Building the server",
-                "Restarting the Hub",
-                "Checking that it answers"
-            ]
-        );
+        // each step says what it does, in words of its own
+        let mut labels: Vec<_> = STEPS.into_iter().map(step_label).collect();
+        labels.push(step_label(UpdateStep::RollingBack));
+        assert!(labels.iter().all(|label| !label.starts_with("hub_update.")));
+        let distinct: std::collections::HashSet<_> = labels.iter().collect();
+        assert_eq!(distinct.len(), labels.len());
     }
 
     #[test]

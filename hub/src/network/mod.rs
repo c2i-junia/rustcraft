@@ -127,7 +127,7 @@ pub async fn start_instance(
         Some(_) => RealmKind::Game,
         None => RealmKind::Lobby,
     };
-    if state.updates.as_deref().is_some_and(Updates::busy) {
+    if state.updates.as_deref().is_some_and(Updates::switching) {
         return Err(crate::update::updating());
     }
     let mut tx = state.db.begin().await?;
@@ -193,14 +193,14 @@ pub async fn lobby(state: &AppState, account: Uuid) -> Result<NetworkLobby, AppE
 }
 
 /// Starts a new lobby, in `tx`, which holds the slots' lock: takes its slot, commits, and asks
-/// the agent. Refused while the hub updates, and 503 `no_free_slot` when the network's budget is
+/// the agent. Refused while an update switches images, and 503 `no_free_slot` when the budget is
 /// spent. An admin who wakes it is audited in `tx`. Its id.
 async fn start_lobby(
     state: &AppState,
     mut tx: Transaction<'_, Postgres>,
     admin: Option<&Actor>,
 ) -> Result<Uuid, AppError> {
-    if state.updates.as_deref().is_some_and(Updates::busy) {
+    if state.updates.as_deref().is_some_and(Updates::switching) {
         return Err(crate::update::updating());
     }
     let claim = claim_instance(&mut tx, &state.realms, RealmKind::Lobby, None).await?;
@@ -552,7 +552,7 @@ async fn queue_once(state: &AppState, account: Uuid, game: &str) -> Result<Netwo
     {
         return Ok(pending);
     }
-    if state.updates.as_deref().is_some_and(Updates::busy) {
+    if state.updates.as_deref().is_some_and(Updates::switching) {
         return Err(crate::update::updating());
     }
     let claim = claim_instance(&mut tx, hosting, RealmKind::Game, Some(game))

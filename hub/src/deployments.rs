@@ -218,7 +218,7 @@ pub struct RequestedBy {
 /// A step of a deployment.
 #[derive(Clone, Debug, Serialize)]
 pub struct StepItem {
-    /// The updater's word: `fetching`, `saving_worlds`, `building`, `restarting`,
+    /// The updater's word: `fetching`, `building`, `saving_worlds`, `restarting`,
     /// `rolling_back`, `checking`.
     pub step: String,
     pub started_at: i64,

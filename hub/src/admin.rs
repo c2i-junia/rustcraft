@@ -666,11 +666,11 @@ pub async fn start_realm(state: &AppState, actor: &Actor, id: Uuid) -> Result<()
     if !matches!(current.as_str(), "stopped" | "failed") {
         return Err(AdminError::Invalid("The world is not stopped.".to_owned()).into());
     }
-    // the worlds stop for an update, which builds with the memory they would take
+    // the worlds stay stopped while an update switches to the new images
     if state
         .updates
         .as_deref()
-        .is_some_and(crate::update::Updates::busy)
+        .is_some_and(crate::update::Updates::switching)
     {
         return Err(crate::update::updating());
     }

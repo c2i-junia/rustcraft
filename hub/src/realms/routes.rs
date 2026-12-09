@@ -255,8 +255,8 @@ async fn start(
     let id = visible(&state.db, realm_id(&id)?, session.account_id)
         .await?
         .id;
-    // the worlds stop for an update, which builds with the memory they would take
-    if state.updates.as_deref().is_some_and(Updates::busy) {
+    // the worlds stay stopped while an update switches to the new images
+    if state.updates.as_deref().is_some_and(Updates::switching) {
         return Err(crate::update::updating());
     }
     let by = session.account_id;

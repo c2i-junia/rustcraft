@@ -24,7 +24,7 @@ use crate::state::GameState;
 use crate::ui::menus::account::{ACCOUNT_TITLE, SESSION_ENDED};
 use crate::ui::menus::connect_error::TRY_AGAIN;
 use crate::ui::menus::connecting::STARTING_HOSTED_WORLD;
-use crate::ui::menus::hub_update::{StepMark, StepRow};
+use crate::ui::menus::hub_update::{StepMark, StepRow, STEPS};
 use crate::ui::menus::multi::hosted::{HostedPane, CREATE_WORLD, HOSTED_TITLE, LOGGED_OUT};
 use crate::ui::menus::multi::hosted_dialogs::{MemberAction, CREATE_TITLE};
 use crate::ui::menus::multi::SERVERS_TITLE;
@@ -664,9 +664,7 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_error_card_then_joins() {
     assert_eq!(request.header("authorization"), Some("Bearer tok"));
     h.wait_for(&L::text("Updating the Hub..."), SCREEN);
     assert_eq!(h.menu_state(), MenuState::HubUpdate);
-    assert!(h.is_visible(&L::text(
-        "The Hub is unavailable until this ends. You can leave: the update goes on."
-    )));
+    assert!(h.is_visible(&L::lang("hub_update.unavailable")));
     let start = std::time::Instant::now();
     while !step_marks(&mut h).contains(&(UpdateStep::Building, StepMark::Current)) {
         assert!(
@@ -675,9 +673,20 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_error_card_then_joins() {
         );
         h.frames(1);
     }
+    // the steps listed before the build are done, those after it to come
     let marks = step_marks(&mut h);
-    assert!(marks.contains(&(UpdateStep::SavingWorlds, StepMark::Done)));
-    assert!(marks.contains(&(UpdateStep::Restarting, StepMark::Pending)));
+    let building = STEPS
+        .iter()
+        .position(|step| *step == UpdateStep::Building)
+        .unwrap();
+    for (index, step) in STEPS.into_iter().enumerate() {
+        let expected = match index.cmp(&building) {
+            std::cmp::Ordering::Less => StepMark::Done,
+            std::cmp::Ordering::Equal => StepMark::Current,
+            std::cmp::Ordering::Greater => StepMark::Pending,
+        };
+        assert!(marks.contains(&(step, expected)), "{step:?} in {marks:?}");
+    }
 
     // done, and the hub now runs the game's version
     h.wait_for(&L::text("The Hub is up to date"), update);

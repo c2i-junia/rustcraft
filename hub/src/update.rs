@@ -74,13 +74,21 @@ impl Updates {
         self.dir.join(REQUEST_DIR).join(kind.file())
     }
 
-    /// Whether an update or a rollback is asked for or under way: then the hosted worlds do not
-    /// start.
+    /// Whether an update or a rollback is asked for or under way: then no other is asked for.
     pub fn busy(&self) -> bool {
         [Request::Update, Request::Rollback]
             .iter()
             .any(|&kind| self.request_path(kind).exists())
             || self.status().is_ok_and(|status| running(&status, now()))
+    }
+
+    /// Whether the updater is switching to other images: then the worlds do not start (see
+    /// [`switching`]).
+    pub fn switching(&self) -> bool {
+        self.record()
+            .ok()
+            .flatten()
+            .is_some_and(|record| switching(&record, now()))
     }
 
     /// Leaves the request for the updater, written aside then renamed, so that the updater never
@@ -204,11 +212,30 @@ pub fn running(status: &UpdateStatus, now: u64) -> bool {
             .is_none_or(|started| now.saturating_sub(started) < STALE_AFTER.as_secs())
 }
 
+/// The steps from which the worlds stay stopped until the updater ends: an update's
+/// `saving_worlds`, and those after it; a rollback's. An updater older than this hub stopped the
+/// worlds before its build: `saving_worlds` among the steps run covers that build too.
+const SWITCHING_STEPS: [&str; 4] = ["saving_worlds", "restarting", "checking", "rolling_back"];
+
+/// Whether `record` at `now` (Unix seconds) is that of an updater switching to other images: from
+/// the moment it stops the worlds, or a rollback starts, to its end. A world started then would
+/// run the old image under the new hub. While an update fetches and builds, the worlds start as
+/// usual.
+pub fn switching(record: &UpdaterRecord, now: u64) -> bool {
+    let switching_step = |step: &str| SWITCHING_STEPS.contains(&step);
+    record.state == "running"
+        && record
+            .started_at
+            .is_none_or(|started| now.saturating_sub(started) < STALE_AFTER.as_secs())
+        && (record.step.as_deref().is_some_and(switching_step)
+            || record.steps.iter().any(|step| switching_step(&step.step)))
+}
+
 /// The refusal of a world's start while the hub updates.
 pub fn updating() -> AppError {
     AppError::new(
         ErrorCode::Updating,
-        "The hub is updating. Try again in a few minutes.",
+        "The hub is restarting on a new version. Try again in a moment.",
     )
 }
 
@@ -341,6 +368,68 @@ mod tests {
         assert!(!running(
             &status(UpdateState::Failed, Some(10 * hour)),
             11 * hour
+        ));
+    }
+
+    /// The record of an updater in `state` that ran `steps`, the last one under way.
+    fn record(state: &str, steps: &[&str], started_at: u64) -> UpdaterRecord {
+        UpdaterRecord {
+            state: state.to_owned(),
+            step: steps.last().map(|step| (*step).to_owned()),
+            started_at: Some(started_at),
+            steps: steps
+                .iter()
+                .map(|step| StepTime {
+                    step: (*step).to_owned(),
+                    started_at,
+                    finished_at: None,
+                })
+                .collect(),
+            ..UpdaterRecord::default()
+        }
+    }
+
+    #[test]
+    fn the_worlds_start_while_an_update_fetches_and_builds() {
+        assert!(!switching(&record("running", &["fetching"], 100), 200));
+        assert!(!switching(
+            &record("running", &["fetching", "building"], 100),
+            200
+        ));
+    }
+
+    #[test]
+    fn the_worlds_stay_stopped_from_their_stop_to_the_end_of_the_update() {
+        let mut steps = vec!["fetching", "building"];
+        for step in ["saving_worlds", "restarting", "checking"] {
+            steps.push(step);
+            assert!(switching(&record("running", &steps, 100), 200), "{step}");
+        }
+        assert!(!switching(&record("done", &steps, 100), 200));
+        assert!(!switching(&record("failed", &steps, 100), 200));
+    }
+
+    #[test]
+    fn an_older_updater_that_stops_the_worlds_first_keeps_them_stopped_while_it_builds() {
+        let steps = ["fetching", "saving_worlds", "building"];
+        assert!(switching(&record("running", &steps, 100), 200));
+    }
+
+    #[test]
+    fn a_rollback_keeps_the_worlds_stopped() {
+        assert!(switching(&record("running", &["rolling_back"], 100), 200));
+        assert!(switching(
+            &record("running", &["rolling_back", "checking"], 100),
+            200
+        ));
+    }
+
+    #[test]
+    fn an_updater_that_died_long_ago_lets_the_worlds_start() {
+        let stale = STALE_AFTER.as_secs() + 200;
+        assert!(!switching(
+            &record("running", &["fetching", "building", "saving_worlds"], 100),
+            stale
         ));
     }
 }

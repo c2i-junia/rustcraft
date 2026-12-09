@@ -134,8 +134,26 @@ async fn only_an_admin_asks_for_an_update_and_one_at_a_time() {
     assert_eq!(logged, 2);
 }
 
+/// The status of an updater under way that ran `steps`, the last one under way.
+fn running(steps: &[&str]) -> Value {
+    let steps: Vec<Value> = steps
+        .iter()
+        .enumerate()
+        .map(|(at, step)| {
+            let started_at = 1_000 + at as u64;
+            if at + 1 < steps.len() {
+                json!({"step": step, "started_at": started_at, "finished_at": started_at + 1})
+            } else {
+                json!({"step": step, "started_at": started_at})
+            }
+        })
+        .collect();
+    let step = steps.last().map(|step| step["step"].clone());
+    json!({"state": "running", "step": step, "steps": steps})
+}
+
 #[tokio::test]
-async fn no_world_starts_while_the_hub_updates() {
+async fn worlds_start_while_an_update_builds_but_not_once_it_stops_them() {
     let (hub, dir) = hub_with_updates().await;
     let token = new_account(&hub, "host").await;
     admin::grant(&hub.state.db, "host", RoleArg::Host, Some(1))
@@ -153,13 +171,19 @@ async fn no_world_starts_while_the_hub_updates() {
     let id = body(created).await["id"].as_str().unwrap().to_owned();
     let start = format!("/v1/realms/{id}/start");
 
-    write_status(dir.path(), json!({"state": "running", "step": "building"}));
+    // the worlds stopped and the hub about to restart: a world started now would run the old
+    // image under the new hub
+    write_status(
+        dir.path(),
+        running(&["fetching", "building", "saving_worlds", "restarting"]),
+    );
     let refused = hub.send("POST", &start, PEER, Some(&token), None).await;
     assert_eq!(refused.status(), 503);
     assert_eq!(body(refused).await["error"], "updating");
     assert!(hub.agent.requests().is_empty());
 
-    write_status(dir.path(), json!({"state": "done"}));
+    // the next update builds first, with the server open
+    write_status(dir.path(), running(&["fetching", "building"]));
     let started = hub.send("POST", &start, PEER, Some(&token), None).await;
     assert_eq!(started.status(), 200);
 }
