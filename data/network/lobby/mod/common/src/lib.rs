@@ -957,7 +957,8 @@ impl Place {
         let ((x, z), _) = self.centre();
         let h = match self {
             Place::HallOfRecords => 9.5,
-            Place::TrialForge => 11.0,
+            // just over its crystal: higher, it hid the title of Skyblock seen from the spawn
+            Place::TrialForge => 9.5,
             Place::Board => 6.5,
             _ => 5.5,
         };
@@ -2504,7 +2505,8 @@ fn signature(islet: &Islet, along: i32, across: i32, h: i32, x: i32, z: i32) -> 
         "skyway" => skyway(a, c, h),
         "descent" => descent(a, c, h),
         "bedwars" => bedwars(a, c, h),
-        "skyblock" => skyblock(a, c, h),
+        // turned a quarter, its long arm across the way: seen from the Heart, a wide island
+        "skyblock" => skyblock(c, a, h),
         _ => None,
     }
 }
@@ -2914,11 +2916,12 @@ fn bedwars(a0: i32, c0: i32, h: i32) -> Option<Cell> {
     None
 }
 
-/// The height of the grass of Skyblock's floating island over its islet.
-const SKYBLOCK_H: i32 = 12;
+/// The height of the grass of Skyblock's floating island over its islet: well clear of the
+/// crown of the portal's frame, which hid it from the Heart at 12.
+const SKYBLOCK_H: i32 = 20;
 
 /// Whether the column `(a, c)`, from the corner of Skyblock's island, is in its L: a long arm
-/// along its way and a short one across, toward the Heart's side.
+/// along `a` and a short one along `c` ([`signature`] lays `a` across the islet's way).
 fn skyblock_l(a: i32, c: i32) -> bool {
     ((-5..=4).contains(&a) && (-5..=-2).contains(&c))
         || ((1..=4).contains(&a) && (-1..=5).contains(&c))
