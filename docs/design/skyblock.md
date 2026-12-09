@@ -1,7 +1,9 @@
 # Skyblock
 
-**Status:** design, 2026-12-08. The owner gave carte blanche ("clean, deep, creative") and is
-away: the decisions below are taken without a review, and each one says why.
+**Status:** built, 2026-12-09 (lots 1 to 3). The owner gave carte blanche ("clean, deep,
+creative") and is away: the decisions below are taken without a review, and each one says why.
+What the built game does differently is in "As built" at the end; the rules as played are in
+`docs/MINIGAMES.md` (Skyblock).
 
 A game of the official network (`data/network/skyblock/`, game id `skyblock`, "Skyblock" in both
 languages). Every player, or every pair, starts on the same tiny island over the void, with a
@@ -183,5 +185,36 @@ level grows like a beginner's.
    native tests and `server/tests/skyblock_pack.rs`.
 2. **The network** (`agent-6`): the hub (catalogue, migration, trophies, seasons, realms, tests)
    and the lobby's tenth islet.
-3. **The life of the round** (`agent-7`, after 1): challenges, the sky's orders, the events of
-   the timeline, the bots, `docs/MINIGAMES.md`, the CHANGELOG.
+3. **The life of the round** (`agent-6`, after 1, done): challenges, the sky's orders, the events
+   of the timeline, the bots, `docs/MINIGAMES.md`, the CHANGELOG.
+
+## As built
+
+What lot 3 changed from the design above:
+
+- **Shop.** Deliveries go through the shop's command, `/buy <id>`, like every offer (no
+  `/skyblock buy`). The Challenges tab is the first: the open order on top (enchanted), then the
+  24 challenges (ids 101 to 124), each noted done, locked, a delivery or a milestone.
+- **Challenges** (`common/src/challenges.rs`): 24, six per tier, worth 50, 100, 150 and 250 level
+  points by tier; a tier opens at 4 done in the one before. Milestones are checked once a second
+  (animals: within 16 blocks of the island's middle). The side panel shows the next two, not
+  three, to keep to 15 lines.
+- **Orders** (`common/src/timeline.rs`): 5 a round, drawn from 14 in four stages (stage 0 the
+  first, stage 3 from the fourth), never one twice. Worth 100, 150, 200, 300 and the last 600;
+  the second team takes half the points and no reward. The HUD's objective takes no arguments,
+  so the order's seconds left replace the clock while the viewer's island has not delivered it
+  (as Bed Wars does).
+- **Timeline**: as the table, scaled to the length; an order lasts 2 min at most and never past
+  the next order. Starfall drops a star every 1.5 s, 12 blocks over a random cell of each
+  island's L. The traveller sells a diamond pickaxe (24 coins), an iron pickaxe (10), a cow egg
+  (6), two chicken eggs (6) and the next Forge tier at half price.
+- **The generator's yield goes to the hand.** The engine's drop sank into the water under the
+  generator's cell, out of reach (a lot-1 bug, seen through the bots): the mod now gives the
+  miner what the block yields to its held pickaxe. The sunk drop stays: a player who drops into
+  the 1 by 1 hole can fish it, a small duplication.
+- **Bots** (`gameplay/src/bots.rs`): mine from a fixed stand, sell by batches of 16 cobblestone,
+  build outward from the middle, buy the Forge tiers then Expansion, deliver what they hold,
+  plant saplings by the L, lay one furnace. Their "crafting" runs every 12 s: a stone pickaxe,
+  a furnace, an iron pickaxe from Forge II, smelting once the furnace stands. A cell they cannot
+  reach in 6 s is skipped for the round. They report no stats.
+- **The end**: `winners_secs` 5, the winners sent home before the turn about their island.

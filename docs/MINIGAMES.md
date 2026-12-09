@@ -1,7 +1,7 @@
 # Writing a mini-game
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`) is a network pack: a
 folder of `data/network/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -528,6 +528,7 @@ mood, an average player's otherwise), and the imperfections of a person's choice
 | Replica | Look at the model, then copy it a block at a time at a quick player's pace, layer after layer from the bottom up, with a wrong colour now and then, mostly put right at once. They lay their blocks through the game, not from an inventory. Each has its order within a layer (along x or z first, from either end), a pace and mistakes as good, tilted and tired as it is; a wrong block now and then goes unnoticed until the bot looks back at the model, every 6 to 18 blocks for 1 to 2.5 s, and always once the rest is done, so that it finishes. |
 | The Descent | Companions: keep by the nearest player, strike the mobs of the hall and the guardian in sight, and stand where their player stands at the camp. While their player has not chosen, they wait on the pad they would choose: the well for a bold one with little loot at stake, the rope for a careful one or with much carried (the choice stays the players'). A greedy one takes the relics and embers within 8 blocks of its player when no mob is in sight; a careful one at low health stops striking and keeps by its player. |
 | Bed Wars | Wait on their forge for iron, buy through the game's `/buy` (no shop on screen) wool, a stone sword and, one in two, bronze armour; cover their bed with wool (a ring and two blocks over it, `common::bots::bed_cover`); bridge from the middle of their base's front to the middle island, then on to the nearest enemy base (`common::bots::way`), and break its bed from before its foot, through the wool over it; then hunt its players. A foe within 6 blocks is struck; one on their base while their bed stands brings them home. The second bot of a team and those after it stay home while their bed stands; a roaming one sets out too after 1:30 to 3:00. Each has its style, from its id and caution: a rusher sets out at once with 16 wool and no armour, a steady one buys armour and keeps its bed 20 to 60 s first, a hunter goes after the players it sees 10 blocks away off its base. They do not always strike the nearest foe, stop a moment at the edge before bridging, and now and then buy wool they did not need. Every mode plays so: one per team (2 to 4 bases) or two (the second bot a defender), teams a player short alike. |
+| Skyblock | Mine their generator beside it and pick up its stone; deliver at their merchant the challenges and the order they hold the items for; sell their ingots and coal, and their cobblestone a batch in two; buy the Forge tiers, then Expansion once their island fills its zone; lay a furnace, plant their saplings, and widen their island a cell at a time from the middle out. No crafting: the game gives them a stone pickaxe, a furnace, an iron pickaxe and their ores smelted, slowly. They pause now and then, a weak or tired one longer: a beginner's island. |
 
 The Skyway has no bots yet: each of its sections asks for a move (the slide's long jump, the
 mantle, the wall kick, the ice axes, the chain grapple, the Ember Wings: a use of an item or a
@@ -1068,6 +1069,190 @@ Brasier"). `server/tests/skyway_pack.rs` plays rounds on two courses
 (the kit per checkpoint, the falls, the zipline, the ghosts, `/skyway`), `skyway_runs.rs`
 replays the 24 runs, and the native tests of `common` check the modules, the 81 courses and their
 medals.
+
+## Skyblock
+
+Skyblock (`data/network/skyblock/`, Skyblock in both languages, 1 to 8 players, always a single
+round: no Match) is a race of islands over the void. Every player, or every pair, starts on the
+same tiny island, with a tree, a stone generator and a merchant: mine, farm, smelt, trade, take on
+challenges and the sky's orders. Every block placed on the island raises its level, and the
+highest level wins when the clock runs out. Its design is `docs/design/skyblock.md`.
+
+**The rules.** No PvP, no hunger, no mob spawning, no fall damage, the items dropped, a warm
+morning held (no daylight cycle, no weather), no accessory (an empty loadout: nothing flies from
+one island to another). The players play in Survival inside their island's build zone. Feet below
+16 blocks under the islands (`FALL_Y`) are brought back to their island's spawn by the winds, with
+what they carry, slowed 2 s (`skyblock.fell`); a death respawns on the island, never out.
+
+**Modes.** The option Players per island (`skyblock.option.team_size`, `/option team_size
+solo|duo`, `common::TEAM_SIZE`) puts one player on an island (`solo`, the default) or two
+(`duo`), eight islands at most, the players dealt in blocks of their order of arrival
+(`Mode::of`, `team_of`). The option Length (`common::LENGTH`) plays 10, 15 (the default) or 20
+minutes; the timeline scales with it. The option Bots fills the islands nobody holds (below).
+
+**The map.** A saved map built in code (`common::map`, `maps/skyblock.ron`), laid by the kit's
+`Arena` in a void world and put back before each round: **Le Comptoir** in the middle (a deck of
+radius 7.5 with four lanterns, where the players wait and the spectators watch) and eight home
+islands on a ring of radius 52, every 45 degrees, each turned to face the middle. A home island is
+an L of grass over two layers of dirt and a ragged rock underside, its edge marked with the wool of
+its team, with an oak tree, the merchant's stall (a farmer pinned at his counter, `pin_mob`) and
+the **generator**: a cell over a water source, beside a lava source walled and lidded with glass.
+The engine's flow fills the cell with cobblestone again and again; the mod watches it each tick,
+and when cobblestone formed there, the island's forge may turn it into an ore at once. The basin is
+kept out of the build zone and put back each tick if anything changed it (a bucket fires no hook);
+a block placed in the generator's cell is taken back to its placer's hand. The islands nobody holds
+are taken away for the round (`world.fill`).
+
+**The build zone.** A box of radius 11 about the island's centre, from 14 under its top to 24 over
+it, less the basin and the stall (`Island::build_zones`, cut into boxes for
+`players::set_build_zones`); the upgrade Expansion takes the radius to 14, then 17. The islands are
+40 blocks apart: two zones never touch.
+
+| Forge tier | Cobblestone | Coal | Copper | Iron | Tin | Gold | Diamond |
+|---|---|---|---|---|---|---|---|
+| 0 (start) | 100 % | – | – | – | – | – | – |
+| I | 84 | 8 | 5 | 3 | – | – | – |
+| II | 72 | 9 | 6 | 7 | 3 | 3 | – |
+| III | 61 | 9 | 6 | 10 | 4 | 7 | 3 |
+| IV | 50 | 10 | 6 | 12 | 5 | 10 | 7 |
+
+The ores drop as the engine has them (`ores.ron`): coal and diamonds themselves, the others their
+ore, to smelt; iron and tin need a stone pickaxe, gold and diamonds an iron one. The roll is a
+draw of the round (`Draw`, SplitMix64), seeded at its start.
+
+**The economy.** The currency is the **sky coin** (`sky_coin`, "Pièce céleste"), an item of the
+game. A right click on the merchant opens the shop (`client::set_shop`); each click runs `/buy
+<id>` within 6 blocks of the island's own merchant. A start kit: a wooden pickaxe, three rye, an
+oak sapling, two compost.
+
+| Tab | Offers (coins) |
+|---|---|
+| Challenges | the sky's order while one is open, then the 24 challenges (below) |
+| Sell | cobblestone ×16 (2), oak logs ×8 (2), oak planks ×32 (2), rye ×8 (2), carrots ×8 (3), potatoes ×8 (3), berries ×8 (2), cactus ×8 (3), coal ×4 (2), copper ingots ×2 (2), tin ingots ×2 (3), an iron ingot (3), a gold ingot (5), a diamond (12) |
+| Buy | spruce, acacia, jungle and willow saplings (4), an apple sapling (6), rye ×4 (1), carrots ×2 (2), potatoes ×2 (2), a berry bush (3), a cactus (3), compost ×4 (2), dirt ×8 (2), sand ×8 (3), a water bucket (6), a lava bucket (10), torches ×8 (2), a cow (12), a chicken (8), a sheep (12): an animal is called onto the island |
+| Upgrades (for the island) | Forge I to IV (8, 20, 40, 70), Expansion I and II (15, 35), Fertile winds I and II (12, 30: a gust every 20 s, then 10 s, grows each crop of the zone a stage and each sapling into its tree one time in three) |
+| Showcase | iron block (12), gold block (25), diamond block (80) |
+| Travelling merchant (90 s, see the timeline) | diamond pickaxe (24), iron pickaxe (10), a cow egg (6), two chicken eggs (6), the next Forge tier at half price |
+
+Nothing is bought back dearer than it sells (a native test): no loop of coins.
+
+**The level.** A team's score is its points, shown as its level (100 points a level, with the
+percent to the next). Each block a player places in its zone adds its points, each broken there
+takes them back (`on_block_placed`, `on_block_broken`); the map's own blocks are worth nothing,
+so breaking them never loses any. Diamond block 400, gold 120, iron and bronze 60, tin 50, copper
+40, coal 30, obsidian 10, furnace, crafting table, chest and barrel 5, stone, hewn stone, brick
+wall, glass, slate and limestone 3, logs and wool 2, every other block 1, and the plants, liquids,
+torches and saplings nothing (`common::points`). The challenges and the orders add theirs.
+
+**Challenges.** The first tab of the shop lists 24 challenges in four tiers; the Novice is open,
+and a tier opens once four of the one before are done (`challenges::TO_OPEN`, told in the chat). A
+**delivery** is an offer: its cost the items asked, its goods the reward, its line the points ("+50
+level points"). A **milestone** is reached by itself, looked at each second: a block placed in the
+zone, a level, a tier of the forge or of Expansion, two animals on the island (cows, chickens and
+sheep within 16 blocks of its top); its card shows what it asks and is greyed. A milestone of a
+tier still locked waits for it to open. Each is done once per team: its points go to the island,
+its reward to the player who delivered it (to the team's first player for a milestone); the team
+hears a chime, sees a title and reads it in the chat, and a Master challenge is told to everyone.
+
+| Tier (points each) | Challenges: asks → reward |
+|---|---|
+| Novice (50) | Stonecutter: 64 cobblestone → 8 coins; Lumberjack: 8 oak logs → 2 spruce saplings; First fire: a furnace placed → 8 torches; Farmer: 16 rye → 4 carrots; First forge: Forge I → 4 compost; Homestead: level 1 → 16 dirt |
+| Artisan (100) | Smith: 8 iron ingots → a water bucket; Baker: 8 rye bread → 8 compost; Herder: two animals → a sheep egg; Collier: 16 coal → 10 coins; Storekeeper: a chest placed → 16 sand; Bellows: Forge II → 10 coins |
+| Explorer (150) | Goldsmith: 8 gold ingots → 16 coins; Coppersmith: 16 copper ingots → 12 coins; Tinsmith: 8 tin ingots → 12 coins; Gardener: 32 carrots → an apple sapling; Surveyor: Expansion I → an iron block; Rising island: level 10 → a gold block |
+| Master (250) | Diamond island: a diamond block placed → 20 coins; Jeweller: 8 diamonds → a diamond block; Great forge: Forge IV → a gold block; Horizon: Expansion II → 2 diamonds; Sky high: level 25 → a diamond block; Harvest lord: 64 potatoes → a gold block |
+
+**The sky's orders.** Five times a round, an order is posted to every island at once (a title, a
+sound, the chat): the first team to deliver it at its own merchant (its offer heads the tab of the
+challenges, drawn enchanted) takes its points and a rare reward, the second half the points and no
+reward; it closes after the second, or after 2 minutes (sooner when the next order or the end comes
+first), and the chat tells who took it. Each round draws its five among those of their stage
+(`timeline::draw_orders`), each feasible by then: 32 cobblestone, 4 oak logs or 16 planks first;
+4 coal, 8 rye or 4 glass; 4 iron or copper ingots or 4 rye bread; then 3 gold ingots, 10 iron
+ingots, 4 tin ingots, a diamond or 16 carrots for the last two. They are worth 100, 150, 200, 300
+and, the last one, double: 600; their rewards are 12 coins or two apple saplings, an iron block, a
+gold block, a diamond block.
+
+**The timeline** (`common::timeline`, written for 15 minutes and scaled to the length; the events
+last as long whatever the length):
+
+| 15 min | 10 min | Event |
+|---|---|---|
+| 2:00 | 1:20 | order 1 |
+| 4:00 | 2:40 | **Starfall**: for 30 s, a star falls on every island every 1.5 s, over a cell of its top: coins, coal, rye, carrots, potatoes, copper, iron and tin ore, now and then gold ore or a diamond |
+| 5:00 | 3:20 | order 2 |
+| 7:30 | 5:00 | **The travelling merchant**: for 90 s, a sixth tab of rare wares in every shop |
+| 8:00 | 5:20 | order 3 |
+| 10:00 | 6:40 | **Fertile winds** for everyone, 60 s: every island grows as with Fertile winds II |
+| 11:00 | 7:20 | order 4 |
+| 13:00 | 8:40 | **The last order**, worth double |
+| 15:00 | 10:00 | the end: the highest level first, ties sharing their place |
+
+Each event opens with a title, a sound and a line in the chat, and its end is told in the chat.
+
+**What shows.** A label over each island (`scenery::set_label`): its team and its level. The bar
+at the top: each island's level in its colour (six at most, the viewer's among them) and the time
+left; while an order is open that the viewer's island has not delivered, its seconds left as the
+clock (in red) and the order as the objective (`skyblock.hud.order.*`). The side panel: the time
+left, the viewer's level and percent, its forge and coins, its challenges done and the next two,
+the order open (its seconds, or who took it first), the next moment of the timeline, then the
+islands, the best first, as many as there is room for in 15 lines, the viewer's always. The intro
+card (`skyblock.intro.*`) over the kit's camera turning over the ring (`stage` is Le Comptoir,
+`stage_radius` the ring and 8); at the end the winners are sent home, and the camera turns about
+them on their island for 5 s (`winners_secs`). The results read each one's level as
+`level.percent` (`skyblock.results.line`); `Game::stats` reports `level`, `challenges` (of its
+island, done in the round), `orders` (delivered, first or second), `ores` (mined from a
+generator) and `coins` (earned by sales). The hub's trophies read them: a challenge tier (4
+challenges in a round), level 15, 10 wins; its daily challenge sums the challenges.
+
+**Bots** (`mod/gameplay/src/bots.rs`). The option Bots fills the islands nobody holds. A bot
+plays a beginner's island: it mines its generator standing beside it (`Island::mine_stand`,
+re-issuing `mine` while the cell holds stone or ore) and picks up what pops out; keeps its first
+64 cobblestone for the Stonecutter; delivers at its merchant (through the game's `/buy`, no shop
+on screen) any challenge or order it holds the items for; sells its ingots, coal and diamonds
+(those not wanted by a challenge open to it), and its cobblestone past what it keeps, a batch sold
+and the next laid in turns while it wants coins; buys the next Forge tier, and Expansion once its
+island fills its zone; lays its furnace and plants its saplings on spots of its island; and widens
+its island with dirt, then cobblestone, a cell at a time from the middle out, each laid from the
+edge of a cell of the island or laid before (`Island::widen_cells`); a cell that does not take its
+block in 6 s is left for the round. Bots have no crafting: every 12 s the gameplay gives a bot
+what its crafting would (`common::bots`: a stone pickaxe for 3 cobblestone, a furnace for 8 until
+it laid one, an iron pickaxe for 3 iron ingots from Forge II, then an ore smelted or three rye
+baked once its furnace stands), and puts its hotbar in order (its best pickaxe, the blocks it
+lays, its furnace or a sapling; its inventory is emptied and given again from `bots::HELD`). Now
+and then a bot stands still a moment (`bot_ai::hesitation`), a weak or tired one longer: its
+level grows as a beginner's, below a player who farms and builds. Bots report no stats.
+
+| Item of `common` | What it is |
+|---|---|
+| `islands`, `island_of`, `Island`, `TEAMS`, `ISLAND_ORDER` | the eight islands of the ring and their frame (`at`, `local`), spawn, merchant, generator and basin, top, region and build zones (`build_zones`, `kept`, `in_zone`); the teams (Braise, Givre, Jade, Amethyst, Copper, Bone, Rose, Sun), their colour, tag and wool, in the order they take the islands |
+| `cell`, `map`, `marks`, `saved_map` | the map, built in code and kept as `maps/skyblock.ron` (a test checks the file is the code's, `UPDATE_MAP=1` writes it again); its marks name Le Comptoir and each island's spawn, merchant and generator |
+| `ORES`, `FORGE`, `forged`, `Draw` | the forge's table and its roll |
+| `points`, `valued_blocks`, `level`, `placements` | the points of a block, the level, the ranking |
+| `next_stage`, `GROWING`, `SAPLINGS`, `sapling_tree`, `tree_cells` | what the Fertile winds grow |
+| `shop` (`Ware`, `Tab`, `Offer`, `Upgrades`, costs) | the shop: each ware's tab, goods, cost and tier for an island |
+| `challenges` (`CHALLENGES`, `Tier`, `Goal`, `Done`, `Progress`) | the challenges, their tiers and what opens them, the milestones read from an island |
+| `timeline` (`timeline`, `next`, `Event`, `ORDERS`, `draw_orders`, `order_points`, `STARS`, `TRAVELLER`) | the timeline scaled to a length, the orders and their points, the stars and the travelling merchant's wares |
+| `bots` (`mine_stand`, `shop_stand`, `widen_cells`, `sapling_spots`, `furnace_spot`, recipes, `HELD`) | what the bots read of an island and what their crafting gives |
+| `Mode`, `per_team`, `length_secs`, `sidebar`, `Life`, `Mine`, `Row` | the modes and lengths, the side panel |
+
+**Tests.** The 19 native tests of `common` check the saved map, the islands apart and their
+cells, the zones (never touching, at most 32 boxes), the generator (cobblestone, never obsidian),
+the forge's rows, the draw, the points, the dealing of the players, the shop and its ids, the side
+panel, the winds, the challenges' tiers and milestones, the timeline for each length and its
+orders never overlapping, the orders drawn per stage, the stars and the travelling merchant's ids,
+and the bots' cells. `server/tests/skyblock_pack.rs` plays two islands (the map as saved, the kit,
+the islands taken away, the generator and its basin kept, the forge's ores, sales, purchases and
+refusals, an animal, Expansion, the level, a fall, a death, the results and stats, played again),
+a pair sharing an island and its upgrades (the Fertile winds and a tree grown), and a round of
+challenges and orders (a delivery done once, a tier locked then opened, milestones reaching
+themselves, the first order taken first and second and closed, the Starfall's stars, the
+travelling merchant and its half-price Forge, the Fertile winds for everyone, the results with
+their points and stats); `server/tests/bots_pack.rs` plays a short round alone with a bot, which
+mines, widens its island and wins.
+
+**The network.** The hub's catalogue holds `skyblock` (1 to 8 players, `participation` 2, `win`
+10; migration `hub/migrations/0036_skyblock.sql`), its three trophies and its daily challenge; the
+lobby has its islet, the tenth of the ring (see "The hub: Le Brasier").
 
 ## The hub: Le Brasier
 
