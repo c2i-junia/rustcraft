@@ -785,6 +785,7 @@ pub fn rebuild_textures(build: &mut TextureBuild) -> bool {
 /// `reload_modified_textures_system`, which takes 6 assets and resources mutably. Images made or
 /// changed by the game (the minimap, the climate map...) send `Modified` events too, which this
 /// sorts out without holding them.
+#[cfg_attr(not(any(feature = "dev", test)), allow(dead_code))]
 pub fn block_or_item_texture_modified(
     mut events: MessageReader<AssetEvent<Image>>,
     blocks: Option<Res<AtlasHandles<BlockId>>>,
@@ -805,6 +806,7 @@ pub fn block_or_item_texture_modified(
     modified
 }
 
+#[cfg_attr(not(any(feature = "dev", test)), allow(dead_code))]
 pub fn reload_modified_textures_system(
     mut events: MessageReader<AssetEvent<Image>>,
     mut build: TextureBuild,

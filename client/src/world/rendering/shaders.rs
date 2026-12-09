@@ -210,7 +210,7 @@ impl ShaderFeatures {
                 _ => steps.min(8),
             }),
             ambient_occlusion: features.ambient_occlusion.map(lighter_occlusion),
-            shadow_map: if high { 2048 } else { 1536 },
+            shadow_map: if high { 2048 } else { 1024 },
             shadow_cascades: 3,
             // One tap of the hardware's 2×2 filter rather than 13 without TAA to blend them
             shadow_filtering: if cheap_shadows {
@@ -228,9 +228,13 @@ impl ShaderFeatures {
     }
 
     /// Whether the depth of the opaque faces is drawn before them: the water, TAA and the
-    /// ambient occlusion read it.
+    /// ambient occlusion read it, and every quality with the physical sky uses it with
+    /// `OcclusionCulling` to avoid shading hidden chunks with the sky and environment map.
     fn depth_prepass(&self) -> bool {
-        self.water || self.antialiasing == Antialiasing::Taa || self.ambient_occlusion.is_some()
+        self.sky
+            || self.water
+            || self.antialiasing == Antialiasing::Taa
+            || self.ambient_occlusion.is_some()
     }
 
     /// The tables of the atmosphere of the player's camera: Bevy's, or lighter
@@ -484,7 +488,8 @@ fn apply_camera_features(
                 ));
             }
         }
-        if features.depth_prepass() {
+        let use_msaa = features.antialiasing == Antialiasing::Msaa && msaa;
+        if features.depth_prepass() || (!portal && !use_msaa) {
             entity.insert(DepthPrepass);
             // The GPU tests the box of each mesh against the depth of the meshes drawn in front
             // of it in the frame before (then the rest against this frame's, so a turn drops
@@ -2338,7 +2343,7 @@ mod tests {
                 integrated.shadow_filtering,
                 ShadowFilteringMethod::Hardware2x2
             );
-            assert_eq!(integrated.shadow_map, 1536);
+            assert_eq!(integrated.shadow_map, 1024);
         }
         let (low, low_integrated) = pair(ShaderQuality::Low);
         assert_eq!((low.light_smaa, low_integrated.light_smaa), (false, true));

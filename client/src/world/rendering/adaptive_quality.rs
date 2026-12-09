@@ -206,8 +206,8 @@ impl Rung {
             Rung::Msaa => (1.0, 6.0),
             Rung::RenderScale => (0.5, 4.0),
             Rung::Clouds | Rung::Effects => (1.0, 8.0),
-            Rung::Shaders => (5.0, 20.0),
-            Rung::RenderDistance => (6.0, 15.0),
+            Rung::Shaders => (2.5, 20.0),
+            Rung::RenderDistance => (3.0, 15.0),
             Rung::Shadows => (3.0, 30.0),
         };
         RungTiming {
@@ -552,7 +552,14 @@ impl Controller {
             if failed {
                 self.backoff = (self.backoff * 2.0).min(MAX_BACKOFF);
             }
-            self.level += 1;
+            // When frame time is more than double the target, cross two consecutive render-scale
+            // notches in one step so starting far below target converges promptly.
+            let jump_scale = !failed
+                && ms > budget.target_ms * 2.0
+                && self.level + 2 <= bottom
+                && ladder[self.level + 1].rung == Some(Rung::RenderScale)
+                && ladder[self.level + 2].rung == Some(Rung::RenderScale);
+            self.level += if jump_scale { 2 } else { 1 };
             self.moved(ladder[self.level].rung);
             self.probation = 0.0;
             return Some(Move::Down);
