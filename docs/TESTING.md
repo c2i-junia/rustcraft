@@ -14,7 +14,7 @@ The tests run at three levels: what costs the most runs less often, never not at
 
 - **Smoke tests**: the profile `smoke` of `.config/nextest.toml` lists them, by full name: at least one per screen and per mode of the game (menus, singleplayer, multiplayer, accounts, the hub and its network, mini-games, settings, pause, inventory, chat, survival, portals, widgets...), the shortest and widest of each. `just test-smoke` runs them locally (cargo-nextest). A new screen or mode gets one there; a new end-to-end test of an existing screen goes in the nightly run only, which needs nothing.
 - **cargo-nextest** runs the end-to-end tests in the CI, each in its own process, an end-to-end test taking two places (at most half the cores draw at once, as in one process). `cargo nextest run -p client --lib --profile smoke --partition count:1/2` runs one slice as the CI does.
-- **The server's machine** deploys a commit of `main` once the jobs of what it runs passed (`fmt`, `clippy`, `shared-server`): a red client never holds it back. Renaming one of these jobs or steps means renaming it in `CI_STEPS` of `hub/deploy/rustcraft-autoupdate.sh`.
+- **The server's machine** deploys a commit of `main` once the jobs of what it runs passed (`fmt`, `clippy`, `shared-server`): a red client never holds it back. Renaming one of these jobs or steps means renaming it in `CI_STEPS` of `deploy/systemd/rustcraft-autoupdate.sh`.
 
 ### Main stays green
 

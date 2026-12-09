@@ -1,4 +1,6 @@
-# The dedicated server, for hosting a world in a container:
+# The dedicated server, for hosting a world in a container. The build context is the repository
+# root:
+#   docker build --file deploy/docker/Dockerfile --tag rustcraft-server .
 #   docker run --read-only -v rustcraft-data:/data -p 8000:8000/udp -p 8001:8001/udp rustcraft-server
 FROM debian:bookworm-slim AS builder
 

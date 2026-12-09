@@ -2525,7 +2525,7 @@ Three flows cross the hub:
   does when none runs or all are full; and the games being played. Their config is `public`:
   no whitelist, the hub's admins as operators. The agent runs them with the profile of their kind
   (`[profiles.lobby]`, `[profiles.game]`), `--network-pack <pack> --ephemeral --world-type void`
-  and a tmpfs for a game folder. The server's image (`Dockerfile`) carries the network packs,
+  and a tmpfs for a game folder. The server's image (`deploy/docker/Dockerfile`) carries the network packs,
   their mods built and without their sources, in `/usr/local/share/rustcraft/network/`, beside
   the `content/` of its `--assets-folder-path`, where `--network-pack` looks for them; the
   deployment is `hub/README.md`, "Official network".
@@ -2551,7 +2551,7 @@ Three flows cross the hub:
   its next game and tells each member the standings (`docs/MINIGAMES.md`, "Game Night").
 
 `maintenance` runs the hourly and daily chores (old sign-ups and sessions, names of deleted
-accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `hub/deploy`): Compose
+accounts, archiving and purging worlds). The deployment (`hub/compose.yaml`, `deploy/systemd`): Compose
 with Postgres, the hub on `127.0.0.1:8080` behind Caddy, the agent with no network, and the worlds on
 a Docker network of their own whose published UDP ports a `DOCKER-USER` rule is the only way in to.
 

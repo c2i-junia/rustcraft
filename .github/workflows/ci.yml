@@ -17,7 +17,7 @@ concurrency:
 # The jobs run side by side, each on its runner: the verdict comes with the longest of them, not
 # their sum (one job of 56 minutes until 2026-12-07). The machine of the official server deploys a
 # commit of main on its own once the jobs of what it runs passed: `fmt`, `clippy` and the steps of
-# `shared-server`, named in CI_STEPS of hub/deploy/rustcraft-autoupdate.sh, which must follow a
+# `shared-server`, named in CI_STEPS of deploy/systemd/rustcraft-autoupdate.sh, which must follow a
 # rename of these jobs or steps. The client's jobs are not among them: a red client does not hold
 # the server back.
 jobs:

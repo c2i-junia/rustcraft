@@ -1,7 +1,7 @@
 //! Updates of the hub by its admins. The hub cannot update itself: it runs in a container that
 //! sees neither Docker nor the checkout. An admin asks (`POST /v1/update`), the hub leaves a
 //! request file in `request/` of the update folder (`--update-dir`), and the updater of the
-//! machine (`deploy/rustcraft-update.sh`, which systemd starts when the file appears) fetches,
+//! machine (`deploy/systemd/rustcraft-update.sh`, which systemd starts when the file appears) fetches,
 //! builds and restarts, writing its progress to `status.json` there. `GET /v1/update` serves
 //! that file, as the reverse proxy does while the hub restarts.
 //!

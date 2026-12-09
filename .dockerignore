@@ -9,7 +9,7 @@ hub/target/
 .git
 .gitignore
 
-Dockerfile
+deploy/docker/Dockerfile
 .dockerignore
 
 # Secrets of the hub, which must not enter any build context

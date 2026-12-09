@@ -165,7 +165,7 @@ pub struct ServeArgs {
     /// The built web admin (`web/admin`), served under `/admin/`; without it, there is none.
     #[arg(long, env = "HUB_ADMIN_DIR")]
     pub admin_dir: Option<PathBuf>,
-    /// The folder shared with the machine's updater (`deploy/rustcraft-update.sh`): its
+    /// The folder shared with the machine's updater (`deploy/systemd/rustcraft-update.sh`): its
     /// `status.json`, and `request/`, where the hub asks for an update. Without it, the hub
     /// does not update itself.
     #[arg(long, env = "HUB_UPDATE_DIR")]

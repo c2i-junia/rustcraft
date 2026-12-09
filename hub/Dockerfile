@@ -84,7 +84,7 @@ COPY tools/perf-viewer/index.html tools/perf-viewer/analysis.js tools/perf-viewe
 COPY --from=builder --chown=65532:65532 /telemetry /var/lib/rustcraft-hub/telemetry
 
 # The commit again, on the image: the updater reads it to tell whether an update changes the hub
-# (hub/deploy/rustcraft-update.sh, `hub_commit`). Not on the agent's image, which stays the same
+# (deploy/systemd/rustcraft-update.sh, `hub_commit`). Not on the agent's image, which stays the same
 # from one commit to the next as long as its binary does.
 ARG RUSTCRAFT_HUB_COMMIT
 LABEL dev.rustcraft.hub-commit="${RUSTCRAFT_HUB_COMMIT}"

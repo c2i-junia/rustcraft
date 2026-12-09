@@ -957,7 +957,7 @@ profiles (it knows no `[profiles]`), so they are added after the update.
    docker ps --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
    docker stats --no-stream $(docker ps -q --filter name=rustcraft-realm-)
    nsenter -n -t "$(docker inspect -f '{{.State.Pid}}' "$(docker compose ps -q hub)")" \
-       deploy/probe-status.sh 172.30.80.1 <the lobby's port + 1>
+       ../deploy/systemd/probe-status.sh 172.30.80.1 <the lobby's port + 1>
    ```
 
 5. In the game: **Official server** on the main menu, with an account of this hub logged in (the
@@ -1444,7 +1444,7 @@ UFW does not see the ports Docker publishes: Docker's NAT rules take the packets
 a published port is open to the internet whatever UFW says. Only the worlds' ports must be
 (UDP 25000 to 25039: slot `n` has the game on `25000 + 2n` and its status on the next one),
 and the hub's relay (UDP 24000, "Friends' worlds").
-`deploy/rustcraft-docker-firewall.sh` puts the rest of the policy in Docker's `DOCKER-USER`
+`deploy/systemd/rustcraft-docker-firewall.sh` puts the rest of the policy in Docker's `DOCKER-USER`
 chain: for what comes in on the WAN interface, it lets through the replies
 of connections (`ESTABLISHED,RELATED`, so the containers' own traffic out and back works),
 the UDP packets that were addressed to a port from 25000 to 25039 or to 24000 (`RELAY_PORTS`
@@ -1460,8 +1460,8 @@ userland proxy through the host's `INPUT` chain, where UFW refuses them.
 ```sh
 cd /srv/rustcraft-hub/hub
 ip -br link show eth0            # the WAN interface; if it is not eth0, `systemctl edit` the unit
-install -m 755 deploy/rustcraft-docker-firewall.sh /usr/local/sbin/
-install -m 644 deploy/rustcraft-docker-firewall.service /etc/systemd/system/
+install -m 755 ../deploy/systemd/rustcraft-docker-firewall.sh /usr/local/sbin/
+install -m 644 ../deploy/systemd/rustcraft-docker-firewall.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now rustcraft-docker-firewall.service
 iptables -S DOCKER-USER; iptables -S RUSTCRAFT-WAN
@@ -1509,10 +1509,10 @@ is in slot 0, so on 25000 and 25001, if it is the first:
 docker ps --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'   # rustcraft-realm-<uuid>, 25000-25001/udp
 cd /srv/rustcraft-hub/hub
 nsenter -n -t "$(docker inspect -f '{{.State.Pid}}' "$(docker compose ps -q hub)")" \
-    deploy/probe-status.sh 172.30.80.1 25001     # 0 of 10 players
+    ../deploy/systemd/probe-status.sh 172.30.80.1 25001     # 0 of 10 players
 ```
 
-and from your computer (copy `deploy/probe-status.sh` there), the way the players reach it:
+and from your computer (copy `deploy/systemd/probe-status.sh` there), the way the players reach it:
 
 ```sh
 probe-status.sh play.rustcraft.dev 25001
@@ -1528,7 +1528,7 @@ docker network inspect rustcraft-realms --format '{{.Options}}'   # map[com.dock
 ### 12. Backups
 
 A dump of the database each night, the last 7 kept (it holds password hashes: the folder is
-private), and the signing key, copied once as step 6 says. `deploy/rustcraft-backup.sh` writes
+private), and the signing key, copied once as step 6 says. `deploy/systemd/rustcraft-backup.sh` writes
 `hub-YYYY-MM-DD.dump` (`pg_dump -Fc`, compressed) in `/var/backups/rustcraft-hub`, aside then
 renamed, and removes the older ones; `rustcraft-backup.timer` starts it at 03:17 (a night missed
 while the machine was off runs at its next boot). The updater's `hub-before-update.dump` beside
@@ -1541,8 +1541,8 @@ copied either.
 ```sh
 cd /srv/rustcraft-hub/hub
 install -d -m 700 /var/backups/rustcraft-hub
-install -m 755 deploy/rustcraft-backup.sh /usr/local/sbin/
-install -m 644 deploy/rustcraft-backup.service deploy/rustcraft-backup.timer /etc/systemd/system/
+install -m 755 ../deploy/systemd/rustcraft-backup.sh /usr/local/sbin/
+install -m 644 ../deploy/systemd/rustcraft-backup.service ../deploy/systemd/rustcraft-backup.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now rustcraft-backup.timer
 systemctl start rustcraft-backup.service        # one now, to check
@@ -1582,7 +1582,7 @@ An admin whose game is newer than the hub is offered **Update the Hub** on the c
 hosted world runs another version. The game asks the hub (`POST /v1/update`, `admin` role), and
 the hub, which sees neither Docker nor the checkout, leaves a request file in
 `/var/lib/rustcraft-update/request/`. systemd sees it (`rustcraft-update.path`) and runs
-`deploy/rustcraft-update.sh` as root:
+`deploy/systemd/rustcraft-update.sh` as root:
 
 1. `fetching`: `git fetch` and a fast-forward of `/srv/rustcraft-hub` to `origin/main`. When the
    images are already those of that commit, it ends there.
@@ -1647,8 +1647,8 @@ install -d -m 755 /var/lib/rustcraft-update
 install -d -m 700 -o 65532 -g 65532 /var/lib/rustcraft-update/request
 echo '{"state":"idle","log":[]}' > /var/lib/rustcraft-update/status.json
 git -C /srv/rustcraft-hub rev-parse HEAD > /var/lib/rustcraft-update/built   # the running images' commit
-install -m 755 deploy/rustcraft-update.sh /usr/local/sbin/
-install -m 644 deploy/rustcraft-update.path deploy/rustcraft-update.service /etc/systemd/system/
+install -m 755 ../deploy/systemd/rustcraft-update.sh /usr/local/sbin/
+install -m 644 ../deploy/systemd/rustcraft-update.path ../deploy/systemd/rustcraft-update.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now rustcraft-update.path
 docker compose up -d hub          # mounts the folder, with HUB_UPDATE_DIR
@@ -1674,7 +1674,7 @@ Without the `built` file, the next update builds even when the commit has not ch
 ### 13b. Automatic updates
 
 The machine can deploy `main` on its own, with the updater of step 13: `rustcraft-autoupdate.timer`
-runs `deploy/rustcraft-autoupdate.sh` every 5 minutes, which leaves the same request as Update the
+runs `deploy/systemd/rustcraft-autoupdate.sh` every 5 minutes, which leaves the same request as Update the
 Hub, naming the commit to deploy (`{"id":…,"commit":…}`); the updater fast-forwards the checkout to
 that commit, which must be one of `main`'s, and goes on as for any update. The Releases page lists
 these updates, asked by no one. Nothing is opened to GitHub, and GitHub holds no key of the
@@ -1714,8 +1714,8 @@ Install it (step 13 done, the updater of this version installed first, which kno
 
 ```sh
 cd /srv/rustcraft-hub/hub
-install -m 755 deploy/rustcraft-update.sh deploy/rustcraft-autoupdate.sh /usr/local/sbin/
-install -m 644 deploy/rustcraft-autoupdate.service deploy/rustcraft-autoupdate.timer /etc/systemd/system/
+install -m 755 ../deploy/systemd/rustcraft-update.sh ../deploy/systemd/rustcraft-autoupdate.sh /usr/local/sbin/
+install -m 644 ../deploy/systemd/rustcraft-autoupdate.service ../deploy/systemd/rustcraft-autoupdate.timer /etc/systemd/system/
 systemctl daemon-reload
 rustcraft-autoupdate.sh --dry-run        # what it would do, writing nothing
 systemctl enable --now rustcraft-autoupdate.timer
@@ -1738,7 +1738,7 @@ every minute), the dumps of step 12 and the sizes of the volumes. It runs no com
 stops or changes nothing: it reads Docker's API with GETs, `/proc` and the backups folder, and
 refuses any container name outside the project.
 
-It runs on the machine under systemd (`deploy/rustcraft-probe.service`), as root for Docker's
+It runs on the machine under systemd (`deploy/systemd/rustcraft-probe.service`), as root for Docker's
 socket and the private backups folder, but with no capability, a read-only system and the rest
 of systemd's sandbox. Its folder `/run/rustcraft-probe` (root, group 65532, the hub's, 0750) and
 its socket `probe.sock` (0660) are kept across its restarts; `compose.yaml` mounts the folder in
@@ -1753,7 +1753,7 @@ docker build --file hub/Dockerfile --target probe --output type=local,dest=/tmp/
 install -m 755 /tmp/probe/rustcraft-probe /usr/local/bin/ && rm -r /tmp/probe
 # the unit runs in the group of the hub's container (65532), which systemd must find by name
 getent group 65532 || groupadd --system --gid 65532 rustcraft-probe
-install -m 644 hub/deploy/rustcraft-probe.service /etc/systemd/system/
+install -m 644 deploy/systemd/rustcraft-probe.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now rustcraft-probe.service
 ls -l /run/rustcraft-probe/                     # srw-rw---- root 65532 probe.sock

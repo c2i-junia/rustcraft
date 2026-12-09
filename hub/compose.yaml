@@ -105,7 +105,7 @@ services:
     # from the gateway of the `default` network (below), which is therefore the trusted proxy.
     ports:
       - "127.0.0.1:${HUB_PORT:-8080}:8080"
-      # The relay, open to the internet (deploy/rustcraft-docker-firewall.sh lets it in). Docker
+      # The relay, open to the internet (deploy/systemd/rustcraft-docker-firewall.sh lets it in). Docker
       # forwards it with NAT, which keeps the players' addresses the relay locks its guests to.
       - "24000:24000/udp"
     networks:

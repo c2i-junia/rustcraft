@@ -20,7 +20,7 @@ on:
       - '.cargo/**'
       - 'rust-toolchain.toml'
       - 'tools/dev/build-mods.sh'
-      - 'Dockerfile'
+      - 'deploy/docker/Dockerfile'
       - '.dockerignore'
       - '.github/workflows/docker-image.yml'
   # release.yml publishes the server image of a release with it
@@ -74,7 +74,7 @@ jobs:
     - name: Build Docker image
       run: |
         # the commit and the branch the server tells (`server/src/main.rs`): the image has no .git
-        docker build --file Dockerfile \
+        docker build --file deploy/docker/Dockerfile \
           --build-arg "RUSTCRAFT_COMMIT=$(echo ${GITHUB_SHA} | cut -c1-8)" \
           --build-arg "RUSTCRAFT_BRANCH=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME}}" \
           $(for tag in ${{ env.image_tags }}; do echo "--tag $tag"; done) .
