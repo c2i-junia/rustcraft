@@ -19,8 +19,7 @@ use bevy::{
 };
 use bevy_renet::RenetClient;
 use shared::messages::WaitingRoomView;
-use shared::world::WorldRules;
-use shared::{ActiveFeatures, GameFolderPaths, SaveCounter};
+use shared::SaveCounter;
 
 use crate::friends::host::{HostingAction, HostingControls};
 use crate::input::data::GameAction;
@@ -33,18 +32,14 @@ use crate::network::LocalSaves;
 use crate::state::{GameSet, GameState, KeyMap};
 use crate::ui::assets::{load_font, FONT_PATH, MONO_FONT_PATH};
 use crate::ui::hud::chat::fade_chat_messages_system;
-use crate::ui::hud::codex::{CodexRoot, OpenCodex};
 use crate::ui::hud::item_browser::browser_takes_escape;
-use crate::ui::hud::minimap::world_map::WorldMapRoot;
 use crate::ui::hud::minimap::MinimapRoot;
 use crate::ui::hud::reticle::show_reticle;
 use crate::ui::hud::waiting_room::{WaitingRoom, LOBBY_COMMAND, READY_COMMAND};
 use crate::ui::hud::{HudBottom, InventoryRoot, UIMode, UiDialog};
 use crate::ui::menus::death::DeathScreen;
+use crate::ui::menus::journal::{JournalRoot, JournalTab, OpenJournal};
 use crate::ui::menus::modal_open;
-use crate::ui::menus::packs::catalog::Catalog;
-use crate::ui::menus::progress::{OpenProgress, ProgressRoot};
-use crate::ui::menus::rules::{spawn_rules_panel, RulesEditorSpec, RulesPanel};
 use crate::ui::menus::settings::controls::KeyCapture;
 use crate::ui::menus::settings::{close_settings, spawn_settings, SettingsContext, SettingsRoot};
 use crate::ui::quit::QuittingCard;
@@ -109,7 +104,8 @@ pub enum PauseButton {
     Progress,
     Codex,
     Settings,
-    /// Opens the rules of the world over the pause menu (`ui/menus/rules.rs`).
+    /// Opens the Journal on the rules of the world (`ui/menus/journal.rs`), as Progress and
+    /// Codex do on their tabs.
     Rules,
     /// Opens the friends of the account over the game (`ui/menus/friends.rs`).
     FriendsList,
@@ -291,9 +287,10 @@ pub fn pause_plugin(app: &mut App) {
     );
 }
 
-/// The overlays the game's HUD hides under: the pause menu, the in-game settings, the progress, the card
-/// shown while quitting, the world map, the death screen, the results of a round, the profile and the Workshop. An overlay over the game joins them here, so that the hotbar, the
-/// reticle and the chat lines all hide under it.
+/// The overlays the game's HUD hides under: the pause menu, the in-game settings, the Journal
+/// (the progress, the Codex, the world map and the rules), the card shown while quitting, the
+/// death screen, the results of a round, the profile and the Workshop. An overlay over the game
+/// joins them here, so that the hotbar, the reticle and the chat lines all hide under it.
 pub type Overlays<'w, 's> = Query<
     'w,
     's,
@@ -301,16 +298,13 @@ pub type Overlays<'w, 's> = Query<
     Or<(
         With<PauseMenu>,
         With<SettingsRoot>,
-        With<ProgressRoot>,
-        With<CodexRoot>,
+        With<JournalRoot>,
         With<QuittingCard>,
-        With<WorldMapRoot>,
         With<DeathScreen>,
         With<crate::ui::menus::round_results::RoundResultsRoot>,
         With<crate::ui::menus::profile::ProfileRoot>,
         With<crate::ui::menus::workshop::WorkshopRoot>,
         With<crate::ui::menus::friends::FriendsRoot>,
-        With<RulesPanel>,
     )>,
 >;
 
@@ -320,8 +314,8 @@ pub fn overlay_open(overlays: Overlays) -> bool {
 }
 
 /// Escape opens the pause menu during gameplay, closes the inventory, or asks the pause menu to
-/// close. The settings over the pause menu, and a key slot waiting for a key, take Escape for
-/// themselves.
+/// close. The settings and the Journal, over the pause menu or over the game, and a key slot
+/// waiting for a key, take Escape for themselves.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn toggle_pause_menu(
     keys: Res<ButtonInput<KeyCode>>,
@@ -333,12 +327,10 @@ pub(crate) fn toggle_pause_menu(
         (),
         Or<(
             With<SettingsRoot>,
-            With<ProgressRoot>,
-            With<CodexRoot>,
+            With<JournalRoot>,
             With<crate::ui::menus::profile::ProfileRoot>,
             With<crate::ui::menus::workshop::WorkshopRoot>,
             With<crate::ui::menus::friends::FriendsRoot>,
-            With<RulesPanel>,
         )>,
     >,
     mut inventory: Query<&mut Visibility, With<InventoryRoot>>,
@@ -554,36 +546,6 @@ pub(crate) fn spawn_pause_menu(
     keep_focus_inside(commands, root, first);
 }
 
-/// What the panel of the rules opened from the pause menu shows: the rules of the world and its
-/// features, as the server told them (`AuthRegisterResponse`).
-#[derive(SystemParam)]
-pub(crate) struct RulesOfTheWorld<'w, 's> {
-    rules: Option<Res<'w, WorldRules>>,
-    features: Option<Res<'w, ActiveFeatures>>,
-    paths: Option<Res<'w, GameFolderPaths>>,
-    panels: Query<'w, 's, (), With<RulesPanel>>,
-}
-
-impl RulesOfTheWorld<'_, '_> {
-    /// The rules editor of the panel, `editable` by the host.
-    fn editor_spec(&self, editable: bool) -> RulesEditorSpec {
-        let features = self.features.as_deref().cloned().unwrap_or_default();
-        let catalog = self
-            .paths
-            .as_deref()
-            .map_or_else(Catalog::default, |paths| {
-                Catalog::load(&paths.assets_folder_path)
-            });
-        let preset = catalog.preset_rules(&features);
-        RulesEditorSpec {
-            rules: self.rules.as_deref().copied().unwrap_or_default(),
-            preset,
-            features,
-            editable,
-        }
-    }
-}
-
 /// The line of the pause menu that shows the code of the world open to friends.
 #[derive(Component)]
 struct FriendsCode;
@@ -664,8 +626,6 @@ pub(crate) fn act_on_pause_button(
     buttons: Query<&PauseButton>,
     menus: Query<Entity, With<PauseMenu>>,
     settings: Query<(), With<SettingsRoot>>,
-    screens: Query<(), With<ProgressRoot>>,
-    codex: Query<(), With<CodexRoot>>,
     (origin, bench): (
         Option<Res<SessionOrigin>>,
         Option<Res<crate::bench::BenchSession>>,
@@ -674,7 +634,6 @@ pub(crate) fn act_on_pause_button(
     mut client: ResMut<RenetClient>,
     mut game: ResMut<NextState<GameState>>,
     mut friends: HostingControls,
-    rules: RulesOfTheWorld,
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -696,19 +655,16 @@ pub(crate) fn act_on_pause_button(
         PauseButton::BackToLobby => {
             commands.write_message(LOBBY_COMMAND);
         }
-        PauseButton::Progress => {
-            if screens.is_empty() {
-                let opener = event.entity;
-                commands.queue(OpenProgress { opener });
-            }
-        }
-        PauseButton::Codex => {
-            if screens.is_empty() && codex.is_empty() {
-                commands.queue(OpenCodex {
-                    page: None,
-                    opener: Some(event.entity),
-                });
-            }
+        PauseButton::Progress | PauseButton::Codex | PauseButton::Rules => {
+            let tab = match action {
+                PauseButton::Progress => JournalTab::Progress,
+                PauseButton::Codex => JournalTab::Codex,
+                _ => JournalTab::Rules,
+            };
+            commands.queue(OpenJournal {
+                tab: Some(tab),
+                opener: Some(event.entity),
+            });
         }
         PauseButton::FriendsList => {
             commands.trigger(crate::ui::menus::friends::OpenFriendsPanel {
@@ -719,13 +675,6 @@ pub(crate) fn act_on_pause_button(
             if settings.is_empty() {
                 let opener = Some(event.entity);
                 spawn_settings(&mut commands, &assets, SettingsContext::Game, opener);
-            }
-        }
-        PauseButton::Rules => {
-            if rules.panels.is_empty() {
-                let editable = origin.as_deref().is_some_and(SessionOrigin::is_world);
-                let spec = rules.editor_spec(editable);
-                spawn_rules_panel(&mut commands, &assets, spec, Some(event.entity));
             }
         }
         PauseButton::SaveNow => {

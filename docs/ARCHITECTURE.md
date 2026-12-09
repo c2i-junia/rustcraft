@@ -1787,8 +1787,8 @@ is earned there, though what was taken there is if held back in survival.
 `world/progress.rs` (server) looks every 10 ticks at what a player holds and wears, where it is
 (tiers, dungeons, lair) and the night it lives through; kills, trades, births, the bedroll and the
 boss earn theirs where they happen, and so does an enchantment (`Player::enchant`). A player is told of its `Progress` alone, with what it has just earned, when it joins
-and when it changes: the client shows toasts (`ui/hud/progress.rs`) and the Progress screen of the
-pause menu (`ui/menus/progress.rs`). `Progress::stats` counts the play time, the lowest height, the
+and when it changes: the client shows toasts (`ui/hud/progress.rs`) and the Progress tab of the
+Journal (`ui/menus/progress.rs`). `Progress::stats` counts the play time, the lowest height, the
 blocks mined, the creatures beaten and the deaths, all but the time in survival only; it is sent
 once a second at most, and shown on the same screen and in the credits.
 
@@ -2358,7 +2358,14 @@ Controls tab, the field of view and the fullscreen, set on the Video tab. `fov_s
 (`player/stance.rs`) eases the camera to that field of view, which the sprint and the zoom
 scale.
 
-`M` opens the world map (`ui/hud/minimap/world_map.rs`), a dialog over the whole window: the
+The Journal (`ui/menus/journal.rs`) is one screen over the game whose tabs are the progress
+(`ui/menus/progress.rs`), the Codex (`ui/hud/codex`), the world map and the rules of the world
+(`ui/menus/rules.rs`): each draws its content under the parent the Journal gives it. Its key
+(`GameAction::OpenCodex`, F1) opens it on the tab seen last (`JournalState`) and closes it, and
+the pause menu, the links of the item browser and anything else open it on a tab with the
+command `OpenJournal`.
+
+`M` opens the Journal on the world map (`ui/hud/minimap/world_map.rs`): the
 same surface, all of it, drawn by `compose_world` tile by tile into one image at a block a pixel,
 again at most every 250 ms while the surface changes. The UI scales that image (1 to 8 px a
 block) and moves it, so that dragging, the wheel (around the cursor) and `=` / `-` never draw it

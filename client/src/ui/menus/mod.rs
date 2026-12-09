@@ -8,6 +8,7 @@ pub mod friends;
 pub mod game_night;
 pub mod home;
 pub mod hub_update;
+pub mod journal;
 pub mod multi;
 pub mod packs;
 pub mod panorama;
@@ -125,6 +126,7 @@ pub fn menu_plugin(app: &mut App) {
     multi::multi_plugin(app);
     packs::plugin(app);
     rules::plugin(app);
+    journal::plugin(app);
     skins::skins_plugin(app);
     bench::bench_menu_plugin(app);
     friends::plugin(app);

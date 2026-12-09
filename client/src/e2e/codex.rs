@@ -1,6 +1,6 @@
-//! The Codex in the game: F1 opens it, its sections list their pages, a link clicked opens its
-//! page, Backspace goes back, and Escape closes it without pausing; the pause menu opens it too,
-//! and gets the focus back.
+//! The Codex in the game, a tab of the Journal: the key of the Journal opens it, its sections list
+//! their pages, a link clicked opens its page, Backspace goes back, and Escape closes the Journal
+//! without pausing; the pause menu opens it too, and gets the focus back.
 
 use accesskit::Role;
 use bevy::prelude::*;
@@ -9,6 +9,8 @@ use super::game::enter_world;
 use super::harness::{SCREEN, SERVER};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
+use crate::input::data::GameAction;
+use crate::state::KeyMap;
 use crate::ui::hud::codex::{CodexList, CodexPage, CodexPageBody, CodexRoot, CodexState};
 use crate::ui::menus::pause::PauseMenu;
 use shared::world::ItemId;
@@ -19,7 +21,7 @@ fn page(w: &World) -> Option<CodexPage> {
 
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn f1_opens_the_codex_whose_links_lead_from_page_to_page() {
+fn the_journal_opens_on_the_codex_whose_links_lead_from_page_to_page() {
     let mut h = enter_world(GameFolder::new().with_world("Codex"), "Codex");
     // No creature comes: the first one met builds the list and the page again, and a client
     // under load, on which the server's time runs on, once lost the click on a link that went
@@ -27,7 +29,9 @@ fn f1_opens_the_codex_whose_links_lead_from_page_to_page() {
     h.command("/gamerule mob_spawning false");
     // the answer of the server, which is not translated
     h.wait_for(&L::text_containing("mob_spawning set to false"), SERVER);
-    h.press(KeyCode::F1);
+    // the Codex is the tab the Journal first opens on
+    let key = h.world().resource::<KeyMap>().map[&GameAction::OpenCodex][0];
+    h.press(key);
     h.wait_for(&L::marker::<CodexRoot>(), SCREEN);
     h.snapshot("items");
 

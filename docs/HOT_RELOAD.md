@@ -96,7 +96,7 @@ changed (the hearts, the drumsticks, the bubbles, the recharge gauge, the effect
 entity they drew in, so that a new HUD is drawn at once.
 
 The rebuild waits until nothing but the pause menu is open over the game: no inventory, chest
-or other panel, no settings or progress over the pause menu, no world map, death screen or
+or other panel, no settings or Journal over the pause menu, death screen or
 dialog, and no text being typed. The inventory and the panels are part of the HUD, and what they
 hold (the stack held by the cursor, a search typed) would be lost; the settings and the other
 screens are not rebuilt and would be left over the new HUD. Close them and the HUD is rebuilt in

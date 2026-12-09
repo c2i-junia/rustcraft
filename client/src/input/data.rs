@@ -35,7 +35,8 @@ pub enum GameAction {
     Zoom,
     /// Throws an item out of the inventory, with Ctrl a whole stack.
     Drop,
-    /// Opens the Codex, the game's wiki.
+    /// Opens the Journal (`ui/menus/journal.rs`). It opened the Codex, now one of its tabs: the
+    /// name stays, so that a key saved for it opens the Journal.
     OpenCodex,
     /// Marks the moment in the performance report: the player felt a lag (`perf_report`).
     MarkLag,
@@ -185,7 +186,7 @@ impl GameAction {
             GameAction::OpenChat => tr("action.chat"),
             GameAction::CycleFpsCounter => tr("action.fps"),
             GameAction::OpenMap => tr("action.map"),
-            GameAction::OpenCodex => tr("action.codex"),
+            GameAction::OpenCodex => tr("action.journal"),
             GameAction::MinimapZoomIn => tr("action.map_zoom_in"),
             GameAction::MinimapZoomOut => tr("action.map_zoom_out"),
             GameAction::ToggleViewMode => tr("action.camera"),

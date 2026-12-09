@@ -175,7 +175,9 @@ paru -S rustcraft
 |                   | Recall sent messages   | ↑ / ↓ in the chat           |
 |                   | Scroll the chat        | PageUp / PageDown, mouse wheel |
 |                   |                        |                             |
-| **Map**           | Open / close the world map | M / Escape             |
+| **Journal**       | Open / close the Journal (progress, Codex, map, world rules) | F1 / Escape |
+|                   |                        |                             |
+| **Map**           | Open / close the world map, a tab of the Journal | M / Escape |
 |                   | Zoom in / out          | = / -, mouse wheel on the world map |
 |                   | Move the world map     | Drag                        |
 |                   | Centre it on the player | Space                      |

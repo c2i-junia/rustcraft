@@ -148,7 +148,16 @@ fn the_world_map() {
     golden.run_system(start_world_map);
     golden.run_system(
         |mut commands: Commands, assets: Res<AssetServer>, map: Res<WorldMap>| {
-            spawn_world_map(&mut commands, &assets, &map);
+            // in a frame as large as the window, in place of its tab of the Journal
+            let frame = commands
+                .spawn(Node {
+                    width: percent(100),
+                    height: percent(100),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                })
+                .id();
+            spawn_world_map(&mut commands, &assets, &map, frame);
         },
     );
     golden.run_system(draw_world_map);

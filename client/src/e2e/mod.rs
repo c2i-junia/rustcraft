@@ -40,6 +40,7 @@ mod ice_axes;
 mod input;
 mod inventory;
 mod item_browser;
+mod journal;
 mod lair;
 mod layout;
 mod locator;

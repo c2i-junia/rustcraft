@@ -1,6 +1,6 @@
 //! The minimap in the game: drawn from the world around the player at the top-right, above the
 //! FPS counter and the toasts, hidden under the pause menu, and zoomed. Its key opens the world
-//! map over the whole window, which drags, zooms and closes.
+//! map in the Journal, which drags, zooms and closes.
 
 use bevy::{ecs::system::RunSystemOnce, prelude::*, window::PrimaryWindow};
 
@@ -121,12 +121,13 @@ fn the_minimap_draws_the_world_top_right_and_its_key_opens_the_world_map() {
     h.press(KeyCode::Escape);
     h.frames(2);
 
-    // its key opens the world map over the whole window, the HUD hidden under it
+    // its key opens the world map in the Journal, within the window, the HUD hidden under it
     h.press(KeyCode::KeyM);
+    h.wait_for(&world_map, SCREEN);
     h.frames(2);
     let screen = h.rect_of(&world_map);
     assert!(
-        screen.min == Vec2::ZERO && screen.max.x >= window - 1.0,
+        screen.min.cmpge(Vec2::ZERO).all() && screen.max.x <= window && !screen.is_empty(),
         "{screen:?}"
     );
     assert!(!h.is_visible(&minimap));

@@ -1,10 +1,10 @@
-//! The Codex: the game's own wiki, over the whole screen. Its sections list the items, the
+//! The Codex: the game's own wiki, a tab of the Journal (`ui/menus/journal.rs`). Its sections list the items, the
 //! creatures, the biomes, the status effects and the guides; a page says what the tables of the
 //! game and the `codex.*` texts of the languages say of one of them, in the language of the game.
 //! The same texts make wiki.rustcraft.dev.
 //!
-//! F1 opens it during gameplay, and closes it, as Escape does; the pause menu has a button for it,
-//! and the item browser opens it on the page of an item. A link of a page opens another, the page
+//! The key of the Journal opens it during gameplay when it was the tab seen last, and the item
+//! browser opens it on the page of an item (`OpenCodex`). A link of a page opens another, the page
 //! left going on the history, which the back button and Backspace go back through.
 
 use bevy::prelude::*;
@@ -198,21 +198,16 @@ pub fn codex_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                toggle_codex,
-                (
-                    read_codex_search,
-                    show_codex_list,
-                    show_codex_page,
-                    codex_keys,
-                )
-                    .chain()
-                    .run_if(codex_open),
+                read_codex_search,
+                show_codex_list,
+                show_codex_page,
+                codex_keys,
             )
                 .chain()
+                .run_if(codex_open)
                 .after(GameSet::UiMode)
                 .run_if(in_state(GameState::Game)),
         )
-        .add_systems(PostUpdate, close_codex)
         .add_observer(text::follow_link);
 }
 

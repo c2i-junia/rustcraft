@@ -1,5 +1,5 @@
-//! The achievements: the toast of one just earned, and the screen over the pause menu, with the
-//! statistics; and the statistics in the credits.
+//! The achievements: the toast of one just earned, and their tab of the Journal, opened from the
+//! pause menu, with the statistics; and the statistics in the credits.
 
 use std::time::Instant;
 

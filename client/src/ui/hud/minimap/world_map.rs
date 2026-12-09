@@ -1,7 +1,7 @@
-//! The world map: the whole loaded world over the whole screen, north up. Its key (`M`) opens it
-//! during gameplay and closes it, as Escape does. It follows the player until dragged; Space
-//! centres it on them again, and the wheel zooms it around the cursor, as `=` and `-` do around
-//! its centre.
+//! The world map: the whole loaded world, north up, in its tab of the Journal
+//! (`ui/menus/journal.rs`). Its key (`M`) opens the Journal on it during gameplay and closes it,
+//! as Escape does. It follows the player until dragged; Space centres it on them again, and the
+//! wheel zooms it around the cursor, as `=` and `-` do around its centre.
 //!
 //! The world is drawn into one image at one block a pixel, and the UI scales and moves that
 //! image: dragging and zooming never draw it again. The arrow and the dots are children of the
@@ -18,7 +18,7 @@ use bevy::image::ImageSampler;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::PrimaryWindow;
+use bevy::ui::UiGlobalTransform;
 use shared::players::Player;
 use shared::CHUNK_SIZE;
 
@@ -31,12 +31,11 @@ use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::mob::MobRoot;
 use crate::player::CurrentPlayerMarker;
-use crate::state::{GameState, KeyMap};
-use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::state::KeyMap;
+use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::debug::debug_font;
-use crate::ui::hud::{UIMode, UiDialog};
 use crate::ui::theme;
-use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
+use crate::ui::widgets::hints::Hint;
 use crate::ui::widgets::raised_bevel;
 use crate::ui::widgets::scroll::scroll_steps;
 
@@ -52,7 +51,7 @@ const FIRST_SCALE: usize = 1;
 /// How often the open map is drawn again at most while the world comes in around the player.
 const REDRAW_EVERY: Duration = Duration::from_millis(250);
 
-/// The key hints of the world map.
+/// The key hints of the world map, shown by the Journal.
 pub const WORLD_MAP_HINTS: [Hint; 6] = [
     Hint {
         keys: "Drag",
@@ -80,11 +79,11 @@ pub const WORLD_MAP_HINTS: [Hint; 6] = [
     },
 ];
 
-/// The root of the world map, spawned when it opens and despawned when it closes.
+/// The root of the world map, in its tab of the Journal.
 #[derive(Component)]
 pub struct WorldMapRoot;
 
-/// The part of the screen the map shows the world in, above the hint bar.
+/// The part of the screen the map shows the world in.
 #[derive(Component)]
 pub struct WorldMapView;
 
@@ -193,57 +192,30 @@ pub fn start_world_map(mut images: ResMut<Assets<Image>>, mut commands: Commands
     });
 }
 
-/// Opens the world map on its key during gameplay, centred on the player, and closes it on its
-/// key or on Escape. The pause menu leaves Escape alone while a dialog is open.
-pub fn toggle_world_map(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    key_map: Res<KeyMap>,
-    ui_mode: Res<UIMode>,
-    roots: Query<Entity, With<WorldMapRoot>>,
-    map: Option<ResMut<WorldMap>>,
-    assets: Res<AssetServer>,
-    naming: Query<(), With<super::cartography::MarkerEditor>>,
-    mut commands: Commands,
-) {
-    let Some(mut map) = map else {
-        return;
-    };
-    // Escape closes the editor of a marker first
-    if !naming.is_empty() {
-        return;
-    }
-    let key = is_action_just_pressed(GameAction::OpenMap, &keyboard_input, &key_map);
-    if let Ok(root) = roots.single() {
-        if key || is_action_just_pressed(GameAction::Escape, &keyboard_input, &key_map) {
-            commands.entity(root).despawn();
-        }
-    } else if key && *ui_mode == UIMode::Closed {
-        map.focus = None;
-        spawn_world_map(&mut commands, &assets, &map);
-    }
-}
-
-/// Spawns the world map over the whole window.
-pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &WorldMap) {
+/// Spawns the world map under `parent`, which it fills, and returns its root.
+pub fn spawn_world_map(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    map: &WorldMap,
+    parent: Entity,
+) -> Entity {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let root = commands
         .spawn((
             WorldMapRoot,
             Name::new("World map"),
-            UiDialog,
-            AccessibilityNode(accesskit::Node::new(Role::Dialog)),
+            AccessibilityNode(accesskit::Node::new(Role::Image)),
             AccessibleLabel::new(crate::i18n::tr(WORLD_MAP_TITLE)),
             Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
+                flex_grow: 1.0,
+                min_height: px(0),
+                border: UiRect::all(px(theme::bevel_width())),
                 ..default()
             },
             // what is not loaded, all around the world
             BackgroundColor(theme::slot()),
-            Visibility::Visible,
-            GlobalZIndex(4),
-            DespawnOnExit(GameState::Game),
+            crate::ui::widgets::sunken_bevel(),
+            ChildOf(parent),
         ))
         .id();
     let view = commands
@@ -254,7 +226,7 @@ pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &Worl
                 left: px(0),
                 right: px(0),
                 top: px(0),
-                bottom: px(HINT_BAR_HEIGHT),
+                bottom: px(0),
                 overflow: Overflow::clip(),
                 ..default()
             },
@@ -277,6 +249,8 @@ pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &Worl
                 position_type: PositionType::Absolute,
                 ..default()
             },
+            // until the view is laid out and the image placed in it (`place_world_map`)
+            Visibility::Hidden,
             // the view under it takes the drags and the wheel
             Pickable::IGNORE,
             ChildOf(view),
@@ -298,7 +272,7 @@ pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &Worl
         ChildOf(picture),
     ));
 
-    // the title and the coordinates of the player, at the top-left
+    // the coordinates of the player, at the top-left
     let header = commands
         .spawn((
             Node {
@@ -318,17 +292,6 @@ pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &Worl
         ))
         .id();
     commands.spawn((
-        Text::new(crate::i18n::tr(WORLD_MAP_TITLE)),
-        TextFont {
-            font: font.clone().into(),
-            font_size: px(theme::font_l()).into(),
-            ..default()
-        },
-        TextColor(theme::text()),
-        Pickable::IGNORE,
-        ChildOf(header),
-    ));
-    commands.spawn((
         MinimapCoords,
         Text::default(),
         debug_font(assets),
@@ -340,7 +303,7 @@ pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &Worl
     commands.spawn((
         Text::new("N"),
         TextFont {
-            font: font.clone().into(),
+            font: font.into(),
             font_size: px(theme::font_l()).into(),
             ..default()
         },
@@ -355,10 +318,7 @@ pub fn spawn_world_map(commands: &mut Commands, assets: &AssetServer, map: &Worl
         Pickable::IGNORE,
         ChildOf(root),
     ));
-    commands.spawn((
-        hint_bar(&WORLD_MAP_HINTS, font, assets.load(MONO_FONT_PATH)),
-        ChildOf(root),
-    ));
+    root
 }
 
 /// Dragging the map moves it with the cursor, and stops it following the player.
@@ -385,8 +345,7 @@ fn zoom_world_map_with_the_wheel(
     scroll: On<Pointer<Scroll>>,
     ui_scale: Res<UiScale>,
     map: Option<ResMut<WorldMap>>,
-    views: Query<&ComputedNode, With<WorldMapView>>,
-    window: Query<&Window, With<PrimaryWindow>>,
+    views: Query<(&ComputedNode, &UiGlobalTransform), With<WorldMapView>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     mut remainder: Local<f32>,
 ) {
@@ -398,14 +357,16 @@ fn zoom_world_map_with_the_wheel(
     if scale == map.scale {
         return;
     }
-    // the view starts at the top-left corner of the window
-    let anchor = scroll.pointer_location.position / ui_scale.0
-        - view_size(views.single().ok(), window.single().ok(), &ui_scale) / 2.0;
+    let anchor = from_view_centre(
+        scroll.pointer_location.position,
+        views.single().ok(),
+        &ui_scale,
+    );
     let focus = map.focus.unwrap_or(player.translation.xz());
     let focus = zoom_focus(focus, anchor, map.block_px(), SCALES[scale]);
     map.scale = scale;
-    // around the player, it still follows them
-    if map.focus.is_some() || anchor != Vec2::ZERO {
+    // around the player, within a pixel, it still follows them
+    if map.focus.is_some() || anchor.abs().max_element() >= 1.0 {
         map.focus = Some(keep_on_the_world(focus, &map));
     }
 }
@@ -446,13 +407,23 @@ pub fn zoom_focus(focus: Vec2, anchor: Vec2, from: f32, to: f32) -> Vec2 {
     focus + anchor / from - anchor / to
 }
 
-/// The size of the view in logical px, as laid out, or before the layout of the frame the map
-/// opens in, the window less the hint bar.
-pub fn view_size(view: Option<&ComputedNode>, window: Option<&Window>, ui_scale: &UiScale) -> Vec2 {
+/// The size of the view in logical px, as laid out; none before the layout of the frame the map
+/// shows in.
+pub fn view_size(view: Option<&ComputedNode>) -> Option<Vec2> {
     view.map(|view| view.size() * view.inverse_scale_factor())
         .filter(|size| size.cmpgt(Vec2::ZERO).all())
-        .or_else(|| window.map(|window| window.size() / ui_scale.0 - Vec2::Y * HINT_BAR_HEIGHT))
-        .unwrap_or_default()
+}
+
+/// Where the pointer at `pointer` in the window is from the centre of the view, in logical px of
+/// the UI: at the centre before the view is laid out.
+pub fn from_view_centre(
+    pointer: Vec2,
+    view: Option<(&ComputedNode, &UiGlobalTransform)>,
+    ui_scale: &UiScale,
+) -> Vec2 {
+    view.map_or(Vec2::ZERO, |(node, transform)| {
+        pointer / ui_scale.0 - transform.translation * node.inverse_scale_factor()
+    })
 }
 
 /// `focus` kept within the image of the world, so that the map is never dragged away from it.
@@ -689,10 +660,8 @@ fn spawn_player_mark(
 pub fn place_world_map(
     mut commands: Commands,
     map: Option<Res<WorldMap>>,
-    ui_scale: Res<UiScale>,
     views: Query<(Entity, &ComputedNode), With<WorldMapView>>,
-    window: Query<&Window, With<PrimaryWindow>>,
-    mut pictures: Query<(Entity, &mut Node), With<WorldMapPicture>>,
+    mut pictures: Query<(Entity, &mut Node, &mut Visibility), With<WorldMapPicture>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     mut players: PlayerMarks,
     mobs: Query<(Entity, &GlobalTransform), With<MobRoot>>,
@@ -704,18 +673,18 @@ pub fn place_world_map(
     mut shown: Local<EntityHashMap<Vec2>>,
     mut shown_players: Local<EntityHashMap<PlayerMarkAt>>,
 ) {
-    let (Some(map), Ok((picture, mut node)), Ok(player)) =
+    let (Some(map), Ok((picture, mut node, mut visibility)), Ok(player)) =
         (map, pictures.single_mut(), player.single())
     else {
         return;
     };
     let view_entity = views.single().ok().map(|(entity, _)| entity);
     let block_px = map.block_px();
-    let view = view_size(
-        views.single().ok().map(|(_, node)| node),
-        window.single().ok(),
-        &ui_scale,
-    );
+    // placed once the view has a size: the frame after the map shows
+    let Some(view) = view_size(views.single().ok().map(|(_, node)| node)) else {
+        return;
+    };
+    visibility.set_if_neq(Visibility::Inherited);
     let focus = map.focus.unwrap_or(player.translation.xz());
     let corner = picture_corner(map.corner, focus, view, block_px);
     let size = map.size.as_vec2() * block_px;

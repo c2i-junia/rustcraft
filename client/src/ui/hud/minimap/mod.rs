@@ -2,7 +2,7 @@
 //! in a ring that holds the points of the compass, around an arrow and its cone of view that
 //! turn with the camera; under it the coordinates of the player, its biome and the zoom.
 //! The Interface tab of the settings shows or hides it, and `=` and `-` zoom. `M` opens the
-//! world map, the same surface over the whole screen (`world_map`).
+//! world map, the same surface in a tab of the Journal (`world_map`).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
@@ -40,10 +40,7 @@ use markers::{
     place_minimap_dots, point_minimap_arrow, spawn_arrow, write_minimap_coords, PaintedCone,
 };
 use surface::{MinimapSurface, COLUMNS_PER_FRAME};
-use world_map::{
-    draw_world_map, place_world_map, start_world_map, toggle_world_map, world_map_keys,
-    world_map_open,
-};
+use world_map::{draw_world_map, place_world_map, start_world_map, world_map_keys, world_map_open};
 
 /// The blocks a pixel of the map shows a column of, from the nearest to the farthest view.
 pub const ZOOMS: [i32; 3] = [1, 2, 4];
@@ -147,16 +144,12 @@ pub fn minimap_plugin(app: &mut App) {
             .after(GameSet::UiMode)
             .run_if(in_state(GameState::Game).and_then(in_gameplay)),
     )
-    // opened during gameplay, closed while open: after the dialogs are counted
+    // while the Journal shows it
     .add_systems(
         Update,
-        (
-            toggle_world_map,
-            (world_map_keys, draw_world_map, place_world_map)
-                .chain()
-                .run_if(world_map_open),
-        )
+        (world_map_keys, draw_world_map, place_world_map)
             .chain()
+            .run_if(world_map_open)
             .after(GameSet::UiMode)
             .after(follow_the_world)
             .run_if(in_state(GameState::Game)),

@@ -12,7 +12,7 @@ use bevy::input_focus::InputFocus;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::window::PrimaryWindow;
+use bevy::ui::UiGlobalTransform;
 use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
 use shared::players::Inventory;
@@ -25,7 +25,7 @@ use super::colors::MinimapColors;
 use super::compose::shade;
 use super::markers::{dot_corner, map_offset};
 use super::surface::MinimapSurface;
-use super::world_map::{view_size, WorldMap, WorldMapPicture, WorldMapView};
+use super::world_map::{from_view_centre, WorldMap, WorldMapPicture, WorldMapView};
 use super::{column_of, MinimapImage, MinimapView};
 use crate::i18n::tr;
 use crate::network::SendGameMessageExtension;
@@ -630,8 +630,7 @@ pub fn mark_on_click(
     click: On<Pointer<Click>>,
     ui_scale: Res<UiScale>,
     map: Option<Res<WorldMap>>,
-    views: Query<&ComputedNode, With<WorldMapView>>,
-    window: Query<&Window, With<PrimaryWindow>>,
+    views: Query<(&ComputedNode, &UiGlobalTransform), With<WorldMapView>>,
     player: Query<&Transform, With<CurrentPlayerMarker>>,
     surface: Option<Res<MinimapSurface>>,
     mut commands: Commands,
@@ -642,8 +641,11 @@ pub fn mark_on_click(
     if click.button != PointerButton::Primary || map.dragged {
         return;
     }
-    let anchor = click.pointer_location.position / ui_scale.0
-        - view_size(views.single().ok(), window.single().ok(), &ui_scale) / 2.0;
+    let anchor = from_view_centre(
+        click.pointer_location.position,
+        views.single().ok(),
+        &ui_scale,
+    );
     let focus = map.focus.unwrap_or(player.translation.xz());
     let at = (focus + anchor / map.block_px()).floor().as_ivec2();
     let y = surface

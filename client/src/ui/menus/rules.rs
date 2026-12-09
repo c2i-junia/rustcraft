@@ -4,12 +4,12 @@
 //! for a number. Simple shows the eight rules everyone knows, Advanced every rule. The rules of a
 //! module off are shown greyed, without a control.
 //!
-//! The New World screen and the Packs screen edit the rules of a manifest with it; the pause
-//! menu opens it over the game (`spawn_rules_panel`), where each change is sent to the server as
-//! `/gamerule`.
+//! The New World screen and the Packs screen edit the rules of a manifest with it; the Journal
+//! shows those of the world in a tab (`spawn_world_rules`), where each change of the host is sent
+//! to the server as `/gamerule`.
 
 use bevy::{
-    input_focus::{tab_navigation::TabGroup, AutoFocus, FocusCause, InputFocus, InputFocusVisible},
+    ecs::system::SystemParam,
     prelude::*,
     ui_widgets::{observe, Activate, ValueChange},
 };
@@ -17,18 +17,15 @@ use bevy_renet::RenetClient;
 use shared::content::{content, manifest::CORE_PACK, LocalizedText, SettingKind};
 use shared::messages::{ChatMessageRequest, ClientToServerMessage};
 use shared::world::WorldRules;
-use shared::ActiveFeatures;
+use shared::{ActiveFeatures, GameFolderPaths};
 
 use crate::i18n::{language, tr};
+use crate::network::session::SessionOrigin;
 use crate::network::SendGameMessageExtension;
-use crate::state::GameState;
-use crate::ui::assets::FONT_PATH;
-use crate::ui::hud::UiDialog;
+use crate::ui::menus::packs::catalog::Catalog;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
-use crate::ui::widgets::focus::keep_focus_inside;
 use crate::ui::widgets::list::spawn_scroll_page;
-use crate::ui::widgets::raised_bevel;
 use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale};
 use crate::ui::widgets::switch::{switch, SwitchChange};
@@ -263,12 +260,6 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         Update,
         refresh_rules_editors.run_if(any_with_component::<RulesEditor>),
-    )
-    .add_systems(
-        Update,
-        close_rules_panel_on_escape
-            .after(super::pause::toggle_pause_menu)
-            .run_if(any_with_component::<RulesPanel>),
     );
 }
 
@@ -593,91 +584,54 @@ fn edit_rule(
     });
 }
 
-/// The panel of the rules over the pause menu, opened by its World Rules button.
-#[derive(Component)]
-pub struct RulesPanel {
-    /// The button that opened it, which takes the focus back.
-    opener: Option<Entity>,
+/// The rules of the world played and its features, as the server told them
+/// (`AuthRegisterResponse`), for the tab of the Journal.
+#[derive(SystemParam)]
+pub(crate) struct RulesOfTheWorld<'w> {
+    rules: Option<Res<'w, WorldRules>>,
+    features: Option<Res<'w, ActiveFeatures>>,
+    paths: Option<Res<'w, GameFolderPaths>>,
+    origin: Option<Res<'w, SessionOrigin>>,
 }
 
-/// Opens the rules of the world over the pause menu, the focus on `opener` once it closes. The
-/// host (a world of the player's) may change them: each change is sent to the server as
-/// `/gamerule`, and kept in `WorldRules` meanwhile.
-pub fn spawn_rules_panel(
+impl RulesOfTheWorld<'_> {
+    /// The rules editor of the world: the host (a world of the player's) may change them, the
+    /// others read them.
+    pub(crate) fn editor_spec(&self) -> RulesEditorSpec {
+        let features = self.features.as_deref().cloned().unwrap_or_default();
+        let catalog = self
+            .paths
+            .as_deref()
+            .map_or_else(Catalog::default, |paths| {
+                Catalog::load(&paths.assets_folder_path)
+            });
+        let preset = catalog.preset_rules(&features);
+        RulesEditorSpec {
+            rules: self.rules.as_deref().copied().unwrap_or_default(),
+            preset,
+            features,
+            editable: self.origin.as_deref().is_some_and(SessionOrigin::is_world),
+        }
+    }
+}
+
+/// Spawns the rules of the world under `parent`, which they fill, and returns their editor. Each
+/// change is sent to the server as `/gamerule`, and kept in `WorldRules` meanwhile.
+pub(crate) fn spawn_world_rules(
     commands: &mut Commands,
-    assets: &AssetServer,
     spec: RulesEditorSpec,
-    opener: Option<Entity>,
+    font: Handle<Font>,
+    parent: Entity,
 ) -> Entity {
-    let font: Handle<Font> = assets.load(FONT_PATH);
-    // over the pause menu (5), as the settings are
-    let root = commands
-        .spawn((
-            RulesPanel { opener },
-            UiDialog,
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(theme::bevel_lo().with_alpha(0.7)),
-            Visibility::Visible,
-            GlobalZIndex(6),
-            TabGroup::modal(),
-            DespawnOnExit(GameState::Game),
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: px(theme::space_l()),
-                padding: UiRect::all(px(theme::space_xl())),
-                border: UiRect::all(px(theme::bevel_width())),
-                width: px(760.0),
-                max_width: percent(94),
-                height: percent(86),
-                ..default()
-            },
-            BackgroundColor(theme::panel()),
-            raised_bevel(),
-            ChildOf(root),
-        ))
-        .id();
-    commands.spawn((
-        Text::new(tr("rules.title")),
-        text_font(&font, theme::font_xl()),
-        TextColor(theme::text()),
-        ChildOf(panel),
-    ));
-    let editor = spawn_rules_editor(commands, spec, font.clone());
+    let editor = spawn_rules_editor(commands, spec, font);
     commands
         .entity(editor)
-        .insert(ChildOf(panel))
+        .insert(ChildOf(parent))
         .observe(send_edited_rule);
-    let back = commands
-        .spawn((
-            button(tr("common.back"), ButtonVariant::Default, font),
-            AutoFocus,
-            ChildOf(panel),
-            observe(
-                move |_: On<Activate>,
-                      panels: Query<&RulesPanel>,
-                      mut focus: ResMut<InputFocus>,
-                      mut commands: Commands| {
-                    close_rules_panel(root, &panels, &mut focus, &mut commands);
-                },
-            ),
-        ))
-        .id();
-    keep_focus_inside(commands, root, Some(back));
-    root
+    editor
 }
 
-/// Sends a rule changed in the panel of the pause menu to the server, and keeps it meanwhile.
+/// Sends a rule changed in the Journal to the server, and keeps it meanwhile.
 fn send_edited_rule(
     edited: On<RuleEdited>,
     mut client: ResMut<RenetClient>,
@@ -690,41 +644,6 @@ fn send_edited_rule(
         if let Err(err) = rules.set_by_name(&edited.name, &edited.value) {
             warn!("{err}");
         }
-    }
-}
-
-/// Closes the panel of the rules, the focus back on its opener.
-fn close_rules_panel(
-    root: Entity,
-    panels: &Query<&RulesPanel>,
-    focus: &mut InputFocus,
-    commands: &mut Commands,
-) {
-    let Ok(panel) = panels.get(root) else {
-        return;
-    };
-    if let Some(opener) = panel.opener {
-        focus.set(opener, FocusCause::Navigated);
-    }
-    commands.entity(root).despawn();
-}
-
-/// Escape closes the panel of the rules, not the pause menu beneath it: the pause menu stands
-/// down while the panel is there (`toggle_pause_menu`), and this runs after it.
-fn close_rules_panel_on_escape(
-    keys: Res<ButtonInput<KeyCode>>,
-    roots: Query<Entity, With<RulesPanel>>,
-    panels: Query<&RulesPanel>,
-    mut focus: ResMut<InputFocus>,
-    mut visible: ResMut<InputFocusVisible>,
-    mut commands: Commands,
-) {
-    if !keys.just_pressed(KeyCode::Escape) {
-        return;
-    }
-    for root in &roots {
-        close_rules_panel(root, &panels, &mut focus, &mut commands);
-        visible.0 = true;
     }
 }
 

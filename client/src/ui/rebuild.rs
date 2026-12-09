@@ -8,11 +8,10 @@ use bevy::prelude::*;
 use crate::network::leave::leaving;
 use crate::network::session::SessionOrigin;
 use crate::state::GameState;
-use crate::ui::hud::minimap::world_map::WorldMapRoot;
 use crate::ui::hud::{respawn_hud, UiDialog};
 use crate::ui::menus::death::DeathScreen;
+use crate::ui::menus::journal::JournalRoot;
 use crate::ui::menus::pause::{spawn_pause_menu, PauseMenu};
-use crate::ui::menus::progress::ProgressRoot;
 use crate::ui::menus::settings::SettingsRoot;
 use crate::ui::menus::{modal_open, MenuState};
 use crate::ui::quit::QuittingCard;
@@ -75,7 +74,7 @@ fn reenter_menu(
 }
 
 /// Whether nothing is open over the game but the pause menu: no inventory, chest or other
-/// panel, no settings, progress, world map, death screen or quitting card. These are not rebuilt,
+/// panel, no settings, Journal, death screen or quitting card. These are not rebuilt,
 /// and what they show lives in the HUD (the inventory) or would be left over the new HUD.
 fn in_game_screens_at_rest(
     dialogs: Query<&Visibility, (With<UiDialog>, Without<PauseMenu>)>,
@@ -83,8 +82,7 @@ fn in_game_screens_at_rest(
         (),
         Or<(
             With<SettingsRoot>,
-            With<ProgressRoot>,
-            With<WorldMapRoot>,
+            With<JournalRoot>,
             With<DeathScreen>,
             With<QuittingCard>,
         )>,

@@ -1,11 +1,10 @@
-//! The screen of the Codex: its sections at the left, the list of the pages of the section with
-//! its search, and the page chosen, under a bar with the back button and the link to the wiki.
+//! The Codex in its tab of the Journal (`ui/menus/journal.rs`): its sections at the left, the list
+//! of the pages of the section with its search, and the page chosen, under a bar with the back
+//! button and the link to the wiki.
 
 use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
-    ecs::entity::Entities,
-    input_focus::{tab_navigation::TabGroup, AutoFocus, FocusCause, InputFocus, InputFocusVisible},
     prelude::*,
     text::EditableText,
     ui::{InteractionDisabled, Selected},
@@ -16,57 +15,24 @@ use super::pages::{entries, entry_name, matches, page_on, spawn_page, PageContex
 use super::text::{open_on_the_web, LinkHost};
 use super::{CodexPage, CodexState, Section, CODEX_TITLE, WIKI_URL};
 use crate::i18n::{tr, trf};
-use crate::input::data::GameAction;
-use crate::input::keyboard::is_action_just_pressed;
-use crate::state::KeyMap;
-use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::assets::FONT_PATH;
 use crate::ui::hud::progress::PlayerProgress;
-use crate::ui::hud::{InventoryRoot, UIMode, UiDialog};
+use crate::ui::hud::UIMode;
+use crate::ui::menus::journal::{JournalTab, OpenJournal};
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
-use crate::ui::widgets::focus::keep_focus_inside;
-use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
 use crate::ui::widgets::list::{
     spawn_list_card, spawn_scroll_list, spawn_scroll_page, CardSelected, WheelStep,
 };
-use crate::ui::widgets::raised_bevel;
 use crate::ui::widgets::text_field::{set_text, spawn_text_field, TextField};
 use crate::world::MaterialResource;
 
-const HINTS: [Hint; 5] = [
-    Hint {
-        keys: "Tab",
-        action: "Move",
-    },
-    Hint {
-        keys: "↑↓",
-        action: "Choose",
-    },
-    Hint {
-        keys: "Click",
-        action: "Follow a link",
-    },
-    Hint {
-        keys: "Bksp",
-        action: "Back",
-    },
-    Hint {
-        keys: "F1 Esc",
-        action: "Close",
-    },
-];
-
-const PANEL_WIDTH: f32 = 1120.0;
-const PANEL_HEIGHT: f32 = 760.0;
 const NAV_WIDTH: f32 = 170.0;
 const LIST_WIDTH: f32 = 260.0;
 
-/// The root of the screen.
+/// The root of the Codex, in its tab of the Journal.
 #[derive(Component)]
-pub struct CodexRoot {
-    /// The button that opened it, which gets the focus back.
-    opener: Option<Entity>,
-}
+pub struct CodexRoot;
 
 /// A button of a section, at the left.
 #[derive(Component)]
@@ -100,12 +66,8 @@ pub struct BackButton;
 #[derive(Component)]
 pub struct WikiButton;
 
-/// A request to close the screen, on its root, applied in `PostUpdate`.
-#[derive(Component)]
-pub struct CloseCodex;
-
-/// Opens the Codex, on `page` if there is one; from the button `opener`, which gets the focus
-/// back when it closes. The inventory closes under it.
+/// Opens the Journal on the Codex, on `page` if there is one; from the button `opener`, which
+/// gets the focus back when the Journal closes.
 pub struct OpenCodex {
     pub page: Option<CodexPage>,
     pub opener: Option<Entity>,
@@ -118,51 +80,17 @@ impl Command for OpenCodex {
         if let Some(page) = self.page {
             world.resource_mut::<CodexState>().open(page);
         }
-        let open = world
-            .query_filtered::<(), With<CodexRoot>>()
-            .iter(world)
-            .next()
-            .is_some();
-        if !open {
-            let mut inventories = world.query_filtered::<&mut Visibility, With<InventoryRoot>>();
-            for mut visibility in inventories.iter_mut(world) {
-                *visibility = Visibility::Hidden;
-            }
-            let assets = world.resource::<AssetServer>().clone();
-            let state = world.resource::<CodexState>().clone();
-            spawn_codex(&mut world.commands(), &assets, &state, self.opener);
-            world.flush();
+        OpenJournal {
+            tab: Some(JournalTab::Codex),
+            opener: self.opener,
         }
+        .apply(world);
     }
 }
 
-/// Whether the Codex is open.
+/// Whether the Codex shows.
 pub fn codex_open(roots: Query<(), With<CodexRoot>>) -> bool {
     !roots.is_empty()
-}
-
-/// Opens the Codex on its key during gameplay, or with the inventory open, and closes it on its
-/// key or on Escape.
-pub fn toggle_codex(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    key_map: Res<KeyMap>,
-    ui_mode: Res<UIMode>,
-    roots: Query<Entity, With<CodexRoot>>,
-    pause: Query<(), With<crate::ui::menus::pause::PauseMenu>>,
-    mut commands: Commands,
-) {
-    let key = is_action_just_pressed(GameAction::OpenCodex, &keyboard_input, &key_map);
-    if let Ok(root) = roots.single() {
-        let escape = is_action_just_pressed(GameAction::Escape, &keyboard_input, &key_map);
-        if (key && *ui_mode != UIMode::Typing) || escape {
-            commands.entity(root).insert(CloseCodex);
-        }
-    } else if key && *ui_mode != UIMode::Typing && pause.is_empty() {
-        commands.queue(OpenCodex {
-            page: None,
-            opener: None,
-        });
-    }
 }
 
 fn text(content: impl Into<String>, size: f32, color: Color, font: &Handle<Font>) -> impl Bundle {
@@ -178,80 +106,42 @@ fn text(content: impl Into<String>, size: f32, color: Color, font: &Handle<Font>
     )
 }
 
-fn spawn_codex(
+/// Spawns the Codex under `parent`, which it fills, and returns the field of its search, which
+/// takes the focus when the Journal opens on it.
+pub fn spawn_codex(
     commands: &mut Commands,
     assets: &AssetServer,
     state: &CodexState,
-    opener: Option<Entity>,
-) {
+    parent: Entity,
+) -> Entity {
     let font: Handle<Font> = assets.load(FONT_PATH);
     let root = commands
         .spawn((
-            CodexRoot { opener },
+            CodexRoot,
             Name::new("Codex"),
-            UiDialog,
-            AccessibilityNode(accesskit::Node::new(Role::Dialog)),
-            AccessibleLabel::new(tr(CODEX_TITLE)),
             Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                padding: UiRect {
-                    top: px(theme::space_l()),
-                    bottom: px(HINT_BAR_HEIGHT + theme::space_l()),
-                    left: px(theme::space_l()),
-                    right: px(theme::space_l()),
-                },
-                ..default()
-            },
-            BackgroundColor(theme::bevel_lo().with_alpha(0.75)),
-            Visibility::Visible,
-            // over the pause menu (5)
-            GlobalZIndex(6),
-            TabGroup::modal(),
-            DespawnOnExit(crate::state::GameState::Game),
-        ))
-        .id();
-    let panel = commands
-        .spawn((
-            Node {
-                width: px(PANEL_WIDTH),
-                max_width: percent(100),
-                height: px(PANEL_HEIGHT),
-                max_height: percent(100),
                 flex_direction: FlexDirection::Column,
+                flex_grow: 1.0,
+                min_height: px(0),
                 row_gap: px(theme::space_m()),
-                padding: UiRect::all(px(theme::space_l())),
-                border: UiRect::all(px(theme::bevel_width())),
                 ..default()
             },
-            BackgroundColor(theme::panel()),
-            raised_bevel(),
-            ChildOf(root),
+            ChildOf(parent),
         ))
         .id();
 
-    // the bar: the title, then the back, the wiki and the close buttons
+    // the bar: the back and the wiki buttons, at the right
     let bar = commands
         .spawn((
             Node {
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::FlexEnd,
                 column_gap: px(theme::space_s()),
                 ..default()
             },
-            ChildOf(panel),
+            ChildOf(root),
         ))
         .id();
-    commands.spawn((
-        text(tr(CODEX_TITLE), theme::font_xl(), theme::accent(), &font),
-        Node {
-            flex_grow: 1.0,
-            ..default()
-        },
-        ChildOf(bar),
-    ));
     commands.spawn((
         BackButton,
         button(tr("codex.back"), ButtonVariant::Default, font.clone()),
@@ -273,13 +163,6 @@ fn spawn_codex(
         }),
         ChildOf(bar),
     ));
-    commands.spawn((
-        button(tr("codex.close"), ButtonVariant::Default, font.clone()),
-        observe(move |_: On<Activate>, mut commands: Commands| {
-            commands.entity(root).insert(CloseCodex);
-        }),
-        ChildOf(bar),
-    ));
 
     let body = commands
         .spawn((
@@ -289,7 +172,7 @@ fn spawn_codex(
                 column_gap: px(theme::space_l()),
                 ..default()
             },
-            ChildOf(panel),
+            ChildOf(root),
         ))
         .id();
     commands.spawn((
@@ -330,9 +213,7 @@ fn spawn_codex(
         },
     );
     commands.entity(field.root).insert(ChildOf(middle));
-    commands
-        .entity(field.input)
-        .insert((CodexSearchField, AutoFocus));
+    commands.entity(field.input).insert(CodexSearchField);
     let query = state.query.clone();
     if !query.is_empty() {
         commands
@@ -368,11 +249,7 @@ fn spawn_codex(
         .entity(page_column)
         .insert((CodexPageBody, LinkHost::Codex));
 
-    commands.spawn((
-        hint_bar(&HINTS, font, assets.load(MONO_FONT_PATH)),
-        ChildOf(root),
-    ));
-    keep_focus_inside(commands, root, Some(field.input));
+    field.input
 }
 
 /// A card of the list chosen shows its page, without going on the history: the history is of
@@ -413,9 +290,11 @@ fn seen_count(progress: &PlayerProgress) -> usize {
     progress.0.as_ref().map_or(usize::MAX, |p| p.seen.len())
 }
 
-/// What the list was last built for.
+/// What the list was last built for, and in which list: the Codex is spawned again each time its
+/// tab shows.
 #[derive(Default, PartialEq)]
 pub struct ListBuilt {
+    list: Option<Entity>,
     section: Option<Section>,
     query: String,
     seen: usize,
@@ -437,6 +316,7 @@ pub fn show_codex_list(
 ) {
     let seen_count = seen_count(&progress);
     let now = ListBuilt {
+        list: Some(*list),
         section: Some(state.section),
         query: state.query.clone(),
         seen: seen_count,
@@ -444,7 +324,7 @@ pub fn show_codex_list(
     if *built == now {
         return;
     }
-    let section_changed = built.section != now.section;
+    let section_changed = built.section != now.section || built.list != now.list;
     *built = now;
     let font: Handle<Font> = assets.load(FONT_PATH);
     // A section chosen anew starts unfiltered: its field too
@@ -549,11 +429,11 @@ pub fn show_codex_page(
     materials: Res<MaterialResource>,
     assets: Res<AssetServer>,
     mut scrolls: Query<&mut ScrollPosition>,
-    mut built: Local<Option<(Option<CodexPage>, usize)>>,
+    mut built: Local<Option<(Entity, Option<CodexPage>, usize)>>,
     mut commands: Commands,
 ) {
     let seen_count = seen_count(&progress);
-    let now = (state.page.clone(), seen_count);
+    let now = (body.0, state.page.clone(), seen_count);
     if built.as_ref() == Some(&now) {
         return;
     }
@@ -601,27 +481,5 @@ pub fn codex_keys(
 ) {
     if *ui_mode != UIMode::Typing && keys.just_pressed(KeyCode::Backspace) {
         state.back();
-    }
-}
-
-/// Closes the screen, the focus back on the button that opened it, with its ring when a key
-/// closed it.
-pub fn close_codex(
-    roots: Query<(Entity, &CodexRoot), With<CloseCodex>>,
-    entities: &Entities,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut focus: ResMut<InputFocus>,
-    mut visible: ResMut<InputFocusVisible>,
-    mut commands: Commands,
-) {
-    for (root, screen) in &roots {
-        commands.entity(root).despawn();
-        match screen.opener {
-            Some(opener) if entities.contains(opener) => {
-                focus.set(opener, FocusCause::Navigated);
-                visible.0 |= keys.get_just_pressed().next().is_some();
-            }
-            _ => focus.clear(),
-        }
     }
 }
