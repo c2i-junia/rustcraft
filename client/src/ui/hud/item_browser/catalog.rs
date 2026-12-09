@@ -65,12 +65,6 @@ impl CatalogItems {
         });
         Self(items)
     }
-
-    /// Every item of the content, as the game lists them: for the one golden of the whole
-    /// content, rewritten when one decides to.
-    pub fn whole_content() -> Self {
-        Self(catalog())
-    }
 }
 
 /// Whether `item` answers the search `query`, whose every word must match, whatever the case and

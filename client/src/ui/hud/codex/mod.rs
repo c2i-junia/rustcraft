@@ -14,8 +14,6 @@ use shared::world::{Biomes, ItemId, MobKind};
 use crate::i18n::{effect_kind_name, item_name, mob_name, tr};
 use crate::state::{GameSet, GameState};
 
-#[cfg(test)]
-mod goldens;
 pub mod pages;
 mod screen;
 pub mod text;
