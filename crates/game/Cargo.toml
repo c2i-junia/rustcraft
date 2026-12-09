@@ -1,7 +1,8 @@
 [package]
 name = "rustcraft-game"
 version = "0.0.0"
-edition = "2021"
+edition.workspace = true
+license.workspace = true
 
 # The game's binary: the client (a library), and the server it embeds for solo worlds, which it
 # hands to the client (`client::local_server`). The client does not depend on the server, so the

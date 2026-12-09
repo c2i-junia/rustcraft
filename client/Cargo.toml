@@ -1,70 +1,71 @@
 [package]
 name = "client"
 version = "0.26.0"
-edition = "2021"
+edition.workspace = true
+license.workspace = true
 
 [dependencies]
 # system_clipboard: the text fields copy and paste through the clipboard of the system, not one of
 # their own
 # `trace`: the spans around each system, which the performance report times
 # (`client/src/perf_report/systems.rs`)
-bevy = { version = "=0.19.1", features = ["serialize", "system_clipboard", "trace"] }
+bevy = { workspace = true, default-features = true, features = ["serialize", "system_clipboard", "trace"] }
 # debug: the components keep their names, by which `world/rendering/shaders.rs` finds one that
 # Bevy keeps private (`forget_the_sky_tables_while_off`); bevy_egui happens to turn it on too
-bevy_utils = { version = "=0.19.1", features = ["debug"] }
+bevy_utils = { workspace = true, features = ["debug"] }
 # The accessibility roles of the widgets, which Bevy does not re-export
-accesskit = "0.24"
-rand = "0.8.5"
-bevy_renet = "5.0"
-bincode = "1.3.3"
-serde = { version = "1.0", features = ["derive"] }
-ron = "0.6"
+accesskit.workspace = true
+rand.workspace = true
+bevy_renet.workspace = true
+bincode.workspace = true
+serde = { workspace = true, features = ["derive"] }
+ron.workspace = true
 # The language of the system, the default one of the game
-sys-locale = "0.3"
+sys-locale.workspace = true
 # The fallback of the pixel font, glyph by glyph (`ui/fonts.rs`)
-fontique = "=0.9.0"
+fontique.workspace = true
 shared = { path = "../shared" }
 # The Codex's guides and tables, and the texts they embed
 codex = { path = "../crates/codex" }
 # The certificates and the JSON types of the hub API
 rustcraft-protocol = { path = "../crates/protocol" }
-log = { version = "0.4", features = ["max_level_debug", "release_max_level_warn"] }
-clap = { version = "4.5.19", features = ["derive"] }
-bevy-inspector-egui = "0.37"
+log = { workspace = true, features = ["max_level_debug", "release_max_level_warn"] }
+clap = { workspace = true, features = ["derive"] }
+bevy-inspector-egui.workspace = true
 # Enables bevy_egui's bevy_ui feature, which draws egui above Bevy UI (bevy-inspector-egui does not).
-bevy_egui = { version = "0.40", default-features = false, features = ["bevy_ui", "render"] }
-egui = "0.34"
+bevy_egui = { workspace = true, features = ["bevy_ui", "render"] }
+egui.workspace = true
 # The local time of the chat messages: std has no time zone
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+chrono = { workspace = true, features = ["clock"] }
 # The version Bevy uses: the skins the player imports are read with it, and the tests write the
 # golden screenshots of the UI with it
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { workspace = true, features = ["png"] }
 # The text of the signs and of the labels of the mods (`scenery/labels.rs`), drawn into their
 # pictures; the version winit already brings
-ab_glyph = "0.2.32"
+ab_glyph.workspace = true
 # The version Bevy uses: the icon of the window, which Bevy does not set
-winit = { version = "0.30", default-features = false }
+winit.workspace = true
 # The calls to the hub: rustls with the bundled roots of webpki, no native-tls and no gzip
-ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
-serde_json = "1"
-uuid = { version = "1", default-features = false, features = ["serde"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
+ureq = { workspace = true, features = ["rustls", "json"] }
+serde_json.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+ed25519-dalek = { workspace = true, features = ["std"] }
 # The pages of the wiki, opened in the web browser from the Codex
-opener = "0.8"
+opener.workspace = true
 # The machine of the performance report and of telemetry (OS, CPU, memory, CPU use), on every
 # platform: the version Bevy's diagnostics use
-sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+sysinfo = { workspace = true, features = ["system"] }
 # The watcher of the language files, in a dev build
-notify = { version = "8", optional = true }
+notify = { workspace = true, optional = true }
 
 # The GPU frame timer of the perf probe (study/perf)
 # Reuse wgpu's acquire/submit/present spans in the performance report.
-profiling = { version = "1.0", features = ["profile-with-tracing"] }
-wgpu = { version = "29", default-features = false }
+profiling = { workspace = true, features = ["profile-with-tracing"] }
+wgpu.workspace = true
 
 # The priority of the meshing threads (`app::task_pool_plugin`), as the server's generation pool
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1.1", features = ["process", "thread"] }
+rustix = { workspace = true, features = ["process", "thread"] }
 
 # No doc tests: `cargo test` would build the library once more for them, and it has none
 [lib]
@@ -91,8 +92,8 @@ workspace = true
 # generate. Not a dependency of the library: the game's binary (`crates/game`) hands it over.
 # Its default features link Bevy dynamically: a release would not start without its library.
 server = { path = "../server", default-features = false }
-tempfile = "3"
+tempfile.workspace = true
 # The version Bevy uses, to time whole frames on the GPU in the benchmark of the shaders
-wgpu = { version = "29", default-features = false }
+wgpu.workspace = true
 # The version Bevy uses, to read and write the clipboard of the system in the tests
-arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+arboard = { workspace = true, features = ["wayland-data-control"] }

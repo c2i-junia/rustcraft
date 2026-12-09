@@ -1,41 +1,42 @@
 [package]
 name = "server"
 version = "0.26.0"
-edition = "2021"
+edition.workspace = true
+license.workspace = true
 # The integration tests are one binary (`tests/it.rs`), not one per file of `tests/`
 autotests = false
 
 [dependencies]
 shared = { path = "../shared" }
-bevy_app = { version = "0.19", default-features=false }
-bevy_ecs = { version = "0.19", default-features=false }
-bevy = { version = "0.19", features = ["serialize"]}
-bevy_renet = "5.0"
-bincode = { version = "1.3.3" }
-serde = { version = "1.0.210", features = ["derive"] }
-rand = "0.8.5"
-noise = "0.9.0"
-ron = "0.6"
-notify = "8"
-clap = { version = "4.5.19", features = ["derive"] }
-ulid = "1.1.4"
-ctrlc = { version = "3.4", features = ["termination"] }
+bevy_app.workspace = true
+bevy_ecs.workspace = true
+bevy = { workspace = true, default-features = true, features = ["serialize"] }
+bevy_renet.workspace = true
+bincode.workspace = true
+serde = { workspace = true, features = ["derive"] }
+rand.workspace = true
+noise.workspace = true
+ron.workspace = true
+notify.workspace = true
+clap = { workspace = true, features = ["derive"] }
+ulid.workspace = true
+ctrlc = { workspace = true, features = ["termination"] }
 # The mods of the packs: wasm components, compiled by Cranelift (`src/mods/`)
-wasmtime = { version = "51", default-features = false, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
-wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
+wasmtime = { workspace = true, features = ["runtime", "cranelift", "component-model", "std", "parallel-compilation"] }
+wasmtime-wasi = { workspace = true, features = ["p2"] }
 # netcode: the hub's connect tokens, which the tests issue. On in every build, so that builds and
 # tests share one variant of the crate (and so of `server`).
 rustcraft-protocol = { path = "../crates/protocol", features = ["netcode"] }
-ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
-uuid = { version = "1", default-features = false, features = ["serde"] }
+ed25519-dalek = { workspace = true, features = ["std"] }
+uuid = { workspace = true, features = ["serde"] }
 # The Docker image has no CA bundle: the roots of webpki come with rustls
-ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
-sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+ureq = { workspace = true, features = ["rustls", "json"] }
+sysinfo = { workspace = true, features = ["system"] }
 # The answers of the official network's calls, read whatever their status (`hub.rs`)
-serde_json = "1"
+serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1.1", features = ["fs", "process", "thread"] }
+rustix = { workspace = true, features = ["fs", "process", "thread"] }
 
 # Define the library target
 [lib]
@@ -61,7 +62,7 @@ dev = ["bevy/dynamic_linking"]
 workspace = true
 
 [dev-dependencies]
-tempfile = "3"
+tempfile.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"
+libc.workspace = true
