@@ -17,7 +17,6 @@ use bevy::{
     ui_widgets::{observe, Activate},
 };
 use bevy_renet::RenetClient;
-use shared::messages::WaitingRoomView;
 use shared::players::game_mode::GameMode;
 use shared::players::Player;
 use shared::SaveCounter;
@@ -1174,6 +1173,7 @@ mod tests {
     use crate::ui::quit::quit_plugin;
     use bevy::state::app::StatesPlugin;
     use bevy::window::WindowCloseRequested;
+    use shared::messages::WaitingRoomView;
     use std::collections::BTreeMap;
 
     fn app(ui_mode: UIMode) -> App {
