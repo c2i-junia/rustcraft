@@ -2,8 +2,9 @@
 //! `data/network/bedwars/`, `data/network/skyblock/`, built by `just build-mods descent bedwars
 //! skyblock`), each on a server of its pack off the network, for a human to look at: the camp, the
 //! card, the first level, its guardian awake, its brazier and cairn, and the results of a run lost;
-//! a base and its bed, the shop, the middle, an enemy bed broken and the map from above; a home
-//! island, its generator, its merchant's shop, Le Comptoir and the ring of islands.
+//! for each map of Bed Wars, a base close and whole, the bars and panel of a round, the shops, the
+//! middle, an island of diamonds and the map from above; a home island of Skyblock, its generator,
+//! its merchant's shop, Le Comptoir and the ring of islands.
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ use super::harness::{Harness, Options, SERVER, STARTUP};
 use super::locator::Locator as L;
 use super::raw_client::RawClient;
 use super::seed::GameFolder;
-use super::waiting_room::{no_bots, spawn_pack_server_with_ops};
+use super::waiting_room::spawn_pack_server_with_ops;
 use crate::camera::CameraController;
 use crate::mob::Mob;
 use crate::player::CurrentPlayerMarker;
@@ -27,41 +28,6 @@ use crate::ui::hud::round_intro::RoundIntro;
 use crate::ui::menus::round_results::RoundResults;
 use crate::world::ClientWorldMap;
 use shared::world::MobKind;
-
-/// Joins the server at `addr` and readies the round with a friend, who joins first when
-/// `friend_first` (and so takes the first place of the round), and waits for the round's bar and
-/// its `entries`.
-fn play_on(addr: std::net::SocketAddr, friend_first: bool, entries: usize) -> (Harness, RawClient) {
-    let folder = GameFolder::new()
-        .with_file("video.ron", "(render_distance: 8)")
-        .with_servers(&[("Game", &format!("127.0.0.1:{}", addr.port()))]);
-    let friend = friend_first.then(|| {
-        let friend = RawClient::join(addr, 77, Some("Friend"));
-        friend.wait_ready(SERVER);
-        friend
-    });
-    let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
-    h.join_server_card("Game");
-    h.wait_for_game_state(GameState::Game, SERVER);
-    no_bots(&mut h);
-    let friend = friend.unwrap_or_else(|| {
-        let friend = RawClient::join(addr, 77, Some("Friend"));
-        friend.wait_ready(SERVER);
-        friend
-    });
-    friend.run_command("/start", SERVER);
-    h.wait_for(&L::text("[G] Ready"), SERVER);
-    h.press(KeyCode::KeyG);
-    h.wait_until("the round", Duration::from_secs(30), |w| {
-        w.resource::<RoundHud>()
-            .0
-            .as_ref()
-            .is_some_and(|hud| hud.entries.len() == entries)
-    });
-    (h, friend)
-}
 
 /// The local player's position.
 fn centre(h: &mut Harness) -> Vec3 {
@@ -108,6 +74,20 @@ fn overview(h: &mut Harness, from: Vec3, at: Vec3) {
     *world.get_mut::<Transform>(camera).unwrap() =
         Transform::from_translation(from).looking_at(at, Vec3::Y);
     settle(h);
+}
+
+/// The camera given back to the player, after `overview`.
+fn to_the_player(h: &mut Harness) {
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, With<Overview>>()
+        .single(world)
+        .unwrap();
+    world
+        .entity_mut(camera)
+        .remove::<Overview>()
+        .insert(CameraController::default());
+    h.frames(10);
 }
 
 /// Turns the player's eyes toward `at`.
@@ -227,82 +207,310 @@ fn mobs_of(w: &World, kind: MobKind) -> Vec<Vec3> {
         .collect()
 }
 
-/// A duel: the base of Braise as the round starts, its bed, the shop opened with a right click
-/// on the shopkeeper, the middle, the bed of Givre broken, and the map from above. The player an
-/// operator, to cross to the other base (`/tp`). Saved with `UI_SNAPSHOTS=1`, as `bedwars_*`.
-#[test]
-#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
-fn snapshot_bed_wars() {
+/// A base in the frame its map lays it in: its spawn (the feet of its players), the way out from
+/// the middle of the map and the way to its side (`common::Base` of the pack).
+#[derive(Clone, Copy)]
+struct Frame {
+    spawn: Vec3,
+    out: Vec3,
+    side: Vec3,
+}
+
+impl Frame {
+    /// The base whose spawn is at `spawn`: out along the axis it is farthest along.
+    fn of(spawn: Vec3) -> Self {
+        let out = if spawn.x.abs() > spawn.z.abs() {
+            Vec3::X * spawn.x.signum()
+        } else {
+            Vec3::Z * spawn.z.signum()
+        };
+        Frame {
+            spawn,
+            out,
+            side: Vec3::new(-out.z, 0., out.x),
+        }
+    }
+
+    /// The middle of the column `a` out from the spawn and `b` to its side, at height `y`.
+    fn at(self, a: f32, b: f32, y: f32) -> Vec3 {
+        let at = self.spawn + self.out * a + self.side * b;
+        Vec3::new(at.x, y, at.z)
+    }
+}
+
+/// Lets the frames run until `condition` holds on the client or `secs` pass; whether it held. For
+/// the pictures one can do without.
+fn poll(h: &mut Harness, secs: u64, condition: impl Fn(&World) -> bool) -> bool {
+    let start = Instant::now();
+    while !condition(h.world()) {
+        if start.elapsed() > Duration::from_secs(secs) {
+            return false;
+        }
+        h.frames(1);
+    }
+    true
+}
+
+/// Walks to the keeper of `kind` nearest `near` and right clicks him, a few heights of his head
+/// over his counter, until his shop shows; whether it did.
+fn open_keeper(h: &mut Harness, kind: MobKind, near: Vec3) -> bool {
+    let keeper = move |w: &World| {
+        mobs_of(w, kind)
+            .into_iter()
+            .filter(|at| at.distance(near) < 12.)
+            .min_by(|a, b| a.distance(near).total_cmp(&b.distance(near)))
+    };
+    if !poll(h, 20, |w| keeper(w).is_some()) {
+        return false;
+    }
+    let shown = |w: &World| w.resource::<crate::ui::menus::shop::ModShop>().0.is_some();
+    for i in 0..12 {
+        if shown(h.world()) {
+            break;
+        }
+        let head = Vec3::Y * [1.0, 0.8, 1.2][i % 3];
+        let at = keeper(h.world()).unwrap();
+        look_at(h, at + head);
+        let start = Instant::now();
+        h.key_down(KeyCode::KeyW);
+        while centre(h).distance(at) > 2.8 && start.elapsed() < Duration::from_secs(3) {
+            h.frames(1);
+        }
+        h.key_up(KeyCode::KeyW);
+        let at = keeper(h.world()).unwrap();
+        look_at(h, at + head);
+        right_click(h);
+        h.frames(10);
+    }
+    poll(h, 10, shown)
+}
+
+/// A round of Bed Wars on `map`, two a team with the bots, from the base the player is given:
+/// the waiting room, the card, the base as the round starts (the bars and the panel of the
+/// round), its forge and its keepers with their labels, the base close from its sides (the arch,
+/// the nook of the bed, the forge, the stalls), the base from behind, the middle and its tower,
+/// an island of diamonds, and the map from above. With `all`, also the two shops tab by tab, a
+/// Dream Defender called at the base, a dragon (from its egg) and the bed of the base across
+/// broken. Saved with `UI_SNAPSHOTS=1`, as `bedwars_<map>_*`.
+fn bed_wars_on(map: &str, all: bool) {
     let addr = spawn_pack_server_with_ops("bedwars", &["Tester"]);
-    let (mut h, _friend) = play_on(addr, false, 2);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 10)")
+        .with_servers(&[("Game", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Game");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    h.command(&format!("/option map {map}"));
+    h.frames(30);
+    let shot = |h: &mut Harness, name: &str| h.snapshot(&format!("bedwars_{map}_{name}"));
+    settle(&mut h);
+    shot(&mut h, "waiting");
+
+    // a friend, then the round: the bots take the other places
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    friend.run_command("/start", SERVER);
+    h.press(KeyCode::KeyG);
+    h.wait_until("the card", Duration::from_secs(60), |w| {
+        w.resource::<RoundIntro>().0.is_some()
+    });
+    h.frames(60);
+    shot(&mut h, "intro");
+    h.wait_until("the round", Duration::from_secs(90), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
     h.wait_until("at the base", SERVER, |w| {
         let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
         players
             .as_mut()
             .and_then(|q| q.single(w).ok())
-            .is_some_and(|at| at.translation.y < 70. && at.translation.x < -20.)
+            .is_some_and(|at| at.translation.y < 70. && at.translation.xz().length() > 30.)
     });
     settle(&mut h);
-    h.snapshot("bedwars_base");
-    // the bed, behind the spawn
-    look_at(&mut h, Vec3::new(-29.5, 65.3, 0.5));
-    h.snapshot("bedwars_bed");
-    // to the shopkeeper in his stall, then a right click on him
-    let smith = |w: &World| mobs_of(w, MobKind::Smith).into_iter().find(|at| at.x < 0.);
-    h.wait_until("the shopkeeper", SERVER, |w| smith(w).is_some());
-    let shown = |w: &World| w.resource::<crate::ui::menus::shop::ModShop>().0.is_some();
-    for _ in 0..10 {
-        if shown(h.world()) {
-            break;
-        }
-        let at = smith(h.world()).unwrap();
-        look_at(&mut h, at);
-        let start = Instant::now();
-        h.key_down(KeyCode::KeyW);
-        while centre(&mut h).distance(at) > 2.8 && start.elapsed() < Duration::from_secs(3) {
-            h.frames(1);
-        }
-        h.key_up(KeyCode::KeyW);
-        let at = smith(h.world()).unwrap();
-        look_at(&mut h, at);
-        right_click(&mut h);
-        h.frames(10);
-    }
-    h.wait_until("the shop", SERVER, shown);
-    h.frames(10);
-    h.snapshot("bedwars_shop");
-    h.press(KeyCode::Escape);
-    h.frames(10);
-    // across to the base of Givre, its bed mined
-    h.command("/tp 27.5 65 0.5");
-    h.wait_until("at the base of Givre", SERVER, |w| {
-        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
-        players
-            .as_mut()
-            .and_then(|q| q.single(w).ok())
-            .is_some_and(|at| at.translation.x > 20.)
-    });
-    settle(&mut h);
-    look_at(&mut h, Vec3::new(29.5, 65.3, 0.5));
-    let bed = IVec3::new(29, 65, 0);
-    // a sword breaks no block: the bare hand, from an empty slot
-    h.press(KeyCode::Digit9);
-    h.frames(5);
-    h.button_down(MouseButton::Left);
-    h.wait_until("the bed broken", SERVER, |w| {
-        w.resource::<ClientWorldMap>()
-            .blocks
-            .get_block(bed)
-            .is_none()
-    });
-    h.button_up(MouseButton::Left);
+    h.frames(60);
+    let feet = centre(&mut h);
+    let base = Frame::of(Vec3::new(feet.x.floor() + 0.5, 65., feet.z.floor() + 0.5));
+    shot(&mut h, "spawn");
+    // behind: the bed's nook, the forge and its label
+    look_at(&mut h, base.at(8., 0., 66.5));
     h.frames(20);
-    h.snapshot("bedwars_bed_broken");
-    // the middle and its crystals, then the map from above
-    overview(&mut h, Vec3::new(-8., 72., -12.), Vec3::new(0.5, 64.5, 0.5));
-    h.snapshot("bedwars_mid");
-    overview(&mut h, Vec3::new(40., 110., 50.), Vec3::new(0., 62., 0.));
-    h.snapshot("bedwars_overview");
+    shot(&mut h, "spawn_back");
+    // to each side: the stalls and the labels of their keepers
+    look_at(&mut h, base.at(0., -6., 67.));
+    h.frames(20);
+    shot(&mut h, "shop_stall");
+    look_at(&mut h, base.at(0., 6., 67.));
+    h.frames(20);
+    shot(&mut h, "upgrades_stall");
+
+    // the base close, before the bots build on it, with no hand in the view: the nook, the
+    // arch, the forge, a stall, the base whole from its front and from behind, and its bridge's
+    // way to the middle
+    h.hide_the_view_model();
+    overview(&mut h, base.at(-0.5, 1.5, 67.6), base.at(3.5, 0., 65.5));
+    shot(&mut h, "bed");
+    overview(&mut h, base.at(-10., -3., 68.), base.at(-4., 0., 67.));
+    shot(&mut h, "arch");
+    overview(&mut h, base.at(4., 3.5, 68.), base.at(8., 0., 66.));
+    shot(&mut h, "forge");
+    overview(&mut h, base.at(-3., -1., 67.), base.at(0., -6., 66.));
+    shot(&mut h, "stall");
+    overview(&mut h, base.at(-16., -12., 76.), base.at(2., 0., 64.));
+    shot(&mut h, "base");
+    overview(&mut h, base.at(18., 10., 74.), base.at(2., 0., 65.));
+    shot(&mut h, "base_back");
+    overview(&mut h, base.at(-22., 0., 68.), base.at(-34., 0., 67.));
+    shot(&mut h, "toward_middle");
+    to_the_player(&mut h);
+
+    if all {
+        if open_keeper(&mut h, MobKind::Smith, base.at(0., -6., 65.)) {
+            h.frames(20);
+            shot(&mut h, "shop_quick");
+            // its last cards, scrolled to: the card that edits it
+            h.scroll_into_view(&L::text("Edit quick buy"));
+            h.hover(&L::text("Edit quick buy"));
+            h.scroll(-3.0);
+            h.frames(10);
+            shot(&mut h, "shop_quick_scrolled");
+            for tab in 1..7 {
+                h.press(KeyCode::ArrowRight);
+                h.frames(20);
+                shot(&mut h, &format!("shop_tab{tab}"));
+            }
+            // the last cards of the utility, scrolled to
+            h.scroll_into_view(&L::text("Dream Defender"));
+            h.hover(&L::text("Dream Defender"));
+            h.scroll(-3.0);
+            h.frames(10);
+            shot(&mut h, "shop_tab6_scrolled");
+            h.press(KeyCode::Escape);
+            h.frames(10);
+        }
+        if open_keeper(&mut h, MobKind::Librarian, base.at(0., 6., 65.)) {
+            h.frames(20);
+            shot(&mut h, "upgrades");
+            h.press(KeyCode::ArrowRight);
+            h.frames(20);
+            shot(&mut h, "upgrades_traps");
+            h.press(KeyCode::Escape);
+            h.frames(10);
+        }
+        // a Dream Defender called at the spawn, from the second slot of the hotbar
+        let use_at = |h: &mut Harness, item: &str, feet: Vec3, at: Vec3| {
+            h.command(&format!("/give {item} 1"));
+            h.command(&format!("/tp {} 65 {}", feet.x, feet.z));
+            h.frames(30);
+            h.press(KeyCode::Digit2);
+            h.frames(5);
+            look_at(h, at);
+            right_click(h);
+        };
+        let packs = |w: &World| {
+            w.try_query::<&Mob>().map_or(0, |mut mobs| {
+                mobs.iter(w).filter(|mob| mob.kind.is_scripted()).count()
+            })
+        };
+        let before = packs(h.world());
+        use_at(
+            &mut h,
+            "dream_defender",
+            base.at(-1., 0., 65.),
+            base.at(-3., 0., 64.9),
+        );
+        if poll(&mut h, 10, |w| packs(w) > before) {
+            h.frames(60);
+            overview(&mut h, base.at(-9., 4., 68.5), base.at(-3., 0., 66.));
+            shot(&mut h, "defender");
+            to_the_player(&mut h);
+        }
+        // a compact tower toward the middle from the front of the base, its ladder behind
+        use_at(
+            &mut h,
+            "compact_tower",
+            base.at(-6., 0., 65.),
+            base.at(-30., 0., 66.6),
+        );
+        h.frames(80);
+        // its ladder, a step behind its pillar, leans on the wall behind it (toward the spawn)
+        let ladder = base.at(-5., 0., 66.).floor().as_ivec3();
+        let toward = shared::world::BlockDirection::toward(base.out.as_ivec3());
+        let laid = h
+            .world()
+            .resource::<ClientWorldMap>()
+            .blocks
+            .get_block(ladder)
+            .map(|block| (block.id, block.direction));
+        assert_eq!(
+            laid,
+            Some((shared::world::BlockId::Ladder, toward.unwrap()))
+        );
+        overview(&mut h, base.at(-6.5, 3.5, 67.5), base.at(-4.5, 0., 67.));
+        shot(&mut h, "compact_tower");
+        overview(&mut h, base.at(-14., 6., 71.), base.at(-6., 0., 68.));
+        shot(&mut h, "compact_tower_whole");
+        to_the_player(&mut h);
+        // a dragon, from its egg, beside the arch
+        let before = packs(h.world());
+        use_at(
+            &mut h,
+            "bedwars_dragon_spawn_egg",
+            base.at(-1., 2., 65.),
+            base.at(-3., 3., 64.9),
+        );
+        if poll(&mut h, 10, |w| packs(w) > before) {
+            h.frames(60);
+            // the highest of the mobs of the pack: it flies
+            let dragon = h
+                .world_mut()
+                .query::<(&Mob, &Transform)>()
+                .iter(h.world())
+                .filter(|(mob, _)| mob.kind.is_scripted())
+                .map(|(_, at)| at.translation)
+                .max_by(|a, b| a.y.total_cmp(&b.y));
+            if let Some(dragon) = dragon {
+                overview(&mut h, dragon + Vec3::new(9., 4., 9.), dragon);
+                shot(&mut h, "dragon");
+                to_the_player(&mut h);
+            }
+        }
+    }
+
+    // the middle and its tower, an island of diamonds, the map from above
+    overview(&mut h, Vec3::new(-14., 74., -18.), Vec3::new(0.5, 67., 0.5));
+    shot(&mut h, "middle");
+    overview(
+        &mut h,
+        Vec3::new(-22., 71., -26.),
+        Vec3::new(-32.5, 65., -32.5),
+    );
+    shot(&mut h, "diamonds");
+    overview(&mut h, Vec3::new(0.5, 160., 40.), Vec3::new(0.5, 60., 0.5));
+    shot(&mut h, "above");
+    overview(&mut h, Vec3::new(70., 110., 85.), Vec3::new(0., 62., 0.));
+    shot(&mut h, "overview");
+    friend.leave();
+}
+
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_bed_wars_forge() {
+    bed_wars_on("forge", true);
+}
+
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_bed_wars_orchard() {
+    bed_wars_on("orchard", false);
+}
+
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_bed_wars_glacier() {
+    bed_wars_on("glacier", false);
 }
 
 /// The cell `(a, b)` of the frame of the Skyblock island centred on `(52 * side, 0)` (`common`'s
