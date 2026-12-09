@@ -347,6 +347,15 @@ fn the_slots_of_the_bases_spread_the_teams_around_the_middle() {
         };
         // a duel face to face, four teams in a square, every slot its own way out
         assert!((apart(0, 1) - 180.0).abs() < 1.0);
+        // the first six (six teams of three) turn into themselves by a half turn
+        for t in 0..6 {
+            let [x, z] = bases[t].centre;
+            assert!(
+                (0..6).any(|u| bases[u].centre == [-x, -z]),
+                "{} {t}",
+                map.name
+            );
+        }
         for t in 0..4 {
             let nearest = (0..4)
                 .filter(|&u| u != t)
@@ -565,7 +574,7 @@ fn the_modes_deal_the_players_into_teams_in_blocks() {
     assert_eq!(teams(4, 1), [1, 1, 1, 1]);
     assert!(!Mode::of(4, 1).duel());
     assert_eq!(teams(8, 1), [1; 8]);
-    // three a team, four a team: four teams at most
+    // three a team, four a team: a team more for each three or four
     assert_eq!(teams(12, 3), [3, 3, 3, 3]);
     assert_eq!(teams(6, 3), [3, 3]);
     assert_eq!(teams(7, 3).len(), 3);
@@ -574,7 +583,7 @@ fn the_modes_deal_the_players_into_teams_in_blocks() {
     assert_eq!(teams(9, 4).len(), 3);
     assert_eq!(teams(2, 4), [1, 1], "two players still play");
     // the table of docs/MINIGAMES.md: the teams for each count
-    for players in 2..=16 {
+    for players in 2..=(1..=4).map(max_players).max().unwrap_or(2) {
         for per_team in 1..=4 {
             if players > max_players(per_team) {
                 continue;
@@ -596,12 +605,38 @@ fn the_team_size_sets_the_players_a_round_takes() {
     assert_eq!(per_team("squad"), 4);
     // a round of the kit without the option plays two a team
     assert_eq!(per_team(""), 2);
-    assert_eq!(max_players(1), 8);
-    assert_eq!(max_players(2), 16);
-    assert_eq!(max_players(3), 12);
-    assert_eq!(max_players(4), 16);
     assert_eq!(max_players(per_team("solo")), TEAMS.len());
-    assert_eq!(max_teams(4), 4);
+}
+
+#[test]
+fn every_mode_has_an_island_for_each_team_it_can_hold() {
+    for choice in ["solo", "duo", "trio", "squad"] {
+        let per_team = per_team(choice);
+        let (least, most) = (min_players(per_team), max_players(per_team));
+        assert!(least >= 2 && least < most, "{choice}: {least} to {most}");
+        // a team a base: never more teams than a map has islands
+        assert!(max_teams(per_team) <= TEAMS.len(), "{choice}");
+        for map in &MAPS {
+            assert!(
+                max_teams(per_team) <= map.bases().len(),
+                "{choice} {}",
+                map.name
+            );
+        }
+        // full, every island holds a whole team; at the least, two whole teams face each other
+        let full = Mode::of(most, per_team);
+        assert_eq!(full.teams, max_teams(per_team), "{choice} full");
+        assert!(
+            (0..full.teams).all(|t| full.size(t) == per_team),
+            "{choice} full"
+        );
+        let fewest = Mode::of(least, per_team);
+        assert_eq!(fewest.teams, 2, "{choice} at the least");
+        assert!((0..2).all(|t| fewest.size(t) == per_team), "{choice}");
+    }
+    // the more a team holds, the fewer islands: never more players than solo's islands allow
+    assert!(max_teams(per_team("trio")) < max_teams(per_team("duo")));
+    assert!(max_teams(per_team("squad")) < max_teams(per_team("trio")));
 }
 
 #[test]

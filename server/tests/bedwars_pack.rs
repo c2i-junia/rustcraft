@@ -204,6 +204,22 @@ impl Game {
         game
     }
 
+    /// `players` come into the waiting room.
+    fn join(&mut self, players: &[u64]) {
+        for &id in players {
+            let player = Player::new(
+                id,
+                format!("p{id}"),
+                GALLERY + Vec3::Y * PLAYER_HEIGHT / 2.0,
+                Default::default(),
+            );
+            self.world_map.players.insert(id, player);
+            self.world_map.accounts.insert(id, account(id));
+            self.world_map.mod_events.push(ModEvent::Joined(id));
+        }
+        self.tick(1);
+    }
+
     /// `player` sets an option of the waiting room: `/option <id> <choice>`.
     fn option(&mut self, player: u64, option: &str) {
         let answer =
@@ -1215,6 +1231,37 @@ fn sixteen_play_four_a_team_on_the_four_bases_of_a_square() {
         0,
         "Sharpness bought by the second team"
     );
+}
+
+#[test]
+fn eighteen_play_three_a_team_on_six_islands() {
+    let content = content();
+    let hub = hub();
+    // the trio at its most: six teams of three
+    let players = ids(1, 18); // hygiene: the trio's most, six islands of three, asked for
+                              // the first chooses the trio before the others come: no one waits as a spectator
+    let mut game = Game::start(content.path(), &hub, &players[..1]);
+    game.option(1, "team_size trio");
+    game.join(&players[1..]);
+    game.ready(&players);
+    told_the_start(&mut game, &players);
+
+    // dealt in blocks of three, each block at its base, a whole team on each island
+    let islands = players.len() / 3;
+    for (i, &id) in players.iter().enumerate() {
+        let t = i / 3;
+        assert_eq!(
+            game.feet(id),
+            game.on_mark(&format!("spawn{t}")),
+            "{id} at base {t}"
+        );
+    }
+    // an island and a bed for each team, the others taken away
+    for t in 0..8 {
+        let bed = game.block(game.mark(&format!("bed{t}")));
+        assert_eq!(bed.is_some(), t < islands, "base {t}");
+    }
+    assert_eq!(game.mobs(MobKind::Smith).len(), islands);
 }
 
 #[test]

@@ -918,11 +918,14 @@ card names it in its goal (`bedwars.intro.goal.<map>`), and the side panel under
 (`bedwars.sidebar.map`) until the void rises.
 
 **Modes.** The waiting room's option Players per team (`bedwars.option.team_size`, `/option
-team_size solo|duo|trio|squad`, `common::TEAM_SIZE`) sets the size of a team: one (`solo`, 2 to 8
-players, each its base), two (`duo`, the default, 2 to 16, as the hub's catalogue), three (`trio`,
-up to 12) or four (`squad`, up to 16): eight teams at most one or two a team, four (the square)
-three or four a team. By the players at the start then (`Mode::of(players, per_team)`), as many
-teams as it takes to hold them, two at least, the eight or four at most; team `t` takes slot `t`:
+team_size solo|duo|trio|squad`, `common::TEAM_SIZE`) sets the size of a team and the islands
+(bases) in play: one (`solo`, 2 to 8 players, eight islands), two (`duo`, the default, 4 to 16,
+eight islands), three (`trio`, 6 to 18, six islands) or four (`squad`, the quatuor, 8 to 16, four
+islands: the square) (`common::min_players`, `common::max_teams`, `common::max_players`). The
+round waits for two full teams before its countdown runs (a room whose players are all ready
+starts with fewer). By the players at the start then (`Mode::of(players, per_team)`), as many
+teams as it takes to hold them, two at least, the mode's islands at most; team `t` takes slot
+`t`, whose first six turn into themselves by a half turn:
 
 | Players | solo | duo | trio | squad |
 |---|---|---|---|---|
@@ -931,12 +934,13 @@ teams as it takes to hold them, two at least, the eight or four at most; team `t
 | 4 | 4 alone | 2 against 2 | 2 against 2 | 2 against 2 |
 | 5 to 8 | 5 to 8 alone | 3 or 4 teams (one a player short when odd) | 2 or 3 teams | 2 teams |
 | 9 to 12 | | 5 or 6 teams | 3 or 4 teams | 3 teams |
-| 13 to 16 | | 7 or 8 teams | | 4 teams |
+| 13 to 16 | | 7 or 8 teams | 5 or 6 teams | 4 teams |
+| 17 and 18 | | | 6 teams | |
 
 The players are dealt in blocks of their order of arrival, so that those who came together play
 together. A team a player short plays with no head start: its forge starts at level 0 as the
 others'. The option Bots fills a round to the maximum of its size: 8 one per team, 16 two or four
-per team, 12 three.
+per team, 18 three; the hub's catalogue takes 18.
 
 **Eight teams.** Braise (orange), Givre (light blue), Moss (lime) and Amethyst (purple), then
 Garnet (red, its bed the red `bedroll`), Amber (yellow), Pearl (white: `wool`, `white_bedroll`)

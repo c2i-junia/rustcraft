@@ -906,7 +906,7 @@ profiles (it knows no `[profiles]`), so they are added after the update.
        '[profiles.lobby]' 'memory = "512m"' 'cpus = 1.0' 'max_render_distance = 8' \
        'max_players = 40' '' \
        '[profiles.game]' 'memory = "512m"' 'cpus = 1.0' 'max_render_distance = 8' \
-       'max_players = 16' >> realm-agent.toml
+       'max_players = 18' >> realm-agent.toml
    grep -A5 '^\[profiles\.' realm-agent.toml
    docker compose up -d --force-recreate realm-agent
    docker compose logs --tail 5 realm-agent           # "the realm agent is up"

@@ -52,4 +52,4 @@ memory = "512m"
 cpus = 1.0
 max_render_distance = 8
 # The largest max_players of the games of network.example.toml
-max_players = 16
+max_players = 18

@@ -1085,40 +1085,55 @@ async fn skyblock_joins_the_configuration_of_the_database() {
     assert_eq!(Catalogue::parse(&draft).unwrap(), after);
 }
 
-/// The migration that lets Bed Wars take 16 players in a configuration already in the database:
-/// a new version with its `max_players` at 16, and the draft too. A configuration whose Bed Wars
-/// takes another count is left alone.
-#[tokio::test]
-async fn bed_wars_takes_sixteen_in_the_configuration_of_the_database() {
+/// The catalogue of `network.example.toml` with Bed Wars taking `max_players`.
+fn bed_wars_at(max_players: u32) -> Catalogue {
+    let mut catalogue = Catalogue::default();
+    let bedwars = catalogue
+        .games
+        .iter_mut()
+        .find(|game| game.id == "bedwars")
+        .expect("Bed Wars in the example");
+    bedwars.max_players = max_players;
+    catalogue
+}
+
+/// `network.example.toml` as an operator wrote it, with Bed Wars taking `max_players`.
+fn example_with_bed_wars_at(max_players: u32) -> String {
+    let example = include_str!("../network.example.toml");
+    let at = example
+        .find("id = \"bedwars\"")
+        .expect("Bed Wars in the example");
+    let line = at
+        + example[at..]
+            .find("max_players = ")
+            .expect("its max_players");
+    let end = line + example[line..].find('\n').unwrap();
+    format!(
+        "{}max_players = {max_players}{}",
+        &example[..line],
+        &example[end..]
+    )
+}
+
+/// Runs the migration `migration` twice on a database whose last version and draft have Bed
+/// Wars at `from`, and checks that it has a new version and a draft at `to`, the rest kept.
+async fn bed_wars_migrates(migration: &str, from: u32, to: u32) {
     let hub = TestHub::start().await;
     let db = &hub.state.db;
-    let migration = include_str!("../migrations/0037_bedwars_sixteen.sql");
     sqlx::query("DELETE FROM network_config_versions")
         .execute(db)
         .await
         .unwrap();
-    // as the live hub had it: Bed Wars at 8
-    let mut before = Catalogue::default();
-    let bedwars = before
-        .games
-        .iter_mut()
-        .find(|game| game.id == "bedwars")
-        .unwrap();
-    assert_eq!(bedwars.max_players, 16);
-    bedwars.max_players = 8;
     sqlx::query(
         "INSERT INTO network_config_versions (version, content, author) VALUES (1, $1, 'hub')",
     )
-    .bind(before.to_toml())
+    .bind(bed_wars_at(from).to_toml())
     .execute(db)
     .await
     .unwrap();
     // the draft as an operator wrote it, in the form of the example file
-    let draft = include_str!("../network.example.toml").replace(
-        "id = \"bedwars\"\nname = \"Bed Wars\"\nmin_players = 2\n# eight teams of one or two, or four of three or four\nmax_players = 16\n",
-        "id = \"bedwars\"\nname = \"Bed Wars\"\nmin_players = 2\nmax_players = 8\n",
-    );
-    assert_ne!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+    let draft = example_with_bed_wars_at(from);
+    assert_eq!(Catalogue::parse(&draft).unwrap(), bed_wars_at(from));
     sqlx::query(
         "INSERT INTO network_config_draft (content, base_version, author) VALUES ($1, 1, 'hub')",
     )
@@ -1127,7 +1142,7 @@ async fn bed_wars_takes_sixteen_in_the_configuration_of_the_database() {
     .await
     .unwrap();
 
-    // twice: the second finds it at 16
+    // twice: the second finds it migrated
     for _ in 0..2 {
         sqlx::raw_sql(migration).execute(db).await.unwrap();
     }
@@ -1139,15 +1154,36 @@ async fn bed_wars_takes_sixteen_in_the_configuration_of_the_database() {
             .unwrap();
     assert_eq!(versions.len(), 2, "{versions:?}");
     assert_eq!(versions[1].0, 2);
-    assert_eq!(
-        Catalogue::parse(&versions[1].1).unwrap(),
-        Catalogue::default()
-    );
+    assert_eq!(Catalogue::parse(&versions[1].1).unwrap(), bed_wars_at(to));
     let draft: String = sqlx::query_scalar("SELECT content FROM network_config_draft")
         .fetch_one(db)
         .await
         .unwrap();
-    assert_eq!(Catalogue::parse(&draft).unwrap(), Catalogue::default());
+    assert_eq!(Catalogue::parse(&draft).unwrap(), bed_wars_at(to));
+}
+
+/// The migration that lets Bed Wars take 16 players in a configuration already in the database:
+/// a new version with its `max_players` at 16, and the draft too. A configuration whose Bed Wars
+/// takes another count is left alone.
+#[tokio::test]
+async fn bed_wars_takes_sixteen_in_the_configuration_of_the_database() {
+    bed_wars_migrates(
+        include_str!("../migrations/0037_bedwars_sixteen.sql"),
+        8,
+        16,
+    )
+    .await;
+}
+
+/// The migration that lets Bed Wars take 18 players (six teams of three): as the one of 16.
+#[tokio::test]
+async fn bed_wars_takes_eighteen_in_the_configuration_of_the_database() {
+    bed_wars_migrates(
+        include_str!("../migrations/0039_bedwars_eighteen.sql"),
+        16,
+        18,
+    )
+    .await;
 }
 
 /// The migration that adds The Orb to a configuration already in the database: a new version

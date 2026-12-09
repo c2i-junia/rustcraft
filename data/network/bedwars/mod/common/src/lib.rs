@@ -12,7 +12,8 @@
 //!
 //! A round lays only the bases of the teams playing: team `t` holds the slot `t` of the map
 //! ([`maps::MapDef::bases`]), whose first two face each other across the middle (a duel) and
-//! whose first four make a square; the gameplay takes the bases nobody holds away for the round.
+//! whose first four make a square, whose first six turn into themselves by a half turn (six
+//! teams of three); the gameplay takes the bases nobody holds away for the round.
 
 use serde::{Deserialize, Serialize};
 
@@ -577,7 +578,7 @@ pub fn blast_breaks(block: &str) -> bool {
 }
 
 /// The id of the option of the waiting room that sets the players of a team: one (`solo`), two
-/// (`duo`, the default), three (`trio`) or four (`squad`).
+/// (`duo`, the default), three (`trio`) or four (`squad`, the quatuor).
 pub const TEAM_SIZE: &str = "team_size";
 /// The id of the option of the waiting room that sets the map: `random` (the default) or the
 /// name of a map ([`MapDef::name`]).
@@ -595,20 +596,27 @@ pub fn per_team(choice: &str) -> usize {
     }
 }
 
-/// The teams a round takes at most with `per_team` players a team: the eight bases one or two a
-/// team, four bases (a square) three or four a team.
+/// The teams a round takes at most with `per_team` players a team, each its island (its base):
+/// the eight bases one or two a team, six three a team, four (a square) four a team.
 pub fn max_teams(per_team: usize) -> usize {
-    if per_team <= 2 {
-        TEAMS.len()
-    } else {
-        4
+    match per_team {
+        0..=2 => TEAMS.len(),
+        3 => 6,
+        _ => 4,
     }
 }
 
-/// The players a round takes at most with `per_team` players a team: 8 solo, 16 duo, 12 trio,
+/// The players a round takes at most with `per_team` players a team: 8 solo, 16 duo, 18 trio,
 /// 16 squad.
 pub fn max_players(per_team: usize) -> usize {
     max_teams(per_team) * per_team.max(1)
+}
+
+/// The players a round waits for before its countdown runs, with `per_team` players a team: two
+/// full teams (2 solo, 4 duo, 6 trio, 8 squad). The bots fill a round by default, and a room
+/// whose players are all ready starts with fewer.
+pub fn min_players(per_team: usize) -> usize {
+    2 * per_team.max(1)
 }
 
 /// How a game is played, by the players at its start: how many teams, the duel's two first.
@@ -623,7 +631,8 @@ impl Mode {
     /// two at least (two players are a duel) and [`max_teams`] at most. One a team: two to eight
     /// alone. Two a team: 2 a duel, 3 two against one, then a team for each two (one alone when
     /// the count is odd), 15 and 16 eight teams. Three or four a team: two teams up to twice the
-    /// size, then three, then four (a team short when the count is not a multiple).
+    /// size, then a team more for each three or four, up to six of three or four of four (a team
+    /// short when the count is not a multiple).
     pub fn of(players: usize, per_team: usize) -> Self {
         let teams = players
             .div_ceil(per_team.max(1))

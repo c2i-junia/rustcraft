@@ -12,9 +12,10 @@
 //! round shows and tells, as Hypixel's (labels, titles, deaths, sounds), is `presentation`'s.
 //!
 //! The waiting room sets the players of a team (`common::TEAM_SIZE`): one, each its base (2 to
-//! 8 players), two (2 to 16, the default), three (up to 12) or four (up to 16); two players play
-//! a duel, face to face, the others two to eight teams (`common::Mode`), four at most three or
-//! four a team. It sets the map too (`common::MAP_OPTION`): one of `common::MAPS` by its name, or
+//! 8 players, eight islands), two (4 to 16, eight islands, the default), three (6 to 18, six
+//! islands) or four (8 to 16, four islands); the round waits for two full teams
+//! (`common::min_players`), and the bots fill it to the most by default; two players play a duel,
+//! face to face, the others two teams or more (`common::Mode`). It sets the map too (`common::MAP_OPTION`): one of `common::MAPS` by its name, or
 //! `random` (the default), drawn at each intro among those but the last; the map changed, the
 //! new one is laid over the old. A round is always a single one: no Match.
 
@@ -1432,9 +1433,11 @@ impl Game for BedWars {
     }
 
     fn settings(&self) -> Settings {
+        // two a team, the default (`settings_with` follows the option)
+        let least = common::min_players(2) as u32;
         let most = common::max_players(2) as u32;
         let map = self.map();
-        let mut settings = Settings::new("bedwars.name", 2, most, vec3(common::WAITING_SPAWN));
+        let mut settings = Settings::new("bedwars.name", least, most, vec3(common::WAITING_SPAWN));
         // The roll and the slide, lent and locked (`docs/design/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = vec3([0.5, common::FEET_Y, 0.5]);
@@ -1483,9 +1486,11 @@ impl Game for BedWars {
         self.team_of(player).map(|t| TEAMS[t].colour)
     }
 
-    /// A team a base: 8 players at most one a team, 16 two a team, 12 three, 16 four.
+    /// A team a base: 2 to 8 players one a team, 4 to 16 two a team, 6 to 18 three, 8 to 16
+    /// four (`common::min_players`, `common::max_players`).
     fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
         let per_team = common::per_team(options::choice(choices, TEAM_SIZE));
+        settings.min_players = common::min_players(per_team) as u32;
         settings.max_players = common::max_players(per_team) as u32;
         settings
     }
