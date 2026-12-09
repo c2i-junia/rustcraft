@@ -49,27 +49,35 @@ github_repo=${GITHUB_REPO:-c2i-junia/rustcraft}
 
 # What the machine runs is built from these paths: a push that changes none of them is not
 # deployed. Git pathspecs; keep them in step with the Dockerfiles (hub/README.md, "Automatic
-# updates").
+# updates"). Each moved path is named at both places, the old and the new one (the tree's
+# reorganisation: `data/` into `assets/` and `games/`, `scripts/` into `tools/`, the Dockerfile
+# and `hub/deploy` into `deploy/`, `hub/admin` into `web/admin`): this script, once installed,
+# must see the changes of either tree. A pathspec that names nothing is no error.
 VPS_PATHS=(
     # the image of the worlds (Dockerfile): the server, the crates it builds with, the packs and
     # their mods (the mod API and the kit of the mini-games)
     server shared crates/protocol crates/modapi crates/minigame-kit crates/habitants
     data/content data/network scripts/build-mods.sh Dockerfile .dockerignore
+    assets/content games tools/dev/build-mods.sh deploy/docker
     # the workspace's manifests, the lock, the toolchain and cargo's configuration
     Cargo.toml Cargo.lock client/Cargo.toml crates/game/Cargo.toml crates/codex/Cargo.toml
     .cargo rust-toolchain.toml
     # the hub, the realm agent and the web admin (hub/Dockerfile, which copies the perf viewer),
     # Compose, the migrations, the catalogue of the network, and the updaters themselves
-    hub tools/perf-viewer
+    hub tools/perf-viewer web/admin deploy/systemd
     # what none of the images holds: the tests, the docs, the probe and the units installed by
-    # hand (README.md), the hub's scripts of development
+    # hand (README.md), the hub's scripts of development, the perf viewer's local server
     ':(exclude)server/tests' ':(exclude)server/examples' ':(exclude)shared/tests'
     ':(exclude)hub/tests' ':(exclude)hub/scripts' ':(exclude)hub/probe'
     ':(exclude)hub/secrets.example' ':(exclude)hub/realm-agent.example.toml'
-    ':(exclude)hub/.gitignore' ':(exclude,glob)**/*.md'
+    ':(exclude)hub/.gitignore' ':(exclude,glob)**/*.md' ':(exclude)tools/perf-viewer/serve.py'
     ':(exclude,glob)hub/deploy/*.service' ':(exclude,glob)hub/deploy/*.timer'
     ':(exclude,glob)hub/deploy/*.path' ':(exclude)hub/deploy/rustcraft-backup.sh'
     ':(exclude)hub/deploy/rustcraft-docker-firewall.sh' ':(exclude)hub/deploy/probe-status.sh'
+    ':(exclude,glob)deploy/systemd/*.service' ':(exclude,glob)deploy/systemd/*.timer'
+    ':(exclude,glob)deploy/systemd/*.path' ':(exclude)deploy/systemd/rustcraft-backup.sh'
+    ':(exclude)deploy/systemd/rustcraft-docker-firewall.sh'
+    ':(exclude)deploy/systemd/probe-status.sh'
 )
 
 # The steps of `ci.yml` that check what the machine runs, as `job/step` (`job/*`: the whole

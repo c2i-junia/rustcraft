@@ -77,13 +77,16 @@ images=(rustcraft-server:hub rustcraft-hub:latest rustcraft-realm-agent:latest)
 # What the images of the hub and of its agent are built from (hub/Dockerfile) and what Compose
 # runs them with (compose.yaml and the files of its `configs`): an update that changes none of
 # them leaves the hub running (see the header). Git pathspecs, as VPS_PATHS of
-# rustcraft-autoupdate.sh; keep them in step with hub/Dockerfile. Not `hub/deploy`: the updaters
-# install themselves at the end of any update.
+# rustcraft-autoupdate.sh; keep them in step with hub/Dockerfile. Not `hub/deploy` (nor
+# `deploy/systemd`, where it moves): the updaters install themselves at the end of any update.
+# The web admin is named at both its places (`hub/admin`, then `web/admin`), as VPS_PATHS names
+# the moved paths.
 HUB_PATHS=(
     rust-toolchain.toml Cargo.toml .cargo crates/protocol crates/habitants hub tools/perf-viewer
+    web/admin
     ':(exclude)hub/deploy' ':(exclude)hub/tests' ':(exclude)hub/scripts' ':(exclude)hub/probe'
     ':(exclude)hub/secrets.example' ':(exclude)hub/realm-agent.example.toml'
-    ':(exclude)hub/.gitignore' ':(exclude,glob)**/*.md'
+    ':(exclude)hub/.gitignore' ':(exclude,glob)**/*.md' ':(exclude)tools/perf-viewer/serve.py'
 )
 
 # A JSON string of $1, without the control characters a log may hold.
@@ -327,22 +330,48 @@ rollback() {
     write_status done
 }
 
-# The PROTOCOL_ID of the checkout, or nothing.
+# The PROTOCOL_ID of the checkout, or nothing: the constant written in the crate, or else the
+# one its build script counts from `crates/protocol/changes/` (the baseline
+# `0001-baseline-<N>.md` plus one per other change, a change being a `.md` file other than the
+# README).
 protocol_id() {
-    sed -n 's/^pub const PROTOCOL_ID: u64 = \([0-9]\{1,9\}\);.*$/\1/p' \
-        "$repo/crates/protocol/src/lib.rs" 2> /dev/null || true
+    local id changes=$repo/crates/protocol/changes
+    id=$(sed -n 's/^pub const PROTOCOL_ID: u64 = \([0-9]\{1,9\}\);.*$/\1/p' \
+        "$repo/crates/protocol/src/lib.rs" 2> /dev/null || true)
+    if [[ -z $id && -d $changes ]]; then
+        local file name baseline= count=0
+        for file in "$changes"/*.md; do
+            [[ -f $file ]] || continue
+            name=${file##*/}
+            [[ $name == README.md ]] && continue
+            count=$((count + 1))
+            [[ $name =~ ^0001-baseline-([0-9]{1,9})\.md$ ]] && baseline=${BASH_REMATCH[1]}
+        done
+        [[ -n $baseline ]] && id=$((10#$baseline - 1 + count))
+    fi
+    printf '%s' "$id"
 }
 
 fail_with() {
     printf '%s' "$1" > "$run/error"
 }
 
+# The Dockerfile of the worlds' image in the checkout: `deploy/docker/Dockerfile`, or the root's
+# in a tree from before it moved there.
+server_dockerfile() {
+    if [[ -f $repo/deploy/docker/Dockerfile ]]; then
+        printf '%s' "$repo/deploy/docker/Dockerfile"
+    else
+        printf '%s' "$repo/Dockerfile"
+    fi
+}
+
 # The image of the worlds, tagged `:next`, with the commit and the branch its telemetry tells (the
-# image has no .git).
+# image has no .git). The context is the root of the checkout, wherever the Dockerfile is.
 build_server() {
     "${build[@]}" --build-arg "RUSTCRAFT_COMMIT=$(git -C "$repo" rev-parse --short=7 HEAD)" \
         --build-arg "RUSTCRAFT_BRANCH=$branch" \
-        -t rustcraft-server:next "$repo" >> "$log" 2>&1
+        -f "$(server_dockerfile)" -t rustcraft-server:next "$repo" >> "$log" 2>&1
 }
 
 # The commit of the images now `:previous`, which a rollback puts back.
@@ -360,10 +389,12 @@ finish() {
     untag_next
     docker image prune -f >> "$log" 2>&1 || true
     # the updater of the new code, for the next update (a new file: this one keeps running),
-    # and the automatic updates' script, where it is installed beside it
+    # and the automatic updates' script, where it is installed beside it. Their folder in the
+    # checkout is `deploy/systemd`, or `hub/deploy` in a tree from before it moved there.
     local script new installed
     for script in rustcraft-update.sh rustcraft-autoupdate.sh; do
-        new=$repo/hub/deploy/$script
+        new=$repo/deploy/systemd/$script
+        [[ -f $new ]] || new=$repo/hub/deploy/$script
         installed=$(dirname "$0")/$script
         [[ $script == rustcraft-update.sh || -f $installed ]] || continue
         if [[ -f $new ]] && ! cmp -s "$new" "$installed"; then
