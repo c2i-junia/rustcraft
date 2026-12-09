@@ -49,6 +49,10 @@ pub struct Settings {
     pub countdown_secs: u32,
     /// The countdown left, in seconds, once `max_players` are there, when it was longer.
     pub full_countdown_secs: u32,
+    /// While bots wait among the players, the seconds a round waits at least after the last
+    /// player came, so that the friends following it have time to come: the bots, always there
+    /// at once, never start a round alone. Every player ready (`/start`) starts it sooner.
+    pub people_wait_secs: u32,
     /// How long the results show, in seconds, before everyone goes back to the lobby, or plays
     /// again; shorter once every player chose.
     pub ending_secs: u32,
@@ -96,7 +100,8 @@ pub const RETURN_COMPASS_SLOT: u8 = 8;
 pub const RETURN_COMPASS_COOLDOWN_TICKS: u64 = 5 * TICKS_PER_SECOND;
 
 impl Settings {
-    /// Settings with the usual times (a countdown of 20 s, 5 s when full, an intro of 5 s,
+    /// Settings with the usual times (a countdown of 20 s, 5 s when full, 30 s at
+    /// least after a player came to a room with bots, an intro of 5 s,
     /// results for 15 s, the first 3 of them about the winners), no intro texts, no teams,
     /// everyone waiting and watching at `spawn` in Adventure, and the stage there, 16 blocks
     /// wide each way.
@@ -111,6 +116,7 @@ impl Settings {
             max_players: max_players.max(min_players.max(1)),
             countdown_secs: 20,
             full_countdown_secs: 5,
+            people_wait_secs: 30,
             ending_secs: 15,
             teams: Vec::new(),
             waiting_spawn: spawn,

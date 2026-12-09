@@ -4,7 +4,9 @@
 //! While the players wait, the kit keeps as many bots as the option asks: a full round (`max`,
 //! the default), enough for the game to start (`min`: `min_players`, at least two, at least one
 //! per team), or none (`off`), the players counted first; none while no player is there. A player who comes to a
-//! round full of bots takes the place of one. The bots are participants, always ready, dealt
+//! round full of bots takes the place of one, and waits again for its friends
+//! ([`crate::Settings::people_wait_secs`]): the bots never start a round alone, nor are they
+//! asked whether they are ready (`/start` is the players'). The bots are participants, dealt
 //! into the teams; the game moves them in the round, and the kit stands still those out of it.
 //! They have no account, so the hub never hears of them, and they are taken away where a player
 //! would be sent to the lobby: at the end of the results, or of the series. A round whose last

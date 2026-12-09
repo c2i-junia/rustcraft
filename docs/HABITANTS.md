@@ -268,7 +268,9 @@ off the network, the bots stay the kit's `Bot Ada`. The option Bots shows everyw
   person: a player who joins finds the round full (`habits.late_to_waiting_room` is not used by
   the kit). Each says it is ready (`/start`, told to the room as a person's) after 1 to 22 s,
   the patient later, and within 1 to 4 s once every person is ready. A person who comes to a full
-  room takes the place of the last habitant come, who leaves as a player (the chat says so). On
+  room takes the place of the last habitant come, who leaves as a player (the chat says so). Their
+  readiness never starts a round: the room waits `people_wait_secs` after the last person came,
+  unless every person is ready (`docs/MINIGAMES.md`). On
   the results each habitant feels its win or its loss, then chooses to play again, after 1 to 5 s
   one time in `habits.replays_at_once`, else after 5 to 11 s; or it leaves, 2 to 10 s into the
   results, after its last line: once `habits.leaves_after_losses` losses in a row, or on the

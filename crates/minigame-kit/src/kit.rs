@@ -97,6 +97,10 @@ pub struct KitState {
     /// The habitants among the bots, on the official network (`docs/HABITANTS.md`).
     #[serde(default)]
     pub habitants: habitants::Habitants,
+    /// The ticks the waiting room still waits for people while bots are in it
+    /// ([`Settings::people_wait_secs`] from the last player who came).
+    #[serde(default)]
+    pub people_wait: u64,
 }
 
 /// The last seconds of a round as ghosts: the tick they end at, the ghost of each participant
@@ -138,6 +142,7 @@ impl Default for KitState {
             series: None,
             ending_ticks: 0,
             habitants: Default::default(),
+            people_wait: 0,
         }
     }
 }
@@ -323,6 +328,11 @@ impl<G: Game> MiniGame<G> {
                     return;
                 }
                 self.arrive(host, player, Role::Participant);
+                if !self.is_bot(player) {
+                    // its friends may follow it: the bots wait for them
+                    self.state.people_wait =
+                        u64::from(self.settings.people_wait_secs) * TICKS_PER_SECOND;
+                }
                 let at = self.settings.waiting_spawn;
                 reset(host, &self.settings, player);
                 host.teleport(player, at);
@@ -464,6 +474,9 @@ impl<G: Game> MiniGame<G> {
         self.sync_bots(host);
         self.live_habitants(host);
         self.report_habitants(host);
+        if matches!(self.state.phase, Phase::Waiting { .. }) {
+            self.state.people_wait = self.state.people_wait.saturating_sub(delta);
+        }
         match self.state.phase {
             Phase::Waiting {
                 countdown: Some(left),
@@ -551,9 +564,10 @@ impl<G: Game> MiniGame<G> {
         self.refresh_ceremony(host);
     }
 
-    /// Whether every participant connected said it is ready, and there are enough of them to
+    /// Whether every player waiting said it is ready, and there are enough participants to
     /// play: one per team, and two when the game asks for two or more (one for a game that can be
     /// played alone). On the bench one is enough, whatever the game: its author tries it alone.
+    /// The bots are not asked: the players choose when they play, never the bots alone.
     fn unanimous(&self, bench: bool) -> bool {
         let gathered = self.gathered();
         let least = if bench {
@@ -562,15 +576,29 @@ impl<G: Game> MiniGame<G> {
             let least = (self.settings.min_players as usize).clamp(1, 2);
             self.settings.teams.len().max(least)
         };
-        // the kit's bots are always ready
+        let mut people = gathered
+            .iter()
+            .filter(|&&player| !self.is_bot(player))
+            .peekable();
         gathered.len() >= least
-            && gathered
-                .iter()
-                .all(|&player| self.state.ready.contains(&player) || self.always_ready(player))
+            && people.peek().is_some()
+            && people.all(|player| self.state.ready.contains(player))
+    }
+
+    /// The ticks the countdown runs at least: while bots wait among the players, the time left
+    /// to wait for people after the last player came ([`Settings::people_wait_secs`]).
+    fn people_wait_left(&self) -> u64 {
+        let bots = self.gathered().iter().any(|&player| self.is_bot(player));
+        if bots {
+            self.state.people_wait
+        } else {
+            0
+        }
     }
 
     /// Starts the countdown once there are enough players, stops it when there are no longer,
-    /// and shortens it once the round is full. Once every participant is ready, the countdown
+    /// and shortens it once the round is full, though never under the wait for people while
+    /// bots are there ([`Self::people_wait_left`]). Once every player is ready, the countdown
     /// is of [`READY_COUNTDOWN_SECS`], even with fewer than `min_players`; when that is no longer
     /// so, the usual rules apply again from the start.
     fn update_countdown(&mut self, host: &mut dyn Host) {
@@ -607,21 +635,21 @@ impl<G: Game> MiniGame<G> {
             }
             None
         } else {
-            let mut left = match countdown {
-                Some(left) => left,
-                None => {
-                    let secs = self.settings.countdown_secs;
-                    for player in self.gathered() {
-                        let secs = secs.to_string();
-                        host.tell_lang(player, &lang("minigame.chat.starts_in", &[&secs]));
-                    }
-                    u64::from(secs) * TICKS_PER_SECOND
-                }
-            };
+            // never longer than the usual countdown, once the wait for people no longer holds
+            let usual = u64::from(self.settings.countdown_secs) * TICKS_PER_SECOND;
+            let mut left = countdown.unwrap_or(usual).min(usual);
             if count >= self.settings.max_players as usize {
                 left = left.min(u64::from(self.settings.full_countdown_secs) * TICKS_PER_SECOND);
             }
-            Some(left.max(1))
+            // the bots fill the room at once: the people following a player still have time
+            let left = left.max(self.people_wait_left()).max(1);
+            if countdown.is_none() {
+                let secs = left.div_ceil(TICKS_PER_SECOND).to_string();
+                for player in self.gathered() {
+                    host.tell_lang(player, &lang("minigame.chat.starts_in", &[&secs]));
+                }
+            }
+            Some(left)
         };
         self.state.phase = Phase::Waiting { countdown };
     }
@@ -652,6 +680,7 @@ impl<G: Game> MiniGame<G> {
         }
         self.state.ready.clear();
         self.state.voted = false;
+        self.state.people_wait = 0;
         let teams = self.settings.teams.len();
         let at = self.settings.waiting_spawn;
         for (index, &player) in players.iter().enumerate() {

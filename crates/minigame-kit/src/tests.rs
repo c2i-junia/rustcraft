@@ -2837,6 +2837,88 @@ fn the_hub_is_told_at_once_the_players_a_round_takes() {
     assert_eq!(round.host.phases.len(), told + 1);
 }
 
+/// The ticks a waiting room with bots waits for people after a player came.
+fn people_wait(round: &Round) -> u64 {
+    u64::from(round.kit.settings().people_wait_secs) * 20
+}
+
+/// Ticks until the waiting room starts its round (the intro, or the round itself): the ticks it
+/// took.
+fn ticks_to_start(round: &mut Round) -> u64 {
+    let limit = 10 * people_wait(round) + 60 * 20;
+    for count in 0..limit {
+        if !matches!(round.kit.phase(), Phase::Waiting { .. }) {
+            return count;
+        }
+        round.ticks(1);
+    }
+    panic!("never started: {:?}", round.kit.phase());
+}
+
+#[test]
+fn a_room_full_of_bots_does_not_start_before_the_wait_after_the_player_came() {
+    // the kit's bots, always ready, and the habitants, who say they are ready in their time
+    for habitants in [false, true] {
+        let mut round = if habitants {
+            with_habitants(2)
+        } else {
+            Round::new(Last {
+                bots: true,
+                ..Default::default()
+            })
+        };
+        round.join(1);
+        let joined = round.now;
+        round.ticks(1);
+        let max = round.kit.settings().max_players as usize;
+        assert_eq!(round.kit.state().roster.members.len(), max, "full at once");
+        let started = round.now - joined + ticks_to_start(&mut round);
+        assert!(
+            started >= people_wait(&round),
+            "habitants {habitants}: started {started} ticks after the player"
+        );
+    }
+}
+
+#[test]
+fn a_player_who_comes_during_the_wait_takes_a_bots_place_and_is_waited_for() {
+    let mut round = with_bots(&[1], "max");
+    let max = round.kit.settings().max_players as usize;
+    // the round nearly about to start
+    round.ticks(people_wait(&round) - 2);
+    assert!(matches!(round.kit.phase(), Phase::Waiting { .. }));
+    round.join(2);
+    assert_eq!(round.host.bots_removed.len(), 1, "a bot left its place");
+    assert!(round.host.lobby.is_empty(), "the player is not turned back");
+    round.ticks(1);
+    assert_eq!(
+        round.kit.state().roster.members.len(),
+        max,
+        "no bot came back"
+    );
+    let started = 1 + ticks_to_start(&mut round);
+    assert!(
+        started >= people_wait(&round),
+        "started {started} ticks after the second player"
+    );
+}
+
+#[test]
+fn every_player_ready_starts_a_room_of_bots_before_the_wait() {
+    let mut round = with_bots(&[1, 2], "max");
+    assert!(!round.host.bots.is_empty());
+    // one player ready of two: the bots do not make up the vote
+    round.vote(1).unwrap();
+    assert!(round.countdown().unwrap() > u64::from(READY_COUNTDOWN_SECS) * 20);
+    round.vote(2).unwrap();
+    assert_eq!(
+        round.countdown(),
+        Some(u64::from(READY_COUNTDOWN_SECS) * 20)
+    );
+    let started = ticks_to_start(&mut round);
+    assert!(started < people_wait(&round), "{started}");
+}
+
 /// 2026-12-08, 21:00 in Paris: an evening, many personas in a session.
 const EVENING_MS: u64 = 1_796_760_000_000;
 
