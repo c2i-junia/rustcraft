@@ -373,25 +373,41 @@ fn the_side_panel_fits_fifteen_lines() {
         order: Some(("skyblock.order.iron".to_string(), 75, None)),
         next: Some(("skyblock.event.starfall", 40)),
     };
-    let lines = sidebar("12:00", Some(mine()), &life, &mut rows(2));
+    let islands = |lines: &[String]| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|l| l.contains("sidebar.island"))
+            .cloned()
+            .collect()
+    };
+    // four islands: every line of the viewer's, and its next challenges
+    let mut four = rows(2);
+    four.truncate(4);
+    let lines = sidebar("12:00", Some(mine()), &life, &mut four);
     assert!(lines.len() <= SIDEBAR_LINES, "{}", lines.len());
     assert!(lines[2].contains("\u{1F}2\u{1F}45"), "level 2, 45 %");
     assert!(lines[3].contains("\u{1F}II\u{1F}17"), "forge II, 17 coins");
     assert!(lines[5].contains("skyblock.challenge.stonecutter"));
+    assert_eq!(islands(&lines).len(), 4);
+    // eight: the next challenges and two blank lines make room, every island ranked
+    let lines = sidebar("12:00", Some(mine()), &life, &mut rows(2));
+    assert_eq!(lines.len(), SIDEBAR_LINES);
+    assert!(lines[1].contains("\u{1F}2\u{1F}45"), "level 2, 45 %");
+    assert!(lines[2].contains("\u{1F}II\u{1F}17"), "forge II, 17 coins");
+    assert!(!lines.iter().any(|l| l.contains("stonecutter")));
     assert!(
         lines.iter().any(|l| l.contains("\u{1F}1:15")),
         "the order's time"
     );
     assert!(lines.iter().any(|l| l.contains("starfall\u{1F}0:40")));
-    // the best first, the viewer's island always shown, even the lowest
-    let islands: Vec<&String> = lines
-        .iter()
-        .filter(|l| l.contains("sidebar.island"))
-        .collect();
-    assert!(islands[0].contains(TEAMS[7].name));
+    // the best first, the viewer's island among them, even the lowest
+    let ranked = islands(&lines);
+    assert_eq!(ranked.len(), 8);
+    assert!(ranked[0].contains(TEAMS[7].name));
     let lines = sidebar("12:00", Some(mine()), &life, &mut rows(0));
     assert!(lines.len() <= SIDEBAR_LINES, "{}", lines.len());
     assert!(lines.last().unwrap().contains(TEAMS[0].name));
+    assert!(lines.last().unwrap().contains("\u{1F}>"));
     // a spectator sees every island
     let lines = sidebar("12:00", None, &Life::default(), &mut rows(9));
     assert_eq!(

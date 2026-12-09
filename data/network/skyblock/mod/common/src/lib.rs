@@ -1013,48 +1013,67 @@ pub fn mm_ss(secs: u64) -> String {
 
 /// The side panel: the time left, the viewer's level and its progress, its forge and its coins,
 /// its challenges and the next two, the order open and the next event, then the islands, the
-/// best first, as many as there is room for, the viewer's always; lines of the lang files.
+/// best first, the viewer's always; lines of the lang files. When the islands do not fit under
+/// all that (8 of them under a viewer's lines), the next challenges go first, then the blank
+/// lines between the viewer's and the round's, so that every island is ranked.
 pub fn sidebar(left: &str, mine: Option<Mine>, life: &Life, rows: &mut [Row]) -> Vec<String> {
-    let mut lines = vec![lang("skyblock.sidebar.left", &[left])];
+    // each line with the rank it goes at when room lacks, 0 for never
+    let mut head = vec![(0, lang("skyblock.sidebar.left", &[left]))];
     if let Some(mine) = &mine {
         let (level, percent) = level(mine.points);
-        lines.push(String::new());
-        lines.push(lang(
-            "skyblock.sidebar.level",
-            &[&level.to_string(), &percent.to_string()],
+        head.push((3, String::new()));
+        head.push((
+            0,
+            lang(
+                "skyblock.sidebar.level",
+                &[&level.to_string(), &percent.to_string()],
+            ),
         ));
         let forge = match mine.forge {
             0 => "skyblock.sidebar.forge_none".to_string(),
             tier => roman(tier as u32).to_string(),
         };
-        lines.push(lang(
-            "skyblock.sidebar.forge",
-            &[&forge, &mine.coins.to_string()],
+        head.push((
+            0,
+            lang("skyblock.sidebar.forge", &[&forge, &mine.coins.to_string()]),
         ));
-        lines.push(lang(
-            "skyblock.sidebar.challenges",
-            &[
-                &mine.done.count().to_string(),
-                &challenges::CHALLENGES.len().to_string(),
-            ],
+        head.push((
+            0,
+            lang(
+                "skyblock.sidebar.challenges",
+                &[
+                    &mine.done.count().to_string(),
+                    &challenges::CHALLENGES.len().to_string(),
+                ],
+            ),
         ));
         for c in mine.done.next().take(NEXT_CHALLENGES) {
-            lines.push(lang("skyblock.sidebar.next_challenge", &[&c.key()]));
+            head.push((1, lang("skyblock.sidebar.next_challenge", &[&c.key()])));
         }
     }
     if life.order.is_some() || life.next.is_some() {
-        lines.push(String::new());
+        head.push((2, String::new()));
     }
     if let Some((order, secs, first)) = &life.order {
-        lines.push(match first {
-            None => lang("skyblock.sidebar.order", &[order, &mm_ss(*secs)]),
-            Some(team) => lang("skyblock.sidebar.order_taken", &[order, team]),
-        });
+        head.push((
+            0,
+            match first {
+                None => lang("skyblock.sidebar.order", &[order, &mm_ss(*secs)]),
+                Some(team) => lang("skyblock.sidebar.order_taken", &[order, team]),
+            },
+        ));
     }
     if let Some((event, secs)) = life.next {
-        lines.push(lang("skyblock.sidebar.next", &[event, &mm_ss(secs)]));
+        head.push((0, lang("skyblock.sidebar.next", &[event, &mm_ss(secs)])));
     }
-    lines.push(String::new());
+    head.push((0, String::new()));
+    for rank in 1..=3 {
+        if head.len() + rows.len() <= SIDEBAR_LINES {
+            break;
+        }
+        head.retain(|&(r, _)| r != rank);
+    }
+    let mut lines: Vec<String> = head.into_iter().map(|(_, line)| line).collect();
     rows.sort_by_key(|row| std::cmp::Reverse(row.points));
     let room = SIDEBAR_LINES.saturating_sub(lines.len()).max(1);
     let mine_at = rows.iter().position(|row| row.mine);
