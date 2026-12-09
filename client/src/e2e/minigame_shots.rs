@@ -1,8 +1,9 @@
-//! Pictures of The Descent and Bed Wars (`data/network/descent/`, `data/network/bedwars/`, built
-//! by `just build-mods descent bedwars`), each on a server of its pack off the network, for a
-//! human to look at: the camp, the card, the first level, its guardian awake, its brazier and cairn, and the results
-//! of a run lost; a base and its bed, the shop, the middle, an enemy bed broken and the map from
-//! above.
+//! Pictures of The Descent, Bed Wars and Skyblock (`data/network/descent/`,
+//! `data/network/bedwars/`, `data/network/skyblock/`, built by `just build-mods descent bedwars
+//! skyblock`), each on a server of its pack off the network, for a human to look at: the camp, the
+//! card, the first level, its guardian awake, its brazier and cairn, and the results of a run lost;
+//! a base and its bed, the shop, the middle, an enemy bed broken and the map from above; a home
+//! island, its generator, its merchant's shop, Le Comptoir and the ring of islands.
 
 use std::time::{Duration, Instant};
 
@@ -302,4 +303,131 @@ fn snapshot_bed_wars() {
     h.snapshot("bedwars_mid");
     overview(&mut h, Vec3::new(40., 110., 50.), Vec3::new(0., 62., 0.));
     h.snapshot("bedwars_overview");
+}
+
+/// The cell `(a, b)` of the frame of the Skyblock island centred on `(52 * side, 0)` (`common`'s
+/// `Island::at`: `a` out from the middle, `b` to its side), at the height `y`.
+fn skyblock_cell(side: f32, a: f32, b: f32, y: f32) -> Vec3 {
+    Vec3::new(52.0 * side + side * a + 0.5, y, side * b + 0.5)
+}
+
+/// Skyblock, with bots on the islands nobody holds: Le Comptoir where the players wait, then a
+/// home island from its spawn as the round goes (the top bar and the side panel), its generator,
+/// the merchant's shop and each of its tabs, the island from above its tree and from its
+/// generator's side, Le Comptoir from its deck and the ring from above. Saved with
+/// `UI_SNAPSHOTS=1`, as `skyblock_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_skyblock() {
+    let addr = spawn_pack_server_with_ops("skyblock", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 10)")
+        .with_servers(&[("Skyblock", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Skyblock");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    settle(&mut h);
+    h.snapshot("skyblock_waiting");
+
+    // a friend, then the round: the bots take the other islands
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    friend.run_command("/start", SERVER);
+    h.press(KeyCode::KeyG);
+    // the card over the turn of the camera about the ring
+    h.wait_until("the card", Duration::from_secs(30), |w| {
+        w.resource::<RoundIntro>().0.is_some()
+    });
+    h.frames(60);
+    h.snapshot("skyblock_intro");
+    h.wait_until("the round", Duration::from_secs(60), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
+    // on a home island, on the axis x: its side of the middle
+    h.wait_until("at home", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.x.abs() > 40.)
+    });
+    let side = centre(&mut h).x.signum();
+    settle(&mut h);
+    h.frames(60);
+    h.snapshot("skyblock_home");
+
+    // the generator, then the merchant in his stall
+    look_at(&mut h, skyblock_cell(side, -3., 3., 65.5));
+    h.snapshot("skyblock_generator");
+    let merchant = move |w: &World| {
+        mobs_of(w, MobKind::Farmer)
+            .into_iter()
+            .find(|at| at.x.signum() == side && at.x.abs() > 40. && at.z.abs() < 8.)
+    };
+    h.wait_until("the merchant", SERVER, |w| merchant(w).is_some());
+    // his head, just over his counter
+    let at = merchant(h.world()).unwrap();
+    look_at(&mut h, at + Vec3::Y);
+    h.snapshot("skyblock_stall");
+    let shown = |w: &World| w.resource::<crate::ui::menus::shop::ModShop>().0.is_some();
+    // a few heights of his head, from his chin up
+    for i in 0..12 {
+        if shown(h.world()) {
+            break;
+        }
+        let head = Vec3::Y * [1.0, 0.8, 1.2][i % 3];
+        let at = merchant(h.world()).unwrap();
+        look_at(&mut h, at + head);
+        let start = Instant::now();
+        h.key_down(KeyCode::KeyW);
+        while centre(&mut h).distance(at) > 2.8 && start.elapsed() < Duration::from_secs(3) {
+            h.frames(1);
+        }
+        h.key_up(KeyCode::KeyW);
+        let at = merchant(h.world()).unwrap();
+        look_at(&mut h, at + head);
+        right_click(&mut h);
+        h.frames(10);
+    }
+    h.wait_until("the shop", SERVER, shown);
+    h.frames(20);
+    h.snapshot("skyblock_shop_challenges");
+    // the next tabs, by the key of the tabs (the hint of the footer reads "Buy" too)
+    for name in [
+        "skyblock_shop_sell",
+        "skyblock_shop_buy",
+        "skyblock_shop_upgrades",
+        "skyblock_shop_showcase",
+    ] {
+        h.press(KeyCode::ArrowRight);
+        h.frames(20);
+        h.snapshot(name);
+    }
+    h.press(KeyCode::Escape);
+    h.frames(10);
+
+    // the island from beyond its tree, from its generator's side, Le Comptoir, the ring, with no
+    // pickaxe in the view
+    h.hide_the_view_model();
+    overview(
+        &mut h,
+        skyblock_cell(side, 13., -11., 75.),
+        skyblock_cell(side, 0., 0., 64.),
+    );
+    h.snapshot("skyblock_island");
+    overview(
+        &mut h,
+        skyblock_cell(side, -9., 12., 70.),
+        skyblock_cell(side, -1., 0., 64.),
+    );
+    h.snapshot("skyblock_island_generator_side");
+    overview(&mut h, Vec3::new(9., 70., 11.), Vec3::new(0.5, 64., 0.5));
+    h.snapshot("skyblock_comptoir");
+    overview(&mut h, Vec3::new(0.5, 130., 45.), Vec3::new(0.5, 58., 0.5));
+    h.snapshot("skyblock_ring");
+    overview(&mut h, Vec3::new(30., 50., 40.), Vec3::new(0., 62., 0.));
+    h.snapshot("skyblock_below");
 }
