@@ -13,15 +13,24 @@
 #   saving_worlds the running worlds are stopped: their servers save as they stop. From this
 #                 step to the end the hub starts none (it reads this status), so that none runs
 #                 the old image once the new hub runs
-#   restarting    a dump of the database, the `:next` images become the current ones (the
-#                 current ones `:previous`), and Compose restarts the hub and the agent
+#   restarting    a dump of the database when the update brings migrations, the `:next` images
+#                 become the current ones (the current ones `:previous`), and Compose restarts
+#                 the hub and the agent
 #   checking      the hub must answer /healthz within 2 minutes
-# The server is closed from `saving_worlds` to the end only: about 20 s, against the minutes of
-# the build when it came first. A failure before `restarting` changes nothing but the checkout,
-# which goes back (worlds stopped by `saving_worlds` start again on the current images, as
-# players ask for them). A failure after puts the `:previous` images back, restores the dump
-# when the update brought new migrations, and restarts the hub on them (`"reverted": true`).
-# Either way the status is `failed`, with the step and the last lines of the log.
+# The server is closed from `saving_worlds` to the end only: a few seconds, a few more with
+# migrations, against the minutes of the build when it came first. A failure before
+# `restarting` changes nothing but the checkout, which goes back (worlds stopped by
+# `saving_worlds` start again on the current images, as players ask for them). A failure after
+# puts the `:previous` images back, restores the dump when the update brought migrations, and
+# restarts the hub on them (`"reverted": true`). Either way the status is `failed`, with the
+# step and the last lines of the log.
+#
+# An update that changes none of the hub's files (`HUB_PATHS`, below) since the hub's images
+# were built (`hub_commit`) has no other step than `fetching` and `building`, which builds the
+# worlds' image alone and makes it the current one: the hub and the worlds keep running and
+# nothing closes. The running worlds end on the image they started with (10 minutes after their
+# last player), the next ones start on the new one. The PROTOCOL_ID cannot have changed (it is
+# in `crates/protocol`, one of the hub's), so the games join both.
 #
 # status.json also tells the kind of request (`update` or `rollback`), the PROTOCOL_ID of the
 # checkout before and after the fetch (`from_protocol`, `to_protocol`), and when each step
@@ -29,6 +38,11 @@
 # the history of deployments of the web admin.
 #
 # The worlds take the new image of the server at their next start.
+#
+#   rustcraft-update.sh                 does the update or the rollback asked for, if any
+#   rustcraft-update.sh --hub-files TO  the hub's files that an update to the commit TO changes
+#                                       (exit 1 if none: it would leave the hub and the worlds
+#                                       running); rustcraft-autoupdate.sh asks it
 #
 # A rollback (`request/rollback`, asked from the web admin's Machine page) puts back the images
 # the last update kept, with the same status.json:
@@ -56,8 +70,21 @@ request=
 log=$state/update.log
 run=$state/run
 compose=(docker compose -f "$repo/hub/compose.yaml")
+build=(docker build --progress=plain --build-arg "CARGO_BUILD_JOBS=$jobs")
 # image:current-tag, as Compose and realm-agent.toml name them
 images=(rustcraft-server:hub rustcraft-hub:latest rustcraft-realm-agent:latest)
+
+# What the images of the hub and of its agent are built from (hub/Dockerfile) and what Compose
+# runs them with (compose.yaml and the files of its `configs`): an update that changes none of
+# them leaves the hub running (see the header). Git pathspecs, as VPS_PATHS of
+# rustcraft-autoupdate.sh; keep them in step with hub/Dockerfile. Not `hub/deploy`: the updaters
+# install themselves at the end of any update.
+HUB_PATHS=(
+    rust-toolchain.toml Cargo.toml .cargo crates/protocol crates/habitants hub tools/perf-viewer
+    ':(exclude)hub/deploy' ':(exclude)hub/tests' ':(exclude)hub/scripts' ':(exclude)hub/probe'
+    ':(exclude)hub/secrets.example' ':(exclude)hub/realm-agent.example.toml'
+    ':(exclude)hub/.gitignore' ':(exclude,glob)**/*.md'
+)
 
 # A JSON string of $1, without the control characters a log may hold.
 json_string() {
@@ -150,13 +177,37 @@ untag_next() {
     done
 }
 
+# Whether the hub answers within 2 minutes; asked often, as the server is closed meanwhile.
 hub_answers() {
     local i
-    for i in $(seq 60); do
+    for i in $(seq 240); do
         curl -fsS -m 2 "$hub_url/healthz" > /dev/null 2>&1 && return 0
-        sleep 2
+        sleep 0.5
     done
     return 1
+}
+
+# The commit the images of the hub and of its agent were built from: the label of the hub's
+# image, or `built` for an image made before it had one (the three images were then always
+# built together). Nothing when neither tells.
+hub_commit() {
+    local commit
+    commit=$(docker image inspect -f '{{index .Config.Labels "dev.rustcraft.hub-commit"}}' \
+        "${images[1]}" 2> /dev/null || true)
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] || commit=$(cat "$state/built" 2> /dev/null || true)
+    printf '%s' "$commit"
+}
+
+# The files of HUB_PATHS that the commit $1 changes since the hub's images; a line that says so
+# when their commit is not known, as all would then be built again.
+hub_files() {
+    local from
+    from=$(hub_commit)
+    if [[ -z $from ]] || ! git -C "$repo" cat-file -e "$from^{commit}" 2> /dev/null; then
+        echo "(the commit of the hub's images is not known)"
+        return
+    fi
+    git -C "$repo" diff --name-only "$from" "$1" -- "${HUB_PATHS[@]}"
 }
 
 kind=update
@@ -286,7 +337,74 @@ fail_with() {
     printf '%s' "$1" > "$run/error"
 }
 
+# The image of the worlds, tagged `:next`, with the commit and the branch its telemetry tells (the
+# image has no .git).
+build_server() {
+    "${build[@]}" --build-arg "RUSTCRAFT_COMMIT=$(git -C "$repo" rev-parse --short=7 HEAD)" \
+        --build-arg "RUSTCRAFT_BRANCH=$branch" \
+        -t rustcraft-server:next "$repo" >> "$log" 2>&1
+}
+
+# The commit of the images now `:previous`, which a rollback puts back.
+keep_previous_commit() {
+    if [[ -s $state/built ]]; then
+        cp "$state/built" "$state/previous"
+    else
+        rm -f "$state/previous"
+    fi
+}
+
+# The end of an update: the commit of the current images, and the new updaters.
+finish() {
+    git -C "$repo" rev-parse HEAD > "$state/built"
+    untag_next
+    docker image prune -f >> "$log" 2>&1 || true
+    # the updater of the new code, for the next update (a new file: this one keeps running),
+    # and the automatic updates' script, where it is installed beside it
+    local script new installed
+    for script in rustcraft-update.sh rustcraft-autoupdate.sh; do
+        new=$repo/hub/deploy/$script
+        installed=$(dirname "$0")/$script
+        [[ $script == rustcraft-update.sh || -f $installed ]] || continue
+        if [[ -f $new ]] && ! cmp -s "$new" "$installed"; then
+            install -m 755 "$new" "$installed.new" && mv "$installed.new" "$installed"
+            echo "== $script was updated" >> "$log"
+        fi
+    done
+    rm -f "$run/error" "$run/step"
+    date +%s > "$run/finished_at"
+    echo "== done" >> "$log"
+    stop_heartbeat
+    write_status done
+}
+
+# An update that changes none of the hub's files (see the header): the worlds' image alone.
+update_worlds_only() {
+    echo "== none of the hub's files changed since $(hub_commit | cut -c1-8): the hub and the" \
+        "worlds keep running, the next worlds start on the new image" >> "$log"
+    step building
+    fail_with "Building the server failed."
+    build_server
+    # the images before this update, which a rollback puts back: the hub's and the agent's are
+    # the current ones, and stay
+    retag current previous
+    keep_previous_commit
+    docker tag rustcraft-server:next "${images[0]}"
+    finish
+}
+
 main() {
+    if [[ ${1:-} == --hub-files ]]; then
+        if [[ $# -ne 2 ]]; then
+            echo "usage: $0 [--hub-files TO]" >&2
+            return 2
+        fi
+        local files
+        files=$(hub_files "$2")
+        [[ -n $files ]] && printf '%s\n' "$files"
+        [[ -n $files ]]
+        return
+    fi
     install -d -m 755 "$state"
     exec 9> "$state/lock"
     flock -n 9 || exit 0
@@ -352,14 +470,19 @@ main() {
         return
     fi
 
+    # apart, so that a failure of git fails the update rather than reads as no change
+    local hub_changes
+    hub_changes=$(hub_files HEAD)
+    if [[ -z $hub_changes ]]; then
+        update_worlds_only
+        return
+    fi
+    echo "== $(wc -l <<< "$hub_changes") of the hub's files changed: it restarts once built" >> "$log"
+
     # the hub and the worlds keep running meanwhile: the server closes only after the build
     step building
     fail_with "Building the server failed."
-    local build=(docker build --progress=plain --build-arg "CARGO_BUILD_JOBS=$jobs")
-    # the commit and the branch its telemetry tells (the image has no .git)
-    "${build[@]}" --build-arg "RUSTCRAFT_COMMIT=$(git -C "$repo" rev-parse --short=7 HEAD)" \
-        --build-arg "RUSTCRAFT_BRANCH=$branch" \
-        -t rustcraft-server:next "$repo" >> "$log" 2>&1
+    build_server
     fail_with "Building the hub failed."
     # the commit the hub tells on the admin's Pulse; both targets share the builder stage, so
     # both get it, or the agent's build would build the hub again
@@ -386,45 +509,24 @@ main() {
 
     step restarting
     fail_with "Restarting the hub failed."
-    install -d -m 700 "$backups"
-    dumped=$backups/hub-before-update.dump
-    (umask 077 && "${compose[@]}" exec -T db pg_dump -U hub -Fc hub > "$dumped.part")
-    mv "$dumped.part" "$dumped"
+    # the dump a failure restores (`on_exit`), which takes seconds of the closed server: only
+    # when the update brings migrations, which a failure must undo
+    if ! git -C "$repo" diff --quiet "$from_commit" HEAD -- hub/migrations; then
+        install -d -m 700 "$backups"
+        dumped=$backups/hub-before-update.dump
+        (umask 077 && "${compose[@]}" exec -T db pg_dump -U hub -Fc hub > "$dumped.part")
+        mv "$dumped.part" "$dumped"
+    fi
     switched=1
     retag current previous
     retag next current
-    # the commit of the images now `:previous`, which a rollback puts back
-    if [[ -s $state/built ]]; then
-        cp "$state/built" "$state/previous"
-    else
-        rm -f "$state/previous"
-    fi
+    keep_previous_commit
     "${compose[@]}" up -d --no-build hub realm-agent >> "$log" 2>&1
 
     step checking
     fail_with "The new hub did not answer."
     hub_answers
-
-    git -C "$repo" rev-parse HEAD > "$state/built"
-    untag_next
-    docker image prune -f >> "$log" 2>&1 || true
-    # the updater of the new code, for the next update (a new file: this one keeps running),
-    # and the automatic updates' script, where it is installed beside it
-    local script new installed
-    for script in rustcraft-update.sh rustcraft-autoupdate.sh; do
-        new=$repo/hub/deploy/$script
-        installed=$(dirname "$0")/$script
-        [[ $script == rustcraft-update.sh || -f $installed ]] || continue
-        if [[ -f $new ]] && ! cmp -s "$new" "$installed"; then
-            install -m 755 "$new" "$installed.new" && mv "$installed.new" "$installed"
-            echo "== $script was updated" >> "$log"
-        fi
-    done
-    rm -f "$run/error" "$run/step"
-    date +%s > "$run/finished_at"
-    echo "== done" >> "$log"
-    stop_heartbeat
-    write_status done
+    finish
 }
 
 main "$@"

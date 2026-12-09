@@ -93,6 +93,19 @@ pub struct AppState {
     pub packs: Arc<packs::PackRegistry>,
 }
 
+impl AppState {
+    /// The commit the machine runs: that of the updater's last update or rollback (`built`),
+    /// which the hub's own ([`HUB_COMMIT`]) may be older than, as an update that changes none
+    /// of the hub's files leaves the hub running (`deploy/rustcraft-update.sh`); the hub's own
+    /// without an updater, or before its first update.
+    pub fn deployed_commit(&self) -> String {
+        self.updates
+            .as_deref()
+            .and_then(update::Updates::built)
+            .unwrap_or_else(|| HUB_COMMIT.to_owned())
+    }
+}
+
 /// Connects to the database and applies the migrations.
 pub async fn connect(database_url: &str) -> anyhow::Result<PgPool> {
     let db = PgPoolOptions::new()

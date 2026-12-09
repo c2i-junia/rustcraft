@@ -22,9 +22,11 @@
 #     `shared-server`; not the client's jobs); and the newest run of the workflows Hub and Docker
 #     Image at or before the candidate succeeded, when it is newer than `built` (they run only
 #     on the pushes that change their paths);
-#   - worlds run (`rustcraft-realm-*`): the update would stop them, so it waits for them to stop
-#     (10 minutes after their last player left), up to AUTO_MAX_DEFER_HOURS (6; 0 waits forever),
-#     then goes on: their servers save as they stop.
+#   - worlds run (`rustcraft-realm-*`) and the update restarts the hub, which stops them: it
+#     waits for them to stop (10 minutes after their last player left), up to
+#     AUTO_MAX_DEFER_HOURS (6; 0 waits forever), then goes on: their servers save as they stop.
+#     An update that changes none of the hub's files (the updater's `--hub-files`) stops
+#     nothing, and goes at once: the worlds end on their image, the next ones take the new one.
 # A decision is logged once, not at each run: `autoupdate.log` in the update folder (one line
 # each: date, event, commit, details) and the journal (`journalctl -u rustcraft-autoupdate`).
 #
@@ -234,6 +236,17 @@ running_worlds() {
     docker ps --format '{{.Names}}' | grep -cE '^rustcraft-realm-[0-9a-f-]{36}$' || true
 }
 
+# Whether the update to $1 restarts the hub, which stops the worlds, as the updater installed
+# beside this script tells: one that does not know `--hub-files` always restarts it, and so
+# does a failure to tell.
+restarts_hub() {
+    local updater code=0
+    updater=$(dirname "$0")/rustcraft-update.sh
+    grep -q -- '--hub-files' "$updater" 2> /dev/null || return 0
+    "$updater" --hub-files "$1" > /dev/null 2>&1 || code=$?
+    ((code != 1))
+}
+
 # The newest run at or before $1 of the workflow $2, when newer than $3: `ok`, `waiting`, or
 # what failed.
 path_workflow() {
@@ -369,7 +382,9 @@ main() {
 
     local worlds now since=
     worlds=$(running_worlds)
-    if ((worlds > 0)); then
+    if ((worlds > 0)) && ! restarts_hub "$candidate"; then
+        note seamless "$candidate" "$worlds worlds run, but the update leaves the hub running: they end on their image"
+    elif ((worlds > 0)); then
         now=$(date +%s)
         since=$(cat "$deferred" 2> /dev/null || true)
         [[ $since =~ ^[0-9]+$ ]] || since=$now

@@ -289,6 +289,19 @@ async fn updater_writes(hub: &TestHub, dir: &Dir, status: Value) {
 }
 
 #[tokio::test]
+async fn the_machine_runs_the_commit_of_its_last_update_though_the_hub_is_older() {
+    let (hub, dir) = hub_with_updates().await;
+    let cookie = staff(&hub, "boss", RoleArg::Admin).await;
+    // an update that changed none of the hub's files left this hub running
+    let built = "b1".repeat(20);
+    std::fs::write(dir.0.join("built"), format!("{built}\n")).unwrap();
+    let page = body(call(&hub, "GET", "/v1/admin/releases", Some(&cookie), None).await).await;
+    assert_eq!(page["chain"]["hub"]["commit"], built.as_str());
+    let pulse = body(call(&hub, "GET", "/v1/admin/pulse", Some(&cookie), None).await).await;
+    assert_eq!(pulse["hub"]["commit"], built.as_str());
+}
+
+#[tokio::test]
 async fn a_deployment_is_written_from_the_updater_s_status_with_its_steps() {
     let (hub, dir) = hub_with_updates().await;
     let cookie = staff(&hub, "boss", RoleArg::Admin).await;

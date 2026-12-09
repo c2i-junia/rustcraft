@@ -1413,7 +1413,12 @@ hub.rustcraft.dev {
         file_server
     }
     handle {
-        reverse_proxy 127.0.0.1:8080
+        # While an update restarts the hub, its requests wait for the new one (up to 20 s)
+        # rather than fail with a 502
+        reverse_proxy 127.0.0.1:8080 {
+            lb_try_duration 20s
+            lb_try_interval 250ms
+        }
     }
 }
 CADDY
@@ -1421,6 +1426,13 @@ caddy validate --config /etc/caddy/Caddyfile
 systemctl reload caddy
 curl -fsS https://hub.rustcraft.dev/.well-known/rustcraft-hub
 ```
+
+Caddy tries the hub again every 250 ms while it cannot connect to it, which is the case while
+Compose recreates its container, for any request; a `GET` is tried again too when the
+connection broke before the answer, as when Docker's proxy takes a connection the hub no longer
+or not yet listens for. The hub binds its port before anything else at its start, and ends the
+requests under way at `docker stop` (`init: true` in `compose.yaml` hands it the SIGTERM), so
+both are short.
 
 Caddy gets the certificate of `hub.rustcraft.dev` by itself once the DNS record is there.
 `Strict-Transport-Security` makes browsers that have seen the hub never reach it over plain
@@ -1579,14 +1591,30 @@ the hub, which sees neither Docker nor the checkout, leaves a request file in
 3. `saving_worlds`: the running worlds are stopped (their servers save on SIGTERM). From this
    step to the end the hub starts none (503 `updating`), so that none runs the old image under
    the new hub.
-4. `restarting`: a dump of the database (`/var/backups/rustcraft-hub/hub-before-update.dump`),
-   the current images are tagged `:previous` and the `:next` ones take their names, and Compose
-   restarts the hub and the agent.
+4. `restarting`: a dump of the database (`/var/backups/rustcraft-hub/hub-before-update.dump`)
+   when the update brings migrations, the current images are tagged `:previous` and the `:next`
+   ones take their names, and Compose restarts the hub and the agent.
 5. `checking`: the hub must answer `/healthz` within 2 minutes.
 
-The official server is closed from step 3 to the end only, about 20 seconds; it was closed for
-the whole build (6 to 8 minutes) when the worlds stopped first. A rollback closes it for its
+The official server is closed from step 3 to the end only: a few seconds, plus about 7 for the
+dump when there are migrations; it was closed for the whole build (6 to 8 minutes) when the
+worlds stopped first. Meanwhile the game asks the hub again rather than shows an error, and
+Caddy holds the requests that come while the hub is down (step 8). A rollback closes it for its
 whole run (`rolling_back`, `checking`).
+
+An update that changes none of the files the hub and the agent are built from or run with
+(`HUB_PATHS` in the script: `hub/` but for its tests, scripts, probe, examples and `deploy/`,
+`crates/protocol`, `crates/habitants`, `tools/perf-viewer`, the root manifest, `.cargo/` and
+`rust-toolchain.toml`), since the commit of the hub's image (its label
+`dev.rustcraft.hub-commit`, or `built` for an image without one), closes nothing: step 2 builds
+the image of the worlds alone and makes it the current one, and the update ends there. The hub
+and the running worlds go on; each world ends on the image it started with (10 minutes after
+its last player) and the next ones start on the new one. Its `PROTOCOL_ID` is the same (it is in
+`crates/protocol`), so the players' games join both. A rollback of it trades the worlds' image
+back and leaves the hub running as well. `rustcraft-update.sh --hub-files <commit>` prints the
+hub's files an update to `<commit>` would change (exit 1 if none). The web admin shows the
+commit of the last update (`built`) as the one the machine runs, the hub's own being older after
+such updates.
 
 Any failure goes back: before step 4 only the checkout changed, and it is reset; after, the
 `:previous` images take their names again, the dump is restored if the update brought
@@ -1672,9 +1700,10 @@ It asks for an update when all of these hold, and says why not otherwise:
   (`autoupdate.rejected`): after a failed update or a rollback, the machine waits for a newer
   commit, or an update asked by hand;
 - the updater is not running, and no request waits for it;
-- no world runs: an update stops them, so it waits for them to stop (10 minutes after their last
-  player), for at most `AUTO_MAX_DEFER_HOURS` (6; 0 waits forever), then goes on (they save as
-  they stop).
+- no world runs, when the update restarts the hub: it stops them, so it waits for them to stop
+  (10 minutes after their last player), for at most `AUTO_MAX_DEFER_HOURS` (6; 0 waits forever),
+  then goes on (they save as they stop). An update that leaves the hub running (step 13, asked
+  of the updater with `--hub-files`) goes at once, worlds or not (`seamless` in the log).
 
 Each decision is written once to `/var/lib/rustcraft-update/autoupdate.log` (date, event, commit,
 details: `requested`, then `done` or `failed` with the update's duration, `deferred`, `ci-red`,

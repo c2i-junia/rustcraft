@@ -83,5 +83,11 @@ COPY tools/perf-viewer/index.html tools/perf-viewer/analysis.js tools/perf-viewe
 # The folder of the telemetry's snapshots, the hub's: a new volume mounted there takes its owner
 COPY --from=builder --chown=65532:65532 /telemetry /var/lib/rustcraft-hub/telemetry
 
+# The commit again, on the image: the updater reads it to tell whether an update changes the hub
+# (hub/deploy/rustcraft-update.sh, `hub_commit`). Not on the agent's image, which stays the same
+# from one commit to the next as long as its binary does.
+ARG RUSTCRAFT_HUB_COMMIT
+LABEL dev.rustcraft.hub-commit="${RUSTCRAFT_HUB_COMMIT}"
+
 USER nonroot
 ENTRYPOINT ["rustcraft-hub", "serve"]

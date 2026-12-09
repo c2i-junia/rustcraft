@@ -1,5 +1,6 @@
 //! Joining the official network from the main menu: the hub is asked where its lobby is
-//! (`GET /v1/network`), again every `LOBBY_POLL` while it answers that the lobby starts, then the
+//! (`GET /v1/network`), again every `LOBBY_POLL` while it answers that the lobby starts or that
+//! it restarts on a new version, then the
 //! status port of the lobby is waited for as for a hosted world, all on a thread while the
 //! connecting card shows "Joining the official server...". The session is one of the official
 //! network (`NetworkSession`): it learns its lobby, and the host its transfers may go to, from
@@ -68,9 +69,10 @@ pub(crate) fn token_of(address: &RealmAddress) -> Result<Option<Vec<u8>>, Connec
     }
 }
 
-/// Asks the hub where the lobby is, every `poll` while it starts, for `timeout` at most: the
-/// lobby as `host:port`, and the connect token of the hub to join it, if any. Gives up once
-/// `cancel` is set. Blocks: call it from a thread.
+/// Asks the hub where the lobby is, every `poll` while it starts, or while the hub restarts on a
+/// new version (`updating`, for seconds), for `timeout` at most: the lobby as `host:port`, and
+/// the connect token of the hub to join it, if any. Gives up once `cancel` is set. Blocks: call
+/// it from a thread.
 pub fn find_lobby(
     client: &HubClient,
     hub: &str,
@@ -86,17 +88,23 @@ pub fn find_lobby(
             ));
         }
         let asked = Instant::now();
-        let status = client
-            .network(session)
-            .map_err(|error| failure_of(error, hub))?;
-        match status.lobby {
-            NetworkLobby::Address(address) => {
-                return Ok((typed_address(&address), token_of(&address)?))
-            }
-            NetworkLobby::Pending(_) => {}
-        }
-        if Instant::now() + poll >= deadline {
-            return Err(ConnectError::NetworkFailed(NetworkFailure::NotStarted));
+        let answer = client.network(session);
+        let last = Instant::now() + poll >= deadline;
+        match answer {
+            Ok(status) => match status.lobby {
+                NetworkLobby::Address(address) => {
+                    return Ok((typed_address(&address), token_of(&address)?))
+                }
+                NetworkLobby::Pending(_) if last => {
+                    return Err(ConnectError::NetworkFailed(NetworkFailure::NotStarted))
+                }
+                NetworkLobby::Pending(_) => {}
+            },
+            Err(HubError::Api {
+                code: ErrorCode::Updating,
+                ..
+            }) if !last => info!("The hub restarts on a new version: asking again"),
+            Err(error) => return Err(failure_of(error, hub)),
         }
         thread::sleep(poll.saturating_sub(asked.elapsed()));
     }
@@ -458,10 +466,27 @@ mod tests {
     }
 
     #[test]
+    fn the_hub_is_asked_again_while_it_restarts_on_a_new_version() {
+        let updating = Canned::error(503, "updating", "The hub is restarting.");
+        let mut answers = vec![updating.clone(), updating.clone(), Canned::ok(READY)];
+        answers.extend(vec![updating; 20]);
+        let hub = TestHub::start(answers);
+        assert_eq!(
+            ask(&hub.url, Duration::from_secs(10)),
+            Ok("play.example:25000".into())
+        );
+        assert_eq!(hub.requests().len(), 3);
+        // a restart longer than the wait is said
+        assert_eq!(
+            ask(&hub.url, Duration::from_millis(200)),
+            Err(ConnectError::NetworkFailed(NetworkFailure::Updating))
+        );
+    }
+
+    #[test]
     fn each_refusal_of_the_hub_is_told_apart() {
         let hub = TestHub::start(vec![
             Canned::error(503, "no_free_slot", "Full."),
-            Canned::error(503, "updating", "The hub is updating."),
             Canned::error(401, "unauthorized", "Log in again."),
             Canned::error(403, "forbidden", "Your account is suspended."),
         ]);
@@ -469,10 +494,6 @@ mod tests {
         assert_eq!(
             ask(&hub.url, timeout),
             Err(ConnectError::NetworkFailed(NetworkFailure::NoFreeSlot))
-        );
-        assert_eq!(
-            ask(&hub.url, timeout),
-            Err(ConnectError::NetworkFailed(NetworkFailure::Updating))
         );
         assert_eq!(ask(&hub.url, timeout), Err(ConnectError::HubSessionEnded));
         assert_eq!(

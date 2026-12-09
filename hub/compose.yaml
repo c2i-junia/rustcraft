@@ -41,6 +41,10 @@ services:
     image: rustcraft-hub
     restart: unless-stopped
     logging: *logging
+    # Docker's init as PID 1, which hands the hub `docker stop`'s SIGTERM: the hub ends the
+    # requests under way and stops within seconds, not after the 10 s of the SIGKILL that a PID
+    # 1 without a handler waits for (README.md, step 8)
+    init: true
     depends_on:
       db:
         condition: service_healthy
@@ -122,6 +126,8 @@ services:
     image: rustcraft-realm-agent
     restart: unless-stopped
     logging: *logging
+    # As the hub's: SIGTERM stops the agent at once
+    init: true
     configs:
       - source: realm_agent
         target: /etc/rustcraft/realm-agent.toml

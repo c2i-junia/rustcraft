@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use bevy::prelude::*;
-use rustcraft_protocol::api::RealmAddress;
+use rustcraft_protocol::api::{ErrorCode, RealmAddress};
 use rustcraft_protocol::normalize_address;
 use uuid::Uuid;
 
@@ -20,7 +20,7 @@ use super::status::{InFlight, ServerStatus, StatusProbe};
 use super::transfer::host_of;
 use super::{TargetServer, TargetServerState};
 use crate::account::file::AccountFile;
-use crate::account::hub::{hub_message, HubClient};
+use crate::account::hub::{hub_message, HubClient, HubError};
 use crate::state::GameState;
 use crate::ui::menus::account::end_revoked_session;
 use crate::ui::menus::MenuState;
@@ -67,9 +67,10 @@ pub fn typed_address(address: &RealmAddress) -> String {
     format!("{}:{}", address.host, address.port)
 }
 
-/// Asks the hub to start the world, then asks its status port every `POLL_EVERY` until it
-/// answers, for `timeout` at most from the hub's answer. Gives up once `cancel` is set. Blocks:
-/// call it from a thread.
+/// Asks the hub to start the world, again every `POLL_EVERY` while the hub restarts on a new
+/// version (`updating`, for seconds), then asks the world's status port every `POLL_EVERY`
+/// until it answers, for `timeout` at most from the hub's answer (and from the first ask while
+/// the hub restarts). Gives up once `cancel` is set. Blocks: call it from a thread.
 pub fn start_and_wait(
     client: &HubClient,
     hub: &str,
@@ -79,13 +80,24 @@ pub fn start_and_wait(
     timeout: Duration,
     cancel: &AtomicBool,
 ) -> Result<(String, SocketAddr), ConnectError> {
-    let started = client.start_realm(session, join.realm).map_err(|error| {
-        if error.is_unauthorized() {
-            ConnectError::HubSessionEnded
-        } else {
-            ConnectError::HostedWorldFailed(hub_message(&error, hub))
+    let restarts_until = Instant::now() + timeout;
+    let started = loop {
+        let asked = Instant::now();
+        match client.start_realm(session, join.realm) {
+            Ok(started) => break started,
+            Err(HubError::Api {
+                code: ErrorCode::Updating,
+                ..
+            }) if Instant::now() + POLL_EVERY < restarts_until
+                && !cancel.load(Ordering::SeqCst) =>
+            {
+                info!("The hub restarts on a new version: asking again");
+                thread::sleep(POLL_EVERY.saturating_sub(asked.elapsed()));
+            }
+            Err(error) if error.is_unauthorized() => return Err(ConnectError::HubSessionEnded),
+            Err(error) => return Err(ConnectError::HostedWorldFailed(hub_message(&error, hub))),
         }
-    })?;
+    };
     let address = RealmAddress {
         host: started.host,
         port: started.port,
@@ -460,6 +472,47 @@ mod tests {
             ))
         );
         assert_eq!(hub.requests().len(), 3);
+    }
+
+    #[test]
+    fn a_world_is_started_once_the_hub_is_back_from_its_update() {
+        let updating = Canned::error(503, "updating", "The hub is restarting.");
+        let mut answers = vec![updating.clone(), running()];
+        answers.extend(vec![updating; 20]);
+        let hub = TestHub::start(answers);
+        fn online(_: &str) -> ServerStatus {
+            ServerStatus::Online {
+                players: 0,
+                max_players: 10,
+                latency: Duration::from_millis(5),
+            }
+        }
+        let ask = |timeout| {
+            start_and_wait(
+                &HubClient::new(&hub.url),
+                &hub.url,
+                "tok",
+                &join(),
+                (StatusProbe(online), AddressResolver(local)),
+                timeout,
+                &AtomicBool::new(false),
+            )
+        };
+        assert_eq!(
+            ask(Duration::from_secs(10)),
+            Ok((
+                "play.example:25000".to_string(),
+                "127.0.0.1:25000".parse().unwrap()
+            ))
+        );
+        assert_eq!(hub.requests().len(), 2);
+        // a restart longer than the wait is said, in the hub's words
+        assert_eq!(
+            ask(Duration::from_millis(600)),
+            Err(ConnectError::HostedWorldFailed(
+                "The hub is restarting.".into()
+            ))
+        );
     }
 
     /// How many times `counted` was asked.

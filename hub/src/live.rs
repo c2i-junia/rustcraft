@@ -7,14 +7,17 @@
 //! checks (the worlds' states and players, the feed of the network, the open reports), and by
 //! [`spawn_update_watch`] (the updater's status file).
 
-use std::{convert::Infallible, time::Duration};
+use std::{convert::Infallible, future::Future, time::Duration};
 
 use axum::{
     extract::State,
     response::sse::{Event, KeepAlive, Sse},
 };
 use futures_util::{stream, Stream, StreamExt};
-use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::{
+    broadcast::{self, error::RecvError},
+    watch,
+};
 
 use crate::{feed, sessions::StaffSession, update::UpdaterRecord, AppState};
 
@@ -79,12 +82,15 @@ pub const STREAM_LIFETIME: Duration = Duration::from_secs(15 * 60);
 /// The channel the topics go through to every open stream.
 pub struct Live {
     sender: broadcast::Sender<Topic>,
+    /// Set once the hub stops ([`Live::close`]).
+    closing: watch::Sender<bool>,
 }
 
 impl Default for Live {
     fn default() -> Self {
         Self {
             sender: broadcast::channel(64).0,
+            closing: watch::channel(false).0,
         }
     }
 }
@@ -97,6 +103,20 @@ impl Live {
 
     pub fn subscribe(&self) -> broadcast::Receiver<Topic> {
         self.sender.subscribe()
+    }
+
+    /// Ends the open streams, and those opened after: the hub stops, and would otherwise wait
+    /// for them, which never end by themselves. The pages open them again on the next hub.
+    pub fn close(&self) {
+        self.closing.send_replace(true);
+    }
+
+    /// Resolves once [`Live::close`] was called.
+    fn closed(&self) -> impl Future<Output = ()> + Send + 'static {
+        let mut closing = self.closing.subscribe();
+        async move {
+            let _ = closing.wait_for(|closing| *closing).await;
+        }
     }
 }
 
@@ -130,7 +150,9 @@ pub async fn stream(
     State(state): State<AppState>,
     _session: StaffSession,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let events = events(state.live.subscribe()).take_until(tokio::time::sleep(STREAM_LIFETIME));
+    let events = events(state.live.subscribe())
+        .take_until(tokio::time::sleep(STREAM_LIFETIME))
+        .take_until(state.live.closed());
     Sse::new(events).keep_alive(KeepAlive::new().interval(KEEPALIVE).text("keepalive"))
 }
 
@@ -250,5 +272,18 @@ mod tests {
         let events: Vec<_> = events(receiver).collect().await;
         // the 64 kept, after every topic once for those lost
         assert_eq!(events.len(), Topic::ALL.len() + 64);
+    }
+
+    #[tokio::test]
+    async fn the_streams_end_when_the_hub_stops() {
+        let live = Live::default();
+        let open = events(live.subscribe()).take_until(live.closed());
+        live.close();
+        let late = events(live.subscribe()).take_until(live.closed());
+        // the hub, still there, would keep them open forever otherwise
+        let ended = tokio::time::timeout(Duration::from_secs(5), async {
+            (open.count().await, late.count().await)
+        });
+        assert_eq!(ended.await.ok(), Some((0, 0)));
     }
 }

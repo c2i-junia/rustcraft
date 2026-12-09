@@ -16,14 +16,15 @@ use crate::{
     machine::Health,
     sessions::StaffSession,
     status::{network_now, LobbyState},
-    AppState, HUB_COMMIT,
+    AppState,
 };
 
 /// The hub: the commit it runs, how far it is behind `main`, the CI of `main`, and the update
 /// under way or the last one.
 #[derive(Debug, Serialize)]
 struct HubBrick {
-    commit: &'static str,
+    /// The commit the machine runs ([`AppState::deployed_commit`]).
+    commit: String,
     main: Option<Commit>,
     /// The commits of `main` the hub lacks; none when GitHub or the hub's commit is unknown.
     behind: Option<u32>,
@@ -159,7 +160,8 @@ pub(super) async fn pulse(
             None
         }
     };
-    let (repo, machine) = tokio::join!(state.github.state(HUB_COMMIT), machine);
+    let commit = state.deployed_commit();
+    let (repo, machine) = tokio::join!(state.github.state(&commit), machine);
     let update = state.updates.as_deref().and_then(|updates| {
         updates
             .status()
@@ -324,7 +326,7 @@ pub(super) async fn pulse(
                 "The hub is {} behind main",
                 plural(behind, "commit", "commits")
             ),
-            detail: Some(format!("It runs {}", short(HUB_COMMIT))),
+            detail: Some(format!("It runs {}", short(&commit))),
             href: "/releases".into(),
             action: "Deploy",
         });
@@ -337,7 +339,7 @@ pub(super) async fn pulse(
 
     Ok(Json(Pulse {
         hub: HubBrick {
-            commit: HUB_COMMIT,
+            commit,
             main: repo.main,
             behind: repo.behind,
             compare_url: repo.compare_url,

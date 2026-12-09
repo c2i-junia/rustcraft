@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 
 use clap::Parser;
 use rustcraft_hub::{
@@ -23,7 +23,16 @@ use rustcraft_hub::{
     update::Updates,
     AppState,
 };
+use tokio::{
+    signal::unix::{signal, SignalKind},
+    sync::Notify,
+};
 use tracing_subscriber::EnvFilter;
+
+/// How long the requests under way may take to end once the hub is asked to stop (`docker
+/// stop`, as an update restarts it): it takes no new one meanwhile, and stops at the end of it
+/// however many are left.
+const STOP_GRACE: Duration = Duration::from_secs(5);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -46,6 +55,10 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(args: ServeArgs) -> anyhow::Result<()> {
+    // Bound first, so that a request that comes while the hub starts waits for it rather than
+    // finds no one: as an update restarts it, Caddy's requests reach the port as soon as the
+    // container runs (hub/README.md, step 8)
+    let listener = tokio::net::TcpListener::bind(args.listen).await?;
     let signing_key = config::read_signing_key(&args.signing_key_file)?;
     let ip_secret = config::read_ip_secret(&args.ip_secret_file)?;
     let admin_ui = args.admin_dir.map(AdminUi::load).transpose()?;
@@ -120,9 +133,46 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     presence::spawn(state.clone());
     telemetry::spawn(state.clone());
     live::spawn_update_watch(state.clone());
-    let listener = tokio::net::TcpListener::bind(args.listen).await?;
     tracing::info!(listen = %args.listen, "the hub is up");
+    let live = state.live.clone();
     let app = router(state).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, app).await?;
+    let stopping = Arc::new(Notify::new());
+    let server = axum::serve(listener, app).with_graceful_shutdown({
+        let stopping = stopping.clone();
+        async move {
+            stop_asked().await;
+            tracing::info!("asked to stop: ending the requests under way");
+            // the web admin's streams never end by themselves
+            live.close();
+            stopping.notify_one();
+        }
+    });
+    tokio::select! {
+        result = server.into_future() => result?,
+        () = async {
+            stopping.notified().await;
+            tokio::time::sleep(STOP_GRACE).await;
+        } => tracing::warn!("requests still under way {STOP_GRACE:?} after the stop was asked"),
+    }
+    tracing::info!("the hub stopped");
     Ok(())
+}
+
+/// SIGTERM, which `docker stop` sends, or Ctrl-C.
+async fn stop_asked() {
+    let terminate = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+            }
+            Err(error) => {
+                tracing::warn!(%error, "cannot listen for SIGTERM");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = terminate => {}
+    }
 }

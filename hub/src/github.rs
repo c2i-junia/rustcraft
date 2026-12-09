@@ -1,5 +1,6 @@
 //! What the web admin's Pulse shows of the repository on GitHub: the last commit of `main`, the
-//! last run of its CI, and how far the hub's own commit ([`crate::HUB_COMMIT`]) is behind. Read
+//! last run of its CI, and how far the commit the machine runs
+//! ([`crate::AppState::deployed_commit`]) is behind. Read
 //! from the public API without a token (60 requests an hour per address), at most every
 //! [`CACHE_FOR`]; a failure shows nothing and is tried again at the next read after that.
 
@@ -76,7 +77,7 @@ pub struct GitHub {
     /// The API's address, without a trailing `/`; none and nothing is read (tests).
     api: Option<String>,
     client: reqwest::Client,
-    cache: Mutex<Option<(Instant, RepoState)>>,
+    cache: Mutex<Option<(Instant, String, RepoState)>>,
 }
 
 impl Default for GitHub {
@@ -104,20 +105,21 @@ impl GitHub {
         Self::new(None)
     }
 
-    /// The state of the repository for a hub built from `commit` (`unknown` when not known).
+    /// The state of the repository for a machine that runs `commit` (`unknown` when not known).
     pub async fn state(&self, commit: &str) -> RepoState {
         let Some(api) = &self.api else {
             return RepoState::default();
         };
         // held while GitHub is asked, so that the Pulses of several admins ask once
         let mut cache = self.cache.lock().await;
-        if let Some((at, state)) = &*cache {
-            if at.elapsed() < CACHE_FOR {
+        // a deployment that left the hub running changes the commit within the hub's life
+        if let Some((at, of, state)) = &*cache {
+            if at.elapsed() < CACHE_FOR && of == commit {
                 return state.clone();
             }
         }
         let state = self.read(api, commit).await;
-        *cache = Some((Instant::now(), state.clone()));
+        *cache = Some((Instant::now(), commit.to_owned(), state.clone()));
         state
     }
 

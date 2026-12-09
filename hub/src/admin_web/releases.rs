@@ -22,7 +22,7 @@ use crate::{
     github::{Commit, WorkflowRun},
     sessions::AdminSession,
     telemetry::bridges::{self, Verdict},
-    update, AppState, HUB_COMMIT,
+    update, AppState,
 };
 
 /// The deployments the page lists.
@@ -54,8 +54,9 @@ struct CiStep {
 /// Step 3: the hub.
 #[derive(Debug, Serialize)]
 struct HubStep {
-    /// The commit it was built from (`unknown` without `RUSTCRAFT_HUB_COMMIT`).
-    commit: &'static str,
+    /// The commit the machine runs ([`AppState::deployed_commit`]): the hub's own is older
+    /// after updates that changed none of its files.
+    commit: String,
     protocol: u64,
     /// When this hub started, Unix seconds.
     up_since: Option<i64>,
@@ -176,7 +177,8 @@ async fn releases(
     State(state): State<AppState>,
     _session: AdminSession,
 ) -> Result<Json<ReleasesPage>, AppError> {
-    let repo = state.github.state(HUB_COMMIT).await;
+    let commit = state.deployed_commit();
+    let repo = state.github.state(&commit).await;
     let deployments = deployments::list(&state.db, DEPLOYMENTS).await?;
     let shas: Vec<&str> = deployments
         .iter()
@@ -221,7 +223,7 @@ async fn releases(
         ),
         main: repo.main,
         hub: HubStep {
-            commit: HUB_COMMIT,
+            commit,
             protocol: PROTOCOL_ID,
             up_since: deployments::started_at(),
             behind: repo.behind,

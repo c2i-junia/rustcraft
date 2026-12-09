@@ -22,7 +22,7 @@ use crate::{
     routes::ApiJson,
     sessions::AdminSession,
     update::{self, Request},
-    AppState, HUB_COMMIT,
+    AppState,
 };
 
 /// The word an admin types to confirm a rollback, which the page asks for too.
@@ -40,7 +40,8 @@ pub(super) fn routes() -> Router<AppState> {
 /// The hub's deployment.
 #[derive(Debug, Serialize)]
 struct Deployment {
-    commit: &'static str,
+    /// The commit the machine runs ([`AppState::deployed_commit`]).
+    commit: String,
     main: Option<Commit>,
     behind: Option<u32>,
     compare_url: Option<String>,
@@ -131,10 +132,8 @@ async fn machine(
     State(state): State<AppState>,
     _session: AdminSession,
 ) -> Result<Json<MachinePage>, AppError> {
-    let (repo, probe) = tokio::join!(
-        state.github.state(HUB_COMMIT),
-        state.probe.get("/v1/overview")
-    );
+    let commit = state.deployed_commit();
+    let (repo, probe) = tokio::join!(state.github.state(&commit), state.probe.get("/v1/overview"));
     let updates = state.updates.as_deref();
     let update = updates.and_then(|updates| {
         updates
@@ -165,7 +164,7 @@ async fn machine(
         },
         traffic,
         hub: Deployment {
-            commit: HUB_COMMIT,
+            commit,
             main: repo.main,
             behind: repo.behind,
             compare_url: repo.compare_url,

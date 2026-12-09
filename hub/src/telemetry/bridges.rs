@@ -27,7 +27,7 @@ use super::{
     tokens::Reader,
     SNAPSHOT_BUDGET,
 };
-use crate::{error::AppError, AppState, HUB_COMMIT};
+use crate::{error::AppError, AppState};
 
 /// The days the band of the Map and a player's figures look back.
 pub const WEEK_DAYS: i64 = 7;
@@ -220,9 +220,10 @@ async fn health(State(state): State<AppState>, _reader: Reader) -> Result<Json<H
         under30_share: total.under30_share,
     });
     let commits = commits(db, VERDICT_DAYS, now).await?;
+    let deployed = state.deployed_commit();
     let running = commits
         .iter()
-        .find(|c| same_commit(&c.commit, HUB_COMMIT) && c.figures.hours >= MIN_HOURS);
+        .find(|c| same_commit(&c.commit, &deployed) && c.figures.hours >= MIN_HOURS);
     let chosen = running.or_else(|| commits.iter().rev().find(|c| c.figures.hours >= MIN_HOURS));
     let build = match chosen {
         Some(found) => {
