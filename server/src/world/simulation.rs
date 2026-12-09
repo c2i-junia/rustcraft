@@ -17,8 +17,8 @@ use shared::{
         Player,
     },
     world::{
-        depths::DepthTier, liquid::eye_in_liquid, BlockId, Chunk, ChunkMap, ChunkReach, ItemId,
-        ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
+        depths::DepthTier, liquid::eye_in_liquid, world_position_to_chunk_position, BlockId, Chunk,
+        ChunkMap, ChunkReach, ItemId, ServerMob, WeatherKind, WellColumns, WorldRules, WorldSeed,
     },
 };
 use std::path::Path;
@@ -147,7 +147,9 @@ fn insert_made(
 
 /// Loads the chunks within `radius` of each of `players` that are missing, at once and on the
 /// calling thread: from their files in the folder of the world `saved`, else generated. The
-/// generated chunks with animals are added to `unborn`.
+/// generated chunks with animals are added to `unborn`. The tick makes those next to the players
+/// with `make_near_chunks`.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn generate_missing_chunks<'a>(
     players: impl IntoIterator<Item = (&'a PlayerId, &'a Player)>,
@@ -173,6 +175,74 @@ pub(super) fn generate_missing_chunks<'a>(
             scope.spawn(async move { (c, make_chunk(c, saved, generator, false)) });
         }
     });
+    for (c, made) in made {
+        insert_made(chunks, dirty_chunks, unborn, c, made);
+    }
+}
+
+/// The chunks a player's simulation waits for (`movement::is_terrain_loaded_toward`): its own
+/// and the one its gravity pulls it toward.
+fn held_by(player: &Player) -> [IVec3; 2] {
+    let chunk = world_position_to_chunk_position(player.position);
+    [chunk, chunk + player.gravity.pull()]
+}
+
+/// Loads the chunks next to each of `players` (a radius of 1) that are missing, which a player
+/// who joined or came into another chunk is to have at once, but those `loader` is making
+/// already, in the background: those come with the next ticks.
+///
+/// While the loader has no chunk in flight, as when a player joins, they are made at once, side
+/// by side on the generation pool. While it has, the pool is busy with them, its threads at a
+/// lower priority in an integrated server, and a chunk spawned on it waited behind them (and
+/// the tick ran some of them as it waited): a tick of a flight crossing a chunk border took 15
+/// to 46 ms, mostly to make again chunks that were in flight. Then only a player's own chunk and
+/// the one it falls toward (`held_by`), which its simulation waits for, are made at once, on
+/// the calling thread, even if in flight (the loader's copy is dropped when it comes,
+/// `ChunkLoader::insert_wanted`); the loader is given the others, past its limit.
+///
+/// The generated chunks with animals are added to `unborn`.
+fn make_near_chunks<'a>(
+    players: impl IntoIterator<Item = (&'a PlayerId, &'a Player)>,
+    loader: &mut ChunkLoader,
+    chunks: &mut ChunkMap,
+    dirty_chunks: &mut HashSet<IVec3>,
+    unborn: &mut Unborn,
+    saved: Saved<'_>,
+) {
+    let players: Vec<(&PlayerId, &Player)> = players.into_iter().collect();
+    let held: Vec<IVec3> = players.iter().flat_map(|(_, p)| held_by(p)).collect();
+    let mut missing: Vec<IVec3> =
+        active_chunks(players.iter().copied(), |_| 1, &Default::default())
+            .chain(held.iter().copied())
+            .filter(|c| {
+                !chunks.is_chunk_loaded(*c) && (!loader.in_flight.contains(c) || held.contains(c))
+            })
+            .collect();
+    if missing.is_empty() {
+        return;
+    }
+    missing.sort_unstable_by_key(|c| c.to_array());
+    missing.dedup();
+    let _work = crate::perf::tick_work(crate::perf::TickWork::SyncGenerate, true);
+    let generator = loader.generator.clone();
+    let made: Vec<(IVec3, Made)> = if loader.in_flight.is_empty() {
+        // side by side on the generation pool, whose threads hold their instances of the
+        // worldgen mods: the 27 chunks around a player who joins took 80 ms one after the
+        // other through the lobby's worldgen
+        let generator = &*generator;
+        generation_pool().scope(|scope| {
+            for c in missing {
+                scope.spawn(async move { (c, make_chunk(c, saved, generator, false)) });
+            }
+        })
+    } else {
+        let (now, later): (Vec<IVec3>, Vec<IVec3>) =
+            missing.into_iter().partition(|c| held.contains(c));
+        loader.spawn(&later, saved);
+        now.into_iter()
+            .map(|c| (c, make_chunk(c, saved, &generator, false)))
+            .collect()
+    };
     for (c, made) in made {
         insert_made(chunks, dirty_chunks, unborn, c, made);
     }
@@ -315,6 +385,13 @@ impl ChunkLoader {
                 missing.push(c);
             }
         }
+        self.spawn(&missing, saved);
+        reached_all && self.in_flight.is_empty()
+    }
+
+    /// Has the chunks `missing`, which are neither loaded nor in flight, made on the generation
+    /// pool, in the background, in tasks of `CHUNKS_PER_TASK`.
+    fn spawn(&mut self, missing: &[IVec3], saved: Saved<'_>) {
         for batch in missing.chunks(CHUNKS_PER_TASK) {
             self.in_flight.extend(batch);
             let batch = batch.to_vec();
@@ -338,7 +415,6 @@ impl ChunkLoader {
                 .detach();
         }
         crate::perf::set_generation_in_flight(self.in_flight.len());
-        reached_all && self.in_flight.is_empty()
     }
 }
 
@@ -585,15 +661,7 @@ pub fn handle_player_inputs_system(
             // A player who joined or came into another chunk gets the chunks next to it in this
             // tick, the rest of its render distance as it is made
             shared::perf_scope!("server.chunks.near");
-            generate_missing_chunks(
-                &*players,
-                |_| 1,
-                chunks,
-                dirty_chunks,
-                unborn,
-                saved,
-                loader.generator(),
-            );
+            make_near_chunks(&*players, loader, chunks, dirty_chunks, unborn, saved);
         }
         if !loaded_around.complete {
             // In the order of their ids, which the count of the chunks asked for relies on
@@ -958,14 +1026,13 @@ pub fn handle_player_inputs_system(
         // a falling player can cross a chunk within one batch of inputs. The chunks next to
         // the player's are enough: the rest of the render distance waits for the next tick.
         // The other players did not move
-        generate_missing_chunks(
+        make_near_chunks(
             [(&ev.client_id, &*player)],
-            |_| 1,
+            loader,
             chunks,
             dirty_chunks,
             unborn,
             saved,
-            loader.generator(),
         );
     }
 
@@ -1690,6 +1757,75 @@ mod tests {
             Player::new(1, "p".into(), Vec3::new(8., 8., 8.), Transform::default()),
         );
         players
+    }
+
+    #[test]
+    fn the_chunks_next_to_a_player_are_made_at_once_while_the_loader_is_idle() {
+        let players = player_at_the_origin();
+        let mut chunks = ChunkMap::default();
+        let mut dirty = HashSet::new();
+        let mut loader = ChunkLoader::new(1);
+        make_near_chunks(
+            &players,
+            &mut loader,
+            &mut chunks,
+            &mut dirty,
+            &mut Default::default(),
+            None,
+        );
+        let near: Vec<IVec3> = active_chunks(&players, |_| 1, &Default::default()).collect();
+        assert!(near.len() >= 27);
+        assert!(near.iter().all(|&c| chunks.is_chunk_loaded(c)));
+        assert!(loader.in_flight.is_empty());
+    }
+
+    #[test]
+    fn a_busy_loader_keeps_the_chunks_it_makes_and_the_player_gets_those_it_stands_on_at_once() {
+        let players = player_at_the_origin();
+        let mut chunks = ChunkMap::default();
+        let mut dirty = HashSet::new();
+        let mut loader = ChunkLoader::with_most_in_flight(WorldGenerator::new(1), 7);
+        let mut asked = 0;
+        // The chunk of the player and its six face neighbours in flight
+        loader.ask_players(&players, |_| 2, &chunks, None, &mut asked);
+        assert_eq!(loader.in_flight.len(), 7);
+        make_near_chunks(
+            &players,
+            &mut loader,
+            &mut chunks,
+            &mut dirty,
+            &mut Default::default(),
+            None,
+        );
+        // Only the chunk of the player and the one it falls toward, in flight or not
+        let mut loaded: Vec<IVec3> = chunks.chunk_positions().collect();
+        loaded.sort_by_key(|c| c.y);
+        assert_eq!(loaded, vec![IVec3::NEG_Y, IVec3::ZERO]);
+        // the others are left to the loader, past its limit
+        let near: Vec<IVec3> = active_chunks(&players, |_| 1, &Default::default()).collect();
+        assert!(
+            near.iter().all(|c| loader.in_flight.contains(c)),
+            "{near:?}"
+        );
+
+        // what the player changed is not undone by the loader's copy
+        let stone =
+            shared::world::BlockData::new(BlockId::Stone, shared::world::BlockDirection::Front);
+        chunks.set_block(IVec3::new(8, 15, 8), stone);
+        insert_all_made(&mut loader, &mut chunks, &mut dirty);
+        assert!(near.iter().all(|&c| chunks.is_chunk_loaded(c)));
+        assert_eq!(chunks.get_block(IVec3::new(8, 15, 8)), Some(&stone));
+
+        // nothing to make again
+        make_near_chunks(
+            &players,
+            &mut loader,
+            &mut chunks,
+            &mut dirty,
+            &mut Default::default(),
+            None,
+        );
+        assert!(loader.in_flight.is_empty());
     }
 
     #[test]
