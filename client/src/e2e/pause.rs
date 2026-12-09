@@ -278,7 +278,7 @@ fn the_pause_menu_resumes_saves_and_leaves() {
     h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::KeyE);
     h.wait_for(
-        &L::text("E").within(L::row(crate::i18n::tr("action.jump"))),
+        &L::text("E").within(L::row(crate::i18n::tr("action.jump"))), // hygiene: the key the test pressed
         SCREEN,
     );
     assert!(!h.is_visible(&L::marker::<InventoryRoot>()));

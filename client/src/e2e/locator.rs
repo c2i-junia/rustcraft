@@ -563,7 +563,7 @@ mod tests {
         h.frames(3);
         assert_eq!(
             h.get(&L::lang("death.respawn")),
-            h.get(&L::text("[G] Respawn"))
+            h.get(&L::text("[G] Respawn")) // hygiene: the self-test of L::lang compares it with the text
         );
     }
 
