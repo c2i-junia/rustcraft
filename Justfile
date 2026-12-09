@@ -274,7 +274,7 @@ prepush:
     scripts/prepush.sh
 
 # Refuses a diff that adds a fragile test: a golden, a screenshot assertion, a literal count of
-# ten or more, a literal text locator in e2e/ ("Writing tests" in CLAUDE.md). Argument: the base
+# ten or more, a literal text locator in e2e/ ("Writing tests" in AGENTS.md). Argument: the base
 # of the diff, `git merge-base HEAD origin/main` by default. Its own test:
 # scripts/test-hygiene-selftest.sh.
 test-hygiene *args:

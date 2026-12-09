@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refuses a diff that adds a fragile test ("Writing tests" in CLAUDE.md), in well under a second
+# Refuses a diff that adds a fragile test ("Writing tests" in AGENTS.md), in well under a second
 # and without cargo. `just prepush` and the CI's job `test-hygiene` run it.
 #
 # Usage: scripts/test-hygiene.sh [BASE]
@@ -128,7 +128,7 @@ if [ -n "$problems" ]; then
     printf '%s\n' "$problems" >&2
     cat >&2 <<'EOF'
 test-hygiene: refused. These lines add a test that fails when the content changes without a bug.
-Rewrite them as described in "Writing tests" of CLAUDE.md (CLAUDE.md#writing-tests). A line that
+Rewrite them as described in "Writing tests" of AGENTS.md (AGENTS.md#writing-tests). A line that
 must stay takes `// hygiene: <reason>`, with a reason a reviewer would accept.
 EOF
     exit 1

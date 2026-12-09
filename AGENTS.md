@@ -1,12 +1,15 @@
-# Notes for Codex
+# Notes for coding agents
 
 Everything in the repository is in English: code, comments, commits, `CHANGELOG.txt`.
 
-When rules differ, an `AGENTS.md` above the checkout wins over this file, and this file wins over
-`README.md`. The one above holds the rules of the checkout's owner for their own machine.
+This file is the one source of the rules for every agent (Claude Code, Codex, Gemini CLI...):
+`CLAUDE.md` and `GEMINI.md` only import it. Edit this one.
 
-This agent does not load files above the root of the repository: before anything else, read
-`../AGENTS.md` (beside the checkout and its worktrees) if it exists. It holds those owner's rules.
+When rules differ, an `AGENTS.md` (or the file of your agent, such as `CLAUDE.md`) above the
+checkout wins over this file, and this file wins over `README.md` and `CONTRIBUTING.md`. The one
+above holds the rules of the checkout's owner for their own machine. An agent that does not load
+files above the root of the repository reads it before anything else, if it exists: `../AGENTS.md`
+(beside the checkout and its worktrees).
 
 ## Where things are
 
@@ -35,9 +38,9 @@ This agent does not load files above the root of the repository: before anything
 
 - When nothing says where to push, push straight to `main`: no branch of your own, no pull
   request.
-- Commit messages follow Conventional Commits; the types are in `README.md` (Contributing).
+- Commit messages follow Conventional Commits; the types are in `CONTRIBUTING.md`.
 - Never put yourself as a co-author of a commit: no `Co-Authored-By` line, no line naming
-  Codex or its session. Keep the git identity already configured.
+  the agent or its session. Keep the git identity already configured.
 - A change players or operators can see gets an entry at the top of `CHANGELOG.txt`.
 - A change of the network protocol increments `PROTOCOL_ID` (`crates/protocol/src/lib.rs`).
   With several branches at once, the number is the one after main's when the branch is merged,
@@ -88,10 +91,9 @@ Worktrees:
 
 - Each worktree has its own `target/`; never share one through `CARGO_TARGET_DIR`. Reuse a
   worktree that is free rather than making a new one: its `target/` is already built.
-- Claude Code's WorktreeCreate hook (`.claude/hooks/worktree-create.sh`), which this agent does
-  not run, fills the `target/` of a new
-  worktree with the main checkout's built dependencies; a bare `git worktree add` builds them
-  from scratch. By hand: `echo '{"name":"<name>","cwd":"<path of the main checkout>"}' |
+- Claude Code's WorktreeCreate hook (`.claude/hooks/worktree-create.sh`) fills the `target/` of
+  a new worktree with the main checkout's built dependencies; a bare `git worktree add`, or an
+  agent that does not run the hook, builds them from scratch. By hand: `echo '{"name":"<name>","cwd":"<path of the main checkout>"}' |
   .claude/hooks/worktree-create.sh`.
 - Keep worktrees beside the main checkout, never inside it: cargo merges the
   `.cargo/config.toml` of every parent directory, which makes every built crate stale.

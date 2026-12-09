@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the CI would refuse first, checked before a push in a minute or two: the tests the diff
-# adds that freeze the content (scripts/test-hygiene.sh, "Writing tests" in CLAUDE.md), the
+# adds that freeze the content (scripts/test-hygiene.sh, "Writing tests" in AGENTS.md), the
 # formatting of the root workspace and of the hub (under a second each), then clippy on what
 # changed since origin/main. `just prepush` runs it; `just install-hooks` makes git run it before each push
 # (skipped by `git push --no-verify`).

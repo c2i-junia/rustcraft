@@ -69,7 +69,7 @@ case_ count_with_message refuse commit shared/src/a.rs '    assert_eq!(needles(s
 case_ count_string_comma pass commit shared/src/a.rs '    assert_eq!(f("a, 12").len(), 3);'
 case_ count_vec_literal pass commit shared/src/a.rs '    assert_eq!(v.len(), [12, 13].len());'
 case_ number_without_len pass commit shared/src/a.rs '    assert_eq!(speed, 12);'
-case_ count_in_markdown pass commit CLAUDE.md '- a literal count (`assert_eq!(items.len(), 24)`)'
+case_ count_in_markdown pass commit AGENTS.md '- a literal count (`assert_eq!(items.len(), 24)`)'
 case_ count_excused pass commit shared/src/a.rs '    assert_eq!(chunk.len(), 4096); // hygiene: the size of a chunk is the format'
 # Text locators
 case_ text_locator_e2e refuse commit client/src/e2e/menu.rs '    h.click(&L::text("Singleplayer"));'
