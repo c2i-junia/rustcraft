@@ -197,6 +197,16 @@ pub struct ServeArgs {
     /// it, the hub takes no snapshot, and the rest of the telemetry still.
     #[arg(long, env = "HUB_TELEMETRY_DIR")]
     pub telemetry_dir: Option<PathBuf>,
+    /// The origins (comma-separated) of the pages of the browser game: they may call the game's
+    /// routes from their site (CORS). `scheme://host:*` takes any port of that host, for a local
+    /// test.
+    #[arg(
+        long,
+        env = "HUB_WEB_ORIGINS",
+        value_delimiter = ',',
+        default_value = crate::web::DEFAULT_ORIGINS
+    )]
+    pub web_origins: Vec<String>,
 }
 
 /// Reads a one-line secret file, without the trailing whitespace.

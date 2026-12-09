@@ -14,12 +14,15 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     accounts, admin_web, certificates, error::AppError, friends, hosting, network, packs, realms,
-    status, telemetry, update, AppState, SIGNING_KEY_ID,
+    status, telemetry, update, web, AppState, SIGNING_KEY_ID,
 };
 
 pub fn router(state: AppState) -> Router {
     let admin_ui = state.admin_ui.clone();
-    let router = Router::new()
+    // The routes of the game, which the pages of the browser game call from their own origin.
+    // They take the session from `Authorization`, never from a cookie; those of servers among
+    // them take a realm token.
+    let game = Router::new()
         .route("/.well-known/rustcraft-hub", get(well_known))
         .route("/healthz", get(healthz))
         .merge(accounts::routes())
@@ -27,11 +30,16 @@ pub fn router(state: AppState) -> Router {
         .merge(realms::routes())
         .merge(network::routes())
         .merge(update::routes())
-        .merge(status::routes())
         .merge(hosting::routes())
         .merge(friends::routes())
         .merge(telemetry::routes())
+        .route_layer(web::cors(state.web_origins.clone()));
+    let router = Router::new()
+        .merge(game)
+        // its own origins, `--status-origins`
+        .merge(status::routes())
         .merge(packs::routes())
+        // its own pages only, with their cookie
         .merge(admin_web::routes(&state))
         .with_state(state);
     match admin_ui {

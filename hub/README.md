@@ -12,7 +12,7 @@ So far it serves the `/.well-known/rustcraft-hub` document, `/healthz`, the acco
 login and logout, recovery codes, `GET /v1/me`, password change and account deletion), device
 certificates, the list of revoked ones, public profiles and hosted worlds, which its realm agent
 runs in Docker containers. Its admins update it from the game (`/v1/update`, "Updates from the
-game" below).
+game" below). The game in a browser calls it from its own site ("The browser game").
 The design, with the routes and their limits, is in
 `docs/rfcs/hub.md`.
 
@@ -972,6 +972,30 @@ empty, 30 s after its last player left; both are set on the web admin), and the 
 restarting an agent older than the network, remove the `[profiles.*]` tables from
 `realm-agent.toml`, which it would refuse. `network.toml` and `.env` can stay.
 
+## The browser game
+
+The game also runs in a browser, at `https://rustcraft.dev/play/`: the client built for wasm32
+on WebGPU, multiplayer only. It calls the hub from another origin. The code is in `src/web.rs`
+(the origins and CORS), the tests in `tests/web.rs`.
+
+- **The origins** of the game's pages are `--web-origins` (`HUB_WEB_ORIGINS`, comma-separated,
+  `https://rustcraft.dev` by default), as a browser sends them in `Origin`: `scheme://host[:port]`,
+  or `scheme://host:*` for any port of a host, such as `http://127.0.0.1:*` for a local test
+  (never by default).
+- **CORS.** Those pages may call the game's routes, those of `client/src/account/hub.rs` and of
+  the telemetry (`client/src/perf_report/telemetry/send.rs`), along with the servers' routes of the
+  same modules, which take a realm token: `/.well-known/rustcraft-hub`, `/healthz`,
+  `/v1/accounts`, `/v1/sessions…`, `/v1/recovery`, `/v1/me…`, `/v1/certificates`, `/v1/revoked`,
+  `/v1/profiles`, `/v1/realms…`, `/v1/network…`, `/v1/update`, `/v1/hosting…`, `/v1/friends…` and
+  `/v1/telemetry…`. Methods `GET`, `POST`, `PUT` and `DELETE`; request headers `Authorization`,
+  `Content-Type`, `Content-Encoding` (the telemetry's gzip), `X-Rustcraft-Game` and
+  `X-Rustcraft-Telemetry`; `Retry-After` exposed; a preflight kept 2 hours. No credentials: each
+  of these routes takes its session from `Authorization`, never from a cookie. The web admin's
+  routes (`/v1/admin/…`, `/admin/`) get none, so that its cookie stays its own pages' (its guard
+  refuses another origin anyway); `/v1/status` keeps its own, `--status-origins`; `/api/packs`
+  has none. In production, Caddy answers `GET /v1/update` from the updater's file ("8. Caddy"),
+  without these headers: a page cannot read it until that `handle` adds them.
+
 ## Realm agent
 
 Hosted worlds run in Docker containers, which only the realm agent (`realm-agent/`, binary
@@ -1216,6 +1240,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--relay-port` | `HUB_RELAY_PORT` | `24000` (the UDP port the relay listens on, on `0.0.0.0`) |
 | `--relay-max-sessions` | `HUB_RELAY_MAX_SESSIONS` | `50` (sessions of the relay at once) |
 | `--telemetry-dir` | `HUB_TELEMETRY_DIR` | (none: no snapshot taken; the folder of the telemetry's snapshots, "Performance telemetry") |
+| `--web-origins` | `HUB_WEB_ORIGINS` | `https://rustcraft.dev` (comma-separated: the pages of the browser game, "The browser game") |
 
 ## Deploy
 

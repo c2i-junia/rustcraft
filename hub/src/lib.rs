@@ -28,6 +28,7 @@ pub mod sessions;
 pub mod status;
 pub mod telemetry;
 pub mod update;
+pub mod web;
 
 use std::{sync::Arc, time::Duration};
 
@@ -91,6 +92,9 @@ pub struct AppState {
     pub habitants: Arc<habitants::Habitants>,
     /// The catalog of the packs the games may download (`/api/packs`).
     pub packs: Arc<packs::PackRegistry>,
+    /// The origins of the pages of the browser game (`--web-origins`): they may call the game's
+    /// routes (CORS).
+    pub web_origins: Arc<web::WebOrigins>,
 }
 
 impl AppState {

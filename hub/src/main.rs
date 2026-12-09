@@ -21,6 +21,7 @@ use rustcraft_hub::{
     status::PublicStatus,
     telemetry::{self, Telemetry},
     update::Updates,
+    web::WebOrigins,
     AppState,
 };
 use tokio::{
@@ -63,6 +64,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let ip_secret = config::read_ip_secret(&args.ip_secret_file)?;
     let admin_ui = args.admin_dir.map(AdminUi::load).transpose()?;
     let db = connect(&args.database.database_url()?).await?;
+    let web_origins = Arc::new(WebOrigins::parse(&args.web_origins)?);
     let mut realms = Hosting::new(
         Arc::new(SocketAgent::new(args.agent_socket)),
         Arc::new(UdpProbe {
@@ -121,6 +123,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         telemetry: Arc::new(Telemetry::new(args.telemetry_dir)),
         habitants: Default::default(),
         packs: Default::default(),
+        web_origins,
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;

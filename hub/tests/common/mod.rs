@@ -267,6 +267,7 @@ impl TestHub {
             ))),
             habitants: Default::default(),
             packs: Default::default(),
+            web_origins: Default::default(),
         };
         Self {
             app: router(state.clone()),
