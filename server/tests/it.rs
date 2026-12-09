@@ -26,6 +26,8 @@ mod abyss_pack;
 mod arena_pack;
 #[path = "bedwars_pack.rs"]
 mod bedwars_pack;
+#[path = "bombercraft_pack.rs"]
+mod bombercraft_pack;
 #[path = "bossroom_pack.rs"]
 mod bossroom_pack;
 #[path = "bots_pack.rs"]
