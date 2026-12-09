@@ -11,9 +11,7 @@ use bevy::{
 use super::button::{button, ButtonVariant};
 use crate::friends::Friends;
 use crate::i18n::{tr, trf};
-use crate::state::GameState;
 use crate::ui::menus::friends::OpenFriendsPanel;
-use crate::ui::menus::MenuState;
 use crate::ui::theme;
 
 /// The label of the button.

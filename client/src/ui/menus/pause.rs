@@ -8,7 +8,6 @@ use accesskit::Role;
 use bevy::{
     a11y::AccessibilityNode,
     camera::visibility::VisibilitySystems,
-    ecs::system::SystemParam,
     input_focus::{
         tab_navigation::{TabGroup, TabIndex},
         AutoFocus, InputFocus, InputFocusVisible,
