@@ -23,6 +23,7 @@ use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::list::spawn_scroll_page;
 use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale, LABEL_WIDTH};
+use crate::web::IS_WEB;
 use crate::world::clouds::mesh::CloudStyle;
 use crate::world::{
     AdaptiveQuality, BiomeBlend, Multisampling, ServerRenderDistanceLimit, ShaderQuality,
@@ -514,21 +515,24 @@ pub fn spawn_video_tab(
     )
     .observe(choose_effects);
 
-    let row = spawn_row(commands, graphics_column, tr("video.vsync"), &font);
-    let labels = VerticalSync::ALL.map(vsync_label);
-    let segmented = Segmented {
-        label: tr("video.vsync"),
-        options: &labels,
-        selected: VerticalSync::ALL
-            .iter()
-            .position(|&vsync| vsync == graphics.vsync)
-            .unwrap_or_default(),
-    };
-    let group = spawn_segmented(commands, &segmented, font.clone());
-    commands
-        .entity(group)
-        .insert(ChildOf(row))
-        .observe(choose_vsync);
+    // a page draws its frames when the browser asks for them, with the display's refresh
+    if !IS_WEB {
+        let row = spawn_row(commands, graphics_column, tr("video.vsync"), &font);
+        let labels = VerticalSync::ALL.map(vsync_label);
+        let segmented = Segmented {
+            label: tr("video.vsync"),
+            options: &labels,
+            selected: VerticalSync::ALL
+                .iter()
+                .position(|&vsync| vsync == graphics.vsync)
+                .unwrap_or_default(),
+        };
+        let group = spawn_segmented(commands, &segmented, font.clone());
+        commands
+            .entity(group)
+            .insert(ChildOf(row))
+            .observe(choose_vsync);
+    }
 
     // The frame rate held by lowering what is drawn, and its note, which says when it lowers
     let row = spawn_row(commands, graphics_column, tr("video.target_fps"), &font);
@@ -555,20 +559,22 @@ pub fn spawn_video_tab(
         ChildOf(graphics_column),
     ));
 
-    // What the game records of its performance, for a report
-    spawn_choice(
-        commands,
-        (graphics_column, &font),
-        (tr("video.perf_report"), &on_off(), !graphics.perf_report),
-    )
-    .observe(choose_perf_report);
-    commands.spawn((
-        Text::new(tr("video.perf_report.note")),
-        note_font(&font),
-        TextColor(theme::muted()),
-        note_node(),
-        ChildOf(graphics_column),
-    ));
+    // What the game records of its performance, for a report: a file, which a page cannot write
+    if !IS_WEB {
+        spawn_choice(
+            commands,
+            (graphics_column, &font),
+            (tr("video.perf_report"), &on_off(), !graphics.perf_report),
+        )
+        .observe(choose_perf_report);
+        commands.spawn((
+            Text::new(tr("video.perf_report.note")),
+            note_font(&font),
+            TextColor(theme::muted()),
+            note_node(),
+            ChildOf(graphics_column),
+        ));
+    }
 
     // Whether the game prepares the world or the server likely to be entered, in the menus
     spawn_choice(

@@ -33,6 +33,7 @@ use crate::ui::widgets::dialog::{spawn_dialog, Dialog, DialogClosed};
 use crate::ui::widgets::focus::{ArrowNav, FocusRing};
 use crate::ui::widgets::friends_button::spawn_friends_button;
 use crate::ui::widgets::hints::{hint_bar_of, Hint, HINT_BAR_HEIGHT};
+use crate::web::IS_WEB;
 
 /// The buttons of the main menu.
 #[derive(Component, Clone, Copy)]
@@ -120,14 +121,14 @@ pub fn current_build_label() -> String {
 }
 
 /// The key hints of the main menu, as their keys and their action, with the key that opens the
-/// friends when it has one.
+/// friends when it has one. In a page, which cannot quit, without the last, Esc to quit.
 fn main_hints(friends_key: Option<&str>) -> Vec<(&str, &str)> {
     let (last, first) = MAIN_HINTS.split_last().expect("the hints of the main menu");
     first
         .iter()
         .map(|hint| (hint.keys, hint.action))
         .chain(friends_key.map(|key| (key, FRIENDS_HINT)))
-        .chain([(last.keys, last.action)])
+        .chain((!IS_WEB).then_some((last.keys, last.action)))
         .collect()
 }
 
@@ -298,17 +299,23 @@ pub fn home_setup(
             ))
             .id()
     };
-    let singleplayer = wide(
-        &mut commands,
-        tr("home.singleplayer"),
-        MainMenuButton::Singleplayer,
-    );
-    commands.entity(singleplayer).insert(AutoFocus);
-    wide(
+    // a page plays on servers only: no solo world, no bench, nothing to quit
+    if !IS_WEB {
+        let singleplayer = wide(
+            &mut commands,
+            tr("home.singleplayer"),
+            MainMenuButton::Singleplayer,
+        );
+        commands.entity(singleplayer).insert(AutoFocus);
+    }
+    let multiplayer = wide(
         &mut commands,
         tr("home.multiplayer"),
         MainMenuButton::Multiplayer,
     );
+    if IS_WEB {
+        commands.entity(multiplayer).insert(AutoFocus);
+    }
     wide(&mut commands, tr("home.content"), MainMenuButton::Content);
     // Settings and Quit, half as wide each, a little apart from the rows above
     let pair = commands
@@ -321,10 +328,14 @@ pub fn home_setup(
             ChildOf(column),
         ))
         .id();
-    for (label, action) in [
+    let pair_buttons = [
         (tr("home.settings"), MainMenuButton::Settings),
         (tr("home.quit"), MainMenuButton::Quit),
-    ] {
+    ];
+    for (label, action) in pair_buttons
+        .into_iter()
+        .filter(|(_, action)| !(IS_WEB && matches!(action, MainMenuButton::Quit)))
+    {
         commands
             .spawn((
                 button(label, ButtonVariant::Default, font.clone()),
@@ -369,7 +380,11 @@ pub fn home_setup(
         .entry::<Node>()
         .and_modify(|mut node| node.align_self = AlignSelf::Stretch);
     spawn_friends_button(&mut commands, root, font.clone());
-    if interface.developer_mode && crate::bench::bench_available(&paths.assets_folder_path) {
+    // a page has no bench: it runs no server
+    if !IS_WEB
+        && interface.developer_mode
+        && crate::bench::bench_available(&paths.assets_folder_path)
+    {
         for bench in spawn_dev_pill(&mut commands, root, &[tr(BENCH_LABEL)], font.clone()) {
             commands.entity(bench).insert(MainMenuButton::Bench);
         }

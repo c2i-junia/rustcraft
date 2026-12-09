@@ -305,9 +305,20 @@ pub fn follow_link(
     }
 }
 
-/// Opens `url` in the web browser of the system.
+/// Opens `url` in the web browser of the system; in a page, in a new tab.
 pub fn open_on_the_web(url: &str) {
-    if let Err(e) = opener::open(url) {
+    #[cfg(target_arch = "wasm32")]
+    let opened = web_sys::window()
+        .ok_or_else(|| "no window".to_string())
+        .and_then(|window| {
+            window
+                .open_with_url_and_target(url, "_blank")
+                .map_err(|e| format!("{e:?}"))
+        })
+        .map(drop);
+    #[cfg(not(target_arch = "wasm32"))]
+    let opened = opener::open(url);
+    if let Err(e) = opened {
         warn!("cannot open {url}: {e}");
     }
 }

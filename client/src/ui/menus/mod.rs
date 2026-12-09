@@ -98,6 +98,8 @@ pub fn menu_plugin(app: &mut App) {
             open_quit_dialog_on_escape
                 // the Escape that skips the credits does not ask to quit
                 .before(scroll_credits)
+                // a page cannot quit
+                .run_if(|| !crate::web::IS_WEB)
                 .run_if(in_state(MenuState::Main))
                 .run_if(not(modal_open))
                 .run_if(not(text_field_focused)),
