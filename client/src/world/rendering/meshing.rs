@@ -21,6 +21,7 @@ use crate::world::{group_of, GROUP_WIDTH};
 
 use super::lighting::{Light, LightVolume, MAX_LIGHT};
 use super::lod::CoarseGroup;
+use super::materials::MAX_TILES;
 use super::voxel::{BiomeTint, Face, FaceColor, FaceDirection, Sway, VoxelShape};
 
 /// The buffers of a chunk mesh while its faces are added one by one. The normals, the tiles
@@ -106,8 +107,8 @@ fn pack_normal(normal: [i8; 4]) -> u32 {
 /// - z, then the light bytes of the sky and of the blocks, as they are (`light_bytes`: the mean
 ///   of 1 to 4 cells, which no fewer levels hold), then bits 2-3 of the block texture;
 /// - the UV in 14 bits each (`UV_STEPS`, from 0), then bits 4-7 of the block texture;
-/// - the normal in 14 bits (`pack_normal`), then the colouring (`Colouring::code`), then bit 8
-///   of the block texture.
+/// - the normal in 14 bits (`pack_normal`), then the colouring (`Colouring::code`), then bits
+///   8-9 of the block texture.
 fn pack_vertex(
     position: [f32; 3],
     normal: [i8; 4],
@@ -120,7 +121,9 @@ fn pack_vertex(
     let [sky, block] = [light[0], light[1]].map(u32::from);
     let occlusion = u32::from(light[2]) / 85;
     let [texture, code] = tile.map(u32::from);
-    debug_assert!(texture < 512 && light[2].is_multiple_of(85) && light[3] == u8::MAX);
+    debug_assert!(
+        (texture as usize) < MAX_TILES && light[2].is_multiple_of(85) && light[3] == u8::MAX
+    );
     [
         x | y << 14 | occlusion << 28 | (texture & 3) << 30,
         z | sky << 14 | block << 22 | (texture >> 2 & 3) << 30,
@@ -2962,7 +2965,7 @@ mod tests {
         n.y += if n.y >= 0. { -t } else { t };
         let uv = Vec2::new((w[2] & 0x3fff) as f32, (w[2] >> 14 & 0x3fff) as f32) / UV_STEPS;
         let texture =
-            (w[0] >> 30 | (w[1] >> 30) << 2 | (w[2] >> 28) << 4 | (w[3] >> 30 & 1) << 8) as u16;
+            (w[0] >> 30 | (w[1] >> 30) << 2 | (w[2] >> 28) << 4 | (w[3] >> 30) << 8) as u16;
         let light = [
             (w[1] >> 14 & 255) as u8,
             (w[1] >> 22 & 255) as u8,
@@ -2976,6 +2979,20 @@ mod tests {
             [texture, (w[3] >> 14 & 0xffff) as u16],
             light,
         )
+    }
+
+    #[test]
+    fn a_vertex_keeps_the_index_of_every_texture_the_table_holds() {
+        for texture in [0, 511, 512, MAX_TILES - 1] {
+            let words = pack_vertex(
+                [1., 2., 3.],
+                normal(&[0., 1., 0.]),
+                [0.5, 0.5],
+                [texture as u16, u16::MAX],
+                FULL_LIGHT,
+            );
+            assert_eq!(unpack_vertex(words).3, [texture as u16, u16::MAX]);
+        }
     }
 
     #[test]

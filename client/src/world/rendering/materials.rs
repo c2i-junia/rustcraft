@@ -74,7 +74,11 @@ pub struct BlockTextures {
 }
 
 /// The most block textures a texture pack may have: the length of the table in `chunk.wgsl`.
-pub const MAX_TILES: usize = 512;
+/// A texture past it is never drawn, its faces left see-through (the last ones by name: the
+/// yellow wool was, at 526 textures for 512). Bound by the 10 bits a vertex packs the index of
+/// its texture in (`meshing::pack_vertex`), by those of the overlay in `Colouring::code`, which
+/// holds one more than its index, and by the 16 KiB a uniform may span on every GPU.
+pub const MAX_TILES: usize = 1023;
 
 /// How an animated texture, a vertical strip of square frames, plays: read from the file
 /// `<texture>.anim.ron` next to it, like the `.mcmeta` of a Minecraft texture.
@@ -1407,6 +1411,25 @@ mod tests {
             }
         }
         assert!(seen.contains("Ice"), "the ice is among them");
+    }
+
+    /// A block texture past `MAX_TILES` is never drawn: its faces show through, as the yellow
+    /// wool did once the textures outgrew the table.
+    #[test]
+    fn every_block_texture_of_the_base_pack_fits_the_table_of_the_chunks() {
+        let blocks =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
+        let textures = fs::read_dir(blocks)
+            .unwrap()
+            .filter(|file| {
+                let path = file.as_ref().unwrap().path();
+                path.extension().is_some_and(|extension| extension == "png")
+            })
+            .count();
+        assert!(
+            textures <= MAX_TILES,
+            "{textures} block textures for {MAX_TILES}"
+        );
     }
 
     #[test]

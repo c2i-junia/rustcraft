@@ -57,7 +57,7 @@
 // twentieths of a second, and whether a frame fades into the next in the lowest bit of `w`,
 // with how its surface takes the rain over it (`WetSurface`). Keep the length in sync with
 // `MAX_TILES`.
-@group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> block_textures: array<vec4<u32>, 512>;
+@group(#{MATERIAL_BIND_GROUP}) @binding(100) var<uniform> block_textures: array<vec4<u32>, 1023>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(101) var block_layers: texture_2d_array<f32>;
 @group(#{MATERIAL_BIND_GROUP}) @binding(102) var block_sampler: sampler;
 // The climate of the columns around the player, wrapped around (`climate.rs`): their place on
@@ -270,7 +270,7 @@ fn vertex(packed: PackedVertex) -> VertexOutput {
     vertex.normal = unpack_normal(w.w);
     vertex.uv = vec2(f32(w.z & 0x3fffu), f32((w.z >> 14u) & 0x3fffu)) / 1024.0;
     let texture = (w.x >> 30u) | ((w.y >> 30u) << 2u) | ((w.z >> 28u) << 4u)
-        | (((w.w >> 30u) & 1u) << 8u);
+        | ((w.w >> 30u) << 8u);
     vertex.uv_b = vec2(f32(texture), f32((w.w >> 14u) & 0xffffu)) / 65535.0;
     vertex.color = vec4(
         f32((w.y >> 14u) & 255u) / 255.0,
