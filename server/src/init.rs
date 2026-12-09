@@ -681,6 +681,7 @@ fn load_world(
         plate_chunks: HashSet::new(),
         players_to_save: Vec::new(),
         accounts: HashMap::new(),
+        parties: HashMap::new(),
         // an ephemeral world generates every chunk, and reads nothing
         saved: (!ephemeral).then(|| world_dir.clone()),
         ephemeral,

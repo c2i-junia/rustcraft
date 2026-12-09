@@ -84,6 +84,10 @@ pub struct ServerWorldMap {
     pub players_to_save: Vec<(String, String)>,
     /// The account of each connected player of a server in hub mode, which names its file.
     pub accounts: HashMap<PlayerId, Uuid>,
+    /// The group of each account connected in one, on a server of the official network, as a
+    /// key the same for all its members (`network::party`), which the mods read
+    /// (`players.party`): their games put a group in one team.
+    pub parties: HashMap<Uuid, Uuid>,
     /// The folder of the world, whose files hold the saved chunks not loaded yet: a chunk is
     /// read from there when a player first needs it. `None` generates every chunk.
     pub saved: Option<PathBuf>,

@@ -249,6 +249,11 @@ interface players {
   /// The account of `player` on the hub, its uuid as `8-4-4-4-12` hexadecimal digits; none
   /// when it is not connected, or on a server that does not ask the hub (`--auth hub`).
   account: func(player: player-id) -> option<string>;
+  /// The group of the official network (`/party`) that `player` is in, as a key the same for
+  /// every member of the group on this server: a game puts its members in one team. None when
+  /// it is in none, for a bot, off the network, and for the first seconds after it came, until
+  /// the hub told this server (every 2 s).
+  party: func(player: player-id) -> option<string>;
   /// Moves `player`, still, so that its feet are at `to`; false when it is not connected, or
   /// for a point that is not finite or past the edge of the world.
   teleport: func(player: player-id, to: vec3) -> bool;

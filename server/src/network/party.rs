@@ -343,6 +343,21 @@ pub fn night_view(night: &NightView, account: Uuid, seconds: u32) -> GameNightVi
     }
 }
 
+/// The group of each account the hub named in one, as a key the same for all its members:
+/// the least account among them, which stays while it stays in the group (its leader may
+/// change). The mods read it (`players.party`) to put a group in one team.
+pub fn party_keys(answer: &PartyPresenceResponse) -> HashMap<Uuid, Uuid> {
+    answer
+        .players
+        .iter()
+        .filter_map(|player| {
+            let party = player.party.as_ref()?;
+            let key = party.members.iter().map(|member| member.account).min()?;
+            Some((player.account, key))
+        })
+        .collect()
+}
+
 /// Hands the players what the hub said of their groups, tells it who is connected now, and
 /// sends the panels that changed. Runs once the mods sent what they had to, before the
 /// transfers of the tick are sent.
@@ -352,7 +367,7 @@ pub fn party_system(
     mut server: ResMut<RenetServer>,
     mut transfers: ResMut<PendingTransfers>,
     mut mods: ResMut<Mods>,
-    world_map: Option<Res<crate::world::data::ServerWorldMap>>,
+    mut world_map: Option<ResMut<crate::world::data::ServerWorldMap>>,
 ) {
     let parties = &mut *parties;
     // the habitants show their level and title as accounts do (`bots::spawn_habitant`)
@@ -520,6 +535,9 @@ pub fn party_system(
                 // those the hub did not name are in no group and invited to none
                 parties.known.clear();
                 parties.deadlines.clear();
+                if let Some(world_map) = world_map.as_deref_mut() {
+                    world_map.parties = party_keys(&answer).into_iter().collect();
+                }
                 for player in answer.players {
                     let Some(&client) = clients.get(&player.account) else {
                         continue;
@@ -744,6 +762,57 @@ mod tests {
             crown: n == 1,
             level: 1,
         }
+    }
+
+    #[test]
+    fn the_members_of_a_group_share_its_key_and_no_other_group_has_it() {
+        let alone = PartyPlayer {
+            account: Uuid::from_u128(9),
+            party: None,
+            invited_by: vec![],
+            notices: vec![],
+            transfer: None,
+            night: None,
+            crown: false,
+        };
+        let group = |members: &[u128]| PartyView {
+            members: members
+                .iter()
+                .enumerate()
+                .map(|(i, &n)| member(n, &format!("P{n}"), i == 0, PartyPlace::Game))
+                .collect(),
+        };
+        // the leader is not the least account: the key must not depend on who leads
+        let (first, second) = (group(&[3, 1]), group(&[4, 5]));
+        let in_group = |account: u128, party: &PartyView| PartyPlayer {
+            account: Uuid::from_u128(account),
+            party: Some(party.clone()),
+            ..alone.clone()
+        };
+        let answer = PartyPresenceResponse {
+            players: vec![
+                in_group(3, &first),
+                in_group(1, &first),
+                in_group(4, &second),
+                in_group(5, &second),
+                alone.clone(),
+            ],
+            ..Default::default()
+        };
+        let keys = party_keys(&answer);
+        let key = |n: u128| keys.get(&Uuid::from_u128(n)).copied();
+        assert!(key(3).is_some());
+        assert_eq!(key(3), key(1), "one group, one key");
+        assert_eq!(key(4), key(5));
+        assert_ne!(key(1), key(4), "two groups, two keys");
+        assert_eq!(key(9), None, "a player in no group has none");
+        // a new leader keeps the key of the group
+        let led_again = group(&[1, 3]);
+        let again = PartyPresenceResponse {
+            players: vec![in_group(3, &led_again)],
+            ..Default::default()
+        };
+        assert_eq!(party_keys(&again).get(&Uuid::from_u128(3)).copied(), key(3));
     }
 
     #[test]

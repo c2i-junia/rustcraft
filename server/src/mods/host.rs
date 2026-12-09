@@ -1257,6 +1257,12 @@ impl players::Host for HostState {
             .map(|account| account.hyphenated().to_string())
     }
 
+    fn party(&mut self, player: PlayerId) -> Option<String> {
+        let account = self.account_of(player).ok()?;
+        let party = self.world.parties.get(&account)?;
+        Some(party.hyphenated().to_string())
+    }
+
     fn teleport(&mut self, player: PlayerId, to: WitVec3) -> bool {
         let (Some(player), Some(feet)) = (self.world.players.get_mut(&player), point(to)) else {
             return false;
