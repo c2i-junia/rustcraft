@@ -274,9 +274,18 @@ pub fn portal(game: &str) -> Option<&'static Islet> {
     ISLETS.iter().find(|islet| islet.game == game)
 }
 
-/// The English name of `game`, if the lobby has a portal to it.
+/// The games without an islet of the ring, which a player joins only with `/play`: their ids
+/// and English names.
+pub const OFF_RING: [(&str, &str); 1] = [("orb", "The Orb")];
+
+/// The English name of `game`, if the lobby has a portal to it or queues it by `/play`.
 pub fn game_name(game: &str) -> Option<&'static str> {
-    portal(game).map(|islet| islet.name)
+    portal(game).map(|islet| islet.name).or_else(|| {
+        OFF_RING
+            .iter()
+            .find(|(id, _)| *id == game)
+            .map(|(_, name)| *name)
+    })
 }
 
 /// A line of the side panel that each client shows in its language: the text of `key`, its
@@ -292,9 +301,9 @@ pub fn lang(key: &str, args: &[&str]) -> String {
 }
 
 /// The key of the name of `game` in the lang files (`<game>.name`), if the lobby has a portal to
-/// it.
+/// it or queues it by `/play`.
 pub fn game_key(game: &str) -> Option<String> {
-    portal(game).map(|islet| format!("{}.name", islet.game))
+    game_name(game).map(|_| format!("{game}.name"))
 }
 
 /// The side panel of a player, in lines of the lang files: its shards, wins and rounds (`record`, `None` until the hub told
@@ -3908,6 +3917,16 @@ mod tests {
                     assert!(supports(cell(x, SURFACE_Y, z)), "({x}, {z})");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_orb_is_queued_by_play_without_an_islet() {
+        assert_eq!(portal("orb"), None);
+        assert_eq!(game_name("orb"), Some("The Orb"));
+        assert_eq!(game_key("orb").as_deref(), Some("orb.name"));
+        for (game, _) in OFF_RING {
+            assert!(ISLETS.iter().all(|islet| islet.game != game), "{game}");
         }
     }
 

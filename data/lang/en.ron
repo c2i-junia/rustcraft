@@ -2233,6 +2233,7 @@
     "lobby.card.skyblock.two": "At 2: island against island, from an L of grass",
     "lobby.portal.skyblock": "Skyblock: walk through the portal to play",
     "lobby.queue.skyblock": "Looking for a game of Skyblock...",
+    "lobby.queue.orb": "Looking for a game of The Orb...",
     "lobby.heart.name": "The Heart",
     "lobby.pad.to": "To {0}",
     "lobby.label.players": "{0} playing",

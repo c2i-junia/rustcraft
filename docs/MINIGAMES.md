@@ -1502,8 +1502,8 @@ outs, the scorer and the assist, the clock and the golden goal; `server/tests/or
 a duel (the stadium, the rules, the kick-off and its arms, a goal that lays the pitch again, an
 out, an own goal, a knock-out and its comeback, five goals, the results, the stats and the way
 back to the lobby) and two against one (the sceptre, an assisted goal, a match ended by the
-clock). No bots yet (casting is no order of the bots), and no islet in the lobby yet: the bench
-opens it.
+clock). No bots yet (casting is no order of the bots), and no islet in the lobby yet: `/play orb`
+queues for it there (`common::OFF_RING`), and the bench opens it.
 
 ## The hub: Le Brasier
 

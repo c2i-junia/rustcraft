@@ -72,7 +72,7 @@ const HOST_REACH: f32 = 0.5;
 const SIDEBAR_TITLE: &str = "home.official";
 /// The usage of `/play`, and of `/crystal`.
 const PLAY_USAGE: &str =
-    "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway|skyblock>";
+    "/play <floor|course|arena|replica|wall|pass|descent|bedwars|skyway|skyblock|orb>";
 const CRYSTAL_USAGE: &str = "/crystal <0-4|auto>";
 
 /// The answer of a command used wrong: its usage, in the language of each client.

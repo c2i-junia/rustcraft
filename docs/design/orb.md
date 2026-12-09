@@ -120,6 +120,6 @@ knocked out comes back at once at its goal: knocking out the keeper opens the go
 - Lot 4: the Codex guide (`data/codex/guides/orb.*.md`), `docs/MINIGAMES.md`, the changelog, the
   wiki's nav, pictures (`client/src/e2e/minigame_shots.rs`, `snapshot_the_orb`).
 - **Not done, for the owner:** the islet in the lobby (the ring has nine at 40 degrees: a tenth
-  moves every islet, the Hall's plinths and the lobby's pictures), so `/play orb` is not there
-  yet and the bench opens it; bots (casting is no order of the bots); the tuning of the orb's
+  moves every islet, the Hall's plinths and the lobby's pictures), so the lobby queues it by
+  `/play orb` only (`common::OFF_RING`) and the bench opens it; bots (casting is no order of the bots); the tuning of the orb's
   physics from real matches.

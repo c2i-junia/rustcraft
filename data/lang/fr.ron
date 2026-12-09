@@ -2233,6 +2233,7 @@
     "lobby.card.skyblock.two": "À 2 : île contre île, partis d’un L d’herbe",
     "lobby.portal.skyblock": "Skyblock : passe le portail pour jouer",
     "lobby.queue.skyblock": "Recherche d’une partie de Skyblock…",
+    "lobby.queue.orb": "Recherche d’une partie de L’Orbe…",
     "lobby.heart.name": "Le Cœur",
     "lobby.pad.to": "Vers {0}",
     "lobby.label.players": "{0} en jeu",
