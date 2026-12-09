@@ -25,8 +25,8 @@ fn the_bar_of_the_boss_of_a_mod_shows_its_title_and_its_health() {
     let folder =
         GameFolder::new().with_servers(&[("Boss room", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Boss room");
     h.wait_for_game_state(GameState::Game, SERVER);
 

@@ -171,8 +171,8 @@ impl Session {
         h.app
             .init_resource::<Struck>()
             .add_systems(Last, latch_struck);
-        h.wait_for(&L::text("Multiplayer"), STARTUP);
-        h.click(&L::text("Multiplayer"));
+        h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+        h.click(&L::lang("home.multiplayer"));
         h.join_server_card("Netcode");
         h.wait_for_game_state(GameState::Game, SERVER);
         h.wait_for(&L::marker::<Hotbar>(), SERVER);

@@ -64,8 +64,8 @@ fn play(folder: GameFolder, hub: &TestHub, world: &str) -> Harness {
         },
         ..TelemetryConfig::default()
     });
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world(world);
     h.wait_for_game_state(GameState::Game, SERVER);
     h
@@ -85,7 +85,7 @@ fn on_a_stay_in_a_world_goes_to_the_hub_in_batches() {
 
     h.press(bevy::input::keyboard::KeyCode::Escape);
     h.click(&L::role(Role::Button, "Save and quit to title"));
-    h.wait_for(&L::text("Singleplayer"), SERVER);
+    h.wait_for(&L::lang("home.singleplayer"), SERVER);
     h.wait_until("the last batch taken", SERVER, |_| {
         batches(&hub).last().is_some_and(|b| b.ended)
     });
@@ -248,8 +248,8 @@ fn bench_telemetry_cost() {
             batch_every: Duration::from_secs(10),
             ..TelemetryConfig::default()
         });
-        h.wait_for(&L::text("Singleplayer"), STARTUP);
-        h.click(&L::text("Singleplayer"));
+        h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+        h.click(&L::lang("home.singleplayer"));
         h.play_world("Flight");
         h.wait_for_game_state(GameState::Game, SERVER);
         // the chunks around the start arrive and are shown

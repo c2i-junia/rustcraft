@@ -143,8 +143,8 @@ fn snapshot_the_descent() {
         .with_file("video.ron", "(render_distance: 8)")
         .with_servers(&[("Descent", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Descent");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);
@@ -301,8 +301,8 @@ fn bed_wars_on(map: &str, all: bool) {
         .with_file("video.ron", "(render_distance: 10)")
         .with_servers(&[("Game", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Game");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);
@@ -583,8 +583,8 @@ fn snapshot_bed_wars_moments() {
         .with_file("video.ron", "(render_distance: 10)")
         .with_servers(&[("Game", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Game");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);
@@ -761,8 +761,8 @@ fn snapshot_skyblock() {
         .with_file("video.ron", "(render_distance: 10)")
         .with_servers(&[("Skyblock", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Skyblock");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);
@@ -921,8 +921,8 @@ fn snapshot_the_skyway_advanced() {
         .with_file("video.ron", "(render_distance: 16)")
         .with_servers(&[("Skyway", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Skyway");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.command("/option route advanced");
@@ -962,8 +962,8 @@ fn snapshot_the_orb() {
         .with_file("video.ron", "(render_distance: 8)")
         .with_servers(&[("The Orb", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("The Orb");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("[G] Ready"), SERVER);

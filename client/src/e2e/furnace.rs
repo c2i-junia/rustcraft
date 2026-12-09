@@ -78,7 +78,7 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
     // Placed, it faces the player; a right click opens it, empty
     let position = place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(FURNACE_TITLE), SCREEN);
+    h.wait_for(&L::lang(FURNACE_TITLE), SCREEN);
     h.wait_until("its empty slots", SERVER, |w| {
         furnace(w, position).is_some_and(|furnace| furnace == Furnace::default())
     });
@@ -94,7 +94,7 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
     // What neither smelts nor burns stays where it is, and says nothing of the furnace
     h.hover(&L::cell(11));
     h.wait_for(&L::text("Dirt").within(L::marker::<TooltipRoot>()), SCREEN);
-    assert!(!h.is_visible(&L::text(HINT_TO_FURNACE)));
+    assert!(!h.is_visible(&L::lang(HINT_TO_FURNACE)));
     h.key_down(KeyCode::ShiftLeft);
     h.click(&L::cell(11));
     h.key_up(KeyCode::ShiftLeft);
@@ -104,7 +104,7 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
 
     // Shift+click sends the sand to the input and the coal to the fuel: it lights, and cooks
     h.hover(&L::cell(9));
-    h.wait_for(&L::text(HINT_TO_FURNACE), SCREEN);
+    h.wait_for(&L::lang(HINT_TO_FURNACE), SCREEN);
     h.key_down(KeyCode::ShiftLeft);
     h.click(&L::cell(9));
     h.click(&L::cell(10));
@@ -188,7 +188,7 @@ fn a_furnace_smelts_sand_into_glass_put_in_and_taken_out_like_a_player_does() {
                 .values()
                 .any(|stack| stack.item_id == ItemId::Glass)
     });
-    assert!(!h.is_visible(&L::text(FURNACE_TITLE)));
+    assert!(!h.is_visible(&L::lang(FURNACE_TITLE)));
     h.snapshot("furnace_lit_in_the_world");
 }
 
@@ -210,7 +210,7 @@ fn charcoal_smelts_iron_ore_into_an_ingot_whose_smelting_the_browser_shows() {
     });
     let position = place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(FURNACE_TITLE), SCREEN);
+    h.wait_for(&L::lang(FURNACE_TITLE), SCREEN);
 
     // The ore goes to the input, the charcoal to the fuel, and an ingot comes out
     h.key_down(KeyCode::ShiftLeft);
@@ -236,10 +236,6 @@ fn charcoal_smelts_iron_ore_into_an_ingot_whose_smelting_the_browser_shows() {
     ] {
         assert!(h.is_visible(&shown), "{shown:?}");
     }
-    assert_eq!(
-        h.find(&L::role(Role::Button, crate::i18n::tr(FILL_GRID)))
-            .len(),
-        1
-    );
+    assert_eq!(h.find(&L::role_lang(Role::Button, FILL_GRID)).len(), 1);
     h.snapshot("iron_ingot_recipes");
 }

@@ -61,7 +61,7 @@ fn the_ui_scale_follows_the_window_height() {
             ..default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(h.world().resource::<UiScale>().0, 1.5);
     h.resize(800, 600);
     h.frames(2);
@@ -79,7 +79,7 @@ fn a_forced_ui_scale_is_read_from_the_game_folder() {
             ..default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(h.world().resource::<UiScale>().0, 1.0);
 }
 
@@ -426,7 +426,7 @@ fn escape_in_a_text_field_cancels_it() {
     assert_eq!(cancels(&mut h), 1);
     assert!(submits(&mut h).is_empty());
     // the field took the Escape: the main menu behind does not also ask to quit
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
+    assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
 }
 
 #[test]
@@ -1009,7 +1009,7 @@ fn escape_in_a_form_field_closes_only_the_dialog() {
     assert!(h.is_visible(&L::role(Role::Button, "Before")));
     assert_eq!(h.focus_label().as_deref(), Some("Before"));
     assert_eq!(closes(&mut h), [None]);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(QUIT_TITLE))));
+    assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
 }
 
 /// Whether the probe form gives the focus back when its submit closes it.
@@ -1117,7 +1117,7 @@ fn an_error_moves_nothing_at_a_ui_scale_of_1_5() {
             ..default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(h.world().resource::<UiScale>().0, 1.5);
     form_probe(&mut h);
     assert_errors_move_nothing(&mut h);

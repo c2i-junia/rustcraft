@@ -78,7 +78,7 @@ fn options(hub: &TestHub) -> Options {
 /// A client logged in as Steve to `hub`, on the main menu.
 fn main_menu(hub: &TestHub) -> Harness {
     let mut h = Harness::start(logged_in_folder(&hub.url), options(hub));
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h
 }
 

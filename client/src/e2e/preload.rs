@@ -38,9 +38,9 @@ fn world_list() -> Harness {
         ..Options::default()
     };
     let mut h = Harness::start(two_worlds(), options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
-    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
+    h.wait_for(&L::lang(WORLDS_TITLE), SCREEN);
     h
 }
 
@@ -99,7 +99,7 @@ fn the_selected_world_loads_behind_the_screen_and_play_shows_it() {
     // the screen covers the session, which waits for Play, its world frozen and unwritten
     h.frames(20);
     assert_eq!(h.game_state(), GameState::PreGameLoading);
-    assert!(h.is_visible(&L::text(WORLDS_TITLE)));
+    assert!(h.is_visible(&L::lang(WORLDS_TITLE)));
     assert!(!h.is_visible(&L::marker::<ConnectingCard>()));
     assert_eq!(files(&folder), before);
     let addr = h.world().resource::<LocalServerAddress>().0;
@@ -107,7 +107,7 @@ fn the_selected_world_loads_behind_the_screen_and_play_shows_it() {
     h.click(&L::role(Role::Button, "Play"));
     h.wait_for_game_state(GameState::Game, SERVER);
     assert_eq!(h.world().resource::<LocalServerAddress>().0, addr);
-    assert!(!h.is_visible(&L::text(WORLDS_TITLE)));
+    assert!(!h.is_visible(&L::lang(WORLDS_TITLE)));
     assert_eq!(
         h.world().resource::<SelectedWorld>().name.as_deref(),
         Some("First")
@@ -146,7 +146,7 @@ fn escape_leaves_the_session_behind_the_screen_for_the_main_menu() {
     wait_until_staged(&mut h, "First");
     h.press(KeyCode::Escape);
     wait_until_left(&mut h);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(files(&folder), before);
     assert!(h.world().get_resource::<PreparedWorld>().is_none());
 }
@@ -155,9 +155,9 @@ fn escape_leaves_the_session_behind_the_screen_for_the_main_menu() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn without_preloading_nothing_starts_before_play() {
     let mut h = Harness::start(two_worlds(), Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
-    h.wait_for(&L::text(WORLDS_TITLE), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
+    h.wait_for(&L::lang(WORLDS_TITLE), SCREEN);
     h.frames(60);
     assert!(h.world().get_resource::<PreparedWorld>().is_none());
     assert_eq!(h.game_state(), GameState::Menu);

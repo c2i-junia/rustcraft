@@ -87,7 +87,7 @@ fn render_the_panorama() {
             ..Options::default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.click_when_ready(&L::role(Role::Button, tr("home.bench")));
     h.wait_for(&L::text(tr(BENCH_TITLE)), SCREEN);
     h.frames(2);

@@ -29,8 +29,8 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     let folder =
         GameFolder::new().with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Floor");
     h.wait_for_game_state(GameState::Game, SERVER);
     no_bots(&mut h);
@@ -38,9 +38,9 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     // Both players ready: the intro card shows, its countdown beats
     let friend = RawClient::join(addr, 77, Some("Friend"));
     friend.wait_ready(SERVER);
-    h.wait_for(&L::text("[G] Ready"), SERVER);
+    h.wait_for(&L::lang("waiting_room.ready"), SERVER);
     h.press(KeyCode::KeyG);
-    h.wait_for(&L::text("[G] Not ready"), SERVER);
+    h.wait_for(&L::lang("waiting_room.unready"), SERVER);
     friend.run_command("/start", SERVER);
     // The card, its countdown and the results last seconds of the clock of the server, which a
     // client drawing slowly on a loaded machine falls behind: held from here, the clock is let
@@ -83,7 +83,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
         w.resource::<RoundResults>().0.is_some()
     });
     h.wait_for(&L::text("Victory! · Collapse"), SERVER);
-    h.wait_for(&L::text("[G] Play again (0/1)"), SERVER);
+    h.wait_for(&L::lang("minigame.again"), SERVER);
     h.frames(3);
     assert!(
         h.is_visible(&L::marker::<ChatRoot>()),
@@ -92,7 +92,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     assert_eq!(chat_text(h.world_mut()), "gg");
     // closed, the cursor is free over the results
     h.press(KeyCode::Escape);
-    assert!(h.is_visible(&L::text("[L] Back to lobby")));
+    assert!(h.is_visible(&L::lang("waiting_room.lobby")));
     let results = h.world().resource::<RoundResults>().0.clone().unwrap();
     assert!(
         results
@@ -113,7 +113,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
     h.press(KeyCode::KeyT);
     h.wait_for(&L::marker::<ChatRoot>(), SERVER);
     h.type_text("gg wp");
-    h.click(&L::text("[G] Play again (0/1)"));
+    h.click(&L::lang("minigame.again"));
     step_until(&mut h, &clock, "the waiting room again", |w| {
         w.resource::<RoundResults>().0.is_none()
             && w.resource::<WaitingRoom>()
@@ -121,7 +121,7 @@ fn the_round_opens_with_its_card_ends_with_its_results_and_plays_again() {
                 .as_ref()
                 .is_some_and(|room| room.ready)
     });
-    assert!(h.is_visible(&L::text("[G] Not ready")));
+    assert!(h.is_visible(&L::lang("waiting_room.unready")));
     assert!(
         h.is_visible(&L::marker::<ChatRoot>()),
         "the click closed the chat"

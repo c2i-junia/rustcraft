@@ -30,8 +30,8 @@ fn snapshot_the_hub() {
         .with_file("video.ron", "(render_distance: 12)")
         .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Lobby");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
@@ -250,8 +250,8 @@ fn snapshot_a_pad_flight() {
         .with_file("video.ron", "(render_distance: 10)")
         .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Lobby");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
@@ -296,8 +296,8 @@ fn snapshot_the_workshop() {
         .with_file("video.ron", "(render_distance: 6)")
         .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Lobby");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
@@ -387,8 +387,8 @@ fn snapshot_the_hall() {
         .with_file("video.ron", "(render_distance: 6)")
         .with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Lobby");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);

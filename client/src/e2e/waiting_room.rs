@@ -172,33 +172,42 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     let folder =
         GameFolder::new().with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Floor");
     h.wait_for_game_state(GameState::Game, SERVER);
     no_bots(&mut h);
 
     // Alone, short of the 2 players of Collapse, no countdown runs: a slow machine has all the
     // time it needs to say ready, where the 20 s of two players once started the round
-    h.wait_for(&L::text("[G] Ready"), SERVER);
+    h.wait_for(&L::lang("waiting_room.ready"), SERVER);
     assert!(h.is_visible(&L::text("Collapse")));
-    h.wait_for(&L::text("0/1 ready"), SERVER);
-    assert!(h.is_visible(&L::text("[L] Back to lobby")));
+    h.wait_for(
+        &L::text(&crate::i18n::trf(
+            "waiting_room.count",
+            &[("ready", &0), ("players", &1)],
+        )),
+        SERVER,
+    );
+    assert!(h.is_visible(&L::lang("waiting_room.lobby")));
 
     // The key says ready, and again takes it back
     h.press(KeyCode::KeyG);
-    h.wait_for(&L::text("[G] Not ready"), SERVER);
-    assert!(h.is_visible(&L::text("1/1 ready")));
+    h.wait_for(&L::lang("waiting_room.unready"), SERVER);
+    assert!(h.is_visible(&L::text(&crate::i18n::trf(
+        "waiting_room.count",
+        &[("ready", &1), ("players", &1)]
+    ))));
     h.press(KeyCode::KeyG);
-    h.wait_for(&L::text("[G] Ready"), SERVER);
+    h.wait_for(&L::lang("waiting_room.ready"), SERVER);
 
     // The mouse, the chat open: ready again, the chat still open with what was typed. Its
     // letters are typed, not keys: g says nothing ready
     h.press(KeyCode::KeyT);
     h.wait_for(&L::marker::<ChatRoot>(), SERVER);
     h.type_text("gl hf");
-    h.click(&L::text("[G] Ready"));
-    h.wait_for(&L::text("[G] Not ready"), SERVER);
+    h.click(&L::lang("waiting_room.ready"));
+    h.wait_for(&L::lang("waiting_room.unready"), SERVER);
     assert!(room(&h).is_some_and(|room| room.ready));
     assert!(
         h.is_visible(&L::marker::<ChatRoot>()),
@@ -225,19 +234,25 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     ] {
         assert!(h.is_visible(&L::text(text)), "{text}");
     }
-    h.click(&L::text("[Y] Single game"));
-    h.wait_for(&L::text("[Y] Best of 3"), SERVER);
-    h.wait_for(&L::text("0/1 ready"), SERVER);
+    h.click(&L::lang("minigame.option.match.single"));
+    h.wait_for(&L::lang("minigame.option.match.bo3"), SERVER);
+    h.wait_for(
+        &L::text(&crate::i18n::trf(
+            "waiting_room.count",
+            &[("ready", &0), ("players", &1)],
+        )),
+        SERVER,
+    );
     assert!(room(&h).is_some_and(|room| !room.ready));
     // the key of the first option gives it its next value too, and back
     h.press(KeyCode::KeyY);
-    h.wait_for(&L::text("[Y] Best of 5"), SERVER);
+    h.wait_for(&L::lang("minigame.option.match.bo5"), SERVER);
     h.press(KeyCode::KeyY);
-    h.wait_for(&L::text("[Y] Single game"), SERVER);
-    h.click(&L::text("[Y] Single game"));
-    h.wait_for(&L::text("[Y] Best of 3"), SERVER);
-    h.click(&L::text("[G] Ready"));
-    h.wait_for(&L::text("[G] Not ready"), SERVER);
+    h.wait_for(&L::lang("minigame.option.match.single"), SERVER);
+    h.click(&L::lang("minigame.option.match.single"));
+    h.wait_for(&L::lang("minigame.option.match.bo3"), SERVER);
+    h.click(&L::lang("waiting_room.ready"));
+    h.wait_for(&L::lang("waiting_room.unready"), SERVER);
 
     // A second player: the room, still in place of the panel, has both, the first still ready,
     // and the rules as they were changed
@@ -249,9 +264,15 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
             .as_ref()
             .is_some_and(|room| room.players.len() == 2)
     });
-    h.wait_for(&L::text("1/2 ready"), SERVER);
-    assert!(h.is_visible(&L::text("[G] Not ready")));
-    assert!(h.is_visible(&L::text("[Y] Best of 3")));
+    h.wait_for(
+        &L::text(&crate::i18n::trf(
+            "waiting_room.count",
+            &[("ready", &1), ("players", &2)],
+        )),
+        SERVER,
+    );
+    assert!(h.is_visible(&L::lang("waiting_room.unready")));
+    assert!(h.is_visible(&L::lang("minigame.option.match.bo3")));
     assert!(
         !h.is_visible(&L::text("Players: 2/12")),
         "the side panel gives way to the room"
@@ -271,7 +292,7 @@ fn the_waiting_room_shows_and_the_votes_of_both_players_start_the_round() {
     step_until(&mut h, &clock, "the round", |w| {
         w.resource::<WaitingRoom>().0.is_none()
     });
-    assert!(!h.is_visible(&L::text("[G] Not ready")));
+    assert!(!h.is_visible(&L::lang("waiting_room.unready")));
     clock.release();
     friend.leave();
 }

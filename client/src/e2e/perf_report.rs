@@ -98,7 +98,7 @@ fn the_report_records_the_game_and_is_written_from_the_game_menu_and_on_leaving(
     assert!(text.contains("Messages received by kind:"), "{text}");
 
     h.click(&L::role(Role::Button, "Save and quit to title"));
-    h.wait_for(&L::text("Singleplayer"), SERVER);
+    h.wait_for(&L::lang("home.singleplayer"), SERVER);
     h.wait_until("a report written on leaving", SERVER, |_| {
         reports(&written).len() == 2
     });

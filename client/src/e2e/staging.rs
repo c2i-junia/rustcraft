@@ -76,8 +76,8 @@ fn out_of_the_round_the_player_follows_those_in_play_or_flies_free() {
         .with_file("video.ron", "(render_distance: 6)")
         .with_servers(&[("Cage", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Cage");
     h.wait_for_game_state(GameState::Game, SERVER);
     no_bots(&mut h);
@@ -178,8 +178,8 @@ fn the_camera_turns_about_the_arena_in_the_intro_and_about_the_winner_before_the
         .with_file("video.ron", "(render_distance: 6)")
         .with_servers(&[("Floor", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Floor");
     h.wait_for_game_state(GameState::Game, SERVER);
     no_bots(&mut h);

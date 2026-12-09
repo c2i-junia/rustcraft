@@ -140,7 +140,7 @@ impl Harness {
     /// main menu.
     fn review_worlds(&mut self) {
         let card = |name: &str| L::role(Role::ListItem, name);
-        self.click(&L::text("Singleplayer"));
+        self.click(&L::lang("home.singleplayer"));
         self.wait_for(&card("Review"), SCREEN);
         // the cursor in a corner, so that it hovers nothing
         self.hover_at(Vec2::ZERO);
@@ -148,7 +148,7 @@ impl Harness {
         ctrl_n(self);
         self.settled_snapshot("solo_new_world");
         self.type_text("Review");
-        self.wait_for(&L::text(WORLD_EXISTS), SCREEN);
+        self.wait_for(&L::lang(WORLD_EXISTS), SCREEN);
         self.settled_snapshot("solo_new_world_error");
         self.press(KeyCode::Escape);
         // the focus is back on the card of Review
@@ -191,20 +191,17 @@ impl Harness {
     /// the dialogs. Goes back to the main menu.
     fn review_servers(&mut self) {
         let card = |name: &str| L::role(Role::ListItem, name);
-        self.click(&L::text("Multiplayer"));
+        self.click(&L::lang("home.multiplayer"));
         self.wait_for(&card(LONG_NAME), SCREEN);
         wait_for_answers(self);
         self.hover_at(Vec2::ZERO);
         self.settled_snapshot("multi");
         ctrl(self, KeyCode::KeyN);
-        self.wait_for(
-            &L::role(Role::Dialog, crate::i18n::tr(ADD_SERVER_TITLE)),
-            SCREEN,
-        );
+        self.wait_for(&L::role_lang(Role::Dialog, ADD_SERVER_TITLE), SCREEN);
         self.settled_snapshot("multi_add");
         self.press(KeyCode::Tab);
         self.type_text("10.0.0.2");
-        self.wait_for(&L::text(SERVER_EXISTS), SCREEN);
+        self.wait_for(&L::lang(SERVER_EXISTS), SCREEN);
         self.settled_snapshot("multi_add_error");
         self.press(KeyCode::Escape);
         // the focus is back on the card of Survival
@@ -294,30 +291,30 @@ fn every_screen_at_three_resolutions() {
     // The menus, with one client that is resized and its worlds and servers
     let mut h = Harness::start(menus_folder(), Options::default());
     h.world_mut().insert_resource(StatusProbe(fixed_status));
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     for (width, height) in RESOLUTIONS {
         h.resize(width, height);
-        h.wait_for(&L::text("Singleplayer"), SCREEN);
+        h.wait_for(&L::lang("home.singleplayer"), SCREEN);
         h.settled_snapshot("main");
         h.press(KeyCode::Escape);
-        h.wait_for(&L::role(Role::Dialog, crate::i18n::tr(QUIT_TITLE)), SCREEN);
+        h.wait_for(&L::role_lang(Role::Dialog, QUIT_TITLE), SCREEN);
         h.settled_snapshot("quit_dialog");
         h.press(KeyCode::Escape);
         h.review_worlds();
-        h.wait_for(&L::text("Singleplayer"), SCREEN);
+        h.wait_for(&L::lang("home.singleplayer"), SCREEN);
         h.review_servers();
         h.wait_for(&L::text("Settings"), SCREEN);
         h.click(&L::text("Settings"));
         h.wait_for(&L::text("Move forward"), SCREEN);
         h.settled_snapshot("settings_controls");
         h.click(&key_slot("Jump", "secondary"));
-        h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+        h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
         h.settled_snapshot("settings_capture");
         h.press(KeyCode::Escape);
         // The up arrow on three actions: the row of Move forward names the two others
         for action in ["Jump", "Move backward"] {
             h.click(&key_slot(action, "secondary"));
-            h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+            h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
             h.press(KeyCode::ArrowUp);
         }
         h.wait_for(
@@ -344,14 +341,14 @@ fn every_screen_at_three_resolutions() {
         h.wait_for(&L::role(Role::RadioGroup, "UI scale"), SCREEN);
         h.settled_snapshot("settings_interface");
         h.click(&L::role(Role::Button, "Back"));
-        h.wait_for(&L::text("Singleplayer"), SCREEN);
+        h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     }
     drop(h);
 
     // The Singleplayer screen without a world
     let mut h = Harness::start(GameFolder::new(), Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     for (width, height) in RESOLUTIONS {
         h.resize(width, height);
         h.wait_for(&L::text("No worlds yet"), SCREEN);
@@ -364,8 +361,8 @@ fn every_screen_at_three_resolutions() {
     let folder = GameFolder::new().with_file(SERVER_LIST_SAVE_NAME, "[]");
     let mut h = Harness::start(folder.clone(), Options::default());
     h.world_mut().insert_resource(StatusProbe(fixed_status));
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     for (width, height) in RESOLUTIONS {
         h.resize(width, height);
         h.wait_for(&L::text("No servers yet"), SCREEN);
@@ -374,8 +371,8 @@ fn every_screen_at_three_resolutions() {
     }
     h.click(&L::role(Role::Button, "Back"));
     fs::write(folder.path().join(SERVER_LIST_SAVE_NAME), "not a list").unwrap();
-    h.wait_for(&L::text("Multiplayer"), SCREEN);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), SCREEN);
+    h.click(&L::lang("home.multiplayer"));
     for (width, height) in RESOLUTIONS {
         h.resize(width, height);
         h.wait_for(&L::text("Cannot read servers.ron"), SCREEN);
@@ -395,8 +392,8 @@ fn every_screen_at_three_resolutions() {
         .insert_resource(ConnectTimeout(CONNECT_TIMEOUT));
     h.world_mut().insert_resource(StatusProbe(offline));
     h.world_mut().insert_resource(AddressResolver(to_discard));
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     for (width, height) in RESOLUTIONS {
         h.resize(width, height);
         h.join_server_card(LONG_NAME);
@@ -414,8 +411,8 @@ fn every_screen_at_three_resolutions() {
     h.press(KeyCode::Escape);
     h.wait_for(&L::role(Role::Button, "Back"), SCREEN);
     h.click(&L::role(Role::Button, "Back"));
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
+    h.click(&L::lang("home.singleplayer"));
     for (width, height) in RESOLUTIONS {
         h.resize(width, height);
         // a session at an address starts no server: the world stays at its first step
@@ -514,7 +511,7 @@ fn every_screen_at_three_resolutions() {
             }
         };
         hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-        h.wait_for(&L::text(FURNACE_TITLE), SCREEN);
+        h.wait_for(&L::lang(FURNACE_TITLE), SCREEN);
         // Lit with sand and coal, smelting from then on
         if let Some(placed) = placed {
             h.key_down(KeyCode::ShiftLeft);
@@ -549,17 +546,17 @@ fn every_screen_at_three_resolutions() {
         look(&mut h, horizon);
 
         h.press(KeyCode::Escape);
-        h.wait_for(&L::role(Role::Button, "Back to game"), SCREEN);
+        h.wait_for(&L::role_lang(Role::Button, "pause.back"), SCREEN);
         h.snapshot_in_game("pause");
         h.click(&L::text("Settings"));
         h.wait_for(&L::text("Move forward"), SCREEN);
         h.snapshot_in_game("settings_in_game");
         // the focus back on Settings, with its ring
         h.press(KeyCode::Escape);
-        h.wait_for(&L::role(Role::Button, "Back to game"), SCREEN);
+        h.wait_for(&L::role_lang(Role::Button, "pause.back"), SCREEN);
         h.snapshot_in_game("pause_after_settings");
         h.click(&L::role(Role::Button, "Save now"));
-        h.wait_for(&L::role(Role::Status, crate::i18n::tr(WORLD_SAVED)), SERVER);
+        h.wait_for(&L::role_lang(Role::Status, WORLD_SAVED), SERVER);
         h.snapshot_in_game("toast_saved");
         // leaving, as Save and quit to title shows it, without leaving
         h.world_mut().insert_resource(Leaving {

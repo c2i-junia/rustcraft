@@ -49,7 +49,7 @@ pub(super) fn client(folder: GameFolder, hub: &str) -> Harness {
         ..Options::default()
     };
     let mut h = Harness::start(folder, options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h
 }
 
@@ -419,7 +419,7 @@ fn a_logged_in_player_is_in_its_solo_worlds_the_player_of_its_name() {
         h.world().resource::<CurrentPlayerProfile>().id,
         player_id(&Uuid::from_u128(1))
     );
-    h.click(&L::text("Singleplayer"));
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Kept");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_until("the player of the name Steve", SERVER, |w| {

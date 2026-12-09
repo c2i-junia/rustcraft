@@ -60,8 +60,8 @@ fn the_standings_of_a_game_night_show_its_vote_then_its_podium() {
     let folder =
         GameFolder::new().with_servers(&[("Lobby", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Lobby");
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::text("Games (/play <game>):"), SERVER);
@@ -93,7 +93,10 @@ fn the_standings_of_a_game_night_show_its_vote_then_its_podium() {
         .insert_resource(GameNight(Some(night(GameNightStage::Vote, None))));
     h.wait_for(&L::text("Game Night · after game 2 of 5"), SERVER);
     assert!(h.is_visible(&L::text("Vote for game 3, worth ×1.5")));
-    assert!(h.is_visible(&L::text("Next game in 21 s")));
+    assert!(h.is_visible(&L::text(&crate::i18n::trf(
+        "game_night.panel.next_in",
+        &[("seconds", &21)]
+    ))));
     h.snapshot("game_night_vote");
     // a click votes: the server, off the network, has no night, and says so in the chat once
     // the standings close

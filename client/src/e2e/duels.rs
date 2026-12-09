@@ -28,8 +28,8 @@ fn play(pack: &str, entries: usize) -> (Harness, RawClient) {
         .with_file("video.ron", "(render_distance: 6)")
         .with_servers(&[("Duel", &format!("127.0.0.1:{}", addr.port()))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Duel");
     h.wait_for_game_state(GameState::Game, SERVER);
     no_bots(&mut h);

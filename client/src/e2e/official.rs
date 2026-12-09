@@ -33,7 +33,7 @@ const OFFICIAL: &str = "Official server";
 
 /// Opens the Multiplayer screen, where the official server is listed by default, and joins it.
 fn join_official(h: &mut Harness) {
-    h.click_when_ready(&L::text("Multiplayer"));
+    h.click_when_ready(&L::lang("home.multiplayer"));
     h.join_server_card(OFFICIAL);
 }
 
@@ -224,7 +224,7 @@ fn preloading_client(folder: super::seed::GameFolder, hub: &str) -> Harness {
         ..Options::default()
     };
     let mut h = Harness::start(folder, options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h
 }
 
@@ -256,7 +256,7 @@ fn a_join_prepared_behind_the_server_list_connects_without_asking_the_hub_again(
             .iter()
             .any(|request| request.path == "/healthz")
     });
-    h.click_when_ready(&L::text("Multiplayer"));
+    h.click_when_ready(&L::lang("home.multiplayer"));
     // the official server is selected, as it is by default
     h.wait_until("the join prepared", SERVER, |world| {
         world.resource::<OfficialPrefetch>().ready().is_some()
@@ -294,7 +294,7 @@ fn nothing_is_prepared_for_another_server_or_without_preload() {
         (OFFICIAL, crate::ui::menus::servers::OFFICIAL_ADDRESS),
     ]);
     let mut h = preloading_client(folder, &hub.url);
-    h.click_when_ready(&L::text("Multiplayer"));
+    h.click_when_ready(&L::lang("home.multiplayer"));
     h.wait_for(&L::role(Role::ListItem, OFFICIAL), SCREEN);
     run_for(&mut h, PREPARE_AFTER * 2);
     assert_eq!(network_requests(&hub), 0, "prepared for another server");

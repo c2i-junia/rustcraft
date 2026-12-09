@@ -89,8 +89,8 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_skin_chosen_on_the_skin_screen_is_kept_and_turns_in_the_preview() {
     let mut h = main_menu();
-    h.click(&L::text(SKINS_TITLE));
-    h.wait_for(&L::text(IMPORT_NOTE), SCREEN);
+    h.click(&L::lang(SKINS_TITLE));
+    h.wait_for(&L::lang(IMPORT_NOTE), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Skins);
     // the skin of a player who has not chosen one is selected
     assert_eq!(h.focus_label().as_deref(), Some("Wanderer"));
@@ -123,14 +123,14 @@ fn a_skin_chosen_on_the_skin_screen_is_kept_and_turns_in_the_preview() {
 
     // Back on the main menu and again on the screen, the skin is still chosen
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
-    h.click(&L::text(SKINS_TITLE));
-    h.wait_for(&L::text(IMPORT_NOTE), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
+    h.click(&L::lang(SKINS_TITLE));
+    h.wait_for(&L::lang(IMPORT_NOTE), SCREEN);
     assert_eq!(h.focus_label().as_deref(), Some("Gardener"));
 
     // Back returns to the main menu
     h.click(&L::role(Role::Button, "Back"));
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -138,8 +138,8 @@ fn a_skin_chosen_on_the_skin_screen_is_kept_and_turns_in_the_preview() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_png_dropped_on_the_skin_screen_is_imported_or_refused() {
     let mut h = main_menu();
-    h.click(&L::text(SKINS_TITLE));
-    h.wait_for(&L::text(IMPORT_NOTE), SCREEN);
+    h.click(&L::lang(SKINS_TITLE));
+    h.wait_for(&L::lang(IMPORT_NOTE), SCREEN);
     let source = tempfile::tempdir().unwrap();
 
     // An image of another size is refused, with the reason

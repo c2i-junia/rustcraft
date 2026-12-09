@@ -110,7 +110,7 @@ fn realm_path(realm: &Realm, rest: &str) -> String {
 fn hosted_tab(hub: &TestHub, probe: StatusProbe) -> Harness {
     let mut h = client(logged_in_folder(&hub.url), &hub.url);
     h.world_mut().insert_resource(probe);
-    h.click(&L::text("Multiplayer"));
+    h.click(&L::lang("home.multiplayer"));
     h.wait_for(&L::role(Role::Tab, HOSTED_TITLE), SCREEN);
     h.click(&L::role(Role::Tab, HOSTED_TITLE));
     h.wait_until("the Realms tab", SCREEN, |world| {
@@ -204,7 +204,7 @@ fn an_operator_reads_the_members_and_a_member_has_no_controls() {
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_logged_out_player_is_offered_the_account_dialog() {
     let mut h = client(logged_out_folder(), "http://127.0.0.1:1");
-    h.click(&L::text("Multiplayer"));
+    h.click(&L::lang("home.multiplayer"));
     h.wait_for(&L::role(Role::Tab, HOSTED_TITLE), SCREEN);
     h.click(&L::role(Role::Tab, HOSTED_TITLE));
     h.wait_for(&L::text(LOGGED_OUT), SCREEN);
@@ -254,7 +254,7 @@ fn join_starts_a_stopped_world_waits_for_it_then_joins_it() {
     h.click(&card("Castle"));
     h.click(&pane_button("Join"));
 
-    h.wait_for(&L::text(STARTING_HOSTED_WORLD), SCREEN);
+    h.wait_for(&L::lang(STARTING_HOSTED_WORLD), SCREEN);
     assert!(h.is_visible(&L::text("Joining \"Castle\"")));
     let request = wait_for_request(&mut h, &hub, "POST", &realm_path(&castle(), "/start"));
     assert_eq!(request.header("authorization"), Some("Bearer tok"));

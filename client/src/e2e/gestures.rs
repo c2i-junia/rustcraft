@@ -79,7 +79,7 @@ fn a_drag_splits_planks_over_the_ring_of_a_chest() {
     });
     place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(CRAFTING_TABLE_TITLE), SCREEN);
+    h.wait_for(&L::lang(CRAFTING_TABLE_TITLE), SCREEN);
     pick_up(&mut h, 9, (planks, 18));
 
     // While the button is down, the cells show what they would get, and the cursor what stays
@@ -127,7 +127,7 @@ fn a_right_drag_drops_one_plank_in_each_cell_of_the_grid() {
         slot(w, 9) == Some((planks, 6))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text(INVENTORY_TITLE), SCREEN);
+    h.wait_for(&L::lang(INVENTORY_TITLE), SCREEN);
     pick_up(&mut h, 9, (planks, 6));
 
     let grid = [(0, 0), (0, 1), (1, 1), (1, 0)].map(|(row, col)| grid_slot(row, col));
@@ -292,7 +292,7 @@ fn a_shift_double_click_moves_every_stack_of_its_item_into_the_chest() {
     });
     let chest = place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(CHEST_TITLE), SCREEN);
+    h.wait_for(&L::lang(CHEST_TITLE), SCREEN);
     let contents = |w: &World| {
         w.resource::<ClientWorldMap>()
             .blocks
@@ -353,7 +353,7 @@ fn a_shift_drag_moves_every_stack_swept_into_the_chest() {
     });
     let chest = place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(CHEST_TITLE), SCREEN);
+    h.wait_for(&L::lang(CHEST_TITLE), SCREEN);
     let contents = |w: &World| {
         w.resource::<ClientWorldMap>()
             .blocks

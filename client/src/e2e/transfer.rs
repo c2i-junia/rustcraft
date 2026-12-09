@@ -53,8 +53,8 @@ fn a_transfer_outside_of_the_official_network_is_ignored() {
     let other = spawn_dedicated_server("elsewhere", &[]);
     let folder = GameFolder::new().with_servers(&[("Local test", &typed(addr))]);
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
-    h.click(&L::text("Multiplayer"));
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
+    h.click(&L::lang("home.multiplayer"));
     h.join_server_card("Local test");
     h.wait_for_game_state(GameState::Game, SERVER);
 
@@ -76,7 +76,7 @@ fn a_transfer_in_the_official_network_is_followed_and_a_failed_one_goes_back_to_
     let (lobby, lobby_admin) = server_with_operator("lobby");
     let (game, game_admin) = server_with_operator("game");
     let mut h = Harness::start(GameFolder::new(), Options::default());
-    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.wait_for(&L::lang("home.multiplayer"), STARTUP);
     // a server that does not answer is given up quickly
     h.world_mut()
         .insert_resource(TransferTimeout(Duration::from_secs(3)));
@@ -118,7 +118,7 @@ fn a_transfer_in_the_official_network_is_followed_and_a_failed_one_goes_back_to_
     // sent where nothing answers, the session changes servers, then goes back to the lobby
     game_admin.run_command("/transfer Tester 127.0.0.1:9", SERVER);
     h.wait_for(
-        &L::text(crate::i18n::tr(TRANSFERRING)).within(L::marker::<ConnectingCard>()),
+        &L::lang(TRANSFERRING).within(L::marker::<ConnectingCard>()),
         SERVER,
     );
     h.wait_until("the lobby again", SERVER, |w| in_game_on(w, lobby));

@@ -90,7 +90,7 @@ impl Harness {
     #[track_caller]
     fn back_to_the_menu(&mut self) {
         self.click(&L::role(Role::Button, "Back"));
-        self.wait_for(&L::text("Singleplayer"), SCREEN);
+        self.wait_for(&L::lang("home.singleplayer"), SCREEN);
         assert_eq!(self.menu_state(), MenuState::Main);
     }
 
@@ -204,7 +204,7 @@ fn the_tabs_show_their_content_and_back_returns_to_the_menu() {
     h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
     h.open_tab_showing("Audio", &master());
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -321,7 +321,7 @@ fn the_render_distance_moves_by_whole_chunks_within_its_bounds_and_is_kept() {
 
     // the choice is kept for the next start
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(
         h.world().resource::<RenderDistance>().distance,
         MAX_CHUNK_RENDER_DISTANCE_RADIUS
@@ -440,7 +440,7 @@ fn the_biome_blend_moves_a_column_at_a_time_and_is_kept_with_the_render_distance
 
     // the choice is kept for the next start
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(h.world().resource::<BiomeBlend>().radius, MAX_BIOME_BLEND);
 }
 
@@ -505,7 +505,7 @@ fn the_lighting_brightness_shadows_and_effects_are_applied_and_kept() {
             ..Options::default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(*h.world().resource::<GraphicsSettings>(), expected);
 }
 
@@ -550,7 +550,7 @@ fn the_shaders_are_chosen_and_saved_with_the_render_distance() {
 
     // the choice is kept for the next start
     let mut h = Harness::start(folder, keep_saved());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(
         h.world().resource::<GraphicsSettings>().shaders,
         ShaderQuality::Low
@@ -592,7 +592,7 @@ fn in_game_the_render_distance_says_when_the_server_grants_less() {
     // as a server that grants 3 would have answered
     h.world_mut().insert_resource(ServerRenderDistanceLimit(3));
     h.press(KeyCode::Escape);
-    h.wait_for(&L::role(Role::Dialog, crate::i18n::tr(PAUSE_TITLE)), SCREEN);
+    h.wait_for(&L::role_lang(Role::Dialog, PAUSE_TITLE), SCREEN);
     h.click(&L::role(Role::Button, "Settings"));
     h.wait_for(&L::role(Role::Tab, "Controls"), SCREEN);
     h.open_tab_showing("Video", &render_distance());
@@ -664,7 +664,7 @@ fn the_clouds_are_chosen_and_saved_with_the_render_distance() {
 
     // the choice is kept for the next start
     let mut h = Harness::start(folder, Options::default());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(*h.world().resource::<CloudStyle>(), CloudStyle::Fast);
 }
 
@@ -733,7 +733,7 @@ fn the_ui_scale_is_chosen_clamped_and_saved() {
 
     // the choice is kept for the next start
     let mut h = Harness::start(folder, full_hd());
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     assert_eq!(h.ui_scale(), 1.0);
 }
 
@@ -929,10 +929,10 @@ fn each_action_lists_its_keys() {
 fn a_key_pressed_after_clicking_a_slot_is_bound_and_saved_at_once() {
     let mut h = controls();
     h.click(&key_slot("Jump", "secondary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::KeyJ);
     h.wait_for(&L::text("J").within(L::row("Jump")), SCREEN);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
 
     let saved: KeyMap = h.saved(BINDS_PATH);
     assert_eq!(
@@ -947,7 +947,7 @@ fn a_key_pressed_after_clicking_a_slot_is_bound_and_saved_at_once() {
 fn on_azerty_a_key_shows_the_letter_printed_on_it_and_binds_its_place() {
     let mut h = controls();
     h.click(&key_slot("Move forward", "primary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     // the key left of E: Z on AZERTY
     h.key_down_on(KeyCode::KeyW, 'z');
     h.key_up_on(KeyCode::KeyW, 'z');
@@ -984,7 +984,7 @@ fn the_keyboard_alone_rebinds_cancels_and_clears() {
 
     // Escape cancels the capture, and only the capture
     h.press(KeyCode::NumpadEnter);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.wait_for(&L::text("Any key"), SCREEN);
     assert!(h.is_visible(&L::text("Cancel")));
     assert!(!h.is_visible(&L::text("Change key")));
@@ -992,12 +992,12 @@ fn the_keyboard_alone_rebinds_cancels_and_clears() {
     assert_eq!(h.menu_state(), MenuState::Settings);
     h.frames(2);
     assert_eq!(h.menu_state(), MenuState::Settings);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
     assert!(h.is_visible(&L::text("Change key")));
     assert!(h.is_visible(&L::text("S").within(backward())));
 
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::NumpadEnter);
     h.wait_for(&L::text("Num Enter").within(backward()), SCREEN);
     let saved: KeyMap = h.saved(BINDS_PATH);
@@ -1014,7 +1014,7 @@ fn the_keyboard_alone_rebinds_cancels_and_clears() {
     assert_eq!(saved.map[&GameAction::MoveBackward], [KeyCode::ArrowDown]);
 
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -1048,10 +1048,10 @@ fn a_key_slot_sinks_while_pressed_and_space_starts_its_capture_like_a_button() {
         ]
     );
     h.mouse_up();
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::Escape);
     h.frames(2);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
     assert_eq!(edges(&mut h, &secondary), raised);
 
     // Space starts the capture of the focused slot, and during it is bound like any key
@@ -1060,13 +1060,13 @@ fn a_key_slot_sinks_while_pressed_and_space_starts_its_capture_like_a_button() {
         Some("Move forward, secondary key")
     );
     h.press(KeyCode::Space);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::Space);
     h.wait_until("Space bound to Move forward", SCREEN, |w| {
         w.resource::<KeyMap>().map[&GameAction::MoveForward] == [KeyCode::KeyW, KeyCode::Space]
     });
     h.frames(2);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
 }
 
 #[test]
@@ -1076,14 +1076,14 @@ fn a_capture_ends_when_the_window_loses_focus_and_a_modifier_binds_on_its_releas
     let primary = key_slot("Jump", "primary");
     // Alt+Tab to another window: the Alt release never reaches the slot as a binding
     h.click(&primary);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.key_down(KeyCode::AltLeft);
-    assert!(h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(h.is_visible(&L::lang(PRESS_A_KEY)));
     h.world_mut().write_message(KeyboardFocusLost);
     h.frames(1);
     h.key_up(KeyCode::AltLeft);
     h.frames(2);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
     assert!(h.is_visible(&L::text("Space").within(L::row("Jump"))));
     assert_eq!(
         h.world().resource::<KeyMap>().map[&GameAction::Jump],
@@ -1093,9 +1093,9 @@ fn a_capture_ends_when_the_window_loses_focus_and_a_modifier_binds_on_its_releas
 
     // a modifier alone binds when it is released
     h.click(&key_slot("Jump", "secondary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.key_down(KeyCode::ShiftLeft);
-    assert!(h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(h.is_visible(&L::lang(PRESS_A_KEY)));
     h.key_up(KeyCode::ShiftLeft);
     h.wait_for(&L::text("Left Shift").within(L::row("Jump")), SCREEN);
     let saved: KeyMap = h.saved(BINDS_PATH);
@@ -1113,7 +1113,7 @@ fn a_capture_binds_the_key_pressed_with_a_modifier_and_never_a_modifier_it_did_n
 
     // Shift held then W: W is bound, not Shift
     h.click(&key_slot("Jump", "primary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.key_down(KeyCode::ShiftLeft);
     h.press(KeyCode::KeyW);
     h.key_up(KeyCode::ShiftLeft);
@@ -1123,22 +1123,22 @@ fn a_capture_binds_the_key_pressed_with_a_modifier_and_never_a_modifier_it_did_n
 
     // a modifier then Escape: the capture is cancelled, and binds nothing
     h.click(&key_slot("Jump", "secondary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.key_down(KeyCode::ControlLeft);
     h.press(KeyCode::Escape);
     h.key_up(KeyCode::ControlLeft);
     h.frames(2);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
     assert_eq!(h.menu_state(), MenuState::Settings);
     assert_eq!(jump(h.world()), [KeyCode::KeyW]);
 
     // a modifier held before the capture and released during it binds nothing
     h.key_down(KeyCode::AltLeft);
     h.click(&key_slot("Jump", "secondary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.key_up(KeyCode::AltLeft);
     h.frames(2);
-    assert!(h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(h.is_visible(&L::lang(PRESS_A_KEY)));
     assert_eq!(jump(h.world()), [KeyCode::KeyW]);
     let saved: KeyMap = h.saved(BINDS_PATH);
     assert_eq!(saved.map[&GameAction::Jump], [KeyCode::KeyW]);
@@ -1157,11 +1157,11 @@ fn a_right_click_clears_a_slot_and_a_click_elsewhere_cancels_a_capture() {
     assert!(saved.map[&GameAction::Jump].is_empty());
 
     h.click(&primary);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.click(&L::text("Jump"));
     // The press handles the click: two more frames are plenty for a negative check
     h.frames(2);
-    assert!(!h.is_visible(&L::text(PRESS_A_KEY)));
+    assert!(!h.is_visible(&L::lang(PRESS_A_KEY)));
     assert!(h.world().resource::<KeyMap>().map[&GameAction::Jump].is_empty());
 }
 
@@ -1174,7 +1174,7 @@ fn a_key_bound_twice_is_shown_on_both_rows_and_reset_restores_the_defaults() {
     assert!(!h.is_visible(&any_conflict));
 
     h.click(&key_slot("Jump", "secondary"));
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::KeyW);
     h.wait_for(
         &L::text("W is also bound to Move forward").within(L::row("Jump")),
@@ -1311,7 +1311,7 @@ fn ctrl_f_searches_the_actions_by_name_or_key_and_escape_clears_then_leaves() {
     h.press(KeyCode::ArrowDown);
     assert_eq!(h.focus_label().as_deref(), Some("Jump, primary key"));
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.press(KeyCode::KeyJ);
     h.wait_for(&L::text("J").within(L::row("Jump")), SCREEN);
     h.frames(2);
@@ -1347,7 +1347,7 @@ fn ctrl_f_searches_the_actions_by_name_or_key_and_escape_clears_then_leaves() {
     );
     h.wait_for(&hint("Back"), SCREEN);
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text("Singleplayer"), SCREEN);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
     assert_eq!(h.menu_state(), MenuState::Main);
 }
 
@@ -1381,7 +1381,7 @@ fn ctrl_f_comes_back_to_the_controls_and_the_search_outlives_the_tab() {
     // a slot waiting for a key takes Ctrl+F for itself
     h.press(KeyCode::ArrowDown);
     h.press(KeyCode::Enter);
-    h.wait_for(&L::text(PRESS_A_KEY), SCREEN);
+    h.wait_for(&L::lang(PRESS_A_KEY), SCREEN);
     h.ctrl_f();
     h.wait_for(&L::text("F").within(L::row("Debug overlay")), SCREEN);
     assert_eq!(

@@ -120,7 +120,7 @@ fn bench_world_lifecycle() {
             ..Options::default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.frames(10);
 
     let first = load_with_ctrl_enter(&mut h);
@@ -140,7 +140,7 @@ fn bench_world_lifecycle() {
     h.wait_for(&L::role(Role::Button, "Save now"), SCREEN);
     let save = Instant::now();
     h.click(&L::role(Role::Button, "Save now"));
-    h.wait_for(&L::role(Role::Status, crate::i18n::tr(WORLD_SAVED)), SERVER);
+    h.wait_for(&L::role_lang(Role::Status, WORLD_SAVED), SERVER);
     let save_now = save.elapsed().as_secs_f64();
     let quit_after_save = save_and_quit(&mut h);
 
@@ -321,7 +321,7 @@ fn bench_render_distance() {
             ..Options::default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.frames(10);
 
     let start = Instant::now();
@@ -448,7 +448,7 @@ fn snapshot_the_horizon() {
             ..Options::default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
     h.frames(10);
     ctrl(&mut h, KeyCode::Enter);
     h.wait_for_game_state(GameState::Game, SERVER);
@@ -580,8 +580,8 @@ fn bench_flight() {
             ..Options::default()
         },
     );
-    h.wait_for(&L::text("Singleplayer"), super::harness::STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), super::harness::STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world("Flight");
     h.wait_for_game_state(GameState::Game, SERVER);
 
