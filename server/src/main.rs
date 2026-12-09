@@ -315,7 +315,7 @@ fn precompile_mods(assets: Option<String>) -> Result<usize, String> {
 fn build_commit() -> &'static str {
     match (option_env!("RUSTCRAFT_COMMIT"), option_env!("GITHUB_SHA")) {
         (Some(commit), _) if !commit.trim().is_empty() => commit.trim(),
-        (_, Some(sha)) if sha.len() >= 8 => &sha[..8],
+        (_, Some(sha)) if sha.len() >= 7 => &sha[..7],
         _ => "unknown",
     }
 }

@@ -326,7 +326,7 @@ main() {
     step fetching
     fail_with "Fetching the latest code failed."
     from_commit=$(git -C "$repo" rev-parse HEAD)
-    git -C "$repo" rev-parse --short=8 HEAD > "$run/from"
+    git -C "$repo" rev-parse --short=7 HEAD > "$run/from"
     protocol_id > "$run/from_protocol"
     git -C "$repo" fetch "$remote" "$branch" >> "$log" 2>&1
     if [[ -n $commit ]]; then
@@ -339,7 +339,7 @@ main() {
     else
         git -C "$repo" merge --ff-only FETCH_HEAD >> "$log" 2>&1
     fi
-    git -C "$repo" rev-parse --short=8 HEAD > "$run/to"
+    git -C "$repo" rev-parse --short=7 HEAD > "$run/to"
     protocol_id > "$run/to_protocol"
     local built
     built=$(cat "$state/built" 2> /dev/null || true)
@@ -357,7 +357,7 @@ main() {
     fail_with "Building the server failed."
     local build=(docker build --progress=plain --build-arg "CARGO_BUILD_JOBS=$jobs")
     # the commit and the branch its telemetry tells (the image has no .git)
-    "${build[@]}" --build-arg "RUSTCRAFT_COMMIT=$(git -C "$repo" rev-parse --short HEAD)" \
+    "${build[@]}" --build-arg "RUSTCRAFT_COMMIT=$(git -C "$repo" rev-parse --short=7 HEAD)" \
         --build-arg "RUSTCRAFT_BRANCH=$branch" \
         -t rustcraft-server:next "$repo" >> "$log" 2>&1
     fail_with "Building the hub failed."

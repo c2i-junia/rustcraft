@@ -1,6 +1,6 @@
 // Embeds the commit the game is built from, which `main` hands to the client and the server it
 // embeds (`client::set_build`, `server::set_build`) for the main menu, the performance report
-// and telemetry: `RUSTCRAFT_COMMIT` (its short hash, `unknown` without git), `RUSTCRAFT_DIRTY`
+// and telemetry: `RUSTCRAFT_COMMIT` (its short hash of 7 characters, as GitHub shows it, `unknown` without git), `RUSTCRAFT_DIRTY`
 // (`1` when tracked files differed from it when this ran, else `0`) and `RUSTCRAFT_BRANCH` (the
 // branch checked out; on a detached HEAD the tag it is on, else `detached`; `unknown` without
 // git). Variables of the same names in the environment win, for CI builds; in GitHub Actions,
@@ -48,7 +48,7 @@ fn main() {
         None => println!("cargo:rerun-if-changed=build.rs"),
     }
     let commit = from_env("RUSTCRAFT_COMMIT")
-        .or_else(|| git(&manifest, &["rev-parse", "--short", "HEAD"]).filter(|c| !c.is_empty()))
+        .or_else(|| git(&manifest, &["rev-parse", "--short=7", "HEAD"]).filter(|c| !c.is_empty()))
         .unwrap_or_else(|| "unknown".into());
     let dirty = from_env("RUSTCRAFT_DIRTY").unwrap_or_else(|| {
         // no optional locks: `status` does not rewrite the index while git runs beside

@@ -104,7 +104,7 @@ pub struct VersionLabel;
 const BRANCH_LABEL_CHARS: usize = 20;
 
 /// What the main menu says of the build (#226): its version, then `branch@hash` with a `*` when
-/// the tree it was built from had uncommitted changes, e.g. `v0.26 · main@3dd695b9*`. A dev build
+/// the tree it was built from had uncommitted changes, e.g. `v0.26 · main@3dd695b*`. A dev build
 /// (commit `dev`) says `dev`, a build that knows no branch shows the hash alone, and a long branch
 /// name is cut to its first characters.
 pub fn build_label(version: &str, branch: &str, commit: &str, dirty: bool) -> String {
@@ -487,22 +487,22 @@ mod version_tests {
     #[test]
     fn the_build_reads_as_its_branch_and_commit() {
         assert_eq!(
-            build_label("0.26.0", "main", "3dd695b9", false),
-            "v0.26 · main@3dd695b9"
+            build_label("0.26.0", "main", "3dd695b", false),
+            "v0.26 · main@3dd695b"
         );
         // uncommitted changes
         assert_eq!(
-            build_label("0.26.0", "agent-3", "3dd695b9", true),
-            "v0.26 · agent-3@3dd695b9*"
+            build_label("0.26.0", "agent-3", "3dd695b", true),
+            "v0.26 · agent-3@3dd695b*"
         );
         // a release built from its tag
         assert_eq!(
-            build_label("0.26.1", "v0.26.1", "3dd695b9", false),
-            "v0.26.1 · v0.26.1@3dd695b9"
+            build_label("0.26.1", "v0.26.1", "3dd695b", false),
+            "v0.26.1 · v0.26.1@3dd695b"
         );
         assert_eq!(
-            build_label("0.26.0", "detached", "3dd695b9", false),
-            "v0.26 · detached@3dd695b9"
+            build_label("0.26.0", "detached", "3dd695b", false),
+            "v0.26 · detached@3dd695b"
         );
         // no git and nothing in the environment
         assert_eq!(
@@ -510,8 +510,8 @@ mod version_tests {
             "v0.26 · unknown"
         );
         assert_eq!(
-            build_label("0.26.0", "unknown", "3dd695b9", true),
-            "v0.26 · 3dd695b9*"
+            build_label("0.26.0", "unknown", "3dd695b", true),
+            "v0.26 · 3dd695b*"
         );
         // a dev build reads nothing of git
         assert_eq!(build_label("0.26.0", "dev", "dev", false), "v0.26 · dev");
@@ -520,10 +520,10 @@ mod version_tests {
             build_label(
                 "0.26.0",
                 "feature/a-very-long-branch-name",
-                "3dd695b9",
+                "3dd695b",
                 false
             ),
-            "v0.26 · feature/a-very-lon..@3dd695b9"
+            "v0.26 · feature/a-very-lon..@3dd695b"
         );
     }
 }

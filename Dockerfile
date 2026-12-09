@@ -33,7 +33,7 @@ COPY . .
 # as many as the builder has cores
 ARG CARGO_BUILD_JOBS
 # The commit and the branch the server tells in its telemetry (`server/src/main.rs`), since the image
-# has no `.git`: `--build-arg RUSTCRAFT_COMMIT=$(git rev-parse --short HEAD)` and
+# has no `.git`: `--build-arg RUSTCRAFT_COMMIT=$(git rev-parse --short=7 HEAD)` and
 # `--build-arg RUSTCRAFT_BRANCH=$(git rev-parse --abbrev-ref HEAD)`; left unset, `unknown`
 ARG RUSTCRAFT_COMMIT
 ARG RUSTCRAFT_BRANCH
