@@ -124,10 +124,10 @@ pub struct OwnMotion {
     pub orientation: Quat,
     /// The hits the shield of the player parried (`Player::parries`): each one is heard.
     pub parries: u8,
-    /// How many inputs of this client its queue on the server held when the tick took one,
-    /// minus the depth the server aims at (`server::network::input_queue`): above 0 the client
-    /// runs ahead of the server and slows its fixed clock down a little, below 0 it runs late and
-    /// speeds it up, until its inputs arrive just ahead of the ticks that take them.
+    /// The fewest inputs of this client its queue on the server held when the last ticks took
+    /// one, minus the depth the server aims at (`server::network::input_queue`): above 0 the
+    /// client runs ahead of the server and slows its fixed clock down a little, below 0 it runs
+    /// late and speeds it up, until its inputs arrive just ahead of the ticks that take them.
     pub input_buffer_margin: i8,
     /// The wait before the player places its next block (`Player::place_wait_ms`) after
     /// `last_ack_seq`, in ms (`place_wait_to_wire`): the client keeps the cadence of its

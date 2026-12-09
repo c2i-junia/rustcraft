@@ -18,9 +18,13 @@
 //!   `MAX_COAST_TICKS` in a row: a client that stopped sending is left still.
 //! - Over `MAX_BUFFERED_INPUTS`, the oldest waiting are skipped (their presses kept), so that a
 //!   burst does not hold the player that far behind for long.
-//! - The depth of the queue when a tick takes an input, against `INPUT_BUFFER_TARGET`, goes back
-//!   to the client in its snapshot (`OwnMotion::input_buffer_margin`): it runs its fixed clock a
-//!   little faster or slower until its inputs arrive just ahead of the ticks that take them.
+//! - The lowest depth of the queue when the ticks of the last `MARGIN_WINDOW_TICKS` took an
+//!   input, against `INPUT_BUFFER_TARGET`, goes back to the client in its snapshot
+//!   (`OwnMotion::input_buffer_margin`): it runs its fixed clock a little faster or slower until
+//!   its inputs arrive just ahead of the ticks that take them even at the lowest. A client at
+//!   15 fps sends the 4 steps of a frame at once, and its queue goes from 4 inputs to 1 between
+//!   two frames: the depth at one tick or another would tell it all is well, the queue a frame
+//!   a little late away from running dry.
 //!
 //! An unnumbered input (`seq` 0) comes from no real client: the clients of the tests send them.
 //! They are taken in the order they came at the pace of the real time: the time they integrate
@@ -38,12 +42,15 @@ use shared::{fixed_step_ms, REALTIME_TICK_SECS};
 /// How many inputs of its client a queue aims to hold when a tick takes one: that one and one
 /// more, a tick of cushion against the jitter of the network.
 pub const INPUT_BUFFER_TARGET: usize = 2;
-/// The most numbered inputs a queue holds: past them, the oldest are skipped. 10 ticks, 167 ms.
-pub const MAX_BUFFERED_INPUTS: usize = 10;
-/// The most inputs in a row the server makes up for a client whose input is missing at its
-/// tick: 3 ticks, 50 ms. A client that sent nothing for longer stopped (it is dead, its terrain
-/// is missing, its frames stall): its player is left still.
-pub const MAX_COAST_TICKS: u32 = 3;
+/// The most numbered inputs a queue holds: past them, the oldest are skipped. 16 ticks, 267 ms:
+/// what a slow client sends at once, the steps of a frame of 100 ms, those of the time it ran
+/// over them and as many to catch up (`client::player::sim_clock`, 12 at most), on top of the
+/// cushion of the target and of the jitter.
+pub const MAX_BUFFERED_INPUTS: usize = 16;
+/// The ticks over which a queue's margin is its lowest depth: half a second, a few frames of the
+/// slowest client, whose inputs come in bursts of a frame's steps, and a few of its snapshots.
+pub const MARGIN_WINDOW_TICKS: usize = 30;
+pub use shared::MAX_COAST_TICKS;
 /// How far ahead of the ticks the time of a client's unnumbered inputs may run, in ms.
 pub const UNNUMBERED_LEAD_MS: f64 = 250.0;
 /// The most unnumbered inputs of a client a tick takes.
@@ -135,8 +142,9 @@ pub struct ClientInputQueue {
     /// The numbers of the last inputs made up.
     made_up: BTreeSet<u32>,
     salvage: Salvage,
-    /// How many numbered inputs the queue held when the last tick took one.
-    depth: usize,
+    /// How many numbered inputs the queue held when each of the last ticks took one (0 for one
+    /// made up), the latest last: `MARGIN_WINDOW_TICKS` at most.
+    depths: VecDeque<usize>,
     /// The unnumbered inputs waiting, in the order they came.
     unnumbered: VecDeque<PlayerFrameInput>,
     /// How far ahead of the ticks the time of the unnumbered inputs taken runs, in ms.
@@ -207,10 +215,10 @@ impl ClientInputQueue {
             None => *self.numbered.keys().next()?,
         };
         if let Some(input) = self.numbered.remove(&expected) {
-            self.depth = depth;
+            self.note_depth(depth);
             return Some(self.take_real(input));
         }
-        self.depth = 0;
+        self.note_depth(0);
         if let Some(last) = self
             .last_real
             .as_ref()
@@ -234,8 +242,15 @@ impl ClientInputQueue {
         }
         // Stopped too long, or never started: the client goes on from its first input waiting
         let (_, input) = self.numbered.pop_first()?;
-        self.depth = depth;
+        *self.depths.back_mut().expect("noted") = depth;
         Some(self.take_real(input))
+    }
+
+    fn note_depth(&mut self, depth: usize) {
+        if self.depths.len() == MARGIN_WINDOW_TICKS {
+            self.depths.pop_front();
+        }
+        self.depths.push_back(depth);
     }
 
     fn take_real(&mut self, mut input: PlayerFrameInput) -> Taken {
@@ -255,11 +270,13 @@ impl ClientInputQueue {
         }
     }
 
-    /// How many numbered inputs the queue held when the last tick took one, against the depth it
-    /// aims at: what the client's clock follows (`OwnMotion::input_buffer_margin`). Negative
-    /// when the input of the tick was missing.
+    /// The fewest numbered inputs the queue held when the ticks of the last `MARGIN_WINDOW_TICKS`
+    /// took one, against the depth it aims at: what the client's clock follows
+    /// (`OwnMotion::input_buffer_margin`). Negative when the input of one of those ticks was
+    /// missing.
     pub fn margin(&self) -> i8 {
-        (self.depth as i64 - INPUT_BUFFER_TARGET as i64).clamp(i8::MIN as i64, i8::MAX as i64) as i8
+        let lowest = self.depths.iter().min().copied().unwrap_or(0);
+        (lowest as i64 - INPUT_BUFFER_TARGET as i64).clamp(i8::MIN as i64, i8::MAX as i64) as i8
     }
 
     /// The inputs made up since the last real one taken (`OwnMotion::inputs_made_up`).
@@ -541,6 +558,46 @@ mod tests {
         queue.push(numbered(7));
         queue.take();
         assert_eq!(queue.made_up_in_a_row(), 0);
+    }
+
+    /// A client at 15 fps sends the 4 steps of each frame at once: its queue goes from 4 to 1
+    /// between two frames, and the margin tells the lowest, whichever tick the snapshot leaves
+    /// at, so that its clock runs ahead until a frame a little late leaves an input waiting.
+    #[test]
+    fn the_margin_is_the_lowest_depth_of_the_last_ticks() {
+        let mut queue = ClientInputQueue::default();
+        let mut next = 1;
+        let mut margins = Vec::new();
+        for _ in 0..20 {
+            for _ in 0..4 {
+                queue.push(numbered(next));
+                next += 1;
+            }
+            for _ in 0..4 {
+                assert!(!queue.take()[0].made_up);
+                margins.push(queue.margin());
+            }
+        }
+        // 4, 3, 2 and 1 waited for the ticks of each frame: a margin of -1 at each of them,
+        // after the first frame
+        assert!(
+            margins[4..].iter().all(|&margin| margin == -1),
+            "{margins:?}"
+        );
+        // a queue that keeps a cushion of 2 at the lowest has a margin of 0, once the window has
+        // gone by
+        queue.push(numbered(next));
+        next += 1;
+        for _ in 0..MARGIN_WINDOW_TICKS / 4 + 1 {
+            for _ in 0..4 {
+                queue.push(numbered(next));
+                next += 1;
+            }
+            for _ in 0..4 {
+                queue.take();
+            }
+        }
+        assert_eq!(queue.margin(), 0);
     }
 
     #[test]

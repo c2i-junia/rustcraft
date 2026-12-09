@@ -57,7 +57,7 @@ pub fn terminate_server_connection(
     target.state = TargetServerState::Initial;
 
     unacknowledged_inputs.0.clear();
-    current_frame.buffer.clear();
+    current_frame.end_session();
 }
 
 /// Removes the connection of an ended session, so that it is not updated any more.

@@ -193,13 +193,28 @@ Per client, a jitter buffer of inputs by `InputSeq` (`server/src/network/input_q
   `input_buffer_margin = depth - target`; the client shifts its fixed clock by ±1 % until the
   margin is 0 (it never jumps). Queue cap: 16 ticks; over it, the oldest are dropped.
 - As built (the 60/20 Hz lot): the target is a fixed 2 ticks, no measured jitter on top. The
-  cap is `MAX_BUFFERED_INPUTS = 10`. A missing input is made up for `MAX_COAST_TICKS = 3` ticks,
-  then the client stops until its next input. A dropped input (late, or over the cap) is not
-  lost whole: its presses (glide, fly), clicks, inventory actions, cast and the `remote_tick`
-  of its first action ride the next input taken. The clock runs 1.5 % faster under a negative
-  margin and 1.5 % slower from a margin of 2, else at 1: the network's jitter moves the margin
-  by one without a nudge. Unnumbered inputs (`seq` 0, the tests') are taken at the pace of real
-  time. `OwnMotion::input_buffer_margin: i8` carries the margin.
+  cap is `MAX_BUFFERED_INPUTS = 16`: a slow client's frame and its cushion. A missing input is
+  made up for `MAX_COAST_TICKS = 3` ticks, then the client stops until its next input. A
+  dropped input (late, or over the cap) is not lost whole: its presses (glide, fly), clicks,
+  inventory actions, cast and the `remote_tick` of its first action ride the next input taken.
+  The margin is the lowest depth of the last `MARGIN_WINDOW_TICKS = 30` takes against the
+  target, not the depth of the last one: a client at 15 fps sends the 4 steps of a frame at
+  once, its queue goes from 4 to 1 between two frames, and the depth of one tick or another
+  would let its clock be while a frame a little late starves the queue. The clock runs 1.5 %
+  faster under a negative margin and 1.5 % slower from a margin of 2, else at 1: the cushion it
+  settles on is the target at the lowest, the jitter of the network and of the client's frames
+  on top. Unnumbered inputs (`seq` 0, the tests') are taken at the pace of real time.
+  `OwnMotion::input_buffer_margin: i8` carries the margin.
+- As built, on the client (`SimClock`): an input made up takes the number of one of the
+  client's, which comes late and is dropped, and the client sends one a tick, so it would stay
+  late by as many ticks. A frame longer than `MAX_STEPS_PER_FRAME = 6` steps first runs the
+  time it overran by, `MAX_COAST_TICKS` steps at most, as the server makes them up (the last
+  input's held keys and camera, nothing done once), and sends them: they are the server's
+  made-up inputs, or taken as real ones when its cushion held. Only the time past those is
+  dropped, as the server leaves the player still meanwhile. Each input the server says it made
+  up (`OwnMotion::inputs_made_up`) runs one step more at the next frame, at once rather than
+  through the nudge's seconds, during which the first inputs of every frame of a slow client
+  would be made up and their keys lost.
 - A made-up input is acknowledged before what it did once is played. `OwnMotion::inputs_made_up`
   counts those in a row, `OwnInventory::seq` leaves them out, and the client replays its
   inventory actions and consumption from the last input taken (`OwnMotion::applied_seq`), so

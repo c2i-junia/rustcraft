@@ -385,9 +385,11 @@ pub fn update_players_system(
         let Some(own) = sync.take(&snapshot) else {
             continue;
         };
-        // The fixed clock follows how many of its inputs wait on the server
+        // The fixed clock follows how many of its inputs wait on the server, and catches up at
+        // once with those it made up, come late
         if let Some(clock) = sim_clock.as_deref_mut() {
             clock.nudge(own.input_buffer_margin);
+            clock.catch_up(own.last_ack_seq, own.inputs_made_up, tick_buffer.last_seq);
         }
         let Some((mut player, mut transform, .., error)) =
             players.iter_mut().find(|(player, ..)| player.id == my_id)
@@ -410,6 +412,10 @@ pub fn update_players_system(
             &mut world_map.blocks,
             settled,
         );
+        // The server made up inputs the client had not numbered yet, its frames late
+        // (`OwnMotion::inputs_made_up`): their moves are in the state just taken, and the next
+        // input follows them rather than playing them again, a step ahead of the server
+        tick_buffer.last_seq = tick_buffer.last_seq.max(own.last_ack_seq);
         // A correction is drawn away smoothly, from where the player was drawn
         if let Some(mut offset) = error {
             offset.absorb(before, (player.position, player.teleport_epoch));
@@ -1867,8 +1873,9 @@ mod tests {
             .angle_x
     }
 
-    #[test]
-    fn a_predicted_crossing_turns_the_camera() {
+    /// The local player five centimetres in front of the blue portal of `portal_world`,
+    /// walking into it, and its camera, looking north.
+    fn walking_into_the_blue_portal() -> App {
         let mut app = App::new();
         app.add_message::<LocalPlayerMoved>()
             .add_message::<crate::spells::LocalCast>()
@@ -1896,7 +1903,6 @@ mod tests {
         ));
         app.world_mut()
             .spawn((Camera::default(), CameraController::default()));
-        let yaw = camera_yaw(&mut app);
         app.world_mut()
             .resource_mut::<ButtonInput<KeyCode>>()
             .press(KeyCode::KeyW);
@@ -1904,6 +1910,13 @@ mod tests {
             .resource_mut::<CurrentFrameInputs>()
             .0
             .delta_ms = 16;
+        app
+    }
+
+    #[test]
+    fn a_predicted_crossing_turns_the_camera() {
+        let mut app = walking_into_the_blue_portal();
+        let yaw = camera_yaw(&mut app);
 
         app.update();
 
@@ -1917,6 +1930,123 @@ mod tests {
         assert!(
             (turned - std::f32::consts::FRAC_PI_2).abs() < 1e-5,
             "{turned}"
+        );
+    }
+
+    /// A frame of several fixed steps across a portal: the steps after the crossing walk the
+    /// way the player came out, west out of the orange portal, not on north along its wall, and
+    /// tell the server so.
+    #[test]
+    fn the_steps_of_a_frame_after_a_crossing_go_the_way_the_player_came_out() {
+        use crate::player::sim_clock::SimClock;
+
+        let mut app = walking_into_the_blue_portal();
+        let mut clock = SimClock::default();
+        assert_eq!(clock.advance(6.0 * shared::REALTIME_TICK_SECS), 6);
+        app.insert_resource(clock);
+
+        app.update();
+
+        let moves: Vec<LocalPlayerMoved> = app
+            .world_mut()
+            .resource_mut::<Messages<LocalPlayerMoved>>()
+            .drain()
+            .collect();
+        assert_eq!(moves.len(), 6);
+        let crossing = moves.iter().position(|step| step.through_portal).unwrap();
+        assert!(crossing < 4, "crossed at step {crossing}");
+        for step in &moves[crossing + 1..] {
+            let (from, to) = (step.from.position, step.to.position);
+            assert!(to.x < from.x, "{from} to {to}");
+            assert!((to.z - from.z).abs() < 1e-5, "{from} to {to}");
+        }
+        let queued = &app.world().resource::<PlayerTickInputsBuffer>().buffer;
+        for input in &queued[crossing + 1..] {
+            let forward = input.camera.forward();
+            assert!(forward.x < -0.9999, "{forward}");
+        }
+    }
+
+    /// A frame that stalled past `MAX_STEPS_PER_FRAME` steps first plays those the server made up
+    /// meanwhile, the inputs of the client missing at their ticks: the keys and the camera of the
+    /// last input, without what it did once. The frame's own inputs come after them, numbered
+    /// after theirs, rather than in their place, which the server would drop as late.
+    #[test]
+    fn a_stalled_frame_first_plays_the_steps_the_server_made_up_from_the_last_keys() {
+        use crate::player::sim_clock::{SimClock, MAX_STEPS_PER_FRAME};
+        use shared::MAX_COAST_TICKS;
+
+        let mut app = walking_into_the_blue_portal();
+        // far from the portal
+        let world = app.world_mut();
+        world
+            .query_filtered::<&mut Player, With<CurrentPlayerMarker>>()
+            .single_mut(world)
+            .unwrap()
+            .position
+            .z -= 5.0;
+        // a step walking
+        let mut clock = SimClock::default();
+        clock.advance(shared::REALTIME_TICK_SECS);
+        app.insert_resource(clock);
+        app.update();
+        // then W let go, and a frame of two seconds
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyW);
+        app.world_mut()
+            .resource_mut::<CurrentFrameInputs>()
+            .0
+            .inputs
+            .clear();
+        app.world_mut().resource_mut::<SimClock>().advance(2.0);
+        app.update();
+
+        let queued = &app.world().resource::<PlayerTickInputsBuffer>().buffer;
+        let walking: Vec<(u32, bool)> = queued
+            .iter()
+            .map(|input| (input.seq, input.is_pressed(NetworkAction::MoveForward)))
+            .collect();
+        let expected: Vec<(u32, bool)> = (1..=1 + MAX_COAST_TICKS + MAX_STEPS_PER_FRAME)
+            .map(|seq| (seq, seq <= 1 + MAX_COAST_TICKS))
+            .collect();
+        assert_eq!(walking, expected);
+        for made_up in &queued[1..=MAX_COAST_TICKS as usize] {
+            assert_eq!(made_up.camera, queued[0].camera);
+        }
+    }
+
+    /// The server made up the inputs of ticks the client had not reached, its frames late
+    /// (`OwnMotion::inputs_made_up`): their moves are in the server's state, and the next input
+    /// the client predicts follows them rather than playing them again.
+    #[test]
+    fn the_next_input_follows_those_the_server_made_up_ahead_of_the_client() {
+        let (mut app, _) = app_with_player();
+        app.world_mut()
+            .resource_mut::<PlayerTickInputsBuffer>()
+            .last_seq = 20;
+        let mut coasting = own_snapshot(1, 23, 20);
+        coasting.own.as_mut().unwrap().inputs_made_up = 3;
+        app.world_mut()
+            .resource_mut::<PlayerNews>()
+            .snapshot(coasting);
+
+        app.update();
+
+        let buffer = app.world().resource::<PlayerTickInputsBuffer>();
+        assert_eq!(buffer.next_seq(), 24);
+
+        // and an acknowledgement the client is ahead of leaves its numbers as they are
+        app.world_mut()
+            .resource_mut::<PlayerTickInputsBuffer>()
+            .last_seq = 30;
+        app.world_mut()
+            .resource_mut::<PlayerNews>()
+            .snapshot(own_snapshot(2, 26, 20));
+        app.update();
+        assert_eq!(
+            app.world().resource::<PlayerTickInputsBuffer>().next_seq(),
+            31
         );
     }
 

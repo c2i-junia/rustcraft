@@ -163,9 +163,10 @@ fn keeps_sprinting(
 /// too, `LatchedInput`), predicts their effect on the local player at each fixed step of the
 /// frame (`SimClock`) and queues one input per step for the server: the first takes what happens
 /// once (the presses of `ToggleFlyMode` and `Glide`, the inventory actions, a cast, the moment of
-/// an instant action), each one the keys held. A frame given its time by hand (a test) runs one
-/// step. A player that went through a portal has its camera turned with it, here only: a replay
-/// of the reconciliation does not turn it again.
+/// an instant action), each one the keys held. A stalled frame first runs the steps the server
+/// made up meanwhile as it made them up, from the last input's keys (`SimClock::coasted`). A
+/// frame given its time by hand (a test) runs one step. A player that went through a portal has
+/// its camera turned with it, here only: a replay of the reconciliation does not turn it again.
 pub fn player_movement_system(
     mut player_query: Query<
         (&mut Player, &mut Transform),
@@ -247,10 +248,21 @@ pub fn player_movement_system(
     }
 
     let steps = clock.as_deref().map_or(1, |clock| clock.steps().max(1));
+    // The time a stalled frame overran by, whose inputs the server made up meanwhile from the
+    // last one's keys, its own missing at their ticks: played first as the server played it, so
+    // that the frame's own inputs come after those, not in their place, dropped as late
+    let mut coasted: Vec<PlayerFrameInput> = (1..=clock.as_deref().map_or(0, SimClock::coasted))
+        .map_while(|step| tick_buffer.made_up_after_last(step))
+        .collect();
+    let first_own = coasted.len() as u32;
     let frame_ms = frame_inputs.0.time_ms;
-    let mut input = frame_inputs.0.clone();
+    let mut own = frame_inputs.0.clone();
     for step in 0..steps {
-        if step > 0 {
+        let input = match coasted.get_mut(step as usize) {
+            Some(made_up) => made_up,
+            None => &mut own,
+        };
+        if step > first_own {
             // What happens once came with the first step, and what the clicks of the frame used
             // up of the inventory with it, where the server simulates them first
             input.inputs.retain(|action| {
@@ -264,9 +276,11 @@ pub fn player_movement_system(
         // The cell the clicks of the frame changed is restated by the server once it simulated
         // the frame whole, after its last step (`world::prediction`), and the wait before the
         // next block placed checked there (`OwnMotion::place_wait_ms`)
-        let last = step + 1 == steps;
-        input.predicted_block = frame_inputs.0.predicted_block.filter(|_| last);
-        input.predicted_place_wait = last.then_some(player.place_wait_ms);
+        if step >= first_own {
+            let last = step + 1 == steps;
+            input.predicted_block = frame_inputs.0.predicted_block.filter(|_| last);
+            input.predicted_place_wait = last.then_some(player.place_wait_ms);
+        }
         let seq = tick_buffer.next_seq();
         input.delta_ms = fixed_step_ms(u64::from(seq));
         if let Some(clock) = clock.as_deref_mut() {
@@ -276,18 +290,18 @@ pub fn player_movement_system(
         let epoch = player.teleport_epoch;
         // The slabs of an open ether bridge are laid under the feet before the move, as the
         // server lays them, and the rising column of a rune cast stands at once
-        let laid = lay_bridge(&player, &mut world_map.blocks, &input);
+        let laid = lay_bridge(&player, &mut world_map.blocks, input);
         block_changes.write_batch(laid.into_iter().map(|position| BlockChanged {
             position,
             before: None,
             after: world_map.blocks.get_block(position).copied(),
             by_local_player: true,
         }));
-        let outcome = simulate_player_movement(&mut player, &world_map.blocks, &input);
+        let outcome = simulate_player_movement(&mut player, &world_map.blocks, input);
         // A blow of the duel, struck in this input under crossing blades, swings at once
         if outcome.swing.is_some() {
             swings.write(super::blows::LocalSwing {
-                held: shared::players::blocks::held_item(&player, &input),
+                held: shared::players::blocks::held_item(&player, input),
             });
         }
         if let Some(column) = outcome.cast.and_then(|cast| cast.raised) {
@@ -330,8 +344,14 @@ pub fn player_movement_system(
             through_portal: outcome.turned.is_some(),
         });
         tick_buffer.queue(input.clone());
+        // The frame's steps after a portal look the way the player came out of it, from its eyes
+        // there, as the next frame's camera does: not on along the way it went in. Those the
+        // server made up keep the last input's camera, as it does
+        if outcome.turned.is_some() {
+            own.camera = player.camera_transform;
+        }
     }
-    frame_inputs.0.predicted = input.predicted;
+    frame_inputs.0.predicted = own.predicted;
     frame_inputs.0.inventory_actions.clear();
 
     player_transform.translation = player.position;

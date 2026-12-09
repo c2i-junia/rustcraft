@@ -8,6 +8,16 @@
 //!   that the inputs reach the server just ahead of the ticks that take them (`nudge`, from
 //!   `OwnMotion::input_buffer_margin`), and tells how far the frame is into the next step
 //!   (`alpha`), which the player is drawn at (`smoothing::StepBack`).
+//! - A frame longer than `MAX_STEPS_PER_FRAME` steps drops the time beyond, but the server's
+//!   ticks went on meanwhile, making up the inputs it missed from the keys of the last one
+//!   (`shared::MAX_COAST_TICKS` of them at most): the frame runs that much of the time it drops
+//!   first, the same way (`SimClock::coasted`), so that its own inputs come after those the
+//!   server made up rather than in their place, dropped as late.
+//! - An input of the client the server made up (`OwnMotion::inputs_made_up`) came late, and so
+//!   would the next ones, by as many ticks: each input made up took the number of one of the
+//!   client's, and the client sends one a tick. The frames that run steps run one more each
+//!   until they won those ticks back (`catch_up`), rather than the nudge's 1.5 % taking seconds
+//!   while the server makes up the first inputs of each frame.
 //! - The frames between two steps still see the keys and the mouse: what they saw is latched
 //!   (`LatchedInput`) and taken by the next step, so that a press shorter than a step is never
 //!   lost, and the moment of the first instant action within its step is told the server
@@ -16,16 +26,20 @@
 use std::hash::Hash;
 
 use bevy::prelude::*;
-use shared::{fixed_step_ms, REALTIME_TICK_SECS};
+use shared::{fixed_step_ms, MAX_COAST_TICKS, REALTIME_TICK_SECS};
 
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_just_pressed;
 use crate::network::buffered_client::CurrentFrameInputs;
 use crate::state::KeyMap;
 
-/// The most fixed steps a frame runs: 100 ms. A longer frame (a stall, a window dragged) drops
-/// the time beyond: the player goes on from where it was rather than racing to catch up.
+/// The most fixed steps a frame runs with its own keys: 100 ms. A longer frame (a stall, a
+/// window dragged) drops the time beyond, but for the steps the server made up meanwhile
+/// (`SimClock::coasted`): the player goes on from where it was rather than racing to catch up.
 pub const MAX_STEPS_PER_FRAME: u32 = 6;
+/// The most fixed steps a frame runs: its own, those the server made up meanwhile
+/// (`SimClock::coasted`), and one to catch up (`SimClock::catch_up`).
+pub const MAX_FRAME_STEPS: u32 = MAX_STEPS_PER_FRAME + MAX_COAST_TICKS + 1;
 /// How much faster or slower the clock runs to bring the inputs back to the depth the server
 /// aims at: 1.5 %, a step every 1.1 s, too little to be felt.
 pub const CLOCK_NUDGE: f64 = 0.015;
@@ -49,6 +63,14 @@ pub struct SimClock {
     rate: f64,
     /// The fixed steps of this frame.
     steps: u32,
+    /// Of them, the first ones, which repeat the last step's keys.
+    coasted: u32,
+    /// The steps the clock is behind the server's ticks by, which the frames that run steps run
+    /// one more each for (`catch_up`).
+    behind: u32,
+    /// The number of the last input acknowledged by a state of the server whose made-up inputs
+    /// the clock caught up for: each of them once.
+    caught_up_to: u32,
     /// The time of the last step, in ms of the clock of the frames (`SyncTime`).
     last_step_ms: Option<u64>,
 }
@@ -59,29 +81,70 @@ impl Default for SimClock {
             accumulator: 0.0,
             rate: 1.0,
             steps: 0,
+            coasted: 0,
+            behind: 0,
+            caught_up_to: 0,
             last_step_ms: None,
         }
     }
 }
 
 impl SimClock {
-    /// Takes `real_secs` of real time, a frame's: gives the fixed steps it runs.
+    /// Takes `real_secs` of real time, a frame's: gives the fixed steps it runs, those it
+    /// coasts included.
     pub fn advance(&mut self, real_secs: f64) -> u32 {
         self.accumulator += real_secs.max(0.0) * self.rate;
-        let due = ((self.accumulator + EPSILON_SECS) / REALTIME_TICK_SECS).floor();
-        let steps = (due as u32).min(MAX_STEPS_PER_FRAME);
+        let due = ((self.accumulator + EPSILON_SECS) / REALTIME_TICK_SECS).floor() as u32;
+        let own = due.min(MAX_STEPS_PER_FRAME);
+        self.coasted = (due - own).min(MAX_COAST_TICKS);
+        let steps = own + self.coasted;
         self.accumulator = (self.accumulator - f64::from(steps) * REALTIME_TICK_SECS).max(0.0);
-        if steps == MAX_STEPS_PER_FRAME {
-            // the time beyond is dropped: the next step is a whole step away
+        if due > steps {
+            // the time beyond is dropped, as the server, out of inputs past those it made up,
+            // left the player still meanwhile: the next step is a whole step away. A frame a
+            // little over `MAX_STEPS_PER_FRAME` keeps the share of a step it ran into, which
+            // the server's ticks run too
             self.accumulator = 0.0;
         }
+        // and one of the steps the inputs came late by, with the frame's keys
+        let steps = if steps > 0 && self.behind > 0 {
+            self.behind -= 1;
+            steps + 1
+        } else {
+            steps
+        };
         self.steps = steps;
         steps
+    }
+
+    /// Catches up with the inputs of the client the server made up, told by a state of it
+    /// acknowledging `last_ack_seq`, the last `inputs_made_up` of them made up (`OwnMotion`),
+    /// `last_sent` the last input the client numbered: those it had sent came after their ticks,
+    /// and the next ones would too, by as many ticks. Those it had not numbered yet are no
+    /// lateness: the client sent none meanwhile (a player held, or dead), and the server leaves
+    /// its player still until it does. The frames that run steps run one more each for every
+    /// one not caught up for yet, `MAX_COAST_TICKS` at most.
+    pub fn catch_up(&mut self, last_ack_seq: u32, inputs_made_up: u8, last_sent: u32) {
+        let first_made_up = last_ack_seq.saturating_sub(u32::from(inputs_made_up));
+        let late = last_ack_seq
+            .min(last_sent)
+            .saturating_sub(first_made_up.max(self.caught_up_to));
+        self.caught_up_to = self.caught_up_to.max(last_ack_seq);
+        self.behind = (self.behind + late).min(MAX_COAST_TICKS);
     }
 
     /// The fixed steps of this frame.
     pub fn steps(&self) -> u32 {
         self.steps
+    }
+
+    /// How many of the first steps of this frame repeat the keys of the step before, without
+    /// what it did once, as the server makes up an input missing at its tick: those of the time
+    /// a stalled frame overran `MAX_STEPS_PER_FRAME` by, `MAX_COAST_TICKS` at most. The server's
+    /// ticks went on meanwhile and ran out of this client's inputs: the inputs it made up take
+    /// those steps' numbers, and the frame's own come after them.
+    pub fn coasted(&self) -> u32 {
+        self.coasted
     }
 
     /// The number the last input of this frame takes, `last_seq` the last one queued before
@@ -333,12 +396,55 @@ mod tests {
     }
 
     #[test]
-    fn a_stall_runs_a_hundred_ms_of_steps_and_drops_the_rest() {
+    fn a_stall_runs_a_hundred_ms_of_steps_after_those_the_server_made_up_and_drops_the_rest() {
         let mut clock = SimClock::default();
-        assert_eq!(clock.advance(2.0), MAX_STEPS_PER_FRAME);
+        assert_eq!(clock.advance(2.0), MAX_STEPS_PER_FRAME + MAX_COAST_TICKS);
+        assert_eq!(clock.coasted(), MAX_COAST_TICKS);
         assert!(clock.alpha() < 1.0);
         // and goes on at its pace
         assert_eq!(clock.advance(REALTIME_TICK_SECS), 1);
+        assert_eq!(clock.coasted(), 0);
+        // a frame of 125 ms overran 100 by a step and a half: one step made up
+        let mut clock = SimClock::default();
+        assert_eq!(clock.advance(0.125), MAX_STEPS_PER_FRAME + 1);
+        assert_eq!(clock.coasted(), 1);
+        // and one of 100 ms none
+        let mut clock = SimClock::default();
+        assert_eq!(clock.advance(0.1), MAX_STEPS_PER_FRAME);
+        assert_eq!(clock.coasted(), 0);
+        // frames of 110 ms keep the time they ran past their steps: 66 steps a second
+        let mut clock = SimClock::default();
+        let steps: u32 = (0..100).map(|_| clock.advance(0.11)).sum();
+        assert!((659..=660).contains(&steps), "{steps} steps");
+    }
+
+    /// The server made up the inputs 11 to 13, the client's, come late: the next three frames
+    /// that run steps run one more each, once only, whatever state tells of them again.
+    #[test]
+    fn the_inputs_made_up_by_the_server_are_caught_up_for_a_step_a_frame_and_once() {
+        let mut clock = SimClock::default();
+        clock.catch_up(10, 0, 20);
+        clock.catch_up(12, 2, 20);
+        clock.catch_up(13, 3, 20);
+        // a frame without time runs none
+        assert_eq!(clock.advance(0.0), 0);
+        let frames: Vec<u32> = (0..5).map(|_| clock.advance(REALTIME_TICK_SECS)).collect();
+        assert_eq!(frames, [2, 2, 2, 1, 1]);
+        // told again, or by an older state come late, they change nothing
+        clock.catch_up(13, 3, 20);
+        clock.catch_up(12, 2, 20);
+        assert_eq!(clock.advance(REALTIME_TICK_SECS), 1);
+        // never more than the server makes up in a row
+        clock.catch_up(30, 3, 50);
+        clock.catch_up(40, 3, 50);
+        let frames: Vec<u32> = (0..5).map(|_| clock.advance(REALTIME_TICK_SECS)).collect();
+        assert_eq!(frames, [2, 2, 2, 1, 1]);
+        // and those the client had not numbered yet, sending none meanwhile, are no lateness
+        clock.catch_up(63, 3, 60);
+        assert_eq!(clock.advance(REALTIME_TICK_SECS), 1);
+        clock.catch_up(66, 3, 64);
+        let frames: Vec<u32> = (0..2).map(|_| clock.advance(REALTIME_TICK_SECS)).collect();
+        assert_eq!(frames, [2, 1]);
     }
 
     #[test]

@@ -19,6 +19,12 @@ pub const MAX_INTERPOLATION_DELAY_SECS: f64 = 0.120;
 /// make a world tick, never less, so that a clock stepped by world ticks runs every real-time
 /// tick of them.
 pub const REALTIME_TICK: std::time::Duration = std::time::Duration::from_nanos(16_666_667);
+/// The most inputs in a row a server makes up for a client whose input is missing at its tick
+/// (`server::network::input_queue`), from the keys of its last one: 3 ticks, 50 ms. A client
+/// that sent nothing for longer stopped (it is dead, its terrain is missing, its frames stall):
+/// its player is left still. A client whose frame stalls past the steps a frame runs plays that
+/// much of the time it overran by the same way first (`SimClock::coasted`).
+pub const MAX_COAST_TICKS: u32 = 3;
 /// The world rate: one real-time tick in `WORLD_TICK_RATIO` is also a world tick, which runs
 /// the rest of the world (liquids, growth, fire, mobs, survival, weather, mods, saves) and
 /// counts `ServerTime`, the clock of the day.

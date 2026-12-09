@@ -1,6 +1,6 @@
 use bevy::{platform::collections::HashSet, prelude::*};
 use shared::{
-    messages::PlayerFrameInput,
+    messages::{NetworkAction, PlayerFrameInput},
     players::{MovementState, ViewMode},
 };
 
@@ -10,6 +10,9 @@ pub struct PlayerTickInputsBuffer {
     /// The number of the last input queued (`PlayerFrameInput::seq`). It only grows, from one
     /// session to the next too: no server takes a new input for one it simulated.
     pub last_seq: u32,
+    /// The last input queued, which the server repeats for an input missing at its tick
+    /// (`made_up_after_last`).
+    last: Option<PlayerFrameInput>,
 }
 
 impl PlayerTickInputsBuffer {
@@ -22,7 +25,34 @@ impl PlayerTickInputsBuffer {
     pub fn queue(&mut self, mut input: PlayerFrameInput) {
         self.last_seq = self.next_seq();
         input.seq = self.last_seq;
+        self.last = Some(input.clone());
         self.buffer.push(input);
+    }
+
+    /// Forgets the inputs of a session that ended; the numbers go on.
+    pub fn end_session(&mut self) {
+        self.buffer.clear();
+        self.last = None;
+    }
+
+    /// The input the server makes up for the `step`-th after the last one queued, from 1, when
+    /// it is missing at its tick (`server::network::input_queue`): the last one's held keys and
+    /// camera, without what it did once (the presses of `Glide` and `ToggleFlyMode`, its
+    /// inventory actions, its cast, the moment of its action, the cell it predicted an edit
+    /// in), its time in the frame of the others a tick later each. None before the first one.
+    pub fn made_up_after_last(&self, step: u32) -> Option<PlayerFrameInput> {
+        let mut input = self.last.clone()?;
+        input.inputs.retain(|action| {
+            !matches!(action, NetworkAction::Glide | NetworkAction::ToggleFlyMode)
+        });
+        input.inventory_actions.clear();
+        input.cast = None;
+        input.subtick_frac = 0;
+        input.predicted_block = None;
+        input.consumed.clear();
+        input.predicted_place_wait = None;
+        input.remote_tick = input.remote_tick.map(|tick| tick + f64::from(step));
+        Some(input)
     }
 }
 

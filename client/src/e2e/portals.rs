@@ -1170,12 +1170,14 @@ fn walking_through_a_portal_is_seamless() {
         trace.push((position, yaw));
     };
     record(&mut h, &mut trace);
-    // Up to a block before the portal
+    // Up to a block before the portal, where the player is after each frame: the release of
+    // the key takes one too
     h.key_down(KeyCode::KeyW);
     while blue.signed_distance(local_player(h.world()).unwrap().position) > 1.0 {
         record(&mut h, &mut trace);
         h.frames(1);
     }
+    record(&mut h, &mut trace);
     h.key_up(KeyCode::KeyW);
     record(&mut h, &mut trace);
 
@@ -1247,7 +1249,12 @@ fn walking_through_a_portal_is_seamless() {
         (turns[0] - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
         "{turns:?}"
     );
-    // No step longer than a frame's walk, the crossing measured through the portal
+    // No step longer than a frame's walk, the crossing measured through the portal: the fixed
+    // steps of a slow frame, those the server made up meanwhile with the keys held before and one
+    // to catch up included (`MAX_FRAME_STEPS`)
+    let steps = crate::player::sim_clock::MAX_FRAME_STEPS;
+    let frame_walk =
+        shared::players::constants::SPEED * steps as f32 * shared::REALTIME_TICK_SECS as f32;
     for pair in trace.windows(2) {
         let ((from, from_yaw), (to, to_yaw)) = (pair[0], pair[1]);
         let from = if from_yaw != to_yaw {
@@ -1255,7 +1262,10 @@ fn walking_through_a_portal_is_seamless() {
         } else {
             from
         };
-        assert!(from.distance(to) < 0.6, "a jump from {from} to {to}");
+        assert!(
+            from.distance(to) < frame_walk + 0.01,
+            "a jump from {from} to {to}"
+        );
     }
     // Out of the orange portal, in front of it
     let end = trace.last().unwrap().0;
@@ -1782,8 +1792,12 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
     };
     record(&mut h, &mut trace);
     // F rather than a double jump: drawing the view through the portal, a frame takes up to a
-    // second under lavapipe, and the two presses of a double jump come too far apart to count
-    h.press(KeyCode::KeyF);
+    // second under lavapipe, and the two presses of a double jump come too far apart to count.
+    // The press and the release take a frame each, the player falling from the first
+    h.key_down(KeyCode::KeyF);
+    record(&mut h, &mut trace);
+    h.key_up(KeyCode::KeyF);
+    record(&mut h, &mut trace);
     for _ in 0..120 {
         h.frames(1);
         record(&mut h, &mut trace);
@@ -1798,11 +1812,16 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
         .unwrap_or_else(|| panic!("never came out of the wall: {:?}", trace.last()));
     let (before, after) = (trace[crossing], trace[crossing + 1]);
     println!("before the crossing {before:?}, after it {after:?}");
-    // Out of the wall, west, as fast as it fell, give or take a frame's gravity
+    // Out of the wall, west, as fast as it fell, give or take a frame's gravity: the fixed steps
+    // of a slow frame, those the server made up meanwhile and one to catch up included
+    // (`MAX_FRAME_STEPS`)
+    let frame_secs =
+        crate::player::sim_clock::MAX_FRAME_STEPS as f32 * shared::REALTIME_TICK_SECS as f32;
+    let frame_gravity = -shared::players::constants::GRAVITY * frame_secs;
     let (fall, flight) = (-before.1.y, -after.1.x);
     assert!(fall > 5.0, "fell at {fall}");
     assert!(
-        flight > fall - 0.1 && flight < fall + 3.1,
+        flight > fall - 0.1 && flight < fall + frame_gravity + 0.1,
         "flew out at {flight}, fell at {fall}"
     );
     // Upright, looking west, a little north as the look went a little east into the floor
@@ -1812,7 +1831,9 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
     );
     assert!(after.3.abs() < 0.2, "{after:?}");
     // No jump back by a correction of the server, the portals being 6 blocks apart: no step
-    // longer than 2 blocks, the crossing measured through the portal
+    // longer than a slow frame at the fastest the player went, the crossing measured through
+    // the portal
+    let fastest = trace.iter().map(|t| t.1.length()).fold(0.0, f32::max);
     for (index, pair) in trace.windows(2).enumerate() {
         let from = if index == crossing {
             through.transform_point3(pair[0].0)
@@ -1820,7 +1841,7 @@ fn falling_through_a_floor_portal_comes_out_of_a_wall() {
             pair[0].0
         };
         assert!(
-            from.distance(pair[1].0) < 2.0,
+            from.distance(pair[1].0) < fastest * frame_secs + 0.1,
             "a jump from {from} to {}",
             pair[1].0
         );
@@ -1859,7 +1880,7 @@ fn solid_at(w: &World, point: Vec3) -> bool {
 
 /// In solo, the player shoots its orange portal on a ceiling, lands on the platform, and shoots
 /// its blue one under its feet: it falls into the floor and out of the ceiling. The eye, 0.8
-/// above the centre, which crosses, comes out of the ceiling a few frames after it: the camera
+/// above the centre, which crosses, comes out of the ceiling a few steps after it: the camera
 /// is drawn from above the blue portal until then, and never from inside a block.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
@@ -1944,40 +1965,55 @@ fn falling_out_of_a_ceiling_portal_the_eye_is_never_drawn_in_the_ceiling() {
             .write_message(bevy::window::WindowEvent::MouseButtonInput(input));
     };
     let mut drawn_inside = Vec::new();
-    let mut passed = None;
     let mut body_checked = false;
-    for frame in 0..240 {
-        match frame {
-            0 => click(&mut h, ButtonState::Pressed),
-            3 => click(&mut h, ButtonState::Released),
-            _ => {}
+    // The eye is drawn from the twin while the centre has crossed and the eye not yet: the 5
+    // steps or so of the fall between them, which a slow frame of `MAX_FRAME_STEPS` steps ends in
+    // about half the time. Until one does, the player is put back on the blue portal to fall
+    // again
+    for fall in 0..10 {
+        if fall > 0 {
+            h.command(&format!("/tp {} {} {}", feet.x, feet.y, feet.z));
+            h.wait_until("the player back on the blue portal", SERVER, |w| {
+                local_player(w).is_some_and(|player| player.position.x < start.x as f32 + 2.0)
+            });
         }
-        h.frames(1);
-        let w = h.world_mut();
-        let eye = w
-            .query_filtered::<&GlobalTransform, With<CameraController>>()
-            .single(w)
-            .unwrap()
-            .translation();
-        let player = local_player(w).unwrap();
-        if solid_at(w, eye) {
-            drawn_inside.push((frame, eye, player.position));
+        let mut passed = None;
+        for frame in 0..240 {
+            match (fall, frame) {
+                (0, 0) => click(&mut h, ButtonState::Pressed),
+                (0, 3) => click(&mut h, ButtonState::Released),
+                _ => {}
+            }
+            h.frames(1);
+            let w = h.world_mut();
+            let eye = w
+                .query_filtered::<&GlobalTransform, With<CameraController>>()
+                .single(w)
+                .unwrap()
+                .translation();
+            let player = local_player(w).unwrap();
+            if solid_at(w, eye) {
+                drawn_inside.push((fall, frame, eye, player.position));
+            }
+            // Drawn from the twin, far from the player's eye: the body, out of the ceiling under
+            // the eye, is not in the picture through the portal
+            if !body_checked && eye.distance(player.position + Vec3::Y * 0.8) > 1.0 {
+                body_checked = true;
+                the_body_is_not_drawn(&mut h, frame);
+            }
+            if passed.is_none() && player.position.x > start.x as f32 + 5.0 {
+                passed = Some(frame);
+            }
+            if passed.is_some_and(|at| frame > at + 30) {
+                break;
+            }
         }
-        // Drawn from the twin, far from the player's eye: the body, out of the ceiling under
-        // the eye, is not in the picture through the portal
-        if !body_checked && eye.distance(player.position + Vec3::Y * 0.8) > 1.0 {
-            body_checked = true;
-            the_body_is_not_drawn(&mut h, frame);
-        }
-        if passed.is_none() && player.position.x > start.x as f32 + 5.0 {
-            passed = Some(frame);
-        }
-        if passed.is_some_and(|at| frame > at + 30) {
+        let passed = passed.expect("the player never came out of the ceiling");
+        println!("fall {fall}: came out of the ceiling at frame {passed}");
+        if body_checked {
             break;
         }
     }
-    let passed = passed.expect("the player never came out of the ceiling");
-    println!("came out of the ceiling at frame {passed}");
     assert!(
         drawn_inside.is_empty(),
         "the camera was drawn from inside a block: {drawn_inside:?}"
@@ -2037,7 +2073,7 @@ fn the_body_is_not_drawn(h: &mut Harness, frame: u32) {
     h.app.add_systems(First, hold_the_player);
     h.world_mut().insert_resource(HeldPlayer);
     hold_the_player_now(h);
-    let held = position(h);
+    let held = where_the_player_is_held(h);
     let own = pitch(h).angle_y;
     // Looking down as the player did, then less and less: the legs in the lower half of the view
     let mut seen = Vec::new();
@@ -2100,6 +2136,28 @@ fn the_body_is_not_drawn(h: &mut Harness, frame: u32) {
         seen.iter().all(|(_, differing)| *differing < 50),
         "frame {frame}: the body is in the picture drawn through the portal: {seen:?}"
     );
+}
+
+/// Where the player held stays. The server makes up the inputs of a few ticks for a client
+/// whose inputs stop (`server::testing::MAX_COAST_TICKS`), then leaves its player
+/// still, and the client takes its state after them: the player is held once its position has
+/// not changed for a second.
+fn where_the_player_is_held(h: &mut Harness) -> Vec3 {
+    let position = |h: &Harness| local_player(h.world()).unwrap().position;
+    let start = Instant::now();
+    let mut last = (position(h), Instant::now());
+    while last.1.elapsed() < Duration::from_secs(1) {
+        assert!(
+            start.elapsed() < scaled(SERVER),
+            "the held player never stood still"
+        );
+        h.frames(1);
+        let now = position(h);
+        if now != last.0 {
+            last = (now, Instant::now());
+        }
+    }
+    last.0
 }
 
 /// `hold_the_player` at once, before the next frame's clock reads the time.
