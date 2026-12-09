@@ -2037,7 +2037,7 @@ pub fn top_speed(player: &Player) -> f32 {
 }
 
 /// The horizontal speed of the player, in blocks/s: less while it draws a bow.
-fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
+pub(super) fn speed(player: &Player, in_liquid: bool, in_lava: bool) -> f32 {
     let held_back = if player.bow_draw_ms > 0 {
         DRAW_SPEED_MULTIPLIER
     } else if player.shield_ms > 0 {

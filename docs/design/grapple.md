@@ -38,9 +38,12 @@ never where the hook caught.
 
 The chain is shortened on its own (`swing_length`): a chain caught longer than its swing allows
 takes itself in at 14 blocks/s (`GRAPPLE_LIFT`) until the arc passes 1 block over the ground
-(`GRAPPLE_CLEARANCE`), never under 2.5 blocks (`GRAPPLE_MIN_SWING`). A hook thrown from flat
-ground lifts the player into a swing. A hook caught in a fall or a flight turns the whole speed
-going away from it along the chain.
+(`GRAPPLE_CLEARANCE`) around its bottom (elsewhere, the player's box only needs to fit), never
+under 2.5 blocks (`GRAPPLE_MIN_SWING`). A hook thrown from flat ground lifts the player into a
+swing; one thrown jumping off a ledge, over the void, swings at once. A hook caught in a fall or
+a flight turns the whole speed going away from it along the chain. A hook caught in the air
+first turns the walk the keys held into speed (`carry_the_walk`): the walk is not part of the
+velocity, so without it a runner jumping off a ledge would swing from a standstill.
 
 A pull that brings the player to a hook on the top of a block, or on its side within 2.5 blocks
 under the top (`GRAPPLE_LEDGE_LIP`), sets the player down on it, as the mantle does (`vault`,

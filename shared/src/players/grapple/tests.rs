@@ -407,6 +407,67 @@ fn a_hook_thrown_from_flat_ground_lifts_the_player_into_a_swing_over_the_ground(
 }
 
 #[test]
+fn a_hook_thrown_jumping_off_a_ledge_toward_a_landing_swings_at_once_without_lifting() {
+    // A ledge whose top is y = 70, its edge at z = 0, over the void; a beam 7 blocks over it
+    // and 6 out; past it, a landing as high, where the swing rises to just over it
+    let mut world = ChunkMap::with_loaded_region(IVec3::new(-16, 40, -32), IVec3::new(15, 95, 15));
+    world.fill_box(IVec3::new(-4, 69, 0), IVec3::new(4, 69, 8), BlockId::Stone);
+    world.fill_box(
+        IVec3::new(-4, 77, -7),
+        IVec3::new(4, 77, -6),
+        BlockId::Stone,
+    );
+    world.fill_box(
+        IVec3::new(-4, 69, -18),
+        IVec3::new(4, 69, -13),
+        BlockId::Stone,
+    );
+    // At the edge, rising from a sprint jump, a block over the ledge: its box still over it
+    let mut player = grappler(Vec3::new(0.5, 71.85, 0.3));
+    player.velocity = Vec3::new(0.0, 6.0, -6.5);
+    let look = toward(&player, Vec3::new(0.5, 77.0, -6.0));
+    tap(&mut player, &world, look);
+    let rope = player.footwork.rope.expect("hooked");
+    assert_eq!(rope.lift_to, None, "{rope:?}");
+    // It falls into the swing and through the bottom fast, under the beam, with no stop
+    let (mut fastest, mut slowest, mut farthest): (f32, f32, f32) = (0.0, f32::MAX, 0.0);
+    for frame in 0..70 {
+        run(&mut player, &world, &[], Vec3::NEG_Z, 1);
+        assert!(player.footwork.rope.is_some());
+        fastest = fastest.max(player.velocity.length());
+        if frame < 10 {
+            slowest = slowest.min(player.velocity.length());
+        }
+        farthest = farthest.min(player.position.z);
+    }
+    assert!(slowest > 4.0, "stopped: {slowest}");
+    assert!(fastest > 12.0, "{fastest}");
+    assert!(farthest < rope.anchor.z - 1.0, "{farthest}");
+}
+
+#[test]
+fn a_hook_thrown_running_in_the_air_swings_at_the_speed_of_the_run() {
+    let world = ceiling_world();
+    // Off a ledge, running: the run is the walk of the keys, none of it in the velocity
+    let mut player = grappler(Vec3::new(0.5, 78.0, 0.5));
+    assert!(!player.on_ground);
+    let look = toward(&player, Vec3::new(6.5, 90.0, 0.5));
+    let keys = [
+        NetworkAction::MoveForward,
+        NetworkAction::Sprint,
+        NetworkAction::UseAccessory,
+    ];
+    run(&mut player, &world, &keys, look, 1);
+    assert!(player.footwork.rope.is_some(), "{:?}", player.footwork);
+    // The chain keeps the run: the keys walk no more on it
+    let along = player
+        .velocity
+        .with_y(0.0)
+        .dot(look.with_y(0.0).normalize());
+    assert!(along > 5.0, "{along}");
+}
+
+#[test]
 fn a_hook_caught_in_a_fall_swings_on_at_its_speed() {
     let world = ceiling_world();
     let mut player = grappler(Vec3::new(0.5, 82.0, 0.5));

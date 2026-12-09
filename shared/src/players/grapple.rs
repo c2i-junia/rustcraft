@@ -332,12 +332,29 @@ pub fn update_grapple(
     };
     let (origin, direction) = throw_ray(player, &action.camera, action.view_mode);
     match aim_hook(world_map, origin, direction, tier.reach) {
-        Some(hook) => catch(player, hook, tier),
+        Some(hook) => {
+            carry_the_walk(player, action);
+            catch(player, hook, tier);
+        }
         // A miss shows the hook fly out and back; on the chain, the chain stays
         None if player.footwork.rope.is_none() => player.footwork.throw_ms = GRAPPLE_THROW_MS,
         None => {}
     }
     false
+}
+
+/// Puts into the velocity of a player in the air the walk its keys add to it (`speed`): on the
+/// chain the keys walk no more, so that a runner jumping off a ledge swings at the speed it ran.
+fn carry_the_walk(player: &mut Player, action: &PlayerFrameInput) {
+    if player.on_ground {
+        return;
+    }
+    let direction = super::movement::wished_direction(player, action).with_y(0.0);
+    let speed = super::movement::speed(player, false, false);
+    let local = player.gravity.to_local(player.velocity);
+    let along = local.dot(direction).max(0.0);
+    let walk = (speed - along).max(0.0);
+    player.velocity += player.gravity.to_world(direction * walk);
 }
 
 /// Puts the chain of `tier` on `hook`, as long as from it to the player: the speed going away
@@ -415,9 +432,9 @@ fn settle(player: &mut Player, world_map: &Turned) {
 /// The length, shorter than `length`, a chain from `anchor` (a point of the frame) must take
 /// itself in to for the swing of `player` under it, from where it is through the bottom and up
 /// as high on the other side, to keep its box and `GRAPPLE_CLEARANCE` under its feet out of the
-/// blocks; failing that, for the way down to the bottom only. None when the swing passes as it
-/// is, when the player is not under the hook, or when no swing of at least `GRAPPLE_MIN_SWING`
-/// passes. The arc is walked by directions between the chain and the vertical, normalized, never
+/// blocks around its bottom (elsewhere, its box only); failing that, for the way down to the
+/// bottom only. None when the swing passes as it is, when the player is not under the hook, or
+/// when no swing of at least `GRAPPLE_MIN_SWING` passes. The arc is walked by directions between the chain and the vertical, normalized, never
 /// by angles: arithmetic and square roots only.
 pub fn swing_length(player: &Player, world_map: &Turned, anchor: Vec3, length: f32) -> Option<f32> {
     let offset = player.position - anchor;
@@ -430,6 +447,10 @@ pub fn swing_length(player: &Player, world_map: &Turned, anchor: Vec3, length: f
         !world_map.collides(&at, player)
             && !world_map.collides(&(at - Vec3::Y * GRAPPLE_CLEARANCE), player)
     };
+    // Only the bottom of the swing needs the room under the feet, from a quarter of the way down
+    // to a quarter of the way up: elsewhere its box clear is enough, so that a player jumping
+    // off the edge of a ledge swings away from it at once, and one swinging up to a ledge lands
+    // on it
     let passes = |length: f32, steps: usize| {
         (0..=steps).all(|k| {
             let direction = if k <= 8 {
@@ -437,7 +458,12 @@ pub fn swing_length(player: &Player, world_map: &Turned, anchor: Vec3, length: f
             } else {
                 Vec3::NEG_Y.lerp(mirror, (k - 8) as f32 / 8.0)
             };
-            clear(anchor + direction.normalize_or(Vec3::NEG_Y) * length)
+            let at = anchor + direction.normalize_or(Vec3::NEG_Y) * length;
+            if !(3..=10).contains(&k) {
+                !world_map.collides(&at, player)
+            } else {
+                clear(at)
+            }
         })
     };
     for steps in [16, 8] {
