@@ -419,6 +419,17 @@ impl Game {
         }
     }
 
+    /// `ticks` ticks of the world, the fireballs flying at each real-time tick of them, after
+    /// the mods' tick, as on a server.
+    fn fly(&mut self, ticks: u64) {
+        for _ in 0..ticks {
+            self.tick(1);
+            for k in 0..3 {
+                server::fireball::tick_fireballs(&mut self.world_map, self.now * 3 + k);
+            }
+        }
+    }
+
     /// The items lying within `radius` of `at`.
     fn lying(&self, at: Vec3, radius: f32) -> usize {
         self.world_map
@@ -651,7 +662,7 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     let fireball = item("fireball");
     game.give(1, fireball, 1);
     game.use_item(1, fireball, None);
-    game.tick(10);
+    game.fly(10);
     assert_eq!(game.block(wall), None, "blown up");
     assert_eq!(game.count(1, fireball), 0, "thrown");
     assert!(
@@ -853,6 +864,59 @@ fn two_keepers_a_base_the_forge_shared_and_the_round_told_as_hypixel_tells_it() 
         "bedwars.end.killer1",
         Some(&["p1", "1"])
     ));
+}
+
+#[test]
+fn a_fireball_flies_as_a_projectile_and_bursts_on_the_wool_or_the_enemy_it_meets() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let west = game.on_mark("spawn0");
+    // the shields of the spawns gone
+    game.tick(3 * 20);
+
+    let wall = west.floor().as_ivec3() + IVec3::new(6, 1, 0);
+    game.place_block(1, wall, "orange_wool");
+    let fireball = item("fireball");
+    game.give(1, fireball, 2);
+    game.use_item(1, fireball, None);
+    let flying = game.mobs(MobKind::Fireball);
+    assert_eq!(flying.len(), 1, "a projectile of the base game");
+    let (id, start) = flying[0];
+    // it flies at every real-time tick, and lays no block on its way
+    game.fly(2);
+    let at = game.world_map.mobs[&id].position;
+    assert!(
+        at.x > start.x + 1.5 && (at.y - start.y).abs() < 1e-4,
+        "{start} -> {at}"
+    );
+    let magma = block("magma");
+    for x in 0..6 {
+        for y in 0..3 {
+            let cell = west.floor().as_ivec3() + IVec3::new(x, y, 0);
+            assert_ne!(game.block(cell), Some(magma), "{cell}");
+        }
+    }
+    game.fly(10);
+    assert!(game.mobs(MobKind::Fireball).is_empty(), "burst");
+    assert_eq!(game.block(wall), None, "the wool blown up");
+    // the clients are told where it burst: they draw it on to the wool
+    let end = game.world_map.mob_ends[&id].at;
+    let face = wall.as_vec3() + Vec3::new(0.0, 0.5, 0.5);
+    assert!(end.distance(face) < 1.0, "{end}");
+
+    // Bob in the way: it bursts on him, short of the wall of wool, and he is hurt
+    game.stand(1, west);
+    game.place_block(1, wall, "orange_wool");
+    game.stand(2, west + Vec3::new(4.0, 0.0, 0.0));
+    game.use_item(1, fireball, None);
+    let (id, _) = game.mobs(MobKind::Fireball)[0];
+    game.fly(10);
+    assert!(game.mobs(MobKind::Fireball).is_empty(), "burst");
+    assert!(game.world_map.mob_ends[&id].at.x < west.x + 4.0, "on Bob");
+    assert!(game.world_map.players[&2].health < 20, "Bob is hurt");
+    assert_eq!(game.count(1, fireball), 0, "both thrown");
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use bevy::{light::NotShadowCaster, prelude::*};
 use shared::{
-    messages::{DroppedItemState, DroppedItemsUpdate, ItemRemoval},
+    messages::{DroppedItemState, DroppedItemsUpdate, ItemMotions, ItemRemoval},
     players::Player,
     world::{DroppedItemId, DROPPED_ITEM_SIZE},
 };
@@ -16,6 +16,7 @@ use super::{
 };
 use crate::{
     network::{session::SessionOrigin, CurrentPlayerProfile},
+    player::interpolation::{Placement, Track},
     state::GameState,
     world::MaterialResource,
 };
@@ -33,7 +34,10 @@ pub(super) fn keep_updates_while_loading(
 
 pub(super) fn apply_dropped_items_updates(
     mut commands: Commands,
-    mut updates: MessageReader<DroppedItemsUpdate>,
+    (mut updates, mut motions): (
+        MessageReader<DroppedItemsUpdate>,
+        MessageReader<ItemMotions>,
+    ),
     mut kept: ResMut<UpdatesWhileLoading>,
     mut entities: ResMut<DroppedItemEntities>,
     mut looks: ResMut<ItemLooks>,
@@ -45,7 +49,7 @@ pub(super) fn apply_dropped_items_updates(
     mut meshes: ResMut<Assets<Mesh>>,
     materials: Res<MaterialResource>,
     images: Res<Assets<Image>>,
-    mut roots: Query<(&mut DroppedItemRoot, &mut Transform)>,
+    mut roots: Query<(&mut DroppedItemRoot, &Transform)>,
     players: Query<(Entity, &Player)>,
     (profile, origin): (Res<CurrentPlayerProfile>, Option<Res<SessionOrigin>>),
     mut picked_up: MessageWriter<ItemPickedUp>,
@@ -64,8 +68,8 @@ pub(super) fn apply_dropped_items_updates(
             };
             let mut shown_at = state.position;
             if let Some(entity) = entities.0.remove(id) {
-                if let Ok((mut root, mut transform)) = roots.get_mut(entity) {
-                    follow_update(&mut root, &mut transform, state);
+                if let Ok((mut root, transform)) = roots.get_mut(entity) {
+                    follow_update(&mut root, update.tick, state);
                     if root.copies == copies {
                         entities.0.insert(*id, entity);
                         continue;
@@ -78,7 +82,7 @@ pub(super) fn apply_dropped_items_updates(
             if is_orb {
                 let (mesh, material) = orb_look.get(&mut meshes, &mut orb_materials);
                 let size = orb_size(copies as u32);
-                let (root, spin) = roots_of(*id, state, copies, size, shown_at);
+                let (root, spin) = roots_of(*id, (update.tick, state), copies, size, shown_at);
                 let entity = commands
                     .spawn(root)
                     .with_child((
@@ -99,7 +103,15 @@ pub(super) fn apply_dropped_items_updates(
                 .stack
                 .is_enchanted()
                 .then_some((&mut *glints, &mut *orb_materials));
-            let entity = spawn_item(&mut commands, *id, state, &look, copies, shown_at, glint);
+            let entity = spawn_item(
+                &mut commands,
+                *id,
+                (update.tick, state),
+                &look,
+                copies,
+                shown_at,
+                glint,
+            );
             entities.0.insert(*id, entity);
         }
 
@@ -135,26 +147,47 @@ pub(super) fn apply_dropped_items_updates(
             }
         }
     }
+    // Where the items that only move are, after the states: one not held, or of a tick not
+    // after its last, is dropped
+    for motions in motions.read() {
+        for motion in &motions.items {
+            let Some(entity) = entities.0.get(&motion.id) else {
+                continue;
+            };
+            if let Ok((mut root, _)) = roots.get_mut(*entity) {
+                root.track.push(Placement {
+                    tick: motions.tick,
+                    position: motion.position,
+                    rotation: Quat::IDENTITY,
+                    passes: motion.passes,
+                });
+            }
+        }
+    }
 }
 
-/// Takes the update `state` of the item `root`, shown at `transform`: the item moves on from
-/// where it is shown toward where the server says (`animate::follow_the_server`), but one that
-/// went through a portal since the last update (`DroppedItemState::passes`) is put there at
-/// once, rather than eased across the gap between the portals.
-fn follow_update(root: &mut DroppedItemRoot, transform: &mut Transform, state: &DroppedItemState) {
-    root.server_position = state.position;
-    root.velocity = state.velocity;
-    root.since_update = 0.0;
-    if root.passes != state.passes {
-        root.passes = state.passes;
-        transform.translation = state.position;
+/// Takes the update `state` of the item `root` as of the server's tick `tick`: the item is
+/// drawn on to there (`animate::follow_the_server`), but one that went through a portal since
+/// the last update (`DroppedItemState::passes`) is put there at once, rather than eased across
+/// the gap between the portals.
+fn follow_update(root: &mut DroppedItemRoot, tick: u64, state: &DroppedItemState) {
+    root.track.push(placement(tick, state));
+}
+
+/// Where `state` says an item is at the server's tick `tick`.
+fn placement(tick: u64, state: &DroppedItemState) -> Placement {
+    Placement {
+        tick,
+        position: state.position,
+        rotation: Quat::IDENTITY,
+        passes: state.passes,
     }
 }
 
 /// The entity of an item `size` wide shown at `shown_at`, and the child that turns and bobs.
 fn roots_of(
     id: DroppedItemId,
-    state: &DroppedItemState,
+    (tick, state): (u64, &DroppedItemState),
     copies: usize,
     size: f32,
     shown_at: Vec3,
@@ -171,11 +204,12 @@ fn roots_of(
         (
             Name::new(format!("Dropped item {id}")),
             DroppedItemRoot {
-                server_position: state.position,
-                velocity: state.velocity,
-                since_update: 0.0,
+                track: {
+                    let mut track = Track::default();
+                    track.push(placement(tick, state));
+                    track
+                },
                 copies,
-                passes: state.passes,
                 orb: state.experience > 0,
                 item: (state.experience == 0).then_some(state.stack.item_id),
             },
@@ -196,7 +230,7 @@ fn roots_of(
 fn spawn_item(
     commands: &mut Commands,
     id: DroppedItemId,
-    state: &DroppedItemState,
+    state: (u64, &DroppedItemState),
     look: &ItemLook,
     copies: usize,
     shown_at: Vec3,
@@ -257,29 +291,25 @@ mod tests {
 
     #[test]
     fn an_item_that_went_through_a_portal_is_put_on_the_other_side_at_once() {
+        use crate::player::interpolation::placed;
         let shown = Vec3::new(1.0, 64.2, -0.5);
         let mut root = DroppedItemRoot {
-            server_position: shown,
-            velocity: Vec3::NEG_Y * 8.0,
-            since_update: 0.05,
+            track: Track::default(),
             copies: 1,
-            passes: 0,
             orb: false,
             item: Some(ItemId::Dirt),
         };
-        let mut transform = Transform::from_translation(shown);
+        follow_update(&mut root, 3, &state(shown, 0));
 
-        // A move on the same side is eased: the item stays where it is shown for now
-        follow_update(&mut root, &mut transform, &state(shown - Vec3::Y * 0.4, 0));
-        assert_eq!(transform.translation, shown);
-        assert_eq!(root.server_position, shown - Vec3::Y * 0.4);
+        // A fall on the same side is eased between the ticks
+        follow_update(&mut root, 6, &state(shown - Vec3::Y * 0.4, 0));
+        let (eased, _) = placed(&root.track, Some(4.5)).unwrap();
+        assert!((eased - (shown - Vec3::Y * 0.2)).length() < 1e-5, "{eased}");
 
         // Out of a portal a block away, closer than an item ever jumps by itself
         let out = Vec3::new(2.4, 64.6, 0.5);
-        follow_update(&mut root, &mut transform, &state(out, 1));
-        assert_eq!(transform.translation, out);
-        assert_eq!((root.server_position, root.passes), (out, 1));
-        assert_eq!(root.velocity, Vec3::new(-8.0, 0.0, 0.0));
+        follow_update(&mut root, 9, &state(out, 1));
+        assert_eq!(placed(&root.track, Some(7.0)).unwrap().0, out);
     }
 
     #[test]
@@ -289,6 +319,7 @@ mod tests {
             .insert_state(GameState::PreGameLoading)
             .add_plugins(super::super::dropped_items_plugin);
         let update = DroppedItemsUpdate {
+            tick: 12,
             upserts: vec![(7, state(Vec3::new(3.5, 64.2, -1.5), 0))],
             removals: Vec::new(),
         };

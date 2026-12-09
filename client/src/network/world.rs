@@ -7,7 +7,7 @@ use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
 use shared::messages::{
     mob::MobUpdateEvent, BlockUpdate, ClientToServerMessage, DroppedItemsUpdate, FullChatMessage,
-    PlayerSpawnEvent, ServerToClientMessage, WorldUpdate,
+    ItemMotions, PlayerSpawnEvent, ServerToClientMessage, WorldUpdate,
 };
 use shared::world::block_order::BlockOrder;
 
@@ -16,6 +16,7 @@ use crate::camera::{frame_look, CameraController};
 use crate::i18n::tr_lang;
 use crate::mob::ClientMobs;
 use crate::player::ghost::GhostUpdate;
+use crate::player::interpolation::RemoteClock;
 use crate::player::mod_rules::ModBuildZones;
 use crate::player::PlayerNews;
 use crate::portal::shot::ShotFired;
@@ -273,6 +274,15 @@ fn apply_block_update(
     }
 }
 
+/// Takes the arrival of a snapshot of the server's real-time tick `tick` into the clock the
+/// others are drawn on (`RemoteClock`): those of the unreliable snapshot channel only, which no
+/// resend holds back.
+fn observe(clock: &mut Option<(&mut RemoteClock, f64)>, tick: u64) {
+    if let Some((clock, now)) = clock {
+        clock.observe(*now, tick);
+    }
+}
+
 pub fn update_world_from_network(
     commands: &mut Commands,
     client: &mut ResMut<RenetClient>,
@@ -283,7 +293,11 @@ pub fn update_world_from_network(
     mobs: &mut ClientMobs,
     news: &mut PlayerNews,
     ev_block_changed: &mut MessageWriter<BlockChanged>,
-    ev_dropped_items: &mut MessageWriter<DroppedItemsUpdate>,
+    (ev_dropped_items, ev_item_motions): (
+        &mut MessageWriter<DroppedItemsUpdate>,
+        &mut MessageWriter<ItemMotions>,
+    ),
+    mut clock: Option<(&mut RemoteClock, f64)>,
     chat: &mut ResMut<CachedChatConversation>,
     client_time: &mut ResMut<ClientTime>,
     weather: &mut ClientWeather,
@@ -385,12 +399,13 @@ pub fn update_world_from_network(
                 }
             }
             ServerToClientMessage::MobMotions(motions) => {
+                observe(&mut clock, motions.tick);
                 for (id, position, rotation) in motions.iter() {
                     mobs.motion(id, motions.tick, position, rotation);
                 }
             }
-            ServerToClientMessage::MobRemoved(id) => {
-                mobs.remove(id);
+            ServerToClientMessage::MobRemoved(id, end) => {
+                mobs.remove(id, end);
             }
             ServerToClientMessage::MobSlain(id) => {
                 mobs.slain(id);
@@ -401,7 +416,10 @@ pub fn update_world_from_network(
             ServerToClientMessage::MobOutOfView(id) => {
                 mobs.out_of_view(id);
             }
-            ServerToClientMessage::PlayerSnapshot(snapshot) => news.snapshot(snapshot),
+            ServerToClientMessage::PlayerSnapshot(snapshot) => {
+                observe(&mut clock, snapshot.tick);
+                news.snapshot(snapshot);
+            }
             ServerToClientMessage::PlayerState(view) => {
                 news.views.insert(view.id, view);
             }
@@ -443,6 +461,10 @@ pub fn update_world_from_network(
             }
             ServerToClientMessage::DroppedItems(update) => {
                 ev_dropped_items.write(update);
+            }
+            ServerToClientMessage::ItemMotions(motions) => {
+                observe(&mut clock, motions.tick);
+                ev_item_motions.write(motions);
             }
             ServerToClientMessage::ChatMessage(message) => {
                 chat.unread.push(message.into());

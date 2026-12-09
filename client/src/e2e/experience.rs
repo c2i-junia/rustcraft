@@ -76,6 +76,7 @@ fn the_bar_shows_the_saved_levels_under_the_hearts() {
         (1000 + u64::from(points), state)
     });
     world.write_message(DroppedItemsUpdate {
+        tick: 0,
         upserts: upserts.to_vec(),
         removals: vec![],
     });

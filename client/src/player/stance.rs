@@ -254,12 +254,7 @@ mod tests {
                     .resource_mut::<RemoteClock>()
                     .observe(0.0, 1000);
                 let mut motion = RemoteMotion::default();
-                motion.push(Snapshot {
-                    tick: 1,
-                    position: CENTRE,
-                    orientation: Quat::IDENTITY,
-                    gravity,
-                });
+                motion.push(Snapshot::at(1, CENTRE, Quat::IDENTITY, gravity));
                 let other = app
                     .world_mut()
                     .spawn((

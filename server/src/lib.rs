@@ -21,6 +21,7 @@ pub use init::{
     init_hosted, init_parked, init_with_options, init_with_status, network_folder, ServerOptions,
     ServerTime,
 };
+pub use mob::fireball;
 pub use network::join;
 pub use network::permissions::{Entry, Permissions, BANNED_FILE, OPS_FILE, WHITELIST_FILE};
 pub use network::profiles::{set_profile_lookup, ProfileLookup};

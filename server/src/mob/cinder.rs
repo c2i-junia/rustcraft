@@ -57,7 +57,11 @@ pub fn thrown(kind: MobKind, from: Vec3, target: Vec3) -> ServerMob {
 }
 
 /// Flies the embers, then puts out the Cinderlings in water or in the rain.
-pub fn cinder_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerWeather>) {
+pub fn cinder_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    weather: Res<ServerWeather>,
+    tick: Option<Res<crate::init::RealtimeTick>>,
+) {
     let ServerWorldMap {
         mobs,
         awake_mobs,
@@ -65,6 +69,7 @@ pub fn cinder_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerW
         players,
         changed_mobs,
         difficulty,
+        mob_ends,
         ..
     } = world_map.as_mut();
     // a system of the world rate
@@ -78,7 +83,7 @@ pub fn cinder_system(mut world_map: ResMut<ServerWorldMap>, weather: Res<ServerW
         mobs,
         chunks,
         players,
-        changed_mobs,
+        (changed_mobs, mob_ends, tick.map_or(0, |tick| tick.0)),
         *difficulty,
         delta,
     );
@@ -91,7 +96,11 @@ fn fly_embers(
     mobs: &mut HashMap<MobId, ServerMob>,
     chunks: &mut ChunkMap,
     players: &mut HashMap<PlayerId, Player>,
-    changed: &mut HashSet<MobId>,
+    (changed, ends, tick): (
+        &mut HashSet<MobId>,
+        &mut HashMap<MobId, shared::messages::mob::MobEnd>,
+        u64,
+    ),
     difficulty: Difficulty,
     delta: f32,
 ) {
@@ -107,8 +116,17 @@ fn fly_embers(
         }
     }
     for id in gone {
-        // The clients are told by the next broadcast, which no longer finds it
-        mobs.remove(&id);
+        // The clients are told by the next broadcast, which no longer finds it, and draw it on to
+        // where it ended
+        if let Some(ember) = mobs.remove(&id) {
+            ends.insert(
+                id,
+                shared::messages::mob::MobEnd {
+                    tick,
+                    at: ember.position,
+                },
+            );
+        }
         changed.remove(&id);
     }
 }

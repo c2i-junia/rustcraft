@@ -198,7 +198,7 @@ pub(crate) fn is_mob_message(message: &ServerToClientMessage) -> bool {
             ServerToClientMessage::MobUpdate(_)
                 | ServerToClientMessage::MobStates(_)
                 | ServerToClientMessage::MobMotions(_)
-                | ServerToClientMessage::MobRemoved(_)
+                | ServerToClientMessage::MobRemoved(..)
                 | ServerToClientMessage::MobSlain(_)
                 | ServerToClientMessage::MobOutOfView(_)
         )

@@ -21,7 +21,9 @@ use shared::{
 };
 
 use super::arrow::pull_on;
+use crate::init::RealtimeTick;
 use crate::world::{data::ServerWorldMap, rules::rules_of};
+use shared::messages::mob::MobEnd;
 
 /// A pearl `thrower` threw from `eyes`, its eyes, as `thrown`.
 pub fn pearl(thrower: PlayerId, eyes: Vec3, thrown: PearlThrow) -> ServerMob {
@@ -38,9 +40,10 @@ pub fn pearl(thrower: PlayerId, eyes: Vec3, thrown: PearlThrow) -> ServerMob {
 pub fn pearl_system(
     mut world_map: ResMut<ServerWorldMap>,
     time: Res<Time<Fixed>>,
-    rules: Option<Res<WorldRules>>,
+    (rules, tick): (Option<Res<WorldRules>>, Option<Res<RealtimeTick>>),
 ) {
     let damage = rules_of(rules.as_deref()).rift_pearl_damage;
+    let tick = tick.map_or(0, |tick| tick.0);
     let map = world_map.bypass_change_detection();
     // Always awake, those thrown in this tick changed
     let ids = map
@@ -54,9 +57,19 @@ pub fn pearl_system(
         };
         if step(&mut pearl, map, time.delta_secs(), damage) {
             map.changed_mobs.insert(id);
+            map.moved_projectiles.insert(id);
             map.mobs.insert(id, pearl);
         } else {
             map.changed_mobs.remove(&id);
+            map.moved_projectiles.remove(&id);
+            // drawn on to where it landed
+            map.mob_ends.insert(
+                id,
+                MobEnd {
+                    tick,
+                    at: pearl.position,
+                },
+            );
         }
     }
 }
@@ -105,6 +118,10 @@ fn step(pearl: &mut ServerMob, map: &mut ServerWorldMap, delta: f32, damage: u32
     let (position, velocity) = (&mut pearl.position, &mut pearl.velocity);
     match fly(position, velocity, pull, delta, &map.chunks, &bodies) {
         PearlStep::Flying => true,
+        PearlStep::Passed => {
+            pearl.passes = pearl.passes.wrapping_add(1);
+            true
+        }
         PearlStep::Landed { at, hit } => {
             land(map, flight.thrower, at, hit, damage);
             false

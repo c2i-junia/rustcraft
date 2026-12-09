@@ -59,12 +59,36 @@ pub enum ItemRemoval {
     Merged(DroppedItemId),
 }
 
-/// The dropped items that appeared or changed near a player, and the ones it no longer has. A
-/// client applies the upserts before the removals: an item may merge into one it just learnt of.
+/// The dropped items that appeared or changed near a player, and the ones it no longer has, on
+/// the reliable gameplay channel, as of the server's real-time tick `tick` (`RealtimeTick`): an
+/// item that only moves goes in the `ItemMotions` of the snapshot channel, and once more here
+/// when it comes to rest. A client applies the upserts before the removals: an item may merge
+/// into one it just learnt of.
 #[derive(Message, Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 pub struct DroppedItemsUpdate {
+    pub tick: u64,
     pub upserts: Vec<(DroppedItemId, DroppedItemState)>,
     pub removals: Vec<(DroppedItemId, ItemRemoval)>,
+}
+
+/// Where some dropped items a client has are, as of the server's real-time tick `tick`
+/// (`RealtimeTick`), on the unreliable snapshot channel: the items move at the world rate, and
+/// the client draws them on the timeline of the others (`RemoteClock::render_tick`), between the
+/// motions around it. A lost one is followed by the next; the last one of an item that comes to
+/// rest is followed by its state, reliably (`DroppedItemsUpdate`).
+#[derive(Message, Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct ItemMotions {
+    pub tick: u64,
+    pub items: Vec<ItemMotion>,
+}
+
+/// Where a dropped item is (the centre of its box), and how many portals it went through
+/// (`DroppedItemState::passes`): a change is drawn at once, not eased across.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct ItemMotion {
+    pub id: DroppedItemId,
+    pub position: Vec3,
+    pub passes: u32,
 }
 
 impl DroppedItemsUpdate {

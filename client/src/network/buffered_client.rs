@@ -52,6 +52,7 @@ impl CurrentFrameInputsExt for CurrentFrameInputs {
             cast: None,
             remote_tick: None,
             subtick_frac: 0,
+            interpolation_ms: 0,
         };
     }
 }

@@ -29,9 +29,6 @@ use crate::world::data::ServerWorldMap;
 
 /// The real-time ticks of boxes kept of each player: 500 ms, past the longest cap.
 pub const HISTORY_TICKS: usize = 30;
-/// How far behind the server a client draws the others (the client's `INTERPOLATION_DELAY`), in
-/// seconds: two real-time ticks.
-const INTERPOLATION_DELAY_SECS: f64 = 2.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
 /// How long an input waits in the server's queue for its tick, in seconds: the depth the queue
 /// aims at (`input_queue::INPUT_BUFFER_TARGET`), in real-time ticks.
 const INPUT_BUFFER_SECS: f64 = crate::network::input_queue::INPUT_BUFFER_TARGET as f64
@@ -43,24 +40,35 @@ const REWIND_MARGIN_SECS: f64 = 0.03;
 const MIN_REWIND_SECS: f64 = 0.10;
 const MAX_REWIND_SECS: f64 = 0.25;
 
+/// The interpolation delay a client told in an input (`PlayerFrameInput::interpolation_ms`), in
+/// seconds, within the bounds of the clients' clock (`MIN_INTERPOLATION_DELAY_SECS` and
+/// `MAX_INTERPOLATION_DELAY_SECS`): 0, an input of no client, is the least.
+pub fn interpolation_secs(told_ms: u8) -> f64 {
+    (f64::from(told_ms) / 1000.0).clamp(
+        shared::MIN_INTERPOLATION_DELAY_SECS,
+        shared::MAX_INTERPOLATION_DELAY_SECS,
+    )
+}
+
 /// How far behind the present a blow of a client of round trip `rtt_secs` is judged at most, in
-/// seconds: a client draws the others `INTERPOLATION_DELAY` and half its round trip behind the
-/// server, and its click takes the other half to come, then waits in the queue of its inputs for
-/// its tick (`INPUT_BUFFER_SECS`); with the jitter's margin, between `MIN_REWIND_SECS` and
+/// seconds: a client draws the others its interpolation delay (`interpolation_ms`, which grows
+/// with the jitter of its link, `interpolation_secs`) and half its round trip behind the server,
+/// and its click takes the other half to come, then waits in the queue of its inputs for its
+/// tick (`INPUT_BUFFER_SECS`); with the jitter's margin, between `MIN_REWIND_SECS` and
 /// `MAX_REWIND_SECS` (`docs/design/netcode-v2.md`, §4). A client whose round trip is not known
 /// (a bot, a server without a network) gets the most.
-pub fn rewind_cap_secs(rtt_secs: Option<f64>) -> f64 {
+pub fn rewind_cap_secs(rtt_secs: Option<f64>, interpolation_ms: u8) -> f64 {
     rtt_secs
         .filter(|rtt| rtt.is_finite() && *rtt >= 0.0)
         .map_or(MAX_REWIND_SECS, |rtt| {
-            (rtt + INTERPOLATION_DELAY_SECS + INPUT_BUFFER_SECS + REWIND_MARGIN_SECS)
+            (rtt + interpolation_secs(interpolation_ms) + INPUT_BUFFER_SECS + REWIND_MARGIN_SECS)
                 .clamp(MIN_REWIND_SECS, MAX_REWIND_SECS)
         })
 }
 
 /// `rewind_cap_secs`, in real-time ticks.
-pub fn rewind_cap_ticks(rtt_secs: Option<f64>) -> f64 {
-    rewind_cap_secs(rtt_secs) * shared::REALTIME_TICKS_PER_SECOND as f64
+pub fn rewind_cap_ticks(rtt_secs: Option<f64>, interpolation_ms: u8) -> f64 {
+    rewind_cap_secs(rtt_secs, interpolation_ms) * shared::REALTIME_TICKS_PER_SECOND as f64
 }
 /// How fast a player may go before a move between two ticks is a teleport, which the clients
 /// draw at once (`player::interpolation::TELEPORT_SPEED`), in blocks per real-time tick: 100
@@ -240,7 +248,7 @@ mod tests {
 
     /// The cap of a client whose round trip is not known: 15 real-time ticks.
     fn cap() -> f64 {
-        rewind_cap_ticks(None)
+        rewind_cap_ticks(None, 0)
     }
 
     fn seen_x(history: &BoxHistory, present: f32, seen: Option<f64>) -> f32 {
@@ -255,17 +263,37 @@ mod tests {
         // 33 ms of interpolation and 33 ms in the queue of the inputs (two real-time ticks each),
         // and 30 ms of jitter over the round trip
         let delay = 2.0 / 60.0 + 2.0 / 60.0;
-        assert!(close(rewind_cap_secs(Some(0.1)), 0.1 + delay + 0.03));
-        assert!(close(rewind_cap_secs(Some(0.15)), 0.15 + delay + 0.03));
+        assert!(close(rewind_cap_secs(Some(0.1), 0), 0.1 + delay + 0.03));
+        assert!(close(rewind_cap_secs(Some(0.15), 0), 0.15 + delay + 0.03));
         // At most 250 ms, which a round trip not known gets
-        assert!(close(rewind_cap_secs(Some(0.2)), 0.25));
-        assert!(close(rewind_cap_secs(Some(2.0)), 0.25));
-        assert!(close(rewind_cap_secs(None), 0.25));
-        assert!(close(rewind_cap_secs(Some(f64::NAN)), 0.25));
-        assert!(close(rewind_cap_ticks(None), 15.0));
+        assert!(close(rewind_cap_secs(Some(0.2), 0), 0.25));
+        assert!(close(rewind_cap_secs(Some(2.0), 0), 0.25));
+        assert!(close(rewind_cap_secs(None, 0), 0.25));
+        assert!(close(rewind_cap_secs(Some(f64::NAN), 0), 0.25));
+        assert!(close(rewind_cap_ticks(None, 0), 15.0));
         // A blow of a close client is judged at least 100 ms back
-        assert!(close(rewind_cap_secs(Some(0.0)), MIN_REWIND_SECS));
-        assert!(close(rewind_cap_secs(Some(0.05)), 0.05 + delay + 0.03));
+        assert!(close(rewind_cap_secs(Some(0.0), 0), MIN_REWIND_SECS));
+        assert!(close(rewind_cap_secs(Some(0.05), 0), 0.05 + delay + 0.03));
+    }
+
+    #[test]
+    fn the_cap_counts_the_interpolation_delay_the_client_told_within_its_bounds() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        let queue = 2.0 / 60.0;
+        // A client whose jitter drew the others 80 ms behind
+        assert!(close(
+            rewind_cap_secs(Some(0.05), 80),
+            0.05 + 0.08 + queue + 0.03
+        ));
+        // Under the least delay, two ticks; over the most, 120 ms
+        assert!(close(interpolation_secs(5), 2.0 / 60.0));
+        assert!(close(interpolation_secs(250), 0.12));
+        assert!(close(
+            rewind_cap_secs(Some(0.02), 250),
+            0.02 + 0.12 + queue + 0.03
+        ));
+        // Still at most 250 ms
+        assert!(close(rewind_cap_secs(Some(0.15), 120), 0.25));
     }
 
     #[test]

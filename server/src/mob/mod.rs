@@ -8,6 +8,7 @@ pub mod cinder;
 pub mod combat;
 pub mod companions;
 pub mod dummy;
+pub mod fireball;
 pub mod fishing;
 mod float;
 pub mod guardians;

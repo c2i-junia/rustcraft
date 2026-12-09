@@ -43,6 +43,10 @@ pub fn update_frame_inputs_system(
     frame_inputs.0.view_mode = *view_mode;
     // The time the others are drawn at, where the server judges a blow on one of them
     frame_inputs.0.remote_tick = clock.render_tick(time.elapsed_secs_f64());
+    // and how far behind it, which the cap of the rewind counts
+    frame_inputs.0.interpolation_ms = (clock.interpolation_delay_secs() * 1000.0)
+        .round()
+        .clamp(0.0, u8::MAX as f64) as u8;
 }
 
 /// Starts the frame: its time, and the fixed steps it runs (`SimClock`), from the real time since

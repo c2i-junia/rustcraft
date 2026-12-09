@@ -95,8 +95,9 @@ pub enum ServerToClientMessage {
     DroppedItems(DroppedItemsUpdate),
     /// The server's clock jumped to this tick (`/time set`).
     TimeSet(u64),
-    /// This mob is gone from the world: dead, picked up, landed (a projectile), removed.
-    MobRemoved(MobId),
+    /// This mob is gone from the world: dead, picked up, landed (a projectile), removed. A
+    /// projectile that landed tells where (`MobEnd`): the client draws it on to there first.
+    MobRemoved(MobId, Option<mob::MobEnd>),
     /// The weather changed to this one, by itself or by `/weather`.
     WeatherSet(WeatherKind),
     /// A lightning strike hit the block at `at`. `seed` shapes the bolt, so that every player
@@ -377,6 +378,9 @@ pub enum ServerToClientMessage {
     /// The air, food, experience, fire and effects of the player of this client, when they
     /// changed.
     OwnVitals(OwnVitals),
+    /// Where the dropped items the client has that only moved are (unreliable,
+    /// `STC_SNAPSHOT_CHANNEL`): `DroppedItems` brings the others, and an item come to rest.
+    ItemMotions(ItemMotions),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -1127,6 +1131,7 @@ mod tests {
                 route: None,
                 bobber: None,
                 pearl: None,
+                fireball: None,
                 villager: None,
                 struck: None,
                 horse: None,
@@ -1167,7 +1172,7 @@ mod tests {
                 8,
             ),
             (ServerToClientMessage::TimeSet(0), 9),
-            (ServerToClientMessage::MobRemoved(0), 10),
+            (ServerToClientMessage::MobRemoved(0, None), 10),
             (ServerToClientMessage::WeatherSet(WeatherKind::Rain), 11),
             (
                 ServerToClientMessage::LightningStrike {
@@ -1421,6 +1426,10 @@ mod tests {
                 82,
             ),
             (ServerToClientMessage::OwnVitals(OwnVitals::default()), 83),
+            (
+                ServerToClientMessage::ItemMotions(ItemMotions::default()),
+                84,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1656,6 +1665,12 @@ mod tests {
             55,
             "{ENCODING_WARNING}"
         );
+        assert_eq!(
+            variant_index(&MobKind::TrainingDummy),
+            56,
+            "{ENCODING_WARNING}"
+        );
+        assert_eq!(variant_index(&MobKind::Fireball), 57, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobTarget::None), 0, "{ENCODING_WARNING}");
         assert_eq!(variant_index(&MobTarget::Position(Vec3::ZERO)), 1);
         assert_eq!(variant_index(&MobTarget::Player(0)), 2);

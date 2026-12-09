@@ -862,5 +862,17 @@
             clips: [Attack, Idle, Walk],
             sounds: "training_dummy",
         ),
+        // A fireball a mod launched (`server/src/mob/fireball.rs`, the Bed Wars fireball): a
+        // projectile that flies straight and bursts where it meets a block or a body
+        "fireball": (
+            health: 1,
+            // `scripts/generate_fireball.py`: 6 voxels, its tongues of flame out to 8
+            size: (0.375, 0.375, 0.375),
+            walk_speed: 0.0,
+            model: "models/animated/Fireball.glb",
+            // it tumbles as it flies
+            clips: [Attack, Idle, Walk],
+            sounds: "ember",
+        ),
     },
 )

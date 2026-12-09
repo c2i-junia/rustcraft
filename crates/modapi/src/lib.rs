@@ -259,8 +259,8 @@ pub mod bots {
 /// The mobs of the world.
 pub mod mobs {
     pub use crate::api::mobs::{
-        count, hatched, health, owner, pin, position, remove, ride, spawn, summon_boss, tame,
-        MobHealth,
+        count, fireball, hatched, health, launch_fireball, owner, pin, position, remove, ride,
+        spawn, summon_boss, tame, FireballFlight, MobHealth,
     };
 }
 

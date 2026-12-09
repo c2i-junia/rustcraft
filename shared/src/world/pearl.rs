@@ -78,6 +78,9 @@ pub enum PearlHit {
 pub enum PearlStep {
     /// It flies on.
     Flying,
+    /// It flies on out of a portal it went through: the clients draw it there at once
+    /// (`ServerMob::passes`).
+    Passed,
     /// It hit something at `at`, the last point of its way outside what it hit.
     Landed { at: Vec3, hit: PearlHit },
 }
@@ -153,7 +156,7 @@ pub fn fly(
         if let Some(passage) = chunks.portals().pass(before, at, passer, *velocity) {
             *position = passage.position;
             *velocity = passage.velocity;
-            return PearlStep::Flying;
+            return PearlStep::Passed;
         }
         let body = Aabb3d::new(at, half);
         if let Some(index) = bodies.iter().position(|target| body.intersects(target)) {

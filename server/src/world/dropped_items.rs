@@ -58,6 +58,10 @@ pub struct DroppedItems {
     steps: u64,
     changed: HashSet<DroppedItemId>,
     removed: Vec<(DroppedItemId, ItemRemoval)>,
+    /// The items that only moved since the last broadcast (their motions go unreliably,
+    /// `ItemMotions`), and those that moved before it (one that stops is sent whole).
+    moved: HashSet<DroppedItemId>,
+    last_moved: HashSet<DroppedItemId>,
     /// Whether nothing drops by itself (`WorldRules::item_drops` off): neither the items of a
     /// broken block nor the loot of a mob, no orb of experience, and a dead player keeps its
     /// inventory. What a player throws, or has no room for, still falls.
@@ -116,8 +120,24 @@ impl DroppedItems {
     pub fn remove(&mut self, id: DroppedItemId, why: ItemRemoval) {
         if self.items.remove(&id).is_some() {
             self.changed.remove(&id);
+            self.moved.remove(&id);
             self.removed.push((id, why));
         }
+    }
+
+    /// The items that moved by themselves since the previous call, and those that moved before
+    /// it and no longer do: they came to rest, and their place of rest is sent reliably.
+    pub fn take_moves(&mut self) -> (HashSet<DroppedItemId>, Vec<DroppedItemId>) {
+        let moved = std::mem::take(&mut self.moved);
+        let mut rested: Vec<_> = self
+            .last_moved
+            .iter()
+            .filter(|id| !moved.contains(*id) && self.items.contains_key(*id))
+            .copied()
+            .collect();
+        rested.sort_unstable();
+        self.last_moved.clone_from(&moved);
+        (moved, rested)
     }
 
     /// The items that appeared or changed, and the ones removed, since the previous call.
@@ -294,7 +314,7 @@ impl DroppedItems {
             }
             step_dropped_item(item, chunks, delta);
             if item.position.distance(before) > MOVE_EPSILON {
-                self.changed.insert(id);
+                self.moved.insert(id);
             }
         }
         for id in gone {
@@ -972,8 +992,32 @@ mod tests {
             items.step(&world, DELTA);
         }
         items.take_changes();
+        items.take_moves();
         items.step(&world, DELTA);
         assert!(items.take_changes().0.is_empty());
+        assert!(items.take_moves().0.is_empty());
+    }
+
+    #[test]
+    fn a_falling_item_only_moves_then_is_sent_whole_once_at_rest() {
+        let world = floor();
+        let mut items = DroppedItems::default();
+        let id = items.spawn(DroppedItem::new(
+            stack(ItemId::Dirt, 1),
+            ON_FLOOR + Vec3::Y,
+            Vec3::ZERO,
+        ));
+        assert_eq!(items.take_changes().0, HashSet::from([id]));
+        items.step(&world, DELTA);
+        // Its fall is a motion, not a change: it is not sent whole again
+        assert!(items.take_changes().0.is_empty());
+        assert_eq!(items.take_moves(), (HashSet::from([id]), vec![]));
+        let mut rested = Vec::new();
+        for _ in 0..40 {
+            items.step(&world, DELTA);
+            rested.extend(items.take_moves().1);
+        }
+        assert_eq!(rested, vec![id], "sent whole once, where it lies");
     }
 
     #[test]

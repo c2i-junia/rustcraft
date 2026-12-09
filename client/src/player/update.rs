@@ -11,7 +11,7 @@ use crate::{
         accessories::WornAccessories,
         armour::Worn,
         hand::{HeldItem, SkinMaterial},
-        interpolation::{RemoteClock, RemoteMotion, Snapshot},
+        interpolation::{RemoteMotion, Snapshot},
         model::{skin_material, spawn_player_model, PlayerAnimation},
         off_hand::OffHandItem,
         skin::skin_texture,
@@ -275,11 +275,7 @@ pub fn update_players_system(
         Option<&mut RemoteMotion>,
         Option<&mut VisualErrorOffset>,
     )>,
-    (real_time, mut remote_clock, mut sim_clock): (
-        Option<Res<Time<Real>>>,
-        Option<ResMut<RemoteClock>>,
-        Option<ResMut<super::sim_clock::SimClock>>,
-    ),
+    mut sim_clock: Option<ResMut<super::sim_clock::SimClock>>,
     (mut news, mut sync): (ResMut<PlayerNews>, ResMut<OwnSync>),
     mut unacknowledged_inputs: ResMut<UnacknowledgedInputs>,
     mut tick_buffer: ResMut<PlayerTickInputsBuffer>,
@@ -353,34 +349,33 @@ pub fn update_players_system(
             else {
                 continue;
             };
-            // `Player::position` is the server's latest, for the game; the body drawn follows
-            // a little behind, between the states of the ticks around
+            let orientation = motion.orientation.rotation();
+            // `Player::position` and its orientation are the server's latest, for the game; the
+            // body drawn follows a little behind, between the states of the ticks around, and
+            // its pose is that of the time drawn (`interpolate_remote_players`)
             match remote {
                 Some(mut remote) => {
                     let taken = remote.push(Snapshot {
                         tick: snapshot.tick,
-                        position: motion.movement.position,
-                        orientation: motion.orientation,
-                        gravity: motion.movement.gravity,
+                        position: motion.position,
+                        orientation,
+                        epoch: motion.teleport_epoch,
+                        pose: motion.pose,
                     });
                     // one that came late, after a later one, is dropped whole
                     if !taken {
                         continue;
                     }
-                    if let (Some(clock), Some(time)) =
-                        (remote_clock.as_deref_mut(), real_time.as_deref())
-                    {
-                        clock.observe(time.elapsed_secs_f64(), snapshot.tick);
-                    }
+                    player.position = motion.position;
+                    player.teleport_epoch = motion.teleport_epoch;
                 }
-                None => transform.translation = motion.movement.position,
+                None => {
+                    transform.translation = motion.position;
+                    player.set_movement_state(motion.movement());
+                    motion.pose.apply(&mut player);
+                }
             }
-            player.set_movement_state(motion.movement);
-            player.camera_transform.rotation = motion.orientation;
-            player.is_swinging = motion.swinging;
-            player.hand_uses = motion.hand_uses;
-            player.eat_ms = motion.eat_ms;
-            player.parries = motion.parries;
+            player.camera_transform.rotation = orientation;
         }
 
         if !own_spawned {
@@ -689,18 +684,23 @@ mod tests {
             },
         );
         if update.id != PLAYER_ID {
+            // as the server sends the others: their motion, of the state the server holds
+            let mut other = Player::new(
+                update.id,
+                String::new(),
+                update.movement.position,
+                Transform::default(),
+            );
+            other.set_movement_state(update.movement);
+            other.camera_transform.rotation = update.orientation;
+            other.is_swinging = update.swinging;
+            other.eat_ms = update.eat_ms;
+            other.parries = update.parries;
+            other.hand_uses = update.hand_uses;
             news.snapshot(PlayerSnapshot {
                 tick: update.tick,
                 own: None,
-                others: vec![shared::messages::PlayerMotion {
-                    id: update.id,
-                    movement: update.movement,
-                    orientation: update.orientation,
-                    swinging: update.swinging,
-                    eat_ms: update.eat_ms,
-                    parries: update.parries,
-                    hand_uses: update.hand_uses,
-                }],
+                others: vec![shared::messages::PlayerMotion::of(&other)],
             });
             return;
         }

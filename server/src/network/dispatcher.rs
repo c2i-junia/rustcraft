@@ -303,6 +303,8 @@ pub fn register_systems(app: &mut App) {
                     crate::spells::broadcast_spells_system,
                 )
                     .run_if(on_world_tick),
+                // the projectiles' motions and landings of the other real-time ticks
+                crate::world::broadcast_world::broadcast_projectiles_system,
             ),
             // after every system of the tick that may send a player away
             send_transfers_system,
@@ -377,6 +379,7 @@ pub fn register_systems(app: &mut App) {
                 (
                     crate::mob::arrow::arrow_system,
                     crate::mob::pearl::pearl_system,
+                    crate::mob::fireball::fireball_system,
                 )
                     .chain(),
                 (

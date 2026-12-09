@@ -143,21 +143,20 @@ struct Side {
     lying: [u32; 3],
 }
 
-/// A thing thrown, flying.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Throw {
-    Fireball,
-    Pearl,
-}
-
+/// A rift pearl thrown, flying.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Flying {
-    throw: Throw,
     owner: PlayerId,
     flight: Flight,
     ticks: u32,
-    /// The cell its block shows in, put back to air at its next tick.
-    shown: Option<[i32; 3]>,
+}
+
+/// A fireball in flight: the projectile of the base game (`mobs::launch_fireball`), which every
+/// client sees fly, and its thrower, whose blast it is once it burst.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Fireball {
+    id: (u64, u64),
+    owner: PlayerId,
 }
 
 /// A bridge an egg lays: the wool of its team, the cells still to lay.
@@ -186,7 +185,6 @@ struct Blocks {
     beds: Vec<BlockId>,
     /// What a blast breaks, of what the players placed.
     soft: Vec<BlockId>,
-    fireball: BlockId,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -210,6 +208,8 @@ struct BedWars {
     diamonds: [u32; 4],
     crystals: u32,
     flying: Vec<Flying>,
+    #[serde(default)]
+    fireballs: Vec<Fireball>,
     bridges: Vec<Bridge>,
     /// The TNT lit and burning, which the mod blows up as their fuse ends.
     #[serde(default)]
@@ -466,12 +466,9 @@ impl BedWars {
     fn clear(&mut self, host: &mut dyn Host) {
         self.clear_creatures(host);
         self.dismiss_keepers(host);
-        for flying in self.flying.drain(..) {
-            if let Some(cell) = flying.shown {
-                if world::get_block(pos(cell)) == self.blocks.fireball {
-                    world::set_block(pos(cell), AIR);
-                }
-            }
+        self.flying.clear();
+        for fireball in self.fireballs.drain(..) {
+            host.remove_mob(mob_id(fireball.id));
         }
         self.bridges.clear();
         self.towers.clear();
@@ -719,75 +716,37 @@ impl BedWars {
 
     /// The fireballs and the pearls of the tick, and the bridges the eggs lay.
     fn flights(&mut self, ctx: &mut Ctx, now: u64) {
-        let fireball = self.blocks.fireball;
+        // a fireball that burst, on a block, a player or at the end of its time, blows up there;
+        // one lost (out of the world) or taken away is forgotten
+        let mut burst = Vec::new();
+        self.fireballs
+            .retain(|fireball| match ctx.host.fireball(mob_id(fireball.id)) {
+                Some(flight) if flight.burst => {
+                    burst.push((arr(flight.at), fireball.owner));
+                    false
+                }
+                Some(_) => true,
+                None => false,
+            });
+        for (at, owner) in burst {
+            self.blast(ctx, at, owner, now, Boom::Fireball);
+        }
         let mut landed = Vec::new();
-        for k in 0..self.flying.len() {
-            let flying = &mut self.flying[k];
-            if let Some(cell) = flying.shown.take() {
-                if world::get_block(pos(cell)) == fireball {
-                    world::set_block(pos(cell), AIR);
-                }
-            }
+        for (k, flying) in self.flying.iter_mut().enumerate() {
             flying.ticks += 1;
-            let gravity = match flying.throw {
-                Throw::Fireball => 0.0,
-                Throw::Pearl => common::PEARL_GRAVITY,
-            };
-            let mut landing = flying
-                .flight
-                .step(gravity, |cell| world::get_block(pos(cell)) != AIR);
-            // a fireball meets the players in its way, after it left its thrower
-            if flying.throw == Throw::Fireball && landing == Landing::Flying {
-                let at = flying.flight.at;
-                let owner = flying.owner;
-                let young = flying.ticks <= 3;
-                let met = self.fighters.iter().any(|f| {
-                    (f.player != owner || !young)
-                        && f.back_at.is_none()
-                        && ctx.is_alive(f.player)
-                        && ctx
-                            .host
-                            .position(f.player)
-                            .is_some_and(|p| far(arr(p), at) <= 1.2)
-                });
-                if met {
-                    landing = Landing::Hit {
-                        at,
-                        cell: flying.flight.cell(),
-                    };
-                }
-            }
-            let flying = &mut self.flying[k];
-            let limit = match flying.throw {
-                Throw::Fireball => common::FIREBALL_TICKS,
-                Throw::Pearl => common::PEARL_TICKS,
-            };
+            let landing = flying.flight.step(common::PEARL_GRAVITY, |cell| {
+                world::get_block(pos(cell)) != AIR
+            });
             match landing {
-                Landing::Flying if flying.ticks < limit => {
-                    if flying.throw == Throw::Fireball {
-                        let cell = flying.flight.cell();
-                        if world::get_block(pos(cell)) == AIR {
-                            world::set_block(pos(cell), fireball);
-                            flying.shown = Some(cell);
-                        }
-                    }
-                }
+                Landing::Flying if flying.ticks < common::PEARL_TICKS => {}
                 Landing::Hit { at, .. } => landed.push((k, Some(at))),
                 Landing::Flying | Landing::Lost => landed.push((k, None)),
             }
         }
         for &(k, at) in landed.iter().rev() {
             let flying = self.flying.remove(k);
-            match (flying.throw, at) {
-                (Throw::Fireball, Some(at)) => {
-                    self.blast(ctx, at, flying.owner, now, Boom::Fireball)
-                }
-                // a fireball out of time bursts where it is
-                (Throw::Fireball, None) if flying.ticks >= common::FIREBALL_TICKS => {
-                    self.blast(ctx, flying.flight.at, flying.owner, now, Boom::Fireball)
-                }
-                (Throw::Pearl, Some(at)) => self.land_pearl(ctx, flying.owner, at),
-                _ => {}
+            if let Some(at) = at {
+                self.land_pearl(ctx, flying.owner, at);
             }
         }
         // the bridges: a few cells each a tick
@@ -1088,16 +1047,17 @@ impl BedWars {
         match name {
             common::FIREBALL => {
                 let at = [0, 1, 2].map(|i| eyes[i] + look[i] * 0.8);
-                self.flying.push(Flying {
-                    throw: Throw::Fireball,
-                    owner: player,
-                    flight: Flight {
-                        at,
-                        velocity: look.map(|v| v * common::FIREBALL_SPEED),
-                    },
-                    ticks: 0,
-                    shown: None,
-                });
+                // in blocks per second, as the server flies it
+                let speed = common::FIREBALL_SPEED * TICKS_PER_SECOND as f32;
+                let velocity = look.map(|v| v * speed);
+                let launched =
+                    host.launch_fireball(player, vec3(at), vec3(velocity), common::FIREBALL_TICKS);
+                if let Some(id) = launched {
+                    self.fireballs.push(Fireball {
+                        id: kept(id),
+                        owner: player,
+                    });
+                }
                 host.set_cooldown(player, used, common::FIREBALL_COOLDOWN);
                 client::play_sound("mob/ember_mother/approach", vec3(eyes), 0.8);
             }
@@ -1144,14 +1104,12 @@ impl BedWars {
             _ => {
                 let at = [0, 1, 2].map(|i| eyes[i] + look[i] * 0.6);
                 self.flying.push(Flying {
-                    throw: Throw::Pearl,
                     owner: player,
                     flight: Flight {
                         at,
                         velocity: look.map(|v| v * common::PEARL_SPEED),
                     },
                     ticks: 0,
-                    shown: None,
                 });
                 host.set_cooldown(player, used, PEARL_COOLDOWN);
                 client::play_sound("bow/loose", vec3(eyes), 1.0);
@@ -1387,7 +1345,6 @@ impl Game for BedWars {
             blocks: Blocks {
                 beds: TEAMS.iter().map(|team| block(team.bed)).collect(),
                 soft,
-                fireball: block("magma"),
             },
             mode: Mode::of(2, 2),
             step: Step::Idle,
@@ -1402,6 +1359,7 @@ impl Game for BedWars {
             diamonds: [0; 4],
             crystals: 0,
             flying: Vec::new(),
+            fireballs: Vec::new(),
             bridges: Vec::new(),
             lit: Vec::new(),
             towers: Vec::new(),

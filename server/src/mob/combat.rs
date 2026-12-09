@@ -2009,7 +2009,10 @@ mod tests {
                 remote_tick: self.seen,
                 ..Default::default()
             };
-            let rewind = (&self.history, super::super::rewind::rewind_cap_ticks(None));
+            let rewind = (
+                &self.history,
+                super::super::rewind::rewind_cap_ticks(None, 0),
+            );
             self.arena.foes = foes([&self.target], self.striker.id, &input, rewind, true);
             self.arena
                 .tick(&mut self.striker, &NetworkAction::LeftClick, pressed);

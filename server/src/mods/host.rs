@@ -1818,6 +1818,7 @@ impl mobs::Host for HostState {
         let id = mob_id(mob);
         self.world.mobs.remove(&id);
         self.world.changed_mobs.remove(&id);
+        self.world.fireball_bursts.remove(&id);
     }
 
     fn health(&mut self, mob: types::MobId) -> Option<mobs::MobHealth> {
@@ -1888,6 +1889,48 @@ impl mobs::Host for HostState {
         Some(types::MobId {
             hi: (id >> 64) as u64,
             lo: id as u64,
+        })
+    }
+
+    fn launch_fireball(
+        &mut self,
+        owner: PlayerId,
+        at: WitVec3,
+        velocity: WitVec3,
+        life: u32,
+    ) -> Option<types::MobId> {
+        let at = point(at)?;
+        let velocity = vec3(velocity);
+        if !velocity.is_finite()
+            || !self.world.players.contains_key(&owner)
+            || !self
+                .world
+                .chunks
+                .is_chunk_loaded(global_block_to_chunk_pos(&at.floor().as_ivec3()))
+            || !self.spent.spend(Quota::Spawns)
+        {
+            return None;
+        }
+        let id = crate::mob::fireball::launch(&mut self.world, owner, at, velocity, life);
+        Some(types::MobId {
+            hi: (id >> 64) as u64,
+            lo: id as u64,
+        })
+    }
+
+    fn fireball(&mut self, mob: types::MobId) -> Option<mobs::FireballFlight> {
+        use crate::mob::fireball::FireballState;
+        let (at, burst) = match crate::mob::fireball::state(&self.world, mob_id(mob))? {
+            FireballState::Flying(at) => (at, false),
+            FireballState::Burst(at) => (at, true),
+        };
+        Some(mobs::FireballFlight {
+            at: WitVec3 {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+            },
+            burst,
         })
     }
 

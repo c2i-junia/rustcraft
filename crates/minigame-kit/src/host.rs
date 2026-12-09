@@ -10,7 +10,7 @@ use rustcraft_modapi::client::{
 };
 use rustcraft_modapi::ghosts::{GhostId, PlayOptions, PlaybackId};
 use rustcraft_modapi::maps::PlacementId;
-use rustcraft_modapi::mobs::MobHealth;
+use rustcraft_modapi::mobs::{FireballFlight, MobHealth};
 use rustcraft_modapi::network::{GameResult, HabitantPolicy, Phase, RoundStat};
 use rustcraft_modapi::players::{Effect, Enchantment, TradeOffer, WornAccessories};
 use rustcraft_modapi::world::{Blast, BlastResult};
@@ -390,6 +390,25 @@ pub trait Host {
     /// Removes the mob `mob`, if it is there (`mobs::remove`). Nothing by default.
     fn remove_mob(&mut self, mob: MobId) {
         let _ = mob;
+    }
+    /// Launches a fireball of `owner` centred at `at`, at `velocity` in blocks per second, which
+    /// bursts on what it meets or after `life` ticks (`mobs::launch_fireball`): its id, none when
+    /// it could not, and by default.
+    fn launch_fireball(
+        &mut self,
+        owner: PlayerId,
+        at: Vec3,
+        velocity: Vec3,
+        life: u32,
+    ) -> Option<MobId> {
+        let _ = (owner, at, velocity, life);
+        None
+    }
+    /// The fireball `mob`, flying or burst, and where (`mobs::fireball`); none once it is gone,
+    /// and by default.
+    fn fireball(&self, mob: MobId) -> Option<FireballFlight> {
+        let _ = mob;
+        None
     }
     /// Pins `mob` where it stands, or unpins it (`mobs::pin`): a pinned mob neither moves nor is
     /// pushed, and only turns to the nearest player. False for no such mob, and by default.
@@ -873,6 +892,20 @@ impl Host for ModHost {
 
     fn remove_mob(&mut self, mob: MobId) {
         rustcraft_modapi::mobs::remove(mob);
+    }
+
+    fn launch_fireball(
+        &mut self,
+        owner: PlayerId,
+        at: Vec3,
+        velocity: Vec3,
+        life: u32,
+    ) -> Option<MobId> {
+        rustcraft_modapi::mobs::launch_fireball(owner, at, velocity, life)
+    }
+
+    fn fireball(&self, mob: MobId) -> Option<FireballFlight> {
+        rustcraft_modapi::mobs::fireball(mob)
     }
 
     fn pin_mob(&mut self, mob: MobId, pinned: bool) -> bool {

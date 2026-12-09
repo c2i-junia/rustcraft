@@ -1,4 +1,4 @@
-use crate::init::ServerTime;
+use crate::init::{RealtimeTick, ServerTime};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::{KeptChunks, SentChunks, ServerWorldMap};
 use crate::world::dropped_items::dropped_items_update;
@@ -9,12 +9,14 @@ use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use bevy_ecs::system::ResMut;
 use bevy_renet::RenetServer;
-use shared::messages::mob::{MobMotions, MobStates, MobUpdateEvent, MOTIONS_PER_MESSAGE};
-use shared::messages::{BlockUpdate, PlayerId, ServerToClientMessage, WorldUpdate};
+use shared::messages::mob::{MobEnd, MobMotions, MobStates, MobUpdateEvent, MOTIONS_PER_MESSAGE};
+use shared::messages::{
+    BlockUpdate, ItemMotion, ItemMotions, PlayerId, ServerToClientMessage, WorldUpdate,
+};
 use shared::players::Player;
 use shared::world::{
     global_block_to_chunk_pos, vertical_render_distance, world_position_to_chunk_position, Chunk,
-    ChunkMap, ChunkReach, MobId, MobTarget, Portals, ServerMob, TwinArea,
+    ChunkMap, ChunkReach, DroppedItemId, MobId, MobTarget, Portals, ServerMob, TwinArea,
 };
 use shared::{
     game_message_to_payload, CHUNK_SIZE, MOB_VIEW_DISTANCE, MOB_VIEW_MARGIN,
@@ -130,7 +132,7 @@ const PORTAL_CHUNKS_PER_BROADCAST: usize = MAX_CHUNKS_PER_BROADCAST / 4;
 
 pub fn broadcast_world_state(
     mut server: ResMut<RenetServer>,
-    time: Res<ServerTime>,
+    (time, realtime): (Res<ServerTime>, Option<Res<RealtimeTick>>),
     mut world_map: ResMut<ServerWorldMap>,
     mut last_changed: Local<HashSet<MobId>>,
     mut broadcasts: Local<u64>,
@@ -138,8 +140,11 @@ pub fn broadcast_world_state(
     use crate::perf::{self, tick_work, TickWork};
 
     shared::perf_scope!("server.broadcast_world");
-    // The mob messages are stamped with it, not the clock, which `/time set` moves back
+    // The mob and item messages are stamped with the real-time tick, the clock of the snapshots
+    // of the players, not the day, which `/time set` moves back; a world without it (the
+    // tests') counts its broadcasts
     *broadcasts += 1;
+    let tick = realtime.map_or(*broadcasts, |realtime| realtime.0);
     let ts = shared::utils::unix_time_ms();
 
     let world_map = world_map.as_mut();
@@ -173,9 +178,16 @@ pub fn broadcast_world_state(
             .flatten()
             .map(global_block_to_chunk_pos),
     );
-    let (changed_items, removed_items) = world_map.dropped_items.take_changes();
+    let (mut changed_items, removed_items) = world_map.dropped_items.take_changes();
+    // An item come to rest is sent whole, reliably: its last motion is not left to one packet
+    let (moved_items, rested_items) = world_map.dropped_items.take_moves();
+    changed_items.extend(rested_items);
     let changed_mobs = std::mem::take(&mut world_map.changed_mobs);
     let slain_mobs = std::mem::take(&mut world_map.slain_mobs);
+    // The projectiles' motions of this tick go with the other mobs', their ends with their
+    // removals (`broadcast_projectiles_system` sends those of the other real-time ticks)
+    world_map.moved_projectiles.clear();
+    let mob_ends = std::mem::take(&mut world_map.mob_ends);
     // Those that came near a player wake with the next tick (`mob::sleep`)
     world_map.awake_mobs.note_changed(&changed_mobs);
     // Those that changed last tick and no more: their last motion is sent once more, should the
@@ -212,7 +224,7 @@ pub fn broadcast_world_state(
             },
             world_map.sent_mobs.entry(player.id).or_default(),
         );
-        for message in mob_messages(news, &world_map.mobs, &slain_mobs, *broadcasts) {
+        for message in mob_messages(news, &world_map.mobs, (&slain_mobs, &mob_ends), tick) {
             server.send_game_message(client, message);
         }
 
@@ -239,16 +251,34 @@ pub fn broadcast_world_state(
         drop(chunks_scope);
         // A client is told of the items in the chunks it has, those sent now included
         let item_chunks = item_chunks.get_or_insert_with(|| world_map.dropped_items.by_chunk());
-        let items = dropped_items_update(
+        let sent_items = world_map.sent_items.entry(player.id).or_default();
+        let mut items = dropped_items_update(
             &world_map.dropped_items,
             item_chunks,
             &changed_items,
             &removed_items,
             &sent_chunks.chunks,
-            world_map.sent_items.entry(player.id).or_default(),
+            sent_items,
         );
         if !items.is_empty() {
+            items.tick = tick;
             server.send_game_message(client, ServerToClientMessage::DroppedItems(items));
+        }
+        // Those it has that only moved, unreliably
+        let motions = item_motions(
+            &world_map.dropped_items,
+            &moved_items,
+            &changed_items,
+            sent_items,
+        );
+        for part in motions.chunks(ITEM_MOTIONS_PER_MESSAGE) {
+            server.send_game_message(
+                client,
+                ServerToClientMessage::ItemMotions(ItemMotions {
+                    tick,
+                    items: part.to_vec(),
+                }),
+            );
         }
 
         // The updates of the blocks go on the gameplay channel, applied as they come, each on
@@ -551,14 +581,16 @@ pub struct SentMob {
     waiting: u32,
 }
 
-/// The messages of `news` as of the server's broadcast `tick` (counted from its start): the states of the mobs in a few
-/// `MobStates`, their motions in `MobMotions` of one packet each, then one message for each mob
-/// out of view or removed, killed (`MobSlain`) or gone otherwise (`MobRemoved`). With `RUSTCRAFT_BENCH_MOB_BATCH=0` (to bench against), one whole
-/// `MobUpdate` for each mob sent, as before the batches.
+/// The messages of `news` as of the server's real-time `tick` (`RealtimeTick`): the states of
+/// the mobs in a few `MobStates`, their motions in `MobMotions` of one packet each, then one
+/// message for each mob out of view or removed, killed (`MobSlain`) or gone otherwise
+/// (`MobRemoved`, with where a projectile landed, of `ends`). With
+/// `RUSTCRAFT_BENCH_MOB_BATCH=0` (to bench against), one whole `MobUpdate` for each mob sent, as
+/// before the batches.
 fn mob_messages(
     news: MobNews,
     mobs: &HashMap<MobId, ServerMob>,
-    slain: &HashSet<MobId>,
+    (slain, ends): (&HashSet<MobId>, &HashMap<MobId, MobEnd>),
     tick: u64,
 ) -> Vec<ServerToClientMessage> {
     let mut messages = Vec::new();
@@ -602,10 +634,87 @@ fn mob_messages(
         if slain.contains(&id) {
             ServerToClientMessage::MobSlain(id)
         } else {
-            ServerToClientMessage::MobRemoved(id)
+            ServerToClientMessage::MobRemoved(id, ends.get(&id).copied())
         }
     }));
     messages
+}
+
+/// Sends, at each real-time tick that is not a world tick, the motions of the projectiles that
+/// moved in it (`ServerWorldMap::moved_projectiles`) to the clients that hold them, and the ends
+/// of those that landed (`MobRemoved` with its `MobEnd`): an arrow, a bolt, a pearl or a fireball
+/// is drawn from states of every real-time tick, as the players are, not of one in three, and
+/// reaches what it hit on the timeline the client draws everything on. On a world tick,
+/// `broadcast_world_state` sends them with the other mobs.
+pub fn broadcast_projectiles_system(
+    mut server: ResMut<RenetServer>,
+    mut world_map: ResMut<ServerWorldMap>,
+    tick: Res<RealtimeTick>,
+) {
+    if tick.is_world_tick() {
+        return;
+    }
+    let world_map = world_map.as_mut();
+    let moved = std::mem::take(&mut world_map.moved_projectiles);
+    let ends = std::mem::take(&mut world_map.mob_ends);
+    if moved.is_empty() && ends.is_empty() {
+        return;
+    }
+    let mut moved: Vec<MobId> = moved.into_iter().collect();
+    moved.sort_unstable();
+    let mut ends: Vec<(MobId, MobEnd)> = ends.into_iter().collect();
+    ends.sort_unstable_by_key(|(id, _)| *id);
+    for client in server.clients_id() {
+        let Some(sent) = world_map.sent_mobs.get_mut(&client) else {
+            continue;
+        };
+        let motions: Vec<(MobId, Vec3, Quat)> = moved
+            .iter()
+            .filter(|id| sent.contains_key(*id))
+            .filter_map(|id| {
+                let mob = world_map.mobs.get(id)?;
+                Some((*id, mob.position, mob.rotation))
+            })
+            .collect();
+        for part in motions.chunks(MOTIONS_PER_MESSAGE) {
+            server.send_game_message(
+                client,
+                ServerToClientMessage::MobMotions(MobMotions::new(tick.0, part)),
+            );
+        }
+        for &(id, end) in &ends {
+            if sent.remove(&id).is_some() {
+                server.send_game_message(client, ServerToClientMessage::MobRemoved(id, Some(end)));
+            }
+        }
+    }
+}
+
+/// The most dropped items in one `ItemMotions`: some 1,100 bytes, one packet.
+const ITEM_MOTIONS_PER_MESSAGE: usize = 48;
+
+/// Where the items of `moved` that a client has (`sent`) are, but those it is sent whole this
+/// tick (`changed`, reliably), in the order of their ids.
+fn item_motions(
+    items: &crate::world::dropped_items::DroppedItems,
+    moved: &HashSet<DroppedItemId>,
+    changed: &HashSet<DroppedItemId>,
+    sent: &HashSet<DroppedItemId>,
+) -> Vec<ItemMotion> {
+    let mut motions: Vec<ItemMotion> = moved
+        .iter()
+        .filter(|id| sent.contains(*id) && !changed.contains(*id))
+        .filter_map(|&id| {
+            let item = items.get(id)?;
+            Some(ItemMotion {
+                id,
+                position: item.position,
+                passes: item.passes,
+            })
+        })
+        .collect();
+    motions.sort_unstable_by_key(|motion| motion.id);
+    motions
 }
 
 /// A mob as a client is sent it: the contents of the chest on a donkey's back stay on the
@@ -1648,12 +1757,12 @@ mod tests {
         news_of(RENDER_DISTANCE, &portals, &mobs, &[1, 2], &[], &mut sent);
         mobs.clear();
         let news = news_of(RENDER_DISTANCE, &portals, &mobs, &[], &[], &mut sent);
-        let mut messages = mob_messages(news, &mobs, &HashSet::from([1]), 7);
+        let mut messages = mob_messages(news, &mobs, (&HashSet::from([1]), &HashMap::new()), 7);
         messages.sort_by_key(|message| format!("{message:?}"));
         assert!(matches!(
             messages[..],
             [
-                ServerToClientMessage::MobRemoved(2),
+                ServerToClientMessage::MobRemoved(2, None),
                 ServerToClientMessage::MobSlain(1)
             ]
         ));
@@ -1905,7 +2014,7 @@ mod tests {
             &[],
             &mut sent,
         );
-        let messages = mob_messages(news, &mobs, &HashSet::new(), 42);
+        let messages = mob_messages(news, &mobs, (&HashSet::new(), &HashMap::new()), 42);
         let batches: Vec<&MobMotions> = messages
             .iter()
             .map(|message| match message {
@@ -1943,7 +2052,7 @@ mod tests {
         while told.len() < count as usize {
             let news = news_of(32, &Portals::default(), &mobs, &[], &[], &mut sent);
             assert!(news.states.len() <= MAX_NEW_MOBS_PER_TICK);
-            let messages = mob_messages(news, &mobs, &HashSet::new(), ticks);
+            let messages = mob_messages(news, &mobs, (&HashSet::new(), &HashMap::new()), ticks);
             for message in &messages {
                 let ServerToClientMessage::MobStates(states) = message else {
                     panic!("not states: {message:?}");

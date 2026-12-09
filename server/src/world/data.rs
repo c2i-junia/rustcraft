@@ -52,6 +52,17 @@ pub struct ServerWorldMap {
     /// The mobs killed since the last broadcast, taken out of the world: the clients are told
     /// they died (`MobSlain`), and draw them falling, rather than only that they are gone.
     pub slain_mobs: HashSet<MobId>,
+    /// The projectiles that moved in this real-time tick (`MobKind::is_projectile`): their motions
+    /// go to the clients at every real-time tick, the other mobs' at the world rate
+    /// (`broadcast_world::broadcast_projectiles_system`).
+    pub moved_projectiles: HashSet<MobId>,
+    /// Where the projectiles that landed since the last broadcast ended: the real-time tick and
+    /// their centre there (`MobEnd`), told with their removal (`MobRemoved`), so that the clients
+    /// draw them on to what they hit.
+    pub mob_ends: HashMap<MobId, shared::messages::mob::MobEnd>,
+    /// Where the fireballs the mods launched burst, kept a second for their mods to read
+    /// (`mobs.fireball`).
+    pub fireball_bursts: HashMap<MobId, crate::mob::fireball::Burst>,
     /// For each connected client, the mobs it has been sent and holds, with the look it was last
     /// sent of each and whether it owes its motion (`broadcast_world::SentMob`).
     pub sent_mobs: HashMap<PlayerId, HashMap<MobId, crate::world::broadcast_world::SentMob>>,

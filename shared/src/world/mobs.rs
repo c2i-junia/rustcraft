@@ -127,10 +127,14 @@ pub enum MobKind {
     /// strikes it each blow and its timing, and, set to spar, strikes slowly back
     /// (`server::mob::dummy`).
     TrainingDummy,
+    /// A fireball a mod launched (`ServerMob::fireball`, `server::mob::fireball`): a projectile
+    /// that flies straight and bursts on the first block or body it meets, where the mod that
+    /// launched it reads it and makes its blast.
+    Fireball,
 }
 
 impl MobKind {
-    pub const ALL: [MobKind; 56] = [
+    pub const ALL: [MobKind; 57] = [
         MobKind::Fox,
         MobKind::Sheep,
         MobKind::Cow,
@@ -187,6 +191,7 @@ impl MobKind {
         MobKind::Tidecaller,
         MobKind::ThrownPearl,
         MobKind::TrainingDummy,
+        MobKind::Fireball,
     ];
 
     /// The number of this kind, that of its numbers in `Content::mobs` and of its name in
@@ -251,6 +256,7 @@ impl MobKind {
             MobKind::Tidecaller => 53,
             MobKind::ThrownPearl => 54,
             MobKind::TrainingDummy => 55,
+            MobKind::Fireball => 56,
             MobKind::Pack(n) => Self::ALL.len() + usize::from(n),
         }
     }
@@ -377,6 +383,7 @@ impl MobKind {
                 | MobKind::ThrownPotion
                 | MobKind::FrostShard
                 | MobKind::ThrownPearl
+                | MobKind::Fireball
         )
     }
 
@@ -563,6 +570,7 @@ impl MobKind {
             MobKind::Tidecaller => "Tidecaller",
             MobKind::ThrownPearl => "Rift Pearl",
             MobKind::TrainingDummy => "Training Dummy",
+            MobKind::Fireball => "Fireball",
             MobKind::Pack(_) => {
                 let props = self.props();
                 return match props.display.as_ref().and_then(|name| name.en.clone()) {
@@ -813,6 +821,16 @@ pub struct ArrowFlight {
     pub pierce_left: u8,
 }
 
+/// What the server knows of a fireball a mod launched (`MobKind::Fireball`), beside its place
+/// and its velocity: who launched it, and the real-time ticks it has flown and flies at most,
+/// then bursts where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FireballFlight {
+    pub owner: PlayerId,
+    pub ticks: u32,
+    pub life: u32,
+}
+
 /// The spells a mob is held in, in ticks left of each: frozen in ice, it neither moves nor
 /// strikes; burning, it is hurt every second (`server::spells`).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -916,6 +934,9 @@ pub struct ServerMob {
     /// sent.
     #[serde(skip)]
     pub pearl: Option<crate::world::pearl::PearlFlight>,
+    /// The flight of a fireball a mod launched (`MobKind::Fireball`). Neither saved nor sent.
+    #[serde(skip)]
+    pub fireball: Option<FireballFlight>,
     /// What a villager remembers; none for the other mobs. Saves from before it read none.
     #[serde(default)]
     pub villager: Option<Villager>,
@@ -1044,6 +1065,7 @@ impl ServerMob {
             route: None,
             bobber: None,
             pearl: None,
+            fireball: None,
             villager: kind.is_villager().then(Villager::default),
             struck: None,
             horse: None,
@@ -1205,6 +1227,7 @@ mod tests {
                     | MobKind::ThrownPotion
                     | MobKind::FrostShard
                     | MobKind::ThrownPearl
+                    | MobKind::Fireball
             );
             assert_eq!(kind.is_projectile(), expected, "{kind:?}");
         }

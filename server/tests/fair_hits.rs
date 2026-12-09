@@ -28,7 +28,8 @@ const STRIKER: u64 = 1;
 const TARGET: u64 = 2;
 /// The ms of a real-time tick, and of a fixed step of the striker's client.
 const TICK_MS: f64 = 1000.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
-/// The ticks the time drawn is behind the server (`INTERPOLATION_DELAY`).
+/// The ticks the time drawn is behind the server on a clean network
+/// (`MIN_INTERPOLATION_DELAY_SECS`).
 const DRAWN_BEHIND: f64 = 2.0;
 /// The ticks between two clicks, 800 ms: the sword recharged and the target's invulnerability
 /// over.

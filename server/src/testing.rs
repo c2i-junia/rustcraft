@@ -9,7 +9,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::time::{TimePlugin, TimeUpdateStrategy};
 use bevy_renet::{RenetClient, RenetServer};
-use shared::messages::{PlayerFrameInput, PlayerId, ServerToClientMessage};
+use shared::messages::{PlayerFrameInput, PlayerId, PoseFlags, ServerToClientMessage};
 use shared::players::{
     accessories::WornPassives, armour::WornArmour, effects::StatusEffects, experience::Experience,
     game_mode::DeathCause, game_mode::GameMode, hands::HandUses, wings::WingKind, Held, Inventory,
@@ -343,12 +343,12 @@ impl PlayerViews {
                 for motion in &snapshot.others {
                     self.queue(motion.id, |view| {
                         view.tick = snapshot.tick;
-                        view.movement = motion.movement;
-                        view.orientation = motion.orientation;
-                        view.swinging = motion.swinging;
-                        view.eat_ms = motion.eat_ms;
-                        view.parries = motion.parries;
-                        view.hand_uses = motion.hand_uses;
+                        view.movement = motion.movement();
+                        view.orientation = motion.orientation.rotation();
+                        view.swinging = motion.pose.flags.has(PoseFlags::SWINGING);
+                        view.eat_ms = motion.pose.eat_ms;
+                        view.parries = motion.pose.parries;
+                        view.hand_uses = motion.pose.hand_uses;
                     });
                 }
             }

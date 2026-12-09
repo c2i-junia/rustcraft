@@ -236,9 +236,12 @@ pub fn player_plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                crouch_bodies_system,
+                // the others' crouch, swings and blows of the time they are drawn at
+                crouch_bodies_system.after(interpolation::interpolate_remote_players),
                 fov_system,
-                interpolation::interpolate_remote_players.before(model::animate_players_system),
+                interpolation::interpolate_remote_players
+                    .after(crate::mob::interpolate_mobs)
+                    .before(model::animate_players_system),
                 (
                     blows::see_swings,
                     blows::weigh_player_blows,
@@ -247,6 +250,7 @@ pub fn player_plugin(app: &mut App) {
                     duel::see_duels,
                 )
                     .chain()
+                    .after(interpolation::interpolate_remote_players)
                     .before(model::animate_players_system),
                 turn_bodies_to_their_gravity
                     .after(interpolation::interpolate_remote_players)

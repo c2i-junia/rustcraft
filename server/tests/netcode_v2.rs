@@ -66,8 +66,6 @@ const TICK_MS: f64 = 1000.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
 /// The real-time ticks of a world tick, which the moves of the scripted players last a number
 /// of.
 const WORLD_TICK: u32 = shared::WORLD_TICK_RATIO as u32;
-/// How far behind the server a client draws the others (`INTERPOLATION_DELAY`), in ms.
-const INTERPOLATION_DELAY_MS: f64 = 2.0 * TICK_MS;
 /// renet's resend time of the reliable channels before Phase 2 (`shared::channels`), in ms.
 const CURRENT_RESEND_MS: f64 = 300.0;
 
@@ -423,29 +421,132 @@ fn redundant_unreliable_inputs_cover_losses_without_head_of_line_blocking() {
 // The client side, mirrored from `client/src/player/interpolation.rs`
 // ---------------------------------------------------------------------------------------------
 
-/// `RemoteClock`, in ms: the local time the server's tick 0 would have arrived at with the
-/// shortest delay seen; an update later than expected drags it 2 % of the way per tick.
+/// `RemoteClock`, in ms: a loop locked onto the arrivals of the snapshots, which follows their
+/// phase both ways and the rate of the server, and the interpolation delay, two ticks plus 2.5
+/// times the jitter of the arrivals past the part of a frame, between two ticks and 120 ms,
+/// which grows by 50 ms a second at most and shrinks by 10. Of several updates read in one frame,
+/// only the newest counts.
 #[derive(Default)]
 struct ClientClock {
-    offset: Option<f64>,
+    lock: Option<ClockLock>,
+    before: Option<ClockLock>,
+    frame: f64,
+}
+
+/// The lock of `ClientClock`, in seconds and ticks.
+#[derive(Clone, Copy)]
+struct ClockLock {
+    at: f64,
+    tick: f64,
+    rate: f64,
+    jitter: f64,
+    delay: f64,
+    wanted: f64,
     last_tick: u64,
+    last_arrival: f64,
+}
+
+/// The ticks a second the server runs at, nominally.
+const NOMINAL_RATE: f64 = shared::REALTIME_TICKS_PER_SECOND as f64;
+
+impl ClockLock {
+    fn start(now: f64, tick: u64) -> Self {
+        Self {
+            at: now,
+            tick: tick as f64,
+            rate: NOMINAL_RATE,
+            jitter: 0.0,
+            delay: shared::MIN_INTERPOLATION_DELAY_SECS,
+            wanted: shared::MIN_INTERPOLATION_DELAY_SECS,
+            last_tick: tick,
+            last_arrival: now,
+        }
+    }
+
+    fn estimate(&self, now: f64) -> f64 {
+        self.tick + self.rate * (now - self.at)
+    }
+
+    fn delay_at(&self, now: f64) -> f64 {
+        let since = (now - self.at).max(0.0);
+        if self.wanted > self.delay {
+            (self.delay + 0.05 * since).min(self.wanted)
+        } else {
+            (self.delay - 0.01 * since).max(self.wanted)
+        }
+    }
+
+    fn observed(self, now: f64, tick: u64) -> Self {
+        let (min, max) = (
+            shared::MIN_INTERPOLATION_DELAY_SECS,
+            shared::MAX_INTERPOLATION_DELAY_SECS,
+        );
+        let predicted = self.estimate(now);
+        let error = tick as f64 - predicted;
+        let delay = self.delay_at(now);
+        if (error / self.rate).abs() > 1.0 {
+            return Self {
+                jitter: self.jitter,
+                delay,
+                wanted: self.wanted,
+                ..Self::start(now, tick)
+            };
+        }
+        let gap = (now - self.at).clamp(0.0, 0.25);
+        let spacing = (now - self.last_arrival) - (tick - self.last_tick) as f64 / self.rate;
+        let jitter = self.jitter + (spacing.abs().min(1.0) - self.jitter) / 16.0;
+        let step = (3.0 * gap * error).clamp(-0.1, 0.1);
+        let rate = (self.rate + 2.25 * gap * error.clamp(-2.0, 2.0))
+            .clamp(0.8 * NOMINAL_RATE, 1.2 * NOMINAL_RATE);
+        let wanted = (min + 2.5 * (jitter - 0.0055).max(0.0)).clamp(min, max);
+        Self {
+            at: now,
+            tick: predicted + step,
+            rate,
+            jitter,
+            delay,
+            wanted,
+            last_tick: tick,
+            last_arrival: now,
+        }
+    }
 }
 
 impl ClientClock {
-    fn observe(&mut self, now: f64, tick: u64) {
-        let sample = now - tick as f64 * TICK_MS;
-        self.offset = match self.offset {
-            None => Some(sample),
-            Some(offset) if sample < offset || sample - offset > 1000.0 => Some(sample),
-            Some(offset) if tick > self.last_tick => Some(offset + (sample - offset) * 0.02),
-            Some(offset) => Some(offset),
+    fn observe(&mut self, now_ms: f64, tick: u64) {
+        let now = now_ms / 1000.0;
+        let Some(lock) = self.lock else {
+            self.lock = Some(ClockLock::start(now, tick));
+            self.before = None;
+            self.frame = now;
+            return;
         };
-        self.last_tick = self.last_tick.max(tick);
+        if tick <= lock.last_tick {
+            return;
+        }
+        if now != self.frame {
+            self.before = Some(lock);
+            self.frame = now;
+        }
+        self.lock = Some(match self.before {
+            Some(before) => before.observed(now, tick),
+            None => ClockLock::start(now, tick),
+        });
     }
 
-    /// The time drawn at `now`, in ticks of the server.
-    fn render_tick(&self, now: f64) -> Option<f64> {
-        Some((now - self.offset? - INTERPOLATION_DELAY_MS) / TICK_MS)
+    /// The time drawn at `now_ms`, in ticks of the server.
+    fn render_tick(&self, now_ms: f64) -> Option<f64> {
+        let lock = self.lock?;
+        let now = now_ms / 1000.0;
+        Some(lock.estimate(now) - lock.delay_at(now) * lock.rate)
+    }
+
+    /// The interpolation delay, in whole ms, as the client tells it with its inputs.
+    fn delay_ms(&self) -> u8 {
+        let delay = self
+            .lock
+            .map_or(shared::MIN_INTERPOLATION_DELAY_SECS, |lock| lock.delay);
+        (delay * 1000.0).round().clamp(0.0, 255.0) as u8
     }
 }
 
@@ -570,13 +671,18 @@ enum Target {
 }
 
 /// How far back the server judges a blow of a client of round trip `ping_ms` at most, in ticks:
-/// the round trip, the interpolation delay, the wait in the queue of the inputs
+/// the round trip, the interpolation delay the client told with the input of the blow
+/// (`interpolation_ms`, within the bounds of a client's), the wait in the queue of the inputs
 /// (`INPUT_BUFFER_TARGET` ticks) and 30 ms of jitter, between 100 and 250 ms; 250 ms for a round
 /// trip not known (§4).
-fn cap_ticks(ping_ms: Option<f64>) -> f64 {
+fn cap_ticks(ping_ms: Option<f64>, interpolation_ms: u8) -> f64 {
+    let interpolation = (f64::from(interpolation_ms) / 1000.0).clamp(
+        shared::MIN_INTERPOLATION_DELAY_SECS,
+        shared::MAX_INTERPOLATION_DELAY_SECS,
+    ) * 1000.0;
     let ms = ping_ms.map_or(250.0, |ping| {
         let queued = INPUT_BUFFER_TARGET as f64 * TICK_MS;
-        (ping + INTERPOLATION_DELAY_MS + queued + 30.0).clamp(100.0, 250.0)
+        (ping + interpolation + queued + 30.0).clamp(100.0, 250.0)
     });
     ms / TICK_MS
 }
@@ -593,9 +699,9 @@ struct Duel {
     down: NetPipe<(u64, Vec3)>,
     /// The inputs of the striker's client, the newest last, as many as a packet carries.
     sent: VecDeque<PlayerFrameInput>,
-    /// The blows clicked that the server did not judge yet: the `seq` of their input, and the
-    /// tick their target was drawn at.
-    clicks: VecDeque<(u32, Option<f64>)>,
+    /// The blows clicked that the server did not judge yet: the `seq` of their input, the tick
+    /// their target was drawn at, and the interpolation delay told with it.
+    clicks: VecDeque<(u32, Option<f64>, u8)>,
     clock: ClientClock,
     track: Track,
     /// The striker as its client predicts it, in its copy of the world.
@@ -613,9 +719,10 @@ struct Duel {
     /// Those of them whose target was, as the tick that judged them began, more than a block
     /// past the reach of the striker's eyes (which `PRESENT_LEEWAY` refused before Phase 1).
     far: usize,
-    /// How far back the server judges a blow at most, in ticks (`rewind_cap_ticks`), and the
-    /// blows whose click came later, judged at that limit.
-    cap_ticks: f64,
+    /// The round trip the server measured of the striker's client, which the cap of the rewind
+    /// of its blows follows (`rewind_cap_ticks`), and the blows whose click came later than that
+    /// cap, judged at that limit.
+    ping_ms: Option<f64>,
     late: usize,
 }
 
@@ -677,7 +784,7 @@ impl Duel {
             seen: 0,
             refused: 0,
             far: 0,
-            cap_ticks: cap_ticks(None),
+            ping_ms: None,
             late: 0,
         }
     }
@@ -783,6 +890,7 @@ impl Duel {
             inputs: inputs.into_iter().collect(),
             camera,
             remote_tick: render_tick,
+            interpolation_ms: self.clock.delay_ms(),
             ..Default::default()
         };
         for mut input in idle.chain([frame]) {
@@ -799,7 +907,8 @@ impl Duel {
         }
         if clicks {
             let seq = self.sent.back().map_or(0, |last| last.seq);
-            self.clicks.push_back((seq, render_tick));
+            self.clicks
+                .push_back((seq, render_tick, self.clock.delay_ms()));
         }
         self.up.send(t, self.sent.iter().cloned().collect());
 
@@ -826,13 +935,14 @@ impl Duel {
             .max();
         let mut struck = false;
         let mut late = false;
-        while let Some(&(seq, seen)) = self.clicks.front() {
+        while let Some(&(seq, seen, interpolation_ms)) = self.clicks.front() {
             if taken.is_none_or(|taken| taken < seq) {
                 break;
             }
             self.clicks.pop_front();
             struck = true;
-            late |= seen.is_some_and(|seen| tick as f64 - seen > self.cap_ticks);
+            let cap = cap_ticks(self.ping_ms, interpolation_ms);
+            late |= seen.is_some_and(|seen| tick as f64 - seen > cap);
         }
         let target = player_mut(&mut self.app, TARGET);
         if struck {
@@ -852,7 +962,7 @@ impl Duel {
     /// the rewind of its blows follows it.
     fn measure_ping(&mut self, ping_ms: f64) {
         server::testing::set_round_trip(&mut self.app, STRIKER, ping_ms / 1000.0);
-        self.cap_ticks = cap_ticks(Some(ping_ms));
+        self.ping_ms = Some(ping_ms);
     }
 
     /// Gives the striker `sword` in hand, on the server and in its client's copy.

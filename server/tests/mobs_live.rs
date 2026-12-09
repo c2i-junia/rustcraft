@@ -258,7 +258,7 @@ fn known_mobs(client: &TestClient) -> HashMap<MobId, ServerMob> {
             ServerToClientMessage::MobUpdate(update) => {
                 mobs.insert(update.id, update.mob.clone());
             }
-            ServerToClientMessage::MobRemoved(id)
+            ServerToClientMessage::MobRemoved(id, _)
             | ServerToClientMessage::MobSlain(id)
             | ServerToClientMessage::MobOutOfView(id) => {
                 mobs.remove(id);

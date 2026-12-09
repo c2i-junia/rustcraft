@@ -140,9 +140,9 @@ impl ChannelResolvableExt for ClientToServerMessage {
 impl ChannelResolvableExt for ServerToClientMessage {
     fn get_channel_id(&self) -> u8 {
         match self {
-            ServerToClientMessage::PlayerSnapshot(_) | ServerToClientMessage::MobMotions(_) => {
-                STC_SNAPSHOT_CHANNEL
-            }
+            ServerToClientMessage::PlayerSnapshot(_)
+            | ServerToClientMessage::MobMotions(_)
+            | ServerToClientMessage::ItemMotions(_) => STC_SNAPSHOT_CHANNEL,
             // A block edit no longer waits behind the chunks: the client orders it against
             // its chunk by `BlockUpdate::generation`
             ServerToClientMessage::BlockUpdates(_)
@@ -155,7 +155,7 @@ impl ChannelResolvableExt for ServerToClientMessage {
             | ServerToClientMessage::PlayerLooks(_)
             | ServerToClientMessage::MobUpdate(_)
             | ServerToClientMessage::MobStates(_)
-            | ServerToClientMessage::MobRemoved(_)
+            | ServerToClientMessage::MobRemoved(..)
             | ServerToClientMessage::MobSlain(_)
             | ServerToClientMessage::MobOutOfView(_)
             | ServerToClientMessage::DroppedItems(_)
@@ -267,6 +267,19 @@ mod tests {
             (
                 ServerToClientMessage::MobMotions(MobMotions::new(0, &[])),
                 STC_SNAPSHOT_CHANNEL,
+            ),
+            (
+                // the dropped items' motions as the mobs', their states and removals reliably
+                ServerToClientMessage::ItemMotions(Default::default()),
+                STC_SNAPSHOT_CHANNEL,
+            ),
+            (
+                ServerToClientMessage::DroppedItems(Default::default()),
+                STC_GAMEPLAY_CHANNEL,
+            ),
+            (
+                ServerToClientMessage::MobRemoved(0, None),
+                STC_GAMEPLAY_CHANNEL,
             ),
             (
                 // the states of the mobs reliably, their motions in the snapshots

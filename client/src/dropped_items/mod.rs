@@ -1,10 +1,16 @@
 //! The items lying in the world, as the server tells of them: a small block, or a picture of
-//! the item, that turns and bobs where it lies, and flies to the player who picks it up. An
-//! enchanted item glints (`glint`), there and in the hands.
+//! the item, that turns and bobs where it lies, falls and slides on the timeline of the other
+//! players (`interpolation`), and flies to the player who picks it up. An enchanted item glints
+//! (`glint`), there and in the hands.
 
 use bevy::prelude::*;
-use shared::{messages::DroppedItemsUpdate, world::DroppedItemId};
+use shared::{
+    messages::{DroppedItemsUpdate, ItemMotions},
+    world::DroppedItemId,
+};
 use std::collections::HashMap;
+
+use crate::player::interpolation::{Placement, Track};
 
 use crate::state::GameState;
 
@@ -24,16 +30,12 @@ pub struct ItemPickedUp {
 /// An item lying in the world. It is drawn by its children, which `animate` turns and bobs.
 #[derive(Component, Debug)]
 pub(crate) struct DroppedItemRoot {
-    /// Where the server last said the item was, and how fast it was moving.
-    server_position: Vec3,
-    velocity: Vec3,
-    /// Seconds since that update.
-    since_update: f32,
+    /// Where the server said the item was at the last ticks, and how many portals it went
+    /// through, which it is drawn between (`animate::follow_the_server`).
+    track: Track<Placement>,
     /// The copies of the item drawn, which tell how big the stack is; the size of an orb
     /// (`mesh::orb_class`).
     copies: usize,
-    /// How many portals the server said the item went through.
-    passes: u32,
     /// Whether it is an orb of experience.
     orb: bool,
     /// The item drawn, `None` for an orb, which glows by itself.
@@ -68,6 +70,7 @@ struct UpdatesWhileLoading(Vec<DroppedItemsUpdate>);
 
 pub fn dropped_items_plugin(app: &mut App) {
     app.add_message::<DroppedItemsUpdate>()
+        .add_message::<ItemMotions>()
         .add_message::<ItemPickedUp>()
         .init_resource::<DroppedItemEntities>()
         .init_resource::<UpdatesWhileLoading>()

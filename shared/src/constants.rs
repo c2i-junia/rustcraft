@@ -9,6 +9,12 @@ pub use rustcraft_protocol::{DEFAULT_PORT, PROTOCOL_ID};
 pub const REALTIME_TICKS_PER_SECOND: u64 = 60;
 /// The seconds of a real-time tick.
 pub const REALTIME_TICK_SECS: f64 = 1.0 / REALTIME_TICKS_PER_SECOND as f64;
+/// The least and the most a client draws the others behind the server, in seconds
+/// (`RemoteClock::interpolation_delay_secs`): two real-time ticks on a clean link, up to 120 ms
+/// as the jitter of its snapshots grows. The cap of the rewind of its blows counts the delay it
+/// tells within them (`PlayerFrameInput::interpolation_ms`).
+pub const MIN_INTERPOLATION_DELAY_SECS: f64 = 2.0 * REALTIME_TICK_SECS;
+pub const MAX_INTERPOLATION_DELAY_SECS: f64 = 0.120;
 /// The duration of a real-time tick, rounded up to the nanosecond: `WORLD_TICK_RATIO` of them
 /// make a world tick, never less, so that a clock stepped by world ticks runs every real-time
 /// tick of them.

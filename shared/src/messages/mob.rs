@@ -10,18 +10,22 @@ pub struct MobUpdateEvent {
     pub mob: ServerMob,
 }
 
-/// The whole state of several mobs as of the server's tick `tick`, on the reliable channel: a
-/// mob that came into the view of the client, or one whose look changed (`MobMotions` carries
-/// the rest). A client drops the motions of a mob older than its last state. The ticks are
-/// counted from the start of the server, not by its clock, which `/time set` moves back.
+/// The whole state of several mobs as of the server's real-time tick `tick` (`RealtimeTick`,
+/// the clock of the `PlayerSnapshot`s), on the reliable channel: a mob that came into the view
+/// of the client, or one whose look changed (`MobMotions` carries the rest). A client drops the
+/// motions of a mob older than its last state. The ticks are counted from the start of the
+/// server, not by its day, which `/time set` moves back.
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct MobStates {
     pub tick: u64,
     pub mobs: Vec<MobUpdateEvent>,
 }
 
-/// Where some mobs the client holds are and how they are turned, as of the server's tick
-/// `tick`, on the unreliable channel of the snapshots (`STC_SNAPSHOT_CHANNEL`): it may be lost,
+/// Where some mobs the client holds are and how they are turned, as of the server's real-time
+/// tick `tick` (`RealtimeTick`), on the unreliable channel of the snapshots
+/// (`STC_SNAPSHOT_CHANNEL`): the projectiles at every real-time tick, the other mobs at the
+/// world rate, which they move at. The client draws them on the timeline it draws the players
+/// on (`RemoteClock::render_tick`), between the motions around it. It may be lost,
 /// or come late, after a later one, before the state of a mob that came into view or after the
 /// mob left it. Each mob is `MOTION_BYTES` bytes: its id, its position in 1/256 of a block and
 /// its rotation in 32 bits (`encode_rotation`).
@@ -78,9 +82,34 @@ impl MobMotions {
     }
 }
 
+/// Where a mob that left the world ended, for a projectile that landed: the real-time tick
+/// (`RealtimeTick`) it ended at and the centre of its body there. A client draws it on to there,
+/// on the timeline of the others (`RemoteClock::render_tick`), rather than taking it away short
+/// of what it hit.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct MobEnd {
+    pub tick: u64,
+    pub at: Vec3,
+}
+
+/// A rotation in 32 bits (`encode_rotation`), about 0.1° off: the way a player looks in its
+/// `PlayerMotion`, as the rotation of a mob in `MobMotions`.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PackedRotation(pub u32);
+
+impl PackedRotation {
+    pub fn of(rotation: Quat) -> Self {
+        Self(encode_rotation(rotation))
+    }
+
+    pub fn rotation(self) -> Quat {
+        decode_rotation(self.0)
+    }
+}
+
 /// The largest component of a quaternion is left out, the three others kept in 10 bits each:
 /// they lie within ±1/√2. Its index takes the 2 top bits. About 0.1° off.
-fn encode_rotation(rotation: Quat) -> u32 {
+pub fn encode_rotation(rotation: Quat) -> u32 {
     let rotation = rotation.normalize();
     let parts = rotation.to_array();
     let largest = (0..4)
@@ -102,7 +131,7 @@ fn encode_rotation(rotation: Quat) -> u32 {
     word
 }
 
-fn decode_rotation(word: u32) -> Quat {
+pub fn decode_rotation(word: u32) -> Quat {
     let largest = (word >> 30) as usize;
     let mut parts = [0.0; 4];
     let mut shift = 20;
@@ -156,7 +185,7 @@ impl MobUnbatcher {
                     }))
                 })
                 .collect(),
-            ServerToClientMessage::MobRemoved(id)
+            ServerToClientMessage::MobRemoved(id, _)
             | ServerToClientMessage::MobSlain(id)
             | ServerToClientMessage::MobOutOfView(id) => {
                 self.mobs.remove(&id);

@@ -30,7 +30,9 @@ use shared::{
 };
 
 use super::combat::{drop_loot, loot, wound};
+use crate::init::RealtimeTick;
 use crate::world::{data::ServerWorldMap, dropped_items::within_reach};
+use shared::messages::mob::MobEnd;
 
 /// The pull on an arrow in flight, in blocks/s².
 const ARROW_GRAVITY: f32 = -16.0;
@@ -102,8 +104,14 @@ fn pointing(direction: Vec3) -> Quat {
 }
 
 /// One step of every arrow: those that hit, were picked up or are too old are removed, and the
-/// clients are told by the next broadcast, which no longer finds them.
-pub fn arrow_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>>) {
+/// clients are told by the next broadcast, which no longer finds them, with where each ended
+/// (`ServerWorldMap::mob_ends`). Those that moved are sent at once (`moved_projectiles`).
+pub fn arrow_system(
+    mut world_map: ResMut<ServerWorldMap>,
+    time: Res<Time<Fixed>>,
+    tick: Option<Res<RealtimeTick>>,
+) {
+    let tick = tick.map_or(0, |tick| tick.0);
     let map = world_map.bypass_change_detection();
     // Always awake, those shot in this tick changed
     let ids = map
@@ -120,10 +128,21 @@ pub fn arrow_system(mut world_map: ResMut<ServerWorldMap>, time: Res<Time<Fixed>
         let stays = step(&mut arrow, map, time.delta_secs(), &mut rng);
         if !stays {
             map.changed_mobs.remove(&id);
+            map.moved_projectiles.remove(&id);
+            map.mob_ends.insert(
+                id,
+                MobEnd {
+                    tick,
+                    at: arrow.position,
+                },
+            );
             continue;
         }
         if was != (arrow.position, arrow.action) {
             map.changed_mobs.insert(id);
+        }
+        if was.0 != arrow.position {
+            map.moved_projectiles.insert(id);
         }
         map.mobs.insert(id, arrow);
     }
@@ -260,6 +279,8 @@ fn fly(
     let mut passed = Vec::new();
     for step in 1..=steps {
         let at = start + moved * (step as f32 / steps as f32);
+        // where it ends if it ends here (`ServerWorldMap::mob_ends`)
+        arrow.position = at;
         let body = Aabb3d::new(at, half);
         let duels = &map.duels;
         let struck = map.players.values_mut().find(|player| {

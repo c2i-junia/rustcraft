@@ -4,6 +4,7 @@ use crate::state::GameState;
 
 mod attitude;
 mod dying;
+mod fireball;
 mod fishing;
 mod hearts;
 mod hurt;
@@ -29,6 +30,7 @@ pub fn mob_plugin(app: &mut App) {
         .init_resource::<fishing::Bubbles>()
         .add_message::<potions::PotionBurst>()
         .init_resource::<potions::Drops>()
+        .init_resource::<fireball::Embers>()
         .init_resource::<ClientMobs>()
         .init_resource::<MobEntities>()
         .init_resource::<models::MobAnimations>()
@@ -49,7 +51,7 @@ pub fn mob_plugin(app: &mut App) {
                 hurt::flash_hurt_players,
                 hurt::flash_hurt_replays,
                 dying::fall_corpses,
-                smooth_mob_motion,
+                interpolate_mobs,
                 attitude::tilt_flyers,
                 place_ridden_mount,
                 show_saddles,
@@ -57,7 +59,7 @@ pub fn mob_plugin(app: &mut App) {
                 play_mob_clips,
                 hold_struck_mobs,
                 fishing::show_bites,
-                potions::show_bursts,
+                (potions::show_bursts, fireball::trail_fireballs),
                 fishing::draw_lines,
                 leads::draw_leads,
             )

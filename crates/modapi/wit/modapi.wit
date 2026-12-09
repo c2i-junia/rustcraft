@@ -581,6 +581,24 @@ interface mobs {
   /// (`client.set-boss-bar`). None in a world with a lair of its own, where the world is not
   /// loaded, or while she is there.
   summon-boss: func(at: vec3) -> option<mob-id>;
+
+  /// A fireball (`launch-fireball`) as `fireball` tells of it: where its centre is, and whether
+  /// it burst there.
+  record fireball-flight { at: vec3, burst: bool }
+  /// Launches a fireball of `owner` centred at `at`, at `velocity` in blocks per second (120 at
+  /// most): a projectile (the kind `fireball`) that every client draws in flight at the
+  /// real-time rate, as an arrow. It flies straight, never through a block, and bursts on the
+  /// first block or player it meets (never `owner` for the first 3 ticks, nor a player who takes
+  /// no damage), or where it is after `life` ticks (a minute at most). It breaks and hurts
+  /// nothing itself: the mod reads where it burst (`fireball`) and makes its blast
+  /// (`world.explode`). It is lost, gone without a burst, once its owner leaves or it falls out of
+  /// the world or of the loaded chunks; `remove` takes it away. None for an owner not connected,
+  /// where the world is not loaded, for a velocity that is not finite, or past the spawns of the
+  /// tick.
+  launch-fireball: func(owner: player-id, at: vec3, velocity: vec3, life: u32) -> option<mob-id>;
+  /// The fireball `mob`: in flight, or burst for a second after; none for another mob, or once
+  /// it is gone (lost, removed, or burst more than a second ago).
+  fireball: func(mob: mob-id) -> option<fireball-flight>;
 }
 
 /// What the players see and hear.

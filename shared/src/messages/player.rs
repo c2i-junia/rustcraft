@@ -2,15 +2,25 @@ use bevy::prelude::*;
 use bevy_platform::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
+use super::mob::PackedRotation;
 use super::PlayerId;
+use crate::gravity::Gravity;
 use crate::players::accessories::WornPassives;
 use crate::players::armour::WornArmour;
 use crate::players::effects::StatusEffects;
 use crate::players::experience::Experience;
+use crate::players::fencing::Fencing;
 use crate::players::game_mode::{DeathCause, GameMode};
+use crate::players::hands::HandUses;
+use crate::players::movement::Footwork;
+use crate::players::riding::Riding;
+use crate::players::sitting::Seat;
 use crate::players::skin::PlayerSkin;
-use crate::players::{inventory::InventoryAction, Held, Inventory, MovementState, ViewMode};
-use crate::world::{Container, Furnace};
+use crate::players::sleeping::Rest;
+use crate::players::{
+    inventory::InventoryAction, Held, Inventory, MovementState, Player, ViewMode,
+};
+use crate::world::{CombatStyle, Container, Furnace};
 
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Eq, Hash)]
 pub enum NetworkAction {
@@ -117,25 +127,178 @@ pub struct OwnMotion {
     pub input_buffer_margin: i8,
 }
 
-/// Another player as a client draws it: where it is, how it moves and its pose, which its
-/// `MovementState` holds (the guard, the footwork, the seat, the bow drawn...), and what its
-/// hands do. Its inventory, its health and the rest are sent only when they change
+/// Another player as a client draws it, at a tick of the server: where it is, the way it looks,
+/// the count of its teleports and its pose (`RemotePose`). Not its whole `MovementState`: what
+/// only its own client predicts (its waits, its rules, its fall, its rest on a portal) stays on
+/// the server. Its inventory, its health and the rest are sent only when they change
 /// (`PlayerStateView`).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy)]
 pub struct PlayerMotion {
     pub id: PlayerId,
-    pub movement: MovementState,
-    pub orientation: Quat,
-    /// Whether the player swings its arm (`Player::is_swinging`): the others see it strike.
-    pub swinging: bool,
-    /// How long the player has been eating (`Player::eat_ms`): the others see the food at its
-    /// mouth and hear it munch.
+    /// The middle of its box (`Player::position`).
+    pub position: Vec3,
+    /// The way it looks (`Player::camera_transform`), about 0.1° off.
+    pub orientation: PackedRotation,
+    /// How many times it was teleported (`Player::teleport_epoch`): a client draws it where it
+    /// went at once, never sliding across, however near (a portal a block away).
+    pub teleport_epoch: u16,
+    pub pose: RemotePose,
+}
+
+impl PlayerMotion {
+    /// How the other clients draw `player` at this tick.
+    pub fn of(player: &Player) -> Self {
+        Self {
+            id: player.id,
+            position: player.position,
+            orientation: PackedRotation::of(player.camera_transform.rotation),
+            teleport_epoch: player.teleport_epoch,
+            pose: RemotePose::of(player),
+        }
+    }
+
+    /// The movement state this tells, the fields not sent at their default: for the clients of
+    /// the tests and the tools, which read the others as their states.
+    pub fn movement(&self) -> MovementState {
+        let pose = &self.pose;
+        MovementState {
+            position: self.position,
+            velocity: pose.velocity,
+            on_ground: pose.flags.has(PoseFlags::ON_GROUND),
+            is_flying: pose.flags.has(PoseFlags::FLYING),
+            is_sprinting: pose.flags.has(PoseFlags::SPRINTING),
+            is_sneaking: pose.flags.has(PoseFlags::SNEAKING),
+            is_swimming: pose.flags.has(PoseFlags::SWIMMING),
+            is_gliding: pose.flags.has(PoseFlags::GLIDING),
+            gravity: pose.gravity,
+            footwork: pose.footwork,
+            bow_draw_ms: pose.bow_draw_ms,
+            combat: pose.combat,
+            riding: pose.riding,
+            fencing: pose.fencing,
+            sitting: pose.sitting,
+            sleeping: pose.sleeping,
+            teleport_epoch: self.teleport_epoch,
+            ..MovementState::default()
+        }
+    }
+}
+
+/// The flags of a player's pose in a `PlayerMotion`, one bit each.
+#[derive(Serialize, Deserialize, PartialEq, Eq, Debug, Clone, Copy, Default)]
+pub struct PoseFlags(pub u8);
+
+impl PoseFlags {
+    pub const ON_GROUND: u8 = 1;
+    pub const FLYING: u8 = 1 << 1;
+    pub const SPRINTING: u8 = 1 << 2;
+    pub const SNEAKING: u8 = 1 << 3;
+    pub const SWIMMING: u8 = 1 << 4;
+    pub const GLIDING: u8 = 1 << 5;
+    /// It swings its arm (`Player::is_swinging`): the others see it strike.
+    pub const SWINGING: u8 = 1 << 6;
+    /// It traces a glyph with its staff (`Spellbook::tracing`): the others see the staff raised.
+    pub const TRACING: u8 = 1 << 7;
+
+    pub fn has(self, flag: u8) -> bool {
+        self.0 & flag != 0
+    }
+
+    fn with(self, flag: u8, on: bool) -> Self {
+        if on {
+            Self(self.0 | flag)
+        } else {
+            Self(self.0 & !flag)
+        }
+    }
+}
+
+/// What the others draw of a player but its place: its flags, its gravity, its velocity, the
+/// moves that show (the footwork, the guard, the bow drawn, the seat, the bed, the mount), and
+/// what its hands do. A client draws it at the tick it draws the player at (`RemoteMotion`), so
+/// that a swing, a crouch or a step is drawn where its body is, not ahead of it.
+#[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Copy, Default)]
+pub struct RemotePose {
+    pub flags: PoseFlags,
+    /// `Player::gravity`, which its body lies along.
+    pub gravity: Gravity,
+    pub velocity: Vec3,
+    /// `Player::footwork`: the roll, the slide, the mantle, the wall-kick, the hook, the cable.
+    pub footwork: Footwork,
+    /// `Player::bow_draw_ms`: the bow drawn.
+    pub bow_draw_ms: u32,
+    /// `Player::combat`: which blows its swing draws.
+    pub combat: CombatStyle,
+    /// `Player::riding`: seated on its mount.
+    pub riding: Option<Riding>,
+    /// `Player::fencing`: the guard, the charge and the wind-up.
+    pub fencing: Fencing,
+    /// `Player::sitting`: seated on a chair.
+    pub sitting: Option<Seat>,
+    /// `Player::sleeping`: lying in its bed.
+    pub sleeping: Option<Rest>,
+    /// How long the player has been eating (`Player::eat_ms`): the food at its mouth, munched.
     pub eat_ms: u32,
     /// The hits the shield of the player parried (`Player::parries`): each one is heard.
     pub parries: u8,
-    /// How many times each hand of the player was used (`Player::hand_uses`): the others see
-    /// the hand used swing.
-    pub hand_uses: crate::players::hands::HandUses,
+    /// How many times each hand of the player was used (`Player::hand_uses`): the hand used
+    /// swings.
+    pub hand_uses: HandUses,
+}
+
+impl RemotePose {
+    pub fn of(player: &Player) -> Self {
+        let flags = PoseFlags::default()
+            .with(PoseFlags::ON_GROUND, player.on_ground)
+            .with(PoseFlags::FLYING, player.is_flying)
+            .with(PoseFlags::SPRINTING, player.is_sprinting)
+            .with(PoseFlags::SNEAKING, player.is_sneaking)
+            .with(PoseFlags::SWIMMING, player.is_swimming)
+            .with(PoseFlags::GLIDING, player.is_gliding)
+            .with(PoseFlags::SWINGING, player.is_swinging)
+            .with(PoseFlags::TRACING, player.spellbook.tracing);
+        Self {
+            flags,
+            gravity: player.gravity,
+            velocity: player.velocity,
+            footwork: player.footwork,
+            bow_draw_ms: player.bow_draw_ms,
+            combat: player.combat,
+            riding: player.riding,
+            fencing: player.fencing,
+            sitting: player.sitting,
+            sleeping: player.sleeping,
+            eat_ms: player.eat_ms,
+            parries: player.parries,
+            hand_uses: player.hand_uses,
+        }
+    }
+
+    /// Puts this pose on `player`, a player another client draws: what its model, its sounds and
+    /// its effects read of it. Its place and the way it looks are left as they are.
+    pub fn apply(&self, player: &mut Player) {
+        let flags = self.flags;
+        player.on_ground = flags.has(PoseFlags::ON_GROUND);
+        player.is_flying = flags.has(PoseFlags::FLYING);
+        player.is_sprinting = flags.has(PoseFlags::SPRINTING);
+        player.is_sneaking = flags.has(PoseFlags::SNEAKING);
+        player.is_swimming = flags.has(PoseFlags::SWIMMING);
+        player.is_gliding = flags.has(PoseFlags::GLIDING);
+        player.is_swinging = flags.has(PoseFlags::SWINGING);
+        player.spellbook.tracing = flags.has(PoseFlags::TRACING);
+        player.gravity = self.gravity;
+        player.velocity = self.velocity;
+        player.footwork = self.footwork;
+        player.bow_draw_ms = self.bow_draw_ms;
+        player.combat = self.combat;
+        player.riding = self.riding;
+        player.fencing = self.fencing;
+        player.sitting = self.sitting;
+        player.sleeping = self.sleeping;
+        player.eat_ms = self.eat_ms;
+        player.parries = self.parries;
+        player.hand_uses = self.hand_uses;
+    }
 }
 
 /// What every client sees of a player that changes now and then, sent to each on the gameplay
@@ -246,6 +409,12 @@ pub struct PlayerFrameInput {
     /// the frame that saw the action ran. 0 without one. The movement is integrated per whole
     /// step; the server judges a blow `1 - subtick_frac / 256` of a tick before `remote_tick`.
     pub subtick_frac: u8,
+    /// How far behind the server the client drew the others in the frame that ran the step of
+    /// this input (`RemoteClock::interpolation_delay_secs`), in ms: it grows with the jitter of
+    /// the network, and the cap of the rewind of its blows counts it
+    /// (`server::mob::rewind::rewind_cap_secs`), within the bounds of the client's. 0 for an
+    /// input of no client, which is taken as the least delay.
+    pub interpolation_ms: u8,
     /// Client only: the state it predicted after this input.
     #[serde(skip)]
     pub predicted: MovementState,

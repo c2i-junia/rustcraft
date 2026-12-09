@@ -1,38 +1,37 @@
-//! How a dropped item moves on screen: towards where the server says it is, turning and
-//! bobbing, and flying to whoever picks it up.
+//! How a dropped item moves on screen: where the server said it was at the time drawn, turning
+//! and bobbing, and flying to whoever picks it up.
 
 use bevy::prelude::*;
 
 use super::{DroppedItemRoot, DroppedItemSpin, FlyingTo};
-
-/// How fast the item shown catches up with where the server says it is: the share of the gap
-/// left after one second is `exp(-CATCH_UP_RATE)`.
-const CATCH_UP_RATE: f32 = 20.0;
-/// Longest time the item is moved on with the velocity of the last update, in seconds: the
-/// server sends an update each tick while the item moves.
-const MAX_EXTRAPOLATION_SECONDS: f32 = 0.1;
-/// An item shown farther than this from where it should be, in blocks, jumps there.
-const SNAP_DISTANCE: f32 = 2.0;
+use crate::player::interpolation::{placed, RemoteClock};
 /// Turns per second.
 const SPIN_SPEED: f32 = std::f32::consts::TAU / 4.0;
 /// Height of a bob above the resting place, in blocks, and its speed in radians per second.
 const BOB_HEIGHT: f32 = 0.1;
 const BOB_SPEED: f32 = std::f32::consts::PI;
 
+/// Places each item where the server said it was at the time drawn (`RemoteClock::render_tick`),
+/// between its states of the ticks around it: as the mobs and the other players, on one
+/// timeline. One that lies still is left alone.
 pub(super) fn follow_the_server(
-    time: Res<Time>,
+    time: Res<Time<Real>>,
+    clock: Option<Res<RemoteClock>>,
     mut items: Query<(&mut DroppedItemRoot, &mut Transform)>,
 ) {
-    let delta = time.delta_secs();
-    let catch_up = 1.0 - (-CATCH_UP_RATE * delta).exp();
+    let render_tick = clock.and_then(|clock| clock.render_tick(time.elapsed_secs_f64()));
     for (mut item, mut transform) in &mut items {
-        item.since_update += delta;
-        let expected =
-            item.server_position + item.velocity * item.since_update.min(MAX_EXTRAPOLATION_SECONDS);
-        if transform.translation.distance(expected) > SNAP_DISTANCE {
-            transform.translation = expected;
-        } else {
-            transform.translation = transform.translation.lerp(expected, catch_up);
+        if let Some(render_tick) = render_tick {
+            if item.track.has_past(render_tick) {
+                item.bypass_change_detection()
+                    .track
+                    .forget_before(render_tick);
+            }
+        }
+        if let Some((position, _)) = placed(&item.track, render_tick) {
+            if transform.translation != position {
+                transform.translation = position;
+            }
         }
     }
 }

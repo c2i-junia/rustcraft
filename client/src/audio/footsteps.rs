@@ -12,6 +12,7 @@ use shared::world::{BlockHitbox, BlockId, ChunkMap};
 
 use super::playback::PlaySound;
 use super::sounds::{Sound, SoundMaterial};
+use crate::player::interpolation::RemoteMotion;
 use crate::player::{CurrentPlayerMarker, LocalPlayerMoved};
 use crate::world::ClientWorldMap;
 
@@ -147,29 +148,32 @@ fn remote_step(
     stride.walk(from, to, ground)
 }
 
-/// The steps of the other players, guessed from their positions: the server sends nothing
-/// else about them.
+/// The steps of the other players, guessed from their positions as drawn, on the timeline of
+/// their bodies (`RemoteMotion::shown`): the server sends nothing else about them.
 pub fn other_players_footsteps(
-    players: Query<&Player, Without<CurrentPlayerMarker>>,
+    players: Query<(&Player, Option<&RemoteMotion>), Without<CurrentPlayerMarker>>,
     world_map: Res<ClientWorldMap>,
     // Where each player was last seen, and how far it walked since its last step
     mut tracked: Local<HashMap<PlayerId, (Vec3, Stride)>>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
-    tracked.retain(|id, _| players.iter().any(|player| player.id == *id));
-    for player in &players {
+    tracked.retain(|id, _| players.iter().any(|(player, _)| player.id == *id));
+    for (player, remote) in &players {
+        let position = remote
+            .and_then(RemoteMotion::shown)
+            .map_or(player.position, |shown| shown.position);
         let (last_position, stride) = tracked
             .entry(player.id)
-            .or_insert_with(|| (player.position, Stride::default()));
-        if *last_position == player.position {
+            .or_insert_with(|| (position, Stride::default()));
+        if *last_position == position {
             continue;
         }
-        let ground = ground_under(player.position, player.height, &world_map.blocks);
-        if let Some(sound) = remote_step(stride, *last_position, player.position, ground) {
-            let feet = player.position - Vec3::Y * player.height / 2.0;
+        let ground = ground_under(position, player.height, &world_map.blocks);
+        if let Some(sound) = remote_step(stride, *last_position, position, ground) {
+            let feet = position - Vec3::Y * player.height / 2.0;
             sounds.write(PlaySound::at(sound, feet));
         }
-        *last_position = player.position;
+        *last_position = position;
     }
 }
 

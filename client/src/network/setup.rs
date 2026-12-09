@@ -463,7 +463,12 @@ pub fn poll_network_messages(
     mut mobs: ResMut<ClientMobs>,
     mut news: ResMut<crate::player::PlayerNews>,
     mut ev_block_changed: MessageWriter<BlockChanged>,
-    mut ev_dropped_items: MessageWriter<DroppedItemsUpdate>,
+    (mut ev_dropped_items, mut ev_item_motions, mut clock, time): (
+        MessageWriter<DroppedItemsUpdate>,
+        MessageWriter<shared::messages::ItemMotions>,
+        Option<ResMut<crate::player::interpolation::RemoteClock>>,
+        Res<Time<Real>>,
+    ),
     mut chat: ResMut<CachedChatConversation>,
     mut client_time: ResMut<ClientTime>,
     mut weather: ResMut<ClientWeather>,
@@ -481,7 +486,10 @@ pub fn poll_network_messages(
         &mut mobs,
         &mut news,
         &mut ev_block_changed,
-        &mut ev_dropped_items,
+        (&mut ev_dropped_items, &mut ev_item_motions),
+        clock
+            .as_deref_mut()
+            .map(|clock| (clock, time.elapsed_secs_f64())),
         &mut chat,
         &mut client_time,
         &mut weather,

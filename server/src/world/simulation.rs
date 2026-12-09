@@ -652,7 +652,10 @@ pub fn handle_player_inputs_system(
                 inputs: ev.input.inputs.clone(),
                 ..judged
             },
-            (&world_map.boxes, crate::mob::rewind::rewind_cap_ticks(rtt)),
+            (
+                &world_map.boxes,
+                crate::mob::rewind::rewind_cap_ticks(rtt, ev.input.interpolation_ms),
+            ),
             armed,
         );
         let Some(player) = players.get_mut(&ev.client_id) else {

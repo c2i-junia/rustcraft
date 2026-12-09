@@ -300,15 +300,7 @@ pub fn state_view(player: &Player) -> PlayerStateView {
 
 /// How the other clients draw `player` at this tick.
 pub fn motion(player: &Player) -> PlayerMotion {
-    PlayerMotion {
-        id: player.id,
-        movement: player.movement_state(),
-        orientation: player.camera_transform.rotation,
-        swinging: player.is_swinging,
-        eat_ms: player.eat_ms,
-        parries: player.parries,
-        hand_uses: player.hand_uses,
-    }
+    PlayerMotion::of(player)
 }
 
 #[cfg(test)]
