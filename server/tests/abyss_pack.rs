@@ -50,6 +50,29 @@ fn abyss_top() -> IVec3 {
     })
 }
 
+/// The Veil the pack's worldgen declares in its sky well, asked of the pack's mod in this process,
+/// once: the tests read its heights here, never a copy of the pack's `VEIL_TOP`, so that a Veil
+/// made thicker or moved breaks none of them.
+fn veil() -> Veil {
+    static VEIL: std::sync::OnceLock<Veil> = std::sync::OnceLock::new();
+    *VEIL.get_or_init(|| {
+        abyss_top();
+        let (_tmp, paths) = game_folder(&source_content().join("abyss"), "abyss");
+        let (_, mods) = generator_and_mods(&paths, SEED);
+        let wells = mods.sky_wells();
+        let veils: Vec<Veil> = wells.iter().filter_map(|well| well.veil).collect();
+        let [veil] = veils[..] else {
+            panic!("one Veil in the sky wells: {veils:?}");
+        };
+        veil
+    })
+}
+
+/// The top of the Veil, as a height of a mob.
+fn veil_top() -> f32 {
+    f32::from(veil().top)
+}
+
 /// A column of the shaft that no needle stands in, at y 0: the nearest to the centre, 35 out
 /// at most, in the plunge pool at the bottom of the shaft, whose cells at y -128 and -251 are
 /// air. The needles stand down to the floor and widen under the Veil, le Doigt's over the
@@ -370,21 +393,39 @@ fn near(chunks: &mut Chunks, at: IVec3, reach: i32, block: BlockId) -> bool {
     })
 }
 
-/// A staircase of bracket fungus goes down the wall: from under the lip to over the Veil, the
-/// first and the last shelf of the first one have their bracket within 3 blocks of their wall
-/// point. The shelves' places are as the pack's example `plan` prints them for seed 7 (first and
-/// last of staircase 0, from the centre), as `the_lip_has_its_falls_and_the_vire_a_floor` takes
-/// the Vire's.
+/// A staircase of bracket fungus goes down the wall, from under the lip to just over the Veil,
+/// and not into it. The first staircase of seed 7 (as the pack's example `plan` prints it, from
+/// the centre) stands about (-80, 175) out: the brackets are looked for in a box around it, from
+/// the Veil's bottom up to the lip, the Veil's heights read from the pack's sky well. The bug
+/// this caught: brackets that stopped short of the Veil, or went down into it.
 #[test]
-fn a_staircase_of_brackets_goes_down_the_wall() {
+fn a_staircase_of_brackets_goes_down_the_wall_to_the_veil() {
     let (_tmp, paths, centre) = abyss();
     let generator = generator(&paths, SEED);
     let mut chunks = Chunks::new(&generator);
-    let bracket = named("abyss_bracket");
-    for (dx, y, dz) in [(-81, 72, 171), (-79, -26, 183)] {
-        let shelf = centre + IVec3::new(dx, y, dz);
-        assert!(near(&mut chunks, shelf, 3, bracket), "a bracket by {shelf}");
-    }
+    let bracket = Some(named("abyss_bracket"));
+    let (top, veil) = (abyss_top().y, veil());
+    let heights: Vec<i32> = (-110..=-50)
+        .flat_map(|dx| (145..=215).map(move |dz| (dx, dz)))
+        .flat_map(|(dx, dz)| {
+            (i32::from(veil.bottom)..=top).map(move |y| centre + IVec3::new(dx, y, dz))
+        })
+        .filter(|&at| chunks.block(at) == bracket)
+        .map(|at| at.y)
+        .collect();
+    let (Some(&lowest), Some(&highest)) = (heights.iter().min(), heights.iter().max()) else {
+        panic!("no bracket on the wall");
+    };
+    let veil_top = i32::from(veil.top);
+    assert!(lowest > veil_top, "a bracket at y {lowest}, in the Veil");
+    assert!(
+        lowest <= veil_top + 16,
+        "the lowest bracket at y {lowest}, far over the Veil"
+    );
+    assert!(
+        highest >= top - 16,
+        "the highest bracket at y {highest}, far under the lip"
+    );
 }
 
 /// La Vieille's nest on le Doigt, as `plan` prints it for seed 7: the woven nest around it, a
@@ -558,19 +599,32 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     // the chat completes `/locate abyss`
     assert_eq!(names.places, ["abyss"]);
     assert_eq!(wells.len(), 1);
-    // 681 columns across, on the grid of 8
-    assert_eq!(wells[0].size, IVec2::splat(86));
-    // the Veil, from y -30 down to -90, and its flock
-    assert_eq!(
-        wells[0].veil,
-        Some(Veil {
-            top: -30,
-            bottom: -90,
-            flock: 60
-        })
+    // the well spans the shaft: its centre is in it
+    let well = &wells[0];
+    let from_min = centre.xz() - well.min;
+    assert!(
+        from_min.cmpge(IVec2::ZERO).all()
+            && from_min
+                .cmplt(well.size * shared::world::SKY_WELL_STEP)
+                .all(),
+        "the centre {centre} out of the well from {} of {} cells",
+        well.min,
+        well.size
     );
+    // the Veil sent is the pack's, a sea of clouds as deep as the engine draws one, under the
+    // lip, with a flock the engine allows
+    let sent = well.veil.expect("the Veil");
+    assert_eq!(sent, veil());
+    assert!(sent.top - sent.bottom >= Veil::LEAST_DEPTH, "{sent:?}");
+    assert!(i32::from(sent.top) < abyss_top().y, "{sent:?}");
+    assert!((1..=Veil::MOST_BIRDS).contains(&sent.flock), "{sent:?}");
+    // an open column of the shaft goes down under the Veil; far out of it, the engine's ground
     let open = open_column(&generator(&paths, SEED), centre);
-    assert_eq!(well_surface(&wells, open.x, open.z), Some(-256));
+    let surface = well_surface(&wells, open.x, open.z).expect("the open column's surface");
+    assert!(
+        surface < i32::from(sent.bottom),
+        "the open column's surface at y {surface}"
+    );
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
 }
 
@@ -1018,9 +1072,6 @@ fn creatures(world_map: &ServerWorldMap, name: &str) -> Vec<(Vec3, MobIntent)> {
         .collect()
 }
 
-/// The top of the Veil, the pack's `common::VEIL_TOP`.
-const VEIL_TOP: f32 = -30.0;
-
 /// The first tick of the night of day 1, and of the day after it.
 const NIGHT: u64 = 24_000;
 const DAY: u64 = NIGHT + 12_000;
@@ -1071,42 +1122,63 @@ fn swifts_appear_at_a_colony_near_a_player() {
 }
 
 /// At night, around a player in the shaft over the Veil, parasols appear on the Veil's top, one
-/// a second, up to 30 within 96 of the player, 24 to 80 from it, and are told to rise. By day,
-/// they are told to sink straight down, and are gone after 60 s of day.
+/// at a time up to a cap, and are told to rise. By day, they are told to sink straight down, and
+/// are gone before the day ends. The Veil's top is read from the pack's sky well and the body
+/// from the content, the pack's numbers (its cap, its ring, its time out by day) are left to its
+/// own tests (`common/src/life/parasols.rs`): the bug this catches is one of the engine and the
+/// mod together, parasols that never come, stay by day, or float off the Veil.
 #[test]
 fn parasols_rise_at_night_around_a_player_in_the_shaft_and_go_by_day() {
     let (_tmp, _paths, mut mods, mut world_map, centre) = abyss_world();
-    let player = centre.as_vec3() + Vec3::new(40.5, -10.0, 0.5);
+    let player = centre.as_vec3() + Vec3::new(40.5, veil_top() + 20.0, 0.5);
     put_in(&mut world_map, 1, player);
+    let parasol = content().mob_named("abyss_parasol").expect("the kind");
+    let half_body = content().mob(parasol).size[1] / 2.0;
     // none by day
     run(&mut mods, &mut world_map, DAY..DAY + 100);
     assert_eq!(creatures(&world_map, "abyss_parasol"), []);
+    // at night, they come one at a time, then no more
     run(&mut mods, &mut world_map, NIGHT..NIGHT + 20);
-    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 1);
+    let first = creatures(&world_map, "abyss_parasol").len();
     run(&mut mods, &mut world_map, NIGHT + 20..NIGHT + 1000);
     let parasols = creatures(&world_map, "abyss_parasol");
-    assert_eq!(parasols.len(), 30);
+    assert!(
+        first >= 1 && first < parasols.len(),
+        "{first}, then {}",
+        parasols.len()
+    );
+    run(&mut mods, &mut world_map, NIGHT + 1000..NIGHT + 1100);
+    assert_eq!(
+        creatures(&world_map, "abyss_parasol").len(),
+        parasols.len(),
+        "no cap"
+    );
     for &(at, intent) in &parasols {
-        // the centre of a body 1.2 high whose feet are on the Veil's top
-        assert_eq!(at.y, VEIL_TOP + 1.0 + 0.6, "{at}");
+        // the centre of a body whose feet are on the Veil's top
+        assert_eq!(at.y, veil_top() + 1.0 + half_body, "{at}");
         let aside = (at.xz() - player.xz()).length();
-        assert!((23.0..=81.0).contains(&aside), "{at} is {aside} aside");
+        assert!(aside > 1.0, "{at} on the player");
         let MobIntent::FlyTo(to) = intent else {
             panic!("{at}: {intent:?}");
         };
         assert!(to.y > at.y, "{at} told to {to}");
     }
     run(&mut mods, &mut world_map, DAY..DAY + 20);
-    for (at, intent) in creatures(&world_map, "abyss_parasol") {
+    let sinking = creatures(&world_map, "abyss_parasol");
+    assert_eq!(sinking.len(), parasols.len(), "gone at once at dawn");
+    for (at, intent) in sinking {
         let MobIntent::FlyTo(to) = intent else {
             panic!("{at}: {intent:?}");
         };
         assert!(to.y < at.y && to.xz() == at.xz(), "{at} told to {to}");
     }
-    run(&mut mods, &mut world_map, DAY + 20..DAY + 1196);
-    assert_eq!(creatures(&world_map, "abyss_parasol").len(), 30);
-    run(&mut mods, &mut world_map, DAY + 1196..DAY + 1204);
-    assert_eq!(creatures(&world_map, "abyss_parasol"), []);
+    // gone before the day ends, a second at a time
+    let mut now = DAY + 20;
+    while !creatures(&world_map, "abyss_parasol").is_empty() {
+        assert!(now < NIGHT + 24_000, "parasols still out at dusk");
+        run(&mut mods, &mut world_map, now..now + 20);
+        now += 20;
+    }
     assert!(mods.take_notices().is_empty());
 }
 
@@ -1954,13 +2026,14 @@ fn the_veil_serpent_is_fed_and_catches_a_trusted_faller_once_a_day() {
     let [serpent] = serpents[..] else {
         panic!("{serpents:?}");
     };
-    assert!((-90.0..=VEIL_TOP).contains(&serpent.y), "{serpent}");
+    let in_the_veil = f32::from(veil().bottom)..=veil_top();
+    assert!(in_the_veil.contains(&serpent.y), "{serpent}");
     run(&mut mods, &mut world_map, noon + 100..noon + 400);
     assert_eq!(serpents_at(&world_map).len(), 1);
     let [(_, MobIntent::FlyTo(to))] = creatures(&world_map, "abyss_serpent")[..] else {
         panic!("{:?}", creatures(&world_map, "abyss_serpent"));
     };
-    assert!((-90.0..VEIL_TOP).contains(&to.y), "{to}");
+    assert!(in_the_veil.contains(&to.y) && to.y < veil_top(), "{to}");
 
     // fed: five fruits, each from the hand, then no more
     let fruit = content()
@@ -2006,7 +2079,7 @@ fn the_veil_serpent_is_fed_and_catches_a_trusted_faller_once_a_day() {
     run(&mut mods, &mut world_map, noon + 432..noon + 440);
     let player = &world_map.players[&1];
     let feet = player.position - Vec3::Y * player.height / 2.0;
-    assert!(feet.y > VEIL_TOP + 1.0 && feet.y.fract() == 0.0, "{feet}");
+    assert!(feet.y > veil_top() + 1.0 && feet.y.fract() == 0.0, "{feet}");
     let cell = feet.floor().as_ivec3();
     assert_eq!(
         block_of(&world_map.chunks, cell - IVec3::Y),
@@ -2044,7 +2117,7 @@ fn the_veil_serpent_is_fed_and_catches_a_trusted_faller_once_a_day() {
     let [(_, MobIntent::FlyTo(to))] = creatures(&world_map, "abyss_serpent")[..] else {
         panic!("{:?}", creatures(&world_map, "abyss_serpent"));
     };
-    assert!(to.y > VEIL_TOP + 6.0, "{to}");
+    assert!(to.y > veil_top() + 6.0, "{to}");
     assert!(mods.take_notices().is_empty());
 }
 
