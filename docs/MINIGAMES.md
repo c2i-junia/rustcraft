@@ -5,7 +5,7 @@ step; this page is the reference: the round, the trait, the context, the bots, a
 each game of the network.
 
 A game of the official network (`floor`, `course`, `arena`, `replica`, `wall`, `pass`, `descent`,
-`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`) is a network pack: a
+`bedwars`, `skyway`, `skyblock`, `orb`, `bombercraft`, `chambers`, `overload`, `weightless`, `vertigo`) is a network pack: a
 folder of `games/<game>/` whose `mod/` builds a `gameplay.wasm` (and a `worldgen.wasm` for
 its map), which a server loads with `--network-pack <game>` (`docs/MODS.md`). Its gameplay is written with
 the kit of the mini-games, `crates/minigame-kit/` (`rustcraft-minigame-kit`): the game says what
@@ -1645,6 +1645,58 @@ wide of a still foe across the room, more hits nearer, a foe that moved missed);
 kit, that the boots hold and a jump lets go, that a hit freezes and thaws, and plays a match to
 its results. No islet in the lobby yet: `/play weightless` queues for it there
 (`common::OFF_RING`), and the bench opens it.
+
+## Vertigo
+
+Vertigo (`games/vertigo/`, Vertige in French, 1 to 8 players) is a shard hunt in a cube
+whose six faces are floors, held by gravity crystals (`shared/src/world/crystals.rs`): the
+players run on the floor, the walls, the ceiling and round the Prism hung in the middle, and
+catch the shards of light that come out on them.
+
+| Item of `common` | What it is |
+|---|---|
+| `cell`, `region()`, `surface`, `crystals` | the cube, cells `-HALF..=HALF` (13) on x and z, from the floor (`white_concrete`, air from `FLOOR_Y` 64) to the ceiling (`purple_stained_glass`, air to `CEILING_Y` 90, a clear `glass` skylight over the Prism); each wall in a colour of its own (east red, west lime, south yellow, north blue) so that a player keeps its bearings upside down, with `black_concrete` lanes at its corners; `glowcrystal` lights in a grid; the Prism (`cyan_concrete`, 11 cells wide, `PRISM_BOTTOM` 69 to `PRISM_TOP` 79) with dark edges. Rows of three crystals on each wall, a ring of eight on the ceiling round the skylight, two on each side of the Prism and one under it, each facing the block that holds it |
+| `gravity_at`, `Crystal::holds` | the engine's choice of gravity (`select_gravity`: the current one while a field of it holds the body's centre, else the nearest field, else down), without zones, for the tests |
+| `spots`, `Surface`, `Spot` | where a shard can be: the cells of air against a face, each with the gravity a body has there (the floor away from the walls, the walls within their fields, the ceiling's ring, the Prism's top, sides and bottom) |
+| `start`, `WAITING_SPAWN`, `inside` | the starts, on a ring on the floor facing the middle; where the players wait; whether a body is in the cube |
+| `Kind`, `points`, `Combo` | a spark (10), a gold one (30, one in `GOLD_ODDS` while none is out) and an ember one (75, on the Prism, with the surges); a catch within `COMBO_SECS` (6) of the last on a face of another gravity steps the combo up (×1, ×2, ×3, ×5), one on the same gravity steps it down, a late one starts it over, and a combo left alone lapses |
+| `pick_spot`, `catcher`, `shard_count` | where the next shard goes: a face no other shard is on, of another gravity than the one just caught, away from the players (`SPAWN_CLEARANCE`), the face drawn first so that every face comes out as often; who touches one (`CATCH_RADIUS` 1.5 from its centre); 3 shards out, one more per player past one, at most 6 |
+| `minutes`, `over`, `surge_due`, `Medal`, `medal`, `placements`, `won`, `sidebar` | the option Time (2, 3 or 5 minutes, 3 by default); the surges, every `SURGE_SECS` (20) but at the start and the end; the medals of a player alone, bronze, silver, gold and Braise, at points per minute of round (`MEDAL_PER_MINUTE`); alone a medal wins, with others the first place with points; the side panel with the time, the viewer's combo, the overcharged gravity, each hunter's shards and points, and alone the next medal |
+
+The gameplay lights a shard's face with its tile (`rune_crown`, `gold_block`, `ember_heart`,
+`Host::fill`) and floats its worth over it (`scenery::set_label`); a catch puts the face back,
+tells the points and the combo in the action bar with a sound pitched by the combo, a title at
+×5, a line in the chat for a gold or ember shard with others, and a new shard comes out. With
+the option Surges, every 20 s a gravity is overcharged for `OVERCHARGE_SECS` (10): its shards
+are worth double, a title says it, and an ember shard lights on the Prism. A body that leaves the
+cube is put back on the floor (`vertigo.rescued`). At the end, a player alone is told its medal,
+its score and its best for that length of round, kept with the player (`players::data_set`,
+`best.<minutes>`). The rules: no fight, hunger, mobs, drops or fall damage, the day stands still;
+of the moves, the body's (`loadouts::BODY`), no wings, grapple, zipline, blink or climb. The
+ceremony: the card's goal and three rules (`vertigo.intro.*`), the bar of the time (red in the
+last 15 s), each hunter's points and the viewer's combo. The stats for the hub: `shards`,
+`best_combo`.
+
+No crystal is ever switched off: a player always has a gravity that holds it, and every face
+has a way back to the floor. Up a wall from the floor (its field takes a body within 2 cells);
+from a wall onto the ceiling (the ceiling's fields reach lower than the walls'); from a wall to
+the floor through a dark lane at its corners (no field: the body drops); from the ceiling onto
+the Prism through the skylight; over the Prism's top edges onto its sides and back; off a
+side's bottom or its dark vertical edges to the floor; onto the Prism's bottom by a jump from the
+floor under it (its field reaches 1.25 above the floor's bodies), and off its dark rim to the
+floor. A field 4 deep cannot be left by a jump, hence the lanes.
+
+Its native tests check the cube shut on every side, the crystals (in the air, held, unique, the
+field's shape as the engine's), each of the ways above and that standing anywhere on a face
+keeps its gravity, the spots, the starts, the combo, the shards' worth, the medals, the end of
+the round, the surges, the choice of a spot and the side panel. `server/tests/vertigo_pack.rs`
+lays the cube with the pack's worldgen, checks its crystals with the engine's
+(`Crystal::of_block`, `select_gravity`), walks a body with the engine's own movement
+(`simulate_player_movement`) along every way above, plays a round alone (a chain of catches
+across the faces, the medal, the results, the stats, the record kept and told on the next round
+after `/again`) and one of two (a quick chain beats a slow hunt, a body thrown out comes back, an
+ember shard with the surges). No bots yet, and the game is not yet in the hub's catalogue, the
+lobby or the Codex: the bench opens it (`just bench vertigo`).
 
 ## The hub: Le Brasier
 
