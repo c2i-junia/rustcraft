@@ -1,0 +1,160 @@
+# Notes for Claude
+
+Everything in the repository is in English: code, comments, commits, `CHANGELOG.txt`.
+
+When rules differ, a `CLAUDE.md` above the checkout wins over this file, and this file wins over
+`README.md`. The one above holds the rules of the checkout's owner for their own machine.
+
+## Where things are
+
+- The root cargo workspace: `shared` (the game's logic and worldgen), `server`, `client` (Bevy, a
+  library that does not depend on `server`), `crates/game` (the game's binary, `client`, which
+  hands the client the server it embeds for Singleplayer), `crates/codex` (the Codex and the
+  texts it reads) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
+- Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
+  and the mods of the packs (`data/content/*/mod`, `data/network/*/mod`).
+- Assets are in `data/`, generators in `scripts/`, recipes in `Justfile`, and the architecture
+  in `docs/ARCHITECTURE.md`. Never `find /`.
+- UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches.
+  Writing and updating the UI tests (goldens, end-to-end): `docs/TESTING.md`.
+- Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
+  `server/src/world/bench.rs`, run in release with `--ignored`. The rim bench (A/B of client
+  binaries): `just bench-build PATH`, then `just bench-rim`; see `scripts/bench-rim/run.sh`.
+- Performance reports: `<game folder>/perf-reports/<date>.txt` (`client/src/perf_report/`), drawn
+  by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
+  with `shared::perf_scope!("client.name")`.
+- Telemetry (Video → "Send performance data"): the game sends each minute of a stay in a world
+  to the hub (`client/src/perf_report/telemetry/`, types in `crates/protocol/src/telemetry.rs`,
+  the hub's side in `hub/src/telemetry/`); servers with a realm send theirs
+  (`server/src/perf/telemetry.rs`). The nightly digest for an agent: `just telemetry-digest`.
+
+## Git
+
+- When nothing says where to push, push straight to `main`: no branch of your own, no pull
+  request.
+- Commit messages follow Conventional Commits; the types are in `README.md` (Contributing).
+- Never put yourself as a co-author of a commit: no `Co-Authored-By` line, no line naming
+  Claude or its session. Keep the git identity already configured.
+- A change players or operators can see gets an entry at the top of `CHANGELOG.txt`.
+- A change of the network protocol increments `PROTOCOL_ID` (`crates/protocol/src/lib.rs`).
+  With several branches at once, the number is the one after main's when the branch is merged,
+  not when it starts: a branch that took it early conflicts with every other one that did.
+
+## Builds
+
+What a change rebuilds:
+
+- `data/content/**/*.ron` (blocks, items, recipes, mobs, tags...): nothing. See Content.
+- `data/lang/*.ron` and `data/codex/guides/*.md`: nothing. The client and `crates/codex` read
+  them at run time.
+- A crate of ours: itself and the crates that depend on it. `shared` or `crates/protocol`
+  rebuilds `server`, `codex` and `client`; `server` and `client` rebuild themselves and relink
+  the game's binary (`crates/game`), not each other.
+- The dependencies (Bevy and the rest) are built once per `target/` and per profile, and never
+  again unless `Cargo.lock`, the features, the rustflags or the toolchain change.
+
+So, to rebuild as little as possible:
+
+- While iterating, `cargo check -p <crate>` on the crate you edit, not the workspace: 3 to 4
+  times cheaper than a build (about 4 s after an edit of the client, 2 s after one of the
+  server).
+- Do not build before testing out of habit: `cargo test` compiles a crate again with its tests
+  (`cfg(test)`) and reuses nothing of `cargo build` for that crate (the client's tests are a
+  second compile of the client). Run the tests you need straight away.
+- Group the edits of `shared` and `crates/protocol`: each one rebuilds `server`, `codex` and
+  `client`.
+- Commit when it suits you: only the game's binary embeds the commit (`crates/game/build.rs`),
+  never `client` or `server`. A dev build embeds `dev` and reads nothing of git, so a commit, a
+  `git add` or a checkout rebuilds nothing; a `play` or release build relinks the binary after a
+  commit or a checkout, and `git status` or `git add` rebuild nothing there either.
+- Leave `.cargo/config.toml` and the profiles of `Cargo.toml` alone, and do not change features
+  or rustflags along the way: Cranelift for our crates, LLVM for the dependencies, mold, and
+  features unified over the workspace so that `-p client`, `-p server` and the tests share one
+  build of Bevy.
+- Never `cargo clean`: it throws the dependencies away.
+- Build, test, check and lint through `cargo gc` when cargo-gc is installed (`cargo gc test -p
+  server --lib <filter>`, `cargo gc clippy ...`), as the `Justfile` and the scripts do through
+  `scripts/cargo.sh`: after each command it removes from `target/` the builds no recent command
+  used, which plain Cargo keeps for good. `cargo run` stays plain. A `target/` that grew before
+  it: `touch shared/src/lib.rs crates/protocol/src/lib.rs` (a build that compiles nothing marks
+  no incremental cache as used), build through it each profile you use, then `cargo gc
+  --unused`.
+- `cargo clippy` does not reuse `cargo build` (about 30 s): run it at the end of a lot.
+
+Worktrees:
+
+- Each worktree has its own `target/`; never share one through `CARGO_TARGET_DIR`. Reuse a
+  worktree that is free rather than making a new one: its `target/` is already built.
+- The WorktreeCreate hook (`.claude/hooks/worktree-create.sh`) fills the `target/` of a new
+  worktree with the main checkout's built dependencies; a bare `git worktree add` builds them
+  from scratch. By hand: `echo '{"name":"<name>","cwd":"<path of the main checkout>"}' |
+  .claude/hooks/worktree-create.sh`.
+- Keep worktrees beside the main checkout, never inside it: cargo merges the
+  `.cargo/config.toml` of every parent directory, which makes every built crate stale.
+- An agent that only reads, searches or reviews needs no worktree and no build.
+
+## Tests
+
+- While iterating, run the targeted tests of what you change (`cargo test -p <crate> <filter>`).
+  Run `just test-fast` before a commit, and `just check` (fmt, clippy, the whole suite) once per
+  lot, after the last edit. Do not rerun a check without a code change in between.
+- Filters that build only what they need: `cargo test -p server --lib <filter>` (without `--lib`,
+  the integration tests are built too); `cargo test -p server --test it <file>::` for those of
+  one file of `server/tests/`, which are modules of one binary (`server/tests/it.rs`; a new file
+  needs its `mod` there; all of them: `scripts/test-server-it.sh`);
+  `cargo test -p client --lib -- <filter>` for the client's unit and end-to-end tests;
+  `cargo test -p shared --lib <filter>`.
+- Goldens: rewrite only those of the tests you changed, `UPDATE_GOLDEN=1 cargo test -p client
+  --lib -- --exact <full test name>`, and look at each image. The goldens of the inventory list a
+  fixed few items and those of the menus a plain colour for the panorama: a new item only moves
+  `item_browser_whole_content_1280x720`, a new panorama only `menu_main`. Still run `cargo test
+  -p client --lib -- golden` (about a minute) after adding an item or a texture. See
+  `docs/TESTING.md`.
+- `just prepush` checks what the CI refuses first in a minute or two: the formatting of the root
+  and of `hub/`, and clippy on what changed since `origin/main`. `just install-hooks` runs it
+  before each push.
+- `just check` remembers the tree that last passed and returns at once on it (`--force` skips
+  the memo). The suites of `just check` and `just test-fast` run under a lock shared by all
+  worktrees: a second run waits for the first.
+- Run long commands in the background and wait for their completion notification. Never write
+  `sleep`, `until` or `pgrep -f` loops to wait: a `pgrep -f` loop matches itself.
+
+## Content
+
+Blocks, items, recipes, smelting, fuel, tags, families, aliases and mobs are data, in
+`data/content/rustcraft/*.ron`: adding or tuning one is an edit there, with no Rust and no build.
+Then run `just check-content` instead of building: it names the file, the key and the reason of
+the first error (about 0.5 s once the server is built; it builds the server, never the client).
+In a running game or server, `/reload` reads them again. Schema and examples: `docs/CONTENT.md`.
+
+For the texture of a new block or item, take it from the Pixel Perfection pack and draw one only
+when the pack has none: `docs/TEXTURES.md`.
+
+## Mods
+
+A pack is a folder of `data/content/` beside `rustcraft/` (the Abyss: `data/content/abyss/`),
+with its mods' sources in `mod/`. `just build-mods [--dev] [pack]` builds them to
+`<pack>/*.wasm` (ignored by git, never committed), in `target/mods/`, for `wasm32-wasip2`, never
+in `dev`. Run it before the server's tests that load mods (`server/tests/mods_*.rs`,
+`abyss_pack.rs`, `shaft_pack.rs`); `just test` and `just check` do it themselves. `just mod-dev
+<pack>` rebuilds a pack at each save. How to write a mod: `docs/MODS.md`.
+
+While iterating on the Abyss's native tests, build them with `--profile mod-test`, not the
+`--release` of `scripts/check.sh`: about 8 s to rebuild after an edit, against 40 to 65 s with
+the release's LTO (`docs/MODS.md`, Native tests).
+
+## Running the game
+
+- Agents run the game headless only, never on the desktop, through `scripts/headless.sh SECONDS
+  <command>`: headless gamescope, silent, killed with everything it started after SECONDS (exit
+  124). Never a bare `timeout` around gamescope: it leaves the game running.
+- `just play [client args]` plays at release speed with fast rebuilds (the `play` profile).
+- In-game pictures (`e2e::places`): run them in `--release`, about 25 s a stand against 60 to
+  85 s in debug. The mods' wasm is read at startup, so while only a mod or the data change the
+  built test binary stays valid. Take again only the stands that a change shows.
+- Measure the GPU (benches, A/B runs) only when it is idle: first make sure no other client is
+  running (the owner's `just play`). A busy GPU makes the numbers worthless.
+- `just brp [SECONDS]` (in the background) runs the client headless with the Bevy Remote
+  Protocol, to read the UI, send clicks and keys, and take screenshots: `docs/BRP.md`.
+- `just hot` (hot patching, `docs/HOT_RELOAD.md`) is for a person at the desktop; agents run it
+  only as `scripts/headless.sh 240 just hot --interactive=false`.
