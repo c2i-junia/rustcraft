@@ -495,14 +495,12 @@ whose last player left takes its bots away, and ends.
 **Habitants.** On the official network (`Host::habitants`: `network::instance` is some, the bench
 aside) the bots are habitants (`docs/HABITANTS.md`, In the mini-games): personas of
 `rustcraft-habitants` online now, under their own names, with their skin and level. They come to
-the waiting room one at a time, some late, say they are ready in their time (soon once every
+the waiting room all at once, the tick after a person, so that the round is full at once, say they are ready in their time (soon once every
 person is), choose to play again on the results or leave after their losses, feel their rounds,
 are set to the people's level between rounds, and talk in the chat (the kit relays the hook
-`chat`). The waiting room does not show the option Bots there, and `/option` does not know it
-(`/option bots off` is answered as an unknown option: a person who turned it off would see every
-habitant leave at once). The operators, and the server's tests of the network packs, set it with
-`/seats off|min|max` (`kit::SEATS`), an operator's command of every game of the kit, told to its
-author alone. Off the network, the bots stay the kit's own. The hub's policy has the last word
+`chat`). The waiting room shows the option Bots there too: a player can always play without bots
+(`/option bots off`); the operators, and the server's tests of the network packs, also set it with
+`/seats off|min|max` (`kit::SEATS`), an operator's shorthand of every game of the kit. Off the network, the bots stay the kit's own. The hub's policy has the last word
 (`Host::habitants_policy`, `docs/HABITANTS.md`, The hub): no persona it excludes is drawn, and
 while the admins turned the habitants off a waiting room takes no bot at all (those in it leave
 one by one, those of a round play it out); the kit tells the hub its habitants at its first tick

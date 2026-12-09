@@ -255,7 +255,7 @@ accounts and from its figures, and coordinates the servers:
 The kit of the mini-games (`crates/minigame-kit`, `kit/habitants.rs` and `kit/speech.rs`) makes
 habitants of the bots that fill a round wherever `Host::habitants` says so: on the official
 network (`network::instance` is some), its bench aside. Elsewhere, on a server of one's own or
-off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
+off the network, the bots stay the kit's `Bot Ada`. The option Bots shows everywhere
 (`docs/MINIGAMES.md`, Bots).
 
 - **Who.** Each habitant is a persona drawn among the first 24 of `online_now` at the hour of the
@@ -264,9 +264,9 @@ off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
   twelve departures, or named as a player connected. It joins through
   `bots.spawn-habitant` with its skin and `level_at(now)`; a name the server finds taken gives
   way to another persona (eight tries), and any other refusal to the kit's own bot.
-- **Arrivals and departures.** In a waiting room they come one at a time: the first 1 to 4 s
-  after the person, the next 1.5 to 5 s apart, a late one (`habits.late_to_waiting_room`) 5 to 15
-  s later still. Each says it is ready (`/start`, told to the room as a person's) after 1 to 22 s,
+- **Arrivals and departures.** In a waiting room they all come at once, the tick after the
+  person: a player who joins finds the round full (`habits.late_to_waiting_room` is not used by
+  the kit). Each says it is ready (`/start`, told to the room as a person's) after 1 to 22 s,
   the patient later, and within 1 to 4 s once every person is ready. A person who comes to a full
   room takes the place of the last habitant come, who leaves as a player (the chat says so). On
   the results each habitant feels its win or its loss, then chooses to play again, after 1 to 5 s
@@ -308,10 +308,10 @@ off the network, the bots stay the kit's `Bot Ada` and the option Bots shows
   victim) and its leaving; two habitants at most speak on the start or the end of a round. They
   speak less as the chat of the last minute is busy, never answer their own lines, and answer
   another habitant's one time in twelve at most.
-- **The option.** Where the bots are habitants the waiting room does not show the option Bots and
-  `/option` does not know it (`/option bots off` is answered as an unknown option): the round
-  fills with them by default (`max`). The operators and the server's tests set it with `/seats
-  off|min|max`, an operator's command, told to its author alone.
+- **The option.** The waiting room shows the option Bots where the bots are habitants too: the
+  round fills with them by default (`max`), and a player can always choose `off` (`/option bots
+  off`, or the operators' `/seats off|min|max`), told to the room as any option: the habitants
+  then leave at once, and the round starts with the people alone once `min_players` are there.
 
 What the kit keeps of each habitant (`Habitant`: persona, mood, tuner, level, its arrival, its
 coming votes and departure, its queued lines) is in `KitState::habitants`, saved with the round.

@@ -2881,16 +2881,15 @@ fn gather(round: &mut Round, count: usize) -> Vec<u64> {
 }
 
 #[test]
-fn habitants_fill_the_round_as_personas_of_their_own_each_once() {
+fn habitants_fill_the_round_at_once_as_personas_of_their_own_each_once() {
     let mut round = with_habitants(4);
     round.join(1);
-    let came = gather(&mut round, 3);
-    // one at a time, a second apart at least
-    assert!(
-        came.windows(2).all(|pair| pair[1] >= pair[0] + 20),
-        "{came:?}"
-    );
-    assert!(came[0] > round.now - 60 * 20 && came[0] >= 1000 + 20);
+    let joined = round.now;
+    let max = round.kit.settings().max_players as usize;
+    let came = gather(&mut round, max - 1);
+    // all of them the tick after the player: the round is full at once
+    assert!(came.iter().all(|&at| at == joined + 1), "{came:?}");
+    assert_eq!(round.kit.state().roster.members.len(), max);
     let habitants = habitants_of(&round);
     let mut names = Vec::new();
     for &bot in &habitants {
@@ -2987,24 +2986,15 @@ fn habitants_are_told_to_the_hub_and_never_a_persona_it_excludes() {
         rustcraft_habitants::POPULATION_SEED,
     );
     round.join(1);
-    round.ticks(1);
-    // the first tick tells the hub the server runs none
-    assert_eq!(round.host.habitant_reports, vec![Vec::<u32>::new()]);
     gather(&mut round, 3);
     let personas = personas_of(&round);
     for persona in &personas {
         assert!(!round.host.excluded.contains(persona), "{persona}");
     }
-    // each arrival told, once
-    assert_eq!(
-        round.host.habitant_reports.len(),
-        4,
-        "{:?}",
-        round.host.habitant_reports
-    );
-    assert_eq!(round.host.habitant_reports.last(), Some(&personas));
+    // the arrivals, all at once, told once
+    assert_eq!(round.host.habitant_reports, vec![personas.clone()]);
     round.ticks(20);
-    assert_eq!(round.host.habitant_reports.len(), 4);
+    assert_eq!(round.host.habitant_reports.len(), 1);
 
     // the hub now gives one of them to another server: it leaves, and another comes
     let given = personas[0];
@@ -3110,8 +3100,8 @@ fn habitants_say_they_are_ready_in_their_time_and_one_leaves_its_place_to_a_play
         .filter(|text| text.key == "minigame.chat.ready")
         .map(|text| text.args[0].clone())
         .collect();
-    // the full room starts in a few seconds: the last may not have said it yet
-    assert!(ready.len() >= 2, "they said they are ready: {ready:?}");
+    // the full room starts in a few seconds: some may not have said it yet
+    assert!(!ready.is_empty(), "they said they are ready: {ready:?}");
 
     // a player comes to the full room: one habitant leaves, as a player
     let mut round = with_habitants(4);
@@ -3424,41 +3414,45 @@ fn a_habitant_asked_twice_whether_it_is_a_bot_answers_plainly() {
 }
 
 #[test]
-fn the_option_bots_is_hidden_where_the_bots_are_habitants() {
-    let mut round = with_habitants(4);
-    round.join(1);
-    round.join(2);
+fn people_can_turn_the_habitants_off_and_start_alone_at_min_players() {
+    let mut round = with_habitants(2);
+    let min = round.kit.settings().min_players as PlayerId;
+    for player in 1..=min {
+        round.join(player);
+    }
     round.ticks(1);
-    assert!(round.host.options_of(1).iter().all(|(id, _)| *id != "bots"));
-    let usage = round.option(1, &[]).unwrap_err();
-    assert!(!usage.contains("bots"), "{usage}");
-    gather(&mut round, 2);
-    // unknown to a person, who would see every habitant leave at once
-    let before = habitants_of(&round);
-    assert!(!before.is_empty());
-    let unknown = round.option(1, &["bots", "off"]).unwrap_err();
-    assert_eq!(
-        unknown,
-        round
-            .option(1, &["nothing", "off"])
-            .unwrap_err()
-            .replace("nothing", "bots")
-    );
-    round.ticks(1);
-    assert_eq!(habitants_of(&round), before);
-    // still there for the operators and the tests (`/seats`): told to its author alone
-    round.seats(1, "off").unwrap();
+    // offered where the bots are habitants too
+    assert!(round.host.options_of(1).iter().any(|(id, _)| *id == "bots"));
+    assert!(!habitants_of(&round).is_empty());
+    round.option(1, &["bots", "off"]).unwrap();
     round.ticks(1);
     assert!(habitants_of(&round).is_empty());
-    let told = |player| {
-        round
+    assert!(round
+        .host
+        .bots
+        .iter()
+        .all(|bot| round.host.bots_removed.contains(bot)));
+    // told to the whole room, as any option
+    for player in 1..=min {
+        assert!(round
             .host
             .told_lang_to(player)
             .iter()
-            .filter(|text| text.key == "minigame.option.changed")
-            .count()
-    };
-    assert_eq!((told(1), told(2)), (1, 0));
+            .any(|text| text.key == "minigame.option.changed"));
+    }
+    // the people alone, at min_players: the countdown runs and the round starts without bots
+    assert!(round.countdown().is_some());
+    let secs = u64::from(round.kit.settings().countdown_secs);
+    round.ticks(secs * 20 + INTRO);
+    assert_eq!(round.kit.phase(), Phase::Playing);
+    assert!(round
+        .kit
+        .state()
+        .roster
+        .members
+        .iter()
+        .all(|member| !member.bot));
+    assert!(habitants_of(&round).is_empty());
 }
 
 #[test]

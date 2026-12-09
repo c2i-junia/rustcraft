@@ -37,12 +37,6 @@ const POOL: usize = 24;
 /// How many of the last habitants who left the kit does not draw again.
 const GONE_KEPT: usize = 12;
 
-/// The ticks before the first habitant comes to a waiting room, and between two of them; a late
-/// one ([`Habits::late_to_waiting_room`](population::Habits)) comes later still.
-const FIRST_ARRIVAL: (u64, u64) = (20, 80);
-const NEXT_ARRIVAL: (u64, u64) = (30, 100);
-const LATE_ARRIVAL: (u64, u64) = (100, 300);
-
 /// The ticks a habitant takes to say it is ready, patient or not.
 const READY_TICKS: (u64, u64) = (40, 300);
 /// The ticks a habitant takes to say it is ready once every person is.
@@ -413,9 +407,9 @@ impl<G: Game> MiniGame<G> {
         !policy.enabled
     }
 
-    /// While the players wait, brings the waiting room to `wanted` bots as people come: one at a
-    /// time, a few seconds apart, some late; those no longer wanted leave as players do, the
-    /// last come first.
+    /// While the players wait, brings the waiting room to `wanted` bots as people come: all of
+    /// them at once, so that a player who joins finds the round full; those no longer wanted
+    /// leave as players do, the last come first.
     pub(super) fn sync_habitants(&mut self, host: &mut dyn Host, wanted: usize) {
         let now = self.tick_now();
         let bots = self.bots();
@@ -438,16 +432,8 @@ impl<G: Game> MiniGame<G> {
             let Some(persona) = self.draw_persona(host, &[]) else {
                 break;
             };
-            let habitants = &mut self.state.habitants;
-            let rank = (bots.len() + habitants.arrivals.len()) as u64;
-            let mut at = now + habitants.ticks(FIRST_ARRIVAL);
-            for _ in 0..rank {
-                at += habitants.ticks(NEXT_ARRIVAL);
-            }
-            if habitants.roll() < persona.habits().late_to_waiting_room {
-                at += habitants.ticks(LATE_ARRIVAL);
-            }
-            habitants.arrivals.push((at, persona.id));
+            // all at once: a player who joins finds the round full
+            self.state.habitants.arrivals.push((now, persona.id));
         }
         let due: Vec<u32> = self
             .state

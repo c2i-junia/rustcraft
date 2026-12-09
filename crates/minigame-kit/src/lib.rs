@@ -101,7 +101,7 @@ impl<G: Game> Gameplay for MiniGame<G> {
         reg.command_for_all("start", "/start");
         reg.command_for_all("again", "/again");
         reg.command_for_all("option", "/option <name> [choice]");
-        // the option Bots for the operators, and the server's tests (`kit::SEATS`)
+        // the option Bots, a shorthand for the operators and the server's tests (`kit::SEATS`)
         reg.command(SEATS, "/seats <off|min|max>");
         let kit = MiniGame::new(G::setup(reg));
         if let Some(compass) = kit.settings().return_compass {
