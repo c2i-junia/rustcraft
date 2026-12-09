@@ -38,8 +38,9 @@ use shared::world::{BlockData, ChunkMap, ItemId};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
 
-/// The longest ghost, in ticks: 5 minutes. A recording stops taking samples past it.
-pub const MAX_GHOST_TICKS: u32 = 6000;
+/// The longest ghost, in ticks: 10 minutes, a slow run of The Skyway's advanced route. A
+/// recording stops taking samples past it.
+pub const MAX_GHOST_TICKS: u32 = 12_000;
 /// The largest encoding of a ghost the server reads, in bytes, which the hub keeps at most.
 pub use rustcraft_protocol::api::MAX_GHOST_BYTES;
 /// The most ghosts the server holds: past them, the oldest that no playback plays is dropped.
@@ -1163,7 +1164,7 @@ mod tests {
         assert!(bytes < 32 * 1024, "{bytes} bytes");
         // the longest, sprinting all along, fits the hub's bound with room to spare
         let bytes = encode(&run(MAX_GHOST_TICKS)).len();
-        assert!(bytes < MAX_GHOST_BYTES / 2, "{bytes} bytes");
+        assert!(bytes < MAX_GHOST_BYTES * 3 / 4, "{bytes} bytes");
     }
 
     #[test]

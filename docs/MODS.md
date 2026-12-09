@@ -405,8 +405,8 @@ the mod picks (the Braise `0xFF6A1A`, the Givre `0x5FE1FF`), with no collision a
 player at the end of each tick from this one (the centre of its body to a 32nd of a block, its
 look to a 256th of a turn, whether it is on the ground, sneaking, flying, swimming or seated,
 whether it swings its arm, used a hand, was hurt, draws a bow or sprints, and what it holds in
-each hand and wears, kept once each by the names of the items), 5 minutes at most
-(`MAX_GHOST_TICKS`, 6000); `record_stop(p)` adds where it stands now (not, for `record_last`, when it
+each hand and wears, kept once each by the names of the items), 10 minutes at most
+(`MAX_GHOST_TICKS`, 12 000); `record_stop(p)` adds where it stands now (not, for `record_last`, when it
 was just teleported away) and keeps the samples as a ghost, by its id: a run stopped on the finish line
 ends there. The server holds 64 ghosts at most (the oldest that nothing plays goes first) until it
 stops or `forget`; `info` gives the name, the ticks and the size of a ghost's encoding (about 7
