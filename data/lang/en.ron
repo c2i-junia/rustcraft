@@ -598,6 +598,8 @@
     "connect.stopped.world": "The world stopped unexpectedly.",
     "connect.try_again": "Try again",
     "connect.unknown_biomes": "This server adds biomes this game does not know: {biomes}",
+    "connect.unreadable": "\"{name}\" runs another version of the game",
+    "connect.unreadable.body": "The server answered, but your game cannot read its answer: your game and the server are not the same version of Rustcraft, even though both say protocol {protocol}. Update your game to the server's version (or rebuild it from the same commit), then join again.",
     "connecting.closing": "Closing the last world...",
     "connecting.connecting": "Connecting",
     "connecting.joining": "Joining \"{name}\"",

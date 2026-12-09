@@ -804,6 +804,77 @@ mod tests {
         (client, transport, addr)
     }
 
+    /// A server of another build of the game, under the same protocol, sends on the
+    /// authentication channel a message this game cannot read: the session ends on
+    /// `Unreadable`, the card of another version, not on `NoAnswer` once it timed out.
+    #[test]
+    fn a_server_whose_answer_cannot_be_read_is_another_version() {
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = socket.local_addr().unwrap();
+        let config = ServerConfig {
+            current_time: SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap(),
+            max_clients: 1,
+            protocol_id: PROTOCOL_ID,
+            public_addresses: vec![addr],
+            authentication: ServerAuthentication::Unsecure,
+        };
+        let mut server = RenetServer::new(get_shared_renet_config());
+        let mut server_transport = NetcodeServerTransport::new(config, socket).unwrap();
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin));
+        add_base_netcode(&mut app);
+        app.insert_state(GameState::PreGameLoading)
+            .add_message::<PlayerSpawnEvent>()
+            .insert_resource(ClientTime(0))
+            .init_resource::<ClientWorldMap>()
+            .init_resource::<crate::world::RenderDistance>()
+            .init_resource::<crate::player::skin::ChosenSkin>()
+            .init_resource::<StatusProbe>()
+            .insert_resource(CurrentPlayerProfile {
+                id: 19,
+                name: "Tester".into(),
+            })
+            .insert_resource(SessionOrigin::Server {
+                name: "Elsewhere".into(),
+                ip: addr.to_string(),
+                address: addr,
+                realm: None,
+                network: None,
+            })
+            .add_systems(Update, establish_authenticated_connection_to_server);
+        session_plugin(&mut app);
+        app.world_mut().resource_mut::<TargetServer>().address = Some(addr);
+        let (client, transport) = open_connection(addr, 19).unwrap();
+        app.insert_resource(client).insert_resource(transport);
+
+        // a message of a build with one byte more than this one's: it ends too early here
+        let mut payload =
+            shared::game_message_to_payload(ServerToClientMessage::Dismissed("x".into()));
+        payload.pop();
+        let mut sent = false;
+        let step = Duration::from_millis(5);
+        let start = Instant::now();
+        while !app.world().contains_resource::<SessionEnd>() {
+            assert!(start.elapsed() < TIMEOUT, "the session never ended");
+            server.update(step);
+            server_transport.update(step, &mut server).unwrap();
+            if let Some(id) = server.clients_id().first().filter(|_| !sent) {
+                server.send_message(*id, STC_AUTH_CHANNEL, payload.clone());
+                sent = true;
+            }
+            server_transport.send_packets(&mut server);
+            app.update();
+            std::thread::sleep(step);
+        }
+        assert_eq!(
+            app.world().resource::<SessionEnd>().error,
+            Some(ConnectError::Unreadable)
+        );
+    }
+
     /// A server joined while the world of an earlier session still closes: leaving it tells
     /// that server, not the world's, and so does not wait for the world.
     #[test]

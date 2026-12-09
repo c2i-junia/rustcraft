@@ -598,6 +598,8 @@
     "connect.stopped.world": "Le monde s’est arrêté de façon inattendue.",
     "connect.try_again": "Réessayer",
     "connect.unknown_biomes": "Ce serveur ajoute des biomes que ce jeu ne connaît pas : {biomes}",
+    "connect.unreadable": "« {name} » n'a pas la même version du jeu que vous",
+    "connect.unreadable.body": "Le serveur a répondu, mais votre jeu ne sait pas lire sa réponse : votre jeu et le serveur ne sont pas la même version de Rustcraft, même si les deux annoncent le protocole {protocol}. Mettez votre jeu à jour vers la version du serveur (ou recompilez-le depuis le même commit), puis rejoignez-le à nouveau.",
     "connecting.closing": "Fermeture du monde précédent…",
     "connecting.connecting": "Connexion",
     "connecting.joining": "Connexion à « {name} »",

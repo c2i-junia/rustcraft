@@ -67,6 +67,7 @@ pub fn can_try_again(error: &ConnectError) -> bool {
         error,
         ConnectError::InvalidName { .. }
             | ConnectError::Incompatible
+            | ConnectError::Unreadable
             | ConnectError::WorldFailed(_)
             | ConnectError::HubSessionEnded
     )
@@ -123,6 +124,13 @@ pub fn error_text(error: &ConnectError, origin: &SessionOrigin) -> (String, Stri
         ConnectError::Incompatible => (
             trf("connect.incompatible", &[("name", &name)]),
             tr("connect.incompatible.body").to_string(),
+        ),
+        ConnectError::Unreadable => (
+            trf("connect.unreadable", &[("name", &name)]),
+            trf(
+                "connect.unreadable.body",
+                &[("protocol", &shared::PROTOCOL_ID.to_string())],
+            ),
         ),
         ConnectError::Full => (
             trf("connect.full", &[("name", &name)]),
@@ -437,6 +445,7 @@ mod tests {
         for error in [
             ConnectError::InvalidName { name: "".into() },
             ConnectError::Incompatible,
+            ConnectError::Unreadable,
             ConnectError::WorldFailed("bad ron".into()),
         ] {
             assert!(!can_try_again(&error), "{error:?}");

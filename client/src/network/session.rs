@@ -133,6 +133,9 @@ pub enum ConnectError {
     NoAnswer,
     /// The server answers the status of another protocol.
     Incompatible,
+    /// The server answered the join with a message this game cannot read: it announces the same
+    /// protocol but runs another build of the game (`UnreadableAnswer`).
+    Unreadable,
     /// The server has no room for another player.
     Full,
     /// The server dropped the connection before the authentication: its `name` may be in use.
@@ -187,6 +190,13 @@ pub enum NetworkFailure {
 /// with it.
 #[derive(Resource, Clone, Debug, PartialEq, Eq)]
 pub struct Dismissal(pub String);
+
+/// A message of the server on the authentication channel could not be read
+/// (`establish_authenticated_connection_to_server`): the server runs another build of the game
+/// under the same `PROTOCOL_ID`. `watch_connection` ends the session with
+/// `ConnectError::Unreadable` at once, rather than waiting for it to time out as a silent server.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnreadableAnswer;
 
 /// The longest reason of a dismissal the error card shows, in characters: the text comes from
 /// the server.
@@ -291,6 +301,7 @@ fn start_watching(
 ) {
     // the dismissal of an earlier session is not this one's
     commands.remove_resource::<Dismissal>();
+    commands.remove_resource::<UnreadableAnswer>();
     let Some(origin) = origin else {
         return;
     };
@@ -367,7 +378,11 @@ fn watch_connection(
     profile: Res<CurrentPlayerProfile>,
     timeout: Res<ConnectTimeout>,
     probe: Res<StatusProbe>,
-    (closing, hosted): (Option<Res<LastWorldClosing>>, Option<Res<HostedStart>>),
+    (closing, hosted, unreadable): (
+        Option<Res<LastWorldClosing>>,
+        Option<Res<HostedStart>>,
+        Option<Res<UnreadableAnswer>>,
+    ),
     mut game: ResMut<NextState<GameState>>,
     mut commands: Commands,
 ) {
@@ -375,6 +390,16 @@ fn watch_connection(
         return;
     };
     if !matches!(*game, NextState::Unchanged) || closing.is_some() || hosted.is_some() {
+        return;
+    }
+    if unreadable.is_some() {
+        warn!(
+            "The server answered with a message this game cannot read: it runs another build \
+             of the game under the same protocol ({})",
+            shared::PROTOCOL_ID
+        );
+        let error = Some(ConnectError::Unreadable);
+        end_session(&mut commands, &mut game, &origin, error);
         return;
     }
     // the handle is that of this session's world: no other one starts while it is held
@@ -1060,6 +1085,17 @@ mod tests {
         });
         assert!(!ends_soon(&mut app));
         assert!(app.world().resource::<ConnectWatch>().verdict.is_none());
+    }
+
+    /// A server of another build answered the join with a message the game cannot read: the
+    /// session ends at once on `Unreadable`, without waiting for a silent server's timeout nor
+    /// asking its status.
+    #[test]
+    fn an_unreadable_answer_ends_the_session_at_once_as_another_version() {
+        let mut app = watched(ConnectStep::Connecting, Duration::ZERO, never_asked);
+        app.insert_resource(UnreadableAnswer);
+        assert!(ends_soon(&mut app));
+        assert_eq!(ended(&mut app), Some(ConnectError::Unreadable));
     }
 
     #[test]

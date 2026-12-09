@@ -17,7 +17,9 @@ use crate::account::Account;
 use crate::menus::solo::SelectedWorld;
 use crate::mob::ClientMobs;
 use crate::network::hosted::HostedStart;
-use crate::network::session::{end_session, ConnectError, Dismissal, SessionOrigin};
+use crate::network::session::{
+    end_session, ConnectError, Dismissal, SessionOrigin, UnreadableAnswer,
+};
 use crate::network::world::{update_world_from_network, DecodingChunkMessages};
 use crate::network::CachedChatConversation;
 use crate::player::skin::ChosenSkin;
@@ -715,7 +717,13 @@ pub fn establish_authenticated_connection_to_server(
         *refusal_logged = false;
     }
 
-    while let Some(Ok(message)) = client.receive_game_message_by_channel(STC_AUTH_CHANNEL) {
+    while let Some(received) = client.receive_game_message_by_channel(STC_AUTH_CHANNEL) {
+        // A server of another build of the game under the same protocol: its answer to the
+        // join cannot be read, and waiting would only end on a silent server's timeout
+        let Ok(message) = received else {
+            commands.insert_resource(UnreadableAnswer);
+            break;
+        };
         match message {
             // The server asks who the player is as soon as it is connected
             ServerToClientMessage::AuthChallenge {
