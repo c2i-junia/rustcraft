@@ -140,8 +140,8 @@ audio-lint *args:
     nice -n 19 "${PYTHON:-python3}" scripts/audio_lint.py {{args}}
 
 # Builds the mods of the packs to wasm: `<pack>/<crate>.wasm` from each `<pack>/mod/`. `--dev`
-# builds them quicker to rebuild, `--play` without the release's LTO; a pack's name builds that
-# one only.
+# builds them quicker to rebuild, `--play` without the release's LTO; packs named build those
+# only (`just build-mods lobby skyblock`), and an unknown name fails with the list of the packs.
 build-mods *args:
     scripts/build-mods.sh {{args}}
 
