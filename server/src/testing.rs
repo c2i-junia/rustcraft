@@ -98,6 +98,12 @@ fn app_stepping(world_map: ServerWorldMap, time: u64, step: Duration) -> App {
         .insert_resource(Mods::start(None, Default::default()))
         .insert_resource(WorldWriter::discarding().expect("a writer thread"));
     setup_resources_and_events(&mut app);
+    let features = app
+        .world()
+        .get_resource::<shared::ActiveFeatures>()
+        .cloned()
+        .unwrap_or_default();
+    crate::modules::register_server_modules(&mut app, &features);
     register_systems(&mut app);
     // the first update only starts the clock
     app.update();

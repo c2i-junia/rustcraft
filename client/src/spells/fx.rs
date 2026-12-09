@@ -41,7 +41,10 @@ pub fn fx_plugin(app: &mut App) {
                 show_tracers,
             )
                 .chain()
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game))
+                .run_if(crate::features::feature_enabled(
+                    shared::features::ids::MAGIC,
+                )),
         )
         .add_systems(OnExit(GameState::Game), |mut later: ResMut<Later>| {
             later.0.clear();

@@ -20,7 +20,8 @@ use crate::world::weather::ServerWeather;
 use bevy::prelude::*;
 use bevy_renet::renet::{ClientId, DisconnectReason, ServerEvent};
 use bevy_renet::{RenetReceive, RenetServer, RenetServerEvent};
-use shared::features::{feature_enabled, ids};
+#[cfg(test)]
+use shared::features::ids;
 use shared::messages::{ChatConversation, ClientToServerMessage, MAX_CACHED_CHUNKS};
 use shared::world::{WorldRules, WorldSeed};
 use shared::{
@@ -214,8 +215,9 @@ pub enum FeatureSet {
 /// the server turns faster than the ticks: the transport sends and receives on every turn, so
 /// that the round trips of a connection do not each wait for a tick, and a tick runs on the
 /// turns its time has come.
+///
+/// The gates of the feature sets are the modules' (`crate::modules::register_server_modules`).
 pub fn register_systems(app: &mut App) {
-    gate_features(app);
     app.configure_sets(
         FixedUpdate,
         (
@@ -542,6 +544,7 @@ pub fn register_systems(app: &mut App) {
 /// The official module each gated feature set belongs to (`shared::features::ids`): off in a
 /// world's `ActiveFeatures`, its systems do not run. The sets of no module, or whose moves the
 /// world rules turn off (`ActiveFeatures::apply_module_gates_to_rules`), always run.
+#[cfg(test)]
 pub const FEATURE_MODULES: [(FeatureSet, &str); 13] = [
     (FeatureSet::Survival, ids::SURVIVAL),
     (FeatureSet::Spells, ids::MAGIC),
@@ -558,13 +561,12 @@ pub const FEATURE_MODULES: [(FeatureSet, &str); 13] = [
     (FeatureSet::Combat, ids::COMBAT),
 ];
 
-/// Gives each set of `FEATURE_MODULES` the condition that its module is on: the features of the
-/// modules a world has off do not run (`shared::ActiveFeatures`). A condition on a set skips
-/// its systems alone: the systems ordered before and after them still run, in their order.
+/// Gives each set of `FEATURE_MODULES` the condition that its module is on, through the
+/// server's modules (`crate::modules::ServerModule::build`): the features of the modules a world
+/// has off do not run (`shared::ActiveFeatures`). A condition on a set skips its systems alone:
+/// the systems ordered before and after them still run, in their order.
 pub fn gate_features(app: &mut App) {
-    for (set, module) in FEATURE_MODULES {
-        app.configure_sets(FixedUpdate, set.run_if(feature_enabled(module)));
-    }
+    crate::modules::build_official_modules(app);
 }
 
 /// Whether the world runs: always, but for a solo world loaded behind the menus and not played
@@ -895,6 +897,9 @@ fn handle_client_messages_system(
                     sent.progress = None;
                     sent.portal_progress = None;
                 }
+                ClientToServerMessage::Feature(msg) => {
+                    handlers::feature_message(&mut commands, client_id, msg);
+                }
             }
         }
     }
@@ -936,6 +941,7 @@ fn message_kind(message: &ClientToServerMessage) -> &'static str {
         ClientToServerMessage::RemoveMarker(_) => "RemoveMarker",
         ClientToServerMessage::CachedChunks(_) => "CachedChunks",
         ClientToServerMessage::ResendChunks(_) => "ResendChunks",
+        ClientToServerMessage::Feature(_) => "Feature",
     }
 }
 

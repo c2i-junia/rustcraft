@@ -16,6 +16,7 @@ mod constants;
 mod dropped_items;
 #[cfg(test)]
 mod e2e;
+pub mod features;
 #[cfg(feature = "dev")]
 mod file_watch;
 mod friends;
@@ -31,6 +32,7 @@ mod perf_probe;
 mod perf_report;
 mod player;
 mod portal;
+pub mod render_layers;
 mod scenery;
 mod shader_assets;
 mod spells;

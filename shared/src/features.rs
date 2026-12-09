@@ -2,15 +2,21 @@
 //! made from an experience (`ExperiencePreset`) and kept in its `world.ron` (`WorldManifest`).
 //! The server sends them to each player as it joins (`AuthRegisterResponse::active_features`).
 //!
-//! A module off takes its moves away through the world rules (`apply_module_gates_to_rules`).
+//! A module off takes its moves away through the world rules (`apply_module_gates_to_rules`),
+//! which shared movement code reads through one query surface (`MovementRules`).
+//!
+//! A feature sends its own messages in the envelope of the protocol (`FeatureMessage`), encoded
+//! by `FeatureCodec`, rather than in new variants of the core message enums.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::Resource;
+use bincode::Options;
 use serde::{Deserialize, Serialize};
 
 use crate::content::manifest::{resolve_pack_order, DiscoveredPack, PackCategory};
 use crate::content::ExperiencePreset;
+use crate::messages::FeatureMessage;
 use crate::world::{CombatStyle, WorldRules};
 
 /// The ids of the official modules of the base game, as `data/content/rustcraft/pack.ron`
@@ -237,6 +243,117 @@ pub fn feature_enabled(
     }
 }
 
+/// A message of a feature, carried in the protocol's envelope (`FeatureMessage`): its type says
+/// which feature it belongs to and the version of its encoding, which the receiver checks
+/// before reading the payload.
+pub trait FeatureCodec: Serialize + for<'de> Deserialize<'de> {
+    /// The id of the feature, unique across the game and the packs: `rustcraft:magic/glyphs`.
+    const FEATURE: &'static str;
+    /// The version of the encoding: bumped with any change to the message's fields.
+    const VERSION: u16 = 1;
+
+    /// The envelope of this message, its payload in bincode as the game's messages are.
+    fn encode(&self) -> Result<FeatureMessage, String> {
+        let payload = bincode::options()
+            .serialize(self)
+            .map_err(|err| format!("could not encode a {} message: {err}", Self::FEATURE))?;
+        Ok(FeatureMessage {
+            feature: Self::FEATURE.to_string(),
+            version: Self::VERSION,
+            payload,
+        })
+    }
+
+    /// The message `msg` carries, refused when it is of another feature or of another version
+    /// of the encoding.
+    fn decode(msg: &FeatureMessage) -> Result<Self, String> {
+        if msg.feature != Self::FEATURE {
+            return Err(format!(
+                "a {} message is not a {} one",
+                msg.feature,
+                Self::FEATURE
+            ));
+        }
+        if msg.version != Self::VERSION {
+            return Err(format!(
+                "a {} message of version {} is not of version {}",
+                Self::FEATURE,
+                msg.version,
+                Self::VERSION
+            ));
+        }
+        bincode::options()
+            .deserialize(&msg.payload)
+            .map_err(|err| format!("could not decode a {} message: {err}", Self::FEATURE))
+    }
+}
+
+/// The moves a world lets its players do, from its rules and the modules it has on: the one
+/// query surface of the shared movement and prediction code for the gated moves. A move is
+/// allowed when its module is on and its rule is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MovementRules {
+    rules: WorldRules,
+    air_mobility: bool,
+    traversal: bool,
+    magic: bool,
+}
+
+impl MovementRules {
+    pub fn from_world(rules: &WorldRules, features: &ActiveFeatures) -> Self {
+        Self {
+            rules: *rules,
+            air_mobility: features.is_enabled(ids::AIR_MOBILITY),
+            traversal: features.is_enabled(ids::TRAVERSAL),
+            magic: features.is_enabled(ids::MAGIC),
+        }
+    }
+
+    /// Gliding on wings.
+    pub fn can_glide(&self) -> bool {
+        self.air_mobility && self.rules.gliding
+    }
+
+    /// Throwing the hook of a grapple.
+    pub fn can_grapple(&self) -> bool {
+        self.traversal && self.rules.grappling
+    }
+
+    /// Hanging from the ziplines.
+    pub fn can_zipline(&self) -> bool {
+        self.traversal && self.rules.ziplining
+    }
+
+    /// Climbing walls with the ice axes.
+    pub fn can_climb_ice_axes(&self) -> bool {
+        self.traversal && self.rules.climbing
+    }
+
+    /// At least one of the moves of the air accessories: air jumps, rockets, slow falls,
+    /// charged jumps, slams, gusts or dashes.
+    pub fn can_air_moves(&self) -> bool {
+        let rules = &self.rules;
+        self.air_mobility
+            && (rules.air_jumping
+                || rules.rocketing
+                || rules.slow_falling
+                || rules.charged_jumping
+                || rules.slamming
+                || rules.gusting
+                || rules.dashing)
+    }
+
+    /// Casting the wizard spells, which no rule holds.
+    pub fn can_cast_spells(&self) -> bool {
+        self.magic
+    }
+
+    /// Casting the passage spells of the ether runes.
+    pub fn can_cast_ether(&self) -> bool {
+        self.magic && self.rules.blinking
+    }
+}
+
 /// A pack a world's manifest lists.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct PackEntry {
@@ -307,6 +424,123 @@ mod tests {
         assert!(rules.pvp && rules.sliding && rules.bouncing && rules.blast_breaking);
         assert!(core_only.is_enabled(ids::CORE));
         assert!(!core_only.is_enabled(ids::MAGIC));
+    }
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct Ping {
+        at: [i32; 3],
+        label: String,
+    }
+
+    impl FeatureCodec for Ping {
+        const FEATURE: &'static str = "test:ping";
+        const VERSION: u16 = 3;
+    }
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    struct Pong(u8);
+
+    impl FeatureCodec for Pong {
+        const FEATURE: &'static str = "test:pong";
+    }
+
+    #[test]
+    fn a_feature_message_reads_back_as_written() {
+        let ping = Ping {
+            at: [1, -2, 300],
+            label: "hello".to_string(),
+        };
+        let msg = ping.encode().unwrap();
+        assert_eq!(msg.feature, "test:ping");
+        assert_eq!(msg.version, 3);
+        assert_eq!(Ping::decode(&msg).unwrap(), ping);
+        // through the envelope of the protocol too
+        let wire = crate::game_message_to_payload(crate::messages::ClientToServerMessage::Feature(
+            msg.clone(),
+        ));
+        let read: crate::messages::ClientToServerMessage =
+            crate::payload_to_game_message(&wire).unwrap();
+        assert_eq!(read, crate::messages::ClientToServerMessage::Feature(msg));
+        assert_eq!(Pong::VERSION, 1, "the default version");
+    }
+
+    #[test]
+    fn a_feature_message_of_another_version_is_refused() {
+        let mut msg = Ping {
+            at: [0; 3],
+            label: String::new(),
+        }
+        .encode()
+        .unwrap();
+        msg.version = 2;
+        let err = Ping::decode(&msg).unwrap_err();
+        assert!(err.contains("version 2"), "{err}");
+    }
+
+    #[test]
+    fn a_feature_message_of_another_feature_is_refused() {
+        let msg = Pong(7).encode().unwrap();
+        let err = Ping::decode(&msg).unwrap_err();
+        assert!(err.contains("test:pong"), "{err}");
+        assert_eq!(Pong::decode(&msg).unwrap(), Pong(7));
+        // a payload that is not the message
+        let mut broken = msg.clone();
+        broken.payload = vec![];
+        assert!(Pong::decode(&broken).is_err());
+    }
+
+    #[test]
+    fn the_movement_rules_need_their_module_and_their_rule() {
+        let all = MovementRules::from_world(&WorldRules::default(), &ActiveFeatures::all_default());
+        assert!(all.can_glide() && all.can_grapple() && all.can_zipline());
+        assert!(all.can_climb_ice_axes() && all.can_air_moves());
+        assert!(all.can_cast_spells() && all.can_cast_ether());
+
+        // a module off, its rules left on
+        let mut features = ActiveFeatures::all_default();
+        features.enabled_modules.remove(ids::TRAVERSAL);
+        features.enabled_modules.remove(ids::MAGIC);
+        let some = MovementRules::from_world(&WorldRules::default(), &features);
+        assert!(!some.can_grapple() && !some.can_zipline() && !some.can_climb_ice_axes());
+        assert!(!some.can_cast_spells() && !some.can_cast_ether());
+        assert!(some.can_glide() && some.can_air_moves());
+
+        // a rule off, its module on
+        let mut rules = WorldRules {
+            gliding: false,
+            blinking: false,
+            ..Default::default()
+        };
+        let some = MovementRules::from_world(&rules, &ActiveFeatures::all_default());
+        assert!(!some.can_glide() && !some.can_cast_ether());
+        assert!(some.can_cast_spells() && some.can_air_moves());
+        // the air moves while any of them is on
+        for rule in [
+            "air_jumping",
+            "rocketing",
+            "slow_falling",
+            "charged_jumping",
+            "slamming",
+            "gusting",
+        ] {
+            rules.set(rule, false);
+        }
+        assert!(MovementRules::from_world(&rules, &ActiveFeatures::all_default()).can_air_moves());
+        rules.dashing = false;
+        assert!(!MovementRules::from_world(&rules, &ActiveFeatures::all_default()).can_air_moves());
+
+        // the core alone, as the gates of the modules leave the rules
+        let core_only = ActiveFeatures {
+            enabled_modules: [ids::CORE.to_string()].into(),
+            enabled_packs: Vec::new(),
+            ..ActiveFeatures::all_default()
+        };
+        let mut rules = WorldRules::default();
+        core_only.apply_module_gates_to_rules(&mut rules);
+        let none = MovementRules::from_world(&rules, &core_only);
+        assert!(!none.can_glide() && !none.can_grapple() && !none.can_zipline());
+        assert!(!none.can_climb_ice_axes() && !none.can_air_moves());
+        assert!(!none.can_cast_spells() && !none.can_cast_ether());
     }
 
     #[test]

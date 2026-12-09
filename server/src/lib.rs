@@ -7,6 +7,7 @@ pub mod hub;
 mod init;
 mod mob;
 pub mod mods;
+pub mod modules;
 mod network;
 pub mod perf;
 mod shutdown;

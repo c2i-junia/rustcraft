@@ -64,6 +64,21 @@ pub enum ClientToServerMessage {
     /// The chunks the client was told were unchanged (`ChunksUnchanged`) but could not read
     /// back: the server sends them whole.
     ResendChunks(Vec<IVec3>),
+    /// A message of a feature module (`crate::features::FeatureCodec`), routed by the server to
+    /// the module that handles `FeatureMessage::feature`.
+    Feature(FeatureMessage),
+}
+
+/// The envelope of the messages of a feature module, in both directions: new features send
+/// their messages in it rather than growing `ClientToServerMessage` and `ServerToClientMessage`.
+/// `payload` is the module's own message, encoded by `crate::features::FeatureCodec`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct FeatureMessage {
+    /// The id of the message's feature (`FeatureCodec::FEATURE`).
+    pub feature: String,
+    /// The version of its encoding (`FeatureCodec::VERSION`).
+    pub version: u16,
+    pub payload: Vec<u8>,
 }
 
 /// The most chunks a client says it keeps (`CachedChunks`) that a server takes: some 80 KiB.
@@ -384,6 +399,8 @@ pub enum ServerToClientMessage {
     /// The cracks of the blocks being mined that changed, in the chunks the client has
     /// (`world::mining`): a hit changes no block, and sends no `BlockUpdates`.
     BlockCracks(Vec<BlockCrack>),
+    /// A message of a feature module (`crate::features::FeatureCodec`).
+    Feature(FeatureMessage),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -1068,6 +1085,14 @@ mod tests {
             (ClientToServerMessage::RemoveMarker(0), 12),
             (ClientToServerMessage::CachedChunks(vec![]), 13),
             (ClientToServerMessage::ResendChunks(vec![]), 14),
+            (
+                ClientToServerMessage::Feature(FeatureMessage {
+                    feature: String::new(),
+                    version: 0,
+                    payload: vec![],
+                }),
+                15,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1440,6 +1465,14 @@ mod tests {
                 84,
             ),
             (ServerToClientMessage::BlockCracks(Vec::new()), 85),
+            (
+                ServerToClientMessage::Feature(FeatureMessage {
+                    feature: String::new(),
+                    version: 0,
+                    payload: vec![],
+                }),
+                86,
+            ),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }

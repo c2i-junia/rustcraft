@@ -3,7 +3,7 @@
 //! draws the chunks again when the way they are drawn changed.
 
 use bevy::prelude::*;
-use shared::content::{content, install, Content};
+use shared::content::{content, install, Content, SessionContent};
 
 use crate::network::session::Dismissal;
 use crate::network::{goes_to_local_server, LocalServerAddress, LocalServerHandle, TargetServer};
@@ -21,7 +21,10 @@ pub struct ReceivedContent(pub Content);
 #[derive(Resource, Default, Debug, PartialEq, Eq)]
 pub struct ContentGeneration(pub u32);
 
-/// The content the chunks on display and the caches were last made for.
+/// The content the chunks on display and the caches were last made for. Compared whole with
+/// what a new session plays with, so that a solo world whose packs differ from the previous
+/// one's (its embedded server installed other content) draws and sounds anew even though this
+/// client installed nothing.
 #[derive(Resource)]
 pub struct AppliedContent(&'static Content);
 
@@ -36,7 +39,8 @@ impl Default for AppliedContent {
 /// client of a remote server installs what it sent, but only once no embedded server runs any
 /// more (one left by an earlier session may still be saving), since that server reads the
 /// content of the process too: until then the content is kept, to be applied later. When the
-/// blocks draw otherwise, the textures are built again and every chunk is meshed again.
+/// blocks draw otherwise, the textures are built again and every chunk is meshed again. The
+/// content applied is told as `SessionContent`.
 pub fn apply_received_content_system(
     mut commands: Commands,
     received: Res<ReceivedContent>,
@@ -82,6 +86,7 @@ pub fn apply_received_content_system(
     } else {
         install(received.0.clone())
     };
+    commands.insert_resource(SessionContent::of(current));
     if current.same_properties(applied.0) {
         return;
     }
@@ -172,6 +177,31 @@ mod tests {
             world.resource::<ContentGeneration>().0,
             content().generation
         );
+        assert!(!world.contains_resource::<ReceivedContent>());
+    }
+
+    /// Solo, a world with no pack, then one with the Abyss: the embedded server of the second
+    /// installed its content, the client installs nothing, yet sees the packs changed.
+    #[test]
+    fn a_solo_world_of_other_packs_is_applied_though_nothing_is_installed() {
+        let base = shared::content::folder(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
+        );
+        let none: &[String] = &[];
+        let previous_world = Content::load_packs_filtered(&base, Some(none)).unwrap();
+        assert!(content().pack_ids().iter().any(|id| id == "abyss"));
+        let mut world = client(previous_world);
+
+        receive(&mut world);
+
+        assert!(remeshed(&world), "the Abyss's blocks are drawn");
+        assert_eq!(
+            world.resource::<ContentGeneration>().0,
+            content().generation
+        );
+        let session = world.resource::<SessionContent>();
+        assert!(session.matches(content()));
+        assert!(session.same_packs(content()));
         assert!(!world.contains_resource::<ReceivedContent>());
     }
 

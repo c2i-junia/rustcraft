@@ -9,8 +9,8 @@ use bevy_renet::RenetServer;
 use rustcraft_protocol::api::PartyCommand;
 use shared::messages::{
     sanitize_username, AuthRegisterRequest, AuthRegisterResponse, ChatConversation,
-    ChatMessageRequest, FullChatMessage, LangText, PlayerFrameInput, PlayerSave, PlayerSpawnEvent,
-    ServerToClientMessage,
+    ChatMessageRequest, FeatureMessage, FullChatMessage, LangText, PlayerFrameInput, PlayerSave,
+    PlayerSpawnEvent, ServerToClientMessage,
 };
 use shared::players::Player;
 use shared::utils::unix_time_ms;
@@ -1021,6 +1021,13 @@ pub(super) fn chat_message(
         server.send_game_message(id, ServerToClientMessage::ChatMessage(message.clone()));
     }
     mods.heard(client_id, &message.content);
+}
+
+/// A message of a feature module from `client_id` (`ClientToServerMessage::Feature`): routed to
+/// the module on that handles it once the commands apply (`crate::modules::FeatureMessageRouter`),
+/// dropped when none does.
+pub(super) fn feature_message(commands: &mut Commands, client_id: ClientId, msg: FeatureMessage) {
+    crate::modules::queue_feature_message(commands, client_id, msg);
 }
 
 pub(super) fn exit(

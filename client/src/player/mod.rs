@@ -1,7 +1,9 @@
 use bevy::prelude::*;
+use shared::features::ids;
 use shared::messages::PlayerSpawnEvent;
 use shared::players::{Inventory, Player, ViewMode};
 
+use crate::features::feature_enabled;
 use crate::state::{GameSet, GameState};
 
 pub mod accessories;
@@ -339,10 +341,10 @@ pub fn player_plugin(app: &mut App) {
                 dust::kick_up_dust,
                 embers::throw_wing_embers,
                 embers::show_thermals,
-                grapple::draw_chains,
-                zipline::draw_cables,
-                zipline::show_bounces,
-                air_moves::show_air_moves,
+                grapple::draw_chains.run_if(feature_enabled(ids::TRAVERSAL)),
+                zipline::draw_cables.run_if(feature_enabled(ids::TRAVERSAL)),
+                zipline::show_bounces.run_if(feature_enabled(ids::TRAVERSAL)),
+                air_moves::show_air_moves.run_if(feature_enabled(ids::AIR_MOBILITY)),
                 trails::draw_trails,
                 trails::glow_charges,
             )

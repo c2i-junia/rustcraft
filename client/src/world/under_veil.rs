@@ -85,7 +85,10 @@ pub fn under_veil_plugin(app: &mut App) {
         .add_systems(
             PreUpdate,
             under_veil_system
-                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
+                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading)))
+                .run_if(crate::features::feature_enabled(
+                    shared::features::ids::ABYSS,
+                )),
         )
         .add_systems(OnExit(GameState::Game), |mut under: ResMut<UnderVeil>| {
             *under = UnderVeil::default();

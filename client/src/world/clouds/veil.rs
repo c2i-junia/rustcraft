@@ -153,7 +153,10 @@ pub fn veil_sea_plugin(app: &mut App) {
             (veil_sea_system, veil_uniforms_system)
                 .chain()
                 .after(GameSet::Camera)
-                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading))),
+                .run_if(in_state(GameState::Game).or_else(in_state(GameState::PreGameLoading)))
+                .run_if(crate::features::feature_enabled(
+                    shared::features::ids::ABYSS,
+                )),
         )
         .add_systems(OnExit(GameState::Game), forget_the_seas)
         .add_systems(

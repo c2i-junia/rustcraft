@@ -30,7 +30,7 @@ pub use cleanup::*;
 pub use extensions::SendGameMessageExtension;
 pub use inputs::*;
 pub use setup::*;
-pub use world::DecodingChunkMessages;
+pub use world::{DecodingChunkMessages, IncomingFeatureMessage};
 
 /// Whether the server accepted the player: `ConnectionEstablished` or `FullyReady`.
 pub fn authenticated(target: Res<TargetServer>) -> bool {
@@ -55,6 +55,7 @@ pub fn network_plugin(app: &mut App) {
         .init_resource::<CurrentFrameInputs>()
         .init_resource::<SyncTime>()
         .init_resource::<UnacknowledgedInputs>()
+        .add_message::<IncomingFeatureMessage>()
         .add_observer(network_failure_handler)
         // a session that ended before it connected (a name no server accepts, a world still
         // closing) has no connection: the last session's was removed when it ended

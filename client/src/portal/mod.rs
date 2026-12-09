@@ -26,9 +26,11 @@ use bevy::{
     prelude::*,
     transform::TransformSystems,
 };
+use shared::features::ids;
 use shared::messages::PlayerId;
 use shared::world::{global_block_to_chunk_pos, Portal, PortalColor, PORTAL_HEIGHT, PORTAL_WIDTH};
 
+use crate::features::feature_enabled;
 use crate::state::{GameSet, GameState};
 use crate::world::{ChunkLoadEvent, ClientWorldMap, WorldRenderRequestUpdateEvent};
 use camera::{
@@ -39,22 +41,9 @@ use held::{track_held_areas, HeldAreas};
 use material::{portal_material_plugin, PortalLook, PortalMaterial};
 use shot::{fly_bolts, hold_shot_portals, spawn_bolts, ShotFired, ShownPortals};
 
-/// The layer of the surfaces that show the view through a portal to the player's camera, its
-/// only. The views seen by the portal cameras are on layers of their own (`view_layer`).
-pub const SURFACE_LAYER: usize = 1;
-/// The layer of the local player's body in first person: the portal cameras' only, so that the
-/// player sees itself through a portal but not from inside its body.
-pub const BODY_LAYER: usize = 2;
-/// The layer of the chunks the player has only for what a portal shows, beyond its own reach
-/// (`world::rendering::portal_chunks_layers_system`): the portal cameras' only.
-pub const PORTAL_CHUNKS_LAYER: usize = 3;
-/// The layer of the arm and the item the player sees in its hand in first person
-/// (`player::hand`): the player's camera's only, so that no portal shows them.
-pub const VIEW_MODEL_LAYER: usize = 4;
-/// The layer of the buckets of solid faces the player's camera sees from behind
-/// (`world::rendering::SolidView`): every camera but the player's draws them, and the sky light
-/// shadows them.
-pub const TURNED_AWAY_LAYER: usize = 5;
+pub use crate::render_layers::{
+    BODY_LAYER, PORTAL_CHUNKS_LAYER, SURFACE_LAYER, TURNED_AWAY_LAYER, VIEW_MODEL_LAYER,
+};
 /// The first of the layers of each portal (`stand_in_layer`, `view_layer`).
 const FIRST_PORTAL_LAYER: usize = 6;
 /// How many levels of portals are seen through portals: through a portal, the portal seen
@@ -202,14 +191,18 @@ fn portal_systems(app: &mut App) {
         .init_resource::<approach::Approach>()
         .add_systems(
             PreUpdate,
-            approach::track_approach.run_if(in_state(GameState::Game)),
+            approach::track_approach
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::PORTALS)),
         )
         .add_message::<ChunkLoadEvent>()
         .add_message::<crate::world::BlockChanged>()
         .init_resource::<weather::TwinOcclusion>()
         .add_systems(
             Update,
-            weather::portal_cameras_under_the_weather.run_if(in_state(GameState::Game)),
+            weather::portal_cameras_under_the_weather
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::PORTALS)),
         )
         .add_systems(OnExit(GameState::Game), weather::forget_twin_occlusion)
         .init_resource::<PortalRecursion>()
@@ -219,7 +212,9 @@ fn portal_systems(app: &mut App) {
         .add_message::<ShotFired>()
         .add_systems(
             Update,
-            particles::simulate_particles.run_if(in_state(GameState::Game)),
+            particles::simulate_particles
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::PORTALS)),
         )
         .add_systems(
             PostUpdate,
@@ -237,7 +232,8 @@ fn portal_systems(app: &mut App) {
                 .before(GameSet::Meshing)
                 .before(TransformSystems::Propagate)
                 .before(bevy::camera::CameraUpdateSystems)
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::PORTALS)),
         )
         .add_systems(
             OnExit(GameState::Game),

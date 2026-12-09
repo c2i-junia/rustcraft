@@ -140,7 +140,10 @@ pub fn crystals_plugin(app: &mut App) {
             )
                 .chain()
                 .after(GameSet::Camera)
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game))
+                .run_if(crate::features::feature_enabled(
+                    shared::features::ids::GRAVITY,
+                )),
         );
 }
 

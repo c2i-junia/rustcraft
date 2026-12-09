@@ -107,7 +107,10 @@ pub fn ink_plugin(app: &mut App) {
             (take_casts, draw_ink, draw_landing, draw_world_runes)
                 .chain()
                 .after(GameSet::Camera)
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game))
+                .run_if(crate::features::feature_enabled(
+                    shared::features::ids::MAGIC,
+                )),
         )
         .add_systems(OnExit(GameState::Game), |mut inks: ResMut<Inks>| {
             *inks = Inks::default();

@@ -30,6 +30,7 @@ use crate::world::{setup_materials, world_plugin, ClientWorldMap};
 /// Assembles the domain plugins, and holds what spans several of them: the session lifecycle
 /// (entering and leaving the game).
 pub fn game_plugin(app: &mut App) {
+    app.add_plugins(crate::features::client_features_plugin);
     app.add_plugins((
         camera_plugin,
         dropped_items_plugin,

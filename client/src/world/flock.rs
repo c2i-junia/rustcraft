@@ -438,7 +438,10 @@ pub fn flock_plugin(app: &mut App) {
         Update,
         flock_system
             .after(GameSet::Camera)
-            .run_if(in_state(GameState::Game)),
+            .run_if(in_state(GameState::Game))
+            .run_if(crate::features::feature_enabled(
+                shared::features::ids::ABYSS,
+            )),
     );
 }
 

@@ -7,7 +7,8 @@ use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
 use shared::messages::{
     mob::MobUpdateEvent, BlockUpdate, BlockUpdates, ClientToServerMessage, DroppedItemsUpdate,
-    FullChatMessage, ItemMotions, PlayerId, PlayerSpawnEvent, ServerToClientMessage, WorldUpdate,
+    FeatureMessage, FullChatMessage, ItemMotions, PlayerId, PlayerSpawnEvent,
+    ServerToClientMessage, WorldUpdate,
 };
 use shared::world::block_order::BlockOrder;
 
@@ -753,9 +754,25 @@ pub fn update_world_from_network(
                     },
                 });
             }
+            ServerToClientMessage::Feature(msg) => {
+                debug!(
+                    "Feature message {} (version {}, {} bytes)",
+                    msg.feature,
+                    msg.version,
+                    msg.payload.len()
+                );
+                commands.write_message(IncomingFeatureMessage(msg));
+            }
         }
     }
 }
+
+/// A message of a feature module the server sent (`ServerToClientMessage::Feature`), for the
+/// client side of its feature to read (`shared::features::FeatureCodec::decode`). Nothing reads
+/// the messages of a feature the client does not know: they are dropped with the frame's.
+#[derive(Message, Clone, Debug)]
+#[allow(dead_code)]
+pub struct IncomingFeatureMessage(pub FeatureMessage);
 
 #[cfg(test)]
 mod tests {

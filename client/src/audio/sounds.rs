@@ -986,11 +986,22 @@ pub fn load_pack_sounds(library: Option<ResMut<SoundLibrary>>, asset_server: Res
     let Some(mut library) = library else {
         return;
     };
-    for (sound, files) in pack_creature_files(content()) {
-        let handles = files
-            .into_iter()
-            .map(|file| asset_server.load(file))
-            .collect();
+    reload_pack_sounds(&mut library, content(), |file| asset_server.load(file));
+}
+
+/// Puts in `library` the sounds of the pack kinds of `content`, each file loaded by `load`, in
+/// place of those of the content before: a pack kind is a number (`MobKind::Pack`), which a
+/// world of other packs gives to another kind, or to none.
+fn reload_pack_sounds(
+    library: &mut SoundLibrary,
+    content: &Content,
+    mut load: impl FnMut(String) -> Handle<AudioSource>,
+) {
+    library
+        .0
+        .retain(|sound, _| !matches!(sound, Sound::Creature(MobKind::Pack(_), _)));
+    for (sound, files) in pack_creature_files(content) {
+        let handles = files.into_iter().map(&mut load).collect();
         library.0.insert(sound, handles);
     }
 }
@@ -1166,6 +1177,48 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn the_sounds_of_the_pack_kinds_of_an_earlier_content_are_dropped() {
+        let mut engine_only = content().clone();
+        engine_only.mob_names.truncate(MobKind::ALL.len());
+        engine_only.mobs.truncate(MobKind::ALL.len());
+        let mut library = SoundLibrary::default();
+        let sheep = Sound::Creature(MobKind::Sheep, CreatureCall::Cry);
+        library.0.insert(sheep, vec![Handle::default()]);
+        // a pack kind of the previous world, whose number this content does not have
+        let stale = Sound::Creature(MobKind::Pack(40), CreatureCall::Cry);
+        library.0.insert(stale, vec![Handle::default()]);
+
+        reload_pack_sounds(&mut library, &engine_only, |_| Handle::default());
+
+        assert!(!library.0.contains_key(&stale));
+        assert!(library.0.contains_key(&sheep), "the engine's kinds stay");
+
+        let mut one_kind = engine_only.clone();
+        let mut moth = one_kind.mob(MobKind::Sheep).clone();
+        moth.sounds = "fox".to_string();
+        one_kind.mob_names.push("probe_moth".to_string());
+        one_kind.mobs.push(moth);
+        let mut loaded = Vec::new();
+        reload_pack_sounds(&mut library, &one_kind, |file| {
+            loaded.push(file);
+            Handle::default()
+        });
+
+        let pack_sounds: Vec<_> = library
+            .0
+            .keys()
+            .filter(|sound| matches!(sound, Sound::Creature(MobKind::Pack(_), _)))
+            .collect();
+        assert_eq!(pack_sounds.len(), CreatureCall::of(MobKind::Pack(0)).len());
+        assert!(pack_sounds
+            .iter()
+            .all(|sound| matches!(sound, Sound::Creature(MobKind::Pack(0), _))));
+        assert!(loaded
+            .iter()
+            .all(|file| file.starts_with("sounds/mob/fox/")));
     }
 
     #[test]

@@ -15,8 +15,10 @@ mod ink;
 mod ring;
 
 use bevy::prelude::*;
+use shared::features::ids;
 use shared::players::spells::{Casting, Glyph, SpellImpact, SpellSeen};
 
+use crate::features::feature_enabled;
 use crate::state::{GameSet, GameState};
 
 #[cfg(test)]
@@ -94,7 +96,8 @@ pub fn spells_plugin(app: &mut App) {
             ring::cast_with_ring
                 .after(GameSet::Input)
                 .before(GameSet::Simulation)
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::MAGIC)),
         )
         .add_systems(
             Update,
@@ -102,6 +105,7 @@ pub fn spells_plugin(app: &mut App) {
                 .after(ring::cast_with_ring)
                 .before(GameSet::Simulation)
                 .run_if(in_state(GameState::Game))
+                .run_if(feature_enabled(ids::MAGIC))
                 .run_if(crate::player::local_player_is_simulated),
         )
         .add_systems(

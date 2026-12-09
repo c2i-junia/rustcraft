@@ -518,6 +518,8 @@ fn run_with(
         features.experience, features.enabled_modules, features.enabled_packs
     );
     app.insert_resource(rules);
+    // The feature modules of the server, their gates and the routing of their messages
+    crate::modules::register_server_modules(&mut app, &features);
     app.insert_resource(features);
     app.insert_resource(world_map);
     app.insert_resource(seed);

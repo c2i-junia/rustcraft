@@ -142,6 +142,14 @@ impl Content {
         &self.pack_manifests
     }
 
+    /// The ids of the packs read, the base game's first (`pack_manifests`).
+    pub fn pack_ids(&self) -> Vec<String> {
+        self.pack_manifests
+            .iter()
+            .map(|pack| pack.id.clone())
+            .collect()
+    }
+
     /// The properties of the block `id`, those of `BlockId::Debug` for a number the content
     /// does not define, as one a server of other content may send.
     #[inline]
@@ -536,6 +544,49 @@ fn store(mut new: Content) -> &'static Content {
     new
 }
 
+/// The ids of the packs the content of the process was read from, the base game's first.
+pub fn active_pack_ids() -> Vec<String> {
+    content().pack_ids()
+}
+
+/// Which content a session's caches were last built for: its generation and the packs it was
+/// read from. Cheap to compare, unlike two `Content`s, and owned, unlike `content()`.
+#[derive(bevy_ecs::resource::Resource, Debug, Clone, PartialEq, Eq)]
+pub struct SessionContent {
+    /// `Content::generation`.
+    pub generation: u32,
+    /// `Content::pack_ids`: the base game's first.
+    pub packs: Vec<String>,
+}
+
+impl SessionContent {
+    /// That of `content`.
+    pub fn of(content: &Content) -> Self {
+        Self {
+            generation: content.generation,
+            packs: content.pack_ids(),
+        }
+    }
+
+    /// That of the content of the process.
+    pub fn current() -> Self {
+        Self::of(content())
+    }
+
+    /// Whether `content` is the install this was taken from.
+    pub fn matches(&self, content: &Content) -> bool {
+        self.generation == content.generation
+    }
+
+    /// Whether `content` was read from the same packs, in the same order.
+    pub fn same_packs(&self, content: &Content) -> bool {
+        self.packs
+            .iter()
+            .map(String::as_str)
+            .eq(content.pack_manifests.iter().map(|pack| pack.id.as_str()))
+    }
+}
+
 thread_local! {
     /// Whether a name the content lacks, read on this thread, is given a placeholder
     /// (`HoldingPlaces`).
@@ -728,6 +779,37 @@ mod tests {
         assert_eq!(content().items, before.items);
         // the old snapshot is still readable
         assert_eq!(before.block(BlockId::Torch).light_emission, 14);
+    }
+
+    /// A world with the Abyss on, then one with it off: the second reads none of its blocks,
+    /// items, mobs or manifest, and its session is told apart by its packs.
+    #[test]
+    fn the_packs_a_world_enables_toggle_their_content() {
+        let base = source_folder();
+        let abyss: &[String] = &["abyss".to_string()];
+        let none: &[String] = &[];
+        let with = Content::load_packs_filtered(&base, Some(abyss)).unwrap();
+        let without = Content::load_packs_filtered(&base, Some(none)).unwrap();
+
+        let brought = with.module_content_counts("abyss");
+        assert!(brought.blocks > 0 && brought.items > 0 && brought.mobs > 0);
+        assert_eq!(
+            without.module_content_counts("abyss"),
+            ModuleContentCounts::default()
+        );
+        assert_eq!(with.pack_ids(), ["rustcraft", "abyss"]);
+        assert_eq!(without.pack_ids(), ["rustcraft"]);
+        assert_eq!(with.blocks.len(), without.blocks.len() + brought.blocks);
+        assert_eq!(with.mobs.len(), without.mobs.len() + brought.mobs);
+
+        let session = SessionContent::of(&with);
+        assert!(session.same_packs(&with));
+        assert!(!session.same_packs(&without));
+        assert!(SessionContent::of(&without).same_packs(&without));
+        // both loaded, never installed: the same generation
+        assert!(session.matches(&without));
+        assert!(!with.same_properties(&without));
+        assert!(!with.draws_like(&without));
     }
 
     #[test]

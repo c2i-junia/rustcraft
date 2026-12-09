@@ -150,7 +150,9 @@ pub mod telemetry;
 /// 147: the modules and the packs a world has on and its rules in the answer to a join
 /// (`AuthRegisterResponse::active_features`, `rules`), and where each block, item, mob and
 /// recipe comes from with the packs' manifests in the content (`Content::block_origins`,
-/// `pack_manifests`).
+/// `pack_manifests`); the extensible envelope of the feature modules' messages, in both directions
+/// (`ClientToServerMessage::Feature`, `ServerToClientMessage::Feature`, `FeatureMessage`): new
+/// features send their messages in it, and the core message enums stop growing for them.
 pub const PROTOCOL_ID: u64 = 147;
 
 /// The UDP port a server listens on when none is given, and that an address without one means.

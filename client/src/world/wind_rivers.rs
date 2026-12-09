@@ -65,7 +65,10 @@ pub fn wind_rivers_plugin(app: &mut App) {
             (draw_wind_rivers, flow_streaks)
                 .chain()
                 .after(GameSet::Camera)
-                .run_if(in_state(GameState::Game)),
+                .run_if(in_state(GameState::Game))
+                .run_if(crate::features::feature_enabled(
+                    shared::features::ids::ABYSS,
+                )),
         );
 }
 
