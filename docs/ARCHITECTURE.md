@@ -452,7 +452,7 @@ What this asks of code added to the simulation (`simulate_player_movement` and w
   client and the server do not step by the same `delta`.
 
 Blocks follow the same idea: the client applies its own clicks at once, and the server sends
-`BlockUpdates` for every block that changed. The input whose prediction changed a block names
+`BlockUpdates` for every block that changed, at every real-time tick. The input whose prediction changed a block names
 its cell (`PlayerFrameInput::predicted_block`), and the server restates that cell once it
 simulated the input, whatever it did there, so that a refused edit is corrected. The updates
 carry the last input of the player the server simulated (`BlockUpdates::ack_input_seq`): the

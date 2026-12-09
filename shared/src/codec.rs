@@ -255,6 +255,7 @@ mod tests {
                 movement: MovementState::default(),
                 orientation: bevy::math::Quat::IDENTITY,
                 parries: 0,
+                inputs_made_up: 0,
                 input_buffer_margin: -1,
                 place_wait_ms: 200,
             }),

@@ -123,7 +123,10 @@ pub fn broadcast_player_states_system(
                     .send_game_message(player.id, ServerToClientMessage::PlayerState(view.clone()));
             }
         }
-        send_own_state(player, world_map, sent, &mut server);
+        let inputs_made_up = queues
+            .as_deref()
+            .map_or(0, |queues| queues.made_up_in_a_row(player.id));
+        send_own_state(player, inputs_made_up, world_map, sent, &mut server);
 
         let distance = world_map.render_distances.get(player.id) as f32 * CHUNK_SIZE as f32;
         let culled = (distance + CHUNK_SIZE as f32).max(HALF_RATE_DISTANCE);
@@ -169,6 +172,7 @@ pub fn broadcast_player_states_system(
             last_ack_seq: player.last_input_seq,
             last_ack_time: player.last_input_processed,
             inventory_seq: sent.inventory_seq,
+            inputs_made_up,
             movement: player.movement_state(),
             orientation: player.camera_transform.rotation,
             parries: player.parries,
@@ -202,9 +206,11 @@ pub fn broadcast_player_states_system(
 }
 
 /// Sends `player` its inventory, with what it has open, and its vitals, when they changed
-/// since they were last sent to it.
+/// since they were last sent to it. The inventory is after the last input taken: not those made
+/// up since (`inputs_made_up`), whose clicks it does not hold.
 fn send_own_state(
     player: &Player,
+    inputs_made_up: u8,
     world_map: &ServerWorldMap,
     sent: &mut SentPlayers,
     server: &mut RenetServer,
@@ -230,11 +236,13 @@ fn send_own_state(
     let hash = state_hash(&(inventory, open_chest, open_chest_half, open_furnace));
     if sent.inventory != Some(hash) {
         sent.inventory = Some(hash);
-        sent.inventory_seq = player.last_input_seq;
+        sent.inventory_seq = player
+            .last_input_seq
+            .saturating_sub(u32::from(inputs_made_up));
         server.send_game_message(
             player.id,
             ServerToClientMessage::OwnInventory(OwnInventory {
-                seq: player.last_input_seq,
+                seq: sent.inventory_seq,
                 inventory: inventory.clone(),
                 open_chest: open_chest.cloned().map(Box::new),
                 open_chest_half: open_chest_half.cloned().map(Box::new),

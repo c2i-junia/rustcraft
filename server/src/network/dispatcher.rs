@@ -4,7 +4,7 @@ use crate::mob::behavior::mob_behavior_system;
 use crate::mods::Mods;
 use crate::network::broadcast_chat::*;
 use crate::world;
-use crate::world::broadcast_world::broadcast_world_state;
+use crate::world::broadcast_world::{broadcast_block_changes_system, broadcast_world_state};
 use crate::world::data::ServerWorldMap;
 use crate::world::dropped_items::{
     drop_on_death_system, dropped_items_physics_system, pickup_dropped_items_system,
@@ -107,7 +107,7 @@ pub fn setup_resources_and_events(app: &mut App) {
 /// at every one, the messages are read (the inputs into the queue of each client), one input of
 /// each client is taken and simulated with the bots' (the moves, the blows and their landing,
 /// the clicks on the blocks), the arrows and the pearls fly, and each client is sent its
-/// snapshot and the blows. One in `WORLD_TICK_RATIO` is also a world tick (`on_world_tick`):
+/// snapshot, the blows, and the blocks and cracks changed. One in `WORLD_TICK_RATIO` is also a world tick (`on_world_tick`):
 /// the rest of the world runs then, at 20 Hz as it always did (the mobs, the items, the timers
 /// of the players, survival, furnaces, liquids, fire, growth, signals, weather, the mods' ticks,
 /// the chunks and the other broadcasts, the saves), and `ServerTime` counts it.
@@ -293,16 +293,22 @@ pub fn register_systems(app: &mut App) {
                     crate::mob::combat::send_strikes_system,
                 )
                     .chain(),
+                // the blocks and the cracks before the chunks of the world tick, which hold
+                // them as they are
                 (
-                    broadcast_world_state,
-                    world::portals::broadcast_portals_system,
-                    world::ziplines::broadcast_ziplines_system,
-                    world::ether::broadcast_columns_system,
-                    world::chest_lids::broadcast_chest_lids_system,
-                    world::explosion::broadcast_tnt_system,
-                    crate::spells::broadcast_spells_system,
+                    broadcast_block_changes_system,
+                    (
+                        broadcast_world_state,
+                        world::portals::broadcast_portals_system,
+                        world::ziplines::broadcast_ziplines_system,
+                        world::ether::broadcast_columns_system,
+                        world::chest_lids::broadcast_chest_lids_system,
+                        world::explosion::broadcast_tnt_system,
+                        crate::spells::broadcast_spells_system,
+                    )
+                        .run_if(on_world_tick),
                 )
-                    .run_if(on_world_tick),
+                    .chain(),
                 // the projectiles' motions and landings of the other real-time ticks
                 crate::world::broadcast_world::broadcast_projectiles_system,
             ),

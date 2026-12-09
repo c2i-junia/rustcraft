@@ -1775,6 +1775,7 @@ mod tests {
                 movement: Default::default(),
                 orientation: Default::default(),
                 parries: 0,
+                inputs_made_up: 0,
                 input_buffer_margin: 0,
                 place_wait_ms: 0,
             }),

@@ -11,7 +11,9 @@ use crate::world::{
 };
 
 /// The blocks of a world, on the server as on the client: the loaded chunks, and the global
-/// positions of the blocks that changed since the last `take_changed_blocks`.
+/// positions of the blocks that changed since the last `take_changed_blocks`, which the systems
+/// of the server's world tick read, and since the last `take_unsent_blocks`, which its clients
+/// are told of at every tick.
 ///
 /// It also holds the contents of the chests, by position. A container only exists where a chest
 /// stands: replacing or removing the chest, or removing its chunk, drops it. The server holds
@@ -28,6 +30,7 @@ use crate::world::{
 pub struct ChunkMap {
     chunks: HashMap<IVec3, Chunk>,
     changed: HashSet<IVec3>,
+    unsent: HashSet<IVec3>,
     containers: Held<Container>,
     furnaces: Held<Furnace>,
     portals: Portals,
@@ -151,6 +154,12 @@ impl<T> Held<T> {
     }
 }
 
+fn sorted(positions: impl Iterator<Item = IVec3>) -> Vec<IVec3> {
+    let mut positions: Vec<IVec3> = positions.collect();
+    positions.sort_by_key(|pos| (pos.x, pos.y, pos.z));
+    positions
+}
+
 impl ChunkMap {
     /// How deep the world goes: deep unless told otherwise.
     pub fn underground(&self) -> Underground {
@@ -210,9 +219,10 @@ impl ChunkMap {
     /// hear about the blocks of a chunk that is gone. This is not a block change.
     pub fn remove_chunk(&mut self, chunk_pos: IVec3) -> Option<Chunk> {
         let chunk = self.chunks.remove(&chunk_pos)?;
-        if !self.changed.is_empty() {
-            self.changed
-                .retain(|pos| global_block_to_chunk_pos(pos) != chunk_pos);
+        for log in [&mut self.changed, &mut self.unsent] {
+            if !log.is_empty() {
+                log.retain(|pos| global_block_to_chunk_pos(pos) != chunk_pos);
+            }
         }
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
@@ -318,7 +328,7 @@ impl ChunkMap {
         if block.id.is_gravity_crystal() || before.is_some_and(|b| b.id.is_gravity_crystal()) {
             self.index_crystal(pos, Some(&block));
         }
-        self.changed.insert(pos);
+        self.log_change(pos);
         if let Some(journal) = &mut self.journal {
             journal.push((pos, before));
         }
@@ -347,7 +357,7 @@ impl ChunkMap {
         if removed.id.is_gravity_crystal() {
             self.index_crystal(pos, None);
         }
-        self.changed.insert(pos);
+        self.log_change(pos);
         if let Some(journal) = &mut self.journal {
             journal.push((pos, Some(removed)));
         }
@@ -505,8 +515,14 @@ impl ChunkMap {
     /// predicted. Does nothing when the chunk of `pos` is not loaded.
     pub fn touch_block(&mut self, pos: IVec3) {
         if self.is_chunk_loaded(global_block_to_chunk_pos(&pos)) {
-            self.changed.insert(pos);
+            self.log_change(pos);
         }
+    }
+
+    /// Records `pos` in both logs of the blocks.
+    fn log_change(&mut self, pos: IVec3) {
+        self.changed.insert(pos);
+        self.unsent.insert(pos);
     }
 
     /// Keeps the chunks inserted from now on, for `take_loaded_chunks`.
@@ -558,9 +574,18 @@ impl ChunkMap {
     /// The positions of the blocks changed since the previous call, each once, sorted by
     /// `x`, then `y`, then `z`.
     pub fn take_changed_blocks(&mut self) -> Vec<IVec3> {
-        let mut changed: Vec<IVec3> = self.changed.drain().collect();
-        changed.sort_by_key(|pos| (pos.x, pos.y, pos.z));
-        changed
+        sorted(self.changed.drain())
+    }
+
+    /// The positions of the blocks changed since the previous call, as `take_changed_blocks`
+    /// gives them, from a log of its own: neither empties the other's.
+    pub fn take_unsent_blocks(&mut self) -> Vec<IVec3> {
+        sorted(self.unsent.drain())
+    }
+
+    /// `take_changed_cracks`, from a log of its own: neither empties the other's.
+    pub fn take_unsent_cracks(&mut self) -> Vec<(IVec3, Option<crate::world::Crack>)> {
+        self.cracks.take_unsent()
     }
 
     /// Height of the highest block in the column of `position`, 0 for an empty column.

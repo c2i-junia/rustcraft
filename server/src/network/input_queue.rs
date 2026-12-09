@@ -262,6 +262,11 @@ impl ClientInputQueue {
         (self.depth as i64 - INPUT_BUFFER_TARGET as i64).clamp(i8::MIN as i64, i8::MAX as i64) as i8
     }
 
+    /// The inputs made up since the last real one taken (`OwnMotion::inputs_made_up`).
+    pub fn made_up_in_a_row(&self) -> u8 {
+        self.coasted.min(u32::from(u8::MAX)) as u8
+    }
+
     /// The numbered inputs waiting.
     pub fn len(&self) -> usize {
         self.numbered.len()
@@ -291,6 +296,14 @@ impl InputQueues {
     /// The margin of the queue of the client `id` (`ClientInputQueue::margin`), 0 without one.
     pub fn margin(&self, id: PlayerId) -> i8 {
         self.0.get(&id).map_or(0, ClientInputQueue::margin)
+    }
+
+    /// The inputs of the client `id` made up in a row (`ClientInputQueue::made_up_in_a_row`),
+    /// 0 without a queue.
+    pub fn made_up_in_a_row(&self, id: PlayerId) -> u8 {
+        self.0
+            .get(&id)
+            .map_or(0, ClientInputQueue::made_up_in_a_row)
     }
 
     /// The numbered inputs of the client `id` waiting.
@@ -518,9 +531,16 @@ mod tests {
             queue.take();
             assert_eq!(queue.margin(), margin);
         }
+        assert_eq!(queue.made_up_in_a_row(), 0);
         // and none: the tick's input was made up
         assert!(queue.take()[0].made_up);
         assert_eq!(queue.margin(), -(INPUT_BUFFER_TARGET as i8));
+        queue.take();
+        assert_eq!(queue.made_up_in_a_row(), 2);
+        // until a real one is taken
+        queue.push(numbered(7));
+        queue.take();
+        assert_eq!(queue.made_up_in_a_row(), 0);
     }
 
     #[test]

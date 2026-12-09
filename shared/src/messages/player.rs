@@ -113,9 +113,13 @@ pub struct OwnMotion {
     /// The time of that input (`PlayerFrameInput::time_ms`).
     pub last_ack_time: u64,
     /// The input the last inventory sent to the client is after (`OwnInventory::seq`): while
-    /// the client holds that one, its inventory is the server's after `last_ack_seq` too, the
+    /// the client holds that one, its inventory is the server's after `applied_seq` too, the
     /// server sending it again whenever it changes.
     pub inventory_seq: u32,
+    /// How many of the inputs up to `last_ack_seq` the server made up in a row, theirs not come
+    /// in time (`server::network::input_queue`): what they did once, their inventory actions
+    /// among it, waits for the next input it takes (`applied_seq`).
+    pub inputs_made_up: u8,
     pub movement: MovementState,
     pub orientation: Quat,
     /// The hits the shield of the player parried (`Player::parries`): each one is heard.
@@ -129,6 +133,15 @@ pub struct OwnMotion {
     /// `last_ack_seq`, in ms (`place_wait_to_wire`): the client keeps the cadence of its
     /// placements on the server's.
     pub place_wait_ms: u16,
+}
+
+impl OwnMotion {
+    /// The last input of the client whose every action the server's state holds: the inventory
+    /// actions of the later ones are predicted still, those the server made up included.
+    pub fn applied_seq(&self) -> u32 {
+        self.last_ack_seq
+            .saturating_sub(u32::from(self.inputs_made_up))
+    }
 }
 
 /// `Player::place_wait_ms` on the wire (`OwnMotion::place_wait_ms`): `u16::MAX` is the wait
@@ -352,8 +365,9 @@ pub struct PlayerStateView {
 /// holds, sent to it alone on the gameplay channel when they changed, and when it joins.
 #[derive(Message, Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct OwnInventory {
-    /// The last input of the player the server had simulated (`PlayerFrameInput::seq`): the
-    /// client replays on it the inventory actions of its inputs after it.
+    /// The last input of the player whose actions the inventory holds
+    /// (`OwnMotion::applied_seq`): the client replays on it the inventory actions of its inputs
+    /// after it.
     pub seq: u32,
     pub inventory: Inventory,
     /// What the chest `inventory.open_chest` holds, or the chest on the back of the mount

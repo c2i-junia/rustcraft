@@ -422,6 +422,7 @@ fn bench_player_updates() {
         movement: player.movement_state(),
         orientation: player.camera_transform.rotation,
         parries: 0,
+        inputs_made_up: 0,
         input_buffer_margin: 0,
         place_wait_ms: 0,
     };

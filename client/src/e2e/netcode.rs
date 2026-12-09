@@ -748,13 +748,11 @@ fn a_placement_refused_by_a_mode_the_client_did_not_know_yet_leaves_no_ghost() {
     a_refused_placement_is_taken_back(false, 0);
 }
 
-/// The server acknowledges the refused click in the snapshot of the next real-time tick, which
-/// drops the dirt it took from the inventory replayed, but restates the cell only with the block
-/// updates of the next world tick (`broadcast_world_state` runs at 20 Hz): for up to two ticks,
-/// the client shows the dirt given back and the ghost still there.
+/// The server restates the cell of a refused click at the real-time tick that acknowledges it
+/// (`broadcast_block_changes_system`): at no frame does the client show the dirt given back by
+/// that acknowledgement beside the ghost, whatever the phase of the world ticks.
 #[test]
-#[ignore = "defect: the inventory of a refused placement is given back up to 2 ticks before its \
-            ghost goes (snapshots at 60 Hz, block updates at 20 Hz)"]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn a_refused_placement_never_shows_its_dirt_given_back_beside_its_ghost() {
     for offset_ticks in 0..3 {
         a_refused_placement_is_taken_back(true, offset_ticks);

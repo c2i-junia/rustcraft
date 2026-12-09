@@ -218,11 +218,11 @@ impl OwnSync {
         match &self.base {
             // the inventory of the server did not change since the one the client holds
             Some(base) if own.inventory_seq <= base.seq => {
-                self.base_holds_through = self.base_holds_through.max(own.last_ack_seq);
+                self.base_holds_through = self.base_holds_through.max(own.applied_seq());
             }
             _ => {
                 let held = self.coming.entry(own.inventory_seq).or_default();
-                *held = (*held).max(own.last_ack_seq);
+                *held = (*held).max(own.applied_seq());
             }
         }
         self.stale = true;
@@ -515,7 +515,10 @@ fn reconcile_prediction(
                 .map(|input| input.seq)
                 .collect::<Vec<_>>()
         );
-        unacknowledged_inputs.clear();
+        // but those whose inventory actions it has yet to play, when it made up their ticks
+        if keep_from == acknowledged {
+            unacknowledged_inputs.clear();
+        }
     }
     unacknowledged_inputs.retain(|input| input.seq >= acknowledged.min(keep_from));
 
@@ -711,6 +714,7 @@ mod tests {
                 movement: self.movement,
                 orientation: self.orientation,
                 parries: self.parries,
+                inputs_made_up: 0,
                 input_buffer_margin: 0,
                 place_wait_ms: 0,
             }
@@ -2498,6 +2502,7 @@ mod tests {
                 movement: MovementState::default(),
                 orientation: Quat::IDENTITY,
                 parries: 0,
+                inputs_made_up: 0,
                 input_buffer_margin: 0,
                 place_wait_ms: 0,
             }),
@@ -2557,5 +2562,41 @@ mod tests {
 
         sync.receive(own_inventory(8));
         assert_eq!(sync.first_needed(9), 9, "it held through the input 9");
+    }
+
+    /// An input that comes late is made up by the server, which acknowledges its number, even
+    /// one the client has not reached, before it applies the click it carried: the click stays
+    /// predicted until an input the server took says it holds it.
+    #[test]
+    fn a_click_of_an_input_the_server_made_up_is_not_taken_back() {
+        use shared::players::inventory::InventoryAction;
+        use shared::world::{ItemId, ItemStack};
+
+        let (mut app, _) = app_with_player();
+        let mut click = input(20);
+        click.inventory_actions = vec![InventoryAction::LeftClickSlot(0)];
+        app.insert_resource(UnacknowledgedInputs(vec![input(10), click]));
+        let sticks = ItemStack {
+            item_id: ItemId::Stick,
+            item_type: ItemId::Stick.get_default_type(),
+            nb: 3,
+        };
+        let mut before = own_inventory(10);
+        before.inventory.inner.insert(0, sticks);
+        let held = |app: &App| app.world().resource::<Inventory>().floating;
+        let mut news = app.world_mut().resource_mut::<PlayerNews>();
+        news.inventory = Some(before);
+        news.snapshot(own_snapshot(1, 10, 10));
+        app.update();
+        assert_eq!(held(&app), Some(sticks), "predicted");
+
+        let mut coasting = own_snapshot(2, 22, 10);
+        coasting.own.as_mut().unwrap().inputs_made_up = 3;
+        app.world_mut()
+            .resource_mut::<PlayerNews>()
+            .snapshot(coasting);
+        app.update();
+
+        assert_eq!(held(&app), Some(sticks), "the click is still on its way");
     }
 }

@@ -27,11 +27,12 @@ pub struct Crack {
 }
 
 /// The cracks of a world, by cell, and the cells whose crack changed since the last
-/// `take_changed`, each with the crack it had before.
+/// `take_changed`, and since the last `take_unsent`, each with the crack it had before.
 #[derive(Clone, Debug, Default)]
 pub struct MiningCracks {
     cracks: HashMap<IVec3, Crack>,
     changed: HashMap<IVec3, Option<Crack>>,
+    unsent: HashMap<IVec3, Option<Crack>>,
 }
 
 impl MiningCracks {
@@ -58,6 +59,7 @@ impl MiningCracks {
             None => self.cracks.remove(&pos),
         };
         self.changed.entry(pos).or_insert(before);
+        self.unsent.entry(pos).or_insert(before);
     }
 
     /// The cracks, in no order.
@@ -78,9 +80,12 @@ impl MiningCracks {
     /// The cells whose crack changed since the previous call, each once with the crack it had
     /// before the first change, sorted by `x`, then `y`, then `z`.
     pub(crate) fn take_changed(&mut self) -> Vec<(IVec3, Option<Crack>)> {
-        let mut changed: Vec<(IVec3, Option<Crack>)> = self.changed.drain().collect();
-        changed.sort_by_key(|(pos, _)| (pos.x, pos.y, pos.z));
-        changed
+        sorted(self.changed.drain())
+    }
+
+    /// `take_changed`, from a log of its own: neither empties the other's.
+    pub(crate) fn take_unsent(&mut self) -> Vec<(IVec3, Option<Crack>)> {
+        sorted(self.unsent.drain())
     }
 
     /// Forgets the cracks of the chunk at `chunk_pos`, and their changes.
@@ -89,10 +94,18 @@ impl MiningCracks {
         if !self.cracks.is_empty() {
             self.cracks.retain(|pos, _| !of_chunk(pos));
         }
-        if !self.changed.is_empty() {
-            self.changed.retain(|pos, _| !of_chunk(pos));
+        for log in [&mut self.changed, &mut self.unsent] {
+            if !log.is_empty() {
+                log.retain(|pos, _| !of_chunk(pos));
+            }
         }
     }
+}
+
+fn sorted(changes: impl Iterator<Item = (IVec3, Option<Crack>)>) -> Vec<(IVec3, Option<Crack>)> {
+    let mut changes: Vec<(IVec3, Option<Crack>)> = changes.collect();
+    changes.sort_by_key(|(pos, _)| (pos.x, pos.y, pos.z));
+    changes
 }
 
 /// The stage of the cracks drawn on a block `id` broken by `progress`, from 0 to

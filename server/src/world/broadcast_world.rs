@@ -131,6 +131,66 @@ const MOST_LOOKED_AT_PER_BROADCAST: usize = 16 * 1024;
 /// player's own taking the rest: neither starves while the other is being sent.
 const PORTAL_CHUNKS_PER_BROADCAST: usize = MAX_CHUNKS_PER_BROADCAST / 4;
 
+/// Tells each client the blocks and the cracks changed since the last real-time tick, in the
+/// chunks it has: at every tick, with the snapshot that acknowledges the inputs that made them,
+/// so that a refused block goes the very tick its item comes back. The rest of the world is sent
+/// at the world rate (`broadcast_world_state`), which runs after this on its ticks: a chunk sent
+/// then holds the blocks as they are.
+pub fn broadcast_block_changes_system(
+    mut server: ResMut<RenetServer>,
+    mut world_map: ResMut<ServerWorldMap>,
+) {
+    let world_map = world_map.as_mut();
+    let chunks = &mut world_map.chunks;
+    let changed = chunks.take_unsent_blocks();
+    // The cracks changed, sent on their own: no block changes with them (`shared::world::mining`)
+    let changed_cracks = crack_changes(chunks);
+    if changed.is_empty() && changed_cracks.is_empty() {
+        return;
+    }
+    shared::perf_scope!("server.broadcast.blocks");
+
+    for client in server.clients_id() {
+        let Some(player) = world_map.players.get(&client) else {
+            continue;
+        };
+        let Some(sent_chunks) = world_map.sent_chunks.get(&client) else {
+            continue;
+        };
+        // The updates of the blocks go on the gameplay channel, applied as they come, each on
+        // the copy of its chunk it names (`BlockUpdate::generation`), never behind the chunks
+        // They tell the last input of its player played (`BlockUpdates::ack_input_seq`): the
+        // client's predicted edits up to it are settled by them (`client::world::prediction`)
+        let updates = block_updates(
+            chunks,
+            &changed,
+            &sent_chunks.chunks,
+            &sent_chunks.generations,
+        );
+        if !updates.is_empty() {
+            server.send_game_message(
+                client,
+                ServerToClientMessage::BlockUpdates(BlockUpdates {
+                    ack_input_seq: player.last_input_seq,
+                    updates,
+                }),
+            );
+        }
+        let cracks: Vec<BlockCrack> = changed_cracks
+            .iter()
+            .filter(|crack| {
+                sent_chunks
+                    .chunks
+                    .contains(&global_block_to_chunk_pos(&crack.position))
+            })
+            .copied()
+            .collect();
+        if !cracks.is_empty() {
+            server.send_game_message(client, ServerToClientMessage::BlockCracks(cracks));
+        }
+    }
+}
+
 pub fn broadcast_world_state(
     mut server: ResMut<RenetServer>,
     (time, realtime): (Res<ServerTime>, Option<Res<RealtimeTick>>),
@@ -153,9 +213,10 @@ pub fn broadcast_world_state(
     let players = &world_map.players;
     let chunks = &mut world_map.chunks;
 
+    // The clients were told at their own tick (`broadcast_block_changes_system`): these logs
+    // are those of the systems of the world tick, which read them before this empties them
     let changed = chunks.take_changed_blocks();
-    // The cracks changed, sent on their own: no block changes with them (`shared::world::mining`)
-    let changed_cracks = crack_changes(chunks);
+    chunks.take_changed_cracks();
     // The only drain of the change log is also what tells the save which chunks to write. A
     // position the server only restated (`touch_block`) marks its chunk dirty too, which costs
     // one needless chunk write and is not worth telling apart.
@@ -247,8 +308,7 @@ pub fn broadcast_world_state(
         } else {
             sent_chunks.pace.budget()
         };
-        let (unloads, block_updates, new_map) =
-            world_messages_within(chunks, &changed, &reach, sent_chunks, most);
+        let (unloads, new_map) = world_messages_within(chunks, &reach, sent_chunks, most);
         let generation = sent_chunks.broadcasts;
         let unchanged = std::mem::take(&mut sent_chunks.kept.unchanged);
         drop(chunks_scope);
@@ -284,31 +344,6 @@ pub fn broadcast_world_state(
             );
         }
 
-        // The updates of the blocks go on the gameplay channel, applied as they come, each on
-        // the copy of its chunk it names (`BlockUpdate::generation`), never behind the chunks
-        // They tell the last input of its player played (`BlockUpdates::ack_input_seq`): the
-        // client's predicted edits up to it are settled by them (`client::world::prediction`)
-        if !block_updates.is_empty() {
-            server.send_game_message(
-                client,
-                ServerToClientMessage::BlockUpdates(BlockUpdates {
-                    ack_input_seq: player.last_input_seq,
-                    updates: block_updates,
-                }),
-            );
-        }
-        let cracks: Vec<BlockCrack> = changed_cracks
-            .iter()
-            .filter(|crack| {
-                sent_chunks
-                    .chunks
-                    .contains(&global_block_to_chunk_pos(&crack.position))
-            })
-            .copied()
-            .collect();
-        if !cracks.is_empty() {
-            server.send_game_message(client, ServerToClientMessage::BlockCracks(cracks));
-        }
         // One channel carries the chunks and these, in this order: a chunk is unloaded before
         // it can be sent again
         if !unloads.is_empty() {
@@ -854,11 +889,10 @@ impl MobView {
     }
 }
 
-/// What the client of a player of reach `reach` must be sent: the chunks it must forget, then
-/// the updates of its chunks, then the chunks within the reach it lacks: its own, within the
-/// render distance, and those around the twins of the portals, which take at most
-/// `PORTAL_CHUNKS_PER_BROADCAST`. The unloads come first, so that no update is sent for a chunk
-/// the client is told to forget.
+/// What the client of a player of reach `reach` must be sent on a world tick: the updates of
+/// the chunks it has (`broadcast_block_changes_system`), then the chunks it must forget, then
+/// the chunks within the reach it lacks: its own, within the render distance, and those around
+/// the twins of the portals, which take at most `PORTAL_CHUNKS_PER_BROADCAST`.
 ///
 /// While the reach stays the same, the chunks of its own a client holds all of, nearest first,
 /// are not looked at again (`SentChunks::progress`): with a large render distance, they are
@@ -872,19 +906,21 @@ pub(super) fn world_messages_around<'a>(
     reach: &ChunkReach,
     sent: &mut SentChunks,
 ) -> (Vec<IVec3>, Vec<BlockUpdate>, NewChunks<'a>) {
-    world_messages_within(chunks, changed, reach, sent, MAX_CHUNKS_PER_BROADCAST)
+    let updates = block_updates(chunks, changed, &sent.chunks, &sent.generations);
+    let (unloads, new_chunks) =
+        world_messages_within(chunks, reach, sent, MAX_CHUNKS_PER_BROADCAST);
+    (unloads, updates, new_chunks)
 }
 
-/// `world_messages_around`, with at most `most` new chunks of varied cells (and
-/// `MAX_UNIFORM_CHUNKS_PER_BROADCAST` of one kind), a quarter of them at most around the twins:
-/// none while the client is behind on the chunks already sent.
+/// The unloads and the new chunks of `world_messages_around`, with at most `most` new chunks of
+/// varied cells (and `MAX_UNIFORM_CHUNKS_PER_BROADCAST` of one kind), a quarter of them at most
+/// around the twins: none while the client is behind on the chunks already sent.
 fn world_messages_within<'a>(
     chunks: &'a ChunkMap,
-    changed: &[IVec3],
     reach: &ChunkReach,
     sent: &mut SentChunks,
     most: usize,
-) -> (Vec<IVec3>, Vec<BlockUpdate>, NewChunks<'a>) {
+) -> (Vec<IVec3>, NewChunks<'a>) {
     sent.broadcasts += 1;
     let generation = sent.broadcasts;
     let (unloads, held) = match &sent.progress {
@@ -902,7 +938,6 @@ fn world_messages_within<'a>(
     let lacking = || offsets[held..].iter().map(|&offset| reach.center + offset);
     let looked_at = || lacking().take(MOST_LOOKED_AT_PER_BROADCAST);
     let portal_lacking = || portal_chunks[portal_held..].iter().copied();
-    let updates = block_updates(chunks, changed, &sent.chunks, &sent.generations);
     let mut new_chunks = NewChunks::new();
     let portal_varied = add_chunks_to_send(
         chunks,
@@ -928,7 +963,7 @@ fn world_messages_within<'a>(
         .take_while(|chunk| sent.chunks.contains(chunk))
         .count();
     sent.portal_progress = Some((reach.clone(), portal_chunks, portal_held + portal_now_held));
-    (unloads, updates, new_chunks)
+    (unloads, new_chunks)
 }
 
 /// The chunks of `sent` more than `UNLOAD_MARGIN` chunks beyond `reach` (`ChunkReach::kept`),
@@ -954,7 +989,7 @@ fn take_chunks_to_unload(reach: &ChunkReach, sent: &mut HashSet<IVec3>) -> Vec<I
 /// block takes it on the clients too (`ChunkMap::remove_block`).
 fn crack_changes(chunks: &mut ChunkMap) -> Vec<BlockCrack> {
     chunks
-        .take_changed_cracks()
+        .take_unsent_cracks()
         .into_iter()
         .filter_map(|(position, before)| {
             let now = chunks.crack(position);
@@ -2449,14 +2484,16 @@ mod tests {
             let (unloads, updates, new_chunks) =
                 world_messages_around(&chunks, &changed, &reach, &mut sent);
 
-            for chunk in unloads {
-                assert!(client.remove_chunk(chunk).is_some(), "step {step}: {chunk}");
-            }
+            // the updates, then the unloads and the chunks, as a world tick sends them
             for update in &updates {
                 let chunk = global_block_to_chunk_pos(&update.position);
                 assert!(client.is_chunk_loaded(chunk), "step {step}: {chunk}");
             }
-            deliver(&mut client, (updates, new_chunks));
+            deliver(&mut client, (updates, NewChunks::new()));
+            for chunk in unloads {
+                assert!(client.remove_chunk(chunk).is_some(), "step {step}: {chunk}");
+            }
+            deliver(&mut client, (Vec::new(), new_chunks));
 
             let held: HashSet<IVec3> = client.chunk_positions().collect();
             assert_eq!(held, sent.chunks, "step {step}");

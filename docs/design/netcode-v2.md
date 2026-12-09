@@ -200,6 +200,10 @@ Per client, a jitter buffer of inputs by `InputSeq` (`server/src/network/input_q
   margin and 1.5 % slower from a margin of 2, else at 1: the network's jitter moves the margin
   by one without a nudge. Unnumbered inputs (`seq` 0, the tests') are taken at the pace of real
   time. `OwnMotion::input_buffer_margin: i8` carries the margin.
+- A made-up input is acknowledged before what it did once is played. `OwnMotion::inputs_made_up`
+  counts those in a row, `OwnInventory::seq` leaves them out, and the client replays its
+  inventory actions and consumption from the last input taken (`OwnMotion::applied_seq`), so
+  that a click on a slot is never taken back while it waits.
 
 ### Symmetric simulation
 
@@ -411,7 +415,11 @@ through the ledger.
   (`ChunkMap::touch_block` in `simulate_player_block_interactions`): accepted, refused, another
   face, a mob in the way, a block the client did not know of.
 - `ServerToClientMessage::BlockUpdates` is now `BlockUpdates { ack_input_seq, updates }`: the
-  last input of the receiving player the server simulated (`last_input_seq`).
+  last input of the receiving player the server simulated (`last_input_seq`). They go at every
+  real-time tick, cracks included (`broadcast_block_changes_system`), with the snapshot that
+  acknowledges the input: a refused block goes as its item comes back. They read a log of their
+  own (`ChunkMap::take_unsent_blocks`, `take_unsent_cracks`); the world's systems read the
+  other one, emptied at the world rate by `broadcast_world_state`.
 - The ledger records each predicted cell with the seq of the last input that changed it. An
   update of a pending cell while `ack_input_seq` is older is stale: held, never drawn. Once
   `ack_input_seq` reaches the edit, the cell is settled: the held update, then the batch, are
