@@ -248,6 +248,48 @@ Per client, a jitter buffer of inputs by `InputSeq` (`server/src/network/input_q
 - The Bed Wars fireball becomes a projectile entity (`modapi` call `spawn_projectile`), drawn
   and rewound as any projectile.
 
+### As built (amended with the Phase 4 interpolation lot)
+
+- `RemoteClock` (`client/src/player/interpolation.rs`) is a second-order loop on the arrivals of
+  the snapshot channel (`PlayerSnapshot`, `MobMotions`, `ItemMotions`, observed as they are
+  read, not the reliable messages a resend holds back): its phase is pulled toward each arrival
+  both ways (3 /s, at most 0.1 tick an update, so the time drawn never steps back) and its rate
+  learns the server's (2.25 /s², 48 to 72 ticks a second), so a server at 58 TPS keeps the
+  buffer full. Of the updates read in one frame only the newest counts; one more than 1 s off
+  resets it.
+- The delay is `clamp(2 ticks + 2.5 × (jitter − 5.5 ms), 2 ticks, 120 ms)`, the jitter an EMA
+  (gain 1/16, RFC 3550) of the difference between the spacing of the arrivals and of their
+  ticks, less the part of a frame that reading once a frame adds by itself. It rises by 50 ms a
+  second at most and relaxes by 10 ms a second (not the 1 ms per 100 ms of the plan): 33 ms on a
+  clean network. `RemoteClock::render_tick(now)` and `interpolation_delay_secs()` are the one
+  timeline of the players, the bots, the mobs, the projectiles and the dropped items.
+- `PlayerFrameInput::interpolation_ms: u8` tells the server the client's delay with each input,
+  and the rewind cap counts it (`rewind_cap_secs(rtt, interpolation_ms)`, clamped to the
+  client's bounds) instead of a fixed 33 ms.
+- `PlayerSnapshot` carries a compact `PlayerMotion` of the others, not their whole
+  `MovementState`: position, a smallest-three `PackedRotation` (u32), `teleport_epoch: u16` and a
+  `RemotePose` (`PoseFlags` bits, gravity, velocity, footwork, bow draw, combat, riding,
+  fencing, seat, rest, eating, parries, hand uses). Each remote player keeps a `Track` of 64
+  snapshots; the pose of the snapshot at or before `render_tick` is applied to its `Player`, so
+  its model, stance, blows and footsteps are those of the body drawn. A new `teleport_epoch`
+  clears the track and snaps (a portal two blocks away included); the speed heuristic is gone,
+  a jump past 64 blocks still snaps.
+- Mobs and dropped items keep a `Track<Placement>` on the same clock and wait at their last
+  state rather than extrapolate; a change of `passes` snaps. The mob messages and the dropped
+  items' are stamped with `RealtimeTick`. The projectiles' motions (arrows, bolts, pearls,
+  fireballs) go at every real-time tick (`broadcast_projectiles_system` between the world
+  ticks); `MobRemoved(id, Option<MobEnd>)` carries where a projectile landed, which the client
+  draws it on to before it goes. A remote player carried on a mount sits on the mount drawn; a
+  driver has its mount drawn under it.
+- Dropped items: `DroppedItemsUpdate` (reliable) carries the spawns, the changes, the removals
+  and each item once it comes to rest; their motions go in `ItemMotions` (appended variant, the
+  snapshot channel).
+- The fireball is `MobKind::Fireball` (appended), launched by the mods with
+  `mobs.launch-fireball(owner, at, velocity, life)` and read with `mobs.fireball(mob)` (where,
+  and whether it burst, kept a second); the server flies it at 60 Hz and bursts it on a block or
+  a player (not its owner for 3 ticks, nor a `damage_immune` one), and the mod makes its blast.
+  It is not rewound: a fireball is slow and large.
+
 ### `WorldHistory` lag compensation
 
 Replaces `BoxHistory` (`server/src/mob/rewind.rs`).
