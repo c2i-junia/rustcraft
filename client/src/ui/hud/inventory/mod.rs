@@ -59,6 +59,7 @@ pub struct InventoryDialog;
 
 /// A slot of the player's inventory, in the hotbar or in the inventory panel.
 #[derive(Component)]
+#[require(crate::ui::widgets::tooltip::TooltipPicture)]
 pub struct InventoryCell {
     pub id: u32,
 }

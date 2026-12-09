@@ -216,6 +216,9 @@ pub struct BlockInteractions {
     pub bedrolls: Vec<IVec3>,
     /// The frames of maps the player clicked, to put the held map on or take the one there.
     pub frames: Vec<IVec3>,
+    /// The photo frames the player clicked, to hang the held print on or take the one there
+    /// (`world::photos`).
+    pub photo_frames: Vec<IVec3>,
     /// The item frames and the flower pots the player clicked, to put the held item in, turn
     /// the item shown or take the plant back (`decor`).
     pub displays: Vec<IVec3>,
@@ -293,6 +296,7 @@ pub fn simulate_player_block_interactions(
     let mut placed_at = Vec::new();
     let (mut signs, mut bedrolls, mut fertilized) = (Vec::new(), Vec::new(), Vec::new());
     let (mut frames, mut drawn_maps) = (Vec::new(), Vec::new());
+    let mut photo_frames = Vec::new();
     let (mut displays, mut banners) = (Vec::new(), Vec::new());
     let mut used = Vec::new();
     let mut used_items = Vec::new();
@@ -360,6 +364,7 @@ pub fn simulate_player_block_interactions(
                     &mut signs,
                     &mut bedrolls,
                     &mut frames,
+                    &mut photo_frames,
                     &mut displays,
                     &mut fertilized,
                     &mut used,
@@ -545,6 +550,7 @@ pub fn simulate_player_block_interactions(
         signs,
         bedrolls,
         frames,
+        photo_frames,
         displays,
         banners,
         drawn_maps,
@@ -1141,6 +1147,7 @@ fn use_block(
     signs: &mut Vec<IVec3>,
     bedrolls: &mut Vec<IVec3>,
     frames: &mut Vec<IVec3>,
+    photo_frames: &mut Vec<IVec3>,
     displays: &mut Vec<IVec3>,
     fertilized: &mut Vec<IVec3>,
     used: &mut Vec<UsedBlock>,
@@ -1242,6 +1249,7 @@ fn use_block(
         }
         (BlockId::FlowerPot | BlockId::ItemFrame, _) => displays.push(pos),
         (BlockId::MapFrame, _) => frames.push(pos),
+        (BlockId::PhotoFrame, _) => photo_frames.push(pos),
         (BlockId::RipeBerryBush, _) => {
             become_block(world_map, pos, BlockId::BerryBush);
             give(player, ItemId::Berries, 2);
@@ -1563,7 +1571,8 @@ fn place_block(
         | BlockId::Door
         | BlockId::Bedroll
         | BlockId::Sign
-        | BlockId::MapFrame => facing(&action.camera),
+        | BlockId::MapFrame
+        | BlockId::PhotoFrame => facing(&action.camera),
         id if id.form().is_some_and(Form::faces_placer) => facing(&action.camera),
         // A frame, a canvas or a banner hangs on the wall it is placed against
         id if id.decor_kind().is_some_and(DecorKind::on_wall) => {

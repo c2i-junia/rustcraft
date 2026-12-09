@@ -115,16 +115,18 @@ fn spell_wheel_holds(
 }
 
 /// The number keys select a hotbar slot, during gameplay only, but while the spell wheel picks a
-/// glyph with them.
+/// glyph with them, or the photo camera raised a film.
 pub fn select_hotbar_slot_with_keys(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     ui_mode: Res<UIMode>,
     mut hotbar: Query<&mut Hotbar>,
     ring: Option<Res<crate::spells::Ring>>,
     key_map: Option<Res<KeyMap>>,
+    viewfinder: Option<Res<crate::photo::Viewfinder>>,
 ) {
     if *ui_mode != UIMode::Closed
         || spell_wheel_holds(ring, Some(&keyboard_input), key_map.as_deref())
+        || viewfinder.is_some_and(|viewfinder| viewfinder.raised())
     {
         return;
     }
@@ -136,7 +138,8 @@ pub fn select_hotbar_slot_with_keys(
 }
 
 /// The mouse wheel and the trackpad change the selected hotbar slot, during gameplay only, but
-/// while the spell wheel turns with them.
+/// while the spell wheel turns with them, or the photo camera raised zooms.
+#[allow(clippy::too_many_arguments)]
 pub fn select_hotbar_slot_with_wheel(
     mut scroll: MessageReader<MouseWheel>,
     ui_mode: Res<UIMode>,
@@ -145,9 +148,11 @@ pub fn select_hotbar_slot_with_wheel(
     ring: Option<Res<crate::spells::Ring>>,
     keyboard_input: Option<Res<ButtonInput<KeyCode>>>,
     key_map: Option<Res<KeyMap>>,
+    viewfinder: Option<Res<crate::photo::Viewfinder>>,
 ) {
     if *ui_mode != UIMode::Closed
         || spell_wheel_holds(ring, keyboard_input.as_deref(), key_map.as_deref())
+        || viewfinder.is_some_and(|viewfinder| viewfinder.raised())
     {
         scroll.clear();
         *remainder = 0.;

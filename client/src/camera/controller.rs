@@ -140,7 +140,7 @@ pub fn camera_control_system(
             turn.begin();
         }
         let frame = controller.gravity;
-        let sensitivity = settings.radians_per_pixel() * zoom.scale();
+        let sensitivity = settings.radians_per_pixel() * zoom.look_scale(settings.fov_radians());
         // A glider leans into its turns: the camera rolls with the speed of the turn
         let seconds = time.delta_secs();
         let turn = if seconds > 0.0 {

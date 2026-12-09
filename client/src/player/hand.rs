@@ -693,6 +693,7 @@ pub fn move_the_hand(
         With<ViewModel>,
     >,
     mut holders: Query<&mut ItemHolder>,
+    viewfinder: Option<Res<crate::photo::Viewfinder>>,
 ) {
     let mut used = false;
     if let Ok(hotbar) = hotbar.single() {
@@ -709,8 +710,11 @@ pub fn move_the_hand(
     used &= alive && *ui_mode == UIMode::Closed && mouse.pressed(MouseButton::Right);
     used |= animation.used(Hand::Main);
     for (mut motion, mut transform, mut visibility, children) in &mut roots {
-        // away from the eyes, the camera has no hand, nor in bed
-        let shown = alive && player.sleeping.is_none() && !away.0;
+        // away from the eyes, the camera has no hand, nor in bed, nor behind a photo camera
+        let raised = viewfinder
+            .as_ref()
+            .is_some_and(|viewfinder| viewfinder.raised());
+        let shown = alive && player.sleeping.is_none() && !away.0 && !raised;
         visibility.set_if_neq(if shown && *view_mode == ViewMode::FirstPerson {
             Visibility::Inherited
         } else {

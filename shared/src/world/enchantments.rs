@@ -273,6 +273,7 @@ impl ItemType {
             | Self::Map { .. }
             | Self::Treasure { .. }
             | Self::Brewed { .. }
+            | Self::Photo { .. }
             | Self::Banner { .. } => None,
         }
     }

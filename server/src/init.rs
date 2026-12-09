@@ -804,6 +804,7 @@ fn load_world(
         boss: crate::mob::boss::Boss::saved(world_data.boss_defeated),
         guardians: crate::mob::guardians::Guardians::saved(world_data.guardians_defeated),
         paper_maps: Default::default(),
+        photos: Default::default(),
         fishing: Default::default(),
         ghosts: Default::default(),
         placed_maps: Default::default(),

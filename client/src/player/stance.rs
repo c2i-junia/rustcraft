@@ -170,7 +170,11 @@ pub fn fov_system(
     let wobble = wobble.map_or(1.0, |wobble| wobble.0);
     // and a spell cast kicks it (`crate::spells::kick_fov`)
     let spell = spell.map_or(1.0, |spell| spell.0);
-    let target = settings.fov_radians() * scale * zoom.scale() * wobble * spell;
+    // A photo camera at the eye sees through its lens, whatever the body does
+    let target = match zoom.lens {
+        Some(lens) => lens,
+        None => settings.fov_radians() * scale * zoom.scale() * wobble * spell,
+    };
     let t = easing(time.delta_secs());
     for mut projection in &mut projections {
         // Reached through `bypass_change_detection` first: a camera at its field of view must

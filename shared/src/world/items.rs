@@ -724,6 +724,11 @@ LiftTablet,
 /// A quick weapon, light, which hurts twice as much from behind and is thrown by its held blow
 /// (`players::fencing`).
 Dagger,
+// The photos (`world::photos`)
+/// Raised by a right click, it takes a photo by the left one, printed on a paper.
+Camera,
+/// A print of a camera's shot (`ItemType::Photo`), hung on photo frames.
+Photo,
 }
 
 impl ItemId {
@@ -1133,6 +1138,10 @@ pub enum ItemType {
     Brewed {
         longer: bool,
         stronger: bool,
+    },
+    /// A print of a camera's shot, and the id the server keeps its picture by (`photos`).
+    Photo {
+        id: super::photos::PhotoId,
     },
 }
 

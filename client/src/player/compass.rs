@@ -7,7 +7,7 @@ use std::f32::consts::TAU;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use shared::players::ViewMode;
-use shared::world::ItemId;
+use shared::world::{ItemId, ItemStack};
 
 use crate::camera::CameraController;
 use crate::ui::hud::minimap::cartography::Cartography;
@@ -90,9 +90,33 @@ pub struct SlotPictures<'w> {
     materials: Res<'w, MaterialResource>,
     needle: Option<Res<'w, CompassNeedle>>,
     home: Option<Res<'w, HomeNeedle>>,
+    prints: Option<Res<'w, crate::photo::Prints>>,
 }
 
 impl SlotPictures<'_> {
+    /// The image the sprites of `sprite` are cut from.
+    pub fn sprites(&self) -> Option<Handle<Image>> {
+        Some(self.materials.items.as_ref()?.texture.clone())
+    }
+
+    /// The icon of the print of a photo, shown in its slot in place of its sprite once the
+    /// server sent it.
+    pub fn print_icon(&self, stack: &ItemStack) -> Option<Handle<Image>> {
+        self.prints.as_ref()?.icon(crate::photo::photo_of(stack)?)
+    }
+
+    /// The picture of the print of a photo, for its tooltip.
+    pub fn print_picture(&self, stack: &ItemStack) -> Option<Handle<Image>> {
+        self.prints
+            .as_ref()?
+            .picture(crate::photo::photo_of(stack)?)
+    }
+
+    /// What the tooltip of a photo says of its print (`crate::photo::print_lines`).
+    pub fn print_lines(&self, stack: &ItemStack) -> Option<(String, String)> {
+        crate::photo::print_lines(stack, self.prints.as_ref()?)
+    }
+
     pub fn sprite(&self, item: ItemId) -> Option<TextureAtlas> {
         let atlas = self.materials.items.as_ref()?;
         let turned = match item {

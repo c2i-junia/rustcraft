@@ -67,6 +67,10 @@ pub const STC_CHANNELS: [u8; 5] = [
     STC_CHUNK_DATA_CHANNEL,
 ];
 
+/// A message of the photos heavier than this many bytes carries the picture of a print: it goes
+/// with the chunks, so that it never holds the chat.
+const HEAVY_FEATURE_BYTES: usize = 4 * 1024;
+
 /// The most inputs sent before the new ones of a frame that each packet of inputs carries
 /// again (`docs/rfcs/netcode-v2.md`, §2): up to that many packets lost in a row lose no input.
 pub const INPUT_REDUNDANCY: usize = 4;
@@ -200,6 +204,13 @@ impl ChannelResolvableExt for ServerToClientMessage {
             | ServerToClientMessage::Scenery(_)
             | ServerToClientMessage::PaperMap { .. }
             | ServerToClientMessage::Decorations(_) => STC_CHUNK_DATA_CHANNEL,
+            // The pictures of the prints: heavy, as the maps
+            ServerToClientMessage::Feature(msg)
+                if msg.feature == crate::world::photos::PHOTOS_FEATURE
+                    && msg.payload.len() > HEAVY_FEATURE_BYTES =>
+            {
+                STC_CHUNK_DATA_CHANNEL
+            }
             _ => STC_STANDARD_CHANNEL,
         }
     }
@@ -212,6 +223,23 @@ mod tests {
     use crate::messages::{
         BlockUpdate, OwnVitals, PlayerFrameInput, PlayerSnapshot, PlayerStruck, WorldUpdate,
     };
+
+    #[test]
+    fn the_picture_of_a_print_goes_with_the_chunks_and_a_word_of_the_photos_does_not() {
+        use crate::features::FeatureCodec;
+        use crate::world::photos::{PhotoMeta, PhotoNews};
+        let print = PhotoNews::Print {
+            id: 1,
+            jpeg: vec![0; 64 * 1024],
+            meta: PhotoMeta::default(),
+        };
+        let printed = PhotoNews::Printed { id: 1 };
+        let channel = |news: PhotoNews| {
+            ServerToClientMessage::Feature(news.encode().unwrap()).get_channel_id()
+        };
+        assert_eq!(channel(print), STC_CHUNK_DATA_CHANNEL);
+        assert_eq!(channel(printed), STC_STANDARD_CHANNEL);
+    }
 
     fn ids(channels: Vec<ChannelConfig>) -> Vec<u8> {
         channels.iter().map(|channel| channel.channel_id).collect()

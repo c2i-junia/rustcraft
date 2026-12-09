@@ -10,6 +10,7 @@ pub mod mods;
 pub mod modules;
 mod network;
 pub mod perf;
+mod photos;
 mod shutdown;
 mod spells;
 #[doc(hidden)]

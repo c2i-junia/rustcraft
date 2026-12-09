@@ -209,6 +209,8 @@ pub enum FeatureSet {
     Ghosts,
     /// The groups of players (`super::party`).
     Parties,
+    /// The prints of the cameras and the photo frames (`crate::photos`).
+    Photos,
 }
 
 /// Registers the systems of a tick in `FixedUpdate`, in the order of `ServerSet`. The loop of
@@ -330,6 +332,7 @@ pub fn register_systems(app: &mut App) {
                         world::home::home_system.in_set(FeatureSet::Home),
                         world::treasure::treasure_maps_system.in_set(FeatureSet::Treasure),
                         world::cartography::cartography_system.in_set(FeatureSet::Cartography),
+                        crate::photos::photos_system.in_set(FeatureSet::Photos),
                         crate::mob::combat::send_teams_system.in_set(FeatureSet::Combat),
                         world::decor::decor_system.in_set(FeatureSet::Decor),
                     )

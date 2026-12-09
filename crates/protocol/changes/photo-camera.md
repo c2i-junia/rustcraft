@@ -1,0 +1,1 @@
+The photo camera: a print as an item (`ItemType::Photo { id }`), the rule `photography` (`WorldRules::photography`) in the answer to a join, and the messages of the feature `rustcraft:camera/photos` in the feature envelope (`PhotoRequest::Print` from the client; `PhotoNews::Print`, `Hung`, `Printed` and `Refused` from the server).

@@ -28,9 +28,20 @@ pub struct Tooltip {
     pub hint: String,
 }
 
+/// The picture a tooltip shows over its title: the print of a photo (`crate::photo`).
+#[derive(Component, Clone, Default, PartialEq, Debug)]
+pub struct TooltipPicture(pub Option<Handle<Image>>);
+
+/// The width of the picture of a tooltip, in logical px: 3:2, as a print.
+const PICTURE_WIDTH: f32 = 240.0;
+
 /// The one floating panel that shows the tooltips.
 #[derive(Component)]
 pub struct TooltipRoot;
+
+/// The picture of the panel, over its lines.
+#[derive(Component)]
+struct TooltipImage;
 
 /// A line of the tooltip: 0 is the title, 1 the detail, 2 the note and 3 the hint.
 #[derive(Component)]
@@ -82,6 +93,18 @@ fn spawn_tooltip(mut commands: Commands, asset_server: Res<AssetServer>) {
             right: theme::bevel_lo(),
         },
         children![
+            (
+                TooltipImage,
+                ImageNode::default(),
+                Node {
+                    display: Display::None,
+                    width: px(PICTURE_WIDTH),
+                    height: px(PICTURE_WIDTH * 2.0 / 3.0),
+                    margin: UiRect::bottom(px(theme::space_s())),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ),
             line(0, theme::text()),
             line(1, theme::muted()),
             line(2, theme::ok()),
@@ -114,17 +137,27 @@ fn tooltip_position(anchor: Rect, size: Vec2, window: Vec2) -> Vec2 {
 ///
 /// The panel stays laid out while hidden. A change of content is written while it is hidden, and
 /// the panel is placed and shown on the next frame, from the size that content was laid out with.
+#[allow(clippy::type_complexity)]
 fn show_tooltip(
     tooltips: Query<(
         &Tooltip,
         &Hovered,
         &InheritedVisibility,
         Option<(&ComputedNode, &UiGlobalTransform)>,
+        Option<&TooltipPicture>,
     )>,
     focus: Res<InputFocus>,
     focus_visible: Res<InputFocusVisible>,
     mut root: Single<(&mut Node, &mut Visibility, &ComputedNode, &Children), With<TooltipRoot>>,
     mut lines: Query<(&TooltipLine, &mut Text, &mut Node), Without<TooltipRoot>>,
+    mut pictures: Query<
+        (&mut ImageNode, &mut Node),
+        (
+            With<TooltipImage>,
+            Without<TooltipRoot>,
+            Without<TooltipLine>,
+        ),
+    >,
     window: Single<&Window, With<PrimaryWindow>>,
     ui_scale: Res<UiScale>,
 ) {
@@ -137,26 +170,26 @@ fn show_tooltip(
         .and_then(|focused| tooltips.get(focused).ok());
     // Next to the focused element, or next to the cursor, in logical UI px
     let shown_tooltip = match focused {
-        Some((tooltip, _, visible, node)) => {
+        Some((tooltip, _, visible, node, picture)) => {
             node.filter(|_| shown(tooltip, visible))
                 .map(|(node, transform)| {
                     let scale = node.inverse_scale_factor();
                     let rect =
                         Rect::from_center_size(transform.translation * scale, node.size() * scale);
-                    (tooltip, rect)
+                    (tooltip, picture, rect)
                 })
         }
         None => tooltips
             .iter()
-            .find(|(tooltip, hovered, visible, _)| hovered.0 && shown(tooltip, visible))
+            .find(|(tooltip, hovered, visible, ..)| hovered.0 && shown(tooltip, visible))
             .zip(window.cursor_position())
-            .map(|((tooltip, ..), cursor)| {
+            .map(|((tooltip, _, _, _, picture), cursor)| {
                 let cursor = cursor / ui_scale.0;
-                (tooltip, Rect::from_center_size(cursor, Vec2::ZERO))
+                (tooltip, picture, Rect::from_center_size(cursor, Vec2::ZERO))
             }),
     };
     let (node, visibility, computed, children) = &mut *root;
-    let Some((tooltip, anchor)) = shown_tooltip else {
+    let Some((tooltip, picture, anchor)) = shown_tooltip else {
         visibility.set_if_neq(Visibility::Hidden);
         return;
     };
@@ -182,6 +215,21 @@ fn show_tooltip(
         };
         if line.display != display {
             line.display = display;
+            up_to_date = false;
+        }
+    }
+    let picture = picture.and_then(|picture| picture.0.as_ref());
+    for (mut image, mut node) in &mut pictures {
+        let display = match picture {
+            Some(_) => Display::Flex,
+            None => Display::None,
+        };
+        if node.display != display {
+            node.display = display;
+            up_to_date = false;
+        }
+        if let Some(picture) = picture.filter(|picture| image.image != **picture) {
+            image.image = picture.clone();
             up_to_date = false;
         }
     }

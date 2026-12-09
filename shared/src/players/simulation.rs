@@ -40,6 +40,8 @@ pub struct ActionsOutcome {
     pub bedrolls: Vec<IVec3>,
     /// The frames of maps the player clicked, and the slots of the empty maps it used.
     pub frames: Vec<IVec3>,
+    /// The photo frames it clicked (`world::photos`).
+    pub photo_frames: Vec<IVec3>,
     /// The item frames and flower pots it clicked, and the banners with patterns it placed.
     pub displays: Vec<IVec3>,
     pub banners: Vec<(IVec3, crate::world::BannerPatterns)>,
@@ -216,6 +218,7 @@ impl ActionsStarted {
             signs: interactions.signs,
             bedrolls: interactions.bedrolls,
             frames: interactions.frames,
+            photo_frames: interactions.photo_frames,
             displays: interactions.displays,
             banners: interactions.banners,
             drawn_maps: interactions.drawn_maps,

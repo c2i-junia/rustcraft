@@ -876,6 +876,8 @@ pub fn handle_player_inputs_system(
             .extend(outcome.bedrolls.iter().map(|&pos| (ev.client_id, pos)));
         home.framed
             .extend(outcome.frames.iter().map(|&pos| (ev.client_id, pos)));
+        home.photo_framed
+            .extend(outcome.photo_frames.iter().map(|&pos| (ev.client_id, pos)));
         home.displayed
             .extend(outcome.displays.iter().map(|&pos| (ev.client_id, pos)));
         for &(at, patterns) in &outcome.banners {

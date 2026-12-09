@@ -28,7 +28,7 @@ codex = "../../codex"
 id = "rustcraft:core"
 name = { en = "Core", fr = "Base" }
 summary = { en = "The blocks, items, mobs and recipes of the base game.", fr = "Les blocs, objets, créatures et recettes du jeu de base." }
-files = ["blocks.ron", "crafting.ron", "materials.ron", "mobs.ron", "nature.ron", "ores.ron", "palette.ron", "palette_dyes.ron", "recipes.ron", "stations.ron", "structures.ron", "tools.ron"]
+files = ["blocks.ron", "crafting.ron", "materials.ron", "mobs.ron", "nature.ron", "ores.ron", "palette.ron", "palette_dyes.ron", "photography.ron", "recipes.ron", "stations.ron", "structures.ron", "tools.ron"]
 features = ["terrain", "crafting", "mobs", "structures"]
 requires = []
 default_enabled = true
@@ -84,6 +84,13 @@ kind = { Bool = true }
 rule = "wall_kicking"
 label = { en = "Wall kicks", fr = "Rebonds muraux" }
 help = { en = "Kick off a wall with a jump in the air.", fr = "Rebondir sur un mur en sautant." }
+
+[[modules.settings]]
+key = "photography"
+kind = { Bool = true }
+rule = "photography"
+label = { en = "Photography", fr = "Photographie" }
+help = { en = "Cameras print their shots.", fr = "Les appareils photo tirent leurs clichés." }
 
 [[modules]]
 id = "rustcraft:survival"

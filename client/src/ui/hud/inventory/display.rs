@@ -24,7 +24,7 @@ use crate::ui::widgets::slot::{
     count_label, durability_bar, tool_wear, Slot, SlotCount, SlotDurability, SlotGem, SlotIcon,
     SlotSelected, ENCHANTED_TINT, ICON_SIZE, SLOT_SIZE,
 };
-use crate::ui::widgets::tooltip::Tooltip;
+use crate::ui::widgets::tooltip::{Tooltip, TooltipPicture};
 use crate::world::ClientWorldMap;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
@@ -373,6 +373,7 @@ pub fn inventory_display_stale(
         Option<Res<crate::player::compass::CompassNeedle>>,
         Option<Res<crate::player::compass::HomeNeedle>>,
     ),
+    prints: Option<Res<crate::photo::Prints>>,
 ) -> bool {
     let root_stale = root
         .iter()
@@ -389,6 +390,7 @@ pub fn inventory_display_stale(
         || materials.is_changed()
         || needles.0.is_some_and(|needle| needle.is_changed())
         || needles.1.is_some_and(|needle| needle.is_changed())
+        || prints.is_some_and(|prints| prints.is_changed())
 }
 
 /// Shows every slot in its cell and the floating stack centred on the cursor, or on the focused
@@ -407,7 +409,13 @@ pub fn display_inventory_system(
     player: Query<&Player, With<CurrentPlayerMarker>>,
     slots: Query<(&UiGlobalTransform, &ComputedNode), With<Slot>>,
     mut floating_stack: Query<(&mut Node, &Children), With<FloatingStack>>,
-    mut cells: Query<(&mut SlotSelected, &InventoryCell, &mut Tooltip, &Children)>,
+    mut cells: Query<(
+        &mut SlotSelected,
+        &InventoryCell,
+        &mut Tooltip,
+        &mut TooltipPicture,
+        &Children,
+    )>,
     mut counts: SlotCounts,
     mut icons: Query<(&mut ImageNode, &mut Visibility), (With<SlotIcon>, Without<InventoryRoot>)>,
     mut bars: DurabilityBars,
@@ -468,7 +476,7 @@ pub fn display_inventory_system(
         );
     }
 
-    for (mut is_selected, cell, mut tooltip, children) in &mut cells {
+    for (mut is_selected, cell, mut tooltip, mut picture, children) in &mut cells {
         is_selected.set_if_neq(SlotSelected(selected == Some(cell.id)));
         // The cells of a closed inventory have no tooltip, and only those of the hotbar are
         // shown: no need to update the others
@@ -529,9 +537,20 @@ pub fn display_inventory_system(
             .then(|| super::accessories::closed_slot_tooltip(cell.id, &inventory, creative))
             .flatten()
             .filter(|_| is_open && inventory.floating.is_none());
-        tooltip.set_if_neq(
-            closed.unwrap_or_else(|| tooltip_of(stack, hint, is_open, &inventory, &keys)),
-        );
+        let shown = closed.unwrap_or_else(|| tooltip_of(stack, hint, is_open, &inventory, &keys));
+        // A photo's tooltip shows its print, and tells who took it and what it shows
+        let print = stack.filter(|_| !shown.title.is_empty());
+        picture.set_if_neq(TooltipPicture(
+            print.and_then(|stack| pictures.print_picture(&stack)),
+        ));
+        tooltip.set_if_neq(match print.and_then(|stack| pictures.print_lines(&stack)) {
+            Some((detail, shows)) => Tooltip {
+                detail,
+                note: shows,
+                ..shown
+            },
+            None => shown,
+        });
         let color = if planned.is_some() {
             theme::accent()
         } else {
@@ -1093,7 +1112,11 @@ fn show_stack(
     let bar = stack.as_ref().and_then(durability_bar);
     let enchanted = stack.is_some_and(|stack| stack.is_enchanted());
     let count = stack.map(|stack| count_label(stack.nb)).unwrap_or_default();
-    let sprite = stack.and_then(|stack| pictures.sprite(stack.item_id));
+    // A photo whose print came shows it, in place of its sprite
+    let print = stack.and_then(|stack| pictures.print_icon(&stack));
+    let sprite = stack
+        .filter(|_| print.is_none())
+        .and_then(|stack| pictures.sprite(stack.item_id));
 
     for child in children.iter() {
         if let Ok((mut text, color)) = counts.get_mut(child) {
@@ -1105,11 +1128,18 @@ fn show_stack(
             }
         }
         if let Ok((mut image, mut visibility)) = icons.get_mut(child) {
-            let shown = match &sprite {
-                Some(_) => Visibility::Inherited,
-                None => Visibility::Hidden,
+            let shown = match (&sprite, &print) {
+                (None, None) => Visibility::Hidden,
+                _ => Visibility::Inherited,
             };
             visibility.set_if_neq(shown);
+            let source = print.clone().or_else(|| pictures.sprites());
+            if let Some(source) = source.filter(|source| image.image != *source) {
+                image.image = source;
+            }
+            if print.is_some() && image.texture_atlas.is_some() {
+                image.texture_atlas = None;
+            }
             if sprite.is_some() && image.texture_atlas != sprite {
                 image.texture_atlas.clone_from(&sprite);
             }

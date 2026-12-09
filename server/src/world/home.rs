@@ -97,6 +97,8 @@ pub struct HomeEvents {
     /// (`cartography`).
     pub framed: Vec<(PlayerId, IVec3)>,
     pub drawn: Vec<(PlayerId, u32)>,
+    /// The photo frames clicked (`photos`).
+    pub photo_framed: Vec<(PlayerId, IVec3)>,
     /// The item frames and flower pots clicked (`decor`).
     pub displayed: Vec<(PlayerId, IVec3)>,
     /// Whether a frame, a pot, a banner or a sign changed since the decorations were sent.

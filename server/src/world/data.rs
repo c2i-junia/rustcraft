@@ -122,6 +122,9 @@ pub struct ServerWorldMap {
     pub guardians: crate::mob::guardians::Guardians,
     /// The paper maps, and what the players were sent of them and of their waypoints.
     pub paper_maps: PaperMaps,
+    /// The prints of the cameras, the photo frames they hang on, and what the players were
+    /// sent of them.
+    pub photos: crate::photos::Photos,
     /// The floats of the fishing rods cast.
     pub fishing: crate::mob::fishing::Lines,
     /// The ghosts of the races the mods record and play (`ghosts`).

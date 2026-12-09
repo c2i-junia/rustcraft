@@ -36,6 +36,7 @@ pub mod orders;
 pub mod ores;
 pub mod palette;
 pub mod pearl;
+pub mod photos;
 pub mod portal;
 pub mod rails;
 pub mod raycast;

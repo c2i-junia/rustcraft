@@ -150,15 +150,18 @@ pub fn move_the_off_hand(
         With<OffHandViewModel>,
     >,
     mut holders: Query<&mut ItemHolder>,
+    viewfinder: Option<Res<crate::photo::Viewfinder>>,
 ) {
     let Ok((player, animation, held)) = player.single() else {
         return;
     };
     let alive = !player.is_dead();
+    // behind a photo camera raised, the eye sees no hand
+    let away = away.0 || viewfinder.is_some_and(|viewfinder| viewfinder.raised());
     for (mut motion, mut transform, mut visibility, children) in &mut roots {
         let used = alive && animation.used(Hand::Off);
         motion.advance(held.item(), used, time.delta_secs());
-        visibility.set_if_neq(if off_hand_shown(alive, *view_mode, away.0, motion.shown) {
+        visibility.set_if_neq(if off_hand_shown(alive, *view_mode, away, motion.shown) {
             Visibility::Inherited
         } else {
             Visibility::Hidden

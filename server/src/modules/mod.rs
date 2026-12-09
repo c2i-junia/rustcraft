@@ -206,6 +206,7 @@ pub fn official_modules() -> Vec<Arc<dyn ServerModule>> {
         Arc::new(CombatModule),
         Arc::new(BotsModule),
         Arc::new(GhostsModule),
+        Arc::new(crate::photos::PhotosModule),
     ]
 }
 

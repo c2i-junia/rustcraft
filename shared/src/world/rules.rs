@@ -99,6 +99,9 @@ pub struct WorldRules {
     /// The players may dash with the Dash Bracer worn (`players::air_moves`): off, a press of the
     /// key of the accessory dashes nothing.
     pub dashing: bool,
+    /// The players may print the shots of their cameras (`photos`): off, the server prints
+    /// none, and the prints there are stay as they are.
+    pub photography: bool,
     /// The points of health a rift pearl takes from its thrower where it lands
     /// (`pearl::PEARL_DAMAGE` by default).
     pub rift_pearl_damage: u32,
@@ -214,6 +217,7 @@ impl Default for WorldRules {
             slamming: true,
             gusting: true,
             dashing: true,
+            photography: true,
             rift_pearl_damage: super::pearl::PEARL_DAMAGE,
             rift_pearl_cooldown: super::pearl::PEARL_COOLDOWN_TICKS,
             combat: CombatStyle::default(),
@@ -223,7 +227,7 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 28] = [
+    pub const NAMES: [&'static str; 29] = [
         "pvp",
         "hunger",
         "mob_spawning",
@@ -252,6 +256,7 @@ impl WorldRules {
         "slamming",
         "gusting",
         "dashing",
+        "photography",
     ];
 
     /// The names of the rules that hold a number, as the mods write them (`get_number`).
@@ -263,8 +268,8 @@ impl WorldRules {
 
     /// Every name `/gamerule` takes: the switches (`NAMES`), then the rules of a few words
     /// (`CHOICE_NAMES`).
-    pub const COMMAND_NAMES: [&'static str; 29] = {
-        let mut names = [""; 29];
+    pub const COMMAND_NAMES: [&'static str; 30] = {
+        let mut names = [""; 30];
         let mut i = 0;
         while i < Self::NAMES.len() {
             names[i] = Self::NAMES[i];
@@ -380,6 +385,7 @@ impl WorldRules {
             "slamming" => &mut self.slamming,
             "gusting" => &mut self.gusting,
             "dashing" => &mut self.dashing,
+            "photography" => &mut self.photography,
             _ => return None,
         })
     }
@@ -513,6 +519,7 @@ mod tests {
                 slamming: false,
                 gusting: false,
                 dashing: false,
+                photography: false,
                 ..WorldRules::default()
             }
         );

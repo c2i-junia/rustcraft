@@ -30,7 +30,7 @@ use super::CurrentPlayerMarker;
 
 /// Outlines the block the player aims at, at every frame: the interactions with it run at the
 /// fixed steps only (`handle_block_interactions`). Not that of a staff, which casts where the
-/// glyph points, nor behind a dialog.
+/// glyph points, nor of a photo camera, which shoots what the screen shows, nor behind a dialog.
 pub fn outline_aimed_block(
     player: Query<(&Player, &Transform), With<CurrentPlayerMarker>>,
     camera: Query<&Transform, (With<CameraController>, Without<CurrentPlayerMarker>)>,
@@ -47,7 +47,8 @@ pub fn outline_aimed_block(
         return;
     };
     let holding = held_item(player, &frame_inputs.0);
-    if holding.is_some_and(shared::players::spells::is_staff) {
+    if holding.is_some_and(|item| shared::players::spells::is_staff(item) || item == ItemId::Camera)
+    {
         return;
     }
     let camera_transform = &view_mode.look(camera_transform);
@@ -131,9 +132,10 @@ pub fn handle_block_interactions(
         return;
     };
     let world_map = world_map.into_inner();
-    // The buttons of a staff in hand trace and cast (`crate::spells`): no block is hit, opened
-    // or placed with them
-    let wields = held_item(&player, &frame_inputs.0).is_some_and(shared::players::spells::is_staff);
+    // The buttons of a staff in hand trace and cast (`crate::spells`), those of a photo camera
+    // raise it and shoot (`crate::photo`): no block is hit, opened or placed with them
+    let wields = held_item(&player, &frame_inputs.0)
+        .is_some_and(|item| shared::players::spells::is_staff(item) || item == ItemId::Camera);
     let held = |button| !wields && held(button);
     // The player aims the way it looks, which the camera in front of it does not
     let camera_transform = &view_mode.look(camera_transform);

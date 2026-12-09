@@ -1,0 +1,19 @@
+// The camera and its prints (`docs/design/camera.md`). Their behaviour is the engine's
+// (`shared/src/world/photos.rs`, `server/src/photos/`, `client/src/photo/`): a camera in hand
+// raised with the right button frames a shot, which the server prints on a paper of the
+// inventory as a photo; a photo used on a photo frame hangs there, and spans the rectangle of
+// empty photo frames around it on its wall. The world rule `photography` turns the prints off.
+(
+    blocks: {
+        "photo_frame": (hardness: 0.5, tools: [Axe], usable: true, faces: (all: "OakPlanks", front: "PhotoFrame")),
+    },
+    items: {
+        "camera": (stack: 1, category: Tools),
+        "photo": (stack: 1, category: Tools, default_type: Photo(id: 0)),
+        "photo_frame": (category: Stations),
+    },
+    recipes: [
+        (out: "camera", pattern: [" C ", "IGI", "III"], key: {'C': "copper_ingot", 'G': "glass", 'I': "iron_ingot"}),
+        (out: "photo_frame", pattern: ["SSS", "SGS", "SSS"], key: {'S': "stick", 'G': "glass_pane"}),
+    ],
+)

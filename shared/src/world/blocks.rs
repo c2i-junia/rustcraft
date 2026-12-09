@@ -566,6 +566,8 @@ engine_blocks! {
     /// Opens its user's own chest (`ENDER_CHEST_PACK`): the same contents from every ender
     /// chest, never another player's.
     EnderChest,
+    /// Holds a print (`photos`), which spans the rectangle of empty frames around it.
+    PhotoFrame,
 }
 
 impl BlockId {

@@ -30,6 +30,7 @@ mod mob;
 mod network;
 mod perf_probe;
 mod perf_report;
+mod photo;
 mod player;
 mod portal;
 pub mod render_layers;

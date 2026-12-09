@@ -55,6 +55,7 @@ mod panorama;
 mod party;
 mod pause;
 mod perf_report;
+mod photo;
 mod pick_block;
 mod places;
 mod plates;

@@ -43,6 +43,10 @@ image = { workspace = true, features = ["png"] }
 # The text of the signs and of the labels of the mods (`scenery/labels.rs`), drawn into their
 # pictures; the version winit already brings
 ab_glyph.workspace = true
+# The prints of the camera (`photo/`): written as JPEG, small enough for the network and the
+# world's folder, and read back
+jpeg-encoder.workspace = true
+jpeg-decoder.workspace = true
 # The version Bevy uses: the icon of the window, which Bevy does not set
 winit.workspace = true
 # The calls to the hub: rustls with the bundled roots of webpki, no native-tls and no gzip
