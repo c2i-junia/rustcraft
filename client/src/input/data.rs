@@ -267,13 +267,26 @@ mod tests {
 
     use super::*;
 
+    /// The bugs: an action listed twice in the controls, one without a text in the language
+    /// (its key shown), two that read the same, or Escape offered to rebind.
     #[test]
     fn every_listed_action_has_a_human_name_and_a_category() {
         let distinct: BTreeSet<_> = GameAction::LISTED.iter().collect();
-        assert_eq!(distinct.len(), 42);
+        assert_eq!(
+            distinct.len(),
+            GameAction::LISTED.len(),
+            "an action listed twice"
+        );
         assert!(!GameAction::LISTED.contains(&GameAction::Escape));
-        assert_eq!(GameAction::MoveForward.name(), "Move forward");
-        assert_eq!(GameAction::ToggleFps.name(), "Debug overlay");
+        let mut names = BTreeSet::new();
+        for action in GameAction::LISTED {
+            let name = action.name();
+            assert!(
+                !name.is_empty() && !name.starts_with("action."),
+                "{action:?} has no text: {name:?}"
+            );
+            assert!(names.insert(name), "{action:?} reads as another: {name:?}");
+        }
         assert_eq!(GameAction::Jump.category(), ActionCategory::Movement);
         assert_eq!(GameAction::OpenChat.category(), ActionCategory::Interface);
         assert_eq!(GameAction::ToggleViewMode.category(), ActionCategory::View);
