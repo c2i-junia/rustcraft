@@ -159,6 +159,7 @@ mod tests {
     use bevy::math::{bounding::Aabb3d, IVec3, Vec3Swizzles};
     use bevy::prelude::Transform;
     use rand::{rngs::StdRng, SeedableRng};
+    use shared::players::game_mode::MAX_HEALTH;
     use shared::world::{BlockId, MobKind};
     use shared::TICKS_PER_SECOND;
 
@@ -373,5 +374,29 @@ mod tests {
         run(&mut mob, &chunks, &mut players, (20, true), |_| {});
         assert_eq!(mob.position.xz(), at.xz());
         assert_eq!(mob.action, MobAction::Idle);
+    }
+
+    #[test]
+    fn a_mob_told_to_attack_a_player_under_a_spawn_shield_neither_hurts_nor_pushes_it() {
+        let chunks = ground();
+        // a kind whose blow pushes: the Shardling's
+        let struck = |immune: bool| {
+            let mut player = Player::new(1, "p1".into(), Vec3::ZERO, Transform::default());
+            player.position = Vec3::new(1.5, 1.0 + player.height / 2.0, 0.5);
+            player.damage_immune = immune;
+            let mut players = HashMap::from([(1, player)]);
+            let mut mob = standing(MobKind::Shardling, 0.5, 0.5, MobIntent::Attack(1));
+            let mut swung = false;
+            run(&mut mob, &chunks, &mut players, (60, true), |mob| {
+                swung |= mob.action == MobAction::Attack;
+            });
+            assert!(swung, "it strikes");
+            players.remove(&1).unwrap()
+        };
+        let bare = struck(false);
+        assert!(bare.health < MAX_HEALTH && bare.velocity != Vec3::ZERO);
+        let shielded = struck(true);
+        assert_eq!(shielded.health, MAX_HEALTH);
+        assert_eq!(shielded.velocity, Vec3::ZERO, "not pushed");
     }
 }

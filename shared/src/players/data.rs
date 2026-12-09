@@ -557,8 +557,8 @@ pub struct Player {
     #[serde(skip)]
     pub teleport_epoch: u16,
     /// Whether the blows of the other players do nothing to the player (a game's spawn shield):
-    /// each one is told `Shielded` (`StruckKind`), with no damage, no push and no hitstun. Only
-    /// the server sets it. Not saved.
+    /// each one is told `Shielded` (`StruckKind`), with no damage, no push and no hitstun; nor
+    /// do the blows of the mobs. Only the server sets it. Not saved.
     #[serde(skip)]
     pub damage_immune: bool,
 }

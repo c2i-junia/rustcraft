@@ -488,8 +488,13 @@ enum MobBlow {
 /// away from itself; a Drowner's grab drags it down (`Player::drag`). A shield raised toward
 /// `mob` parries the blow, but a Roller's charge knocks it down; under crossing blades the guard
 /// of a weapon parries it too (`Player::guard`). A blow that lands may leave its effect
-/// (`inflicted_effect`).
+/// (`inflicted_effect`). A spawn shield (`Player::damage_immune`) stops it whole, not even a
+/// push: a game's creatures (Bed Wars' defenders, bugs and dragons) spare a player back at its
+/// base as the other players do.
 fn strike_player(mob: &ServerMob, player: &mut Player, strike: &Strike, away: Vec3) -> MobBlow {
+    if player.damage_immune {
+        return MobBlow::Stopped;
+    }
     let knocks_down = mob.kind == MobKind::Roller;
     if let Some(parry) = player.parry(mob.position, strike.damage, knocks_down) {
         if parry == (Parry::Perfect { shield: false }) {
