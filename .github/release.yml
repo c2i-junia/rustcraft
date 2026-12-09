@@ -1,0 +1,39 @@
+# The categories of the release notes GitHub generates ("Generate release notes"), from the
+# labels of the merged pull requests. A configuration, not a workflow: the release workflow is
+# .github/workflows/release.yml. The notes written for the players stay in CHANGELOG.txt.
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+    authors:
+      - dependabot[bot]
+  categories:
+    - title: New features
+      labels:
+        - feature
+        - enhancement
+    - title: Fixes
+      labels:
+        - bug
+    - title: Performance
+      labels:
+        - performance
+    - title: Mini-games and the network
+      labels:
+        - "area:minigames"
+        - "area:hub"
+        - "area:multiplayer"
+    - title: Mods
+      labels:
+        - "area:mods"
+    - title: Documentation
+      labels:
+        - documentation
+    - title: Under the hood
+      labels:
+        - architecture
+        - "area:ci"
+        - dependencies
+    - title: Other changes
+      labels:
+        - "*"

@@ -1,0 +1,18 @@
+# Who is asked to review a pull request that touches these paths. The last matching line wins.
+# Only the three areas where a mistake reaches every player or every contributor have owners:
+# the hub (accounts and passwords), the network protocol, and the CI. The logins are those of
+# the two main authors of these folders (`git shortlog -sn -- <path>`); an owner needs write
+# access to the repository for GitHub to request their review.
+
+# The hub, its realm agent, its web admin and its deployment
+/hub/ @eztaah @AudranTourneur
+
+# The network protocol, shared by the game and the hub: a change may need a new PROTOCOL_ID
+/crates/protocol/ @AudranTourneur @eztaah
+
+# The CI, the release workflows and what they run
+/.github/ @eztaah @AudranTourneur
+/scripts/check.sh @eztaah @AudranTourneur
+/scripts/prepush.sh @eztaah @AudranTourneur
+/scripts/test-hygiene.sh @eztaah @AudranTourneur
+/.config/nextest.toml @eztaah @AudranTourneur

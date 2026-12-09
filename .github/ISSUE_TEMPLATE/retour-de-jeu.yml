@@ -1,0 +1,70 @@
+name: Feedback from a game
+description: Something in a game you played that bothers, confuses or is not fun, without being a bug.
+title: "feedback: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For what you noticed while playing: a rule that feels wrong, a screen that is hard to
+        read, a mini-game that drags. One issue can list several remarks of the same game; number
+        them, each one is then handled on its own. A crash or a broken behaviour is a **Bug**.
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      description: Where you were playing.
+      multiple: true
+      options:
+        - Singleplayer, survival
+        - Singleplayer, creative
+        - A dedicated server
+        - A world opened to friends
+        - The lobby of the official network
+        - A mini-game of the official network
+        - Skyblock
+        - A Realm
+        - The Abyss
+        - Menus and settings
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Mini-game or place
+      description: The mini-game, the map or the place, when there is one.
+      placeholder: "Bed Wars, duo, with bots"
+  - type: input
+    id: players
+    attributes:
+      label: Who was playing
+      description: How many players, how many bots, alone or in a party.
+      placeholder: "2 players in a party, 6 bots"
+  - type: textarea
+    id: what
+    attributes:
+      label: What bothers
+      description: >-
+        What happened, as you lived it, one remark per numbered line. Say what you were trying
+        to do rather than how to fix it.
+      placeholder: |
+        1. The round starts while my friend is still loading.
+        2. I never understood where to buy wool.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you would have liked
+      description: Optional. What would have felt right, or how another game does it.
+  - type: textarea
+    id: capture
+    attributes:
+      label: Screenshot or video
+      description: Drag pictures or a short video here.
+  - type: input
+    id: version
+    attributes:
+      label: Version and date of the game
+      description: The version shown on the main menu, and the day you played.
+      placeholder: "0.26.0, played on 2026-12-09"

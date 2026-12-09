@@ -10,3 +10,52 @@ updates:
       actions:
         patterns:
           - '*'
+
+  # The crates of the game's workspace: one pull request a week. Bevy and its crates are pinned
+  # (`=0.19.1` in Cargo.toml) and move together, by hand: an update of them rebuilds everything
+  # and needs the migration guide. Semver-major updates are left out of the group, one pull
+  # request each.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: 'bevy'
+      - dependency-name: 'bevy_*'
+      - dependency-name: 'bevy-inspector-egui'
+      - dependency-name: 'egui'
+      - dependency-name: 'wgpu'
+      - dependency-name: 'winit'
+      - dependency-name: 'accesskit'
+    groups:
+      cargo:
+        update-types:
+          - minor
+          - patch
+
+  # The hub, a workspace of its own with its own lockfile
+  - package-ecosystem: cargo
+    directory: /hub
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      cargo-hub:
+        update-types:
+          - minor
+          - patch
+
+  # The three web apps (bun.lock), grouped into one pull request a week
+  - package-ecosystem: bun
+    directories:
+      - /website
+      - /wiki
+      - /hub/admin
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      web:
+        patterns:
+          - '*'

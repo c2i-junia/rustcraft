@@ -1,0 +1,95 @@
+# Labels by path, in the format of actions/labeler v5. A configuration only: no workflow runs
+# it yet. The `area:*` labels and `documentation` exist in the repository; the others are to
+# create with the workflow.
+
+"area:ui":
+  - changed-files:
+      - any-glob-to-any-file:
+          - client/src/ui/**
+          - client/src/i18n/**
+          - data/lang/**
+          - data/ui/**
+
+"area:rendering":
+  - changed-files:
+      - any-glob-to-any-file:
+          - client/src/world/rendering/**
+          - client/src/camera/**
+          - client/src/portal/**
+          - client/src/scenery/**
+          - data/graphics/**
+          - data/models/**
+
+"area:gameplay":
+  - changed-files:
+      - any-glob-to-any-file:
+          - shared/src/players/**
+          - shared/src/world/**
+          - server/src/world/**
+          - data/content/**
+
+"area:multiplayer":
+  - changed-files:
+      - any-glob-to-any-file:
+          - crates/protocol/**
+          - server/src/network/**
+          - client/src/network/**
+          - shared/src/messages/**
+
+"area:hub":
+  - changed-files:
+      - any-glob-to-any-file:
+          - hub/**
+
+"area:minigames":
+  - changed-files:
+      - any-glob-to-any-file:
+          - data/network/**
+          - crates/minigame-kit/**
+          - crates/habitants/**
+
+"area:mods":
+  - changed-files:
+      - any-glob-to-any-file:
+          - crates/modapi/**
+          - server/src/mods/**
+          - data/content/*/mod/**
+          - docs/MODS.md
+
+"area:audio":
+  - changed-files:
+      - any-glob-to-any-file:
+          - data/sounds/**
+          - data/music/**
+          - client/src/audio/**
+          - scripts/audio_lint.py
+          - scripts/sound_master.py
+
+"area:web":
+  - changed-files:
+      - any-glob-to-any-file:
+          - website/**
+          - wiki/**
+          - hub/admin/**
+
+"area:ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - .config/nextest.toml
+          - scripts/check.sh
+          - scripts/prepush.sh
+          - scripts/test-hygiene*.sh
+          - scripts/test-server-it.sh
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.md"
+          - docs/**
+
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/Cargo.lock"
+          - "**/bun.lock"

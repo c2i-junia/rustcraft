@@ -1,0 +1,77 @@
+name: Bug
+description: Something crashes, freezes or does not do what it should.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One bug per issue. A security vulnerability is **not** reported here: see
+        [SECURITY.md](https://github.com/c2i-junia/rustcraft/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you see, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: From the main menu, as short as you can make them. Say so if it does not happen every time.
+      placeholder: |
+        1. Singleplayer, new world
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown on the main menu. For a dev build or a build of your own, the commit.
+      placeholder: "0.26.0, Dev Build of 2026-12-09, or a commit"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Singleplayer
+        - A dedicated server
+        - The official network (hub, mini-games, Realms)
+        - A world opened to friends
+        - Menus, before any world
+        - The hub or its web admin
+        - The website or the wiki
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: "Windows 11, Arch Linux (Wayland), Ubuntu 24.04..."
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: Needed for anything drawn wrong, a crash at startup or a low frame rate.
+      placeholder: "NVIDIA RTX 3060, driver 565.77 / Intel UHD 620, Mesa 25.2"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        What the game or the server printed (run it from a terminal), around the moment of the
+        bug. For a low frame rate, attach a performance report of the game folder
+        (`perf-reports/<date>.txt`).
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: Screenshots and anything else
+      description: Drag pictures or a short video here. Mods, an unusual setup, a world's seed.

@@ -1,0 +1,43 @@
+name: Idea
+description: A new feature, a new piece of content, or a change to how the project is built.
+title: "idea: "
+labels: ["feature"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What it is for
+      description: The situation in which you miss it, as a player, a server operator, a mod author or a contributor.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What the game or the project would do. A sketch or a reference to another game helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Gameplay and content
+        - Interface
+        - Rendering and performance
+        - Multiplayer, hub and Realms
+        - Mini-games
+        - Mods and the mod API
+        - Tooling, CI and documentation
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways considered
+      description: Optional. What exists today that comes close, and why it is not enough.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Taking part
+      options:
+        - label: I would like to work on it
