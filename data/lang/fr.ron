@@ -3162,7 +3162,7 @@
     "spells.glyph.Bloom": "Floraison",
     "spells.glyph.Lift": "Ascendant",
     "spells.glyph.Gust": "Bourrasque",
-    "spells.hint": "Clic droit : lancer le glyphe prêt (maintenir : grandiose) · {key} maintenu : roue des sorts ({key}+1–8 direct, {key} bref : précédent) · Clic gauche : étincelle / annuler",
+    "spells.hint": "Clic droit : lancer le glyphe prêt (maintenir : grandiose) · {key} maintenu : roue des sorts ({key}+1-8 direct, {key} bref : précédent) · Clic gauche : étincelle / annuler",
     "spells.learned": "Glyphe appris",
     "spells.no_ether": "Pas assez d’éther",
     "spells.rite.Beacon": "Phare",

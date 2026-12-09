@@ -3162,7 +3162,7 @@
     "spells.glyph.Bloom": "Bloom",
     "spells.glyph.Lift": "Updraft",
     "spells.glyph.Gust": "Gust",
-    "spells.hint": "Right-click: cast ready glyph (hold: grand) · Hold {key}: spell wheel ({key}+1–8 direct, tap {key}: previous) · Left-click: spark / cancel",
+    "spells.hint": "Right-click: cast ready glyph (hold: grand) · Hold {key}: spell wheel ({key}+1-8 direct, tap {key}: previous) · Left-click: spark / cancel",
     "spells.learned": "Glyph learned",
     "spells.no_ether": "Not enough ether",
     "spells.rite.Beacon": "Beacon",

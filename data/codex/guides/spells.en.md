@@ -34,14 +34,14 @@ The key is R by default; change it in the settings, under Controls, "Spell wheel
 
 | Glyph | Wheel (key) | Spell | Grand spell | Ether | How you learn it |
 |---|---|---|---|---|---|
-| Lift (Updraft) | ↑ Up (1) | A column of rising wind for 3.2 seconds, 8 blocks high, under your feet if aimed near you, else where aimed; creatures in it rise too | Great Updraft: 18 blocks, 5.2 seconds | 10 / 28 | [[LiftTablet]], from the [[mob:Dunecaller]] |
-| Fire | ↗ Up and right (2) | Firebolt: a bolt that bursts, breaking blocks and setting fires | Meteor: called from the sky, it lands 3.4 seconds later in a huge crater of magma | 14 / 48 | Every staff knows it |
-| Gust | → Right (3) | A cone of wind that throws creatures and players away | Gale: farther and stronger, it tears leaves and plants | 8 / 26 | Every staff knows it |
-| Bloom | ↘ Down and right (4) | A seed that greens the ground, grows flowers and saplings, puts out fires, melts snow and heals the players around | Great Bloom: grows trees and heals more | 12 / 40 | [[BloomTablet]], from the [[mob:Thornwarden]] |
-| Storm | ↓ Down (5) | A lightning bolt where you aim | Tempest: six bolts around, then the greatest at the centre | 18 / 58 | [[StormTablet]], from the [[mob:IronCastellan]], or hold the staff raised (right-click; left-click cancels the charge while keeping it raised) for 4 seconds under a thunderstorm |
-| Frost (Rime) | ↙ Down and left (6) | A lance of ice: where it lands, water freezes, lava and fire turn to obsidian, frost spikes rise and creatures freeze in place | Deep Rime: a wide wave | 14 / 40 | [[FrostTablet]], from the [[mob:Tidecaller]] |
-| Blink (Shadow Step) | ← Left (7) | Teleports you toward the point aimed at, up to 18 blocks | Shadow Wave: 34 blocks, and a blast that throws creatures away where you arrive | 10 / 24 | [[BlinkTablet]], from the [[mob:HollowKing]] |
-| Wall (Bulwark) | ↖ Up and left (8) | Raises a wall of conjured stone across your aim, crowned with runes, throwing up whoever stands there; lasts 25 seconds | Great Bulwark: 13 columns, 6 high, 40 seconds | 14 / 38 | [[WallTablet]], from the [[mob:ObsidianSentinel]] |
+| Lift (Updraft) | Up (1) | A column of rising wind for 3.2 seconds, 8 blocks high, under your feet if aimed near you, else where aimed; creatures in it rise too | Great Updraft: 18 blocks, 5.2 seconds | 10 / 28 | [[LiftTablet]], from the [[mob:Dunecaller]] |
+| Fire | Up and right (2) | Firebolt: a bolt that bursts, breaking blocks and setting fires | Meteor: called from the sky, it lands 3.4 seconds later in a huge crater of magma | 14 / 48 | Every staff knows it |
+| Gust | Right (3) | A cone of wind that throws creatures and players away | Gale: farther and stronger, it tears leaves and plants | 8 / 26 | Every staff knows it |
+| Bloom | Down and right (4) | A seed that greens the ground, grows flowers and saplings, puts out fires, melts snow and heals the players around | Great Bloom: grows trees and heals more | 12 / 40 | [[BloomTablet]], from the [[mob:Thornwarden]] |
+| Storm | Down (5) | A lightning bolt where you aim | Tempest: six bolts around, then the greatest at the centre | 18 / 58 | [[StormTablet]], from the [[mob:IronCastellan]], or hold the staff raised (right-click; left-click cancels the charge while keeping it raised) for 4 seconds under a thunderstorm |
+| Frost (Rime) | Down and left (6) | A lance of ice: where it lands, water freezes, lava and fire turn to obsidian, frost spikes rise and creatures freeze in place | Deep Rime: a wide wave | 14 / 40 | [[FrostTablet]], from the [[mob:Tidecaller]] |
+| Blink (Shadow Step) | Left (7) | Teleports you toward the point aimed at, up to 18 blocks | Shadow Wave: 34 blocks, and a blast that throws creatures away where you arrive | 10 / 24 | [[BlinkTablet]], from the [[mob:HollowKing]] |
+| Wall (Bulwark) | Up and left (8) | Raises a wall of conjured stone across your aim, crowned with runes, throwing up whoever stands there; lasts 25 seconds | Great Bulwark: 13 columns, 6 high, 40 seconds | 14 / 38 | [[WallTablet]], from the [[mob:ObsidianSentinel]] |
 
 Ether costs are given as normal / grand.
 
