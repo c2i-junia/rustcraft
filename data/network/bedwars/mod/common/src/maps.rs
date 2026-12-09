@@ -490,7 +490,7 @@ fn underside(built: &mut Built, theme: &Theme, x: i32, z: i32, inside: f32) {
     let h = hash(x, z, 1);
     let depth = ((2.0 + inside * 1.3) as i32 + (h % 3) as i32).min(DEPTH);
     for d in 1..=depth {
-        let streak = hash(x, z, 2 + (d / 3) as u32) % 5 == 0;
+        let streak = hash(x, z, 2 + (d / 3) as u32).is_multiple_of(5);
         let block = if d <= theme.sub_depth {
             theme.sub
         } else if streak {
@@ -501,7 +501,7 @@ fn underside(built: &mut Built, theme: &Theme, x: i32, z: i32, inside: f32) {
         built.put([x, SURFACE_Y - d, z], block);
     }
     if let Some(drip) = theme.drip {
-        if h % 7 == 0 && depth >= 3 {
+        if h.is_multiple_of(7) && depth >= 3 {
             for k in 1..=1 + (h / 7 % 2) as i32 {
                 built.put([x, SURFACE_Y - depth - k, z], drip);
             }
@@ -511,7 +511,7 @@ fn underside(built: &mut Built, theme: &Theme, x: i32, z: i32, inside: f32) {
 
 /// The top of a floor, `top` or `top2` here and there.
 fn ground_block(theme: &Theme, x: i32, z: i32) -> &'static str {
-    if hash(x, z, 3) % 5 == 0 {
+    if hash(x, z, 3).is_multiple_of(5) {
         theme.top2
     } else {
         theme.top
@@ -521,7 +521,7 @@ fn ground_block(theme: &Theme, x: i32, z: i32) -> &'static str {
 /// A flower of the theme for the column `(x, z)`, one in `one_in`, none on a map without.
 fn flower(theme: &Theme, x: i32, z: i32, one_in: u32) -> Option<&'static str> {
     let h = hash(x, z, 4);
-    (!theme.flora.is_empty() && h % one_in == 0)
+    (!theme.flora.is_empty() && h.is_multiple_of(one_in))
         .then(|| theme.flora[(h / one_in) as usize % theme.flora.len()])
 }
 
@@ -908,9 +908,7 @@ fn lay_middle(built: &mut Built, map: &MapDef) {
             for z in -half..=half {
                 let (edge_x, edge_z) = (x.abs() == half, z.abs() == half);
                 let at = [x, SURFACE_Y + level, z];
-                if edge_x && edge_z {
-                    built.put(at, theme.cap);
-                } else if step == 0 && (edge_x || edge_z) {
+                if (edge_x && edge_z) || (step == 0 && (edge_x || edge_z)) {
                     built.put(at, theme.cap);
                 } else if edge_x {
                     built.set(

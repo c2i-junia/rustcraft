@@ -873,13 +873,13 @@ fn eight_play_one_a_team_on_the_glacier_each_at_its_base_of_its_colour() {
     }
 
     // the beds of four broken, they fall for good; the others play on
-    for t in 4..8 {
+    for (t, &id) in players.iter().enumerate().skip(4) {
         game.break_block(1, game.mark(&format!("bed{t}")));
-        game.kill(players[t], DamageSource::Void);
-        assert_eq!(game.feet(players[t]), GALLERY, "base {t} out");
+        game.kill(id, DamageSource::Void);
+        assert_eq!(game.feet(id), GALLERY, "base {t} out");
     }
-    for t in 0..4 {
-        assert_eq!(game.feet(players[t]), game.on_mark(&format!("spawn{t}")));
+    for (t, &id) in players.iter().enumerate().take(4) {
+        assert_eq!(game.feet(id), game.on_mark(&format!("spawn{t}")));
     }
     let notices = game.mods.take_notices();
     assert!(notices.is_empty(), "{notices:?}");
