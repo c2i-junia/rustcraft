@@ -1,3 +1,4 @@
+pub mod adaptive_quality;
 #[cfg(test)]
 pub(crate) mod bench;
 #[cfg(test)]
@@ -20,6 +21,7 @@ pub mod surface_modes;
 pub mod volumetric_fog;
 pub mod voxel;
 
+pub use adaptive_quality::{AdaptiveQuality, TargetFps, VideoCeiling};
 pub use climate::*;
 pub use graphics::*;
 pub use materials::*;

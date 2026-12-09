@@ -20,10 +20,11 @@ use crate::mob::Mob;
 use crate::player::CurrentPlayerMarker;
 use crate::ui::hud::fps_counter::{bucket_of, frame_graph, FrameTimes, BARS};
 use crate::ui::theme;
+use crate::world::adaptive_quality::lowered_words;
 use crate::world::materials::MaterialResource;
 use crate::world::time::ClientTime;
 use crate::world::weather::ClientWeather;
-use crate::world::{ClientWorldMap, MeshBacklog, WorldBiomes};
+use crate::world::{AdaptiveQuality, ClientWorldMap, MeshBacklog, VideoCeiling, WorldBiomes};
 
 /// Writes each text of `texts` whose field `value` gives a value for, when it changed.
 fn write(texts: &mut Query<(&Field, &mut Text)>, value: impl Fn(Field) -> Option<String>) {
@@ -150,6 +151,46 @@ pub fn write_performance(
         }
         color.set_if_neq(BackgroundColor(bar_color));
     }
+}
+
+/// What the target frame rate lowers (`adaptive_quality`), in the performance card: "Target
+/// 60 fps: step 3/24 (scale 70%, clouds Fast)".
+pub fn write_adaptive_quality(
+    ceiling: Res<VideoCeiling>,
+    adaptive: Res<AdaptiveQuality>,
+    mut texts: Query<(&Field, &mut Text)>,
+) {
+    let line = adaptive_words(&ceiling, &adaptive);
+    write(&mut texts, |field| {
+        (field == Field::AdaptiveQuality).then(|| line.clone())
+    });
+}
+
+/// The words of `write_adaptive_quality`.
+pub fn adaptive_words(ceiling: &VideoCeiling, adaptive: &AdaptiveQuality) -> String {
+    let Some(fps) = ceiling.graphics.target_fps.fps() else {
+        return "Target FPS off".to_string();
+    };
+    // Held lower when the screen is slower than the target
+    let held = adaptive
+        .budget
+        .map(|budget| 1000.0 / budget.target_ms)
+        .filter(|held| (held - fps as f32).abs() >= 0.5)
+        .map_or(String::new(), |held| format!(" (screen {held:.0})"));
+    let level = adaptive.level();
+    let mut line = format!("Target {fps}{held}: step {level}/{}", adaptive.depth());
+    if let Some(drawn) = adaptive.quality().filter(|_| level > 0) {
+        line.push_str(&format!(" ({})", lowered_words(ceiling, drawn)));
+    }
+    if adaptive.controller.on_probation() {
+        line.push_str(", trying a step up");
+    }
+    // Steps up taken back lengthen the wait before the next try
+    let backoff = adaptive.controller.backoff();
+    if backoff > 1.0 {
+        line.push_str(&format!(", next try waits x{backoff:.0}"));
+    }
+    line
 }
 
 /// The coordinates, the block, the chunk, the facing and the biome of the player.

@@ -43,6 +43,8 @@ pub struct ModePart(pub &'static [DebugMode]);
 pub enum Field {
     FrameMs,
     OnePercentLow,
+    /// What the target frame rate lowers (`adaptive_quality`).
+    AdaptiveQuality,
     /// The coordinate of the player on the axis 0 (x), 1 (y) or 2 (z), to the hundredth.
     Axis(usize),
     /// The same, to the tenth, in the compact line.
@@ -475,6 +477,9 @@ pub fn setup_hud(
             ChildOf(plot),
         ));
     }
+
+    // What the target frame rate lowers, under the graph
+    commands.spawn((fonts.muted_field(Field::AdaptiveQuality), ChildOf(perf)));
 
     // Position
     let (position, header) = card(&mut commands, &fonts, first, "Position");

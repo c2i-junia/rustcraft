@@ -8,7 +8,7 @@ use crate::{
     ui::hud::UIMode,
     world::{
         clouds::mesh::CloudStyle, BiomeBlend, GraphicsSettings, Multisampling, ShaderQuality,
-        VerticalSync,
+        TargetFps, VerticalSync, VideoCeiling,
     },
 };
 use bevy::prelude::*;
@@ -91,6 +91,7 @@ pub struct VideoSettings {
     pub preload: bool,
     pub msaa: Multisampling,
     pub render_scale: u32,
+    pub target_fps: TargetFps,
 }
 
 impl Default for VideoSettings {
@@ -111,6 +112,7 @@ impl Default for VideoSettings {
             preload: graphics.preload,
             msaa: graphics.msaa,
             render_scale: graphics.render_scale,
+            target_fps: graphics.target_fps,
         }
     }
 }
@@ -140,6 +142,7 @@ pub fn load_video_settings(
         telemetry: saved.telemetry,
         preload: saved.preload,
         msaa: saved.msaa,
+        target_fps: saved.target_fps,
         ..default()
     };
     graphics.set_brightness(saved.brightness);
@@ -172,6 +175,7 @@ pub fn write_video_settings(
         preload: graphics.preload,
         msaa: graphics.msaa,
         render_scale: graphics.render_scale,
+        target_fps: graphics.target_fps,
     };
     let serialized = match ron::ser::to_string_pretty(&settings, PrettyConfig::new()) {
         Ok(serialized) => serialized,
@@ -186,10 +190,11 @@ pub fn write_video_settings(
     }
 }
 
-/// The keys that lower and raise the render distance, which is saved at once.
+/// The keys that lower and raise the render distance the player chose (`VideoCeiling`), which is
+/// saved at once.
 pub fn render_distance_update_system(
-    mut render_distance: ResMut<RenderDistance>,
-    (clouds, blend, graphics): (Res<CloudStyle>, Res<BiomeBlend>, Res<GraphicsSettings>),
+    mut ceiling: ResMut<VideoCeiling>,
+    blend: Res<BiomeBlend>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
     key_map: Res<KeyMap>,
     ui_mode: Res<UIMode>,
@@ -198,18 +203,21 @@ pub fn render_distance_update_system(
     if *ui_mode != UIMode::Closed {
         return;
     }
-
-    let before = *render_distance;
-    if is_action_just_pressed(GameAction::RenderDistanceMinus, &keyboard_input, &key_map) {
+    let minus = is_action_just_pressed(GameAction::RenderDistanceMinus, &keyboard_input, &key_map);
+    let plus = is_action_just_pressed(GameAction::RenderDistancePlus, &keyboard_input, &key_map);
+    if !(minus || plus) {
+        return;
+    }
+    let mut render_distance = ceiling.render_distance;
+    if minus {
         render_distance.decrease();
     }
-
-    if is_action_just_pressed(GameAction::RenderDistancePlus, &keyboard_input, &key_map) {
+    if plus {
         render_distance.increase();
     }
-
-    if *render_distance != before {
-        write_video_settings(&render_distance, *clouds, &blend, &graphics, &paths);
+    if render_distance != ceiling.render_distance {
+        ceiling.render_distance = render_distance;
+        ceiling.save(&blend, &paths);
     }
 }
 
@@ -360,6 +368,7 @@ mod tests {
             preload: false,
             msaa: Multisampling::Off,
             render_scale: 75,
+            target_fps: TargetFps::Fps60,
         };
         write_video_settings(
             &RenderDistance { distance: 5 },
@@ -457,17 +466,29 @@ mod tests {
         let key_map = crate::input::keyboard::default_bindings();
         let plus = key_map.map[&GameAction::RenderDistancePlus][0];
         keyboard.press(plus);
+        let chosen = GraphicsSettings {
+            shadows: false,
+            target_fps: TargetFps::Fps60,
+            ..default()
+        };
         let mut app = App::new();
         app.insert_resource(keyboard)
             .insert_resource(key_map)
             .insert_resource(UIMode::Closed)
-            .insert_resource(RenderDistance { distance: 4 })
+            .insert_resource(VideoCeiling::new(
+                chosen,
+                RenderDistance { distance: 4 },
+                CloudStyle::Off,
+            ))
+            // What is drawn, lowered by the target frame rate: never what is saved
+            .insert_resource(RenderDistance { distance: 2 })
             .insert_resource(CloudStyle::Off)
-            .insert_resource(BiomeBlend { radius: 3 })
             .insert_resource(GraphicsSettings {
-                shadows: false,
-                ..default()
+                render_scale: 50,
+                shaders: ShaderQuality::Off,
+                ..chosen
             })
+            .insert_resource(BiomeBlend { radius: 3 })
             .insert_resource(paths.clone())
             .add_systems(Update, render_distance_update_system);
         app.update();
@@ -479,11 +500,47 @@ mod tests {
                 RenderDistance { distance: 5 },
                 CloudStyle::Off,
                 BiomeBlend { radius: 3 },
-                GraphicsSettings {
-                    shadows: false,
-                    ..default()
-                }
+                chosen
             )
         );
+        assert_eq!(
+            app.world()
+                .resource::<VideoCeiling>()
+                .render_distance
+                .distance,
+            5
+        );
+    }
+
+    #[test]
+    fn a_file_saved_before_the_target_frame_rate_loads_with_it_off() {
+        let paths = temp_paths("video-target");
+        let file = paths.game_folder_path.join(VIDEO_SETTINGS_PATH);
+        fs::write(
+            &file,
+            "(render_distance: 8, shaders: Low, render_scale: 80)",
+        )
+        .unwrap();
+        let graphics = load_video_settings(&paths).3;
+        assert_eq!(graphics.target_fps, TargetFps::Off);
+        assert_eq!(
+            (graphics.shaders, graphics.render_scale),
+            (ShaderQuality::Low, 80)
+        );
+        for target in TargetFps::ALL {
+            let graphics = GraphicsSettings {
+                target_fps: target,
+                ..default()
+            };
+            write_video_settings(
+                &RenderDistance::default(),
+                CloudStyle::Fancy,
+                &BiomeBlend::default(),
+                &graphics,
+                &paths,
+            );
+            assert_eq!(load_video_settings(&paths).3.target_fps, target);
+        }
+        fs::remove_dir_all(&paths.game_folder_path).unwrap();
     }
 }

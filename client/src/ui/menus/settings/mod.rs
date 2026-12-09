@@ -32,15 +32,14 @@ use crate::ui::widgets::button::{button, ButtonVariant};
 use crate::ui::widgets::hints::{hint_bar, Hint, HintBar, HINT_BAR_HEIGHT};
 use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs};
 use crate::ui::widgets::text_field::text_field_focused;
-use crate::world::clouds::mesh::CloudStyle;
-use crate::world::{BiomeBlend, GraphicsSettings, RenderDistance};
+use crate::world::{BiomeBlend, VideoCeiling};
 use audio::spawn_audio_tab;
 use controls::{
     spawn_controls_tab, ControlsView, KeyCapture, KeySearch, KeySearchField, CONTROLS_HINTS,
 };
 use hud::spawn_hud_tab;
 use interface::{show_scale_limit, spawn_interface_tab};
-use video::{show_render_distance_note, spawn_video_tab};
+use video::{show_render_distance_note, show_target_fps_note, spawn_video_tab};
 
 /// Where the settings are open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -145,6 +144,7 @@ pub fn settings_plugin(app: &mut App) {
                     .run_if(not(modal_open)),
                 show_scale_limit.run_if(any_with_component::<interface::ScaleLimitNote>),
                 show_render_distance_note.run_if(any_with_component::<video::RenderDistanceNote>),
+                show_target_fps_note.run_if(any_with_component::<video::TargetFpsNote>),
             ),
         )
         .add_systems(PostUpdate, close_settings);
@@ -333,13 +333,7 @@ fn show_tab(
     audio: Res<AudioSettings>,
     interface: Res<InterfaceSettings>,
     features: Option<Res<shared::ActiveFeatures>>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GraphicsSettings>,
-        Res<ViewSettings>,
-    ),
+    video: (Res<VideoCeiling>, Res<BiomeBlend>, Res<ViewSettings>),
     assets: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -372,18 +366,13 @@ fn show_tab(
         SettingsTab::Controls => spawn_controls_tab(
             &mut commands,
             (panel, *footer),
-            (&key_map, &interface, &video.4),
+            (&key_map, &interface, &video.2),
             (&search, &controls_view, features.as_deref()),
             (font, glyph_font),
         ),
         SettingsTab::Video => {
-            let (render_distance, clouds, biome_blend, graphics, view) = &video;
-            spawn_video_tab(
-                &mut commands,
-                panel,
-                (render_distance, **clouds, biome_blend, graphics, view),
-                font,
-            )
+            let (ceiling, biome_blend, view) = &video;
+            spawn_video_tab(&mut commands, panel, (ceiling, biome_blend, view), font)
         }
         SettingsTab::Audio => spawn_audio_tab(&mut commands, panel, &audio, font),
         SettingsTab::Interface => spawn_interface_tab(&mut commands, panel, &interface, font),

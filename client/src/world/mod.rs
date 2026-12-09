@@ -99,6 +99,7 @@ pub fn world_plugin(app: &mut App) {
             crystals::crystals_plugin,
         ))
         .add_plugins((
+            adaptive_quality::adaptive_quality_plugin,
             wind_rivers::wind_rivers_plugin,
             under_veil::under_veil_plugin,
             zone_look::zone_look_plugin,

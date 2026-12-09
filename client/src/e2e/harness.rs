@@ -406,11 +406,20 @@ impl Harness {
         // Every pipeline is made in the frame that first draws with it, on the processor: none
         // is made in the menus beforehand
         app.insert_resource(crate::world::warm_up::NoWarmUp);
+        // What the player chose and what is drawn alike, as if loaded from `video.ron`
         if let Some(shaders) = shaders {
             app.world_mut().resource_mut::<GraphicsSettings>().shaders = shaders;
+            app.world_mut()
+                .resource_mut::<crate::world::VideoCeiling>()
+                .graphics
+                .shaders = shaders;
         }
         if let Some(preload) = preload {
             app.world_mut().resource_mut::<GraphicsSettings>().preload = preload;
+            app.world_mut()
+                .resource_mut::<crate::world::VideoCeiling>()
+                .graphics
+                .preload = preload;
         }
         if !real_panorama {
             app.init_resource::<crate::ui::menus::panorama::PlainPanorama>();

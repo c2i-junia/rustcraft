@@ -95,6 +95,13 @@ pub fn add_client(app: &mut App, settings: ClientSettings) {
         .insert_resource(interface)
         .insert_resource(load_view_settings(&game_folder_paths))
         .insert_resource(ChosenSkin::load(&game_folder_paths))
+        // What the player chose, and what is drawn: the same until the target frame rate lowers
+        // what is drawn (`adaptive_quality`)
+        .insert_resource(crate::world::VideoCeiling::new(
+            graphics,
+            render_distance,
+            clouds,
+        ))
         .insert_resource(render_distance)
         .insert_resource(clouds)
         .insert_resource(biome_blend)

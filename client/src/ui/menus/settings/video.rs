@@ -25,8 +25,8 @@ use crate::ui::widgets::segmented::{spawn_segmented, SegmentChange, Segmented};
 use crate::ui::widgets::slider::{spawn_slider, SliderField, SliderScale, LABEL_WIDTH};
 use crate::world::clouds::mesh::CloudStyle;
 use crate::world::{
-    write_video_settings, BiomeBlend, GraphicsSettings, Multisampling, RenderDistance,
-    ServerRenderDistanceLimit, ShaderQuality, VerticalSync, MAX_BIOME_BLEND, MIN_RENDER_SCALE,
+    AdaptiveQuality, BiomeBlend, Multisampling, ServerRenderDistanceLimit, ShaderQuality,
+    TargetFps, VerticalSync, VideoCeiling, MAX_BIOME_BLEND, MIN_RENDER_SCALE,
 };
 
 /// The slider of the render distance.
@@ -48,6 +48,10 @@ pub struct CloudsNote;
 /// The note under the shaders.
 #[derive(Component)]
 pub struct ShadersNote;
+
+/// The note under the target frame rate.
+#[derive(Component)]
+pub struct TargetFpsNote;
 
 fn shaders_label(quality: ShaderQuality) -> &'static str {
     match quality {
@@ -107,6 +111,18 @@ fn vsync_label(vsync: VerticalSync) -> &'static str {
     match vsync {
         VerticalSync::On => tr("video.vsync.on"),
         VerticalSync::Off => tr("video.vsync.off"),
+    }
+}
+
+/// The label of a target frame rate: "Off", or its frames a second.
+fn target_fps_label(target: TargetFps) -> &'static str {
+    match target {
+        TargetFps::Off => tr("common.off"),
+        TargetFps::Fps30 => "30",
+        TargetFps::Fps45 => "45",
+        TargetFps::Fps60 => "60",
+        TargetFps::Fps90 => "90",
+        TargetFps::Fps120 => "120",
     }
 }
 
@@ -223,15 +239,12 @@ fn blend_label(value: f32) -> String {
 pub fn spawn_video_tab(
     commands: &mut Commands,
     panel_of_tab: Entity,
-    (render_distance, clouds, biome_blend, graphics, view): (
-        &RenderDistance,
-        CloudStyle,
-        &BiomeBlend,
-        &GraphicsSettings,
-        &ViewSettings,
-    ),
+    (ceiling, biome_blend, view): (&VideoCeiling, &BiomeBlend, &ViewSettings),
     font: Handle<Font>,
 ) {
+    // What the player chose, not what the target frame rate draws
+    let (render_distance, clouds, graphics) =
+        (&ceiling.render_distance, ceiling.clouds, &ceiling.graphics);
     // the controls scroll when they are taller than the panel
     let (frame, panel) = spawn_scroll_page(commands, theme::space_xl());
     commands.entity(frame).insert(ChildOf(panel_of_tab));
@@ -517,6 +530,31 @@ pub fn spawn_video_tab(
         .insert(ChildOf(row))
         .observe(choose_vsync);
 
+    // The frame rate held by lowering what is drawn, and its note, which says when it lowers
+    let row = spawn_row(commands, graphics_column, tr("video.target_fps"), &font);
+    let labels = TargetFps::ALL.map(target_fps_label);
+    let segmented = Segmented {
+        label: tr("video.target_fps"),
+        options: &labels,
+        selected: TargetFps::ALL
+            .iter()
+            .position(|&target| target == graphics.target_fps)
+            .unwrap_or_default(),
+    };
+    let group = spawn_segmented(commands, &segmented, font.clone());
+    commands
+        .entity(group)
+        .insert(ChildOf(row))
+        .observe(choose_target_fps);
+    commands.spawn((
+        TargetFpsNote,
+        Text::new(tr("video.target_fps.note")),
+        note_font(&font),
+        TextColor(theme::muted()),
+        note_node(),
+        ChildOf(graphics_column),
+    ));
+
     // What the game records of its performance, for a report
     spawn_choice(
         commands,
@@ -655,112 +693,91 @@ pub(super) fn save_view_on_release(
     write_view_settings(&settings, &paths);
 }
 
+/// The ceiling of the video settings and what saving it needs: a handler of the tab changes the
+/// ceiling, never what is drawn, which follows it (`apply_video_quality_system`).
+type Saved<'w> = (Res<'w, BiomeBlend>, Res<'w, GameFolderPaths>);
+
 /// Applies and saves the chosen lighting: the chunks are meshed again.
 fn choose_lighting(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.smooth_lighting = change.index == 0;
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.smooth_lighting = change.index == 0;
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies and saves the chosen shaders, and says what they draw. In game, the world is drawn
 /// with them at once (`shaders.rs`).
 fn choose_shaders(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
     mut notes: Query<&mut Text, With<ShadersNote>>,
 ) {
-    graphics.shaders = ShaderQuality::ALL[change.index];
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.shaders = ShaderQuality::ALL[change.index];
+    ceiling.save(&blend, &paths);
     for mut text in &mut notes {
-        text.0 = shaders_note(graphics.shaders).to_string();
+        text.0 = shaders_note(ceiling.graphics.shaders).to_string();
     }
 }
 
 /// Applies and saves whether the sun and the moon cast shadows.
 fn choose_shadows(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.shadows = change.index == 0;
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.shadows = change.index == 0;
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies and saves the chosen vertical sync: the window presents its frames so at once
 /// (`apply_vertical_sync_system`).
 fn choose_vsync(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.vsync = VerticalSync::ALL[change.index];
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.vsync = VerticalSync::ALL[change.index];
+    ceiling.save(&blend, &paths);
+}
+
+/// Applies and saves the chosen target frame rate (`adaptive_quality.rs`): off, what the player
+/// chose is drawn again at once.
+fn choose_target_fps(
+    change: On<SegmentChange>,
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
+) {
+    ceiling.graphics.target_fps = TargetFps::ALL[change.index];
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies and saves the chosen smoothing of the edges: the cameras draw with it at once
 /// (`shaders.rs`).
 fn choose_msaa(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.msaa = Multisampling::ALL[change.index];
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.msaa = Multisampling::ALL[change.index];
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies the render scale of the slider (`render_scale.rs`), and saves it once the player is
 /// done with it.
 fn set_render_scale(
     change: On<ValueChange<f32>>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
     let percent = change.value.round() as u32;
-    if graphics.render_scale != percent {
-        graphics.set_render_scale(percent);
+    if ceiling.graphics.render_scale != percent {
+        ceiling.graphics.set_render_scale(percent);
     }
     if change.is_final {
-        let (render_distance, clouds, biome_blend, paths) = video;
-        write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+        ceiling.save(&blend, &paths);
     }
 }
 
@@ -768,51 +785,33 @@ fn set_render_scale(
 /// stops at once.
 fn choose_perf_report(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.perf_report = change.index == 0;
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.perf_report = change.index == 0;
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies and saves whether the game sends its measures to the hub (`perf_report::telemetry`):
 /// it starts or stops at once.
 fn choose_telemetry(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.telemetry = change.index == 0;
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.telemetry = change.index == 0;
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies and saves whether the game prepares in the background the world or the server likely
 /// to be entered (`preload`): what it prepared is dropped at once when it is turned off.
 fn choose_preload(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.preload = change.index == 0;
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.preload = change.index == 0;
+    ceiling.save(&blend, &paths);
 }
 
 /// "Erase my sent data": the hub forgets what this game sent, then the game what it kept.
@@ -830,37 +829,25 @@ fn erase_sent_data(
 /// Applies and saves whether the plants sway and the water ripples.
 fn choose_effects(
     change: On<SegmentChange>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
-    graphics.effects = change.index == 0;
-    let (render_distance, clouds, biome_blend, paths) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.graphics.effects = change.index == 0;
+    ceiling.save(&blend, &paths);
 }
 
 /// Applies the brightness of the slider, and saves it once the player is done with it.
 fn set_brightness(
     change: On<ValueChange<f32>>,
-    mut graphics: ResMut<GraphicsSettings>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GameFolderPaths>,
-    ),
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
     let brightness = change.value.round() / 100.;
-    if graphics.brightness != brightness {
-        graphics.set_brightness(brightness);
+    if ceiling.graphics.brightness != brightness {
+        ceiling.graphics.set_brightness(brightness);
     }
     if change.is_final {
-        let (render_distance, clouds, biome_blend, paths) = video;
-        write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+        ceiling.save(&blend, &paths);
     }
 }
 
@@ -868,16 +855,14 @@ fn set_brightness(
 /// again at once by `rebuild_clouds_system`.
 fn choose_clouds(
     change: On<SegmentChange>,
-    mut clouds: ResMut<CloudStyle>,
-    render_distance: Res<RenderDistance>,
-    (biome_blend, graphics): (Res<BiomeBlend>, Res<GraphicsSettings>),
-    paths: Res<GameFolderPaths>,
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
     mut notes: Query<&mut Text, With<CloudsNote>>,
 ) {
-    *clouds = CLOUD_STYLES[change.index];
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+    ceiling.clouds = CLOUD_STYLES[change.index];
+    ceiling.save(&blend, &paths);
     for mut text in &mut notes {
-        text.0 = clouds_note(*clouds).to_string();
+        text.0 = clouds_note(ceiling.clouds).to_string();
     }
 }
 
@@ -885,16 +870,15 @@ fn choose_clouds(
 /// game, the server is told by `send_render_distance_system`.
 fn set_render_distance(
     change: On<ValueChange<f32>>,
-    mut render_distance: ResMut<RenderDistance>,
-    (clouds, biome_blend, graphics): (Res<CloudStyle>, Res<BiomeBlend>, Res<GraphicsSettings>),
-    paths: Res<GameFolderPaths>,
+    mut ceiling: ResMut<VideoCeiling>,
+    (blend, paths): Saved,
 ) {
     let distance = change.value.round() as u32;
-    if render_distance.distance != distance {
-        render_distance.set(distance);
+    if ceiling.render_distance.distance != distance {
+        ceiling.render_distance.set(distance);
     }
     if change.is_final {
-        write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+        ceiling.save(&blend, &paths);
     }
 }
 
@@ -902,13 +886,8 @@ fn set_render_distance(
 /// saves it once the player is done with it.
 fn set_biome_blend(
     change: On<ValueChange<f32>>,
-
     mut biome_blend: ResMut<BiomeBlend>,
-    (render_distance, clouds, graphics): (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<GraphicsSettings>,
-    ),
+    ceiling: Res<VideoCeiling>,
     paths: Res<GameFolderPaths>,
 ) {
     let radius = change.value.round() as u32;
@@ -916,24 +895,14 @@ fn set_biome_blend(
         biome_blend.set(radius);
     }
     if change.is_final {
-        write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+        ceiling.save(&biome_blend, &paths);
     }
 }
 
 /// Saves the video settings when the button is released on a slider: a click on the track
 /// sets a value that the widget never reports as final.
-fn save_on_release(
-    _: On<Pointer<Release>>,
-    video: (
-        Res<RenderDistance>,
-        Res<CloudStyle>,
-        Res<BiomeBlend>,
-        Res<GraphicsSettings>,
-    ),
-    paths: Res<GameFolderPaths>,
-) {
-    let (render_distance, clouds, biome_blend, graphics) = video;
-    write_video_settings(&render_distance, *clouds, &biome_blend, &graphics, &paths);
+fn save_on_release(_: On<Pointer<Release>>, ceiling: Res<VideoCeiling>, (blend, paths): Saved) {
+    ceiling.save(&blend, &paths);
 }
 
 /// What the note under the render distance says: what the distance is, or that the server of
@@ -950,28 +919,130 @@ fn render_distance_note(distance: u32, limit: Option<u32>) -> String {
 /// Writes the note under the render distance. The limit of the server is only told in game:
 /// from the main menu, no server is joined.
 pub(super) fn show_render_distance_note(
-    render_distance: Res<RenderDistance>,
+    ceiling: Res<VideoCeiling>,
     limit: Option<Res<ServerRenderDistanceLimit>>,
     roots: Query<&SettingsRoot>,
     added: Query<(), Added<RenderDistanceNote>>,
     mut notes: Query<&mut Text, With<RenderDistanceNote>>,
 ) {
-    if !(render_distance.is_changed() || !added.is_empty()) {
+    if !(ceiling.is_changed() || !added.is_empty()) {
         return;
     }
     let in_game = roots
         .iter()
         .any(|root| root.context == SettingsContext::Game);
     let limit = limit.filter(|_| in_game).map(|limit| limit.0);
-    let note = render_distance_note(render_distance.distance, limit);
+    let note = render_distance_note(ceiling.render_distance.distance, limit);
     for mut text in &mut notes {
         text.0.clone_from(&note);
+    }
+}
+
+/// What the note under the target frame rate says: what it does, and, while it draws lower than
+/// the settings `lowered` to hold `target`, that it does.
+fn target_fps_note(target: TargetFps, lowered: bool) -> String {
+    match target.fps() {
+        Some(fps) if lowered => format!(
+            "{} {}",
+            tr("video.target_fps.note"),
+            trf("video.target_fps.lowered", &[("fps", &fps)])
+        ),
+        _ => tr("video.target_fps.note").to_string(),
+    }
+}
+
+/// Writes the note under the target frame rate, which says when the game draws lower than the
+/// settings to hold it.
+pub(super) fn show_target_fps_note(
+    ceiling: Res<VideoCeiling>,
+    adaptive: Option<Res<AdaptiveQuality>>,
+    mut notes: Query<&mut Text, With<TargetFpsNote>>,
+) {
+    let lowered = adaptive.is_some_and(|adaptive| adaptive.level() > 0);
+    let note = target_fps_note(ceiling.graphics.target_fps, lowered);
+    for mut text in &mut notes {
+        if text.0 != note {
+            text.0.clone_from(&note);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// While the target frame rate draws lower than the settings, a choice of the tab changes
+    /// and saves the settings the player chose, never what is drawn.
+    #[test]
+    fn a_choice_while_lowered_saves_the_ceiling_and_never_what_is_drawn() {
+        use crate::constants::VIDEO_SETTINGS_PATH;
+        use crate::world::clouds::mesh::CloudStyle;
+        use crate::world::{load_video_settings, GraphicsSettings, RenderDistance};
+        let dir = std::env::temp_dir().join(format!("rustcraft-video-tab-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = GameFolderPaths {
+            game_folder_path: dir.clone(),
+            assets_folder_path: dir.join("assets"),
+        };
+        let chosen = GraphicsSettings {
+            shaders: ShaderQuality::Ultra,
+            target_fps: TargetFps::Fps60,
+            ..default()
+        };
+        let mut app = App::new();
+        app.insert_resource(VideoCeiling::new(
+            chosen,
+            RenderDistance { distance: 12 },
+            CloudStyle::Fancy,
+        ))
+        // Lowered by the target frame rate
+        .insert_resource(GraphicsSettings {
+            shaders: ShaderQuality::Low,
+            render_scale: 50,
+            effects: false,
+            ..chosen
+        })
+        .insert_resource(RenderDistance { distance: 6 })
+        .insert_resource(CloudStyle::Off)
+        .insert_resource(BiomeBlend::default())
+        .insert_resource(paths.clone());
+        let shadows = app.world_mut().spawn_empty().observe(choose_shadows).id();
+        app.world_mut().trigger(SegmentChange {
+            entity: shadows,
+            index: 1,
+        });
+        let (render_distance, clouds, _, graphics) = load_video_settings(&paths);
+        std::fs::remove_dir_all(&dir).ok();
+        let expected = GraphicsSettings {
+            shadows: false,
+            ..chosen
+        };
+        assert_eq!(graphics, expected);
+        assert_eq!((render_distance.distance, clouds), (12, CloudStyle::Fancy));
+        assert_eq!(app.world().resource::<VideoCeiling>().graphics, expected);
+        // What is drawn follows the ceiling by `apply_video_quality_system`, not here
+        assert_eq!(
+            app.world().resource::<GraphicsSettings>().shaders,
+            ShaderQuality::Low
+        );
+        assert!(!dir.join(VIDEO_SETTINGS_PATH).exists());
+    }
+
+    #[test]
+    fn each_target_frame_rate_has_its_label_and_the_note_says_when_it_lowers() {
+        assert_eq!(
+            TargetFps::ALL.map(target_fps_label),
+            ["Off", "30", "45", "60", "90", "120"]
+        );
+        let plain = target_fps_note(TargetFps::Fps60, false);
+        assert_eq!(plain, tr("video.target_fps.note"));
+        assert_eq!(target_fps_note(TargetFps::Off, true), plain);
+        let lowered = target_fps_note(TargetFps::Fps60, true);
+        assert!(
+            lowered.starts_with(&plain) && lowered.contains("60"),
+            "{lowered}"
+        );
+    }
 
     #[test]
     fn the_note_says_when_the_server_grants_less_than_chosen() {

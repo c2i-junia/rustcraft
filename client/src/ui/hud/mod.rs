@@ -304,6 +304,7 @@ pub fn hud_plugin(app: &mut App) {
                 // The texts of the overlay are written only while it is shown
                 (
                     write_performance.after(record_frame_time),
+                    write_adaptive_quality,
                     write_position,
                     write_world,
                     // Aimed from the camera as the game knows it, before it may be drawn

@@ -14,6 +14,7 @@ use crate::world::under_veil::{sky_tick, UnderVeil};
 use crate::world::weather::ClientWeather;
 use crate::world::{ChunkShading, GlobalMaterial, MaterialResource, WorldRenderRequestUpdateEvent};
 
+use super::adaptive_quality::TargetFps;
 use super::render::respawn_every_group;
 use super::ChunkMaterial;
 use crate::world::ClientWorldMap;
@@ -48,6 +49,8 @@ pub struct GraphicsSettings {
     /// `MIN_RENDER_SCALE` to 100; the picture is stretched to the window, and the interface is
     /// drawn over it at the window's own resolution (`render_scale.rs`).
     pub render_scale: u32,
+    /// The frame rate the game lowers what it draws to hold, or off (`adaptive_quality.rs`).
+    pub target_fps: TargetFps,
 }
 
 impl Default for GraphicsSettings {
@@ -64,6 +67,7 @@ impl Default for GraphicsSettings {
             preload: true,
             msaa: Multisampling::default(),
             render_scale: 100,
+            target_fps: TargetFps::default(),
         }
     }
 }
