@@ -1459,6 +1459,47 @@ mines, widens its island and wins.
 10; migration `hub/migrations/0036_skyblock.sql`), its three trophies and its daily challenge; the
 lobby has its islet, the tenth of the ring (see "The hub: Le Brasier").
 
+## The Orb
+
+The Orb (`data/network/orb/`, L'Orbe in French, 2 to 8 players) is spell football, made to show
+every spell of the wizards (`docs/design/orb.md`): Braise (west goal) and Givre (east goal) push
+the orb of ether, a mob of the engine (`MobKind::EtherOrb`, `server/src/mob/orb.rs`) that only
+spells, blows, blasts and bodies move, into the other side's goal.
+
+| Item of `common` | What it is |
+|---|---|
+| `cell`, `region()`, `surface`, `toward`, `side_of_x` | the stadium: a grass pitch of 61 by 35 (`HALF_LENGTH` 30, `HALF_WIDTH` 17, `grass` over 4 of `dirt` over `bedrock`), a `white_concrete` line across its middle, eight `rune_stone`s in the grass round the centre spot (the ritual circle, `RITUAL_STONES`), walls of `polished_basalt` 10 high (`WALL_HEIGHT`, the 3 lower courses solid, glass over them), each end wall in its side's concrete with a mouth of 9 by 5 framed with `gold_block`, on a box 4 deep netted with its side's stained glass; north over the wall, the glass gallery where the players wait and the spectators watch. Mirrored across `x = 0.5` (`u`, the distance toward a side's goal) and across `z = 0.5` |
+| `restore`, `slabs`, `shields` | what a match lays again after each goal, as boxes of at most `FILL_CELLS` (the air over the pitch and in the goals up to `CLEAR_HEIGHT` 30, the dirt, the grass, the line, the runes: about 75 000 cells, under a tick's quota); the boxes no blast breaks (`world::set_blast_shields`): the walls, the goals, the gallery |
+| `kickoff`, `comeback`, `orb_spawn` | the places of a kick-off in a side's half (a forward, a keeper, wings; a duel 12 from the line), facing the other goal; where a wizard knocked out comes back, before its goal; where the orb drops in, over the centre spot |
+| `check_orb` | where the orb's centre is: in play, wholly past a goal line inside its mouth and box (`Goal(side)`, against that side), or out of the stadium (`Out`) |
+| `Touch`, `scorer` | the touches of the orb the match keeps; the scorer is the last toucher, with an assist for the last other toucher of its side within `ASSIST_SECS` (10) before; a last toucher of the conceding side is an own goal |
+| `decided`, `golden_goal`, `left_ticks`, `overtime_left`, `goals_needed`, `placements`, `won`, `sceptre_side`, `sidebar` | the first side to the option Goals (3, 5 or 7) wins, or the side ahead after `TIME_SECS` (6 minutes of play: the clock runs only while the orb is in play), a tie playing a golden goal for `OVERTIME_SECS` (2 minutes), then a draw; the side with fewer wizards holds the sceptre; the side panel with the score, the time and each wizard's goals, assists and knock-outs |
+
+The match arms each wizard (`Host::set_slot` with a `wizard_staff`, or the `ember_sceptre` for the
+smaller side, `Host::set_glyphs` with every glyph, `Host::set_ether` 100 or 150, health and food
+whole) at each kick-off and each comeback; `Game::reset` takes the glyphs back. A kick-off puts
+the wizards in their halves, a 3-2-1, then the orb drops (`Host::spawn_mob`). Each tick of play
+the match reads the last toucher (`Host::touched_by`) into its touches and the orb's place
+(`Host::mob_position`): a goal is a title for everyone (`orb.goal` or `orb.own_goal` over
+`orb.goal.score`), `ui/victory` to the scoring side and `ui/refused` to the other, a line in the
+chat with the assist, a harmless blast in the net (`Host::explode`), and after `GOAL_SECS` (4 s)
+the pitch laid again and the next kick-off; an orb out drops again over the centre after
+`OUT_SECS` (2 s), a lost one at once. A wizard killed by the other side counts a knock-out for
+its killer, and comes back at once before its goal (`Host::respawn`, its spawn set by
+`Host::set_spawn`). The rules: the fight (the kit's teams spare a side), blasts that break the
+pitch, no hunger, mobs, drops, fall damage, day cycle or weather; of the moves, the slide and the
+roll lent (`loadouts::RUNNER`), no wings, grapple, zipline, climb or runes. Its ceremony: the
+card's goal and three rules (`orb.intro.*`), the bar of the time (red in the last 30 s and in the
+golden goal) and the goals of each side, and in the results the goals of the player's side.
+The stats for the hub: `goals`, `assists`, `knockouts`. Its native tests check the stadium and
+its symmetry, the restore against the worldgen's cells and the fill quotas, the goals and the
+outs, the scorer and the assist, the clock and the golden goal; `server/tests/orb_pack.rs` plays
+a duel (the stadium, the rules, the kick-off and its arms, a goal that lays the pitch again, an
+out, an own goal, a knock-out and its comeback, five goals, the results, the stats and the way
+back to the lobby) and two against one (the sceptre, an assisted goal, a match ended by the
+clock). No bots yet (casting is no order of the bots), and no islet in the lobby yet: the bench
+opens it.
+
 ## The hub: Le Brasier
 
 The lobby (`data/network/lobby/`, `--network-pack lobby`) is the hub of the network, Le Brasier,

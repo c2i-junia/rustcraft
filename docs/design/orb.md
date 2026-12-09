@@ -1,6 +1,6 @@
 # The Orb ("L'Orbe")
 
-**Status:** being built on `feat/orb` (worktree `../orb`), from 2026-12-09.
+**Status:** lots 1 to 4 built on `feat/orb` (worktree `../orb`), 2026-12-09; not merged. As built: below.
 
 A team game of the official network made to show every spell of the wizards
 (`docs/design/` has none for the spells; see `data/codex/guides/spells.en.md` and
@@ -72,7 +72,7 @@ knocked out comes back at once at its goal: knocking out the keeper opens the go
   `players.set-ether`, `mobs.touched-by` (who last touched a mob and how many ticks ago). The
   kit's `Host` gets them as methods that do nothing on a host without them.
 - **The pack `orb`**, `data/network/orb/`, a game of the kit:
-  - The pitch: 64 × 36 of grass, walls of stone and glass 10 high, a goal 9 wide and 5 high in
+  - The pitch: 61 × 35 of grass, walls of stone and glass 10 high, a goal 9 wide and 5 high in
     each end wall, a box behind it; the centre circle is a ring of rune stones in the floor.
     The worldgen lays it; the gameplay puts it back after each goal (`Host::fill`, the cells of
     the pitch only). The walls and the goals are shielded from blasts.
@@ -108,3 +108,18 @@ knocked out comes back at once at its goal: knocking out the keeper opens the go
    gameplay; the hub's catalogue; lang (en, fr); `server/tests/orb_pack.rs`.
 4. **Show and tell**: the Codex guide, `docs/MINIGAMES.md`, CHANGELOG, the lobby's portal, the
    wiki; in-game pictures; tuning of the physics from headless runs.
+
+## As built
+
+- Lots 1 to 3 as planned. The pitch is 61 by 35 (cells `-30..=30` by `-17..=17`, mirrored across
+  `x = 0.5`), the walls of `polished_basalt` (glass over the 3 lower courses), the end walls in the
+  side's concrete; the restore is about 75 000 cells, cut in boxes of at most 32 768 (a bigger
+  `world::fill` fills nothing), under the 131 072 of a tick.
+- The match: `common` (tested natively), `gameplay` as `MiniGame<Match>`; the clock counts the
+  ticks of play only. An orb resting over a side wall's cells is out (no spell reaches it there).
+- Lot 4: the Codex guide (`data/codex/guides/orb.*.md`), `docs/MINIGAMES.md`, the changelog, the
+  wiki's nav, pictures (`client/src/e2e/minigame_shots.rs`, `snapshot_the_orb`).
+- **Not done, for the owner:** the islet in the lobby (the ring has nine at 40 degrees: a tenth
+  moves every islet, the Hall's plinths and the lobby's pictures), so `/play orb` is not there
+  yet and the bench opens it; bots (casting is no order of the bots); the tuning of the orb's
+  physics from real matches.

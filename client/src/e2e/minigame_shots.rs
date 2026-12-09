@@ -1,12 +1,13 @@
-//! Pictures of The Descent, Bed Wars, Skyblock and The Skyway (`data/network/descent/`,
-//! `data/network/bedwars/`, `data/network/skyblock/`, `data/network/skyway/`, built by `just
-//! build-mods descent bedwars skyblock skyway`), each on a server of its pack off the network, for
-//! a human to look at: the camp, the card, the first level, its guardian awake, its brazier and
-//! cairn, and the results of a run lost; for each map of Bed Wars, a base close and whole, the bars
-//! and panel of a round, the shops, the middle, an island of diamonds and the map from above, and
-//! the moments that come late (the titles of a bed broken, a final kill and a victory, the
-//! dragons); a home island of Skyblock, its generator, its merchant's shop, Le Comptoir and the
-//! ring of islands; the stages of the Skyway's advanced route.
+//! Pictures of The Descent, Bed Wars, Skyblock, The Skyway and The Orb (`data/network/descent/`,
+//! `data/network/bedwars/`, `data/network/skyblock/`, `data/network/skyway/`,
+//! `data/network/orb/`, built by `just build-mods descent bedwars skyblock skyway orb`), each on a
+//! server of its pack off the network, for a human to look at: the camp, the card, the first level,
+//! its guardian awake, its brazier and cairn, and the results of a run lost; for each map of Bed
+//! Wars, a base close and whole, the bars and panel of a round, the shops, the middle, an island of
+//! diamonds and the map from above, and the moments that come late (the titles of a bed broken, a
+//! final kill and a victory, the dragons); a home island of Skyblock, its generator, its merchant's
+//! shop, Le Comptoir and the ring of islands; the stages of the Skyway's advanced route; the
+//! kick-off of The Orb, the orb thrown by a spell, a goal and the stadium.
 
 use std::time::{Duration, Instant};
 
@@ -947,4 +948,74 @@ fn snapshot_the_skyway_advanced() {
         overview(&mut h, from, middle);
         h.snapshot(&format!("skyway_advanced_{:02}", stage + 1));
     }
+}
+
+/// A duel of The Orb (`data/network/orb/`, built by `just build-mods orb`): the kick-off from the
+/// player's half, the orb on the centre spot, the orb thrown by the glyph ready in the staff, the
+/// goal of Givre from the pitch, and the stadium from above. Saved with `UI_SNAPSHOTS=1`, as
+/// `orb_*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_the_orb() {
+    let addr = spawn_pack_server_with_ops("orb", &["Tester"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 8)")
+        .with_servers(&[("The Orb", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("The Orb");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    // a friend, then the round of a duel, past its card
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    friend.wait_ready(SERVER);
+    friend.run_command("/start", SERVER);
+    h.press(KeyCode::KeyG);
+    h.wait_until("the round", Duration::from_secs(60), |w| {
+        w.resource::<RoundHud>()
+            .0
+            .as_ref()
+            .is_some_and(|hud| hud.entries.len() == 2)
+            && w.resource::<RoundIntro>().0.is_none()
+    });
+    h.wait_until("on the pitch", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.y < 70.)
+    });
+    settle(&mut h);
+    h.snapshot("orb_kickoff");
+    // the orb drops on the centre spot after the countdown
+    h.wait_until("the orb", Duration::from_secs(10), |w| {
+        !mobs_of(w, MobKind::EtherOrb).is_empty()
+    });
+    h.frames(60);
+    let orb = mobs_of(h.world(), MobKind::EtherOrb)[0];
+    look_at(&mut h, orb);
+    h.snapshot("orb_centre");
+    // the glyph ready in the staff, cast at it: the orb flies
+    right_click(&mut h);
+    h.frames(45);
+    let thrown = mobs_of(h.world(), MobKind::EtherOrb)[0];
+    h.snapshot("orb_shot");
+    assert!(
+        thrown.distance(orb) > 1.0,
+        "the orb moved: {orb} → {thrown}"
+    );
+    // the goal of Givre from the pitch, then the stadium from above
+    overview(
+        &mut h,
+        Vec3::new(16.0, 68.0, 6.0),
+        Vec3::new(32.0, 66.0, 0.5),
+    );
+    h.snapshot("orb_goal");
+    overview(
+        &mut h,
+        Vec3::new(-40.0, 105.0, 45.0),
+        Vec3::new(0.0, 62.0, 0.0),
+    );
+    h.snapshot("orb_overview");
 }

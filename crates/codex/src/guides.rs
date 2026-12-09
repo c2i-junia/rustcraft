@@ -26,6 +26,7 @@ pub const SLUGS: &[&str] = &[
     "wyverns",
     "multiplayer",
     "skyway",
+    "orb",
     "commands",
 ];
 
