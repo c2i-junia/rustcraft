@@ -74,6 +74,9 @@ pub enum Command {
     Reload,
     /// `/tp <x> <y> <z>`: the author of the command is taken there, its feet at `y`.
     Teleport([Coordinate; 3]),
+    /// `/tp <player>`: the author of the command is taken where the player stands, in its
+    /// gravity.
+    TeleportToPlayer(String),
     /// `/orders [list]`, `/orders take <n>`, `/orders drop <n>`: the orders of the villages
     /// (`world::orders`), a command of every player.
     Orders(OrdersAction),
@@ -277,7 +280,8 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
         ["difficulty", ..] => Err(usage("difficulty")),
         ["list"] => Ok(Command::List),
         ["list", ..] => Err(usage("list")),
-        ["tp", x, y, z] => {
+        // a name between quotes may be three words
+        ["tp", x, y, z] if !after_words(line, 1).starts_with('"') => {
             let coordinate = |word: &str| {
                 Coordinate::parse(word).ok_or_else(|| format!("Invalid coordinate: {word}"))
             };
@@ -287,7 +291,9 @@ pub fn parse_command(line: &str) -> Result<Command, String> {
                 coordinate(z)?,
             ]))
         }
-        ["tp", ..] => Err(usage("tp")),
+        ["tp", ..] => only_player(after_words(line, 1))
+            .map(Command::TeleportToPlayer)
+            .ok_or_else(|| usage("tp")),
         ["savemap", name, x1, y1, z1, x2, y2, z2] => {
             if !crate::world::saved_map::is_map_name(name) {
                 return Err(format!(
@@ -496,6 +502,7 @@ pub fn run_command(
         | Command::Night(_)
         | Command::Profile
         | Command::SaveMap { .. }
+        | Command::TeleportToPlayer(_)
         | Command::Workshop(_) => String::new(),
     }
 }
@@ -736,6 +743,19 @@ mod tests {
         for wrong in ["tp", "tp 1 2", "tp 1 2 3 4"] {
             assert_eq!(parse_command(wrong), Err(usage("tp")), "{wrong}");
         }
+    }
+
+    #[test]
+    fn tp_takes_a_player_by_name_even_one_of_three_words() {
+        assert_eq!(
+            parse_command("tp Alice"),
+            Ok(Command::TeleportToPlayer("Alice".into()))
+        );
+        assert_eq!(
+            parse_command(r#"tp "Bad Guy Two""#),
+            Ok(Command::TeleportToPlayer("Bad Guy Two".into()))
+        );
+        assert_eq!(parse_command("tp Alice Bob"), Err(usage("tp")));
     }
 
     #[test]

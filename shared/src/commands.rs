@@ -79,6 +79,8 @@ pub enum Arg {
     Coordinate(&'static str),
     /// The name of a player, who may be offline: any word.
     Player,
+    /// The x of `/tp`, or the player it takes its author to: any word.
+    Destination,
     /// The rest of the line, which may be left out: the reason of a `/kick` or a `/ban`. It is
     /// the last argument of its command.
     Reason,
@@ -107,6 +109,7 @@ impl Arg {
             Arg::Biome => "<biome>".into(),
             Arg::Coordinate(axis) => format!("<{axis}>"),
             Arg::Player => "<player>".into(),
+            Arg::Destination => "<x|player>".into(),
             Arg::Reason => "[reason]".into(),
             Arg::Why => "<reason>".into(),
             Arg::Address => "<host:port>".into(),
@@ -129,6 +132,7 @@ impl Arg {
             | Arg::Number
             | Arg::Coordinate(_)
             | Arg::Player
+            | Arg::Destination
             | Arg::Reason
             | Arg::Why
             | Arg::Address
@@ -167,7 +171,9 @@ impl Arg {
                     || CosmeticKind::parse(word).is_some()
             }
             // a biome of a mod is checked by the server
-            Arg::Biome | Arg::Player | Arg::Reason | Arg::Why | Arg::Name => true,
+            Arg::Biome | Arg::Player | Arg::Destination | Arg::Reason | Arg::Why | Arg::Name => {
+                true
+            }
         }
     }
 }
@@ -204,7 +210,7 @@ impl CommandSyntax {
             Arg::Coordinate(_) => format!("Invalid coordinate: {word}"),
             Arg::Biome => format!("Unknown biome: {word}"),
             Arg::Address => format!("Invalid address: {word}"),
-            Arg::Player | Arg::Reason | Arg::Why | Arg::Name | Arg::Cosmetic => {
+            Arg::Player | Arg::Destination | Arg::Reason | Arg::Why | Arg::Name | Arg::Cosmetic => {
                 format!("Usage: {}", self.usage())
             }
         }
@@ -329,11 +335,8 @@ pub const COMMANDS: &[CommandSyntax] = &[
     },
     CommandSyntax {
         name: "tp",
-        args: &[
-            Arg::Coordinate("x"),
-            Arg::Coordinate("y"),
-            Arg::Coordinate("z"),
-        ],
+        // `/tp <player>` stops after its first word
+        args: &[Arg::Destination, Arg::Coordinate("y"), Arg::Coordinate("z")],
     },
     CommandSyntax {
         name: "transfer",
@@ -580,7 +583,9 @@ pub fn complete(line: &str, mods: &ModNames) -> Option<Completion> {
     };
     completion.usage = command.usage_words();
     // a name between quotes may hold spaces: its words are not arguments
-    if command.args.contains(&Arg::Player) && typed.contains('"') {
+    if (command.args.contains(&Arg::Player) || command.args.contains(&Arg::Destination))
+        && typed.contains('"')
+    {
         return Some(completion);
     }
     for (arg, typed) in command.args.iter().zip(typed_args) {
@@ -692,7 +697,7 @@ mod tests {
         assert_eq!(detail("list"), "");
         assert_eq!(detail("report"), "<player> <reason>");
         assert_eq!(detail("time"), "set <day|night>");
-        assert_eq!(detail("tp"), "<x> <y> <z>");
+        assert_eq!(detail("tp"), "<x|player> <y> <z>");
         // the lists the game knows are those of the usage, each name in it
         let names_of = |name| {
             let detail = detail(name);
@@ -847,12 +852,17 @@ mod tests {
     }
 
     #[test]
-    fn tp_takes_three_coordinates_each_a_number_or_an_offset() {
+    fn tp_takes_three_coordinates_each_a_number_or_an_offset_or_a_player() {
         let completion = complete("/tp 12 ~ ~-3.5", &ModNames::default()).unwrap();
         assert_eq!(completion.error, None);
-        assert_eq!(completion.usage, ["/tp", "<x>", "<y>", "<z>"]);
+        assert_eq!(completion.usage, ["/tp", "<x|player>", "<y>", "<z>"]);
         let completion = complete("/tp 12 up", &ModNames::default()).unwrap();
         assert_eq!(completion.error.as_deref(), Some("Invalid coordinate: up"));
+        // or a player, whose name is no coordinate, between quotes when it has spaces
+        for player in ["/tp Alice", r#"/tp "Bad Guy" "#] {
+            let completion = complete(player, &ModNames::default()).unwrap();
+            assert_eq!(completion.error, None, "{player}");
+        }
         assert_eq!(Coordinate::parse("~"), Some(Coordinate::Relative(0.0)));
         assert_eq!(Coordinate::parse("-7"), Some(Coordinate::Absolute(-7.0)));
         for wrong in ["", "~~", "nan", "inf", "~x"] {

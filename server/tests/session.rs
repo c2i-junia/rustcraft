@@ -2841,6 +2841,39 @@ fn tp_takes_the_player_there_and_its_client_is_told() {
 }
 
 #[test]
+fn tp_to_a_player_takes_its_author_where_that_player_stands() {
+    let mut server = TestServer::start(WORLD_NAME);
+    let mut alice = TestClient::connect(server.addr, PLAYER_ID);
+    let spawn = join(&mut alice, "alice");
+    let mut bob = TestClient::connect(server.addr, PLAYER_ID + 1);
+    join(&mut bob, "bob");
+    let idle: &[NetworkAction] = &[];
+    play(&mut alice, 1, &[idle; 10]);
+    play(&mut bob, 1, &[idle; 10]);
+
+    // alice goes away from the spawn, where bob still is
+    alice.send(chat_message("/tp ~20 ~ ~-30"));
+    let alice_at = play(&mut alice, 11, &[idle; 10]).movement.position;
+    assert!((alice_at - spawn).length() > 10.0, "{alice_at}");
+
+    bob.send(chat_message("/tp nobody"));
+    received_chat(&mut bob, "nobody is not online");
+    // a name is read in any case
+    bob.send(chat_message("/tp ALICE"));
+    let bob_at = play(&mut bob, 11, &[idle; 10]).movement.position;
+    assert!(
+        (bob_at - alice_at).length() < 0.05,
+        "{bob_at} instead of {alice_at}"
+    );
+
+    for client in [&mut alice, &mut bob] {
+        client.send(ClientToServerMessage::Exit);
+        client.send_packets();
+    }
+    server.join_after_exit();
+}
+
+#[test]
 fn a_survival_player_is_hurt_by_a_fall_dies_of_a_higher_one_and_respawns_at_the_spawn() {
     use shared::players::game_mode::{DeathCause, GameMode, INVULNERABILITY_TICKS, MAX_HEALTH};
     use shared::TICKS_PER_SECOND;

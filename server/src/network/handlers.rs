@@ -818,6 +818,27 @@ pub(super) fn chat_message(
                     }
                 }
             }
+            // the habitants are named as players, as in /list
+            Ok(Command::TeleportToPlayer(name)) => {
+                let target = lobby
+                    .players
+                    .keys()
+                    .copied()
+                    .chain(world_map.bots.habitants().map(|(id, _)| id))
+                    .filter_map(|id| world_map.players.get(&id))
+                    .find(|target| same_name(&target.name, &name))
+                    .map(|target| (target.name.clone(), target.position, target.gravity));
+                match target {
+                    Some((target_name, position, gravity)) => {
+                        if let Some(player) = world_map.players.get_mut(&client_id) {
+                            // still, so that it does not take the fall it was in with it
+                            player.teleport(position, gravity);
+                        }
+                        format!("Teleported to {target_name}")
+                    }
+                    None => format!("{name} is not online"),
+                }
+            }
             Ok(Command::SaveMap { name, corners }) => crate::world::saved_map::save_map_command(
                 world_map,
                 client_id,

@@ -17,7 +17,7 @@ Commands are typed in the chat: press **T**, or **/** to open the chat with the 
 - */weather <clear|rain|thunder>*: sets the weather.
 - */difficulty <peaceful|easy|normal|hard>*: sets the difficulty of the world.
 - */locate <place>*: finds the nearest biome, village, dungeon, shipwreck or cave biome.
-- */tp <x> <y> <z>*: takes you to these coordinates.
+- */tp <x> <y> <z>*: takes you to these coordinates; */tp <player>* takes you to a player.
 - */list*: names the players online. Open to everyone.
 - */report <player> <reason>*: reports a player to the moderators of the official server. Open to everyone.
 - */op <player>*, */deop <player>*: makes a player an operator, or no longer one.
@@ -124,6 +124,8 @@ One rule per family of moves, which the games of the official network set for th
 ## /tp
 
 */tp 412 70 -880* takes you there, your feet at height 70: a whole X or Z is the middle of its block. A coordinate written *~* is where you are, and *~10* or *~-10* so many blocks from it: */tp ~ ~50 ~* lifts you 50 blocks. Pick a height above the ground, or you land inside it; the coordinates */locate* answers are a good start.
+
+*/tp Alice* takes you where Alice stands, on a wall too if she walks on one; a name with spaces goes between quotes: */tp "Bad Guy"*.
 
 ## /list
 
