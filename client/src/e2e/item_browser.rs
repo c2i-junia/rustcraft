@@ -14,7 +14,7 @@ use bevy::{
 };
 use shared::players::{inventory::craft_result, Inventory};
 use shared::world::grid_slot;
-use shared::world::{Ingredient, ItemId, CRAFTING_GRID_SIZE};
+use shared::world::{Ingredient, ItemCategory, ItemId, ItemTag, CRAFTING_GRID_SIZE};
 
 use super::game::{enter_world, floating, hold_click, place_ahead, slot};
 use super::harness::{Harness, SCREEN, SERVER};
@@ -22,16 +22,22 @@ use super::helpers::{ctrl, is_in};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::constants::ITEM_BROWSER_PATH;
+use crate::i18n::{category_name, item_name};
 use crate::state::GameState;
 use crate::ui::hud::hotbar::Hotbar;
-use crate::ui::hud::item_browser::bookmarks::ItemBrowserFile;
-use crate::ui::hud::item_browser::catalog::{self, count_label};
-use crate::ui::hud::item_browser::creative::TRASH_HINT;
+use crate::ui::hud::item_browser::bookmarks::{bookmark_message, ItemBrowserFile};
+use crate::ui::hud::item_browser::catalog::{self, category_detail, count_label, NO_MATCH_HINT};
+use crate::ui::hud::item_browser::creative::{creative_hint, TRASH_HINT};
+use crate::ui::hud::item_browser::recipes::{
+    back_label, bookmarked_detail, cards_of, catalog_keys_hint, empty_view_message,
+    ingredient_label, tab_label, CRAFTABLE_NOTE,
+};
 use crate::ui::hud::item_browser::FILL_GRID;
 use crate::ui::hud::item_browser::{
     BookmarkBar, BookmarkRow, BookmarkSlot, CatalogGrid, CatalogList, CatalogSlot, DrawerHandle,
-    ItemBrowser, ItemBrowserState, ItemCount, ItemSearchField, RecentBar, RecentRow, RecentSlot,
-    RecipeCard, RecipeCards, RecipePanel, RecipeSlot, TrashSlot, SEARCH_LABEL,
+    ItemBrowser, ItemBrowserState, ItemCount, ItemSearchField, ItemView, RecentBar, RecentRow,
+    RecentSlot, RecipeCard, RecipeCards, RecipePanel, RecipeSlot, RecipeTab, TrashSlot,
+    ITEM_BROWSER_TITLE, SEARCH_LABEL,
 };
 use crate::ui::hud::{
     CraftResultCell, CraftingGridCell, GhostIcon, GhostTint, GridGhost, HudBottom, InventoryCell,
@@ -60,9 +66,9 @@ fn search_field() -> L {
     L::role(Role::TextInput, crate::i18n::tr(SEARCH_LABEL))
 }
 
-/// The slot of `name` in the catalog.
-fn catalog_slot(name: &str) -> L {
-    L::role(Role::GridCell, name).within(L::marker::<ItemBrowser>())
+/// The slot of `item` in the catalog.
+fn catalog_slot(item: ItemId) -> L {
+    L::role(Role::GridCell, item_name(item)).within(L::marker::<ItemBrowser>())
 }
 
 /// The slots of `name` in the cards of the recipe view.
@@ -70,19 +76,86 @@ fn card_slot(name: &str) -> L {
     L::role(Role::GridCell, name).within(L::marker::<RecipeCard>())
 }
 
-/// The slot of `name` in the grid of the catalog.
-fn catalog_grid_slot(name: &str) -> L {
-    L::role(Role::GridCell, name).within(L::marker::<CatalogGrid>())
+/// The slot of `item` in the grid of the catalog.
+fn catalog_grid_slot(item: ItemId) -> L {
+    L::role(Role::GridCell, item_name(item)).within(L::marker::<CatalogGrid>())
 }
 
-/// The slot of `name` in the row of bookmarks.
-fn bookmark_slot(name: &str) -> L {
-    L::role(Role::GridCell, name).within(L::marker::<BookmarkRow>())
+/// The slot of `item` in the row of bookmarks.
+fn bookmark_slot(item: ItemId) -> L {
+    L::role(Role::GridCell, item_name(item)).within(L::marker::<BookmarkRow>())
 }
 
-/// A button of the browser, a chip or the back button, by its label.
-fn button(label: &str) -> L {
-    L::role(Role::Button, label)
+/// The chip of `tab` in the view of `item`, which counts its recipes, as many as the content
+/// gives it.
+fn tab(item: ItemId, tab: RecipeTab) -> L {
+    let count = cards_of(ItemView { item, tab }).len();
+    L::role(Role::Button, &tab_label(tab, count))
+}
+
+/// The back button of the recipe view, to the view of `item`, or to the catalog.
+fn back_to(item: Option<ItemId>) -> L {
+    let history: Vec<ItemView> = item
+        .map(|item| ItemView {
+            item,
+            tab: RecipeTab::Recipes,
+        })
+        .into_iter()
+        .collect();
+    L::role(Role::Button, &back_label(&history))
+}
+
+/// The chip that keeps the items craftable now.
+fn craftable_chip() -> L {
+    L::role_lang(Role::Button, "browser.craftable")
+}
+
+/// The chip of the category of the wood.
+fn wood_chip() -> L {
+    L::role(Role::Button, category_name(ItemCategory::Wood))
+}
+
+/// The cells and the tooltip of any planks on a card.
+fn any_planks() -> String {
+    ingredient_label(Ingredient::Tag(ItemTag::Planks))
+}
+
+/// What a card says it lacks: `count` of `item`.
+fn missing(count: u32, item: ItemId) -> L {
+    let items = format!("{count} {}", item_name(item));
+    L::text(&crate::i18n::trf("browser.missing", &[("items", &items)]))
+}
+
+/// What the browser says when it destroys `count` of `item`.
+fn destroyed(count: u32, item: ItemId) -> L {
+    L::text(&crate::i18n::trf(
+        "browser.destroyed",
+        &[("count", &count), ("item", &item_name(item))],
+    ))
+}
+
+/// What the recipes of `item`, which has none, say: where it comes from, and its uses.
+fn gathered(item: ItemId) -> String {
+    empty_view_message(ItemView {
+        item,
+        tab: RecipeTab::Recipes,
+    })
+}
+
+/// How many items of the catalog the search `query` keeps.
+fn matching(query: &str) -> usize {
+    catalog::catalog()
+        .into_iter()
+        .filter(|&item| catalog::matches(query, item))
+        .count()
+}
+
+/// How many items of the catalog are in `category`.
+fn in_category(category: ItemCategory) -> usize {
+    catalog::catalog()
+        .into_iter()
+        .filter(|&item| catalog::shown_in("", Some(category), item))
+        .count()
 }
 
 impl Harness {
@@ -192,7 +265,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
 
     // Beside the open inventory, every item, in 8 columns at 1280x720
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
     assert_eq!(h.item_count(), every_item());
@@ -225,45 +298,54 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
 
     // Nothing matches
     h.type_text("zzz");
-    h.wait_for(&L::text("No item matches \"#toolszzz\"."), SCREEN);
-    assert!(h.is_visible(&L::text("Esc clears the search.")));
+    h.wait_for(
+        &L::text(&catalog::no_match_message("#toolszzz", None, false)),
+        SCREEN,
+    );
+    assert!(h.is_visible(&L::lang(NO_MATCH_HINT)));
     assert!(h.shown_items().is_empty());
     h.erase(9);
     h.frames(1);
     assert_eq!(h.item_count(), every_item());
-    assert!(!h.is_visible(&L::text("Esc clears the search.")));
+    assert!(!h.is_visible(&L::lang(NO_MATCH_HINT)));
 
     // A chip keeps one category
-    h.click(&L::role(Role::Button, "Wood"));
+    h.click(&wood_chip());
     h.frames(1);
-    assert_eq!(h.item_count(), of_every_item(12));
-    let wood = h.get(&L::role(Role::Button, "Wood"));
+    assert_eq!(
+        h.item_count(),
+        of_every_item(in_category(ItemCategory::Wood))
+    );
+    let wood = h.get(&wood_chip());
     assert!(h.world().get::<Checked>(wood).is_some());
-    h.click(&L::role(Role::Button, "All"));
+    h.click(&L::role_lang(Role::Button, "browser.all"));
     h.frames(1);
     assert_eq!(h.item_count(), every_item());
     assert!(h.world().get::<Checked>(wood).is_none());
 
     // The tooltip names the item and its category
     let tooltip = L::marker::<TooltipRoot>;
-    h.reveal(&catalog_slot("Oak Log"));
-    h.hover(&catalog_slot("Oak Log"));
-    for text in ["Oak Log", "Wood"] {
-        h.wait_for(&L::text(text).within(tooltip()), SCREEN);
+    h.reveal(&catalog_slot(ItemId::OakLog));
+    h.hover(&catalog_slot(ItemId::OakLog));
+    for text in [
+        item_name(ItemId::OakLog).to_string(),
+        category_detail(ItemId::OakLog),
+    ] {
+        h.wait_for(&L::text(&text).within(tooltip()), SCREEN);
     }
-    h.reveal(&catalog_slot("Wooden Pickaxe"));
-    h.hover(&catalog_slot("Wooden Pickaxe"));
-    h.wait_for(&L::text("Tools · Tool").within(tooltip()), SCREEN);
+    h.reveal(&catalog_slot(ItemId::WoodenPickaxe));
+    h.hover(&catalog_slot(ItemId::WoodenPickaxe));
+    h.wait_for(
+        &L::text(&category_detail(ItemId::WoodenPickaxe)).within(tooltip()),
+        SCREEN,
+    );
 
     // In Survival, a click on an item opens its recipes, and takes nothing; Escape goes back to
     // it
-    let oak_log = h.get(&catalog_slot("Oak Log"));
-    h.reveal(&catalog_slot("Oak Log"));
-    h.click(&catalog_slot("Oak Log"));
-    h.wait_for(
-        &L::text("Oak Log is gathered, not crafted. It goes into 6 recipes: see Uses."),
-        SCREEN,
-    );
+    let oak_log = h.get(&catalog_slot(ItemId::OakLog));
+    h.reveal(&catalog_slot(ItemId::OakLog));
+    h.click(&catalog_slot(ItemId::OakLog));
+    h.wait_for(&L::text(&gathered(ItemId::OakLog)), SCREEN);
     h.frames(10);
     assert_eq!(slot(h.world(), 0), Some((ItemId::Dirt, 5)));
     assert_eq!(floating(h.world()), None);
@@ -282,10 +364,10 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
     assert!(!h.is_visible(&L::marker::<InventoryRoot>()));
     assert!(!h.is_visible(&L::marker::<ItemBrowser>()));
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     assert_eq!(h.value_of::<ItemSearchField>(), "oak");
-    assert_eq!(h.item_count(), of_every_item(11));
+    assert_eq!(h.item_count(), of_every_item(matching("oak")));
 }
 
 #[test]
@@ -293,7 +375,7 @@ fn the_item_browser_lists_searches_and_filters_the_items() {
 fn the_item_browser_becomes_a_drawer_in_a_small_window() {
     let mut h = enter_world(GameFolder::new().with_world("Drawer"), "Drawer");
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
 
     // Four columns still fit beside the panel and its accessories at 900x480
@@ -327,7 +409,7 @@ fn the_item_browser_becomes_a_drawer_in_a_small_window() {
     // The handle opens it; a click on the inventory closes it, one inside it does not
     h.click(&L::marker::<DrawerHandle>());
     h.wait_for(&L::marker::<ItemBrowser>(), SCREEN);
-    h.click(&L::text("Items").within(L::marker::<ItemBrowser>()));
+    h.click(&L::lang(ITEM_BROWSER_TITLE).within(L::marker::<ItemBrowser>()));
     h.frames(2);
     assert!(h.is_visible(&L::marker::<ItemBrowser>()));
     h.click(&L::cell(0));
@@ -396,7 +478,7 @@ fn the_keyboard_reaches_the_item_browser_and_typing_in_it_moves_nothing() {
         slot(w, 12) == Some((ItemId::Sand, 3))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     let field = h.get(&search_field());
     let focused = |h: &Harness| h.world().resource::<InputFocus>().get();
@@ -434,20 +516,20 @@ fn the_keyboard_reaches_the_item_browser_and_typing_in_it_moves_nothing() {
     h.type_text("planks");
     h.press(KeyCode::ArrowDown);
     h.frames(1);
-    let oak_planks = h.get(&catalog_slot("Oak Planks"));
+    let oak_planks = h.get(&catalog_slot(ItemId::OakPlanks));
     assert_eq!(focused(&h), Some(oak_planks));
     assert_eq!(
         h.world().get::<Outline>(oak_planks).unwrap().color,
         theme::accent()
     );
     h.wait_for(
-        &L::text("Oak Planks").within(L::marker::<TooltipRoot>()),
+        &L::text(item_name(ItemId::OakPlanks)).within(L::marker::<TooltipRoot>()),
         SCREEN,
     );
 
     // The arrows move between the results
     h.press(KeyCode::ArrowRight);
-    let spruce_planks = h.get(&catalog_slot("Spruce Planks"));
+    let spruce_planks = h.get(&catalog_slot(ItemId::SprucePlanks));
     assert_eq!(focused(&h), Some(spruce_planks));
     h.press(KeyCode::ArrowLeft);
     assert_eq!(focused(&h), Some(oak_planks));
@@ -456,10 +538,10 @@ fn the_keyboard_reaches_the_item_browser_and_typing_in_it_moves_nothing() {
     // focus on the back button; Escape goes back to the result
     h.click(&search_field());
     h.press(KeyCode::Enter);
-    h.wait_for(&button("Recipes 1"), SCREEN);
-    assert_eq!(focused(&h), Some(h.get(&button("<- Items"))));
+    h.wait_for(&tab(ItemId::OakPlanks, RecipeTab::Recipes), SCREEN);
+    assert_eq!(focused(&h), Some(h.get(&back_to(None))));
     h.press(KeyCode::Escape);
-    h.wait_for(&L::text(&of_every_item(6)), SCREEN);
+    h.wait_for(&L::text(&of_every_item(matching("planks"))), SCREEN);
     assert_eq!(focused(&h), Some(oak_planks));
 
     // Tab walks the inventory and the browser, and stays among them
@@ -503,71 +585,66 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
         slot(w, 1) == Some((ItemId::OakLog, 2))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     let tooltip = L::marker::<TooltipRoot>;
 
     // A new player is in Survival: an item craftable now says so, and the keys of the browser
-    h.reveal(&catalog_slot("Oak Planks"));
-    h.hover(&catalog_slot("Oak Planks"));
-    h.wait_for(
-        &L::text("You have the ingredients").within(tooltip()),
-        SCREEN,
-    );
-    assert!(
-        h.is_visible(&L::text("R Recipes  U Uses  A Bookmark  Ctrl+click fill").within(tooltip()))
-    );
+    h.reveal(&catalog_slot(ItemId::OakPlanks));
+    h.hover(&catalog_slot(ItemId::OakPlanks));
+    h.wait_for(&L::lang(CRAFTABLE_NOTE).within(tooltip()), SCREEN);
+    assert!(h.is_visible(&L::text(&catalog_keys_hint(ItemId::OakPlanks, false)).within(tooltip())));
 
     // The Craftable chip, at the end of the chips, which wrap, is in view and keeps what can be
     // crafted now
     let browser = h.rect_of(&L::marker::<ItemBrowser>());
-    let chip = h.rect_of(&button("Craftable"));
+    let chip = h.rect_of(&craftable_chip());
     assert!(
         browser.contains(chip.min) && browser.contains(chip.max),
         "{chip:?} out of {browser:?}"
     );
-    h.click(&button("Craftable"));
+    h.click(&craftable_chip());
     h.frames(1);
     assert_eq!(h.item_count(), of_every_item(8));
     let shown = h.shown_items();
     for item in [ItemId::OakPlanks, ItemId::Stick, ItemId::CraftingTable] {
         assert!(shown.contains(&item), "{item:?} not in {shown:?}");
     }
-    h.click(&button("Craftable"));
+    h.click(&craftable_chip());
     h.frames(1);
     assert_eq!(h.item_count(), every_item());
 
     // A click on an item shows its recipes, with what the inventory lacks
-    h.reveal(&catalog_slot("Wooden Pickaxe"));
-    h.click(&catalog_slot("Wooden Pickaxe"));
-    h.wait_for(&button("Recipes 1"), SCREEN);
+    h.reveal(&catalog_slot(ItemId::WoodenPickaxe));
+    h.click(&catalog_slot(ItemId::WoodenPickaxe));
+    h.wait_for(&tab(ItemId::WoodenPickaxe, RecipeTab::Recipes), SCREEN);
     for shown in [
-        L::text("Recipes"),
-        button("Uses 1"),
-        button("<- Items"),
-        L::text("Missing 2 Stick"),
+        L::lang("browser.recipes"),
+        tab(ItemId::WoodenPickaxe, RecipeTab::Uses),
+        back_to(None),
+        missing(2, ItemId::Stick),
     ] {
         assert!(h.is_visible(&shown), "{shown:?}");
     }
     assert!(!h.is_visible(&L::text(&every_item())));
 
     // An ingredient shows its recipes, a right click its uses, each going on the history
-    let stick = h.first_card_slot("Stick");
+    let stick = h.first_card_slot(item_name(ItemId::Stick));
     h.click_entity(stick, MouseButton::Left);
-    h.wait_for(&button("<- Wooden Pickaxe"), SCREEN);
-    assert!(h.is_visible(&button("Uses 90")));
+    h.wait_for(&back_to(Some(ItemId::WoodenPickaxe)), SCREEN);
+    assert!(h.is_visible(&tab(ItemId::Stick, RecipeTab::Uses)));
     // the cell of a family shows its members in turn, a second each, and acts on the one shown:
     // a click on the oak planks, the whole turn taking longer than SCREEN
-    let planks = h.first_card_slot("Any Planks");
+    let planks = h.first_card_slot(&any_planks());
     h.wait_until("the oak planks in the cell", Duration::from_secs(10), |w| {
         w.get::<RecipeSlot>(planks).map(|slot| slot.item) == Some(ItemId::OakPlanks)
     });
     h.click_entity(planks, MouseButton::Right);
-    h.wait_for(&button("<- Stick"), SCREEN);
-    assert!(h.is_visible(&L::text("Uses")));
-    assert!(h.is_visible(&button("Uses 32")));
+    h.wait_for(&back_to(Some(ItemId::Stick)), SCREEN);
+    assert!(h.is_visible(&L::lang("browser.uses")));
+    assert!(h.is_visible(&tab(ItemId::OakPlanks, RecipeTab::Uses)));
     // scrolled down, its cards are left at the top of the next view
-    let first = h.first_card_slot("Any Planks");
+    let first = h.first_card_slot(&any_planks());
     h.hover_entity(first);
     h.scroll(-5.);
     h.frames(2);
@@ -583,31 +660,28 @@ fn recipes_and_uses_open_from_the_browser_and_the_history_walks_back() {
 
     // Escape and the back button walk the history back
     h.press(KeyCode::Escape);
-    h.wait_for(&button("<- Wooden Pickaxe"), SCREEN);
+    h.wait_for(&back_to(Some(ItemId::WoodenPickaxe)), SCREEN);
     h.frames(2);
     assert_eq!(cards_scrolled(h.world_mut()), 0.0);
-    h.click(&button("<- Wooden Pickaxe"));
-    h.wait_for(&button("<- Items"), SCREEN);
-    assert!(h.is_visible(&button("Recipes 1")));
+    h.click(&back_to(Some(ItemId::WoodenPickaxe)));
+    h.wait_for(&back_to(None), SCREEN);
+    assert!(h.is_visible(&tab(ItemId::WoodenPickaxe, RecipeTab::Recipes)));
 
     // A tab shows the uses of the same item, without the history: a wooden tool burns
-    h.click(&button("Uses 1"));
-    h.wait_for(&L::text("Burns for 1 item"), SCREEN);
-    assert!(h.is_visible(&button("<- Items")));
+    h.click(&tab(ItemId::WoodenPickaxe, RecipeTab::Uses));
+    h.wait_for(&L::lang("browser.burns_one"), SCREEN);
+    assert!(h.is_visible(&back_to(None)));
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
     assert!(h.is_visible(&L::marker::<InventoryRoot>()));
     assert!(!h.is_visible(&L::marker::<PauseMenu>()));
 
     // A right click shows the uses; an item without recipe says where it comes from
-    h.reveal(&catalog_slot("Cobblestone"));
-    h.right_click(&catalog_slot("Cobblestone"));
-    h.wait_for(&button("Uses 16"), SCREEN);
-    h.click(&button("Recipes 0"));
-    h.wait_for(
-        &L::text("Cobblestone is gathered, not crafted. It goes into 16 recipes: see Uses."),
-        SCREEN,
-    );
+    h.reveal(&catalog_slot(ItemId::Cobblestone));
+    h.right_click(&catalog_slot(ItemId::Cobblestone));
+    h.wait_for(&tab(ItemId::Cobblestone, RecipeTab::Uses), SCREEN);
+    h.click(&tab(ItemId::Cobblestone, RecipeTab::Recipes));
+    h.wait_for(&L::text(&gathered(ItemId::Cobblestone)), SCREEN);
 
     // `/` leaves the view for the search; then Escape leaves the search, and closes the inventory
     h.type_on(KeyCode::Slash, '/');
@@ -637,46 +711,46 @@ fn r_and_u_work_over_any_slot_in_both_modes_and_open_the_drawer() {
     });
     h.set_game_mode(GameMode::Creative);
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
 
     // In Creative, no Craftable chip, and a click on an item takes it rather than showing its
     // recipes; a second one gives it back
-    assert!(!h.is_visible(&button("Craftable")));
-    h.reveal(&catalog_slot("Oak Log"));
-    h.click(&catalog_slot("Oak Log"));
+    assert!(!h.is_visible(&craftable_chip()));
+    h.reveal(&catalog_slot(ItemId::OakLog));
+    h.click(&catalog_slot(ItemId::OakLog));
     h.wait_until("the logs on the cursor", SCREEN, |w| {
         floating(w) == Some((ItemId::OakLog, 64))
     });
     assert!(h.is_visible(&L::text(&every_item())));
     assert!(!h.is_visible(&L::marker::<RecipePanel>()));
-    h.reveal(&catalog_slot("Oak Log"));
-    h.click(&catalog_slot("Oak Log"));
+    h.reveal(&catalog_slot(ItemId::OakLog));
+    h.click(&catalog_slot(ItemId::OakLog));
     h.wait_until("an empty cursor", SCREEN, |w| floating(w).is_none());
 
     // R over a slot of the inventory shows the recipes of its item, U its uses
     h.hover(&L::cell(0));
     h.press(KeyCode::KeyR);
-    h.wait_for(&button("Recipes 1"), SCREEN);
-    assert!(h.is_visible(&L::text("Oak Planks").within(L::marker::<RecipePanel>())));
+    h.wait_for(&tab(ItemId::OakPlanks, RecipeTab::Recipes), SCREEN);
+    assert!(h.is_visible(&L::text(item_name(ItemId::OakPlanks)).within(L::marker::<RecipePanel>())));
     h.press(KeyCode::KeyU);
-    h.wait_for(&button("Uses 32"), SCREEN);
-    assert!(h.is_visible(&button("<- Oak Planks")));
+    h.wait_for(&tab(ItemId::OakPlanks, RecipeTab::Uses), SCREEN);
+    assert!(h.is_visible(&back_to(Some(ItemId::OakPlanks))));
 
     // R over a slot of a card, and over one of the catalog
-    let stick = h.first_card_slot("Stick");
+    let stick = h.first_card_slot(item_name(ItemId::Stick));
     h.hover_entity(stick);
     h.press(KeyCode::KeyR);
-    h.wait_for(&button("Uses 90"), SCREEN);
+    h.wait_for(&tab(ItemId::Stick, RecipeTab::Uses), SCREEN);
     h.press(KeyCode::Escape);
     h.press(KeyCode::Escape);
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
-    h.reveal(&catalog_slot("Chest"));
-    h.hover(&catalog_slot("Chest"));
+    h.reveal(&catalog_slot(ItemId::Chest));
+    h.hover(&catalog_slot(ItemId::Chest));
     h.press(KeyCode::KeyR);
-    h.wait_for(&button("Recipes 1"), SCREEN);
+    h.wait_for(&tab(ItemId::Chest, RecipeTab::Recipes), SCREEN);
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
 
@@ -687,7 +761,7 @@ fn r_and_u_work_over_any_slot_in_both_modes_and_open_the_drawer() {
     assert!(!h.is_visible(&L::marker::<ItemBrowser>()));
     h.hover(&L::cell(0));
     h.press(KeyCode::KeyU);
-    h.wait_for(&button("Uses 32"), SCREEN);
+    h.wait_for(&tab(ItemId::OakPlanks, RecipeTab::Uses), SCREEN);
     assert!(h.is_visible(&L::marker::<ItemBrowser>()));
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
@@ -716,47 +790,47 @@ fn creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack() {
     });
     h.set_game_mode(GameMode::Creative);
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
-    assert!(h.is_visible(&L::text(crate::i18n::tr(TRASH_HINT))));
+    assert!(h.is_visible(&L::lang(TRASH_HINT)));
     let held = |h: &mut Harness, what: &str, expected: Option<(ItemId, u32)>| {
         h.wait_until(what, SERVER, |w| floating(w) == expected);
     };
 
     // The tooltip says what the gestures take
-    h.reveal(&catalog_slot("Dirt"));
-    h.hover(&catalog_slot("Dirt"));
+    h.reveal(&catalog_slot(ItemId::Dirt));
+    h.hover(&catalog_slot(ItemId::Dirt));
     h.wait_for(
-        &L::text_containing("LMB 64  RMB 1  Shift to inventory").within(L::marker::<TooltipRoot>()),
+        &L::text_containing(&creative_hint(ItemId::Dirt)).within(L::marker::<TooltipRoot>()),
         SCREEN,
     );
 
     // A click takes a full stack; a click on the list destroys it, and says so
-    h.reveal(&catalog_slot("Dirt"));
-    h.click(&catalog_slot("Dirt"));
+    h.reveal(&catalog_slot(ItemId::Dirt));
+    h.click(&catalog_slot(ItemId::Dirt));
     held(&mut h, "a stack of dirt", Some((ItemId::Dirt, 64)));
     let list = h.rect_of(&L::marker::<CatalogList>());
     h.click_at(Vec2::new(list.center().x, list.max.y - 20.0));
-    h.wait_for(&L::text("Destroyed 64 Dirt"), SCREEN);
+    h.wait_for(&destroyed(64, ItemId::Dirt), SCREEN);
     held(&mut h, "an empty cursor", None);
 
     // A right click takes one, and one more each time; on another item it destroys them
     for _ in 0..3 {
-        h.reveal(&catalog_slot("Stone"));
-        h.right_click(&catalog_slot("Stone"));
+        h.reveal(&catalog_slot(ItemId::Stone));
+        h.right_click(&catalog_slot(ItemId::Stone));
         h.frames(1);
     }
     held(&mut h, "three stones", Some((ItemId::Stone, 3)));
-    h.reveal(&catalog_slot("Dirt"));
-    h.right_click(&catalog_slot("Dirt"));
-    h.wait_for(&L::text("Destroyed 3 Stone"), SCREEN);
+    h.reveal(&catalog_slot(ItemId::Dirt));
+    h.right_click(&catalog_slot(ItemId::Dirt));
+    h.wait_for(&destroyed(3, ItemId::Stone), SCREEN);
     held(&mut h, "an empty cursor", None);
 
     // Shift+click puts a full stack into the inventory, the hotbar first: a tool comes alone
     h.key_down(KeyCode::ShiftLeft);
-    h.reveal(&catalog_slot("Wooden Pickaxe"));
-    h.click(&catalog_slot("Wooden Pickaxe"));
+    h.reveal(&catalog_slot(ItemId::WoodenPickaxe));
+    h.click(&catalog_slot(ItemId::WoodenPickaxe));
     h.key_up(KeyCode::ShiftLeft);
     h.wait_until("the pickaxe in the hotbar", SERVER, |w| {
         slot(w, 1) == Some((ItemId::WoodenPickaxe, 1))
@@ -764,8 +838,8 @@ fn creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack() {
     assert_eq!(floating(h.world()), None);
 
     // The trash destroys the held stack too
-    h.reveal(&catalog_slot("Dirt"));
-    h.click(&catalog_slot("Dirt"));
+    h.reveal(&catalog_slot(ItemId::Dirt));
+    h.click(&catalog_slot(ItemId::Dirt));
     held(&mut h, "a stack of dirt", Some((ItemId::Dirt, 64)));
     h.click(&L::marker::<TrashSlot>());
     held(&mut h, "an empty cursor", None);
@@ -793,10 +867,10 @@ fn creative_takes_from_the_catalog_and_the_list_destroys_the_held_stack() {
     h.frames(2);
     h.set_game_mode(GameMode::Survival);
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
-    assert!(!h.is_visible(&L::text(crate::i18n::tr(TRASH_HINT))));
+    assert!(!h.is_visible(&L::lang(TRASH_HINT)));
     h.click(&L::cell(0));
     held(&mut h, "the sand", Some((ItemId::Sand, 3)));
     let list = h.rect_of(&L::marker::<CatalogList>());
@@ -819,17 +893,17 @@ fn fill_grid_moves_a_recipe_into_the_grid() {
         slot(w, 1) == Some((ItemId::OakPlanks, 6))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
 
     // The sticks can be made: their button is enabled
-    h.reveal(&catalog_slot("Stick"));
-    h.click(&catalog_slot("Stick"));
-    h.wait_for(&button("Recipes 1"), SCREEN);
+    h.reveal(&catalog_slot(ItemId::Stick));
+    h.click(&catalog_slot(ItemId::Stick));
+    h.wait_for(&tab(ItemId::Stick, RecipeTab::Recipes), SCREEN);
     h.frames(2);
     let enabled: Vec<Entity> = h
-        .find(&button(crate::i18n::tr(FILL_GRID)))
+        .find(&L::role_lang(Role::Button, FILL_GRID))
         .into_iter()
         .filter(|&b| h.world().get::<InteractionDisabled>(b).is_none())
         .collect();
@@ -901,20 +975,20 @@ fn fill_grid_mixes_the_species_of_planks_at_a_table() {
     });
     place_ahead(&mut h);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(CRAFTING_TABLE_TITLE), SCREEN);
+    h.wait_for(&L::lang(CRAFTING_TABLE_TITLE), SCREEN);
     h.wait_for_catalog();
 
     // One card makes the chest, its ring any planks, the species counted together
-    h.reveal(&catalog_slot("Chest"));
-    h.click(&catalog_slot("Chest"));
-    h.wait_for(&button("Recipes 1"), SCREEN);
+    h.reveal(&catalog_slot(ItemId::Chest));
+    h.click(&catalog_slot(ItemId::Chest));
+    h.wait_for(&tab(ItemId::Chest, RecipeTab::Recipes), SCREEN);
     h.frames(2);
-    let ring = h.find(&card_slot("Any Planks"));
+    let ring = h.find(&card_slot(&any_planks()));
     assert_eq!(ring.len(), 8);
-    assert!(h.is_visible(&L::text("Crafting Table 3x3")));
+    assert!(h.is_visible(&L::lang("browser.grid_table")));
     let tooltip = L::marker::<TooltipRoot>;
     h.hover_entity(ring[0]);
-    h.wait_for(&L::text("Any Planks").within(tooltip()), SCREEN);
+    h.wait_for(&L::text(&any_planks()).within(tooltip()), SCREEN);
 
     // The planks of the ring show each species in turn, all in step
     for species in [
@@ -937,7 +1011,7 @@ fn fill_grid_mixes_the_species_of_planks_at_a_table() {
     }
 
     // Filled, the grid takes all the oak, then the spruce
-    let fill = h.get(&button(crate::i18n::tr(FILL_GRID)));
+    let fill = h.get(&L::role_lang(Role::Button, FILL_GRID));
     assert!(h.world().get::<InteractionDisabled>(fill).is_none());
     h.click_entity(fill, MouseButton::Left);
     let oak = [(0, 0), (0, 1), (0, 2), (1, 0), (1, 2)];
@@ -977,7 +1051,7 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
         slot(w, 0) == Some((ItemId::WoodenPickaxe, 1))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
     let tooltip = L::marker::<TooltipRoot>;
@@ -987,20 +1061,20 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
     };
 
     // A over a slot of the catalog bookmarks its item, says so, and saves it for this world
-    h.reveal(&catalog_grid_slot("Chest"));
-    h.hover(&catalog_grid_slot("Chest"));
+    h.reveal(&catalog_grid_slot(ItemId::Chest));
+    h.hover(&catalog_grid_slot(ItemId::Chest));
     h.wait_for(
-        &L::text("R Recipes  U Uses  A Bookmark  Ctrl+click fill").within(tooltip()),
+        &L::text(&catalog_keys_hint(ItemId::Chest, false)).within(tooltip()),
         SCREEN,
     );
     h.press(KeyCode::KeyA);
-    h.wait_for(&L::text("Bookmarked Chest"), SCREEN);
+    h.wait_for(&L::text(&bookmark_message(ItemId::Chest, true)), SCREEN);
     // the row of bookmarks shows above the grid, which moves down
     h.frames(2);
-    h.reveal(&catalog_grid_slot("Chest"));
-    h.hover(&catalog_grid_slot("Chest"));
+    h.reveal(&catalog_grid_slot(ItemId::Chest));
+    h.hover(&catalog_grid_slot(ItemId::Chest));
     h.wait_for(
-        &L::text("R Recipes  U Uses  A Unbookmark  Ctrl+click fill").within(tooltip()),
+        &L::text(&catalog_keys_hint(ItemId::Chest, true)).within(tooltip()),
         SCREEN,
     );
     assert_eq!(saved(&h).worlds["Bookmarks"], [ItemId::Chest]);
@@ -1008,7 +1082,7 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
     // The recipe view says so under the item's name
     h.press(KeyCode::KeyR);
     h.wait_for(
-        &L::text("Stations · bookmarked").within(L::marker::<RecipePanel>()),
+        &L::text(&bookmarked_detail(ItemId::Chest, true)).within(L::marker::<RecipePanel>()),
         SCREEN,
     );
     h.press(KeyCode::Escape);
@@ -1017,25 +1091,31 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
     // A over a slot of the inventory too
     h.hover(&L::cell(0));
     h.press(KeyCode::KeyA);
-    h.wait_for(&L::text("Bookmarked Wooden Pickaxe"), SCREEN);
+    h.wait_for(
+        &L::text(&bookmark_message(ItemId::WoodenPickaxe, true)),
+        SCREEN,
+    );
     assert_eq!(
         saved(&h).worlds["Bookmarks"],
         [ItemId::Chest, ItemId::WoodenPickaxe]
     );
     h.press(KeyCode::KeyA);
-    h.wait_for(&L::text("Removed Wooden Pickaxe from bookmarks"), SCREEN);
+    h.wait_for(
+        &L::text(&bookmark_message(ItemId::WoodenPickaxe, false)),
+        SCREEN,
+    );
     assert_eq!(saved(&h).worlds["Bookmarks"], [ItemId::Chest]);
 
     // The bookmarks show between the chips and the grid, and act as the catalog's slots
-    h.wait_for(&bookmark_slot("Chest"), SCREEN);
-    assert!(h.is_visible(&L::text("Bookmarks").within(L::marker::<BookmarkBar>())));
+    h.wait_for(&bookmark_slot(ItemId::Chest), SCREEN);
+    assert!(h.is_visible(&L::lang("browser.bookmarks").within(L::marker::<BookmarkBar>())));
     assert_eq!(h.find(&L::marker::<BookmarkSlot>()).len(), 1);
-    h.click(&bookmark_slot("Chest"));
-    h.wait_for(&button("Recipes 1"), SCREEN);
+    h.click(&bookmark_slot(ItemId::Chest));
+    h.wait_for(&tab(ItemId::Chest, RecipeTab::Recipes), SCREEN);
     assert!(!h.is_visible(&L::marker::<BookmarkBar>()));
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
-    assert!(h.is_visible(&bookmark_slot("Chest")));
+    assert!(h.is_visible(&bookmark_slot(ItemId::Chest)));
 
     // The arrows reach them from the grid. A on the focused one removes it, and the focus goes
     // to the slot of its item in the grid, where A bookmarks it again
@@ -1045,23 +1125,23 @@ fn a_bookmarks_any_item_and_the_bookmarks_are_kept_per_world() {
     h.frames(1);
     h.press(KeyCode::ArrowUp);
     h.frames(1);
-    assert_eq!(focused(&h), Some(h.get(&bookmark_slot("Chest"))));
+    assert_eq!(focused(&h), Some(h.get(&bookmark_slot(ItemId::Chest))));
     h.press(KeyCode::KeyA);
-    h.wait_for(&L::text("Removed Chest from bookmarks"), SCREEN);
+    h.wait_for(&L::text(&bookmark_message(ItemId::Chest, false)), SCREEN);
     h.frames(2);
     assert!(!h.is_visible(&L::marker::<BookmarkBar>()));
-    assert_eq!(focused(&h), Some(h.get(&catalog_grid_slot("Chest"))));
+    assert_eq!(focused(&h), Some(h.get(&catalog_grid_slot(ItemId::Chest))));
     h.press(KeyCode::KeyA);
-    h.wait_for(&bookmark_slot("Chest"), SCREEN);
+    h.wait_for(&bookmark_slot(ItemId::Chest), SCREEN);
     assert_eq!(saved(&h).worlds["Bookmarks"], [ItemId::Chest]);
 
     // They are there again when the world is entered again, and only in that world
     leave_and_enter(&mut h, "Bookmarks");
     h.press(KeyCode::KeyE);
-    h.wait_for(&bookmark_slot("Chest"), SCREEN);
+    h.wait_for(&bookmark_slot(ItemId::Chest), SCREEN);
     leave_and_enter(&mut h, "Elsewhere");
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
     assert!(!h.is_visible(&L::marker::<BookmarkBar>()));
@@ -1076,19 +1156,19 @@ fn leave_and_enter(h: &mut Harness, world: &str) {
     h.press(KeyCode::KeyE);
     h.frames(2);
     h.press(KeyCode::Escape);
-    h.click(&button("Save and quit to title"));
+    h.click(&L::role_lang(Role::Button, "pause.save_quit"));
     h.wait_until("the title", SERVER, |w| {
         is_in(w, GameState::Menu) && *w.resource::<State<MenuState>>().get() == MenuState::Main
     });
-    h.click(&L::text("Singleplayer"));
+    h.click(&L::lang("home.singleplayer"));
     h.play_world(world);
     h.wait_for_game_state(GameState::Game, SERVER);
     h.wait_for(&L::marker::<Hotbar>(), SCREEN);
 }
 
-/// The slot of `name` in the row of recent crafts.
-fn recent_slot(name: &str) -> L {
-    L::role(Role::GridCell, name).within(L::marker::<RecentRow>())
+/// The slot of `item` in the row of recent crafts.
+fn recent_slot(item: ItemId) -> L {
+    L::role(Role::GridCell, item_name(item)).within(L::marker::<RecentRow>())
 }
 
 impl Harness {
@@ -1148,24 +1228,23 @@ fn ctrl_click_fills_the_grid_from_the_browser() {
         slot(w, 9) == Some((ItemId::OakPlanks, 6))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
     let planks = |n| Some((ItemId::OakPlanks, n));
     let ctrl = [KeyCode::ControlLeft];
 
     // The tooltip says so
-    h.reveal(&catalog_slot("Stick"));
-    h.hover(&catalog_slot("Stick"));
+    h.reveal(&catalog_slot(ItemId::Stick));
+    h.hover(&catalog_slot(ItemId::Stick));
     h.wait_for(
-        &L::text("R Recipes  U Uses  A Bookmark  Ctrl+click fill")
-            .within(L::marker::<TooltipRoot>()),
+        &L::text(&catalog_keys_hint(ItemId::Stick, false)).within(L::marker::<TooltipRoot>()),
         SCREEN,
     );
 
     // Ctrl+click fills one round of the sticks, and opens no view
-    h.reveal(&catalog_slot("Stick"));
-    h.click_holding(&ctrl, &catalog_slot("Stick"));
+    h.reveal(&catalog_slot(ItemId::Stick));
+    h.click_holding(&ctrl, &catalog_slot(ItemId::Stick));
     h.wait_until("one round of sticks in the grid", SERVER, |w| {
         slot(w, grid_slot(0, 0)) == planks(1)
             && slot(w, grid_slot(1, 0)) == planks(1)
@@ -1177,7 +1256,7 @@ fn ctrl_click_fills_the_grid_from_the_browser() {
     // Ctrl+Shift: as many rounds as the inventory holds, the grid put back first
     h.click_holding(
         &[KeyCode::ControlLeft, KeyCode::ShiftLeft],
-        &catalog_slot("Stick"),
+        &catalog_slot(ItemId::Stick),
     );
     h.wait_until("three rounds of sticks in the grid", SERVER, |w| {
         slot(w, grid_slot(0, 0)) == planks(3)
@@ -1191,9 +1270,9 @@ fn ctrl_click_fills_the_grid_from_the_browser() {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             20,
         )));
-    let dirt = h.get(&catalog_slot("Dirt"));
-    h.reveal(&catalog_slot("Dirt"));
-    h.click_holding(&ctrl, &catalog_slot("Dirt"));
+    let dirt = h.get(&catalog_slot(ItemId::Dirt));
+    h.reveal(&catalog_slot(ItemId::Dirt));
+    h.click_holding(&ctrl, &catalog_slot(ItemId::Dirt));
     h.wait_until("the dirt shaking", SCREEN, |w| {
         w.get::<RefusalShake>(dirt).is_some()
     });
@@ -1207,11 +1286,11 @@ fn ctrl_click_fills_the_grid_from_the_browser() {
     h.frames(2);
     h.set_game_mode(GameMode::Creative);
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
-    h.reveal(&catalog_slot("Crafting Table"));
-    h.click_holding(&ctrl, &catalog_slot("Crafting Table"));
+    h.reveal(&catalog_slot(ItemId::CraftingTable));
+    h.click_holding(&ctrl, &catalog_slot(ItemId::CraftingTable));
     h.wait_until("the square of planks in the grid", SERVER, |w| {
         [(0, 0), (0, 1), (1, 0), (1, 1)]
             .iter()
@@ -1241,16 +1320,16 @@ fn a_card_missing_ingredients_lays_a_ghost_until_the_grid_changes() {
     });
     let open_torches = |h: &mut Harness| {
         h.press(KeyCode::KeyE);
-        h.wait_for(&L::text("Items"), SCREEN);
+        h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
         h.wait_for_catalog();
         h.frames(2);
-        h.reveal(&catalog_slot("Torch"));
-        h.click(&catalog_slot("Torch"));
-        h.wait_for(&button("Recipes 2"), SCREEN);
+        h.reveal(&catalog_slot(ItemId::Torch));
+        h.click(&catalog_slot(ItemId::Torch));
+        h.wait_for(&tab(ItemId::Torch, RecipeTab::Recipes), SCREEN);
         h.frames(2);
     };
     let fill_buttons = |h: &mut Harness| -> Vec<Entity> {
-        let buttons = h.find(&button(crate::i18n::tr(FILL_GRID)));
+        let buttons = h.find(&L::role_lang(Role::Button, FILL_GRID));
         for &b in &buttons {
             assert!(h.world().get::<InteractionDisabled>(b).is_none());
         }
@@ -1260,7 +1339,7 @@ fn a_card_missing_ingredients_lays_a_ghost_until_the_grid_changes() {
     let laid = (vec![coal], vec![coal, stick]);
     let no_ghost = (vec![], vec![]);
     open_torches(&mut h);
-    assert!(h.is_visible(&L::text("Missing 1 Coal")));
+    assert!(h.is_visible(&missing(1, ItemId::Coal)));
 
     // The button of a card missing its coal is enabled: it lays the ghost and sends nothing
     let buttons = fill_buttons(&mut h);
@@ -1306,8 +1385,11 @@ fn a_card_missing_ingredients_lays_a_ghost_until_the_grid_changes() {
     // And a fill replaces it: Ctrl+click on the crafting table puts the grid back and fills it
     h.press(KeyCode::Escape);
     h.wait_for(&L::text(&every_item()), SCREEN);
-    h.reveal(&catalog_slot("Crafting Table"));
-    h.click_holding(&[KeyCode::ControlLeft], &catalog_slot("Crafting Table"));
+    h.reveal(&catalog_slot(ItemId::CraftingTable));
+    h.click_holding(
+        &[KeyCode::ControlLeft],
+        &catalog_slot(ItemId::CraftingTable),
+    );
     h.wait_until("the square of planks in the grid", SERVER, |w| {
         [(0, 0), (0, 1), (1, 0), (1, 1)]
             .iter()
@@ -1330,7 +1412,7 @@ fn the_items_crafted_go_into_recent() {
         slot(w, 9) == Some((ItemId::OakLog, 2))
     });
     h.press(KeyCode::KeyE);
-    h.wait_for(&L::text("Items"), SCREEN);
+    h.wait_for(&L::lang(ITEM_BROWSER_TITLE), SCREEN);
     h.wait_for_catalog();
     h.frames(2);
     assert!(!h.is_visible(&L::marker::<RecentBar>()));
@@ -1342,32 +1424,32 @@ fn the_items_crafted_go_into_recent() {
     };
 
     // Planks from a log, then sticks: the newest first
-    h.reveal(&catalog_grid_slot("Oak Planks"));
-    h.click_holding(&ctrl, &catalog_grid_slot("Oak Planks"));
+    h.reveal(&catalog_grid_slot(ItemId::OakPlanks));
+    h.click_holding(&ctrl, &catalog_grid_slot(ItemId::OakPlanks));
     h.wait_until("a log in the grid", SERVER, |w| {
         slot(w, grid_slot(0, 0)) == Some((ItemId::OakLog, 1))
     });
     craft_all(&mut h);
-    h.wait_for(&recent_slot("Oak Planks"), SCREEN);
-    assert!(h.is_visible(&L::text("Recent").within(L::marker::<RecentBar>())));
+    h.wait_for(&recent_slot(ItemId::OakPlanks), SCREEN);
+    assert!(h.is_visible(&L::lang("browser.recent").within(L::marker::<RecentBar>())));
     h.wait_until("four planks", SERVER, |w| {
         (0..36).any(|n| slot(w, n) == Some((ItemId::OakPlanks, 4)))
     });
-    h.reveal(&catalog_grid_slot("Stick"));
-    h.click_holding(&ctrl, &catalog_grid_slot("Stick"));
+    h.reveal(&catalog_grid_slot(ItemId::Stick));
+    h.click_holding(&ctrl, &catalog_grid_slot(ItemId::Stick));
     h.wait_until("planks in the grid", SERVER, |w| {
         slot(w, grid_slot(1, 0)) == Some((ItemId::OakPlanks, 1))
     });
     craft_all(&mut h);
-    h.wait_for(&recent_slot("Stick"), SCREEN);
+    h.wait_for(&recent_slot(ItemId::Stick), SCREEN);
     assert_eq!(h.recent_items(), [ItemId::Stick, ItemId::OakPlanks]);
 
     // Planks again: once, and first
     h.wait_until("an empty grid", SERVER, |w| {
         slot(w, grid_slot(0, 0)).is_none() && slot(w, grid_slot(1, 0)).is_none()
     });
-    h.reveal(&catalog_grid_slot("Oak Planks"));
-    h.click_holding(&ctrl, &catalog_grid_slot("Oak Planks"));
+    h.reveal(&catalog_grid_slot(ItemId::OakPlanks));
+    h.click_holding(&ctrl, &catalog_grid_slot(ItemId::OakPlanks));
     h.wait_until("the other log in the grid", SERVER, |w| {
         slot(w, grid_slot(0, 0)) == Some((ItemId::OakLog, 1))
     });
@@ -1383,7 +1465,7 @@ fn the_items_crafted_go_into_recent() {
     assert_eq!(h.recent_items(), [ItemId::OakPlanks, ItemId::Stick]);
 
     // A recent slot acts as the catalog's: Ctrl+click fills the grid with its recipe
-    h.click_holding(&ctrl, &recent_slot("Stick"));
+    h.click_holding(&ctrl, &recent_slot(ItemId::Stick));
     h.wait_until("planks for sticks in the grid", SERVER, |w| {
         slot(w, grid_slot(0, 0)) == Some((ItemId::OakPlanks, 1))
             && slot(w, grid_slot(1, 0)) == Some((ItemId::OakPlanks, 1))

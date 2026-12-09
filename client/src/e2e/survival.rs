@@ -137,15 +137,15 @@ fn a_deadly_fall_opens_the_death_screen_and_respawn_brings_the_player_back() {
 
     // Back in survival, it falls to its death
     h.set_game_mode(GameMode::Survival);
-    h.wait_for(&L::text(crate::i18n::tr(DEATH_TITLE)), SERVER);
-    assert!(h.is_visible(&L::text("You hit the ground too hard")));
+    h.wait_for(&L::lang(DEATH_TITLE), SERVER);
+    assert!(h.is_visible(&L::lang("death.Fall")));
     assert!(player(h.world()).is_dead());
     assert!(!h.is_visible(&L::marker::<HudBottom>()), "the hotbar shows");
     h.frames(10);
     h.snapshot("death_screen");
 
     // Respawn: the screen goes once the server brings the player back to the spawn
-    h.click(&L::text(&format!("[G] {}", crate::i18n::tr(RESPAWN))));
+    h.click(&L::lang(RESPAWN));
     h.wait_until("the respawn", SERVER, |w| !player(w).is_dead());
     h.frames(5);
     assert!(h.find(&L::marker::<DeathScreen>()).is_empty());
@@ -362,8 +362,8 @@ fn a_player_in_lava_burns_loses_health_and_sees_an_orange_fog() {
         fogs.iter(w).any(|fog| fog.color == LAVA_FOG_COLOR)
     });
     h.snapshot("lava");
-    h.wait_for(&L::text(crate::i18n::tr(DEATH_TITLE)), SERVER);
-    assert!(h.is_visible(&L::text("You tried to swim in lava")));
+    h.wait_for(&L::lang(DEATH_TITLE), SERVER);
+    assert!(h.is_visible(&L::lang("death.Lava")));
 }
 
 #[test]
@@ -426,8 +426,8 @@ fn a_fire_lit_at_the_feet_burns_the_player_who_sees_its_flames_and_goes_up_in_th
     h.snapshot("burning");
 
     // It burns on in the fire to its death
-    h.wait_for(&L::text(crate::i18n::tr(DEATH_TITLE)), SERVER);
-    assert!(h.is_visible(&L::text("You went up in flames")));
+    h.wait_for(&L::lang(DEATH_TITLE), SERVER);
+    assert!(h.is_visible(&L::lang("death.Fire")));
 }
 
 #[test]

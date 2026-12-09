@@ -43,12 +43,13 @@ fn stack(item_id: ItemId, nb: u32) -> ItemStack {
 }
 
 impl Harness {
-    /// Waits for the death screen, and checks that it says `message`.
+    /// Waits for the death screen, and checks that it says the text of the language key
+    /// `message`.
     #[track_caller]
     fn wait_for_death(&mut self, message: &str) {
-        self.wait_for(&L::text(crate::i18n::tr(DEATH_TITLE)), SERVER);
+        self.wait_for(&L::lang(DEATH_TITLE), SERVER);
         assert!(
-            self.is_visible(&L::text(message)),
+            self.is_visible(&L::lang(message)),
             "the death screen does not say {message:?}: {:?}",
             player(self.world()).death_cause
         );
@@ -86,7 +87,7 @@ fn a_starving_player_dies_leaves_its_inventory_where_it_died_and_respawns_fed() 
             });
     // It may die before its hotbar shows
     let mut h = enter_game(folder, "Starved", Options::default());
-    h.wait_for_death("You starved to death");
+    h.wait_for_death("death.Starvation");
 
     // Its two stacks fall around where it died, and its inventory is empty
     h.wait_until("the two stacks lying", SERVER, |w| lying(w).len() == 2);
@@ -101,7 +102,7 @@ fn a_starving_player_dies_leaves_its_inventory_where_it_died_and_respawns_fed() 
     );
 
     // Back at the spawn, fed and breathing; its items still lie where it died
-    h.click(&L::text(&format!("[G] {}", crate::i18n::tr(RESPAWN))));
+    h.click(&L::lang(RESPAWN));
     h.wait_until("the respawn", SERVER, |w| !player(w).is_dead());
     let back = player(h.world());
     assert!(

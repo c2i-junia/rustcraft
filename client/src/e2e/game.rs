@@ -55,8 +55,8 @@ pub fn enter_world_with(folder: GameFolder, world: &str, options: Options) -> Ha
 #[track_caller]
 pub fn enter_game(folder: GameFolder, world: &str, options: Options) -> Harness {
     let mut h = Harness::start(folder, options);
-    h.wait_for(&L::text("Singleplayer"), STARTUP);
-    h.click(&L::text("Singleplayer"));
+    h.wait_for(&L::lang("home.singleplayer"), STARTUP);
+    h.click(&L::lang("home.singleplayer"));
     h.play_world(world);
     h.wait_for_game_state(GameState::Game, SERVER);
     h
@@ -160,6 +160,7 @@ fn the_hud_shows_and_f3_toggles_the_debug_overlay_and_its_modes() {
     h.press(KeyCode::Escape);
 
     // Shift+F3 goes through the modes of the overlay, shown with the standard cards
+    // the overlay is not translated: its titles are words of the code
     let performance = L::text("Performance");
     let network = L::text("Entities & network");
     h.frames(2);
@@ -281,14 +282,14 @@ fn the_inventory_opens_closes_and_moves_stacks() {
 
     // Escape opens the pause menu during gameplay, and closes the inventory without it
     h.press(KeyCode::Escape);
-    assert!(h.is_visible(&L::role(Role::Button, "Back to game")));
+    assert!(h.is_visible(&L::role_lang(Role::Button, "pause.back")));
     h.press(KeyCode::Escape);
-    assert!(!h.is_visible(&L::role(Role::Button, "Back to game")));
+    assert!(!h.is_visible(&L::role_lang(Role::Button, "pause.back")));
     h.press(KeyCode::KeyE);
     assert!(h.is_visible(&L::marker::<InventoryRoot>()));
     h.press(KeyCode::Escape);
     assert!(!h.is_visible(&L::marker::<InventoryRoot>()));
-    assert!(!h.is_visible(&L::role(Role::Button, "Back to game")));
+    assert!(!h.is_visible(&L::role_lang(Role::Button, "pause.back")));
 }
 
 /// Whether the client world holds a block at `position`.
@@ -418,11 +419,11 @@ fn the_click_that_closes_a_ui_does_not_reach_the_world() {
     // progress
     hold_click(
         &mut h,
-        &L::role(Role::Button, "Back to game"),
+        &L::role_lang(Role::Button, "pause.back"),
         MouseButton::Left,
         6,
     );
-    assert!(!h.is_visible(&L::role(Role::Button, "Back to game")));
+    assert!(!h.is_visible(&L::role_lang(Role::Button, "pause.back")));
     assert!(is_block(h.world(), target) && !is_block(h.world(), cell));
     let progress = h
         .world()
@@ -594,7 +595,7 @@ fn a_chest_keeps_what_is_put_in_it() {
     h.frames(5);
     assert_eq!(aimed_cells(h.world(), camera, player).unwrap().0, chest);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(CHEST_TITLE), SCREEN);
+    h.wait_for(&L::lang(CHEST_TITLE), SCREEN);
     // Its lid opens: the chest is drawn as a model of its own, out of the chunk meshes
     let lid_open = |w: &World| {
         w.resource::<OpenLids>().0 == [chest]
@@ -625,7 +626,7 @@ fn a_chest_keeps_what_is_put_in_it() {
     // Closed and opened again, the chest still holds it, and a click takes it out
     h.press(KeyCode::KeyE);
     h.frames(3);
-    assert!(!h.is_visible(&L::text(CHEST_TITLE)));
+    assert!(!h.is_visible(&L::lang(CHEST_TITLE)));
     // its lid shuts, and the chunk meshes draw the chest again
     let lid_shut = |w: &World| {
         w.resource::<OpenLids>().0.is_empty()
@@ -637,7 +638,7 @@ fn a_chest_keeps_what_is_put_in_it() {
     };
     h.wait_until("the lid shut", SERVER, lid_shut);
     hold_click(&mut h, &L::marker::<Hotbar>(), MouseButton::Right, 1);
-    h.wait_for(&L::text(CHEST_TITLE), SCREEN);
+    h.wait_for(&L::lang(CHEST_TITLE), SCREEN);
     // the screen shows the contents kept from before at once: the click waits for the server
     // to have opened the chest again, or it takes nothing
     h.wait_until("the lid open again", SERVER, lid_open);

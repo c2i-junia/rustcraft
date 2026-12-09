@@ -25,21 +25,25 @@ fn f1_opens_the_codex_whose_links_lead_from_page_to_page() {
     // under load, on which the server's time runs on, once lost the click on a link that went
     // with it, and the Backspace taken by the search, given the focus of the card gone
     h.command("/gamerule mob_spawning false");
+    // the answer of the server, which is not translated
     h.wait_for(&L::text_containing("mob_spawning set to false"), SERVER);
     h.press(KeyCode::F1);
     h.wait_for(&L::marker::<CodexRoot>(), SCREEN);
     h.snapshot("items");
 
-    h.click(&L::role(Role::Button, "Biomes"));
-    h.wait_for(&L::text("Plains").within(L::marker::<CodexList>()), SCREEN);
-    h.click(&L::text("Plains").within(L::marker::<CodexList>()));
-    h.wait_for(&L::text_containing("Open grassland"), SCREEN);
+    h.click(&L::role_lang(Role::Button, "codex.section.biomes"));
+    h.wait_for(
+        &L::lang("biome.plains").within(L::marker::<CodexList>()),
+        SCREEN,
+    );
+    h.click(&L::lang("biome.plains").within(L::marker::<CodexList>()));
+    h.wait_for(&L::lang("codex.biome.plains"), SCREEN);
     h.snapshot("plains");
 
     // the ground of the plains is a link to its item
     // its cell is wider than the word, which starts at its left. Clicked once the page holds
     // still: on a loaded machine, its pictures come in frames after its texts, and move them
-    let link = || L::text("Grass").within(L::marker::<CodexPageBody>());
+    let link = || L::lang("item.Grass").within(L::marker::<CodexPageBody>());
     let start = std::time::Instant::now();
     let mut grass = h.rect_of(&link());
     loop {
@@ -73,11 +77,14 @@ fn f1_opens_the_codex_whose_links_lead_from_page_to_page() {
     // from the pause menu, which gets the focus back on its button
     h.press(KeyCode::Escape);
     h.wait_for(&L::marker::<PauseMenu>(), SCREEN);
-    h.click(&L::role(Role::Button, "Codex"));
+    h.click(&L::role_lang(Role::Button, "codex.title"));
     h.wait_for(&L::marker::<CodexRoot>(), SCREEN);
     h.press(KeyCode::Escape);
     h.frames(2);
     assert!(h.find(&L::marker::<CodexRoot>()).is_empty());
     assert!(h.is_visible(&L::marker::<PauseMenu>()));
-    assert_eq!(h.focus_label().as_deref(), Some("Codex"));
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr("codex.title"))
+    );
 }
