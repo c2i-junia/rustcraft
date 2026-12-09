@@ -160,15 +160,51 @@ mod tests {
         assert_eq!(known.new_moves(&player), [AccessoryMove::Slide]);
     }
 
+    /// The bugs: a toast that tells no move (its text missing from the language, or a parameter
+    /// left unfilled), or that names another key than the one the player bound the move to.
     #[test]
     fn the_toast_names_the_move_and_its_input() {
-        assert_eq!(
-            new_move_text(AccessoryMove::Roll, "Z"),
-            "New move: Roll — press Z just before a hard landing"
-        );
-        assert_eq!(
-            new_move_text(AccessoryMove::Grapple, "G"),
-            "New move: Grapple — press G to throw the hook, hold it to hang on"
-        );
+        use crate::i18n::{accessory_move, tr};
+        let keys = MoveKeys::of(None);
+        let other_key = "\u{2318}F13";
+        for granted in AccessoryMove::ALL {
+            let key = keys.of_move(granted);
+            assert!(
+                !key.is_empty(),
+                "{granted:?} has no key in the default bindings"
+            );
+            let described = accessory_move(granted, key);
+            assert_ne!(described, "?", "{granted:?} has no text in the language");
+            let text = new_move_text(granted, key);
+            assert!(
+                text.contains(&described),
+                "{text:?} does not tell {granted:?}"
+            );
+            assert_ne!(
+                text, described,
+                "the toast of {granted:?} does not say the move is new"
+            );
+            assert!(
+                !text.contains('{'),
+                "{text:?} has a parameter left unfilled"
+            );
+            // A move whose text names its input names the bound key, whichever it is
+            let rebound = new_move_text(granted, other_key);
+            if rebound != text {
+                assert!(text.contains(key), "{text:?} does not name {key}");
+                assert!(
+                    rebound.contains(other_key),
+                    "{rebound:?} does not name {other_key}"
+                );
+            }
+        }
+        // The moves made with a binding of their own name it
+        for granted in [AccessoryMove::Roll, AccessoryMove::Grapple] {
+            assert!(
+                new_move_text(granted, other_key).contains(other_key),
+                "the toast of {granted:?} does not name its key"
+            );
+        }
+        assert!(tr("accessory.new_move").contains("{move}"));
     }
 }
