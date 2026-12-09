@@ -185,9 +185,22 @@ pub fn spawn_scroll_page(commands: &mut Commands, row_gap: f32) -> (Entity, Enti
 
 /// The scrollbar of `area`, the last child of `frame`.
 fn spawn_scrollbar(commands: &mut Commands, area: Entity, frame: Entity) {
+    spawn_scrollbar_shown(commands, area, frame, Display::Flex);
+}
+
+/// The scrollbar of `area`, the last child of `frame`, shown with `display` until the list sees
+/// whether `area` overflows (`hide_idle_scrollbars`): `Display::None` for an area that seldom
+/// does, which then never shows a scrollbar for a frame.
+pub(crate) fn spawn_scrollbar_shown(
+    commands: &mut Commands,
+    area: Entity,
+    frame: Entity,
+    display: Display,
+) {
     commands.spawn((
         Scrollbar::new(area, ControlOrientation::Vertical, SCROLLBAR_MIN_THUMB),
         Node {
+            display,
             width: px(SCROLLBAR_WIDTH),
             border: UiRect::all(px(theme::bevel_width())),
             ..default()

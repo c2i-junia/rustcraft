@@ -2,8 +2,9 @@
 //! offers, a card each with its icon, its name, a note and its cost, red while the player cannot
 //! pay it. A click on a card, or the keys 1 to 9, 0, - and = on the first twelve offers of the tab
 //! shown (each card shows its key, `SCREEN_KEYS`), run the shop's command with the offer's id (`/buy 12`), as a line of the chat; the
-//! mod answers with the shop again. Left and Right change the tab, wherever the focus is. The
-//! resources the shop asks for are counted in its header (only those carried, when they are many).
+//! mod answers with the shop again. Left and Right change the tab, wherever the focus is; the
+//! cards of a tab that holds more than fit scroll under the wheel. The resources the shop asks
+//! for are counted in its header (only those carried, when they are many).
 //!
 //! A shop that `open`s opens the screen; another only updates the screen open, and is dropped
 //! once the player closed it (Escape). `None` closes it.
@@ -16,12 +17,12 @@ use bevy::{
     a11y::AccessibilityNode,
     input_focus::{
         tab_navigation::{TabGroup, TabIndex},
-        InputFocus,
+        FocusGained, InputFocus,
     },
     picking::hover::Hovered,
     prelude::*,
     ui::InteractionDisabled,
-    ui_widgets::{observe, Activate, Button as UiButton},
+    ui_widgets::{observe, Activate, Button as UiButton, ScrollArea, ScrollIntoView},
 };
 use shared::messages::{ShopOfferView, ShopView};
 use shared::players::Inventory;
@@ -42,6 +43,7 @@ use crate::ui::theme;
 use crate::ui::widgets::button::{ButtonVariant, ThemedButton};
 use crate::ui::widgets::focus::{keep_focus_inside, release_focus, FocusRing};
 use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
+use crate::ui::widgets::list::spawn_scrollbar_shown;
 use crate::ui::widgets::slot::{count_label, slot_gem, slot_node, ENCHANTED_TINT, ICON_SIZE};
 use crate::ui::widgets::tabs::{spawn_tabs, TabChange, TabsOnArrows};
 use crate::ui::widgets::{raised_bevel, sunken_bevel};
@@ -100,6 +102,9 @@ pub struct ShopRoot {
 struct ShopHeader;
 #[derive(Component)]
 struct ShopGrid;
+/// The column the grid scrolls in.
+#[derive(Component)]
+struct ShopScroll;
 
 pub fn shop_plugin(app: &mut App) {
     app.init_resource::<ModShop>().add_systems(
@@ -422,6 +427,39 @@ fn spawn_shop(
         .entity(bar)
         .insert((ChildOf(panel), TabsOnArrows))
         .observe(choose_tab);
+    // the cards scroll under the wheel where a tab holds more than fit, a scrollbar beside them
+    let frame = commands
+        .spawn((
+            Node {
+                flex_grow: 1.0,
+                min_height: px(0),
+                column_gap: px(theme::space_xs()),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    // a column that scrolls, the grid in it: the layout measures a grid's content wrong
+    let list = commands
+        .spawn((
+            ShopScroll,
+            ScrollArea,
+            Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.0,
+                min_width: px(0),
+                min_height: px(0),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            ChildOf(frame),
+        ))
+        .observe(|gained: On<FocusGained>, mut commands: Commands| {
+            commands.trigger(ScrollIntoView {
+                entity: gained.original_event_target(),
+            });
+        })
+        .id();
     let grid = commands
         .spawn((
             ShopGrid,
@@ -432,15 +470,15 @@ fn spawn_shop(
                 grid_auto_rows: vec![GridTrack::auto()],
                 row_gap: px(theme::space_s()),
                 column_gap: px(theme::space_s()),
-                flex_grow: 1.0,
-                min_height: px(0),
-                overflow: Overflow::clip_y(),
+                flex_shrink: 0.0,
                 align_content: AlignContent::Start,
                 ..default()
             },
-            ChildOf(panel),
+            ChildOf(list),
         ))
         .id();
+    // most tabs fit: no scrollbar until one does not
+    spawn_scrollbar_shown(commands, list, frame, Display::None);
     fill_grid(commands, grid, view, 0, inventory, materials, &font);
     commands.spawn((
         hint_bar(&HINTS, font, assets.load(MONO_FONT_PATH)),
@@ -674,6 +712,7 @@ fn choose_tab(
     change: On<TabChange>,
     mut roots: Query<&mut ShopRoot>,
     grids: Query<Entity, With<ShopGrid>>,
+    lists: Query<Entity, With<ShopScroll>>,
     shop: Res<ModShop>,
     inventory: Res<Inventory>,
     materials: Res<MaterialResource>,
@@ -685,6 +724,10 @@ fn choose_tab(
     };
     root.tab = change.index;
     let font: Handle<Font> = assets.load(FONT_PATH);
+    // each tab from its top
+    for list in &lists {
+        commands.entity(list).insert(ScrollPosition::default());
+    }
     for grid in &grids {
         fill_grid(
             &mut commands,
@@ -822,6 +865,53 @@ mod tests {
         golden.wait_for_fonts();
         golden.frames(1);
         golden.assert_matches("shop");
+    }
+
+    /// A tab of more cards than fit, as the quick buy of Bed Wars (15 and the card that edits
+    /// it): its cards scroll, so that the last can be reached.
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn the_cards_of_a_long_tab_scroll() {
+        let mut golden = crate::ui::golden::UiGolden::new();
+        golden.world_mut().init_resource::<InputFocus>();
+        golden.world_mut().insert_resource(iron(9));
+        let mut view = shop(true);
+        let first = view.tabs[0].offers[1].clone();
+        view.tabs[0].offers = (0..16)
+            .map(|id| ShopOfferView {
+                id,
+                ..first.clone()
+            })
+            .collect();
+        golden
+            .world_mut()
+            .commands()
+            .queue(move |world: &mut World| {
+                let assets = world.resource::<AssetServer>().clone();
+                let inventory = world.resource::<Inventory>().clone();
+                spawn_shop(
+                    &mut world.commands(),
+                    &assets,
+                    &view,
+                    &inventory,
+                    &MaterialResource::default(),
+                );
+                world.flush();
+            });
+        golden.world_mut().flush();
+        golden.wait_for_fonts();
+        golden.frames(2);
+        assert_eq!(cards(&mut golden).len(), 16);
+        let world = golden.world_mut();
+        let mut lists = world.query_filtered::<(&Node, &ComputedNode), With<ShopScroll>>();
+        let (node, computed) = lists.single(world).unwrap();
+        assert_eq!(node.overflow, Overflow::scroll_y());
+        assert!(
+            computed.content_size().y > computed.size().y,
+            "more cards than fit: {:?} in {:?}",
+            computed.content_size(),
+            computed.size()
+        );
     }
 
     /// The cards of an open shop, in their order.
