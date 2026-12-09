@@ -1219,7 +1219,7 @@ mod tests {
             world.init_resource::<InputFocusVisible>();
             // A clock's first update starts it: the next ones move it on
             let mut time = Time::<Real>::default();
-            time.update_with_duration(std::time::Duration::ZERO);
+            time.update_with_duration(web_time::Duration::ZERO);
             world.insert_resource(time);
             world.init_resource::<CellGestures>();
             world.init_resource::<InterfaceSettings>();
@@ -1408,7 +1408,7 @@ mod tests {
         fn wait(&mut self, ms: u64) {
             self.world
                 .resource_mut::<Time<Real>>()
-                .update_with_duration(std::time::Duration::from_millis(ms));
+                .update_with_duration(web_time::Duration::from_millis(ms));
         }
 
         /// Rolls the wheel by `y` lines, or trackpad pixels, for a frame, the pointer on the cell

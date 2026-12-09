@@ -204,7 +204,7 @@ pub(super) fn dress(
 mod tests {
     use super::*;
     use shared::world::ServerMob;
-    use std::time::Duration;
+    use web_time::Duration;
 
     /// An app with a hurt pig whose model has one mesh, of a white material, and that mesh.
     fn hurt_pig() -> (App, Entity, Handle<StandardMaterial>) {

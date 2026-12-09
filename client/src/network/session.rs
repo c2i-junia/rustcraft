@@ -2,7 +2,7 @@
 //! from, the step it is at, and why it ended, as plain functions the systems call.
 
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy_renet::netcode::{NetcodeClientTransport, NetcodeDisconnectReason};
@@ -753,7 +753,7 @@ mod tests {
     use shared::PROTOCOL_HASH;
     use std::net::UdpSocket;
     use std::thread::JoinHandle;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use web_time::{SystemTime, UNIX_EPOCH};
 
     fn world() -> SessionOrigin {
         SessionOrigin::World {

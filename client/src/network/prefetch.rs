@@ -7,7 +7,7 @@
 //! lives 60 s and opens one connection. Join then connects at once (`join_official_network`).
 
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 

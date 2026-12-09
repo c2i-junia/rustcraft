@@ -3,7 +3,7 @@ use super::rendering::render::fast;
 use bevy::prelude::*;
 use shared::world::{BlockData, ChunkMap};
 use std::hash::Hash;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::math::IVec3;
 use bevy::prelude::Resource;
@@ -264,7 +264,7 @@ mod tests {
     use super::*;
     use bevy::ecs::world::CommandQueue;
     use shared::world::Chunk;
-    use std::time::Duration;
+    use web_time::Duration;
 
     #[test]
     fn an_unloaded_chunk_leaves_its_group_and_the_last_one_takes_the_entity_and_liquids_with_it() {

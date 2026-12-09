@@ -5,7 +5,7 @@
 //! played from its samples from then on, which costs nothing to start.
 
 use std::sync::Arc;
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::audio::{ChannelCount, Decodable, Sample, SampleRate, Source};
 use bevy::platform::collections::HashMap;

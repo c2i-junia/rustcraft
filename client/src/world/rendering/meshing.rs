@@ -1712,7 +1712,7 @@ fn mesh_chunk(
     lighting: Lighting,
     merge: bool,
 ) -> ChunkMeshResponse {
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let merge = if merge { Merge::On } else { Merge::Off };
     let (solid, liquid, _) = chunk_faces(
         world_map,

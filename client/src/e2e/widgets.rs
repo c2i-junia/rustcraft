@@ -1,6 +1,6 @@
 //! The end-to-end tests of the widgets in `ui/widgets/`.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::{

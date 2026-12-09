@@ -7,7 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use web_time::Duration;
 
 /// How often a parked server looks whether it was claimed or discarded.
 const POLL: Duration = Duration::from_millis(2);

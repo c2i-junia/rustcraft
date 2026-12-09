@@ -30,7 +30,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::camera::primitives::{Aabb, Frustum};
 use bevy::math::primitives::{HalfSpace, ViewFrustum};

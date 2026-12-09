@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use web_time::{Duration, SystemTime};
 
 use bevy::prelude::{Transform, Vec3};
 use server::WorldGenerator;

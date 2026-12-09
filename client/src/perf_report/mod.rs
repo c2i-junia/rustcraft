@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread::JoinHandle;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::camera::visibility::VisibleEntities;
 use bevy::diagnostic::DiagnosticsStore;
@@ -876,7 +876,7 @@ fn snapshot(
 ) -> report::Recording {
     let now = Instant::now();
     let from = now
-        .checked_sub(std::time::Duration::from_secs_f32(recorder::WINDOW_SECS))
+        .checked_sub(web_time::Duration::from_secs_f32(recorder::WINDOW_SECS))
         .unwrap_or(recorder.origin);
     let (pending_ticks, pending_loops) = crate::local_server::pending_slow_samples();
     report::Recording {

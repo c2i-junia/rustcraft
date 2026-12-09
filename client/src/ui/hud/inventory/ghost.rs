@@ -199,7 +199,7 @@ pub fn clear_grid_ghost(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use web_time::Duration;
 
     use bevy::ecs::system::RunSystemOnce;
     use shared::world::{recipes_for, ItemId, ItemTag};

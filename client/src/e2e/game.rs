@@ -523,7 +523,7 @@ fn a_broken_block_drops_an_item_that_the_player_picks_up() {
     });
     // It pops out in a random direction: the player turns toward it on every frame
     h.key_down(KeyCode::KeyW);
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     while slot(h.world(), 0) != Some((ItemId::Dirt, 1)) {
         assert!(
             start.elapsed() < scaled(SERVER),

@@ -4,7 +4,7 @@
 //! hand, with the left arm, and the hand that places a block is the one that pushes. An
 //! enchanted item glints in either, and on the ground.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;

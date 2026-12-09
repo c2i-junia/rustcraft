@@ -381,7 +381,7 @@ mod tests {
             .add_message::<PlaySound>()
             .add_message::<BlockChanged>()
             .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-                std::time::Duration::from_millis(16),
+                web_time::Duration::from_millis(16),
             ));
         app
     }

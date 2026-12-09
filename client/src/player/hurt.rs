@@ -190,7 +190,7 @@ fn reset_hurt_feedback(mut feedback: ResMut<HurtFeedback>, mut tilt: ResMut<Came
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use web_time::Duration;
 
     fn app_with_player(health: u32) -> (App, Entity) {
         let mut app = App::new();

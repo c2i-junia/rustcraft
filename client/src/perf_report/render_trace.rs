@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 use bevy::window::{PresentMode, PrimaryWindow};

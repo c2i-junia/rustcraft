@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 use std::sync::mpsc::{channel, Sender};
-use std::time::{Duration, Instant, SystemTime};
+use web_time::{Duration, Instant, SystemTime};
 
 use accesskit::Role;
 use bevy::{

@@ -6,7 +6,7 @@
 //! password field keeps the real text in the field, drawn transparent, and a sibling text shows
 //! one bullet per character over it.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::{
     clipboard::Clipboard,

@@ -1,7 +1,7 @@
 //! The achievements: the toast of one just earned, and their tab of the Journal, opened from the
 //! pause menu, with the statistics; and the statistics in the credits.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use accesskit::Role;
 use bevy::prelude::*;

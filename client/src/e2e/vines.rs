@@ -1,6 +1,6 @@
 //! Pictures of the vines hanging from two giant trees of the seed 42, for a human to look at.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

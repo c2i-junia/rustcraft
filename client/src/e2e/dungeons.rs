@@ -1,6 +1,6 @@
 //! Pictures of a dungeon of each kind, for a human to look at.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

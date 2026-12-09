@@ -18,6 +18,8 @@ bevy_renet.workspace = true
 bincode.workspace = true
 lz4.workspace = true
 bevy_platform.workspace = true
+# std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
+web-time.workspace = true
 noise.workspace = true
 socket2.workspace = true
 ed25519-dalek = { workspace = true, features = ["std"] }

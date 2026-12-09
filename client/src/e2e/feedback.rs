@@ -1,7 +1,7 @@
 //! What the player hears and sees of the inventory actions: the sounds of a pick, a place and a
 //! craft, and the shake of a refused slot, through the integrated server.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::{input::keyboard::KeyCode, prelude::*, time::TimeUpdateStrategy};
 use shared::world::{grid_slot, ItemId};

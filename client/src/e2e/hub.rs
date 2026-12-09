@@ -1,7 +1,7 @@
 //! Pictures of Le Brasier, the hub of the official network (the `lobby` pack), for a human to
 //! look at.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

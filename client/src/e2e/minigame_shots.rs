@@ -9,7 +9,7 @@
 //! shop, Le Comptoir and the ring of islands; the stages of the Skyway's advanced route; the
 //! kick-off of The Orb, the orb thrown by a spell, a goal and the stadium.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::input::mouse::MouseButtonInput;
 use bevy::input::ButtonState;

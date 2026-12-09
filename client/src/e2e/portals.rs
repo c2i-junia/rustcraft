@@ -3,7 +3,7 @@
 //! server.
 
 use std::f32::consts::PI;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::input::{mouse::MouseButtonInput, ButtonState};
 use bevy::{camera::RenderTarget, prelude::*, time::TimeUpdateStrategy};
@@ -330,7 +330,7 @@ fn assert_portal_colours(h: &mut Harness, scene: &Scene, quality: ShaderQuality)
     let (far_sand, near_sand) = (on_screen(h, far_sand - THROUGH), on_screen(h, near_sand));
     let corner = on_screen(h, corner);
     let beside = Vec2::new(on_screen(h, wall_edge).x - 8.0, corner.y);
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let (shot, sand, sky) = loop {
         let shot = h.screenshot();
         let sand = (mean_color(&shot, far_sand), mean_color(&shot, near_sand));

@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::input::{mouse::MouseButtonInput, ButtonState};
 use bevy::prelude::*;

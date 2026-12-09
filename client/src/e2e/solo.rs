@@ -2,7 +2,7 @@
 //! saved worlds.
 
 use std::fs;
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::ecs::system::SystemState;

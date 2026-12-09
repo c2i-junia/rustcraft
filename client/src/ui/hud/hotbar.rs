@@ -8,7 +8,7 @@ use crate::ui::widgets::scroll::scroll_steps;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use shared::players::Inventory;
-use std::time::Duration;
+use web_time::Duration;
 
 /// How long the name of the selected item stays on screen.
 pub const ITEM_NAME_DURATION: Duration = Duration::from_secs(2);
@@ -222,7 +222,7 @@ mod tests {
     use crate::ui::widgets::scroll::SCROLL_PIXELS_PER_STEP;
     use shared::players::Inventory;
     use shared::world::{ItemId, ItemStack};
-    use std::time::Duration;
+    use web_time::Duration;
 
     #[test]
     fn the_keys_of_a_screen_are_the_row_of_the_digits() {

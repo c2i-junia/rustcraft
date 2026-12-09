@@ -5,7 +5,7 @@
 //! after the limiter, which is what `mix::MIX_HEADROOM_DB` is tuned on.
 
 use std::sync::Arc;
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::audio::Source;
 use bevy::platform::collections::HashMap;

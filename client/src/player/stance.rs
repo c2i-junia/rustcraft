@@ -229,7 +229,7 @@ mod tests {
         use super::*;
         use crate::player::interpolation::{interpolate_remote_players, RemoteClock, Snapshot};
         use bevy::time::TimeUpdateStrategy;
-        use std::time::Duration;
+        use web_time::Duration;
 
         const CENTRE: Vec3 = Vec3::new(0.5, 70.5, 0.5);
 

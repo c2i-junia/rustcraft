@@ -35,7 +35,7 @@
 //! The pictures are drawn with the shaders at High, the physical sky and its horizon skirt
 //! with them, as in a player's game: the harness's default, Off, draws neither.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

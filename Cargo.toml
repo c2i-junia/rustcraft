@@ -83,6 +83,8 @@ ureq = { version = "3", default-features = false }
 uuid = { version = "1", default-features = false }
 wasmtime = { version = "51", default-features = false }
 wasmtime-wasi = { version = "51", default-features = false }
+# std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
+web-time = "1.1"
 
 # Enable a small amount of optimization in the dev profile.
 [profile.dev]

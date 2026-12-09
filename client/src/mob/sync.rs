@@ -3,7 +3,7 @@
 //! the clip of what they do.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::prelude::*;
 use shared::constants::TICKS_PER_SECOND;

@@ -130,7 +130,7 @@ fn bar_height(ms: f32) -> f32 {
 }
 
 /// The bucket the time `elapsed` is in.
-pub(crate) fn bucket_of(elapsed: std::time::Duration) -> u64 {
+pub(crate) fn bucket_of(elapsed: web_time::Duration) -> u64 {
     (elapsed.as_millis() / BUCKET_MS) as u64
 }
 

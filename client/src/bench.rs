@@ -11,7 +11,9 @@
 //! pack's place (`server::bench`, `world:<pack>`).
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+// the times of files, which are std's type on every target (web_time's on the desktop)
+use std::time::SystemTime;
+use web_time::Duration;
 
 use bevy::prelude::*;
 
@@ -375,7 +377,7 @@ pub fn build_error(status: &str) -> Option<String> {
 /// When the build status of the game was last read, and when it was written then.
 #[derive(Default)]
 pub struct StatusSeen {
-    next: Option<std::time::Instant>,
+    next: Option<web_time::Instant>,
     written: Option<SystemTime>,
 }
 
@@ -388,7 +390,7 @@ pub fn toast_failed_builds(
     mut seen: Local<StatusSeen>,
     mut commands: Commands,
 ) {
-    let now = std::time::Instant::now();
+    let now = web_time::Instant::now();
     let first = seen.next.is_none();
     if seen.next.is_some_and(|next| now < next) {
         return;

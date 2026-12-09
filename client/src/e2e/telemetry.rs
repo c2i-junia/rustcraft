@@ -2,7 +2,7 @@
 //! as batches, the first with the session's header, the last once the player left; off, nothing
 //! goes. The batches go every few seconds here instead of every minute.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use rustcraft_protocol::telemetry::{gunzip_limited, ClientBatch, SessionKind, TELEMETRY_HEADER};
@@ -210,7 +210,7 @@ fn bench_telemetry_cost() {
     use bevy::input::keyboard::KeyCode;
     use bevy::math::Vec3;
     use shared::players::game_mode::GameMode;
-    use std::time::Instant;
+    use web_time::Instant;
 
     let env = |name: &str, default: f64| {
         std::env::var(name)

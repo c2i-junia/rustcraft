@@ -4,7 +4,7 @@
 //! A slot takes the focus, and shows the focus ring, like the other widgets. A slot whose action
 //! was refused shakes (`ActionRefused`).
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::{

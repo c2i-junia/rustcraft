@@ -5,6 +5,7 @@
 
 use std::path::Path;
 use std::thread::JoinHandle;
+// compared with the times of files, which are std's type on every target
 use std::time::SystemTime;
 
 use bevy::{
@@ -315,7 +316,7 @@ pub fn bench_menu_instead(first: MenuState, bench: Option<&BenchSession>) -> Men
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use web_time::Duration;
 
     #[test]
     fn a_game_shows_how_long_ago_its_mod_was_built() {

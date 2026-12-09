@@ -4,7 +4,7 @@
 //! a snapshot taken soon after sees only that much.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use web_time::Instant;
 
 use super::super::recorder::{Event, Frame, Place, Recorder, Second};
 

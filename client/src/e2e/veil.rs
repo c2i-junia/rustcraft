@@ -138,7 +138,7 @@ fn look(h: &mut super::harness::Harness, eye: Vec3, at: Vec3) {
 /// taken then is darker or brighter than the next.
 fn steady_luma(h: &mut super::harness::Harness) -> f32 {
     let timeout = super::harness::scaled(super::harness::SERVER);
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let mut last = mean_luma(&h.screenshot());
     loop {
         h.frames(10);

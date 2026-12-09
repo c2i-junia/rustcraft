@@ -2,7 +2,7 @@
 //! and its badge, a request sent and one accepted, the settings, joining a friend through the
 //! relay, and the drawer over a solo world, whose invite opens the world to friends first.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::input::keyboard::KeyCode;

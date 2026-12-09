@@ -7,7 +7,7 @@
 //! image: dragging and zooming never draw it again. The arrow and the dots are children of the
 //! image, placed in percent of it, so that they move with it and keep their size.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;

@@ -4,7 +4,7 @@
 //! `UI_SNAPSHOTS=1` as `<SHADER_TAG>_<scene>`, the tag `baseline` by default. A tag that names a
 //! quality of the shaders, such as `high`, draws with it; any other without them.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

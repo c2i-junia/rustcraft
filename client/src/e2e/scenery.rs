@@ -194,7 +194,7 @@ fn a_marked_villager_aimed_at_glows_and_says_what_a_right_click_does() {
     };
     // until the hint of the aim shows: the farmer walks on the clock of the server, off the
     // crosshair between two frames of a loaded client, which aims at it again
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     loop {
         let aimed = h.world().resource::<AimedMark>().0.clone();
         let hint = {

@@ -5,7 +5,7 @@
 //! cargo test -p client --release e2e::bench -- --ignored --nocapture --test-threads 1
 //! ```
 
-use std::time::Instant;
+use web_time::Instant;
 
 use accesskit::Role;
 use bevy::{input::mouse::MouseMotion, prelude::*};
@@ -391,7 +391,7 @@ fn bench_render_distance() {
 
 /// Says when a phase of a benchmark starts, in ms since the Unix epoch, to find it in a profile.
 fn phase(name: &str) {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
     println!("BENCH_PHASE {name} {}", now.unwrap_or_default().as_millis());
 }
 
@@ -551,7 +551,7 @@ fn bench_flight() {
     use crate::perf_report::{WriteReport, REPORTS_FOLDER};
     use crate::world::ClientWorldMap;
     use shared::players::game_mode::GameMode;
-    use std::time::Duration;
+    use web_time::Duration;
 
     let env = |name: &str, default: f64| {
         std::env::var(name)

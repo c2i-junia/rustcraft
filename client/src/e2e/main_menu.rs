@@ -1,7 +1,7 @@
 //! The main menu: its buttons lead to the other screens, the skin shows beside them, and quitting
 //! asks first.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::prelude::*;

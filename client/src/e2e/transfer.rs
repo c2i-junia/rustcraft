@@ -3,7 +3,7 @@
 //! server sent to does not answer.
 
 use std::net::SocketAddr;
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

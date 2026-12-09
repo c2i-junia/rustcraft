@@ -201,7 +201,7 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use shared::world::{MobKind, ServerMob};
-    use std::time::Duration;
+    use web_time::Duration;
 
     fn corpse() -> Corpse {
         Corpse {

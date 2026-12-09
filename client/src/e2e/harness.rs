@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::{RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::{
     asset::{RenderAssetUsages, UnapprovedPathMode},

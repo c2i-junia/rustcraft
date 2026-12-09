@@ -12,7 +12,7 @@
 //! transfer is ignored and logged.
 
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::prelude::*;
 use rustcraft_protocol::normalize_address;

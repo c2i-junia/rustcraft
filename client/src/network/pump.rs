@@ -18,7 +18,7 @@
 //! from the last service of the one before.
 
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
@@ -235,7 +235,7 @@ mod tests {
     use bevy_renet::RenetServer;
     use shared::{get_shared_renet_config, PROTOCOL_HASH};
     use std::net::UdpSocket;
-    use std::time::SystemTime;
+    use web_time::SystemTime;
 
     /// A bare server of the test, and a client app connected to it whose netcode times out
     /// after `timeout_seconds` without a packet, on both sides.

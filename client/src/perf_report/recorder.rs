@@ -3,7 +3,7 @@
 //! systems of `perf_report` and read by `report` when a report is written.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 

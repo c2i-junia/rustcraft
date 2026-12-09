@@ -52,6 +52,8 @@ winit.workspace = true
 # The calls to the hub: rustls with the bundled roots of webpki, no native-tls and no gzip
 ureq = { workspace = true, features = ["rustls", "json"] }
 serde_json.workspace = true
+# std::time on the desktop, the clock of the page in a browser (where std's `Instant::now` panics)
+web-time.workspace = true
 uuid = { workspace = true, features = ["serde"] }
 ed25519-dalek = { workspace = true, features = ["std"] }
 # The pages of the wiki, opened in the web browser from the Codex

@@ -1055,7 +1055,7 @@ mod tests {
     }
 
     /// The length of the file, and its loudest sample from 0 to 1.
-    fn length_and_peak(file: &str) -> (std::time::Duration, f32) {
+    fn length_and_peak(file: &str) -> (web_time::Duration, f32) {
         use bevy::audio::{Decodable, Source};
 
         let data = shared::paths::source_assets();
@@ -1071,7 +1071,7 @@ mod tests {
         let peak = samples
             .iter()
             .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
-        (std::time::Duration::from_secs_f32(length), peak)
+        (web_time::Duration::from_secs_f32(length), peak)
     }
 
     /// A peak under -5.5 dBFS (`tools/assetgen/sound_master.py` masters the sounds under -6 dBTP, and
@@ -1091,7 +1091,7 @@ mod tests {
             for file in sound.files() {
                 let (length, peak) = length_and_peak(&file);
                 assert!(
-                    length < std::time::Duration::from_millis(longest),
+                    length < web_time::Duration::from_millis(longest),
                     "{file}: {length:?}"
                 );
                 assert!(audible_with_headroom(peak), "{file}: peak {peak}");
@@ -1238,7 +1238,7 @@ mod tests {
             for &call in CreatureCall::of(kind) {
                 for file in Sound::Creature(kind, call).files() {
                     let (length, peak) = length_and_peak(&file);
-                    assert!(length < std::time::Duration::from_secs(3), "{file}");
+                    assert!(length < web_time::Duration::from_secs(3), "{file}");
                     assert!(audible_with_headroom(peak), "{file}: peak {peak}");
                 }
             }
@@ -1278,7 +1278,7 @@ mod tests {
                     _ => 1500,
                 };
                 assert!(
-                    length < std::time::Duration::from_millis(longest),
+                    length < web_time::Duration::from_millis(longest),
                     "{file}: {length:?}"
                 );
                 assert!(audible_with_headroom(peak), "{file}: peak {peak}");

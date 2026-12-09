@@ -1,7 +1,7 @@
 //! The furnace, through the integrated server: placed, opened, filled and emptied like a player
 //! does, with the mouse and the keyboard, while it smelts.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use accesskit::Role;
 use bevy::{input::keyboard::KeyCode, prelude::*};

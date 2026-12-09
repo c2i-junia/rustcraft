@@ -18,7 +18,7 @@ pub const MAX_INTERPOLATION_DELAY_SECS: f64 = 0.120;
 /// The duration of a real-time tick, rounded up to the nanosecond: `WORLD_TICK_RATIO` of them
 /// make a world tick, never less, so that a clock stepped by world ticks runs every real-time
 /// tick of them.
-pub const REALTIME_TICK: std::time::Duration = std::time::Duration::from_nanos(16_666_667);
+pub const REALTIME_TICK: web_time::Duration = web_time::Duration::from_nanos(16_666_667);
 /// The most inputs in a row a server makes up for a client whose input is missing at its tick
 /// (`server::network::input_queue`), from the keys of its last one: 3 ticks, 50 ms. A client
 /// that sent nothing for longer stopped (it is dead, its terrain is missing, its frames stall):
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn world_ticks_of_real_time_ticks_are_never_short_of_a_world_tick() {
         let world = REALTIME_TICK * WORLD_TICK_RATIO as u32;
-        assert!(world >= std::time::Duration::from_millis(50));
-        assert!(world - std::time::Duration::from_millis(50) < std::time::Duration::from_micros(1));
+        assert!(world >= web_time::Duration::from_millis(50));
+        assert!(world - web_time::Duration::from_millis(50) < web_time::Duration::from_micros(1));
     }
 }

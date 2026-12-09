@@ -98,7 +98,7 @@ impl Harness {
     /// Runs frames until the game is in the state `state`, and, in the game, until the world is
     /// shown: the loading card stays over its first frames (`arrival`).
     #[track_caller]
-    pub fn wait_for_game_state(&mut self, state: GameState, timeout: std::time::Duration) {
+    pub fn wait_for_game_state(&mut self, state: GameState, timeout: web_time::Duration) {
         self.wait_until(&format!("the game state {state:?}"), timeout, |w| {
             is_in(w, state)
         });

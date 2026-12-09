@@ -16,7 +16,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::app::{MainScheduleOrder, RunFixedMainLoop};
 use bevy::ecs::schedule::{InternedScheduleLabel, ScheduleLabel};

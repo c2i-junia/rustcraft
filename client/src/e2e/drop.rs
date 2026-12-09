@@ -2,7 +2,7 @@
 //! slot of the open inventory, a click outside the panel with a held stack, and a stack dragged
 //! out of the panel and dropped.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::{input::keyboard::KeyCode, prelude::*};
 use shared::world::ItemId;

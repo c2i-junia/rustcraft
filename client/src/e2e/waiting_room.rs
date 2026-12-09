@@ -113,7 +113,7 @@ pub(super) fn step_until(
     condition: impl Fn(&bevy::prelude::World) -> bool,
 ) {
     use bevy::time::TimeUpdateStrategy;
-    use std::time::{Duration, Instant};
+    use web_time::{Duration, Instant};
 
     let before = std::mem::replace(
         &mut *h.world_mut().resource_mut::<TimeUpdateStrategy>(),

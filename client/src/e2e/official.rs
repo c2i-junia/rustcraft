@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use super::account::{client, logged_in_folder, logged_out_folder};
 use super::connecting::spawn_dedicated_server;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use super::harness::{Harness, Options, SCREEN, SERVER, STARTUP};
 use super::helpers::is_in;
@@ -201,7 +201,7 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_official_server_then_joins_it
     // done, and the hub now runs the game's version: Join asks it for the lobby again
     h.wait_for(
         &L::text("The Hub is up to date"),
-        std::time::Duration::from_secs(15),
+        web_time::Duration::from_secs(15),
     );
     let join = L::role(Role::Button, "Join \"Official server\"");
     assert!(h.is_visible(&join));

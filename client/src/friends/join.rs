@@ -9,7 +9,7 @@
 //! [`InviteFriend`] asks the hub to invite the friend; from a solo world not opened to friends,
 //! the world is opened first (`network::friends`), and the invite goes once it is.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;

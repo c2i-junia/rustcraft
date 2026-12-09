@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
-use std::time::Instant;
+use web_time::Instant;
 
 use super::log::LogSnapshot;
 use super::recorder::{
@@ -2242,7 +2242,7 @@ mod tests {
         sample.minimap.frames = 1;
         sample.minimap.loads = 100;
         sample.minimap.chunk_events_ms = 80.;
-        let start = rec.origin + std::time::Duration::from_secs(11);
+        let start = rec.origin + web_time::Duration::from_secs(11);
         rec.render_traces
             .push(super::super::render_trace::RenderTrace {
                 at: start,

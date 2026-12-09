@@ -173,7 +173,7 @@ fn event(e: &Event) -> Value {
 
 /// The report's data, as the viewer reads it.
 pub fn json(rec: &Recording) -> Value {
-    let since = |at: std::time::Instant| r(at.saturating_duration_since(rec.origin).as_secs_f32());
+    let since = |at: web_time::Instant| r(at.saturating_duration_since(rec.origin).as_secs_f32());
     let game: Vec<&Second> = rec.seconds.iter().filter(|s| in_game(s)).collect();
     let worst = worst_hitches(&rec.events, 10);
     // A frame: t, frame, main, the 5 steps of main, the 3 parts outside it, the render thread's

@@ -12,7 +12,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;

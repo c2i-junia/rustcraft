@@ -2,7 +2,7 @@
 //! the grid, Shift+click on the result, a double click, and those of the Mouse Tweaks mod,
 //! Shift+drag and the wheel, through the integrated server.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::{input::keyboard::KeyCode, prelude::*, time::TimeUpdateStrategy};

@@ -8,7 +8,7 @@
 //! with their sword and armour, striking and flashing red when hurt, the players' bodies hidden
 //! meanwhile.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::prelude::*;
 use shared::players::Player;

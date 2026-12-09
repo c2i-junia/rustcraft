@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::fmt::{self, Debug, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use web_time::Instant;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static SCOPES: Mutex<Option<HashMap<&'static str, ScopeTotals>>> = Mutex::new(None);

@@ -563,7 +563,7 @@ fn follow_the_world(
     image: Option<Res<MinimapImage>>,
     mut trace: Option<ResMut<crate::perf_report::minimap::MinimapWork>>,
 ) {
-    use std::time::Instant;
+    use web_time::Instant;
 
     let Some(mut surface) = surface else {
         return;

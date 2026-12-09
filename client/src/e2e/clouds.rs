@@ -1,6 +1,6 @@
 //! Pictures of the clouds from below, from inside and from above, for a human to look at.
 
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

@@ -523,8 +523,8 @@ mod tests {
     /// 10 s: its tasks share the async pool of the process with the other tests, which may keep
     /// them waiting for seconds.
     fn finished_map(app: &mut App) -> Image {
-        let start = std::time::Instant::now();
-        while start.elapsed() < std::time::Duration::from_secs(10) {
+        let start = web_time::Instant::now();
+        while start.elapsed() < web_time::Duration::from_secs(10) {
             app.update();
             if app.world().resource::<ClimateMap>().tasks.is_empty() {
                 let handle = app
@@ -539,7 +539,7 @@ mod tests {
                     .unwrap()
                     .clone();
             }
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(web_time::Duration::from_millis(1));
         }
         panic!("the climate map is never done");
     }
@@ -613,8 +613,8 @@ mod tests {
         app.world_mut()
             .write_message(ChunkLoadEvent::Loaded(IVec3::new(2, 4, -3)));
         let mut sent = Vec::new();
-        let start = std::time::Instant::now();
-        while sent.is_empty() && start.elapsed() < std::time::Duration::from_secs(10) {
+        let start = web_time::Instant::now();
+        while sent.is_empty() && start.elapsed() < web_time::Duration::from_secs(10) {
             app.update();
             sent = app.world().resource::<ClimateWrites>().columns.clone();
         }

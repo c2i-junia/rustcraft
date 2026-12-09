@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};

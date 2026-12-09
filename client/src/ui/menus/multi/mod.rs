@@ -930,7 +930,7 @@ fn prepare_official_join(
         Some(Account::LoggedIn(file)) if on_official => Some(file),
         _ => None,
     };
-    prefetch.drive(wanted, (*seams.0, *seams.1), std::time::Instant::now());
+    prefetch.drive(wanted, (*seams.0, *seams.1), web_time::Instant::now());
 }
 
 /// Drops the join still looking up its address, if there is one, and the line that says so:

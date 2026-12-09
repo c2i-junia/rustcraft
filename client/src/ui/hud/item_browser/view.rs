@@ -875,7 +875,7 @@ pub fn show_view(
 
 /// The member of `tag` its cells show `elapsed` after the start: each in turn, a second each.
 /// The first item for a family the content no longer has, as a card shown before a reload.
-pub fn tag_member(tag: ItemTag, elapsed: std::time::Duration) -> ItemId {
+pub fn tag_member(tag: ItemTag, elapsed: web_time::Duration) -> ItemId {
     let members = tag.members();
     match members.len() {
         0 => ItemId::default(),
@@ -1270,7 +1270,7 @@ pub fn browser_takes_escape(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use web_time::Duration;
 
     use bevy::ecs::system::RunSystemOnce;
     use shared::world::{grid_slot, recipes_for, Ingredient, ItemStack, ItemTag};

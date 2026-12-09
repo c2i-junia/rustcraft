@@ -3,7 +3,7 @@
 //! can be made out, as bright by night as by day (#195). Saved with `UI_SNAPSHOTS=1`, as
 //! `cave_*`.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{self, Path};
-use std::time::{Duration, SystemTime};
+// the times of files, which are std's type on every target (web_time's on the desktop)
+use std::time::SystemTime;
+use web_time::Duration;
 
 use bevy::prelude::*;
 use shared::players::game_mode::GameMode;
@@ -547,7 +549,7 @@ mod tests {
         let worlds = list_worlds(&saves);
         let mut times: Vec<Duration> = (0..10)
             .map(|_| {
-                let start = std::time::Instant::now();
+                let start = web_time::Instant::now();
                 assert_eq!(list_worlds(&saves).len(), worlds.len());
                 start.elapsed()
             })

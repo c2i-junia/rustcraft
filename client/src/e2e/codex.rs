@@ -48,7 +48,7 @@ fn the_journal_opens_on_the_codex_whose_links_lead_from_page_to_page() {
     // its cell is wider than the word, which starts at its left. Clicked once the page holds
     // still: on a loaded machine, its pictures come in frames after its texts, and move them
     let link = || L::lang("item.Grass").within(L::marker::<CodexPageBody>());
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     let mut grass = h.rect_of(&link());
     loop {
         h.frames(5);

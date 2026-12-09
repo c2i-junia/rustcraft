@@ -3,7 +3,7 @@
 
 use std::fmt;
 use std::sync::Mutex;
-use std::time::Duration;
+use web_time::Duration;
 
 use rustcraft_protocol::api::{
     CertificateRequest, CertificateResponse, CreateRealmRequest, ErrorBody, ErrorCode,

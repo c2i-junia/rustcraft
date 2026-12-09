@@ -6,7 +6,7 @@
 //! them all, then goes; again whenever a setting the pipelines depend on changes.
 
 use std::f32::consts::FRAC_PI_2;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling, RenderLayers};
 use bevy::camera::RenderTarget;

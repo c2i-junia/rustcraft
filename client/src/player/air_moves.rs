@@ -326,7 +326,7 @@ pub fn show_air_moves(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use web_time::Duration;
 
     use shared::players::fencing::{Hands, CHARGED_MS, HOLD_MS, LUNGE_MS};
     use shared::world::ItemId;

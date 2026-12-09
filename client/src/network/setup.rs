@@ -44,8 +44,9 @@ use std::hash::{Hash, Hasher};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
-use std::{net::UdpSocket, thread, time::SystemTime};
+use std::{net::UdpSocket, thread};
+use web_time::SystemTime;
+use web_time::{Duration, Instant};
 
 use crate::world::ClientWorldMap;
 use shared::GameFolderPaths;
@@ -890,7 +891,7 @@ mod tests {
         assert!(warning.unwrap().contains("invalid"));
         assert_eq!(noises.biomes().defs().len(), Biomes::vanilla().defs().len());
     }
-    use std::time::Duration;
+    use web_time::Duration;
 
     /// The saves of a world go with its server: once it is joined in the menus, a server session
     /// entered next finds none.

@@ -2,7 +2,7 @@
 //! `TOAST_DURATION`. They stack downward, below what holds the top-right corner of the game
 //! (`ToastsBelow`), take no click and no focus, and outlive the screen that showed them.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::{a11y::AccessibilityNode, prelude::*, ui::UiSystems};

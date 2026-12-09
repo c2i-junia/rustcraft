@@ -3,7 +3,7 @@
 //! a toast, or why not under the field it came from or in a toast, and asks the hub for the
 //! friends again.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy::text::EditableText;

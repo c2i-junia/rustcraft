@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn rays_with_a_huge_finite_origin_hit_nothing_and_return() {
         let world = world_with_block(IVec3::new(2, 0, 0), BlockId::Stone);
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         for axis in 0..3 {
             for value in [3.0e9, -3.0e9, 1.0e30, -1.0e30, f32::MAX, f32::MIN] {
                 let mut origin = ORIGIN;
@@ -586,7 +586,7 @@ mod tests {
         let world = empty_world();
         let direction = Vec3::ONE.normalize();
         assert!(max_ray_steps(direction) <= 3 * MAX_RAY_DISTANCE as usize + 3);
-        let started = std::time::Instant::now();
+        let started = web_time::Instant::now();
         // An origin right at the accepted bound must not overflow either
         let origin = Vec3::splat(MAX_ORIGIN_COORDINATE);
         assert!(raycast_from_source_position_and_direction(&world, origin, direction).is_none());

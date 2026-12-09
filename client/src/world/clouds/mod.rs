@@ -482,7 +482,7 @@ mod tests {
             if !building {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            std::thread::sleep(web_time::Duration::from_millis(1));
             app.update();
         }
         panic!("the mesh of the clouds was never built");

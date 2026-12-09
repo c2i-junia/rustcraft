@@ -78,7 +78,7 @@ impl Harness {
     /// second press can no longer be the first of one, as a player would tap again.
     #[track_caller]
     pub fn double_jump(&mut self) {
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         loop {
             let first = self.jump_press();
             let second = self.jump_press();

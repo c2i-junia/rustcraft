@@ -13,7 +13,7 @@
 //! that of its neighbour, which shows the same there (`blend`), so that the cube shows no seam.
 
 use std::path::Path;
-use std::time::Instant;
+use web_time::Instant;
 
 use accesskit::Role;
 use bevy::ecs::system::RunSystemOnce;

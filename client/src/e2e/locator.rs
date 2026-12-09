@@ -1,6 +1,6 @@
 //! Finds the elements of the UI the way a player sees them: by their text, never by where they are.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::{

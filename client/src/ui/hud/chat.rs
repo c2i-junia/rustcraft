@@ -2,7 +2,7 @@
 //! bottom-left above the hotbar. Closed, the recent lines stay over the game a few seconds.
 
 use crate::i18n::tr;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use crate::ui::fonts::ACCENTS_FONT_CHARS;
 #[cfg(test)]

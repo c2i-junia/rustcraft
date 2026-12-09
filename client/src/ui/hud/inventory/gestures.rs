@@ -4,7 +4,7 @@
 //! which moves one item a notch, and the stack picked up by a press, carried until its button is
 //! released.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::input::mouse::MouseWheel;
 use bevy::picking::hover::Hovered;

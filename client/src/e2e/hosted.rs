@@ -2,7 +2,7 @@
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::math::Vec2;
@@ -665,7 +665,7 @@ fn an_admin_updates_a_hub_behind_the_game_from_the_error_card_then_joins() {
     h.wait_for(&L::text("Updating the Hub..."), SCREEN);
     assert_eq!(h.menu_state(), MenuState::HubUpdate);
     assert!(h.is_visible(&L::lang("hub_update.unavailable")));
-    let start = std::time::Instant::now();
+    let start = web_time::Instant::now();
     while !step_marks(&mut h).contains(&(UpdateStep::Building, StepMark::Current)) {
         assert!(
             start.elapsed() < scaled(update),

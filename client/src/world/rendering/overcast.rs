@@ -818,7 +818,7 @@ mod tests {
     #[test]
     fn the_shaders_are_told_how_far_the_wind_has_carried_what_falls() {
         let (mut app, handle) = app(ShaderQuality::High, WeatherKind::Thunder);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(web_time::Duration::from_millis(20));
         app.update();
         let drift = app.world().resource::<WindDrift>().0;
         assert!(drift.x > 0., "{drift}");

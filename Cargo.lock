@@ -2462,6 +2462,7 @@ dependencies = [
  "tempfile",
  "ureq",
  "uuid",
+ "web-time",
  "wgpu",
  "winit",
 ]
@@ -6550,6 +6551,7 @@ dependencies = [
  "tempfile",
  "toml",
  "uuid",
+ "web-time",
 ]
 
 [[package]]

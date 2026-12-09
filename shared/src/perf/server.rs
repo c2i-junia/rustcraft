@@ -2,7 +2,7 @@
 //! it): in `shared`, so that the client reads it without depending on the server
 //! (`client/src/local_server.rs`).
 
-use std::time::Instant;
+use web_time::Instant;
 
 use serde::Serialize;
 

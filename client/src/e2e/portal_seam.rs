@@ -69,7 +69,7 @@ use crate::world::rendering::shaders::ShaderFeatures;
 use crate::world::time::ClientTime;
 use crate::world::weather::{ease_weather_system, ClientWeather};
 use crate::world::{group_of, ClientWorldMap, GraphicsSettings, ShaderQuality};
-use std::time::Duration;
+use web_time::Duration;
 
 const WIDTH: u32 = 960;
 const HEIGHT: u32 = 540;
@@ -1775,7 +1775,7 @@ fn in_the_air(w: &World) -> bool {
 fn fly_until(h: &mut Harness, key: KeyCode, what: &str, done: impl Fn(Vec3) -> bool) {
     h.key_down(key);
     let mut frames = 0;
-    let started = std::time::Instant::now();
+    let started = web_time::Instant::now();
     while !local_player(h.world()).is_some_and(|player| done(player.position)) {
         h.frames(1);
         frames += 1;
@@ -1875,7 +1875,7 @@ fn back_at_the_blue_portal(
     });
     h.frames(30);
     let away = held_around(h.world(), orange.chunk(), distance);
-    let back = std::time::Instant::now();
+    let back = web_time::Instant::now();
     fly_until(&mut h, KeyCode::KeyW, "the blue portal", |p| {
         p.z < plane + 3.0
     });
@@ -2520,7 +2520,7 @@ fn own_view_with_a_portal_approached(quality: ShaderQuality, hour: Hour) {
     });
     let orange = own_portal(h.world(), PortalColor::Orange).unwrap();
     let distance = render_distance as i32;
-    let waited = std::time::Instant::now();
+    let waited = web_time::Instant::now();
     while held_around(h.world(), orange.chunk(), distance).0
         < held_around(h.world(), orange.chunk(), distance).1
     {

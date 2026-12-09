@@ -27,7 +27,7 @@
 //! (`shoot_portals`), and every frame of the measure over 25 ms is written as a line.
 
 use std::io::Write;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::camera::primitives::{Aabb, Frustum};
 use bevy::diagnostic::DiagnosticsStore;

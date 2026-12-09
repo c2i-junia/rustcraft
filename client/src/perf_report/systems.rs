@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::ecs::schedule::Schedules;
 use bevy::ecs::world::World;
@@ -537,7 +537,7 @@ mod tests {
             for _ in 0..3 {
                 let _ours = tracing::info_span!(target: "client::test", "timed").entered();
                 let _theirs = tracing::info_span!(target: "bevy_render::x", "refused").entered();
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                std::thread::sleep(web_time::Duration::from_millis(1));
             }
             let seconds = take_seconds();
             let ours = seconds
@@ -562,9 +562,9 @@ mod tests {
             {
                 let _waiting = system("nested_waiting").entered();
                 let _ours = tracing::info_span!(target: "client::test", "nested_zone").entered();
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                std::thread::sleep(web_time::Duration::from_millis(1));
                 let _stolen = system("nested_stolen").entered();
-                std::thread::sleep(std::time::Duration::from_millis(40));
+                std::thread::sleep(web_time::Duration::from_millis(40));
             }
             let seconds = take_seconds();
             let ms = |name: &str| {

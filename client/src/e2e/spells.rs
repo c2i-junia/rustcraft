@@ -4,7 +4,7 @@
 //! player walks; the right button closing it unchanged; a tap of the wheel swapping back;
 //! sparks; a charge cancelled; a grand glyph held.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;

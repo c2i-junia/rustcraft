@@ -2,7 +2,7 @@
 //! goes on behind the pause menu's "Saving..." until the local server has saved and stopped, or
 //! for `STOP_TIMEOUT`, when the title opens anyway and the server finishes in the background.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 use bevy_renet::netcode::NetcodeClientTransport;

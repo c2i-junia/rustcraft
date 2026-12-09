@@ -2,7 +2,7 @@
 //! by window size and its drawer, the keyboard, its recipes, its Creative gestures, its
 //! bookmarks, and the express recipe book: Ctrl+click, the ghost of a recipe, the recent crafts.
 
-use std::time::Duration;
+use web_time::Duration;
 
 use accesskit::Role;
 use bevy::{

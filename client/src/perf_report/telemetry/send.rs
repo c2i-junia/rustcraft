@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::log::{info, warn};
 use rustcraft_protocol::telemetry::{gunzip_limited, Registered, TELEMETRY_HEADER};

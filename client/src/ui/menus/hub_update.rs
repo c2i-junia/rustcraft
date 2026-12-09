@@ -9,7 +9,7 @@
 //! opens, the start of the update, and its status, asked every `POLL_EVERY`. A check that fails
 //! leaves the card as it is; a status that does not come (the hub restarts) is waited for.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::{
     input_focus::{InputFocus, InputFocusVisible},

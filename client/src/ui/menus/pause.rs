@@ -4,7 +4,7 @@
 //! developer mode a pill of the top-left one. Escape opens it during gameplay and closes it.
 
 use crate::i18n::{tr, trf};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::{
@@ -1534,7 +1534,7 @@ mod tests {
                 });
             })
         };
-        let start = std::time::Instant::now();
+        let start = web_time::Instant::now();
         while held.load(Ordering::SeqCst) < threads {
             assert!(start.elapsed().as_secs() < 30, "the pool was not held");
             std::thread::yield_now();

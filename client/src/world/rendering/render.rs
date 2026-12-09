@@ -1,12 +1,10 @@
 use crate::audio::ambience::AmbienceSources;
 use crate::player::CurrentPlayerMarker;
+use std::collections::HashSet;
 use std::iter;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::{
-    collections::HashSet,
-    time::{Duration, Instant},
-};
+use web_time::{Duration, Instant};
 
 /// Hash maps faster than the std ones, for the chunks looked up in each frame, each with a
 /// hasher of its own: a map filled from another with the same hasher crowds its entries.

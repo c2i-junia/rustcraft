@@ -7,7 +7,7 @@ pub mod hub;
 #[cfg(test)]
 pub mod test_hub;
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 use rustcraft_protocol::api::CertificateResponse;

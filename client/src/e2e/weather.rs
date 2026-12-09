@@ -8,7 +8,7 @@
 //! noon and at midnight, in High, Ultra and without the shaders, a strike too far for its bolt,
 //! and a bolt over the wet terrace. Saved with `UI_SNAPSHOTS=1` as `weather_*`.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -461,7 +461,7 @@ fn snapshot_the_rain_in_ultra() {
 fn snapshot_the_snow() {
     let folder = GameFolder::new()
         .with_file("video.ron", "(render_distance: 12)")
-        .with_seeded_world("Snow", 147, 0, std::time::Duration::ZERO);
+        .with_seeded_world("Snow", 147, 0, web_time::Duration::ZERO);
     let (mut h, camera) = enter(folder, "Snow", ShaderQuality::High);
     let world = h.world_mut();
     let player = world

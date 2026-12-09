@@ -3,7 +3,7 @@
 //! still running, a card says the world is being saved, the game is left, and the app exits once
 //! its server stopped, or after `STOP_TIMEOUT`. A second request quits at once.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::{

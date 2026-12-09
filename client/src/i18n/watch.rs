@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::Instant;
+use web_time::Instant;
 
 use bevy::prelude::*;
 use notify::RecommendedWatcher;

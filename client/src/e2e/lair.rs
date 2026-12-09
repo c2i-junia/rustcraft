@@ -1,7 +1,7 @@
 //! Pictures of the lair, the Ember Mother, her bar, the compass and the credits, for a human to
 //! look at.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;

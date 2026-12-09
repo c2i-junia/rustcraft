@@ -460,7 +460,7 @@ mod tests {
 
     const OWNER: PlayerId = 7;
     /// How long a frame of the test app lasts.
-    const FRAME: std::time::Duration = std::time::Duration::from_millis(20);
+    const FRAME: web_time::Duration = web_time::Duration::from_millis(20);
 
     fn blue() -> Portal {
         Portal {
@@ -1575,7 +1575,7 @@ mod tests {
         fire_at(&mut app, &orange(), false);
         app.update();
         app.insert_resource(TimeUpdateStrategy::ManualDuration(
-            std::time::Duration::from_millis(200),
+            web_time::Duration::from_millis(200),
         ));
         app.update();
         app.update();
@@ -1595,7 +1595,7 @@ mod tests {
         app.update();
         assert_eq!(bolt_ages(&mut app).len(), 1);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(
-            std::time::Duration::from_secs_f32(shot::MAX_FLIGHT_TIME + 0.1),
+            web_time::Duration::from_secs_f32(shot::MAX_FLIGHT_TIME + 0.1),
         ));
         app.update();
         app.update();

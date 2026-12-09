@@ -1,7 +1,7 @@
 //! The animals: those that live in a new world, and those a spawn egg hatches. The
 //! villagers, who trade. And the hostiles: drawn, and biting a survival player.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::input::{mouse::MouseButtonInput, ButtonState};
 use bevy::prelude::*;

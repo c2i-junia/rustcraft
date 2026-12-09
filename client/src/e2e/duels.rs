@@ -3,7 +3,7 @@
 //! a human to look at: the start of a point and a goal of The Pass, the choice of the kits and the
 //! fight of The Cage, and each map from above.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use bevy::prelude::*;
 use shared::players::Player;

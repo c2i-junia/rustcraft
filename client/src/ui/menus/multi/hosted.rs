@@ -8,7 +8,7 @@
 //! `GET /v1/realms`.
 
 use crate::i18n::tr;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use accesskit::Role;
 use bevy::{

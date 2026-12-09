@@ -368,7 +368,7 @@ mod tests {
         use bevy::time::TimeUpdateStrategy;
         use bevy::window::PrimaryWindow;
         use shared::players::{constants::EYE_HEIGHT, Player, ViewMode};
-        use std::time::Duration;
+        use web_time::Duration;
 
         const CENTRE: Vec3 = Vec3::new(0.5, 70.5, 0.5);
         const FRAME_MS: u64 = 50;

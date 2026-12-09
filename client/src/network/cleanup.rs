@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy_renet::netcode::NetcodeClientTransport;
 use bevy_renet::RenetClient;
 use shared::messages::ClientToServerMessage;
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use super::{buffered_client::PlayerTickInputsBuffer, UnacknowledgedInputs};
 
@@ -310,7 +310,7 @@ mod tests {
     };
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
     use std::path::PathBuf;
-    use std::time::SystemTime;
+    use web_time::SystemTime;
 
     /// Long enough for a server that generates a new world on a loaded machine, as the e2e
     /// tests wait for one (`SERVER`): 10 s failed one run in eight of this module alone.
