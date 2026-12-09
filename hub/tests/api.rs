@@ -37,6 +37,67 @@ async fn healthz_answers_while_the_database_does() {
     assert_eq!(hub.get("/healthz").await.status(), 200);
 }
 
+/// The tables the migrations of `hub/migrations/` leave, read from their SQL in the order they
+/// run: each `CREATE TABLE`, less each `DROP TABLE`, renamed by each `ALTER TABLE ... RENAME TO`.
+fn tables_of_the_migrations() -> std::collections::BTreeSet<String> {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no migration in {}", folder.display());
+    let mut tables = std::collections::BTreeSet::new();
+    for file in files {
+        let sql = std::fs::read_to_string(&file).unwrap();
+        // the words of the SQL, its comments left out
+        let words: Vec<String> = sql
+            .lines()
+            .map(|line| line.split("--").next().unwrap_or(""))
+            .flat_map(|line| line.split(|c: char| c.is_whitespace() || "(),;".contains(c)))
+            .filter(|word| !word.is_empty())
+            .map(|word| word.trim_matches('"').to_lowercase())
+            .collect();
+        let name_after = |at: usize| {
+            let mut at = at;
+            while matches!(
+                words.get(at).map(String::as_str),
+                Some("if" | "not" | "exists")
+            ) {
+                at += 1;
+            }
+            words.get(at).cloned().map(|name| (at, name))
+        };
+        for at in 0..words.len().saturating_sub(1) {
+            if words[at + 1] != "table" {
+                continue;
+            }
+            match words[at].as_str() {
+                "create" => {
+                    tables.insert(name_after(at + 2).unwrap().1);
+                }
+                "drop" => {
+                    tables.remove(&name_after(at + 2).unwrap().1);
+                }
+                "alter" => {
+                    let (name_at, name) = name_after(at + 2).unwrap();
+                    if words.get(name_at + 1).map(String::as_str) == Some("rename")
+                        && words.get(name_at + 2).map(String::as_str) == Some("to")
+                    {
+                        tables.remove(&name);
+                        tables.insert(words[name_at + 3].clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    tables
+}
+
+/// The bug: a migration that does not run, or a table made elsewhere than in a migration. The
+/// tables are read from the migrations, not listed here: a new one changes nothing of the test.
 #[tokio::test]
 async fn the_migrations_create_the_tables_of_the_spec() {
     let hub = TestHub::start().await;
@@ -47,76 +108,11 @@ async fn the_migrations_create_the_tables_of_the_spec() {
     .fetch_all(&hub.state.db)
     .await
     .unwrap();
-    assert_eq!(
-        tables,
-        [
-            "account_identities",
-            "account_roles",
-            "accounts",
-            "admin_feed",
-            "audit_log",
-            "certificates",
-            "deployments",
-            "friend_activity",
-            "friend_blocks",
-            "friend_invites",
-            "friend_requests",
-            "friend_settings",
-            "friendships",
-            "habitant_friend_requests",
-            "hub_settings",
-            "hub_versions",
-            "metrics_minute",
-            "network_announcements",
-            "network_config_draft",
-            "network_config_versions",
-            "network_cosmetics",
-            "network_crowns",
-            "network_daily_done",
-            "network_duo_done",
-            "network_equipped",
-            "network_ghosts",
-            "network_mutes",
-            "network_nights",
-            "network_parties",
-            "network_party_invites",
-            "network_party_members",
-            "network_party_moves",
-            "network_party_notices",
-            "network_peaks",
-            "network_presence",
-            "network_profiles",
-            "network_reports",
-            "network_results",
-            "network_rounds",
-            "network_seasons",
-            "network_stats",
-            "network_trophies",
-            "network_waits",
-            "network_warnings",
-            "password_credentials",
-            "presence_spans",
-            "realm_members",
-            "realm_runs",
-            "realms",
-            "relay_sessions",
-            "server_telemetry_batches",
-            "server_telemetry_minutes",
-            "server_telemetry_seconds",
-            "server_telemetry_sessions",
-            "sessions",
-            "signups",
-            "telemetry_api_tokens",
-            "telemetry_batches",
-            "telemetry_daily",
-            "telemetry_events",
-            "telemetry_installations",
-            "telemetry_minutes",
-            "telemetry_seconds",
-            "telemetry_sessions",
-            "telemetry_snapshots"
-        ]
-    );
+    let expected = tables_of_the_migrations();
+    // the accounts, at least: a reader of the SQL that finds nothing proves nothing
+    assert!(expected.contains("accounts"), "{expected:?}");
+    let tables: std::collections::BTreeSet<String> = tables.into_iter().collect();
+    assert_eq!(tables, expected);
 }
 
 #[tokio::test]
