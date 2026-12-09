@@ -1,38 +1,37 @@
-//! The map and the rules of Bed Wars, shared by the pack's mod and its tests: four bases of basalt
-//! over the void around a middle island, each with its bed (two bedrolls of its team's colour),
-//! its forge (iron and gold dropped on its pad) and its shopkeeper; four small islands of diamonds
-//! between the bases, and the crystals at the middle. No bridge joins them: the players build
-//! their own. A glass gallery high over the middle, where the players wait and come back from a
-//! death. The map is a saved map of the pack (`maps/bedwars.ron`), which [`saved_map`] writes
-//! from [`map`] and the tests check; the gameplay lays it with the kit's `Arena` and puts it back
-//! before each round. Pure, with no dependency but serde: tested natively.
+//! The maps and the rules of Bed Wars, shared by the pack's mod and its tests. Each map
+//! ([`maps::MapDef`], [`maps::MAPS`]) has eight bases over the void around a middle island, two
+//! on each side, each with its bed (two bedrolls of its team's colour) under a roofed nook, its
+//! forge (iron and gold dropped on its pad) between pillars, and its shopkeeper in his stall;
+//! four islands of diamonds on the diagonals, each with its shrine, and the crystals on a raised
+//! dais under the tower of the middle. No bridge joins them: the players build their own. A glass
+//! gallery high over the middle, the same on every map, where the players wait and come back
+//! from a death. Each map is a saved map of the pack (`maps/<name>.ron`), which
+//! [`maps::saved_map`] writes from [`maps::build`] and the tests check; the gameplay lays the
+//! map of the round with the kit's `Arena` and puts it back before each round. Pure, with no
+//! dependency but serde: tested natively.
 //!
-//! A duel plays the bases of the west and the east, facing each other across the middle; the
-//! gameplay takes the bases nobody holds away for the round.
-
-use std::collections::BTreeMap;
+//! A round lays only the bases of the teams playing: team `t` holds the slot `t` of the map
+//! ([`maps::MapDef::bases`]), whose first two face each other across the middle (a duel) and
+//! whose first four make a square; the gameplay takes the bases nobody holds away for the round.
 
 use serde::{Deserialize, Serialize};
 
 pub mod bots;
+pub mod maps;
+
+pub use maps::{Facing, MapDef, MAPS};
 
 pub const TICKS_PER_SECOND: u64 = 20;
 
 /// The top blocks of the islands: the players' feet are on `FEET_Y`.
 pub const SURFACE_Y: i32 = 64;
 pub const FEET_Y: f32 = (SURFACE_Y + 1) as f32;
-/// How far each base's middle is from the middle of the map, along its axis.
-pub const BASE_DISTANCE: i32 = 26;
 /// A base, in its own frame (`a` out from the middle, `b` to its side): from `BASE_FRONT` (the
-/// edge toward the middle) to `BASE_BACK`, and `BASE_HALF` to each side.
-pub const BASE_FRONT: i32 = -6;
-pub const BASE_BACK: i32 = 8;
-pub const BASE_HALF: i32 = 7;
-/// The middle island, a disk, and the islands of diamonds, smaller, on the diagonals.
-pub const MIDDLE_RADIUS: f32 = 7.5;
-pub const DIAMOND_ISLAND_AT: i32 = 16;
-pub const DIAMOND_RADIUS: f32 = 3.2;
-/// The deepest the islands hang under their top.
+/// edge toward the middle) to `BASE_BACK`, and `BASE_HALF` to each side. The same on every map.
+pub const BASE_FRONT: i32 = -7;
+pub const BASE_BACK: i32 = 10;
+pub const BASE_HALF: i32 = 8;
+/// The deepest the islands hang under their top (the icicles of a map of ice a little deeper).
 pub const DEPTH: i32 = 12;
 /// Feet under this height fell into the void: a few blocks under the lowest bridge, so that a
 /// fall kills within a second.
@@ -42,31 +41,24 @@ pub const FALL_Y: f32 = (SURFACE_Y - 16) as f32;
 pub const BUILD_LOW: i32 = SURFACE_Y - 10;
 pub const BUILD_HIGH: i32 = SURFACE_Y + 16;
 
-/// The saved map: its name, its lowest corner in the world and its size. The gameplay lays it
-/// there, unturned.
-pub const MAP_NAME: &str = "bedwars";
-pub const MAP_AT: [i32; 3] = [-37, SURFACE_Y - 16, -37];
-pub const MAP_SIZE: [i32; 3] = [75, 58, 75];
+/// The box of every saved map: its lowest corner in the world and its size. The gameplay lays
+/// the map of the round there, unturned; a map laid over another writes every cell of the box,
+/// so it takes the other's place whole.
+pub const MAP_AT: [i32; 3] = [-57, SURFACE_Y - 16, -57];
+pub const MAP_SIZE: [i32; 3] = [115, 58, 115];
 
 /// The gallery: a glass box over the middle, its floor at `GALLERY_Y`, `GALLERY_HALF` from the
 /// origin each way, where the players wait and come back from a death, out of reach of the
-/// fight. Near the origin, so that a client joining loads it at once.
+/// fight. Near the origin, so that a client joining loads it at once; the same on every map, so
+/// that the players waiting stay on it while the map changes.
 pub const GALLERY_Y: i32 = 100;
 pub const GALLERY_HALF: i32 = 5;
 pub const WAITING_SPAWN: [f32; 3] = [0.5, (GALLERY_Y + 1) as f32, 0.5];
 
 /// The blocks of the map that matter to the rules.
-const ISLAND_TOP: &str = "polished_basalt";
-const ISLAND_ROCK: &str = "basalt";
-const PLAZA: &str = "polished_slate";
-const PLAZA_TRIM: &str = "chiseled_slate";
-const FORGE_PAD: &str = "iron_block";
-const DIAMOND_PAD: &str = "diamond_block";
-const CRYSTAL_PAD: &str = "glowcrystal";
-const STALL: &str = "spruce_planks";
-const STALL_ROOF: &str = "acacia_planks";
-const GLASS: &str = "glass";
-const LANTERN: &str = "lantern";
+pub(crate) const FORGE_PAD: &str = "iron_block";
+pub(crate) const DIAMOND_PAD: &str = "diamond_block";
+pub(crate) const CRYSTAL_PAD: &str = "glowcrystal";
 
 /// What the players gather and spend: the forge of their base gives iron and gold, the islands
 /// of diamonds diamonds (the team upgrades), the middle crystals (the best wares).
@@ -117,8 +109,8 @@ impl Resource {
     }
 }
 
-/// A team: its name (a key of the language files), its colour, its tag of the side panel, and
-/// the blocks of its colour.
+/// A team: its name (a key of the language files), its colour, its tag of the side panel (a
+/// colour of the markup: there are seven, so two teams share one), and the blocks of its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Team {
     pub name: &'static str,
@@ -130,11 +122,14 @@ pub struct Team {
     pub concrete: &'static str,
     pub bed: &'static str,
     pub lantern: &'static str,
+    pub hanging: &'static str,
+    pub banner: &'static str,
 }
 
-/// The teams, in the order they take the bases: Braise and Givre first, as everywhere, facing
-/// each other.
-pub const TEAMS: [Team; 4] = [
+/// The teams, in the order they take the slots of the bases: Braise and Givre first, as
+/// everywhere, facing each other; Moss and Amethyst make the square of four; Garnet, Amber,
+/// Pearl and Coral take the other base of each side.
+pub const TEAMS: [Team; 8] = [
     Team {
         name: "bedwars.team.braise",
         colour: 0xFF6A1A,
@@ -145,6 +140,8 @@ pub const TEAMS: [Team; 4] = [
         concrete: "orange_concrete",
         bed: "orange_bedroll",
         lantern: "orange_lantern",
+        hanging: "hanging_orange_lantern",
+        banner: "orange_banner",
     },
     Team {
         name: "bedwars.team.givre",
@@ -156,6 +153,8 @@ pub const TEAMS: [Team; 4] = [
         concrete: "light_blue_concrete",
         bed: "light_blue_bedroll",
         lantern: "light_blue_lantern",
+        hanging: "hanging_light_blue_lantern",
+        banner: "light_blue_banner",
     },
     Team {
         name: "bedwars.team.moss",
@@ -167,6 +166,8 @@ pub const TEAMS: [Team; 4] = [
         concrete: "lime_concrete",
         bed: "lime_bedroll",
         lantern: "lime_lantern",
+        hanging: "hanging_lime_lantern",
+        banner: "lime_banner",
     },
     Team {
         name: "bedwars.team.amethyst",
@@ -178,6 +179,62 @@ pub const TEAMS: [Team; 4] = [
         concrete: "purple_concrete",
         bed: "purple_bedroll",
         lantern: "purple_lantern",
+        hanging: "hanging_purple_lantern",
+        banner: "purple_banner",
+    },
+    Team {
+        name: "bedwars.team.garnet",
+        colour: 0xE8344A,
+        tag: "red",
+        wool: "red_wool",
+        clay: "red_terracotta",
+        glass: "red_stained_glass",
+        concrete: "red_concrete",
+        // the red bedroll of the game is the bedroll itself
+        bed: "bedroll",
+        lantern: "red_lantern",
+        hanging: "hanging_red_lantern",
+        banner: "red_banner",
+    },
+    Team {
+        name: "bedwars.team.amber",
+        colour: 0xFFD23F,
+        tag: "gold",
+        wool: "yellow_wool",
+        clay: "yellow_terracotta",
+        glass: "yellow_stained_glass",
+        concrete: "yellow_concrete",
+        bed: "yellow_bedroll",
+        lantern: "yellow_lantern",
+        hanging: "hanging_yellow_lantern",
+        banner: "yellow_banner",
+    },
+    Team {
+        name: "bedwars.team.pearl",
+        colour: 0xF2F2F2,
+        tag: "white",
+        // the white wool of the game is the wool itself
+        wool: "wool",
+        clay: "white_terracotta",
+        glass: "white_stained_glass",
+        concrete: "white_concrete",
+        bed: "white_bedroll",
+        lantern: "white_lantern",
+        hanging: "hanging_white_lantern",
+        banner: "white_banner",
+    },
+    Team {
+        name: "bedwars.team.coral",
+        colour: 0xFF7FB2,
+        tag: "red",
+        wool: "pink_wool",
+        clay: "pink_terracotta",
+        glass: "pink_stained_glass",
+        concrete: "pink_concrete",
+        bed: "pink_bedroll",
+        lantern: "pink_lantern",
+        hanging: "hanging_pink_lantern",
+        banner: "pink_banner",
     },
 ];
 
@@ -188,32 +245,11 @@ pub struct Base {
     pub out: [i32; 2],
 }
 
-/// The bases, west, east, north and south of the middle: the team `t` holds `BASES[t]`, so that
-/// the two teams of a duel face each other across it.
-pub const BASES: [Base; 4] = [
-    Base {
-        centre: [-BASE_DISTANCE, 0],
-        out: [-1, 0],
-    },
-    Base {
-        centre: [BASE_DISTANCE, 0],
-        out: [1, 0],
-    },
-    Base {
-        centre: [0, -BASE_DISTANCE],
-        out: [0, -1],
-    },
-    Base {
-        centre: [0, BASE_DISTANCE],
-        out: [0, 1],
-    },
-];
-
-/// Where things stand in a base's frame: the bed (its head, then its foot, out from it), the
-/// forge's pad, the shopkeeper.
-const BED_AT: i32 = 3;
-const FORGE_AT: i32 = 7;
-const SHOP_AT: [i32; 2] = [0, -5];
+/// Where things stand in a base's frame: the bed (its foot, then its head, out from it), the
+/// forge's pad, the shopkeeper. The spawn is the base's middle.
+pub(crate) const BED_AT: i32 = 3;
+pub(crate) const FORGE_AT: i32 = 8;
+pub(crate) const SHOP_AT: [i32; 2] = [0, -6];
 
 impl Base {
     /// The column `a` blocks out from the middle (away from the middle of the map) and `b` to
@@ -236,6 +272,15 @@ impl Base {
         ]
     }
 
+    /// The step in the world of the step `(da, db)` of its frame.
+    pub fn step(&self, da: i32, db: i32) -> [i32; 2] {
+        let side = [-self.out[1], self.out[0]];
+        [
+            da * self.out[0] + db * side[0],
+            da * self.out[1] + db * side[1],
+        ]
+    }
+
     /// The two cells of its bed, on its top: the foot, toward the middle, then the head (a bed
     /// of the game, its head marked and both halves turned toward the foot).
     pub fn bed(&self) -> [[i32; 3]; 2] {
@@ -246,14 +291,16 @@ impl Base {
     }
 
     /// The way its bed is turned, as a saved map writes it: the side of a cell its foot is
-    /// toward (`BlockDirection`, the front north), the head one step the other way.
-    pub fn bed_facing(&self) -> &'static str {
-        match self.out {
-            [-1, 0] => "Right",
-            [1, 0] => "Left",
-            [0, -1] => "Back",
-            _ => "Front",
-        }
+    /// toward (the middle), the head one step the other way.
+    pub fn bed_facing(&self) -> Facing {
+        Facing::toward(self.step(-1, 0))
+    }
+
+    /// The copy of its bed, its foot then its head, kept in the rock under it: `world.set-block`
+    /// lays a block unturned, so the gameplay puts a bed back by copying it (`world.copy`),
+    /// turned and whole.
+    pub fn vault(&self) -> [[i32; 3]; 2] {
+        self.bed().map(|[x, y, z]| [x, y - 5, z])
     }
 
     /// The middle of its bed.
@@ -286,9 +333,14 @@ impl Base {
         }
     }
 
+    /// The column of its forge's pad.
+    pub fn forge_pad(&self) -> [i32; 2] {
+        self.at(FORGE_AT, 0)
+    }
+
     /// Where its forge drops the iron and the gold: over its pad.
     pub fn forge(&self) -> [f32; 3] {
-        let [x, z] = self.at(FORGE_AT, 0);
+        let [x, z] = self.forge_pad();
         [x as f32 + 0.5, FEET_Y + 0.1, z as f32 + 0.5]
     }
 
@@ -315,12 +367,17 @@ impl Base {
                 || db == 2 && (1..=2).contains(&level))
     }
 
-    /// Whether the column `(x, z)` is on the base.
-    pub fn holds(&self, x: i32, z: i32) -> bool {
-        let [a, b] = self.local(x, z);
+    /// Whether the cell `(a, b)` of its frame is on its island: its rectangle, the corners cut.
+    pub fn holds_local(a: i32, b: i32) -> bool {
         let inside = (BASE_FRONT..=BASE_BACK).contains(&a) && b.abs() <= BASE_HALF;
         let corner = b.abs() >= BASE_HALF - 1 && (a <= BASE_FRONT + 1 || a >= BASE_BACK - 1);
         inside && !corner
+    }
+
+    /// Whether the column `(x, z)` is on the base.
+    pub fn holds(&self, x: i32, z: i32) -> bool {
+        let [a, b] = self.local(x, z);
+        Self::holds_local(a, b)
     }
 
     /// Whether the feet at `at` are within reach of the base, where its traps spring and its
@@ -335,7 +392,7 @@ impl Base {
     }
 
     /// The box of its island and what stands on it, which the gameplay takes away when nobody
-    /// holds the base.
+    /// holds the base: at most `REGION_CELLS`, as one `world.fill` writes.
     pub fn region(&self) -> ([i32; 3], [i32; 3]) {
         let corners = [
             self.at(BASE_FRONT, -BASE_HALF),
@@ -343,300 +400,23 @@ impl Base {
         ];
         let low = [
             corners[0][0].min(corners[1][0]),
-            SURFACE_Y - DEPTH,
+            SURFACE_Y - DEPTH - 3,
             corners[0][1].min(corners[1][1]),
         ];
         let high = [
             corners[0][0].max(corners[1][0]),
-            SURFACE_Y + 4,
+            SURFACE_Y + 8,
             corners[0][1].max(corners[1][1]),
         ];
         (low, high)
     }
 }
 
+/// The most cells of a base's region: one `world.fill`.
+pub const REGION_CELLS: i32 = 32_768;
+
 /// How far in front of a base's edge its traps and its heal pool reach.
 const BASE_REACH: i32 = 4;
-
-/// The middles of the islands of diamonds, on the diagonals between the bases.
-pub const DIAMOND_ISLANDS: [[i32; 2]; 4] = [
-    [-DIAMOND_ISLAND_AT, -DIAMOND_ISLAND_AT],
-    [DIAMOND_ISLAND_AT, -DIAMOND_ISLAND_AT],
-    [DIAMOND_ISLAND_AT, DIAMOND_ISLAND_AT],
-    [-DIAMOND_ISLAND_AT, DIAMOND_ISLAND_AT],
-];
-
-/// Where a generator of diamonds drops them, and the one of crystals at the middle.
-pub fn diamond_drops() -> [[f32; 3]; 4] {
-    DIAMOND_ISLANDS.map(|[x, z]| [x as f32 + 0.5, FEET_Y + 0.1, z as f32 + 0.5])
-}
-pub const CRYSTAL_DROP: [f32; 3] = [0.5, FEET_Y + 0.1, 0.5];
-
-fn distance(a: [i32; 2], b: [i32; 2]) -> f32 {
-    let (dx, dz) = ((a[0] - b[0]) as f32, (a[1] - b[1]) as f32);
-    (dx * dx + dz * dz).sqrt()
-}
-
-/// A number of the column `(x, z)`, the same each time, for the ragged undersides.
-fn column_hash(x: i32, z: i32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h
-}
-
-/// How deep under its top a column `d` in from the edge of an island hangs.
-fn hang(inside: f32, x: i32, z: i32) -> i32 {
-    let depth = 2.0 + inside * 1.3 + (column_hash(x, z) % 3) as f32;
-    (depth as i32).min(DEPTH)
-}
-
-/// The copy of the bed of team `t`, its foot then its head, kept in the rock under the middle:
-/// `world.set-block` lays a block unturned, so the gameplay puts a bed back by copying it
-/// (`world.copy`), turned and whole.
-pub fn bed_vault(t: usize) -> [[i32; 3]; 2] {
-    let out = BASES[t].out;
-    [2, 3].map(|d| [out[0] * d, SURFACE_Y - 3, out[1] * d])
-}
-
-/// How a cell of a bed is turned, as a saved map writes it: its facing and its level (1 for its
-/// head); none for any other cell.
-pub fn bed_part(at: [i32; 3]) -> Option<(&'static str, u8)> {
-    (0..TEAMS.len()).find_map(|t| {
-        let facing = BASES[t].bed_facing();
-        [BASES[t].bed(), bed_vault(t)]
-            .iter()
-            .find_map(|cells| cells.iter().position(|&c| c == at))
-            .map(|half| (facing, half as u8))
-    })
-}
-
-/// The block of the map in the cell `(x, y, z)` of the world, none for air: the bases with the
-/// colour of the team `t` on `BASES[t]`, their beds, the middle, the islands of diamonds and the
-/// gallery.
-pub fn cell(x: i32, y: i32, z: i32) -> Option<&'static str> {
-    if let Some(t) = (0..TEAMS.len()).find(|&t| bed_vault(t).contains(&[x, y, z])) {
-        return Some(TEAMS[t].bed);
-    }
-    if let Some(block) = gallery(x, y, z) {
-        return Some(block);
-    }
-    for (t, base) in BASES.iter().enumerate() {
-        if base.holds(x, z) {
-            return base_cell(base, &TEAMS[t], x, y, z);
-        }
-    }
-    let d = distance([x, z], [0, 0]);
-    if d <= MIDDLE_RADIUS {
-        return middle_cell(d, x, y, z);
-    }
-    for centre in DIAMOND_ISLANDS {
-        let d = distance([x, z], centre);
-        if d <= DIAMOND_RADIUS {
-            return diamond_cell(d, [x - centre[0], z - centre[1]], x, y, z);
-        }
-    }
-    None
-}
-
-fn base_cell(base: &Base, team: &Team, x: i32, y: i32, z: i32) -> Option<&'static str> {
-    let [a, b] = base.local(x, z);
-    // how far in from the nearest edge, for the underside
-    let inside = (a - BASE_FRONT).min(BASE_BACK - a).min(BASE_HALF - b.abs()) as f32;
-    if y <= SURFACE_Y {
-        if y < SURFACE_Y - hang(inside, x, z) {
-            return None;
-        }
-        if y < SURFACE_Y {
-            return Some(ISLAND_ROCK);
-        }
-        let forge = (a - FORGE_AT).abs() <= 1 && b.abs() <= 1;
-        return Some(if [a, b] == [FORGE_AT, 0] {
-            FORGE_PAD
-        } else if forge {
-            PLAZA
-        } else if inside < 1.0 {
-            team.concrete
-        } else {
-            ISLAND_TOP
-        });
-    }
-    let level = y - SURFACE_Y;
-    if b == 0 && (a == BED_AT || a == BED_AT + 1) && level == 1 {
-        return Some(team.bed);
-    }
-    // two lanterns of its colour either side of the forge
-    if a == FORGE_AT && b.abs() == 2 && level == 1 {
-        return Some(team.lantern);
-    }
-    stall_cell(a, b, level)
-}
-
-/// The shopkeeper's stall around `SHOP_AT`: walls behind and beside him two high, a counter in
-/// front toward the base's middle, a roof over it all, so that he stays in it and is traded with
-/// over the counter.
-fn stall_cell(a: i32, b: i32, level: i32) -> Option<&'static str> {
-    let [sa, sb] = SHOP_AT;
-    let (da, db) = (a - sa, b - sb);
-    if da.abs() > 1 || db.abs() > 1 {
-        return None;
-    }
-    match level {
-        3 => Some(STALL_ROOF),
-        // the counter, toward the base's middle (`b` grows toward it)
-        1 if (da, db) == (0, 1) => Some(STALL),
-        1 | 2 if db <= 0 && (da, db) != (0, 0) => Some(STALL),
-        _ => None,
-    }
-}
-
-fn middle_cell(d: f32, x: i32, y: i32, z: i32) -> Option<&'static str> {
-    if y <= SURFACE_Y {
-        if y < SURFACE_Y - hang(MIDDLE_RADIUS - d + 1.0, x, z) {
-            return None;
-        }
-        if y < SURFACE_Y {
-            return Some(ISLAND_ROCK);
-        }
-        return Some(if [x, z] == [0, 0] {
-            CRYSTAL_PAD
-        } else if d > MIDDLE_RADIUS - 1.2 {
-            PLAZA_TRIM
-        } else {
-            PLAZA
-        });
-    }
-    // four posts to fight around, a lantern on each
-    if x.abs() == 4 && z.abs() == 4 {
-        return match y - SURFACE_Y {
-            1 | 2 => Some(ISLAND_ROCK),
-            3 => Some(LANTERN),
-            _ => None,
-        };
-    }
-    None
-}
-
-fn diamond_cell(d: f32, [dx, dz]: [i32; 2], x: i32, y: i32, z: i32) -> Option<&'static str> {
-    if y > SURFACE_Y {
-        return None;
-    }
-    if y < SURFACE_Y - hang(DIAMOND_RADIUS - d + 1.0, x, z) {
-        return None;
-    }
-    Some(if y < SURFACE_Y {
-        ISLAND_ROCK
-    } else if [dx, dz] == [0, 0] {
-        DIAMOND_PAD
-    } else {
-        PLAZA
-    })
-}
-
-fn gallery(x: i32, y: i32, z: i32) -> Option<&'static str> {
-    let inside =
-        (-GALLERY_HALF..=GALLERY_HALF).contains(&x) && (-GALLERY_HALF..=GALLERY_HALF).contains(&z);
-    if !inside || !(GALLERY_Y..=GALLERY_Y + 4).contains(&y) {
-        return None;
-    }
-    let edge = x.abs() == GALLERY_HALF || z.abs() == GALLERY_HALF;
-    let corner = x.abs() == GALLERY_HALF - 1 && z.abs() == GALLERY_HALF - 1;
-    match y - GALLERY_Y {
-        0 | 4 => Some(GLASS),
-        1 if corner => Some(LANTERN),
-        _ if edge => Some(GLASS),
-        _ => None,
-    }
-}
-
-/// Every block of the map, by its cell in the world.
-pub fn map() -> Vec<([i32; 3], &'static str)> {
-    let mut cells = Vec::new();
-    for y in MAP_AT[1]..MAP_AT[1] + MAP_SIZE[1] {
-        for z in MAP_AT[2]..MAP_AT[2] + MAP_SIZE[2] {
-            for x in MAP_AT[0]..MAP_AT[0] + MAP_SIZE[0] {
-                if let Some(block) = cell(x, y, z) {
-                    cells.push(([x, y, z], block));
-                }
-            }
-        }
-    }
-    cells
-}
-
-/// The marks of the saved map, from its lowest corner: the gallery, the middle, and each base's
-/// bed, spawn and shopkeeper.
-pub fn marks() -> BTreeMap<String, [i32; 3]> {
-    let local = |[x, y, z]: [i32; 3]| [x - MAP_AT[0], y - MAP_AT[1], z - MAP_AT[2]];
-    let feet = |[x, y, z]: [f32; 3]| [x.floor() as i32, y as i32, z.floor() as i32];
-    let mut marks = BTreeMap::new();
-    marks.insert("middle".to_string(), local(feet(CRYSTAL_DROP)));
-    marks.insert("gallery".to_string(), local(feet(WAITING_SPAWN)));
-    for (t, base) in BASES.iter().enumerate() {
-        marks.insert(format!("bed{t}"), local(base.bed()[0]));
-        marks.insert(format!("spawn{t}"), local(feet(base.spawn())));
-        marks.insert(format!("shop{t}"), local(base.shop()));
-    }
-    marks
-}
-
-/// The map as the saved map of the pack, `maps/bedwars.ron` (`docs/MODS.md`, "Saved maps"):
-/// its palette in the order of the first cell of each block, its cells in runs over x, then z,
-/// then y, and its marks.
-pub fn saved_map() -> String {
-    let mut palette: Vec<(&str, Option<(&str, u8)>)> = Vec::new();
-    let mut runs: Vec<(u32, usize)> = Vec::new();
-    for y in MAP_AT[1]..MAP_AT[1] + MAP_SIZE[1] {
-        for z in MAP_AT[2]..MAP_AT[2] + MAP_SIZE[2] {
-            for x in MAP_AT[0]..MAP_AT[0] + MAP_SIZE[0] {
-                let index = cell(x, y, z).map_or(0, |block| {
-                    let block = (block, bed_part([x, y, z]));
-                    match palette.iter().position(|&known| known == block) {
-                        Some(i) => i + 1,
-                        None => {
-                            palette.push(block);
-                            palette.len()
-                        }
-                    }
-                });
-                match runs.last_mut() {
-                    Some((count, last)) if *last == index => *count += 1,
-                    _ => runs.push((1, index)),
-                }
-            }
-        }
-    }
-    let mut text = String::from(
-        "// The map of Bed Wars, written by `common::saved_map` (`UPDATE_MAP=1 cargo test -p common`\n\
-         // in data/network/bedwars/mod), whose tests check that it is the map of `common`.\n(\n",
-    );
-    text.push_str("    version: 1,\n");
-    let [sx, sy, sz] = MAP_SIZE;
-    text.push_str(&format!("    size: ({sx}, {sy}, {sz}),\n    palette: [\n"));
-    for (block, part) in &palette {
-        match part {
-            Some((facing, 0)) => text.push_str(&format!(
-                "        (block: \"{block}\", facing: {facing}),\n"
-            )),
-            Some((facing, level)) => text.push_str(&format!(
-                "        (block: \"{block}\", facing: {facing}, level: {level}),\n"
-            )),
-            None => text.push_str(&format!("        (block: \"{block}\"),\n")),
-        }
-    }
-    text.push_str("    ],\n    marks: {\n");
-    for (name, [x, y, z]) in marks() {
-        text.push_str(&format!("        \"{name}\": ({x}, {y}, {z}),\n"));
-    }
-    text.push_str("    },\n    cells: [\n");
-    for line in runs.chunks(12) {
-        let line: Vec<String> = line.iter().map(|(n, c)| format!("({n}, {c})")).collect();
-        text.push_str(&format!("        {},\n", line.join(", ")));
-    }
-    text.push_str("    ],\n)\n");
-    text
-}
 
 /// The box players may build in: the map's width, from `BUILD_LOW` to `BUILD_HIGH`.
 pub fn build_zone() -> ([i32; 3], [i32; 3]) {
@@ -650,47 +430,69 @@ pub fn build_zone() -> ([i32; 3], [i32; 3]) {
     )
 }
 
-/// Whether a block may not be placed in `cell`. Only what must stay free is: the cell a player
-/// of a base comes back in and the one over it (so that nobody walls a spawn in), the cell over
-/// the pad of each generator and the one over it (so that its drops stay reachable), and the
+/// Whether a block may not be placed in `cell` on the map `map`. Only what must stay free is:
+/// the cell a player of a base comes back in and the one over it (so that nobody walls a spawn
+/// in), the two cells over the pad of each generator (so that its drops stay reachable), and the
 /// shopkeeper's stall, from his cell to the counter and the cells in front of it (so that he
-/// stays traded with and nobody builds in his place). The rest of the islands, the forge's
-/// sides and the bed's included, is the players' to build on.
-pub fn protected([x, y, z]: [i32; 3]) -> bool {
+/// stays traded with and nobody builds in his place). The rest of the islands, the forge's sides
+/// and the bed's included, is the players' to build on.
+pub fn protected(map: &MapDef, [x, y, z]: [i32; 3]) -> bool {
     let column =
-        |[cx, cz]: [i32; 2]| [x, z] == [cx, cz] && (SURFACE_Y + 1..=SURFACE_Y + 2).contains(&y);
-    let pads = DIAMOND_ISLANDS.iter().copied().chain([[0, 0]]);
-    BASES
-        .iter()
-        .any(|base| column(base.centre) || column(base.at(FORGE_AT, 0)) || base.in_stall([x, y, z]))
-        || pads.into_iter().any(column)
+        |[cx, cz]: [i32; 2], feet: i32| [x, z] == [cx, cz] && (feet..=feet + 1).contains(&y);
+    let ground = SURFACE_Y + 1;
+    let crystal = map.crystal_drop()[1].floor() as i32;
+    map.bases().iter().any(|base| {
+        column(base.centre, ground) || column(base.forge_pad(), ground) || base.in_stall([x, y, z])
+    }) || map
+        .diamond_islands()
+        .into_iter()
+        .any(|island| column(island, ground))
+        || column([0, 0], crystal)
 }
 
 /// The blocks a blast (a fireball's) breaks, of those the players placed: wool, clay, wood and
 /// ladders; never glass (blast-proof), copper plating, obsidian, nor a bed.
 pub fn blast_breaks(block: &str) -> bool {
-    block.ends_with("_wool")
+    block == "wool"
+        || block.ends_with("_wool")
         || block.ends_with("_terracotta")
         || block == "oak_planks"
         || block == "ladder"
 }
 
-/// The id of the option of the waiting room that sets the players of a team: one (`solo`, each
-/// player its base, 4 players at most) or two (`duo`, the default, 8 at most).
+/// The id of the option of the waiting room that sets the players of a team: one (`solo`), two
+/// (`duo`, the default), three (`trio`) or four (`squad`).
 pub const TEAM_SIZE: &str = "team_size";
+/// The id of the option of the waiting room that sets the map: `random` (the default) or the
+/// name of a map ([`MapDef::name`]).
+pub const MAP_OPTION: &str = "map";
+pub const RANDOM_MAP: &str = "random";
 
-/// The players of a team of the choice `choice` of [`TEAM_SIZE`]: one for `solo`, else two.
+/// The players of a team of the choice `choice` of [`TEAM_SIZE`]: one for `solo`, three for
+/// `trio`, four for `squad`, else two.
 pub fn per_team(choice: &str) -> usize {
-    if choice == "solo" {
-        1
-    } else {
-        2
+    match choice {
+        "solo" => 1,
+        "trio" => 3,
+        "squad" => 4,
+        _ => 2,
     }
 }
 
-/// The players a round takes at most with `per_team` players a team: one team a base.
+/// The teams a round takes at most with `per_team` players a team: the eight bases one or two a
+/// team, four bases (a square) three or four a team.
+pub fn max_teams(per_team: usize) -> usize {
+    if per_team <= 2 {
+        TEAMS.len()
+    } else {
+        4
+    }
+}
+
+/// The players a round takes at most with `per_team` players a team: 8 solo, 16 duo, 12 trio,
+/// 16 squad.
 pub fn max_players(per_team: usize) -> usize {
-    BASES.len() * per_team.max(1)
+    max_teams(per_team) * per_team.max(1)
 }
 
 /// How a game is played, by the players at its start: how many teams, the duel's two first.
@@ -701,12 +503,15 @@ pub struct Mode {
 }
 
 impl Mode {
-    /// `players` in teams of `per_team` ([`per_team`]), two teams at least (two players are a
-    /// duel) and one a base at most. One a team: two to four alone. Two a team: two a duel;
-    /// three, two against one; four, two teams of two; five and six, three teams (one alone at
-    /// five); seven and eight, four teams.
+    /// `players` in teams of `per_team` ([`per_team`]): as many teams as it takes to hold them,
+    /// two at least (two players are a duel) and [`max_teams`] at most. One a team: two to eight
+    /// alone. Two a team: 2 a duel, 3 two against one, then a team for each two (one alone when
+    /// the count is odd), 15 and 16 eight teams. Three or four a team: two teams up to twice the
+    /// size, then three, then four (a team short when the count is not a multiple).
     pub fn of(players: usize, per_team: usize) -> Self {
-        let teams = players.div_ceil(per_team.max(1)).clamp(2, BASES.len());
+        let teams = players
+            .div_ceil(per_team.max(1))
+            .clamp(2, max_teams(per_team));
         Mode { teams, players }
     }
 
@@ -1624,12 +1429,15 @@ pub fn event_key(event: Event) -> &'static str {
     }
 }
 
-/// The side panel: the next event (its key, and the clock), the void's height once it rises,
-/// each team's bed and players (a green heart for a bed standing, a red cross for a bed broken,
-/// grey once out), and the viewer's kills, final kills and beds broken; lines of the lang files.
+/// The side panel: the next event (its key, and the clock), the map (the key of its name), or
+/// the void's height in its place once it rises, each team's bed and players (a green heart
+/// for a bed standing, a red cross for a bed broken, grey once out), and the viewer's kills,
+/// final kills and beds broken; lines of the lang files. With eight teams it is 15 lines, the
+/// most a panel shows.
 pub fn sidebar(
     next: Option<(&str, &str)>,
     void: Option<i32>,
+    map: &str,
     rows: &[Row],
     counts: Option<[u32; 3]>,
 ) -> Vec<String> {
@@ -1638,8 +1446,9 @@ pub fn sidebar(
         Some((event, clock)) => lines.push(lang("bedwars.sidebar.next", &[event, clock])),
         None => lines.push(lang("bedwars.sidebar.last_stand", &[])),
     }
-    if let Some(y) = void {
-        lines.push(lang("bedwars.sidebar.void", &[&y.to_string()]));
+    match void {
+        Some(y) => lines.push(lang("bedwars.sidebar.void", &[&y.to_string()])),
+        None => lines.push(lang("bedwars.sidebar.map", &[map])),
     }
     lines.push(String::new());
     for row in rows {
@@ -1663,6 +1472,53 @@ pub fn sidebar(
         lines.push(lang("bedwars.sidebar.beds", &[&beds.to_string()]));
     }
     lines
+}
+
+/// The scores the bar at the top of the screen shows at most (the kit's `hud::MAX_ENTRIES`).
+pub const HUD_ENTRIES: usize = 6;
+
+/// A team as the bar at the top sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HudTeam {
+    pub players: usize,
+    pub bed: bool,
+    pub mine: bool,
+}
+
+/// A score of the bar at the top: a team, or a count of the teams still in the round or of the
+/// beds still standing, of all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chip {
+    Team(usize),
+    TeamsLeft { left: usize, of: usize },
+    BedsLeft { left: usize, of: usize },
+}
+
+/// The scores of the bar: every team while they fit (six); past it, the viewer's team first and
+/// the teams still in the round while those fit, else the viewer's team, the teams left and the
+/// beds standing.
+pub fn hud_chips(teams: &[HudTeam]) -> Vec<Chip> {
+    if teams.len() <= HUD_ENTRIES {
+        return (0..teams.len()).map(Chip::Team).collect();
+    }
+    let mine = teams.iter().position(|team| team.mine);
+    let mut chips: Vec<Chip> = mine.into_iter().map(Chip::Team).collect();
+    let standing: Vec<usize> = (0..teams.len())
+        .filter(|&t| Some(t) != mine && teams[t].players > 0)
+        .collect();
+    if chips.len() + standing.len() <= HUD_ENTRIES {
+        chips.extend(standing.into_iter().map(Chip::Team));
+        return chips;
+    }
+    chips.push(Chip::TeamsLeft {
+        left: teams.iter().filter(|team| team.players > 0).count(),
+        of: teams.len(),
+    });
+    chips.push(Chip::BedsLeft {
+        left: teams.iter().filter(|team| team.bed).count(),
+        of: teams.len(),
+    });
+    chips
 }
 
 #[cfg(test)]

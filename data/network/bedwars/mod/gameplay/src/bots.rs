@@ -24,7 +24,7 @@
 //! bridges, and now and then buys wool it did not need.
 
 use common::bots::{bed_cover, bed_raid, shop_stand, way};
-use common::{Ware, BASES, FEET_Y, TEAMS};
+use common::{Ware, FEET_Y, TEAMS};
 use rustcraft_minigame_kit::bot_ai::{self, BotMind};
 use rustcraft_minigame_kit::{Ctx, TICKS_PER_SECOND};
 use rustcraft_modapi::bots::{standing, Orders};
@@ -122,7 +122,7 @@ impl BedWars {
     fn bot_orders(&mut self, ctx: &mut Ctx, index: usize, feet: Vec3) -> Orders {
         let bot = self.fighters[index].player;
         let team = self.fighters[index].team;
-        let base = BASES[team];
+        let base = self.base(team);
         let now = ctx.elapsed_ticks();
         let mut mind: BotMind = ctx.mind(bot);
         let foes: Vec<(usize, Vec3)> = (0..self.fighters.len())
@@ -141,7 +141,7 @@ impl BedWars {
         // farther than at hand, not one on its own base while its bed stands: the bed first
         let guarded = |i: usize, at: Vec3| {
             let team = self.fighters[i].team;
-            self.sides[team].bed && BASES[team].near(arr(at))
+            self.sides[team].bed && self.base(team).near(arr(at))
         };
         let in_sight = foes
             .iter()
@@ -193,7 +193,7 @@ impl BedWars {
         }
         if defender || waits {
             ctx.set_mind(bot, mind);
-            return bot_ai::go_to(in_cell(bed_raid(team)), false);
+            return bot_ai::go_to(in_cell(bed_raid(self.map(), team)), false);
         }
 
         // the way to the nearest enemy base standing, bridged then raided
@@ -201,7 +201,7 @@ impl BedWars {
             ctx.set_mind(bot, mind);
             return standing();
         };
-        let hole = way(team, target)
+        let hole = way(self.map(), team, target)
             .into_iter()
             .find(|&cell| world::get_block(pos(cell)) == AIR);
         if let Some(cell) = hole {
@@ -235,9 +235,9 @@ impl BedWars {
             // a sword breaks a bed but not the wool over it: the bare hand does both
             ctx.host.select_slot(bot, HAND_SLOT);
             // before its foot, the bed broken through the wool over it
-            let foot = BASES[target].bed()[0];
+            let foot = self.base(target).bed()[0];
             return Orders {
-                goal: Some(in_cell(bed_raid(target))),
+                goal: Some(in_cell(bed_raid(self.map(), target))),
                 mine: Some(pos(foot)),
                 ..standing()
             };
@@ -251,7 +251,7 @@ impl BedWars {
             .min_by(|a, b| bot_ai::distance(feet, a.1).total_cmp(&bot_ai::distance(feet, b.1)));
         match prey {
             Some(&(i, _)) => bot_ai::hunt(self.fighters[i].player),
-            None => bot_ai::go_to(in_cell(bed_raid(target)), false),
+            None => bot_ai::go_to(in_cell(bed_raid(self.map(), target)), false),
         }
     }
 
@@ -301,7 +301,7 @@ impl BedWars {
     /// To the shopkeeper to buy `ware` when it has the price, else to the forge for it.
     fn shopping(&mut self, ctx: &mut Ctx, index: usize, feet: Vec3, ware: Ware) -> Orders {
         let bot = self.fighters[index].player;
-        let base = BASES[self.fighters[index].team];
+        let base = self.base(self.fighters[index].team);
         let offer = ware.offer(&self.holding(index));
         let (resource, price) = offer.cost;
         if players::count_item(bot, item(resource.item())) < price {
@@ -330,7 +330,7 @@ impl BedWars {
         }
         // it looks at the shopkeeper once there: walking, it looks ahead
         Orders {
-            goal: Some(in_cell(shop_stand(self.fighters[index].team))),
+            goal: Some(in_cell(shop_stand(self.map(), self.fighters[index].team))),
             look_at: near.then(|| bot_ai::v_of(base.shop_feet())),
             sprint: true,
             ..standing()
@@ -340,7 +340,7 @@ impl BedWars {
     /// The next block of the cover of the bed of `team`, and where to stand for it; none once
     /// it is whole (or each block tried).
     fn cover(&self, team: usize, now: u64, mind: &mut BotMind) -> Option<Orders> {
-        let cover = bed_cover(team);
+        let cover = bed_cover(self.map(), team);
         let mut at = (mind.step >> COVER_SHIFT) as usize;
         while at < cover.len() && world::get_block(pos(cover[at].0)) != AIR {
             at += 1;
@@ -369,9 +369,9 @@ impl BedWars {
     /// The enemy team a bot of `team` goes for: the nearest base still in the round (its bed
     /// standing or its players), the bots spread among those as near.
     fn bot_target(&self, ctx: &Ctx, team: usize, bot: PlayerId) -> Option<usize> {
-        let home = BASES[team].centre;
+        let home = self.base(team).centre;
         let apart = |t: usize| {
-            let [x, z] = BASES[t].centre;
+            let [x, z] = self.base(t).centre;
             (x - home[0]).pow(2) + (z - home[1]).pow(2)
         };
         let standing: Vec<usize> = (0..self.sides.len())

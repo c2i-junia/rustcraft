@@ -53,10 +53,11 @@ under the players: Match, which every game has unless it says it has no series
 false, as Bed Wars, whose round lasts up to 13 minutes, leaves it out and plays single games
 only), then the game's own (`Game::options`, `GameOption`s: an id, a label and choices, each a
 key of the language files, and a default). An option may change the settings of the round
-(`Game::settings_with`, given the choices, read with `options::choice`): Bed Wars takes 4
-players at most one per team, 8 two per team. The arrivals past that maximum, the countdown, the
-bots and the side panel follow it, and a choice whose maximum is below the players waiting (the
-bots aside, which make room) is refused (`minigame.command.too_many`). The hub is told the
+(`Game::settings_with`, given the choices, read with `options::choice`): Bed Wars takes 8
+players at most one per team, 16 two or four per team, 12 three per team. The arrivals past
+that maximum, the countdown, the bots and the side panel follow it, and a choice whose maximum
+is below the players waiting (the bots aside, which make room) is refused
+(`minigame.command.too_many`). The hub is told the
 maximum with each phase (`network::set_phase_max`), at once when a choice changes it: its queue,
 the moves of a Game Night and the joins of a friend send no more players there than the lower of
 it and the catalogue's `max_players`, and a player or a group it leaves no room for goes to
@@ -527,7 +528,7 @@ mood, an average player's otherwise), and the imperfections of a person's choice
 | The Pass | Bridge the corridor with their wool in the lane of their start, then run over and drop into the other goal; strike a player of the other side at hand. A defender (from its id and caution) goes to meet a foe come over its half of the corridor, 10 blocks away; a crooked bridge turns a block aside once (`common::bridge`, a step laid to the side); now and then a bot walks to the edge without sneaking and may fall (a weak, tilted or tired one more), or stops a moment before its run. |
 | Replica | Look at the model, then copy it a block at a time at a quick player's pace, layer after layer from the bottom up, with a wrong colour now and then, mostly put right at once. They lay their blocks through the game, not from an inventory. Each has its order within a layer (along x or z first, from either end), a pace and mistakes as good, tilted and tired as it is; a wrong block now and then goes unnoticed until the bot looks back at the model, every 6 to 18 blocks for 1 to 2.5 s, and always once the rest is done, so that it finishes. |
 | The Descent | Companions: keep by the nearest player, strike the mobs of the hall and the guardian in sight, and stand where their player stands at the camp. While their player has not chosen, they wait on the pad they would choose: the well for a bold one with little loot at stake, the rope for a careful one or with much carried (the choice stays the players'). A greedy one takes the relics and embers within 8 blocks of its player when no mob is in sight; a careful one at low health stops striking and keeps by its player. |
-| Bed Wars | Wait on their forge for iron, buy through the game's `/buy` (no shop on screen) wool, a stone sword and, one in two, bronze armour; cover their bed with wool (a ring and two blocks over it, `common::bots::bed_cover`); bridge from the middle of their base's front to the middle island, then on to the nearest enemy base (`common::bots::way`), and break its bed from before its foot, through the wool over it; then hunt its players. A foe within 6 blocks is struck; one on their base while their bed stands brings them home. The second bot of a team and those after it stay home while their bed stands; a roaming one sets out too after 1:30 to 3:00. Each has its style, from its id and caution: a rusher sets out at once with 16 wool and no armour, a steady one buys armour and keeps its bed 20 to 60 s first, a hunter goes after the players it sees 10 blocks away off its base. They do not always strike the nearest foe, stop a moment at the edge before bridging, and now and then buy wool they did not need. Every mode plays so: one per team (2 to 4 bases) or two (the second bot a defender), teams a player short alike. |
+| Bed Wars | Wait on their forge for iron, buy through the game's `/buy` (no shop on screen) wool, a stone sword and, one in two, bronze armour; cover their bed with wool (a ring and two blocks over it, `common::bots::bed_cover`); bridge from the middle of their base's front to the middle island, then on to the nearest enemy base (`common::bots::way`), and break its bed from before its foot, through the wool over it; then hunt its players. A foe within 6 blocks is struck; one on their base while their bed stands brings them home. The second bot of a team and those after it stay home while their bed stands; a roaming one sets out too after 1:30 to 3:00. Each has its style, from its id and caution: a rusher sets out at once with 16 wool and no armour, a steady one buys armour and keeps its bed 20 to 60 s first, a hunter goes after the players it sees 10 blocks away off its base. They do not always strike the nearest foe, stop a moment at the edge before bridging, and now and then buy wool they did not need. Every mode and map plays so: one per team (2 to 8 bases), two, three or four (the second bot and those after it defenders), teams a player short alike; the ways follow the map's slots (`common::bots` takes the `MapDef`). |
 | Skyblock | Mine their generator beside it and pick up its stone; deliver at their merchant the challenges and the order they hold the items for; sell their ingots and coal, and their cobblestone a batch in two; buy the Forge tiers, then Expansion once their island fills its zone; lay a furnace, plant their saplings, and widen their island a cell at a time from the middle out. No crafting: the game gives them a stone pickaxe, a furnace, an iron pickaxe and their ores smelted, slowly. They pause now and then, a weak or tired one longer: a beginner's island. |
 
 The Skyway has no bots yet: each of its sections asks for a move (the slide's long jump, the
@@ -857,34 +858,88 @@ falling.
 
 ## Bed Wars
 
-Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 8 players, always a single
+Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 16 players, always a single
 game: no Match) is the classic
-PvP bed game, made first for the duel. Each team holds a base of basalt over the void and its
+PvP bed game, made first for the duel. Each team holds a base over the void and its
 bed (two bedrolls of its colour): while the bed stands, a player of the team who dies (or falls)
 waits 5 s in the glass gallery over the middle and comes back to its base, where it cannot be
 hurt for 3 s while it stays on it (`SPAWN_SHIELD_SECS`: nobody camps a spawn); once its bed is
 broken, the next death is a final kill, and the player watches from the gallery. Nothing joins
 the islands: the players bridge with the blocks they buy. The last team standing wins.
 
-**The map.** Four bases 26 blocks from the middle (west, east, north, south), each with its bed
-behind the spawn, its forge (an iron pad that drops iron and gold) at the back, and its
-shopkeeper (a `smith` mob) in a stall at its side, traded with over the counter, pinned there
+**The maps.** Three maps (`common::MAPS`, `common/src/maps.rs`), each built in code as a
+`MapDef` (its name, the keys of its name and of its intro's goal, its layout and its `Theme`, the
+blocks of each part) and kept as the saved map `maps/<name>.ron` (a test checks each file is the
+code's, `UPDATE_MAP=1` writes them again), in the same box of 115 × 58 × 115 from (-57, 48, -57),
+within the 8 chunks a network game keeps loaded about its spawn:
+
+| Map | Its look |
+|---|---|
+| The Forge (`forge`) | basalt and slate, polished floors rimmed with chiseled slate, copper roofs and caps, braziers (campfires) on basalt pillars, a smith's hearth of coal and copper in each base; the middle an octagon, four obelisks crowned with fire about its tower |
+| The Orchard (`orchard`) | grass and moss over dirt, paths of rammed earth, oak posts, thatch roofs, fences, lanterns, flowers (dandelions, poppies, heather, ferns); an apple tree in each base and four about the middle, a rounded square |
+| The Glacier (`glacier`) | snow and ice over stone, white limestone, spruce posts, light blue lanterns, frost spikes hanging under the islands and crowning ice sculptures; four ice spires about the middle |
+
+Each has eight slots of bases, two on each side of the middle, 43 or 44 blocks out along its axis
+and 12 to either side of it, each facing the middle; slot `t + 2` is slot `t` turned a quarter
+about the middle, so that the slots 0 and 1 face each other (a duel) and 0 to 3 make a square
+(four teams), and each map turns into itself by a quarter turn but for the colours of its teams.
+A base (`Base`, in its frame: `a` out from the middle, `b` to its side) has its spawn at its
+middle under an arch of its team's colour (concrete, banners, hanging lanterns), its bed behind
+under a roofed nook (low walls between four posts, a roof banded with its colour, banners and
+lanterns), its forge (an iron pad that drops iron and gold) at the back between four pillars
+with a chimney, its shopkeeper (a `smith` mob) in a stall at its side like a little shop (posts,
+walls, a window of its team's glass, a roof), traded with over the counter, pinned there
 (`Host::pin_mob`, `mobs::pin`: he neither walks nor is pushed nor knocked back, and turns to
-the nearest player); the
-middle island (slate, four basalt posts to fight around) with the crystal generator at its
-centre; four small islands of diamonds on the diagonals, 16 out each way. A bridge from a base's
-edge to the middle is 12 blocks. A duel plays west against east, and the bases nobody holds are
-taken away for the round (`world.fill`), laid again by `Arena::lay` before the next.
+the nearest player), something of the theme across from him, and its floor rimmed with its
+concrete. The middle island has the crystal generator on a dais of two steps under a tower of
+four pillars and a stepped roof, a ring of path and four landmarks on its diagonals; four islands
+of diamonds, 5 blocks wide, lie on the diagonals 32 or 33 out each way, each pad in a ring of
+trim and four pillars of light. A bridge from a base's edge to the middle is 23 or 24 blocks.
+Every cell the game relies on is a mark of the saved map: `middle`, `gallery`, `diamond<k>`, and
+`bed<t>`, `spawn<t>`, `shop<t>`, `forge<t>` of each slot. The bases nobody holds are taken away for
+the round (`world.fill` of `Base::region`), laid again by `Arena::lay` before the next; the
+broken blocks of the map drop nothing (`item_drops` off), so its decorations are no loot.
+
+The waiting room's option Map (`bedwars.option.map`, `/option map random|forge|orchard|glacier`,
+`common::MAP_OPTION`) picks the map: `random` (the default) draws one at each intro among those
+but the last (`maps::pick`), else the one named. The intro lays it (`Game::on_intro`): a map other
+than the last is placed over it (`Arena::forget`, then a new `Arena`: a placement writes its air
+as air, so the new map takes the old one's place whole), before the camera shows it; the intro's
+card names it in its goal (`bedwars.intro.goal.<map>`), and the side panel under the next event
+(`bedwars.sidebar.map`) until the void rises.
 
 **Modes.** The waiting room's option Players per team (`bedwars.option.team_size`, `/option
-team_size solo|duo`, `common::TEAM_SIZE`) sets the size of a team: one (`solo`, 2 to 4 players,
-each its base) or two (`duo`, the default, 2 to 8, as the hub's catalogue). By the players at the
-start then (`Mode::of(players, per_team)`), two teams at least and four at most: one per team, 2
-a duel, 3 and 4 as many alone; two per team, 2 a duel; 3, two against one; 4, two against two; 5,
-three teams (2, 2, 1); 6, three teams of two; 7 and 8, four teams. The players are dealt in
-blocks of their order of arrival, so that two who came together play together. A team a player
-short (the lone one of three, five or seven) plays alone, with no head start: its forge starts at
-level 0 as the others'. The option Bots fills a round to 4 one per team, to 8 two per team.
+team_size solo|duo|trio|squad`, `common::TEAM_SIZE`) sets the size of a team: one (`solo`, 2 to 8
+players, each its base), two (`duo`, the default, 2 to 16, as the hub's catalogue), three (`trio`,
+up to 12) or four (`squad`, up to 16): eight teams at most one or two a team, four (the square)
+three or four a team. By the players at the start then (`Mode::of(players, per_team)`), as many
+teams as it takes to hold them, two at least, the eight or four at most; team `t` takes slot `t`:
+
+| Players | solo | duo | trio | squad |
+|---|---|---|---|---|
+| 2 | a duel | a duel | 1 against 1 | 1 against 1 |
+| 3 | 3 alone | 2 against 1 | 2 against 1 | 2 against 1 |
+| 4 | 4 alone | 2 against 2 | 2 against 2 | 2 against 2 |
+| 5 to 8 | 5 to 8 alone | 3 or 4 teams (one a player short when odd) | 2 or 3 teams | 2 teams |
+| 9 to 12 | | 5 or 6 teams | 3 or 4 teams | 3 teams |
+| 13 to 16 | | 7 or 8 teams | | 4 teams |
+
+The players are dealt in blocks of their order of arrival, so that those who came together play
+together. A team a player short plays with no head start: its forge starts at level 0 as the
+others'. The option Bots fills a round to the maximum of its size: 8 one per team, 16 two or four
+per team, 12 three.
+
+**Eight teams.** Braise (orange), Givre (light blue), Moss (lime) and Amethyst (purple), then
+Garnet (red, its bed the red `bedroll`), Amber (yellow), Pearl (white: `wool`, `white_bedroll`)
+and Coral (pink), each with its wool, clay, blast glass, concrete, bed, lantern, hanging lantern
+and banner (`TEAMS`). The side panel holds the eight in its 15 lines (the next event, the map, a
+blank, the teams, a blank, the viewer's kills, final kills and beds); its tags are the markup's
+seven colours, so Pearl shares white with Amethyst, Coral red with Garnet. The bar at the top
+shows six scores at most: every team while they fit, past six the viewer's team and those still
+in the round while they fit, else the viewer's team, the teams left and the beds standing
+(`hud_chips`, `bedwars.hud.teams`, `bedwars.hud.beds`); a team's value counts its players up to
+four (`bedwars.hud.b1` to `b4`, `n1` to `n4`). The results, the replay and the camera's list of
+players take the team's colour (`Game::colour`), not the kit's six.
 
 **Economy.** The forge of a base drops an iron every second and a gold every 8 s (faster with
 its Forge upgrade: iron every 0.7, 0.55, 0.45 s, gold every 5.5, 4.25, 3.5 s; at Forge III a
@@ -962,12 +1017,15 @@ block placed there is taken back to its placer's hand.
 
 | Item of `common` | What it is |
 |---|---|
-| `BASES`, `Base`, `TEAMS` | the four bases and their frame (`at`, `local`), bed, spawn, forge, shopkeeper, reach of the traps; the teams (Braise, Givre, Moss, Amethyst) and their colours, wool, clay, glass, concrete, bed and lantern |
-| `cell`, `map`, `marks`, `saved_map`, `build_zone`, `protected` | the map, built in code and kept as `maps/bedwars.ron` (a test checks the file is the code's, `UPDATE_MAP=1` writes it again); its marks name the middle, the gallery and each base's bed, spawn and shop; the box the players build in (10 under the islands to 16 over), the cells no block goes in |
+| `MAPS`, `MapDef`, `Theme`, `maps::pick` | the three maps, their slots of bases (`bases`, `base`), islands of diamonds, drops, ground and theme; the map of a round |
+| `Base`, `TEAMS` | a base's frame (`at`, `local`, `step`), bed and its copy in the rock (`vault`), spawn, forge, shopkeeper, region, reach of the traps; the eight teams and their colours, wool, clay, glass, concrete, bed, lanterns and banner |
+| `maps::build`, `maps::cell`, `maps::marks`, `maps::saved_map`, `build_zone`, `protected` | a map laid out cell by cell and kept as `maps/<name>.ron`; its marks; the box the players build in (10 under the islands to 16 over), the cells no block goes in on a map |
 | `Mode`, `TIMELINE`, `tiers`, `next_event`, `void_y`, generator ticks and caps | the modes (and the teams a player short), the timeline, the rising void and the generators |
 | `Ware`, `Tab`, `QUICK`, `Holding`, `Offer`, `Upgrades`, `Trap` | the shop: each ware's tab, goods, cost and tier for a buyer |
 | `Flight`, `blast_push`, `blast_breaks`, `egg_cells`, `tower_cells` | the throws and the instant tower |
-| `placements`, `sidebar` | the ranking of the teams and the side panel: the next event, the void's height once it rises, each team with a green heart while its bed stands, a red cross once broken, its players left, "(you)" after the viewer's, and the viewer's kills, final kills and beds |
+| `per_team`, `max_teams`, `max_players` | the sizes of a team and how many teams and players a round takes |
+| `hud_chips` | the scores of the bar at the top, six at most |
+| `placements`, `sidebar` | the ranking of the teams and the side panel: the next event, the map until the void rises and its height after, each team with a green heart while its bed stands, a red cross once broken, its players left, "(you)" after the viewer's, and the viewer's kills, final kills and beds |
 
 Its ceremony: the card's goal and rules (`bedwars.intro.*`), a camera about the middle, a bar
 with the time to the next event as its clock (red in its last 30 s), its objective naming it
@@ -975,17 +1033,23 @@ with the time to the next event as its clock (red in its last 30 s), its objecti
 events, a bed broken (`bedwars.bed.*`) and a death (`bedwars.dead`, the seconds to come back),
 the chat for each kill and final kill, bed and team out (`bedwars.chat.*`), and the replay of the
 last 3 s of the round (`replay_secs`). The results read kills / final kills / beds broken
-(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 23 native
-tests check the saved map, the bases, the islands apart, the symmetry, the gallery, the
-protected cells, the blast, the modes and the teams short, the timeline and the rising void, the
-shop and its tiers and new wares, the flights, the egg, the tower, the ranking and the side
-panel; `server/tests/bedwars_pack.rs` plays a duel (the map as
+(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 33 native
+tests (`common`, with those of its bots) check, on each map, the saved map, every block a block of
+the game, the bases and their colours, the slots spread about the middle, the islands apart, the
+regions of the bases, the symmetry, the gallery, the protected cells, the beds and their copies,
+the bridges and the bots' cells; then the maps picked, the blast, the modes and the teams short,
+the timeline and the rising void, the shop and its tiers and new wares, the flights, the egg, the
+tower, the ranking, the side panel of eight teams and the bar at the top;
+`server/tests/bedwars_pack.rs` plays on The Forge a duel (the map as
 saved, the kit, the bases taken away, the forge's iron, purchases and their refusals, a bridge,
 the spawn kept free, the map put back, one's own bed refused, a death and its iron to the
 killer, the bed broken, the final kill, the results and stats, played again), a game of two
 against two (an upgrade, a trap sprung, a fireball, a bridge egg, a fall into the void, the
-results), a TNT, and a duel to the sudden death (the shield of a spawn, the knockback sword, the
-golden apple, the leap feather, the tower and its lift, the void rising over a player).
+results), a TNT, a duel to the sudden death (the shield of a spawn, the knockback sword, the
+golden apple, the leap feather, the tower and its lift, the void rising over a player), four
+teams of four (the other bases taken away), and a round on The Orchard after one on The Forge
+(its middle as saved, nothing of the Forge left); and eight players one a team on The Glacier
+(each at its base, its bed of its colour, its wool).
 
 **Its items.** The shop shows every offer's goods as the item it is, in the shop as in the hand:
 the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fireball and the

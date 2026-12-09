@@ -11,16 +11,20 @@
 //! first.
 //!
 //! The waiting room sets the players of a team (`common::TEAM_SIZE`): one, each its base (2 to
-//! 4 players), or two (2 to 8, the default); two players play a duel, west against east, the
-//! others two to four teams (`common::Mode`). A round is always a single one: no Match.
+//! 8 players), two (2 to 16, the default), three (up to 12) or four (up to 16); two players play
+//! a duel, face to face, the others two to eight teams (`common::Mode`), four at most three or
+//! four a team. It sets the map too (`common::MAP_OPTION`): one of `common::MAPS` by its name, or
+//! `random` (the default), drawn at each intro among those but the last; the map changed, the
+//! new one is laid over the old. A round is always a single one: no Match.
 
 mod bots;
 
 use std::collections::BTreeSet;
 
 use common::{
-    Event, Flight, Holding, Landing, Mode, Resource, Row, Tab, TeamScore, TowerCell, Trap,
-    Upgrades, Ware, BASES, TEAMS, TEAM_SIZE, TICKS_PER_SECOND,
+    Base, Chip, Event, Flight, Holding, HudTeam, Landing, MapDef, Mode, Resource, Row, Tab,
+    TeamScore, TowerCell, Trap, Upgrades, Ware, MAPS, MAP_OPTION, RANDOM_MAP, TEAMS, TEAM_SIZE,
+    TICKS_PER_SECOND,
 };
 use rustcraft_minigame_kit::sidebar::clock;
 use rustcraft_minigame_kit::{
@@ -44,6 +48,8 @@ const PICKUP_REACH: f32 = 1.8;
 const HIT_REACH: f32 = 6.0;
 /// The ticks between two rift pearls of a player.
 const PEARL_COOLDOWN: u32 = 20;
+/// The colour of the counts of the bar at the top (the teams left, the beds standing).
+const HUD_COUNT_COLOUR: u32 = 0xFFC14D;
 
 fn pos([x, y, z]: [i32; 3]) -> BlockPos {
     BlockPos { x, y, z }
@@ -163,6 +169,9 @@ struct Blocks {
 #[derive(Serialize, Deserialize)]
 struct BedWars {
     arena: Arena,
+    /// The map laid, an index of `MAPS`.
+    #[serde(default)]
+    map: usize,
     blocks: Blocks,
     mode: Mode,
     step: Step,
@@ -203,6 +212,38 @@ enum Boom {
 }
 
 impl BedWars {
+    /// The map laid.
+    fn map(&self) -> &'static MapDef {
+        &MAPS[self.map.min(MAPS.len() - 1)]
+    }
+
+    /// The bases of the map's slots, and the base of slot `t`, which team `t` holds.
+    fn bases(&self) -> [Base; 8] {
+        self.map().bases()
+    }
+
+    fn base(&self, t: usize) -> Base {
+        self.map().base(t)
+    }
+
+    /// Lays the map `index` for the next round, in place of the one laid (a placement writes
+    /// its air as air: the new map takes the old one's place whole).
+    fn lay_map(&mut self, host: &mut dyn Host, index: usize) {
+        if index == self.map && self.arena.map() == MAPS[index].name {
+            return;
+        }
+        self.arena.forget(host);
+        self.map = index;
+        let [x, y, z] = common::MAP_AT;
+        self.arena = Arena::new(MAPS[index].name, BlockPos { x, y, z }, 0);
+        if let Err(err) = self.arena.lay(host) {
+            host.log(&format!(
+                "the map {} could not be laid: {err}",
+                MAPS[index].name
+            ));
+        }
+    }
+
     fn index_of(&self, player: PlayerId) -> Option<usize> {
         self.fighters.iter().position(|f| f.player == player)
     }
@@ -294,7 +335,7 @@ impl BedWars {
         self.fighters[index].back_at = None;
         self.fighters[index].shield_until = now + common::SPAWN_SHIELD_SECS * TICKS_PER_SECOND;
         let f = self.fighters[index].clone();
-        let base = BASES[f.team];
+        let base = self.base(f.team);
         host.teleport_facing(f.player, vec3(base.spawn()), base.spawn_yaw(), 0.0);
         host.set_game_mode(f.player, GameMode::Survival);
         host.set_health(f.player, 20);
@@ -322,15 +363,15 @@ impl BedWars {
         self.fighters[index].health = 20;
     }
 
-    /// Puts the bed of team `t` back, whole and turned, from its copy under the middle.
-    fn restore_bed(host: &mut dyn Host, t: usize) {
+    /// Puts the bed of `base` back, whole and turned, from its copy in the rock under it.
+    fn restore_bed(host: &mut dyn Host, base: Base) {
         let corner = |cells: [[i32; 3]; 2]| {
             let low = [0, 1, 2].map(|i| cells[0][i].min(cells[1][i]));
             let high = [0, 1, 2].map(|i| cells[0][i].max(cells[1][i]));
             (low, high)
         };
-        let (low, high) = corner(common::bed_vault(t));
-        let (dest, _) = corner(BASES[t].bed());
+        let (low, high) = corner(base.vault());
+        let (dest, _) = corner(base.bed());
         host.copy(
             Region {
                 min: pos(low),
@@ -342,7 +383,7 @@ impl BedWars {
 
     /// Takes away the bases nobody holds.
     fn lay_bases(&self, host: &mut dyn Host) {
-        for (t, base) in BASES.iter().enumerate() {
+        for (t, base) in self.bases().iter().enumerate() {
             if t >= self.sides.len() {
                 let (low, high) = base.region();
                 host.fill(
@@ -362,11 +403,15 @@ impl BedWars {
             return;
         }
         self.sides[t].bed = false;
-        for cell in BASES[t].bed() {
+        for cell in self.base(t).bed() {
             world::set_block(pos(cell), AIR);
         }
         let team = TEAMS[t].name;
-        client::play_sound("weather/thunder_near1", vec3(BASES[t].bed_centre()), 1.0);
+        client::play_sound(
+            "weather/thunder_near1",
+            vec3(self.base(t).bed_centre()),
+            1.0,
+        );
         let breaker = by.map(|i| {
             self.fighters[i].beds += 1;
             ctx.name(self.fighters[i].player)
@@ -461,7 +506,7 @@ impl BedWars {
                         continue;
                     }
                     // the shield of a spawn holds at the base only
-                    let home = BASES[fighter.team];
+                    let home = self.base(fighter.team);
                     if fighter.shield_until > now && !home.near(feet) {
                         self.fighters[index].shield_until = 0;
                     }
@@ -525,6 +570,7 @@ impl BedWars {
         }
         let secs = elapsed / TICKS_PER_SECOND;
         let (diamond_tier, crystal_tier) = common::tiers(secs);
+        let bases = self.bases();
         for (t, side) in self.sides.iter_mut().enumerate() {
             let forge = side.upgrades.forge as usize;
             let drops = [
@@ -538,12 +584,12 @@ impl BedWars {
                 }
                 if elapsed.is_multiple_of(every) && side.lying[k] < resource.cap() {
                     side.lying[k] += 1;
-                    world::drop_item(item(resource.item()), 1, vec3(BASES[t].forge()));
+                    world::drop_item(item(resource.item()), 1, vec3(bases[t].forge()));
                 }
             }
         }
         if elapsed.is_multiple_of(common::DIAMOND_TICKS[diamond_tier]) {
-            for (k, at) in common::diamond_drops().into_iter().enumerate() {
+            for (k, at) in self.map().diamond_drops().into_iter().enumerate() {
                 if self.diamonds[k] < Resource::Diamond.cap() {
                     self.diamonds[k] += 1;
                     world::drop_item(item("diamond"), 1, vec3(at));
@@ -554,7 +600,7 @@ impl BedWars {
             && self.crystals < Resource::Crystal.cap()
         {
             self.crystals += 1;
-            world::drop_item(item("crystal_shard"), 1, vec3(common::CRYSTAL_DROP));
+            world::drop_item(item("crystal_shard"), 1, vec3(self.map().crystal_drop()));
         }
     }
 
@@ -565,17 +611,18 @@ impl BedWars {
             .filter_map(|i| Self::feet(ctx.host, self.fighters[i].player))
             .collect();
         let near = |at: [f32; 3]| feet.iter().any(|&f| far(f, at) <= PICKUP_REACH);
+        let bases = self.bases();
         for (t, side) in self.sides.iter_mut().enumerate() {
-            if near(BASES[t].forge()) {
+            if near(bases[t].forge()) {
                 side.lying = [0; 3];
             }
         }
-        for (k, at) in common::diamond_drops().into_iter().enumerate() {
+        for (k, at) in self.map().diamond_drops().into_iter().enumerate() {
             if near(at) {
                 self.diamonds[k] = 0;
             }
         }
-        if near(common::CRYSTAL_DROP) {
+        if near(self.map().crystal_drop()) {
             self.crystals = 0;
         }
     }
@@ -584,12 +631,13 @@ impl BedWars {
     /// heal pools.
     fn upkeep(&mut self, ctx: &mut Ctx, now: u64) {
         for (t, side) in self.sides.iter().enumerate() {
-            let broken = BASES[t]
+            let broken = self
+                .base(t)
                 .bed()
                 .iter()
                 .any(|&cell| world::get_block(pos(cell)) != self.blocks.beds[t]);
             if side.bed && broken {
-                Self::restore_bed(ctx.host, t);
+                Self::restore_bed(ctx.host, self.base(t));
             }
         }
         let smith = mob("smith");
@@ -598,7 +646,7 @@ impl BedWars {
             if !here {
                 self.smiths[t] = ctx
                     .host
-                    .spawn_mob(smith, vec3(BASES[t].shop_feet()))
+                    .spawn_mob(smith, vec3(self.base(t).shop_feet()))
                     .map(kept);
             }
             // held at his counter, unpushed, turning to his buyers; again each second, as a
@@ -618,7 +666,7 @@ impl BedWars {
             })
             .collect();
         for t in 0..self.sides.len() {
-            let base = BASES[t];
+            let base = self.base(t);
             if self.sides[t].upgrades.heal_pool {
                 for (i, at) in feet.iter().enumerate() {
                     if self.fighters[i].team == t && at.is_some_and(|at| base.near(at)) {
@@ -660,11 +708,11 @@ impl BedWars {
                 common::CRYSTAL_TICKS[crystal_tier],
             ),
         ];
-        let drops = common::diamond_drops();
+        let drops = self.map().diamond_drops();
         for (k, id) in Self::LABELS.iter().enumerate() {
             let (title, colour, tier, every) = gens[usize::from(k == 4)];
             let at = if k == 4 {
-                common::CRYSTAL_DROP
+                self.map().crystal_drop()
             } else {
                 drops[k]
             };
@@ -792,6 +840,7 @@ impl BedWars {
         }
         // the bridges: a few cells each a tick
         let mut done = Vec::new();
+        let map = self.map();
         for (k, bridge) in self.bridges.iter_mut().enumerate() {
             let wool = block(TEAMS[bridge.team].wool);
             for _ in 0..common::EGG_CELLS_PER_TICK {
@@ -799,7 +848,7 @@ impl BedWars {
                     break;
                 }
                 let cell = bridge.cells.remove(0);
-                if Self::free(cell) {
+                if Self::free(map, cell) {
                     world::set_block(pos(cell), wool);
                     self.placed.insert(cell);
                 }
@@ -816,10 +865,10 @@ impl BedWars {
 
     /// Whether a cell may take a block a throw or a tower lays: in the build zone, not
     /// protected, and empty.
-    fn free(cell: [i32; 3]) -> bool {
+    fn free(map: &MapDef, cell: [i32; 3]) -> bool {
         let (low, high) = common::build_zone();
         let inside = (0..3).all(|i| (low[i]..=high[i]).contains(&cell[i]));
-        inside && !common::protected(cell) && world::get_block(pos(cell)) == AIR
+        inside && !common::protected(map, cell) && world::get_block(pos(cell)) == AIR
     }
 
     /// The towers rising: a few cells each a tick, their users lifted with their pillar.
@@ -833,7 +882,7 @@ impl BedWars {
                     break;
                 }
                 let TowerCell { at, lift } = self.towers[k].cells.remove(0);
-                if !Self::free(at) {
+                if !Self::free(self.map(), at) {
                     continue;
                 }
                 // its user is lifted only while it stands in the column
@@ -880,7 +929,7 @@ impl BedWars {
         if beds {
             for t in 0..self.sides.len() {
                 if self.sides[t].bed && owner_team != Some(t) {
-                    only.extend(BASES[t].bed().map(pos));
+                    only.extend(self.base(t).bed().map(pos));
                 }
             }
         }
@@ -902,7 +951,7 @@ impl BedWars {
         for cell in &result.broken {
             let cell = [cell.x, cell.y, cell.z];
             self.placed.remove(&cell);
-            if let Some(t) = (0..self.sides.len()).find(|&t| BASES[t].bed().contains(&cell)) {
+            if let Some(t) = (0..self.sides.len()).find(|&t| self.base(t).bed().contains(&cell)) {
                 beds_hit.insert(t);
             }
         }
@@ -1193,7 +1242,7 @@ impl BedWars {
             .and_then(Ware::of)
             .ok_or_else(|| client::lang_line("bedwars.command.no_offer", &[]))?;
         let near = Self::feet(ctx.host, player).is_some_and(|at| {
-            (0..self.sides.len()).any(|t| far(at, BASES[t].shop_feet()) <= SHOP_REACH)
+            (0..self.sides.len()).any(|t| far(at, self.base(t).shop_feet()) <= SHOP_REACH)
         });
         if !near {
             return Err(client::lang_line("bedwars.command.too_far", &[]));
@@ -1337,7 +1386,7 @@ impl Game for BedWars {
         }
         // laid at once, so that the players wait in its gallery
         let [x, y, z] = common::MAP_AT;
-        let mut arena = Arena::new(common::MAP_NAME, BlockPos { x, y, z }, 0);
+        let mut arena = Arena::new(MAPS[0].name, BlockPos { x, y, z }, 0);
         if let Err(err) = arena.lay(&mut ModHost) {
             log::warn(&format!("the map could not be laid: {err}"));
         }
@@ -1350,6 +1399,7 @@ impl Game for BedWars {
             .collect();
         BedWars {
             arena,
+            map: 0,
             blocks: Blocks {
                 beds: TEAMS.iter().map(|team| block(team.bed)).collect(),
                 soft,
@@ -1373,13 +1423,15 @@ impl Game for BedWars {
 
     fn settings(&self) -> Settings {
         let most = common::max_players(2) as u32;
+        let map = self.map();
         let mut settings = Settings::new("bedwars.name", 2, most, vec3(common::WAITING_SPAWN));
         // The roll and the slide, lent and locked (`docs/design/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = vec3([0.5, common::FEET_Y, 0.5]);
-        settings.stage_radius = common::BASE_DISTANCE as f32 + 4.0;
+        settings.stage_radius = map.stage_radius();
         settings.replay_secs = 3;
-        settings.intro_goal = "bedwars.intro.goal".to_string();
+        // the goal names the map
+        settings.intro_goal = map.goal.to_string();
         settings.intro_rules = vec![
             rule(TEAMS[0].bed, "bedwars.intro.bed"),
             rule("iron_ingot", "bedwars.intro.shop"),
@@ -1388,14 +1440,26 @@ impl Game for BedWars {
         settings
     }
 
-    /// The players of a team: one, each its base, or two (the default).
+    /// The players of a team: one, each its base, two (the default), three or four; and the
+    /// map, at random (the default) or one by its name.
     fn options(&self) -> Vec<GameOption> {
         let sizes = [
             ("solo", "bedwars.option.team_size.solo"),
             ("duo", "bedwars.option.team_size.duo"),
+            ("trio", "bedwars.option.team_size.trio"),
+            ("squad", "bedwars.option.team_size.squad"),
         ];
         let size = GameOption::new(TEAM_SIZE, "bedwars.option.team_size", &sizes);
-        vec![size.with_default("duo")]
+        let keys: Vec<(String, String)> = std::iter::once(RANDOM_MAP)
+            .chain(MAPS.iter().map(|map| map.name))
+            .map(|name| (name.to_string(), format!("bedwars.option.map.{name}")))
+            .collect();
+        let maps: Vec<(&str, &str)> = keys
+            .iter()
+            .map(|(name, key)| (name.as_str(), key.as_str()))
+            .collect();
+        let map = GameOption::new(MAP_OPTION, "bedwars.option.map", &maps);
+        vec![size.with_default("duo"), map.with_default(RANDOM_MAP)]
     }
 
     /// A round lasts up to 13 minutes: never a series.
@@ -1403,11 +1467,24 @@ impl Game for BedWars {
         false
     }
 
-    /// A team a base: 4 players at most one a team, 8 two a team.
+    /// A player's colour in the results, the replay and the camera's list: its team's, of the
+    /// eight.
+    fn colour(&self, _: &Ctx, player: PlayerId) -> Option<u32> {
+        self.team_of(player).map(|t| TEAMS[t].colour)
+    }
+
+    /// A team a base: 8 players at most one a team, 16 two a team, 12 three, 16 four.
     fn settings_with(&self, mut settings: Settings, choices: &[(String, String)]) -> Settings {
         let per_team = common::per_team(options::choice(choices, TEAM_SIZE));
         settings.max_players = common::max_players(per_team) as u32;
         settings
+    }
+
+    /// The map of the round: the one the option names, or one drawn among those but the last,
+    /// laid over the last if it changed, before the camera of the intro shows it.
+    fn on_intro(&mut self, ctx: &mut Ctx) {
+        let index = common::maps::pick(ctx.option(MAP_OPTION), ctx.now(), self.map);
+        self.lay_map(ctx.host, index);
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
@@ -1593,7 +1670,7 @@ impl Game for BedWars {
     fn on_block_placed(&mut self, ctx: &mut Ctx, event: BlockEvent) {
         let BlockPos { x, y, z } = event.pos;
         let at = [x, y, z];
-        if self.playing() && !common::protected(at) {
+        if self.playing() && !common::protected(self.map(), at) {
             // a TNT lights itself at once
             if block(common::TNT) == event.block {
                 let lit = ctx.host.prime_tnt(event.pos, common::TNT_FUSE_TICKS, false);
@@ -1628,7 +1705,7 @@ impl Game for BedWars {
             }
             return;
         }
-        let bed = (0..self.sides.len()).find(|&t| BASES[t].bed().contains(&at));
+        let bed = (0..self.sides.len()).find(|&t| self.base(t).bed().contains(&at));
         if let (true, Some(t)) = (playing, bed) {
             let breaker = self.index_of(event.player);
             let mine = breaker.is_some_and(|i| self.fighters[i].team == t);
@@ -1642,7 +1719,7 @@ impl Game for BedWars {
             }
             // a bed breaks whole: it comes back whole, turned
             if self.sides[t].bed {
-                Self::restore_bed(ctx.host, t);
+                Self::restore_bed(ctx.host, self.base(t));
             }
             return;
         }
@@ -1712,25 +1789,45 @@ impl Game for BedWars {
             _ => 0,
         };
         let mine = self.team_of(viewer);
-        let entries = self
+        let teams: Vec<HudTeam> = self
             .sides
             .iter()
             .enumerate()
-            .map(|(t, side)| {
-                let players = self.standing(ctx, t);
-                let value = match (players, side.bed) {
-                    (0, _) => "bedwars.hud.out".to_string(),
-                    // a value is 16 characters at most: its keys are short
-                    (n, true) => format!("bedwars.hud.b{}", n.min(2)),
-                    (n, false) => format!("bedwars.hud.n{}", n.min(2)),
-                };
-                HudEntry {
-                    label: TEAMS[t].name.to_string(),
-                    value,
-                    color: TEAMS[t].colour,
-                    you: mine == Some(t),
-                    out: players == 0,
+            .map(|(t, side)| HudTeam {
+                players: self.standing(ctx, t),
+                bed: side.bed,
+                mine: mine == Some(t),
+            })
+            .collect();
+        // six scores at most: past six teams, the viewer's and the counts of all
+        let count = |label: &str, left: usize, of: usize| HudEntry {
+            label: label.to_string(),
+            value: format!("{left}/{of}"),
+            color: HUD_COUNT_COLOUR,
+            you: false,
+            out: left == 0,
+        };
+        let entries = common::hud_chips(&teams)
+            .into_iter()
+            .map(|chip| match chip {
+                Chip::Team(t) => {
+                    let HudTeam { players, bed, .. } = teams[t];
+                    let value = match (players, bed) {
+                        (0, _) => "bedwars.hud.out".to_string(),
+                        // a value is 16 characters at most: its keys are short
+                        (n, true) => format!("bedwars.hud.b{}", n.min(4)),
+                        (n, false) => format!("bedwars.hud.n{}", n.min(4)),
+                    };
+                    HudEntry {
+                        label: TEAMS[t].name.to_string(),
+                        value,
+                        color: TEAMS[t].colour,
+                        you: mine == Some(t),
+                        out: players == 0,
+                    }
                 }
+                Chip::TeamsLeft { left, of } => count("bedwars.hud.teams", left, of),
+                Chip::BedsLeft { left, of } => count("bedwars.hud.beds", left, of),
             })
             .collect();
         let secs = elapsed / TICKS_PER_SECOND;
@@ -1806,6 +1903,7 @@ impl Game for BedWars {
         common::sidebar(
             next.as_ref().map(|(name, clock)| (*name, clock.as_str())),
             rising,
+            self.map().key,
             &rows,
             counts,
         )

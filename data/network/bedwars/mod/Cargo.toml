@@ -1,10 +1,10 @@
-# The mods of Bed Wars (`bedwars`), a game of the official network. `common` holds the map
-# (written as the saved map `maps/bedwars.ron`), its bases, the generators and their timeline, the
-# shop, the flights of the fireballs, the pearls and the bridge eggs, and the rules of scoring, a
-# plain library tested natively (`--target x86_64-unknown-linux-gnu --release`, as
-# `scripts/check.sh` does); `gameplay` (`gameplay.wasm`) lays the map with the kit's `Arena` and
-# plays the round with the kit of the mini-games (`docs/MINIGAMES.md`). The pack has no worldgen:
-# the map is a saved map, laid in a void world and put back each round.
+# The mods of Bed Wars (`bedwars`), a game of the official network. `common` holds the maps
+# (each written as a saved map, `maps/<name>.ron`), their bases, the generators and their
+# timeline, the shop, the flights of the fireballs, the pearls and the bridge eggs, and the rules
+# of scoring, a plain library tested natively (`--target x86_64-unknown-linux-gnu --release`, as
+# `scripts/check.sh` does); `gameplay` (`gameplay.wasm`) lays the map of a round with the kit's
+# `Arena` and plays the round with the kit of the mini-games (`docs/MINIGAMES.md`). The pack has
+# no worldgen: a map is a saved map, laid in a void world and put back each round.
 [workspace]
 resolver = "2"
 members = ["common", "gameplay"]

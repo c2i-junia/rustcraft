@@ -1,16 +1,19 @@
 use super::*;
+use crate::maps::{build, cell, marks, saved_map, Style, DAIS};
 use std::collections::{HashSet, VecDeque};
 
-fn solid(at: [i32; 3]) -> bool {
-    cell(at[0], at[1], at[2]).is_some()
+fn solid(map: &MapDef, at: [i32; 3]) -> bool {
+    cell(map, at[0], at[1], at[2]).is_some()
 }
 
-/// The cells a player walks to from `from` (its feet), on top of blocks, a block up or down.
-fn walkable(from: [i32; 3]) -> HashSet<[i32; 3]> {
+/// The cells a player walks to from `from` (its feet) on `map`, on top of blocks, a block up or
+/// down.
+fn walkable(map: &MapDef, from: [i32; 3]) -> HashSet<[i32; 3]> {
     let mut seen = HashSet::from([from]);
     let mut open = VecDeque::from([from]);
-    let stands =
-        |[x, y, z]: [i32; 3]| solid([x, y - 1, z]) && !solid([x, y, z]) && !solid([x, y + 1, z]);
+    let stands = |[x, y, z]: [i32; 3]| {
+        solid(map, [x, y - 1, z]) && !solid(map, [x, y, z]) && !solid(map, [x, y + 1, z])
+    };
     while let Some([x, y, z]) = open.pop_front() {
         for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
             for dy in [-1, 0, 1] {
@@ -28,137 +31,389 @@ fn feet([x, y, z]: [f32; 3]) -> [i32; 3] {
     [x.floor() as i32, y as i32, z.floor() as i32]
 }
 
-#[test]
-fn the_saved_map_of_the_pack_is_the_map_of_common() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../maps/bedwars.ron");
-    let made = saved_map();
-    if std::env::var_os("UPDATE_MAP").is_some() {
-        std::fs::write(path, &made).unwrap();
+/// The quoted strings of `text`, each with what follows it.
+fn quoted(text: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('"') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('"') else {
+            break;
+        };
+        out.push((&after[..end], &after[end + 1..]));
+        rest = &after[end + 1..];
     }
-    let saved = std::fs::read_to_string(path).expect("maps/bedwars.ron, UPDATE_MAP=1 writes it");
-    assert!(
-        saved == made,
-        "maps/bedwars.ron is not the map of common: UPDATE_MAP=1 writes it"
-    );
-    assert!(MAP_SIZE.iter().product::<i32>() <= 1 << 21);
-    for (name, at) in marks() {
-        for i in 0..3 {
-            assert!((0..MAP_SIZE[i]).contains(&at[i]), "{name}");
+    out
+}
+
+/// The blocks of the game, roughly: the names `data/content/rustcraft/*.ron` defines (a string
+/// followed by `: (`), those of its families written out for each word of their lists (`{c}`
+/// for each colour), but those they leave out. Enough to catch a misspelt block.
+fn blocks_of_the_game() -> HashSet<String> {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../content/rustcraft");
+    let mut names = HashSet::new();
+    for entry in std::fs::read_dir(dir).expect("data/content/rustcraft") {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        let strings = quoted(&text);
+        // the lists of the families' words: `"c": ["white", ...]`
+        let mut words: Vec<(String, Vec<String>)> = Vec::new();
+        for (i, (name, after)) in strings.iter().enumerate() {
+            if name.len() <= 2 && after.starts_with(": [") {
+                let list_end = after.find(']').unwrap_or(0);
+                let count = quoted(&after[..list_end]).len();
+                let list = strings[i + 1..i + 1 + count]
+                    .iter()
+                    .map(|(w, _)| w.to_string())
+                    .collect();
+                words.push((format!("{{{name}}}"), list));
+            }
+        }
+        let mut except = HashSet::new();
+        if let Some(at) = text.find("except: [") {
+            let list = &text[at..];
+            let list = &list[..list.find(']').unwrap_or(0)];
+            except.extend(quoted(list).into_iter().map(|(name, _)| name.to_string()));
+        }
+        for (name, after) in strings {
+            if !after.starts_with(": (") {
+                continue;
+            }
+            let mut made = vec![name.to_string()];
+            for (key, list) in &words {
+                made = made
+                    .into_iter()
+                    .flat_map(|name| {
+                        if name.contains(key.as_str()) {
+                            list.iter().map(|w| name.replace(key.as_str(), w)).collect()
+                        } else {
+                            vec![name]
+                        }
+                    })
+                    .collect();
+            }
+            let family = name.contains('{');
+            names.extend(
+                made.into_iter()
+                    .filter(|name| !name.contains('{') && !(family && except.contains(name))),
+            );
         }
     }
-    // nothing on the edge of the box, nothing under its floor or over its roof
-    for y in MAP_AT[1] - 2..MAP_AT[1] + MAP_SIZE[1] + 2 {
-        for i in -2..MAP_SIZE[0] + 2 {
-            for [x, z] in [
-                [MAP_AT[0] + i, MAP_AT[2]],
-                [MAP_AT[0], MAP_AT[2] + i],
-                [MAP_AT[0] + i, MAP_AT[2] + MAP_SIZE[2] - 1],
-                [MAP_AT[0] + MAP_SIZE[0] - 1, MAP_AT[2] + i],
-            ] {
-                assert!(!solid([x, y, z]), "{x} {y} {z}");
+    names
+}
+
+#[test]
+fn the_saved_maps_of_the_pack_are_the_maps_of_common() {
+    assert!(MAP_SIZE.iter().product::<i32>() <= 1 << 21);
+    for map in &MAPS {
+        let path = format!("{}/../../maps/{}.ron", env!("CARGO_MANIFEST_DIR"), map.name);
+        let made = saved_map(map);
+        if std::env::var_os("UPDATE_MAP").is_some() {
+            std::fs::write(&path, &made).unwrap();
+        }
+        let saved = std::fs::read_to_string(&path)
+            .unwrap_or_else(|_| panic!("{path}: UPDATE_MAP=1 writes it"));
+        assert!(
+            saved == made,
+            "maps/{}.ron is not the map of common: UPDATE_MAP=1 writes it",
+            map.name
+        );
+        for (name, at) in marks(map) {
+            for i in 0..3 {
+                assert!((0..MAP_SIZE[i]).contains(&at[i]), "{} {name}", map.name);
+            }
+        }
+        // nothing on the edge of the box, nothing under its floor or over its roof
+        for y in MAP_AT[1] - 2..MAP_AT[1] + MAP_SIZE[1] + 2 {
+            for i in -2..MAP_SIZE[0] + 2 {
+                for [x, z] in [
+                    [MAP_AT[0] + i, MAP_AT[2]],
+                    [MAP_AT[0], MAP_AT[2] + i],
+                    [MAP_AT[0] + i, MAP_AT[2] + MAP_SIZE[2] - 1],
+                    [MAP_AT[0] + MAP_SIZE[0] - 1, MAP_AT[2] + i],
+                ] {
+                    assert!(!solid(map, [x, y, z]), "{} {x} {y} {z}", map.name);
+                }
+            }
+        }
+        for x in MAP_AT[0]..MAP_AT[0] + MAP_SIZE[0] {
+            for z in MAP_AT[2]..MAP_AT[2] + MAP_SIZE[2] {
+                assert!(
+                    !solid(map, [x, MAP_AT[1], z]),
+                    "the islands hang within the box"
+                );
+                assert!(!solid(map, [x, MAP_AT[1] + MAP_SIZE[1] - 1, z]));
             }
         }
     }
-    for x in MAP_AT[0]..MAP_AT[0] + MAP_SIZE[0] {
-        for z in MAP_AT[2]..MAP_AT[2] + MAP_SIZE[2] {
-            assert!(!solid([x, MAP_AT[1], z]), "the islands hang within the box");
-            assert!(!solid([x, MAP_AT[1] + MAP_SIZE[1] - 1, z]));
+    // the box is within the chunks a network game keeps loaded about its spawn (eight)
+    assert!(MAP_AT[0].abs().max(MAP_AT[0] + MAP_SIZE[0]) <= 8 * 16);
+    assert_eq!(MAP_AT[0], MAP_AT[2]);
+}
+
+#[test]
+fn every_block_of_the_maps_is_a_block_of_the_game() {
+    let known = blocks_of_the_game();
+    assert!(known.contains("stone") && known.contains("white_banner"));
+    for map in &MAPS {
+        let used: HashSet<&str> = maps::cells(map).iter().map(|(_, b)| b.name).collect();
+        let mut unknown: Vec<&&str> = used.iter().filter(|b| !known.contains(**b)).collect();
+        unknown.sort();
+        assert!(unknown.is_empty(), "{}: {unknown:?}", map.name);
+        // and a good few of them: a map is not a slab of one stone
+        assert!(used.len() >= 30, "{}: {} blocks", map.name, used.len());
+    }
+    for team in TEAMS {
+        for block in [
+            team.wool,
+            team.clay,
+            team.glass,
+            team.concrete,
+            team.bed,
+            team.lantern,
+            team.hanging,
+            team.banner,
+        ] {
+            assert!(known.contains(block), "{block}");
         }
     }
+}
+
+#[test]
+fn the_maps_differ_and_are_picked_by_name_or_at_random() {
+    let names: HashSet<&str> = MAPS.iter().map(|map| map.name).collect();
+    assert_eq!(names.len(), MAPS.len());
+    let styles: HashSet<_> = MAPS.iter().map(|map| format!("{:?}", map.style)).collect();
+    assert_eq!(styles.len(), MAPS.len());
+    assert_eq!(MAPS[0].style, Style::Forge);
+    for (i, map) in MAPS.iter().enumerate() {
+        assert_eq!(maps::pick(map.name, 7, i), i, "a map chosen stays");
+        assert!(map.key.starts_with("bedwars.map.") && map.goal.starts_with("bedwars.intro.goal."));
+        assert_ne!(map.theme.top, MAPS[(i + 1) % MAPS.len()].theme.top);
+    }
+    // at random, each map but the last comes up
+    for last in 0..MAPS.len() {
+        let drawn: HashSet<usize> = (0..64)
+            .map(|seed| maps::pick(RANDOM_MAP, seed, last))
+            .collect();
+        assert_eq!(drawn.len(), MAPS.len() - 1);
+        assert!(!drawn.contains(&last));
+    }
+    assert_eq!(maps::pick(RANDOM_MAP, 5, 0), maps::pick(RANDOM_MAP, 5, 0));
 }
 
 #[test]
 fn each_base_has_its_bed_its_forge_its_shopkeeper_and_looks_at_the_middle() {
-    for (t, base) in BASES.iter().enumerate() {
-        let team = &TEAMS[t];
-        for [x, y, z] in base.bed() {
-            assert_eq!(cell(x, y, z), Some(team.bed), "base {t}");
-            assert!(solid([x, y - 1, z]), "the bed lies on the island");
+    for map in &MAPS {
+        let solid = |at| solid(map, at);
+        let bases = map.bases();
+        for (t, base) in bases.iter().enumerate() {
+            let team = &TEAMS[t];
+            for [x, y, z] in base.bed() {
+                assert_eq!(cell(map, x, y, z), Some(team.bed), "{} base {t}", map.name);
+                assert!(solid([x, y - 1, z]), "the bed lies on the island");
+            }
+            let [fx, _, fz] = feet(base.forge());
+            assert_eq!(cell(map, fx, SURFACE_Y, fz), Some(FORGE_PAD));
+            assert!(!solid([fx, SURFACE_Y + 1, fz]), "the drops lie free");
+            // the spawn stands free and reaches the bed, the forge and the counter
+            let spawn = feet(base.spawn());
+            assert!(!solid(spawn) && !solid([spawn[0], spawn[1] + 1, spawn[2]]));
+            let walk = walkable(map, spawn);
+            assert!(
+                walk.contains(&[fx, SURFACE_Y + 1, fz]),
+                "{} base {t}: the forge",
+                map.name
+            );
+            let [head, foot] = base.bed();
+            let beside = |[x, y, z]: [i32; 3]| {
+                [[x + 1, y, z], [x - 1, y, z], [x, y, z + 1], [x, y, z - 1]]
+                    .iter()
+                    .any(|at| walk.contains(at))
+            };
+            assert!(
+                beside(head) && beside(foot),
+                "{} base {t}: the bed",
+                map.name
+            );
+            // the way out to the front is open
+            let [ox, oz] = base.at(BASE_FRONT, 0);
+            assert!(
+                walk.contains(&[ox, SURFACE_Y + 1, oz]),
+                "{} base {t}: the front",
+                map.name
+            );
+            // the shopkeeper is shut in his stall, and traded with over the counter
+            let shop = base.shop();
+            assert!(!solid(shop) && !solid([shop[0], shop[1] + 1, shop[2]]));
+            assert!(solid([shop[0], shop[1] - 1, shop[2]]), "he stands");
+            assert!(solid([shop[0], shop[1] + 2, shop[2]]), "his roof");
+            assert_eq!(walkable(map, shop).len(), 1, "he cannot leave");
+            let [cx, cz] = base.at(SHOP_AT[0], SHOP_AT[1] + 2);
+            assert!(
+                walk.contains(&[cx, SURFACE_Y + 1, cz]),
+                "{} base {t}: before the counter",
+                map.name
+            );
+            // its colours: the rim of concrete, banners and lanterns
+            let [rx, rz] = base.at(BASE_BACK, 0);
+            assert_eq!(cell(map, rx, SURFACE_Y, rz), Some(team.concrete));
+            let coloured = build(map);
+            let mut banners = 0;
+            for a in BASE_FRONT - 1..=BASE_BACK {
+                for b in -BASE_HALF..=BASE_HALF {
+                    let [x, z] = base.at(a, b);
+                    for level in 1..=6 {
+                        if coloured.name([x, SURFACE_Y + level, z]) == Some(team.banner) {
+                            banners += 1;
+                        }
+                    }
+                }
+            }
+            assert!(banners >= 4, "{} base {t}: {banners} banners", map.name);
+            // the spawn's yaw looks at the middle
+            let yaw = base.spawn_yaw().to_radians();
+            let look = [-yaw.sin(), -yaw.cos()];
+            let to_middle = [-base.out[0] as f32, -base.out[1] as f32];
+            assert!((look[0] - to_middle[0]).abs() < 1e-4 && (look[1] - to_middle[1]).abs() < 1e-4);
+            // a base reaches its own bed with its traps, not another's
+            assert!(base.near(base.bed_centre()));
+            for (u, other) in bases.iter().enumerate() {
+                if u != t {
+                    assert!(!base.near(other.spawn()), "{t} near {u}");
+                    assert!(!base.near(other.bed_centre()), "{t} near the bed of {u}");
+                    for a in BASE_FRONT..=BASE_BACK {
+                        for b in -BASE_HALF..=BASE_HALF {
+                            let [x, z] = other.at(a, b);
+                            assert!(!(Base::holds_local(a, b) && base.holds(x, z)), "{t} on {u}");
+                        }
+                    }
+                }
+            }
+            // the local frame turns back
+            for a in -3..3 {
+                for b in -3..3 {
+                    let [x, z] = base.at(a, b);
+                    assert_eq!(base.local(x, z), [a, b]);
+                }
+            }
+            // its region holds all of it, in one fill
+            let (low, high) = base.region();
+            let cells: i32 = (0..3).map(|i| high[i] - low[i] + 1).product();
+            assert!(cells <= REGION_CELLS);
+            for a in BASE_FRONT - 1..=BASE_BACK {
+                for b in -BASE_HALF..=BASE_HALF {
+                    let [x, z] = base.at(a, b);
+                    for y in MAP_AT[1]..SURFACE_Y + 12 {
+                        let mine = Base::holds_local(a, b) || (a == BASE_FRONT - 1 && b.abs() <= 1);
+                        if solid([x, y, z]) && mine {
+                            let inside = (0..3).all(|i| (low[i]..=high[i]).contains(&[x, y, z][i]));
+                            assert!(inside, "{} base {t}: {x} {y} {z} in its region", map.name);
+                        }
+                    }
+                }
+            }
         }
-        let [fx, _, fz] = feet(base.forge());
-        assert_eq!(cell(fx, SURFACE_Y, fz), Some(FORGE_PAD));
-        assert!(!solid([fx, SURFACE_Y + 1, fz]), "the drops lie free");
-        // the spawn stands free and reaches the bed, the forge and the counter
-        let spawn = feet(base.spawn());
-        let walk = walkable(spawn);
-        assert!(
-            walk.contains(&[fx, SURFACE_Y + 1, fz]),
-            "base {t}: the forge"
-        );
-        let [head, foot] = base.bed();
-        let beside = |[x, y, z]: [i32; 3]| {
-            [[x + 1, y, z], [x - 1, y, z], [x, y, z + 1], [x, y, z - 1]]
-                .iter()
-                .any(|at| walk.contains(at))
+        for [x, z] in map.diamond_islands() {
+            assert_eq!(cell(map, x, SURFACE_Y, z), Some(DIAMOND_PAD));
+        }
+        assert_eq!(cell(map, 0, SURFACE_Y + DAIS, 0), Some(CRYSTAL_PAD));
+        assert!(!solid(feet(map.crystal_drop())));
+    }
+}
+
+#[test]
+fn the_slots_of_the_bases_spread_the_teams_around_the_middle() {
+    for map in &MAPS {
+        let bases = map.bases();
+        let angle = |t: usize| {
+            let [x, z] = bases[t].centre;
+            (z as f32).atan2(x as f32).to_degrees()
         };
-        assert!(beside(head) || beside(foot), "base {t}: the bed");
-        // the shopkeeper is shut in his stall, and traded with over the counter
-        let shop = base.shop();
-        assert!(!solid(shop) && !solid([shop[0], shop[1] + 1, shop[2]]));
-        assert!(solid([shop[0], shop[1] - 1, shop[2]]), "he stands");
-        assert!(solid([shop[0], shop[1] + 2, shop[2]]), "his roof");
-        assert_eq!(walkable(shop).len(), 1, "he cannot leave");
-        let [cx, cz] = base.at(SHOP_AT[0], SHOP_AT[1] + 2);
-        assert!(
-            walk.contains(&[cx, SURFACE_Y + 1, cz]),
-            "before the counter"
-        );
-        // the spawn's yaw looks at the middle
-        let yaw = base.spawn_yaw().to_radians();
-        let look = [-yaw.sin(), -yaw.cos()];
-        let to_middle = [-base.out[0] as f32, -base.out[1] as f32];
-        assert!((look[0] - to_middle[0]).abs() < 1e-4 && (look[1] - to_middle[1]).abs() < 1e-4);
-        // a base reaches its own bed with its traps, not another's
-        assert!(base.near(base.bed_centre()));
-        for (u, other) in BASES.iter().enumerate() {
-            if u != t {
-                assert!(!base.near(other.spawn()), "{t} near {u}");
-                assert!(!base.holds(other.centre[0], other.centre[1]));
-            }
+        let apart = |t: usize, u: usize| {
+            let d = (angle(t) - angle(u)).rem_euclid(360.0);
+            d.min(360.0 - d)
+        };
+        // a duel face to face, four teams in a square, every slot its own way out
+        assert!((apart(0, 1) - 180.0).abs() < 1.0);
+        for t in 0..4 {
+            let nearest = (0..4)
+                .filter(|&u| u != t)
+                .map(|u| apart(t, u))
+                .fold(f32::MAX, f32::min);
+            assert!((nearest - 90.0).abs() < 1.0, "{t}: {nearest}");
         }
-        // the local frame turns back
-        for a in -3..3 {
-            for b in -3..3 {
-                let [x, z] = base.at(a, b);
-                assert_eq!(base.local(x, z), [a, b]);
+        for t in 0..8 {
+            for u in 0..8 {
+                if t != u {
+                    assert!(apart(t, u) > 20.0, "{} {t} {u}", map.name);
+                }
             }
+            let [x, z] = bases[t].centre;
+            let out = bases[t].out;
+            assert!(x * out[0] + z * out[1] > 0, "{t} faces the middle");
         }
     }
-    for [x, z] in DIAMOND_ISLANDS {
-        assert_eq!(cell(x, SURFACE_Y, z), Some(DIAMOND_PAD));
-    }
-    assert_eq!(cell(0, SURFACE_Y, 0), Some(CRYSTAL_PAD));
 }
 
 #[test]
 fn no_island_touches_another_so_every_way_is_built() {
-    let middle = walkable(feet(CRYSTAL_DROP));
-    for base in BASES {
-        assert!(!middle.contains(&feet(base.spawn())));
+    for map in &MAPS {
+        let middle = walkable(map, feet(map.crystal_drop()));
+        assert!(middle.len() > 300, "{} {}", map.name, middle.len());
+        for base in map.bases() {
+            assert!(!middle.contains(&feet(base.spawn())));
+        }
+        for drop in map.diamond_drops() {
+            assert!(!middle.contains(&feet(drop)));
+            // an island of diamonds is a small one, about its pad
+            let island = walkable(map, feet(drop));
+            assert!(
+                (40..=140).contains(&island.len()),
+                "{} {}",
+                map.name,
+                island.len()
+            );
+        }
+        // a base walks to its own island only
+        let base = map.base(0);
+        let own = walkable(map, feet(base.spawn()));
+        for other in map.bases().iter().skip(1) {
+            assert!(!own.contains(&feet(other.spawn())));
+        }
+        assert!(own.iter().all(|&[x, _, z]| base.holds(x, z)));
     }
-    for drop in diamond_drops() {
-        assert!(!middle.contains(&feet(drop)));
-    }
-    // a bridge from a base's front to the middle is short: a duel bridges in seconds
-    let base = BASES[0];
-    let front = base.at(BASE_FRONT, 0)[0].abs();
-    let gap = front as f32 - MIDDLE_RADIUS;
-    assert!((8.0..=14.0).contains(&gap), "{gap} blocks to bridge");
 }
 
 #[test]
-fn the_map_turns_into_itself_but_for_the_colours_of_the_teams() {
+fn a_map_turns_into_itself_but_for_the_colours_of_the_teams() {
     let colours: HashSet<&str> = TEAMS
         .iter()
-        .flat_map(|team| [team.concrete, team.lantern, team.bed])
+        .flat_map(|team| {
+            [
+                team.concrete,
+                team.lantern,
+                team.hanging,
+                team.banner,
+                team.bed,
+                team.glass,
+            ]
+        })
         .collect();
     let plain =
         |block: Option<&'static str>| block.map(|b| if colours.contains(b) { "colour" } else { b });
-    // over the undersides, which are ragged: a quarter turn, (x, z) to (-z, x)
-    for y in SURFACE_Y..=GALLERY_Y + 4 {
-        for x in -36..=36 {
-            for z in -36..=36 {
-                assert_eq!(plain(cell(x, y, z)), plain(cell(-z, y, x)), "{x} {y} {z}");
+    for map in &MAPS {
+        // a quarter turn, (x, z) to (-z, x), the undersides included
+        let reach = MAP_SIZE[0] / 2;
+        for y in MAP_AT[1]..=GALLERY_Y + 4 {
+            for x in -reach..=reach {
+                for z in -reach..=reach {
+                    assert_eq!(
+                        plain(cell(map, x, y, z)),
+                        plain(cell(map, -z, y, x)),
+                        "{} {x} {y} {z}",
+                        map.name
+                    );
+                }
             }
         }
     }
@@ -166,62 +421,69 @@ fn the_map_turns_into_itself_but_for_the_colours_of_the_teams() {
 
 #[test]
 fn the_gallery_holds_its_players_over_the_middle() {
-    let spawn = feet(WAITING_SPAWN);
-    let walk = walkable(spawn);
-    assert!(walk.len() > 40);
-    for [x, y, _] in &walk {
-        // on its floor, or on a lantern of its corners
-        assert!(x.abs() < GALLERY_HALF && (GALLERY_Y + 1..=GALLERY_Y + 2).contains(y));
+    for map in &MAPS {
+        let spawn = feet(WAITING_SPAWN);
+        let walk = walkable(map, spawn);
+        assert!(walk.len() > 40);
+        for [x, y, _] in &walk {
+            // on its floor, or on a lantern of its corners
+            assert!(x.abs() < GALLERY_HALF && (GALLERY_Y + 1..=GALLERY_Y + 2).contains(y));
+        }
+        // its glass roof over the walkers
+        assert!(solid(map, [0, GALLERY_Y + 4, 0]));
     }
-    // its glass roof over the walkers
-    assert!(solid([0, GALLERY_Y + 4, 0]));
 }
 
 #[test]
 fn nothing_is_placed_on_spawns_pads_or_stalls_but_the_bridges_are() {
-    for base in BASES {
-        assert!(protected(feet(base.spawn())));
-        assert!(protected(feet(base.forge())));
-        assert!(protected(base.shop()));
-        let [x, z] = base.at(BASE_FRONT - 1, 0);
-        assert!(!protected([x, SURFACE_Y, z]), "the bridge out of the base");
-        assert!(!protected([x, SURFACE_Y + 1, z]));
-        // defences around the bed
-        let [hx, hy, hz] = base.bed()[0];
-        assert!(!protected([hx, hy + 1, hz]));
-        for [a, b] in [
-            [BED_AT - 1, 0],
-            [BED_AT, 1],
-            [BED_AT + 1, -1],
-            [BED_AT + 2, 0],
-        ] {
-            let [x, z] = base.at(a, b);
-            assert!(!protected([x, SURFACE_Y + 1, z]), "around the bed");
-        }
-        // only the cell a player comes back in, and its head, stay free
-        let [sx, sy, sz] = feet(base.spawn());
-        assert!(protected([sx, sy + 1, sz]));
-        assert!(!protected([sx, sy + 2, sz]));
-        let [x, z] = base.at(1, 0);
-        assert!(!protected([x, sy, z]), "beside the spawn");
-        let [x, z] = base.at(FORGE_AT, 1);
-        assert!(!protected([x, SURFACE_Y + 1, z]), "beside the forge");
-        // the stall, whole, and the row in front of its counter
-        for da in -1..=1 {
-            for db in -1..=2 {
-                let [x, z] = base.at(SHOP_AT[0] + da, SHOP_AT[1] + db);
-                assert!(protected([x, SURFACE_Y + 1, z]));
-                assert!(protected([x, SURFACE_Y + 2, z]));
+    for map in &MAPS {
+        let protected = |cell| protected(map, cell);
+        for base in map.bases() {
+            assert!(protected(feet(base.spawn())));
+            assert!(protected(feet(base.forge())));
+            assert!(protected(base.shop()));
+            let [x, z] = base.at(BASE_FRONT - 1, 0);
+            assert!(!protected([x, SURFACE_Y, z]), "the bridge out of the base");
+            assert!(!protected([x, SURFACE_Y + 1, z]));
+            // defences around the bed
+            let [hx, hy, hz] = base.bed()[0];
+            assert!(!protected([hx, hy + 1, hz]));
+            for [a, b] in [
+                [BED_AT - 1, 0],
+                [BED_AT, 1],
+                [BED_AT + 1, -1],
+                [BED_AT + 2, 0],
+            ] {
+                let [x, z] = base.at(a, b);
+                assert!(!protected([x, SURFACE_Y + 1, z]), "around the bed");
             }
-            let [x, z] = base.at(SHOP_AT[0] + da, SHOP_AT[1] + 3);
-            assert!(
-                !protected([x, SURFACE_Y + 1, z]),
-                "past the row of the buyers"
-            );
+            // only the cell a player comes back in, and its head, stay free
+            let [sx, sy, sz] = feet(base.spawn());
+            assert!(protected([sx, sy + 1, sz]));
+            assert!(!protected([sx, sy + 2, sz]));
+            let [x, z] = base.at(1, 0);
+            assert!(!protected([x, sy, z]), "beside the spawn");
+            let [x, z] = base.at(FORGE_AT, 1);
+            assert!(!protected([x, SURFACE_Y + 1, z]), "beside the forge");
+            // the stall, whole, and the row in front of its counter
+            for da in -1..=1 {
+                for db in -1..=2 {
+                    let [x, z] = base.at(SHOP_AT[0] + da, SHOP_AT[1] + db);
+                    assert!(protected([x, SURFACE_Y + 1, z]));
+                    assert!(protected([x, SURFACE_Y + 2, z]));
+                }
+                let [x, z] = base.at(SHOP_AT[0] + da, SHOP_AT[1] + 3);
+                assert!(
+                    !protected([x, SURFACE_Y + 1, z]),
+                    "past the row of the buyers"
+                );
+            }
         }
-    }
-    for drop in diamond_drops() {
-        assert!(protected(feet(drop)));
+        for drop in map.diamond_drops() {
+            assert!(protected(feet(drop)));
+        }
+        assert!(protected(feet(map.crystal_drop())));
+        assert!(!protected([0, SURFACE_Y + 1, 0]), "the dais is no drop");
     }
     let (low, high) = build_zone();
     assert!(low[1] <= SURFACE_Y - 8 && high[1] >= SURFACE_Y + 12);
@@ -231,14 +493,16 @@ fn nothing_is_placed_on_spawns_pads_or_stalls_but_the_bridges_are() {
 #[test]
 fn a_blast_breaks_soft_blocks_and_spares_the_hard_ones() {
     for team in TEAMS {
-        assert!(blast_breaks(team.wool));
+        assert!(blast_breaks(team.wool), "{}", team.wool);
         assert!(blast_breaks(team.clay));
         assert!(!blast_breaks(team.glass));
         assert!(!blast_breaks(team.bed));
     }
     assert!(blast_breaks("oak_planks") && blast_breaks("ladder"));
     assert!(!blast_breaks("copper_block") && !blast_breaks("obsidian"));
-    assert!(!blast_breaks(ISLAND_TOP));
+    for map in &MAPS {
+        assert!(!blast_breaks(map.theme.top));
+    }
 }
 
 #[test]
@@ -268,23 +532,52 @@ fn the_modes_deal_the_players_into_teams_in_blocks() {
     assert_eq!(teams(6, 2), [2, 2, 2]);
     assert_eq!(teams(7, 2).len(), 4);
     assert_eq!(teams(8, 2), [2, 2, 2, 2]);
-    // one a team: each its base
+    assert_eq!(teams(16, 2), [2; 8]);
+    assert_eq!(teams(15, 2).len(), 8);
+    // one a team: each its base, up to eight
     assert_eq!(teams(2, 1), [1, 1]);
     assert!(Mode::of(2, 1).duel());
     assert_eq!(teams(3, 1), [1, 1, 1]);
     assert_eq!(teams(4, 1), [1, 1, 1, 1]);
     assert!(!Mode::of(4, 1).duel());
+    assert_eq!(teams(8, 1), [1; 8]);
+    // three a team, four a team: four teams at most
+    assert_eq!(teams(12, 3), [3, 3, 3, 3]);
+    assert_eq!(teams(6, 3), [3, 3]);
+    assert_eq!(teams(7, 3).len(), 3);
+    assert_eq!(teams(16, 4), [4, 4, 4, 4]);
+    assert_eq!(teams(8, 4), [4, 4]);
+    assert_eq!(teams(9, 4).len(), 3);
+    assert_eq!(teams(2, 4), [1, 1], "two players still play");
+    // the table of docs/MINIGAMES.md: the teams for each count
+    for players in 2..=16 {
+        for per_team in 1..=4 {
+            if players > max_players(per_team) {
+                continue;
+            }
+            let mode = Mode::of(players, per_team);
+            assert!((2..=max_teams(per_team)).contains(&mode.teams));
+            assert!(
+                (0..mode.teams).all(|t| (1..=per_team.max(players / 2)).contains(&mode.size(t)))
+            );
+        }
+    }
 }
 
 #[test]
 fn the_team_size_sets_the_players_a_round_takes() {
     assert_eq!(per_team("solo"), 1);
     assert_eq!(per_team("duo"), 2);
+    assert_eq!(per_team("trio"), 3);
+    assert_eq!(per_team("squad"), 4);
     // a round of the kit without the option plays two a team
     assert_eq!(per_team(""), 2);
-    assert_eq!(max_players(1), 4);
-    assert_eq!(max_players(2), 8);
-    assert_eq!(max_players(per_team("solo")), BASES.len());
+    assert_eq!(max_players(1), 8);
+    assert_eq!(max_players(2), 16);
+    assert_eq!(max_players(3), 12);
+    assert_eq!(max_players(4), 16);
+    assert_eq!(max_players(per_team("solo")), TEAMS.len());
+    assert_eq!(max_teams(4), 4);
 }
 
 #[test]
@@ -589,32 +882,46 @@ fn the_teams_are_ranked_by_standing_then_by_how_long_they_lasted() {
     assert_eq!(placements(&tie), [1, 1]);
 }
 
+fn row(
+    name: &'static str,
+    tag: &'static str,
+    bed: bool,
+    players: usize,
+    mine: bool,
+) -> Row<'static> {
+    Row {
+        name,
+        tag,
+        bed,
+        players,
+        mine,
+    }
+}
+
 #[test]
-fn the_side_panel_shows_the_next_event_the_beds_and_the_counts() {
+fn the_side_panel_shows_the_next_event_the_map_the_beds_and_the_counts() {
     let rows = [
-        Row {
-            name: "bedwars.team.braise",
-            tag: "ember",
-            bed: true,
-            players: 1,
-            mine: true,
-        },
-        Row {
-            name: "bedwars.team.givre",
-            tag: "frost",
-            bed: false,
-            players: 0,
-            mine: false,
-        },
+        row("bedwars.team.braise", "ember", true, 1, true),
+        row("bedwars.team.givre", "frost", false, 0, false),
     ];
     let next = event_key(Event::DiamondsII);
-    let lines = sidebar(Some((next, "2:30")), None, &rows, Some([3, 1, 1]));
+    let lines = sidebar(
+        Some((next, "2:30")),
+        None,
+        "bedwars.map.forge",
+        &rows,
+        Some([3, 1, 1]),
+    );
     assert_eq!(
         lines[0],
         lang("bedwars.sidebar.next", &["bedwars.event.diamonds2", "2:30"])
     );
     assert_eq!(
-        lines[2],
+        lines[1],
+        lang("bedwars.sidebar.map", &["bedwars.map.forge"])
+    );
+    assert_eq!(
+        lines[3],
         lang(
             "bedwars.sidebar.team",
             &[
@@ -627,7 +934,7 @@ fn the_side_panel_shows_the_next_event_the_beds_and_the_counts() {
         )
     );
     assert_eq!(
-        lines[3],
+        lines[4],
         lang(
             "bedwars.sidebar.team",
             &[
@@ -640,48 +947,114 @@ fn the_side_panel_shows_the_next_event_the_beds_and_the_counts() {
         )
     );
     assert_eq!(lines.last().unwrap(), &lang("bedwars.sidebar.beds", &["1"]));
-    // once the void rises, its height under the next event
-    let lines = sidebar(Some((event_key(Event::End), "1:00")), Some(60), &rows, None);
+    // once the void rises, its height in place of the map
+    let lines = sidebar(
+        Some((event_key(Event::End), "1:00")),
+        Some(60),
+        "m",
+        &rows,
+        None,
+    );
     assert_eq!(lines[1], lang("bedwars.sidebar.void", &["60"]));
     // the last stand, no event left
     assert_eq!(
-        sidebar(None, None, &[], None)[0],
+        sidebar(None, None, "m", &[], None)[0],
         lang("bedwars.sidebar.last_stand", &[])
     );
+    // eight teams and the counts fit the fifteen lines of the panel
+    let rows: Vec<Row> = TEAMS
+        .iter()
+        .map(|team| row(team.name, team.tag, true, 2, false))
+        .collect();
+    let lines = sidebar(Some((next, "2:30")), None, "m", &rows, Some([0, 0, 0]));
+    assert!(lines.len() <= 15, "{}", lines.len());
+}
+
+#[test]
+fn the_bar_at_the_top_sums_up_past_six_teams() {
+    let team = |players, bed, mine| HudTeam { players, bed, mine };
+    // six teams or fewer: each
+    let six = vec![team(2, true, false); 6];
+    assert_eq!(hud_chips(&six), (0..6).map(Chip::Team).collect::<Vec<_>>());
+    // eight, all in: mine and the counts
+    let mut eight = vec![team(2, true, false); 8];
+    eight[5].mine = true;
+    eight[2].bed = false;
+    assert_eq!(
+        hud_chips(&eight),
+        [
+            Chip::Team(5),
+            Chip::TeamsLeft { left: 8, of: 8 },
+            Chip::BedsLeft { left: 7, of: 8 }
+        ]
+    );
+    // eight, three out: mine and the four others still in
+    for t in [0, 3, 7] {
+        eight[t].players = 0;
+    }
+    assert_eq!(
+        hud_chips(&eight),
+        [1, 2, 4, 6]
+            .iter()
+            .fold(vec![Chip::Team(5)], |mut chips, &t| {
+                chips.push(Chip::Team(t));
+                chips
+            })
+    );
+    // a spectator sees no team of his own
+    let watching = vec![team(1, true, false); 8];
+    assert_eq!(hud_chips(&watching).len(), 2);
+    for chips in [hud_chips(&eight), hud_chips(&watching)] {
+        assert!(chips.len() <= HUD_ENTRIES);
+    }
 }
 
 #[test]
 fn each_bed_is_whole_and_turned_and_its_copy_hides_in_the_rock() {
-    for (t, base) in BASES.iter().enumerate() {
-        let [foot, head] = base.bed();
-        assert_eq!(bed_part(foot), Some((base.bed_facing(), 0)));
-        assert_eq!(bed_part(head), Some((base.bed_facing(), 1)));
-        // the head one step out from the foot, away from the middle
-        assert_eq!([head[0] - foot[0], head[2] - foot[2]], base.out);
-        let vault = bed_vault(t);
-        assert_eq!(
-            [vault[1][0] - vault[0][0], vault[1][2] - vault[0][2]],
-            base.out,
-            "turned as the bed"
-        );
-        for (i, [x, y, z]) in vault.into_iter().enumerate() {
-            assert_eq!(cell(x, y, z), Some(TEAMS[t].bed));
-            assert_eq!(bed_part([x, y, z]), Some((base.bed_facing(), i as u8)));
-            // shut in: nothing of it shows
-            for [dx, dy, dz] in [
-                [1, 0, 0],
-                [-1, 0, 0],
-                [0, 1, 0],
-                [0, -1, 0],
-                [0, 0, 1],
-                [0, 0, -1],
-            ] {
-                let next = [x + dx, y + dy, z + dz];
-                assert!(solid(next), "{t}: {next:?} beside its copy");
+    for map in &MAPS {
+        let built = build(map);
+        for (t, base) in map.bases().iter().enumerate() {
+            let [foot, head] = base.bed();
+            let facing = base.bed_facing();
+            assert_eq!(
+                built.get(foot).map(|b| (b.facing, b.level)),
+                Some((facing, 0))
+            );
+            assert_eq!(
+                built.get(head).map(|b| (b.facing, b.level)),
+                Some((facing, 1))
+            );
+            // the head one step out from the foot, away from the middle
+            assert_eq!([head[0] - foot[0], head[2] - foot[2]], base.out);
+            let vault = base.vault();
+            assert_eq!(
+                [vault[1][0] - vault[0][0], vault[1][2] - vault[0][2]],
+                base.out,
+                "turned as the bed"
+            );
+            for (i, [x, y, z]) in vault.into_iter().enumerate() {
+                let block = built.get([x, y, z]).unwrap();
+                assert_eq!(block.name, TEAMS[t].bed);
+                assert_eq!((block.facing, block.level), (facing, i as u8));
+                // shut in: nothing of it shows
+                for [dx, dy, dz] in [
+                    [1, 0, 0],
+                    [-1, 0, 0],
+                    [0, 1, 0],
+                    [0, -1, 0],
+                    [0, 0, 1],
+                    [0, 0, -1],
+                ] {
+                    let next = [x + dx, y + dy, z + dz];
+                    assert!(
+                        solid(map, next),
+                        "{} {t}: {next:?} beside its copy",
+                        map.name
+                    );
+                }
             }
         }
     }
-    assert_eq!(bed_part([0, SURFACE_Y, 0]), None);
 }
 
 #[test]
@@ -709,4 +1082,25 @@ fn a_tnt_hurts_the_enemies_the_nearer_the_more_and_its_placer_a_little() {
     );
     assert_eq!(tnt_damage(centre, [20.5, 65.5, 0.5], false), None);
     assert!(TNT_SELF_DAMAGE < near);
+}
+
+#[test]
+fn the_region_of_a_base_holds_nothing_of_another_island() {
+    for map in &MAPS {
+        for (t, base) in map.bases().iter().enumerate() {
+            let (low, high) = base.region();
+            for x in low[0]..=high[0] {
+                for z in low[2]..=high[2] {
+                    let foreign = map.ground(x, z) && !base.holds(x, z);
+                    for y in low[1]..=high[1] {
+                        assert!(
+                            !(foreign && solid(map, [x, y, z])),
+                            "{} base {t}: {x} {y} {z} is another island's",
+                            map.name
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

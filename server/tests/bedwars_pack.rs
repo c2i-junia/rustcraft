@@ -1,9 +1,10 @@
 //! Bed Wars (`data/network/bedwars/`), the network pack as a server of the official network runs
-//! it (`--network-pack bedwars --ephemeral --world-type void`): its gameplay lays its saved map,
-//! `maps/bedwars.ron`, in a void world, and plays a duel (buying, bridging, a bed broken, a final
-//! kill) or a game of two teams of two (upgrades, traps, throws) with a hub of the tests. Nothing
-//! picks up what the generators drop here: the tests give the players their resources. Its mod is
-//! built by `just build-mods bedwars`.
+//! it (`--network-pack bedwars --ephemeral --world-type void`): its gameplay lays one of its saved
+//! maps, `maps/<name>.ron` (The Forge, The Orchard, The Glacier: the option `map`), in a void
+//! world, and plays a duel (buying, bridging, a bed broken, a final kill), a game of two teams of
+//! two (upgrades, traps, throws), eight teams of one, four of four, with a hub of the tests, the
+//! map changing between two rounds. Nothing picks up what the generators drop here: the tests
+//! give the players their resources. Its mod is built by `just build-mods bedwars`.
 
 use std::path::{Path, PathBuf};
 use std::thread;
@@ -28,7 +29,7 @@ const WAIT_TIMEOUT: Duration = Duration::from_secs(60);
 const SEED: u32 = 11;
 
 /// The lowest corner of the map in the world (`common::MAP_AT`).
-const AT: IVec3 = IVec3::new(-37, 48, -37);
+const AT: IVec3 = IVec3::new(-57, 48, -57);
 /// Where the players wait, come back from a death, and watch once out (`common::WAITING_SPAWN`).
 const GALLERY: Vec3 = Vec3::new(0.5, 101.0, 0.5);
 
@@ -79,9 +80,10 @@ fn account(player: u64) -> uuid::Uuid {
     uuid::Uuid::from_u128(0xbed5 + u128::from(player))
 }
 
-/// The map as its file holds it, read apart from the mod.
-fn saved_map() -> SavedMap {
-    let text = std::fs::read_to_string(bedwars_pack().join("maps/bedwars.ron")).unwrap();
+/// The map `name` as its file holds it, read apart from the mod.
+fn saved_map(name: &str) -> SavedMap {
+    let path = bedwars_pack().join(format!("maps/{name}.ron"));
+    let text = std::fs::read_to_string(path).unwrap();
     SavedMap::parse(&text).unwrap()
 }
 
@@ -111,7 +113,13 @@ struct Game {
 }
 
 impl Game {
+    /// A round of `players` on The Forge.
     fn start(content: &Path, hub: &testing::FakeHub, players: &[u64]) -> Self {
+        Self::start_on(content, hub, players, "forge")
+    }
+
+    /// A round of `players` on the map `map`, chosen with the option `map`.
+    fn start_on(content: &Path, hub: &testing::FakeHub, players: &[u64], map: &str) -> Self {
         let link = RealmLink::new(&hub.url, uuid::Uuid::nil(), "s3cret".into());
         let handle = NetworkHandle::new(
             link,
@@ -143,9 +151,9 @@ impl Game {
             chunks: ChunkMap::default(),
             ..Default::default()
         };
-        for x in -3..=2 {
+        for x in -4..=3 {
             for y in 3..=6 {
-                for z in -3..=2 {
+                for z in -4..=3 {
                     let at = IVec3::new(x, y, z);
                     world_map
                         .chunks
@@ -171,14 +179,27 @@ impl Game {
         if let Some(&first) = players.first() {
             mods.run_command("seats off", first, &mut world_map);
         }
-        let notices = mods.take_notices();
-        assert!(notices.is_empty(), "the pack still runs: {notices:?}");
-        Game {
+        let mut game = Game {
             mods,
             world_map,
-            map: saved_map(),
+            map: saved_map(map),
             now: 0,
+        };
+        if let Some(&first) = players.first() {
+            game.option(first, &format!("map {map}"));
         }
+        let notices = game.mods.take_notices();
+        assert!(notices.is_empty(), "the pack still runs: {notices:?}");
+        game
+    }
+
+    /// `player` sets an option of the waiting room: `/option <id> <choice>`.
+    fn option(&mut self, player: u64, option: &str) {
+        let answer =
+            self.mods
+                .run_command(&format!("option {option}"), player, &mut self.world_map);
+        assert!(answer.is_some(), "/option is the kit's");
+        self.tick(1);
     }
 
     fn tick(&mut self, ticks: u64) {
@@ -447,7 +468,7 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
 
     // the forges drop iron within a second, on their pads
     game.tick(30);
-    let forge = west + Vec3::new(-7.0, 0.0, 0.0);
+    let forge = west + Vec3::new(-8.0, 0.0, 0.0);
     assert!(game.lying(forge, 1.5) >= 1, "iron on the west forge");
 
     // buying: wool of its colour, a stone sword in place of the wooden one, bronze armour worn
@@ -477,7 +498,7 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     assert_eq!(game.count(1, item("wooden_pickaxe")), 1);
 
     // a bridge out of the base stays; nothing goes on the spawn
-    let out = IVec3::new(-19, 64, 0);
+    let out = west.floor().as_ivec3() + IVec3::new(8, -1, 0);
     assert_eq!(game.block(out), None, "the void past the base's edge");
     game.place_block(1, out, "orange_wool");
     assert_eq!(game.block(out), Some(block("orange_wool")));
@@ -586,7 +607,7 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     assert_eq!(game.count(3, diamond), 1, "the queue was empty again");
 
     // a fireball breaks the wool in its way, not the map
-    let wall = west.as_ivec3() + IVec3::new(3, 1, 0);
+    let wall = west.floor().as_ivec3() + IVec3::new(3, 1, 0);
     game.place_block(1, wall, "orange_wool");
     let fireball = item("fireball");
     game.give(1, fireball, 1);
@@ -605,10 +626,8 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     game.give(1, egg, 1);
     game.use_item(1, egg, None);
     game.tick(20);
-    assert_eq!(
-        game.block(IVec3::new(-15, 64, 0)),
-        Some(block("orange_wool"))
-    );
+    let path = west.floor().as_ivec3() + IVec3::new(13, -1, 0);
+    assert_eq!(game.block(path), Some(block("orange_wool")), "{path}");
 
     // the void kills: Cid falls, and comes back while his bed stands
     game.stand(3, Vec3::new(30.5, 30.0, 30.5));
@@ -759,7 +778,7 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     assert_eq!(game.count(1, item("leap_feather")), 0, "the leap used");
 
     // the tower rises around Ann, on her island, and lifts her to its top
-    let feet = west + Vec3::new(3.0, 0.0, -3.0);
+    let feet = west + Vec3::new(2.0, 0.0, -2.0);
     game.stand(1, feet);
     game.use_item(1, item("pop_up_tower"), None);
     game.tick(25);
@@ -795,4 +814,162 @@ fn the_spawn_shields_a_tower_rises_an_apple_heals_and_the_void_rises_to_the_end(
     assert_eq!(game.feet(2), GALLERY, "the void rose over him");
     assert_eq!((of(&results, 1).placement, of(&results, 1).won), (1, true));
     assert_eq!(of(&results, 2).placement, 2);
+}
+
+/// The players `first..first + n`.
+fn ids(first: u64, n: u64) -> Vec<u64> {
+    (first..first + n).collect()
+}
+
+#[test]
+fn eight_play_one_a_team_on_the_glacier_each_at_its_base_of_its_colour() {
+    let content = content();
+    let hub = hub();
+    let players = ids(1, 8);
+    let mut game = Game::start_on(content.path(), &hub, &players, "glacier");
+    game.option(1, "team_size solo");
+    game.ready(&players);
+
+    // the eight bases of the map, each its player, its bed of its colour and its shopkeeper
+    let beds = [
+        "orange_bedroll",
+        "light_blue_bedroll",
+        "lime_bedroll",
+        "purple_bedroll",
+        "bedroll",
+        "yellow_bedroll",
+        "white_bedroll",
+        "pink_bedroll",
+    ];
+    for (t, &id) in players.iter().enumerate() {
+        assert_eq!(
+            game.feet(id),
+            game.on_mark(&format!("spawn{t}")),
+            "{id} at base {t}"
+        );
+        let bed = game.mark(&format!("bed{t}"));
+        assert_eq!(game.block(bed), Some(block(beds[t])), "the bed of base {t}");
+        assert_eq!(game.world_map.players[&id].game_mode, GameMode::Survival);
+    }
+    assert_eq!(
+        game.mobs(MobKind::Smith).len(),
+        8,
+        "a shopkeeper at each base"
+    );
+    // the map is the Glacier's, the bases of the eight laid as saved
+    for t in 0..8 {
+        let local = game.map.marks[&format!("spawn{t}")] - IVec3::Y + IVec3::X;
+        let saved = game.map.cell(local).map(|b| b.id);
+        assert!(saved.is_some());
+        assert_eq!(game.block(AT + local), saved, "the floor of base {t}");
+    }
+
+    // Garnet, the fifth, buys red wool, Pearl white
+    let iron = item("iron_ingot");
+    for (id, wool) in [(5, "red_wool"), (7, "wool")] {
+        game.give(id, iron, 4);
+        game.buy(id, WOOL);
+        assert_eq!(game.count(id, item(wool)), 16, "{id}'s {wool}");
+    }
+
+    // the beds of four broken, they fall for good; the others play on
+    for t in 4..8 {
+        game.break_block(1, game.mark(&format!("bed{t}")));
+        game.kill(players[t], DamageSource::Void);
+        assert_eq!(game.feet(players[t]), GALLERY, "base {t} out");
+    }
+    for t in 0..4 {
+        assert_eq!(game.feet(players[t]), game.on_mark(&format!("spawn{t}")));
+    }
+    let notices = game.mods.take_notices();
+    assert!(notices.is_empty(), "{notices:?}");
+}
+
+#[test]
+fn sixteen_play_four_a_team_on_the_four_bases_of_a_square() {
+    let content = content();
+    let hub = hub();
+    let players = ids(1, 16);
+    let mut game = Game::start(content.path(), &hub, &players);
+    game.option(1, "team_size squad");
+    game.ready(&players);
+
+    // dealt in blocks of four, each block at its base
+    for (i, &id) in players.iter().enumerate() {
+        let t = i / 4;
+        assert_eq!(
+            game.feet(id),
+            game.on_mark(&format!("spawn{t}")),
+            "{id} at base {t}"
+        );
+    }
+    assert_eq!(game.mobs(MobKind::Smith).len(), 4);
+    // the other four bases taken away
+    for t in 4..8 {
+        assert_eq!(game.block(game.mark(&format!("bed{t}"))), None, "base {t}");
+        let floor = game.mark(&format!("spawn{t}")) - IVec3::Y;
+        assert_eq!(game.block(floor), None, "the floor of base {t}");
+    }
+    for t in 0..4 {
+        assert!(
+            game.block(game.mark(&format!("bed{t}"))).is_some(),
+            "bed {t}"
+        );
+    }
+
+    // a team's upgrade is for its four
+    let diamond = item("diamond");
+    game.give(5, diamond, 4);
+    game.buy(5, SHARPNESS);
+    assert_eq!(
+        game.count(5, diamond),
+        0,
+        "Sharpness bought by the second team"
+    );
+}
+
+#[test]
+fn the_map_chosen_between_two_rounds_is_laid_over_the_last() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    game.ready(&[1, 2]);
+    let forge = game.map.clone();
+    let trim = |map: &SavedMap| map.cell(map.marks["spawn0"] - IVec3::Y).map(|b| b.id);
+    assert_eq!(game.block(game.mark("spawn0") - IVec3::Y), trim(&forge));
+
+    // the round ends: Ann breaks Bob's bed, and Bob falls
+    game.break_block(1, game.mark("bed1"));
+    game.kill(2, DamageSource::Void);
+    game.results(&hub);
+    game.tick(20);
+    for id in [1, 2] {
+        let chosen = game.mods.run_command("again", id, &mut game.world_map);
+        assert_eq!(chosen.as_deref(), Some(""), "everyone was told");
+    }
+    game.tick(2);
+
+    // a server closes each tick of the mods, which gives them their quotas back: the harness
+    // does not, and the map placed then put back has spent the cells of saved maps of a tick
+    game.mods.end_tick();
+    game.mods.take_notices();
+    // waiting again: the Orchard chosen, its round starts on it
+    game.option(1, "map orchard");
+    game.ready(&[1, 2]);
+    let orchard = saved_map("orchard");
+    assert_ne!(trim(&orchard), trim(&forge), "the maps differ there");
+    game.map = orchard;
+    assert_eq!(game.block(game.mark("spawn0") - IVec3::Y), trim(&game.map));
+    assert_eq!(game.feet(1), game.on_mark("spawn0"));
+    // the middle as the Orchard has it, nothing of the Forge left there
+    let map = game.map.clone();
+    for x in -20..=20 {
+        for z in -20..=20 {
+            for y in 48..106 {
+                let world = IVec3::new(x, y, z);
+                let saved = map.cell(world - AT).map(|b| b.id);
+                assert_eq!(game.block(world), saved, "{world}");
+            }
+        }
+    }
 }
