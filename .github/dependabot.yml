@@ -49,9 +49,9 @@ updates:
   # The three web apps (bun.lock), grouped into one pull request a week
   - package-ecosystem: bun
     directories:
-      - /website
-      - /wiki
-      - /hub/admin
+      - /web/site
+      - /web/wiki
+      - /web/admin
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

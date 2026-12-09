@@ -4,7 +4,7 @@
 import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const source = fileURLToPath(new URL('../../data/graphics/base_textures/', import.meta.url));
+const source = fileURLToPath(new URL('../../../data/graphics/base_textures/', import.meta.url));
 const target = fileURLToPath(new URL('../static/textures/', import.meta.url));
 
 rmSync(target, { recursive: true, force: true });
@@ -15,7 +15,7 @@ for (const folder of ['blocks', 'items']) {
 		filter: (path) => !path.endsWith('.ron')
 	});
 }
-const portraits = fileURLToPath(new URL('../../data/graphics/creatures/', import.meta.url));
+const portraits = fileURLToPath(new URL('../../../data/graphics/creatures/', import.meta.url));
 const shown = fileURLToPath(new URL('../static/creatures/', import.meta.url));
 rmSync(shown, { recursive: true, force: true });
 cpSync(portraits, shown, { recursive: true });

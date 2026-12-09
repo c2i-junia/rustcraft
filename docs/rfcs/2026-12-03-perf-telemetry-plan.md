@@ -150,10 +150,10 @@ All derive `Serialize, Deserialize, Clone, Debug, PartialEq`. `client` and `serv
 
 ### Task T5: Admin "Performance" page
 
-**Files:** Create `hub/src/telemetry/admin.rs` (routes under `/v1/admin/telemetry/`: `overview?days=`, `sessions?player=&gpu=&commit=&kind=&days=`, `sessions/{id}`, `sessions/{id}/minute?at=`, `culprits?days=`, `machines?days=`, `servers?days=`, `servers/{id}`, `snapshots/{id}` (decompressed JSON)), `hub/admin/src/routes/performance/` (+page, sessions/[id], culprits, machines, servers), `hub/admin/src/lib/telemetry.ts`, add uPlot (`uplot` npm) ; Modify the nav in `+layout.svelte`, the Dockerfile to copy `tools/perf-viewer/` to `/usr/share/rustcraft-hub/admin/perf-viewer/` and `files.rs` to serve it; the viewer accepts `?url=` to load a snapshot.
+**Files:** Create `hub/src/telemetry/admin.rs` (routes under `/v1/admin/telemetry/`: `overview?days=`, `sessions?player=&gpu=&commit=&kind=&days=`, `sessions/{id}`, `sessions/{id}/minute?at=`, `culprits?days=`, `machines?days=`, `servers?days=`, `servers/{id}`, `snapshots/{id}` (decompressed JSON)), `web/admin/src/routes/performance/` (+page, sessions/[id], culprits, machines, servers), `web/admin/src/lib/telemetry.ts`, add uPlot (`uplot` npm) ; Modify the nav in `+layout.svelte`, the Dockerfile to copy `tools/perf-viewer/` to `/usr/share/rustcraft-hub/admin/perf-viewer/` and `files.rs` to serve it; the viewer accepts `?url=` to load a snapshot.
 
 - [ ] Hub tests for each admin route's shape and admin-only access (401 without the cookie).
-- [ ] `cd hub/admin && bun run check` passes; screenshots of each view with seeded data (a seeding script `hub/scripts/seed-telemetry.sh` or test helper) checked by eye.
+- [ ] `cd web/admin && bun run check` passes; screenshots of each view with seeded data (a seeding script `hub/scripts/seed-telemetry.sh` or test helper) checked by eye.
 - [ ] Commit `feat(admin): the Performance pages`.
 
 ### Task T6: Digest for an agent

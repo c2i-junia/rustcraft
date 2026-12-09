@@ -1,9 +1,9 @@
-//! Writes what the wiki (`wiki/`) shows of the game as JSON, read from the game's own tables so
+//! Writes what the wiki (`web/wiki/`) shows of the game as JSON, read from the game's own tables so
 //! that the wiki says what the game does: every item and block, the recipes, the smelting, the
 //! alchemy, the creatures, the biomes, the enchantments, the effects and the trades.
 //!
 //! ```sh
-//! cargo run -p shared --example wiki_export -- wiki/src/lib/data/game.json
+//! cargo run -p shared --example wiki_export -- web/wiki/src/lib/data/game.json
 //! ```
 
 use std::collections::BTreeMap;

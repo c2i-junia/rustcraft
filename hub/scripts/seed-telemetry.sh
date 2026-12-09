@@ -17,5 +17,5 @@ fi
 cargo test --test telemetry_admin seed_a_week_to_look_at -- --ignored --exact --nocapture \
     | grep -E '^(seeded|snapshots|admin)'
 echo "HUB_DATABASE_URL=${url%/*}/telemetry_seed"
-echo "then: cargo run -- serve --public-url http://localhost:8080 --admin-dir admin/build \\"
+echo "then: cargo run -- serve --public-url http://localhost:8080 --admin-dir ../web/admin/build \\"
 echo "    --telemetry-dir <the snapshots folder above> --signing-key-file … --ip-secret-file …"

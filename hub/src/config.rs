@@ -162,7 +162,7 @@ pub struct ServeArgs {
         default_value = "/run/realm-agent/agent.sock"
     )]
     pub agent_socket: PathBuf,
-    /// The built web admin (`hub/admin`), served under `/admin/`; without it, there is none.
+    /// The built web admin (`web/admin`), served under `/admin/`; without it, there is none.
     #[arg(long, env = "HUB_ADMIN_DIR")]
     pub admin_dir: Option<PathBuf>,
     /// The folder shared with the machine's updater (`deploy/rustcraft-update.sh`): its

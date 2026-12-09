@@ -80,12 +80,12 @@ jade for the official server, amethyst for realms, blue for the hub, pink for pe
 a badge: the players on the official server and in realms, the open reports, and on Releases the
 CI of `main` failing, the hub behind `main` or an update that failed. Its foot says whether the
 page is live, the build of the hub and who is signed in. The pages are listed in
-`hub/admin/src/lib/nav.ts`, the components they share are in `hub/admin/src/lib/ui/` and the calls
-of the API in `hub/admin/src/lib/api/`, one module per zone. Dark only, in the Brasier palette,
+`web/admin/src/lib/nav.ts`, the components they share are in `web/admin/src/lib/ui/` and the calls
+of the API in `web/admin/src/lib/api/`, one module per zone. Dark only, in the Brasier palette,
 square, with Pixelify Sans and Rubik served from the admin's own files. `Ctrl K` (`Cmd K`), or
 the search field, opens a palette of commands: the pages, the players by name (`mute <name>`
 opens their file on the mute dialog, `open <name>` their file), and what the page shown adds
-(`hub/admin/src/lib/palette.svelte.ts`, `useCommands`); a command that changes something asks
+(`web/admin/src/lib/palette.svelte.ts`, `useCommands`); a command that changes something asks
 first, as its button does.
 The Log (`GET /v1/admin/audit`, `?account=`, `?action=`, `?actor=`, `?area=`, `?before=`)
 holds every action written in `audit_log`, the newest first, by pages of ids (`next_before`),
@@ -113,8 +113,8 @@ commands still can.
   accounts, the hosted worlds, the overview, stopping an instance; the admin's pages hide
   it. A moderator's actions are written as `moderator:<username>`.
 
-- Its source is `hub/admin/`, a SvelteKit app built to static files (`bun install && bun run
-  build` writes `hub/admin/build/`). The image builds it in its `admin-ui` stage and puts it in
+- Its source is `web/admin/`, a SvelteKit app built to static files (`bun install && bun run
+  build` writes `web/admin/build/`). The image builds it in its `admin-ui` stage and puts it in
   `/usr/share/rustcraft-hub/admin`, which compose gives as `HUB_ADMIN_DIR`. Without
   `--admin-dir`, the hub serves no `/admin`.
 - The hub reads `index.html` at startup, for the hashes of its policy: restart it after replacing
@@ -242,12 +242,12 @@ commands still can.
 - The pages update by themselves: `GET /v1/admin/stream` is a stream of Server-Sent Events, on the
   session cookie, that only names what changed (`event: pulse`, `network`, `realms`, `reports`,
   `accounts`, `update`, `config`, `invites` or `habitants`, `data: {}`), and the page reads it again
-  (`hub/admin/src/lib/live.svelte.ts`, `onTopics`). A comment `: keepalive` goes every 25 s, and
+  (`web/admin/src/lib/live.svelte.ts`, `onTopics`). A comment `: keepalive` goes every 25 s, and
   a stream ends after 15 minutes, which the browser opens again through the session check. In the
   hub, `AppState::notify(Topic)` tells the streams (`src/live.rs`); what changes outside its
   routes (the worlds' states and players, the feed, the reports) is seen by the realm monitor at
   each of its checks.
-- Locally: `bun run build` in `hub/admin`, then `serve --admin-dir hub/admin/build --public-url
+- Locally: `bun run build` in `web/admin`, then `serve --admin-dir web/admin/build --public-url
   http://localhost:<port>` and open `http://localhost:<port>/admin/` (a browser keeps the
   `Secure` cookie of `localhost`).
 
@@ -280,7 +280,7 @@ commands still can.
   one, never the admin's own (403: log out instead; 404 for no session of the web admin),
   audited `admin_session_ended` on its account. Giving and taking back a role and the quota are
   the routes of the accounts, as before; an admin cannot take their own `admin`. The page's
-  table of what each role opens is read from the sidebar's pages (`hub/admin/src/lib/nav.ts`).
+  table of what each role opens is read from the sidebar's pages (`web/admin/src/lib/nav.ts`).
 
 ## Hosted worlds
 
@@ -1092,7 +1092,7 @@ minute), kept forever: the last 3 days again at each run, for late batches.
 
 The web admin's **Performance** pages read it (admins only, `GET /v1/admin/telemetry/...`,
 `src/telemetry/admin.rs`; `?days=` 1 to 90, 14 by default; the charts are uPlot,
-`hub/admin/src/lib/components/TimeChart.svelte`):
+`web/admin/src/lib/components/TimeChart.svelte`):
 
 - Overview (`overview`): the totals of the period, each day, and each commit against the one
   played before it on the same GPUs and kinds of world (`src/telemetry/stats.rs`): a commit is
@@ -1163,7 +1163,7 @@ To look at the pages without players, `scripts/seed-telemetry.sh` fills a databa
 Postgres with a week of made-up telemetry (six players, five GPUs, two commits, a cluster of
 `portal_image` hitches on the newer one, `collect_ready` slow ticks on the lobby; with
 a report's `.json` as its argument its full reports are that report) and prints how to serve it
-(copy `tools/perf-viewer/` to `admin/build/perf-viewer/` to open them locally).
+(copy `tools/perf-viewer/` to `web/admin/build/perf-viewer/` to open them locally).
 
 The nightly backup leaves out the data of the telemetry's tables but `telemetry_installations`
 and `telemetry_daily` ("Backups"): a restored hub starts its telemetry empty, the installations'
@@ -1208,7 +1208,7 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--network-lobby-players` | `HUB_NETWORK_LOBBY_PLAYERS` | `40` (the players of a lobby: the agent's `[profiles.lobby]` `max_players`) |
 | `--network-config` | `HUB_NETWORK_CONFIG` | the first version of the network's configuration, when the database has none; `network.example.toml`, built in, when not given |
 | `--agent-socket` | `HUB_AGENT_SOCKET` | `/run/realm-agent/agent.sock` |
-| `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `hub/admin`, served under `/admin/`) |
+| `--admin-dir` | `HUB_ADMIN_DIR` | (none: no web admin; the built `web/admin`, served under `/admin/`) |
 | `--update-dir` | `HUB_UPDATE_DIR` | (none: the hub does not update itself; the folder shared with its updater) |
 | `--probe-socket` | `HUB_PROBE_SOCKET` | (none: no probe; the socket of the machine's probe, "The machine's probe") |
 | `--status-origins` | `HUB_STATUS_ORIGINS` | `https://rustcraft.dev` (comma-separated: the pages that may read `GET /v1/status`) |

@@ -198,7 +198,7 @@ ranking", stand:
 
 - in the game, in the Codex's guide Multiplayer, section The official server (`data/codex/
   guides/multiplayer.en.md` and `.fr.md`, the paragraph "AI players" / "Les joueurs IA");
-- on the website, in the footer of the home page (`website/src/routes/+page.svelte`), seen
+- on the website, in the footer of the home page (`web/site/src/routes/+page.svelte`), seen
   whether the status of the official server loads or not.
 
 A change of these words is made in all three places. A habitant asked seriously says what it is

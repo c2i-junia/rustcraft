@@ -3,13 +3,13 @@
 #   docker build --file hub/Dockerfile --target realm-agent --tag rustcraft-realm-agent .
 # and the machine's probe, which runs outside Docker (README.md, "The machine's probe"):
 #   docker build --file hub/Dockerfile --target probe --output type=local,dest=out .
-# The web admin (hub/admin), served by the hub under /admin/
+# The web admin (web/admin), served by the hub under /admin/
 FROM oven/bun:1.4.4 AS admin-ui
 
 WORKDIR /admin
-COPY hub/admin/package.json hub/admin/bun.lock ./
+COPY web/admin/package.json web/admin/bun.lock ./
 RUN bun install --frozen-lockfile
-COPY hub/admin ./
+COPY web/admin ./
 RUN bun run build
 
 

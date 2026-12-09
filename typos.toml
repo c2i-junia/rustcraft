@@ -7,7 +7,7 @@ extend-exclude = [
     # the speech of the villagers
     "data/lang/fr.ron",
     "data/codex/guides/*.fr.md",
-    "wiki/src/lib/data/",
+    "web/wiki/src/lib/data/",
     "crates/habitants/src/speech/bank_fr.rs",
     "crates/habitants/src/speech/",
     # Studies and design notes kept as they were written, which quote French

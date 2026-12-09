@@ -1,6 +1,6 @@
 # wiki.rustcraft.dev
 
-The players' wiki of Rustcraft, built with SvelteKit and Bun like the [website](../website). Every
+The players' wiki of Rustcraft, built with SvelteKit and Bun like the [website](../site). Every
 page is prerendered: the build is a folder of static files that any web server can serve.
 
 ```sh
@@ -48,7 +48,7 @@ game's models by Blender, as found in the wild (without saddle, armour or chest)
 `static/creatures` with the textures. Render them again when a model changes:
 
 ```sh
-blender -b -P wiki/scripts/render_creatures.py -- data/models/animated data/graphics/creatures [Kind…]
+blender -b -P web/wiki/scripts/render_creatures.py -- data/models/animated data/graphics/creatures [Kind…]
 ```
 
 ## Publishing
