@@ -1,8 +1,8 @@
-# Notes for Claude
+# Notes for Gemini CLI
 
 Everything in the repository is in English: code, comments, commits, `CHANGELOG.txt`.
 
-When rules differ, a `CLAUDE.md` above the checkout wins over this file, and this file wins over
+When rules differ, a `GEMINI.md` above the checkout wins over this file, and this file wins over
 `README.md`. The one above holds the rules of the checkout's owner for their own machine.
 
 This agent does not load files above the root of the repository: before anything else, read
@@ -37,7 +37,7 @@ This agent does not load files above the root of the repository: before anything
   request.
 - Commit messages follow Conventional Commits; the types are in `README.md` (Contributing).
 - Never put yourself as a co-author of a commit: no `Co-Authored-By` line, no line naming
-  Claude or its session. Keep the git identity already configured.
+  Gemini CLI or its session. Keep the git identity already configured.
 - A change players or operators can see gets an entry at the top of `CHANGELOG.txt`.
 - A change of the network protocol increments `PROTOCOL_ID` (`crates/protocol/src/lib.rs`).
   With several branches at once, the number is the one after main's when the branch is merged,
@@ -88,7 +88,8 @@ Worktrees:
 
 - Each worktree has its own `target/`; never share one through `CARGO_TARGET_DIR`. Reuse a
   worktree that is free rather than making a new one: its `target/` is already built.
-- The WorktreeCreate hook (`.claude/hooks/worktree-create.sh`) fills the `target/` of a new
+- Claude Code's WorktreeCreate hook (`.claude/hooks/worktree-create.sh`), which this agent does
+  not run, fills the `target/` of a new
   worktree with the main checkout's built dependencies; a bare `git worktree add` builds them
   from scratch. By hand: `echo '{"name":"<name>","cwd":"<path of the main checkout>"}' |
   .claude/hooks/worktree-create.sh`.
