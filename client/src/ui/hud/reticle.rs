@@ -65,15 +65,18 @@ pub fn spawn_reticle(mut commands: Commands) {
 /// Hides the reticle while the inventory or an overlay (the pause menu, the settings, the card
 /// shown while quitting) is open, from the frame they show to the frame they are gone: there is
 /// nothing to aim at, and it would show through the panel. The chat leaves it. A camera away from
-/// the player's eyes (`camera::staging`) aims at nothing either.
+/// the player's eyes (`camera::staging`) aims at nothing either, nor the view frozen while the
+/// spell wheel shows over the middle of the screen.
 pub fn show_reticle(
     inventory: Query<&Visibility, (With<InventoryRoot>, Without<Reticle>)>,
     overlays: Overlays,
     away: Res<crate::camera::staging::CameraAway>,
+    spell_wheel: Option<Res<crate::spells::Ring>>,
     mut reticle: Query<&mut Visibility, With<Reticle>>,
 ) {
     let inventory_open = inventory.iter().any(|v| *v == Visibility::Visible);
-    let shown = if inventory_open || overlay_open(overlays) || away.0 {
+    let wheel = spell_wheel.is_some_and(|ring| ring.wheel_visible());
+    let shown = if inventory_open || overlay_open(overlays) || away.0 || wheel {
         Visibility::Hidden
     } else {
         Visibility::Inherited

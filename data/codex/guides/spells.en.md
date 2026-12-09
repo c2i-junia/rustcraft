@@ -25,8 +25,9 @@ A [[WizardStaff|wizard's staff]] casts spells from eight glyphs. It always holds
 
 The key is R by default; change it in the settings, under Controls, "Spell wheel".
 
-- **Hold R**: the wheel opens around the crosshair. The view stays still while it is open, but you keep moving. Push the mouse toward a glyph, out of the centre circle, or turn the mouse wheel, then release R: that glyph is ready. Released in the centre, nothing changes.
-- **Tap R**: swaps back to the glyph that was ready before, to alternate between two spells.
+- **Hold R**: the wheel of the eight glyphs opens around the crosshair. The view stays still while it is open, but you keep moving. Push the mouse toward a glyph, out of the centre, or turn the mouse wheel (it skips the glyphs you do not know), then release R: that glyph is ready. Released in the centre, nothing changes; a right click closes the wheel without changing anything.
+- The plaque in the middle of the wheel tells of the glyph lit: its name, its ether, and its grand spell (in gold) and that spell's ether, in red when you are short of it. The ready glyph has gold corners, and the one a tap would swap back to a small square under it.
+- **Tap R**: swaps back to the glyph that was ready before, to alternate between two spells. Under the crosshair, the ready glyph shows in a small tile, with the one a tap swaps to beside it; while you charge, a frame fills around the tile and turns gold when the spell is grand.
 - **R and 1 to 8**: while R is held, a number picks its glyph at once.
 - Opening the wheel never casts a spell, and cancels a charge in progress.
 - A glyph you do not know yet has a padlock on the wheel: it is refused, and the game tells you so.

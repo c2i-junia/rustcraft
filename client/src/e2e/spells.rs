@@ -1,6 +1,7 @@
 //! The spells: the ready glyph cast by the right button, the view free while it charges; the
 //! spell wheel held (R), the view frozen, a glyph picked with the mouse, the mouse wheel or a key
-//! 1 to 8, never cast nor paid for, the hotbar left alone; a tap of the wheel swapping back;
+//! 1 to 8, never cast nor paid for, the hotbar left alone, drawn about the crosshair while the
+//! player walks; the right button closing it unchanged; a tap of the wheel swapping back;
 //! sparks; a charge cancelled; a grand glyph held.
 
 use std::time::Duration;
@@ -14,11 +15,12 @@ use shared::players::Player;
 use shared::world::ItemId;
 
 use super::game::enter_world;
-use super::harness::{Harness, SERVER};
+use super::harness::{Harness, SCREEN, SERVER};
+use super::locator::Locator as L;
 use super::seed::GameFolder;
 use crate::camera::CameraController;
 use crate::player::CurrentPlayerMarker;
-use crate::spells::{Phase, Ring};
+use crate::spells::{Phase, Ring, WheelPlaque};
 use crate::ui::hud::hotbar::Hotbar;
 use crate::world::GraphicsSettings;
 
@@ -85,6 +87,16 @@ fn assert_nothing_paid(h: &Harness, what: &str) {
     assert!(ether >= MAX_ETHER - 0.5, "{what}: {ether}");
 }
 
+/// How far the middle of the wheel is from the middle of the window, where the crosshair is, in
+/// physical px.
+fn off_the_crosshair(h: &mut Harness) -> f32 {
+    let plaque = h.rect_of(&L::marker::<WheelPlaque>()).center();
+    let world = h.world_mut();
+    let mut windows = world.query_filtered::<&Window, With<bevy::window::PrimaryWindow>>();
+    let middle = windows.single(world).unwrap().physical_size().as_vec2() / 2.0;
+    plaque.distance(middle)
+}
+
 /// Right, toward the gust on the wheel (the third glyph of `RING`), past the middle.
 const TOWARD_GUST: Vec2 = Vec2::new(80.0, 0.0);
 
@@ -143,6 +155,15 @@ fn the_ready_glyph_casts_and_the_spell_wheel_changes_it_without_a_cast() {
     assert_eq!(ring(h.world()).highlighted(), None);
     h.frames(4);
     h.snapshot("wheel_open");
+    // drawn on the screen about the crosshair, and staying there while the player walks
+    h.wait_for(&L::marker::<WheelPlaque>(), SCREEN);
+    h.key_down(KeyCode::KeyW);
+    for _ in 0..12 {
+        h.frames(1);
+        let off = off_the_crosshair(&mut h);
+        assert!(off < 1.0, "the wheel drifts off the crosshair by {off} px");
+    }
+    h.key_up(KeyCode::KeyW);
     let before = look(h.world());
     flick(&mut h, TOWARD_GUST);
     assert_eq!(look(h.world()), before, "the view stays still on the wheel");
@@ -162,6 +183,24 @@ fn the_ready_glyph_casts_and_the_spell_wheel_changes_it_without_a_cast() {
     assert_eq!(ring(h.world()).phase, Phase::Idle);
     h.frames(10);
     assert_nothing_paid(&h, "the wheel casts nothing");
+
+    // the wheel held, the gust lit, the right button: closed, nothing changed, nothing charged
+    hold_wheel(&mut h);
+    flick(&mut h, TOWARD_GUST);
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
+    h.button_down(MouseButton::Right);
+    assert!(
+        !ring(h.world()).wheel_open(),
+        "the right button closes the wheel"
+    );
+    assert_eq!(ring(h.world()).phase, Phase::Spent, "and charges nothing");
+    h.frames(5);
+    h.key_up(KeyCode::KeyR);
+    h.button_up(MouseButton::Right);
+    h.frames(5);
+    assert_eq!(ring(h.world()).active(), Glyph::Fire);
+    assert_eq!(ring(h.world()).phase, Phase::Idle);
+    assert_nothing_paid(&h, "a wheel closed by the right button casts nothing");
 
     // the wheel held, pushed toward the gust and let go: the gust is ready, nothing cast
     hold_wheel(&mut h);
@@ -219,8 +258,9 @@ fn the_ready_glyph_casts_and_the_spell_wheel_changes_it_without_a_cast() {
     h.key_down(KeyCode::KeyR);
     h.scroll(-1.0);
     assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
+    // over the glyphs not known (only the fire and the gust are)
     h.scroll(-1.0);
-    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Bloom));
+    assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Fire));
     h.scroll(1.0);
     assert_eq!(ring(h.world()).highlighted(), Some(Glyph::Gust));
     assert_eq!(slot(h.world()), 0, "the mouse wheel turns the spells");

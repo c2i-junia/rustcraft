@@ -1,8 +1,9 @@
 //! The spells as the players see them (`shared::players::spells`): a staff in hand, one glyph is
-//! ready, shown under the crosshair; the right button draws it in the air (`ring`, `ink`) and,
-//! released, its spell goes where the crosshair points, grand if it was held. The spell wheel
-//! (R) changes the ready glyph: a tap swaps back to the one before, a hold shows the wheel of the
-//! eight glyphs, picked with the mouse, the mouse wheel or the keys 1 to 8. The left button casts
+//! ready, shown under the crosshair (`wheel`); the right button draws it in the air (`ring`,
+//! `ink`) and, released, its spell goes where the crosshair points, grand if it was held. The
+//! spell wheel (R) changes the ready glyph: a tap swaps back to the one before, a hold shows the
+//! wheel of the eight glyphs (`wheel`, `icons`), picked with the mouse, the mouse wheel or the
+//! keys 1 to 8. The left button casts
 //! sparks. Every player near sees the glyph flare before the caster, the bolts fly, the circles
 //! of the grand spells open, and hears them (`fx`), as the server tells (`SpellSeen`,
 //! `SpellImpact`). The mobs held in a hex show it (`hexes`); the ether shows over the hearts
@@ -11,8 +12,10 @@
 mod fx;
 mod hexes;
 mod hud;
+mod icons;
 mod ink;
 mod ring;
+mod wheel;
 
 use bevy::prelude::*;
 use shared::features::ids;
@@ -24,6 +27,8 @@ use crate::state::{GameSet, GameState};
 #[cfg(test)]
 pub(crate) use ring::Phase;
 pub use ring::Ring;
+#[cfg(test)]
+pub(crate) use wheel::WheelPlaque;
 
 /// How much the spells widen or narrow the field of view (`fov_system`): a grand glyph charged
 /// narrows it, a cast kicks it, and it eases back to 1.
@@ -91,6 +96,8 @@ pub fn spells_plugin(app: &mut App) {
         .init_resource::<SpellFov>()
         .add_plugins(ink::ink_plugin)
         .add_plugins(fx::fx_plugin)
+        .add_plugins(wheel::wheel_plugin)
+        .add_systems(Startup, icons::make_glyph_icons)
         .add_systems(
             Update,
             ring::cast_with_ring
@@ -114,9 +121,12 @@ pub fn spells_plugin(app: &mut App) {
                 hexes::show_hexes,
                 hud::update_ether_bar,
                 hud::tell_learned,
-                hud::update_ring_labels,
-                hud::update_ready_label,
                 ring::show_learned,
+                wheel::draw_spell_wheel,
+                wheel::draw_ready_crest,
+                wheel::fade_text_shadows
+                    .after(wheel::draw_spell_wheel)
+                    .after(wheel::draw_ready_crest),
                 kick_fov,
             )
                 .after(GameSet::Reconciliation)
@@ -126,7 +136,7 @@ pub fn spells_plugin(app: &mut App) {
             crate::ui::hud::SpawnHud,
             (
                 hud::spawn_ether_bar.after(crate::ui::hud::setup_inventory),
-                hud::spawn_ring_labels,
+                wheel::spawn_spell_wheel,
             ),
         )
         .add_systems(

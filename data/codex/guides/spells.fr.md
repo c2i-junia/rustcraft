@@ -25,8 +25,9 @@ Un [[WizardStaff|bâton de sorcier]] lance des sorts à partir de huit glyphes. 
 
 La touche est R par défaut ; change-la dans les réglages, sous Contrôles, « Roue des sorts ».
 
-- **R maintenu** : la roue s’ouvre autour du réticule. La vue reste immobile tant qu’elle est ouverte, mais tu continues de te déplacer. Pousse la souris vers un glyphe, hors du cercle central, ou tourne la molette, puis relâche R : ce glyphe est prêt. Relâché au centre, rien ne change.
-- **R bref** : revient au glyphe prêt précédent, pour alterner entre deux sorts.
+- **R maintenu** : la roue des huit glyphes s’ouvre autour du réticule. La vue reste immobile tant qu’elle est ouverte, mais tu continues de te déplacer. Pousse la souris vers un glyphe, hors du centre, ou tourne la molette (elle saute les glyphes que tu ne connais pas), puis relâche R : ce glyphe est prêt. Relâché au centre, rien ne change ; un clic droit ferme la roue sans rien changer.
+- La plaque au milieu de la roue décrit le glyphe éclairé : son nom, son éther, et son sort grandiose (en or) avec l’éther qu’il coûte, en rouge quand il t’en manque. Le glyphe prêt porte des coins dorés, et celui qu’un R bref rappellerait un petit carré en dessous.
+- **R bref** : revient au glyphe prêt précédent, pour alterner entre deux sorts. Sous le réticule, le glyphe prêt s’affiche dans une petite case, avec à côté celui qu’un R bref rappelle ; pendant la charge, un cadre se remplit autour de la case et devient doré quand le sort est grandiose.
 - **R et 1 à 8** : tant que R est maintenu, un chiffre choisit aussitôt son glyphe.
 - Ouvrir la roue ne lance jamais de sort et annule une charge en cours.
 - Un glyphe que tu ne connais pas encore porte un cadenas sur la roue : il est refusé, et le jeu te le dit.
