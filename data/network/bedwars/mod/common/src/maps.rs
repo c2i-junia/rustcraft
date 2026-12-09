@@ -554,7 +554,24 @@ fn lay(map: &MapDef) -> Built {
             }
         }
     }
+    for facing in [Facing::Front, Facing::Right, Facing::Back, Facing::Left] {
+        built.set(ladder_vault(facing), Block::turned("ladder", facing));
+    }
     built
+}
+
+/// Where a ladder turned `facing` (toward the wall it leans on) is kept, in the rock under the
+/// middle: `world.set-block` lays a block unturned, so the gameplay lays a compact tower's
+/// ladder by copying the one turned toward its wall (`world.copy`).
+/// The four are a quarter turn apart, as the map turns into itself.
+pub fn ladder_vault(facing: Facing) -> [i32; 3] {
+    let [x, z] = match facing {
+        Facing::Front => [2, 3],
+        Facing::Right => [-3, 2],
+        Facing::Back => [-2, -3],
+        Facing::Left => [3, -2],
+    };
+    [x, SURFACE_Y - 8, z]
 }
 
 /// What lays a base: the cells of its frame, `level` over the top of the islands.
@@ -729,9 +746,10 @@ fn forge(s: &mut Stamp, theme: &Theme, team: &Team) {
 }
 
 /// A keeper's stall around `at` (the shopkeeper's `SHOP_AT`, the keeper of the upgrades'
-/// `UPGRADES_AT`, across the spawn): walls behind and beside him two high, a window of the team's
-/// colour behind him, posts at its corners, a counter in front toward the base's middle, a roof
-/// over it all with a ridge, so that he stays in it and is traded with over the counter.
+/// `UPGRADES_AT`, across the spawn): a wall behind him two high with a window of the team's
+/// colour, low walls beside him, open over them, posts at its corners (thin ones of the theme's
+/// low wall at the front), a counter in front toward the base's middle, a roof over it all with
+/// a ridge, so that he stays in it, is seen from the spawn and is traded with over the counter.
 fn stall(s: &mut Stamp, theme: &Theme, team: &Team, at: [i32; 2]) {
     let [sa, sb] = at;
     // `db` toward the base's middle
@@ -742,11 +760,15 @@ fn stall(s: &mut Stamp, theme: &Theme, team: &Team, at: [i32; 2]) {
             let post = da != 0 && db != 0;
             for level in 1..=2 {
                 let block = match (da, db) {
+                    // thin posts at the front, which hide him less
+                    _ if post && db == 1 => Some(theme.wall),
                     _ if post => Some(theme.stall_post),
                     (0, -1) if level == 2 => Some(team.glass),
                     (0, 0) => None,
                     (0, 1) if level == 1 => Some(theme.stall),
                     (0, 1) => None,
+                    // open at his sides over a low wall: he is seen from the spawn and lit
+                    (_, 0) if level == 2 => None,
                     _ => Some(theme.stall),
                 };
                 if let Some(block) = block {

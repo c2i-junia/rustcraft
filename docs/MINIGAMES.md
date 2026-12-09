@@ -888,10 +888,10 @@ middle under an arch of its team's colour (concrete, banners, hanging lanterns),
 under a roofed nook (low walls between four posts, a roof banded with its colour, banners and
 lanterns), its forge (an iron pad that drops iron and gold) at the back between four pillars
 with a chimney, its shopkeeper (a `smith` mob, the item shop) in a stall at one side of the
-spawn like a little shop (posts, walls, a window of its team's glass, a roof), traded with over
-the counter, and across the spawn from him the keeper of the team upgrades (a `librarian`) in a
-stall the same, turned, each pinned there (`Host::pin_mob`, `mobs::pin`: he neither walks nor is
-pushed nor knocked back, and turns to the nearest player); something of the theme beside the
+spawn like a little shop (posts, low walls open over them, a window of its team's glass, a
+roof), traded with over the counter, and across the spawn from him the keeper of the team
+upgrades (a `librarian`) in a stall the same, turned, each pinned there (`Host::pin_mob`,
+`mobs::pin`: he neither walks nor is pushed nor knocked back, and turns to the nearest player); something of the theme beside the
 bed's nook, and its floor rimmed with its concrete. The middle island has the crystal generator on a dais of two steps under a tower of
 four pillars and a stepped roof, a ring of path and four landmarks on its diagonals; four islands
 of diamonds, 5 blocks wide, lie on the diagonals 32 or 33 out each way, each pad in a ring of
@@ -1031,7 +1031,9 @@ Four more items are used by a right click (`wares::USED`), each used up:
   (`Extras::immune_to_traps`), the traps waiting for the next enemy;
 - the compact tower (`compact_tower`, `items::compact_tower_cells`): narrower and taller than the
   instant one, a pillar that lifts its user 6 up, walled to the knee on three sides with a merlon
-  in front, and a ladder behind it, backed by a wall, to climb back onto it.
+  in front, and a ladder behind it, backed by a wall, to climb back onto it, turned toward
+  that wall (copied from one of four ladders kept in the rock under the middle,
+  `maps::ladder_vault`, as `world.set-block` lays a block unturned).
 
 What the mobs do, the mod decides (`items::defender_order`, `bug_order`, `dragon_order`) and its
 `think` hands the engine five times a second: they only ever go at the players of another team

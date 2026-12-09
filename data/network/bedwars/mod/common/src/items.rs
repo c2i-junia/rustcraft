@@ -233,17 +233,24 @@ pub fn dragons(standing: &[bool], buffs: &[bool]) -> Vec<usize> {
     teams
 }
 
+/// The step from the pillar of a compact tower raised looking along `look` to its ladder, and
+/// from its ladder to the wall it leans on: behind its user, along the main axis of the look.
+pub fn compact_tower_back(look: [f32; 2]) -> [i32; 2] {
+    if look[0].abs() >= look[1].abs() {
+        [-look[0].signum() as i32, 0]
+    } else {
+        [0, -look[1].signum() as i32]
+    }
+}
+
 /// The cells of a compact tower raised by feet at `feet` looking along `look` (its horizontal
 /// part), level by level: its walls, the ladder and the wall behind it, then the pillar's cell
 /// (but at the top), which lifts its user. The ladder's cells apart: the others are wool.
 pub fn compact_tower_cells(feet: [f32; 3], look: [f32; 2]) -> (Vec<TowerCell>, Vec<[i32; 3]>) {
     let [x, y, z] = feet.map(|v| v.floor() as i32);
     // the look along its main axis: the front; the ladder is behind
-    let front = if look[0].abs() >= look[1].abs() {
-        [look[0].signum() as i32, 0]
-    } else {
-        [0, look[1].signum() as i32]
-    };
+    let [bx, bz] = compact_tower_back(look);
+    let front = [-bx, -bz];
     let side = [front[1], -front[0]];
     let at = |[da, db]: [i32; 2], level: i32| [x + da, y + level, z + db];
     let neg = |[a, b]: [i32; 2]| [-a, -b];
@@ -507,6 +514,20 @@ mod tests {
         // looking toward -z, the ladder is at +z
         let (_, ladders) = compact_tower_cells(feet, [0.1, -1.0]);
         assert!(ladders.iter().all(|l| [l[0], l[2]] == [0, 1]));
+        // each ladder turned toward the wall behind it, from the ladders kept under the middle
+        for look in [[1.0, 0.2], [0.1, -1.0], [-1.0, 0.3], [0.2, 1.0]] {
+            let (cells, ladders) = compact_tower_cells(feet, look);
+            let [bx, bz] = compact_tower_back(look);
+            for l in &ladders {
+                let wall = [l[0] + bx, l[1], l[2] + bz];
+                assert!(cells.iter().any(|c| c.at == wall) && !ladders.contains(&wall));
+            }
+            let facing = crate::Facing::toward([bx, bz]);
+            for map in &crate::MAPS {
+                let kept = crate::maps::build(map).get(crate::maps::ladder_vault(facing));
+                assert_eq!(kept, Some(crate::maps::Block::turned("ladder", facing)));
+            }
+        }
     }
 
     #[test]

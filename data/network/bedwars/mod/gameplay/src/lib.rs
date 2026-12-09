@@ -176,6 +176,9 @@ struct Tower {
     /// The cells of a compact tower's ladder, the others wool.
     #[serde(default)]
     ladders: Vec<[i32; 3]>,
+    /// The step from a ladder to the wall it leans on, toward which it is turned.
+    #[serde(default)]
+    ladder_way: [i32; 2],
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -828,12 +831,22 @@ impl BedWars {
                 if lift && !standing {
                     continue;
                 }
-                let laid = if self.towers[k].ladders.contains(&at) {
-                    ladder
+                let way = self.towers[k].ladder_way;
+                if self.towers[k].ladders.contains(&at) && way != [0, 0] {
+                    // turned toward its wall, from its copy under the middle
+                    let kept = pos(common::maps::ladder_vault(common::Facing::toward(way)));
+                    let region = Region {
+                        min: kept,
+                        max: kept,
+                    };
+                    if ctx.host.copy(region, pos(at)) == 0 {
+                        world::set_block(pos(at), ladder);
+                    }
+                } else if self.towers[k].ladders.contains(&at) {
+                    world::set_block(pos(at), ladder);
                 } else {
-                    wool
-                };
-                world::set_block(pos(at), laid);
+                    world::set_block(pos(at), wool);
+                }
                 self.placed.insert(at);
                 if lift {
                     let feet = [at[0] as f32 + 0.5, (at[1] + 1) as f32, at[2] as f32 + 0.5];
@@ -1110,6 +1123,7 @@ impl BedWars {
                     owner: player,
                     cells: common::tower_cells(feet),
                     ladders: Vec::new(),
+                    ladder_way: [0, 0],
                 });
                 host.set_cooldown(player, used, common::USE_COOLDOWN);
                 client::play_sound("player/rising_column", vec3(eyes), 1.0);

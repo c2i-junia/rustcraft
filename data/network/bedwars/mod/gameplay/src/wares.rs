@@ -218,6 +218,7 @@ impl BedWars {
                     owner: player,
                     cells,
                     ladders,
+                    ladder_way: items::compact_tower_back([look[0], look[2]]),
                 });
                 host.set_cooldown(player, used, common::USE_COOLDOWN);
                 rustcraft_modapi::client::play_sound("player/rising_column", vec3(eyes), 1.0);
