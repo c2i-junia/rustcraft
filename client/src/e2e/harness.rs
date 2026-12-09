@@ -31,6 +31,7 @@ use crate::network::session::ConnectTimeout;
 use crate::network::LocalServerHandle;
 use crate::state::GameState;
 pub use crate::ui::golden::scaled;
+use crate::ui::golden::RENDERER_CREATION;
 use crate::ui::menus::MenuState;
 use crate::world::{GraphicsSettings, ShaderQuality};
 
@@ -204,9 +205,6 @@ static CLIENT_TESTS: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 /// Told when a test stops running clients.
 static CLIENT_TEST_ENDED: std::sync::Condvar = std::sync::Condvar::new();
 
-/// Held while a client makes its renderer, one client at a time (`Harness::start`).
-static RENDERER_CREATION: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 thread_local! {
     /// Whether the test of this thread may run clients. Held until the thread ends, as the
     /// watchdogs: a test with several clients takes one place, and a failed test gives it back.
@@ -315,11 +313,8 @@ impl Harness {
             })
             .disable::<WinitPlugin>()
             .disable::<GilrsPlugin>();
-        // The renderer's Vulkan instance is made while the plugins are added. The Vulkan loader
-        // is not safe while two threads make instances at once: one enumerating the instance
-        // extensions while another loads a driver crashed the test process (SIGSEGV through a
-        // null pointer in `libvulkan`). The game makes one instance per process; the tests,
-        // one per client, so they take turns
+        // The renderer's Vulkan instance is made while the plugins are added, one app of the
+        // tests at a time, the goldens' too (`RENDERER_CREATION`)
         let creating_the_renderer = RENDERER_CREATION
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

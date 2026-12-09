@@ -99,6 +99,14 @@ pub fn scaled(timeout: Duration) -> Duration {
     Duration::try_from_secs_f64(timeout.as_secs_f64() * scale).unwrap_or(Duration::MAX)
 }
 
+/// Held while a test makes the Vulkan instance of its renderer: a golden (`UiGolden::new`) or a
+/// client of the end-to-end tests (`Harness::start`). The Vulkan loader is not safe while two
+/// threads make instances at once: one enumerating the instance extensions while another loads
+/// a driver crashes the test process (SIGSEGV through a null pointer in `libvulkan`, which killed
+/// the client's unit tests in CI with no test named, the goldens running side by side). The game
+/// makes one instance per process; the tests, one per app, so they take turns.
+pub(crate) static RENDERER_CREATION: Mutex<()> = Mutex::new(());
+
 /// The textures of the pack as the first golden of the test process loaded them, for the goldens
 /// after it to add to their apps rather than load the thousand files again, which took most of
 /// the time of each. Helps multi-test single-process runs (`cargo test -- golden`, `just
@@ -243,6 +251,11 @@ impl UiGolden {
     pub fn with_size(width: u32, height: u32) -> Self {
         let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
         let mut app = App::new();
+        // The Vulkan instance of the renderer is made while the plugins are added, one test at a
+        // time (`RENDERER_CREATION`)
+        let creating_the_renderer = RENDERER_CREATION
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         app.add_plugins(
             DefaultPlugins
                 .set(ImagePlugin::default_nearest())
@@ -276,21 +289,22 @@ impl UiGolden {
                 .disable::<AudioPlugin>()
                 .disable::<GilrsPlugin>()
                 .disable::<LogPlugin>(),
-        )
-        .add_plugins(chunk_material_plugin)
-        .insert_resource(MaterialResource::default())
-        .insert_resource(AtlasHandles::<BlockId>::default())
-        .insert_resource(AtlasHandles::<ItemId>::default())
-        .insert_resource(PreLoadingCompletion {
-            textures_loaded: false,
-        })
-        .insert_resource(TexturePath {
-            path: TEXTURE_PATH_BASE.to_string(),
-        })
-        .insert_resource(GameFolderPaths {
-            game_folder_path: data.clone(),
-            assets_folder_path: data,
-        });
+        );
+        drop(creating_the_renderer);
+        app.add_plugins(chunk_material_plugin)
+            .insert_resource(MaterialResource::default())
+            .insert_resource(AtlasHandles::<BlockId>::default())
+            .insert_resource(AtlasHandles::<ItemId>::default())
+            .insert_resource(PreLoadingCompletion {
+                textures_loaded: false,
+            })
+            .insert_resource(TexturePath {
+                path: TEXTURE_PATH_BASE.to_string(),
+            })
+            .insert_resource(GameFolderPaths {
+                game_folder_path: data.clone(),
+                assets_folder_path: data,
+            });
         // The letters French needs, as in the game: without them a text takes its é from a font
         // of the system, another one on each machine
         crate::ui::fonts::plugin(&mut app);
