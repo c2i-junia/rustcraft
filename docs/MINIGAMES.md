@@ -963,12 +963,13 @@ its chat ("Iron: +5"). Crystals (`crystal_shard`) are the rare currency.
 | 5:30 | Diamonds III |
 | 7:00 | Crystals III |
 | 9:00 | every bed still standing breaks: each death is now final |
-| 10:30 | sudden death: the void rises a block every 4 s (`void_y`), from under the bridges (y 48) over the islands (by about 11:40) and over the highest block a player may place (by about 12:50) |
+| 10:30 | sudden death: a dragon for each team standing, one more with the Dragon Buff (see Hypixel's wares and the dragons) |
+| 11:15 | the void rises a block every 3 s (`void_y`, `VOID_DELAY_SECS`), from under the bridges (y 48) over the islands (by about 12:06) and over the highest block a player may place (by about 12:57) |
 | 13:00 | the round ends: the teams standing first, then those put out last, then a bed standing, then the final kills |
 
 Each event shows a title and a line in the chat to everyone, with a sound (thunder for the beds
-and the sudden death). During the sudden death the side panel shows the void's height, and a
-player close over it is warned in its action bar.
+and the sudden death). Once the void rises the side panel shows its height, and a player close
+over it is warned in its action bar.
 
 **The shops.** Two keepers a base (`common::presentation::Counter`, `gameplay/src/npc.rs`),
 each named by a label over his stall (ITEM SHOP, TEAM UPGRADES, "Right click" under it) and
@@ -980,9 +981,10 @@ a line (its tier, "kept when you die", "for the whole team", what a block or a t
 buys, as do the keys 1 to 9 on the tab shown; the first tab, Quick buy, holds the fifteen wares
 a round buys most, in the order it buys them (`QUICK`: wool, stone sword, bronze armour, pickaxe,
 golden apple, fireball, clay, iron sword, TNT, then iron armour, axe, knockback sword, tower,
-arrows, bridge egg). Each purchase runs `/buy <id>` within 6 blocks of a keeper who sells it (an
-upgrade or a trap at a keeper of the upgrades, the rest at a shopkeeper, of any base); the shop
-then shows its tiers risen.
+arrows, bridge egg), which each player may change for the round (below). Each purchase runs
+`/buy <id>` within 6 blocks of a keeper who sells it (an upgrade, the Dragon Buff or a trap at a
+keeper of the upgrades, the rest at a shopkeeper, of any base); the shop then shows its tiers
+risen.
 
 | Tab | Wares (cost) |
 |---|---|
@@ -991,8 +993,8 @@ then shows its tiers risen.
 | Armour | bronze (24 iron), iron (12 gold), diamond (6 crystals) leggings and boots, kept through deaths (the helmet and chestplate stay leather) |
 | Tools | pickaxe: wooden, iron (10 iron each), golden (3 gold), diamond (6 gold); axe: wooden, stone (10 iron each), iron (3 gold), diamond (6 gold). A death takes back a tier, never the first |
 | Ranged | arrows ×8 (2 gold), bow (12 gold), bow of power (Power I, 20 gold) |
-| Utility | golden apple (3 gold: eaten at once by a right click, 2 hearts and Regeneration II for 5 s), healing potion (3 gold), swiftness potion (1 crystal), leap feather (1 crystal: Jump Boost III for 30 s), fireball (40 iron), TNT (4 gold), instant tower (24 iron), bridge egg (1 crystal), rift pearl (4 crystals) |
-| Upgrades (the keeper of the upgrades; diamonds, for the team) | Sharpness I (4), Protection I/II/III (2, 4, 8), Haste I/II (2, 4: Efficiency on pickaxes and axes), Forge I/II/III (2, 4, 6), heal pool (1: Regeneration at the base) |
+| Utility | golden apple (3 gold: eaten at once by a right click, 2 hearts and Regeneration II for 5 s), healing potion (3 gold), swiftness potion (1 crystal), leap feather (1 crystal: Jump Boost III for 30 s), fireball (40 iron), TNT (4 gold), instant tower (24 iron), bridge egg (1 crystal), rift pearl (4 crystals), compact tower (24 iron), magic milk (4 gold), bed bug (24 iron), Dream Defender (120 iron) |
+| Upgrades (the keeper of the upgrades; diamonds, for the team) | Sharpness I (4), Protection I/II/III (2, 4, 8), Haste I/II (2, 4: Efficiency on pickaxes and axes), Forge I/II/III (2, 4, 6), heal pool (1: Regeneration at the base), Dragon Buff (5: one more dragon at the sudden death) |
 | Traps (the keeper of the upgrades; diamonds) | 1, 2, 3 by how many wait, 3 at most: Alarm (the team is told who came), Snare (Slowness II and Weakness for 8 s), Rally (the team runs and jumps faster for 8 s) |
 
 The upgrades are enchantments put on the team's items by `players::enchant` after each purchase
@@ -1000,7 +1002,7 @@ and each respawn. A trap springs on the first enemy who comes within reach of th
 the next can spring 15 s later.
 
 **Throws and uses.** The mod takes the right clicks with six items (`reg.on_use_item`,
-`BedWars::USED`), each used up. The golden apple, the leap feather and the tower wait a second
+`BedWars::USED`; four more below, Hypixel's wares), each used up. The golden apple, the leap feather and the tower wait a second
 before the next (`USE_COOLDOWN`). The instant tower (`tower_cells`) raises a ring of the team's
 wool 5 high around its user, three cells a tick, with a pillar in its column that lifts the user
 as it rises (while it stands there) and a merlon on each corner: it ends on a perch 4 up, walled
@@ -1013,6 +1015,48 @@ thrower) and hurts them up to 4 (1 for its thrower). The bridge egg (`bridge_egg
 team's wool under the feet's level along the look, 28 blocks at most, two a tick. The rift pearl
 (`tide_pearl`) flies in an arc and brings its thrower where it lands, for 2 of health.
 The blocks a throw or a tower lays are the players' (broken for good, blown up by a blast).
+
+**Hypixel's wares and the dragons** (`common::items`, `gameplay/src/{wares,mobs,dragons}.rs`).
+Four more items are used by a right click (`wares::USED`), each used up:
+
+- the Dream Defender (`dream_defender`), at its team's base only (`Base::near`), two at most at
+  once: a guardian (`bedwars_defender`, the Iron Castellan's model: 60 health, blows of 3 every
+  1.5 s) that stays 4 minutes, a label over it naming its team, its time and health left. It goes
+  at the nearest enemy within 16 blocks of the base's spawn (and 20 of itself), walks back to the
+  spawn when there is none or once drawn 20 blocks away: a delay for a raid, not a win;
+- the bed bug (`bed_bug`), thrown in an arc as the rift pearl: where it lands a bug comes out
+  (`bedwars_bed_bug`, the Gnawer's model: 6 health, blows of 1) for 15 s, which goes at the
+  nearest enemy within 14 blocks, else wanders;
+- the magic milk (`magic_milk`): for 30 s no enemy trap springs on its drinker
+  (`Extras::immune_to_traps`), the traps waiting for the next enemy;
+- the compact tower (`compact_tower`, `items::compact_tower_cells`): narrower and taller than the
+  instant one, a pillar that lifts its user 6 up, walled to the knee on three sides with a merlon
+  in front, and a ladder behind it, backed by a wall, to climb back onto it.
+
+What the mobs do, the mod decides (`items::defender_order`, `bug_order`, `dragon_order`) and its
+`think` hands the engine five times a second: they only ever go at the players of another team
+fighting (in survival, not waiting in the gallery). Their kinds are kinds of a pack declared in
+`minigames.ron` (`bedwars_defender`, `bedwars_bed_bug`, `bedwars_dragon`), which nothing but the
+mod moves. A teammate's blow still hurts them (a mod cannot cancel a blow).
+
+At the sudden death each team still standing gets a dragon (`bedwars_dragon`, the Abyss's wyvern,
+a flyer: 120 health, blows of 4 every 1.5 s), and one more if it bought the Dragon Buff
+(`items::dragons`), 12 blocks over its spawn. A dragon goes at the nearest player of another team
+within 48 blocks, else flies its round over the islands, 30 blocks about the middle; held up by a
+block of the map on its way to a player, it goes its round a few seconds. Every 4 ticks it
+breaks the blocks the players placed within 2.5 blocks of its body (`items::dragon_breaks`, the
+nearest 24), never a block of the map nor a bed: the bridges and the towers fall, and the last
+players have to fight. The void rises 45 s later, so that a round still ends by 13:00. The mobs
+go with the round (`BedWars::clear`).
+
+**The quick buy, edited.** The last card of the Quick buy tab, Edit quick buy, turns the shop to
+its editing (its title says so): a click on a ware of any tab picks it, the Quick buy tab shows
+its fifteen slots, and a click on one puts the ware there; Done editing (the same card) ends it,
+as does opening the shop again. The cards past the wares have ids of their own (`items::Click`,
+`EDIT_CARD` 1000, the slots from 1001), run through `/buy` as the others. `/qb` lists one's quick
+buy, `/qb <slot> <ware>` sets a slot (the ware by its id or its name: `/qb 6 dream_defender`),
+`/qb reset` puts it back. A team upgrade goes in no slot. Each player's is kept for the round
+(`Extras::quick`), the default one at the next.
 
 **Combat.** The engine's: recharged blows, criticals, sweeps, axes, knockback, bows, armour.
 A player whose health falls was struck by the nearest enemy within reach of a hand (4.5
@@ -1063,6 +1107,7 @@ the keepers' only when they change, to keep within the 128 messages of a tick.
 | `Ware`, `Tab`, `QUICK`, `Holding`, `Offer`, `Upgrades`, `Trap` | the shops: each ware's tab, goods, cost and tier for a buyer |
 | `presentation`: `Counter`, `Death`, `Cause`, `shares`, `arrow`, `forge_label`, `bob`, `Note`s, `top_killers` | the two keepers and their tabs, the wordings of the deaths, the share of the forge, the tracker's arrow, the labels, the sequences of sounds, the end's best killers |
 | `Flight`, `blast_push`, `blast_breaks`, `egg_cells`, `tower_cells` | the throws and the instant tower |
+| `items` | Hypixel's wares (their items, offers, the compact tower), what the defenders, the bed bugs and the dragons do, the dragons of the sudden death and what they break, the quick buy's cards and `/qb` |
 | `per_team`, `max_teams`, `max_players` | the sizes of a team and how many teams and players a round takes |
 | `hud_chips` | the scores of the bar at the top, six at most |
 | `placements`, `sidebar` | the ranking of the teams and the side panel: the next event, the map until the void rises and its height after, each team with a green √ while its bed stands, its players left once broken, a red × once out, YOU after the viewer's, and the viewer's kills, final kills and beds |
@@ -1074,15 +1119,17 @@ events, a bed broken (`bedwars.bed.*`), a death (`bedwars.dead`, the seconds to 
 `bedwars.respawned`) and the end (`bedwars.end.*`), the chat for each death (`bedwars.death.*`),
 bed and team out (`bedwars.chat.*`), and the replay of the
 last 3 s of the round (`replay_secs`). The results read kills / final kills / beds broken
-(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 41 native
-tests (`common`, with those of its bots and of `presentation`) check, on each map, the saved map, every block a block of
-the game, the bases and their colours, the slots spread about the middle, the islands apart, the
+(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 49 native
+tests (`common`, with those of its bots, of `presentation` and of `items`) check, on each map, the
+saved map, every block a block of the game, the bases and their colours, the slots spread about the middle, the islands apart, the
 regions of the bases, the symmetry, the gallery, the protected cells, the beds and their copies,
 the bridges and the bots' cells; then the maps picked, the blast, the modes and the teams short,
 the timeline and the rising void, the shop and its tiers and new wares, the flights, the egg, the
 tower, the ranking, the side panel of eight teams and the bar at the top, the keepers' tabs, the
 wordings of the deaths in both languages, the share of the forge, the tracker's arrow, the
-labels and the sequences of sounds;
+labels and the sequences of sounds, and (`items`) the orders of the defenders, the bugs and the
+dragons, never at a teammate, what a dragon breaks, the dragons of a sudden death, the compact
+tower, the new wares and the cards of the quick buy;
 `server/tests/bedwars_pack.rs` plays on The Forge a duel (the map as
 saved, the kit, the bases taken away, the forge's iron, purchases and their refusals, a bridge,
 the spawn kept free, the map put back, one's own bed refused, a death and its iron to the
@@ -1094,11 +1141,18 @@ a team out, VICTORY and GAME OVER, the summary; `Mods::take_told`), a TNT, a due
 golden apple, the leap feather, the tower and its lift, the void rising over a player), four
 teams of four (the other bases taken away), and a round on The Orchard after one on The Forge
 (its middle as saved, nothing of the Forge left); and eight players one a team on The Glacier
-(each at its base, its bed of its colour, its wool).
+(each at its base, its bed of its colour, its wool); a game of two against two with Hypixel's
+wares (a Dream Defender refused away from its base, then called, going at an enemy and never a
+teammate, walking home, gone after its time; a bed bug thrown at a wall and going at an enemy,
+gone after 15 s; a magic milk that keeps a trap from springing until it wears off; a compact
+tower, its walls, ladder and lift); and a duel to the dragons (the Dragon Buff, three dragons,
+going at the enemy, never at their team, breaking a block placed and not the map, gone with the
+round).
 
 **Its items.** The shop shows every offer's goods as the item it is, in the shop as in the hand:
-the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fireball and the
-bridge egg are items of the game made for it (`data/content/rustcraft/minigames.ron`, icons by
+the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fireball, the
+bridge egg, the Dream Defender, the bed bug, the magic milk and the compact tower are items of
+the game made for it (`data/content/rustcraft/minigames.ron`, icons by
 `scripts/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
 food of its own (Regeneration II, crafted from an apple in eight gold ingots). The rift pearl is
 the game's tide pearl, and the shop names it so ("Tide pearl"): the game's rift pearl would fly
