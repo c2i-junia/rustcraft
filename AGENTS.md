@@ -107,20 +107,72 @@ Worktrees:
   needs its `mod` there; all of them: `scripts/test-server-it.sh`);
   `cargo test -p client --lib -- <filter>` for the client's unit and end-to-end tests;
   `cargo test -p shared --lib <filter>`.
-- Goldens: rewrite only those of the tests you changed, `UPDATE_GOLDEN=1 cargo test -p client
-  --lib -- --exact <full test name>`, and look at each image. The goldens of the inventory list a
-  fixed few items and those of the menus a plain colour for the panorama: a new item only moves
-  `item_browser_whole_content_1280x720`, a new panorama only `menu_main`. Still run `cargo test
-  -p client --lib -- golden` (about a minute) after adding an item or a texture. See
-  `docs/TESTING.md`.
-- `just prepush` checks what the CI refuses first in a minute or two: the formatting of the root
-  and of `hub/`, and clippy on what changed since `origin/main`. `just install-hooks` runs it
-  before each push.
+- Goldens only report: by default (`GOLDEN` unset) a golden that differs writes its `.actual.png`
+  and `.diff.png` and warns, without failing; `GOLDEN=strict` fails on it, `UPDATE_GOLDEN=1`
+  rewrites it. Add none ("Writing tests"); see `docs/TESTING.md`.
+- `just prepush` checks what the CI refuses first in a minute or two: the tests the diff adds
+  (`scripts/test-hygiene.sh`, see "Writing tests"), the formatting of the root and of `hub/`, and
+  clippy on what changed since `origin/main`. `just install-hooks` runs it before each push.
 - `just check` remembers the tree that last passed and returns at once on it (`--force` skips
   the memo). The suites of `just check` and `just test-fast` run under a lock shared by all
   worktrees: a second run waits for the first.
 - Run long commands in the background and wait for their completion notification. Never write
   `sleep`, `until` or `pgrep -f` loops to wait: a `pgrep -f` loop matches itself.
+
+## Writing tests
+
+A test exists to catch a bug, not to describe today's game. The game changes every day: items,
+mobs, texts, keys, buttons, colours and numbers come and go. A test that fails when one of them
+changes, with no bug, is a broken test: it turns the CI red for everyone and teaches them to
+ignore it.
+
+Before writing a test, answer two questions:
+
+1. What bug does it catch? Say it in the test's name (`a_walk_is_predicted_without_a_correction`,
+   not `test_walk`).
+2. Would it fail tomorrow if someone added an item, a mob, a text, a key, a button or a screen,
+   or retuned a number, without any bug? If so, rewrite it before committing.
+
+Write tests of behaviour:
+
+- What a player can do, what the server accepts or refuses, what is saved and loaded back, what
+  stays true for every element of the content (every mob has a spawn egg, no two default keys
+  clash, every text of every language is drawn by the font).
+- Read from the data what you check against: walk the registry, the catalog, the lang files, the
+  migrations. Assert properties (present, unique, sorted, within bounds), not a list or a count
+  copied from today's content.
+- Compare relations, not tuned values: sprinting is faster than walking, a fall of 30 blocks
+  kills, the stairs go down. Never `assert_eq!` a speed, a damage, a position or a duration that
+  someone will tune.
+- In end-to-end tests, find an element by its role, `Name`, marker or lang key (`L::role`,
+  `L::name`, `L::marker`, `L::lang`), never by a literal English text.
+- Check the UI by its structure: the element exists, is visible, lies inside the window, does
+  not overlap its neighbours (`h.assert_layout_sane()`).
+- Test at the lowest level that catches the bug: a unit test for logic, a server test for rules.
+  A new screen or mode gets one smoke end-to-end test; its details do not get one each.
+
+Never:
+
+- a new golden screenshot, a pixel comparison, or an assertion on a colour, a size, a position on
+  screen or a font. To look at the UI, take review snapshots (`UI_SNAPSHOTS=1`, `h.snapshot`) and
+  look at them yourself; the existing goldens only report (`GOLDEN`), they do not fail the CI;
+- a literal count or list of content (`assert_eq!(items.len(), 24)`, "the last egg is the
+  Tidecaller's", the tables of the hub written out one by one, the number given to a mob);
+- an exact text a player reads ("[G] Respawn", the words of a toast);
+- a test that passes with a known defect: write the intended behaviour and mark it
+  `#[ignore = "defect: ..."]`;
+- a sleep or a time measured on the machine: count ticks and frames (`docs/TESTING.md`).
+
+When your change turns someone else's test red:
+
+- If it caught a real bug, fix your code.
+- If it froze a detail you changed, do not update the expected value: rewrite the test so that
+  it reads the data or checks a property, in the same commit. "test: follow …" or "update golden
+  after rebasing" means a test that should have been rewritten.
+
+`just prepush` runs `scripts/test-hygiene.sh`, which refuses a diff that adds a golden, a
+screenshot assertion, a literal count of ten or more, or a literal text locator in `e2e/`.
+A line ending in `// hygiene: <reason>` passes; give a reason that a reviewer would accept.
 
 ## Content
 

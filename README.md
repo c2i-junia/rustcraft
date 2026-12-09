@@ -571,6 +571,8 @@ Feel free to submit issues or open pull requests. If you want to know where to h
 ### Checks
 Run `just check` before committing: it checks the formatting (`cargo fmt`), runs clippy without any warning allowed, and runs the tests (`just test`). The CI runs the same three steps.
 
+Before a push, `just prepush` checks in a minute or two what the CI refuses first: `scripts/test-hygiene.sh` (no new golden screenshot, no literal count of content, no literal text locator in the end-to-end tests; see "Writing tests" in [CLAUDE.md](./CLAUDE.md#writing-tests)), the formatting, and clippy on what changed.
+
 `just test` runs every test, the client's beside the other crates' rather than after them: about 4 minutes on 32 threads. While working, `just test-fast` runs the tests without the end-to-end ones of `client/src/e2e/` ([docs/TESTING.md](./docs/TESTING.md)): about 10 s. `just test-smoke` runs the smoke tests, about 100 end-to-end tests that the CI runs at each push; all of them run each night ("Levels" in docs/TESTING.md).
 
 ### UI tests
