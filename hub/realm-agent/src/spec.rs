@@ -362,7 +362,9 @@ mod tests {
         let mut lobby = base("40");
         lobby.extend(network_flags("lobby"));
         assert_eq!(command(RealmKind::Lobby, None), lobby);
-        let mut floor = base("16");
+        // a game takes the most players the configuration gives games
+        let most = config.limits(RealmKind::Game).max_players.to_string();
+        let mut floor = base(&most);
         floor.extend(network_flags("floor"));
         assert_eq!(command(RealmKind::Game, Some("floor")), floor);
 

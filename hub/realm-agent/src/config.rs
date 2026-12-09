@@ -258,7 +258,7 @@ pub(crate) mod tests {
         assert_eq!(lobby.cpus, 1.0);
         assert_eq!(lobby.pids, 256);
         let game = config.limits(RealmKind::Game);
-        assert_eq!((game.max_players, game.max_render_distance), (16, 8));
+        assert_eq!((game.max_players, game.max_render_distance), (18, 8));
         assert_eq!((game.memory, game.cpus), (512 << 20, 1.0));
         assert_eq!(config.limits(RealmKind::Hosted).max_players, 10);
     }
