@@ -3001,7 +3001,7 @@
     "skyblock.intro.challenges": "Le premier onglet de ton marchand : les défis et les commandes du ciel, chacun vaut des points de niveau",
     "skyblock.intro.generator": "Mine ton générateur : sa pierre devient minerai à mesure que ta forge grandit",
     "skyblock.intro.goal": "Fais grandir l’île la plus riche avant la fin du temps",
-    "skyblock.intro.level": "Chaque bloc posé sur ton île élève son niveau",
+    "skyblock.intro.level": "Le niveau de ton île monte à chaque bloc posé dessus, chaque défi et chaque commande du ciel",
     "skyblock.intro.merchant": "Ton marchand achète tes récoltes en pièces célestes et vend pousses, animaux et améliorations",
     "skyblock.label.level": "Niveau {0} ({1} %)",
     "skyblock.name": "Skyblock",

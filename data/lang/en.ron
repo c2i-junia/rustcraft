@@ -3001,7 +3001,7 @@
     "skyblock.intro.challenges": "Your merchant's first tab holds challenges and the sky's orders: each is worth level points",
     "skyblock.intro.generator": "Mine your generator: its stone turns to ore as your forge grows",
     "skyblock.intro.goal": "Grow the richest island before the clock runs out",
-    "skyblock.intro.level": "Each block you place on your island raises its level",
+    "skyblock.intro.level": "Your island's level grows with each block you place on it, each challenge and each sky order",
     "skyblock.intro.merchant": "Your merchant buys your goods for sky coins and sells saplings, animals and upgrades",
     "skyblock.label.level": "Level {0} ({1}%)",
     "skyblock.name": "Skyblock",

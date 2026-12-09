@@ -847,7 +847,6 @@ impl Game for Skyblock {
             rule(common::COBBLESTONE, "skyblock.intro.generator"),
             rule(COIN, "skyblock.intro.merchant"),
             rule("grass", "skyblock.intro.level"),
-            rule("book", "skyblock.intro.challenges"),
         ];
         // the camera turns over the ring while the card shows (the kit's turn about the stage),
         // and about the winners, at home on their island, before the results
