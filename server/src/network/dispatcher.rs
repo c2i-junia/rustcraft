@@ -250,20 +250,26 @@ pub fn register_systems(app: &mut App) {
                     world::cracks::mend_cracks_system,
                     world::ether::fade_ether_system,
                 ),
+                // After every block change of the tick
                 (
-                    // After every block change of the tick
                     world::portals::remove_unfit_portals_system,
                     world::ziplines::cut_ziplines_system,
-                    // after every source of damage and every block broken or placed of the tick
-                    crate::mods::events_system,
-                    // the answers of the hub to the mods, whose transfers are sent this tick
-                    crate::mods::network_system,
                 )
                     .chain(),
             )
                 .chain()
                 .run_if(world_runs)
                 .run_if(on_world_tick),
+            (
+                // after every source of damage and every block broken or placed of the tick: at
+                // every real-time tick, as the players' inputs, so that a mod hears of a block
+                // broken in the tick its update goes out
+                crate::mods::events_system,
+                // the answers of the hub to the mods, whose transfers are sent this tick
+                crate::mods::network_system.run_if(on_world_tick),
+            )
+                .chain()
+                .run_if(world_runs),
         )
             .chain()
             .in_set(ServerSet::Simulate),
