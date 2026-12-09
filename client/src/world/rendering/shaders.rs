@@ -19,7 +19,10 @@ use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::asset::{embedded_path, RenderAssetUsages};
 use bevy::camera::{Exposure, Hdr};
-use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
+use bevy::core_pipeline::prepass::{
+    BackgroundMotionVectorsBindGroup, BackgroundMotionVectorsPipelineId, DepthPrepass,
+    MotionVectorPrepass, NormalPrepass,
+};
 use bevy::light::atmosphere::ScatteringMedium;
 use bevy::light::{
     Atmosphere, AtmosphereEnvironmentMapLight, CascadeShadowConfig, CascadeShadowConfigBuilder,
@@ -356,7 +359,11 @@ pub fn shaders_plugin(app: &mut App) {
         render_app.add_systems(
             bevy::render::Render,
             (
-                (forget_the_sky_tables_while_off, forget_the_sky_while_off)
+                (
+                    forget_the_sky_tables_while_off,
+                    forget_the_sky_while_off,
+                    drop_stale_background_motion_vectors,
+                )
                     .in_set(bevy::render::RenderSystems::PrepareAssets),
                 // Once Bevy made the bind groups of the frame, before it filters the map
                 pace_the_sky_map_render
@@ -803,6 +810,31 @@ fn put_the_sky_map_aside_while_off(
             }
             _ => {}
         }
+    }
+}
+
+/// Drops Bevy's cached background motion-vector pass from cameras that no longer have
+/// `MotionVectorPrepass`. Bevy 0.19 leaves those components on the render entity when TAA turns
+/// off while `DepthPrepass` stays on (e.g. Medium -> Low), which fails wgpu validation against
+/// the depth-only prepass.
+fn drop_stale_background_motion_vectors(
+    cameras: Query<
+        Entity,
+        (
+            Without<MotionVectorPrepass>,
+            Or<(
+                With<BackgroundMotionVectorsPipelineId>,
+                With<BackgroundMotionVectorsBindGroup>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for camera in &cameras {
+        commands.entity(camera).remove::<(
+            BackgroundMotionVectorsPipelineId,
+            BackgroundMotionVectorsBindGroup,
+        )>();
     }
 }
 
