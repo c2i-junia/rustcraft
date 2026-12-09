@@ -36,7 +36,7 @@ fn content() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().join("rustcraft");
     std::fs::create_dir_all(&base).unwrap();
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();
         std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();

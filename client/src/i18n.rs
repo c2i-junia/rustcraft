@@ -229,7 +229,7 @@ fn tables() -> Tables {
     {
         let mut installed = TABLES.write().unwrap_or_else(|poison| poison.into_inner());
         *installed.get_or_insert_with(|| {
-            let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+            let data = shared::paths::source_assets();
             read(&lang_folder(&data)).unwrap_or_else(|e| panic!("{e}"))
         })
     }
@@ -771,8 +771,7 @@ mod tests {
     #[test]
     fn no_language_file_writes_a_key_twice() {
         for language in Language::ALL {
-            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../data/lang/{}.ron", language.code()));
+            let path = shared::paths::source_assets().join(format!("lang/{}.ron", language.code()));
             let source = std::fs::read_to_string(&path).unwrap();
             let mut seen = BTreeSet::new();
             let twice: Vec<&str> = source
@@ -877,8 +876,7 @@ mod tests {
     fn with_a_block_named_in_its_file() {
         assert!(std::env::var_os(OWN_PROCESS).is_some(), "installs content");
         let folder = tempfile::tempdir().unwrap();
-        let game =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+        let game = shared::paths::source_assets().join("content/rustcraft");
         for entry in std::fs::read_dir(game).unwrap() {
             let path = entry.unwrap().path();
             std::fs::copy(&path, folder.path().join(path.file_name().unwrap())).unwrap();

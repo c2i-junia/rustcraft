@@ -768,7 +768,7 @@ mod tests {
     use crate::world::WorldRules;
 
     fn data() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../data")
+        crate::paths::source_assets()
     }
 
     fn pack(id: &str, requires: &[&str]) -> PackManifest {
@@ -785,7 +785,7 @@ mod tests {
     #[test]
     fn every_pack_of_the_game_has_a_manifest_that_resolves() {
         let content = discover_pack_manifests(&super::super::folder(&data())).unwrap();
-        let network = discover_packs_in(&data().join("network")).unwrap();
+        let network = discover_packs_in(&crate::paths::source_games()).unwrap();
         assert!(content.len() >= 2, "rustcraft and abyss");
         assert!(network.len() >= 10, "the games of the network");
         for pack in content.iter().chain(&network) {

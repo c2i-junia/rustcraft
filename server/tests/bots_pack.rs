@@ -26,7 +26,7 @@ const ANN: u64 = 1;
 
 /// The folder of the pack `pack`, its mods built.
 fn pack_dir(pack: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../data/network/{pack}"));
+    let dir = shared::paths::source_games().join(pack);
     server::mods::testing::assert_built(dir)
 }
 
@@ -35,7 +35,7 @@ fn content() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().join("rustcraft");
     std::fs::create_dir_all(&base).unwrap();
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();
         std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();
@@ -302,7 +302,7 @@ const WAITING_ROOMS: [(&str, (IVec3, IVec3), Vec3); 7] = [
 /// off, which a player can always choose, sends them all away.
 #[test]
 fn a_round_is_full_of_bots_as_soon_as_a_player_joins_up_to_the_catalogue_max() {
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+    let data = shared::paths::source_assets();
     let catalogue = server::bench::catalogue_beside(&data);
     let content = content();
     for (pack, chunks, spawn) in WAITING_ROOMS {

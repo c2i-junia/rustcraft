@@ -1009,7 +1009,6 @@ fn reload_pack_sounds(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     #[test]
     fn every_sound_has_a_file() {
@@ -1032,7 +1031,7 @@ mod tests {
 
     #[test]
     fn every_file_of_every_sound_is_in_the_data_folder() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         for sound in Sound::all() {
             for file in sound.files() {
                 assert!(data.join(&file).is_file(), "{sound:?}: missing {file}");
@@ -1059,7 +1058,7 @@ mod tests {
     fn length_and_peak(file: &str) -> (std::time::Duration, f32) {
         use bevy::audio::{Decodable, Source};
 
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         let bytes = std::fs::read(data.join(file)).unwrap();
         let decoder = AudioSource {
             bytes: bytes.into(),

@@ -2520,8 +2520,7 @@ mod tests {
         let tiles: HashMap<String, u32> = names.iter().map(|n| n.to_string()).zip(0..).collect();
         let looks = BlockLooks::new(&tiles);
         // every texture is one of the textures of the game
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../data/graphics/base_textures/blocks");
+        let folder = shared::paths::source_assets().join("graphics/base_textures/blocks");
         for name in names {
             assert!(folder.join(format!("{name}.png")).is_file(), "{name}");
         }

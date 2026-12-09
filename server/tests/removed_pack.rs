@@ -155,7 +155,7 @@ impl TestClient {
 /// block `glow_moss`, whose item needs no entry.
 fn write_content_files(folder: &Path) {
     std::fs::create_dir_all(folder).unwrap();
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();
         std::fs::copy(&path, folder.join(path.file_name().unwrap())).unwrap();

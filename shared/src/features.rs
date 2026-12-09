@@ -391,7 +391,6 @@ impl WorldManifest {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
 
     use super::*;
     use crate::content::manifest::discover_pack_manifests;
@@ -571,7 +570,7 @@ mod tests {
 
     #[test]
     fn the_features_of_an_experience_are_its_modules_and_its_packs() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = crate::paths::source_assets();
         let packs = discover_pack_manifests(&crate::content::folder(&data)).unwrap();
         let experiences = builtin_experiences();
         let full = experiences
@@ -598,7 +597,7 @@ mod tests {
         let item = |name: &str| content.item_named(name).unwrap();
         // the spells and the runes are magic's
         let spells = crate::content::manifest::PackManifest::load(&crate::content::folder(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
+            &crate::paths::source_assets(),
         ))
         .unwrap()
         .unwrap();
@@ -658,7 +657,7 @@ mod tests {
 
     #[test]
     fn the_packs_filtered_out_bring_nothing() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = crate::paths::source_assets();
         let base = crate::content::folder(&data);
         let none: &[String] = &[];
         let without = crate::content::Content::load_packs_filtered(&base, Some(none)).unwrap();

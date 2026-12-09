@@ -442,10 +442,9 @@ mod tests {
 
     /// How many recipes the packs add to those of the base game.
     fn of_packs() -> usize {
-        let base = crate::content::Content::load(&crate::content::folder(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
-        ))
-        .unwrap();
+        let base =
+            crate::content::Content::load(&crate::content::folder(&crate::paths::source_assets()))
+                .unwrap();
         content().crafting.recipes.len() - base.crafting.recipes.len()
     }
 
@@ -930,9 +929,7 @@ mod tests {
         // (those a family writes for each of its members, `{c}_wool`, are checked by the families)
         let outputs: std::collections::HashSet<ItemId> =
             all.iter().map(|recipe| recipe.output.item_id).collect();
-        let base = crate::content::folder(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
-        );
+        let base = crate::content::folder(&crate::paths::source_assets());
         let mut outs = 0;
         for file in ron_files(&base) {
             let text = std::fs::read_to_string(&file).unwrap();

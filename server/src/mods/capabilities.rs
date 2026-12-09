@@ -121,10 +121,10 @@ mod tests {
 
     #[test]
     fn the_packs_of_the_game_and_of_the_network_stay_unrestricted() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let root = shared::paths::source_assets();
         let mut seen = 0;
-        for group in ["content", "network"] {
-            let Ok(folders) = std::fs::read_dir(root.join(group)) else {
+        for group in [root.join("content"), shared::paths::network_folder(&root)] {
+            let Ok(folders) = std::fs::read_dir(group) else {
                 continue;
             };
             for folder in folders.flatten() {

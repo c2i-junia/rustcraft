@@ -553,7 +553,7 @@ fn enter_at(
 /// Each pack is checked first (`server::mods::testing::assert_built`): a stale `.wasm`, built for
 /// another mod API, gave pictures without the pack and no failure.
 fn copy_mods(packs: &[String], content: &std::path::Path) {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content");
+    let source = shared::paths::source_assets().join("content");
     for pack in packs {
         server::mods::testing::assert_built(source.join(pack));
         let to = content.join(pack);

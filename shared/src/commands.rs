@@ -900,10 +900,9 @@ mod tests {
     #[test]
     fn items_that_start_with_the_word_come_before_those_that_contain_it() {
         // the order is checked on the items of the base content, whatever the packs add
-        let base = crate::content::Content::load(&crate::content::folder(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"),
-        ))
-        .unwrap();
+        let base =
+            crate::content::Content::load(&crate::content::folder(&crate::paths::source_assets()))
+                .unwrap();
         let of_base = |completion: &Completion| -> Vec<String> {
             texts(completion)
                 .into_iter()

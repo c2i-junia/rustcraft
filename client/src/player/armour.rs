@@ -525,9 +525,7 @@ mod tests {
         for kind in [WingKind::Ember, WingKind::Storm, WingKind::Veil] {
             let look = wing_look(kind);
             for path in [look.texture, look.glow] {
-                let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../data")
-                    .join(path.trim_start_matches("./"));
+                let file = shared::paths::source_assets().join(path.trim_start_matches("./"));
                 assert!(file.exists(), "{}", file.display());
             }
         }

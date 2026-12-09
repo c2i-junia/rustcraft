@@ -156,7 +156,7 @@ mod tests {
     use crate::features::{ids, OFFICIAL_MODULES};
 
     fn data() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../data")
+        crate::paths::source_assets()
     }
 
     #[test]

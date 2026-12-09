@@ -607,7 +607,7 @@ mod tests {
 
     #[test]
     fn every_piece_of_every_mood_is_in_the_data_folder() {
-        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         for mood in [
             MusicMood::Title,
             MusicMood::Day,

@@ -720,7 +720,6 @@ fn spawn_inspector(commands: &mut Commands, root: Entity, browser: &PackBrowser)
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use shared::features::ids;
 
@@ -728,7 +727,7 @@ mod tests {
 
     #[test]
     fn the_filters_and_the_search_choose_the_cards() {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         let catalog = Catalog::load(&data);
         let classic = catalog.manifest_of(catalog.experience("classic").unwrap());
         let magic = catalog.entry(ids::MAGIC).unwrap();

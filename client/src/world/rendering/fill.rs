@@ -16,7 +16,6 @@
 //! belong to a texture with holes (leaves, plants, glass), which only a shader can cut.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
@@ -82,8 +81,7 @@ pub(super) fn generate(center: IVec3, seed: u32) -> ChunkMap {
 
 /// The textures, by index of `tiles`, that have a texel not wholly opaque.
 fn textures_with_holes(tiles: &HashMap<String, u32>) -> HashSet<u32> {
-    let folder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
+    let folder = shared::paths::source_assets().join("graphics/base_textures/blocks");
     tiles
         .iter()
         .filter(|(name, _)| {

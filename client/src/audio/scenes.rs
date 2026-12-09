@@ -4,7 +4,6 @@
 //! `cargo test -p client --lib -- audio::scenes --nocapture` prints the peaks of each, before and
 //! after the limiter, which is what `mix::MIX_HEADROOM_DB` is tuned on.
 
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -98,9 +97,7 @@ struct Measure {
 }
 
 fn source(file: &str) -> AudioSource {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../data/sounds")
-        .join(file);
+    let path = shared::paths::source_assets().join("sounds").join(file);
     AudioSource {
         bytes: std::fs::read(&path)
             .unwrap_or_else(|e| panic!("{path:?}: {e}"))

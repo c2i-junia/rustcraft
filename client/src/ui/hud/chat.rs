@@ -1109,12 +1109,9 @@ mod tests {
 
     #[test]
     fn the_characters_of_the_pixel_font_are_those_of_its_file() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/fonts/RustCraftRegular-Bmg3.otf"
-        );
+        let path = shared::paths::source_assets().join("fonts/RustCraftRegular-Bmg3.otf");
         assert!(path.ends_with(FONT_PATH.trim_start_matches("./")));
-        let font = std::fs::read(path).unwrap();
+        let font = std::fs::read(&path).unwrap();
         let listed: std::collections::BTreeSet<char> = PIXEL_FONT_CHARS.chars().collect();
         assert_eq!(
             listed.len(),
@@ -1128,8 +1125,7 @@ mod tests {
     fn every_text_of_every_language_is_drawn_by_the_pixel_fonts() {
         // the accents of French included: é è ê à ç ô û î ï ù œ « » …
         for language in ["en", "fr"] {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../data/lang/{language}.ron"));
+            let path = shared::paths::source_assets().join(format!("lang/{language}.ron"));
             let source = std::fs::read_to_string(&path).unwrap();
             let texts: std::collections::HashMap<String, String> = ron::from_str(&source).unwrap();
             for (key, text) in texts {
@@ -1164,12 +1160,9 @@ mod tests {
 
     #[test]
     fn the_characters_of_the_accents_font_are_those_of_its_file() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../data/fonts/RustCraftAccents.ttf"
-        );
+        let path = shared::paths::source_assets().join("fonts/RustCraftAccents.ttf");
         assert!(path.ends_with(ACCENTS_FONT_PATH));
-        let font = std::fs::read(path).unwrap();
+        let font = std::fs::read(&path).unwrap();
         let listed: std::collections::BTreeSet<char> = ACCENTS_FONT_CHARS.chars().collect();
         assert_eq!(listed, mapped_characters(&font));
         // and the pixel font lacks every one of them

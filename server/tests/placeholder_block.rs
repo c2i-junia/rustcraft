@@ -158,7 +158,7 @@ fn write_assets(paths: &GameFolderPaths) {
     let content = paths.assets_folder_path.join("content");
     let base = content.join("rustcraft");
     std::fs::create_dir_all(&base).unwrap();
-    let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();
         std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();

@@ -91,8 +91,7 @@ mod tests {
 
     #[test]
     fn the_skins_of_the_game_have_their_image() {
-        let folder =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/skins");
+        let folder = crate::paths::source_assets().join("graphics/skins");
         for name in BUILT_IN_SKINS {
             assert!(folder.join(format!("{name}.png")).is_file(), "{name}");
         }

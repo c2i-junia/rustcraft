@@ -249,7 +249,7 @@ impl UiGolden {
     /// An app with the item and block atlases built, and a UI camera rendering to an image of
     /// `width` by `height`.
     pub fn with_size(width: u32, height: u32) -> Self {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         let mut app = App::new();
         // The Vulkan instance of the renderer is made while the plugins are added, one test at a
         // time (`RENDERER_CREATION`)

@@ -151,10 +151,9 @@ pub fn keep_decoded_sounds(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     fn source(file: &str) -> AudioSource {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         AudioSource {
             bytes: std::fs::read(data.join(file)).unwrap().into(),
         }

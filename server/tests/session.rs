@@ -4745,9 +4745,7 @@ impl TestServer {
         initial: RealmConfig,
         url: &str,
     ) -> (Self, std::sync::mpsc::Sender<RealmEvent>) {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../data/network")
-            .join(pack);
+        let folder = shared::paths::source_games().join(pack);
         server::mods::testing::assert_built(&folder);
         server::set_profile_lookup(hub_profile);
         let tmp = tempfile::tempdir().unwrap();

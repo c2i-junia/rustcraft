@@ -156,7 +156,7 @@ fn player(save: &Path) -> Vec3 {
 
 /// The content of the game and of its packs, as the server installs it.
 fn install_content() {
-    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let base = shared::paths::source_assets().join("content/rustcraft");
     let (content, ..) =
         shared::content::Content::load_packs(&base, Some(shared::content::content()))
             .expect("the content files");

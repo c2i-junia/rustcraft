@@ -1320,8 +1320,7 @@ mod tests {
     fn two_joined_chests_are_drawn_as_one_large_chest_whatever_way_they_face() {
         use crate::world::meshing::rotate_vertices;
         use shared::world::{join_placed_chest, ChunkMap};
-        let textures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        let textures = shared::paths::source_assets().join("graphics/base_textures");
         let directions = [
             BlockDirection::Front,
             BlockDirection::Right,
@@ -1567,8 +1566,7 @@ mod tests {
 
     #[test]
     fn every_face_of_the_furniture_and_every_icon_of_it_has_its_texture() {
-        let textures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        let textures = shared::paths::source_assets().join("graphics/base_textures");
         for id in BlockId::ENGINE
             .into_iter()
             .filter(|id| id.decor().is_some())
@@ -1593,8 +1591,7 @@ mod tests {
 
     #[test]
     fn every_face_of_the_signal_in_every_state_and_every_icon_of_it_has_its_texture() {
-        let textures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        let textures = shared::paths::source_assets().join("graphics/base_textures");
         for id in BlockId::ENGINE
             .into_iter()
             .filter(|id| id.signal().is_some())
@@ -1659,8 +1656,7 @@ mod tests {
     /// and the tall grass do. Checks that the item of `id` shows its block texture as that of
     /// `sibling` does: neither has a texture of its own.
     fn assert_the_icon_is_the_block_texture_as_for(id: BlockId, sibling: BlockId) {
-        let textures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        let textures = shared::paths::source_assets().join("graphics/base_textures");
         for block in [id, sibling] {
             assert!(textures.join(format!("blocks/{block:?}.png")).is_file());
             assert!(

@@ -334,12 +334,11 @@ fn pack_entry(pack: &DiscoveredPack) -> Entry {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
 
     use super::*;
 
     fn catalog() -> Catalog {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         Catalog::load(&data)
     }
 

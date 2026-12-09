@@ -53,7 +53,7 @@ fn the_bench_lists_the_network_and_the_content_packs_apart() {
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
 fn the_abyss_opens_from_the_bench_in_creative_looking_into_the_shaft() {
-    let abyss = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/abyss");
+    let abyss = shared::paths::source_assets().join("content/abyss");
     server::mods::testing::assert_built(&abyss);
     let mut h = bench_menu();
     h.click(&L::text_containing("The Abyss · "));

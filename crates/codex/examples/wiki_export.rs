@@ -33,10 +33,10 @@ fn main() {
     let out = std::env::args()
         .nth(1)
         .expect("usage: wiki_export <out.json>");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let en = lang(&root.join("data/lang/en.ron"));
-    let fr = lang(&root.join("data/lang/fr.ron"));
-    let textures = root.join("data/graphics/base_textures");
+    let assets = shared::paths::source_assets();
+    let en = lang(&assets.join("lang/en.ron"));
+    let fr = lang(&assets.join("lang/fr.ron"));
+    let textures = assets.join("graphics/base_textures");
     let has = |folder: &str, name: &str| textures.join(format!("{folder}/{name}.png")).is_file();
     let tr = |key: String| -> Value { json!({ "en": en.get(&key), "fr": fr.get(&key) }) };
     let seconds = |ticks: u32| ticks as f64 / TICKS_PER_SECOND as f64;

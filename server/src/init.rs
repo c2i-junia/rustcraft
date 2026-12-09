@@ -261,9 +261,12 @@ pub struct ServerOptions {
 }
 
 /// The folder of the network packs of the data folder of `paths`: `network/` beside the
-/// `content/` the server reads (`content_folder`).
+/// `content/` the server reads (`content_folder`), or the games of the source tree
+/// (`shared::paths::network_folder`).
 pub fn network_folder(paths: &GameFolderPaths) -> Option<PathBuf> {
-    Some(content_folder(paths)?.parent()?.parent()?.join("network"))
+    Some(shared::paths::network_folder(
+        content_folder(paths)?.parent()?.parent()?,
+    ))
 }
 
 impl ServerOptions {

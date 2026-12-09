@@ -345,7 +345,7 @@ pub fn pack_folders(base: &Path) -> Vec<(String, PathBuf)> {
 /// The content files of the source tree: those a process reads that was not started on others,
 /// such as the tests.
 fn source_folder() -> PathBuf {
-    folder(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../data"))
+    folder(&crate::paths::source_assets())
 }
 
 /// The content of the process: the content it started with until an `install`. On x86-64 a

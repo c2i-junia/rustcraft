@@ -124,7 +124,7 @@ impl ContentFiles {
         };
         let network = watched
             .parent()
-            .map(|data| data.join("network"))
+            .map(shared::paths::network_folder)
             .filter(|dir| dir.is_dir());
         let packs_of_network = network.clone();
         let (files, files_changed) = mpsc::channel();
@@ -414,7 +414,7 @@ mod tests {
         let started =
             shared::content::start(&shared::content::folder(&paths.assets_folder_path)).unwrap();
         assert_eq!(files.folder, started);
-        assert!(files.folder.ends_with("data/content/rustcraft"));
+        assert!(files.folder.ends_with("content/rustcraft"));
     }
 
     /// A solo world opened on a broken file plays with the content the game holds, and tells

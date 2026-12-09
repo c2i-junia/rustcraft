@@ -256,14 +256,23 @@ fn log_filter(spans_wanted: bool) -> String {
     filter
 }
 
-/// The folder of the assets shipped with the game, relative to Bevy's base path: next to
-/// `bin/` in a release, at the root of the repository under `cargo run`.
-const DATA_FOLDER: &str = "../data";
+/// The folder of the assets shipped with the game, relative to Bevy's base path `base_path`:
+/// `data/` next to `bin/` in a release, the source tree's assets (`shared::paths::source_assets`)
+/// at the root of the repository under `cargo run`. A release has no `assets/` beside `bin/`.
+fn data_folder(base_path: &Path) -> &'static str {
+    const RELEASE: &str = "../data";
+    const SOURCE_TREE: &str = "../assets";
+    if base_path.join(SOURCE_TREE).is_dir() {
+        SOURCE_TREE
+    } else {
+        RELEASE
+    }
+}
 
 /// The assets shipped with the game, when they are there. The textures are then read from
 /// the folder Bevy loads the fonts and the sounds from, wherever the game was unpacked.
 fn bundled_assets_folder(base_path: &Path) -> Option<PathBuf> {
-    let folder = base_path.join(DATA_FOLDER);
+    let folder = base_path.join(data_folder(base_path));
     folder.is_dir().then_some(folder)
 }
 
@@ -293,7 +302,7 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
             ..default()
         })
         .set(AssetPlugin {
-            file_path: DATA_FOLDER.to_string(),
+            file_path: data_folder(&FileAssetReader::get_base_path()).to_string(),
             // The textures are loaded by absolute path from the assets folder, which the
             // command line can place anywhere: paths outside `file_path` must be allowed.
             unapproved_path_mode: bevy::asset::UnapprovedPathMode::Allow,
@@ -379,6 +388,19 @@ mod tests {
         assert_eq!(
             folder.canonicalize().unwrap(),
             release.path().join("data").canonicalize().unwrap()
+        );
+    }
+
+    #[test]
+    fn the_assets_of_a_source_tree_are_used_under_cargo_run() {
+        let tree = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tree.path().join("client")).unwrap();
+        std::fs::create_dir_all(tree.path().join("assets")).unwrap();
+
+        let folder = bundled_assets_folder(&tree.path().join("client")).unwrap();
+        assert_eq!(
+            folder.canonicalize().unwrap(),
+            tree.path().join("assets").canonicalize().unwrap()
         );
     }
 

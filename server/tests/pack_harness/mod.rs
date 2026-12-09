@@ -52,7 +52,7 @@ pub fn untimed_limits() -> ModLimits {
 
 /// The folder of the content files of the source tree.
 pub fn source_content() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content")
+    shared::paths::source_assets().join("content")
 }
 
 /// A temporary game folder whose assets hold the content files of the game and the pack in

@@ -288,7 +288,7 @@ fn precompile_mods(assets: Option<String>) -> Result<usize, String> {
         .parent()
         .ok_or("the content has no folder of packs")?;
     let mut roots = vec![packs.to_path_buf()];
-    roots.extend(packs.parent().map(|data| data.join("network")));
+    roots.extend(packs.parent().map(shared::paths::network_folder));
     let mut files = Vec::new();
     for root in roots {
         let Ok(entries) = std::fs::read_dir(&root) else {
@@ -575,8 +575,7 @@ mod tests {
 
     #[test]
     fn check_content_reads_the_folder_it_is_given() {
-        let source =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+        let source = shared::paths::source_assets().join("content/rustcraft");
         let lines = check_content(source.to_str().unwrap(), None, false).unwrap();
         assert!(lines.last().unwrap().contains("is valid"), "{lines:?}");
         let broken = tempfile::tempdir().unwrap();
@@ -602,8 +601,7 @@ mod tests {
         let content = assets.path().join("content");
         let base = content.join("rustcraft");
         std::fs::create_dir_all(&base).unwrap();
-        let game =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+        let game = shared::paths::source_assets().join("content/rustcraft");
         for entry in std::fs::read_dir(game).unwrap() {
             let path = entry.unwrap().path();
             std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();

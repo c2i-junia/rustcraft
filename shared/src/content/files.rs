@@ -1702,7 +1702,7 @@ pub(super) mod tests {
     }
 
     pub fn game_folder() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft")
+        crate::paths::source_assets().join("content/rustcraft")
     }
 
     /// A copy of the content files of the game, in which the entry of each `(name, entry)` of

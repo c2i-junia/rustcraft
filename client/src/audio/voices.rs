@@ -360,7 +360,7 @@ mod tests {
             .add_plugins((bevy::transform::TransformPlugin, voices_plugin));
         app.world_mut()
             .spawn((SpatialListener::new(1.0), Transform::default()));
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/sounds/ui/click.ogg");
+        let file = shared::paths::source_assets().join("sounds/ui/click.ogg");
         let click = app
             .world_mut()
             .resource_mut::<Assets<AudioSource>>()

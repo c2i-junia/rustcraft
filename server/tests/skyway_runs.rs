@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy::math::{IVec3, Quat, Vec3};
 use bevy::prelude::Transform;
@@ -113,7 +113,7 @@ struct Laid {
 }
 
 fn pack() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/skyway")
+    shared::paths::source_games().join("skyway")
 }
 
 /// A folder of packs holding the game's content, installed in the process.
@@ -121,7 +121,7 @@ fn install_content() -> tempfile::TempDir {
     let tmp = tempfile::tempdir().unwrap();
     let base = tmp.path().join("rustcraft");
     std::fs::create_dir_all(&base).unwrap();
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();
         std::fs::copy(&path, base.join(path.file_name().unwrap())).unwrap();

@@ -94,9 +94,9 @@ pub struct BenchGame {
     pub built: Option<SystemTime>,
 }
 
-/// The folder of the network packs of the data folder `assets`.
+/// The folder of the network packs of the data folder `assets` (`shared::paths::network_folder`).
 pub fn network_folder(assets: &Path) -> PathBuf {
-    assets.join("network")
+    shared::paths::network_folder(assets)
 }
 
 /// The pack of the content whose world the bench entry `id` is, none for a game of the network.

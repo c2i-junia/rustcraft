@@ -23,7 +23,7 @@ pub fn set_data_dir(dir: PathBuf) {
 
 /// The folder the texts are read from (`set_data_dir`).
 fn data_dir() -> &'static Path {
-    DATA_DIR.get_or_init(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data"))
+    DATA_DIR.get_or_init(shared::paths::source_assets)
 }
 
 /// The text of the file `path` of the data folder. The Codex cannot be shown without it: a file

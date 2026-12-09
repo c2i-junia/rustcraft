@@ -572,8 +572,8 @@ mod tests {
 
     #[test]
     fn the_title_image_is_as_large_as_said() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/graphics/title.png");
-        let (width, height) = image::image_dimensions(path).unwrap();
+        let path = shared::paths::source_assets().join("graphics/title.png");
+        let (width, height) = image::image_dimensions(&path).unwrap();
         assert_eq!(UVec2::new(width, height), TITLE_TEXELS);
     }
 

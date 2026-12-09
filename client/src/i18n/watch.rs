@@ -76,7 +76,7 @@ mod tests {
     /// A copy of the language files of the source tree in a folder of its own.
     fn copied_files() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         for language in Language::ALL {
             let name = format!("{}.ron", language.code());
             std::fs::copy(lang_folder(&data).join(&name), dir.path().join(&name)).unwrap();

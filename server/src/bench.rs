@@ -961,7 +961,7 @@ number = 1
 
     #[test]
     fn the_repository_catalogue_lists_the_games() {
-        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let assets = shared::paths::source_assets();
         let games = catalogue_beside(&assets);
         assert!(games.iter().any(|game| game.id == "replica"));
     }

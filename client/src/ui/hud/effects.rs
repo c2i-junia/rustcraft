@@ -167,9 +167,7 @@ mod tests {
     fn every_effect_has_its_icon() {
         for kind in EffectKind::ALL {
             let path = icon_path(kind);
-            let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../data")
-                .join(path.trim_start_matches("./"));
+            let file = shared::paths::source_assets().join(path.trim_start_matches("./"));
             assert!(file.exists(), "{}", file.display());
         }
     }

@@ -194,7 +194,7 @@ impl TestClient {
 /// replaced in the one file that holds it once.
 fn write_content_files(folder: &Path, edits: &[(&str, &str)]) {
     std::fs::create_dir_all(folder).unwrap();
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     let mut replaced = vec![0; edits.len()];
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();

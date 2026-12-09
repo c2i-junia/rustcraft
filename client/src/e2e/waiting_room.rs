@@ -6,7 +6,7 @@
 //! the round starts and the panel goes.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy::input::keyboard::KeyCode;
 use shared::world::{WorldGenSettings, WorldPreset};
@@ -26,7 +26,7 @@ use crate::ui::hud::waiting_room::WaitingRoom;
 /// A server of Collapse in a void world, writing nothing, as the hub starts one, with its clock,
 /// which the test may hold.
 pub(super) fn spawn_floor_server_with_clock() -> (SocketAddr, server::ServerClock) {
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/floor");
+    let pack = shared::paths::source_games().join("floor");
     let clock = server::ServerClock::default();
     (spawn("floor", pack, &[], clock.clone()), clock)
 }
@@ -39,9 +39,7 @@ pub(super) fn spawn_pack_server(name: &str) -> SocketAddr {
 
 /// The same, the players named `ops` its operators.
 pub(super) fn spawn_pack_server_with_ops(name: &str, ops: &[&str]) -> SocketAddr {
-    let pack = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../data/network")
-        .join(name);
+    let pack = shared::paths::source_games().join(name);
     spawn_pack_server_at(name, pack, ops)
 }
 

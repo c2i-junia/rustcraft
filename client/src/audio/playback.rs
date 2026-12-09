@@ -490,7 +490,7 @@ mod tests {
             .init_resource::<AudioSettings>()
             .add_message::<PlaySound>()
             .add_systems(Update, play_sounds);
-        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../data/sounds/ui/click.ogg");
+        let file = shared::paths::source_assets().join("sounds/ui/click.ogg");
         let click = app
             .world_mut()
             .resource_mut::<Assets<AudioSource>>()

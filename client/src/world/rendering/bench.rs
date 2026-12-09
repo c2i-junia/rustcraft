@@ -181,8 +181,7 @@ impl Scene {
 
 /// An index for each block texture of the game, as the mesher only reads their indices.
 pub(super) fn tiles() -> HashMap<String, u32> {
-    let folder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
+    let folder = shared::paths::source_assets().join("graphics/base_textures/blocks");
     let mut names: Vec<String> = std::fs::read_dir(folder)
         .unwrap()
         .filter_map(|file| Some(file.ok()?.path().file_stem()?.to_str()?.to_owned()))
@@ -615,7 +614,7 @@ impl Drawing {
 
     /// A drawing app with the shaders of `quality`.
     fn with_shaders(lavapipe: bool, quality: ShaderQuality) -> Self {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         let mut app = App::new();
         app.add_plugins((
             DefaultPlugins

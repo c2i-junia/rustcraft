@@ -298,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_theme_file_holds_the_values_of_the_former_constants_to_the_bit() {
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         let file = read(&theme_file(&data)).unwrap();
         let mut former = former_constants();
         // `Color::WHITE` is linear, and "#FFFFFF" sRGB: the renderer takes both as the same

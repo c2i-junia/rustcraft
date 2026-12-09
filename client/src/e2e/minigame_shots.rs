@@ -885,7 +885,7 @@ fn map_triple(text: &str, key: &str) -> IVec3 {
 /// gold start at (10, 64, -24): each stage's lowest corner, its size, and the feet on the pad it
 /// starts from.
 fn skyway_stages() -> Vec<(IVec3, IVec3, Vec3)> {
-    let maps = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/network/skyway/maps");
+    let maps = shared::paths::source_games().join("skyway/maps");
     let mut names: Vec<_> = std::fs::read_dir(&maps)
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())

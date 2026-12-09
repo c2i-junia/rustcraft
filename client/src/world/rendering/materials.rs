@@ -1397,7 +1397,7 @@ mod tests {
     #[test]
     fn every_item_has_an_icon_among_the_base_textures() {
         // Its own, or the texture of the block of the same name
-        let textures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures");
+        let textures = shared::paths::source_assets().join("graphics/base_textures");
         for item in ItemId::ENGINE {
             let has_icon = ["items", "blocks"]
                 .iter()
@@ -1413,8 +1413,7 @@ mod tests {
     fn every_solid_cube_of_the_base_textures_is_wholly_opaque() {
         use shared::content::Shape;
         use shared::world::BlockTransparency;
-        let blocks =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
+        let blocks = shared::paths::source_assets().join("graphics/base_textures/blocks");
         let mut seen = HashSet::new();
         for id in BlockId::all() {
             let look = id.look();
@@ -1443,8 +1442,7 @@ mod tests {
     /// wool did once the textures outgrew the table.
     #[test]
     fn every_block_texture_of_the_base_pack_fits_the_table_of_the_chunks() {
-        let blocks =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/base_textures/blocks");
+        let blocks = shared::paths::source_assets().join("graphics/base_textures/blocks");
         let textures = fs::read_dir(blocks)
             .unwrap()
             .filter(|file| {
@@ -1542,8 +1540,7 @@ mod tests {
 
     #[test]
     fn the_water_of_the_base_textures_fades_from_frame_to_frame() {
-        let blocks = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../data")
+        let blocks = shared::paths::source_assets()
             .join(crate::constants::TEXTURE_PATH_BASE)
             .join("blocks");
         assert_eq!(

@@ -126,7 +126,7 @@ impl TestClient {
 /// Writes the content files of the game into `folder`, with `from` replaced by `to` in the
 /// entry of `name` for each `(name, from, to)` of `edits`.
 fn write_game_files(folder: &Path, edits: &[(&str, &str, &str)]) {
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/content/rustcraft");
+    let game = shared::paths::source_assets().join("content/rustcraft");
     let mut done = 0;
     for entry in std::fs::read_dir(game).unwrap() {
         let path = entry.unwrap().path();

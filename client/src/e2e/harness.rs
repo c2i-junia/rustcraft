@@ -265,7 +265,7 @@ impl Harness {
             real_panorama,
             friends,
         } = options;
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         // `BENCH_GPU` renders a benchmark on the GPU of the machine, compiling the pipelines
         // in the background as the game does
         let gpu = std::env::var_os("BENCH_GPU").is_some();

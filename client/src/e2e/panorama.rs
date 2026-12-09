@@ -164,7 +164,7 @@ fn render_the_panorama() {
     {
         perspective.fov = 2. * (CAPTURED as f32 / PANORAMA_FACE_SIZE as f32).atan();
     }
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data/graphics/panorama");
+    let folder = shared::paths::source_assets().join("graphics/panorama");
     let sharp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/ui-snapshots/panorama");
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::create_dir_all(&sharp).unwrap();

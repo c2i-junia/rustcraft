@@ -77,7 +77,7 @@ mod tests {
     /// A copy of the theme of the source tree in a folder of its own.
     fn copied_theme() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+        let data = shared::paths::source_assets();
         let file = dir.path().join("theme.ron");
         std::fs::copy(theme_file(&data), &file).unwrap();
         (dir, file)

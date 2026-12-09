@@ -1,6 +1,9 @@
 //! Where the game keeps its saves and its assets on each platform.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use bevy_ecs::resource::Resource;
 use bevy_log::warn;
@@ -25,6 +28,35 @@ pub fn get_game_folder_paths(
     }
 
     paths
+}
+
+/// The assets of the source tree: what an installed game has in its assets folder, but the
+/// packs of the network, which are in [`source_games`]. Read by the tests, the benches and the
+/// tools run from a checkout, and by a process started there without `--assets-folder-path`.
+/// Every such path goes through here, so that a move of the tree changes this one line.
+pub fn source_assets() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../data")
+}
+
+/// The packs of the network in the source tree, one folder each (`<pack>/pack.ron`, `mod/`):
+/// an installed game has them in `network/` of its assets folder.
+pub fn source_games() -> PathBuf {
+    source_assets().join("network")
+}
+
+/// The folder of the network's packs beside the assets folder `assets`: `<assets>/network` in an
+/// installed game, a Docker image and the folders the tests make, or the source tree's
+/// [`source_games`] when `assets` is the source tree's [`source_assets`], which has none.
+pub fn network_folder(assets: &Path) -> PathBuf {
+    let installed = assets.join("network");
+    if installed.is_dir() {
+        return installed;
+    }
+    let source = assets.join("../games");
+    if source.is_dir() {
+        return source;
+    }
+    installed
 }
 
 #[derive(Clone, Copy)]
@@ -145,5 +177,34 @@ mod tests {
             assert_eq!(game, PathBuf::from("rustcraft"));
             assert_eq!(assets, PathBuf::from("rustcraft/data"));
         }
+    }
+
+    #[test]
+    fn the_network_packs_are_found_beside_an_installed_assets_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let assets = tmp.path().join("data");
+        std::fs::create_dir_all(assets.join("network/lobby")).unwrap();
+        assert_eq!(network_folder(&assets), assets.join("network"));
+    }
+
+    #[test]
+    fn the_network_packs_of_a_source_tree_are_its_games() {
+        let tmp = tempfile::tempdir().unwrap();
+        let assets = tmp.path().join("assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        std::fs::create_dir_all(tmp.path().join("games/lobby")).unwrap();
+        assert_eq!(network_folder(&assets), assets.join("../games"));
+    }
+
+    #[test]
+    fn the_source_tree_holds_the_base_pack_and_the_network_packs() {
+        assert!(source_assets().join("content/rustcraft").is_dir());
+        assert!(network_folder(&source_assets())
+            .join("lobby/pack.ron")
+            .is_file());
+        assert_eq!(
+            source_games().canonicalize().unwrap(),
+            network_folder(&source_assets()).canonicalize().unwrap()
+        );
     }
 }
