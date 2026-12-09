@@ -104,6 +104,8 @@ mod skyway_pack;
 mod skyway_runs;
 #[path = "transfer.rs"]
 mod transfer;
+#[path = "vertigo_pack.rs"]
+mod vertigo_pack;
 #[path = "wall_pack.rs"]
 mod wall_pack;
 #[path = "weightless_pack.rs"]
