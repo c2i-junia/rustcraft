@@ -116,6 +116,9 @@ native=(
     # The map of Skyblock and its saved file, the islands, their generators, zones and stalls,
     # the forge's table of ores, the shop and the island level
     "target/mods/network-skyblock games/skyblock/mod/Cargo.toml -p common"
+    # The arena of Bombercraft, its blasts and chains, its power-ups, its sudden death, the waves of
+    # its arcade and the scoring
+    "target/mods/network-bombercraft games/bombercraft/mod/Cargo.toml -p common"
     # The kit of the network's mini-games, its rounds played against a fake host
     "target/mods/minigame-kit crates/minigame-kit/Cargo.toml"
     # The habitants: their personas, presence, mood and speech, and the guardrails of their lines
