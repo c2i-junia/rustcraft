@@ -19,7 +19,7 @@ on:
       - 'Cargo.lock'
       - '.cargo/**'
       - 'rust-toolchain.toml'
-      - 'scripts/build-mods.sh'
+      - 'tools/dev/build-mods.sh'
       - 'Dockerfile'
       - '.dockerignore'
       - '.github/workflows/docker-image.yml'

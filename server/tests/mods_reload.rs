@@ -1,7 +1,7 @@
 //! The reload of the mods, through a real server: a solo server that watches a temporary assets
 //! folder holding the content files of the game and the probe pack (`fixtures/packs/probe`).
 //! A test puts another build of the probe in place of its `gameplay.wasm`, as
-//! `scripts/build-mods.sh` does, and the server loads it with the state of the one it replaces.
+//! `tools/dev/build-mods.sh` does, and the server loads it with the state of the one it replaces.
 //! The state is also kept with the world, across a restart.
 
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};

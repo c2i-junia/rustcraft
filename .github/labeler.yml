@@ -62,8 +62,8 @@
           - data/sounds/**
           - data/music/**
           - client/src/audio/**
-          - scripts/audio_lint.py
-          - scripts/sound_master.py
+          - tools/assetgen/audio_lint.py
+          - tools/assetgen/sound_master.py
 
 "area:web":
   - changed-files:
@@ -77,10 +77,10 @@
       - any-glob-to-any-file:
           - .github/**
           - .config/nextest.toml
-          - scripts/check.sh
-          - scripts/prepush.sh
-          - scripts/test-hygiene*.sh
-          - scripts/test-server-it.sh
+          - tools/dev/check.sh
+          - tools/dev/prepush.sh
+          - tools/dev/test-hygiene*.sh
+          - tools/dev/test-server-it.sh
 
 documentation:
   - changed-files:

@@ -273,7 +273,7 @@ fn engine_plugins(spans_wanted: bool) -> PluginGroupBuilder {
         .set(app::task_pool_plugin())
         // Ensures that pixel-art textures will remain pixelated, and not become a blurry mess
         .set(ImagePlugin::default_nearest())
-        // `RUSTCRAFT_SILENT` (set by `scripts/headless.sh`) plays the sounds without anything
+        // `RUSTCRAFT_SILENT` (set by `tools/dev/headless.sh`) plays the sounds without anything
         // reaching the speakers: a game run with no window stays unheard
         .set(AudioPlugin {
             global_volume: if std::env::var_os("RUSTCRAFT_SILENT").is_some() {

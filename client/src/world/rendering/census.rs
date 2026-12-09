@@ -4,7 +4,7 @@
 //!
 //! ```sh
 //! # the chunks a game holds: an N64 run of the rim bench, with the probe dumping them
-//! RUN_ENV="RUSTCRAFT_PERF_DUMP=$PWD/target/bench/n64.dump" scripts/bench-rim/run.sh N64 BIN OUT
+//! RUN_ENV="RUSTCRAFT_PERF_DUMP=$PWD/target/bench/n64.dump" tools/bench-rim/run.sh N64 BIN OUT
 //! CENSUS_DUMP=$PWD/target/bench/n64.dump CENSUS_VIEW=OUT/probe.jsonl \
 //! CENSUS_SAVE="$PWD/target/bench/base_nomobs/game/saves/Abyss test" BENCH_LABEL=census \
 //!   cargo test -p client --release census_ -- --ignored --nocapture --test-threads 1

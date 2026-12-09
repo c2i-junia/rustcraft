@@ -19,7 +19,7 @@ Run `just check` before committing: it checks the formatting (`cargo fmt`), runs
 any warning allowed, and runs the tests (`just test`). The CI runs the same three steps.
 
 Before a push, `just prepush` checks in a minute or two what the CI refuses first:
-`scripts/test-hygiene.sh` (no new golden screenshot, no literal count of content, no literal text
+`tools/dev/test-hygiene.sh` (no new golden screenshot, no literal count of content, no literal text
 locator in the end-to-end tests; see "Writing tests" in [AGENTS.md](./AGENTS.md#writing-tests)),
 the formatting, and clippy on what changed. `just install-hooks` makes git run it before each
 push.

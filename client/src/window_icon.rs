@@ -10,7 +10,7 @@ use bevy::{ecs::system::NonSendMarker, prelude::*, window::PrimaryWindow, winit:
 /// icon. Without it Bevy takes the name of the binary, `client` in a build of the repository.
 pub const APP_ID: &str = "rustcraft";
 
-/// Drawn by `scripts/generate_app_icon.py`.
+/// Drawn by `tools/assetgen/generate_app_icon.py`.
 const ICON_PNG: &[u8] = include_bytes!("../../data/icons/hicolor/256x256/apps/rustcraft.png");
 
 pub fn plugin(app: &mut App) {

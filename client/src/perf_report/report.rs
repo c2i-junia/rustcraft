@@ -1811,7 +1811,7 @@ const GLOSSARY: &str = "
   the second (sysinfo; client/src/perf_report/info.rs, UsageSampler).
 - log: client/src/perf_report/log.rs (a layer on Bevy's LogPlugin).
 - The bench probe (client/src/perf_probe.rs, RUSTCRAFT_PERF) and the rim bench
-  (scripts/bench-rim/) measure the same clocks in a reproducible run: use them to compare a fix.
+  (tools/bench-rim/) measure the same clocks in a reproducible run: use them to compare a fix.
 ";
 
 #[cfg(test)]

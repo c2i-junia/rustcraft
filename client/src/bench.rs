@@ -40,7 +40,7 @@ pub const BENCH_LOBBY: &str = "lobby";
 pub const BENCH_WORLD_PREFIX: &str = "world:";
 /// The pack of the content's base game, which is no world of the bench.
 const BASE_PACK: &str = "rustcraft";
-/// The file `just mod-dev` writes beside a pack's mods after each build (`scripts/mod-dev.sh`):
+/// The file `just mod-dev` writes beside a pack's mods after each build (`tools/dev/mod-dev.sh`):
 /// `ok`, or `failed` and the first error of the compiler.
 pub const BUILD_STATUS_FILE: &str = "build-status.txt";
 /// How often a game of the bench looks at its pack's build status.

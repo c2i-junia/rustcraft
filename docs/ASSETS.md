@@ -10,7 +10,7 @@ Names are those under `data/graphics/`, without `base_textures/` and `.png`. Of 
 | A. Identical to Pixel Perfection CE | 170 | Verified: CC BY-SA 4.0 by that repository |
 | B. Identical to Nova_Wostra's pack only | 71 | **Uncertain: to be cleared** |
 | C. Derived from a pack (`blocks/Cactus`, `colormap/grass`, ...) | 8 | **Uncertain: as their pack** |
-| D. Were identical to a file of Minecraft | 3 | Replaced, drawn by `scripts/generate_default.py`, MIT |
+| D. Were identical to a file of Minecraft | 3 | Replaced, drawn by `tools/assetgen/generate_default.py`, MIT |
 | E. Drawn by scripts of this repository | 149 | Claimed by scripts and commits, MIT |
 | F. Said to be drawn for Rustcraft, no script | 77 | Claimed by commits, MIT |
 | G. Lettered faces (`Back`, `Front`, ...) | 12 | No source given; plain letters |
@@ -118,14 +118,14 @@ hud/furnace_arrow, hud/furnace_flame, hud/heart_container, hud/heart_full, hud/h
 `blocks/Cactus` and `blocks/CactusTop` share 224 and 196 of their 256 pixels with Nova_Wostra's
 `cactus_side` and `cactus_top` (commit `c7dada88` gives no source). The others are said to be from that
 pack by `docs/ressources.txt`: the chest cut from its sheet, the colour maps smoothed
-(`scripts/smooth_colormap.py`), and the silhouettes of the furnace's flame and arrow.
+(`tools/assetgen/smooth_colormap.py`), and the silhouettes of the furnace's flame and arrow.
 
 blocks/Cactus, blocks/CactusTop, blocks/Chest, blocks/ChestTop, colormap/foliage, colormap/grass,
 hud/furnace_arrow_empty, hud/furnace_flame_empty
 
 ## D. Were identical to Minecraft's `debug.png` (3)
 
-Shown when a texture is missing; drawn again by `scripts/generate_default.py`.
+Shown when a texture is missing; drawn again by `tools/assetgen/generate_default.py`.
 
 blocks/_Default, custom_textures/blocks/_Default, custom_textures/items/_Default
 
@@ -133,38 +133,38 @@ blocks/_Default, custom_textures/blocks/_Default, custom_textures/items/_Default
 
 Not run again to compare their output.
 
-- `scripts/generate_armour.py` (27): armour/Bronze, armour/Diamond, armour/Iron, armour/Leather,
+- `tools/assetgen/generate_armour.py` (27): armour/Bronze, armour/Diamond, armour/Iron, armour/Leather,
   items/BronzeBoots, items/BronzeChestplate, items/BronzeHelmet, items/BronzeLeggings,
   items/DiamondBoots, items/DiamondChestplate, items/DiamondHelmet, items/DiamondLeggings,
   items/IronBoots, items/IronChestplate, items/IronHelmet, items/IronLeggings, items/LeatherBoots,
   items/LeatherChestplate, items/LeatherHelmet, items/LeatherLeggings, hud/armour_empty,
   hud/armour_full, hud/armour_half, hud/slot_boots, hud/slot_chestplate, hud/slot_helmet,
   hud/slot_leggings
-- `scripts/generate_boss.py` (18): blocks/EmberHeart, items/DepthsCompass,
+- `tools/assetgen/generate_boss.py` (18): blocks/EmberHeart, items/DepthsCompass,
   items/DepthsCompass_Draw1, items/DepthsCompass_Draw10, items/DepthsCompass_Draw11,
   items/DepthsCompass_Draw12, items/DepthsCompass_Draw13, items/DepthsCompass_Draw14,
   items/DepthsCompass_Draw15, items/DepthsCompass_Draw16, items/DepthsCompass_Draw2,
   items/DepthsCompass_Draw3, items/DepthsCompass_Draw4, items/DepthsCompass_Draw5,
   items/DepthsCompass_Draw6, items/DepthsCompass_Draw7, items/DepthsCompass_Draw8,
   items/DepthsCompass_Draw9
-- `scripts/generate_engraving_table.py` (2): blocks/EngravingTable, blocks/EngravingTableTop
-- `scripts/generate_bow.py` (5): items/Arrow, items/Bow, items/Bow_Draw1, items/Bow_Draw2,
+- `tools/assetgen/generate_engraving_table.py` (2): blocks/EngravingTable, blocks/EngravingTableTop
+- `tools/assetgen/generate_bow.py` (5): items/Arrow, items/Bow, items/Bow_Draw1, items/Bow_Draw2,
   items/Bow_Draw3
-- `scripts/generate_combat_gear.py` (6, after the audit): items/Bolt, items/Dagger, items/Mace,
+- `tools/assetgen/generate_combat_gear.py` (6, after the audit): items/Bolt, items/Dagger, items/Mace,
   items/Shield, items/ThrowingAxe, hud/slot_shield
-- `scripts/generate_accessory_slots.py` (4): hud/slot_active, hud/slot_back, hud/slot_locked,
+- `tools/assetgen/generate_accessory_slots.py` (4): hud/slot_active, hud/slot_back, hud/slot_locked,
   hud/slot_passive
-- `scripts/generate_body_accessories.py` (4): items/CramponSoles, items/GripGloves,
+- `tools/assetgen/generate_body_accessories.py` (4): items/CramponSoles, items/GripGloves,
   items/KneePads, items/SlideGreaves
-- `scripts/generate_buckles.py` (2): items/EmberBuckle, items/IronBuckle
-- `scripts/generate_rift_pearl.py` (1): items/RiftPearl
-- `scripts/generate_spawn_eggs.py` (22): items/BrambleSpawnEgg, items/CartographerSpawnEgg,
+- `tools/assetgen/generate_buckles.py` (2): items/EmberBuckle, items/IronBuckle
+- `tools/assetgen/generate_rift_pearl.py` (1): items/RiftPearl
+- `tools/assetgen/generate_spawn_eggs.py` (22): items/BrambleSpawnEgg, items/CartographerSpawnEgg,
   items/CatSpawnEgg, items/ChickenSpawnEgg, items/CinderlingSpawnEgg, items/CowSpawnEgg,
   items/DonkeySpawnEgg, items/DrownerSpawnEgg, items/FarmerSpawnEgg, items/FoxSpawnEgg, items/GnawerSpawnEgg,
   items/GoatSpawnEgg, items/GustOwlSpawnEgg, items/HorseSpawnEgg, items/MuleSpawnEgg, items/PigSpawnEgg,
   items/RabbitSpawnEgg, items/RollerSpawnEgg, items/SheepSpawnEgg, items/SmithSpawnEgg,
   items/StumplingSpawnEgg, items/WolfSpawnEgg
-- `scripts/generate_palette.py` (63): the willow door and trapdoor, recoloured from the oak ones
+- `tools/assetgen/generate_palette.py` (63): the willow door and trapdoor, recoloured from the oak ones
   (blocks/OakTrapdoor is from CE, the change is told here), the polished and chiseled rocks, and
   the icons of the slabs, stairs, low walls, fence gates and stained glass panes, cut from the
   textures of their blocks: blocks/ChiseledGloomrock, blocks/ChiseledLimestone, blocks/ChiseledSlate, blocks/ChiseledStone,
@@ -184,12 +184,12 @@ Not run again to compare their output.
   items/SpruceStairs, items/StoneLowWall, items/StoneSlab, items/StoneStairs,
   items/WhiteStainedGlassPane, items/WillowDoor, items/WillowFenceGate, items/WillowSlab,
   items/WillowStairs, items/YellowStainedGlassPane
-- `scripts/generate_trade_icons.py` (2): items/Coin, hud/directions
-- `scripts/generate_title.py` (after the audit): title, the RUSTCRAFT of the main menu, in place
+- `tools/assetgen/generate_trade_icons.py` (2): items/Coin, hud/directions
+- `tools/assetgen/generate_title.py` (after the audit): title, the RUSTCRAFT of the main menu, in place
   of the one of H
-- `scripts/generate_app_icon.py` (after the audit, outside `data/graphics/`): the icon of the game,
+- `tools/assetgen/generate_app_icon.py` (after the audit, outside `data/graphics/`): the icon of the game,
   `data/icons/hicolor/` (an SVG and 8 PNGs)
-- `scripts/generate_skins.py` (12): skins/Baker, skins/Courier, skins/Fisher, skins/Gardener,
+- `tools/assetgen/generate_skins.py` (12): skins/Baker, skins/Courier, skins/Fisher, skins/Gardener,
   skins/Guard, skins/Healer, skins/Miner, skins/Ranger, skins/Sailor, skins/Scholar, skins/Smith,
   skins/Wanderer
 
@@ -227,11 +227,11 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
 ## H. Without any source (5)
 
 - `title`: `docs/ressources.txt` named https://textcraft.net for the former logo, whose font and
-  texture were unknown. Since replaced (#218) by a title drawn by `scripts/generate_title.py`.
+  texture were unknown. Since replaced (#218) by a title drawn by `tools/assetgen/generate_title.py`.
 - `background`: commit `04038a7e`, no source; not compared (160x96).
 - `blocks/SprucePlanks`, `items/Stick`: commit `40efc081`, no source; unlike any texture compared.
 - `blocks/Moss`: commit `4f123aa8`, no source; unlike any texture compared. Since replaced by one drawn by
-  `scripts/generate_caverns_textures.py`, for the moss of the damp caves.
+  `tools/assetgen/generate_caverns_textures.py`, for the moss of the damp caves.
 
 ## Fonts
 
@@ -242,20 +242,20 @@ custom_textures/blocks/Left, custom_textures/blocks/Right, custom_textures/block
 
 ## Sounds, music and models
 
-- The 265 files of `data/sounds/` and the 8 of `data/music/`: synthesised by `scripts/generate_sounds.py`
+- The 265 files of `data/sounds/` and the 8 of `data/music/`: synthesised by `tools/assetgen/generate_sounds.py`
   (the voices of the donkey and the mule among them),
-  `scripts/generate_feature_sounds.py` (the 84 of the armour, the bow, the experience, the engraving
+  `tools/assetgen/generate_feature_sounds.py` (the 84 of the armour, the bow, the experience, the engraving
   table, the anvil, the trade, the villagers, the breeding, the progress, the melee, the mounts, the
   shield, the crossbow, the fishing, the companions, the furniture, the alchemy and the food chewed, and the voices of
-  the fish and the creatures of the deep caves) and `scripts/generate_music.py`, as commits `86973646`, `52050487`, `2396d533`, `75bd05c9` and others
+  the fish and the creatures of the deep caves) and `tools/assetgen/generate_music.py`, as commits `86973646`, `52050487`, `2396d533`, `75bd05c9` and others
   and `docs/ressources.txt` say. Not run again to compare their output. The 4 of the shaft pack
   are told below.
-- Every generated sound and piece of music is mastered on its way out by `scripts/sound_master.py`
+- Every generated sound and piece of music is mastered on its way out by `tools/assetgen/sound_master.py`
   (the loudness of its family, a true peak under -6 dBTP, -3 for the music, and a softened
   2-5 kHz band); the few that no generator here makes (the glass moth's, the seal's, the TNT's)
-  by `scripts/master_unsourced.py`, from the files as they were at `fcd233cf`. `just audio-lint`
-  (`scripts/audio_lint.py`) checks them all.
-- The 39 models of `data/models/animated/`: built by `scripts/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
+  by `tools/assetgen/master_unsourced.py`, from the files as they were at `fcd233cf`. `just audio-lint`
+  (`tools/assetgen/audio_lint.py`) checks them all.
+- The 39 models of `data/models/animated/`: built by `tools/assetgen/generate_{animals,sheep,hostiles,villagers,boat,bobber,caverns,thrown_potion}.py`,
   but `GlassMoth.glb`, of the shaft pack (below). Not run again either.
 
 ## Added after the audit, from Nova_Wostra's pack (10)
@@ -281,7 +281,7 @@ items/Compass_Draw5, items/Compass_Draw6, items/Compass_Draw7, items/Compass_Dra
 items/Compass_Draw9, items/EmptyMap, items/FilledMap, items/Paper
 ## Added after the audit, from Pixel Perfection CE (26)
 
-CC BY-SA 4.0, as A and the palette: made by `scripts/generate_farm_items.py` from the `master` branch
+CC BY-SA 4.0, as A and the palette: made by `tools/assetgen/generate_farm_items.py` from the `master` branch
 of Pixel Perfection CE. Taken as they are (8): items/FishingRod (`item/fishing_rod`), items/Egg
 (`egg`), items/Apple (`apple`), items/Bowl (`bowl`), items/MushroomSoup (`mushroom_stew`), items/Stew
 (`rabbit_stew`), items/BerrySalad (`beetroot_soup`), items/FishChowder (`suspicious_stew`).
@@ -305,20 +305,20 @@ blocks/AmberReef, blocks/AzureReef, blocks/Basalt, blocks/BasaltTop, blocks/Kelp
 blocks/PolishedBasalt, blocks/PolishedBasaltTop, blocks/RoseReef, blocks/Seagrass, items/Kelp,
 items/Seagrass
 
-Drawn by `scripts/generate_caverns_textures.py` (MIT): blocks/CaveVine, blocks/CrystalCluster,
+Drawn by `tools/assetgen/generate_caverns_textures.py` (MIT): blocks/CaveVine, blocks/CrystalCluster,
 blocks/Geodestone, blocks/Glowcrystal, blocks/Moss, items/CrystalShard, items/TreasureMap; and by
-`scripts/generate_spawn_eggs.py` the eggs of the Glintfin, the Shoalback, the Mossback, the
+`tools/assetgen/generate_spawn_eggs.py` the eggs of the Glintfin, the Shoalback, the Mossback, the
 Shardling and the Slagcrawler.
 
-Built by `scripts/generate_bestiary.py` (MIT, our own designs): models/animated/Dunelurker,
+Built by `tools/assetgen/generate_bestiary.py` (MIT, our own designs): models/animated/Dunelurker,
 Snatchling, Rimeback, FrostShard, Brinefang, Gloomborer and Hushstalker; their eggs by
-`scripts/generate_spawn_eggs.py`; their voices by `scripts/generate_bestiary_sounds.py`, which
+`tools/assetgen/generate_spawn_eggs.py`; their voices by `tools/assetgen/generate_bestiary_sounds.py`, which
 pitches and filters the voices of earlier creatures.
 
 ## Added after the audit, the guardians of the dungeons
 
-Built by `scripts/generate_guardians.py` (MIT, our own designs): models/animated/Thornwarden,
-HollowKing and ObsidianSentinel; their voices by `scripts/generate_guardian_sounds.py`, which
+Built by `tools/assetgen/generate_guardians.py` (MIT, our own designs): models/animated/Thornwarden,
+HollowKing and ObsidianSentinel; their voices by `tools/assetgen/generate_guardian_sounds.py`, which
 pitches and filters those of the Stumpling, the Hushstalker and the Ember Mother.
 
 From the `main` branch of Pixel Perfection (XSSheep's, kept up by Nova_Wostra), as they are:
@@ -328,8 +328,8 @@ its edges.
 
 ## Added after the audit, the guardians of the great structures
 
-Built by `scripts/generate_structure_guardians.py` (MIT, our own designs): models/animated/
-Dunecaller, IronCastellan and Tidecaller; their voices by `scripts/generate_guardian_sounds.py`,
+Built by `tools/assetgen/generate_structure_guardians.py` (MIT, our own designs): models/animated/
+Dunecaller, IronCastellan and Tidecaller; their voices by `tools/assetgen/generate_guardian_sounds.py`,
 which pitches and filters those of the Dunelurker, the Gloomborer and the Drowner.
 
 From the `main` branch of Pixel Perfection (XSSheep's, kept up by Nova_Wostra): blocks/VaultDoor
@@ -351,7 +351,7 @@ animated ones): blocks/SignalLamp (`block/redstone_lamp`), blocks/LitSignalLamp
 (`block/lever`), blocks/LightSensor (`block/daylight_detector_top`), blocks/InvertedLightSensor
 (`block/daylight_detector_inverted_top`), blocks/LightSensorSide (`block/daylight_detector_side`).
 
-Drawn by `scripts/generate_signal.py` (MIT), from textures of the game: blocks/CopperWire,
+Drawn by `tools/assetgen/generate_signal.py` (MIT), from textures of the game: blocks/CopperWire,
 CopperWire1, CopperWire2, CopperWire3 (the copper of `CopperBlock`, brighter with the power),
 blocks/Relay, RelayOn, Inverter, InverterOn, Gauge, GaugeOn (our stone with copper traces), and
 items/CopperWire, WoodenButton, StoneButton, PressurePlate.
@@ -362,7 +362,7 @@ From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), as they are: blo
 (`block/bookshelf`), items/Book (`item/book`), items/FlowerPot (`item/flower_pot`),
 items/ItemFrame (`item/item_frame`), items/Painting (`item/painting`).
 
-Drawn by `scripts/generate_furniture.py` (MIT), from textures of the game: the bedrolls of fifteen
+Drawn by `tools/assetgen/generate_furniture.py` (MIT), from textures of the game: the bedrolls of fifteen
 colours (blocks and items, the red `Bedroll` recoloured with the shades of each wool), the lanterns
 of sixteen colours (`Lantern` with its light tinted), the banners of sixteen colours (blocks, of
 their wool, and items), the carpets' icons, the tables' and the chairs' icons (of the planks of
@@ -382,7 +382,7 @@ are. items/LeatherHorseArmour (`item/leather_horse_armor`), items/IronHorseArmou
 ## Added after the audit, alchemy
 
 From the `master` branch of Pixel Perfection CE (CC BY-SA 4.0), made by
-`scripts/generate_alchemy_textures.py`. Taken as they are (7): items/GlassVial (`item/glass_bottle`),
+`tools/assetgen/generate_alchemy_textures.py`. Taken as they are (7): items/GlassVial (`item/glass_bottle`),
 items/Alembic (`item/brewing_stand`), hud/effect_healing (`mob_effect/instant_health`),
 hud/effect_nightvision (`night_vision`), hud/effect_waterbreathing (`water_breathing`),
 hud/effect_swiftness (`speed`), hud/effect_strength (`strength`), hud/effect_jumpboost
@@ -395,8 +395,8 @@ filled with the colour of the potion; blocks/Alembic (`block/cauldron_side`, its
 `block/cauldron_inner`), blocks/AlembicTop (`block/cauldron_top` over a violet brew), and
 hud/effect_fireresistance (`mob_effect/fire_resistance`, its reds turned golden). Drawn by the
 script, MIT (1): items/GnawerFang. The model of the splash potion in flight,
-models/animated/ThrownPotion.glb, is built by `scripts/generate_thrown_potion.py`; that of the rift
-pearl in flight, models/animated/ThrownPearl.glb, by `scripts/generate_thrown_pearl.py`.
+models/animated/ThrownPotion.glb, is built by `tools/assetgen/generate_thrown_potion.py`; that of the rift
+pearl in flight, models/animated/ThrownPearl.glb, by `tools/assetgen/generate_thrown_pearl.py`.
 
 ## Added after the audit, the shaft pack (13)
 
@@ -413,14 +413,14 @@ Not compared here with the packs nor with Minecraft. Licences **unconfirmed** un
   `item/amethyst_shard`).
 - Derived from that pack by scripts of `feat/ombilic` that this branch does not have: as C,
   **unconfirmed** (2). blocks/AbyssLampDim (`LitAmethyst`, `block/amethyst_block` brightened by
-  `scripts/generate_glass_organs.py`), blocks/AbyssLamp (`AmberLantern`, our `blocks/Lantern`,
-  of F, turned to bronze and amber by `scripts/generate_ombilic_lights.py`).
+  `tools/assetgen/generate_glass_organs.py`), blocks/AbyssLamp (`AmberLantern`, our `blocks/Lantern`,
+  of F, turned to bronze and amber by `tools/assetgen/generate_ombilic_lights.py`).
 - Built by scripts of `feat/ombilic`, claimed by its commits as made for Rustcraft; the scripts
   are not on this branch, and were not run again: **unconfirmed** (4).
-  models/animated/GlassMoth.glb (`scripts/generate_ombilic_creatures.py`), and
-  sounds/mob/glass_moth/cry1.ogg, cry2.ogg and hurt.ogg (`scripts/generate_ombilic_sounds.py`).
+  models/animated/GlassMoth.glb (`tools/assetgen/generate_ombilic_creatures.py`), and
+  sounds/mob/glass_moth/cry1.ogg, cry2.ogg and hurt.ogg (`tools/assetgen/generate_ombilic_sounds.py`).
 - A copy of a sound of this repository (1): sounds/abyss/seal_open.ogg, our
-  `sounds/weather/thunder_far1.ogg`, synthesised by `scripts/generate_sounds.py`, MIT as the
+  `sounds/weather/thunder_far1.ogg`, synthesised by `tools/assetgen/generate_sounds.py`, MIT as the
   other sounds of that script.
 - The 8 textures came after the audit, whose 495 PNG files leave them out.
 
@@ -432,8 +432,8 @@ The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` s
   blocks/AbyssRootstone (`rooted_dirt`), blocks/AbyssRoot and blocks/AbyssRootTop
   (`mangrove_roots_side` and `_top`), blocks/AbyssHangingLeaves (`azalea_leaves`),
   blocks/AbyssLiana (`cave_vines_plant`), blocks/AbyssChain (`iron_chain`).
-- Drawn for Rustcraft by `scripts/abyss_textures.py` (1): blocks/AbyssGlyph (over our
-  blocks/ChiseledSlate, of `scripts/generate_palette.py`).
+- Drawn for Rustcraft by `tools/assetgen/abyss_textures.py` (1): blocks/AbyssGlyph (over our
+  blocks/ChiseledSlate, of `tools/assetgen/generate_palette.py`).
 - Copied from `feat/ombilic`, as the shaft pack's above, **unconfirmed** (2).
   blocks/AbyssHangingRoots (`HangingRoots`, the pack's `block/hanging_roots`), blocks/AbyssAmber
   (`LivingAmber`, `block/shroomlight`).
@@ -441,7 +441,7 @@ The blocks of the game's pack, `data/content/abyss/`, as `docs/ressources.txt` s
 ## Added after the audit, the life of the precipice (16)
 
 The blocks and items of the Abyss pack's precipice, `data/content/abyss/`, as `docs/ressources.txt`
-says, made by `scripts/abyss_textures.py` from Nova_Wostra's pack (fetched from its
+says, made by `tools/assetgen/abyss_textures.py` from Nova_Wostra's pack (fetched from its
 `assets/minecraft/textures/`), not compared with CE.
 
 - From Nova_Wostra's pack, as it is: as B, not cleared by a license, **unconfirmed** (4).
@@ -460,12 +460,12 @@ says, made by `scripts/abyss_textures.py` from Nova_Wostra's pack (fetched from 
 ## Added after the audit, the creatures of the precipice (16)
 
 The mobs of the Abyss pack's precipice, our own designs (MIT), after the vision's concept models
-(`scripts/abyss_life/creatures.py`, of this repository).
+(`tools/assetgen/abyss_life/creatures.py`, of this repository).
 
-- Built by `scripts/generate_abyss_creatures.py` (4): models/animated/AbyssWyvern, AbyssMatriarch,
+- Built by `tools/assetgen/generate_abyss_creatures.py` (4): models/animated/AbyssWyvern, AbyssMatriarch,
   AbyssSwift and AbyssParasol.
-- Synthesised by `scripts/generate_abyss_sounds.py`, with the primitives of
-  `scripts/generate_sounds.py` (12): sounds/mob/abyss_wyvern, abyss_matriarch, abyss_swift and
+- Synthesised by `tools/assetgen/generate_abyss_sounds.py`, with the primitives of
+  `tools/assetgen/generate_sounds.py` (12): sounds/mob/abyss_wyvern, abyss_matriarch, abyss_swift and
   abyss_parasol, each cry1.ogg, cry2.ogg and hurt.ogg.
 
 ## To do before the release

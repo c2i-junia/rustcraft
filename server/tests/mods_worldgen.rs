@@ -213,7 +213,7 @@ fn a_replaced_worldgen_is_used_by_the_next_chunk() {
     let before = generator.generate_chunk(CLAIMED);
     assert_eq!(at(&before), Some(named("probe_block")));
 
-    // saved again, as `scripts/build-mods.sh` does
+    // saved again, as `tools/dev/build-mods.sh` does
     let new = probe.join("worldgen.wasm.tmp");
     std::fs::copy(fixture("probe", "worldgen_v2.wasm"), &new).unwrap();
     std::fs::rename(&new, probe.join("worldgen.wasm")).unwrap();

@@ -1,5 +1,5 @@
 // The perf viewer's page: four views of a report's data (overview, hitches, systems, compare),
-// drawn from analysis.js's sums. Served by scripts/perf-viewer.py (`just perf-viewer`), which
+// drawn from analysis.js's sums. Served by tools/perf-viewer/serve.py (`just perf-viewer`), which
 // lists the reports of the game folders; opened as a file, it reads the one given or dropped;
 // with `?url=`, it reads that report (the hub's admin serves it so, for a player's snapshot).
 (function () {

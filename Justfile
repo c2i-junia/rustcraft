@@ -22,10 +22,10 @@ create-game-folders:
     mkdir -p .run/server .run/server/saves
 
 debug: create-game-folders build-mods
-    scripts/cargo.sh build
+    tools/dev/cargo.sh build
 
 release: create-game-folders build-mods
-    scripts/cargo.sh build --release --no-default-features
+    tools/dev/cargo.sh build --release --no-default-features
 
 # Runs the client at release speed with a fast rebuild (the `play` profile), the mods built
 # without their LTO (`mod-play`): an edit of a mod or of the SDK rebuilds in seconds. Extra
@@ -66,7 +66,7 @@ server *args: create-game-folders build-mods
         --port 8000 --game-folder-path {{justfile_directory()}}/.run/server {{args}}
 
 generate-release-folder: build-mods
-    scripts/cargo.sh build --release --no-default-features
+    tools/dev/cargo.sh build --release --no-default-features
 
     # create folder
     mkdir -p release
@@ -94,7 +94,7 @@ generate-release-folder: build-mods
 generate-release-folder-server: build-mods
     RUSTCRAFT_COMMIT="${RUSTCRAFT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}" \
     RUSTCRAFT_BRANCH="${RUSTCRAFT_BRANCH:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}" \
-    scripts/cargo.sh build --release --no-default-features --bin server
+    tools/dev/cargo.sh build --release --no-default-features --bin server
 
     # create folder
     mkdir -p release
@@ -141,7 +141,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
 # http://127.0.0.1:15702 (the `brp` feature), for an agent to drive it and take screenshots of it.
 # Run it in the background; docs/BRP.md lists the calls. Extra arguments go to the client.
 brp seconds="240" *args="": create-game-folders build-mods
-    scripts/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
+    tools/dev/headless.sh {{seconds}} cargo run --package rustcraft-game --bin client --features brp -- \
         --game-folder-path {{justfile_directory()}}/.run/client-1 \
         --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne {{args}}
 
@@ -152,23 +152,23 @@ check-content *args:
     cargo run --quiet --package server --bin server -- \
         --assets-folder-path {{justfile_directory()}}/data --check-content {{args}}
 
-# Checks the sounds and the music of data/ (`scripts/audio_lint.py`): each true peak under its
+# Checks the sounds and the music of data/ (`tools/assetgen/audio_lint.py`): each true peak under its
 # family's ceiling, and no harsh 2-5 kHz band. Needs ffmpeg, and a Python with numpy and scipy
 # (`PYTHON=... just audio-lint`). Extra arguments: `--tsv FILE` (every measure), path prefixes.
 audio-lint *args:
-    nice -n 19 "${PYTHON:-python3}" scripts/audio_lint.py {{args}}
+    nice -n 19 "${PYTHON:-python3}" tools/assetgen/audio_lint.py {{args}}
 
 # Builds the mods of the packs to wasm: `<pack>/<crate>.wasm` from each `<pack>/mod/`. `--dev`
 # builds them quicker to rebuild, `--play` without the release's LTO; packs named build those
 # only (`just build-mods lobby skyblock`), and an unknown name fails with the list of the packs.
 build-mods *args:
-    scripts/build-mods.sh {{args}}
+    tools/dev/build-mods.sh {{args}}
 
-# Builds the mods of PACK at each save of their sources (`scripts/mod-dev.sh`), quick to
+# Builds the mods of PACK at each save of their sources (`tools/dev/mod-dev.sh`), quick to
 # rebuild: a server watching its content folder, or a game of the bench, loads each new `.wasm`
 # with the mod's state. PACK may be a network pack (`data/network/<game>`).
 mod-dev PACK:
-    scripts/mod-dev.sh {{PACK}}
+    tools/dev/mod-dev.sh {{PACK}}
 
 # Plays GAME, a game of the official network (`data/network/GAME`), on the bench: no hub, no
 # official server, its mod swapped in at each build of `just mod-dev GAME` (docs/MINIGAMES.md,
@@ -178,7 +178,7 @@ mod-dev PACK:
 bench GAME N="1": create-game-folders
     #!/usr/bin/env bash
     set -euo pipefail
-    scripts/build-mods.sh --dev {{GAME}}
+    tools/dev/build-mods.sh --dev {{GAME}}
     if [ "{{N}}" = 1 ]; then
         exec cargo run --profile play --package rustcraft-game --bin client -- \
             --game-folder-path {{justfile_directory()}}/.run/client-1 \
@@ -186,7 +186,7 @@ bench GAME N="1": create-game-folders
     fi
     # built first, so that the runs below only start them (the `play` profile links Bevy
     # dynamically: its binaries run through cargo)
-    scripts/cargo.sh build --profile play --package server --bin server --package rustcraft-game --bin client
+    tools/dev/cargo.sh build --profile play --package server --bin server --package rustcraft-game --bin client
     trap 'kill 0' EXIT
     cargo run --profile play --package server --bin server -- --port 8000 --game-folder-path {{justfile_directory()}}/.run/server \
         --assets-folder-path {{justfile_directory()}}/data --network-pack {{GAME}} --bench &
@@ -198,23 +198,23 @@ bench GAME N="1": create-game-folders
     done
     wait -n
 
-# The client the rim bench plays (scripts/bench-rim/): release, without the default features,
+# The client the rim bench plays (tools/bench-rim/): release, without the default features,
 # with the abyss pack built, copied to OUT. The probe in it is off unless RUSTCRAFT_PERF is set.
 bench-build OUT:
-    scripts/build-mods.sh abyss
-    scripts/cargo.sh build --release --no-default-features -p rustcraft-game
+    tools/dev/build-mods.sh abyss
+    tools/dev/cargo.sh build --release --no-default-features -p rustcraft-game
     mkdir -p "$(dirname {{OUT}})" && cp target/release/client {{OUT}}
 
 # The rim bench: `just bench-rim [-n RUNS] [-s "M64r J64 N64"] NAME A=BIN B=BIN`, with
-# BENCH_DIR set (scripts/bench-rim/bench.sh).
+# BENCH_DIR set (tools/bench-rim/bench.sh).
 bench-rim *args:
-    scripts/bench-rim/bench.sh {{args}}
+    tools/bench-rim/bench.sh {{args}}
 
 # The perf viewer (tools/perf-viewer/): the performance reports of .run/*/perf-reports, and of
 # the FOLDERS given (game folders or their perf-reports), drawn in the browser from the .json the
 # game writes beside each report. Served on http://127.0.0.1:8765 until Ctrl+C.
 perf-viewer *folders:
-    python3 scripts/perf-viewer.py {{folders}}
+    python3 tools/perf-viewer/serve.py {{folders}}
 
 # The digest of the players' performance telemetry for an agent (hub/README.md, "Performance
 # telemetry"): everything since DAY (YYYY-MM-DD, UTC), or the last 24 hours. Reads a token of the
@@ -232,41 +232,41 @@ telemetry-digest day="":
 # Fmt, clippy and the whole suite; returns at once when the tree already passed.
 # `just check --force` runs it anyway.
 check *args:
-    scripts/check.sh {{args}}
+    tools/dev/check.sh {{args}}
 
 # Every test. The client's, end-to-end for the most part, take the longest: the other crates' run
 # beside them rather than after. Each client draws with lavapipe, whose threads default to one
 # per core: with 16 clients at once, 8 each spend less CPU on keeping them busy (the suite took
 # 255 s instead of 330), and 4 slow the tests of the shaders past their waits. The client's tests
-# and the server's integration tests (scripts/test-server-it.sh) run through cargo-nextest when it
+# and the server's integration tests (tools/dev/test-server-it.sh) run through cargo-nextest when it
 # is installed: the longest scenes start first, and an end-to-end test takes two places
 # (.config/nextest.toml).
 test:
     #!/usr/bin/env bash
     set -u
-    scripts/build-mods.sh || exit 1
-    scripts/cargo.sh test --workspace --no-run --quiet || exit 1
+    tools/dev/build-mods.sh || exit 1
+    tools/dev/cargo.sh test --workspace --no-run --quiet || exit 1
     others() {
         local status=0
-        scripts/cargo.sh test --workspace --exclude client --exclude server || status=1
-        scripts/cargo.sh test -p server --lib --bins || status=1
+        tools/dev/cargo.sh test --workspace --exclude client --exclude server || status=1
+        tools/dev/cargo.sh test -p server --lib --bins || status=1
         # beside the client's suite: fewer at once (test-server-it.sh)
-        NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-8}" scripts/test-server-it.sh || status=1
+        NEXTEST_TEST_THREADS="${NEXTEST_TEST_THREADS:-8}" tools/dev/test-server-it.sh || status=1
         return $status
     }
     others & others=$!
     export LP_NUM_THREADS="${LP_NUM_THREADS:-8}"
     if cargo nextest --version >/dev/null 2>&1; then
-        scripts/cargo.sh nextest run -p client --no-fail-fast --cargo-quiet; client=$?
+        tools/dev/cargo.sh nextest run -p client --no-fail-fast --cargo-quiet; client=$?
     else
         echo "test: cargo-nextest is not installed, the client's tests run with cargo test" >&2
-        scripts/cargo.sh test -p client; client=$?
+        tools/dev/cargo.sh test -p client; client=$?
     fi
     wait $others; others=$?
     exit $(( client || others ))
 
 test-fast:
-    scripts/check.sh test-fast
+    tools/dev/check.sh test-fast
 
 # Profile `smoke` of .config/nextest.toml; with `just test-fast`, what the CI holds a push on
 # (every end-to-end test runs each night). Needs cargo-nextest (`cargo install cargo-nextest
@@ -275,21 +275,21 @@ test-fast:
 test-smoke *args:
     #!/usr/bin/env bash
     set -eu
-    scripts/build-mods.sh
-    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" scripts/cargo.sh nextest run -p client --lib --profile smoke {{args}}
+    tools/dev/build-mods.sh
+    LP_NUM_THREADS="${LP_NUM_THREADS:-8}" tools/dev/cargo.sh nextest run -p client --lib --profile smoke {{args}}
 
 # What the CI refuses first, in a minute or two: the tests a diff adds that freeze the content
-# (scripts/test-hygiene.sh), the formatting of the root and of the hub, and clippy on what changed
-# since origin/main (scripts/prepush.sh).
+# (tools/dev/test-hygiene.sh), the formatting of the root and of the hub, and clippy on what changed
+# since origin/main (tools/dev/prepush.sh).
 prepush:
-    scripts/prepush.sh
+    tools/dev/prepush.sh
 
 # Refuses a diff that adds a fragile test: a golden, a screenshot assertion, a literal count of
 # ten or more, a literal text locator in e2e/ ("Writing tests" in AGENTS.md). Argument: the base
 # of the diff, `git merge-base HEAD origin/main` by default. Its own test:
-# scripts/test-hygiene-selftest.sh.
+# tools/dev/test-hygiene-selftest.sh.
 test-hygiene *args:
-    scripts/test-hygiene.sh {{args}}
+    tools/dev/test-hygiene.sh {{args}}
 
 # Makes git run `just prepush` before each push, in every worktree of this clone (they share
 # .git/hooks). `git push --no-verify` skips it. Leaves another pre-push hook alone.
@@ -297,22 +297,24 @@ install-hooks:
     #!/usr/bin/env bash
     set -eu
     hook="$(git rev-parse --path-format=absolute --git-common-dir)/hooks/pre-push"
-    marker="# rustcraft: scripts/prepush.sh"
-    if [ -e "$hook" ] && ! grep -qF "$marker" "$hook"; then
+    marker="# rustcraft: tools/dev/prepush.sh"
+    # The hook installed before tools/ was named after scripts/prepush.sh: ours too
+    if [ -e "$hook" ] && ! grep -qF "$marker" "$hook" \
+        && ! grep -qF "# rustcraft: scripts/prepush.sh" "$hook"; then
         echo "install-hooks: $hook exists and is not ours; left alone" >&2
         exit 1
     fi
     mkdir -p "$(dirname "$hook")"
-    printf '#!/bin/sh\n%s\nexec "$(git rev-parse --show-toplevel)/scripts/prepush.sh"\n' "$marker" > "$hook"
+    printf '#!/bin/sh\n%s\nexec "$(git rev-parse --show-toplevel)/tools/dev/prepush.sh"\n' "$marker" > "$hook"
     chmod +x "$hook"
-    echo "install-hooks: $hook runs scripts/prepush.sh before each push"
+    echo "install-hooks: $hook runs tools/dev/prepush.sh before each push"
 
 # Runs the client under the Dioxus CLI with hot patching: a saved change to a system's body is
 # patched into the running game, and the screen shown is rebuilt (the menu screen, or the HUD and
 # the pause menu). Needs dioxus-cli 0.7.10 (`cargo install dioxus-cli --version 0.7.10 --locked`).
 # Extra arguments go to dx: `--interactive=false` prints a plain log. A tool for the owner, who
 # runs it on the desktop; agents run it headless only, as
-# `scripts/headless.sh 240 just hot --interactive=false`. See docs/HOT_RELOAD.md.
+# `tools/dev/headless.sh 240 just hot --interactive=false`. See docs/HOT_RELOAD.md.
 hot *dx_args: create-game-folders
     # dx needs the linker arguments of a fresh build of the client: without this, a client left
     # unchanged since the last `just hot` fails to start ("Missing linker args for fat link")

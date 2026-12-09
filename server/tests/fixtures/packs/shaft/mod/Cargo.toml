@@ -1,5 +1,5 @@
 # The mods of the Abyss pack. `common` holds the shaft, a plain library tested natively
-# (`--target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does); `worldgen` carves
+# (`--target x86_64-unknown-linux-gnu --release`, as `tools/dev/check.sh` does); `worldgen` carves
 # it into the chunks as `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) opens its seals, puts
 # out its torches and drives its moths.
 [workspace]
@@ -18,7 +18,7 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
+# Built at each save while a mod is worked on: `tools/dev/build-mods.sh --dev`.
 [profile.mod-dev]
 inherits = "release"
 opt-level = 1

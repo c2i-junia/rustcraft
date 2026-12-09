@@ -4,7 +4,7 @@ Spec of the redesign of the Abyss's first layer (the Rim, la Margelle). It repla
 `docs/rfcs/abyss-act1.md` and moves the Hanging Woods under a cloud sea. Checked against
 `main` 10bf0cd5. The vision the owner approved is the
 artifact https://claude.ai/artifact/5vKGFa1pzYqV4NdSMM5bKL (renders of a voxel prototype, its
-scripts in `scripts/abyss_concept/`).
+scripts in `tools/assetgen/archive/abyss_concept/`).
 
 ## Intent
 
@@ -181,7 +181,7 @@ well cells, 20 to 110 blocks over the veil's top, never under it; despawned out 
 A block may declare `ambience: "<sound>"` (looping, `sounds/<sound>.ogg`). The client counts
 such blocks per meshed chunk and their centre; up to 4 loops play at the nearest centres within
 64 blocks, the volume by distance and by count. `abyss_cascade` declared `waterfall` (falling
-water now plays it); a new `waterfall.ogg` loop is made by `scripts/` (filtered noise), as the
+water now plays it); a new `waterfall.ogg` loop is made by `tools/assetgen/` (filtered noise), as the
 game's other sounds.
 
 ## New pack content (`abyss.ron`)

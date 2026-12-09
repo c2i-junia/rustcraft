@@ -12,7 +12,7 @@
 
 # The CI, the release workflows and what they run
 /.github/ @eztaah @AudranTourneur
-/scripts/check.sh @eztaah @AudranTourneur
-/scripts/prepush.sh @eztaah @AudranTourneur
-/scripts/test-hygiene.sh @eztaah @AudranTourneur
+/tools/dev/check.sh @eztaah @AudranTourneur
+/tools/dev/prepush.sh @eztaah @AudranTourneur
+/tools/dev/test-hygiene.sh @eztaah @AudranTourneur
 /.config/nextest.toml @eztaah @AudranTourneur

@@ -90,7 +90,7 @@ step per client input (`delta_ms`), so windows finer than a tick are fine.
   players.
 - **B3 Layered sounds**: whoosh by weapon, impact by armour worn (none, leather, iron, diamond),
   guard clash, guard break crack, a clear chime for a perfect parry; spatial for the others too.
-  New SFX through the existing sound generators in `scripts/` (see the better-sounds work).
+  New SFX through the existing sound generators in `tools/assetgen/` (see the better-sounds work).
 - **B4 Weapon trails**: an arc in the team colour (or a neutral one) follows the blade during the
   swing, seen by everyone (remote swings need the swing to be visible to others: the existing
   arm swing animation, plus the trail); a charged blow glows while charging.

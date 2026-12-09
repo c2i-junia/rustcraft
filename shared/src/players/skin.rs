@@ -11,7 +11,7 @@ pub const SKIN_SIDE: u32 = 64;
 pub const SKIN_BYTES: usize = (SKIN_SIDE * SKIN_SIDE * 4) as usize;
 
 /// The skins shipped with the game, by name: `data/graphics/skins/<name>.png`, drawn by
-/// `scripts/generate_skins.py`. The first is the skin of a player who has not chosen one.
+/// `tools/assetgen/generate_skins.py`. The first is the skin of a player who has not chosen one.
 pub const BUILT_IN_SKINS: [&str; 12] = [
     "Wanderer", "Miner", "Gardener", "Sailor", "Scholar", "Ranger", "Smith", "Baker", "Guard",
     "Courier", "Healer", "Fisher",

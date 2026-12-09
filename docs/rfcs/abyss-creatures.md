@@ -25,14 +25,14 @@ rule: the danger is falling), and each leaves something worth bringing back up.
 Left for later (they need engine bodies): the Grimpe (clinger), the Salamander of the Eyes
 (swimmer), the Lucioles (light-emitting swarms), the Échassier, the Ermite.
 
-## Models (Blender, `scripts/generate_abyss_creatures.py`)
+## Models (Blender, `tools/assetgen/generate_abyss_creatures.py`)
 
 Made as the precipice's creatures are: voxels sculpted with the vision's primitives
-(`scripts/abyss_life/vox.py`), cut into rigid parts hanging from each other with pivots,
+(`tools/assetgen/abyss_life/vox.py`), cut into rigid parts hanging from each other with pivots,
 meshed over one palette (colours marked `*` glow), clips Attack, Idle and Walk at 24 fps, one
 model unit = one block, facing -Y in Blender (+Z in glTF), origin at the bottom of the box. Each
 new creature's builder and clips live in a module of its own,
-`scripts/abyss_creatures/<snake_name>.py`, which the generator imports and lists in `CREATURES`
+`tools/assetgen/abyss_creatures/<snake_name>.py`, which the generator imports and lists in `CREATURES`
 and `BOXES`. All are our own designs.
 
 - **Garden Tortoise** (`AbyssTortoise`, voxel 1/6): about 6 long, 4.5 tall with its garden. A
@@ -212,7 +212,7 @@ clock still runs; the Veil's creatures follow the world clock.
 New: `abyss_tortoise_egg` (block and food item), `abyss_prowler_claw`, `abyss_climbing_claws`
 (accessory), `abyss_web` (block), `abyss_weaver_silk`, `abyss_veil_jelly` (block),
 `abyss_serpent_scale`. Textures from Pixel Perfection when it has one, drawn otherwise
-(`docs/TEXTURES.md`). Names in English and French. Sounds by `scripts/generate_abyss_sounds.py`
+(`docs/TEXTURES.md`). Names in English and French. Sounds by `tools/assetgen/generate_abyss_sounds.py`
 (cry1, cry2, hurt per kind).
 
 ## Proof

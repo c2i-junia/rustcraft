@@ -4,7 +4,7 @@
 //! (`Footwork::hover_ms`); the Storm Wings add a bolt, lit once their charge is full
 //! (`Footwork::storm_charge_ms`). Shown while wings are worn and the inventory is closed, but
 //! under water, where the bubbles take their place. The textures are drawn by
-//! `scripts/generate_ember_wings.py`.
+//! `tools/assetgen/generate_ember_wings.py`.
 
 use crate::ui::hud::gauges::HudGate;
 use crate::ui::settings::HudGauge;

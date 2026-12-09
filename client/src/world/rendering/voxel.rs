@@ -396,7 +396,7 @@ impl VoxelShape {
     /// toward +Z (the back of the cell, `decor::bed_head_step`), the foot toward -Z: the head
     /// shows the pillow on its top and the head board at its end, the foot the end of the
     /// blanket. Neither has a face where the two halves meet. Its faces are cut from the bed
-    /// sheet of its colour (`scripts/generate_beds.py`).
+    /// sheet of its colour (`tools/assetgen/generate_beds.py`).
     fn bed(block: &BlockData) -> VoxelShape {
         let head = block.level & shared::world::decor::BED_HEAD != 0;
         let half = if head { "Head" } else { "Foot" };

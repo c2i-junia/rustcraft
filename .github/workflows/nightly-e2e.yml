@@ -38,7 +38,7 @@ jobs:
         shader-cache: nightly-e2e-${{ matrix.shard }}
 
     - name: Build the mods
-      run: sh scripts/build-mods.sh
+      run: sh tools/dev/build-mods.sh
 
     - name: Install cargo-nextest
       uses: taiki-e/install-action@v2

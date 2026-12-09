@@ -101,7 +101,7 @@ knocked out comes back at once at its goal: knocking out the keeper opens the go
 ## Lots
 
 1. **The engine's orb**: `MobKind::EtherOrb`, its content (`mobs.ron`, a model made by
-   `scripts/generate_ether_orb.py`), its physics and the spells on it, its tests; protocol bump.
+   `tools/assetgen/generate_ether_orb.py`), its physics and the spells on it, its tests; protocol bump.
 2. **The mod API**: `players.set-glyphs`, `players.set-ether`, `mobs.touched-by`; the kit's
    `Host`; `docs/MODS.md`.
 3. **The pack**: common (the pitch, goals, the rules of a match, tested natively), worldgen,

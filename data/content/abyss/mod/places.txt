@@ -1,6 +1,6 @@
 # The Abyss of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs):
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
-# The shots are the vision's (docs/rfcs/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
+# The shots are the vision's (docs/rfcs/abyss-rim-v2.md, tools/assetgen/archive/abyss_concept/site/shots/),
 # those of the Green Deep under the Veil, and those of the life of the precipice
 # (docs/rfcs/abyss-life.md), placed on the plan of seed 42 that the pack's example `plan`
 # prints (data/content/abyss/mod/common/examples/plan.rs says how). The shots are at noon, but

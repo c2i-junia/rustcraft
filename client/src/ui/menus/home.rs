@@ -81,7 +81,7 @@ pub const MAIN_HINTS: [Hint; 4] = [
 
 /// About how wide the logo is, in pixels of the UI (`fit_the_logo`).
 const LOGO_WIDTH: f32 = 600.0;
-/// The size of the title image in its own pixels (`scripts/generate_title.py`), known before it
+/// The size of the title image in its own pixels (`tools/assetgen/generate_title.py`), known before it
 /// is read, so that the menu below it does not move once it shows.
 pub const TITLE_TEXELS: UVec2 = UVec2::new(190, 31);
 

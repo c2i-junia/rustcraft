@@ -5,7 +5,7 @@ creatures of the first layer (the Rim, from the lip down to the Veil). It builds
 `docs/rfcs/abyss-rim-v2.md`, which it does not change. Checked against `main` 45743b07. The
 vision is the artifact
 https://claude.ai/artifact/RotwjiRQ91qwUZzHkvTdbu (renders of voxel models placed on the
-prototype of the second vision; its scripts are in `scripts/abyss_life/`).
+prototype of the second vision; its scripts are in `tools/assetgen/abyss_life/`).
 
 ## Intent
 
@@ -88,7 +88,7 @@ Mobs are sent to clients within 12 chunks, so a wyvern is seen up to 192 blocks 
 ## New pack content (`abyss.ron`)
 
 Names in English and French; textures from Pixel Perfection first (CLAUDE.md), else drawn by
-`scripts/abyss_textures.py` (16x16, fixed seeds).
+`tools/assetgen/abyss_textures.py` (16x16, fixed seeds).
 
 | Name | Kind | Notes |
 |---|---|---|
@@ -113,9 +113,9 @@ Names in English and French; textures from Pixel Perfection first (CLAUDE.md), e
 | `abyss_parasol` | Parasol / Ombrelle | Flyer | 4 | (1.2, 1.2, 1.2) | 1.2 | none | silk `Range(1, 2)` |
 
 Their models are voxel `.glb` files (`data/models/animated/AbyssWyvern.glb`, `AbyssMatriarch`,
-`AbyssSwift`, `AbyssParasol`), built by `scripts/generate_abyss_creatures.py` with the parts,
-palettes and exporter of `scripts/generate_hostiles.py`, at a voxel size of their own, from the
-vision's designs (`scripts/abyss_life/creatures.py`: `vouivre`, `vouivre(old=True)`,
+`AbyssSwift`, `AbyssParasol`), built by `tools/assetgen/generate_abyss_creatures.py` with the parts,
+palettes and exporter of `tools/assetgen/generate_hostiles.py`, at a voxel size of their own, from the
+vision's designs (`tools/assetgen/abyss_life/creatures.py`: `vouivre`, `vouivre(old=True)`,
 `piqueroc`, `ombrelle`). One unit is one block. Clips `[Attack, Idle, Walk]`:
 
 | Model | Size | Walk (moving) | Idle (still) | Attack |

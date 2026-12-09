@@ -5,7 +5,7 @@
 //! time tells how much the server leaves of the machine to a frame. Run it in release:
 //!
 //! ```sh
-//! scripts/build-mods.sh abyss
+//! tools/dev/build-mods.sh abyss
 //! cargo test -p server --release --no-default-features --test it -- --ignored --nocapture flight_bench::
 //! ```
 //!

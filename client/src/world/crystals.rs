@@ -50,7 +50,7 @@ const SPIN: f32 = 0.7;
 /// How far a gem bobs each way, in blocks, and in how many seconds it goes and comes back.
 const BOB: f32 = 0.035;
 const BOB_SECONDS: f32 = 3.2;
-/// The colour of a lit gem (the `mid` of `scripts/generate_gravity_crystal.py`), and how much
+/// The colour of a lit gem (the `mid` of `tools/assetgen/generate_gravity_crystal.py`), and how much
 /// brighter than white its brightest facet is, for the bloom to catch.
 const TEAL: Color = Color::srgb(0.125, 0.769, 0.627);
 const GLOW: f32 = 2.5;

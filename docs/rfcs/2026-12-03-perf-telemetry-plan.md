@@ -168,5 +168,5 @@ All derive `Serialize, Deserialize, Clone, Debug, PartialEq`. `client` and `serv
 
 ### Task T7: End-to-end and merge gate
 
-- [ ] Run the hub locally (`cargo run` in `hub/` on the test Postgres), a headless client with telemetry on pointed at it for 3 minutes in a void world (`scripts/headless.sh`), then: rows in `telemetry_sessions/seconds/minutes/events`, F9 snapshot present, admin page shows the session, digest mentions it.
+- [ ] Run the hub locally (`cargo run` in `hub/` on the test Postgres), a headless client with telemetry on pointed at it for 3 minutes in a void world (`tools/dev/headless.sh`), then: rows in `telemetry_sessions/seconds/minutes/events`, F9 snapshot present, admin page shows the session, digest mentions it.
 - [ ] `just check` green; hub suite green; `bun run check` green; `node --test tools/perf-viewer/` green.

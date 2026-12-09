@@ -69,7 +69,7 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
+# Built at each save while a mod is worked on: `tools/dev/build-mods.sh --dev`.
 [profile.mod-dev]
 inherits = "release"
 opt-level = 1
@@ -178,7 +178,7 @@ just build-mods --dev abyss  # profile mod-dev: quick to rebuild (0.2 s for a ch
 just mod-dev abyss           # builds the pack at each save under its mod/ or crates/modapi/
 ```
 
-`scripts/build-mods.sh` builds each `mod/Cargo.toml` of `data/content/*/` and of
+`tools/dev/build-mods.sh` builds each `mod/Cargo.toml` of `data/content/*/` and of
 `server/tests/fixtures/packs/*/` for `wasm32-wasip2` (a target `rust-toolchain.toml` installs),
 in `target/mods/<pack>/`, and copies each component to `<pack>/<crate>.wasm` through a
 temporary name, so that a server never reads half a file; a component whose bytes did not

@@ -455,7 +455,7 @@ data/content/abyss/
   "cranelift"` cannot build wasm, so guests are never built in `dev`: `release` (opt `s`,
   LTO, `panic = "abort"`, stripped) and `mod-dev` (inherits `release`; opt 1, no LTO,
   incremental).
-- `scripts/build-mods.sh [--dev] [pack]` (POSIX sh): for each `mod/Cargo.toml` under
+- `tools/dev/build-mods.sh [--dev] [pack]` (POSIX sh): for each `mod/Cargo.toml` under
   `data/content/*/` and `server/tests/fixtures/packs/*/`, `cargo build --target
   wasm32-wasip2` with `CARGO_TARGET_DIR=target/mods`, then copies each `cdylib` to
   `<pack>/<crate>.wasm` through a temporary name. `just build-mods` runs it.

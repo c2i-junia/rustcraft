@@ -5,7 +5,7 @@
 //! Heart), the ring of islets and the motes of land between them, their waterfalls and vines,
 //! and the sea of clouds under them, seen from the air south of the Heart. The camera looks
 //! along each axis, and the blurred pictures make the faces of the cubemap of `PANORAMA_FACES`,
-//! written to `data/graphics/panorama/`. Run it again with `scripts/panorama.sh`; the lobby's
+//! written to `data/graphics/panorama/`. Run it again with `tools/dev/panorama.sh`; the lobby's
 //! mods must be built (`just build-mods`).
 //!
 //! Each picture is taken with a field of view wider than the 90° of a face, and blurred whole:
@@ -50,7 +50,7 @@ const EYE: Vec3 = Vec3::new(6.5, 84.0, 40.5);
 const RENDER_DISTANCE: u32 = 10;
 
 #[test]
-#[ignore = "writes the panorama of the main menu: scripts/panorama.sh"]
+#[ignore = "writes the panorama of the main menu: tools/dev/panorama.sh"]
 fn render_the_panorama() {
     // The shaders the game draws with by default; `PANORAMA_SHADERS=off` for lavapipe
     let quality = std::env::var("PANORAMA_SHADERS")

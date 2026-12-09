@@ -6,7 +6,7 @@
 // (`shared/src/players/armour.rs`). It is repaired with diamonds.
 //
 // The textures are those of the diamond gear of Pixel Perfection CE turned to ember, and the
-// ember its fire charge, by `scripts/generate_emberforged.py`.
+// ember its fire charge, by `tools/assetgen/generate_emberforged.py`.
 (
     items: {
         "mother_ember": (category: Materials),
@@ -21,7 +21,7 @@
         "emberforged_boots": (stack: 1, durability: 832, category: Tools, default_type: Tool(wear: 0)),
         // Her wings, which she also leaves: worn on the back, they let a falling player glide
         // (`shared/src/players/movement.rs`). An accessory, they do not wear. Drawn by
-        // `scripts/generate_ember_wings.py`.
+        // `tools/assetgen/generate_ember_wings.py`.
         "elytra": (stack: 1, category: Tools, accessory: (slot: Back, grants: [Glide])),
         // The Ember Wings struck by lightning while they glide (`server/src/world/weather.rs`):
         // they glide as those, and a thunderstorm charges their dash

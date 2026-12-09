@@ -39,7 +39,7 @@ jobs:
       run: cargo fmt --all -- --check
 
   # The tests a diff adds that would fail on a change of content without a bug (a golden, a
-  # literal count, a literal text locator...), refused by scripts/test-hygiene.sh, in seconds.
+  # literal count, a literal text locator...), refused by tools/dev/test-hygiene.sh, in seconds.
   # "Writing tests" in CLAUDE.md. Not among the jobs that the server's machine waits for.
   test-hygiene:
     runs-on: ubuntu-latest
@@ -52,7 +52,7 @@ jobs:
         fetch-depth: 0
 
     - name: Test the script
-      run: scripts/test-hygiene-selftest.sh
+      run: tools/dev/test-hygiene-selftest.sh
 
     - name: Check the tests added
       env:
@@ -68,7 +68,7 @@ jobs:
           echo "test-hygiene: base $base not in the history (a force push); skipped"
           exit 0
         fi
-        scripts/test-hygiene.sh "$base"
+        tools/dev/test-hygiene.sh "$base"
 
   clippy:
     runs-on: ubuntu-latest
@@ -103,7 +103,7 @@ jobs:
         wasm-cache: 'true'
 
     - name: Build the mods
-      run: sh scripts/build-mods.sh
+      run: sh tools/dev/build-mods.sh
 
     # Every step below runs whatever failed before it: the failures of one hid those of the next
     - name: Run the tests of shared and the Codex
@@ -128,7 +128,7 @@ jobs:
 
     - name: Run the integration tests of the server
       if: success() || failure()
-      run: scripts/test-server-it.sh
+      run: tools/dev/test-server-it.sh
       env:
         RUST_BACKTRACE: 1
         NEXTEST_TEST_THREADS: num-cpus
@@ -154,7 +154,7 @@ jobs:
         shader-cache: client-unit
 
     - name: Build the mods
-      run: sh scripts/build-mods.sh
+      run: sh tools/dev/build-mods.sh
 
     # The report of the goldens that differ is this run's only, never one the cache restored
     - name: Clear the report of the goldens
@@ -219,7 +219,7 @@ jobs:
         shader-cache: client-e2e-${{ matrix.shard }}
 
     - name: Build the mods
-      run: sh scripts/build-mods.sh
+      run: sh tools/dev/build-mods.sh
 
     - name: Install cargo-nextest
       uses: taiki-e/install-action@v2

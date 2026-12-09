@@ -7,7 +7,7 @@ description = "The habitants of the official network: AI players with a persona,
 # Not a member of the root workspace, as `crates/minigame-kit`: a plain library shared by the kit
 # of the mini-games, the lobby's mod (both built for `wasm32-wasip2`) and the hub (native). It
 # calls nothing of the game: it only says who a habitant is and what it would do or say. Tested
-# natively (`cargo test --manifest-path crates/habitants/Cargo.toml`, as `scripts/check.sh` does).
+# natively (`cargo test --manifest-path crates/habitants/Cargo.toml`, as `tools/dev/check.sh` does).
 [workspace]
 
 [dependencies]

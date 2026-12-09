@@ -340,5 +340,5 @@ if let Some(trigger) = classify(&message, &persona.name) {
 }
 ```
 
-The tests (`just check` runs them, as `scripts/check.sh`):
+The tests (`just check` runs them, as `tools/dev/check.sh`):
 `cargo test --manifest-path crates/habitants/Cargo.toml`.

@@ -3,7 +3,7 @@
 //! that empties as the boots thrust and fills again on the ground. Shown while they thrust and
 //! until the gauge is full again, the inventory closed and the air full (the bubbles take the
 //! row under water); red once it is nearly empty. The flame is drawn by
-//! `scripts/generate_air_accessories.py`.
+//! `tools/assetgen/generate_air_accessories.py`.
 
 use crate::ui::hud::gauges::HudGate;
 use crate::ui::settings::HudGauge;

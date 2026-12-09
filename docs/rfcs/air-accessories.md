@@ -177,8 +177,8 @@ goldens the lot changes; clippy on the edited crates; `cargo fmt`. No full `just
   drops in `mobs.ron`): no engine `ItemId`. The client: `player::air_moves` (the ring of wind,
   the flame jets, the burner's pop and the cough, for every player), the roar of the local
   player's boots in `audio::glide`, the gauge `ui::hud::rocket_fuel`, the boxes of the anklet
-  and the boots in `player::accessories`. Textures: `scripts/generate_air_accessories.py`;
-  sounds: `scripts/generate_feature_sounds.py`. Protocol 136.
+  and the boots in `player::accessories`. Textures: `tools/assetgen/generate_air_accessories.py`;
+  sounds: `tools/assetgen/generate_feature_sounds.py`. Protocol 136.
 - The thrust is held to `ROCKET_ENGAGE`: an input pushes by `ROCKET_THRUST` at most, but not
   past it, and burns the share of the input it pushed. Pushed whole whenever the velocity was
   under it, the 16 ms inputs overshot it by up to a frame of thrust and a held sprint jump
@@ -208,8 +208,8 @@ goldens the lot changes; clippy on the edited crates; `cargo fmt`. No full `just
   killed leaves its loot and its orb and counts for the slammer. The client: the cape on the
   model (`player::armour`, `spread_capes`), the lower crouch of a charge (`player::stance`), the
   creak, the twang, the streak, the thud and the ring of dust (`player::air_moves`), the boxes of
-  the soles and the heels. Textures: `scripts/generate_air_accessories.py`; sounds:
-  `scripts/generate_feature_sounds.py`. Protocol 136 still.
+  the soles and the heels. Textures: `tools/assetgen/generate_air_accessories.py`; sounds:
+  `tools/assetgen/generate_feature_sounds.py`. Protocol 136 still.
 - **B3.** In `shared::players::air_moves` as well: `gust` and `recharge_gusts`, `start_dash`,
   `dash`, `end_dash` and `count_down_dash`; the `GUST_*` and `DASH_*` constants. Both take a
   press of the key of the accessory (`Footwork::accessory_key_held`), in `move_in_frame` after
@@ -239,5 +239,5 @@ goldens the lot changes; clippy on the edited crates; `cargo fmt`. No full `just
   cooldown as a rune's rest; its label counts the gusts. The client: the puff of wind from the
   eyes along the look, the dash's streak, the bellows' breath and the whoosh
   (`player::air_moves`), for every player. The active slot is not drawn on the model, so
-  neither are they. Textures: `scripts/generate_air_accessories.py`; sounds:
-  `scripts/generate_feature_sounds.py`. Protocol 136 still.
+  neither are they. Textures: `tools/assetgen/generate_air_accessories.py`; sounds:
+  `tools/assetgen/generate_feature_sounds.py`. Protocol 136 still.

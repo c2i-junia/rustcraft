@@ -44,15 +44,15 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    crafting table (blocks/CraftingTable*.png, items/CraftingTable.png) and of the chest
    (blocks/Chest*.png), cut from the pack's entity/chest/normal.png; the faces of the large
    chest (blocks/ChestLeft.png, ChestRight.png, ChestSide.png, ChestBack*.png, ChestTopOpen*.png) are cut from
-   those by scripts/generate_large_chest.py, and the inside of a chest drawn open
+   those by tools/assetgen/generate_large_chest.py, and the inside of a chest drawn open
    (blocks/ChestInside*.png, ChestLidInside*.png) from the same entity/chest/normal.png by
-   scripts/generate_chest_inside.py.
+   tools/assetgen/generate_chest_inside.py.
 -> The ender chest (blocks/EnderChest.png, EnderChestSide.png, EnderChestTop.png), cut from the
    pack's entity/chest/ender.png: the front and the side are the lid's and the base's, the top
    the lid's.
 -> The beds: the faces of each half of a bed (blocks/<Bedroll>HeadTop.png, ...FootTop,
    ...HeadSides, ...FootSides, BedBottom.png, BedLeg.png) cut from the pack's
-   entity/bed/<colour>.png by scripts/generate_beds.py, and the icons of the bedrolls
+   entity/bed/<colour>.png by tools/assetgen/generate_beds.py, and the icons of the bedrolls
    (items/<Bedroll>.png), the pack's item/<colour>_bed.png.
 -> The textures of the gravel (blocks/Gravel.png).
 -> The textures of the jungle wood (blocks/JungleLog.png, blocks/JungleLogTop.png,
@@ -62,7 +62,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    item/crossbow_standby, crossbow_pulling_0, crossbow_pulling_2 and crossbow_arrow; the bucket
    of milk (items/MilkBucket.png); the icons of the status effects (hud/effect_*.png), the pack's
    mob_effect/poison, slowness, weakness, regeneration and fire_resistance (the burn). The shield,
-   the bolt, the throwing axe and the mace are our own, drawn by scripts/generate_combat_gear.py;
+   the bolt, the throwing axe and the mace are our own, drawn by tools/assetgen/generate_combat_gear.py;
    the dagger (items/Dagger.png) too, from the hilt and the tones of the pack's item/iron_sword.
 -> The texture of the vine (blocks/Vine.png).
 -> The texture of the cocoa pod (blocks/Cocoa.png), the pack's block/cocoa_stage2.png, whose
@@ -71,7 +71,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    animation), the pack's block/rail, rail_corner, powered_rail and powered_rail_on, and the
    icons of the minecarts (items/Minecart.png, ChestMinecart.png, FurnaceMinecart.png), its
    item/minecart, chest_minecart and furnace_minecart. The models of the minecarts are our own,
-   built by scripts/generate_minecarts.py.
+   built by tools/assetgen/generate_minecarts.py.
 -> The bounce mushrooms (blocks/BounceMushroomCap.png, BounceMushroomStem.png,
    BounceMushroomInside.png), the pack's block/red_mushroom_block, mushroom_stem and
    mushroom_block_inside, and the icon of the zipline cable (items/ZiplineCable.png), its
@@ -79,10 +79,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 -> The wares of Bed Wars: the golden apple (items/GoldenApple.png) and the fireball
    (items/Fireball.png), the pack's item/golden_apple and fire_charge; the leap feather
    (items/LeapFeather.png) and the bridge egg (items/BridgeEgg.png), its item/feather and egg
-   recoloured by scripts/generate_bedwars_items.py. The instant tower (items/PopUpTower.png) is our
+   recoloured by tools/assetgen/generate_bedwars_items.py. The instant tower (items/PopUpTower.png) is our
    own, drawn by the same script.
 -> The sky coin of Skyblock (items/SkyCoin.png), our own, drawn by
-   scripts/generate_skyblock_items.py.
+   tools/assetgen/generate_skyblock_items.py.
 -> The palette, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA
    4.0), the edition whose license is verified: the wool, stained glass, terracotta, concrete and
    concrete powder of each colour (blocks/<Colour>Wool.png, ...StainedGlass, ...Terracotta,
@@ -90,7 +90,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    doors of spruce, jungle and acacia (blocks/<Wood>Door.png, <Wood>DoorTop.png, items/<Wood>Door.png)
    and the trapdoors of oak, spruce, jungle and acacia (blocks/<Wood>Trapdoor.png). The willow door
    and trapdoor are recoloured from the oak ones, and the polished and chiseled rocks and the icons
-   of the slabs, stairs, low walls, gates and panes drawn, by scripts/generate_palette.py.
+   of the slabs, stairs, low walls, gates and panes drawn, by tools/assetgen/generate_palette.py.
 -> The maps, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA
    4.0): the paper (items/Paper.png), the empty map (items/EmptyMap.png), the compass and its
    pictures (items/Compass.png, items/Compass_Draw1..16.png, every other compass_NN of the pack);
@@ -98,21 +98,21 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    brown, the front of the frame of a map (blocks/MapFrame.png) its item_frame over our oak planks.
 -> The scrolls of the rare enchantments (items/LifeStealScroll.png, ReapingScroll.png,
    FlameScroll.png, PlunderScroll.png), from the paper of Pixel Perfection CE above (CC BY-SA 4.0),
-   aged, rolled, tied and sealed by scripts/generate_scrolls.py.
+   aged, rolled, tied and sealed by tools/assetgen/generate_scrolls.py.
 -> The emberforged gear (items/EmberforgedPickaxe.png, EmberforgedAxe.png, EmberforgedShovel.png,
    EmberforgedHoe.png, EmberforgedSword.png, EmberforgedHelmet.png, EmberforgedChestplate.png,
    EmberforgedLeggings.png, EmberforgedBoots.png, and armour/Emberforged.png): the diamond tools,
-   armour and armour layer above, their diamond turned to ember by scripts/generate_emberforged.py.
+   armour and armour layer above, their diamond turned to ember by tools/assetgen/generate_emberforged.py.
 -> The Mother's Ember (items/MotherEmber.png): the fire charge of Pixel Perfection CE
-   (item/fire_charge.png, CC BY-SA 4.0), its core lit by scripts/generate_emberforged.py.
+   (item/fire_charge.png, CC BY-SA 4.0), its core lit by tools/assetgen/generate_emberforged.py.
 -> The shaft fixture pack (server/tests/fixtures/packs/shaft), copies of files of the Ombilic (branch feat/ombilic),
    renamed: blocks/AbyssSlate and AbyssGlassrock, the pack's block/tuff and calcite;
    blocks/AbyssSeal and AbyssSealTop, its reinforced_deepslate_side and _top; blocks/AbyssMothNest,
    its shroomlight; items/AbyssKey, its item/amethyst_shard; blocks/AbyssLampDim, its
-   amethyst_block brightened by scripts/generate_glass_organs.py; blocks/AbyssLamp, its lantern
-   turned to bronze and amber by scripts/generate_ombilic_lights.py (both scripts of that branch).
-   The glass moth (models/animated/GlassMoth.glb) was built by scripts/generate_ombilic_creatures.py
-   and its voice (sounds/mob/glass_moth/) by scripts/generate_ombilic_sounds.py, of that branch.
+   amethyst_block brightened by tools/assetgen/generate_glass_organs.py; blocks/AbyssLamp, its lantern
+   turned to bronze and amber by tools/assetgen/generate_ombilic_lights.py (both scripts of that branch).
+   The glass moth (models/animated/GlassMoth.glb) was built by tools/assetgen/generate_ombilic_creatures.py
+   and its voice (sounds/mob/glass_moth/) by tools/assetgen/generate_ombilic_sounds.py, of that branch.
 -> The Abyss pack (data/content/abyss): the rootstone (blocks/AbyssRootstone.png), the pack's
    block/rooted_dirt.png; the root (blocks/AbyssRoot.png, AbyssRootTop.png), its
    mangrove_roots_side and _top; the hanging leaves (blocks/AbyssHangingLeaves.png), its
@@ -121,10 +121,10 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    HangingRoots and LivingAmber (branch feat/ombilic), the pack's hanging_roots and shroomlight.
    The chain under the broken arch (blocks/AbyssChain.png), its block/iron_chain.png (Minecraft's
    chain), its links centred on the tile. The glyph of the Bornes (blocks/AbyssGlyph.png) is our
-   chiseled slate with an amber sign, drawn by scripts/abyss_textures.py.
+   chiseled slate with an amber sign, drawn by tools/assetgen/abyss_textures.py.
 -> The life of the Abyss's precipice (data/content/abyss), from XSSheep's and Nova_Wostra's Pixel Perfection,
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, put together or recoloured by
-   scripts/abyss_textures.py: the bracket fungus (blocks/AbyssBracket, AbyssBracketTop,
+   tools/assetgen/abyss_textures.py: the bracket fungus (blocks/AbyssBracket, AbyssBracketTop,
    AbyssBracketBottom), the pack's block/brown_mushroom_block, mushroom_stem and
    mushroom_block_inside; the cliff beard (blocks/AbyssCliffBeard), its block/vine greyed and
    greened; the leaning tree (blocks/AbyssLeaningLog, AbyssLeaningLogTop, AbyssLeaningPlanks,
@@ -146,7 +146,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is.
 -> The creatures under the Abyss's Veil (data/content/abyss), from XSSheep's and Nova_Wostra's
    Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, by
-   scripts/abyss_textures.py: the weaver's web (blocks/AbyssWeb), its block/cobweb turned a
+   tools/assetgen/abyss_textures.py: the weaver's web (blocks/AbyssWeb), its block/cobweb turned a
    cooler silver; the weaver's silk (items/AbyssWeaverSilk), its item/string turned amber; the
    garden tortoise's egg icon (items/AbyssTortoiseEgg), its item/turtle_egg as it is. The egg's
    block (blocks/AbyssTortoiseEgg), cream speckled with moss, is our own, drawn by the same
@@ -158,7 +158,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    The Veil Serpent's scale (items/AbyssSerpentScale), its item/armadillo_scute turned the pale
    blue-grey of the serpent's back with a sheen of mother-of-pearl, pink to cyan.
 -> The fishing, the cooking and the farm, from Pixel Perfection CE (CC BY-SA 4.0), made by
-   scripts/generate_farm_items.py: the fishing rod, the egg, the apple, the bowl and the soups
+   tools/assetgen/generate_farm_items.py: the fishing rod, the egg, the apple, the bowl and the soups
    (items/FishingRod.png, Egg.png, Apple.png, Bowl.png, MushroomSoup.png, Stew.png, BerrySalad.png,
    FishChowder.png), the pack's item/fishing_rod, egg, apple, bowl, mushroom_stew, rabbit_stew,
    beetroot_soup and suspicious_stew; recoloured from the pack's cod, salmon, tropical_fish,
@@ -167,7 +167,7 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    pies, the cake batter and the compost; from its oak_leaves and oak_sapling, the leaves and the
    sapling of the apple tree (blocks/AppleLeaves.png, blocks/AppleSapling.png), apples drawn on
    them. The fried egg is our own, drawn by the same script; the float of the rod
-   (models/animated/Bobber.glb) is built by scripts/generate_bobber.py.
+   (models/animated/Bobber.glb) is built by tools/assetgen/generate_bobber.py.
 -> The seas and the deep caves, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE,
    CC BY-SA 4.0): the kelp (blocks/Kelp.png from kelp_plant, items/Kelp.png), the seagrass
    (blocks/Seagrass.png, items/Seagrass.png), the reefs (blocks/AzureReef.png, RoseReef.png and
@@ -175,9 +175,9 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    (blocks/Basalt.png, BasaltTop.png, PolishedBasalt.png, PolishedBasaltTop.png) and the magma
    (blocks/Magma.png). The moss, the cave vine, the glowing crystal and its cluster, the stone of
    the geodes, the crystal shard and the treasure map are our own, drawn by
-   scripts/generate_caverns_textures.py; the fish, the Mossback, the Shardling and the Slagcrawler
-   are built by scripts/generate_caverns.py, and their voices by scripts/generate_feature_sounds.py.
--> The workstations of the villagers, made by scripts/generate_village_textures.py: the compost bin
+   tools/assetgen/generate_caverns_textures.py; the fish, the Mossback, the Shardling and the Slagcrawler
+   are built by tools/assetgen/generate_caverns.py, and their voices by tools/assetgen/generate_feature_sounds.py.
+-> The workstations of the villagers, made by tools/assetgen/generate_village_textures.py: the compost bin
    (blocks/CompostBin*.png, the pack's composter_*, its top filled with its compost), the smithing
    bench (blocks/SmithingBench*.png, its smithing_table_*), the chart table (blocks/ChartTable*.png,
    its cartography_table_*), the fish smoker (blocks/FishSmoker*.png, its smoker_*), the weaving loom
@@ -186,14 +186,14 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
    block) and the sides of the remedy table (blocks/RemedyTable.png, its smithing_table_bottom). The
    order board (blocks/OrderBoard.png) and the top of the remedy table are our own, drawn by it.
 -> The spawn eggs (items/*SpawnEgg.png) are our own,
-   drawn by scripts/generate_spawn_eggs.py.
+   drawn by tools/assetgen/generate_spawn_eggs.py.
 -> The coin (items/Coin.png) and the directions (hud/directions.png) are our own,
-   drawn by scripts/generate_trade_icons.py; the villagers, by scripts/generate_villagers.py.
+   drawn by tools/assetgen/generate_trade_icons.py; the villagers, by tools/assetgen/generate_villagers.py.
 -> The animated texture of the water (blocks/Water.png, 16 frames), the pack's
    block/water_still.png, and its animation (blocks/Water.anim.ron) from its .mcmeta.
 -> The colour maps of the grass and of the leaves by climate
    (data/graphics/base_textures/colormap/{grass,foliage}.png), the pack's colormap/ smoothed
-   into gradients by scripts/smooth_colormap.py: the pack paints them as flat regions.
+   into gradients by tools/assetgen/smooth_colormap.py: the pack paints them as flat regions.
 -> The overlay of the sides of the grass block (blocks/GrassSideOverlay.png), the pack's
    block/grass_block_side_overlay.png.
 -> The texture of the torch (blocks/Torch.png, items/Torch.png), the pack's block/torch.png,
@@ -249,40 +249,40 @@ https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit
 
 -> Drawn for Rustcraft, not from the pack: HewnStone, Limestone, Slate, Clay, BrickWall, RammedEarth, Thatch, CoalBlock, CopperOre, TinOre, CopperBlock, TinBlock, BronzeBlock, WillowLog, WillowLogTop, WillowPlanks, WillowLeaves, AcaciaLog, AcaciaLogTop, AcaciaPlanks, AcaciaLeaves, WoodenSlab, HewnStoneSlab, BrickSlab, Lantern, Reed, Heather, Mushroom, CopperIngot, TinIngot, BronzeIngot, FiredBrick, Fiber, Rope, Flint, RoastMushroom, BronzePickaxe, BronzeAxe, BronzeShovel, BronzeHoe, BronzeSword.
 -> Also drawn for Rustcraft: AcaciaSapling, Barrel, BarrelTop, Bedroll, Berries, BerryBush, BrickStairs, Campfire, CampfireFlame, Door, DoorTop, Fence, FullRainCisternTop, GlassPane, HewnStoneStairs, JungleSapling, Ladder, OakSapling, RainCistern, RainCisternTop, RawMutton, RipeBerryBush, RipeRye, RoastMutton, Rye, RyeBread, RyeSprout, Sign, Spear, SpruceSapling, TilledSoil, WillowSapling, WoodenStairs, Wool, YoungRye.
--> Gloomrock, CobbledGloomrock: drawn for Rustcraft by scripts/generate_gloomrock.py.
--> DepthsCompass*, EmberHeart: drawn for Rustcraft by scripts/generate_boss.py; the model of the Ember Mother by scripts/generate_hostiles.py.
--> The armour (items/{Leather,Bronze,Iron,Diamond}{Helmet,Chestplate,Leggings,Boots}.png, data/graphics/armour/, hud/armour_*.png, hud/slot_*.png): drawn for Rustcraft by scripts/generate_armour.py.
--> The engraving table (blocks/EngravingTable.png, EngravingTableTop.png): drawn for Rustcraft by scripts/generate_engraving_table.py.
--> The coats and the saddle of the horses (models/animated/Horse*.glb) and the boat (models/animated/Boat.glb): built for Rustcraft by scripts/generate_animals.py and scripts/generate_boat.py.
--> The furniture (blocks/{Color}Bedroll, {Color}Lantern, {Color}Banner, FlowerPot, ItemFrame, the paintings DawnPainting, MeadowPainting, HarbourPainting, StillLifePainting, ValleyPainting*, SeascapePainting*, ForestPainting*; items/{Color}Bedroll, {Color}Carpet, {Color}Banner, {Wood}Table, {Wood}Chair, WidePainting): drawn for Rustcraft by scripts/generate_furniture.py. blocks/Bookshelf and items/Book, FlowerPot, ItemFrame, Painting: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
--> Alchemy, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA 4.0), made by scripts/generate_alchemy_textures.py: items/GlassVial (glass_bottle), items/Alembic (brewing_stand), the icons hud/effect_healing, effect_nightvision, effect_waterbreathing, effect_swiftness, effect_strength, effect_jumpboost (mob_effect/), and, put together from them, the potions and vials (items/*Potion, WaterVial, NeutralBase, from potion and splash_potion filled with their colour), blocks/Alembic and AlembicTop (from the cauldron) and hud/effect_fireresistance (fire_resistance turned golden). items/GnawerFang is our own, drawn by the same script; the splash potion in flight (models/animated/ThrownPotion.glb) is built by scripts/generate_thrown_potion.py.
--> The signal (blocks/CopperWire*, Relay*, Inverter*, Gauge*; items/CopperWire, WoodenButton, StoneButton, PressurePlate): drawn for Rustcraft by scripts/generate_signal.py. blocks/SignalLamp, LitSignalLamp, Ram, GrapplingRam, RamSide, RamBack, RamInner, Ejector, EjectorVertical, Lever, LightSensor, InvertedLightSensor, LightSensorSide: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
--> The guardians of the dungeons: items/GravediggerMattock (netherite_pickaxe) and items/EmberCharm (fire_charge) from XSSheep's and Nova_Wostra's Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as they are, and items/Thornblade, its iron_sword turned green with thorns; models/animated/Thornwarden, HollowKing and ObsidianSentinel built for Rustcraft by scripts/generate_guardians.py.
--> The logistics: blocks/FunnelOutside, FunnelTop, FunnelInside and items/Funnel, Pixel Perfection CE's block/hopper_outside, hopper_top, hopper_inside and item/hopper (XSSheep, kept up by Nova_Wostra, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, CC BY-SA 4.0). blocks/Conveyor (animated), ConveyorStill, ConveyorSide, Harvester and items/Conveyor: drawn for Rustcraft by scripts/generate_logistics.py, the harvester on the furnace's side.
--> The guardians of the great structures: blocks/VaultDoor (iron_door_bottom) from XSSheep's and Nova_Wostra's Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is, and from the same pack blocks/VaultDoorTop (iron_door_top, its window closed), blocks/Wardstone (lodestone_side tinted ochre), items/Sunreaver (golden_axe turned to a sun), items/TidePearl (ender_pearl turned pale aqua) and items/CastellanSignet (iron_nugget and gold_nugget made a ring); models/animated/Dunecaller, IronCastellan and Tidecaller built for Rustcraft by scripts/generate_structure_guardians.py.
--> The gravity crystal (blocks/GravityCrystal, GravityCrystalOut and items/GravityCrystal): drawn for Rustcraft by scripts/generate_gravity_crystal.py; its socket is our polished slate.
--> The horse armours on the horses, the donkey and the mule with their saddles and chests (models/animated/{Donkey,Mule}.glb): built for Rustcraft by scripts/generate_animals.py.
--> The creatures of the Abyss pack's precipice (models/animated/AbyssWyvern, AbyssMatriarch, AbyssSwift and AbyssParasol): built for Rustcraft by scripts/generate_abyss_creatures.py, after the vision's concept models (scripts/abyss_life/creatures.py).
+-> Gloomrock, CobbledGloomrock: drawn for Rustcraft by tools/assetgen/generate_gloomrock.py.
+-> DepthsCompass*, EmberHeart: drawn for Rustcraft by tools/assetgen/generate_boss.py; the model of the Ember Mother by tools/assetgen/generate_hostiles.py.
+-> The armour (items/{Leather,Bronze,Iron,Diamond}{Helmet,Chestplate,Leggings,Boots}.png, data/graphics/armour/, hud/armour_*.png, hud/slot_*.png): drawn for Rustcraft by tools/assetgen/generate_armour.py.
+-> The engraving table (blocks/EngravingTable.png, EngravingTableTop.png): drawn for Rustcraft by tools/assetgen/generate_engraving_table.py.
+-> The coats and the saddle of the horses (models/animated/Horse*.glb) and the boat (models/animated/Boat.glb): built for Rustcraft by tools/assetgen/generate_animals.py and tools/assetgen/generate_boat.py.
+-> The furniture (blocks/{Color}Bedroll, {Color}Lantern, {Color}Banner, FlowerPot, ItemFrame, the paintings DawnPainting, MeadowPainting, HarbourPainting, StillLifePainting, ValleyPainting*, SeascapePainting*, ForestPainting*; items/{Color}Bedroll, {Color}Carpet, {Color}Banner, {Wood}Table, {Wood}Chair, WidePainting): drawn for Rustcraft by tools/assetgen/generate_furniture.py. blocks/Bookshelf and items/Book, FlowerPot, ItemFrame, Painting: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
+-> Alchemy, from Pixel Perfection CE (https://github.com/Athemis/PixelPerfectionCE, CC BY-SA 4.0), made by tools/assetgen/generate_alchemy_textures.py: items/GlassVial (glass_bottle), items/Alembic (brewing_stand), the icons hud/effect_healing, effect_nightvision, effect_waterbreathing, effect_swiftness, effect_strength, effect_jumpboost (mob_effect/), and, put together from them, the potions and vials (items/*Potion, WaterVial, NeutralBase, from potion and splash_potion filled with their colour), blocks/Alembic and AlembicTop (from the cauldron) and hud/effect_fireresistance (fire_resistance turned golden). items/GnawerFang is our own, drawn by the same script; the splash potion in flight (models/animated/ThrownPotion.glb) is built by tools/assetgen/generate_thrown_potion.py.
+-> The signal (blocks/CopperWire*, Relay*, Inverter*, Gauge*; items/CopperWire, WoodenButton, StoneButton, PressurePlate): drawn for Rustcraft by tools/assetgen/generate_signal.py. blocks/SignalLamp, LitSignalLamp, Ram, GrapplingRam, RamSide, RamBack, RamInner, Ejector, EjectorVertical, Lever, LightSensor, InvertedLightSensor, LightSensorSide: Pixel Perfection CE (CC BY-SA 4.0), https://github.com/Athemis/PixelPerfectionCE.
+-> The guardians of the dungeons: items/GravediggerMattock (netherite_pickaxe) and items/EmberCharm (fire_charge) from XSSheep's and Nova_Wostra's Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as they are, and items/Thornblade, its iron_sword turned green with thorns; models/animated/Thornwarden, HollowKing and ObsidianSentinel built for Rustcraft by tools/assetgen/generate_guardians.py.
+-> The logistics: blocks/FunnelOutside, FunnelTop, FunnelInside and items/Funnel, Pixel Perfection CE's block/hopper_outside, hopper_top, hopper_inside and item/hopper (XSSheep, kept up by Nova_Wostra, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, CC BY-SA 4.0). blocks/Conveyor (animated), ConveyorStill, ConveyorSide, Harvester and items/Conveyor: drawn for Rustcraft by tools/assetgen/generate_logistics.py, the harvester on the furnace's side.
+-> The guardians of the great structures: blocks/VaultDoor (iron_door_bottom) from XSSheep's and Nova_Wostra's Pixel Perfection, https://github.com/NovaWostra/Pixel-Perfection-Chorus-Eddit, as it is, and from the same pack blocks/VaultDoorTop (iron_door_top, its window closed), blocks/Wardstone (lodestone_side tinted ochre), items/Sunreaver (golden_axe turned to a sun), items/TidePearl (ender_pearl turned pale aqua) and items/CastellanSignet (iron_nugget and gold_nugget made a ring); models/animated/Dunecaller, IronCastellan and Tidecaller built for Rustcraft by tools/assetgen/generate_structure_guardians.py.
+-> The gravity crystal (blocks/GravityCrystal, GravityCrystalOut and items/GravityCrystal): drawn for Rustcraft by tools/assetgen/generate_gravity_crystal.py; its socket is our polished slate.
+-> The horse armours on the horses, the donkey and the mule with their saddles and chests (models/animated/{Donkey,Mule}.glb): built for Rustcraft by tools/assetgen/generate_animals.py.
+-> The creatures of the Abyss pack's precipice (models/animated/AbyssWyvern, AbyssMatriarch, AbyssSwift and AbyssParasol): built for Rustcraft by tools/assetgen/generate_abyss_creatures.py, after the vision's concept models (tools/assetgen/abyss_life/creatures.py).
 
 ---- SOUNDS AND MUSIC ----
 All the sounds and the music are original, synthesised by our own scripts (MIT, like the code):
-scripts/generate_sounds.py (the sound effects, the creatures' voices included),
-scripts/generate_feature_sounds.py (the armour, the bow and arrows, the experience, the engraving
+tools/assetgen/generate_sounds.py (the sound effects, the creatures' voices included),
+tools/assetgen/generate_feature_sounds.py (the armour, the bow and arrows, the experience, the engraving
 table, the anvil, the trade and the villagers' voices, the breeding and taming, the stings of the
 progress, the saddle and the boat's oars and hull, and the horse armour, the lead, the chest
 of a donkey and the wolf's bite, and a chair sat on and an item framed, and the alembic, a potion
 drunk, a splash potion shattering and a vial filled, and the bites of food chewed, and the hum
 of a gravity crystal and the whoomp of a gravity turning),
-scripts/generate_bestiary_sounds.py (the voices of the Dunelurker, the Snatchling, the Rimeback,
+tools/assetgen/generate_bestiary_sounds.py (the voices of the Dunelurker, the Snatchling, the Rimeback,
 the Brinefang, the Gloomborer and the Hushstalker, varied from the voices above),
-scripts/generate_guardian_sounds.py (the voices of the Thornwarden, the Hollow King, the
+tools/assetgen/generate_guardian_sounds.py (the voices of the Thornwarden, the Hollow King, the
 Obsidian Sentinel, the Dunecaller, the Iron Castellan and the Tidecaller, varied from the voices
 above),
-scripts/generate_abyss_sounds.py (the voices of the Strata Wyvern, la Vieille, the Rock Swift and
+tools/assetgen/generate_abyss_sounds.py (the voices of the Strata Wyvern, la Vieille, the Rock Swift and
 the Parasol of the Abyss pack),
-scripts/make_waterfall_sound.py (the waterfall's loop, sounds/waterfall.ogg),
-scripts/make_portal_hum.py (the hum of the portal films of the mods, sounds/portal/hum.ogg) and
-scripts/generate_music.py (the eight pieces of music in data/music/).
+tools/assetgen/make_waterfall_sound.py (the waterfall's loop, sounds/waterfall.ogg),
+tools/assetgen/make_portal_hum.py (the hum of the portal films of the mods, sounds/portal/hum.ogg) and
+tools/assetgen/generate_music.py (the eight pieces of music in data/music/).
 
 ---- OTHER ----
 logo : 

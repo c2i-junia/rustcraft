@@ -92,7 +92,7 @@ by a slow noise (`Biomes::pick`), else the nearest box; then its border or its s
 then the river over it, then its variant of altitude. The server sends its biomes and world
 type to each client that joins (`AuthRegisterResponse`); biomes the client does not know are
 drawn as sent, and the game warns about them. `worldgen_dump` and
-`scripts/worldgen_preview.py` draw maps of the blocks, the biomes and the climate.
+`tools/dev/worldgen_preview.py` draw maps of the blocks, the biomes and the climate.
 
 The enums that travel in messages are append only: their position is their encoding. Tests
 pin every value (`messages/mod.rs`, and `world/blocks.rs` and `world/items.rs` for
@@ -1046,7 +1046,7 @@ lava; not drowning, hunger, the void nor falls (armour does not soften a landing
 (Enchantments, below) adds to what `absorb` takes, 90 % at most. `PlayerUpdateEvent::worn` (`Inventory::worn`) tells the
 others what a player wears, and the client's `player/armour.rs` puts it on the model: boxes around
 the parts of the body, children of them, cut from `graphics/armour/<material>.png`, laid out as a
-skin with the leggings in the second layer. `scripts/generate_armour.py` draws every texture of the
+skin with the leggings in the second layer. `tools/assetgen/generate_armour.py` draws every texture of the
 armour. The bar (`ui/hud/armour.rs`) shows above the hearts.
 
 ### The off hand
@@ -1638,7 +1638,7 @@ foot): the simulation refuses it when the head has no room and breaks both halve
 one item; the client draws each half as Minecraft does (`VoxelShape::bed`, the look of the head
 in `BlockLooks::states`): a mattress 6/16 thick on two legs 3/16 high at its end, 9/16 high in all
 (`decor::BED_HEIGHT`), the pillow on the head and no face where the halves meet, its faces cut from
-the bed sheets of Pixel Perfection by `scripts/generate_beds.py`. A lone bedroll, of older worlds,
+the bed sheets of Pixel Perfection by `tools/assetgen/generate_beds.py`. A lone bedroll, of older worlds,
 is a bed of one block. `server/src/world/home.rs` keeps the beds: a click on either half makes its
 foot the player's home at any time; at night or in a thunderstorm the player also lies down in it,
 unless a monster is within 8 blocks (5 up or down) or another sleeps in it. Sleeping
@@ -2173,13 +2173,13 @@ The client has one plugin per domain, registered by `game_plugin`: `camera`, `in
 (`ui::menus::menu_plugin`), and so do the sounds (`audio::audio_plugin`), heard in the menus
 too. The gameplay sends messages (`BlockChanged`, `LocalPlayerMoved`, `PortalOpened`) that
 `audio` turns into sounds, a portal that opens and a passing through one included, from files
-of other sounds; the sound files in `data/sounds/` are made by `scripts/generate_sounds.py`, and
-mastered by family by `scripts/sound_master.py` (`just audio-lint` checks them). Each
+of other sounds; the sound files in `data/sounds/` are made by `tools/assetgen/generate_sounds.py`, and
+mastered by family by `tools/assetgen/sound_master.py` (`just audio-lint` checks them). Each
 creature has its voice (`audio/creatures.rs`): a `CreatureVoice` on each mob drawn times its
 cries, and follows the actions the server sends: a hostile that starts to `Chase` is heard
 approaching, again every few seconds while it hunts, and one that starts to `Attack` strikes;
 `MobHurt` carries the kind, for its own hurt. The sounds of the later features (`audio/cues.rs`, files by
-`scripts/generate_feature_sounds.py`) are read from what the server already sends, nothing
+`tools/assetgen/generate_feature_sounds.py`) are read from what the server already sends, nothing
 added to the protocol: the armour worn and the bow drawn of each player (put on, taken off, or
 gone in a hurt: broken), the arrows that vanish (in flight near a player or a creature: a hit;
 stuck near a player: picked up), `ItemPickedUp::orb`, the level, `TradeUpdated` (an offer left
@@ -2188,13 +2188,13 @@ that goes down was taken), a click on a disabled offer or enchantment (refused),
 after a second out of it, and the resources of the HUD (`DepthReached`, `JustEarned`, `NearBoss`,
 a `Credits` spawned: the victory in a game). Each is rate-limited; the stings play on the Music
 volume, the screens' on the Interface one, the first-step hints none. The music (`audio/music.rs`) is made by
-`scripts/generate_music.py` into `data/music/`: a `MusicScheduler` plays one piece at a time,
+`tools/assetgen/generate_music.py` into `data/music/`: a `MusicScheduler` plays one piece at a time,
 with minutes of silence between them, chosen for the mood of the moment it starts in (the title
 in the menus, the day, the night, the underground below y 50). It fades a piece out early only
 when the kind of moment changes: leaving the menus, or a boss fight, which later code asks for
 with `MusicMoodOverride(Some(MusicMood::Boss))`. It plays on the Music volume. The sheep
-model, `data/models/animated/Sheep.glb`, is built in Blender by `scripts/generate_sheep.py`, and
-those of the other animals by `scripts/generate_animals.py`. `GameState`
+model, `data/models/animated/Sheep.glb`, is built in Blender by `tools/assetgen/generate_sheep.py`, and
+those of the other animals by `tools/assetgen/generate_animals.py`. `GameState`
 goes from `Menu` to `PreGameLoading` (connection and textures) to `Game`.
 
 ## UI widgets
@@ -2257,7 +2257,7 @@ main menu, of the world and server lists, of the settings and of the pause menu,
 world opener, Ctrl+N) skip while a modal is open (`modal_open`: a dialog, or the quitting card),
 a text field has the focus, a key is being captured or, for the pause menu, the settings are
 open. The Skin screen (`ui/menus/skins.rs`) lists the skins of the game
-(`shared::players::skin::BUILT_IN_SKINS`, drawn by `scripts/generate_skins.py`) and the PNGs of
+(`shared::players::skin::BUILT_IN_SKINS`, drawn by `tools/assetgen/generate_skins.py`) and the PNGs of
 the `skins/` folder of the game folder, where a file dropped on the window is copied
 (`FileDragAndDrop`); a 64x32 skin is widened to 64x64 by mirroring its right arm and leg
 (`player/skin.rs`). Its preview is the player's model (`spawn_player_model`) on a layer of its own

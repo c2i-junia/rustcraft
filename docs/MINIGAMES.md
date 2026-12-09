@@ -1168,7 +1168,7 @@ round).
 the golden apple, the leap feather, the instant tower (`pop_up_tower`), the fireball, the
 bridge egg, the Dream Defender, the bed bug, the magic milk and the compact tower are items of
 the game made for it (`data/content/rustcraft/minigames.ron`, icons by
-`scripts/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
+`tools/assetgen/generate_bedwars_items.py`); outside a game they do nothing, but for the golden apple, a
 food of its own (Regeneration II, crafted from an apple in eight gold ingots). The rift pearl is
 the game's tide pearl, and the shop names it so ("Tide pearl"): the game's rift pearl would fly
 by itself. The shop draws enchanted
@@ -1996,7 +1996,7 @@ the network moves a player to an instance already running), and Back to lobby fr
 so goes back to a new lobby. **Leave the bench**, in the pause menu, goes back to the bench's
 menu. Its Hall of Records stands empty, and the Workshop, Game Night and groups, which need the
 hub's accounts, do nothing there. A game whose `gameplay.wasm` is not
-built is built when it is opened (`scripts/build-mods.sh --dev`).
+built is built when it is opened (`tools/dev/build-mods.sh --dev`).
 
 A game opens in a few tenths of a second: the bench loads no mod of the content's packs (the
 Abyss's, of no use on a void world), each server started takes the mods' compiled code from the

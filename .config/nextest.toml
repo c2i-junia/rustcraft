@@ -1,6 +1,6 @@
 # cargo-nextest (https://nexte.st): one process per test, as many at once as the machine has
 # cores. The CI runs the server's integration tests and the client's end-to-end tests with it;
-# locally, `scripts/test-server-it.sh` and `just test-smoke` do. See docs/TESTING.md, "Levels".
+# locally, `tools/dev/test-server-it.sh` and `just test-smoke` do. See docs/TESTING.md, "Levels".
 
 [profile.default]
 # a test still running after 60 s is told, once a minute

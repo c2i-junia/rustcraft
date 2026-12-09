@@ -1,4 +1,4 @@
-//! The music: pieces made by `scripts/generate_music.py`, in `data/music/`, played one at a time
+//! The music: pieces made by `tools/assetgen/generate_music.py`, in `data/music/`, played one at a time
 //! with minutes of silence between them, as a game of open worlds plays its music. Each is
 //! chosen for the mood of the moment it starts in: the title in the menus, then the day, the
 //! night, the underground, or the boss when the game asks for it (`MusicMoodOverride`). It

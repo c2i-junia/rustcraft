@@ -5,7 +5,7 @@
 // the orders of the village; a right click on it hands in those fulfilled and reads the others
 // (`shared/src/world/orders.rs`).
 //
-// The faces are Pixel Perfection's, made by `scripts/generate_village_textures.py`, but the
+// The faces are Pixel Perfection's, made by `tools/assetgen/generate_village_textures.py`, but the
 // order board and the top of the remedy table, drawn by it.
 (
     blocks: {

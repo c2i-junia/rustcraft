@@ -1,7 +1,7 @@
 name: Audio
 
 # The sounds and the music against their loudness, their peaks and their harsh band
-# (`scripts/audio_lint.py`), only when they or their generators change: a few minutes, beside CI.
+# (`tools/assetgen/audio_lint.py`), only when they or their generators change: a few minutes, beside CI.
 on:
   push:
     branches:
@@ -9,15 +9,15 @@ on:
     paths:
       - 'data/sounds/**'
       - 'data/music/**'
-      - 'scripts/sound_master.py'
-      - 'scripts/audio_lint.py'
+      - 'tools/assetgen/sound_master.py'
+      - 'tools/assetgen/audio_lint.py'
       - '.github/workflows/audio.yml'
   pull_request:
     paths:
       - 'data/sounds/**'
       - 'data/music/**'
-      - 'scripts/sound_master.py'
-      - 'scripts/audio_lint.py'
+      - 'tools/assetgen/sound_master.py'
+      - 'tools/assetgen/audio_lint.py'
       - '.github/workflows/audio.yml'
 
 jobs:
@@ -43,4 +43,4 @@ jobs:
       run: python3 -m pip install numpy scipy
 
     - name: Lint the sounds
-      run: python3 scripts/audio_lint.py
+      run: python3 tools/assetgen/audio_lint.py

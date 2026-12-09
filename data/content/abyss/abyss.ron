@@ -359,7 +359,7 @@
     // The creatures of the precipice, driven by the pack's gameplay. Their boxes are smaller
     // than their models (a wyvern's wings span 13 blocks): each model's origin is the bottom of
     // its box and its body is drawn centred on the box, so none needs a `lift`.
-    // Models by `scripts/generate_abyss_creatures.py`, sounds by `scripts/generate_abyss_sounds.py`.
+    // Models by `tools/assetgen/generate_abyss_creatures.py`, sounds by `tools/assetgen/generate_abyss_sounds.py`.
     mobs: {
         "abyss_wyvern": (
             name: (en: "Strata Wyvern", fr: "Vouivre des strates"),

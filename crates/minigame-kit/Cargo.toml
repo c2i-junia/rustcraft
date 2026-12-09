@@ -6,7 +6,7 @@ description = "The rounds of the official network's mini-games: phases, teams, s
 
 # Not a member of the root workspace, as `crates/modapi`: a library of the mods of the network
 # packs, built for `wasm32-wasip2` by them, and tested natively with a fake host
-# (`cargo test --target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does).
+# (`cargo test --target x86_64-unknown-linux-gnu --release`, as `tools/dev/check.sh` does).
 [workspace]
 
 [dependencies]

@@ -35,7 +35,7 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
+# Built at each save while a mod is worked on: `tools/dev/build-mods.sh --dev`.
 [profile.mod-dev]
 inherits = "release"
 opt-level = 1

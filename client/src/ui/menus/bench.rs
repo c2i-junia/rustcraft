@@ -1,6 +1,6 @@
 //! The Bench screen (`crate::bench`): in a category each, the games of the official network this
 //! computer can play and the worlds of the packs of the content, each a button that opens it. A
-//! game or a world whose mods are not built is built first (`scripts/build-mods.sh --dev`), in a
+//! game or a world whose mods are not built is built first (`tools/dev/build-mods.sh --dev`), in a
 //! thread, then opened.
 
 use std::path::Path;
@@ -239,12 +239,12 @@ fn open_game(
     }
 }
 
-/// Builds the mods of `game` (of its pack for a world) with `scripts/build-mods.sh --dev`, beside
+/// Builds the mods of `game` (of its pack for a world) with `tools/dev/build-mods.sh --dev`, beside
 /// the data folder `assets`, in a thread: whether the build went through. None without the
 /// script, as in a release folder.
 fn start_build(assets: &Path, game: &str) -> Option<JoinHandle<bool>> {
     let root = assets.parent()?.to_path_buf();
-    let script = root.join("scripts/build-mods.sh");
+    let script = root.join("tools/dev/build-mods.sh");
     if !script.is_file() {
         return None;
     }

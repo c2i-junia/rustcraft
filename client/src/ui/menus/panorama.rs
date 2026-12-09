@@ -1,7 +1,7 @@
 //! The panorama behind the main menu (#209, #231): Le Brasier, the lobby of the official network,
 //! seen all around from one point, blurred, turning slowly, as on Minecraft's title screen. It is
 //! no world drawn live but six pictures taken from the game (`e2e::panorama`,
-//! `scripts/panorama.sh`), the faces of a cubemap that the background of the main menu samples in
+//! `tools/dev/panorama.sh`), the faces of a cubemap that the background of the main menu samples in
 //! a shader of the UI (`panorama.wgsl`): one texture read a pixel, no camera of its own, and
 //! nothing to generate at launch. The faces are read when the main menu opens, put together once
 //! into the cubemap, and forgotten with it when the menus are left.

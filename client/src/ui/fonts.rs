@@ -1,5 +1,5 @@
 //! RustCraft Accents (`data/fonts/RustCraftAccents.ttf`, drawn by
-//! `scripts/generate_accent_font.py`): the letters French needs that the pixel font lacks, given
+//! `tools/assetgen/generate_accent_font.py`): the letters French needs that the pixel font lacks, given
 //! to the text engine as the fallback of every Latin text, glyph by glyph. A text in the pixel
 //! font then shows é or Œ in the same pixels instead of a missing glyph.
 

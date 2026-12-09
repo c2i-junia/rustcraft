@@ -19,13 +19,14 @@ files above the root of the repository reads it before anything else, if it exis
   texts it reads) and `crates/protocol`. Run the game with `cargo run -p rustcraft-game`.
 - Workspaces of their own, outside the root one: `hub/`, `crates/modapi`, `crates/minigame-kit`
   and the mods of the packs (`data/content/*/mod`, `data/network/*/mod`).
-- Assets are in `data/`, generators in `scripts/`, recipes in `Justfile`, and the architecture
-  in `docs/ARCHITECTURE.md`. Never `find /`.
+- Assets are in `data/`, their generators in `tools/assetgen/`, the development scripts in
+  `tools/dev/`, recipes in `Justfile`, and the architecture in `docs/ARCHITECTURE.md`. Never
+  `find /`.
 - UI goldens: `client/tests/golden/`. `UPDATE_GOLDEN=1` rewrites the ones a test run touches.
   Writing and updating the UI tests (goldens, end-to-end): `docs/TESTING.md`.
 - Benchmarks: `client/src/world/rendering/bench.rs`, `client/src/e2e/bench.rs` and
   `server/src/world/bench.rs`, run in release with `--ignored`. The rim bench (A/B of client
-  binaries): `just bench-build PATH`, then `just bench-rim`; see `scripts/bench-rim/run.sh`.
+  binaries): `just bench-build PATH`, then `just bench-rim`; see `tools/bench-rim/run.sh`.
 - Performance reports: `<game folder>/perf-reports/<date>.txt` (`client/src/perf_report/`), drawn
   by `just perf-viewer`. A report given to you says how to read it. Time a span of code for it
   with `shared::perf_scope!("client.name")`.
@@ -86,7 +87,7 @@ So, to rebuild as little as possible:
 - Never `cargo clean`: it throws the dependencies away.
 - Build, test, check and lint through `cargo gc` when cargo-gc is installed (`cargo gc test -p
   server --lib <filter>`, `cargo gc clippy ...`), as the `Justfile` and the scripts do through
-  `scripts/cargo.sh`: after each command it removes from `target/` the builds no recent command
+  `tools/dev/cargo.sh`: after each command it removes from `target/` the builds no recent command
   used, which plain Cargo keeps for good. `cargo run` stays plain. A `target/` that grew before
   it: `touch shared/src/lib.rs crates/protocol/src/lib.rs` (a build that compiles nothing marks
   no incremental cache as used), build through it each profile you use, then `cargo gc
@@ -113,14 +114,14 @@ Worktrees:
 - Filters that build only what they need: `cargo test -p server --lib <filter>` (without `--lib`,
   the integration tests are built too); `cargo test -p server --test it <file>::` for those of
   one file of `server/tests/`, which are modules of one binary (`server/tests/it.rs`; a new file
-  needs its `mod` there; all of them: `scripts/test-server-it.sh`);
+  needs its `mod` there; all of them: `tools/dev/test-server-it.sh`);
   `cargo test -p client --lib -- <filter>` for the client's unit and end-to-end tests;
   `cargo test -p shared --lib <filter>`.
 - Goldens only report: by default (`GOLDEN` unset) a golden that differs writes its `.actual.png`
   and `.diff.png` and warns, without failing; `GOLDEN=strict` fails on it, `UPDATE_GOLDEN=1`
   rewrites it. Add none ("Writing tests"); see `docs/TESTING.md`.
 - `just prepush` checks what the CI refuses first in a minute or two: the tests the diff adds
-  (`scripts/test-hygiene.sh`, see "Writing tests"), the formatting of the root and of `hub/`, and
+  (`tools/dev/test-hygiene.sh`, see "Writing tests"), the formatting of the root and of `hub/`, and
   clippy on what changed since `origin/main`. `just install-hooks` runs it before each push.
 - `just check` remembers the tree that last passed and returns at once on it (`--force` skips
   the memo). The suites of `just check` and `just test-fast` run under a lock shared by all
@@ -179,7 +180,7 @@ When your change turns someone else's test red:
   it reads the data or checks a property, in the same commit. "test: follow …" or "update golden
   after rebasing" means a test that should have been rewritten.
 
-`just prepush` runs `scripts/test-hygiene.sh`, which refuses a diff that adds a golden, a
+`just prepush` runs `tools/dev/test-hygiene.sh`, which refuses a diff that adds a golden, a
 screenshot assertion, a literal count of ten or more, or a literal text locator in `e2e/`.
 A line ending in `// hygiene: <reason>` passes; give a reason that a reviewer would accept.
 
@@ -209,12 +210,12 @@ look elsewhere. A test helper that loads a pack calls it. `just mod-dev <pack>` 
 at each save. How to write a mod: `docs/MODS.md`.
 
 While iterating on the Abyss's native tests, build them with `--profile mod-test`, not the
-`--release` of `scripts/check.sh`: about 8 s to rebuild after an edit, against 40 to 65 s with
+`--release` of `tools/dev/check.sh`: about 8 s to rebuild after an edit, against 40 to 65 s with
 the release's LTO (`docs/MODS.md`, Native tests).
 
 ## Running the game
 
-- Agents run the game headless only, never on the desktop, through `scripts/headless.sh SECONDS
+- Agents run the game headless only, never on the desktop, through `tools/dev/headless.sh SECONDS
   <command>`: headless gamescope, silent, killed with everything it started after SECONDS (exit
   124). Never a bare `timeout` around gamescope: it leaves the game running.
 - `just play [client args]` plays at release speed with fast rebuilds (the `play` profile).
@@ -226,4 +227,4 @@ the release's LTO (`docs/MODS.md`, Native tests).
 - `just brp [SECONDS]` (in the background) runs the client headless with the Bevy Remote
   Protocol, to read the UI, send clicks and keys, and take screenshots: `docs/BRP.md`.
 - `just hot` (hot patching, `docs/HOT_RELOAD.md`) is for a person at the desktop; agents run it
-  only as `scripts/headless.sh 240 just hot --interactive=false`.
+  only as `tools/dev/headless.sh 240 just hot --interactive=false`.

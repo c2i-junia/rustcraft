@@ -1,6 +1,6 @@
 //! The sounds of the game and the files they are played from. The files are made by
-//! `scripts/generate_sounds.py` and, for the later features,
-//! `scripts/generate_feature_sounds.py`, in `data/sounds/`.
+//! `tools/assetgen/generate_sounds.py` and, for the later features,
+//! `tools/assetgen/generate_feature_sounds.py`, in `data/sounds/`.
 
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -637,7 +637,7 @@ impl Sound {
         ArmourMaterial::Diamond,
     ];
 
-    /// The sounds of the later features (`scripts/generate_feature_sounds.py`), but those of
+    /// The sounds of the later features (`tools/assetgen/generate_feature_sounds.py`), but those of
     /// the armour put on and off and the voices of the villagers.
     pub const FEATURES: [Sound; 66] = [
         Sound::BowLoose,
@@ -1075,7 +1075,7 @@ mod tests {
         (std::time::Duration::from_secs_f32(length), peak)
     }
 
-    /// A peak under -5.5 dBFS (`scripts/sound_master.py` masters the sounds under -6 dBTP, and
+    /// A peak under -5.5 dBFS (`tools/assetgen/sound_master.py` masters the sounds under -6 dBTP, and
     /// the decoder moves it by a few tenths of a dB) and over -30 dBFS: the sound has its
     /// headroom and is not silent.
     fn audible_with_headroom(peak: f32) -> bool {

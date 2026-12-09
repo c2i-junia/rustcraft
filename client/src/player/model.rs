@@ -1,6 +1,6 @@
 //! The model of a player: a body of six boxes (head, torso, two arms, two legs) cut from a skin,
 //! and how it moves. A skin is a 64x64 image laid out as the skins of block games usually are
-//! (`scripts/generate_skins.py` draws the ones shipped), each box with a second, slightly larger
+//! (`tools/assetgen/generate_skins.py` draws the ones shipped), each box with a second, slightly larger
 //! layer over it (hat, jacket, sleeves, trousers) that is transparent where the skin leaves it
 //! empty.
 //!

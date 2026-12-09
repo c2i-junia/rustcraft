@@ -1,9 +1,9 @@
 // The wares of the mini-games that no item of the game was: Bed Wars sells them
 // (data/network/bedwars/), and its mod takes their right clicks (`reg.on_use_item`) in place of
 // what they would do; and the mobs its mod drives. Outside a game, the golden apple is a food of
-// its own; the others do nothing. Their icons: scripts/generate_bedwars_items.py. The sky coin
+// its own; the others do nothing. Their icons: tools/assetgen/generate_bedwars_items.py. The sky coin
 // is the currency of Skyblock's merchants (data/network/skyblock/); its icon:
-// scripts/generate_skyblock_items.py.
+// tools/assetgen/generate_skyblock_items.py.
 (
     items: {
         // Eaten, 4 hunger and Regeneration II for 5 s; in Bed Wars, eaten at once.

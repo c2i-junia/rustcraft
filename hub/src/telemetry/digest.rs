@@ -883,5 +883,5 @@ Where the measures are taken:
 - mods' hooks: `<mod>.<hook>`, the time of a wasm mod's hook (docs/MODS.md); its source is in
   data/content/<pack>/mod/.
 - To measure a fix: the bench probe (client/src/perf_probe.rs, RUSTCRAFT_PERF) and the rim
-  bench (scripts/bench-rim/) time the same clocks in a run that can be repeated.
+  bench (tools/bench-rim/) time the same clocks in a run that can be repeated.
 ";

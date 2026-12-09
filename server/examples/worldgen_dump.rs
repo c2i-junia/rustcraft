@@ -1,4 +1,4 @@
-//! Dumps generated terrain for `scripts/worldgen_preview.py`, which draws it. Run it in release:
+//! Dumps generated terrain for `tools/dev/worldgen_preview.py`, which draws it. Run it in release:
 //!
 //! ```text
 //! cargo run -p server --release --example worldgen_dump -- map <seed> <x0> <z0> <size> <out> [type]

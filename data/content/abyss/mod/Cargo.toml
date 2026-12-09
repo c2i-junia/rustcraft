@@ -1,5 +1,5 @@
 # The mods of the Abyss pack. `common` holds the shape of the abyss, a plain library tested
-# natively (`--target x86_64-unknown-linux-gnu --release`, as `scripts/check.sh` does), with a
+# natively (`--target x86_64-unknown-linux-gnu --release`, as `tools/dev/check.sh` does), with a
 # native picture tool (`--example preview`); `worldgen` carves it into the chunks as
 # `worldgen.wasm`, and `gameplay` (`gameplay.wasm`) finds it for `/locate abyss`, shows the
 # titles of its bands, and carries out what its creatures do (`common::life`).
@@ -27,7 +27,7 @@ opt-level = 3
 [profile.release.package.worldgen]
 opt-level = 3
 
-# Built at each save while a mod is worked on: `scripts/build-mods.sh --dev`.
+# Built at each save while a mod is worked on: `tools/dev/build-mods.sh --dev`.
 [profile.mod-dev]
 inherits = "release"
 opt-level = 1
@@ -36,7 +36,7 @@ codegen-units = 256
 incremental = true
 strip = false
 
-# Built by `just play` (`scripts/build-mods.sh --play`): the release's code without its LTO, so
+# Built by `just play` (`tools/dev/build-mods.sh --play`): the release's code without its LTO, so
 # that an edit of a mod or of the SDK rebuilds in seconds.
 [profile.mod-play]
 inherits = "release"

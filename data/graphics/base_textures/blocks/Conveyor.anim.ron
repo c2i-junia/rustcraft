@@ -1,2 +1,2 @@
-// Drawn by scripts/generate_logistics.py: a frame every tick, the ribs a pixel further
+// Drawn by tools/assetgen/generate_logistics.py: a frame every tick, the ribs a pixel further
 (frame_time: 1, interpolate: false)

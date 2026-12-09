@@ -159,7 +159,7 @@ As built: the item keeps its id (`elytra`, `ItemId::Elytra`), so saves load as t
 fanned toward the trailing edge, with an emissive texture for the tips (`EmberWings_glow.png`);
 folded, the joint is scaled by `FOLDED_SCALE` so they close over the back, and a flap seen in
 `Footwork::flaps` beats them (`STROKE_SECONDS`, `STROKE_SWEEP`). Textures by
-`scripts/generate_ember_wings.py` (was `generate_elytra.py`). The new state is in `Footwork`:
+`tools/assetgen/generate_ember_wings.py` (was `generate_elytra.py`). The new state is in `Footwork`:
 `flaps` (spent, 0 is full), `thermal_ms`, `dive_ms` and `burst_ms`. A **flap** is the press of jump
 (`NetworkAction::Glide`) of a player already gliding (`update_glide` → `flap`): it adds `FLAP_UP`
 7.5 up and `FLAP_FORWARD` 5 along the look, about the prototype's 9 blocks/s, which nets about 4
@@ -181,7 +181,7 @@ a gold puff on a flap, sparks on a burst and off the tips while gliding, for eve
 state, and embers over lava around the local player, sampling 4 random columns within 24 blocks
 every 0.1 s. The HUD shows the flaps left as three feathers where the air's bubbles go
 (`client/src/ui/hud/wings.rs`), hidden while the bubbles show. Sounds `player/wing_flap` and
-`player/ember_dive` are synthesised by `scripts/generate_feature_sounds.py`.
+`player/ember_dive` are synthesised by `tools/assetgen/generate_feature_sounds.py`.
 
 Under the gravity crystals the wings keep the crystals' rule: they open only under
 `Gravity::Down` and fold as soon as a field turns the player (`update_glide`), so there are no
@@ -201,7 +201,7 @@ and the thermals are scanned in the world (`Turned::map`), up the world's column
 - The client draws the rope and the hook, with sounds; the item wears per throw.
 
 As first built (the controls below are those of the first version: held to stay hooked, forward reeled in, four corners around the reticle; grapple v2 changed them, see `grapple.md`): the item is `chain_grapple` (`ItemId::ChainGrapple`, appended), 250 uses, crafted from
-three iron ingots and two ropes; its texture is drawn by `scripts/generate_grapple.py` (Pixel
+three iron ingots and two ropes; its texture is drawn by `tools/assetgen/generate_grapple.py` (Pixel
 Perfection has no grapple). The throw and the swing are in `shared/src/players/grapple.rs`, with
 the state in `Footwork`: `rope` (`Rope { anchor, block, length }`), `grapple_spent` and `throw_ms`.
 `update_grapple` reads the right button (not while drawing a bow): a press with the grapple in the
@@ -237,7 +237,7 @@ right arm toward the hook (`Motion::reach`) in third person and holds the item u
 (`hold_the_chain`) in first person. A mark on the point where the hook would catch, with its distance
 (`client/src/ui/hud/grapple_hint.rs`), replaced the four corners of the first version. Sounds `player/grapple_throw`,
 `grapple_hook`, `grapple_reel` (a click every 0.6 blocks reeled) and `grapple_release` are
-synthesised by `scripts/generate_feature_sounds.py`.
+synthesised by `tools/assetgen/generate_feature_sounds.py`.
 
 Under the gravity crystals the hook is thrown and holds in the world: `update_grapple` runs
 before `move_in_frame` turns the player into its frame, from the eyes along the look as ever,
@@ -321,7 +321,7 @@ The client (`client/src/player/zipline.rs`) draws every cable in thin iron piece
 `SAG_PER_BLOCK` of its span (at most `MOST_SAG` 0.7) between the posts and the hands of its
 riders, through which it runs taut; it raises the right arm of a rider to the cable (`Motion::reach`,
 the grapple's), and plays the loop `player/zipline_whirr` for the local rider, louder and faster
-with its speed (`client/src/audio/zipline.rs`). Sounds by `scripts/generate_feature_sounds.py`.
+with its speed (`client/src/audio/zipline.rs`). Sounds by `tools/assetgen/generate_feature_sounds.py`.
 A refused cable says nothing yet; the Codex gives the rules.
 
 ### 6. Wind rivers, Storm Wings, Veil Wings, rules
@@ -452,7 +452,7 @@ would climb over, and Collapse's floors would be climbed back to. The Descent is
 
 As built: the runes are tools of data (`data/content/rustcraft/runes.ron`) with engine ids
 (`ItemId::EtherStepRune`, `RisingColumnRune`, `EtherBridgeRune`, `LightTether`, appended), each a
-stone tablet with a glyph drawn by `scripts/generate_ether.py`. The resource is the ether shard
+stone tablet with a glyph drawn by `tools/assetgen/generate_ether.py`. The resource is the ether shard
 (`ether_shard`), two from four crystal shards (the crystal caves' glowcrystal) round a feather;
 a rune is three shards over a feather (step), a campfire (column) or glass (bridge) on stone,
 the tether four shards round a chain grapple. A cast wears the rune a point: 160 steps, 48
@@ -525,7 +525,7 @@ turns all three runes off; a column or a bridge already cast runs its course.
 As built, the ice axes (`shared::players::ice_axes`): the ice axe is a tool of data
 (`data/content/rustcraft/tools.ron`, 250 uses, engine id `ItemId::IceAxe`, appended), two iron
 ingots over a stick over leather (the pick and the adze on a shaft, a wrist loop), its texture
-drawn by `scripts/generate_ice_axe.py` (Pixel Perfection has none). One item, needed in both
+drawn by `tools/assetgen/generate_ice_axe.py` (Pixel Perfection has none). One item, needed in both
 hands: the main hand and the off hand (`holds_ice_axes`). `climb_wall` runs in `move_in_frame`
 after the mantle and before the wall-kick, in the frame of the gravity (`Turned`), so it works
 under a crystal's pull; `Player::set_gravity` lets go. A player on foot, not flying, gliding,

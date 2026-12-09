@@ -1,6 +1,6 @@
 //! How each kind of mob is drawn: its model, and the clips of the model that play its actions,
 //! which `mobs.ron` gives (`MobProps::model`, `MobProps::clips`). The models are built by the
-//! `scripts/generate_*.py` generators.
+//! `tools/assetgen/generate_*.py` generators.
 
 use std::collections::HashMap;
 
@@ -10,7 +10,7 @@ use shared::world::{Coat, MobAction, MobKind};
 pub use shared::content::MobClip;
 
 /// The scene a mob of `kind` is drawn with: a horse's is that of its coat, whose model has the
-/// parts of `Horse.glb`, which the clips of the kind move (`scripts/generate_animals.py`).
+/// parts of `Horse.glb`, which the clips of the kind move (`tools/assetgen/generate_animals.py`).
 pub fn scene_path(kind: MobKind, coat: Option<Coat>) -> String {
     match (kind, coat) {
         (MobKind::Horse, Some(coat)) if coat != Coat::Bay => {

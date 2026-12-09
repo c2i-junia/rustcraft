@@ -3,7 +3,7 @@
 // each level spends one. They are found in the containers of the crypts and the sanctuaries
 // (`shared/src/world/structure_loot.rs`), never crafted nor traded.
 //
-// Their textures are drawn by `scripts/generate_scrolls.py` from the paper of Pixel Perfection CE.
+// Their textures are drawn by `tools/assetgen/generate_scrolls.py` from the paper of Pixel Perfection CE.
 (
     items: {
         "life_steal_scroll": (stack: 16, category: Materials),

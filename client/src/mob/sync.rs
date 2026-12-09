@@ -756,7 +756,7 @@ pub fn hold_struck_mobs(
 
 /// Whether the part `name` of the model of `mob` shows: the saddle of a saddled steed, the
 /// horse armour a horse wears, the chest a donkey or a mule carries; every other part always.
-/// They are parts of the models of the steeds (`scripts/generate_animals.py`).
+/// They are parts of the models of the steeds (`tools/assetgen/generate_animals.py`).
 pub fn shows_part(mob: &Mob, name: &str) -> bool {
     match name {
         "saddle" => mob.saddled,

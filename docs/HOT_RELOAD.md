@@ -32,12 +32,12 @@ for fat link").
 Extra arguments go to dx: `just hot --interactive=false` prints a plain log instead of the TUI.
 
 `just hot` is a tool for a human at the desktop. Agents never run dx on the desktop: they run it
-headless, for a bounded time, through `scripts/headless.sh`, which kills dx, cargo and the game
+headless, for a bounded time, through `tools/dev/headless.sh`, which kills dx, cargo and the game
 together once the time has passed (a bare `timeout` around gamescope would leave the game
 running):
 
 ```
-scripts/headless.sh 240 just hot --interactive=false
+tools/dev/headless.sh 240 just hot --interactive=false
 ```
 
 The first build under dx (its `desktop-dev` profile, Bevy built again) takes longer than a
