@@ -725,7 +725,12 @@ impl Game for Cages {
         self.played = 0;
         self.grudges.clear();
         self.wins = vec![0; self.mode.sides(players.len())];
-        let sides: Vec<usize> = (0..players.len()).map(|i| self.mode.side_of(i)).collect();
+        let usual: Vec<usize> = (0..players.len()).map(|i| self.mode.side_of(i)).collect();
+        // the members of a group of the network fight on one side
+        let sides = match self.mode {
+            Mode::Teams => ctx.party_teams(&players, &usual),
+            Mode::Duel | Mode::Melee => usual,
+        };
         let bases: Vec<usize> = sides.iter().map(|&s| common::base_of(s)).collect();
         self.fighters = players
             .iter()

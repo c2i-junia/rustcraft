@@ -919,12 +919,14 @@ impl Game for Skyblock {
         let players = ctx.alive();
         let per_team = common::per_team(ctx.option(TEAM_SIZE));
         self.mode = Mode::of(players.len(), per_team);
+        // the members of a group of the network share an island
+        let teams = ctx.party_teams(&players, &self.mode.usual());
         self.islanders = players
             .iter()
             .enumerate()
             .map(|(i, &player)| Islander {
                 player,
-                team: self.mode.team_of(i),
+                team: teams[i],
                 earned: 0,
                 ores: 0,
             })

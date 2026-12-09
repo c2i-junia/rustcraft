@@ -66,6 +66,8 @@ struct FakeHost {
     /// What `bench` answers.
     bench: bool,
     teams: HashMap<PlayerId, Option<String>>,
+    /// The group of the network of each player in one (`party`).
+    parties: HashMap<PlayerId, String>,
     /// The time of each ghost near any point, in milliseconds.
     ghost_times: HashMap<u64, u32>,
     /// The effects given, and the players whose effects were taken away.
@@ -216,6 +218,10 @@ impl Host for FakeHost {
     fn account(&self, player: PlayerId) -> Option<String> {
         // player 99 plays without an account
         (player != 99).then(|| format!("acc-{player}"))
+    }
+
+    fn party(&self, player: PlayerId) -> Option<String> {
+        self.parties.get(&player).cloned()
     }
 
     fn position(&self, player: PlayerId) -> Option<Vec3> {
@@ -1396,6 +1402,31 @@ fn everyone_ready_starts_a_round_of_teams_below_its_minimum() {
         .map(|player| round.kit.state().roster.get(player).unwrap().team)
         .to_vec();
     assert_eq!(teams, vec![Some(0), Some(1)]);
+}
+
+#[test]
+fn the_members_of_a_group_play_in_one_team() {
+    // whatever the order they came in: 1 and 2 would play apart, 1 and 3 together
+    for late in 2..=4 {
+        let mut round = Round::new(teams_of_four());
+        round.host.parties.insert(1, "friends".to_string());
+        round.host.parties.insert(late, "friends".to_string());
+        for player in 1..=4 {
+            round.join(player);
+        }
+        for player in 1..=4 {
+            round.vote(player).unwrap();
+        }
+        round.ticks(READY_TICKS + INTRO);
+        assert_eq!(round.kit.phase(), Phase::Playing);
+        let team = |player| round.kit.state().roster.get(player).unwrap().team;
+        assert!(team(1).is_some());
+        assert_eq!(team(1), team(late), "1 and {late}");
+        // the two others make the other team
+        let others: Vec<_> = (2..=4).filter(|&p| p != late).map(team).collect();
+        assert_eq!(others[0], others[1]);
+        assert_ne!(others[0], team(1));
+    }
 }
 
 #[test]

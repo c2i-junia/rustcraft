@@ -357,6 +357,15 @@ impl Ctx<'_> {
         self.ids(|member| member.alive() && !member.bot)
     }
 
+    /// The team of each of `players`, in their order, from the team the game deals each
+    /// (`usual`): the members of a group of the network (`/party`) together, the others in their
+    /// usual team while it has room ([`crate::parties::deal`]). For a game that makes its own
+    /// teams; the kit deals those of [`Settings::teams`] so.
+    pub fn party_teams(&self, players: &[PlayerId], usual: &[usize]) -> Vec<usize> {
+        let parties = crate::parties::of(&*self.host, self.roster, players);
+        crate::parties::deal(&parties, usual)
+    }
+
     /// The team of `player`, an index of [`Settings::teams`].
     pub fn team_of(&self, player: PlayerId) -> Option<usize> {
         self.roster.get(player).and_then(|member| member.team)

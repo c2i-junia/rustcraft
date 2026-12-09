@@ -1530,12 +1530,14 @@ impl Game for BedWars {
         let players = ctx.alive();
         let per_team = common::per_team(ctx.option(TEAM_SIZE));
         self.mode = Mode::of(players.len(), per_team);
+        // the members of a group of the network play in one team
+        let teams = ctx.party_teams(&players, &self.mode.usual());
         self.fighters = players
             .iter()
             .enumerate()
             .map(|(i, &player)| Fighter {
                 player,
-                team: self.mode.team_of(i),
+                team: teams[i],
                 back_at: None,
                 armour: 0,
                 pickaxe: 0,

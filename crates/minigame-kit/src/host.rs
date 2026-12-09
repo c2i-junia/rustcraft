@@ -27,6 +27,12 @@ pub trait Host {
     fn name(&self, player: PlayerId) -> Option<String>;
     /// The account of `player` on the hub, if it has one.
     fn account(&self, player: PlayerId) -> Option<String>;
+    /// The group of the network `player` is in (`players::party`), a key the same for its
+    /// members here; none by default.
+    fn party(&self, player: PlayerId) -> Option<String> {
+        let _ = player;
+        None
+    }
     /// The position of `player` (the centre of its body), if it is connected.
     fn position(&self, player: PlayerId) -> Option<Vec3>;
     /// Moves `player` so that its feet are at `to`.
@@ -604,6 +610,10 @@ impl Host for ModHost {
 
     fn account(&self, player: PlayerId) -> Option<String> {
         rustcraft_modapi::players::account(player)
+    }
+
+    fn party(&self, player: PlayerId) -> Option<String> {
+        rustcraft_modapi::players::party(player)
     }
 
     fn position(&self, player: PlayerId) -> Option<Vec3> {

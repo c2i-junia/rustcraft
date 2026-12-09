@@ -745,6 +745,36 @@ fn a_team_keeps_its_chest_until_it_is_out_and_each_round_starts_with_empty_chest
 }
 
 #[test]
+fn the_members_of_a_group_play_in_one_team_of_duo_and_a_group_of_three_on_two() {
+    let content = content();
+    let hub = hub();
+    let team = |game: &Game, id| game.world_map.duels.team(id).map(str::to_owned);
+    // Ann and Cid are friends: the order they came in would have parted them
+    let mut game = Game::start(content.path(), &hub, &[1, 2, 3, 4]);
+    let friends = account(1);
+    for id in [1, 3] {
+        game.world_map.parties.insert(account(id), friends);
+    }
+    game.ready(&[1, 2, 3, 4]);
+    assert!(team(&game, 1).is_some());
+    assert_eq!(team(&game, 1), team(&game, 3), "the group in one team");
+    assert_eq!(team(&game, 2), team(&game, 4), "the others in the other");
+    assert_ne!(team(&game, 1), team(&game, 2));
+
+    // three friends in duo are on two teams, not three
+    let mut game = Game::start(content.path(), &hub, &[1, 2, 3, 4, 5, 6]);
+    for id in [1, 3, 5] {
+        game.world_map.parties.insert(account(id), friends);
+    }
+    game.ready(&[1, 2, 3, 4, 5, 6]);
+    let mut theirs: Vec<_> = [1, 3, 5].map(|id| team(&game, id)).to_vec();
+    assert!(theirs.iter().all(Option::is_some));
+    theirs.sort();
+    theirs.dedup();
+    assert_eq!(theirs.len(), 2, "{theirs:?}");
+}
+
+#[test]
 fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     let content = content();
     let hub = hub();

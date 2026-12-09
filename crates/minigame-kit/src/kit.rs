@@ -682,6 +682,10 @@ impl<G: Game> MiniGame<G> {
         self.state.voted = false;
         self.state.people_wait = 0;
         let teams = self.settings.teams.len();
+        // a group of the network plays in one team
+        let parties = crate::parties::of(&*host, &self.state.roster, &players);
+        let usual: Vec<usize> = (0..players.len()).map(|i| i % teams.max(1)).collect();
+        let dealt = crate::parties::deal(&parties, &usual);
         let at = self.settings.waiting_spawn;
         for (index, &player) in players.iter().enumerate() {
             // in a series, each player keeps the team of its side
@@ -693,7 +697,7 @@ impl<G: Game> MiniGame<G> {
                 }
             });
             if let Some(member) = self.state.roster.get_mut(player) {
-                member.team = (teams > 0).then(|| kept.unwrap_or(index % teams.max(1)));
+                member.team = (teams > 0).then(|| kept.unwrap_or(dealt[index]));
                 member.out = None;
                 member.survived = 0;
                 member.mind = Default::default();

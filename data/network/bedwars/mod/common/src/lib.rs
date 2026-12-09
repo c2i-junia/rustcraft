@@ -672,6 +672,12 @@ impl Mode {
         (0..self.players).filter(|&i| self.team_of(i) == t).count()
     }
 
+    /// The team of each player, in the order of arrival ([`Mode::team_of`]), which the kit
+    /// changes to put the members of a group of the network together (`Ctx::party_teams`).
+    pub fn usual(self) -> Vec<usize> {
+        (0..self.players).map(|index| self.team_of(index)).collect()
+    }
+
     /// Whether it is a duel of one against one.
     pub fn duel(self) -> bool {
         self.teams == 2 && self.players <= 2

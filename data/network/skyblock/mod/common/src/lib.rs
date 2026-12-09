@@ -945,6 +945,12 @@ impl Mode {
     pub fn team_of(self, index: usize) -> usize {
         (index * self.teams / self.players.max(1)).min(self.teams - 1)
     }
+
+    /// The team of each player, in the order of arrival ([`Mode::team_of`]), which the kit
+    /// changes to put the members of a group of the network together (`Ctx::party_teams`).
+    pub fn usual(self) -> Vec<usize> {
+        (0..self.players).map(|index| self.team_of(index)).collect()
+    }
 }
 
 /// The placement of each team by its points, from 1, ties sharing theirs.
