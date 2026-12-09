@@ -594,6 +594,7 @@ mod tests {
             let payload =
                 game_message_to_payload(ServerToClientMessage::WorldUpdate(WorldUpdate {
                     tick: 7,
+                    generation: 0,
                     time: 9,
                     new_map: chunks,
                     mobs: HashMap::new(),
