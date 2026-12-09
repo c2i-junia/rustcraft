@@ -1,5 +1,6 @@
 //! The Interface tab of the settings: the UI scale, with a note when the window is too small for
-//! it, the FPS counter, the minimap and the first hints, each saved as soon as it is chosen.
+//! it, the FPS counter, the minimap and the first hints, then, apart from them, the developer
+//! mode; each saved as soon as it is chosen.
 
 use crate::i18n::{tr, trf};
 use bevy::{prelude::*, window::PrimaryWindow};
@@ -8,8 +9,8 @@ use shared::GameFolderPaths;
 use super::{spawn_settings_on, SettingsRoot, SettingsTab};
 use crate::i18n::{set_language, Language};
 use crate::ui::settings::{
-    write_interface_settings, FpsCounterChoice, GrapplePreviewChoice, HintsChoice,
-    InterfaceSettings, MinimapChoice, UiScaleChoice,
+    write_interface_settings, DeveloperModeChoice, FpsCounterChoice, GrapplePreviewChoice,
+    HintsChoice, InterfaceSettings, MinimapChoice, UiScaleChoice,
 };
 use crate::ui::theme;
 use crate::ui::widgets::scale::ui_scale_for;
@@ -69,6 +70,17 @@ pub fn spawn_interface_tab(
     settings: &InterfaceSettings,
     font: Handle<Font>,
 ) {
+    // closer rows than those of the other tabs: there are more of them
+    let panel = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(theme::space_s()),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
     let row = spawn_row(commands, panel, tr("interface.language"), &font);
     let labels = Language::ALL.map(Language::native_name);
     let selected = Language::ALL
@@ -189,11 +201,58 @@ pub fn spawn_interface_tab(
         options: &labels,
         selected,
     };
-    let group = spawn_segmented(commands, &segmented, font);
+    let group = spawn_segmented(commands, &segmented, font.clone());
     commands
         .entity(group)
         .insert(ChildOf(row))
         .observe(choose_grapple_preview);
+
+    // apart from the settings of the game: a line, then the control and what it is for beside it
+    commands.spawn((
+        Node {
+            height: px(theme::bevel_width()),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        BackgroundColor(theme::bevel_hi()),
+        ChildOf(panel),
+    ));
+    let row = spawn_row(commands, panel, tr(DEVELOPER_MODE), &font);
+    let labels = DeveloperModeChoice::ALL.map(DeveloperModeChoice::label);
+    let segmented = Segmented {
+        label: tr(DEVELOPER_MODE),
+        options: &labels,
+        selected: usize::from(settings.developer_mode),
+    };
+    let group = spawn_segmented(commands, &segmented, font.clone());
+    commands
+        .entity(group)
+        .insert(ChildOf(row))
+        .observe(choose_developer_mode);
+    commands.spawn((
+        Text::new(tr("interface.developer_mode.note")),
+        text_font(&font, theme::font_s()),
+        TextColor(theme::muted()),
+        Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            ..default()
+        },
+        ChildOf(row),
+    ));
+}
+
+/// The label of the developer mode control.
+pub const DEVELOPER_MODE: &str = "interface.developer_mode";
+
+/// Applies and saves whether the tools of those who build the game show.
+fn choose_developer_mode(
+    change: On<SegmentChange>,
+    mut settings: ResMut<InterfaceSettings>,
+    paths: Res<GameFolderPaths>,
+) {
+    settings.developer_mode = DeveloperModeChoice::ALL[change.index] == DeveloperModeChoice::On;
+    write_interface_settings(&settings, &paths);
 }
 
 /// Applies and saves the chosen language, and spawns the settings again in it, on this tab. The
@@ -216,10 +275,7 @@ fn choose_language(
     let (entity, root) = root.into_inner();
     let (context, restore_focus) = (root.context, root.restore_focus);
     commands.entity(entity).despawn();
-    let tab = SettingsTab::ALL
-        .iter()
-        .position(|&tab| tab == SettingsTab::Interface)
-        .unwrap_or_default();
+    let tab = SettingsTab::Interface.index();
     spawn_settings_on(&mut commands, &assets, context, restore_focus, tab);
 }
 

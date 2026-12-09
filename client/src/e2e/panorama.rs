@@ -73,11 +73,14 @@ fn render_the_panorama() {
         })
         .unwrap_or(EYE);
 
-    // The lobby, opened from the bench: the first game of its list, focused when it opens
-    let folder = GameFolder::new().with_file(
-        "video.ron",
-        &format!("(render_distance: {RENDER_DISTANCE})"),
-    );
+    // The lobby, opened from the bench, which the developer mode shows: the first game of its
+    // list, focused when it opens
+    let folder = GameFolder::new()
+        .with_file(
+            "video.ron",
+            &format!("(render_distance: {RENDER_DISTANCE})"),
+        )
+        .with_file("interface.ron", "(developer_mode: true)");
     let mut h = Harness::start(
         folder,
         Options {
@@ -88,7 +91,10 @@ fn render_the_panorama() {
         },
     );
     h.wait_for(&L::lang("home.singleplayer"), STARTUP);
-    h.click_when_ready(&L::role(Role::Button, tr("home.bench")));
+    h.click_when_ready(&L::role(
+        Role::Button,
+        tr(crate::ui::menus::home::BENCH_LABEL),
+    ));
     h.wait_for(&L::text(tr(BENCH_TITLE)), SCREEN);
     h.frames(2);
     assert!(

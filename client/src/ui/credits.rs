@@ -1,10 +1,11 @@
 //! The credits (`data/credits.txt`), which scroll up over the whole window until their end, or
 //! until the player skips them. They show over the game once the Ember Mother is beaten, with the
-//! statistics of the player after their opening, and over the main menu from its Credits button
-//! (`spawn_credits`), without them.
+//! statistics of the player after their opening, and from the Credits button of the About tab
+//! of the settings (`open_credits`): without them from the menus, with them in a game.
 
 use crate::i18n::{tr_as, trf};
-use bevy::input_focus::InputFocus;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
 use bevy::prelude::*;
 use shared::players::progress::Stats;
 
@@ -14,6 +15,7 @@ use crate::ui::hud::progress::PlayerProgress;
 use crate::ui::hud::UiDialog;
 use crate::ui::menus::progress::stat_values;
 use crate::ui::theme;
+use crate::ui::widgets::focus::keep_focus_inside;
 
 const CREDITS: &str = include_str!("../../../data/credits.txt");
 
@@ -114,6 +116,35 @@ fn show_credits_due(
             commands.entity(root).insert(DespawnOnExit(GameState::Game));
         }
     }
+}
+
+/// Opens the credits over a screen, from its button `opener`, and returns their root: the caller
+/// says when they go with their screen (`DespawnOnExit`). They hold the focus, so that no key
+/// reaches the screen under them, and give it back to `opener` once they are gone, if it is
+/// still there.
+pub fn open_credits(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    focus: &mut InputFocus,
+    progress: &PlayerProgress,
+    opener: Entity,
+) -> Entity {
+    let root = spawn_credits(commands, assets, progress);
+    commands
+        .entity(root)
+        .observe(|mut event: On<FocusedInput<KeyboardInput>>| event.propagate(false))
+        .observe(
+            move |_: On<Remove, Credits>,
+                  nodes: Query<(), With<Node>>,
+                  mut focus: ResMut<InputFocus>| {
+                if nodes.contains(opener) {
+                    focus.set(opener, FocusCause::Navigated);
+                }
+            },
+        );
+    keep_focus_inside(commands, root, Some(root));
+    focus.set(root, FocusCause::Navigated);
+    root
 }
 
 /// Spawns the credits over the window, with the statistics of the game `progress` is of, if any.

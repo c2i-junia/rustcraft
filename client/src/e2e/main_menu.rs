@@ -11,25 +11,29 @@ use super::harness::{Harness, Options, SCREEN, STARTUP};
 use super::helpers::{main_menu, main_menu_with};
 use super::locator::Locator as L;
 use super::seed::GameFolder;
-use crate::constants::PLAYER_NAME_PATH;
+use crate::constants::{INTERFACE_SETTINGS_PATH, PLAYER_NAME_PATH};
 use crate::network::{hash_string_to_u64, CurrentPlayerProfile};
 use crate::player::skin::built_in_skin_path;
 use crate::ui::assets::TITLE_IMAGE_PATH;
 use crate::ui::credits::Credits;
-use crate::ui::menus::home::{version_label, VersionLabel};
+use crate::ui::menus::home::{current_build_label, version_label, VersionLabel, BENCH_LABEL};
 use crate::ui::menus::multi::SERVERS_TITLE;
 use crate::ui::menus::panorama::{Panorama, PanoramaBackground, PanoramaMaterial};
 use crate::ui::menus::player_name::{
     PlayerNameInput, CHOOSE_NAME_TITLE, DEFAULT_PLAYER_NAME, PLAYER_NAME_TITLE,
 };
+use crate::ui::menus::settings::about::{AboutVersion, CREDITS_LABEL};
+use crate::ui::menus::settings::interface::DEVELOPER_MODE;
+use crate::ui::menus::settings::SettingsRoot;
 use crate::ui::menus::skins::{SkinPreview, IMPORT_NOTE, SKINS_TITLE};
 use crate::ui::menus::solo::WORLDS_TITLE;
 use crate::ui::menus::MenuState;
-use crate::ui::menus::{
-    logo_zoom, side_gap, BUTTON_COLUMN_WIDTH, CREDITS_LABEL, QUIT_TITLE, SKIN_SHIFT_VH,
-};
+use crate::ui::menus::{logo_zoom, side_gap, BUTTON_COLUMN_WIDTH, QUIT_TITLE, SKIN_SHIFT_VH};
 use crate::ui::quit::QuittingCard;
+use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
+use crate::ui::widgets::dev_pill::DevPill;
+use crate::ui::widgets::friends_button::{FriendsButton, FRIENDS_LABEL};
 use crate::ui::widgets::hints::HintBar;
 
 #[test]
@@ -223,22 +227,34 @@ fn escape_asks_before_quitting_with_cancel_focused() {
     assert!(h.has_exited());
 }
 
+/// The version of the main menu is a button: it opens the settings on their About tab, whose
+/// Credits button rolls the credits over them; Escape leaves the credits alone, then the settings.
 #[test]
 #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
-fn the_credits_open_from_the_main_menu_and_escape_leaves_them() {
+fn the_version_opens_about_whose_credits_roll_until_escape() {
     for (width, height) in [(1280, 720), (800, 600)] {
         let mut h = main_menu();
         h.resize(width, height);
         h.snapshot("menu");
-        h.click_when_ready(&L::role_lang(Role::Button, CREDITS_LABEL));
+        h.click_when_ready(&L::role(Role::Button, &current_build_label()));
+        h.wait_for(&L::marker::<AboutVersion>(), SCREEN);
+        assert_eq!(h.menu_state(), MenuState::Settings);
+        assert!(h.is_visible(&L::role_lang(Role::TabPanel, "settings.tab.about")));
+        // the same version as the main menu says
+        let about = h.text_of(&L::marker::<AboutVersion>());
+        assert!(about.contains(&current_build_label()), "{about:?}");
+        h.frames(2);
+        h.snapshot("about");
+        h.assert_layout_sane();
+
+        h.click(&L::role_lang(Role::Button, CREDITS_LABEL));
         h.wait_for(&L::marker::<Credits>(), SCREEN);
-        // no key reaches the menu under them
-        for key in [KeyCode::Tab, KeyCode::ArrowDown, KeyCode::Enter] {
+        // no key reaches the settings under them
+        for key in [KeyCode::Tab, KeyCode::ArrowLeft, KeyCode::Enter] {
             h.press(key);
         }
         h.frames(2);
-        assert_eq!(h.menu_state(), MenuState::Main);
-        assert!(!h.is_visible(&L::lang(QUIT_TITLE)));
+        assert!(h.is_visible(&L::marker::<AboutVersion>()));
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(5) {
             h.frames(5);
@@ -248,13 +264,76 @@ fn the_credits_open_from_the_main_menu_and_escape_leaves_them() {
         h.press(KeyCode::Escape);
         h.frames(2);
         assert!(h.find(&L::marker::<Credits>()).is_empty());
-        assert!(!h.is_visible(&L::lang(QUIT_TITLE)), "Escape asked to quit");
+        assert_eq!(
+            h.menu_state(),
+            MenuState::Settings,
+            "Escape closed the settings"
+        );
         assert_eq!(
             h.focus_label().as_deref(),
             Some(crate::i18n::tr(CREDITS_LABEL))
         );
-        assert_eq!(h.menu_state(), MenuState::Main);
+        // the settings opened next start on their first tab again
+        h.press(KeyCode::Escape);
+        h.wait_for(&L::lang("home.singleplayer"), SCREEN);
+        h.click(&L::lang("home.settings"));
+        h.wait_for(&L::marker::<SettingsRoot>(), SCREEN);
+        h.frames(2);
+        assert!(h.find(&L::marker::<AboutVersion>()).is_empty());
     }
+}
+
+/// The tools of those who build the game stay out of a player's way: the bench is offered only
+/// once the developer mode is turned on in the settings, which is saved.
+#[test]
+#[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+fn the_bench_is_offered_only_in_the_developer_mode() {
+    let folder = GameFolder::new();
+    let mut h = main_menu_with(folder.clone());
+    let bench = || L::role_lang(Role::Button, BENCH_LABEL);
+    h.frames(2);
+    assert!(h.find(&bench()).is_empty());
+    assert!(h.find(&L::marker::<DevPill>()).is_empty());
+
+    h.click(&L::lang("home.settings"));
+    h.wait_for(&L::marker::<SettingsRoot>(), SCREEN);
+    h.click(&L::role_lang(Role::Tab, "settings.interface"));
+    let mode = || L::role_lang(Role::RadioGroup, DEVELOPER_MODE);
+    h.wait_for(&mode(), SCREEN);
+    h.snapshot("interface");
+    h.click(&L::role_lang(Role::RadioButton, "common.on").within(mode()));
+    h.wait_until("the developer mode", SCREEN, |w| {
+        w.resource::<InterfaceSettings>().developer_mode
+    });
+    h.press(KeyCode::Escape);
+    h.wait_for(&bench(), SCREEN);
+    h.frames(2);
+    h.snapshot("menu_in_developer_mode");
+    h.assert_layout_sane();
+    h.click(&bench());
+    h.wait_until("the bench", SCREEN, |w| {
+        *w.resource::<State<MenuState>>().get() == MenuState::Bench
+    });
+    drop(h);
+
+    // kept for the next start, and turned off again the bench goes
+    let mut h = main_menu_with(folder);
+    h.wait_for(&bench(), SCREEN);
+    h.click(&L::lang("home.settings"));
+    h.wait_for(&L::marker::<SettingsRoot>(), SCREEN);
+    h.click(&L::role_lang(Role::Tab, "settings.interface"));
+    h.wait_for(&mode(), SCREEN);
+    h.click(&L::role_lang(Role::RadioButton, "common.off").within(mode()));
+    h.wait_until("the developer mode off", SCREEN, |w| {
+        !w.resource::<InterfaceSettings>().developer_mode
+    });
+    h.press(KeyCode::Escape);
+    h.wait_for(&L::lang("home.singleplayer"), SCREEN);
+    h.frames(2);
+    assert!(h.find(&bench()).is_empty());
+    let saved = std::fs::read_to_string(h.folder().join(INTERFACE_SETTINGS_PATH)).unwrap();
+    let saved: InterfaceSettings = ron::from_str(&saved).unwrap();
+    assert!(!saved.developer_mode);
 }
 
 #[test]
@@ -275,19 +354,15 @@ fn the_keyboard_alone_opens_a_screen() {
         Color::NONE
     );
 
-    // the arrows walk the column, then go across to the skin; the data folder of the tests has
-    // the sources of the network's games, so the bench shows
+    // the arrows walk the column, then go across to the skin
     for (key, label) in [
         (KeyCode::ArrowDown, crate::i18n::tr("home.multiplayer")),
-        (KeyCode::ArrowDown, "Friends"),
-        (KeyCode::ArrowDown, crate::i18n::tr("home.bench")),
         (KeyCode::ArrowDown, crate::i18n::tr("home.content")),
-        (KeyCode::ArrowDown, crate::i18n::tr(CREDITS_LABEL)),
         (KeyCode::ArrowDown, crate::i18n::tr("home.settings")),
         (KeyCode::ArrowRight, crate::i18n::tr("home.quit")),
         (KeyCode::ArrowRight, crate::i18n::tr(SKINS_TITLE)),
         (KeyCode::ArrowLeft, crate::i18n::tr("home.quit")),
-        (KeyCode::ArrowUp, crate::i18n::tr(CREDITS_LABEL)),
+        (KeyCode::ArrowUp, crate::i18n::tr("home.content")),
     ] {
         h.press(key);
         assert_eq!(h.focus_label().as_deref(), Some(label), "after {key:?}");
@@ -310,6 +385,23 @@ fn the_keyboard_alone_opens_a_screen() {
         h.focus_label().as_deref(),
         Some(crate::i18n::tr(SKINS_TITLE))
     );
+    // then the corners: the Friends button, and the version, which is a button too
+    h.press(KeyCode::Tab);
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr(FRIENDS_LABEL))
+    );
+    h.press(KeyCode::Tab);
+    assert_eq!(h.focus_label(), Some(current_build_label()));
+    // and the arrows reach the Friends button from the skin's side
+    h.tab_until(crate::i18n::tr(SKINS_TITLE), 10);
+    h.press(KeyCode::ArrowUp);
+    h.press(KeyCode::ArrowUp);
+    assert_eq!(
+        h.focus_label().as_deref(),
+        Some(crate::i18n::tr(FRIENDS_LABEL))
+    );
+    h.tab_until(crate::i18n::tr(SKINS_TITLE), 10);
     h.key_down(KeyCode::ShiftLeft);
     for _ in 0..3 {
         h.press(KeyCode::Tab);
@@ -351,6 +443,14 @@ fn the_main_menu_shows_the_version_and_the_key_hints() {
         "the version is at {center}"
     );
     assert!(h.is_visible(&L::lang("keycap.Esc").within(L::marker::<HintBar>())));
+    // the Friends button is in the top-right corner, clear of the logo's row of buttons
+    let friends = h.rect_of(&L::marker::<FriendsButton>());
+    let top = h.rect_of(&L::role_lang(Role::Button, "home.singleplayer"));
+    assert!(
+        friends.min.x > top.max.x && friends.max.y < top.min.y,
+        "{friends:?} {top:?}"
+    );
+    h.assert_layout_sane();
 }
 
 #[test]

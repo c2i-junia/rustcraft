@@ -1,6 +1,8 @@
 //! The settings screen: one panel with a tab per kind of setting, Controls, Video, Audio,
-//! Interface and HUD. Every change applies and is saved at once.
+//! Interface and HUD, and the About tab, which says the version and opens the credits. Every
+//! change applies and is saved at once.
 
+pub mod about;
 pub mod audio;
 pub mod controls;
 pub mod hud;
@@ -24,6 +26,7 @@ use crate::audio::settings::AudioSettings;
 use crate::camera::ViewSettings;
 use crate::state::{GameState, KeyMap};
 use crate::ui::assets::{FONT_PATH, MONO_FONT_PATH};
+use crate::ui::credits::scroll_credits;
 use crate::ui::hud::UiDialog;
 use crate::ui::menus::modal_open;
 use crate::ui::settings::InterfaceSettings;
@@ -33,6 +36,7 @@ use crate::ui::widgets::hints::{hint_bar, Hint, HintBar, HINT_BAR_HEIGHT};
 use crate::ui::widgets::tabs::{spawn_tabs, TabButton, TabChange, Tabs};
 use crate::ui::widgets::text_field::text_field_focused;
 use crate::world::{BiomeBlend, VideoCeiling};
+use about::{spawn_about_tab, ABOUT_HINTS};
 use audio::spawn_audio_tab;
 use controls::{
     spawn_controls_tab, ControlsView, KeyCapture, KeySearch, KeySearchField, CONTROLS_HINTS,
@@ -68,16 +72,31 @@ pub enum SettingsTab {
     Audio,
     Interface,
     Hud,
+    /// The game, its version and its credits.
+    About,
 }
 
+/// The tab the settings of the menus next open on, taken when they open: Controls without it.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct OpenSettingsOn(pub SettingsTab);
+
 impl SettingsTab {
-    pub const ALL: [SettingsTab; 5] = [
+    pub const ALL: [SettingsTab; 6] = [
         SettingsTab::Controls,
         SettingsTab::Video,
         SettingsTab::Audio,
         SettingsTab::Interface,
         SettingsTab::Hud,
+        SettingsTab::About,
     ];
+
+    /// The place of the tab in the tab bar.
+    pub fn index(self) -> usize {
+        SettingsTab::ALL
+            .iter()
+            .position(|&tab| tab == self)
+            .unwrap_or_default()
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -86,6 +105,7 @@ impl SettingsTab {
             SettingsTab::Audio => tr("settings.audio"),
             SettingsTab::Interface => tr("settings.interface"),
             SettingsTab::Hud => tr("settings.tab.hud"),
+            SettingsTab::About => tr("settings.tab.about"),
         }
     }
 }
@@ -136,6 +156,8 @@ pub fn settings_plugin(app: &mut App) {
             Update,
             (
                 settings_escape
+                    // the Escape that skips the credits does not close the settings
+                    .before(scroll_credits)
                     .run_if(settings_open)
                     .run_if(not(modal_open))
                     .run_if(not(text_field_focused)),
@@ -155,8 +177,20 @@ pub fn settings_open(roots: Query<(), With<SettingsRoot>>) -> bool {
     !roots.is_empty()
 }
 
-fn open_menu_settings(mut commands: Commands, assets: Res<AssetServer>) {
-    spawn_settings(&mut commands, &assets, SettingsContext::Menu, None);
+fn open_menu_settings(
+    tab: Option<Res<OpenSettingsOn>>,
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+) {
+    let tab = tab.map_or(SettingsTab::default(), |tab| tab.0);
+    commands.remove_resource::<OpenSettingsOn>();
+    spawn_settings_on(
+        &mut commands,
+        &assets,
+        SettingsContext::Menu,
+        None,
+        tab.index(),
+    );
 }
 
 /// Spawns the settings, open on the Controls tab, and returns their root. Closed in game, they
@@ -326,7 +360,7 @@ fn show_tab(
     panel: Single<(Entity, &mut AccessibilityNode), With<SettingsPanel>>,
     footer: Single<Entity, With<FooterActions>>,
     tabs: Query<(Entity, &TabButton, &ChildOf)>,
-    root: Single<Entity, With<SettingsRoot>>,
+    root: Single<(Entity, &SettingsRoot)>,
     hint_bars: Query<(Entity, &ChildOf), With<HintBar>>,
     key_map: Res<KeyMap>,
     (search, controls_view): (Res<KeySearch>, Res<ControlsView>),
@@ -349,7 +383,7 @@ fn show_tab(
     commands.entity(*footer).despawn_related::<Children>();
     let font: Handle<Font> = assets.load(FONT_PATH);
     let glyph_font: Handle<Font> = assets.load(MONO_FONT_PATH);
-    let root = *root;
+    let (root, context) = (root.0, root.1.context);
     for (bar, child_of) in &hint_bars {
         if child_of.parent() == root {
             commands.entity(bar).despawn();
@@ -360,6 +394,7 @@ fn show_tab(
         SettingsTab::Video | SettingsTab::Audio | SettingsTab::Interface | SettingsTab::Hud => {
             &SETTINGS_HINTS
         }
+        SettingsTab::About => &ABOUT_HINTS,
     };
     spawn_hints(&mut commands, root, hints, &assets);
     match tab {
@@ -383,6 +418,7 @@ fn show_tab(
             features.as_deref(),
             font,
         ),
+        SettingsTab::About => spawn_about_tab(&mut commands, panel, context, font),
     }
 }
 

@@ -7,8 +7,10 @@ use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
 
 pub mod button;
+pub mod dev_pill;
 pub mod dialog;
 pub mod focus;
+pub mod friends_button;
 pub mod hints;
 pub mod list;
 pub mod progress;
@@ -47,9 +49,11 @@ pub fn widgets_plugin(app: &mut App) {
     // `add_client` inserts the saved settings; this is for apps that do not
     app.init_resource::<InterfaceSettings>();
     button::plugin(app);
+    dev_pill::plugin(app);
     crate::ui::fonts::plugin(app);
     dialog::plugin(app);
     focus::plugin(app);
+    friends_button::plugin(app);
     list::plugin(app);
     progress::plugin(app);
     scale::plugin(app);

@@ -7,20 +7,24 @@ use accesskit::Role;
 use bevy::prelude::*;
 
 use super::harness::{Harness, SCREEN, SERVER};
-use super::helpers::main_menu;
+use super::helpers::main_menu_with;
 use super::locator::Locator as L;
+use super::seed::GameFolder;
 use crate::camera::CameraController;
+use crate::constants::INTERFACE_SETTINGS_PATH;
 use crate::i18n::tr;
 use crate::player::CurrentPlayerMarker;
 use crate::state::GameState;
 use crate::ui::menus::bench::BENCH_TITLE;
+use crate::ui::menus::home::BENCH_LABEL;
 use shared::players::game_mode::GameMode;
 use shared::players::Player;
 
-/// The bench's screen, opened from the home menu.
+/// The bench's screen, opened from the home menu, where the developer mode shows it.
 fn bench_menu() -> Harness {
-    let mut h = main_menu();
-    h.click_when_ready(&L::role(Role::Button, tr("home.bench")));
+    let folder = GameFolder::new().with_file(INTERFACE_SETTINGS_PATH, "(developer_mode: true)");
+    let mut h = main_menu_with(folder);
+    h.click_when_ready(&L::role(Role::Button, tr(BENCH_LABEL)));
     h.wait_for(&L::text(tr(BENCH_TITLE)), SCREEN);
     h.frames(2);
     h

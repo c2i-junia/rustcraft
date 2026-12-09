@@ -144,6 +144,25 @@ impl GrapplePreviewChoice {
     }
 }
 
+/// The choices of the developer mode control (`InterfaceSettings::developer_mode`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DeveloperModeChoice {
+    #[default]
+    Off,
+    On,
+}
+
+impl DeveloperModeChoice {
+    pub const ALL: [DeveloperModeChoice; 2] = [DeveloperModeChoice::Off, DeveloperModeChoice::On];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            DeveloperModeChoice::Off => tr("common.off"),
+            DeveloperModeChoice::On => tr("common.on"),
+        }
+    }
+}
+
 /// Whether the Mouse Tweaks gestures work in the inventory: Shift+drag quick-moves every cell
 /// the pointer enters, and a notch of the wheel over a stack moves one item of it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +374,14 @@ pub struct InterfaceSettings {
     pub mute_friends_online: bool,
     /// Which gauges of the HUD show; all of them until the player hides some.
     pub hud: HudGaugeSettings,
+    /// Whether the tools of those who build the game show (the mini-game bench, the performance
+    /// reports); chosen on the Interface tab. Read it with `developer_mode`.
+    pub developer_mode: bool,
+}
+
+/// Whether the developer mode is on: a run condition, for what only shows or works in it.
+pub fn developer_mode(settings: Res<InterfaceSettings>) -> bool {
+    settings.developer_mode
 }
 
 impl InterfaceSettings {
@@ -419,6 +446,7 @@ mod tests {
             language: Some(Language::French),
             mute_friends_online: true,
             hud: HudGaugeSettings::compact(),
+            developer_mode: true,
         };
         write_interface_settings(&settings, &paths);
         let reloaded = load_interface_settings(&paths);
@@ -530,6 +558,16 @@ mod tests {
             );
         }
         fs::remove_dir_all(&paths.game_folder_path).unwrap();
+    }
+
+    #[test]
+    fn the_developer_mode_is_off_unless_saved_on() {
+        assert!(!InterfaceSettings::default().developer_mode);
+        // a file saved before the developer mode existed
+        let old: InterfaceSettings = from_str("(ui_scale: X2, minimap: Off)").unwrap();
+        assert!(!old.developer_mode);
+        let on: InterfaceSettings = from_str("(developer_mode: true)").unwrap();
+        assert!(on.developer_mode);
     }
 
     #[test]

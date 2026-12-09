@@ -359,7 +359,6 @@ pub(super) fn plugin(app: &mut App) {
                 .run_if(not(modal_open))
                 .run_if(not(text_field_focused)),
         )
-        .add_systems(Update, show_badges)
         .add_systems(PostUpdate, close_panel)
         .add_observer(open_panel)
         .add_observer(act_on_pane)
@@ -2053,107 +2052,6 @@ fn close_panel(
             None => focus.clear(),
         }
     }
-}
-
-/// The marks of the Friends button of the main menu: how many friends are online, and how many
-/// requests and invites wait.
-#[derive(Component, Default, PartialEq, Eq)]
-pub struct FriendsBadge {
-    shown: Option<(usize, usize)>,
-}
-
-/// Keeps the marks of the Friends buttons in step with the friends.
-fn show_badges(
-    mut badges: Query<(Entity, &mut FriendsBadge)>,
-    friends: Res<Friends>,
-    assets: Res<AssetServer>,
-    mut commands: Commands,
-) {
-    let wanted = (friends.online(), friends.waiting());
-    for (badge, mut shown) in &mut badges {
-        if shown.shown == Some(wanted) {
-            continue;
-        }
-        shown.shown = Some(wanted);
-        let font: Handle<Font> = assets.load(FONT_PATH);
-        commands.entity(badge).despawn_related::<Children>();
-        let (online, waiting) = wanted;
-        if online > 0 {
-            commands.spawn((
-                Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(theme::space_xs()),
-                    ..default()
-                },
-                ChildOf(badge),
-                children![
-                    (
-                        Node {
-                            width: px(8),
-                            height: px(8),
-                            ..default()
-                        },
-                        BackgroundColor(theme::ok()),
-                    ),
-                    (
-                        Text::new(online.to_string()),
-                        TextFont {
-                            font: font.clone().into(),
-                            font_size: px(theme::font_s()).into(),
-                            ..default()
-                        },
-                        TextColor(theme::muted()),
-                    ),
-                ],
-            ));
-        }
-        if waiting > 0 {
-            commands.spawn((
-                Name::new("Friends waiting"),
-                Node {
-                    min_width: px(22),
-                    padding: UiRect::axes(px(theme::space_xs()), px(0)),
-                    justify_content: JustifyContent::Center,
-                    border: UiRect::all(px(theme::bevel_width())),
-                    ..default()
-                },
-                BackgroundColor(theme::accent()),
-                BorderColor {
-                    top: theme::accent_hi(),
-                    left: theme::accent_hi(),
-                    bottom: theme::accent_lo(),
-                    right: theme::accent_lo(),
-                },
-                ChildOf(badge),
-                children![(
-                    Text::new(waiting.to_string()),
-                    TextFont {
-                        font: font.into(),
-                        font_size: px(theme::font_s()).into(),
-                        ..default()
-                    },
-                    TextColor(theme::panel()),
-                )],
-            ));
-        }
-    }
-}
-
-/// The marks of a Friends button, at its right end inside it.
-pub fn friends_badge() -> impl Bundle {
-    (
-        FriendsBadge::default(),
-        Node {
-            position_type: PositionType::Absolute,
-            right: px(theme::space_m()),
-            top: px(0),
-            bottom: px(0),
-            align_items: AlignItems::Center,
-            column_gap: px(theme::space_s()),
-            ..default()
-        },
-        Pickable::IGNORE,
-    )
 }
 
 #[cfg(test)]

@@ -30,10 +30,25 @@ fn uses_glyph_font(keys: &str) -> bool {
 
 /// A bar along the bottom of the screen showing each hint as a key cap and its action.
 /// `glyph_font` draws the arrows.
-pub fn hint_bar(hints: &[Hint], font: Handle<Font>, glyph_font: Handle<Font>) -> impl Bundle {
+pub fn hint_bar(
+    hints: &[Hint],
+    font: Handle<Font>,
+    glyph_font: Handle<Font>,
+) -> impl Bundle + use<> {
+    let hints: Vec<_> = hints.iter().map(|hint| (hint.keys, hint.action)).collect();
+    hint_bar_of(&hints, font, glyph_font)
+}
+
+/// The bar of `hint_bar` for hints given as their keys and their action: for a key the player
+/// may have bound to another, which no constant names.
+pub fn hint_bar_of(
+    hints: &[(&str, &str)],
+    font: Handle<Font>,
+    glyph_font: Handle<Font>,
+) -> impl Bundle + use<> {
     let hints: Vec<_> = hints
         .iter()
-        .map(|hint| {
+        .map(|&(keys, action)| {
             (
                 Node {
                     column_gap: px(theme::space_xs()),
@@ -42,9 +57,9 @@ pub fn hint_bar(hints: &[Hint], font: Handle<Font>, glyph_font: Handle<Font>) ->
                 },
                 Pickable::IGNORE,
                 children![
-                    key_cap(hint.keys, font.clone(), glyph_font.clone()),
+                    key_cap(keys, font.clone(), glyph_font.clone()),
                     (
-                        Text::new(tr_as("hint", hint.action)),
+                        Text::new(tr_as("hint", action)),
                         TextFont {
                             font: font.clone().into(),
                             font_size: px(theme::font_s()).into(),

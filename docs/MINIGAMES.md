@@ -1968,7 +1968,8 @@ the lobby tells the featured mode).
 ## The bench
 
 A game is tried on this computer, without the hub or the official server, on the bench: Home →
-**Mini-game bench** (shown when the data folder holds the sources of a game, `<game>/mod/`, as a checkout does), or
+**Mini-game bench**, in the DEV pill of the top-left corner (shown in the developer mode, Settings → Interface →
+Developer mode, when the data folder holds the sources of a game, `<game>/mod/`, as a checkout does), or
 `just bench <game>` (the client's `--bench <game>`). The game runs in the solo server, on an
 ephemeral void world of its own, with the network pack `<game>` and a hub of its own on this
 computer (`server/src/bench.rs`): the profiles, the queue, the results, the shards and the

@@ -1,57 +1,65 @@
 //! The main menu: the logo, a column of buttons to the other screens, beside it the model wearing
 //! the chosen skin between the player's name and the Skin button, and a confirmation before
-//! quitting.
+//! quitting. The Friends button is in the top-right corner, the version at the right end of the
+//! key hints opens the About tab of the settings, and in the developer mode a pill in the
+//! top-left corner holds the mini-game bench.
 
 use crate::i18n::tr;
 use bevy::{
-    input::keyboard::KeyboardInput,
     input_focus::{
-        tab_navigation::TabGroup, AutoFocus, FocusCause, FocusedInput, InputFocus,
-        InputFocusVisible,
+        tab_navigation::{TabGroup, TabIndex},
+        AutoFocus, InputFocus, InputFocusVisible,
     },
+    picking::hover::Hovered,
     prelude::*,
-    ui_widgets::{observe, Activate},
+    ui_widgets::{observe, Activate, Button as UiButton},
 };
 
 use super::account::open_account_on_activate;
 use super::background::panorama_background;
 use super::player_name::PlayerNameButton;
+use super::settings::{OpenSettingsOn, SettingsTab};
 use super::skins::{spawn_home_preview, HomePreview, HOME_PREVIEW_WIDTH_VH, SKINS_TITLE};
 use super::MenuState;
 use crate::network::leave::QuitRequested;
 use crate::network::CurrentPlayerProfile;
+use crate::state::KeyMap;
 use crate::ui::assets::{load_font, load_title_image, MONO_FONT_PATH};
-use crate::ui::credits::{spawn_credits, Credits};
-use crate::ui::hud::progress::PlayerProgress;
+use crate::ui::settings::InterfaceSettings;
 use crate::ui::theme;
 use crate::ui::widgets::button::{button, ButtonVariant};
+use crate::ui::widgets::dev_pill::spawn_dev_pill;
 use crate::ui::widgets::dialog::{spawn_dialog, Dialog, DialogClosed};
-use crate::ui::widgets::focus::{keep_focus_inside, ArrowNav};
-use crate::ui::widgets::hints::{hint_bar, Hint, HINT_BAR_HEIGHT};
+use crate::ui::widgets::focus::{ArrowNav, FocusRing};
+use crate::ui::widgets::friends_button::spawn_friends_button;
+use crate::ui::widgets::hints::{hint_bar_of, Hint, HINT_BAR_HEIGHT};
 
 /// The buttons of the main menu.
 #[derive(Component, Clone, Copy)]
 pub enum MainMenuButton {
     Singleplayer,
     Multiplayer,
-    /// The friends of the account, with how many are online and how many requests wait.
-    Friends,
-    /// The bench (`crate::bench`), shown when the data folder holds the sources of a game.
+    /// The bench (`crate::bench`), in the developer pill: shown in the developer mode, when the
+    /// data folder holds the sources of a game.
     Bench,
     /// The packs and the official modules installed (`super::packs`).
     Content,
     Skin,
     Settings,
-    Credits,
+    /// The version at the right end of the key hints: the About tab of the settings.
+    About,
     Quit,
 }
 
 /// The title of the confirmation asked before quitting.
 pub const QUIT_TITLE: &str = "home.quit_title";
-/// The button of the credits.
-pub const CREDITS_LABEL: &str = "home.credits";
+/// The button of the bench, in the developer pill.
+pub const BENCH_LABEL: &str = "home.bench";
+/// What the key of the friends does, in the key hints.
+const FRIENDS_HINT: &str = "Friends";
 
-/// The key hints of the main menu.
+/// The key hints of the main menu; the key of the friends, which the player may bind to another,
+/// comes before the last (`main_hints`).
 pub const MAIN_HINTS: [Hint; 4] = [
     Hint {
         keys: "Tab",
@@ -96,9 +104,32 @@ pub fn version_label(version: &str) -> String {
     format!("v{}", version.strip_suffix(".0").unwrap_or(version))
 }
 
-/// The text of the main menu that says the version and the build (`build_label`).
+/// The text of the main menu that says the version and the build (`build_label`), on a button
+/// that opens the About tab of the settings.
 #[derive(Component)]
 pub struct VersionLabel;
+
+/// What this build says of itself (`build_label`), on the main menu and on the About tab.
+pub fn current_build_label() -> String {
+    build_label(
+        env!("CARGO_PKG_VERSION"),
+        crate::perf_report::info::branch(),
+        crate::perf_report::info::commit(),
+        crate::perf_report::info::dirty(),
+    )
+}
+
+/// The key hints of the main menu, as their keys and their action, with the key that opens the
+/// friends when it has one.
+fn main_hints(friends_key: Option<&str>) -> Vec<(&str, &str)> {
+    let (last, first) = MAIN_HINTS.split_last().expect("the hints of the main menu");
+    first
+        .iter()
+        .map(|hint| (hint.keys, hint.action))
+        .chain(friends_key.map(|key| (key, FRIENDS_HINT)))
+        .chain([(last.keys, last.action)])
+        .collect()
+}
 
 /// The longest branch name the main menu shows in full; a longer one keeps its start.
 const BRANCH_LABEL_CHARS: usize = 20;
@@ -159,12 +190,15 @@ pub fn fit_the_logo(mut logos: Query<(&mut Node, &ComputedNode), With<Logo>>) {
 
 /// Spawns the main menu, the focus on Singleplayer: the logo at the top, under it a column of
 /// wide buttons in the middle of the window, and the skin in the middle of the room on its right
-/// (#202), balanced by as much empty room on the left.
+/// (#202), balanced by as much empty room on the left. Then, in the order Tab takes them after
+/// those: the Friends button in the top-right corner, the developer pill in the top-left one,
+/// and the version at the right end of the key hints.
 pub fn home_setup(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     profile: Res<CurrentPlayerProfile>,
     paths: Res<shared::GameFolderPaths>,
+    (interface, key_map): (Res<InterfaceSettings>, Res<KeyMap>),
     mut preview: HomePreview,
 ) {
     let font = load_font(&asset_server);
@@ -175,6 +209,8 @@ pub fn home_setup(
             panorama_background(),
             DespawnOnExit(MenuState::Main),
             TabGroup::new(0),
+            // the arrows go from the column to the skin, and to the buttons of the corners
+            ArrowNav,
         ))
         .id();
     let content = commands
@@ -221,7 +257,6 @@ pub fn home_setup(
         .id();
     let row = commands
         .spawn((
-            ArrowNav,
             Node {
                 width: percent(100),
                 column_gap: px(side_gap()),
@@ -274,17 +309,7 @@ pub fn home_setup(
         tr("home.multiplayer"),
         MainMenuButton::Multiplayer,
     );
-    let friends = wide(&mut commands, tr("home.friends"), MainMenuButton::Friends);
-    commands.spawn((super::friends::friends_badge(), ChildOf(friends)));
-    if crate::bench::bench_available(&paths.assets_folder_path) {
-        wide(&mut commands, tr("home.bench"), MainMenuButton::Bench);
-    }
     wide(&mut commands, tr("home.content"), MainMenuButton::Content);
-    wide(
-        &mut commands,
-        crate::i18n::tr(CREDITS_LABEL),
-        MainMenuButton::Credits,
-    );
     // Settings and Quit, half as wide each, a little apart from the rows above
     let pair = commands
         .spawn((
@@ -343,12 +368,30 @@ pub fn home_setup(
         ))
         .entry::<Node>()
         .and_modify(|mut node| node.align_self = AlignSelf::Stretch);
+    spawn_friends_button(&mut commands, root, font.clone());
+    if interface.developer_mode && crate::bench::bench_available(&paths.assets_folder_path) {
+        for bench in spawn_dev_pill(&mut commands, root, &[tr(BENCH_LABEL)], font.clone()) {
+            commands.entity(bench).insert(MainMenuButton::Bench);
+        }
+    }
+    let friends_key = crate::friends::friends_key(&key_map);
     commands.spawn((
-        hint_bar(&MAIN_HINTS, font.clone(), glyph_font),
+        hint_bar_of(
+            &main_hints(friends_key.as_deref()),
+            font.clone(),
+            glyph_font,
+        ),
         ChildOf(root),
     ));
     // the version and the build, at the right end of the bar of the key hints
+    let version = current_build_label();
     commands.spawn((
+        UiButton,
+        AccessibleLabel::new(version.clone()),
+        TabIndex(0),
+        Hovered::default(),
+        FocusRing,
+        MainMenuButton::About,
         Node {
             position_type: PositionType::Absolute,
             right: px(theme::space_l()),
@@ -357,16 +400,10 @@ pub fn home_setup(
             align_items: AlignItems::Center,
             ..default()
         },
-        Pickable::IGNORE,
         ChildOf(root),
         children![(
             VersionLabel,
-            Text(build_label(
-                env!("CARGO_PKG_VERSION"),
-                crate::perf_report::info::branch(),
-                crate::perf_report::info::commit(),
-                crate::perf_report::info::dirty(),
-            )),
+            Text(version),
             TextFont {
                 font: font.into(),
                 font_size: px(theme::font_s()).into(),
@@ -377,13 +414,31 @@ pub fn home_setup(
     ));
 }
 
+/// The version lightens under the cursor: it is a button.
+pub fn light_the_version(
+    buttons: Query<(&Hovered, &Children), (With<MainMenuButton>, Changed<Hovered>)>,
+    mut versions: Query<&mut TextColor, With<VersionLabel>>,
+) {
+    for (hovered, children) in &buttons {
+        for child in children {
+            if let Ok(mut color) = versions.get_mut(*child) {
+                color.0 = if hovered.0 {
+                    theme::text()
+                } else {
+                    theme::muted()
+                };
+            }
+        }
+    }
+}
+
 /// Carries out the button of the main menu that was activated.
 pub fn activate_main_menu_button(
     event: On<Activate>,
     buttons: Query<&MainMenuButton>,
     mut menu_state: ResMut<NextState<MenuState>>,
     asset_server: Res<AssetServer>,
-    mut focus: ResMut<InputFocus>,
+    focus: Res<InputFocus>,
     mut commands: Commands,
 ) {
     let Ok(action) = buttons.get(event.entity) else {
@@ -392,7 +447,6 @@ pub fn activate_main_menu_button(
     match action {
         MainMenuButton::Singleplayer => menu_state.set(MenuState::Solo),
         MainMenuButton::Multiplayer => menu_state.set(MenuState::Multi),
-        MainMenuButton::Friends => menu_state.set(MenuState::Friends),
         MainMenuButton::Bench => menu_state.set(MenuState::Bench),
         MainMenuButton::Content => {
             commands.insert_resource(super::packs::PacksScreenContext::Global);
@@ -400,38 +454,12 @@ pub fn activate_main_menu_button(
         }
         MainMenuButton::Skin => menu_state.set(MenuState::Skins),
         MainMenuButton::Settings => menu_state.set(MenuState::Settings),
-        MainMenuButton::Credits => {
-            open_credits(&mut commands, &asset_server, &mut focus, event.entity);
+        MainMenuButton::About => {
+            commands.insert_resource(OpenSettingsOn(SettingsTab::About));
+            menu_state.set(MenuState::Settings);
         }
         MainMenuButton::Quit => open_quit_dialog(&mut commands, &asset_server, &focus),
     }
-}
-
-/// Opens the credits over the main menu. They hold the focus, so that no key reaches the buttons
-/// under them, and give it back to `button` once they are gone.
-fn open_credits(
-    commands: &mut Commands,
-    asset_server: &AssetServer,
-    focus: &mut InputFocus,
-    button: Entity,
-) {
-    // No game, no statistics
-    let root = spawn_credits(commands, asset_server, &PlayerProgress::default());
-    commands
-        .entity(root)
-        .insert(DespawnOnExit(MenuState::Main))
-        .observe(|mut event: On<FocusedInput<KeyboardInput>>| event.propagate(false))
-        .observe(
-            move |_: On<Remove, Credits>,
-                  buttons: Query<(), With<MainMenuButton>>,
-                  mut focus: ResMut<InputFocus>| {
-                if buttons.contains(button) {
-                    focus.set(button, FocusCause::Navigated);
-                }
-            },
-        );
-    keep_focus_inside(commands, root, Some(root));
-    focus.set(root, FocusCause::Navigated);
 }
 
 /// Asks "Quit Rustcraft?" when Escape is pressed on the main menu with no dialog open. Opened
@@ -531,6 +559,16 @@ mod version_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_of_the_friends_is_hinted_before_the_last_when_it_has_one() {
+        let without = main_hints(None);
+        assert_eq!(without.len(), MAIN_HINTS.len());
+        let with = main_hints(Some("F2"));
+        assert_eq!(with.len(), MAIN_HINTS.len() + 1);
+        assert_eq!(with[with.len() - 2], ("F2", FRIENDS_HINT));
+        assert_eq!(with.last(), without.last());
+    }
 
     #[test]
     fn the_title_image_is_as_large_as_said() {
