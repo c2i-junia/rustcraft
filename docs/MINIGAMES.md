@@ -1255,11 +1255,12 @@ minutes; the timeline scales with it. The option Bots fills the islands nobody h
 
 **The map.** A saved map built in code (`common::map`, `maps/skyblock.ron`), laid by the kit's
 `Arena` in a void world and put back before each round: **Le Comptoir** in the middle (a deck of
-radius 7.5 with four lanterns, where the players wait and the spectators watch) and eight home
+radius 7.5 on stone, ringed with slate and eight low lanterns, where the players wait and the spectators watch) and eight home
 islands on a ring of radius 52, every 45 degrees, each turned to face the middle. A home island is
 an L of grass over two layers of dirt and a ragged rock underside, its edge marked with the wool of
-its team, with an oak tree, the merchant's stall (a farmer pinned at his counter, `pin_mob`) and
-the **generator**: a cell over a water source, beside a lava source walled and lidded with glass.
+its team, with an oak tree, the merchant's stall (a farmer pinned at his counter, `pin_mob`, open on three sides under an
+awning striped with the team's wool) and the **generator**: a cell over a water source, beside a
+lava source walled and lidded with glass, its glow seen from the spawn.
 The engine's flow fills the cell with cobblestone again and again; the mod watches it each tick,
 and when cobblestone formed there, the island's forge may turn it into an ore at once. The basin is
 kept out of the build zone and put back each tick if anything changed it (a bucket fires no hook);

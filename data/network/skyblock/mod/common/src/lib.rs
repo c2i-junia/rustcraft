@@ -58,16 +58,21 @@ pub const COBBLESTONE: &str = "cobblestone";
 pub const WATER: &str = "water";
 pub const LAVA: &str = "lava";
 pub const OBSIDIAN: &str = "obsidian";
-/// The stone of the generator's basin, and the glass over its lava.
+/// The stone of the generator's basin, and the glass about and over its lava.
 const BASIN: &str = "hewn_stone";
 const BASIN_LID: &str = "glass";
 const OAK_LOG: &str = "oak_log";
 const OAK_LEAVES: &str = "oak_leaves";
 const STALL: &str = "spruce_planks";
-const STALL_ROOF: &str = "oak_planks";
+/// The stripe of the stall's awning between the two of the team's colour.
+const AWNING: &str = "white_wool";
 const DECK: &str = "spruce_planks";
 const DECK_TRIM: &str = "polished_slate";
-const DECK_ROCK: &str = "basalt";
+/// A ring of lighter wood about the middle of the deck, where the players wait.
+const DECK_INLAY: &str = "oak_planks";
+/// The rock under the deck: the stone of the home islands (basalt made of it a dark blot amid
+/// the ring).
+const DECK_ROCK: &str = "stone";
 const POST: &str = "spruce_log";
 const LANTERN: &str = "lantern";
 
@@ -407,9 +412,9 @@ fn basin_cells() -> Vec<([i32; 3], BasinPart)> {
     for [da, db] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
         cells.push(([ga + da, gb + db, 0], BasinPart::Frame(BASIN)));
     }
-    // the walls of the lava, but toward the generator's cell
+    // the walls of the lava, but toward the generator's cell: glass, so that its glow shows
     for [da, db] in [[1, 0], [-1, 0], [0, 1]] {
-        cells.push(([lava[0] + da, lava[1] + db, 1], BasinPart::Frame(BASIN)));
+        cells.push(([lava[0] + da, lava[1] + db, 1], BasinPart::Frame(BASIN_LID)));
     }
     cells
 }
@@ -563,7 +568,7 @@ fn island_cell(team: &Team, a: i32, b: i32, y: i32, x: i32, z: i32) -> Option<&'
         });
     }
     if level > 0 {
-        return stall_cell(a, b, level);
+        return stall_cell(team, a, b, level);
     }
     if !in_l(a, b) {
         return None;
@@ -580,18 +585,20 @@ fn island_cell(team: &Team, a: i32, b: i32, y: i32, x: i32, z: i32) -> Option<&'
     }
 }
 
-/// The merchant's stall around `SHOP_AT`: a counter in front of him, toward the island (`a`
-/// grows away from the middle), walls behind and beside him, a roof over it all, so that he
-/// stays in it and is traded with over the counter.
-fn stall_cell(a: i32, b: i32, level: i32) -> Option<&'static str> {
+/// The merchant's stall around `SHOP_AT`: a counter all about him, a wall behind him (toward the
+/// middle: `a` grows away from it) that holds an awning striped with the team's colour over it
+/// all, so that he stays in it and is seen and traded with over the counter from the front or
+/// the sides: from the spawn, a post at the front hid him.
+fn stall_cell(team: &Team, a: i32, b: i32, level: i32) -> Option<&'static str> {
     let (da, db) = (a - SHOP_AT[0], b - SHOP_AT[1]);
     if da.abs() > 1 || db.abs() > 1 {
         return None;
     }
     match level {
-        3 => Some(STALL_ROOF),
+        3 if db == 0 => Some(AWNING),
+        3 => Some(team.wool),
         1 if (da, db) != (0, 0) => Some(STALL),
-        2 if da == -1 || (da == 0 && db != 0) => Some(STALL),
+        2 if da == -1 => Some(STALL),
         _ => None,
     }
 }
@@ -606,16 +613,17 @@ fn comptoir_cell(d: f32, x: i32, y: i32, z: i32) -> Option<&'static str> {
         let hang = 1 + inside.min(4) + (column_hash(x, z) % 2) as i32;
         return match level {
             0 if d > COMPTOIR_RADIUS - 1.2 => Some(DECK_TRIM),
+            0 if (2.5..3.5).contains(&d) => Some(DECK_INLAY),
             0 => Some(DECK),
             _ if level >= -hang => Some(DECK_ROCK),
             _ => None,
         };
     }
-    // four posts, a lantern on each
-    if x.abs() == 4 && z.abs() == 4 {
+    // eight low posts on its rim, a lantern on each, between the islands seen from the middle
+    if (x.abs(), z.abs()) == (6, 3) || (x.abs(), z.abs()) == (3, 6) {
         return match level {
-            1 | 2 => Some(POST),
-            3 => Some(LANTERN),
+            1 => Some(POST),
+            2 => Some(LANTERN),
             _ => None,
         };
     }
