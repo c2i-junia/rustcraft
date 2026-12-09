@@ -19,7 +19,7 @@ clap = { version = "4", features = ["derive", "env"] }
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "rand_core"] }
 futures-util = "0.3"
 hex = "0.4"
-hmac = "0.12"
+hmac = "0.13"
 ipnet = "2"
 rand = "0.8"
 # The public API of GitHub, for the state of main and of its CI on the admin's pulse.
