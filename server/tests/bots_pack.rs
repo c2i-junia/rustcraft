@@ -239,7 +239,7 @@ fn results(hub: &testing::FakeHub) -> Vec<Vec<(String, u64, bool)>> {
 }
 
 /// Ann alone asks for `bots` bots (`min` or `max`) and says she is ready: on the network the bots
-/// are habitants, who come one at a time, named as players, and say they are ready soon after
+/// are habitants, who all come at once, named as players, and say they are ready soon after
 /// her; the round then begins.
 fn fill_and_start(app: &mut App, bots_choice: &str, expected: usize) {
     assert_eq!(
@@ -255,6 +255,74 @@ fn fill_and_start(app: &mut App, bots_choice: &str, expected: usize) {
     }
     // the habitants say they are ready within four seconds of her
     assert_eq!(command(app, "start"), Some(String::new()));
+}
+
+/// Each game of the network with bots, as a lone player joins it: the chunks around its waiting
+/// spawn, and that spawn.
+const WAITING_ROOMS: [(&str, (IVec3, IVec3), Vec3); 7] = [
+    (
+        "floor",
+        (IVec3::new(-1, 0, -1), IVec3::new(0, 4, 0)),
+        Vec3::new(0.5, 65.0, 0.5),
+    ),
+    (
+        "arena",
+        (IVec3::new(-1, 3, -1), IVec3::new(0, 4, 1)),
+        Vec3::new(0.5, 73.0, 16.5),
+    ),
+    (
+        "wall",
+        (IVec3::new(-1, 3, -1), IVec3::new(1, 4, 0)),
+        Vec3::new(15.5, 68.0, 0.5),
+    ),
+    (
+        "course",
+        (IVec3::new(-1, 4, -1), IVec3::new(0, 4, 0)),
+        Vec3::new(0.5, 65.0, 0.5),
+    ),
+    (
+        "pass",
+        (IVec3::new(-2, 3, -1), IVec3::new(1, 5, 1)),
+        Vec3::new(0.5, 93.0, 16.5),
+    ),
+    (
+        "replica",
+        (IVec3::new(-1, 3, -1), IVec3::new(0, 4, 1)),
+        Vec3::new(0.5, 65.0, 0.5),
+    ),
+    (
+        "descent",
+        (IVec3::new(-1, 1, -2), IVec3::new(0, 6, 1)),
+        Vec3::new(0.5, 97.0, 5.5),
+    ),
+];
+
+/// A player who joins a game finds its round full of habitants at once, up to the most players
+/// the hub's catalogue gives the game (the pack and the catalogue agree). Then the option Bots
+/// off, which a player can always choose, sends them all away.
+#[test]
+fn a_round_is_full_of_bots_as_soon_as_a_player_joins_up_to_the_catalogue_max() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../data");
+    let catalogue = server::bench::catalogue_beside(&data);
+    let content = content();
+    for (pack, chunks, spawn) in WAITING_ROOMS {
+        let game = catalogue
+            .iter()
+            .find(|game| game.id == pack)
+            .unwrap_or_else(|| panic!("{pack} in hub/network.example.toml"));
+        let hub = hub();
+        let mut app = game_server(pack, content.path(), &hub, chunks, spawn);
+        ticks(&mut app, 2);
+        assert_eq!(
+            bots(&app).len() + 1,
+            game.max_players as usize,
+            "{pack}: the round full the tick after Ann"
+        );
+        // without bots: all leave, and Ann waits alone
+        assert_eq!(command(&mut app, "option bots off"), Some(String::new()));
+        ticks(&mut app, 1);
+        assert!(bots(&app).is_empty(), "{pack}");
+    }
 }
 
 #[test]

@@ -23,28 +23,28 @@
 id = "floor"
 name = "Collapse"
 min_players = 2
-max_players = 12
+max_players = 6
 rewards = { participation = 2, win = 10 }
 
 [[games]]
 id = "course"
 name = "The Maze"
 min_players = 1
-max_players = 16
+max_players = 8
 rewards = { participation = 2, finish = 5, best_time = 10 }
 
 [[games]]
 id = "arena"
 name = "The Cage"
 min_players = 2
-max_players = 8
+max_players = 4
 rewards = { participation = 2, win = 10 }
 
 [[games]]
 id = "replica"
 name = "Replica"
 min_players = 1
-max_players = 8
+max_players = 6
 rewards = { participation = 2, win = 10 }
 
 [[games]]

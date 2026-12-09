@@ -681,7 +681,7 @@ impl Game for Floor {
     }
 
     fn settings(&self) -> Settings {
-        let mut settings = Settings::new("floor.name", 2, 12, vec3(common::WAITING_SPAWN));
+        let mut settings = Settings::new("floor.name", 2, 6, vec3(common::WAITING_SPAWN));
         // The roll and the slide, lent and locked (`docs/design/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = MIDDLE;

@@ -243,7 +243,7 @@ impl Game for Floor {
     }
 
     fn settings(&self) -> Settings {
-        Settings::new("Collapse", 2, 12, SPAWN)
+        Settings::new("Collapse", 2, 6, SPAWN)
     }
 
     fn on_start(&mut self, ctx: &mut Ctx) {
@@ -537,7 +537,7 @@ interface `bots` have them now (`slide`, `use_item` at `look_at`, `use_accessory
 
 ## The Maze
 
-The Maze (`data/network/course/`, Le Dédale in French, 1 to 16 players; the pack keeps its id
+The Maze (`data/network/course/`, Le Dédale in French, 1 to 8 players; the pack keeps its id
 `course`) is the second example, a race rather than a survival: the game ranks its players
 itself, and nobody is out but at the gates of a race of three or more.
 
@@ -588,7 +588,7 @@ finish) its gap to it in the chat line ("Checkpoint 2/3 at 0:41.2 (+1.2 s)").
 
 ## Replica
 
-Replica (`data/network/replica/`, 1 to 8 players) is a game of building, scored by the game
+Replica (`data/network/replica/`, 1 to 6 players) is a game of building, scored by the game
 itself, so that two players make a duel: five rounds, each with a model of coloured wool to copy.
 
 | Item of `common` | What it is |
@@ -671,7 +671,7 @@ results), a game alone, and a game alone played again on the platform laid again
 
 ## Collapse
 
-Collapse (`data/network/floor/`, the pack id `floor` it had as Breaking Ground, 2 to 12 players)
+Collapse (`data/network/floor/`, the pack id `floor` it had as Breaking Ground, 2 to 6 players)
 is a game of standing: three floors of snow over the void, the snow under a player's feet
 crumbles a second after it steps on it, and the last one up wins the round. Three rounds, each
 with one of three hazards and a modifier.
@@ -753,7 +753,7 @@ owner made it a duel only (`max_players` 2, in the game's `Settings` and the hub
 
 ## The Cage
 
-The Cage (`data/network/arena/`, the pack keeps its id; La Cage in French, 2 to 8 players) is a
+The Cage (`data/network/arena/`, the pack keeps its id; La Cage in French, 2 to 4 players) is a
 fight of knock back on a floor over the void: each hit a player takes throws it farther than the
 last, a few within the rim, many over it.
 

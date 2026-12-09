@@ -26,7 +26,7 @@ pub const FLOOR_Y: i32 = 64;
 /// reach of a player on the floor, with a jump, and needs no scaffold.
 pub const PAD_Y: i32 = FLOOR_Y - 1;
 /// The plots: one per player, as many as a round takes players.
-pub const PLOTS: usize = 8;
+pub const PLOTS: usize = 6;
 /// The distance between the centres of two plots side by side, on x: their floors leave a gap
 /// of three blocks of void.
 pub const PLOT_SPACING: i32 = 12;
