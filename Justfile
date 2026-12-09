@@ -89,7 +89,7 @@ generate-release-folder: build-mods
     cp target/release/server release/bin/rustcraft-server
 
     # the launcher of the desktop, which names the icon in data/icons/hicolor
-    if [ "$(uname -s)" = Linux ]; then cp packaging/linux/rustcraft.desktop release/; fi
+    if [ "$(uname -s)" = Linux ]; then cp deploy/linux/rustcraft.desktop release/; fi
 
 generate-release-folder-server: build-mods
     RUSTCRAFT_COMMIT="${RUSTCRAFT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo unknown)}" \
@@ -132,7 +132,7 @@ desktop-entry exec=("just --justfile " + justfile() + " play"):
     share="${XDG_DATA_HOME:-$HOME/.local/share}"
     mkdir -p "$share/icons" "$share/applications"
     cp -r data/icons/hicolor "$share/icons/"
-    sed 's|^Exec=.*|Exec={{exec}}|' packaging/linux/rustcraft.desktop > "$share/applications/rustcraft.desktop"
+    sed 's|^Exec=.*|Exec={{exec}}|' deploy/linux/rustcraft.desktop > "$share/applications/rustcraft.desktop"
     gtk-update-icon-cache -q -t "$share/icons/hicolor" 2>/dev/null || true
     update-desktop-database -q "$share/applications" 2>/dev/null || true
     echo "Installed the icon and the launcher in $share"

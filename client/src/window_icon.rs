@@ -2,7 +2,7 @@
 //!
 //! X11 and Windows take the icon from the window itself, which this sets. Wayland has no such
 //! request in winit: GNOME and KDE show the icon of the `rustcraft.desktop` file named after
-//! the application id (`packaging/linux/`, installed by `just desktop-entry`).
+//! the application id (`deploy/linux/`, installed by `just desktop-entry`).
 
 use bevy::{ecs::system::NonSendMarker, prelude::*, window::PrimaryWindow, winit::WINIT_WINDOWS};
 
