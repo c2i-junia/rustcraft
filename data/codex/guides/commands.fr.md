@@ -59,13 +59,14 @@ Tous les objets figurent sur la [[page:items|page des objets]].
 
 ## /gamerule
 
-*/gamerule hunger false* coupe une règle du monde, *true* la rétablit ; */gamerule hunger* la donne. Toutes les règles sont actives dans un nouveau monde, et aucune n’est enregistrée : un serveur démarre avec toutes actives.
+*/gamerule hunger false* coupe une règle du monde, *true* la rétablit ; */gamerule hunger* la donne. Toutes les règles sauf *keep_inventory* sont actives dans un nouveau monde, sauf si son panneau Règles les a changées, et le monde les garde quand il est enregistré.
 
 - *hunger* : la nourriture baisse. Coupée, elle reste pleine.
 - *natural_regen* : la santé revient seule. Coupée, seules les potions soignent.
 - *fall_damage* : les chutes blessent.
 - *mob_spawning* : les créatures viennent d’elles-mêmes. Coupée, seuls les œufs en font venir.
 - *item_drops* : ce qui est cassé ou tué lâche ses objets, et les morts les leurs. Coupée, rien ne tombe, et les morts gardent leur inventaire.
+- *keep_inventory* : coupée par défaut. Active, les morts gardent leur inventaire et leur expérience ; ce qui est cassé ou tué lâche toujours ses objets : */gamerule keep_inventory true*.
 - *daylight_cycle* : le jour passe. Coupée, l’heure reste figée.
 - *weather* : la météo change seule. Coupée, elle reste telle quelle.
 - *pvp* : les joueurs peuvent se blesser entre eux.

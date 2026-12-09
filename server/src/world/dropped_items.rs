@@ -66,6 +66,9 @@ pub struct DroppedItems {
     /// broken block nor the loot of a mob, no orb of experience, and a dead player keeps its
     /// inventory. What a player throws, or has no room for, still falls.
     pub off: bool,
+    /// Whether a dead player keeps its inventory and its experience
+    /// (`WorldRules::keep_inventory`).
+    pub keep_inventory: bool,
 }
 
 impl DroppedItems {
@@ -262,12 +265,14 @@ impl DroppedItems {
     }
 
     /// Drops all that dead `player` held where it died, each stack popping in a random
-    /// direction, unless its game mode keeps the inventory (creative never drops): its slots but
+    /// direction, unless its game mode keeps the inventory (creative never drops) or the rules do
+    /// (`item_drops` off, `keep_inventory` on): its slots but
     /// the accessories', which it keeps (`Inventory::take_dropped_at_death`), its crafting grid
     /// and the stack of its cursor; and an orb of its experience, which it loses
     /// (`Experience::lose_at_death`). The inventory is closed. Returns how many stacks fell.
     pub fn drop_on_death(&mut self, player: &mut Player, rng: &mut impl Rng) -> usize {
-        if !player.is_dead() || !player.game_mode.takes_damage() || self.off {
+        if !player.is_dead() || !player.game_mode.takes_damage() || self.off || self.keep_inventory
+        {
             return 0;
         }
         let points = player.experience.lose_at_death();

@@ -1,7 +1,8 @@
 //! The rules of the world (`shared::world::WorldRules`), a resource of the server that its mods
 //! and `/gamerule` set. Most are read by the systems they rule (`simulation`, `mob::spawning`,
 //! `mob::wildlife`, `weather`); here, what a rule keeps up from tick to tick: no item dropped
-//! (`DroppedItems::off`), and the time of day that stands still.
+//! (`DroppedItems::off`), the dead who keep their inventory (`DroppedItems::keep_inventory`), and
+//! the time of day that stands still.
 
 use std::collections::HashSet;
 
@@ -20,14 +21,17 @@ pub fn rules_of(rules: Option<&WorldRules>) -> WorldRules {
     rules.copied().unwrap_or_default()
 }
 
-/// Puts the rules that the world keeps in force: whether the items drop, and whether the
-/// players may hurt each other (`ServerWorldMap::duels`). Runs first in the tick, before the
+/// Puts the rules that the world keeps in force: whether the items drop, whether the dead keep
+/// their inventory, and whether the players may hurt each other (`ServerWorldMap::duels`). Runs first in the tick, before the
 /// mobs die of anything.
 pub fn apply_rules_system(mut world_map: ResMut<ServerWorldMap>, rules: Option<Res<WorldRules>>) {
     let rules = rules_of(rules.as_deref());
     let off = !rules.item_drops;
     if world_map.dropped_items.off != off {
         world_map.dropped_items.off = off;
+    }
+    if world_map.dropped_items.keep_inventory != rules.keep_inventory {
+        world_map.dropped_items.keep_inventory = rules.keep_inventory;
     }
     if world_map.duels.pvp != rules.pvp {
         world_map.duels.pvp = rules.pvp;

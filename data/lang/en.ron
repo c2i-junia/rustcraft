@@ -3918,6 +3918,7 @@
     "rules.key.natural_regen": "Natural regeneration",
     "rules.key.fall_damage": "Fall damage",
     "rules.key.item_drops": "Item drops",
+    "rules.key.keep_inventory": "Keep inventory",
     "rules.key.daylight_cycle": "Day and night cycle",
     "rules.key.weather": "Weather",
     "rules.key.sliding": "Sliding",

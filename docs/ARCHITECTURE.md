@@ -2454,13 +2454,14 @@ mods, and, in hub mode, a key of its own made at start. `--world-type void`
 of the engine, a spawn over the origin at `VOID_SPAWN_HEIGHT`, only what the worldgen mods add;
 the client's light prior takes every chunk it lacks for air.
 
-The rules of a world (`shared::world::WorldRules`, a resource of the server, not saved) are on by
-default, the game as it always was; the mods and `/gamerule <rule> [true|false]` set them.
+The rules of a world (`shared::world::WorldRules`, a resource of the server, saved in the world's
+manifest) are on by default, the game as it always was, but `keep_inventory`, off; the mods and `/gamerule <rule> [true|false]` set them.
 `hunger` off keeps the food full (`metabolism_system`), `natural_regen` off heals nothing,
 `fall_damage` off spares the falls, `mob_spawning` off stops the hostile spawns, the herds that
 come back and the animals born with the chunks (spawn eggs and mods still make mobs), `item_drops`
 off drops nothing broken or killed and lets the dead keep their inventory (`DroppedItems::off`,
-`world::rules::apply_rules_system`), `weather` off holds the weather, and `daylight_cycle` off
+`world::rules::apply_rules_system`), `keep_inventory` on lets the dead keep their inventory and
+experience while the rest still drops (`DroppedItems::keep_inventory`), `weather` off holds the weather, and `daylight_cycle` off
 holds the time of day: `ServerWorldMap::day_frozen_at`, which every reader of the time of day
 asks (`day_tick`), while `ServerTime` goes on; the clients are told by `DayFrozen` and stop
 their clock. `pvp` is read by the combat between players. A third game mode, `Adventure`, is

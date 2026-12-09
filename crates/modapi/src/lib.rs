@@ -173,7 +173,8 @@ pub mod players {
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
-/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, and those of the
+/// `natural_regen`, `fall_damage`, `item_drops`, `keep_inventory` (off by default: on, the dead
+/// keep their inventory), `daylight_cycle`, `weather`, and those of the
 /// moves (`MOVES`), one per family. The rules that hold a number are read and set with
 /// [`get_number`](rules::get_number) and [`set_number`](rules::set_number): `rift_pearl_damage`
 /// (the points of health a rift pearl takes from its thrower) and `rift_pearl_cooldown` (the

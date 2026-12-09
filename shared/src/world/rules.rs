@@ -8,7 +8,7 @@ use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 
 /// What the server lets happen in the world. Each rule on is the game as it always was; a rule
-/// off takes something away.
+/// off takes something away. But `keep_inventory`, off by default as in the game it names.
 ///
 /// A rule a saved manifest leaves out (`WorldManifest::rules`, written by an older game) takes its
 /// default.
@@ -32,6 +32,9 @@ pub struct WorldRules {
     /// inventory: off, nothing falls to the ground, and the dead keep their inventory. What a
     /// player throws still falls.
     pub item_drops: bool,
+    /// A dead player keeps its inventory and its experience (`DroppedItems::keep_inventory`):
+    /// off by default, the dead drop them. What is broken or killed still drops.
+    pub keep_inventory: bool,
     /// The day goes by: off, the time of day stands still, for the server and the clients.
     pub daylight_cycle: bool,
     /// The weather changes by itself: off, it stays as it is (`/weather` still sets it).
@@ -189,6 +192,7 @@ impl Default for WorldRules {
             natural_regen: true,
             fall_damage: true,
             item_drops: true,
+            keep_inventory: false,
             daylight_cycle: true,
             weather: true,
             sliding: true,
@@ -219,13 +223,14 @@ impl Default for WorldRules {
 
 impl WorldRules {
     /// The names of the rules, as `/gamerule` and the mods write them.
-    pub const NAMES: [&'static str; 27] = [
+    pub const NAMES: [&'static str; 28] = [
         "pvp",
         "hunger",
         "mob_spawning",
         "natural_regen",
         "fall_damage",
         "item_drops",
+        "keep_inventory",
         "daylight_cycle",
         "weather",
         "sliding",
@@ -258,8 +263,8 @@ impl WorldRules {
 
     /// Every name `/gamerule` takes: the switches (`NAMES`), then the rules of a few words
     /// (`CHOICE_NAMES`).
-    pub const COMMAND_NAMES: [&'static str; 28] = {
-        let mut names = [""; 28];
+    pub const COMMAND_NAMES: [&'static str; 29] = {
+        let mut names = [""; 29];
         let mut i = 0;
         while i < Self::NAMES.len() {
             names[i] = Self::NAMES[i];
@@ -353,6 +358,7 @@ impl WorldRules {
             "natural_regen" => &mut self.natural_regen,
             "fall_damage" => &mut self.fall_damage,
             "item_drops" => &mut self.item_drops,
+            "keep_inventory" => &mut self.keep_inventory,
             "daylight_cycle" => &mut self.daylight_cycle,
             "weather" => &mut self.weather,
             "sliding" => &mut self.sliding,
@@ -468,12 +474,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_rule_is_on_by_default_and_set_by_its_name() {
+    fn every_rule_but_keep_inventory_is_on_by_default_and_set_by_its_name() {
         let mut rules = WorldRules::default();
         for name in WorldRules::NAMES {
-            assert_eq!(rules.get(name), Some(true), "{name}");
-            assert!(rules.set(name, false));
-            assert_eq!(rules.get(name), Some(false), "{name}");
+            let on = name != "keep_inventory";
+            assert_eq!(rules.get(name), Some(on), "{name}");
+            assert!(rules.set(name, !on));
+            assert_eq!(rules.get(name), Some(!on), "{name}");
         }
         assert_eq!(
             rules,
@@ -484,6 +491,7 @@ mod tests {
                 natural_regen: false,
                 fall_damage: false,
                 item_drops: false,
+                keep_inventory: true,
                 daylight_cycle: false,
                 weather: false,
                 sliding: false,
@@ -508,7 +516,7 @@ mod tests {
                 ..WorldRules::default()
             }
         );
-        assert!(!rules.set("keep_inventory", true));
+        assert!(!rules.set("keepInventory", true));
         // Every rule of the moves forbids its move, and only it
         assert_eq!(
             WorldRules::default().forbidden_moves(),
@@ -541,7 +549,7 @@ mod tests {
             ];
             assert_eq!(flags.iter().filter(|&&f| f).count(), 1, "{name}");
         }
-        assert_eq!(rules.get("keep_inventory"), None);
+        assert_eq!(rules.get("keepInventory"), None);
     }
 
     #[test]
@@ -567,13 +575,13 @@ mod tests {
             ("hunger", "no"),
             ("rift_pearl_damage", "-1"),
             ("combat", "fencing"),
-            ("keep_inventory", "true"),
+            ("keepInventory", "true"),
         ] {
             let err = rules.set_by_name(name, value).unwrap_err();
             assert!(err.contains(name), "{err}");
         }
         assert_eq!(rules, before, "a refused value changes nothing");
-        assert_eq!(rules.get_by_name("keep_inventory"), None);
+        assert_eq!(rules.get_by_name("keepInventory"), None);
     }
 
     #[test]

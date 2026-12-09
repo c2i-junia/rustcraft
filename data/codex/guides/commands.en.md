@@ -59,13 +59,14 @@ Every item is on the [[page:items|items page]].
 
 ## /gamerule
 
-*/gamerule hunger false* turns a rule of the world off, *true* on again; */gamerule hunger* tells it. Every rule is on in a new world, and none is saved: a server starts with them all on.
+*/gamerule hunger false* turns a rule of the world off, *true* on again; */gamerule hunger* tells it. Every rule but *keep_inventory* is on in a new world, unless its Rules panel set them otherwise, and the world keeps them when it is saved.
 
 - *hunger*: food goes down. Off, it stays full.
 - *natural_regen*: health comes back on its own. Off, only potions heal.
 - *fall_damage*: falls hurt.
 - *mob_spawning*: creatures come by themselves. Off, only spawn eggs bring them.
 - *item_drops*: what is broken or killed drops its items, and the dead drop theirs. Off, nothing drops, and the dead keep their inventory.
+- *keep_inventory*: off by default. On, the dead keep their inventory and their experience; what is broken or killed still drops: */gamerule keep_inventory true*.
 - *daylight_cycle*: the day goes by. Off, the time of day stands still.
 - *weather*: the weather changes on its own. Off, it stays as it is.
 - *pvp*: players may hurt each other.

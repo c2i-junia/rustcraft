@@ -924,7 +924,8 @@ interface client {
 }
 
 /// The rules of the world (`/gamerule`), by name: `pvp`, `hunger`, `mob_spawning`,
-/// `natural_regen`, `fall_damage`, `item_drops`, `daylight_cycle`, `weather`, and one per family
+/// `natural_regen`, `fall_damage`, `item_drops`, `keep_inventory` (off by default: on, the dead
+/// keep their inventory), `daylight_cycle`, `weather`, and one per family
 /// of moves, which the shared simulation then never does, for the client nor the server:
 /// `sliding` (the slide, its long jump and the roll), `mantling` (a ledge climbed), `wall_kicking`,
 /// `gliding` (the wings open: off, as in an arena, they do not), `flapping` (the wings' flaps,
@@ -936,8 +937,8 @@ interface client {
 /// `charged_jumping` (the Spring Soles' charged jump), `slamming` (the Anvil Heels' slam),
 /// `gusting` (the Gust Bellows' gust) and `dashing` (the Dash Bracer's dash).
 /// `flapping` also holds the wingbeats of the flying
-/// mounts, which then only glide down. Every rule is on when the server starts; they are not
-/// saved.
+/// mounts, which then only glide down. Every rule but `keep_inventory` is on in a new world, which
+/// keeps them when it is saved.
 interface rules {
   /// The value of the rule `name`; none for a name of no rule.
   get: func(name: string) -> option<bool>;

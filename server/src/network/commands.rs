@@ -847,7 +847,7 @@ mod tests {
         assert!(usage("gamerule").contains("combat"));
         for wrong in [
             "gamerule",
-            "gamerule keep_inventory true",
+            "gamerule keepInventory true",
             "gamerule pvp yes",
             "gamerule pvp classic",
             "gamerule combat true",

@@ -237,6 +237,38 @@ fn without_item_drops_nothing_falls_and_the_dead_keep_their_inventory() {
 }
 
 #[test]
+fn with_keep_inventory_the_dead_keep_their_inventory_and_the_blocks_still_drop() {
+    let mut keep = WorldRules::default();
+    assert!(!keep.keep_inventory, "off by default");
+    assert!(keep.set("keep_inventory", true));
+    for rules in [WorldRules::default(), keep] {
+        let mut app = app_with(world(BlockId::Dirt, GameMode::Survival), rules);
+        hold(&mut app, &[NetworkAction::LeftClick], 100);
+        assert!(block_at(&app, IVec3::ZERO).is_none());
+        let dropped = map(&app).dropped_items.positions().count();
+        let picked = player(&app).inventory.inner.len();
+        assert!(dropped + picked > 0, "{dropped} items, {picked} picked");
+
+        let mut app = app_with(world(BlockId::Stone, GameMode::Survival), rules);
+        let dirt = ItemStack {
+            item_id: ItemId::Dirt,
+            item_type: ItemId::Dirt.get_default_type(),
+            nb: 3,
+        };
+        player_mut(&mut app).inventory.inner.insert(4, dirt);
+        player_mut(&mut app).experience.level = 5;
+        player_mut(&mut app).hurt(MAX_HEALTH, DamageSource::Void);
+        app.update();
+        let kept = player(&app).inventory.inner.get(&4).copied();
+        assert_eq!(kept.is_some(), rules.keep_inventory, "{kept:?}");
+        let level = player(&app).experience.level;
+        assert_eq!(level == 5, rules.keep_inventory, "level {level}");
+        let dropped = map(&app).dropped_items.positions().count();
+        assert_eq!(dropped > 0, !rules.keep_inventory);
+    }
+}
+
+#[test]
 fn without_mob_spawning_no_hostile_comes_by_itself() {
     for rules in [WorldRules::default(), rules_without("mob_spawning")] {
         let mut app = app_with(world(BlockId::Grass, GameMode::Survival), rules);

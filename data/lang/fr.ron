@@ -3918,6 +3918,7 @@
     "rules.key.natural_regen": "Régénération naturelle",
     "rules.key.fall_damage": "Dégâts de chute",
     "rules.key.item_drops": "Objets lâchés",
+    "rules.key.keep_inventory": "Garder l’inventaire",
     "rules.key.daylight_cycle": "Cycle jour et nuit",
     "rules.key.weather": "Météo",
     "rules.key.sliding": "Glissade",
