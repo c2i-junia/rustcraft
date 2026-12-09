@@ -438,11 +438,14 @@ fn the_gallery_holds_its_players_over_the_middle() {
         let walk = walkable(map, spawn);
         assert!(walk.len() > 40);
         for [x, y, _] in &walk {
-            // on its floor, or on a lantern of its corners
-            assert!(x.abs() < GALLERY_HALF && (GALLERY_Y + 1..=GALLERY_Y + 2).contains(y));
+            // on its floor, within its rail
+            assert!(x.abs() < GALLERY_HALF && *y == GALLERY_Y + 1);
         }
-        // its glass roof over the walkers
-        assert!(solid(map, [0, GALLERY_Y + 4, 0]));
+        // a rail of three, too high to jump over, and its window over the middle
+        for level in 1..=3 {
+            assert!(solid(map, [GALLERY_HALF, GALLERY_Y + level, 2]));
+        }
+        assert_eq!(cell(map, 0, GALLERY_Y, 0), Some(map.theme.glass));
     }
 }
 

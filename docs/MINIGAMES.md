@@ -862,7 +862,7 @@ Bed Wars (`data/network/bedwars/`, Guerre des lits in French, 2 to 16 players, a
 game: no Match) is the classic
 PvP bed game, made first for the duel. Each team holds a base over the void and its
 bed (two bedrolls of its colour): while the bed stands, a player of the team who dies (or falls)
-waits 5 s in the glass gallery over the middle and comes back to its base, where it cannot be
+waits 5 s in the gallery over the middle and comes back to its base, where it cannot be
 hurt for 3 s while it stays on it and strikes no one (`SPAWN_SHIELD_SECS`: nobody camps a spawn;
 a blow of a player does not even push it, `players::set_damage_immune`); once its bed is
 broken, the next death is a final kill, and the player watches from the gallery. Nothing joins
@@ -897,6 +897,9 @@ bed's nook, and its floor rimmed with its concrete. The middle island has the cr
 four pillars and a stepped roof, a ring of path and four landmarks on its diagonals; four islands
 of diamonds, 5 blocks wide, lie on the diagonals 32 or 33 out each way, each pad in a ring of
 trim and four pillars of light. A bridge from a base's edge to the middle is 23 or 24 blocks.
+The gallery (`GALLERY_Y` 100, 11 wide) is a little island over the middle in the map's theme: a
+floor of path rimmed with trim, a window of glass over the middle, a rail of a low wall under two
+rows of glass between pillars crowned with lanterns, rock hanging under it, and no roof.
 The operators' `/bedwars skip <seconds>` jumps the round's clock ahead (the events passed played at
 once, the dragons at the next tick) and `/bedwars break <player>` breaks the bed of that player's
 team, the author credited when it plays on another team: for a show, or the pictures of

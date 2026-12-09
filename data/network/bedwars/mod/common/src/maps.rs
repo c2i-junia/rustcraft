@@ -1038,22 +1038,50 @@ fn lay_diamonds(built: &mut Built, map: &MapDef, [cx, cz]: [i32; 2]) {
     }
 }
 
-/// The gallery: a glass box over the middle, lanterns in its corners.
+/// The gallery: a little island over the middle, in the theme of the map, rather than a cage of
+/// glass in the sky. Its floor is paved in a ring of trim, a window of glass at its heart over the
+/// middle; its rail a low wall under two rows of glass between pillars, a lantern on each corner;
+/// under it rock hangs as under the islands, open below the window. No roof: from the fight it
+/// is one more island.
 fn lay_gallery(built: &mut Built, theme: &Theme) {
-    for x in -GALLERY_HALF..=GALLERY_HALF {
-        for z in -GALLERY_HALF..=GALLERY_HALF {
-            let edge = x.abs() == GALLERY_HALF || z.abs() == GALLERY_HALF;
-            let corner = x.abs() == GALLERY_HALF - 1 && z.abs() == GALLERY_HALF - 1;
-            for level in 0..=4 {
-                let block = match level {
-                    0 | 4 => Some(theme.glass),
-                    1 if corner => Some("lantern"),
-                    _ if edge => Some(theme.glass),
-                    _ => None,
-                };
-                if let Some(block) = block {
-                    built.put([x, GALLERY_Y + level, z], block);
+    let half = GALLERY_HALF;
+    for x in -half..=half {
+        for z in -half..=half {
+            let ring = x.abs().max(z.abs());
+            let floor = match ring {
+                0 | 1 => theme.glass,
+                _ if ring == half => theme.trim,
+                _ => theme.path,
+            };
+            built.put([x, GALLERY_Y, z], floor);
+            if ring >= 2 {
+                // deeper toward the window, ragged
+                let depth = 1 + half - ring + (hash(x, z, 5) % 2) as i32;
+                for d in 1..=depth {
+                    let block = if d <= theme.sub_depth {
+                        theme.sub
+                    } else if hash(x, z, 6 + d as u32).is_multiple_of(4) {
+                        theme.rock2
+                    } else {
+                        theme.rock
+                    };
+                    built.put([x, GALLERY_Y - d, z], block);
                 }
+            }
+            if ring < half {
+                continue;
+            }
+            if x.abs() == z.abs() || x == 0 || z == 0 {
+                for level in 1..=3 {
+                    built.put([x, GALLERY_Y + level, z], theme.pillar);
+                }
+                if x.abs() == z.abs() {
+                    built.put([x, GALLERY_Y + 4, z], theme.lantern);
+                }
+            } else {
+                built.put([x, GALLERY_Y + 1, z], theme.wall);
+                built.put([x, GALLERY_Y + 2, z], theme.glass);
+                built.put([x, GALLERY_Y + 3, z], theme.glass);
             }
         }
     }
