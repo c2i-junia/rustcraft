@@ -96,7 +96,7 @@ Every screen and its buttons, with their keys:
 | | Back to lobby | L |
 | Game Night (between the games) | the three games of the vote | 1, 2, 3 |
 | | Ready | G |
-| Shop of a mod (Bed Wars: Quick buy, the other tabs, the team's upgrades and traps) | each offer of the tab shown | 1 to 9, 0, -, = |
+| Shop of a mod (Bed Wars: the item shop's Quick buy and other tabs, the keeper of the upgrades' upgrades and traps) | each offer of the tab shown | 1 to 9, 0, -, = |
 | | the tabs | Left, Right |
 | | (closes) | Escape |
 | Workshop (the Artisan) | each cosmetic of the tab | 1 to 9, 0, -, = |
@@ -876,7 +876,7 @@ within the 8 chunks a network game keeps loaded about its spawn:
 | Map | Its look |
 |---|---|
 | The Forge (`forge`) | basalt and slate, polished floors rimmed with chiseled slate, copper roofs and caps, braziers (campfires) on basalt pillars, a smith's hearth of coal and copper in each base; the middle an octagon, four obelisks crowned with fire about its tower |
-| The Orchard (`orchard`) | grass and moss over dirt, paths of rammed earth, oak posts, thatch roofs, fences, lanterns, flowers (dandelions, poppies, heather, ferns); an apple tree in each base and four about the middle, a rounded square |
+| The Orchard (`orchard`) | grass and moss over dirt, paths of rammed earth, oak posts, thatch roofs, fences, lanterns, flowers (dandelions, poppies, heather, ferns); a young apple tree in each base and four about the middle, a rounded square |
 | The Glacier (`glacier`) | snow and ice over stone, white limestone, spruce posts, light blue lanterns, frost spikes hanging under the islands and crowning ice sculptures; four ice spires about the middle |
 
 Each has eight slots of bases, two on each side of the middle, 43 or 44 blocks out along its axis
@@ -887,16 +887,17 @@ A base (`Base`, in its frame: `a` out from the middle, `b` to its side) has its 
 middle under an arch of its team's colour (concrete, banners, hanging lanterns), its bed behind
 under a roofed nook (low walls between four posts, a roof banded with its colour, banners and
 lanterns), its forge (an iron pad that drops iron and gold) at the back between four pillars
-with a chimney, its shopkeeper (a `smith` mob) in a stall at its side like a little shop (posts,
-walls, a window of its team's glass, a roof), traded with over the counter, pinned there
-(`Host::pin_mob`, `mobs::pin`: he neither walks nor is pushed nor knocked back, and turns to
-the nearest player), something of the theme across from him, and its floor rimmed with its
-concrete. The middle island has the crystal generator on a dais of two steps under a tower of
+with a chimney, its shopkeeper (a `smith` mob, the item shop) in a stall at one side of the
+spawn like a little shop (posts, walls, a window of its team's glass, a roof), traded with over
+the counter, and across the spawn from him the keeper of the team upgrades (a `librarian`) in a
+stall the same, turned, each pinned there (`Host::pin_mob`, `mobs::pin`: he neither walks nor is
+pushed nor knocked back, and turns to the nearest player); something of the theme beside the
+bed's nook, and its floor rimmed with its concrete. The middle island has the crystal generator on a dais of two steps under a tower of
 four pillars and a stepped roof, a ring of path and four landmarks on its diagonals; four islands
 of diamonds, 5 blocks wide, lie on the diagonals 32 or 33 out each way, each pad in a ring of
 trim and four pillars of light. A bridge from a base's edge to the middle is 23 or 24 blocks.
 Every cell the game relies on is a mark of the saved map: `middle`, `gallery`, `diamond<k>`, and
-`bed<t>`, `spawn<t>`, `shop<t>`, `forge<t>` of each slot. The bases nobody holds are taken away for
+`bed<t>`, `spawn<t>`, `shop<t>`, `upgrades<t>`, `forge<t>` of each slot. The bases nobody holds are taken away for
 the round (`world.fill` of `Base::region`), laid again by `Arena::lay` before the next; the
 broken blocks of the map drop nothing (`item_drops` off), so its decorations are no loot.
 
@@ -946,8 +947,13 @@ its Forge upgrade: iron every 0.7, 0.55, 0.45 s, gold every 5.5, 4.25, 3.5 s; at
 crystal every 60 s too). The islands of diamonds drop one every 30 s (23 s at Diamonds II, 15 s
 at III), the middle a crystal every 55 s (40 s, 28 s). A generator stops past its cap (iron 48,
 gold 12, diamonds 4, crystals 3) until a player stands on its pad. A label floats over each
-generator of diamonds and of crystals (`scenery::set_label`): its tier and the seconds to its
-next drop. The killer takes the iron, gold, diamonds and crystals of its victim, each told in
+generator of diamonds and of crystals (`scenery::set_label`): its tier in roman numerals and the
+seconds to its next drop, bobbing up and down and pulsing between two shades each second (the
+mods have no turning block: `presentation::bob`); another over each forge, in its team's
+colour: Forge and its level, and what it drops. What a player picks up on its forge's pad
+(iron, gold), each teammate standing within 2 blocks of the pad gets a copy of, as Hypixel's
+(`presentation::shares`, looked at every 2 ticks from the counts in their inventories; a loot
+is never shared). The killer takes the iron, gold, diamonds and crystals of its victim, each told in
 its chat ("Iron: +5"). Crystals (`crystal_shard`) are the rare currency.
 
 | Time | Event |
@@ -964,14 +970,19 @@ Each event shows a title and a line in the chat to everyone, with a sound (thund
 and the sudden death). During the sudden death the side panel shows the void's height, and a
 player close over it is warned in its action bar.
 
-**The shop.** A right click on a shopkeeper (`reg.on_use_mob`) opens the shop of the game
-(`client::set_shop`, protocol 119): eight tabs of offers, each a card with its goods, its name,
+**The shops.** Two keepers a base (`common::presentation::Counter`, `gameplay/src/npc.rs`),
+each named by a label over his stall (ITEM SHOP, TEAM UPGRADES, "Right click" under it) and
+marked to be used (`scenery::set_mob_interactable`: a glow, the hint under the crosshair, a cue
+over his head). A right click on the shopkeeper (`reg.on_use_mob`) opens the item shop
+(`client::set_shop`, protocol 119), on the keeper of the upgrades his own shop of two tabs,
+Upgrades and Traps; the item shop has seven tabs of offers, each a card with its goods, its name,
 a line (its tier, "kept when you die", "for the whole team", what a block or a throw is for...), its cost green or red. A click
 buys, as do the keys 1 to 9 on the tab shown; the first tab, Quick buy, holds the fifteen wares
 a round buys most, in the order it buys them (`QUICK`: wool, stone sword, bronze armour, pickaxe,
 golden apple, fireball, clay, iron sword, TNT, then iron armour, axe, knockback sword, tower,
-arrows, bridge egg). Each purchase runs `/buy <id>` within 6 blocks of a shopkeeper; the shop then
-shows its tiers risen.
+arrows, bridge egg). Each purchase runs `/buy <id>` within 6 blocks of a keeper who sells it (an
+upgrade or a trap at a keeper of the upgrades, the rest at a shopkeeper, of any base); the shop
+then shows its tiers risen.
 
 | Tab | Wares (cost) |
 |---|---|
@@ -981,7 +992,8 @@ shows its tiers risen.
 | Tools | pickaxe: wooden, iron (10 iron each), golden (3 gold), diamond (6 gold); axe: wooden, stone (10 iron each), iron (3 gold), diamond (6 gold). A death takes back a tier, never the first |
 | Ranged | arrows ×8 (2 gold), bow (12 gold), bow of power (Power I, 20 gold) |
 | Utility | golden apple (3 gold: eaten at once by a right click, 2 hearts and Regeneration II for 5 s), healing potion (3 gold), swiftness potion (1 crystal), leap feather (1 crystal: Jump Boost III for 30 s), fireball (40 iron), TNT (4 gold), instant tower (24 iron), bridge egg (1 crystal), rift pearl (4 crystals) |
-| Upgrades (diamonds, for the team) | Sharpness I (4), Protection I/II/III (2, 4, 8), Haste I/II (2, 4: Efficiency on pickaxes and axes), Forge I/II/III (2, 4, 6), heal pool (1: Regeneration at the base), traps (1, 2, 3 by how many wait, 3 at most): Alarm (the team is told who came), Snare (Slowness II and Weakness for 8 s), Rally (the team runs and jumps faster for 8 s) |
+| Upgrades (the keeper of the upgrades; diamonds, for the team) | Sharpness I (4), Protection I/II/III (2, 4, 8), Haste I/II (2, 4: Efficiency on pickaxes and axes), Forge I/II/III (2, 4, 6), heal pool (1: Regeneration at the base) |
+| Traps (the keeper of the upgrades; diamonds) | 1, 2, 3 by how many wait, 3 at most: Alarm (the team is told who came), Snare (Slowness II and Weakness for 8 s), Rally (the team runs and jumps faster for 8 s) |
 
 The upgrades are enchantments put on the team's items by `players::enchant` after each purchase
 and each respawn. A trap springs on the first enemy who comes within reach of the base, then
@@ -1003,7 +1015,9 @@ team's wool under the feet's level along the look, 28 blocks at most, two a tick
 The blocks a throw or a tower lays are the players' (broken for good, blown up by a blast).
 
 **Combat.** The engine's: recharged blows, criticals, sweeps, axes, knockback, bows, armour.
-A player whose health falls with an enemy within 6 blocks was struck by the nearest: a death
+A player whose health falls was struck by the nearest enemy within reach of a hand (4.5
+blocks), else by the nearest holding a bow within 48 blocks (an arrow), else by the nearest
+within 6 blocks; a fireball's or a TNT's blast is its owner's: a death
 in the next 8 s (a fall into the void too: it kills at once, below y 48, 6 blocks under the
 lowest bridge, or below the rising void of the sudden death) is that enemy's kill, and a final
 kill once its bed is gone, which its killer sees as a title (`bedwars.final_kill`). Teammates do
@@ -1012,8 +1026,33 @@ follows its hardness and the tool (`docs/CONTENT.md`); one's own bed cannot be b
 blocks the players place break for good (to the breaker's hand), every other block is put back,
 and the players build freely on the islands, around their bed and their forge: a block goes
 nowhere but in the cell of a spawn and the one over it, the two cells over a generator's pad, and
-the shopkeeper's stall with the row in front of its counter (`protected`, `Base::in_stall`); a
-block placed there is taken back to its placer's hand.
+the two keepers' stalls with the row in front of each counter (`protected`, `Base::in_stall`,
+`Base::in_upgrades_stall`); a block placed there is taken back to its placer's hand.
+
+**What the round tells**, as Hypixel's (`common::presentation`, `gameplay/src/presentation.rs`):
+
+- A bed broken: its team sees BED DESTROYED! with its breaker under it and hears a cry, thunder
+  and a toll (`BED_LOST`); its breaker a fanfare (`BED_BROKEN`); everyone reads "BED DESTRUCTION
+  > The bed of … was destroyed by …!". At 9:00 the event's own title and thunder say it.
+- A death: a line in everyone's chat in one of four wordings of its cause, drawn at random (a
+  blow, an arrow, a fireball, a TNT, knocked into the void by someone, into the void alone, a
+  fall: `bedwars.death.<cause>.1` to `.4`), " FINAL KILL!" after it when it was the last
+  (`bedwars.death.final`); the killer's action bar counts its kills, or its final kills. A dead
+  player reads YOU DIED! and "Respawning in 5..." counting down, then RESPAWNED! at its base.
+- A team out: "TEAM ELIMINATED > … has been eliminated!" and a toll for everyone.
+- The end: VICTORY! to the winners with a fanfare, then the whistles and bursts of fireworks as
+  sounds (the mods draw no particles: `VICTORY`), GAME OVER to the others (`DEFEAT`), then in the
+  chat the winners and the three best killers, a line a tick (the messages of a tick are
+  bounded). The sounds and lines a few ticks apart are cues (`Cue`), played each tick by the
+  gameplay, the round over too.
+- A teammate: while a teammate is in play, the action bar names the nearest, its distance and the
+  way to it from where one looks (`^`, `^>`, `>`... the pixel font has no arrows), once a
+  second, but for 3 s after another line of the action bar.
+- The side panel: each team with a green √ while its bed stands, its players left in gold once
+  broken, a red × once out, YOU after the viewer's (the pixel font has no ✔ nor ✘).
+
+The labels are set on their own tick of each second, the tracker on another, and the forges' and
+the keepers' only when they change, to keep within the 128 messages of a tick.
 
 | Item of `common` | What it is |
 |---|---|
@@ -1021,31 +1060,37 @@ block placed there is taken back to its placer's hand.
 | `Base`, `TEAMS` | a base's frame (`at`, `local`, `step`), bed and its copy in the rock (`vault`), spawn, forge, shopkeeper, region, reach of the traps; the eight teams and their colours, wool, clay, glass, concrete, bed, lanterns and banner |
 | `maps::build`, `maps::cell`, `maps::marks`, `maps::saved_map`, `build_zone`, `protected` | a map laid out cell by cell and kept as `maps/<name>.ron`; its marks; the box the players build in (10 under the islands to 16 over), the cells no block goes in on a map |
 | `Mode`, `TIMELINE`, `tiers`, `next_event`, `void_y`, generator ticks and caps | the modes (and the teams a player short), the timeline, the rising void and the generators |
-| `Ware`, `Tab`, `QUICK`, `Holding`, `Offer`, `Upgrades`, `Trap` | the shop: each ware's tab, goods, cost and tier for a buyer |
+| `Ware`, `Tab`, `QUICK`, `Holding`, `Offer`, `Upgrades`, `Trap` | the shops: each ware's tab, goods, cost and tier for a buyer |
+| `presentation`: `Counter`, `Death`, `Cause`, `shares`, `arrow`, `forge_label`, `bob`, `Note`s, `top_killers` | the two keepers and their tabs, the wordings of the deaths, the share of the forge, the tracker's arrow, the labels, the sequences of sounds, the end's best killers |
 | `Flight`, `blast_push`, `blast_breaks`, `egg_cells`, `tower_cells` | the throws and the instant tower |
 | `per_team`, `max_teams`, `max_players` | the sizes of a team and how many teams and players a round takes |
 | `hud_chips` | the scores of the bar at the top, six at most |
-| `placements`, `sidebar` | the ranking of the teams and the side panel: the next event, the map until the void rises and its height after, each team with a green heart while its bed stands, a red cross once broken, its players left, "(you)" after the viewer's, and the viewer's kills, final kills and beds |
+| `placements`, `sidebar` | the ranking of the teams and the side panel: the next event, the map until the void rises and its height after, each team with a green √ while its bed stands, its players left once broken, a red × once out, YOU after the viewer's, and the viewer's kills, final kills and beds |
 
 Its ceremony: the card's goal and rules (`bedwars.intro.*`), a camera about the middle, a bar
 with the time to the next event as its clock (red in its last 30 s), its objective naming it
 (`bedwars.hud.next.*`), and each team's bed and players (`bedwars.hud.*`); titles for the
-events, a bed broken (`bedwars.bed.*`) and a death (`bedwars.dead`, the seconds to come back),
-the chat for each kill and final kill, bed and team out (`bedwars.chat.*`), and the replay of the
+events, a bed broken (`bedwars.bed.*`), a death (`bedwars.dead`, the seconds to come back,
+`bedwars.respawned`) and the end (`bedwars.end.*`), the chat for each death (`bedwars.death.*`),
+bed and team out (`bedwars.chat.*`), and the replay of the
 last 3 s of the round (`replay_secs`). The results read kills / final kills / beds broken
-(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 33 native
-tests (`common`, with those of its bots) check, on each map, the saved map, every block a block of
+(`bedwars.results.line`); `Game::stats` reports `kills`, `final_kills` and `beds`. Its 41 native
+tests (`common`, with those of its bots and of `presentation`) check, on each map, the saved map, every block a block of
 the game, the bases and their colours, the slots spread about the middle, the islands apart, the
 regions of the bases, the symmetry, the gallery, the protected cells, the beds and their copies,
 the bridges and the bots' cells; then the maps picked, the blast, the modes and the teams short,
 the timeline and the rising void, the shop and its tiers and new wares, the flights, the egg, the
-tower, the ranking, the side panel of eight teams and the bar at the top;
+tower, the ranking, the side panel of eight teams and the bar at the top, the keepers' tabs, the
+wordings of the deaths in both languages, the share of the forge, the tracker's arrow, the
+labels and the sequences of sounds;
 `server/tests/bedwars_pack.rs` plays on The Forge a duel (the map as
 saved, the kit, the bases taken away, the forge's iron, purchases and their refusals, a bridge,
 the spawn kept free, the map put back, one's own bed refused, a death and its iron to the
 killer, the bed broken, the final kill, the results and stats, played again), a game of two
 against two (an upgrade, a trap sprung, a fireball, a bridge egg, a fall into the void, the
-results), a TNT, a duel to the sudden death (the shield of a spawn, the knockback sword, the
+results), a game of two against two as Hypixel tells it (two keepers a base, the upgrades sold
+by their keeper only, the forge's iron and gold shared, BED DESTROYED, a FINAL KILL in the chat,
+a team out, VICTORY and GAME OVER, the summary; `Mods::take_told`), a TNT, a duel to the sudden death (the shield of a spawn, the knockback sword, the
 golden apple, the leap feather, the tower and its lift, the void rising over a player), four
 teams of four (the other bases taken away), and a round on The Orchard after one on The Forge
 (its middle as saved, nothing of the Forge left); and eight players one a team on The Glacier

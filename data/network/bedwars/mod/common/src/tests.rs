@@ -254,6 +254,18 @@ fn each_base_has_its_bed_its_forge_its_shopkeeper_and_looks_at_the_middle() {
                 "{} base {t}: before the counter",
                 map.name
             );
+            // so is the keeper of the upgrades, across the spawn, his counter toward it
+            let keeper = base.upgrades();
+            assert!(!solid(keeper) && !solid([keeper[0], keeper[1] + 1, keeper[2]]));
+            assert!(solid([keeper[0], keeper[1] - 1, keeper[2]]), "he stands");
+            assert!(solid([keeper[0], keeper[1] + 2, keeper[2]]), "his roof");
+            assert_eq!(walkable(map, keeper).len(), 1, "he cannot leave");
+            let [cx, cz] = base.at(UPGRADES_AT[0], UPGRADES_AT[1] - 2);
+            assert!(
+                walk.contains(&[cx, SURFACE_Y + 1, cz]),
+                "{} base {t}: before the upgrades' counter",
+                map.name
+            );
             // its colours: the rim of concrete, banners and lanterns
             let [rx, rz] = base.at(BASE_BACK, 0);
             assert_eq!(cell(map, rx, SURFACE_Y, rz), Some(team.concrete));
@@ -442,6 +454,7 @@ fn nothing_is_placed_on_spawns_pads_or_stalls_but_the_bridges_are() {
             assert!(protected(feet(base.spawn())));
             assert!(protected(feet(base.forge())));
             assert!(protected(base.shop()));
+            assert!(protected(base.upgrades()));
             let [x, z] = base.at(BASE_FRONT - 1, 0);
             assert!(!protected([x, SURFACE_Y, z]), "the bridge out of the base");
             assert!(!protected([x, SURFACE_Y + 1, z]));
@@ -477,6 +490,14 @@ fn nothing_is_placed_on_spawns_pads_or_stalls_but_the_bridges_are() {
                     !protected([x, SURFACE_Y + 1, z]),
                     "past the row of the buyers"
                 );
+                // the stall of the upgrades the same, mirrored
+                for db in -1..=2 {
+                    let [x, z] = base.at(UPGRADES_AT[0] + da, UPGRADES_AT[1] - db);
+                    assert!(protected([x, SURFACE_Y + 1, z]));
+                    assert!(protected([x, SURFACE_Y + 2, z]));
+                }
+                let [x, z] = base.at(UPGRADES_AT[0] + da, UPGRADES_AT[1] - 3);
+                assert!(!protected([x, SURFACE_Y + 1, z]), "past its buyers");
             }
         }
         for drop in map.diamond_drops() {
@@ -928,7 +949,7 @@ fn the_side_panel_shows_the_next_event_the_map_the_beds_and_the_counts() {
                 ">",
                 "{ember}",
                 "bedwars.team.braise",
-                "{green}\u{2665}{/} 1",
+                "{green}\u{221a}{/}",
                 "bedwars.sidebar.you"
             ]
         )

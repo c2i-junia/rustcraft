@@ -16,9 +16,9 @@
 //! A base, in its frame (`a` out from the middle, `b` to its side): the spawn at its middle under
 //! an arch of its colour, the bed behind it under a roofed nook (low walls, four posts, a roof
 //! banded with its colour, banners and lanterns of its colour), the forge at the back between
-//! four pillars with a chimney behind it, the shopkeeper's stall at one side (a little shop: its
-//! window of its colour) and something of the theme at the other, the floor rimmed with its
-//! concrete. The middle: a plaza on a hanging island, a dais of two steps with the crystal pad on
+//! four pillars with a chimney behind it, the shopkeeper's stall (the item shop) at one side of the
+//! spawn and the stall of the keeper of the team upgrades at the other (little shops: a window of
+//! its colour), something of the theme beside the bed's nook, the floor rimmed with its concrete. The middle: a plaza on a hanging island, a dais of two steps with the crystal pad on
 //! top under a tower of four pillars and a stepped roof, and four landmarks on its diagonals.
 //! An island of diamonds: a disk of radius 5 with its pad in a ring of trim and four pillars of
 //! light around it.
@@ -29,7 +29,7 @@ use std::sync::OnceLock;
 use crate::{
     Base, Team, BASE_BACK, BASE_FRONT, BASE_HALF, BED_AT, CRYSTAL_PAD, DEPTH, DIAMOND_PAD, FEET_Y,
     FORGE_AT, FORGE_PAD, GALLERY_HALF, GALLERY_Y, MAP_AT, MAP_SIZE, SHOP_AT, SURFACE_Y, TEAMS,
-    WAITING_SPAWN,
+    UPGRADES_AT, WAITING_SPAWN,
 };
 
 /// The way a block is turned, as a saved map writes it (`BlockDirection`): the side of the cell
@@ -630,7 +630,8 @@ fn lay_base(built: &mut Built, map: &MapDef, base: &Base, team: &Team) {
     spawn_arch(&mut s, theme, team);
     bed_nook(&mut s, theme, team);
     forge(&mut s, theme, team);
-    stall(&mut s, theme, team);
+    stall(&mut s, theme, team, SHOP_AT);
+    stall(&mut s, theme, team, UPGRADES_AT);
     kiosk(&mut s, map.style, theme);
     corners(&mut s, map.style, theme);
 }
@@ -727,15 +728,17 @@ fn forge(s: &mut Stamp, theme: &Theme, team: &Team) {
     }
 }
 
-/// The shopkeeper's stall around `SHOP_AT`: walls behind and beside him two high, a window of
-/// the team's colour behind him, posts at its corners, a counter in front toward the base's
-/// middle, a roof over it all with a ridge, so that he stays in it and is traded with over the
-/// counter.
-fn stall(s: &mut Stamp, theme: &Theme, team: &Team) {
-    let [sa, sb] = SHOP_AT;
+/// A keeper's stall around `at` (the shopkeeper's `SHOP_AT`, the keeper of the upgrades'
+/// `UPGRADES_AT`, across the spawn): walls behind and beside him two high, a window of the team's
+/// colour behind him, posts at its corners, a counter in front toward the base's middle, a roof
+/// over it all with a ridge, so that he stays in it and is traded with over the counter.
+fn stall(s: &mut Stamp, theme: &Theme, team: &Team, at: [i32; 2]) {
+    let [sa, sb] = at;
+    // `db` toward the base's middle
+    let toward = -sb.signum();
     for da in -1..=1 {
         for db in -1..=1 {
-            let (a, b) = (sa + da, sb + db);
+            let (a, b) = (sa + da, sb + db * toward);
             let post = da != 0 && db != 0;
             for level in 1..=2 {
                 let block = match (da, db) {
@@ -760,13 +763,17 @@ fn stall(s: &mut Stamp, theme: &Theme, team: &Team) {
         }
     }
     s.put(sa, sb, 4, theme.roof_slab);
-    s.put(sa, sb - 1, 4, theme.roof_slab);
+    s.put(sa, sb - toward, 4, theme.roof_slab);
 }
 
-/// Across from the stall, something of the theme: a smith's hearth, an apple tree, an ice
+/// Where something of the theme stands: beside the bed's nook, on the side of the keeper of the
+/// upgrades, a step in from the edge.
+const KIOSK_AT: [i32; 2] = [BED_AT + 1, UPGRADES_AT[1] + 1];
+
+/// Beside the bed's nook, something of the theme: a smith's hearth, a young apple tree, an ice
 /// sculpture.
 fn kiosk(s: &mut Stamp, style: Style, theme: &Theme) {
-    let (a, b) = (SHOP_AT[0], -SHOP_AT[1]);
+    let [a, b] = KIOSK_AT;
     match style {
         Style::Forge => {
             s.put(a, b, 1, "coal_block");
@@ -776,8 +783,15 @@ fn kiosk(s: &mut Stamp, style: Style, theme: &Theme) {
                 s.put(a + da, b + 1, 1, theme.slab);
             }
         }
-        // a step toward the front, so that its crown clears the banners of the nook
-        Style::Orchard => tree(s.built, s.at(a - 1, b, 1), "apple_leaves"),
+        // small: its crown keeps clear of the nook's walls
+        Style::Orchard => {
+            s.put(a, b, 1, "oak_log");
+            s.put(a, b, 2, "oak_log");
+            s.put(a, b, 3, "apple_leaves");
+            for (da, db) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                s.put(a + da, b + db, 2, "apple_leaves");
+            }
+        }
         Style::Glacier => {
             s.column(a, b, 1..=2, "ice");
             s.put(a, b, 3, "frost_spike");
@@ -1025,7 +1039,8 @@ fn lay_gallery(built: &mut Built, theme: &Theme) {
 
 /// The marks of the saved map of `map`, from its lowest corner: the gallery, the middle (the
 /// crystal pad's drops), each island of diamonds (`diamond<k>`), and each slot's bed, spawn,
-/// shopkeeper and forge (`bed<t>`, `spawn<t>`, `shop<t>`, `forge<t>`).
+/// shopkeeper, keeper of the upgrades and forge (`bed<t>`, `spawn<t>`, `shop<t>`,
+/// `upgrades<t>`, `forge<t>`).
 pub fn marks(map: &MapDef) -> BTreeMap<String, [i32; 3]> {
     let local = |[x, y, z]: [i32; 3]| [x - MAP_AT[0], y - MAP_AT[1], z - MAP_AT[2]];
     let feet = |[x, y, z]: [f32; 3]| [x.floor() as i32, y as i32, z.floor() as i32];
@@ -1039,6 +1054,7 @@ pub fn marks(map: &MapDef) -> BTreeMap<String, [i32; 3]> {
         marks.insert(format!("bed{t}"), local(base.bed()[0]));
         marks.insert(format!("spawn{t}"), local(feet(base.spawn())));
         marks.insert(format!("shop{t}"), local(base.shop()));
+        marks.insert(format!("upgrades{t}"), local(base.upgrades()));
         marks.insert(format!("forge{t}"), local(feet(base.forge())));
     }
     marks

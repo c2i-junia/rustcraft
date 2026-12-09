@@ -16,6 +16,7 @@ use server::mods::{testing, ModEvent, ModLimits, Mods, NetworkHandle, NetworkIns
 use server::SavedMap;
 use server::{PendingTransfers, ServerWorldMap, WorldGenerator};
 use shared::content::{install, Content};
+use shared::messages::LangText;
 use shared::players::blocks::UsedItem;
 use shared::players::game_mode::{DamageSource, GameMode};
 use shared::players::{Player, PLAYER_HEIGHT};
@@ -110,6 +111,9 @@ struct Game {
     world_map: ServerWorldMap,
     map: SavedMap,
     now: u64,
+    /// Whether each tick ends as a server ends it, giving the mods their quotas back. Off by
+    /// default: the start of a round of sixteen goes past the quota of a tick (on main too).
+    closes_ticks: bool,
 }
 
 impl Game {
@@ -184,6 +188,7 @@ impl Game {
             world_map,
             map: saved_map(map),
             now: 0,
+            closes_ticks: false,
         };
         if let Some(&first) = players.first() {
             game.option(first, &format!("map {map}"));
@@ -208,6 +213,9 @@ impl Game {
             self.mods.set_now(self.now);
             self.mods.tick(self.now, &mut self.world_map);
             self.mods.events(&mut self.world_map);
+            if self.closes_ticks {
+                self.mods.end_tick();
+            }
         }
         let notices = self.mods.take_notices();
         assert!(notices.is_empty(), "the pack still runs: {notices:?}");
@@ -651,6 +659,154 @@ fn four_play_two_against_two_with_upgrades_traps_and_throws() {
     }
     assert_eq!(of(&results, 2).stats["beds"], 1);
     assert_eq!(of(&results, 1).stats["final_kills"], 1);
+}
+
+/// Whether `player` was told (in its chat, or as a title or the line under it) the text of
+/// `key`, with `args` when given.
+fn was_told(told: &[(u64, LangText)], player: u64, key: &str, args: Option<&[&str]>) -> bool {
+    told.iter().any(|(to, text)| {
+        *to == player
+            && text.key == key
+            && args.is_none_or(|args| {
+                text.args
+                    .iter()
+                    .map(String::as_str)
+                    .eq(args.iter().copied())
+            })
+    })
+}
+
+#[test]
+fn two_keepers_a_base_the_forge_shared_and_the_round_told_as_hypixel_tells_it() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2, 3, 4]);
+    game.closes_ticks = true;
+    game.ready(&[1, 2, 3, 4]);
+    let (west, east) = (game.on_mark("spawn0"), game.on_mark("spawn1"));
+
+    // two keepers a base: the shopkeeper and, across the spawn, the keeper of the upgrades,
+    // each pinned in his stall
+    assert_eq!(game.mobs(MobKind::Smith).len(), 2);
+    let keepers = game.mobs(MobKind::Librarian);
+    assert_eq!(keepers.len(), 2, "a keeper of the upgrades at each base");
+    let upgrades = game.on_mark("upgrades0");
+    assert!(
+        keepers
+            .iter()
+            .any(|&(_, at)| (at.x - upgrades.x).hypot(at.z - upgrades.z) < 0.6),
+        "in his stall: {keepers:?}"
+    );
+    for (id, _) in keepers {
+        assert!(game.world_map.mobs[&id].pinned);
+    }
+
+    // the item shop no longer sells the upgrades: before its counter, nothing is bought
+    let diamond = item("diamond");
+    let iron = item("iron_ingot");
+    game.give(1, diamond, 4);
+    let at_shop = game.on_mark("shop0") - 2.0 * Vec3::Z;
+    game.stand(1, at_shop);
+    game.buy(1, SHARPNESS);
+    assert_eq!(game.count(1, diamond), 4, "not at the item shop");
+    // the keeper of the upgrades does, and sells no item
+    let at_upgrades = upgrades + 2.0 * Vec3::Z;
+    game.stand(1, at_upgrades);
+    game.give(1, iron, 4);
+    game.buy(1, WOOL);
+    assert_eq!(game.count(1, item("orange_wool")), 0, "no wool here");
+    game.buy(1, SHARPNESS);
+    assert_eq!(game.count(1, diamond), 0, "Sharpness bought at his counter");
+    assert!(was_told(
+        &game.mods.take_told(),
+        2,
+        "bedwars.chat.upgrade",
+        Some(&["p1", "bedwars.ware.sharpness"]),
+    ));
+    // at the item shop, the wool again
+    game.stand(1, at_shop);
+    game.buy(1, WOOL);
+    assert_eq!(game.count(1, item("orange_wool")), 16);
+
+    // the forge's iron and gold, picked up by Ann on its pad, Bob on it too gets a copy of
+    let forge = game.on_mark("forge0");
+    game.stand(1, forge);
+    game.stand(2, forge + Vec3::new(0.0, 0.0, 1.0));
+    game.tick(4);
+    let (bob_iron, bob_gold) = (game.count(2, iron), game.count(2, item("gold_ingot")));
+    game.give(1, iron, 5);
+    game.give(1, item("gold_ingot"), 2);
+    game.tick(4);
+    assert_eq!(game.count(2, iron), bob_iron + 5, "Bob's copy of the iron");
+    assert_eq!(
+        game.count(2, item("gold_ingot")),
+        bob_gold + 2,
+        "and of the gold"
+    );
+    assert_eq!(game.count(1, iron), 5, "Ann keeps hers, no copy back");
+    // off the pad, nothing
+    game.stand(2, west);
+    game.tick(2);
+    game.give(1, iron, 3);
+    game.tick(4);
+    assert_eq!(game.count(2, iron), bob_iron + 5, "Bob off the pad");
+    game.stand(1, west);
+    game.tick(3 * 20);
+    game.mods.take_told();
+
+    // Ann breaks the east's bed: its team sees BED DESTROYED, by her, everyone reads it
+    game.break_block(1, game.mark("bed1"));
+    let told = game.mods.take_told();
+    for id in [3, 4] {
+        assert!(was_told(&told, id, "bedwars.bed.yours", None), "{id}");
+        assert!(was_told(&told, id, "bedwars.bed.yours.by", Some(&["p1"])));
+    }
+    for id in 1..=4 {
+        let args: &[&str] = &["bedwars.team.givre", "p1"];
+        assert!(was_told(&told, id, "bedwars.chat.bed", Some(args)), "{id}");
+    }
+
+    // Cid's death is final: everyone reads it in one of the wordings of a blow, FINAL KILL
+    game.stand(3, east);
+    game.kill(3, DamageSource::Player(1));
+    let told = game.mods.take_told();
+    let line = told
+        .iter()
+        .find(|(to, text)| *to == 4 && text.key.starts_with("bedwars.death.melee."))
+        .map(|(_, text)| text.clone())
+        .unwrap_or_else(|| panic!("a death's line: {told:?}"));
+    assert_eq!(line.args, ["p3", "p1", "bedwars.death.final"]);
+
+    // Dan falls into the void: his team is out, the west wins: VICTORY for Ann and Bob, GAME
+    // OVER for the others, and the round's summary
+    game.stand(4, Vec3::new(30.5, 30.0, 30.5));
+    game.tick(20);
+    let told = game.mods.take_told();
+    assert!(
+        told.iter()
+            .any(|(to, text)| *to == 1 && text.key.starts_with("bedwars.death.void.")),
+        "{told:?}"
+    );
+    assert!(was_told(
+        &told,
+        1,
+        "bedwars.chat.team_out",
+        Some(&["bedwars.team.givre"])
+    ));
+    for id in [1, 2] {
+        assert!(was_told(&told, id, "bedwars.end.victory", None), "{id}");
+    }
+    for id in [3, 4] {
+        assert!(was_told(&told, id, "bedwars.end.over", None), "{id}");
+    }
+    let winners: &[&str] = &["bedwars.team.braise", "p1, p2"];
+    assert!(was_told(&told, 3, "bedwars.end.winner", Some(winners)));
+    assert!(was_told(
+        &told,
+        2,
+        "bedwars.end.killer1",
+        Some(&["p1", "1"])
+    ));
 }
 
 #[test]

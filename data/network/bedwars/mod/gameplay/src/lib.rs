@@ -5,10 +5,11 @@
 //! later, with its armour and a tier of its tools fewer; once it is broken, a death is the last
 //! (a final kill). The forge of each base drops iron and gold, the islands of diamonds the
 //! diamonds of the team upgrades, the middle the crystals of the best wares; the shopkeeper of
-//! each base (a right click on him) sells blocks, weapons, armour, tools, bows, throws and the
-//! upgrades. The generators rise on a timeline, the beds all break at 9 minutes, the void rises
-//! from 10:30 (the sudden death), and the round ends at 13 at the latest, the last team standing
-//! first.
+//! each base (a right click on him) sells blocks, weapons, armour, tools, bows and throws, the
+//! keeper of the upgrades across from him the team upgrades and the traps (`npc`). The
+//! generators rise on a timeline, the beds all break at 9 minutes, the void rises from 10:30 (the
+//! sudden death), and the round ends at 13 at the latest, the last team standing first. What the
+//! round shows and tells, as Hypixel's (labels, titles, deaths, sounds), is `presentation`'s.
 //!
 //! The waiting room sets the players of a team (`common::TEAM_SIZE`): one, each its base (2 to
 //! 8 players), two (2 to 16, the default), three (up to 12) or four (up to 16); two players play
@@ -18,9 +19,12 @@
 //! new one is laid over the old. A round is always a single one: no Match.
 
 mod bots;
+mod npc;
+mod presentation;
 
 use std::collections::BTreeSet;
 
+use common::presentation::{Cause, Counter};
 use common::{
     Base, Chip, Event, Flight, Holding, HudTeam, Landing, MapDef, Mode, Resource, Row, Tab,
     TeamScore, TowerCell, Trap, Upgrades, Ware, MAPS, MAP_OPTION, RANDOM_MAP, TEAMS, TEAM_SIZE,
@@ -35,7 +39,6 @@ use rustcraft_modapi::client::{HudEntry, RoundHud, Shop, ShopOffer, ShopTab};
 use rustcraft_modapi::network::QueueOutcome;
 use rustcraft_modapi::players::{Effect, Enchantment};
 use rustcraft_modapi::prelude::*;
-use rustcraft_modapi::scenery::{self, Label};
 
 /// The height of a player, its position being the middle of its body, and its eyes over it.
 const PLAYER_HEIGHT: f32 = 1.8;
@@ -112,6 +115,16 @@ struct Fighter {
     /// there.
     #[serde(default)]
     shield_until: u64,
+    /// How its last blow that counts was dealt, with `last_hit`.
+    #[serde(default)]
+    cause: Cause,
+    /// Its iron and gold on its forge's pad at the last look, to share what it picks up there
+    /// (`presentation`); none off the pad.
+    #[serde(default)]
+    seen: Option<[u32; 2]>,
+    /// Until when another line holds its action bar, which the tracker leaves.
+    #[serde(default)]
+    quiet_until: u64,
 }
 
 /// A team: its bed, when it was put out (0 while it stands), its upgrades and traps, and what
@@ -194,6 +207,14 @@ struct BedWars {
     /// The instant towers rising.
     #[serde(default)]
     towers: Vec<Tower>,
+    /// The keeper of the team upgrades of each base in play (`npc`).
+    #[serde(default)]
+    keepers: Vec<Option<(u64, u64)>>,
+    /// The sounds, titles and lines to play a few ticks on (`presentation`).
+    #[serde(default)]
+    cues: Vec<presentation::Cue>,
+    #[serde(skip)]
+    shown: presentation::Shown,
 }
 
 /// A TNT placed, which lit itself: the id of the primed TNT of the base game (`world::prime_tnt`)
@@ -406,51 +427,22 @@ impl BedWars {
         for cell in self.base(t).bed() {
             world::set_block(pos(cell), AIR);
         }
-        let team = TEAMS[t].name;
-        client::play_sound(
-            "weather/thunder_near1",
-            vec3(self.base(t).bed_centre()),
-            1.0,
-        );
-        let breaker = by.map(|i| {
-            self.fighters[i].beds += 1;
-            ctx.name(self.fighters[i].player)
-        });
-        for player in ctx.connected() {
-            if self.team_of(player) == Some(t) {
-                ctx.host.show_title_lang(
-                    player,
-                    &lang("bedwars.bed.yours", &[]),
-                    &lang("bedwars.bed.yours.sub", &[]),
-                );
-                ctx.host
-                    .play_sound_for(player, "mob/ember_mother/cry2", 1.0, 1.0);
-            } else if by.is_some() {
-                ctx.host.play_sound_for(player, "ui/achievement", 0.8, 1.2);
-            }
-            if let Some(breaker) = &breaker {
-                ctx.host
-                    .tell_lang(player, &lang("bedwars.chat.bed", &[team, breaker]));
-            }
-        }
         if let Some(i) = by {
-            let player = self.fighters[i].player;
-            ctx.host
-                .show_title_lang(player, &lang("", &[]), &lang("bedwars.bed.broke", &[team]));
+            self.fighters[i].beds += 1;
         }
+        self.bed_feedback(ctx, t, by);
     }
 
-    /// The round is over.
+    /// The round is over: its titles and fanfares.
     fn finish(&mut self, ctx: &mut Ctx) {
         self.step = Step::Over;
+        self.celebrate(ctx);
         self.clear(ctx.host);
     }
 
-    /// Removes the shopkeepers, what flies and what a bridge has still to lay.
+    /// Removes the keepers, what flies and what a bridge has still to lay.
     fn clear(&mut self, host: &mut dyn Host) {
-        for smith in self.smiths.drain(..).flatten() {
-            host.remove_mob(mob_id(smith));
-        }
+        self.dismiss_keepers(host);
         for flying in self.flying.drain(..) {
             if let Some(cell) = flying.shown {
                 if world::get_block(pos(cell)) == self.blocks.fireball {
@@ -461,9 +453,7 @@ impl BedWars {
         self.bridges.clear();
         self.towers.clear();
         self.lit.clear();
-        for id in Self::LABELS {
-            scenery::set_label(id, None);
-        }
+        self.unlabel();
         for player in host.connected() {
             host.set_shop(player, None);
         }
@@ -482,7 +472,11 @@ impl BedWars {
             match fighter.back_at {
                 Some(when) if now >= when => {
                     self.send_home(ctx.host, index, now);
-                    ctx.host.action_bar_lang(player, &lang("bedwars.back", &[]));
+                    ctx.host.show_title_lang(
+                        player,
+                        &lang("bedwars.respawned", &[]),
+                        &lang("bedwars.respawned.sub", &[]),
+                    );
                     ctx.host.play_sound_for(player, "player/orb2", 0.7, 1.2);
                 }
                 Some(when) => {
@@ -515,8 +509,7 @@ impl BedWars {
                         && feet[1] - void < 4.0
                         && now.is_multiple_of(TICKS_PER_SECOND)
                     {
-                        ctx.host
-                            .action_bar_lang(player, &lang("bedwars.void_near", &[]));
+                        self.bar(ctx.host, index, now, &lang("bedwars.void_near", &[]));
                     }
                 }
             }
@@ -547,17 +540,9 @@ impl BedWars {
             let Some(at) = ctx.host.position(player).map(arr) else {
                 continue;
             };
-            let team = self.fighters[index].team;
-            let striker = (0..self.fighters.len())
-                .filter(|&i| self.fighters[i].team != team && self.fighting(ctx, i))
-                .filter_map(|i| {
-                    let p = ctx.host.position(self.fighters[i].player).map(arr)?;
-                    Some((i, far(p, at)))
-                })
-                .filter(|&(_, d)| d <= HIT_REACH)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            if let Some((i, _)) = striker {
+            if let Some((i, cause)) = self.striker(ctx, index, at) {
                 self.fighters[index].last_hit = Some((self.fighters[i].player, now));
+                self.fighters[index].cause = cause;
             }
         }
     }
@@ -640,23 +625,8 @@ impl BedWars {
                 Self::restore_bed(ctx.host, self.base(t));
             }
         }
-        let smith = mob("smith");
-        for t in 0..self.smiths.len() {
-            let here = self.smiths[t].is_some_and(|id| ctx.host.mob_health(mob_id(id)).is_some());
-            if !here {
-                self.smiths[t] = ctx
-                    .host
-                    .spawn_mob(smith, vec3(self.base(t).shop_feet()))
-                    .map(kept);
-            }
-            // held at his counter, unpushed, turning to his buyers; again each second, as a
-            // pin is not saved (a reload of the server)
-            if let Some(id) = self.smiths[t] {
-                ctx.host.pin_mob(mob_id(id), true);
-            }
-        }
+        self.keep_keepers(ctx);
         self.pickups(ctx);
-        self.labels(ctx);
         // where each fighter stands
         let feet: Vec<Option<[f32; 3]>> = (0..self.fighters.len())
             .map(|i| {
@@ -683,51 +653,6 @@ impl BedWars {
             if let Some(i) = intruder {
                 self.spring(ctx, t, i, now);
             }
-        }
-    }
-
-    /// The labels over the generators of the middle and of the islands of diamonds.
-    const LABELS: [&'static str; 5] = ["gen.d0", "gen.d1", "gen.d2", "gen.d3", "gen.c"];
-
-    /// Over each generator of diamonds and of crystals, a label of its tier and the seconds to
-    /// its next drop, once a second.
-    fn labels(&self, ctx: &Ctx) {
-        let elapsed = self.elapsed(ctx);
-        let (diamond_tier, crystal_tier) = common::tiers(elapsed / TICKS_PER_SECOND);
-        let gens = [
-            (
-                "bedwars.label.diamond",
-                0x7FE8FF,
-                diamond_tier,
-                common::DIAMOND_TICKS[diamond_tier],
-            ),
-            (
-                "bedwars.label.crystal",
-                0x7BFF9E,
-                crystal_tier,
-                common::CRYSTAL_TICKS[crystal_tier],
-            ),
-        ];
-        let drops = self.map().diamond_drops();
-        for (k, id) in Self::LABELS.iter().enumerate() {
-            let (title, colour, tier, every) = gens[usize::from(k == 4)];
-            let at = if k == 4 {
-                self.map().crystal_drop()
-            } else {
-                drops[k]
-            };
-            let left = (every - elapsed % every)
-                .div_ceil(TICKS_PER_SECOND)
-                .to_string();
-            let label = Label {
-                pos: vec3([at[0], at[1] + 2.6, at[2]]),
-                text: lang(title, &[common::roman(tier as u32 + 1)]),
-                color: colour,
-                size: 0.45,
-                max_distance: 48.0,
-                subtitle: Some(lang("bedwars.label.next", &[&left])),
-            };
-            scenery::set_label(id, Some(&label));
         }
     }
 
@@ -984,6 +909,10 @@ impl BedWars {
             }
             if !own {
                 self.fighters[index].last_hit = Some((owner, now));
+                self.fighters[index].cause = match boom {
+                    Boom::Fireball => Cause::Fireball,
+                    Boom::Tnt => Cause::Tnt,
+                };
             }
             let health = players::health(hit.player).unwrap_or(0);
             let left = health.saturating_sub(damage);
@@ -1067,10 +996,7 @@ impl BedWars {
             if side.out_order == 0 && !side.bed && self.standing(ctx, t) == 0 {
                 self.outs += 1;
                 self.sides[t].out_order = self.outs;
-                let out = lang("bedwars.chat.team_out", &[TEAMS[t].name]);
-                for player in ctx.connected() {
-                    ctx.host.tell_lang(player, &out);
-                }
+                self.team_out(ctx, t);
             }
         }
         let standing = (0..self.sides.len())
@@ -1188,8 +1114,8 @@ impl BedWars {
         }
     }
 
-    /// The shop as the fighter `index` sees it.
-    fn shop(&self, index: usize, open: bool) -> Shop {
+    /// The shop of the keeper `counter` as the fighter `index` sees it.
+    fn shop(&self, index: usize, open: bool, counter: Counter) -> Shop {
         let holding = self.holding(index);
         let offer = |ware: Ware| {
             let offer = ware.offer(&holding);
@@ -1206,7 +1132,8 @@ impl BedWars {
                 enchanted: ware.enchanted(),
             }
         };
-        let tabs = Tab::ALL
+        let tabs = counter
+            .tabs()
             .iter()
             .map(|&tab| {
                 let offers = match tab {
@@ -1225,14 +1152,15 @@ impl BedWars {
             })
             .collect();
         Shop {
-            title: lang("bedwars.shop", &[TEAMS[holding.team].name]),
+            title: lang(counter.title(), &[TEAMS[holding.team].name]),
             command: "buy".to_string(),
             tabs,
             open,
         }
     }
 
-    /// `/buy <offer>`: the fighter pays and gets the ware, near a shopkeeper.
+    /// `/buy <offer>`: the fighter pays and gets the ware, near a keeper who sells it (the
+    /// shopkeeper the items, the keeper of the upgrades the upgrades and the traps).
     fn buy(&mut self, ctx: &mut Ctx, player: PlayerId, id: Option<u32>) -> Result<String, String> {
         let index = self
             .index_of(player)
@@ -1241,11 +1169,10 @@ impl BedWars {
         let ware = id
             .and_then(Ware::of)
             .ok_or_else(|| client::lang_line("bedwars.command.no_offer", &[]))?;
-        let near = Self::feet(ctx.host, player).is_some_and(|at| {
-            (0..self.sides.len()).any(|t| far(at, self.base(t).shop_feet()) <= SHOP_REACH)
-        });
+        let counter = ware.counter();
+        let near = Self::feet(ctx.host, player).is_some_and(|at| self.near_keeper(at, counter));
         if !near {
-            return Err(client::lang_line("bedwars.command.too_far", &[]));
+            return Err(client::lang_line(counter.too_far(), &[]));
         }
         let offer = ware.offer(&self.holding(index));
         let (resource, price) = offer.cost;
@@ -1313,7 +1240,7 @@ impl BedWars {
         self.enchant(ctx.host, index);
         ctx.host.play_sound_for(player, "ui/trade_done", 1.0, 1.0);
         // the shop as it is now, its tiers risen
-        let shop = self.shop(index, false);
+        let shop = self.shop(index, false, counter);
         ctx.host.set_shop(player, Some(&shop));
         Ok(String::new())
     }
@@ -1411,6 +1338,9 @@ impl Game for BedWars {
             sides: Vec::new(),
             outs: 0,
             smiths: Vec::new(),
+            keepers: Vec::new(),
+            cues: Vec::new(),
+            shown: Default::default(),
             placed: BTreeSet::new(),
             diamonds: [0; 4],
             crystals: 0,
@@ -1508,6 +1438,9 @@ impl Game for BedWars {
                 finals: 0,
                 beds: 0,
                 shield_until: 0,
+                cause: Cause::Melee,
+                seen: None,
+                quiet_until: 0,
             })
             .collect();
         let mode = self.mode;
@@ -1535,6 +1468,7 @@ impl Game for BedWars {
             );
         }
         self.smiths = vec![None; self.mode.teams];
+        self.keepers = vec![None; self.mode.teams];
         self.upkeep(ctx, now);
         self.step = Step::Playing { start: now };
         let told = if self.mode.duel() {
@@ -1562,6 +1496,7 @@ impl Game for BedWars {
         if elapsed.is_multiple_of(TICKS_PER_SECOND) {
             self.upkeep(ctx, now);
         }
+        self.present(ctx, elapsed);
         self.timeline(ctx, elapsed);
         if self.step != Step::Over {
             self.outs(ctx);
@@ -1581,6 +1516,10 @@ impl Game for BedWars {
             .last_hit
             .filter(|&(_, at)| now.saturating_sub(at) <= common::LAST_HIT_SECS * TICKS_PER_SECOND)
             .map(|(by, _)| by);
+        // a blow of the game's own credit (a strike, an arrow) not seen by `hits`: a strike
+        if killer.is_some_and(|by| struck != Some(by)) {
+            self.fighters[index].cause = Cause::Melee;
+        }
         let killer = killer
             .or(struck)
             .and_then(|by| self.index_of(by))
@@ -1604,6 +1543,8 @@ impl Game for BedWars {
                     ctx.host.tell_lang(by, &lang(&key, &[&taken.to_string()]));
                 }
             }
+            // a loot is not the forge's: never shared
+            self.recount(ctx.host, k);
             if bed {
                 self.fighters[k].kills += 1;
                 ctx.host.play_sound_for(by, "bow/hit_player", 1.0, 1.0);
@@ -1617,23 +1558,8 @@ impl Game for BedWars {
                 );
             }
         }
-        let victim = ctx.name(player);
-        let key = match (killer.is_some(), fell, bed) {
-            (true, true, true) => "bedwars.chat.void_kill",
-            (true, true, false) => "bedwars.chat.void_final",
-            (true, false, true) => "bedwars.chat.kill",
-            (true, false, false) => "bedwars.chat.final",
-            (false, true, true) => "bedwars.chat.void",
-            (false, _, false) => "bedwars.chat.final_death",
-            (false, false, true) => "bedwars.chat.death",
-        };
-        let by = killer
-            .map(|k| ctx.name(self.fighters[k].player))
-            .unwrap_or_default();
-        let told = lang(key, &[&victim, &by]);
-        for viewer in ctx.connected() {
-            ctx.host.tell_lang(viewer, &told);
-        }
+        self.death_feedback(ctx, index, killer, fell, !bed);
+        self.fighters[index].seen = None;
         if bed {
             ctx.host.respawn(player);
         } else {
@@ -1689,8 +1615,7 @@ impl Game for BedWars {
         if let Some(given) = rustcraft_modapi::content::item_of(event.block) {
             ctx.host.give_item(event.player, given, 1);
         }
-        ctx.host
-            .action_bar_lang(event.player, &lang("bedwars.no_place", &[]));
+        self.bar_for(ctx, event.player, &lang("bedwars.no_place", &[]));
     }
 
     /// What a player breaks: a block placed goes for good (to the breaker's hand), an enemy's
@@ -1714,8 +1639,7 @@ impl Game for BedWars {
                 return;
             }
             if mine {
-                ctx.host
-                    .action_bar_lang(event.player, &lang("bedwars.own_bed", &[]));
+                self.bar_for(ctx, event.player, &lang("bedwars.own_bed", &[]));
             }
             // a bed breaks whole: it comes back whole, turned
             if self.sides[t].bed {
@@ -1926,8 +1850,8 @@ impl Game for BedWars {
     }
 }
 
-/// The game, with the right clicks on the shopkeepers and those holding a throw, which the kit
-/// does not pass on.
+/// The game, with the right clicks on the keepers and those holding a throw, which the kit
+/// does not pass on, and the cues of its presentation played each tick.
 struct TheBedWars {
     kit: MiniGame<BedWars>,
 }
@@ -1950,7 +1874,9 @@ impl Gameplay for TheBedWars {
         for name in BedWars::USED {
             reg.on_use_item(item(name));
         }
-        reg.on_use_mob(mob("smith"));
+        for counter in Counter::ALL {
+            reg.on_use_mob(mob(counter.kind()));
+        }
         TheBedWars { kit }
     }
 
@@ -1972,7 +1898,7 @@ impl Gameplay for TheBedWars {
         else {
             return;
         };
-        let shop = game.shop(index, true);
+        let shop = game.shop(index, true, BedWars::counter_of(event.kind));
         ModHost.set_shop(event.player, Some(&shop));
         ModHost.play_sound_for(event.player, "ui/trade_open", 1.0, 1.0);
     }
@@ -1983,6 +1909,8 @@ impl Gameplay for TheBedWars {
 
     fn tick(&mut self, now: u64) {
         Gameplay::tick(&mut self.kit, now);
+        // the sounds and lines a few ticks on, the end's after the round's last tick
+        self.kit.game_mut().play_cues(&mut ModHost, now);
     }
 
     fn player_joined(&mut self, player: PlayerId) {

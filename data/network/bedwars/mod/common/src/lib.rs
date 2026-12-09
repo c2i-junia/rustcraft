@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod bots;
 pub mod maps;
+pub mod presentation;
 
 pub use maps::{Facing, MapDef, MAPS};
 
@@ -246,10 +247,12 @@ pub struct Base {
 }
 
 /// Where things stand in a base's frame: the bed (its foot, then its head, out from it), the
-/// forge's pad, the shopkeeper. The spawn is the base's middle.
+/// forge's pad, the shopkeeper (the item shop) and, across the spawn from him, the keeper of the
+/// team upgrades. The spawn is the base's middle.
 pub(crate) const BED_AT: i32 = 3;
 pub(crate) const FORGE_AT: i32 = 8;
 pub(crate) const SHOP_AT: [i32; 2] = [0, -6];
+pub(crate) const UPGRADES_AT: [i32; 2] = [0, 6];
 
 impl Base {
     /// The column `a` blocks out from the middle (away from the middle of the map) and `b` to
@@ -358,9 +361,34 @@ impl Base {
 
     /// Whether `cell` is in the shopkeeper's stall or just in front of its counter: the cells
     /// of the stall up to its roof, and the row before it, two high, where its buyers stand.
-    pub fn in_stall(&self, [x, y, z]: [i32; 3]) -> bool {
+    pub fn in_stall(&self, cell: [i32; 3]) -> bool {
+        self.in_booth(SHOP_AT, cell)
+    }
+
+    /// The cell the keeper of the team upgrades stands in, in his stall across the spawn from
+    /// the shopkeeper's, and his feet.
+    pub fn upgrades(&self) -> [i32; 3] {
+        let [x, z] = self.at(UPGRADES_AT[0], UPGRADES_AT[1]);
+        [x, SURFACE_Y + 1, z]
+    }
+
+    pub fn upgrades_feet(&self) -> [f32; 3] {
+        let [x, y, z] = self.upgrades();
+        [x as f32 + 0.5, y as f32, z as f32 + 0.5]
+    }
+
+    /// Whether `cell` is in the stall of the keeper of the upgrades or in front of its counter,
+    /// as [`Base::in_stall`].
+    pub fn in_upgrades_stall(&self, cell: [i32; 3]) -> bool {
+        self.in_booth(UPGRADES_AT, cell)
+    }
+
+    /// Whether `cell` is in the stall at `at` of the frame (its counter toward the spawn's row)
+    /// or in the row of its buyers.
+    fn in_booth(&self, at: [i32; 2], [x, y, z]: [i32; 3]) -> bool {
         let [a, b] = self.local(x, z);
-        let (da, db) = (a - SHOP_AT[0], b - SHOP_AT[1]);
+        // toward the middle of the base: +b for a stall on its -b side
+        let (da, db) = (a - at[0], (b - at[1]) * -at[1].signum());
         let level = y - SURFACE_Y;
         da.abs() <= 1
             && ((-1..=1).contains(&db) && (1..=3).contains(&level)
@@ -433,8 +461,8 @@ pub fn build_zone() -> ([i32; 3], [i32; 3]) {
 /// Whether a block may not be placed in `cell` on the map `map`. Only what must stay free is:
 /// the cell a player of a base comes back in and the one over it (so that nobody walls a spawn
 /// in), the two cells over the pad of each generator (so that its drops stay reachable), and the
-/// shopkeeper's stall, from his cell to the counter and the cells in front of it (so that he
-/// stays traded with and nobody builds in his place). The rest of the islands, the forge's sides
+/// two stalls, the shopkeeper's and the keeper of the upgrades', from his cell to the counter and
+/// the cells in front of it (so that he stays traded with and nobody builds in his place). The rest of the islands, the forge's sides
 /// and the bed's included, is the players' to build on.
 pub fn protected(map: &MapDef, [x, y, z]: [i32; 3]) -> bool {
     let column =
@@ -442,7 +470,10 @@ pub fn protected(map: &MapDef, [x, y, z]: [i32; 3]) -> bool {
     let ground = SURFACE_Y + 1;
     let crystal = map.crystal_drop()[1].floor() as i32;
     map.bases().iter().any(|base| {
-        column(base.centre, ground) || column(base.forge_pad(), ground) || base.in_stall([x, y, z])
+        column(base.centre, ground)
+            || column(base.forge_pad(), ground)
+            || base.in_stall([x, y, z])
+            || base.in_upgrades_stall([x, y, z])
     }) || map
         .diamond_islands()
         .into_iter()
@@ -635,7 +666,8 @@ pub fn roman(level: u32) -> &'static str {
         .unwrap_or("")
 }
 
-/// The tabs of the shop, the quick buy first.
+/// The tabs of the two shops: the item shop's, the quick buy first, then the team upgrades'
+/// (`presentation::Counter`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Quick,
@@ -646,10 +678,11 @@ pub enum Tab {
     Ranged,
     Utility,
     Upgrades,
+    Traps,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [
+    pub const ALL: [Tab; 9] = [
         Tab::Quick,
         Tab::Blocks,
         Tab::Melee,
@@ -658,6 +691,7 @@ impl Tab {
         Tab::Ranged,
         Tab::Utility,
         Tab::Upgrades,
+        Tab::Traps,
     ];
 
     pub fn key(self) -> &'static str {
@@ -670,6 +704,7 @@ impl Tab {
             Tab::Ranged => "bedwars.tab.ranged",
             Tab::Utility => "bedwars.tab.utility",
             Tab::Upgrades => "bedwars.tab.upgrades",
+            Tab::Traps => "bedwars.tab.traps",
         }
     }
 
@@ -684,6 +719,7 @@ impl Tab {
             Tab::Ranged => "bow",
             Tab::Utility => FIREBALL,
             Tab::Upgrades => "diamond",
+            Tab::Traps => "signal_lamp",
         }
     }
 }
@@ -910,9 +946,8 @@ impl Ware {
             Arrows | Bow | PowerBow => Tab::Ranged,
             GoldenApple | Healing | Swiftness | Leap | Fireball | Tnt | Tower | BridgeEgg
             | RiftPearl => Tab::Utility,
-            Sharpness | Protection | Haste | Forge | HealPool | Alarm | Snare | Rally => {
-                Tab::Upgrades
-            }
+            Sharpness | Protection | Haste | Forge | HealPool => Tab::Upgrades,
+            Alarm | Snare | Rally => Tab::Traps,
         }
     }
 
@@ -1430,9 +1465,10 @@ pub fn event_key(event: Event) -> &'static str {
 }
 
 /// The side panel: the next event (its key, and the clock), the map (the key of its name), or
-/// the void's height in its place once it rises, each team's bed and players (a green heart
-/// for a bed standing, a red cross for a bed broken, grey once out), and the viewer's kills,
-/// final kills and beds broken; lines of the lang files. With eight teams it is 15 lines, the
+/// the void's height in its place once it rises, each team's bed and players, as Hypixel's (a
+/// green tick while its bed stands, its players left in gold once it is broken, a red cross once
+/// out; the viewer's team marked), and the viewer's kills, final kills and beds broken; lines
+/// of the lang files. The pixel font has no ✔ nor ✘: the tick is a √, the cross a ×. With eight teams it is 15 lines, the
 /// most a panel shows.
 pub fn sidebar(
     next: Option<(&str, &str)>,
@@ -1456,8 +1492,8 @@ pub fn sidebar(
         let you = if row.mine { "bedwars.sidebar.you" } else { "" };
         let state = match (row.players, row.bed) {
             (0, _) => "bedwars.sidebar.out".to_string(),
-            (n, true) => format!("{{green}}\u{2665}{{/}} {n}"),
-            (n, false) => format!("{{red}}\u{d7}{{/}} {n}"),
+            (_, true) => "{green}\u{221a}{/}".to_string(),
+            (n, false) => format!("{{gold}}{n}{{/}}"),
         };
         let tag = format!("{{{}}}", row.tag);
         lines.push(lang(
