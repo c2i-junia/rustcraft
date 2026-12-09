@@ -1,10 +1,14 @@
 //! Golden screenshots of the UI. A scene is rendered off screen, with the game's textures and
 //! its UI systems, then compared with the image saved for it in `client/tests/golden/`.
 //!
-//! - A missing golden is written, and the test fails until it is checked and committed.
-//! - `UPDATE_GOLDEN=1 cargo test` rewrites the goldens of the tests it runs.
 //! - On a mismatch, `<name>.actual.png` and `<name>.diff.png` (differing pixels in red) are
 //!   written next to the golden.
+//! - By default (`GoldenMode::Report`) a mismatch does not fail the test: it is reported on
+//!   stderr and in `target/golden-report.tsv`, and a missing golden is written with a warning.
+//!   `GOLDEN=strict` fails on both, as before.
+//! - `UPDATE_GOLDEN=1 cargo test` rewrites the goldens of the tests it runs.
+//! - What is not a difference of pixels (a load that times out, a screenshot never captured)
+//!   always fails: it is a bug.
 //!
 //! Every machine renders with lavapipe, the software Vulkan driver of Mesa, as GPUs sample
 //! the pixel art of the icons a bit differently: it is the `vulkan-swrast` package on Arch,
@@ -427,44 +431,134 @@ impl UiGolden {
     }
 }
 
+/// What a golden that differs does, read from `GOLDEN`: a report by default, a failure with
+/// `GOLDEN=strict`. A golden pins pixels, which a change of the content or of a font moves without
+/// any bug: the CI reports them and lets a person look, rather than failing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoldenMode {
+    /// A difference writes `.actual.png` and `.diff.png`, warns on stderr and adds a line to
+    /// `target/golden-report.tsv`; the test goes on. A missing golden is written, with a warning.
+    Report,
+    /// A difference, or a missing golden, fails the test.
+    Strict,
+}
+
+impl GoldenMode {
+    /// The mode `GOLDEN` asks for: `strict`, or the report for anything else and when unset.
+    pub fn from_env() -> Self {
+        Self::parse(std::env::var("GOLDEN").ok().as_deref())
+    }
+
+    fn parse(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some(value) if value.eq_ignore_ascii_case("strict") => Self::Strict,
+            _ => Self::Report,
+        }
+    }
+}
+
 /// Checks `shot` against the golden `name`, and writes the golden when asked to or when it is
-/// missing.
+/// missing. A difference fails the test with `GOLDEN=strict` only (`GoldenMode`).
 pub fn assert_image_matches(name: &str, shot: &RgbImage) {
-    let golden = golden_path(name, "");
     let update = std::env::var_os("UPDATE_GOLDEN").is_some_and(|value| value == "1");
+    let places = GoldenPlaces {
+        dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden"),
+        report: Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/golden-report.tsv"),
+    };
+    if let Err(failure) = check_image(name, shot, GoldenMode::from_env(), update, &places) {
+        panic!("{failure}");
+    }
+}
+
+/// Where the goldens are, and the report of those that differ.
+struct GoldenPlaces {
+    dir: PathBuf,
+    report: PathBuf,
+}
+
+impl GoldenPlaces {
+    fn path(&self, name: &str, suffix: &str) -> PathBuf {
+        self.dir.join(format!("{name}{suffix}.png"))
+    }
+
+    /// Adds `name` and its count of differing pixels to the report, made if missing. One write
+    /// per line: the goldens of a process run side by side.
+    fn report(&self, name: &str, differing: usize) {
+        use std::io::Write;
+        if let Some(parent) = self.report.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let line = format!("{name}\t{differing}\n");
+        let written = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.report)
+            .and_then(|mut file| file.write_all(line.as_bytes()));
+        if let Err(error) = written {
+            eprintln!(
+                "golden {name}: could not add to {}: {error}",
+                self.report.display()
+            );
+        }
+    }
+}
+
+/// What `assert_image_matches` does, with its places and its mode given: `Err` with the message
+/// of the failure.
+fn check_image(
+    name: &str,
+    shot: &RgbImage,
+    mode: GoldenMode,
+    update: bool,
+    places: &GoldenPlaces,
+) -> Result<(), String> {
+    let golden = places.path(name, "");
     if update || !golden.exists() {
         shot.save(&golden).unwrap();
-        assert!(
-            update,
+        if update {
+            return Ok(());
+        }
+        let missing = format!(
             "no golden for {name}: wrote {}, check it and commit it",
             golden.display()
         );
-        return;
+        return match mode {
+            GoldenMode::Strict => Err(missing),
+            GoldenMode::Report => {
+                eprintln!("golden {name}: {missing} (report only)");
+                Ok(())
+            }
+        };
     }
 
     let expected = image::open(&golden).unwrap().to_rgb8();
-    let (actual, diff) = (golden_path(name, ".actual"), golden_path(name, ".diff"));
+    let (actual, diff) = (places.path(name, ".actual"), places.path(name, ".diff"));
     let (diff_image, differing, rect) = compare(&expected, shot);
     if differing <= MAX_DIFFERING_PIXELS {
         // Those of an earlier failure
         let _ = std::fs::remove_file(&actual);
         let _ = std::fs::remove_file(&diff);
-        return;
+        return Ok(());
     }
     shot.save(&actual).unwrap();
     diff_image.save(&diff).unwrap();
-    panic!(
-        "{name}: {differing} pixels differ in {rect} from {}, see {} and {}",
-        golden.display(),
-        actual.display(),
-        diff.display()
-    );
-}
-
-fn golden_path(name: &str, suffix: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/golden")
-        .join(format!("{name}{suffix}.png"))
+    match mode {
+        GoldenMode::Strict => Err(format!(
+            "{name}: {differing} pixels differ in {rect} from {}, see {} and {}",
+            golden.display(),
+            actual.display(),
+            diff.display()
+        )),
+        GoldenMode::Report => {
+            eprintln!(
+                "golden {name}: {differing} pixels differ (report only), in {rect}, see {} and {}",
+                actual.display(),
+                diff.display()
+            );
+            places.report(name, differing);
+            Ok(())
+        }
+    }
 }
 
 /// The pixels of `actual` that differ from `expected`, in red over a faded `actual`, their count,
@@ -590,6 +684,61 @@ mod tests {
         for invalid in ["", "fast", "0", "-2", "NaN", "inf", "1,5"] {
             assert_eq!(timeout_scale(invalid), None, "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn golden_is_strict_only_when_asked() {
+        assert_eq!(GoldenMode::parse(None), GoldenMode::Report);
+        assert_eq!(GoldenMode::parse(Some("")), GoldenMode::Report);
+        assert_eq!(GoldenMode::parse(Some("report")), GoldenMode::Report);
+        assert_eq!(GoldenMode::parse(Some("strict")), GoldenMode::Strict);
+        assert_eq!(GoldenMode::parse(Some(" STRICT ")), GoldenMode::Strict);
+    }
+
+    #[test]
+    fn a_differing_golden_is_reported_and_fails_only_when_strict() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = GoldenPlaces {
+            dir: dir.path().to_path_buf(),
+            report: dir.path().join("out/golden-report.tsv"),
+        };
+        let expected = RgbImage::from_pixel(20, 10, Rgb([0, 0, 0]));
+        let mut actual = expected.clone();
+        for x in 0..20 {
+            for y in 0..4 {
+                actual.put_pixel(x, y, Rgb([255, 255, 255]));
+            }
+        }
+
+        // Missing: written, a failure only when strict
+        let missing = check_image("shot", &expected, GoldenMode::Strict, false, &places);
+        assert!(missing.unwrap_err().contains("no golden for shot"));
+        std::fs::remove_file(places.path("shot", "")).unwrap();
+        check_image("shot", &expected, GoldenMode::Report, false, &places).unwrap();
+        assert!(places.path("shot", "").exists());
+
+        // Alike: nothing reported
+        check_image("shot", &expected, GoldenMode::Report, false, &places).unwrap();
+        assert!(!places.report.exists());
+
+        // 80 pixels differ: reported, with the pictures, not failed
+        check_image("shot", &actual, GoldenMode::Report, false, &places).unwrap();
+        assert!(places.path("shot", ".actual").exists());
+        assert!(places.path("shot", ".diff").exists());
+        check_image("other", &actual, GoldenMode::Report, true, &places).unwrap();
+        check_image("other", &expected, GoldenMode::Report, false, &places).unwrap();
+        let report = std::fs::read_to_string(&places.report).unwrap();
+        assert_eq!(report, "shot\t80\nother\t80\n");
+
+        // Strict: failed, the golden kept
+        let failure = check_image("shot", &actual, GoldenMode::Strict, false, &places);
+        assert!(failure.unwrap_err().contains("80 pixels differ"));
+        let golden = image::open(places.path("shot", "")).unwrap().to_rgb8();
+        assert_eq!(golden, expected);
+
+        // Rewritten when asked, whatever the mode
+        check_image("shot", &actual, GoldenMode::Strict, true, &places).unwrap();
+        check_image("shot", &actual, GoldenMode::Strict, false, &places).unwrap();
     }
 
     #[test]

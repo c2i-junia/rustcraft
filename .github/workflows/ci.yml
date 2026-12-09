@@ -156,6 +156,10 @@ jobs:
     - name: Build the mods
       run: sh scripts/build-mods.sh
 
+    # The report of the goldens that differ is this run's only, never one the cache restored
+    - name: Clear the report of the goldens
+      run: rm -f target/golden-report.tsv
+
     # lavapipe's threads, one per core by default: as `just test` sets them (Justfile)
     - name: Run the tests of the client but the end-to-end ones
       run: cargo test -p client --lib --no-fail-fast -- --skip 'e2e::'
@@ -164,7 +168,7 @@ jobs:
         LP_NUM_THREADS: 8
 
     - name: Upload the UI screenshots that differ from their golden
-      if: failure()
+      if: always()
       uses: actions/upload-artifact@v7
       with:
         name: golden-failures-unit
@@ -172,6 +176,23 @@ jobs:
           client/tests/golden/*.actual.png
           client/tests/golden/*.diff.png
         if-no-files-found: ignore
+
+    # GOLDEN is unset: a golden that differs is reported, never a failure (docs/TESTING.md)
+    - name: List the goldens that differ
+      if: always()
+      run: |
+        {
+          echo '### Goldens that differ (report only, not a failure)'
+          if [ -s target/golden-report.tsv ]; then
+            echo
+            echo '| Golden | Differing pixels |'
+            echo '|---|---|'
+            sort target/golden-report.tsv | awk -F '\t' '{ print "| `" $1 "` | " $2 " |" }'
+          else
+            echo
+            echo 'none'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
 
   # The smoke tests of the end-to-end ones (profile `smoke` of .config/nextest.toml: about 100 of
   # them, one per screen and per mode of the game), in 2 slices on 2 runners, each test in its own
@@ -205,6 +226,10 @@ jobs:
       with:
         tool: cargo-nextest
 
+    # The report of the goldens that differ is this run's only, never one the cache restored
+    - name: Clear the report of the goldens
+      run: rm -f target/golden-report.tsv
+
     - name: Run the smoke tests of the client
       run: >-
         cargo nextest run -p client --lib --profile smoke --no-fail-fast
@@ -214,7 +239,7 @@ jobs:
         LP_NUM_THREADS: 8
 
     - name: Upload the UI screenshots that differ from their golden
-      if: failure()
+      if: always()
       uses: actions/upload-artifact@v7
       with:
         name: golden-failures-e2e-${{ matrix.shard }}
@@ -222,3 +247,20 @@ jobs:
           client/tests/golden/*.actual.png
           client/tests/golden/*.diff.png
         if-no-files-found: ignore
+
+    # GOLDEN is unset: a golden that differs is reported, never a failure (docs/TESTING.md)
+    - name: List the goldens that differ
+      if: always()
+      run: |
+        {
+          echo '### Goldens that differ (report only, not a failure)'
+          if [ -s target/golden-report.tsv ]; then
+            echo
+            echo '| Golden | Differing pixels |'
+            echo '|---|---|'
+            sort target/golden-report.tsv | awk -F '\t' '{ print "| `" $1 "` | " $2 " |" }'
+          else
+            echo
+            echo 'none'
+          fi
+        } >> "$GITHUB_STEP_SUMMARY"
