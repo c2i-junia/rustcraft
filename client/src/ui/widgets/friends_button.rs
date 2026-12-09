@@ -57,20 +57,11 @@ pub(super) fn plugin(app: &mut App) {
         .add_observer(open_friends);
 }
 
-/// Opens the friends: their screen from the menus, their panel over the game.
-pub fn open_friends(
-    open: On<OpenFriends>,
-    game_state: Option<Res<State<GameState>>>,
-    menu_state: Option<ResMut<NextState<MenuState>>>,
-    mut commands: Commands,
-) {
-    if game_state.is_some_and(|state| *state.get() == GameState::Game) {
-        commands.trigger(OpenFriendsPanel {
-            opener: open.opener,
-        });
-    } else if let Some(mut menu_state) = menu_state {
-        menu_state.set(MenuState::Friends);
-    }
+/// Opens the friends: their drawer, over the menus as over the game.
+pub fn open_friends(open: On<OpenFriends>, mut commands: Commands) {
+    commands.trigger(OpenFriendsPanel {
+        opener: open.opener,
+    });
 }
 
 /// Spawns a Friends button in the top-right corner of `parent`, and returns it.

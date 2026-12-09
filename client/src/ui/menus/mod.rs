@@ -60,8 +60,6 @@ pub enum MenuState {
     Skins,
     /// The games of the official network this computer can play (`crate::bench`).
     Bench,
-    /// The friends of the account (`friends`).
-    Friends,
     /// The packs and the official modules: those installed, from the main menu, or those of a
     /// world, from the Singleplayer screen (`packs`, `packs::PacksScreenContext`).
     Packs,
@@ -135,10 +133,10 @@ pub fn menu_plugin(app: &mut App) {
     account::account_screen_plugin(app);
 }
 
-/// Whether a dialog is open, or the card of the quit shows (`Quitting`): the key handlers of the
-/// screens behind them stand down.
+/// Whether a dialog or the friends' drawer is open, or the card of the quit shows (`Quitting`):
+/// the key handlers of the screens behind them stand down.
 pub fn modal_open(
-    dialogs: Query<(), Or<(With<DialogRoot>, With<Credits>)>>,
+    dialogs: Query<(), Or<(With<DialogRoot>, With<Credits>, With<friends::FriendsRoot>)>>,
     quitting: Option<Res<Quitting>>,
 ) -> bool {
     !dialogs.is_empty() || quitting.is_some()
@@ -222,8 +220,7 @@ fn escape_button(
             | MenuState::Multi
             | MenuState::Hosted
             | MenuState::Skins
-            | MenuState::Bench
-            | MenuState::Friends => next_menu_state.set(MenuState::Main),
+            | MenuState::Bench => next_menu_state.set(MenuState::Main),
             // The settings close themselves
             _ => (),
         }
