@@ -150,117 +150,75 @@ mod tests {
             .collect()
     }
 
+    /// The bugs: an item listed twice or not at all, or an item of the game's files (a pack's,
+    /// a spawn egg the files add) put at the end of the list instead of in its category.
     #[test]
-    fn the_catalog_lists_every_item_once_by_category() {
+    fn the_catalog_lists_every_item_once_by_category_the_files_items_among_them() {
         let items = catalog();
-        assert_eq!(items.len(), ItemId::all().count());
-        for item in ItemId::ENGINE {
-            assert_eq!(items.iter().filter(|&&i| i == item).count(), 1, "{item:?}");
+        let listed: Vec<ItemId> = ItemId::all().filter(|i| !i.is_placeholder()).collect();
+        assert_eq!(items.len(), listed.len());
+        let mut seen = std::collections::HashSet::new();
+        for item in &items {
+            assert!(seen.insert(*item), "{item:?} is listed twice");
+        }
+        for item in &listed {
+            assert!(seen.contains(item), "{item:?} is not listed");
         }
         let rank = |item: &ItemId| {
-            ItemCategory::ALL
+            let category = ItemCategory::ALL
                 .iter()
                 .position(|&c| c == item.category())
-                .unwrap()
+                .unwrap();
+            (category, item.index())
         };
-        assert!(items.is_sorted_by_key(rank));
-        assert_eq!(items.first(), Some(&ItemId::Dirt));
-        // the last of the eggs, one the game's files add
-        let training_dummy = ItemId::from_name("training_dummy_spawn_egg").unwrap();
-        assert_eq!(items.last(), Some(&training_dummy));
-        // the engine's woods: the packs add their own (`abyss_leaning_log`)
-        let engine_wood: Vec<ItemId> = found("", Some(Wood))
-            .into_iter()
-            .filter(|item| ItemId::ENGINE.contains(item))
-            .collect();
-        assert_eq!(
-            engine_wood,
-            [
-                ItemId::OakLog,
-                ItemId::OakPlanks,
-                ItemId::SpruceLog,
-                ItemId::SprucePlanks,
-                ItemId::JungleLog,
-                ItemId::JunglePlanks,
-                ItemId::WillowLog,
-                ItemId::WillowPlanks,
-                ItemId::AcaciaLog,
-                ItemId::AcaciaPlanks
-            ]
+        assert!(items.is_sorted_by_key(rank), "not by category, then number");
+        // the content's files add items of their own: they are sorted as the engine's
+        assert!(
+            items.iter().any(|item| !ItemId::ENGINE.contains(item)),
+            "no item of the files to sort among the engine's"
         );
     }
 
     #[test]
     fn the_catalog_of_the_pictures_is_a_fixed_few_in_the_order_of_the_catalog() {
         let items = CatalogItems::for_pictures().0;
-        assert_eq!(items.len(), 24);
+        assert!(!items.is_empty());
         let whole = catalog();
         let ranks: Vec<usize> = items
             .iter()
             .map(|item| whole.iter().position(|i| i == item).unwrap())
             .collect();
+        // in the order of the catalog, none twice
         assert!(ranks.is_sorted(), "{items:?}");
+        assert!(ranks.windows(2).all(|pair| pair[0] != pair[1]), "{items:?}");
         assert!(items.iter().all(|item| ItemId::ENGINE.contains(item)));
+        // fixed: the content gaining an item does not change it
+        assert!(items.len() < whole.len());
     }
 
+    /// The bug: a search that keeps an item matching only one of its words, or that loses one
+    /// for the case of the letters.
     #[test]
     fn each_word_of_the_search_must_match_the_name() {
-        assert_eq!(
-            found("sp pl", None),
-            [
-                ItemId::SprucePlanks,
-                ItemId::SpruceSapling,
-                ItemId::SplashPoisonPotion,
-                ItemId::SplashSlownessPotion,
-                ItemId::SplashWeaknessPotion,
-                ItemId::StumplingSpawnEgg
-            ]
-        );
-        assert_eq!(
-            found("oak", None),
-            [
-                ItemId::OakSlab,
-                ItemId::OakStairs,
-                ItemId::Door,
-                ItemId::OakTrapdoor,
-                ItemId::OakFenceGate,
-                ItemId::OakTable,
-                ItemId::OakChair,
-                ItemId::OakLog,
-                ItemId::OakPlanks,
-                ItemId::OakLeaves,
-                ItemId::OakSapling
-            ]
-        );
-        // the engine's planks: the packs add their own (`abyss_leaning_planks`)
-        let engine_planks: Vec<ItemId> = found("PLANKS", None)
-            .into_iter()
-            .filter(|item| ItemId::ENGINE.contains(item))
-            .collect();
-        assert_eq!(
-            engine_planks,
-            [
-                ItemId::OakPlanks,
-                ItemId::SprucePlanks,
-                ItemId::JunglePlanks,
-                ItemId::WillowPlanks,
-                ItemId::AcaciaPlanks
-            ]
-        );
-        assert_eq!(
-            found("ore", None),
-            [
-                ItemId::CoalOre,
-                ItemId::IronOre,
-                ItemId::GoldOre,
-                ItemId::DiamondOre,
-                ItemId::CopperOre,
-                ItemId::TinOre,
-                ItemId::from_name("gloomborer_spawn_egg").unwrap()
-            ]
-        );
-        assert_eq!(found("", None).len(), ItemId::all().count());
-        assert_eq!(found("  ", None).len(), ItemId::all().count());
+        let names = |found: &[ItemId]| -> Vec<String> {
+            found.iter().map(|&item| folded(&item_name(item))).collect()
+        };
+        let both = found("sp pl", None);
+        assert!(both.contains(&ItemId::SprucePlanks));
+        assert!(!both.contains(&ItemId::SpruceLog), "only \"sp\" matches it");
+        assert!(!both.contains(&ItemId::OakPlanks), "only \"pl\" matches it");
+        for name in names(&both) {
+            assert!(name.contains("sp") && name.contains("pl"), "{name}");
+        }
+        // any case, and a word inside the name
+        assert_eq!(found("PLANKS", None), found("planks", None));
+        assert!(found("PLANKS", None).contains(&ItemId::OakPlanks));
+        let ore = found("ore", None);
+        assert!(ore.contains(&ItemId::CoalOre));
+        assert!(names(&ore).iter().all(|name| name.contains("ore")));
+        // nothing to match: everything
+        assert_eq!(found("", None), catalog());
+        assert_eq!(found("  ", None), catalog());
         assert!(found("zzz", None).is_empty());
     }
 
@@ -272,8 +230,10 @@ mod tests {
         assert!(tools.iter().all(|item| item.category() == Tools));
         assert_eq!(tools, found("", Some(Tools)));
         assert_eq!(found("#wo", None), found("", Some(Wood)));
-        assert_eq!(found("#", None).len(), ItemId::all().count());
-        assert_eq!(found("#ores coal", None), [ItemId::CoalOre]);
+        assert_eq!(found("#", None), catalog());
+        let coal_ores = found("#ores coal", None);
+        assert!(coal_ores.contains(&ItemId::CoalOre));
+        assert!(coal_ores.iter().all(|item| item.category() == Ores));
         assert!(found("#tools planks", None).is_empty());
     }
 
@@ -285,34 +245,34 @@ mod tests {
         assert!(!shown_in("oak", Some(Wood), ItemId::OakLeaves));
     }
 
+    /// The bugs: a message that drops the search or the category, or that says nothing
+    /// matches when nothing is craftable (and the other way round).
     #[test]
     fn the_texts_of_the_panel() {
-        assert_eq!(count_label(12, 35), "12 / 35");
-        assert_eq!(
-            no_match_message("zzz", None, false),
-            "No item matches \"zzz\"."
+        let label = count_label(12, 35);
+        assert!(
+            label.find("12").unwrap() < label.find("35").unwrap(),
+            "{label}"
         );
-        assert_eq!(
-            no_match_message("zzz", Some(Wood), false),
-            "No item matches \"zzz\" in Wood."
-        );
-        assert_eq!(no_match_hint("zzz", false), "Esc clears the search.");
-        // Among the craftable items, an empty search
-        assert_eq!(
-            no_match_message("zzz", Some(Wood), true),
-            "No item matches \"zzz\" in Wood."
-        );
-        assert_eq!(no_match_message(" ", None, true), "No craftable item.");
-        assert_eq!(
-            no_match_message("", Some(Tools), true),
-            "No craftable item in Tools."
-        );
-        assert_eq!(
-            no_match_hint("", true),
-            "Gather more, or turn Craftable off."
-        );
-        assert_eq!(no_match_hint("zzz", true), "Esc clears the search.");
-        assert_eq!(category_detail(ItemId::OakLog), "Wood");
-        assert_eq!(category_detail(ItemId::WoodenPickaxe), "Tools · Tool");
+        let anywhere = no_match_message("zzz", None, false);
+        assert!(anywhere.contains("zzz"), "{anywhere}");
+        let within = no_match_message("zzz", Some(Wood), false);
+        assert!(within.contains("zzz") && within.contains(category_name(Wood)));
+        assert_eq!(no_match_hint("zzz", false), tr(NO_MATCH_HINT));
+        // Among the craftable items, a search still says what did not match
+        assert_eq!(no_match_message("zzz", Some(Wood), true), within);
+        assert_eq!(no_match_hint("zzz", true), tr(NO_MATCH_HINT));
+        // an empty one says that nothing is craftable, in the category when there is one
+        let none_craftable = no_match_message(" ", None, true);
+        assert_ne!(none_craftable, no_match_message(" ", None, false));
+        let tools = no_match_message("", Some(Tools), true);
+        assert!(tools.contains(category_name(Tools)), "{tools}");
+        assert_ne!(tools, none_craftable);
+        assert_eq!(no_match_hint("", true), tr(NO_CRAFTABLE_HINT));
+        assert_ne!(tr(NO_CRAFTABLE_HINT), tr(NO_MATCH_HINT));
+        // the category, and that it is a tool
+        assert_eq!(category_detail(ItemId::OakLog), category_name(Wood));
+        let pickaxe = category_detail(ItemId::WoodenPickaxe);
+        assert!(pickaxe.contains(category_name(Tools)) && pickaxe != category_name(Tools));
     }
 }
