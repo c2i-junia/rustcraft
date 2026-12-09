@@ -897,6 +897,10 @@ bed's nook, and its floor rimmed with its concrete. The middle island has the cr
 four pillars and a stepped roof, a ring of path and four landmarks on its diagonals; four islands
 of diamonds, 5 blocks wide, lie on the diagonals 32 or 33 out each way, each pad in a ring of
 trim and four pillars of light. A bridge from a base's edge to the middle is 23 or 24 blocks.
+The operators' `/bedwars skip <seconds>` jumps the round's clock ahead (the events passed played at
+once, the dragons at the next tick) and `/bedwars break <player>` breaks the bed of that player's
+team, the author credited when it plays on another team: for a show, or the pictures of
+`e2e::minigame_shots::snapshot_bed_wars_moments`.
 Every cell the game relies on is a mark of the saved map: `middle`, `gallery`, `diamond<k>`, and
 `bed<t>`, `spawn<t>`, `shop<t>`, `upgrades<t>`, `forge<t>` of each slot. The bases nobody holds are taken away for
 the round (`world.fill` of `Base::region`), laid again by `Arena::lay` before the next; the

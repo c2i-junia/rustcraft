@@ -3,9 +3,10 @@
 //! build-mods descent bedwars skyblock skyway`), each on a server of its pack off the network, for
 //! a human to look at: the camp, the card, the first level, its guardian awake, its brazier and
 //! cairn, and the results of a run lost; for each map of Bed Wars, a base close and whole, the bars
-//! and panel of a round, the shops, the middle, an island of diamonds and the map from above; a
-//! home island of Skyblock, its generator, its merchant's shop, Le Comptoir and the ring of
-//! islands; the stages of the Skyway's advanced route.
+//! and panel of a round, the shops, the middle, an island of diamonds and the map from above, and
+//! the moments that come late (the titles of a bed broken, a final kill and a victory, the
+//! dragons); a home island of Skyblock, its generator, its merchant's shop, Le Comptoir and the
+//! ring of islands; the stages of the Skyway's advanced route.
 
 use std::time::{Duration, Instant};
 
@@ -512,6 +513,232 @@ fn snapshot_bed_wars_orchard() {
 #[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
 fn snapshot_bed_wars_glacier() {
     bed_wars_on("glacier", false);
+}
+
+/// Waits for a title or a line under it containing `part` on the screen, then a second for it to
+/// fade in; whether it came within `secs`.
+fn title(h: &mut Harness, part: &str, secs: u64) -> bool {
+    let start = Instant::now();
+    while h.find(&L::text_containing(part)).is_empty() {
+        if start.elapsed() > Duration::from_secs(secs) {
+            return false;
+        }
+        h.frames(1);
+    }
+    let shown = Instant::now();
+    while shown.elapsed() < Duration::from_secs(1) {
+        h.frames(1);
+    }
+    true
+}
+
+/// Where the player called `name` is, as the client draws it.
+fn player_at(w: &World, name: &str) -> Option<Vec3> {
+    let mut players = w.try_query::<(&shared::players::Player, &GlobalTransform)>()?;
+    players
+        .iter(w)
+        .find(|(player, _)| player.name == name)
+        .map(|(_, at)| at.translation())
+}
+
+/// The mobs of the pack (the Dream Defenders, the dragons), as the client draws them.
+fn pack_mobs(w: &World) -> Vec<Vec3> {
+    let Some(mut mobs) = w.try_query::<(&Mob, &Transform)>() else {
+        return Vec::new();
+    };
+    mobs.iter(w)
+        .filter(|(mob, _)| mob.kind.is_scripted())
+        .map(|(_, at)| at.translation)
+        .collect()
+}
+
+/// The camera, taken from the player, looking from `from` at `at` at once: for what moves.
+fn glance(h: &mut Harness, from: Vec3, at: Vec3) {
+    let world = h.world_mut();
+    let camera = world
+        .query_filtered::<Entity, Or<(With<CameraController>, With<Overview>)>>()
+        .single(world)
+        .unwrap();
+    world
+        .entity_mut(camera)
+        .remove::<CameraController>()
+        .insert(Overview);
+    *world.get_mut::<Transform>(camera).unwrap() =
+        Transform::from_translation(from).looking_at(at, Vec3::Y);
+    h.frames(3);
+}
+
+/// The moments of a round of Bed Wars that come late or by chance, reached with the operators'
+/// `/bedwars` (`break <player>`, `skip <seconds>`) in a round of three players alone, one a team,
+/// on The Forge: the gallery over the middle seen from a base, close and from below, a Dream
+/// Defender and its label, BED DESTROYED and a bed broken, the sudden death and its dragons, a
+/// FINAL KILL, then VICTORY. Saved with `UI_SNAPSHOTS=1`, as `bedwars_gallery_*`,
+/// `bedwars_defender_label`, `bedwars_titles_*` and `bedwars_dragons*`.
+#[test]
+#[ignore = "pictures for a human: UI_SNAPSHOTS=1 cargo test -p client e2e::minigame_shots -- --ignored"]
+fn snapshot_bed_wars_moments() {
+    let addr = spawn_pack_server_with_ops("bedwars", &["Tester", "Friend", "Third"]);
+    let folder = GameFolder::new()
+        .with_file("video.ron", "(render_distance: 10)")
+        .with_servers(&[("Game", &format!("127.0.0.1:{}", addr.port()))]);
+    let mut h = Harness::start(folder, Options::default());
+    h.wait_for(&L::text("Multiplayer"), STARTUP);
+    h.click(&L::text("Multiplayer"));
+    h.join_server_card("Game");
+    h.wait_for_game_state(GameState::Game, SERVER);
+    h.wait_for(&L::text("[G] Ready"), SERVER);
+    // three alone, each its base, no bot
+    h.command("/seats off");
+    h.command("/option map forge");
+    h.command("/option team_size solo");
+    h.frames(30);
+    settle(&mut h);
+    h.snapshot("bedwars_gallery_inside");
+    let friend = RawClient::join(addr, 77, Some("Friend"));
+    let third = RawClient::join(addr, 78, Some("Third"));
+    friend.wait_ready(SERVER);
+    third.wait_ready(SERVER);
+    friend.run_command("/start", SERVER);
+    third.run_command("/start", SERVER);
+    h.press(KeyCode::KeyG);
+    h.wait_until("the round", Duration::from_secs(90), |w| {
+        w.resource::<RoundHud>().0.is_some() && w.resource::<RoundIntro>().0.is_none()
+    });
+    h.wait_until("at the base", SERVER, |w| {
+        let mut players = w.try_query_filtered::<&Transform, With<CurrentPlayerMarker>>();
+        players
+            .as_mut()
+            .and_then(|q| q.single(w).ok())
+            .is_some_and(|at| at.translation.y < 70. && at.translation.xz().length() > 30.)
+    });
+    settle(&mut h);
+    let feet = centre(&mut h);
+    let base = Frame::of(Vec3::new(feet.x.floor() + 0.5, 65., feet.z.floor() + 0.5));
+
+    // the gallery: from the base, close over its rail, from under it, and from far
+    h.hide_the_view_model();
+    look_at(&mut h, Vec3::new(0.5, 100., 0.5));
+    h.snapshot("bedwars_gallery_from_base");
+    overview(&mut h, Vec3::new(14., 106., 17.), Vec3::new(0.5, 100., 0.5));
+    h.snapshot("bedwars_gallery_close");
+    overview(&mut h, Vec3::new(12., 86., 16.), Vec3::new(0.5, 97., 0.5));
+    h.snapshot("bedwars_gallery_below");
+    overview(&mut h, Vec3::new(70., 110., 85.), Vec3::new(0., 62., 0.));
+    h.snapshot("bedwars_gallery_overview");
+    to_the_player(&mut h);
+
+    // a Dream Defender called before the arch, its label over it
+    h.command(&format!(
+        "/tp {} 65 {}",
+        base.at(-6., 0., 0.).x,
+        base.at(-6., 0., 0.).z
+    ));
+    h.command("/give dream_defender 1");
+    h.frames(30);
+    h.press(KeyCode::Digit2);
+    h.frames(5);
+    look_at(&mut h, base.at(-8., 0., 64.9));
+    right_click(&mut h);
+    if poll(&mut h, 10, |w| !pack_mobs(w).is_empty()) {
+        // its label, set once a second
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(2) {
+            h.frames(1);
+        }
+        // from the player's eyes at the front of the island: the labels turn to the player's
+        // camera only
+        let front = base.at(-6.5, 3., 65.);
+        h.command(&format!("/tp {} 65 {}", front.x, front.z));
+        h.frames(30);
+        let defender = pack_mobs(h.world())[0];
+        look_at(&mut h, defender + Vec3::Y * 1.8);
+        h.frames(10);
+        h.snapshot("bedwars_defender_label");
+    }
+    h.press(KeyCode::Digit1);
+    look_at(&mut h, base.at(-30., 0., 70.));
+
+    // BED DESTROYED, by Friend; then Friend's broken
+    friend.run_command("/bedwars break Tester", SERVER);
+    if title(&mut h, "BED DESTROYED", 10) {
+        h.snapshot("bedwars_titles_bed_destroyed");
+    }
+    h.command("/bedwars break Friend");
+    if title(&mut h, "You broke the bed", 10) {
+        h.snapshot("bedwars_titles_bed_broken");
+    }
+
+    // the sudden death, at 10:32: the dragons (none hurts the players meanwhile)
+    h.command("/gamemode creative");
+    friend.run_command("/gamemode creative", SERVER);
+    third.run_command("/gamemode creative", SERVER);
+    let now = friend.run_command("/bedwars skip 1", SERVER);
+    let clock = now.rsplit(['\u{1F}', ' ']).next().unwrap_or_default();
+    let secs = clock
+        .split_once(':')
+        .and_then(|(m, s)| Some(m.parse::<u64>().ok()? * 60 + s.parse::<u64>().ok()?))
+        .unwrap_or_else(|| panic!("the clock of the round: {now:?}"));
+    friend.run_command(&format!("/bedwars skip {}", 632 - secs), SERVER);
+    if title(&mut h, "SUDDEN DEATH", 10) {
+        h.snapshot("bedwars_titles_sudden_death");
+    }
+    let flying = |w: &World| pack_mobs(w).into_iter().filter(|at| at.y > 70.).count();
+    if poll(&mut h, 15, |w| flying(w) >= 3) {
+        // a while for them to fly off their bases
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            h.frames(1);
+        }
+        let dragons: Vec<Vec3> = pack_mobs(h.world())
+            .into_iter()
+            .filter(|at| at.y > 70.)
+            .collect();
+        let near = dragons
+            .iter()
+            .copied()
+            .min_by(|a, b| a.distance(feet).total_cmp(&b.distance(feet)))
+            .unwrap();
+        look_at(&mut h, near);
+        h.snapshot("bedwars_dragons");
+        glance(&mut h, near + Vec3::new(16., 6., 16.), near);
+        h.snapshot("bedwars_dragons_close");
+        glance(&mut h, Vec3::new(60., 105., 75.), Vec3::new(0., 70., 0.));
+        h.snapshot("bedwars_dragons_above");
+        to_the_player(&mut h);
+    }
+
+    // a FINAL KILL: Friend struck, then into the void, its bed gone
+    h.command("/gamemode survival");
+    friend.run_command("/gamemode survival", SERVER);
+    let feet = centre(&mut h);
+    let before = feet + (base.at(-30., 0., feet.y) - feet).normalize() * 2.0;
+    friend.run_command(
+        &format!("/tp {} {} {}", before.x, feet.y - 0.9, before.z),
+        SERVER,
+    );
+    poll(&mut h, 10, |w| {
+        player_at(w, "Friend").is_some_and(|at| at.distance(before) < 2.)
+    });
+    for _ in 0..4 {
+        if let Some(at) = player_at(h.world(), "Friend") {
+            look_at(&mut h, at + Vec3::Y * 0.3);
+        }
+        click(&mut h, MouseButton::Left, 2);
+        h.frames(12);
+    }
+    friend.run_command(&format!("/tp {} 20 {}", before.x, before.z), SERVER);
+    if title(&mut h, "FINAL KILL", 10) {
+        h.snapshot("bedwars_titles_final_kill");
+    }
+
+    // the last one out: VICTORY
+    third.run_command("/gamemode survival", SERVER);
+    third.run_command("/tp 0 20 0", SERVER);
+    if title(&mut h, "VICTORY", 15) {
+        h.snapshot("bedwars_titles_victory");
+    }
+    friend.leave();
+    third.leave();
 }
 
 /// The cell `(a, b)` of the frame of the Skyblock island centred on `(52 * side, 0)` (`common`'s

@@ -1472,6 +1472,56 @@ fn the_dragons_come_at_the_sudden_death_go_at_the_enemies_and_break_what_was_pla
 }
 
 #[test]
+fn an_operator_breaks_a_bed_and_skips_the_clock_to_the_dragons_and_the_end() {
+    let content = content();
+    let hub = hub();
+    let mut game = Game::start(content.path(), &hub, &[1, 2]);
+    let skip = |game: &mut Game, args: &str| {
+        let answer = game
+            .mods
+            .run_command(&format!("bedwars {args}"), 1, &mut game.world_map);
+        answer.expect("/bedwars is the pack's")
+    };
+    assert!(skip(&mut game, "skip 60").contains("bedwars.command.no_round"));
+    game.ready(&[1, 2]);
+    for wrong in ["", "skip", "skip -3", "skip 0", "jump 30", "break"] {
+        assert!(
+            skip(&mut game, wrong).contains("bedwars.command.usage"),
+            "{wrong}"
+        );
+    }
+    // Bob's bed broken by Ann, the other one standing
+    let beds = |game: &Game| {
+        ["bed0", "bed1"]
+            .map(|bed| game.block(game.mark(bed)).is_some())
+            .iter()
+            .filter(|&&standing| standing)
+            .count()
+    };
+    assert_eq!(beds(&game), 2);
+    assert!(skip(&mut game, "break p2").contains("bedwars.command.broken"));
+    game.tick(1);
+    assert_eq!(beds(&game), 1);
+    assert!(skip(&mut game, "break p2").contains("bedwars.command.no_bed"));
+    assert!(skip(&mut game, "break nobody").contains("bedwars.command.no_player"));
+    // past 9:00: the other goes at once, as the timeline has it
+    assert!(skip(&mut game, "skip 545").contains("9:0"));
+    game.tick(1);
+    assert_eq!(beds(&game), 0, "the beds went");
+    // past 10:30: the dragons at the next tick
+    let dragons = kind("bedwars_dragon");
+    assert!(game.mobs(dragons).is_empty());
+    skip(&mut game, "skip 90");
+    game.tick(1);
+    assert_eq!(game.mobs(dragons).len(), 2, "one a team");
+    // past 13:00: the round ends, both teams standing
+    skip(&mut game, "skip 200");
+    let results = game.results(&hub);
+    assert_eq!(results.len(), 2);
+    assert!(game.mobs(dragons).is_empty(), "gone with the round");
+}
+
+#[test]
 fn a_player_edits_its_quick_buy_in_the_shop_and_with_qb() {
     let content = content();
     let hub = hub();

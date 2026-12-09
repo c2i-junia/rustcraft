@@ -92,6 +92,9 @@ enum Step {
     Idle,
     Playing {
         start: u64,
+        /// The ticks an operator jumped the clock ahead by (`/bedwars skip`).
+        #[serde(default)]
+        skipped: u64,
     },
     Over,
 }
@@ -298,7 +301,7 @@ impl BedWars {
     /// The ticks since the round started, 0 out of one.
     fn elapsed(&self, ctx: &Ctx) -> u64 {
         match self.step {
-            Step::Playing { start } => ctx.now().saturating_sub(start),
+            Step::Playing { start, skipped } => ctx.now().saturating_sub(start) + skipped,
             _ => 0,
         }
     }
@@ -995,6 +998,77 @@ impl BedWars {
         }
     }
 
+    /// `/bedwars`, the operators', for a show or a test that reaches the end of a round in
+    /// seconds: `skip <seconds>` jumps the clock of the round ahead, what its timeline holds in
+    /// between played at once (the generators rise, the beds go, the dragons come at the next
+    /// tick); `break <player>` breaks the bed of that player's team, as the author would with a
+    /// sword when it plays on another team.
+    fn operator_command(
+        &mut self,
+        ctx: &mut Ctx,
+        args: &[String],
+        author: PlayerId,
+    ) -> Result<String, String> {
+        let usage = || client::lang_line("bedwars.command.usage", &[]);
+        if !self.playing() {
+            return Err(client::lang_line("bedwars.command.no_round", &[]));
+        }
+        match args {
+            [verb, secs] if verb == "skip" => {
+                let secs: u64 = secs
+                    .parse()
+                    .ok()
+                    .filter(|&secs| secs > 0)
+                    .ok_or_else(usage)?;
+                Ok(self.skip(ctx, secs))
+            }
+            [verb, name] if verb == "break" => {
+                let t = self
+                    .fighters
+                    .iter()
+                    .find(|f| ctx.name(f.player).eq_ignore_ascii_case(name))
+                    .map(|f| f.team)
+                    .ok_or_else(|| client::lang_line("bedwars.command.no_player", &[name]))?;
+                if !self.sides[t].bed {
+                    return Err(client::lang_line(
+                        "bedwars.command.no_bed",
+                        &[TEAMS[t].name],
+                    ));
+                }
+                let by = self
+                    .index_of(author)
+                    .filter(|&i| self.fighters[i].team != t);
+                self.break_bed(ctx, t, by);
+                Ok(client::lang_line(
+                    "bedwars.command.broken",
+                    &[TEAMS[t].name],
+                ))
+            }
+            _ => Err(usage()),
+        }
+    }
+
+    /// The clock of the round `secs` ahead (to its end at most), the events of the timeline
+    /// passed meanwhile played in their order; the answer to the operator.
+    fn skip(&mut self, ctx: &mut Ctx, secs: u64) -> String {
+        let Step::Playing { start, skipped } = self.step else {
+            return String::new();
+        };
+        let from = self.elapsed(ctx) / TICKS_PER_SECOND;
+        let secs = secs.min(common::TIMELINE[common::TIMELINE.len() - 1].0);
+        self.step = Step::Playing {
+            start,
+            skipped: skipped + secs * TICKS_PER_SECOND,
+        };
+        let to = from + secs;
+        for &(at, _) in common::TIMELINE.iter() {
+            if at > from && at <= to && self.playing() {
+                self.timeline(ctx, at * TICKS_PER_SECOND);
+            }
+        }
+        client::lang_line("bedwars.command.skipped", &[&clock(to * TICKS_PER_SECOND)])
+    }
+
     /// The teams put out, and the end once one is left.
     fn outs(&mut self, ctx: &mut Ctx) {
         for t in 0..self.sides.len() {
@@ -1304,6 +1378,8 @@ impl Game for BedWars {
         reg.on_blocks();
         reg.command_for_all("buy", "/buy <offer>");
         reg.command_for_all("qb", "/qb [<slot> <ware> | reset]");
+        // the operators': the clock of the round jumped ahead
+        reg.command("bedwars", "/bedwars skip <seconds> | break <player>");
         // the void and the others are the danger: no hunger, no mob of its own, nothing
         // dropped on a death (the killer takes the resources), the day held
         for (rule, value) in [
@@ -1486,16 +1562,19 @@ impl Game for BedWars {
         self.smiths = vec![None; self.mode.teams];
         self.keepers = vec![None; self.mode.teams];
         self.upkeep(ctx, now);
-        self.step = Step::Playing { start: now };
+        self.step = Step::Playing {
+            start: now,
+            skipped: 0,
+        };
         self.greet(ctx, now);
     }
 
     fn on_tick(&mut self, ctx: &mut Ctx) {
-        let Step::Playing { start } = self.step else {
+        if !self.playing() {
             return;
-        };
+        }
         let now = ctx.now();
-        let elapsed = now.saturating_sub(start);
+        let elapsed = self.elapsed(ctx);
         let void = common::void_y(elapsed / TICKS_PER_SECOND);
         self.players(ctx, now, void);
         self.hits(ctx, now);
@@ -1719,10 +1798,7 @@ impl Game for BedWars {
 
     /// The time to the next event, and each team's bed and players.
     fn hud(&self, ctx: &Ctx, viewer: PlayerId) -> Option<RoundHud> {
-        let elapsed = match self.step {
-            Step::Playing { start } => ctx.now().saturating_sub(start),
-            _ => 0,
-        };
+        let elapsed = self.elapsed(ctx);
         let mine = self.team_of(viewer);
         let teams: Vec<HudTeam> = self
             .sides
@@ -1806,10 +1882,7 @@ impl Game for BedWars {
     }
 
     fn sidebar(&self, ctx: &Ctx, viewer: PlayerId) -> Vec<String> {
-        let elapsed = match self.step {
-            Step::Playing { start } => ctx.now().saturating_sub(start),
-            _ => 0,
-        };
+        let elapsed = self.elapsed(ctx);
         let mine = self.team_of(viewer);
         let rows: Vec<Row> = self
             .sides
@@ -1857,6 +1930,7 @@ impl Game for BedWars {
                 self.buy(ctx, player, id)
             }
             "qb" => self.quick_command(player, args),
+            "bedwars" => self.operator_command(ctx, args, player),
             _ => Err(client::lang_line("minigame.command.nothing", &[name])),
         }
     }
