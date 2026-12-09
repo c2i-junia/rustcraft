@@ -95,6 +95,8 @@ struct Traffic {
     sent: Option<i64>,
     /// Bytes the relay of friend invites forwarded, both ways.
     relayed: Option<i64>,
+    /// Bytes the gateway of the browser game carried, both ways.
+    gateway: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -150,7 +152,8 @@ async fn machine(
     let traffic = sqlx::query_as(
         "SELECT extract(epoch FROM date_trunc('day', now() AT TIME ZONE 'UTC') \
                  AT TIME ZONE 'UTC')::bigint AS since, \
-             sum(net_sent)::bigint AS sent, sum(relay_bytes)::bigint AS relayed \
+             sum(net_sent)::bigint AS sent, sum(relay_bytes)::bigint AS relayed, \
+             sum(gateway_bytes)::bigint AS gateway \
          FROM metrics_minute \
          WHERE at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
     )

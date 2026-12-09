@@ -11,8 +11,11 @@ description = "The Rustcraft hub: accounts, device certificates and hosted world
 [dependencies]
 anyhow = "1"
 argon2 = "0.5"
-axum = "0.8"
+# `ws`: the gateway of the browser game (`src/gateway/`)
+axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
+# The gateway's datagrams on their way to the browser, without a copy each.
+bytes = "1"
 # Checking the snapshots of the performance telemetry, gzip, without holding them decompressed.
 flate2 = "1"
 clap = { version = "4", features = ["derive", "env"] }
@@ -43,6 +46,8 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# The WebSocket of axum's `ws`, whose errors tell a message too large.
+tungstenite = { version = "0.29", default-features = false }
 uuid = { version = "1", features = ["v4", "serde"] }
 zxcvbn = { version = "3", default-features = false }
 
@@ -51,6 +56,8 @@ futures = "0.3"
 http-body-util = "0.1"
 # To read the connect tokens the hub issues, as bevy_renet does.
 renetcode = "2.0"
+# A browser's side of the gateway, in its tests.
+tokio-tungstenite = "0.29"
 
 # Argon2 and zxcvbn are far too slow unoptimised: the tests hash many passwords.
 [profile.dev.package."*"]

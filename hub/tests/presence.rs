@@ -5,6 +5,7 @@ mod common;
 
 use std::{
     net::SocketAddr,
+    sync::atomic::Ordering,
     time::{Duration, Instant},
 };
 
@@ -499,6 +500,11 @@ async fn the_metrics_are_written_each_minute_and_read_as_series() {
     on_network(&hub, mira, lobby).await;
     invite(&hub, tob, &[]);
 
+    // what the gateway of the browser game carried since the hub started
+    let carried = &hub.state.gateway.totals;
+    carried.up_bytes.fetch_add(300, Ordering::Relaxed);
+    carried.down_bytes.fetch_add(4000, Ordering::Relaxed);
+
     // the minute under way, written once
     let mut recorder = Recorder::default();
     recorder.record(&hub.state).await.unwrap();
@@ -516,6 +522,13 @@ async fn the_metrics_are_written_each_minute_and_read_as_series() {
         .unwrap();
     // no probe: the machine is none; the hello of the host is not relayed
     assert_eq!(row, (1, 1, 0, 1, 0, 0, None, None, sessions as i32));
+    // the first minute takes all the gateway carried, both ways
+    let gateway: (Option<i32>, Option<i64>) =
+        sqlx::query_as("SELECT gateway_open, gateway_bytes FROM metrics_minute")
+            .fetch_one(&hub.state.db)
+            .await
+            .unwrap();
+    assert_eq!(gateway, (Some(0), Some(4300)));
     sqlx::query("DELETE FROM metrics_minute")
         .execute(&hub.state.db)
         .await

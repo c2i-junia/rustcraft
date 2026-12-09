@@ -6,6 +6,7 @@ use rustcraft_hub::{
     admin_web::files::AdminUi,
     config::{self, Cli, Command, ServeArgs},
     connect, deployments,
+    gateway::{self, Gateway, Targets},
     github::GitHub,
     hosting::{self, Relay, RelayConfig},
     live,
@@ -65,12 +66,15 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     let admin_ui = args.admin_dir.map(AdminUi::load).transpose()?;
     let db = connect(&args.database.database_url()?).await?;
     let web_origins = Arc::new(WebOrigins::parse(&args.web_origins)?);
+    let gateway_limits = args.gateway.limits()?;
+    let gateway_allowed = gateway::parse_allowed_list(&args.gateway_allow)?;
+    let probe_host = args
+        .realm_probe_host
+        .unwrap_or_else(|| args.realm_host.clone());
     let mut realms = Hosting::new(
         Arc::new(SocketAgent::new(args.agent_socket)),
         Arc::new(UdpProbe {
-            host: args
-                .realm_probe_host
-                .unwrap_or_else(|| args.realm_host.clone()),
+            host: probe_host.clone(),
             timeout: Duration::from_secs(2),
         }),
         args.realm_host,
@@ -98,6 +102,14 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
     if relay.public().is_some() {
         hosting::server::spawn(relay.clone(), hosting::listen_address(args.relay_port)).await?;
     }
+    // The browser reaches the worlds as the probes do, and the relay on this machine.
+    let mut targets = Targets::default()
+        .with_worlds(&realms.host, &probe_host, realms.base_port, realms.slots)
+        .with_allowed(gateway_allowed);
+    if let Some(public) = relay.public() {
+        targets = targets.with_relay(public, SocketAddr::from(([127, 0, 0, 1], args.relay_port)));
+    }
+    let gateway = Arc::new(Gateway::new(web_origins.clone(), targets, gateway_limits));
     let state = AppState {
         db,
         name: args.name.as_str().into(),
@@ -124,6 +136,7 @@ async fn serve(args: ServeArgs) -> anyhow::Result<()> {
         habitants: Default::default(),
         packs: Default::default(),
         web_origins,
+        gateway,
     };
     // the network's configuration: its last version, or the file's as the first one
     network::versions::init(&state).await?;

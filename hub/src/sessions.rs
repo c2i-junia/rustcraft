@@ -16,7 +16,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::{rngs::OsRng, RngCore};
 use rustcraft_protocol::api::{ErrorCode, GAME_HEADER};
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{error::AppError, AppState};
@@ -84,16 +84,34 @@ impl FromRequestParts<AppState> for Session {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let unauthorized = || AppError::new(ErrorCode::Unauthorized, "Log in first.");
         let token = parts
             .headers
             .get(AUTHORIZATION)
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.strip_prefix("Bearer "))
-            .and_then(|token| URL_SAFE_NO_PAD.decode(token.trim()).ok())
+            .ok_or_else(unauthorized)?;
+        Self::from_token(&state.db, token, GameVersion::from_headers(&parts.headers)).await
+    }
+}
+
+fn unauthorized() -> AppError {
+    AppError::new(ErrorCode::Unauthorized, "Log in first.")
+}
+
+impl Session {
+    /// The game session of `token`, as `Authorization: Bearer` carries it (base64url), checked
+    /// and extended as the extractor does: the gateway of the browser game (`crate::gateway`)
+    /// reads it from its first message.
+    pub async fn from_token(
+        db: &PgPool,
+        token: &str,
+        game: Option<GameVersion>,
+    ) -> Result<Self, AppError> {
+        let token = URL_SAFE_NO_PAD
+            .decode(token.trim())
+            .ok()
             .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
             .ok_or_else(unauthorized)?;
-        let game = GameVersion::from_headers(&parts.headers);
         let session = sqlx::query_as(
             "UPDATE sessions s SET last_used_at = now(), \
                  expires_at = now() + make_interval(days => $2), \
@@ -108,7 +126,7 @@ impl FromRequestParts<AppState> for Session {
         .bind(SESSION_DAYS)
         .bind(game.as_ref().map(|game| game.protocol))
         .bind(game.and_then(|game| game.commit))
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
         if let Some(session) = session {
             return Ok(session);
@@ -120,7 +138,7 @@ impl FromRequestParts<AppState> for Session {
                  AND a.status = 'suspended'",
         )
         .bind(&token_hash(&token)[..])
-        .fetch_optional(&state.db)
+        .fetch_optional(db)
         .await?;
         Err(match suspended {
             Some(reason) => suspended_error(reason.as_deref()),

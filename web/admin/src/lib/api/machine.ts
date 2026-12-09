@@ -102,7 +102,7 @@ export interface MachinePage {
 	/** How many worlds may run at once. */
 	slots: { realms: number; official: number };
 	/** Since midnight UTC, in bytes; null before the probe tells the network. */
-	traffic: { since: number; sent: number | null; relayed: number | null };
+	traffic: { since: number; sent: number | null; relayed: number | null; gateway: number | null };
 }
 
 export interface Volume {

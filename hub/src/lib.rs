@@ -10,6 +10,7 @@ pub mod deployments;
 pub mod error;
 pub mod feed;
 pub mod friends;
+pub mod gateway;
 pub mod github;
 pub mod habitants;
 pub mod hosting;
@@ -93,8 +94,10 @@ pub struct AppState {
     /// The catalog of the packs the games may download (`/api/packs`).
     pub packs: Arc<packs::PackRegistry>,
     /// The origins of the pages of the browser game (`--web-origins`): they may call the game's
-    /// routes (CORS).
+    /// routes (CORS) and open the gateway.
     pub web_origins: Arc<web::WebOrigins>,
+    /// The gateway of the browser game to the game servers (`/v1/gateway`).
+    pub gateway: Arc<gateway::Gateway>,
 }
 
 impl AppState {

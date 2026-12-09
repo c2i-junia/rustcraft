@@ -13,12 +13,20 @@ use rustcraft_protocol::{
 use serde::de::DeserializeOwned;
 
 use crate::{
-    accounts, admin_web, certificates, error::AppError, friends, hosting, network, packs, realms,
-    status, telemetry, update, web, AppState, SIGNING_KEY_ID,
+    accounts, admin_web, certificates,
+    error::AppError,
+    friends,
+    gateway::{self, GatewayState},
+    hosting, network, packs, realms, status, telemetry, update, web, AppState, SIGNING_KEY_ID,
 };
 
 pub fn router(state: AppState) -> Router {
     let admin_ui = state.admin_ui.clone();
+    let gateway = gateway::routes(GatewayState {
+        gateway: state.gateway.clone(),
+        sessions: Some(state.db.clone()),
+        trusted_proxies: state.trusted_proxies.clone(),
+    });
     // The routes of the game, which the pages of the browser game call from their own origin.
     // They take the session from `Authorization`, never from a cookie; those of servers among
     // them take a realm token.
@@ -41,7 +49,8 @@ pub fn router(state: AppState) -> Router {
         .merge(packs::routes())
         // its own pages only, with their cookie
         .merge(admin_web::routes(&state))
-        .with_state(state);
+        .with_state(state)
+        .merge(gateway);
     match admin_ui {
         Some(ui) => router.merge(admin_web::files::routes(ui)),
         None => router,

@@ -265,6 +265,21 @@
 		] satisfies { label: string; value: string; tone: Tone }[];
 	});
 
+	// what the relay and the gateway carried of what the machine sent
+	const trafficNote = $derived(
+		[
+			machine?.traffic.relayed
+				? `The relay of friend invites forwarded ${bytes(machine.traffic.relayed)} of it, both ways.`
+				: null,
+			machine?.traffic.gateway
+				? `The gateway of the browser game carried ${bytes(machine.traffic.gateway)}, both ways.`
+				: null,
+			'Since midnight UTC.'
+		]
+			.filter((part) => part !== null)
+			.join(' ')
+	);
+
 	const backups = $derived(overview?.backups ?? null);
 	const daily = $derived(backups?.files.filter((file) => file.kind === 'daily') ?? []);
 	const lastBackup = $derived(
@@ -363,9 +378,7 @@
 						label="Sent today"
 						value={bytes(machine.traffic.sent).split(' ')[0]}
 						unit={bytes(machine.traffic.sent).split(' ')[1]}
-						note={machine.traffic.relayed
-							? `The relay of friend invites forwarded ${bytes(machine.traffic.relayed)} of it, both ways. Since midnight UTC.`
-							: 'Since midnight UTC.'}
+						note={trafficNote}
 					/>
 				{:else}
 					<Stat

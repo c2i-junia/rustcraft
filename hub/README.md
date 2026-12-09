@@ -12,7 +12,8 @@ So far it serves the `/.well-known/rustcraft-hub` document, `/healthz`, the acco
 login and logout, recovery codes, `GET /v1/me`, password change and account deletion), device
 certificates, the list of revoked ones, public profiles and hosted worlds, which its realm agent
 runs in Docker containers. Its admins update it from the game (`/v1/update`, "Updates from the
-game" below). The game in a browser calls it from its own site ("The browser game").
+game" below). The game in a browser calls it from its own site and reaches the game servers
+through its gateway ("The browser game").
 The design, with the routes and their limits, is in
 `docs/rfcs/hub.md`.
 
@@ -975,8 +976,9 @@ restarting an agent older than the network, remove the `[profiles.*]` tables fro
 ## The browser game
 
 The game also runs in a browser, at `https://rustcraft.dev/play/`: the client built for wasm32
-on WebGPU, multiplayer only. It calls the hub from another origin. The code is in `src/web.rs`
-(the origins and CORS), the tests in `tests/web.rs`.
+on WebGPU, multiplayer only. A page cannot send UDP, and it calls the hub from another origin;
+the hub does both for it. The code is in `src/web.rs` (the origins and CORS) and `src/gateway/`
+(the gateway); the tests in `tests/web.rs`.
 
 - **The origins** of the game's pages are `--web-origins` (`HUB_WEB_ORIGINS`, comma-separated,
   `https://rustcraft.dev` by default), as a browser sends them in `Origin`: `scheme://host[:port]`,
@@ -995,6 +997,75 @@ on WebGPU, multiplayer only. It calls the hub from another origin. The code is i
   refuses another origin anyway); `/v1/status` keeps its own, `--status-origins`; `/api/packs`
   has none. In production, Caddy answers `GET /v1/update` from the updater's file ("8. Caddy"),
   without these headers: a page cannot read it until that `handle` adds them.
+
+### The gateway
+
+`GET /v1/gateway?to=<host>:<port>` is a WebSocket. Each binary message of the browser is one UDP
+datagram to the server `to`, and each datagram of that server is one binary message back: the
+game's netcode (renetcode) crosses unchanged, and its servers see a UDP client like any other.
+
+1. **The upgrade.** `Origin` must be one of `--web-origins`, or the hub answers 403. Every other
+   refusal is a close code after the upgrade, which a page can read (it cannot read the status of
+   a failed upgrade).
+2. **`to`** is the `host:port` the hub handed to the game, as it is (the host in any case):
+   - `--realm-host` with a port of the worlds' slots, game or status, from `--realm-base-port` to
+     `--realm-base-port + 2 × --realm-slots − 1` (25000 to 25039): hosted worlds, lobbies and
+     games of the official network alike. The datagrams go to that port at `--realm-probe-host`,
+     where the status probes reach the worlds (in Compose, the gateway of the hub's network).
+   - The relay's `--relay-public`, whose datagrams go to the relay on the hub's own machine:
+     `127.0.0.1`, on `--relay-port`.
+   - An address of `--gateway-allow` (`HUB_GATEWAY_ALLOW`, comma-separated `ip:port` or
+     `ip:port-port`), as it is: for local tests only, empty by default.
+
+   Anything else (no `to`, another host, a port out of the slots) closes with 4003: the gateway
+   is no open proxy.
+3. **Its place.** At most `--gateway-max-connections` connections at once (500), and
+   `--gateway-max-per-ip` (16) from an address (an IPv4 address or an IPv6 /64, the client's
+   address as the accounts take it, through `--trusted-proxies`); beyond, 4008.
+4. **The session.** The first message must be a text `{"session":"<game session>"}`, within 10 s,
+   checked as `Authorization: Bearer` is: a game session of an active account, extended by its
+   use. The hub answers a text `{"ok":true}` once the socket is ready, or closes with 4001 (no
+   message in time, another first message, no such session, an account suspended); a failure of
+   its database closes with 1011.
+5. **The datagrams.** Then only binary messages: a text one closes with 1003, one larger than
+   `--gateway-max-datagram` (1500 bytes) with 1009 (one over 64 KiB fails as it is read, and is
+   closed with 1009 too). Each connection has a UDP socket of its own, bound to an ephemeral port
+   and connected to the server: each browser has an address of its own (the relay locks a guest
+   to it), only that server's datagrams come back, and those larger than the most are dropped. A
+   send the server refuses (its port not open yet) is a datagram lost, as UDP loses it.
+6. **Its rate.** At most `--gateway-up-packets` datagrams (2000) and `--gateway-up-bytes` (2 MiB)
+   from the browser in a second, past which it closes with 4008: a game sends a few hundred small
+   datagrams a second. Nothing caps the server's side, whose chunks come at several MB/s in
+   bursts; the datagrams already there go to the browser in one write.
+7. **Its end.** No datagram either way for `--gateway-idle-secs` (30 s) closes with 4000 (netcode
+   sends a keep-alive both ways every 0.1 s); a browser that stops reading that long is dropped.
+   A browser that closes or goes away ends the connection and its socket; when the hub closes,
+   it waits 2 s at most for the browser's close. A restart of the hub drops every connection, as
+   one of a server would.
+
+| Close code | Why |
+|---|---|
+| 4000 | no datagram either way for `--gateway-idle-secs` |
+| 4001 | no `{"session"}` within 10 s, another first message, or not a session of an active account |
+| 4003 | `to` is not a server the gateway reaches |
+| 4008 | the gateway full, too many connections from the address, or too many datagrams in a second |
+| 1003 | a text message after the session |
+| 1009 | a message larger than a datagram |
+| 1011 | the hub failed: its database, or `to` that does not resolve |
+
+The gateway logs each connection opened and closed (its `to`, its account, its bytes each way,
+why it ended) and each refusal at `debug`, a full gateway and a server it cannot reach at
+`warn`. It counts in memory the connections opened and the bytes each way since the hub started
+(`Gateway::totals`). Each minute, `metrics_minute` keeps its connections open (`gateway_open`)
+and the bytes of the minute both ways (`gateway_bytes`; migration `0040_gateway_metrics.sql`),
+and the Machine page tells under "Sent today" what the gateway carried.
+
+In production it needs nothing but `HUB_WEB_ORIGINS` in `compose.yaml`: Caddy passes the
+WebSocket upgrade of `hub.rustcraft.dev` on to the hub with its `X-Forwarded-For`, and the
+datagrams stay on the machine (from the hub's container to the worlds' published ports through
+the gateway of its network, as the probes, and to the relay on its own loopback), so the
+firewall opens no new port. A reload of Caddy closes the WebSockets it carries (its
+`stream_close_delay`, none by default): the games in browsers reconnect.
 
 ## Realm agent
 
@@ -1241,6 +1312,13 @@ Migrations (`migrations/`) are applied at start. Every option has an environment
 | `--relay-max-sessions` | `HUB_RELAY_MAX_SESSIONS` | `50` (sessions of the relay at once) |
 | `--telemetry-dir` | `HUB_TELEMETRY_DIR` | (none: no snapshot taken; the folder of the telemetry's snapshots, "Performance telemetry") |
 | `--web-origins` | `HUB_WEB_ORIGINS` | `https://rustcraft.dev` (comma-separated: the pages of the browser game, "The browser game") |
+| `--gateway-allow` | `HUB_GATEWAY_ALLOW` | (none; comma-separated `ip:port` or `ip:port-port` the gateway also reaches, for local tests) |
+| `--gateway-max-connections` | `HUB_GATEWAY_MAX_CONNECTIONS` | `500` (connections of the gateway at once) |
+| `--gateway-max-per-ip` | `HUB_GATEWAY_MAX_PER_IP` | `16` (connections of the gateway at once from an address) |
+| `--gateway-max-datagram` | `HUB_GATEWAY_MAX_DATAGRAM` | `1500` (the largest datagram it carries, in bytes) |
+| `--gateway-idle-secs` | `HUB_GATEWAY_IDLE_SECS` | `30` (a connection without a datagram either way that long closes) |
+| `--gateway-up-packets` | `HUB_GATEWAY_UP_PACKETS` | `2000` (datagrams a browser sends in a second at most) |
+| `--gateway-up-bytes` | `HUB_GATEWAY_UP_BYTES` | `2097152` (bytes a browser sends in a second at most) |
 
 ## Deploy
 

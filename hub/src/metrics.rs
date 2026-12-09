@@ -1,7 +1,8 @@
 //! The metrics of each minute (`metrics_minute`), which the presence task writes
 //! ([`Recorder::record`]): the players by mode, the realms and the network's instances that run,
-//! the bytes the relay forwarded during the minute, the machine's memory in use and the bytes it
-//! sent (none when its probe does not answer), and the sessions of accounts. Kept
+//! the bytes the relay forwarded during the minute, the connections of the browser game's
+//! gateway and the bytes it carried, the machine's memory in use and the bytes it sent (none when
+//! its probe does not answer), and the sessions of accounts. Kept
 //! [`METRICS_DAYS`]. `GET /v1/admin/metrics?range=24h|7d|30d` reads them as series ([`series`]).
 
 use std::time::Duration;
@@ -21,6 +22,7 @@ pub const METRICS_DAYS: i64 = 30;
 #[derive(Debug, Default)]
 pub struct Recorder {
     relay_bytes: Option<u64>,
+    gateway_bytes: Option<u64>,
     net_sent: Option<u64>,
 }
 
@@ -43,17 +45,21 @@ impl Recorder {
         // the relay's total starts at 0 with the hub: the first minute takes it whole
         let relayed = relay.totals.relayed.bytes;
         let relay_bytes = delta(&mut self.relay_bytes, Some(relayed)).unwrap_or(relayed);
+        // the gateway's too
+        let carried = state.gateway.totals.bytes();
+        let gateway_bytes = delta(&mut self.gateway_bytes, Some(carried)).unwrap_or(carried);
         let host = state.probe.host().await.unwrap_or_default();
         let net_sent = delta(&mut self.net_sent, host.net_sent);
         let big = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
         let small = |n: u32| i32::try_from(n).unwrap_or(i32::MAX);
         sqlx::query(
             "INSERT INTO metrics_minute (at, official, realm, invite_host, invite_guest, \
-                 realms_running, network_running, relay_bytes, memory_used, net_sent, sessions) \
+                 realms_running, network_running, relay_bytes, memory_used, net_sent, sessions, \
+                 gateway_open, gateway_bytes) \
              SELECT date_trunc('minute', now()), $1, $2, $3, $4, \
                  (SELECT count(*) FROM realms WHERE kind = 'hosted' AND state = 'running'), \
                  (SELECT count(*) FROM realms WHERE kind <> 'hosted' AND state = 'running'), \
-                 $5, $6, $7, (SELECT count(*) FROM sessions WHERE expires_at > now()) \
+                 $5, $6, $7, (SELECT count(*) FROM sessions WHERE expires_at > now()), $8, $9 \
              ON CONFLICT (at) DO NOTHING",
         )
         .bind(small(presence.totals.official))
@@ -63,6 +69,8 @@ impl Recorder {
         .bind(big(relay_bytes))
         .bind(host.memory_used.map(big))
         .bind(net_sent.map(big))
+        .bind(i32::try_from(state.gateway.open()).unwrap_or(i32::MAX))
+        .bind(big(gateway_bytes))
         .execute(&state.db)
         .await?;
         Ok(())

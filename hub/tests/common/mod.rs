@@ -27,6 +27,7 @@ use ed25519_dalek::SigningKey;
 use rand::rngs::OsRng;
 use rustcraft_agent_protocol::{RealmState, Request as AgentRequest, Response as AgentResponse};
 use rustcraft_hub::{
+    gateway::{Gateway, Targets},
     github::GitHub,
     migrate,
     realms::{
@@ -34,7 +35,9 @@ use rustcraft_hub::{
         probe::{ProbeFuture, StatusProbe},
         Hosting,
     },
-    router, AppState,
+    router,
+    web::WebOrigins,
+    AppState,
 };
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -234,6 +237,18 @@ impl TestHub {
         // set their own
         realms.place_wait = std::time::Duration::ZERO;
         configure(&mut realms);
+        // the gateway reaches the worlds on this machine
+        let web_origins = Arc::new(WebOrigins::default());
+        let gateway = Arc::new(Gateway::new(
+            web_origins.clone(),
+            Targets::default().with_worlds(
+                &realms.host,
+                "127.0.0.1",
+                realms.base_port,
+                realms.slots,
+            ),
+            Default::default(),
+        ));
         let state = AppState {
             db,
             name: "Test hub".into(),
@@ -267,7 +282,8 @@ impl TestHub {
             ))),
             habitants: Default::default(),
             packs: Default::default(),
-            web_origins: Default::default(),
+            web_origins,
+            gateway,
         };
         Self {
             app: router(state.clone()),

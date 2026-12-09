@@ -1,6 +1,6 @@
 //! The pages of the browser game (README.md, "The browser game"): their origins may call the
-//! game's routes from another site (CORS, [`cors`]). Never the web admin's routes: its cookie
-//! stays readable by its own pages only.
+//! game's routes from another site (CORS, [`cors`]) and open the gateway (`crate::gateway`).
+//! Never the web admin's routes: its cookie stays readable by its own pages only.
 
 use std::{sync::Arc, time::Duration};
 

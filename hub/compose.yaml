@@ -86,6 +86,10 @@ services:
       # The full reports the games send (README.md, "Performance telemetry"): 14 days, 5 GiB at
       # most, in the volume below
       HUB_TELEMETRY_DIR: /var/lib/rustcraft-hub/telemetry
+      # The pages of the browser game (README.md, "The browser game"), at rustcraft.dev/play/:
+      # they call the game's routes from their site, and reach the worlds and the relay through
+      # the hub's gateway (/v1/gateway, a WebSocket through Caddy), which needs no port of its own
+      HUB_WEB_ORIGINS: https://rustcraft.dev
     configs:
       - source: network_games
         target: /etc/rustcraft/network.toml

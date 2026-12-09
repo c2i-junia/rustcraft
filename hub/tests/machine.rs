@@ -496,20 +496,22 @@ async fn the_machine_page_tells_its_worlds_slots_and_what_it_sent_today() {
     assert_ne!(worlds[0]["id"], gone.to_string());
 
     // two minutes of today, and one of yesterday that does not count
-    for (at, sent, relayed) in [
-        ("0 minutes", 1000_i64, 10_i64),
-        ("1 minute", 500, 5),
-        ("-1 minute", 7000, 70),
+    for (at, sent, relayed, gateway) in [
+        ("0 minutes", 1000_i64, 10_i64, 20_i64),
+        ("1 minute", 500, 5, 2),
+        ("-1 minute", 7000, 70, 700),
     ] {
         sqlx::query(
             "INSERT INTO metrics_minute (at, official, realm, invite_host, invite_guest, \
-                 realms_running, network_running, relay_bytes, memory_used, net_sent, sessions) \
+                 realms_running, network_running, relay_bytes, memory_used, net_sent, sessions, \
+                 gateway_open, gateway_bytes) \
              VALUES (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' \
-                 + $1::interval, 0, 0, 0, 0, 0, 0, $3, NULL, $2, 0)",
+                 + $1::interval, 0, 0, 0, 0, 0, 0, $3, NULL, $2, 0, 1, $4)",
         )
         .bind(at)
         .bind(sent)
         .bind(relayed)
+        .bind(gateway)
         .execute(&hub.state.db)
         .await
         .unwrap();
@@ -517,4 +519,5 @@ async fn the_machine_page_tells_its_worlds_slots_and_what_it_sent_today() {
     let page = body(call(&hub, "GET", "/v1/admin/machine", Some(&cookie), None).await).await;
     assert_eq!(page["traffic"]["sent"], 1500);
     assert_eq!(page["traffic"]["relayed"], 15);
+    assert_eq!(page["traffic"]["gateway"], 22);
 }

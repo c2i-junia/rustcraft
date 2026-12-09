@@ -198,8 +198,8 @@ pub struct ServeArgs {
     #[arg(long, env = "HUB_TELEMETRY_DIR")]
     pub telemetry_dir: Option<PathBuf>,
     /// The origins (comma-separated) of the pages of the browser game: they may call the game's
-    /// routes from their site (CORS). `scheme://host:*` takes any port of that host, for a local
-    /// test.
+    /// routes from their site (CORS) and open the gateway. `scheme://host:*` takes any port of
+    /// that host, for a local test.
     #[arg(
         long,
         env = "HUB_WEB_ORIGINS",
@@ -207,6 +207,12 @@ pub struct ServeArgs {
         default_value = crate::web::DEFAULT_ORIGINS
     )]
     pub web_origins: Vec<String>,
+    /// What the gateway may reach besides the worlds and the relay (comma-separated `ip:port` or
+    /// `ip:port-port`): for local tests only.
+    #[arg(long, env = "HUB_GATEWAY_ALLOW", value_delimiter = ',')]
+    pub gateway_allow: Vec<String>,
+    #[command(flatten)]
+    pub gateway: crate::gateway::LimitArgs,
 }
 
 /// Reads a one-line secret file, without the trailing whitespace.
