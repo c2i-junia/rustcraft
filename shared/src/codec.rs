@@ -256,6 +256,7 @@ mod tests {
                 orientation: bevy::math::Quat::IDENTITY,
                 parries: 0,
                 input_buffer_margin: -1,
+                place_wait_ms: 200,
             }),
             others: Vec::new(),
         });
@@ -306,6 +307,10 @@ mod tests {
                 generation: None,
             },
         ];
+        let updates = crate::messages::BlockUpdates {
+            ack_input_seq: 12,
+            updates,
+        };
         let message = ServerToClientMessage::BlockUpdates(updates.clone());
         assert_eq!(message.get_channel_id(), STC_GAMEPLAY_CHANNEL);
 

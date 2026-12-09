@@ -39,7 +39,7 @@ use ulid::Ulid;
 use crate::init::ServerTime;
 use crate::world::data::ServerWorldMap;
 
-fn create_new_mob_id() -> u128 {
+pub(crate) fn create_new_mob_id() -> u128 {
     Ulid::new().0
 }
 

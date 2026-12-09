@@ -6,8 +6,8 @@ use bevy::prelude::*;
 use bevy::tasks::{block_on, futures_lite::future, IoTaskPool, Task};
 use bevy_renet::RenetClient;
 use shared::messages::{
-    mob::MobUpdateEvent, BlockUpdate, ClientToServerMessage, DroppedItemsUpdate, FullChatMessage,
-    ItemMotions, PlayerSpawnEvent, ServerToClientMessage, WorldUpdate,
+    mob::MobUpdateEvent, BlockUpdate, BlockUpdates, ClientToServerMessage, DroppedItemsUpdate,
+    FullChatMessage, ItemMotions, PlayerId, PlayerSpawnEvent, ServerToClientMessage, WorldUpdate,
 };
 use shared::world::block_order::BlockOrder;
 
@@ -37,6 +37,7 @@ use crate::ui::hud::title::ModTitle;
 use crate::ui::hud::waiting_room::WaitingRoom;
 use crate::ui::hud::TradeUpdated;
 use crate::ui::menus::round_results::RoundResults;
+use crate::world::prediction::BlockPredictionLedger;
 use shared::players::blocks::PortalShot;
 use shared::players::movement::Look;
 use shared::world::SIX_OFFSETS;
@@ -283,6 +284,18 @@ fn observe(clock: &mut Option<(&mut RemoteClock, f64)>, tick: u64) {
     }
 }
 
+/// What the client predicted of its own edits, which the block updates and the cracks of the
+/// server settle (`world::prediction`): its ledger (none in a test without it), the local
+/// player, its last input, the last one the server acknowledged in the player's states
+/// (`OwnSync::acknowledged`), and the box its moves were predicted in.
+pub struct OwnEdits<'a> {
+    pub ledger: Option<&'a mut BlockPredictionLedger>,
+    pub me: Option<PlayerId>,
+    pub last_seq: u32,
+    pub acknowledged: u32,
+    pub near: Option<bevy::math::bounding::Aabb3d>,
+}
+
 pub fn update_world_from_network(
     commands: &mut Commands,
     client: &mut ResMut<RenetClient>,
@@ -304,6 +317,7 @@ pub fn update_world_from_network(
     ev_strike: &mut MessageWriter<Strike>,
     decoding: &mut DecodingChunkMessages,
     ev_shots: &mut MessageWriter<ShotFired>,
+    mut own: OwnEdits,
 ) {
     shared::perf_scope!("client.net.apply_messages");
     let mut messages = Vec::new();
@@ -332,6 +346,15 @@ pub fn update_world_from_network(
             missing.len()
         );
         client.send_game_message(ClientToServerMessage::ResendChunks(missing));
+    }
+    // The edits the server acknowledged long ago without restating their cells (their input
+    // lost) are given up, with the server's word held on them
+    if let Some(ledger) = own.ledger.as_deref_mut() {
+        for update in ledger.give_up(own.acknowledged) {
+            if let Some(update) = decoding.order.arrive(update) {
+                apply_block_update(world, ev_block_changed, update);
+            }
+        }
     }
     for msg in messages.into_iter().chain(chunk_messages) {
         crate::perf_report::count_message(&msg);
@@ -377,11 +400,32 @@ pub fn update_world_from_network(
                 }
             }
             // Applied as they come, each on the copy of its chunk it was made on: one whose
-            // chunk is still on its channel, or being decoded, waits for it
-            ServerToClientMessage::BlockUpdates(updates) => {
+            // chunk is still on its channel, or being decoded, waits for it. Those of a cell the
+            // client predicted an edit in wait for the edit to be acknowledged
+            ServerToClientMessage::BlockUpdates(BlockUpdates {
+                ack_input_seq,
+                updates,
+            }) => {
+                let updates = match own.ledger.as_deref_mut() {
+                    Some(ledger) => ledger.arrive(ack_input_seq, updates, &world.blocks, own.near),
+                    None => updates,
+                };
                 for update in updates {
                     if let Some(update) = decoding.order.arrive(update) {
                         apply_block_update(world, ev_block_changed, update);
+                    }
+                }
+            }
+            // The cracks of the others, and those of the local player it no longer predicts
+            ServerToClientMessage::BlockCracks(cracks) => {
+                for crack in cracks {
+                    let taken = own.ledger.as_deref_mut().is_none_or(|ledger| {
+                        ledger.takes_crack(&crack, own.me, own.last_seq)
+                    });
+                    if taken {
+                        world
+                            .blocks
+                            .set_crack(crack.position, crack.progress, crack.miner);
                     }
                 }
             }

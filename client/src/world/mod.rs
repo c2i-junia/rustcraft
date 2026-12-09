@@ -21,6 +21,7 @@ pub mod decor;
 pub mod flock;
 pub mod lightning;
 pub mod precipitation;
+pub mod prediction;
 pub mod rendering;
 pub mod sign_text;
 pub mod time;

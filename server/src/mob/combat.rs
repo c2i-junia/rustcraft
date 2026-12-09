@@ -97,6 +97,29 @@ pub struct MobWorld<'a> {
     pub shots: &'a mut Vec<ServerMob>,
     /// What the training dummies tell the players who strike them (`dummy`).
     pub reports: &'a mut Vec<(PlayerId, shared::messages::LangText)>,
+    /// Where the striker saw the mobs it aims at (`Rewind`).
+    pub rewind: Rewind<'a>,
+}
+
+/// Where the blow of an input meets the mobs: in the boxes they had when its striker drew them
+/// (`WorldHistory::seen_mob_box`), at the time of its click (`action_remote_tick`, its sub-tick
+/// included), no further back than the cap of its client (`rewind::rewind_cap_ticks`), as a blow
+/// on a player (`foes`). None of it, the present.
+#[derive(Clone, Copy)]
+pub struct Rewind<'a> {
+    pub history: Option<&'a super::rewind::WorldHistory>,
+    pub seen: Option<f64>,
+    pub cap_ticks: f64,
+}
+
+impl Rewind<'_> {
+    /// The box of the mob `id`, `mob`, where the striker saw it.
+    fn mob_box(&self, id: MobId, mob: &ServerMob) -> Aabb3d {
+        match self.history {
+            Some(history) => history.seen_mob_box(id, mob, self.seen, self.cap_ticks),
+            None => Aabb3d::new(mob.position, super::rewind::mob_half(mob)),
+        }
+    }
 }
 
 /// A player another one may strike: its id, its box as the striker saw it (`rewind`), which the
@@ -109,7 +132,7 @@ pub struct Foe {
 }
 
 /// The players but `striker` that a blow may meet: those alive, each with its box where the
-/// input of `striker` saw it (`BoxHistory::seen_box`), no further back than `cap_ticks`, the
+/// input of `striker` saw it (`WorldHistory::seen_box`), no further back than `cap_ticks`, the
 /// cap of its client (`rewind::rewind_cap_ticks`). Empty while the input of `striker` does not
 /// press the left button, which spares the work, unless it is `armed`: a blow of the duel may
 /// strike with the button up (`Fencing::may_strike`).
@@ -117,7 +140,7 @@ pub fn foes<'a>(
     players: impl IntoIterator<Item = &'a Player>,
     striker: PlayerId,
     input: &PlayerFrameInput,
-    (history, cap_ticks): (&super::rewind::BoxHistory, f64),
+    (history, cap_ticks): (&super::rewind::WorldHistory, f64),
     armed: bool,
 ) -> Vec<Foe> {
     if !armed && !input.is_pressed(NetworkAction::LeftClick) {
@@ -794,7 +817,7 @@ impl Aim {
         let Some(reach) = Reach::of(player, input, held, world.chunks) else {
             return aim;
         };
-        let mob = aimed_mob(player, &reach, world.mobs);
+        let mob = aimed_mob(player, &reach, world);
         aim.foe = world
             .foes
             .iter()
@@ -1836,19 +1859,24 @@ impl Reach {
     }
 }
 
-/// The nearest mob the player aims at, within its reach and before any block, and how far.
-fn aimed_mob(
-    player: &Player,
-    reach: &Reach,
-    mobs: &HashMap<MobId, ServerMob>,
-) -> Option<(MobId, f32)> {
-    mobs.iter()
+/// The nearest mob the player aims at, within its reach and before any block, and how far: in
+/// the box it had where the player saw it (`Rewind`), the geometry favouring the striker, but
+/// only with nothing solid between them now (`Reach::in_sight`), as a player struck.
+fn aimed_mob(player: &Player, reach: &Reach, world: &MobWorld) -> Option<(MobId, f32)> {
+    world
+        .mobs
+        .iter()
         .filter(|(_, mob)| !mob.kind.is_projectile())
         // Not the mount it rides
         .filter(|(id, _)| player.riding.is_none_or(|riding| riding.mob != **id))
         .filter_map(|(id, mob)| {
-            let half = Vec3::new(mob.width, mob.height, mob.depth) / 2.0;
-            Some((*id, reach.hit(&Aabb3d::new(mob.position, half))?))
+            let present = Aabb3d::new(mob.position, super::rewind::mob_half(mob));
+            let seen = world.rewind.mob_box(*id, mob);
+            let rewound = seen.min != present.min || seen.max != present.max;
+            if rewound && !reach.in_sight(&present, world.chunks) {
+                return None;
+            }
+            Some((*id, reach.hit(&seen)?))
         })
         .min_by(|a, b| a.1.total_cmp(&b.1))
 }
@@ -1895,6 +1923,9 @@ mod tests {
         shots: Vec<ServerMob>,
         reports: Vec<(PlayerId, shared::messages::LangText)>,
         rng: StdRng,
+        /// The boxes of the mobs kept, and the tick the striker draws them at.
+        history: Option<super::super::rewind::WorldHistory>,
+        seen: Option<f64>,
     }
 
     impl Arena {
@@ -1916,6 +1947,8 @@ mod tests {
                 shots: Vec::new(),
                 reports: Vec::new(),
                 rng: StdRng::seed_from_u64(1),
+                history: None,
+                seen: None,
             }
         }
 
@@ -1944,6 +1977,11 @@ mod tests {
                 shockwaves: &mut self.shockwaves,
                 shots: &mut self.shots,
                 reports: &mut self.reports,
+                rewind: Rewind {
+                    history: self.history.as_ref(),
+                    seen: self.seen,
+                    cap_ticks: super::super::rewind::rewind_cap_ticks(None, 0),
+                },
             };
             let aim = Aim::of(player, &input, &world);
             interact(player, &input, &aim, &mut world, &mut self.rng);
@@ -1983,7 +2021,7 @@ mod tests {
         target: Player,
         duels: Duels,
         /// The boxes of the target kept, and the tick the striker draws it at.
-        history: super::super::rewind::BoxHistory,
+        history: super::super::rewind::WorldHistory,
         seen: Option<f64>,
     }
 
@@ -2085,6 +2123,50 @@ mod tests {
         );
         duel.tick(true);
         assert_eq!(duel.target.health, MAX_HEALTH);
+    }
+
+    /// A pig two blocks ahead of the striker at the ticks of the world 9 and 12, then a block and
+    /// a half east at 15, a wall between it and the striker or not; the present is tick 16.
+    fn pig_gone_aside(wall: bool) -> Arena {
+        let mut arena = Arena::with(ServerMob::new(MobKind::Pig, AHEAD));
+        let mut history = super::super::rewind::WorldHistory::default();
+        for tick in [9, 12, 15] {
+            if tick == 15 {
+                arena.mobs.get_mut(&7).unwrap().position.x += 1.5;
+            }
+            let mobs = &arena.mobs;
+            history.record_mobs(tick, mobs.iter().map(|(&id, mob)| (id, mob)), mobs);
+        }
+        history.record(15, []);
+        arena.history = Some(history);
+        if wall {
+            arena.chunks.fill_box(
+                IVec3::new(1, -1, -2),
+                IVec3::new(1, 2, -1),
+                shared::world::BlockId::Stone,
+            );
+        }
+        arena
+    }
+
+    #[test]
+    fn a_blow_on_a_mob_is_judged_where_the_striker_saw_it_at_the_sub_tick_of_its_click() {
+        let hurt = |seen: Option<f64>, wall: bool| {
+            let mut arena = pig_gone_aside(wall);
+            arena.seen = seen;
+            let mut player = fighter(1, Some(ItemId::IronSword));
+            arena.tick(&mut player, &NetworkAction::LeftClick, true);
+            arena.slain.contains(&7) || arena.mobs[&7].damage > 0
+        };
+        // Drawn where it stood: struck, though it went aside since
+        assert!(hurt(Some(12.0), false));
+        // A click half a tick into the step after 12 (`action_remote_tick`): still there
+        assert!(hurt(Some(12.0 + 128.0 / 256.0), false));
+        // Drawn most of the way aside, or at present: missed
+        assert!(!hurt(Some(14.5), false));
+        assert!(!hurt(None, false));
+        // Gone behind a wall since: the blow does not cross it
+        assert!(!hurt(Some(12.0), true));
     }
 
     #[test]

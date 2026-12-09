@@ -474,8 +474,27 @@ pub fn poll_network_messages(
     mut weather: ResMut<ClientWeather>,
     mut ev_strike: MessageWriter<Strike>,
     mut decoding: ResMut<DecodingChunkMessages>,
-    mut ev_shots: MessageWriter<ShotFired>,
+    (mut ev_shots, mut ledger, target, (tick_buffer, sync), own_player): (
+        MessageWriter<ShotFired>,
+        Option<ResMut<crate::world::prediction::BlockPredictionLedger>>,
+        Res<TargetServer>,
+        (
+            Option<Res<crate::network::buffered_client::PlayerTickInputsBuffer>>,
+            Option<Res<crate::player::OwnSync>>,
+        ),
+        Query<&shared::players::Player, With<crate::player::CurrentPlayerMarker>>,
+    ),
 ) {
+    let own = crate::network::world::OwnEdits {
+        ledger: ledger.as_deref_mut(),
+        me: target.session_token,
+        last_seq: tick_buffer.map_or(0, |buffer| buffer.last_seq),
+        acknowledged: sync.map_or(0, |sync| sync.acknowledged()),
+        near: own_player
+            .single()
+            .ok()
+            .map(|player| bevy::math::bounding::Aabb3d::new(player.position, player.half_size())),
+    };
     update_world_from_network(
         &mut commands,
         &mut client,
@@ -496,6 +515,7 @@ pub fn poll_network_messages(
         &mut ev_strike,
         &mut decoding,
         &mut ev_shots,
+        own,
     );
 }
 

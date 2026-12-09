@@ -1809,10 +1809,18 @@ fn chunk_faces<O: FaceObserver>(
         // through, and the material of the liquids draws the waves and the mirror of water:
         // it goes with the solid faces, sloping as water
         let blended = visibility == BlockTransparency::Liquid && block.id != BlockId::Lava;
-        // The cracks of a block being broken (stages 0 to 9) are drawn over each of its
-        // faces. A custom texture folder may lack the texture: no cracks then.
-        let cracks = (block.breaking_progress > 0)
-            .then(|| looks.cracks[block.get_breaking_level() as usize])
+        // The cracks of a block being broken (stages 0 to 9), an overlay of the blocks
+        // (`ChunkMap::cracks`), are drawn over each of its faces. A custom texture folder may
+        // lack the texture: no cracks then.
+        let progress = if world_map.cracks().is_empty() {
+            0
+        } else {
+            world_map
+                .cracks()
+                .progress(to_global_pos(chunk_pos, &local_block_pos))
+        };
+        let cracks = (progress > 0)
+            .then(|| looks.cracks[shared::world::breaking_level(block.id, progress) as usize])
             .flatten();
 
         let look = looks.of(block);
@@ -2671,11 +2679,11 @@ mod tests {
 
     fn cracked_stone_mesh(tiles: &HashMap<String, u32>, progress: u8) -> usize {
         let mut chunk = Chunk::new();
-        let mut block = BlockData::new(BlockId::Stone, BlockDirection::Front);
-        block.breaking_progress = progress;
+        let block = BlockData::new(BlockId::Stone, BlockDirection::Front);
         chunk.set(IVec3::new(1, 1, 1), block);
         let mut world = ChunkMap::default();
         world.insert_chunk(IVec3::ZERO, chunk.clone());
+        world.set_crack(IVec3::new(1, 1, 1), progress, None);
         generate_chunk_mesh(&world, &chunk, &IVec3::ZERO, &BlockLooks::new(tiles))
             .solid_mesh
             .map_or(0, |mesh| mesh.count_vertices())
@@ -2853,9 +2861,13 @@ mod tests {
         let looks = BlockLooks::new(&tiles).with_opaque_textures(opaque);
         let mut world = ChunkMap::default();
         world.insert_chunk(IVec3::ZERO, Chunk::new());
-        let mut cracked = BlockData::new(BlockId::Stone, BlockDirection::Front);
-        cracked.breaking_progress = shared::world::BREAK_PROGRESS_FULL / 2;
+        let cracked = BlockData::new(BlockId::Stone, BlockDirection::Front);
         world.set_block(IVec3::new(3, 3, 3), cracked);
+        world.set_crack(
+            IVec3::new(3, 3, 3),
+            shared::world::BREAK_PROGRESS_FULL / 2,
+            None,
+        );
         world.set_block(
             IVec3::new(9, 3, 3),
             BlockData::new(BlockId::Stone, BlockDirection::Front),

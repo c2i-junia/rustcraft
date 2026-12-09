@@ -360,6 +360,131 @@ Replaces `BoxHistory` (`server/src/mob/rewind.rs`).
 - Bed Wars' protected zones (`common::protected`) are replicated to the client (a mod-declared
   region set), so a placement there is refused by the prediction, never placed then reverted.
 
+### As built (amended with the Phase 5 lot)
+
+**One history for every rewind (§4 closed).** `WorldHistory` (`server/src/mob/rewind.rs`)
+replaced `BoxHistory`: the boxes of the players at the end of each of the last
+`HISTORY_TICKS = 30` real-time ticks (500 ms) and of each mob awake at each world tick (20 Hz,
+the ticks mobs move at), the very states the clients draw. A claim is lerped between the two
+samples around `action_remote_tick` (the input's `remote_tick` placed back at its click by
+`subtick_frac`), so a blow at 60 Hz is judged between world ticks against a mob too. Nothing
+goes back across a teleport: a player's `teleport_epoch`, a mob's `passes` through a portal, or
+a move faster than the clients would draw. The cap is the client's (`rewind_cap_ticks`), as
+settled in §4. Melee (`combat::foes`, PvP and player against mob) and the bots' perception
+read it.
+
+**Shots flown ahead.** Each input notes what its client saw (`ShooterView { seen, cap_ticks,
+lead_secs }`, `WorldHistory::note_view`), `lead_secs = fast_forward_secs(rtt) =
+min(RTT / 2, MAX_FAST_FORWARD_SECS = 120 ms)` (0 for a bot or a client with no RTT yet). Once
+every input of the tick is simulated, each arrow shot and dagger thrown is flown ahead by its
+shooter's `lead_secs` in substeps of at most one real-time tick (`arrow::fast_forward`), each
+substep against the boxes the shooter saw at `seen + elapsed` (`seen_box`, `seen_mob_box`): an
+arrow that hit on its way is no mob, it only lands its blow. A fireball a mod launches for a
+player (`fireball::launch`) is flown ahead the same way from its owner's view (`view_of`) and
+may burst on its way (the burst is kept as any). Past the fast-forward, projectiles fly at
+present.
+
+**Mining decoupled from the blocks.** The cracks are an overlay of the chunks,
+`MiningCracks` in `ChunkMap` (`shared/src/world/mining.rs`): `Crack { progress, miner }` by cell,
+laid only on a block that stands and gone with it, with its own change log
+(`take_changed_cracks`, each change with the crack before). A hit changes no block, so it sends
+no block update, re-meshes a chunk only when the crack changes stage, and no late block update
+resurrects a block or puts a crack back. The server sends the changes as
+`ServerToClientMessage::BlockCracks(Vec<BlockCrack { position, progress, miner }>)` (appended,
+gameplay channel, chunks the client has), and mends idle cracks in the overlay
+(`server/src/world/cracks.rs`: 0.5 s, then a stage at a time over at most 2 s, the miner kept).
+Not the plan's `HashMap<IVec3, (PlayerId, u8)>` on the server alone: the client holds the same
+overlay, which its mesher reads. `BlockData::breaking_progress` stays, always 0 in a live
+world, for the formats that carry it (chunk files, RON saves, the wire): old saves load as
+before and their value is ignored, so no `legacy.rs` reader was needed. A client predicts the
+cracks of its own player and never applies the server's cracks of a block its player hit within
+`LIVE_CRACK_SEQS = 30` inputs (older than its own), nor any crack of a cell with a pending edit
+or of air.
+
+**`BlockPredictionLedger`** (`client/src/world/prediction.rs`). The plan's re-raycast of a
+client-told `target` was not built: the server raycasts itself, and settles any disagreement
+through the ledger.
+
+- An input whose prediction changed a block names its cell (`PlayerFrameInput::predicted_block`,
+  the last fixed step of the frame; `ClientInputQueue` keeps it through a salvaged or made-up
+  input). The server touches that cell once it simulated the input, whatever it did there
+  (`ChunkMap::touch_block` in `simulate_player_block_interactions`): accepted, refused, another
+  face, a mob in the way, a block the client did not know of.
+- `ServerToClientMessage::BlockUpdates` is now `BlockUpdates { ack_input_seq, updates }`: the
+  last input of the receiving player the server simulated (`last_input_seq`).
+- The ledger records each predicted cell with the seq of the last input that changed it. An
+  update of a pending cell while `ack_input_seq` is older is stale: held, never drawn. Once
+  `ack_input_seq` reaches the edit, the cell is settled: the held update, then the batch, are
+  applied. A refused edit is undone within a round trip; no predicted block outlives its
+  acknowledgement. An edit the server never restated (its input lost and made up) is given up
+  `GIVE_UP_SEQS = 120` inputs past the acknowledged seq.
+- A settled cell whose block changed against the prediction and touches the player's box sets a
+  reconcile flag: the next `OwnMotion` replays the movement even when its state matches
+  (`reconcile_prediction(..., settled)`), so a player standing on a refused block falls at once.
+- The cadence of the placements follows the server: `OwnMotion::place_wait_ms`
+  (`place_wait_to_wire`, `u16::MAX` = until release) is compared with the wait the client
+  predicted after that input (`predicted_place_wait`, last step of a frame); on a mismatch the
+  client shifts its current wait by the difference, once per input (`align_place_wait`).
+
+**Inventory consumption replay.** The client notes what the prediction of each frame used up
+(`shared/src/players/consumption.rs`: `Consumption { slot, item, count, left }`, from
+`consumed_since`, on the first step of the frame, client only, not on the wire) and, on each
+`OwnMotion`, replays the consumption of the inputs not acknowledged yet on the server's
+inventory before the inventory actions: placing a stack faster than a round trip never shows a
+count come back, nor predicts a block past an empty stack. Bow arrows are not predicted, so not
+replayed.
+
+**Bed Wars protected zones.** No new mod-declared region set: the pack gives each player its
+build zones as the build zone of the map of the round minus its protected boxes
+(`common::allowed_zones`, `protected_boxes` minus by slabs, the tallest first: 101 boxes on each
+map of eight bases, both stalls of each base kept free) through the existing `set-build-zones`,
+which the client's prediction already reads (`Player::may_build_at`): a placement at a spawn, a
+shop or a generator is refused by the prediction, never placed then reverted. The host's cap
+(`BUILD_ZONES`) went from 32 to 128 boxes.
+
+**Tests.** `server/src/mob/arrow.rs` and `fireball.rs` (a lagged shooter's shot starts its
+one-way delay ahead and hits a strafing player, or a mob between world ticks, where it was seen;
+the same shot judged at present misses), `rewind.rs` (mobs, teleports, passes),
+`client/src/world/prediction.rs` (the ledger, and a lagged harness at 100 ms where a mined block
+never steps back nor comes back, and a block placed against one the server no longer has is
+taken back within a round trip), `client/src/player/update.rs` (the last blocks of a stack
+placed within a round trip never come back; the wait follows the server's),
+`server/src/world/cracks.rs`, `server/tests/session.rs` (cracks then one update, never a whole
+chunk; mending sends cracks only), `server/tests/bedwars_pack.rs` (protected cells refused by
+`may_build_at`) and the Bed Wars `common` tests (the zones are the build zone but the protected
+cells).
+
+## Final architecture
+
+What netcode v2 leaves, end to end:
+
+- **Clocks.** Players, combat and projectiles at 60 Hz (`REALTIME_TICKS_PER_SECOND`); the world
+  (mobs' AI and motion, liquids, growth, chunks) at 20 Hz, one world tick every
+  `WORLD_TICK_RATIO = 3` real-time ticks. The client predicts its player at a fixed 60 Hz step
+  and draws between steps (render alpha).
+- **Inputs.** One `PlayerFrameInput` per fixed step, keyed by `InputSeq`, sent unreliably with
+  redundancy, its click placed within the step by `subtick_frac`, carrying the client's
+  `remote_tick`, `interpolation_ms` and `predicted_block`. The server takes them from
+  `ClientInputQueue` (a small buffer, the client's clock nudged to keep it, lost inputs salvaged
+  or made up), one per tick, simulated with the client's very code (symmetric step).
+- **Own player.** `OwnMotion` acknowledges the last seq; the client replays its unacknowledged
+  inputs on top of the server's state when it differs past `approx_eq` (or when a settled block
+  edit touches it), smoothing the error away (`VisualErrorOffset`), snapping on a
+  `teleport_epoch`. The inventory replays the unacknowledged consumption; the placement wait
+  follows the server's.
+- **Others.** One `RemoteClock` for players, bots, mobs, projectiles and dropped items, drawn
+  between snapshots a small adaptive delay behind (33 ms on a clean network).
+- **Lag compensation.** `WorldHistory`: the geometry of a blow is judged where its striker saw
+  its target (players and mobs, sub-tick, capped by the client's RTT), its defences at present
+  (`Dodged`, `Parried`, `Shielded` told, never a silent refusal); arrows, daggers and fireballs
+  of a lagged shooter are flown ahead by its one-way delay against the boxes it saw. Bots
+  perceive through the same history.
+- **Blocks.** Cracks are an overlay, sent on their own; block updates go on the gameplay
+  channel, ordered against their chunk by generation and stamped with the input they
+  acknowledge; the client's `BlockPredictionLedger` holds stale news of its own edits and
+  settles them on acknowledgement: no ghost block, no block resurrected, no crack stepping back.
+  Mods restrict building through build zones the prediction knows.
+
 ## Protocol
 
 - `PROTOCOL_ID` (`crates/protocol/src/lib.rs`) went **141 → 143** in Phase 1A, inside the
@@ -388,7 +513,7 @@ Replaces `BoxHistory` (`server/src/mob/rewind.rs`).
 | `strafing_hitreg_under_jitter_and_loss_is_measured` | blows seen on screen and refused, strafing target, 0 to 150 ms with jitter and loss | Phase 4: < 3 % at every row |
 | `knockback_combo_hitreg_is_measured` | the same during a sprinted knockback combo | Phase 4: < 3 % |
 | `movement_reconciliation_over_the_pipes_is_measured` | acks, mispredictions, worst error, end drift | strict today: zero mismatches on a flat floor, kept through Phases 2 and 3 |
-| `block_edits_over_the_pipes_are_measured` | click → confirmation and break latencies | Phase 5: ledger confirmation in one RTT, zero ghost |
+| `block_edits_over_the_pipes_are_measured` | click → confirmation and break latencies | Phase 5: ledger confirmation in one RTT, zero ghost (pinned by the lagged harness of `client/src/world/prediction.rs`) |
 
 Each phase switches its scenarios' pipes to its channels (Phase 1: inputs `Unreliable` with
 redundancy, snapshots `Unreliable`) and its clocks to `REALTIME_TPS`, then tightens the

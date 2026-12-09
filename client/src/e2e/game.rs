@@ -428,9 +428,8 @@ fn the_click_that_closes_a_ui_does_not_reach_the_world() {
         .world()
         .resource::<ClientWorldMap>()
         .blocks
-        .get_block(target)
-        .unwrap()
-        .breaking_progress;
+        .cracks()
+        .progress(target);
     assert_eq!(progress, 0);
 
     // A new click in gameplay does place a block there

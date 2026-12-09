@@ -1126,3 +1126,38 @@ fn the_region_of_a_base_holds_nothing_of_another_island() {
         }
     }
 }
+
+#[test]
+fn the_zones_of_a_player_are_the_build_zone_but_the_protected_cells() {
+    let within = |[x, y, z]: [i32; 3], (low, high): CellBox| {
+        (low[0]..=high[0]).contains(&x)
+            && (low[1]..=high[1]).contains(&y)
+            && (low[2]..=high[2]).contains(&z)
+    };
+    let (low, high) = build_zone();
+    for map in &MAPS {
+        let zones = allowed_zones(map);
+        // Every cell of the levels the protected ones are on, and those around them
+        for y in SURFACE_Y..=SURFACE_Y + 4 {
+            for x in low[0]..=high[0] {
+                for z in low[2]..=high[2] {
+                    let cell = [x, y, z];
+                    let allowed = zones.iter().filter(|zone| within(cell, **zone)).count();
+                    let free = usize::from(!protected(map, cell));
+                    assert_eq!(allowed, free, "{} {cell:?}", map.name);
+                }
+            }
+        }
+        // The corners of the build zone, and out of it
+        assert!(zones.iter().any(|zone| within(low, *zone)));
+        assert!(zones.iter().any(|zone| within(high, *zone)));
+        assert!(!zones
+            .iter()
+            .any(|zone| within([low[0] - 1, low[1], low[2]], *zone)));
+        assert!(!zones
+            .iter()
+            .any(|zone| within([high[0], high[1] + 1, high[2]], *zone)));
+        // as many as the host takes at most (`server::mods::host::BUILD_ZONES`)
+        assert!(zones.len() <= 128, "{}: {} zones", map.name, zones.len());
+    }
+}

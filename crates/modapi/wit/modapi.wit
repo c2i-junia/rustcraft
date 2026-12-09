@@ -311,7 +311,7 @@ interface players {
   /// `use-item` no more meanwhile, and the gauge of the recharge under its reticle fills while
   /// it holds it. 0 ends it.
   set-cooldown: func(player: player-id, item: item-id, ticks: u32);
-  /// Lets `player` build only inside `zones` (32 boxes at most, the others dropped): the server
+  /// Lets `player` build only inside `zones` (128 boxes at most, the others dropped): the server
   /// refuses a block it would break or place, or a liquid or a fire it would pour or light,
   /// outside them, and its client predicts the same, so that nothing flickers. None lets it
   /// build anywhere its game mode lets it; an empty list nowhere. Kept until the player

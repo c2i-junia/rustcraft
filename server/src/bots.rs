@@ -35,7 +35,7 @@ use shared::{fixed_step_ms, REALTIME_TICKS_PER_SECOND, TICKS_PER_SECOND};
 
 use crate::init::{RealtimeTick, ServerLobby, ServerTime};
 use crate::mob::path::{self, Walker};
-use crate::mob::rewind::BoxHistory;
+use crate::mob::rewind::WorldHistory;
 use crate::network::broadcast_chat::{system_line, tell_players};
 use crate::network::extensions::SendGameMessageExtension;
 use crate::world::data::ServerWorldMap;
@@ -598,7 +598,7 @@ fn camera_at(eyes: Vec3, look: Vec3, yaw_hint: Vec3) -> Transform {
 }
 
 /// A living player a bot attacks, as the bot sees it: where it was `BotStyle::perception_ms`
-/// ago (`BoxHistory::seen_box`), as a player's eyes see the others late.
+/// ago (`WorldHistory::seen_box`), as a player's eyes see the others late.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Seen {
     pub position: Vec3,
@@ -608,7 +608,7 @@ pub(crate) struct Seen {
 impl Seen {
     /// `target` as a bot of `style` sees it now, from the boxes the players were at
     /// (`history`, by real-time tick).
-    fn of(target: &Player, style: &BotStyle, history: &BoxHistory) -> Self {
+    fn of(target: &Player, style: &BotStyle, history: &WorldHistory) -> Self {
         let late = f64::from(style.perception_ms()) * REALTIME_TICKS_PER_SECOND as f64 / 1000.0;
         let seen = history.seen_box(target, history.now().map(|now| now as f64 - late), late);
         Self {
@@ -1034,7 +1034,7 @@ pub fn step(world_map: &mut ServerWorldMap, now: u64) -> Vec<(PlayerId, PlayerFr
             .attack
             .and_then(|id| world_map.players.get(&id))
             .filter(|target| !target.is_dead())
-            .map(|target| Seen::of(target, &bot.style, &world_map.boxes));
+            .map(|target| Seen::of(target, &bot.style, &world_map.history));
         inputs.push((
             id,
             input_of(
@@ -1073,7 +1073,7 @@ mod tests {
         // A target running a block a real-time tick east, at the ticks 10 to 19; the present is
         // tick 20, and 117 ms are 7.02 real-time ticks
         let mut target = Player::new(9, "target".into(), Vec3::ZERO, Transform::default());
-        let mut history = BoxHistory::default();
+        let mut history = WorldHistory::default();
         for tick in 10..20 {
             target.position.x = tick as f32;
             history.record(tick, [&target]);

@@ -559,7 +559,7 @@ fn a_duel_of_collapse_counts_the_seconds_up() {
             assert_eq!(block_at(&world_map, edge), None);
             let drawn = clock.1.iter().any(|(_, message)| {
                 matches!(message, ServerToClientMessage::BlockUpdates(updates)
-                    if updates.iter().any(|u| u.position == edge
+                    if updates.updates.iter().any(|u| u.position == edge
                         && u.block.map(|block| block.id) == Some(snow)))
             });
             assert!(drawn, "the top floor drawn as it was");

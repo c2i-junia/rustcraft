@@ -251,14 +251,22 @@ pub fn player_movement_system(
     let mut input = frame_inputs.0.clone();
     for step in 0..steps {
         if step > 0 {
-            // What happens once came with the first step
+            // What happens once came with the first step, and what the clicks of the frame used
+            // up of the inventory with it, where the server simulates them first
             input.inputs.retain(|action| {
                 !matches!(action, NetworkAction::Glide | NetworkAction::ToggleFlyMode)
             });
             input.inventory_actions.clear();
             input.cast = None;
             input.subtick_frac = 0;
+            input.consumed.clear();
         }
+        // The cell the clicks of the frame changed is restated by the server once it simulated
+        // the frame whole, after its last step (`world::prediction`), and the wait before the
+        // next block placed checked there (`OwnMotion::place_wait_ms`)
+        let last = step + 1 == steps;
+        input.predicted_block = frame_inputs.0.predicted_block.filter(|_| last);
+        input.predicted_place_wait = last.then_some(player.place_wait_ms);
         let seq = tick_buffer.next_seq();
         input.delta_ms = fixed_step_ms(u64::from(seq));
         if let Some(clock) = clock.as_deref_mut() {

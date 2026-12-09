@@ -175,6 +175,7 @@ pub fn broadcast_player_states_system(
             input_buffer_margin: queues
                 .as_deref()
                 .map_or(0, |queues| queues.margin(player.id)),
+            place_wait_ms: shared::messages::place_wait_to_wire(player.place_wait_ms),
         };
         let mut batches = others.chunks(PLAYER_MOTIONS_PER_SNAPSHOT);
         let first = batches.next().unwrap_or_default();

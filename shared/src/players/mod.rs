@@ -7,6 +7,7 @@ pub mod blocks;
 pub mod bow;
 pub mod collision;
 pub mod constants;
+pub mod consumption;
 mod data;
 pub mod effects;
 pub mod enchanting;

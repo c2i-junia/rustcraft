@@ -613,6 +613,9 @@ pub fn handle_player_inputs_system(
     // slams of the Anvil Heels, the plunges of the duel and the gusts of the Gust Bellows, which
     // reach the other players
     let mut blows = Vec::new();
+    // The arrows shot and the daggers thrown, flown ahead by the delay of their shooters once
+    // the blows landed
+    let mut shots = Vec::new();
     let mut slams = Vec::new();
     let mut plunges = Vec::new();
     let mut gusts = Vec::new();
@@ -641,8 +644,10 @@ pub fn handle_player_inputs_system(
         // round trip is not measured yet, or a bot, gets the most. It is judged at the moment of
         // its click within the step (`action_remote_tick`)
         let rtt = trips.as_deref().and_then(|trips| trips.of(ev.client_id));
+        let seen = action_remote_tick(&ev.input);
+        let cap_ticks = crate::mob::rewind::rewind_cap_ticks(rtt, ev.input.interpolation_ms);
         let judged = PlayerFrameInput {
-            remote_tick: action_remote_tick(&ev.input),
+            remote_tick: seen,
             ..PlayerFrameInput::default()
         };
         let foes = combat::foes(
@@ -652,11 +657,18 @@ pub fn handle_player_inputs_system(
                 inputs: ev.input.inputs.clone(),
                 ..judged
             },
-            (
-                &world_map.boxes,
-                crate::mob::rewind::rewind_cap_ticks(rtt, ev.input.interpolation_ms),
-            ),
+            (&world_map.history, cap_ticks),
             armed,
+        );
+        // Its shots are flown ahead from what it saw (`rewind::fast_forward_secs`): its arrows
+        // below, and the fireballs its mod launches for it
+        world_map.history.note_view(
+            ev.client_id,
+            crate::mob::rewind::ShooterView {
+                seen,
+                cap_ticks,
+                lead_secs: crate::mob::rewind::fast_forward_secs(rtt),
+            },
         );
         let Some(player) = players.get_mut(&ev.client_id) else {
             warn!("Ignoring inputs from unknown player {}", ev.client_id);
@@ -678,8 +690,13 @@ pub fn handle_player_inputs_system(
             scripted: &world_map.mod_events.mobs,
             scripted_uses: &mut world_map.mod_mob_uses,
             shockwaves: &mut plunges,
-            shots: &mut born,
+            shots: &mut shots,
             reports: &mut world_map.training_reports,
+            rewind: combat::Rewind {
+                history: Some(&world_map.history),
+                seen,
+                cap_ticks,
+            },
         };
         // What the input aims at is judged as it comes; its clicks there are not for the block
         // behind, and the rest of the input sees them all, as the client's prediction does
@@ -863,7 +880,8 @@ pub fn handle_player_inputs_system(
             }
             // its shooter, whose feathers it wears on the clients (the Workshop's)
             shot.owner = Some(player.name.clone());
-            born.push(shot);
+            // flown ahead once every input of the tick is in (`arrow::fast_forward`)
+            shots.push(shot);
         }
         if rules.hunger {
             player.exhaust(outcome.exhaustion);
@@ -980,6 +998,13 @@ pub fn handle_player_inputs_system(
                 killer: Some(striker),
             });
         }
+    }
+
+    // An arrow (or a dagger thrown) of a lagged shooter starts where its shooter saw it leave,
+    // having met on its way what its shooter saw there (`rewind`); one that hit on its way is no
+    // mob
+    for shot in shots {
+        born.extend(crate::mob::arrow::fast_forward(shot, world_map, &mut rng));
     }
 
     world_map.boss.eggs.extend(mother_eggs);

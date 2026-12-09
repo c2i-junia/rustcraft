@@ -35,6 +35,30 @@ pub struct BlockUpdate {
     pub generation: Option<u64>,
 }
 
+/// The updates of the blocks a broadcast tells a client, on the gameplay channel.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+pub struct BlockUpdates {
+    /// The last input of the client's player the server had simulated when it sent them
+    /// (`PlayerFrameInput::seq`, 0 for none): the edits of that input and of every one before
+    /// it are in these updates or in earlier ones, so that the client settles the edits it
+    /// predicted up to it (`BlockPredictionLedger`), and holds back an update of a cell where
+    /// it predicted a later one.
+    pub ack_input_seq: u32,
+    pub updates: Vec<BlockUpdate>,
+}
+
+/// The crack of a block being mined (`world::mining`), as the server has it now: sent to the
+/// clients that have its chunk when it changed, on the gameplay channel.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct BlockCrack {
+    pub position: IVec3,
+    /// 0 once it is mended, or its block gone.
+    pub progress: u8,
+    /// The player whose hit cracked it last: a client predicts the cracks of its own player,
+    /// and never takes the server's late word on one it is mining.
+    pub miner: Option<PlayerId>,
+}
+
 /// What a client is told of a dropped item: enough to draw it and to move it until the next
 /// update.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

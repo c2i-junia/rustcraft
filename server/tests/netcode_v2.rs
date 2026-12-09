@@ -1714,7 +1714,7 @@ fn a_block_edit_that_overtakes_its_chunk_is_applied_on_it_once_it_comes() {
         tick_links(&mut app, &mut [&mut link]);
         for (_, message) in link.take() {
             if let ServerToClientMessage::BlockUpdates(updates) = message {
-                edits.extend(updates.into_iter().filter(|u| u.position == edited));
+                edits.extend(updates.updates.into_iter().filter(|u| u.position == edited));
             }
         }
     }

@@ -557,7 +557,22 @@ pub fn request_remesh_of_changed_blocks_system(
         }
     }
     let changed = world_map.blocks.take_changed_blocks();
+    // A crack drawn at a new stage meshes its block's chunk; one that grew within its stage,
+    // nothing (`shared::world::mining`)
+    let cracks = world_map.blocks.take_changed_cracks();
     let blocks = &world_map.blocks;
+    let stage = |position: IVec3, crack: Option<shared::world::Crack>| {
+        let block = blocks.get_block(position)?;
+        let crack = crack.filter(|crack| crack.progress > 0)?;
+        Some(shared::world::breaking_level(block.id, crack.progress))
+    };
+    let cracked: Vec<IVec3> = cracks
+        .into_iter()
+        .filter(|&(position, before)| {
+            stage(position, before) != stage(position, blocks.crack(position))
+        })
+        .map(|(position, _)| global_block_to_chunk_pos(&position))
+        .collect();
     let chunks_to_remesh: HashSet<IVec3> = changed
         .into_iter()
         .filter(|pos| !unchanged_look.contains(pos) || drawn_again.contains(pos))
@@ -569,6 +584,7 @@ pub fn request_remesh_of_changed_blocks_system(
                 .into_iter()
                 .chain(lit.into_iter().flatten())
         })
+        .chain(cracked)
         .collect();
     for chunk_pos in chunks_to_remesh {
         ev_render.write(WorldRenderRequestUpdateEvent::ChunkToReload(chunk_pos));
@@ -1747,6 +1763,8 @@ pub(super) fn spawn_meshing_tasks(
             *nearby.portals_mut() = portals.clone();
             // and the chests drawn open, as models of their own, not at all
             nearby.open_lids.clone_from(&blocks.open_lids);
+            // and the cracks of the blocks being mined over them
+            nearby.clone_cracks_from(blocks);
             Arc::new(nearby)
         })
     };

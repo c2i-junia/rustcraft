@@ -223,6 +223,7 @@ fn a_mod_command_answers_and_changes_the_world() {
     let probe_block = BlockId::from_name("probe_block").expect("the probe pack's block");
     client.wait_for("the probe block", |m| match m {
         ServerToClientMessage::BlockUpdates(updates) => updates
+            .updates
             .iter()
             .any(|u| u.position == cell && u.block.map(|b| b.id) == Some(probe_block))
             .then_some(()),

@@ -371,7 +371,7 @@ pub struct Player {
     #[serde(skip)]
     pub mining_carry_ms: u64,
     /// The block the player's last mining hits went to, and the part of a step of its
-    /// `breaking_progress` they did beyond the steps it took, in hits: a block of `n` hits
+    /// crack (`ChunkMap::crack`) they did beyond the steps it took, in hits: a block of `n` hits
     /// takes `BREAK_PROGRESS_FULL` steps in `n` hits, whether `n` is above or below it.
     #[serde(skip)]
     pub mining_at: Option<IVec3>,

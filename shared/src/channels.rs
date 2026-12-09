@@ -146,6 +146,7 @@ impl ChannelResolvableExt for ServerToClientMessage {
             // A block edit no longer waits behind the chunks: the client orders it against
             // its chunk by `BlockUpdate::generation`
             ServerToClientMessage::BlockUpdates(_)
+            | ServerToClientMessage::BlockCracks(_)
             | ServerToClientMessage::PlayerSpawn(_)
             | ServerToClientMessage::PlayerLeft(_)
             | ServerToClientMessage::PlayerState(_)
@@ -290,10 +291,22 @@ mod tests {
                 STC_GAMEPLAY_CHANNEL,
             ),
             (
-                ServerToClientMessage::BlockUpdates(vec![BlockUpdate {
+                ServerToClientMessage::BlockUpdates(crate::messages::BlockUpdates {
+                    ack_input_seq: 7,
+                    updates: vec![BlockUpdate {
+                        position: bevy::math::IVec3::ZERO,
+                        block: None,
+                        generation: Some(1),
+                    }],
+                }),
+                STC_GAMEPLAY_CHANNEL,
+            ),
+            (
+                // the cracks of the blocks being mined, reliably: the last one mends them
+                ServerToClientMessage::BlockCracks(vec![crate::messages::BlockCrack {
                     position: bevy::math::IVec3::ZERO,
-                    block: None,
-                    generation: Some(1),
+                    progress: 0,
+                    miner: None,
                 }]),
                 STC_GAMEPLAY_CHANNEL,
             ),

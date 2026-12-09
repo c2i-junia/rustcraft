@@ -15,7 +15,7 @@ use server::{read_chunk, region_file_name, region_of, write_chunk_in_region};
 use shared::messages::{
     AuthRegisterRequest, ChatMessageRequest, ClientToServerMessage, FigureHolds, FullChatMessage,
     GameNightStage, JoinProof, LangText, NetworkAction, PartyPanelMember, PartyPanelPlace,
-    PlayerFrameInput, RecordView, RivalView, SceneryChange, ServerToClientMessage,
+    PlayerFrameInput, PlayerId, RecordView, RivalView, SceneryChange, ServerToClientMessage,
 };
 use shared::players::armour::{ArmourPiece, WornArmour};
 use shared::players::blocks::HIT_MS;
@@ -376,7 +376,7 @@ impl TestClient {
                 }
             }
             ServerToClientMessage::BlockUpdates(updates) => {
-                for update in updates {
+                for update in &updates.updates {
                     match update.block {
                         Some(block) => self.world.set_block(update.position, block),
                         None => {
@@ -385,8 +385,58 @@ impl TestClient {
                     }
                 }
             }
+            ServerToClientMessage::BlockCracks(cracks) => {
+                for crack in cracks {
+                    self.world
+                        .set_crack(crack.position, crack.progress, crack.miner);
+                }
+            }
             _ => {}
         }
+    }
+
+    /// The cracks of `position` received and not yet taken from the inbox, with their miners.
+    fn take_cracks_for(&mut self, position: IVec3) -> Vec<(u8, Option<PlayerId>)> {
+        let mut cracks = Vec::new();
+        self.inbox.retain(|message| {
+            let ServerToClientMessage::BlockCracks(batch) = message else {
+                return true;
+            };
+            cracks.extend(
+                batch
+                    .iter()
+                    .filter(|crack| crack.position == position)
+                    .map(|crack| (crack.progress, crack.miner)),
+            );
+            false
+        });
+        cracks
+    }
+
+    /// What `position` became in the messages received and not yet taken from the inbox: its
+    /// cracks and its block, in their order.
+    fn take_news_of(&mut self, position: IVec3) -> Vec<CellNews> {
+        let mut news = Vec::new();
+        self.inbox.retain(|message| {
+            match message {
+                ServerToClientMessage::BlockCracks(batch) => news.extend(
+                    batch
+                        .iter()
+                        .filter(|crack| crack.position == position)
+                        .map(|crack| CellNews::Crack(crack.progress, crack.miner)),
+                ),
+                ServerToClientMessage::BlockUpdates(batch) => news.extend(
+                    batch
+                        .updates
+                        .iter()
+                        .filter(|u| u.position == position)
+                        .map(|u| CellNews::Block(u.block)),
+                ),
+                _ => return true,
+            }
+            false
+        });
+        news
     }
 
     /// The block updates for `position` received and not yet taken from the inbox.
@@ -398,6 +448,7 @@ impl TestClient {
             };
             updates.extend(
                 batch
+                    .updates
                     .iter()
                     .filter(|u| u.position == position)
                     .map(|u| u.block),
@@ -1297,6 +1348,13 @@ fn aim_at_ground(
     }
 }
 
+/// What a client is told of a cell: a crack of it (its progress, its miner), or its block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CellNews {
+    Crack(u8, Option<PlayerId>),
+    Block(Option<BlockData>),
+}
+
 fn left_click_frame(time_ms: u64, camera: Transform) -> ClientToServerMessage {
     ClientToServerMessage::PlayerInputs(vec![PlayerFrameInput {
         time_ms,
@@ -1324,7 +1382,8 @@ fn the_cracks_of_a_block_no_longer_hit_mend_a_stage_at_a_time() {
     for time_ms in 1000..1003 {
         a.send(left_click_frame(time_ms, camera));
     }
-    // The button released, the progress climbs to `cracked`, then falls back to nothing
+    // The button released, the progress climbs to `cracked`, then falls back to nothing, each
+    // crack tagged with its miner, the mended ones too; the block never changes
     let start = Instant::now();
     let mut progress = Vec::new();
     while progress.last() != Some(&0) {
@@ -1333,11 +1392,11 @@ fn the_cracks_of_a_block_no_longer_hit_mend_a_stage_at_a_time() {
             "the cracks never mended: {progress:?}"
         );
         a.pump();
-        progress.extend(
-            a.take_updates_for(target)
-                .into_iter()
-                .map(|block| block.expect("the block stays").breaking_progress),
-        );
+        assert!(a.take_updates_for(target).is_empty(), "no block update");
+        for (crack, miner) in a.take_cracks_for(target) {
+            assert_eq!(miner, Some(PLAYER_ID), "the miner's crack");
+            progress.push(crack);
+        }
     }
     // The hits of one tick reach the client as one update
     let top = progress.iter().position(|&p| p == cracked).unwrap();
@@ -1353,11 +1412,12 @@ fn the_cracks_of_a_block_no_longer_hit_mend_a_stage_at_a_time() {
         progress.len() - top > 2,
         "gradual, not at once: {progress:?}"
     );
-    assert_eq!(a.world.get_block(target).unwrap().breaking_progress, 0);
+    assert_eq!(a.world.crack(target), None);
+    assert!(a.world.get_block(target).is_some(), "the block stands");
 }
 
 #[test]
-fn a_broken_block_reaches_every_client_as_updates_and_never_as_a_whole_chunk() {
+fn a_block_mined_reaches_every_client_as_cracks_then_an_update_and_never_as_a_whole_chunk() {
     let mut server = TestServer::start(WORLD_NAME);
     let mut a = TestClient::connect(server.addr, PLAYER_ID);
     authenticate(&mut a, "miner");
@@ -1393,42 +1453,51 @@ fn a_broken_block_reaches_every_client_as_updates_and_never_as_a_whole_chunk() {
             sequence.len()
         );
         a.send(left_click_frame(time_ms, camera));
-        let update = a.wait_for("a BlockUpdates for the target", |m| match m {
-            ServerToClientMessage::BlockUpdates(batch) => batch
-                .iter()
-                .find(|u| u.position == target)
-                .map(|u| (u.block, game_message_to_payload(m.clone()).len())),
-            _ => None,
+        let news = a.wait_for("a crack or an update of the target", |m| {
+            let bytes = || game_message_to_payload(m.clone()).len();
+            match m {
+                ServerToClientMessage::BlockCracks(batch) => batch
+                    .iter()
+                    .find(|crack| crack.position == target)
+                    .map(|crack| (CellNews::Crack(crack.progress, crack.miner), bytes())),
+                ServerToClientMessage::BlockUpdates(batch) => batch
+                    .updates
+                    .iter()
+                    .find(|u| u.position == target)
+                    .map(|u| (CellNews::Block(u.block), bytes())),
+                _ => None,
+            }
         });
-        sequence.push(update);
-        if update.0.is_none() {
+        sequence.push(news);
+        if news.0 == CellNews::Block(None) {
             break;
         }
     }
 
-    let progress: Vec<u8> = sequence
-        .iter()
-        .filter_map(|(block, _)| block.map(|b| b.breaking_progress))
+    // Each hit but the last cracks it, by its miner, and changes no block; the last breaks it
+    let expected: Vec<CellNews> = (1..break_hits)
+        .map(|hits| {
+            let progress = (u32::from(BREAK_PROGRESS_FULL) * hits / break_hits) as u8;
+            CellNews::Crack(progress, Some(PLAYER_ID))
+        })
+        .chain([CellNews::Block(None)])
         .collect();
-    let expected: Vec<u8> = (1..break_hits)
-        .map(|hits| (u32::from(BREAK_PROGRESS_FULL) * hits / break_hits) as u8)
-        .collect();
-    assert_eq!(progress, expected);
-    assert_eq!(sequence.last().unwrap().0, None);
+    let seen_by_a: Vec<CellNews> = sequence.iter().map(|(news, _)| *news).collect();
+    assert_eq!(seen_by_a, expected);
     assert!(a.world.get_block(target).is_none());
+    assert_eq!(a.world.crack(target), None);
 
     // The watcher sees exactly the same states, in the same order.
     let start = Instant::now();
-    let mut seen_by_b = b.take_updates_for(target);
-    while seen_by_b.last() != Some(&None) {
+    let mut seen_by_b = b.take_news_of(target);
+    while seen_by_b.last() != Some(&CellNews::Block(None)) {
         assert!(
             start.elapsed() < WAIT_TIMEOUT,
             "the watcher did not see the block break"
         );
         b.pump();
-        seen_by_b.extend(b.take_updates_for(target));
+        seen_by_b.extend(b.take_news_of(target));
     }
-    let seen_by_a: Vec<Option<BlockData>> = sequence.iter().map(|(block, _)| *block).collect();
     assert_eq!(seen_by_b, seen_by_a);
     assert!(b.world.get_block(target).is_none());
 
@@ -1478,10 +1547,16 @@ fn a_block_broken_in_one_session_is_still_broken_after_a_restart() {
             "the block was not broken within {WAIT_TIMEOUT:?}: camera {camera:?}, target {target}"
         );
         client.send(left_click_frame(time_ms, camera));
-        // Water next to the block may flow into it within the tick that breaks it: the update
-        // then carries the water instead of air
-        let broken = client.wait_for("a BlockUpdates for the target", |m| match m {
+        // A hit that does not break the block cracks it, and sends no block update. Water next
+        // to the block may flow into it within the tick that breaks it: the update then carries
+        // the water instead of air
+        let broken = client.wait_for("a crack or a BlockUpdates for the target", |m| match m {
+            ServerToClientMessage::BlockCracks(batch) => batch
+                .iter()
+                .any(|crack| crack.position == target)
+                .then_some(false),
             ServerToClientMessage::BlockUpdates(batch) => batch
+                .updates
                 .iter()
                 .find(|u| u.position == target)
                 .map(|u| u.block.is_none_or(|block| block.id == BlockId::Water)),
@@ -1565,10 +1640,16 @@ fn break_aimed_block(client: &mut TestClient, camera: Transform, target: IVec3) 
             "the block was not broken within {WAIT_TIMEOUT:?}: camera {camera:?}, target {target}"
         );
         client.send(left_click_frame(time_ms, camera));
-        // Water next to the block may flow into it within the tick that breaks it: the update
-        // then carries the water instead of air
-        let broken = client.wait_for("a BlockUpdates for the target", |m| match m {
+        // A hit that does not break the block cracks it, and sends no block update. Water next
+        // to the block may flow into it within the tick that breaks it: the update then carries
+        // the water instead of air
+        let broken = client.wait_for("a crack or a BlockUpdates for the target", |m| match m {
+            ServerToClientMessage::BlockCracks(batch) => batch
+                .iter()
+                .any(|crack| crack.position == target)
+                .then_some(false),
             ServerToClientMessage::BlockUpdates(batch) => batch
+                .updates
                 .iter()
                 .find(|u| u.position == target)
                 .map(|u| u.block.is_none_or(|block| block.id == BlockId::Water)),

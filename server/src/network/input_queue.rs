@@ -75,6 +75,9 @@ struct Salvage {
     presses: HashSet<NetworkAction>,
     inventory_actions: Vec<shared::players::inventory::InventoryAction>,
     cast: Option<shared::players::spells::SpellCast>,
+    /// The cell the client predicted an edit in (`PlayerFrameInput::predicted_block`), which the
+    /// server restates once the click kept is played.
+    predicted_block: Option<bevy::math::IVec3>,
     /// When the first action kept was seen (`PlayerFrameInput::remote_tick`, `subtick_frac`).
     seen: Option<(Option<f64>, u8)>,
 }
@@ -95,6 +98,7 @@ impl Salvage {
         }
         self.inventory_actions.extend(input.inventory_actions);
         self.cast = self.cast.or(input.cast);
+        self.predicted_block = self.predicted_block.or(input.predicted_block);
     }
 
     /// Gives `input` what was kept, before its own inventory actions; and the time the first
@@ -107,6 +111,7 @@ impl Salvage {
             input.inventory_actions.extend(own);
         }
         input.cast = input.cast.or(self.cast.take());
+        input.predicted_block = input.predicted_block.or(self.predicted_block.take());
         if let Some((remote_tick, subtick_frac)) = self.seen.take() {
             if input.subtick_frac == 0 {
                 input.remote_tick = remote_tick.or(input.remote_tick);
@@ -242,6 +247,7 @@ impl ClientInputQueue {
         held.inventory_actions.clear();
         held.cast = None;
         held.subtick_frac = 0;
+        held.predicted_block = None;
         self.last_real = Some(held);
         Taken {
             input,

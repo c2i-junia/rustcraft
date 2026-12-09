@@ -125,6 +125,25 @@ pub struct OwnMotion {
     /// runs ahead of the server and slows its fixed clock down a little, below 0 it runs late and
     /// speeds it up, until its inputs arrive just ahead of the ticks that take them.
     pub input_buffer_margin: i8,
+    /// The wait before the player places its next block (`Player::place_wait_ms`) after
+    /// `last_ack_seq`, in ms (`place_wait_to_wire`): the client keeps the cadence of its
+    /// placements on the server's.
+    pub place_wait_ms: u16,
+}
+
+/// `Player::place_wait_ms` on the wire (`OwnMotion::place_wait_ms`): `u16::MAX` is the wait
+/// that only a release of the button ends.
+pub fn place_wait_to_wire(ms: u64) -> u16 {
+    u16::try_from(ms).unwrap_or(u16::MAX)
+}
+
+/// `place_wait_to_wire` read back.
+pub fn place_wait_from_wire(ms: u16) -> u64 {
+    if ms == u16::MAX {
+        u64::MAX
+    } else {
+        u64::from(ms)
+    }
 }
 
 /// Another player as a client draws it, at a tick of the server: where it is, the way it looks,
@@ -415,9 +434,24 @@ pub struct PlayerFrameInput {
     /// (`server::mob::rewind::rewind_cap_secs`), within the bounds of the client's. 0 for an
     /// input of no client, which is taken as the least delay.
     pub interpolation_ms: u8,
+    /// The cell whose block the client's prediction of this input changed (broke, placed,
+    /// poured into...), if any: the server restates it once it simulated the input, whatever it
+    /// did there (`docs/design/netcode-v2.md`, §5), so that the client's ledger of its predicted
+    /// edits (`BlockPredictionLedger`) settles it with the block updates that acknowledge the
+    /// input (`BlockUpdates::ack_input_seq`): no predicted block outlives its acknowledgement.
+    pub predicted_block: Option<IVec3>,
     /// Client only: the state it predicted after this input.
     #[serde(skip)]
     pub predicted: MovementState,
+    /// Client only: what its prediction used up of the inventory (`consumption`), replayed on
+    /// each inventory of the server until the server acknowledges the input.
+    #[serde(skip)]
+    pub consumed: Vec<crate::players::consumption::Consumption>,
+    /// Client only: the wait before the next block placed (`Player::place_wait_ms`) its
+    /// prediction left after this input, on the last step of a frame, the one its clicks are
+    /// predicted on; checked against the server's (`OwnMotion::place_wait_ms`).
+    #[serde(skip)]
+    pub predicted_place_wait: Option<u64>,
 }
 
 impl PlayerFrameInput {

@@ -283,6 +283,7 @@ pub fn update_players_system(
     mut world_map: ResMut<ClientWorldMap>,
     mut inventory: ResMut<Inventory>,
     mut block_changes: MessageWriter<BlockChanged>,
+    mut ledger: Option<ResMut<crate::world::prediction::BlockPredictionLedger>>,
 ) {
     // No update can concern us before the server gave us our id
     let Some(my_id) = client.session_token else {
@@ -394,14 +395,20 @@ pub fn update_players_system(
             continue;
         };
         player.parries = own.parries;
+        align_place_wait(&mut player, &own, &mut unacknowledged_inputs.0);
         let before = (player.position, player.teleport_epoch);
+        // A ghost block the moves were predicted on (or in) was settled away since the last
+        // state: they are replayed on the world as it is (`world::prediction`)
+        let settled = ledger
+            .as_deref_mut()
+            .is_some_and(|ledger| ledger.take_reconcile());
         let laid = reconcile_prediction(
             &mut player,
             &own,
             sync.first_needed(own.last_ack_seq),
-            &mut unacknowledged_inputs.0,
-            &mut tick_buffer.buffer,
+            (&mut unacknowledged_inputs.0, &mut tick_buffer.buffer),
             &mut world_map.blocks,
+            settled,
         );
         // A correction is drawn away smoothly, from where the player was drawn
         if let Some(mut offset) = error {
@@ -454,6 +461,11 @@ pub fn update_players_system(
         .chain(tick_buffer.buffer.iter())
         .filter(|input| input.seq > sync.base_holds_through);
     for input in not_applied {
+        // what its clicks used up (a block placed, a food eaten), which came before its
+        // inventory actions in the frame (`interactions::handle_block_interactions`)
+        for consumption in &input.consumed {
+            consumption.replay(&mut player.inventory);
+        }
         simulate_inventory_actions(
             &mut player,
             &mut world_map.blocks,
@@ -473,15 +485,19 @@ pub fn update_players_system(
 /// computed. When they differ by more than the float noise of two machines
 /// (`MovementState::approx_eq`), the prediction resumes from the server's state: every input
 /// the server has not simulated yet is replayed on top of it, after the slabs of an open ether
-/// bridge it lays (`ether::lay_bridge`), as live. The inputs before `keep_from`, or before the
-/// acknowledged one, are forgotten. Returns the slabs it laid anew.
+/// bridge it lays (`ether::lay_bridge`), as live; and so they are when `settled`, a block
+/// predicted where the player moved having been taken back since. The inputs before
+/// `keep_from`, or before the acknowledged one, are forgotten. Returns the slabs it laid anew.
 fn reconcile_prediction(
     player: &mut Player,
     own: &OwnMotion,
     keep_from: u32,
-    unacknowledged_inputs: &mut Vec<PlayerFrameInput>,
-    not_uploaded_inputs: &mut [PlayerFrameInput],
+    (unacknowledged_inputs, not_uploaded_inputs): (
+        &mut Vec<PlayerFrameInput>,
+        &mut [PlayerFrameInput],
+    ),
     blocks: &mut ChunkMap,
+    settled: bool,
 ) -> Vec<IVec3> {
     let acknowledged = own.last_ack_seq;
     let predicted = unacknowledged_inputs
@@ -503,7 +519,7 @@ fn reconcile_prediction(
     }
     unacknowledged_inputs.retain(|input| input.seq >= acknowledged.min(keep_from));
 
-    if predicted.is_some_and(|predicted| predicted.approx_eq(&own.movement)) {
+    if !settled && predicted.is_some_and(|predicted| predicted.approx_eq(&own.movement)) {
         return Vec::new();
     }
     // A passenger is carried by the server, which no prediction foresees, nor that the server
@@ -515,7 +531,9 @@ fn reconcile_prediction(
         || predicted.is_some_and(|predicted| {
             predicted.sleeping.is_some() != own.movement.sleeping.is_some()
         });
-    if let Some(predicted) = predicted.filter(|_| !carried) {
+    // a replay of a block settled away is no mismatch
+    let mismatch = predicted.filter(|predicted| !carried && !predicted.approx_eq(&own.movement));
+    if let Some(predicted) = mismatch {
         warn!(
             "Player position mismatch: Client({predicted:?}) != Server({:?}) at input {acknowledged} (id={})",
             own.movement, player.id
@@ -540,6 +558,41 @@ fn reconcile_prediction(
         input.predicted = player.movement_state();
     }
     laid
+}
+
+/// Keeps the cadence of the blocks the player places on the server's
+/// (`OwnMotion::place_wait_ms`): the clicks of a frame are predicted once, after its steps,
+/// which the server simulates one by one, so a held button places a little later or earlier on
+/// the client. The wait the client predicted after the acknowledged input (the last of its
+/// frame, `PlayerFrameInput::predicted_place_wait`) is moved to the server's, and the wait of
+/// the player by as much: the next block it predicts is the one the server places. A wait that
+/// only a release ends, or none (the button up), is left as it is.
+fn align_place_wait(player: &mut Player, own: &OwnMotion, inputs: &mut [PlayerFrameInput]) {
+    let server = shared::messages::place_wait_from_wire(own.place_wait_ms);
+    let Some(input) = inputs
+        .iter_mut()
+        .find(|input| input.seq == own.last_ack_seq)
+    else {
+        return;
+    };
+    let Some(predicted) = input.predicted_place_wait else {
+        return;
+    };
+    if predicted == server
+        || predicted == u64::MAX
+        || server == u64::MAX
+        || player.place_wait_ms == 0
+        || player.place_wait_ms == u64::MAX
+    {
+        return;
+    }
+    player.place_wait_ms = if server > predicted {
+        player.place_wait_ms.saturating_add(server - predicted)
+    } else {
+        player.place_wait_ms.saturating_sub(predicted - server)
+    };
+    // once only, whatever state acknowledges the input again
+    input.predicted_place_wait = Some(server);
 }
 
 #[cfg(test)]
@@ -659,6 +712,7 @@ mod tests {
                 orientation: self.orientation,
                 parries: self.parries,
                 input_buffer_margin: 0,
+                place_wait_ms: 0,
             }
         }
     }
@@ -892,9 +946,9 @@ mod tests {
             &mut client,
             &update(&server, 10).own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
 
         // The client resumed from the push and replayed its two other inputs on it
@@ -916,9 +970,9 @@ mod tests {
             &mut client,
             &update(&server, 20).own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
         assert_eq!(
             client.position.y,
@@ -996,9 +1050,9 @@ mod tests {
             &mut client,
             &update.own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
 
         // The client replayed the drag: it sinks for 40 inputs of 50 ms, then swims up, as the
@@ -1162,9 +1216,9 @@ mod tests {
             &mut client,
             &acknowledging(&server, 3, 10_000).own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
         assert_eq!(
             sent.iter().map(|input| input.seq).collect::<Vec<_>>(),
@@ -1180,9 +1234,9 @@ mod tests {
             &mut client,
             &acknowledging(&server, 3, 10_000).own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
         assert_eq!(client.movement_state(), expected.movement_state());
     }
@@ -1212,9 +1266,9 @@ mod tests {
             &mut client,
             &update.own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
         assert_eq!(client.movement_state(), predicted);
 
@@ -1224,9 +1278,9 @@ mod tests {
             &mut client,
             &update.own(),
             u32::MAX,
-            &mut sent,
-            &mut [],
+            (&mut sent, &mut []),
             &mut blocks,
+            false,
         );
         assert_eq!(client.position, server.position);
     }
@@ -1362,6 +1416,116 @@ mod tests {
             expected
         );
         assert_eq!(*app.world().resource::<Inventory>(), expected);
+    }
+
+    /// The own update of the server acknowledging the input `seq`, with `inventory`.
+    fn own_update(seq: u32, inventory: Inventory) -> PlayerUpdateEvent {
+        PlayerUpdateEvent {
+            id: PLAYER_ID,
+            tick: u64::from(seq),
+            movement: MovementState::default(),
+            orientation: Quat::IDENTITY,
+            last_ack_time: u64::from(seq),
+            last_ack_seq: seq,
+            inventory: Some(inventory),
+            open_chest: None,
+            open_furnace: None,
+            open_chest_half: None,
+            health: shared::players::game_mode::MAX_HEALTH,
+            air: shared::players::air::MAX_AIR,
+            food: shared::players::hunger::MAX_FOOD,
+            experience: Default::default(),
+            burning_ticks: 0,
+            game_mode: Default::default(),
+            death_cause: None,
+            swinging: false,
+            eat_ms: 0,
+            held: None,
+            worn: Default::default(),
+            passives: Default::default(),
+            wings: None,
+            cape: false,
+            off_hand: None,
+            effects: Default::default(),
+            parries: 0,
+            hand_uses: Default::default(),
+        }
+    }
+
+    /// At 100 ms of round trip, the client places the last two blocks of its stack before the
+    /// server tells it of the first: the inventory the server sends after the first (one block
+    /// left) has the second taken from it again, and no block comes back in hand, which would
+    /// let the player predict a third, a ghost.
+    #[test]
+    fn the_last_two_blocks_of_a_stack_placed_within_a_round_trip_never_come_back() {
+        use shared::players::consumption::Consumption;
+        use shared::world::{ItemId, ItemStack};
+
+        let dirt = |nb| ItemStack {
+            item_id: ItemId::Dirt,
+            item_type: ItemId::Dirt.get_default_type(),
+            nb,
+        };
+        let placed = Consumption {
+            slot: 0,
+            item: ItemId::Dirt,
+            count: 1,
+            left: None,
+        };
+        for consumed in [true, false] {
+            let (mut app, player) = app_with_player();
+            // the inputs 10 and 20 each placed one of the two blocks left
+            for input in &mut app.world_mut().resource_mut::<UnacknowledgedInputs>().0 {
+                if consumed {
+                    input.consumed = vec![placed];
+                }
+            }
+            let mut after_first = Inventory::new();
+            after_first.inner.insert(0, dirt(1));
+            deliver(&mut app, own_update(10, after_first));
+            app.update();
+            let left = app
+                .world()
+                .get::<Player>(player)
+                .unwrap()
+                .inventory
+                .inner
+                .get(&0)
+                .copied();
+            if consumed {
+                assert_eq!(left, None, "the second block stays placed");
+                assert!(app.world().resource::<Inventory>().inner.is_empty());
+            } else {
+                assert_eq!(left, Some(dirt(1)), "without the replay, it comes back");
+            }
+        }
+    }
+
+    /// The clicks of a frame are predicted after its steps, which the server simulates one by
+    /// one: the wait before the next block the client placed is moved to the server's.
+    #[test]
+    fn the_wait_before_the_next_block_placed_follows_the_servers() {
+        let mut player = Player::new(PLAYER_ID, "me".into(), Vec3::ZERO, Transform::default());
+        let mut inputs = vec![input(10), input(20)];
+        inputs[0].predicted_place_wait = Some(200);
+        let mut own = own_snapshot(1, 10, 0).own.unwrap();
+        own.place_wait_ms = 184;
+        // the client placed 16 ms after the server: it places the next one 16 ms sooner
+        player.place_wait_ms = 150;
+        align_place_wait(&mut player, &own, &mut inputs);
+        assert_eq!(player.place_wait_ms, 134);
+        // once
+        align_place_wait(&mut player, &own, &mut inputs);
+        assert_eq!(player.place_wait_ms, 134);
+        // the button released (no wait), or a wait only a release ends: left alone
+        inputs[0].predicted_place_wait = Some(200);
+        player.place_wait_ms = 0;
+        align_place_wait(&mut player, &own, &mut inputs);
+        assert_eq!(player.place_wait_ms, 0);
+        own.place_wait_ms = u16::MAX;
+        player.place_wait_ms = 150;
+        align_place_wait(&mut player, &own, &mut inputs);
+        assert_eq!(player.place_wait_ms, 150);
     }
 
     #[test]
@@ -2335,6 +2499,7 @@ mod tests {
                 orientation: Quat::IDENTITY,
                 parries: 0,
                 input_buffer_margin: 0,
+                place_wait_ms: 0,
             }),
             others: Vec::new(),
         }

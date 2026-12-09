@@ -482,6 +482,90 @@ pub fn protected(map: &MapDef, [x, y, z]: [i32; 3]) -> bool {
         || column([0, 0], crystal)
 }
 
+/// A box of cells, both corners included.
+pub type CellBox = ([i32; 3], [i32; 3]);
+
+/// The boxes of the cells [`protected`] holds on the map `map`: the two cells over the middle
+/// of each base, over its forge's pad, over each pad of the islands and over the crystals' on
+/// the dais, and each of the two stalls of a base (its 3 by 3 by 3 and the row of 3 by 2 before
+/// its counter).
+pub fn protected_boxes(map: &MapDef) -> Vec<CellBox> {
+    let column = |[x, z]: [i32; 2], feet: i32| ([x, feet, z], [x, feet + 1, z]);
+    let ground = SURFACE_Y + 1;
+    let crystal = map.crystal_drop()[1].floor() as i32;
+    // the box between the columns `from` and `to` of a base, from the ground `high` levels up
+    let between = |base: &Base, from: [i32; 2], to: [i32; 2], high: i32| {
+        let [ax, az] = base.at(from[0], from[1]);
+        let [bx, bz] = base.at(to[0], to[1]);
+        (
+            [ax.min(bx), SURFACE_Y + 1, az.min(bz)],
+            [ax.max(bx), SURFACE_Y + high, az.max(bz)],
+        )
+    };
+    let mut boxes = Vec::new();
+    for base in &map.bases() {
+        boxes.push(column(base.centre, ground));
+        boxes.push(column(base.forge_pad(), ground));
+        for [a, b] in [SHOP_AT, UPGRADES_AT] {
+            // the row of its buyers, toward the middle of the base
+            let row = b - 2 * b.signum();
+            boxes.push(between(base, [a - 1, b - 1], [a + 1, b + 1], 3));
+            boxes.push(between(base, [a - 1, row], [a + 1, row], 2));
+        }
+    }
+    boxes.extend(
+        map.diamond_islands()
+            .into_iter()
+            .map(|island| column(island, ground)),
+    );
+    boxes.push(column([0, 0], crystal));
+    boxes
+}
+
+/// The boxes a player of a round on the map `map` may build in (`players.set-build-zones`): the
+/// [`build_zone`] but the [`protected`] cells. Its client then predicts a block placed there
+/// refused, as the server refuses it, instead of drawing it until the server takes it back.
+pub fn allowed_zones(map: &MapDef) -> Vec<CellBox> {
+    // the tallest holes first: the zone splits into fewer pieces (101 on each map of eight
+    // bases, against 131 in the order of `protected_boxes`)
+    let mut holes = protected_boxes(map);
+    holes.sort_by_key(|(low, high)| low[1] - high[1]);
+    let mut zones = vec![build_zone()];
+    for hole in holes {
+        zones = zones
+            .into_iter()
+            .flat_map(|zone| subtract(zone, hole))
+            .collect();
+    }
+    zones
+}
+
+/// `zone` but the cells of `hole`: the slabs of it below and above `hole`, then beside it along
+/// x, then along z.
+fn subtract(zone: CellBox, hole: CellBox) -> Vec<CellBox> {
+    let (low, high) = zone;
+    if (0..3).any(|axis| hole.1[axis] < low[axis] || hole.0[axis] > high[axis]) {
+        return vec![zone];
+    }
+    let mut pieces = Vec::new();
+    let mut rest = zone;
+    for axis in [1, 0, 2] {
+        if rest.0[axis] < hole.0[axis] {
+            let mut piece = rest;
+            piece.1[axis] = hole.0[axis] - 1;
+            pieces.push(piece);
+            rest.0[axis] = hole.0[axis];
+        }
+        if rest.1[axis] > hole.1[axis] {
+            let mut piece = rest;
+            piece.0[axis] = hole.1[axis] + 1;
+            pieces.push(piece);
+            rest.1[axis] = hole.1[axis];
+        }
+    }
+    pieces
+}
+
 /// The blocks a blast (a fireball's) breaks, of those the players placed: wool, clay, wood and
 /// ladders; never glass (blast-proof), copper plating, obsidian, nor a bed.
 pub fn blast_breaks(block: &str) -> bool {

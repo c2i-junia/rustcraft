@@ -173,7 +173,7 @@ impl TestClient {
                 }
             }
             ServerToClientMessage::BlockUpdates(updates) => {
-                for update in updates {
+                for update in &updates.updates {
                     match update.block {
                         Some(block) => self.world.set_block(update.position, block),
                         None => {

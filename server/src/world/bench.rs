@@ -423,6 +423,7 @@ fn bench_player_updates() {
         orientation: player.camera_transform.rotation,
         parries: 0,
         input_buffer_margin: 0,
+        place_wait_ms: 0,
     };
     let others = vec![super::player_states::motion(&player); PLAYER_MOTIONS_PER_SNAPSHOT];
     let size = |message| game_message_to_payload(message).len();

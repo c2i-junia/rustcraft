@@ -251,6 +251,12 @@ pub fn simulate_player_block_interactions(
     action: &PlayerFrameInput,
     caller_type: CallerType,
 ) -> BlockInteractions {
+    // The server restates the cell the client predicted an edit in, whatever it does there: a
+    // refusal, another face hit, a mob or a player before it, a block the client did not know
+    // of. The client's ledger settles its edit on it (`PlayerFrameInput::predicted_block`)
+    if let (Some(cell), CallerType::Server) = (action.predicted_block, caller_type) {
+        world_map.touch_block(cell);
+    }
     // A sleeper touches nothing
     if player.sleeping.is_some() {
         return BlockInteractions::default();
@@ -993,10 +999,10 @@ fn reap_around(world_map: &mut ChunkMap, centre: IVec3, reach: i32) -> Vec<Broke
 }
 
 /// `hits` hits on the aimed block: it breaks once it took as many hits as its hardness and the
-/// held tool give it (`BlockId::break_hits`), and is returned then. Its `breaking_progress`
-/// counts the part of the break done, out of `BREAK_PROGRESS_FULL`. A held tool wears out by
-/// breaking blocks. The hits left over by a broken block are lost, and never reach the block
-/// behind it.
+/// held tool give it (`BlockId::break_hits`), and is returned then. Its crack (`ChunkMap::crack`,
+/// an overlay of the blocks: a hit changes no block) counts the part of the break done, out of
+/// `BREAK_PROGRESS_FULL`, by the player. A held tool wears out by breaking blocks. The hits left
+/// over by a broken block are lost, and never reach the block behind it.
 fn break_block(
     player: &mut Player,
     world_map: &mut ChunkMap,
@@ -1011,7 +1017,7 @@ fn break_block(
         return Err(Refused::at(position, Refusal::OutsideBuildZones));
     }
 
-    let Some(mut block) = world_map.get_block(position).copied() else {
+    let Some(block) = world_map.get_block(position).copied() else {
         return Err(Refused::at(position, Refusal::NoTarget));
     };
     let tool = held_tool(player, action);
@@ -1034,10 +1040,9 @@ fn break_block(
     }
     let work = u32::from(BREAK_PROGRESS_FULL) * u32::from(hits) + player.mining_carry_steps;
     player.mining_carry_steps = work % break_hits;
-    let progress = u32::from(block.breaking_progress) + work / break_hits;
+    let progress = u32::from(world_map.cracks().progress(position)) + work / break_hits;
     if progress < u32::from(BREAK_PROGRESS_FULL) {
-        block.breaking_progress = progress as u8;
-        world_map.set_block(position, block);
+        world_map.set_crack(position, progress as u8, Some(player.id));
         return Ok(Vec::new());
     }
     player.mining_at = None;
@@ -2052,7 +2057,7 @@ mod tests {
         for input in [&input, &released, &input] {
             simulate_player_block_interactions(&mut player, &mut world, input, CallerType::Server);
         }
-        assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, 0);
+        assert_eq!(world.cracks().progress(TARGET), 0);
     }
 
     #[test]
@@ -2065,7 +2070,7 @@ mod tests {
         input.delta_ms = 2 * HIT_MS;
         simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
         assert!(world.get_block(TARGET).is_none());
-        assert_eq!(world.get_block(behind).unwrap().breaking_progress, 0);
+        assert_eq!(world.cracks().progress(behind), 0);
     }
 
     #[test]
@@ -2102,17 +2107,64 @@ mod tests {
     }
 
     #[test]
-    fn each_hit_stores_the_breaking_progress_and_records_the_change() {
+    fn each_hit_cracks_the_block_by_its_miner_and_changes_no_block() {
         let (mut player, mut world, input) = left_click_on(BlockId::Stone);
         let hits = hand_hits(BlockId::Stone);
         assert!(hits > 2);
+        let mut before = 0;
         for done in 1..=2 {
             simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
-            // The part of the break done, out of `BREAK_PROGRESS_FULL`
+            // The part of the break done, out of `BREAK_PROGRESS_FULL`, in the overlay
             let expected = (u32::from(BREAK_PROGRESS_FULL) * done / hits) as u8;
-            assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, expected);
-            assert_eq!(world.take_changed_blocks(), vec![TARGET]);
+            assert_eq!(
+                world.crack(TARGET),
+                Some(crate::world::Crack {
+                    progress: expected,
+                    miner: Some(player.id),
+                })
+            );
+            let changed: Vec<(IVec3, u8)> = world
+                .take_changed_cracks()
+                .into_iter()
+                .map(|(at, was)| (at, was.map_or(0, |crack| crack.progress)))
+                .collect();
+            assert_eq!(changed, vec![(TARGET, before)]);
+            assert!(world.take_changed_blocks().is_empty(), "no block update");
+            assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, 0);
+            before = expected;
         }
+        // Broken, it takes its crack with it
+        for _ in 3..=hits {
+            simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        }
+        assert!(world.get_block(TARGET).is_none());
+        assert_eq!(world.crack(TARGET), None);
+        assert_eq!(world.take_changed_blocks(), vec![TARGET]);
+    }
+
+    #[test]
+    fn the_server_restates_the_cell_the_client_predicted_an_edit_in() {
+        let (mut player, mut world, mut input) = left_click_on(BlockId::Bedrock);
+        let elsewhere = TARGET + IVec3::Y * 3;
+        input.predicted_block = Some(elsewhere);
+        world.fill_box(elsewhere, elsewhere, BlockId::Dirt);
+        world.take_changed_blocks();
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        let restated = world.take_changed_blocks();
+        assert!(restated.contains(&elsewhere), "{restated:?}");
+        // and even with nothing aimed at, released, or asleep
+        input.inputs.clear();
+        player.sleeping = Some(crate::players::sleeping::Rest {
+            foot: TARGET,
+            head: TARGET,
+            direction: BlockDirection::Front,
+            slept_ms: 0,
+        });
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
+        assert_eq!(world.take_changed_blocks(), vec![elsewhere]);
+        // a client restates nothing
+        simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Client);
+        assert!(world.take_changed_blocks().is_empty());
     }
 
     #[test]
@@ -2122,7 +2174,7 @@ mod tests {
             simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
         }
         assert_eq!(world.get_block(TARGET).unwrap().id, BlockId::Bedrock);
-        assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, 0);
+        assert_eq!(world.cracks().progress(TARGET), 0);
         // the server re-states the block to the clients that may have predicted otherwise
         assert_eq!(world.take_changed_blocks(), vec![TARGET]);
     }
@@ -2145,7 +2197,7 @@ mod tests {
 
         simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
 
-        assert_eq!(world.get_block(far).unwrap().breaking_progress, 0);
+        assert_eq!(world.cracks().progress(far), 0);
         assert_eq!(world.take_changed_blocks(), vec![far]);
     }
 
@@ -3260,7 +3312,7 @@ mod tests {
                     }
                     let left = world.get_block(TARGET).copied();
                     assert_eq!(
-                        left.map(|b| (b.id, b.breaking_progress)),
+                        left.map(|b| (b.id, world.cracks().progress(TARGET))),
                         Some((block, 0)),
                         "{item:?}"
                     );
@@ -3803,10 +3855,11 @@ mod tests {
             }
             let under = world.get_block(UNDER_IN_FRONT).copied();
             assert_eq!(
-                under.map(|b| (b.id, b.breaking_progress)),
+                under.map(|b| (b.id, world.cracks().progress(UNDER_IN_FRONT))),
                 Some((BlockId::Stone, 0))
             );
             assert!(world.take_changed_blocks().is_empty(), "{mode:?}");
+            assert!(world.take_changed_cracks().is_empty(), "{mode:?}");
         }
     }
 
@@ -3824,7 +3877,7 @@ mod tests {
             assert_eq!(world.get_block(IN_FRONT), None, "{mode:?}");
             let target = world.get_block(TARGET).copied();
             assert_eq!(
-                target.map(|b| (b.id, b.breaking_progress)),
+                target.map(|b| (b.id, world.cracks().progress(TARGET))),
                 Some((BlockId::Stone, 0))
             );
         }
@@ -3911,7 +3964,7 @@ mod tests {
             simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
         }
         assert_eq!(world.get_block(IN_FRONT), Some(&water(0)));
-        assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, 0);
+        assert_eq!(world.cracks().progress(TARGET), 0);
     }
 
     /// A stone wall facing +Z, 8 wide and 4 high: x in 0..=7, y in 10..=13, z = 0.
@@ -4302,13 +4355,13 @@ mod tests {
         let (mut player, mut world, input) = left_click_on(BlockId::Stone);
         player.build_zones = Some(vec![(IVec3::splat(4), IVec3::splat(8))]);
         simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
-        assert_eq!(world.get_block(TARGET).unwrap().breaking_progress, 0);
+        assert_eq!(world.cracks().progress(TARGET), 0);
         assert_eq!(world.take_changed_blocks(), vec![TARGET], "restated");
 
         let (mut player, mut world, input) = left_click_on(BlockId::Stone);
         player.build_zones = Some(vec![(TARGET, TARGET)]);
         simulate_player_block_interactions(&mut player, &mut world, &input, CallerType::Server);
-        assert!(world.get_block(TARGET).unwrap().breaking_progress > 0);
+        assert!(world.cracks().progress(TARGET) > 0);
     }
 
     /// `place_across_a_chunk_border` by a player who may build in `zones` alone.

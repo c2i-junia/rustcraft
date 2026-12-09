@@ -134,7 +134,14 @@ pub fn player_plugin(app: &mut App) {
         .add_message::<PlayerSpawnEvent>()
         .init_resource::<PlayerNews>()
         .init_resource::<OwnSync>()
-        .add_systems(OnEnter(GameState::PreGameLoading), forget_player_news)
+        .init_resource::<crate::world::prediction::BlockPredictionLedger>()
+        .add_systems(
+            OnEnter(GameState::PreGameLoading),
+            (
+                forget_player_news,
+                crate::world::prediction::forget_block_predictions,
+            ),
+        )
         .add_message::<LocalPlayerMoved>()
         .add_message::<InventoryActionPredicted>()
         .add_message::<ghost::GhostUpdate>()

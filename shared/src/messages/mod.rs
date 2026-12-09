@@ -82,7 +82,7 @@ pub enum ServerToClientMessage {
     AuthRegisterResponse(AuthRegisterResponse),
     ChatMessage(FullChatMessage),
     WorldUpdate(WorldUpdate),
-    BlockUpdates(Vec<BlockUpdate>),
+    BlockUpdates(BlockUpdates),
     PlayerSpawn(PlayerSpawnEvent),
     MobUpdate(MobUpdateEvent),
     /// Retired with netcode v2 (protocol 143): the state of a player every tick, split into
@@ -381,6 +381,9 @@ pub enum ServerToClientMessage {
     /// Where the dropped items the client has that only moved are (unreliable,
     /// `STC_SNAPSHOT_CHANNEL`): `DroppedItems` brings the others, and an item come to rest.
     ItemMotions(ItemMotions),
+    /// The cracks of the blocks being mined that changed, in the chunks the client has
+    /// (`world::mining`): a hit changes no block, and sends no `BlockUpdates`.
+    BlockCracks(Vec<BlockCrack>),
 }
 
 /// How far from a spell a player sees and hears it, in blocks.
@@ -1162,7 +1165,10 @@ mod tests {
                 ServerToClientMessage::WorldUpdate(WorldUpdate::default()),
                 2,
             ),
-            (ServerToClientMessage::BlockUpdates(vec![]), 3),
+            (
+                ServerToClientMessage::BlockUpdates(BlockUpdates::default()),
+                3,
+            ),
             (ServerToClientMessage::PlayerSpawn(spawn), 4),
             (ServerToClientMessage::MobUpdate(mob), 5),
             (ServerToClientMessage::RetiredPlayerUpdate, 6),
@@ -1430,6 +1436,7 @@ mod tests {
                 ServerToClientMessage::ItemMotions(ItemMotions::default()),
                 84,
             ),
+            (ServerToClientMessage::BlockCracks(Vec::new()), 85),
         ] {
             assert_eq!(variant_index(&message), expected, "{ENCODING_WARNING}");
         }
@@ -1769,6 +1776,7 @@ mod tests {
                 orientation: Default::default(),
                 parries: 0,
                 input_buffer_margin: 0,
+                place_wait_ms: 0,
             }),
             others: Vec::new(),
         };

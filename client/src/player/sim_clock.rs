@@ -84,6 +84,12 @@ impl SimClock {
         self.steps
     }
 
+    /// The number the last input of this frame takes, `last_seq` the last one queued before
+    /// it: the frame runs one step at least (`player_movement_system`).
+    pub fn last_step_seq(&self, last_seq: u32) -> u32 {
+        next_seq(last_seq, self.steps.max(1))
+    }
+
     /// How far the frame is into the next step, in [0, 1): the share of the last step's move
     /// the player is drawn short of.
     pub fn alpha(&self) -> f32 {

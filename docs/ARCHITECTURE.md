@@ -452,9 +452,24 @@ What this asks of code added to the simulation (`simulate_player_movement` and w
   client and the server do not step by the same `delta`.
 
 Blocks follow the same idea: the client applies its own clicks at once, and the server sends
-`BlockUpdates` for every block that changed. When the server refuses an interaction, it
-restates the block so that a wrong prediction is corrected. The flow of the liquids is not
-predicted: the client only receives the cells it changes.
+`BlockUpdates` for every block that changed. The input whose prediction changed a block names
+its cell (`PlayerFrameInput::predicted_block`), and the server restates that cell once it
+simulated the input, whatever it did there, so that a refused edit is corrected. The updates
+carry the last input of the player the server simulated (`BlockUpdates::ack_input_seq`): the
+client's `BlockPredictionLedger` (`client/src/world/prediction.rs`) holds an update of a cell
+it predicted an edit in until the updates acknowledge that edit, then applies the server's
+word, so that no block of its own flickers back and no ghost block outlives a round trip. A
+settled cell that touches the player replays its movement. Until the server acknowledges an
+input, the client also replays on each inventory of the server what that input's prediction
+used up (`shared/src/players/consumption.rs`), and its wait between two placements follows the
+server's (`OwnMotion::place_wait_ms`). The cracks of the blocks being mined are not part of the
+blocks but an overlay of the chunks (`shared/src/world/mining.rs`), sent on their own
+(`BlockCracks`, tagged with the miner) and mended by the server (`server/src/world/cracks.rs`):
+a hit changes no block, and a client draws its own player's cracks as it predicts them. The
+flow of the liquids is not predicted: the client only receives the cells it changes. The
+lag compensation of the blows, the arrows and the fireballs is in `server/src/mob/rewind.rs`
+(`WorldHistory`); the whole netcode is summed up in `docs/design/netcode-v2.md`
+("Final architecture").
 
 The portals are placed with the portal gun (`ItemId::PortalGun`): held in the selected slot,
 it shoots its owner's blue portal on a left click and the orange one on a right click, once

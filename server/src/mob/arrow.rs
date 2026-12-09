@@ -125,7 +125,7 @@ pub fn arrow_system(
             continue;
         };
         let was = (arrow.position, arrow.action);
-        let stays = step(&mut arrow, map, time.delta_secs(), &mut rng);
+        let stays = step(&mut arrow, map, time.delta_secs(), &mut rng, PRESENT);
         if !stays {
             map.changed_mobs.remove(&id);
             map.moved_projectiles.remove(&id);
@@ -148,8 +148,58 @@ pub fn arrow_system(
     }
 }
 
-/// One step of `arrow`. Returns whether it stays in the world.
-fn step(arrow: &mut ServerMob, map: &mut ServerWorldMap, delta: f32, rng: &mut impl Rng) -> bool {
+/// The time a step of an arrow meets the players and the mobs at (`WorldHistory::seen_box`), and
+/// the cap of its shooter's rewind, in real-time ticks; none, the present.
+type Seen = (Option<f64>, f64);
+
+/// What an arrow meets in flight: the players and the mobs at present.
+const PRESENT: Seen = (None, 0.0);
+
+/// The substeps a shot is flown ahead in (`fast_forward`) last a real-time tick at most, as the
+/// boxes kept (`WorldHistory`).
+const FAST_FORWARD_STEP_SECS: f64 = 1.0 / shared::REALTIME_TICKS_PER_SECOND as f64;
+
+/// Flies `shot`, just let fly by a player, ahead by its shooter's one-way delay
+/// (`ShooterView::lead_secs`), in substeps of a real-time tick at most: there its shooter saw
+/// it, since it left when its shooter let it fly. Each substep meets the players and the mobs as
+/// its shooter saw them then (the time it saw the others at, `ShooterView::seen`, and the time
+/// flown so far), and the blocks as they are. Returns the shot still in flight, or None if it hit
+/// or ended on its way (it is then no mob, and the clients never see it).
+pub fn fast_forward(
+    mut shot: ServerMob,
+    map: &mut ServerWorldMap,
+    rng: &mut impl Rng,
+) -> Option<ServerMob> {
+    let Some(flight) = shot.arrow else {
+        return Some(shot);
+    };
+    let view = map.history.view_of(flight.shooter);
+    if view.lead_secs <= 0.0 {
+        return Some(shot);
+    }
+    let substeps = (view.lead_secs / FAST_FORWARD_STEP_SECS).ceil().max(1.0) as u32;
+    let delta = view.lead_secs / f64::from(substeps);
+    let ticks_per_substep = delta * shared::REALTIME_TICKS_PER_SECOND as f64;
+    for substep in 1..=substeps {
+        let seen = view
+            .seen
+            .map(|seen| seen + ticks_per_substep * f64::from(substep));
+        if !step(&mut shot, map, delta as f32, rng, (seen, view.cap_ticks)) {
+            return None;
+        }
+    }
+    Some(shot)
+}
+
+/// One step of `arrow`, meeting the players and the mobs as `seen` tells. Returns whether it
+/// stays in the world.
+fn step(
+    arrow: &mut ServerMob,
+    map: &mut ServerWorldMap,
+    delta: f32,
+    rng: &mut impl Rng,
+    seen: Seen,
+) -> bool {
     let Some(flight) = arrow.arrow else {
         return false;
     };
@@ -162,7 +212,7 @@ fn step(arrow: &mut ServerMob, map: &mut ServerWorldMap, delta: f32, rng: &mut i
     }
     arrow.action_ticks -= 1;
     let Some(cell) = flight.stuck_in else {
-        return fly(arrow, flight, map, delta, rng);
+        return fly(arrow, flight, map, delta, rng, seen);
     };
     if map.chunks.get_block(cell).is_none() {
         // Its block is gone: it falls
@@ -232,14 +282,16 @@ fn flame_seconds(level: u32) -> u32 {
 /// One step of `arrow` along its curve, by `ARROW_STEP` at most. It hits the first player in
 /// survival or mob whose box it touches, but its shooter at first, and is gone, but a bolt that
 /// still pierces goes on through the mobs; it sticks in the first block whose hitbox it enters. A
-/// shield raised toward it parries it. A throwing axe falls as an item wherever it ends. Returns
-/// whether it stays in the world.
+/// shield raised toward it parries it. A throwing axe falls as an item wherever it ends. The
+/// boxes of the players and the mobs are those of the time `seen` (`fast_forward`), the present
+/// ones but for a shot flown ahead. Returns whether it stays in the world.
 fn fly(
     arrow: &mut ServerMob,
     mut flight: ArrowFlight,
     map: &mut ServerWorldMap,
     delta: f32,
     rng: &mut impl Rng,
+    (seen, cap_ticks): Seen,
 ) -> bool {
     let start = arrow.position;
     let pull = pull_on(
@@ -266,13 +318,26 @@ fn fly(
     // The boxes the whole move may touch
     let middle = start + moved / 2.0;
     let swept = Aabb3d::new(middle, moved.abs() / 2.0 + half);
+    let history = &map.history;
     let near: Vec<_> = map
         .mobs
         .iter()
         .filter(|(_, mob)| !mob.kind.is_projectile())
         // A piercing bolt goes through what it just hurt
         .filter(|(_, mob)| flight.pierce_left == 0 || mob.hurt_ticks == 0)
-        .map(|(id, mob)| (*id, mob_box(mob)))
+        .map(|(id, mob)| (*id, history.seen_mob_box(*id, mob, seen, cap_ticks)))
+        .filter(|(_, body)| swept.intersects(body))
+        .collect();
+    let duels = &map.duels;
+    let preys: Vec<_> = map
+        .players
+        .values()
+        .filter(|player| {
+            is_prey(player)
+                && !(safe && player.id == flight.shooter)
+                && duels.may_hurt(flight.shooter, player.id)
+        })
+        .map(|player| (player.id, history.seen_box(player, seen, cap_ticks)))
         .filter(|(_, body)| swept.intersects(body))
         .collect();
     // The mobs a piercing bolt went through in this step
@@ -282,13 +347,10 @@ fn fly(
         // where it ends if it ends here (`ServerWorldMap::mob_ends`)
         arrow.position = at;
         let body = Aabb3d::new(at, half);
-        let duels = &map.duels;
-        let struck = map.players.values_mut().find(|player| {
-            is_prey(player)
-                && !(safe && player.id == flight.shooter)
-                && duels.may_hurt(flight.shooter, player.id)
-                && body.intersects(&Aabb3d::new(player.position, player.half_size()))
-        });
+        let struck = preys
+            .iter()
+            .find(|(_, target)| body.intersects(target))
+            .and_then(|(id, _)| map.players.get_mut(id));
         if flight.shot.ammo.is_splash_potion()
             && (struck.is_some() || near.iter().any(|(_, target)| body.intersects(target)))
         {
@@ -440,11 +502,6 @@ fn burst(flight: &ArrowFlight, at: Vec3, map: &mut ServerWorldMap, rng: &mut imp
             map.slain_mobs.insert(id);
         }
     }
-}
-
-fn mob_box(mob: &ServerMob) -> Aabb3d {
-    let half = Vec3::new(mob.width, mob.height, mob.depth) / 2.0;
-    Aabb3d::new(mob.position, half)
 }
 
 fn is_liquid(chunks: &ChunkMap, at: Vec3) -> bool {
@@ -765,5 +822,151 @@ mod tests {
         let items = map(&w).dropped_items.to_saved();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].stack.item_id, ItemId::ThrowingAxe);
+    }
+
+    /// The tick a shooter of round trip `rtt` drew the others at, against the present tick
+    /// `now`: half its round trip and two ticks of interpolation behind, as its client does.
+    fn drawn_at(now: u64, rtt: f64) -> f64 {
+        now as f64 - rtt / 2.0 * shared::REALTIME_TICKS_PER_SECOND as f64 - 2.0
+    }
+
+    /// How far along z a body thrown across the shot at 18 blocks a second (a blow's
+    /// knockback) is at the tick `tick`: in the way of the shot (z = 0.5) at the tick `crossing`.
+    fn strafed(tick: f64, crossing: f64) -> f32 {
+        0.5 + (0.3 * (tick - crossing)) as f32
+    }
+
+    /// The tick a body at x = 2.5 crosses the way of an arrow let fly along +x from `EYES` by
+    /// a shooter of round trip `rtt`, as that shooter saw it: when the arrow got there.
+    fn crossing(rtt: f64) -> f64 {
+        let flight = (2.5 - EYES.x) / ARROW_SPEED * shared::REALTIME_TICKS_PER_SECOND as f32;
+        drawn_at(LAST + 1, rtt) + f64::from(flight)
+    }
+
+    /// The real-time ticks the history of the strafers runs to: the present is the tick after.
+    const LAST: u64 = 120;
+
+    /// A world where the player 2 strafes across the shot at x = 2.5, crossing its way at the
+    /// tick `crossing`; its history kept (`WorldHistory`) up to `LAST`, the present after it.
+    fn strafing_player(crossing: f64) -> World {
+        let mut w = world(None);
+        let map = w.resource_mut::<ServerWorldMap>().into_inner();
+        let shooter = player_at(1, 0.5);
+        let mut target = player_at(2, 2.5);
+        for tick in LAST - 25..=LAST {
+            target.position.z = strafed(tick as f64, crossing);
+            map.history.record(tick, [&shooter, &target]);
+        }
+        target.position.z = strafed((LAST + 1) as f64, crossing);
+        map.players.insert(1, shooter);
+        map.players.insert(2, target);
+        w
+    }
+
+    /// Lets the shooter of round trip `rtt`, which drew the others `drawn_at`, fly an arrow
+    /// along +x from `EYES` as its input comes: flown ahead (`fast_forward`), or not.
+    fn shoot_ahead(w: &mut World, rtt: Option<f64>) -> Option<ServerMob> {
+        let map = w.resource_mut::<ServerWorldMap>().into_inner();
+        let now = LAST + 1;
+        map.history.note_view(
+            1,
+            crate::mob::rewind::ShooterView {
+                seen: rtt.map(|rtt| drawn_at(now, rtt)),
+                cap_ticks: crate::mob::rewind::rewind_cap_ticks(rtt, 0),
+                lead_secs: crate::mob::rewind::fast_forward_secs(rtt),
+            },
+        );
+        let shot = BowShot {
+            power: 1.0,
+            damage: 9,
+            recoverable: true,
+            ammo: ItemId::Arrow,
+            pierce: 0,
+            ammo_type: shared::world::ItemType::Generic,
+            flame: 0,
+        };
+        fast_forward(arrow(1, EYES, Vec3::X, shot), map, &mut rand::thread_rng())
+    }
+
+    #[test]
+    fn an_arrow_of_a_lagged_shooter_starts_its_one_way_delay_ahead_where_it_was_seen() {
+        for (rtt, lead) in [(0.1, 0.05), (0.15, 0.075), (0.4, 0.12)] {
+            let mut w = world(None);
+            let flown = shoot_ahead(&mut w, Some(rtt)).expect("in flight");
+            let ahead = (ARROW_SPEED as f64 * lead) as f32;
+            let start = EYES.x;
+            assert!(
+                (flown.position.x - (start + ahead)).abs() < 0.05,
+                "{rtt}: {}",
+                flown.position
+            );
+            assert!(flown.position.y < EYES.y - BELOW_EYES, "it fell a little");
+            assert!(flown.velocity.y < 0.0);
+        }
+        // A bot, or a client whose round trip is not known, is not flown ahead
+        let mut w = world(None);
+        let flown = shoot_ahead(&mut w, None).expect("in flight");
+        assert_eq!(flown.position, EYES - Vec3::Y * BELOW_EYES);
+    }
+
+    #[test]
+    fn an_arrow_of_a_lagged_shooter_hits_a_strafing_player_where_its_shooter_saw_it() {
+        for rtt in [0.1, 0.15] {
+            // On the shooter's screen, the arrow meets the target as it crosses its way; at
+            // present, the target is already aside, its box out of the arrow's
+            let crossing = crossing(rtt);
+            let mut w = strafing_player(crossing);
+            let aside = map(&w).players[&2].position.z - 0.5;
+            assert!(aside > 0.4 + 0.125, "{rtt}: aside at present, {aside}");
+            assert!(shoot_ahead(&mut w, Some(rtt)).is_none(), "{rtt}: it hit");
+            assert_eq!(map(&w).players[&2].health, MAX_HEALTH - 9, "{rtt}");
+
+            // Flown from the present, the same arrow goes behind it
+            let mut w = strafing_player(crossing);
+            map_mut(&mut w).history = Default::default();
+            let shot = shoot_ahead(&mut w, None).expect("in flight");
+            map_mut(&mut w).mobs.insert(9, shot);
+            run(&mut w, 30);
+            assert_eq!(map(&w).players[&2].health, MAX_HEALTH, "{rtt}: missed");
+        }
+    }
+
+    #[test]
+    fn an_arrow_of_a_lagged_shooter_hits_a_mob_where_its_shooter_saw_it_between_world_ticks() {
+        for rtt in [0.1, 0.15] {
+            let crossing = crossing(rtt);
+            let mut w = world(None);
+            let map_ = map_mut(&mut w);
+            let shooter = player_at(1, 0.5);
+            let at = ServerMob::standing_at(MobKind::Stumpling, 2.5, 1.0, 0.5);
+            let mut stumpling = ServerMob::new(MobKind::Stumpling, at);
+            let mut mobs = bevy::platform::collections::HashMap::new();
+            for tick in LAST - 25..=LAST {
+                map_.history.record(tick, [&shooter]);
+                // the mobs move at the ticks of the world only
+                if tick % shared::WORLD_TICK_RATIO == 0 {
+                    stumpling.position.z = strafed(tick as f64, crossing);
+                    mobs.insert(3, stumpling.clone());
+                    map_.history
+                        .record_mobs(tick, mobs.iter().map(|(&id, mob)| (id, mob)), &mobs);
+                }
+            }
+            // where it was at the last tick of the world: at 150 ms, out of the arrow's way
+            let aside = stumpling.position.z - 0.5;
+            if rtt >= 0.15 {
+                assert!(
+                    aside > stumpling.width / 2.0 + 0.125,
+                    "aside at present, {aside}"
+                );
+            }
+            map_.mobs.insert(3, stumpling);
+            map_.players.insert(1, shooter);
+            assert!(shoot_ahead(&mut w, Some(rtt)).is_none(), "{rtt}: it hit");
+            assert_eq!(map(&w).mobs[&3].damage, 9, "{rtt}");
+        }
+    }
+
+    fn map_mut(world: &mut World) -> &mut ServerWorldMap {
+        world.resource_mut::<ServerWorldMap>().into_inner()
     }
 }

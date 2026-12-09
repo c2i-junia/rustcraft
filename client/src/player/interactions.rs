@@ -2,11 +2,12 @@ use crate::camera::CameraController;
 use crate::input::data::GameAction;
 use crate::input::keyboard::is_action_pressed;
 use crate::mob::Mob;
-use crate::network::buffered_client::CurrentFrameInputs;
+use crate::network::buffered_client::{CurrentFrameInputs, PlayerTickInputsBuffer};
 use crate::portal::shot::ShotFired;
 use crate::state::KeyMap;
 use crate::ui::hud::accessory_feedback::BuckleUsed;
 use crate::ui::hud::{InventoryRoot, UIMode};
+use crate::world::prediction::BlockPredictionLedger;
 use crate::world::{BlockChanged, ClientWorldMap};
 use bevy::color::palettes::css::WHITE;
 use bevy::math::bounding::Aabb3d;
@@ -15,11 +16,14 @@ use shared::messages::NetworkAction;
 use shared::players::blocks::{
     aim, held_item, simulate_player_block_interactions, CallerType, PORTAL_GUN_REACH,
 };
+use shared::players::consumption::consumed_since;
 use shared::players::inventory::{
     simulate_inventory_actions, InventoryAction, InventoryActionOutcome,
 };
 use shared::players::{melee, Inventory, Player, ViewMode};
-use shared::world::{aabb_ray_hit, BlockId, FaceDirection, FaceDirectionExt, ItemId, Portals};
+use shared::world::{
+    aabb_ray_hit, BlockData, BlockId, FaceDirection, FaceDirectionExt, ItemId, Portals,
+};
 
 use super::sim_clock::LatchedInput;
 use super::CurrentPlayerMarker;
@@ -97,6 +101,11 @@ pub fn handle_block_interactions(
     mut frame_inputs: ResMut<CurrentFrameInputs>,
     mut block_changes: MessageWriter<BlockChanged>,
     (mut shots, mut buckles): (MessageWriter<ShotFired>, MessageWriter<BuckleUsed>),
+    (mut ledger, tick_buffer, clock): (
+        Option<ResMut<BlockPredictionLedger>>,
+        Option<Res<PlayerTickInputsBuffer>>,
+        Option<Res<super::sim_clock::SimClock>>,
+    ),
 ) {
     // The buttons and keys of this frame, and those of the frames since the last step
     let (mouse_input, keyboard_input) = match latched.as_deref() {
@@ -180,12 +189,16 @@ pub fn handle_block_interactions(
         }
         // The server simulates every input, and so does the prediction: the buttons the
         // simulation remembers, which the portal gun shoots on the press of, stay the same
+        let slots = player.inventory.inner.clone();
         let interactions = simulate_player_block_interactions(
             &mut player,
             &mut world_map.blocks,
             &frame_inputs.0,
             CallerType::Client,
         );
+        // a food eaten
+        let consumed = consumed_since(&slots, &player.inventory);
+        frame_inputs.0.consumed.extend(consumed);
         buckles.write_batch(interactions.buckles.into_iter().map(BuckleUsed));
         let fired = interactions.shots;
         let shooter = player.id;
@@ -235,6 +248,8 @@ pub fn handle_block_interactions(
     // The aimed block, and the cell a block placed against it takes
     let touched = [target.position, target.position + target.face.to_ivec3()];
     let before = touched.map(|position| world_map.blocks.get_block(position).copied());
+    let cracked = world_map.blocks.cracks().progress(target.position);
+    let slots = player.inventory.inner.clone();
 
     // A blow on what stands before the block is not for the block
     let eye = match *view_mode {
@@ -277,6 +292,14 @@ pub fn handle_block_interactions(
             .map(|shot| ShotFired::predicted(shooter, shot)),
     );
 
+    // What the prediction used up (a block placed, a bucket poured), replayed on the
+    // inventories of the server until it acknowledges the frame (`player::update`)
+    let consumed = consumed_since(&slots, &player.inventory);
+    frame_inputs.0.consumed.extend(consumed);
+
+    // The cells it changed are pending until the server acknowledges the last input of the
+    // frame, whose block updates restate the first of them (`world::prediction`)
+    let last_seq = frame_last_seq(tick_buffer.as_deref(), clock.as_deref());
     for (position, before) in touched.into_iter().zip(before) {
         let after = world_map.blocks.get_block(position).copied();
         if after != before {
@@ -286,7 +309,44 @@ pub fn handle_block_interactions(
                 after,
                 by_local_player: true,
             });
+            if let Some(ledger) = ledger.as_deref_mut() {
+                ledger.predict(position, last_seq);
+            }
+            frame_inputs.0.predicted_block.get_or_insert(position);
         }
+    }
+    // A hit that cracks the block further: the client predicts its cracks ahead of the server's
+    // (`BlockPredictionLedger::takes_crack`), and it is heard as the hits of the server once were
+    let progress = world_map.blocks.cracks().progress(target.position);
+    if progress > cracked {
+        if let Some(ledger) = ledger.as_deref_mut() {
+            ledger.hit(target.position, last_seq);
+        }
+        if let Some(block) = world_map.blocks.get_block(target.position).copied() {
+            let at = |breaking_progress| BlockData {
+                breaking_progress,
+                ..block
+            };
+            block_changes.write(BlockChanged {
+                position: target.position,
+                before: Some(at(cracked)),
+                after: Some(at(progress)),
+                by_local_player: true,
+            });
+        }
+    }
+}
+
+/// The number the last input of this frame takes (`SimClock::last_step_seq`): one step after
+/// the last queued without a clock.
+fn frame_last_seq(
+    buffer: Option<&PlayerTickInputsBuffer>,
+    clock: Option<&super::sim_clock::SimClock>,
+) -> u32 {
+    let last = buffer.map_or(0, |buffer| buffer.last_seq);
+    match clock {
+        Some(clock) => clock.last_step_seq(last),
+        None => last.wrapping_add(1).max(1),
     }
 }
 

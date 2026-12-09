@@ -377,12 +377,16 @@ impl BedWars {
         host.set_damage_immune(f.player, true);
         host.set_hunger(f.player, 20);
         host.clear_inventory(f.player);
-        let (low, high) = common::build_zone();
-        let zone = Region {
-            min: pos(low),
-            max: pos(high),
-        };
-        host.set_build_zones(f.player, Some(&[zone]));
+        // Its build zone but the cells kept free, which its client refuses to place a block in
+        // as the server does, instead of drawing the block until `on_block_placed` takes it back
+        let zones: Vec<Region> = common::allowed_zones(self.map())
+            .into_iter()
+            .map(|(low, high)| Region {
+                min: pos(low),
+                max: pos(high),
+            })
+            .collect();
+        host.set_build_zones(f.player, Some(&zones));
         host.give_item(f.player, item("wooden_sword"), 1);
         if f.pickaxe > 0 {
             host.give_item(f.player, item(common::PICKAXES[f.pickaxe as usize - 1]), 1);

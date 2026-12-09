@@ -1,6 +1,8 @@
 //! The cracks of a block mend once the players stop hitting it: after a short wait, its
-//! breaking progress falls back to nothing, a stage at a time. The server alone mends them; the
-//! clients see the cracks recede through the block updates.
+//! breaking progress falls back to nothing, a stage at a time. The server alone mends them, in the
+//! overlay of the cracks (`ChunkMap::cracks`), never in the blocks; the clients see the cracks
+//! recede through the crack updates (`ServerToClientMessage::BlockCracks`), each still tagged
+//! with its miner.
 
 use std::collections::HashMap;
 
@@ -21,7 +23,7 @@ const MEND_TICKS: u32 = 2 * TICKS_PER_SECOND as u32;
 /// The cracked blocks the server knows, with the progress each had on the last tick and the
 /// ticks since it was last hit.
 ///
-/// Not saved: a block cracked in a saved chunk keeps its cracks until it is hit again.
+/// Not saved, as the cracks: a block cracked keeps nothing of it once its chunk is unloaded.
 #[derive(Resource, Default)]
 pub struct Cracks {
     cracked: HashMap<IVec3, Crack>,
@@ -39,43 +41,37 @@ pub fn mend_cracks_system(mut cracks: ResMut<Cracks>, mut world_map: ResMut<Serv
 }
 
 impl Cracks {
-    /// Learns the blocks cracked since the last tick from the change log of `chunks`, which
-    /// the broadcast drains after this, then mends those left alone long enough.
+    /// Learns the blocks cracked since the last tick from the change log of the cracks of
+    /// `chunks`, which the broadcast drains after this, then mends those left alone long enough.
     fn tick(&mut self, chunks: &mut ChunkMap) {
-        for pos in chunks.changed_blocks() {
-            let Some(block) = chunks.get_block(pos) else {
-                continue;
-            };
-            if block.breaking_progress > 0 {
+        let hit: Vec<IVec3> = chunks.changed_cracks().collect();
+        for pos in hit {
+            if let Some(crack) = chunks.crack(pos) {
                 self.cracked.entry(pos).or_insert(Crack {
-                    progress: block.breaking_progress,
+                    progress: crack.progress,
                     idle_ticks: 0,
                 });
             }
         }
 
-        self.cracked.retain(|&pos, crack| {
-            // A block gone, replaced, unloaded or broken has nothing left to mend
-            let Some(mut block) = chunks.get_block(pos).copied() else {
+        self.cracked.retain(|&pos, mending| {
+            // A block gone, replaced, unloaded or broken has no crack left to mend
+            let Some(crack) = chunks.crack(pos) else {
                 return false;
             };
-            if block.id.get_hardness().is_none() {
-                return false;
+            if crack.progress > mending.progress {
+                mending.idle_ticks = 0;
             }
-            if block.breaking_progress == 0 {
-                return false;
-            }
-            if block.breaking_progress > crack.progress {
-                crack.idle_ticks = 0;
-            }
-            crack.idle_ticks += 1;
-            if crack.idle_ticks > MEND_DELAY_TICKS {
+            mending.idle_ticks += 1;
+            let mut progress = crack.progress;
+            if mending.idle_ticks > MEND_DELAY_TICKS {
                 let step = u32::from(BREAK_PROGRESS_FULL).div_ceil(MEND_TICKS) as u8;
-                block.breaking_progress = block.breaking_progress.saturating_sub(step);
-                chunks.set_block(pos, block);
+                progress = progress.saturating_sub(step);
+                // still its miner's, whose client lets its own cracks be (`client::world::prediction`)
+                chunks.set_crack(pos, progress, crack.miner);
             }
-            crack.progress = block.breaking_progress;
-            block.breaking_progress > 0
+            mending.progress = progress;
+            progress > 0
         });
     }
 }
@@ -83,31 +79,35 @@ impl Cracks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use shared::world::{BlockData, BlockDirection, BlockId};
+    use shared::world::{BlockData, BlockDirection, BlockId, Crack as Overlay};
 
     const AT: IVec3 = IVec3::new(3, 4, 5);
+    const MINER: u64 = 7;
 
-    /// A map holding a stone at `AT` cracked by `progress`, its change recorded as a hit's.
+    /// A map holding a stone at `AT` cracked by `progress` by `MINER`, its change recorded as a
+    /// hit's.
     fn cracked(progress: u8) -> ChunkMap {
         let mut chunks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
-        chunks.set_block(
-            AT,
-            BlockData {
-                breaking_progress: progress,
-                ..BlockData::new(BlockId::Stone, BlockDirection::Front)
-            },
-        );
+        chunks.set_block(AT, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        chunks.take_changed_blocks();
+        chunks.set_crack(AT, progress, Some(MINER));
         chunks
     }
 
     fn progress(chunks: &ChunkMap) -> u8 {
-        chunks.get_block(AT).unwrap().breaking_progress
+        chunks.cracks().progress(AT)
     }
 
-    /// Ticks `cracks` once, the broadcast draining the change log after it as on the server.
+    /// Ticks `cracks` once, the broadcast draining the change logs after it as on the server:
+    /// the cracks changed, and whether a block changed.
     fn tick(cracks: &mut Cracks, chunks: &mut ChunkMap) -> Vec<IVec3> {
         cracks.tick(chunks);
-        chunks.take_changed_blocks()
+        assert!(chunks.take_changed_blocks().is_empty(), "no block changes");
+        chunks
+            .take_changed_cracks()
+            .into_iter()
+            .map(|(pos, _)| pos)
+            .collect()
     }
 
     #[test]
@@ -130,12 +130,20 @@ mod tests {
                 "sent to the clients"
             );
             seen.push(progress(&chunks));
+            if let Some(crack) = chunks.crack(AT) {
+                assert_eq!(crack.miner, Some(MINER), "still its miner's");
+            }
             ticks += 1;
         }
         assert!(seen.windows(2).all(|w| w[1] < w[0]), "{seen:?}");
         assert!(ticks <= MEND_TICKS, "{ticks} ticks");
         assert!(ticks > 1, "gradual, not at once");
         assert!(cracks.cracked.is_empty());
+        assert_eq!(
+            chunks.get_block(AT).map(|block| block.id),
+            Some(BlockId::Stone),
+            "the block is left as it was"
+        );
         assert!(
             tick(&mut cracks, &mut chunks).is_empty(),
             "nothing more to send"
@@ -151,9 +159,7 @@ mod tests {
         }
 
         // Hit again just before the cracks would mend
-        let mut block = *chunks.get_block(AT).unwrap();
-        block.breaking_progress = 6;
-        chunks.set_block(AT, block);
+        chunks.set_crack(AT, 6, Some(MINER));
         for _ in 0..MEND_DELAY_TICKS {
             tick(&mut cracks, &mut chunks);
             assert_eq!(progress(&chunks), 6);
@@ -169,20 +175,31 @@ mod tests {
         tick(&mut cracks, &mut chunks);
 
         chunks.remove_block(AT);
-        tick(&mut cracks, &mut chunks);
+        cracks.tick(&mut chunks);
         assert!(cracks.cracked.is_empty());
+        assert_eq!(chunks.crack(AT), None);
 
+        chunks.set_block(AT, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        chunks.set_crack(AT, 4, Some(MINER));
+        cracks.tick(&mut chunks);
         chunks.set_block(AT, BlockData::new(BlockId::Dirt, BlockDirection::Front));
-        tick(&mut cracks, &mut chunks);
+        cracks.tick(&mut chunks);
         assert!(cracks.cracked.is_empty());
+        assert_eq!(chunks.crack(AT), None);
     }
 
     #[test]
     fn a_block_that_was_never_hit_is_left_alone() {
         let mut chunks = ChunkMap::with_loaded_region(IVec3::ZERO, IVec3::splat(15));
         chunks.set_block(AT, BlockData::new(BlockId::Stone, BlockDirection::Front));
+        chunks.take_changed_blocks();
         let mut cracks = Cracks::default();
         tick(&mut cracks, &mut chunks);
         assert!(cracks.cracked.is_empty());
+        assert_eq!(
+            chunks.crack(AT),
+            None::<Overlay>,
+            "no crack laid by the mending"
+        );
     }
 }

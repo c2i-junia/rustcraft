@@ -82,8 +82,9 @@ pub const EFFECT_TICKS: u32 = 72_000;
 pub const SCREENS: [&str; 3] = ["profile", "workshop", "rivals"];
 /// The most plinths of the Hall of Records (`network.set-hall`).
 pub const HALL_PLINTHS: usize = 16;
-/// The most boxes of `set-build-zones`; those past them are dropped.
-pub const BUILD_ZONES: usize = 32;
+/// The most boxes of `set-build-zones`; those past them are dropped. A game that keeps a few
+/// cells free in its build zone needs many boxes: Bed Wars' takes 101 (`common::allowed_zones`).
+pub const BUILD_ZONES: usize = 128;
 /// A text of the language files: its key, its parameters at most and the bytes of each.
 pub const LANG_KEY_BYTES: usize = 128;
 pub const LANG_ARGS: usize = 8;
@@ -3321,9 +3322,9 @@ mod tests {
             "9 is past the hotbar"
         );
 
-        // the corners of a zone in order; 32 zones at most
+        // the corners of a zone in order; 128 zones at most
         let zone = region(at(5, 0, 5), at(0, 3, 0));
-        players::Host::set_build_zones(&mut state, 1, Some(vec![zone; 40]));
+        players::Host::set_build_zones(&mut state, 1, Some(vec![zone; BUILD_ZONES + 8]));
         let zones = state.world.players[&1].build_zones.clone().unwrap();
         assert_eq!(zones.len(), BUILD_ZONES);
         assert_eq!(zones[0], (IVec3::ZERO, IVec3::new(5, 3, 5)));

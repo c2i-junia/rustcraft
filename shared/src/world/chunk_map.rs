@@ -69,6 +69,9 @@ pub struct ChunkMap {
     /// in the order they changed, if the map keeps them: the server's replays draw the world as
     /// it was (`server::ghosts`).
     journal: Option<Vec<(IVec3, Option<BlockData>)>>,
+    /// The cracks of the blocks being mined (`mining`), an overlay of the blocks: a hit
+    /// changes no block. Never saved.
+    cracks: crate::world::MiningCracks,
 }
 
 /// What blocks of one kind hold, by position, like the contents of the chests, and the
@@ -214,6 +217,7 @@ impl ChunkMap {
         self.containers.remove_chunk(chunk_pos);
         self.furnaces.remove_chunk(chunk_pos);
         self.crystals.remove(&chunk_pos);
+        self.cracks.remove_chunk(chunk_pos);
         Some(chunk)
     }
 
@@ -321,6 +325,10 @@ impl ChunkMap {
         if before.is_some_and(|before| before.id != block.id || before.level != block.level) {
             self.part_large_chest(pos, before);
         }
+        // A block replaced takes its cracks with it
+        if before.is_some_and(|before| before.id != block.id) {
+            self.cracks.set(pos, 0, None);
+        }
         if !block.id.is_container() {
             self.containers.take(pos);
         }
@@ -345,8 +353,50 @@ impl ChunkMap {
         }
         self.containers.take(pos);
         self.furnaces.take(pos);
+        self.cracks.set(pos, 0, None);
         self.part_large_chest(pos, Some(removed));
         Some(removed)
+    }
+
+    /// The cracks of the blocks being mined (`mining`).
+    pub fn cracks(&self) -> &crate::world::MiningCracks {
+        &self.cracks
+    }
+
+    /// The crack of the block at `pos`, if it has one.
+    pub fn crack(&self, pos: IVec3) -> Option<crate::world::Crack> {
+        self.cracks.get(pos)
+    }
+
+    /// Cracks the block at `pos` to `progress` by `miner`, 0 mending it. Does nothing where no
+    /// block stands: a crack never brings a block back, nor stays on air.
+    pub fn set_crack(
+        &mut self,
+        pos: IVec3,
+        progress: u8,
+        miner: Option<crate::messages::PlayerId>,
+    ) {
+        if progress > 0 && self.get_block(pos).is_none() {
+            return;
+        }
+        self.cracks.set(pos, progress, miner);
+    }
+
+    /// The cells whose crack changed since the previous call, each once with the crack it had
+    /// before the first change, sorted by `x`, then `y`, then `z`.
+    pub fn take_changed_cracks(&mut self) -> Vec<(IVec3, Option<crate::world::Crack>)> {
+        self.cracks.take_changed()
+    }
+
+    /// The cells whose crack changed since the last `take_changed_cracks`, in no order, left in
+    /// the log.
+    pub fn changed_cracks(&self) -> impl Iterator<Item = IVec3> + '_ {
+        self.cracks.changed()
+    }
+
+    /// Takes the cracks of `other`, as a copy of its blocks draws them (the client's meshing).
+    pub fn clone_cracks_from(&mut self, other: &ChunkMap) {
+        self.cracks.clone_from(&other.cracks);
     }
 
     /// The chest `before` at `pos` was replaced or removed: the chest it was joined to, if any

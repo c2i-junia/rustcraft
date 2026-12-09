@@ -11,7 +11,8 @@ use bevy_ecs::system::ResMut;
 use bevy_renet::RenetServer;
 use shared::messages::mob::{MobEnd, MobMotions, MobStates, MobUpdateEvent, MOTIONS_PER_MESSAGE};
 use shared::messages::{
-    BlockUpdate, ItemMotion, ItemMotions, PlayerId, ServerToClientMessage, WorldUpdate,
+    BlockCrack, BlockUpdate, BlockUpdates, ItemMotion, ItemMotions, PlayerId,
+    ServerToClientMessage, WorldUpdate,
 };
 use shared::players::Player;
 use shared::world::{
@@ -153,6 +154,8 @@ pub fn broadcast_world_state(
     let chunks = &mut world_map.chunks;
 
     let changed = chunks.take_changed_blocks();
+    // The cracks changed, sent on their own: no block changes with them (`shared::world::mining`)
+    let changed_cracks = crack_changes(chunks);
     // The only drain of the change log is also what tells the save which chunks to write. A
     // position the server only restated (`touch_block`) marks its chunk dirty too, which costs
     // one needless chunk write and is not worth telling apart.
@@ -283,8 +286,28 @@ pub fn broadcast_world_state(
 
         // The updates of the blocks go on the gameplay channel, applied as they come, each on
         // the copy of its chunk it names (`BlockUpdate::generation`), never behind the chunks
+        // They tell the last input of its player played (`BlockUpdates::ack_input_seq`): the
+        // client's predicted edits up to it are settled by them (`client::world::prediction`)
         if !block_updates.is_empty() {
-            server.send_game_message(client, ServerToClientMessage::BlockUpdates(block_updates));
+            server.send_game_message(
+                client,
+                ServerToClientMessage::BlockUpdates(BlockUpdates {
+                    ack_input_seq: player.last_input_seq,
+                    updates: block_updates,
+                }),
+            );
+        }
+        let cracks: Vec<BlockCrack> = changed_cracks
+            .iter()
+            .filter(|crack| {
+                sent_chunks
+                    .chunks
+                    .contains(&global_block_to_chunk_pos(&crack.position))
+            })
+            .copied()
+            .collect();
+        if !cracks.is_empty() {
+            server.send_game_message(client, ServerToClientMessage::BlockCracks(cracks));
         }
         // One channel carries the chunks and these, in this order: a chunk is unloaded before
         // it can be sent again
@@ -924,6 +947,27 @@ fn take_chunks_to_unload(reach: &ChunkReach, sent: &mut HashSet<IVec3>) -> Vec<I
         kept
     });
     unloads
+}
+
+/// The cracks of `chunks` changed since the last broadcast, as they are now: one mended is sent
+/// as 0, tagged with the miner it had. One gone with its block is not sent: the update of the
+/// block takes it on the clients too (`ChunkMap::remove_block`).
+fn crack_changes(chunks: &mut ChunkMap) -> Vec<BlockCrack> {
+    chunks
+        .take_changed_cracks()
+        .into_iter()
+        .filter_map(|(position, before)| {
+            let now = chunks.crack(position);
+            if now.is_none() && chunks.get_block(position).is_none() {
+                return None;
+            }
+            Some(BlockCrack {
+                position,
+                progress: now.map_or(0, |crack| crack.progress),
+                miner: now.or(before).and_then(|crack| crack.miner),
+            })
+        })
+        .collect()
 }
 
 /// The current state of the blocks of `changed` in the chunks of `sent`, each on the copy of its

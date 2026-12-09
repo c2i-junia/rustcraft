@@ -129,7 +129,7 @@ impl TestClient {
                 }
             }
             ServerToClientMessage::BlockUpdates(updates) => {
-                for update in updates {
+                for update in &updates.updates {
                     match update.block {
                         Some(block) => self.world.set_block(update.position, block),
                         None => {
@@ -2560,7 +2560,7 @@ fn a_mod_replays_a_moment_with_the_player_whole_and_the_world_as_it_was() {
             match message {
                 ServerToClientMessage::GhostStart(view) => start = Some(view),
                 ServerToClientMessage::GhostFrames(frames) => acts |= frames[0].acts,
-                ServerToClientMessage::BlockUpdates(updates) => blocks.extend(updates),
+                ServerToClientMessage::BlockUpdates(updates) => blocks.extend(updates.updates),
                 _ => {}
             }
         }

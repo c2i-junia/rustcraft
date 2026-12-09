@@ -547,12 +547,29 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
     game.buy(1, PICKAXE);
     assert_eq!(game.count(1, item("wooden_pickaxe")), 1);
 
+    // The zones the player builds in leave the cells kept free out, which its client is told
+    // (`set-build-zones`) and refuses to place a block in as the server does: no block shows
+    // there for a round trip before the mod takes it back
+    let shop = game.mark("shop0");
+    let spawn_cell = west.floor().as_ivec3();
+    let out = spawn_cell + IVec3::new(8, -1, 0);
+    let fighter = &game.world_map.players[&1];
+    for at in [
+        spawn_cell,
+        spawn_cell + IVec3::Y,
+        shop + IVec3::Y,
+        shop - 2 * IVec3::Z,
+    ] {
+        assert!(!fighter.may_build_at(at), "{at} refused by the zones");
+    }
+    for at in [out, spawn_cell + IVec3::Z, spawn_cell - IVec3::Y] {
+        assert!(fighter.may_build_at(at), "{at} in the zones");
+    }
+
     // a bridge out of the base stays; nothing goes on the spawn
-    let out = west.floor().as_ivec3() + IVec3::new(8, -1, 0);
     assert_eq!(game.block(out), None, "the void past the base's edge");
     game.place_block(1, out, "orange_wool");
     assert_eq!(game.block(out), Some(block("orange_wool")));
-    let spawn_cell = west.floor().as_ivec3();
     game.place_block(1, spawn_cell, "orange_wool");
     assert_eq!(game.block(spawn_cell), None, "the spawn stays free");
     // beside the spawn and the forge, and around the bed, the players build
@@ -565,7 +582,6 @@ fn a_duel_buys_bridges_breaks_a_bed_and_ends_with_a_final_kill() {
         assert_eq!(game.block(at), Some(block("orange_wool")), "{at} kept");
     }
     // nothing goes in the shopkeeper's stall, nor in front of its counter
-    let shop = game.mark("shop0");
     for at in [shop + IVec3::Y, shop - 2 * IVec3::Z] {
         game.place_block(1, at, "orange_wool");
         assert_eq!(game.block(at), None, "{at} in the stall");

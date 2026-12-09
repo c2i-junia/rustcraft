@@ -1012,7 +1012,15 @@ impl Ghosts {
         });
         for (viewer, updates) in blocks {
             if !updates.is_empty() {
-                messages.push((viewer, ServerToClientMessage::BlockUpdates(updates)));
+                // as the broadcast's, they tell the viewer's last input played
+                let ack_input_seq = players.get(&viewer).map_or(0, |p| p.last_input_seq);
+                messages.push((
+                    viewer,
+                    ServerToClientMessage::BlockUpdates(shared::messages::BlockUpdates {
+                        ack_input_seq,
+                        updates,
+                    }),
+                ));
             }
         }
         for (viewer, frames) in frames {
@@ -1633,7 +1641,7 @@ mod tests {
             for (viewer, message) in ghosts.tick_world(&players, Some(&mut chunks)) {
                 assert_eq!(viewer, 2);
                 match message {
-                    ServerToClientMessage::BlockUpdates(sent) => updates = sent,
+                    ServerToClientMessage::BlockUpdates(sent) => updates = sent.updates,
                     ServerToClientMessage::GhostStop(stopped) => ended = stopped == playback,
                     _ => {}
                 }

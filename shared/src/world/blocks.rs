@@ -808,6 +808,12 @@ pub const CAMPFIRE: Aabb3d = Aabb3d {
 pub struct BlockData {
     pub id: BlockId,
     pub direction: BlockDirection,
+    /// Retired with netcode v2: always 0 in a live world. The cracks of a block being mined are
+    /// an overlay of the chunks (`ChunkMap::crack`, `mining`), so that a hit changes no block.
+    /// Kept for the formats that carry it (the chunk files, the worlds saved in RON, the wire),
+    /// which read and write it as before; a value read from an old save is ignored. A client
+    /// still fills it in the changes it tells its sounds of a hit of its player
+    /// (`BlockChanged`).
     pub breaking_progress: u8,
     /// For a liquid, how far it is from its source (see `liquid`); 0 for any other block.
     /// The worlds saved in RON before it existed read it as 0.
@@ -902,11 +908,7 @@ impl BlockData {
     /// an unbreakable block. A progress at or beyond `BREAK_PROGRESS_FULL`, which a chunk file
     /// or a server can carry, gives the last stage.
     pub fn get_breaking_level(&self) -> u8 {
-        match self.id.get_hardness() {
-            Some(_) => (((self.breaking_progress as u16 * 10) / BREAK_PROGRESS_FULL as u16) as u8)
-                .min(MAX_BREAKING_LEVEL),
-            None => 0,
-        }
+        super::mining::breaking_level(self.id, self.breaking_progress)
     }
 }
 
