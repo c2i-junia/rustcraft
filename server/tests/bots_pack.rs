@@ -570,6 +570,8 @@ fn bedwars_alone_with_a_bot() {
     );
     // on The Forge, whose saved map gives the cells of the bases
     assert!(command(&mut app, "option map forge").is_some());
+    // one a team, so that the least the round waits for is Ann and one bot: a duel
+    assert!(command(&mut app, "option team_size solo").is_some());
     let text = std::fs::read_to_string(pack_dir("bedwars").join("maps/forge.ron")).unwrap();
     let forge = server::SavedMap::parse(&text).unwrap();
     // the lowest corner of the map (`common::MAP_AT`)
