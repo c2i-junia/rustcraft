@@ -11,7 +11,7 @@ use rustcraft_modapi::prelude::*;
 use rustcraft_modapi::scenery::{self, Label};
 
 use crate::wares::{Called, Creature};
-use crate::{arr, kept, lang, mob_id, vec3, BedWars};
+use crate::{arr, kept, lang, mob_id, pos, vec3, BedWars};
 
 impl BedWars {
     /// What the mobs of `kind` do now, `mobs` the views of those whose ground is loaded; `foes`
@@ -100,7 +100,7 @@ impl BedWars {
                         scenery::set_label(
                             label,
                             Some(&Label {
-                                pos: vec3([at[0], at[1] + 2.0, at[2]]),
+                                pos: vec3([at[0], label_height(at), at[2]]),
                                 text: lang("bedwars.label.defender", &[TEAMS[c.team].name]),
                                 color: TEAMS[c.team].colour,
                                 size: 0.35,
@@ -141,6 +141,23 @@ impl BedWars {
             Self::dismiss(host, &c);
         }
         self.extras.bugs.clear();
+    }
+}
+
+/// The height of the label of a defender whose body's centre is `at`: over its head, or over the
+/// block there when it stands under a roof (the lintel of a spawn's arch), so that no block cuts
+/// it.
+fn label_height(at: [f32; 3]) -> f32 {
+    let over = at[1] + 2.0;
+    let cell = [
+        at[0].floor() as i32,
+        over.floor() as i32,
+        at[2].floor() as i32,
+    ];
+    if world::get_block(pos(cell)) == AIR {
+        over
+    } else {
+        cell[1] as f32 + 1.5
     }
 }
 
