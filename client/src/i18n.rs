@@ -255,6 +255,13 @@ pub fn tr(key: &str) -> &str {
     lookup(language(), key).unwrap_or(key)
 }
 
+/// The text of `key` in the language of the game, the English one when it lacks it, or `None`
+/// when English lacks it too: for the tests, which name a key that must exist (`L::lang`).
+#[cfg(test)]
+pub fn tr_known(key: &str) -> Option<&'static str> {
+    lookup(language(), key)
+}
+
 /// The text of `english` in the group `group`, keyed by its English text: `hint.Move`. For the
 /// short words of the key hints, written in many constants; `english` itself when there is none.
 pub fn tr_as<'a>(group: &str, english: &'a str) -> &'a str {

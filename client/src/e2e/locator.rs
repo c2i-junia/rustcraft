@@ -14,6 +14,12 @@ use crate::ui::hud::InventoryCell;
 enum Target {
     Text(String),
     TextContaining(String),
+    /// The text of a language key, and what a text shown from it is (`Template`).
+    Lang {
+        key: String,
+        text: String,
+        template: Template,
+    },
     Name(String),
     /// The accessibility role and label of a widget.
     Role(Role, String),
@@ -28,6 +34,11 @@ impl std::fmt::Debug for Target {
         match self {
             Target::Text(content) => f.debug_tuple("Text").field(content).finish(),
             Target::TextContaining(part) => f.debug_tuple("TextContaining").field(part).finish(),
+            Target::Lang { key, text, .. } => f
+                .debug_struct("Lang")
+                .field("key", key)
+                .field("text", text)
+                .finish(),
             Target::Name(name) => f.debug_tuple("Name").field(name).finish(),
             Target::Role(role, label) => f.debug_tuple("Role").field(role).field(label).finish(),
             Target::Marker(component, _) => f.debug_tuple("Marker").field(component).finish(),
@@ -58,6 +69,33 @@ impl Locator {
         Self::of(Target::TextContaining(crate::i18n::tr(part).to_string()))
     }
 
+    /// A visible `Text` that shows the text of the language key `key` (`data/lang/`), in the
+    /// language of the test (`i18n::tr`): the test names what the element says, not its English
+    /// words, so it holds when a label is reworded. Panics at once, naming it, when no language
+    /// file has `key`; a failure to find it names the key and its text.
+    ///
+    /// The whole text must be the one of the key, but for two things. Its parameters (`{name}`,
+    /// `{0}`, the colour tags `{gold}`) stand for anything: "Respawning in {0}..." finds
+    /// "Respawning in 3...". And it may come after the key that does it, in brackets, as a
+    /// button shows it (`with_key`, "[G] Respawn"): that key is the player's to choose. A text
+    /// that only holds it ("Large Chest" for "Chest") is not found.
+    #[track_caller]
+    pub fn lang(key: &str) -> Locator {
+        let Some(text) = crate::i18n::tr_known(key) else {
+            panic!("no language key {key:?} in data/lang/");
+        };
+        let template = Template::of(text);
+        assert!(
+            !template.pieces.is_empty(),
+            "the text of the language key {key:?}, {text:?}, is made of parameters only: nothing in it to look for"
+        );
+        Self::of(Target::Lang {
+            key: key.to_string(),
+            text: text.to_string(),
+            template,
+        })
+    }
+
     /// An element with this `Name`, for the ones without text.
     pub fn name(name: &str) -> Locator {
         Self::of(Target::Name(name.to_string()))
@@ -67,6 +105,18 @@ impl Locator {
     /// UI carries them.
     pub fn role(role: Role, label: &str) -> Locator {
         Self::of(Target::Role(role, crate::i18n::tr(label).to_string()))
+    }
+
+    /// A widget with the accessibility role `role` whose label is the text of the language key
+    /// `key`, in the language of the test: `role` with a label that holds when it is reworded.
+    /// Panics at once, naming it, when no language file has `key`. A label shown after the key
+    /// that presses it ("[G] Respawn") is not the text of a key: find it with `lang`.
+    #[track_caller]
+    pub fn role_lang(role: Role, key: &str) -> Locator {
+        let Some(label) = crate::i18n::tr_known(key) else {
+            panic!("no language key {key:?} in data/lang/");
+        };
+        Self::of(Target::Role(role, label.to_string()))
     }
 
     /// An element with the component `C`.
@@ -116,6 +166,11 @@ impl Locator {
                 .filter(|(_, text)| text.contains(part.as_str()))
                 .map(|(entity, _)| entity)
                 .collect(),
+            Target::Lang { template, .. } => visible_texts(world)
+                .into_iter()
+                .filter(|(_, text)| template.shown_in(text))
+                .map(|(entity, _)| entity)
+                .collect(),
             Target::Name(name) => world
                 .query::<(Entity, &Name)>()
                 .iter(world)
@@ -151,6 +206,75 @@ impl Locator {
             });
         }
         found
+    }
+}
+
+/// What a text shown from the text of a language key is: its literal pieces, in order, with
+/// anything in place of its parameters `{...}`.
+#[derive(Debug, PartialEq)]
+struct Template {
+    pieces: Vec<String>,
+    /// Whether it starts with a parameter, then whether it ends with one.
+    open_start: bool,
+    open_end: bool,
+}
+
+impl Template {
+    fn of(text: &str) -> Template {
+        let mut pieces = Vec::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            let Some(close) = rest[open..].find('}') else {
+                break;
+            };
+            pieces.push(rest[..open].to_string());
+            rest = &rest[open + close + 1..];
+        }
+        pieces.push(rest.to_string());
+        let open_start = pieces[0].is_empty();
+        let open_end = pieces.len() > 1 && pieces[pieces.len() - 1].is_empty();
+        pieces.retain(|piece| !piece.is_empty());
+        Template {
+            pieces,
+            open_start,
+            open_end,
+        }
+    }
+
+    /// Whether `text` is the template, alone or after a key in brackets ("[G] ").
+    fn shown_in(&self, text: &str) -> bool {
+        let after_key = text
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("] "))
+            .map(|(_, rest)| rest);
+        self.is(text) || after_key.is_some_and(|rest| self.is(rest))
+    }
+
+    /// Whether `text` is the template, its parameters standing for anything.
+    fn is(&self, text: &str) -> bool {
+        let Some((last, middle)) = self.pieces.split_last() else {
+            return true;
+        };
+        let mut rest = text;
+        for (at, piece) in middle.iter().enumerate() {
+            if at == 0 && !self.open_start {
+                match rest.strip_prefix(piece.as_str()) {
+                    Some(after) => rest = after,
+                    None => return false,
+                }
+                continue;
+            }
+            match rest.find(piece.as_str()) {
+                Some(found) => rest = &rest[found + piece.len()..],
+                None => return false,
+            }
+        }
+        match (middle.is_empty() && !self.open_start, self.open_end) {
+            (true, false) => rest == last,
+            (true, true) => rest.starts_with(last.as_str()),
+            (false, false) => rest.ends_with(last.as_str()),
+            (false, true) => rest.contains(last.as_str()),
+        }
     }
 }
 
@@ -359,6 +483,95 @@ mod tests {
                 .unwrap()
                 .0
         }
+    }
+
+    #[test]
+    fn a_language_text_is_its_pieces_between_its_parameters() {
+        let template = |pieces: &[&str], open_start, open_end| Template {
+            pieces: pieces.iter().map(|p| p.to_string()).collect(),
+            open_start,
+            open_end,
+        };
+        assert_eq!(
+            Template::of("Respawn"),
+            template(&["Respawn"], false, false)
+        );
+        assert_eq!(
+            Template::of("Respawning in {0}..."),
+            template(&["Respawning in ", "..."], false, false)
+        );
+        assert_eq!(
+            Template::of("{gold}{coins}{/} shards, {wins} wins"),
+            template(&[" shards, ", " wins"], true, false)
+        );
+        assert_eq!(
+            Template::of("Hello {name}"),
+            template(&["Hello "], false, true)
+        );
+        assert!(Template::of("{0}").pieces.is_empty());
+        assert_eq!(
+            Template::of("open {brace"),
+            template(&["open {brace"], false, false)
+        );
+    }
+
+    #[test]
+    fn a_text_is_found_whole_or_after_its_key() {
+        let shown = |template: &str, text: &str| Template::of(template).shown_in(text);
+        assert!(shown("Respawn", "Respawn"));
+        assert!(shown("Respawn", "[G] Respawn"));
+        assert!(shown("Back", "[Esc] Back"));
+        assert!(!shown("Respawn", "Respawning..."));
+        assert!(!shown("Chest", "Large Chest"));
+        assert!(!shown("Chest", "[G] Large Chest"));
+        assert!(shown("Respawning in {0}...", "Respawning in 3..."));
+        assert!(shown("Respawning in {0}...", "[G] Respawning in 3..."));
+        assert!(!shown("Respawning in {0}...", "Respawning in 3"));
+        assert!(!shown("Respawning in {0}...", "Not respawning in 3..."));
+        assert!(shown("{0} wins", "Ember wins"));
+        assert!(!shown("{0} wins", "Ember wins twice"));
+        assert!(shown("Hello {name}", "Hello Ada"));
+        assert!(!shown("Hello {name}", "Oh, Hello Ada"));
+        assert!(shown("{a} vs {b}", "Ember vs Frost"));
+        assert!(shown("{a}{/} - {b}", "3 - 2"));
+        // a piece is not found twice in the same characters
+        assert!(!shown("ab{0}ba", "aba"));
+        assert!(shown("ab{0}ba", "abba"));
+    }
+
+    #[test]
+    #[should_panic(expected = r#"no language key "no.such.key""#)]
+    fn an_unknown_language_key_fails_at_once() {
+        L::lang("no.such.key");
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    fn a_language_key_finds_its_text_alone_or_after_its_key() {
+        let mut h = main_menu();
+        h.get(&L::lang("home.singleplayer"));
+        for content in ["[G] Respawn", "Respawning in 3...", "Large Respawn"] {
+            h.world_mut().spawn((
+                Node {
+                    width: Val::Px(100.0),
+                    height: Val::Px(20.0),
+                    ..default()
+                },
+                Text::new(content),
+            ));
+        }
+        h.frames(3);
+        assert_eq!(
+            h.get(&L::lang("death.respawn")),
+            h.get(&L::text("[G] Respawn"))
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(target_os = "linux"), ignore = "needs lavapipe")]
+    #[should_panic(expected = r#"Lang { key: "death.respawn", text: "Respawn" }"#)]
+    fn a_missing_language_text_names_its_key_and_its_text() {
+        main_menu().get(&L::lang("death.respawn"));
     }
 
     #[test]
