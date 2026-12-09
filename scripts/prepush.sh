@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# What the CI would refuse first, checked before a push in a minute or two: the formatting of the
-# root workspace and of the hub (under a second each), then clippy on what changed since
-# origin/main. `just prepush` runs it; `just install-hooks` makes git run it before each push
+# What the CI would refuse first, checked before a push in a minute or two: the tests the diff
+# adds that freeze the content (scripts/test-hygiene.sh, "Writing tests" in CLAUDE.md), the
+# formatting of the root workspace and of the hub (under a second each), then clippy on what
+# changed since origin/main. `just prepush` runs it; `just install-hooks` makes git run it before each push
 # (skipped by `git push --no-verify`).
 #
 # Clippy runs on the root workspace when a crate of it changed (shared, server, client, crates/,
@@ -19,6 +20,9 @@ changed=$( { git diff --name-only "$base"; git diff --name-only --cached; git ls
 
 failed=0
 step() { echo "prepush: $1" >&2; }
+
+step "test hygiene"
+scripts/test-hygiene.sh "$base" || failed=1
 
 step "cargo fmt --check (root)"
 cargo fmt --all -- --check || { failed=1; echo "prepush: run cargo fmt --all" >&2; }

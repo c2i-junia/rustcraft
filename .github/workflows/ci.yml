@@ -38,6 +38,38 @@ jobs:
     - name: Check code formatting
       run: cargo fmt --all -- --check
 
+  # The tests a diff adds that would fail on a change of content without a bug (a golden, a
+  # literal count, a literal text locator...), refused by scripts/test-hygiene.sh, in seconds.
+  # "Writing tests" in CLAUDE.md. Not among the jobs that the server's machine waits for.
+  test-hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+
+    - name: Test the script
+      run: scripts/test-hygiene-selftest.sh
+
+    - name: Check the tests added
+      env:
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+      run: |
+        base="${PR_BASE:-$PUSH_BEFORE}"
+        if [ -z "$base" ] || [ "$base" = 0000000000000000000000000000000000000000 ]; then
+          echo "test-hygiene: no base to compare with (a new branch); skipped"
+          exit 0
+        fi
+        if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+          echo "test-hygiene: base $base not in the history (a force push); skipped"
+          exit 0
+        fi
+        scripts/test-hygiene.sh "$base"
+
   clippy:
     runs-on: ubuntu-latest
     timeout-minutes: 45

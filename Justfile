@@ -259,10 +259,18 @@ test-smoke *args:
     scripts/build-mods.sh
     LP_NUM_THREADS="${LP_NUM_THREADS:-8}" scripts/cargo.sh nextest run -p client --lib --profile smoke {{args}}
 
-# What the CI refuses first, in a minute or two: the formatting of the root and of the hub, and
-# clippy on what changed since origin/main (scripts/prepush.sh).
+# What the CI refuses first, in a minute or two: the tests a diff adds that freeze the content
+# (scripts/test-hygiene.sh), the formatting of the root and of the hub, and clippy on what changed
+# since origin/main (scripts/prepush.sh).
 prepush:
     scripts/prepush.sh
+
+# Refuses a diff that adds a fragile test: a golden, a screenshot assertion, a literal count of
+# ten or more, a literal text locator in e2e/ ("Writing tests" in CLAUDE.md). Argument: the base
+# of the diff, `git merge-base HEAD origin/main` by default. Its own test:
+# scripts/test-hygiene-selftest.sh.
+test-hygiene *args:
+    scripts/test-hygiene.sh {{args}}
 
 # Makes git run `just prepush` before each push, in every worktree of this clone (they share
 # .git/hooks). `git push --no-verify` skips it. Leaves another pre-push hook alone.
