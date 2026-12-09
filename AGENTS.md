@@ -5,6 +5,9 @@ Everything in the repository is in English: code, comments, commits, `CHANGELOG.
 When rules differ, a `CLAUDE.md` above the checkout wins over this file, and this file wins over
 `README.md`. The one above holds the rules of the checkout's owner for their own machine.
 
+This agent does not load files above the root of the repository: before anything else, read
+`../AGENTS.md` (beside the checkout and its worktrees) if it exists. It holds those owner's rules.
+
 ## Where things are
 
 - The root cargo workspace: `shared` (the game's logic and worldgen), `server`, `client` (Bevy, a
