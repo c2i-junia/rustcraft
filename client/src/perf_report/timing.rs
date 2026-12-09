@@ -6,9 +6,13 @@
 //!   render thread to hand its world back first (`FrameStamps::end`, `FrameStamps::extract`);
 //! - the render thread: its start, before the render graph, after it (`RENDER_TIMES`,
 //!   `LAST_RENDER_MS`);
-//! - the GPU: a timestamp at the start of the render graph and one after its submission, read
-//!   back a few frames later without waiting, from a ring of slots (`GPU_FRAMES`). It needs the
-//!   adapter's `TIMESTAMP_QUERY`; without it `gpu_timing` is false and nothing is measured.
+//! - the GPU: a timestamp before the first work of the frame on the GPU, and one after the
+//!   submission of the render graph, read back a few frames later without waiting, from a ring
+//!   of slots (`GPU_FRAMES`). The first work comes before the graph: Bevy filters the
+//!   environment map of the sky into its light (`bevy_pbr`'s `downsampling_system` and
+//!   `filtering_system`) in the `Render` schedule, queued ahead of the graph's, and a stamp at
+//!   the start of the graph left it out. It needs the adapter's `TIMESTAMP_QUERY`; without it
+//!   `gpu_timing` is false and nothing is measured.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -293,15 +297,21 @@ fn gpu_ring(app: &mut App) {
         period_ns,
     };
     world.insert_resource(ring);
-    render_app.add_systems(
-        RenderGraph,
-        (
+    render_app
+        .add_systems(
+            Render,
+            // Once the bind groups are made, before the first system that queues work for the
+            // GPU: the stamp goes in the queue of command buffers ahead of its
             ring_begin
                 .run_if(measuring)
-                .in_set(RenderGraphSystems::Begin),
+                .after(RenderSystems::PrepareBindGroups)
+                .before(bevy::pbr::generate::downsampling_system)
+                .before(RenderSystems::Render),
+        )
+        .add_systems(
+            RenderGraph,
             ring_end.run_if(measuring).after(RenderGraphSystems::Submit),
-        ),
-    );
+        );
 }
 
 fn stamp(queries: &wgpu::QuerySet, encoder: &mut wgpu::CommandEncoder, index: u32) {
@@ -322,7 +332,9 @@ fn ring_begin(
     frame: Res<RenderFrame>,
 ) {
     RING_COUNTS[0].fetch_add(1, Ordering::Relaxed);
-    let _ = device.wgpu_device().poll(wgpu::PollType::Poll);
+    // No `poll` of the device: each submission of the queue polls it and calls the callbacks
+    // of the maps done (`Queue::submit` in wgpu-core), several times a frame, and a slot is read
+    // `SLOTS` frames after its map was asked for
     ring.frame += 1;
     let i = ring.frame % SLOTS;
     let period = ring.period_ns as f64;

@@ -208,7 +208,30 @@ const START_IN_THE_LAYER: &str = "var start_depth_view = -view_start_pos.z;
         end_depth_view = far;
     }";
 
-const CHANGES: [Change; 4] = [
+/// The start of a ray scattered by a part of a step rather than by a length: Bevy's jitter
+/// moves it by up to `jitter_strength` blocks, a sliver of a step of 10 to 30 blocks, which
+/// leaves the bands of the steps where they are, and past the end of a short ray, which then
+/// samples the shadow behind the surface. A part of a step, up to a whole one with TAA
+/// (`GOD_RAY_JITTER` in `shaders.rs`), samples the whole ray over the frames TAA blends, and
+/// never past its end.
+const JITTER_IN_STEPS: &str =
+    "let jitter = interleaved_gradient_noise(position.xy, globals.frame_count) * \
+     jitter_strength * step_size_world;";
+
+/// The march of the point and spot lights skipped once the march of a volumetric directional
+/// light, the sun, dimmed `background_alpha` along the whole ray: it dims it as that march does,
+/// step for step, and only the sun is a `VolumetricLight` in the game (`apply_light_features`
+/// in `shaders.rs`), so it would add no light, at the cost of a second march with a lookup of
+/// the clusters at each step: 8 to 11 ms of 25 at High on an Iris Xe. Without a volumetric
+/// directional light, Bevy's march is left to dim the ray.
+const SUN_MARCH_ONLY: &str = "// Only the sun marches the rays (RustCraft)
+    if (directional_light_count > 0u
+        && (lights.directional_lights[0].flags & DIRECTIONAL_LIGHT_FLAGS_VOLUMETRIC_BIT) != 0u) {
+        return vec4(accumulated_color, 1.0 - background_alpha);
+    }
+    let is_orthographic = (view.clip_from_view[3].w == 1.0);";
+
+const CHANGES: [Change; 6] = [
     // A volume of one camera, only in its view
     Change {
         old: "let jitter_strength = volumetric_fog.jitter_strength;",
@@ -239,6 +262,25 @@ const CHANGES: [Change; 4] = [
         old: "let view_start_pos = position_ndc_to_view(",
         new: "var view_start_pos = position_ndc_to_view(",
         reads: &[],
+    },
+    // The start of the ray scattered by a part of a step
+    Change {
+        old: "let jitter = interleaved_gradient_noise(position.xy, globals.frame_count) * \
+              jitter_strength;",
+        new: JITTER_IN_STEPS,
+        reads: &["let step_size_world ="],
+    },
+    // The march of the point and spot lights, after the sun's
+    Change {
+        old: "let is_orthographic = view.clip_from_view[3].w == 1.0;",
+        new: SUN_MARCH_ONLY,
+        reads: &[
+            "let directional_light_count =",
+            "var accumulated_color =",
+            "var background_alpha =",
+            "DIRECTIONAL_LIGHT_FLAGS_VOLUMETRIC_BIT) == 0",
+            "background_alpha *= sample_attenuation;",
+        ],
     },
 ];
 
@@ -323,7 +365,16 @@ mod tests {
                           let view_start_pos = position_ndc_to_view(frag_coord_to_ndc(frag_coord));\n    \
                           var end_depth_view = 0.0;\n    \
                           end_depth_view = min(end_depth_view, view_end_depth_from_buffer);\n    \
-                          let start_depth_view = -depth_ndc_to_view_z(frag_coord.z);\n";
+                          let start_depth_view = -depth_ndc_to_view_z(frag_coord.z);\n    \
+                          let step_size_world = ray_length_view * inv_step_count;\n    \
+                          let directional_light_count = lights.n_directional_lights;\n    \
+                          let jitter = interleaved_gradient_noise(position.xy, globals.frame_count) * jitter_strength;\n    \
+                          var accumulated_color = vec3(0.0);\n    \
+                          var background_alpha = 1.0;\n    \
+                          if (((*light).flags & DIRECTIONAL_LIGHT_FLAGS_VOLUMETRIC_BIT) == 0) { break; }\n    \
+                          background_alpha *= sample_attenuation;\n    \
+                          let is_orthographic = view.clip_from_view[3].w == 1.0;\n    \
+                          let cluster_index = clustering::view_fragment_cluster_index(frag_coord.xy, P_view.z, is_orthographic);\n";
 
     #[test]
     fn a_ray_starts_at_its_start_point_and_ends_at_the_volume_where_nothing_was_drawn() {
@@ -536,6 +587,105 @@ mod tests {
         assert!(changed.find("var start_depth_view").unwrap() < clamp);
         assert!(clamp < changed.find("view_start_pos = dir_view").unwrap());
         assert!(changed.contains("end_depth_view = far;"));
+    }
+
+    /// The start of a ray is scattered by a part of a step, `jitter_strength` steps at most:
+    /// the frames TAA blends sample the whole ray, never past its end.
+    #[test]
+    fn the_start_of_a_ray_is_scattered_by_a_part_of_a_step() {
+        let changed = for_oblique_near_planes(SAMPLE).unwrap();
+        assert!(changed.contains("* jitter_strength * step_size_world;"));
+        assert!(!changed.contains("* jitter_strength;"));
+        assert!(
+            changed.find("let step_size_world =").unwrap() < changed.find("let jitter = ").unwrap()
+        );
+        // A shader whose jitter comes before its step is not changed
+        let early = SAMPLE.replace(
+            "    let step_size_world = ray_length_view * inv_step_count;\n",
+            "",
+        );
+        let early = early.replace(
+            "    let jitter = ",
+            "    let step_size_world = ray_length_view * inv_step_count;\n    let jitter = ",
+        );
+        assert!(for_oblique_near_planes(&early).is_ok());
+        let late = SAMPLE.replace(
+            "    let step_size_world = ray_length_view * inv_step_count;\n",
+            "",
+        ) + "    let step_size_world = ray_length_view * inv_step_count;\n";
+        let missing = for_oblique_near_planes(&late).unwrap_err();
+        assert!(missing.contains("step_size_world"), "{missing}");
+    }
+
+    /// Once the sun's march dimmed the ray, the march of the point and spot lights is skipped:
+    /// none of them is a `VolumetricLight`. Without a volumetric directional light, Bevy's march
+    /// dims the ray as before.
+    #[test]
+    fn only_the_sun_marches_the_rays() {
+        let changed = for_oblique_near_planes(SAMPLE).unwrap();
+        let skip = changed.find("// Only the sun marches the rays").unwrap();
+        assert!(
+            changed
+                .find("background_alpha *= sample_attenuation;")
+                .unwrap()
+                < skip
+        );
+        assert!(skip < changed.find("let cluster_index").unwrap());
+        assert!(SUN_MARCH_ONLY.contains(
+            "(lights.directional_lights[0].flags & DIRECTIONAL_LIGHT_FLAGS_VOLUMETRIC_BIT) != 0u"
+        ));
+        assert!(SUN_MARCH_ONLY.contains("return vec4(accumulated_color, 1.0 - background_alpha);"));
+        // `is_orthographic` still declared for Bevy's march
+        assert!(changed.contains("let is_orthographic = (view.clip_from_view[3].w == 1.0);"));
+        // A shader without the directional march before it is not changed
+        let without = SAMPLE.replace("    background_alpha *= sample_attenuation;\n", "");
+        assert!(for_oblique_near_planes(&without).is_err());
+    }
+
+    /// Only the sky's lights are volumetric (`apply_light_features` in `shaders.rs`): the march
+    /// of the point and spot lights is skipped (`SUN_MARCH_ONLY`), and a point or spot light
+    /// given a `VolumetricLight` would draw no rays. No other code of the game names it, but the
+    /// tests of `e2e`, which take the sun's and give it back.
+    #[test]
+    fn only_the_lights_of_the_sky_are_volumetric() {
+        fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if !path.ends_with("e2e") {
+                        sources(&path, found);
+                    }
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        let mut naming: Vec<String> = files
+            .iter()
+            .filter(|file| {
+                std::fs::read_to_string(file)
+                    .unwrap()
+                    .contains(&["Volumetric", "Light"].concat())
+            })
+            .map(|file| {
+                let relative = file.strip_prefix(&root).unwrap();
+                relative.to_string_lossy().replace('\\', "/")
+            })
+            .collect();
+        naming.sort();
+        assert_eq!(
+            naming,
+            [
+                "world/rendering/shaders.rs",
+                "world/rendering/volumetric_fog.rs"
+            ]
+        );
+        assert!(include_str!("shaders.rs").contains(
+            "        if features.god_rays.is_some() {\n            entity.insert(VolumetricLight);"
+        ));
     }
 
     #[test]

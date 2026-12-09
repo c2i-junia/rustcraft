@@ -353,6 +353,57 @@ fn prepare_veil_pipelines(
     }
 }
 
+/// How far past its box a sea is still taken as seen, in blocks: the jitter of TAA, and the
+/// rounding of the test.
+const SEEN_MARGIN: f32 = 2.;
+
+/// Whether the view of the camera at `eye`, which projects the world with `clip_from_world`,
+/// may see anything of the sea of `params` (`veil.wgsl`): its clouds, in the box from the veil's
+/// bottom to the ceiling of its volume over its field, if any of it is within the four sides of
+/// the view; or the rays of light under it, which `shafts` draws around the eye wherever it
+/// looks, while the eye is under the veil's bottom and the sea shades what lies under it. A
+/// sea seen from afar is not hidden by the distance: its haze shows it farther than the chunks.
+/// Conservative: a sea taken as seen may draw nothing, never the other way.
+pub fn sea_seen(params: &VeilParams, clip_from_world: &Mat4, eye: Vec3) -> bool {
+    let shafts = params.rays.x > 0.
+        && params.shade.y > 0.
+        && params.shade.w > 0.
+        && params.light.y >= 0.05
+        && eye.y < params.heights.y;
+    if shafts {
+        return true;
+    }
+    let lo = Vec3::new(params.area.x, params.heights.y, params.area.y) - SEEN_MARGIN;
+    let hi = Vec3::new(
+        params.area.x + params.area.z,
+        params.heights.z,
+        params.area.y + params.area.w,
+    ) + SEEN_MARGIN;
+    box_in_view(lo, hi, clip_from_world)
+}
+
+/// Whether some of the box from `lo` to `hi` is within the four sides of the view projected
+/// by `clip_from_world`, which meet at the eye, and in front of the plane of the eye: a large
+/// box behind the eye has a corner within each side. Neither the near plane, oblique for a
+/// portal camera, nor the far one, at infinity, is tested.
+fn box_in_view(lo: Vec3, hi: Vec3, clip_from_world: &Mat4) -> bool {
+    let rows = [0, 1, 2, 3].map(|i| clip_from_world.row(i));
+    // Inside where `plane · (p, 1) >= 0`: -w <= x <= w, -w <= y <= w and 0 <= w
+    let sides = [
+        rows[3] + rows[0],
+        rows[3] - rows[0],
+        rows[3] + rows[1],
+        rows[3] - rows[1],
+        rows[3],
+    ];
+    sides.iter().all(|plane| {
+        // The corner of the box farthest along the plane's normal
+        let normal = plane.truncate();
+        let corner = Vec3::select(normal.cmpge(Vec3::ZERO), hi, lo);
+        normal.dot(corner) + plane.w >= 0.
+    })
+}
+
 /// The uniforms of each sea, on the GPU.
 #[derive(Resource, Default)]
 pub struct VeilUniforms(Vec<UniformBuffer<VeilParams>>);
@@ -377,7 +428,7 @@ fn prepare_veil_bind_groups(
     render_device: Res<RenderDevice>,
     render_queue: Res<RenderQueue>,
     mut textures_cache: ResMut<TextureCache>,
-    views: Query<(Entity, &ViewDepthTexture, &Msaa), With<VeilView>>,
+    views: Query<(Entity, &ViewDepthTexture, &Msaa, &ExtractedView), With<VeilView>>,
     shade_pipeline: Res<VeilShadePipeline>,
     mut shade: ResMut<VeilShadeBindGroup>,
 ) {
@@ -404,7 +455,9 @@ fn prepare_veil_bind_groups(
     });
     let Some((noise, cube, view, globals)) = textures.filter(|_| !seas.is_empty()) else {
         for (entity, ..) in &views {
-            commands.entity(entity).remove::<VeilBindGroups>();
+            commands
+                .entity(entity)
+                .remove::<(VeilBindGroups, VeilDepthCopy)>();
         }
         shade.0 = None;
         return;
@@ -434,7 +487,20 @@ fn prepare_veil_bind_groups(
             );
             Some((group, map.texture_view.clone()))
         });
-    for (entity, depth, msaa) in &views {
+    for (entity, depth, msaa, extracted) in &views {
+        // The seas this view may see: none, and neither the copy of its depth nor the pass
+        let world_from_view = extracted.world_from_view.to_matrix();
+        let clip_from_world = extracted.clip_from_view * world_from_view.inverse();
+        let eye = extracted.world_from_view.translation();
+        let seen: Vec<usize> = (0..seas.len())
+            .filter(|&sea| sea_seen(&seas[sea].1, &clip_from_world, eye))
+            .collect();
+        if seen.is_empty() {
+            commands
+                .entity(entity)
+                .remove::<(VeilBindGroups, VeilDepthCopy)>();
+            continue;
+        }
         let layout = if msaa.samples() > 1 {
             &pipeline.multisampled_layout
         } else {
@@ -457,10 +523,10 @@ fn prepare_veil_bind_groups(
                 view_formats: &[],
             },
         );
-        let groups: Option<Vec<BindGroup>> = seas
+        let groups: Option<Vec<BindGroup>> = seen
             .iter()
-            .zip(&uniforms.0)
-            .map(|((field, _), params)| {
+            .map(|&sea| {
+                let (field, params) = (&seas[sea].0, &uniforms.0[sea]);
                 let field = images.get(field)?;
                 Some(render_device.create_bind_group(
                     "veil_bind_group",
@@ -499,11 +565,15 @@ fn forget_views_no_longer_veiled(
     mut commands: Commands,
 ) {
     for view in &stale {
-        commands.entity(view).remove::<VeilBindGroups>();
+        commands
+            .entity(view)
+            .remove::<(VeilBindGroups, VeilDepthCopy)>();
     }
 }
 
-/// Draws the seas over the opaque world and the sky.
+/// Draws the seas over the opaque world and the sky, those the view may see
+/// (`prepare_veil_bind_groups`): a view that sees none has no `VeilBindGroups` this frame, and
+/// neither copies its depth nor draws.
 fn draw_veil(
     view: ViewQuery<(
         &ExtractedCamera,
@@ -569,6 +639,96 @@ mod tests {
 
     #[derive(ScheduleLabel, Debug, Clone, PartialEq, Eq, Hash)]
     struct Passes;
+
+    /// The projection of a camera at `eye` looking toward `toward`, as Bevy's: perspective,
+    /// its far plane at infinity, its depth reversed.
+    fn clip_from_world(eye: Vec3, toward: Vec3) -> Mat4 {
+        let projection = Mat4::perspective_infinite_reverse_rh(70f32.to_radians(), 16. / 9., 0.1);
+        let up = if toward.y.abs() > 0.9 {
+            Vec3::Z
+        } else {
+            Vec3::Y
+        };
+        projection * Mat4::look_to_rh(eye, toward, up)
+    }
+
+    /// A sea over the field from `(0, 0)` 200 blocks wide, between the heights 40 and 100.
+    fn sea() -> VeilParams {
+        VeilParams {
+            area: Vec4::new(0., 0., 200., 200.),
+            heights: Vec4::new(60., 40., 100., 63.),
+            light: Vec4::new(0., 0.8, 0.6, 1.),
+            ..default()
+        }
+    }
+
+    /// A view sees a sea before it, far off too, or around it, and none behind it or beside
+    /// its four sides: it then neither copies its depth nor draws the pass.
+    #[test]
+    fn a_view_sees_only_the_seas_within_its_sides() {
+        let sea = sea();
+        let seen = |eye: Vec3, toward: Vec3| sea_seen(&sea, &clip_from_world(eye, toward), eye);
+        // In it, over it, under it looking up
+        assert!(seen(Vec3::new(100., 70., 100.), Vec3::X));
+        assert!(seen(Vec3::new(100., 150., 100.), Vec3::NEG_Y));
+        assert!(seen(Vec3::new(100., 10., 100.), Vec3::Y));
+        // Before it, and far before it: its haze never hides it
+        assert!(seen(Vec3::new(-50., 70., 100.), Vec3::X));
+        assert!(seen(Vec3::new(-5000., 70., 100.), Vec3::X));
+        // Behind, and beside the sides of the view
+        assert!(!seen(Vec3::new(-50., 70., 100.), Vec3::NEG_X));
+        assert!(!seen(Vec3::new(-1000., 70., 100.), Vec3::Z));
+        assert!(!seen(Vec3::new(-1000., 70., 100.), Vec3::NEG_Z));
+        // Over it, looking up; under it, looking down
+        assert!(!seen(Vec3::new(100., 300., 100.), Vec3::Y));
+        assert!(!seen(Vec3::new(100., 10., 100.), Vec3::NEG_Y));
+        // A corner within the side of the view, 43° off its middle; past it, 86°
+        assert!(seen(Vec3::new(-10., 70., 400.), Vec3::X));
+        assert!(!seen(Vec3::new(190., 70., 400.), Vec3::X));
+    }
+
+    /// Under the sea that shades what lies under it, its rays of light are drawn around the eye,
+    /// whichever way it looks: the sea is always seen then. Over its bottom, or at night, or
+    /// without rays, it is seen only as its box is.
+    #[test]
+    fn under_its_rays_of_light_a_sea_is_always_seen() {
+        let mut sea = sea();
+        sea.rays = Vec4::new(12., 1., 0., 0.);
+        sea.shade = Vec4::new(4., 30., 0.3, 1.);
+        let eye = Vec3::new(-50., 20., 100.);
+        let behind = clip_from_world(eye, Vec3::NEG_X);
+        assert!(sea_seen(&sea, &behind, eye));
+        let over = Vec3::new(-50., 70., 100.);
+        assert!(!sea_seen(&sea, &clip_from_world(over, Vec3::NEG_X), over));
+        let mut night = sea;
+        night.shade.w = 0.;
+        assert!(!sea_seen(&night, &behind, eye));
+        let mut without = sea;
+        without.rays.x = 0.;
+        assert!(!sea_seen(&without, &behind, eye));
+    }
+
+    /// A portal camera's projection has an oblique near plane, its sides as a plain one's: the
+    /// seas it sees are found the same way.
+    #[test]
+    fn a_portal_cameras_oblique_near_plane_changes_nothing_of_its_sides() {
+        let sea = sea();
+        // Another third row: the depth, which the near plane changes
+        let oblique = |eye: Vec3| {
+            let plain = clip_from_world(eye, Vec3::X);
+            let row = plain.row(2) + Vec4::new(0.3, -0.2, 0.1, 5.);
+            Mat4::from_cols(
+                Vec4::new(plain.row(0).x, plain.row(1).x, row.x, plain.row(3).x),
+                Vec4::new(plain.row(0).y, plain.row(1).y, row.y, plain.row(3).y),
+                Vec4::new(plain.row(0).z, plain.row(1).z, row.z, plain.row(3).z),
+                Vec4::new(plain.row(0).w, plain.row(1).w, row.w, plain.row(3).w),
+            )
+        };
+        let before = Vec3::new(-50., 70., 100.);
+        assert!(sea_seen(&sea, &oblique(before), before));
+        let past = Vec3::new(300., 70., 100.);
+        assert!(!sea_seen(&sea, &oblique(past), past));
+    }
 
     /// The pass of the sky is found by its name, and the seas can be ordered after it.
     #[test]

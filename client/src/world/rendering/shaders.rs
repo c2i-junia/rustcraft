@@ -3,9 +3,10 @@
 //! as soon as it is set:
 //!
 //! - a physical sky lit by the sun, in a 16-bit float target tonemapped once at the end, which
-//!   also lights the world from every direction (an environment map made from it every frame)
-//!   and into which the chunks fade far off; with it, an exposure that follows the height of
-//!   the sun, as the eye adapts, and a bloom of what is brighter than white;
+//!   also lights the world from every direction (an environment map made from it again as the
+//!   sky changes, `SkyMapPacer`) and into which the chunks fade far off; with it, an exposure
+//!   that follows the height of the sun, as the eye adapts, and a bloom of what is brighter
+//!   than white;
 //! - SMAA, or temporal anti-aliasing, instead of MSAA;
 //! - water that reflects what is on screen and refracts and absorbs what lies under it;
 //! - rays of light through a haze over the ground, thicker at dawn and dusk;
@@ -14,7 +15,7 @@
 //!
 //! `ShaderQuality::Off` draws the world as it was before them.
 
-use bevy::anti_alias::smaa::Smaa;
+use bevy::anti_alias::smaa::{Smaa, SmaaPreset};
 use bevy::anti_alias::taa::TemporalAntiAliasing;
 use bevy::asset::{embedded_path, RenderAssetUsages};
 use bevy::camera::{Exposure, Hdr};
@@ -33,9 +34,10 @@ use bevy::pbr::{
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::occlusion_culling::OcclusionCulling;
 use bevy::render::render_resource::{
-    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+    AsBindGroup, RenderPipelineDescriptor, SpecializedMeshPipelineError, TextureId,
 };
 use bevy::render::renderer::RenderAdapterInfo;
 use bevy::render::storage::ShaderBuffer;
@@ -52,10 +54,11 @@ use crate::world::lightning::{flash_ambient, flash_exposure, Lightning};
 use crate::world::overcast::Overcast;
 use crate::world::weather::ClientWeather;
 use crate::world::{
-    daylight_ambient_system, ChunkMaterial, GlobalMaterial, GraphicsSettings, MaterialResource,
-    RenderDistance, ShaderQuality,
+    daylight_ambient_system, granted_render_distance, ChunkMaterial, GlobalMaterial,
+    GraphicsSettings, MaterialResource, RenderDistance, ServerRenderDistanceLimit, ShaderQuality,
 };
 use shared::world::terrain::SEA_LEVEL;
+use shared::CHUNK_SIZE;
 
 /// How the edges of the faces are smoothed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +80,8 @@ pub struct ShaderFeatures {
     /// bloom and the grading of the colours.
     pub sky: bool,
     pub antialiasing: Antialiasing,
+    /// Whether SMAA, when it smooths the edges, takes the medium preset rather than the high one.
+    pub light_smaa: bool,
     /// Whether the water reflects the screen and refracts what lies under it.
     pub water: bool,
     /// How many steps the rays of light are marched in, if they are drawn.
@@ -86,15 +91,34 @@ pub struct ShaderFeatures {
     pub shadow_map: usize,
     pub shadow_distance: f32,
     pub first_shadow_cascade: f32,
+    /// How many cascades the sun's shadows have.
+    pub shadow_cascades: usize,
+    /// How the shadows are filtered without TAA (with it, `ShadowFilteringMethod::Temporal`).
+    pub shadow_filtering: ShadowFilteringMethod,
     /// Whether the rain wets the world: darker, glossy ground and puddles (`chunk.wgsl`).
     pub wet: bool,
+    /// The largest mip of the bloom, in texels (`Bloom::max_mip_dimension`).
+    pub bloom_mip: u32,
+    /// The side of a face of the environment map Bevy makes of the physical sky, in texels.
+    pub sky_map: u32,
+    /// The environment map of the sky is made again at least every this many frames
+    /// (`SkyMapPacer`), and sooner when the light of the sky changes.
+    pub sky_map_period: u32,
+    /// Whether the tables of the atmosphere are computed with fewer samples (`atmosphere`).
+    pub lean_atmosphere: bool,
+    /// Whether the tables of the atmosphere are smaller, on an integrated GPU: they are the same
+    /// at every quality, so that a change of quality never hands the sky's map other textures
+    /// (`give_portal_cameras_the_sky`).
+    pub small_atmosphere: bool,
 }
 
 impl ShaderFeatures {
+    /// What `quality` draws on a discrete GPU.
     pub fn of(quality: ShaderQuality) -> Self {
         let off = Self {
             sky: false,
             antialiasing: Antialiasing::Msaa,
+            light_smaa: false,
             water: false,
             god_rays: None,
             ambient_occlusion: None,
@@ -102,13 +126,22 @@ impl ShaderFeatures {
             // Bevy's own cascades
             shadow_distance: 150.,
             first_shadow_cascade: 10.,
+            shadow_cascades: 4,
+            shadow_filtering: ShadowFilteringMethod::Gaussian,
             wet: false,
+            bloom_mip: 512,
+            sky_map: 128,
+            sky_map_period: 12,
+            lean_atmosphere: true,
+            small_atmosphere: false,
         };
         match quality {
             ShaderQuality::Off => off,
             ShaderQuality::Low => Self {
                 sky: true,
                 antialiasing: Antialiasing::Smaa,
+                // Half the passes of the bloom, its glow as warm
+                bloom_mip: 256,
                 ..off
             },
             ShaderQuality::Medium => Self {
@@ -123,24 +156,74 @@ impl ShaderFeatures {
                 sky: true,
                 antialiasing: Antialiasing::Taa,
                 water: true,
-                god_rays: Some(24),
+                // Each step starts somewhere else in it from frame to frame (`GOD_RAY_JITTER`),
+                // which TAA blends: as smooth as 24 steps unjittered, at half the cost
+                god_rays: Some(12),
                 ambient_occlusion: Some(ScreenSpaceAmbientOcclusionQualityLevel::Medium),
                 shadow_map: 2048,
                 shadow_distance: 192.,
                 first_shadow_cascade: 12.,
                 wet: true,
+                sky_map: 256,
+                sky_map_period: 6,
+                lean_atmosphere: false,
+                ..off
             },
             ShaderQuality::Ultra => Self {
                 sky: true,
                 antialiasing: Antialiasing::Taa,
                 water: true,
-                god_rays: Some(48),
+                god_rays: Some(32),
                 ambient_occlusion: Some(ScreenSpaceAmbientOcclusionQualityLevel::High),
                 shadow_map: 4096,
                 shadow_distance: 192.,
                 first_shadow_cascade: 12.,
                 wet: true,
+                sky_map: 512,
+                sky_map_period: 6,
+                lean_atmosphere: false,
+                ..off
             },
+        }
+    }
+
+    /// What `quality` draws, on an integrated GPU if `integrated`: its memory is the system's,
+    /// slow to read and write, so the effects that read or write the most of it are lighter.
+    pub fn on(quality: ShaderQuality, integrated: bool) -> Self {
+        let features = Self::of(quality);
+        if !integrated {
+            return features;
+        }
+        let lighter_occlusion = |level| match level {
+            ScreenSpaceAmbientOcclusionQualityLevel::Ultra
+            | ScreenSpaceAmbientOcclusionQualityLevel::High => {
+                ScreenSpaceAmbientOcclusionQualityLevel::Medium
+            }
+            _ => ScreenSpaceAmbientOcclusionQualityLevel::Low,
+        };
+        let cheap_shadows = matches!(quality, ShaderQuality::Off | ShaderQuality::Low);
+        let high = matches!(quality, ShaderQuality::High | ShaderQuality::Ultra);
+        Self {
+            light_smaa: true,
+            god_rays: features.god_rays.map(|steps| match quality {
+                ShaderQuality::Ultra => steps.min(16),
+                _ => steps.min(8),
+            }),
+            ambient_occlusion: features.ambient_occlusion.map(lighter_occlusion),
+            shadow_map: if high { 2048 } else { 1536 },
+            shadow_cascades: 3,
+            // One tap of the hardware's 2×2 filter rather than 13 without TAA to blend them
+            shadow_filtering: if cheap_shadows {
+                ShadowFilteringMethod::Hardware2x2
+            } else {
+                features.shadow_filtering
+            },
+            bloom_mip: if high { features.bloom_mip } else { 256 },
+            sky_map: features.sky_map.min(256),
+            sky_map_period: 12,
+            lean_atmosphere: true,
+            small_atmosphere: true,
+            ..features
         }
     }
 
@@ -149,6 +232,34 @@ impl ShaderFeatures {
     fn depth_prepass(&self) -> bool {
         self.water || self.antialiasing == Antialiasing::Taa || self.ambient_occlusion.is_some()
     }
+
+    /// The tables of the atmosphere of the player's camera: Bevy's, or lighter
+    /// (`lean_atmosphere`, `small_atmosphere`). A portal camera's are one texel wider
+    /// (`portal_atmosphere`).
+    fn atmosphere(&self) -> AtmosphereSettings {
+        let mut settings = AtmosphereSettings::default();
+        if self.small_atmosphere {
+            settings.sky_view_lut_size = UVec2::new(256, 128);
+            settings.aerial_view_lut_size = UVec3::new(32, 32, 16);
+        }
+        if self.lean_atmosphere {
+            settings.transmittance_lut_samples = 20;
+            settings.multiscattering_lut_samples = 10;
+            settings.sky_view_lut_samples = 10;
+            settings.aerial_view_lut_samples = 6;
+        }
+        settings
+    }
+}
+
+/// How far the start of the rays of light is scattered along them from frame to frame, with
+/// TAA, in steps (`volumetric_fog.rs` makes Bevy's jitter a part of a step): a whole step, so
+/// that the frames TAA blends sample the whole ray, not the same few points.
+const GOD_RAY_JITTER: f32 = 1.;
+
+/// Whether the GPU is integrated, as the adapter says (false while it is not known).
+fn integrated_gpu(adapter: Option<&RenderAdapterInfo>) -> bool {
+    adapter.is_some_and(|adapter| adapter.device_type == DeviceType::IntegratedGpu)
 }
 
 /// The exposure of the camera without the shaders, `Exposure::BLENDER`, for which the lights of
@@ -234,11 +345,21 @@ pub fn shaders_plugin(app: &mut App) {
             PostUpdate,
             follow_cameras_with_haze.after(bevy::transform::TransformSystems::Propagate),
         );
+    app.init_resource::<SkyMapPace>()
+        .add_plugins(ExtractResourcePlugin::<SkyMapPace>::default())
+        .add_systems(Update, pace_the_sky_map.after(settle_the_sky));
     if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
         render_app.add_systems(
             bevy::render::Render,
-            (forget_the_sky_tables_while_off, forget_the_sky_while_off)
-                .in_set(bevy::render::RenderSystems::PrepareAssets),
+            (
+                (forget_the_sky_tables_while_off, forget_the_sky_while_off)
+                    .in_set(bevy::render::RenderSystems::PrepareAssets),
+                // Once Bevy made the bind groups of the frame, before it filters the map
+                pace_the_sky_map_render
+                    .after(bevy::render::RenderSystems::PrepareBindGroups)
+                    .before(bevy::pbr::generate::downsampling_system)
+                    .before(bevy::render::RenderSystems::Render),
+            ),
         );
     }
 }
@@ -265,14 +386,13 @@ fn apply_camera_features(
     added: Query<(Entity, Option<&PortalCamera>), Added<Camera3d>>,
     shown: Res<SkyShown>,
     adapter: Option<Res<RenderAdapterInfo>>,
-    mut applied: Local<Option<(ShaderQuality, bool, bool)>>,
+    mut applied: Local<Option<(ShaderQuality, bool, bool, bool)>>,
     mut commands: Commands,
 ) {
-    let integrated =
-        adapter.is_some_and(|adapter| adapter.device_type == DeviceType::IntegratedGpu);
+    let integrated = integrated_gpu(adapter.as_deref());
     let msaa = graphics.msaa.enabled(integrated);
     // Each camera, and the level of a portal camera
-    let now = Some((graphics.shaders, shown.0, msaa));
+    let now = Some((graphics.shaders, shown.0, msaa, integrated));
     let cameras: Vec<(Entity, Option<usize>)> = if *applied != now {
         all.iter()
             .map(|(camera, portal)| (camera, portal.map(|portal| portal.level)))
@@ -284,7 +404,7 @@ fn apply_camera_features(
             .collect()
     };
     *applied = now;
-    let mut features = features(&graphics);
+    let mut features = ShaderFeatures::on(graphics.shaders, integrated);
     features.sky = shown.0;
     for (camera, level) in cameras {
         let portal = level.is_some();
@@ -295,7 +415,10 @@ fn apply_camera_features(
         } else if features.sky {
             entity.insert((
                 Hdr,
-                Bloom::NATURAL,
+                Bloom {
+                    max_mip_dimension: features.bloom_mip,
+                    ..Bloom::NATURAL
+                },
                 ColorGrading {
                     global: ColorGradingGlobal {
                         post_saturation: SATURATION,
@@ -303,8 +426,15 @@ fn apply_camera_features(
                     },
                     ..default()
                 },
-                AtmosphereSettings::default(),
-                AtmosphereEnvironmentMapLight::default(),
+                features.atmosphere(),
+                // Bevy 0.19.1 makes the map once, at the size it has then
+                // (`prepare_atmosphere_probe_components`), and keeps it across the qualities
+                // and the sky switched off and on (`put_the_sky_map_aside_while_off`): the
+                // quality the camera of the world first draws the sky at sets its size
+                AtmosphereEnvironmentMapLight {
+                    size: UVec2::splat(features.sky_map),
+                    ..default()
+                },
             ));
         } else {
             // Its `AtmosphereSettings` go a frame after the atmosphere
@@ -326,17 +456,25 @@ fn apply_camera_features(
             MotionVectorPrepass,
             OcclusionCulling,
         )>();
+        let filtering = features.shadow_filtering;
         match features.antialiasing {
             Antialiasing::Msaa => {
                 let samples = if msaa { Msaa::Sample4 } else { Msaa::Off };
-                entity.insert((samples, ShadowFilteringMethod::Gaussian));
+                entity.insert((samples, filtering));
             }
             // The player's camera smooths the edges seen through the portals with the rest
             _ if portal => {
-                entity.insert((Msaa::Off, ShadowFilteringMethod::Gaussian));
+                entity.insert((Msaa::Off, filtering));
             }
             Antialiasing::Smaa => {
-                entity.insert((Msaa::Off, Smaa::default(), ShadowFilteringMethod::Gaussian));
+                let smaa = Smaa {
+                    preset: if features.light_smaa {
+                        SmaaPreset::Medium
+                    } else {
+                        SmaaPreset::High
+                    },
+                };
+                entity.insert((Msaa::Off, smaa, filtering));
             }
             Antialiasing::Taa => {
                 entity.insert((
@@ -377,14 +515,14 @@ fn apply_camera_features(
             // A view through a portal in a portal, small and far, marches no more steps than
             // High: at Ultra, 0.9–1.1 ms of 17 saved with recursion 3 (lot 12 report)
             if level.is_some_and(|level| level >= 2) {
-                let high = ShaderFeatures::of(ShaderQuality::High).god_rays;
+                let high = ShaderFeatures::on(ShaderQuality::High, integrated).god_rays;
                 step_count = step_count.min(high.unwrap_or(step_count));
             }
             entity.insert(VolumetricFog {
                 ambient_intensity: 0.,
                 step_count,
                 jitter: if features.antialiasing == Antialiasing::Taa && !portal {
-                    0.5
+                    GOD_RAY_JITTER
                 } else {
                     0.
                 },
@@ -418,37 +556,43 @@ fn apply_camera_features(
 /// `put_the_sky_map_aside_while_off` and `settle_the_sky` keep it so across the sky switched off
 /// and on;
 /// `the_sky_rests_on_the_internals_of_bevy_0_19_1` fails once Bevy is another version.
+///
+/// The player's camera's tables change only in their samples with the quality, never in size
+/// (`ShaderFeatures::small_atmosphere`): the portal cameras that have the sky take the new
+/// samples, their tables still one texel wider.
 fn give_portal_cameras_the_sky(
     main: Query<
         (Ref<AtmosphereSettings>, Option<Ref<EnvironmentMapLight>>),
         With<CameraController>,
     >,
-    portal_cameras: Query<Entity, (With<PortalCamera>, Without<AtmosphereSettings>)>,
+    portal_cameras: Query<(Entity, Has<AtmosphereSettings>), With<PortalCamera>>,
     shown: Res<SkyShown>,
     mut commands: Commands,
 ) {
-    let main_sky = main.single().is_ok_and(|(settings, map)| {
-        !settings.is_added() && map.is_some_and(|map| !map.is_added())
-    });
+    let Ok((settings, map)) = main.single() else {
+        return;
+    };
+    let main_sky = !settings.is_added() && map.is_some_and(|map| !map.is_added());
     if !shown.0 || !main_sky {
         return;
     }
-    for camera in &portal_cameras {
-        commands.entity(camera).insert(portal_atmosphere());
+    for (camera, has_sky) in &portal_cameras {
+        if !has_sky || settings.is_changed() {
+            commands.entity(camera).insert(portal_atmosphere(&settings));
+        }
     }
 }
 
-/// The atmosphere of a portal camera: Bevy's, with tables one texel wider than the player's
-/// camera's, so that no texture of the player's camera's sky is ever handed to a portal camera
+/// The atmosphere of a portal camera: the player's camera's, `player`, with tables one texel
+/// wider, so that no texture of the player's camera's sky is ever handed to a portal camera
 /// (`give_portal_cameras_the_sky`).
-fn portal_atmosphere() -> AtmosphereSettings {
-    let player = AtmosphereSettings::default();
+fn portal_atmosphere(player: &AtmosphereSettings) -> AtmosphereSettings {
     AtmosphereSettings {
         transmittance_lut_size: player.transmittance_lut_size + UVec2::X,
         multiscattering_lut_size: player.multiscattering_lut_size + UVec2::X,
         sky_view_lut_size: player.sky_view_lut_size + UVec2::X,
         aerial_view_lut_size: player.aerial_view_lut_size + UVec3::X,
-        ..player
+        ..player.clone()
     }
 }
 
@@ -479,30 +623,51 @@ fn share_the_environment_map(
     }
 }
 
+/// How far the shadows of the sun reach with `features` when the chunks shown reach
+/// `render_distance` chunks, if known: never past them, where nothing casts any, but never so
+/// short that the first cascade has no room.
+fn shadow_reach(features: &ShaderFeatures, render_distance: Option<u32>) -> f32 {
+    let shown = render_distance.map_or(f32::MAX, |chunks| (chunks * CHUNK_SIZE as u32) as f32);
+    features
+        .shadow_distance
+        .min(shown)
+        .max(features.first_shadow_cascade * 4.)
+}
+
 /// Gives the light of the sky the shadows of the quality chosen, and the rays of light; the
 /// physical sky would draw a disk of the sun of its own, but `celestial.rs` draws it.
+#[allow(clippy::too_many_arguments)]
 fn apply_light_features(
     graphics: Res<GraphicsSettings>,
+    adapter: Option<Res<RenderAdapterInfo>>,
+    render_distance: Option<Res<RenderDistance>>,
+    server_limit: Option<Res<ServerRenderDistanceLimit>>,
     all: Query<Entity, With<SkyLight>>,
     added: Query<Entity, Added<SkyLight>>,
     mut shadow_map: ResMut<DirectionalLightShadowMap>,
-    mut applied: Local<Option<ShaderQuality>>,
+    mut applied: Local<Option<(ShaderQuality, bool, Option<u32>)>>,
     mut commands: Commands,
 ) {
-    let lights: Vec<Entity> = if *applied != Some(graphics.shaders) {
+    let integrated = integrated_gpu(adapter.as_deref());
+    let distance = render_distance
+        .as_deref()
+        .map(|distance| granted_render_distance(Some(distance), server_limit.as_deref()));
+    let now = Some((graphics.shaders, integrated, distance));
+    let lights: Vec<Entity> = if *applied != now {
         all.iter().collect()
     } else {
         added.iter().collect()
     };
-    *applied = Some(graphics.shaders);
-    let features = features(&graphics);
+    *applied = now;
+    let features = ShaderFeatures::on(graphics.shaders, integrated);
     if shadow_map.size != features.shadow_map {
         shadow_map.size = features.shadow_map;
     }
     for light in lights {
         let mut entity = commands.entity(light);
         let cascades: CascadeShadowConfig = CascadeShadowConfigBuilder {
-            maximum_distance: features.shadow_distance,
+            num_cascades: features.shadow_cascades,
+            maximum_distance: shadow_reach(&features, distance),
             first_cascade_far_bound: features.first_shadow_cascade,
             ..default()
         }
@@ -717,6 +882,227 @@ fn forget_the_sky_while_off(
         commands
             .entity(camera)
             .remove::<bevy::pbr::resources::AtmosphereTransformsOffset>();
+    }
+}
+
+/// How often the environment map of the sky is made again, handed to the render world
+/// (`pace_the_sky_map`, `SkyMapPacer`).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, ExtractResource)]
+pub struct SkyMapPace {
+    /// At least every this many frames (`ShaderFeatures::sky_map_period`).
+    pub period: u32,
+    /// Changed with the quality, the sky shown and the GPU known: the map is then made on every
+    /// frame for a while, as when it is new.
+    pub epoch: u32,
+}
+
+/// Sets the pace of the environment map of the sky from the quality and the GPU.
+fn pace_the_sky_map(
+    graphics: Res<GraphicsSettings>,
+    shown: Res<SkyShown>,
+    adapter: Option<Res<RenderAdapterInfo>>,
+    mut pace: ResMut<SkyMapPace>,
+    mut last: Local<Option<(ShaderQuality, bool, bool)>>,
+) {
+    let integrated = integrated_gpu(adapter.as_deref());
+    let now = (graphics.shaders, shown.0, integrated);
+    let mut next = *pace;
+    next.period = ShaderFeatures::on(graphics.shaders, integrated).sky_map_period;
+    if last.replace(now) != Some(now) {
+        next.epoch = next.epoch.wrapping_add(1);
+    }
+    pace.set_if_neq(next);
+}
+
+/// For how many frames the environment map of the sky is made on every frame once it is new, or
+/// the quality or the sky changed: the map Bevy makes is black until it is drawn, and it is
+/// drawn only once its pipelines are ready.
+const SKY_MAP_WARM_FRAMES: u32 = 8;
+
+/// How far the light of the sky may turn before its map is made again: half a degree.
+const SKY_MAP_TURN_COS: f32 = 0.999_961_9;
+
+/// How much the light of the sky may brighten or dim before its map is made again, as a part
+/// of it: the overcast and the twilight dim the sun.
+const SKY_MAP_DIMMING: f32 = 0.03;
+
+/// How far the camera of the sky's map may climb or sink before the map is made again, in
+/// blocks: the sky seen from higher is another.
+const SKY_MAP_CLIMB: f32 = 8.;
+
+/// What the sky's map was last made with: the direction and the colour times the illuminance of
+/// each directional light, and the height of the camera.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct SkyLightKey {
+    lights: Vec<(Vec3, Vec3)>,
+    altitude: f32,
+}
+
+impl SkyLightKey {
+    /// Whether the sky lit as `self` looks other than lit as `made`, its map made then.
+    fn moved_from(&self, made: &SkyLightKey) -> bool {
+        (self.altitude - made.altitude).abs() > SKY_MAP_CLIMB
+            || self.lights.len() != made.lights.len()
+            || self.lights.iter().zip(&made.lights).any(
+                |((direction, light), (made_direction, made_light))| {
+                    let scale = light.max_element().max(made_light.max_element());
+                    direction.dot(*made_direction) < SKY_MAP_TURN_COS
+                        || (*light - *made_light).abs().max_element() > SKY_MAP_DIMMING * scale
+                },
+            )
+    }
+}
+
+/// What a frame of the render world tells the pace of the sky's map.
+#[derive(Clone, Debug, PartialEq)]
+struct SkyMapFrame {
+    pace: SkyMapPace,
+    /// The cameras with a map of the sky, and the texture of each map.
+    maps: Vec<(Entity, TextureId)>,
+    light: SkyLightKey,
+}
+
+/// Decides, frame after frame, whether Bevy draws the environment map of the sky
+/// (`atmosphere_environment`, in the frame's render graph) and filters it into the light of
+/// the sky (`downsampling_system` and `filtering_system`, before the graph). Bevy 0.19.1 does
+/// both on every frame: on an Iris Xe, 21 ms of a frame at 512 texels a side. The sky changes
+/// slowly: the map is drawn again on every frame for a while once it is new or the quality
+/// changed (`SKY_MAP_WARM_FRAMES`), when the light of the sky turns, dims or brightens, when its
+/// camera climbs or sinks (`SkyLightKey`), and at least every `SkyMapPace::period` frames.
+///
+/// The filtering reads the map the frame before drew, its graph running after the filtering:
+/// the map is filtered only on the frame after it was drawn, and never filtered while it was
+/// not (as filtering the same map again changes nothing).
+#[derive(Default)]
+struct SkyMapPacer {
+    pace_epoch: Option<u32>,
+    maps: Vec<(Entity, TextureId)>,
+    warm: u32,
+    /// The frames since the map was last drawn.
+    since: u32,
+    made_with: Option<SkyLightKey>,
+    drawn_last_frame: bool,
+}
+
+impl SkyMapPacer {
+    /// Whether the map is drawn and whether it is filtered on `frame`.
+    fn frame(&mut self, frame: SkyMapFrame) -> (bool, bool) {
+        if self.pace_epoch != Some(frame.pace.epoch) || self.maps != frame.maps {
+            self.pace_epoch = Some(frame.pace.epoch);
+            self.maps = frame.maps;
+            self.warm = SKY_MAP_WARM_FRAMES;
+        }
+        let moved = self
+            .made_with
+            .as_ref()
+            .is_none_or(|made| frame.light.moved_from(made));
+        let due = self.since + 1 >= frame.pace.period.max(1);
+        let draw = self.warm > 0 || moved || due;
+        let filter = self.warm > 0 || self.drawn_last_frame;
+        self.warm = self.warm.saturating_sub(1);
+        self.drawn_last_frame = draw;
+        if draw {
+            self.since = 0;
+            self.made_with = Some(frame.light);
+        } else {
+            self.since += 1;
+        }
+        (draw, filter)
+    }
+
+    /// No map of the sky this frame: the next one is new.
+    fn forget(&mut self) {
+        *self = Self {
+            pace_epoch: self.pace_epoch,
+            ..default()
+        };
+    }
+}
+
+/// The name Bevy 0.19.1 gives the bind group it draws the map of the sky with, made again on
+/// every frame (`bevy_pbr::atmosphere::environment`, private).
+const PROBE_BIND_GROUPS: &str = "bevy_pbr::atmosphere::environment::AtmosphereProbeBindGroups";
+
+/// Bevy 0.19.1: in the render world, once the bind groups of the frame are made and before the
+/// map of the sky is filtered, takes from the cameras of the sky's map the bind groups of what
+/// `SkyMapPacer` skips this frame: the map's (`AtmosphereProbeBindGroups`, private, found by
+/// its name, which Bevy's `debug` feature keeps), which `atmosphere_environment` draws it with
+/// in the render graph of each camera with an atmosphere, and the filtering's
+/// (`GeneratorBindGroups`). Bevy makes both again on the next frame. Without the first, found
+/// no more, the map is drawn on every frame and only its filtering is paced.
+#[allow(clippy::type_complexity)]
+fn pace_the_sky_map_render(
+    world: &mut World,
+    maps: &mut QueryState<(
+        Entity,
+        &bevy::pbr::generate::RenderEnvironmentMap,
+        Option<&bevy::render::view::ExtractedView>,
+    )>,
+    lights: &mut QueryState<&bevy::pbr::ExtractedDirectionalLight>,
+    mut pacer: Local<SkyMapPacer>,
+    mut probe_groups: Local<Option<bevy::ecs::component::ComponentId>>,
+    mut looked_among: Local<usize>,
+    mut frames_without: Local<u32>,
+) {
+    let found: Vec<(Entity, TextureId, f32)> = maps
+        .iter(world)
+        .map(|(entity, map, view)| {
+            let altitude = view.map_or(0., |view| view.world_from_view.translation().y);
+            (entity, map.environment_map.texture.id(), altitude)
+        })
+        .collect();
+    if found.is_empty() {
+        pacer.forget();
+        return;
+    }
+    let known = world.components().len();
+    if probe_groups.is_none() && known != *looked_among {
+        *looked_among = known;
+        *probe_groups = world
+            .components()
+            .iter_registered()
+            .find(|info| info.name().to_string() == PROBE_BIND_GROUPS)
+            .map(|info| info.id());
+    }
+    if probe_groups.is_none() {
+        *frames_without += 1;
+        if *frames_without == 60 {
+            error!(
+                "No {PROBE_BIND_GROUPS} in the render world: the map of the sky is drawn on every \
+                 frame"
+            );
+        }
+    }
+    let sky_lights: Vec<(Vec3, Vec3)> = lights
+        .iter(world)
+        .map(|light| {
+            let direction = light.transform.back().as_vec3();
+            (direction, light.color.to_vec3() * light.illuminance)
+        })
+        .collect();
+    let frame = SkyMapFrame {
+        pace: world
+            .get_resource::<SkyMapPace>()
+            .copied()
+            .unwrap_or_default(),
+        maps: found
+            .iter()
+            .map(|(entity, texture, _)| (*entity, *texture))
+            .collect(),
+        light: SkyLightKey {
+            lights: sky_lights,
+            altitude: found[0].2,
+        },
+    };
+    let (draw, filter) = pacer.frame(frame);
+    for (entity, ..) in found {
+        let mut camera = world.entity_mut(entity);
+        if let Some(groups) = probe_groups.filter(|_| !draw) {
+            camera.remove_by_id(groups);
+        }
+        if !filter {
+            camera.remove::<bevy::pbr::generate::GeneratorBindGroups>();
+        }
     }
 }
 
@@ -1294,8 +1680,9 @@ mod tests {
             let fog = app.world().get::<VolumetricFog>(camera).unwrap();
             (fog.step_count, fog.jitter)
         };
-        assert_eq!(rays(main), (48, 0.5));
-        assert_eq!(rays(portal), (48, 0.));
+        let ultra = ShaderFeatures::of(ShaderQuality::Ultra).god_rays.unwrap();
+        assert_eq!(rays(main), (ultra, GOD_RAY_JITTER));
+        assert_eq!(rays(portal), (ultra, 0.));
         // Nor before Bevy made the environment map of the player's camera's sky
         app.update();
         assert_eq!(has(&app, portal), (true, false, false, true, false, false));
@@ -1549,8 +1936,11 @@ mod tests {
                 && lock.contains("name = \"bevy_render\"\nversion = \"0.19.1\""),
             "Bevy is no longer 0.19.1: check that `prepare_probe_textures` still takes the \
              tables of the first camera once, that `TextureCache::get` still hands them out in \
-             order, and that `{PROBE_TEXTURES}` is still the name of what it takes, then update \
-             this test"
+             order, and that `{PROBE_TEXTURES}` is still the name of what it takes; that \
+             `atmosphere_environment` still draws the sky's map with `{PROBE_BIND_GROUPS}`, \
+             made again each frame, and that `downsampling_system` and `filtering_system` still \
+             filter it before the render graph with `GeneratorBindGroups` \
+             (`pace_the_sky_map_render`), then update this test"
         );
         // Its name is found only with Bevy's `debug` feature, which names the components
         let mut world = World::new();
@@ -1885,6 +2275,303 @@ mod tests {
         let ultra = features[4];
         assert!(ultra.sky && ultra.water && ultra.ambient_occlusion.is_some());
         assert_eq!(ultra.antialiasing, Antialiasing::Taa);
+    }
+
+    /// On an integrated GPU, whose memory is the system's, each quality draws the same things
+    /// as on a discrete one, lighter: never more, and never less than the quality below.
+    #[test]
+    fn an_integrated_gpu_draws_each_quality_lighter() {
+        for quality in ShaderQuality::ALL {
+            let (discrete, integrated) = (
+                ShaderFeatures::on(quality, false),
+                ShaderFeatures::on(quality, true),
+            );
+            assert_eq!(discrete, ShaderFeatures::of(quality));
+            assert_eq!(
+                (integrated.sky, integrated.antialiasing, integrated.water),
+                (discrete.sky, discrete.antialiasing, discrete.water),
+                "{quality:?}"
+            );
+            assert_eq!(integrated.god_rays.is_some(), discrete.god_rays.is_some());
+            assert!(integrated.god_rays <= discrete.god_rays, "{quality:?}");
+            assert!(integrated.shadow_map <= discrete.shadow_map, "{quality:?}");
+            assert!(integrated.shadow_cascades < discrete.shadow_cascades);
+            assert!(integrated.bloom_mip <= discrete.bloom_mip, "{quality:?}");
+            assert!(integrated.sky_map <= discrete.sky_map, "{quality:?}");
+            assert!(integrated.sky_map_period >= discrete.sky_map_period);
+            assert!(integrated.small_atmosphere && integrated.lean_atmosphere);
+            assert_eq!(
+                integrated.ambient_occlusion.is_some(),
+                discrete.ambient_occlusion.is_some()
+            );
+        }
+        let pair = |quality| {
+            (
+                ShaderFeatures::on(quality, false),
+                ShaderFeatures::on(quality, true),
+            )
+        };
+        let (high, high_integrated) = pair(ShaderQuality::High);
+        assert_eq!(
+            (high.god_rays, high_integrated.god_rays),
+            (Some(12), Some(8))
+        );
+        assert_eq!(
+            high_integrated.ambient_occlusion,
+            Some(ScreenSpaceAmbientOcclusionQualityLevel::Low)
+        );
+        let (ultra, ultra_integrated) = pair(ShaderQuality::Ultra);
+        assert_eq!(
+            (ultra.god_rays, ultra_integrated.god_rays),
+            (Some(32), Some(16))
+        );
+        assert_eq!(
+            ultra_integrated.ambient_occlusion,
+            Some(ScreenSpaceAmbientOcclusionQualityLevel::Medium)
+        );
+        assert_eq!((ultra.sky_map, ultra_integrated.sky_map), (512, 256));
+        // The cheapest shadows without TAA to blend the taps of the softer ones
+        for quality in [ShaderQuality::Off, ShaderQuality::Low] {
+            let (discrete, integrated) = pair(quality);
+            assert_eq!(discrete.shadow_filtering, ShadowFilteringMethod::Gaussian);
+            assert_eq!(
+                integrated.shadow_filtering,
+                ShadowFilteringMethod::Hardware2x2
+            );
+            assert_eq!(integrated.shadow_map, 1536);
+        }
+        let (low, low_integrated) = pair(ShaderQuality::Low);
+        assert_eq!((low.light_smaa, low_integrated.light_smaa), (false, true));
+        assert_eq!((low.bloom_mip, low_integrated.bloom_mip), (256, 256));
+        assert_eq!(pair(ShaderQuality::Medium).1.bloom_mip, 256);
+        // The lower qualities, and an integrated GPU, make the sky's map smaller and less often
+        assert_eq!((low.sky_map, low.sky_map_period), (128, 12));
+        assert_eq!((high.sky_map, high.sky_map_period), (256, 6));
+        assert_eq!(high_integrated.sky_map_period, 12);
+    }
+
+    /// The tables of the atmosphere are as big at every quality on a GPU, so that a change of
+    /// quality never hands the sky's map other textures; only their samples change. A portal
+    /// camera's are one texel wider than the player's camera's, whichever.
+    #[test]
+    fn the_tables_of_the_atmosphere_keep_their_size_from_quality_to_quality() {
+        let sizes = |settings: &AtmosphereSettings| {
+            (
+                settings.transmittance_lut_size,
+                settings.multiscattering_lut_size,
+                settings.sky_view_lut_size,
+                settings.aerial_view_lut_size,
+            )
+        };
+        for integrated in [false, true] {
+            let all: Vec<AtmosphereSettings> = ShaderQuality::ALL
+                .into_iter()
+                .filter(|&quality| ShaderFeatures::of(quality).sky)
+                .map(|quality| ShaderFeatures::on(quality, integrated).atmosphere())
+                .collect();
+            for settings in &all {
+                assert_eq!(sizes(settings), sizes(&all[0]), "{integrated}");
+                let portal = portal_atmosphere(settings);
+                let (own, players) = (sizes(&portal), sizes(settings));
+                assert!(
+                    own.0 != players.0
+                        && own.1 != players.1
+                        && own.2 != players.2
+                        && own.3 != players.3
+                );
+                // Every size of the portal camera's differs from every one of the player's
+                for other in &all {
+                    assert_ne!(sizes(&portal), sizes(other));
+                }
+                assert_eq!(portal.sky_view_lut_samples, settings.sky_view_lut_samples);
+            }
+        }
+        // Bevy's at High and Ultra on a discrete GPU, fewer samples below
+        let high = ShaderFeatures::of(ShaderQuality::High).atmosphere();
+        let low = ShaderFeatures::of(ShaderQuality::Low).atmosphere();
+        let bevy = AtmosphereSettings::default();
+        assert_eq!(sizes(&high), sizes(&bevy));
+        assert_eq!(high.sky_view_lut_samples, bevy.sky_view_lut_samples);
+        assert!(low.sky_view_lut_samples < bevy.sky_view_lut_samples);
+        assert!(low.transmittance_lut_samples < bevy.transmittance_lut_samples);
+        // Smaller on an integrated GPU
+        let small = ShaderFeatures::on(ShaderQuality::High, true).atmosphere();
+        assert!(
+            small.sky_view_lut_size.element_product() < bevy.sky_view_lut_size.element_product()
+        );
+    }
+
+    /// A quality changed in game gives the portal cameras that have the sky the new samples of
+    /// the player's camera's tables, still one texel wider.
+    #[test]
+    fn the_portal_cameras_follow_the_samples_of_the_players_sky() {
+        let mut app = App::new();
+        app.insert_resource(SkyShown(true))
+            .add_systems(Update, give_portal_cameras_the_sky);
+        let images = Assets::<Image>::default();
+        let high = ShaderFeatures::of(ShaderQuality::High).atmosphere();
+        let main = app
+            .world_mut()
+            .spawn((
+                Camera3d::default(),
+                CameraController::default(),
+                high.clone(),
+                EnvironmentMapLight {
+                    diffuse_map: images.reserve_handle(),
+                    specular_map: images.reserve_handle(),
+                    ..default()
+                },
+            ))
+            .id();
+        let portal = app
+            .world_mut()
+            .spawn((
+                Camera3d::default(),
+                PortalCamera {
+                    owner: 1,
+                    color: shared::world::PortalColor::Blue,
+                    level: 1,
+                },
+            ))
+            .id();
+        app.update();
+        app.update();
+        let samples = |app: &App| {
+            let settings = app.world().get::<AtmosphereSettings>(portal).unwrap();
+            (settings.sky_view_lut_samples, settings.sky_view_lut_size)
+        };
+        assert_eq!(
+            samples(&app),
+            (high.sky_view_lut_samples, high.sky_view_lut_size + UVec2::X)
+        );
+        let low = ShaderFeatures::of(ShaderQuality::Low).atmosphere();
+        app.world_mut().entity_mut(main).insert(low.clone());
+        app.update();
+        assert_eq!(
+            samples(&app),
+            (low.sky_view_lut_samples, low.sky_view_lut_size + UVec2::X)
+        );
+    }
+
+    /// The shadows of the sun never reach past the chunks shown, where nothing casts any, but
+    /// always past the first cascade.
+    #[test]
+    fn the_shadows_reach_no_farther_than_the_chunks_shown() {
+        let high = ShaderFeatures::of(ShaderQuality::High);
+        assert_eq!(shadow_reach(&high, None), high.shadow_distance);
+        assert_eq!(shadow_reach(&high, Some(32)), high.shadow_distance);
+        assert_eq!(shadow_reach(&high, Some(8)), 128.);
+        assert_eq!(shadow_reach(&high, Some(1)), high.first_shadow_cascade * 4.);
+        assert_eq!(shadow_reach(&high, Some(0)), high.first_shadow_cascade * 4.);
+    }
+
+    fn texture_id(id: u32) -> TextureId {
+        TextureId::from(std::num::NonZero::new(id).unwrap())
+    }
+
+    /// A frame of the render world for `SkyMapPacer`, with the sun toward `sun`.
+    fn sky_frame(epoch: u32, period: u32, sun: Vec3) -> SkyMapFrame {
+        SkyMapFrame {
+            pace: SkyMapPace { period, epoch },
+            maps: vec![(Entity::from_raw_u32(7).unwrap(), texture_id(1))],
+            light: SkyLightKey {
+                lights: vec![(sun.normalize(), Vec3::splat(100.))],
+                altitude: 80.,
+            },
+        }
+    }
+
+    /// The map of the sky is drawn on every frame for a while once new, then once every period
+    /// while the sky stays as it is, and filtered on the frame after each drawing only.
+    #[test]
+    fn the_sky_map_is_drawn_once_a_period_and_filtered_the_frame_after() {
+        let mut pacer = SkyMapPacer::default();
+        let sun = Vec3::new(0.3, 0.8, 0.1);
+        let frames: Vec<(bool, bool)> = (0..SKY_MAP_WARM_FRAMES + 25)
+            .map(|_| pacer.frame(sky_frame(1, 6, sun)))
+            .collect();
+        let warm = SKY_MAP_WARM_FRAMES as usize;
+        assert!(frames[..warm].iter().all(|&frame| frame == (true, true)));
+        let drawn: Vec<usize> = (warm..frames.len()).filter(|&i| frames[i].0).collect();
+        assert!(drawn.len() >= 3, "{frames:?}");
+        for pair in drawn.windows(2) {
+            assert_eq!(pair[1] - pair[0], 6, "{frames:?}");
+        }
+        // Filtered on the frame after each drawing, and never twice the same drawing
+        for i in warm + 1..frames.len() {
+            assert_eq!(frames[i].1, frames[i - 1].0, "{i}: {frames:?}");
+        }
+    }
+
+    /// The map of the sky is drawn again at once when the light of the sky turns by more than
+    /// half a degree, dims, or the quality changes; a turn of a tenth of a degree waits.
+    #[test]
+    fn the_sky_map_follows_the_light_and_the_quality_at_once() {
+        let mut pacer = SkyMapPacer::default();
+        let sun = Vec3::new(0., 0.6, 0.8);
+        for _ in 0..SKY_MAP_WARM_FRAMES + 2 {
+            pacer.frame(sky_frame(1, 60, sun));
+        }
+        assert_eq!(pacer.frame(sky_frame(1, 60, sun)), (false, false));
+        let turned = |degrees: f32| Quat::from_rotation_x(degrees.to_radians()) * sun;
+        assert!(!pacer.frame(sky_frame(1, 60, turned(0.1))).0);
+        assert_eq!(pacer.frame(sky_frame(1, 60, turned(0.8))), (true, false));
+        assert_eq!(pacer.frame(sky_frame(1, 60, turned(0.8))), (false, true));
+        // Dimmed by the overcast
+        let mut dimmed = sky_frame(1, 60, turned(0.8));
+        dimmed.light.lights[0].1 *= 0.9;
+        assert!(pacer.frame(dimmed).0);
+        // A new quality: on every frame for a while
+        for _ in 0..SKY_MAP_WARM_FRAMES {
+            assert_eq!(pacer.frame(sky_frame(2, 60, turned(0.8))), (true, true));
+        }
+        assert_eq!(pacer.frame(sky_frame(2, 60, turned(0.8))), (false, true));
+        assert_eq!(pacer.frame(sky_frame(2, 60, turned(0.8))), (false, false));
+        // A new map, its texture another: on every frame for a while too
+        let mut new_map = sky_frame(2, 60, turned(0.8));
+        new_map.maps[0].1 = texture_id(2);
+        assert_eq!(pacer.frame(new_map), (true, true));
+        // The camera of the map climbing
+        let mut pacer = SkyMapPacer::default();
+        for _ in 0..SKY_MAP_WARM_FRAMES + 2 {
+            pacer.frame(sky_frame(1, 60, sun));
+        }
+        let mut climbed = sky_frame(1, 60, sun);
+        climbed.light.altitude += SKY_MAP_CLIMB + 1.;
+        assert!(pacer.frame(climbed).0);
+    }
+
+    /// The pace of the sky's map follows the quality and the GPU, its epoch changing with
+    /// either or with the sky shown.
+    #[test]
+    fn the_pace_of_the_sky_map_follows_the_quality() {
+        let mut app = App::new();
+        app.insert_resource(GraphicsSettings {
+            shaders: ShaderQuality::High,
+            ..default()
+        })
+        .insert_resource(SkyShown(true))
+        .init_resource::<SkyMapPace>()
+        .add_systems(Update, pace_the_sky_map);
+        app.update();
+        let pace = *app.world().resource::<SkyMapPace>();
+        assert_eq!(
+            pace.period,
+            ShaderFeatures::of(ShaderQuality::High).sky_map_period
+        );
+        app.update();
+        assert_eq!(*app.world().resource::<SkyMapPace>(), pace);
+        app.world_mut().resource_mut::<GraphicsSettings>().shaders = ShaderQuality::Low;
+        app.update();
+        let low = *app.world().resource::<SkyMapPace>();
+        assert_eq!(
+            low.period,
+            ShaderFeatures::of(ShaderQuality::Low).sky_map_period
+        );
+        assert_ne!(low.epoch, pace.epoch);
+        app.world_mut().resource_mut::<SkyShown>().0 = false;
+        app.update();
+        assert_ne!(app.world().resource::<SkyMapPace>().epoch, low.epoch);
     }
 
     #[test]

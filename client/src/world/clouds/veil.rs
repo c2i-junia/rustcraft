@@ -16,7 +16,7 @@ use bevy::{
         storage::ShaderBuffer,
     },
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use shared::world::{SkyWell, Veil, SKY_WELL_STEP};
 use shared::TICKS_PER_SECOND;
@@ -158,6 +158,7 @@ pub fn veil_sea_plugin(app: &mut App) {
                     shared::features::ids::ABYSS,
                 )),
         )
+        .add_systems(OnEnter(GameState::PreGameLoading), start_making_the_noises)
         .add_systems(OnExit(GameState::Game), forget_the_seas)
         .add_systems(
             OnTransition {
@@ -200,6 +201,58 @@ pub(crate) fn sea_amount(well: &SkyWell, veil: &Veil, cell: IVec2) -> f32 {
     1. - past * past * (3. - 2. * past)
 }
 
+/// `sea_amount` of every cell of `well`, row after row along z (`cx + cz * size.x`), the same
+/// to the bit: the distance to the nearest lowered cell within `SPREAD + EDGE` cells along x
+/// and z found by rows, the nearest along x in each row, then the nearest of the rows, rather
+/// than over the whole square around each cell. On a well of the Abyss, the field of its sea
+/// took most of a frame of 190 ms entering the world.
+pub(crate) fn sea_amounts(well: &SkyWell, veil: &Veil) -> Vec<f32> {
+    let reach = SPREAD + EDGE.ceil() as i32;
+    let (w, h) = (well.size.x.max(0) as usize, well.size.y.max(0) as usize);
+    // The distance along x to the nearest lowered cell of the same row, if within `reach`
+    let mut along: Vec<Option<i32>> = vec![None; w * h];
+    for z in 0..h {
+        let row = &mut along[z * w..(z + 1) * w];
+        let mut last: Option<i32> = None;
+        for (x, cell) in row.iter_mut().enumerate() {
+            if lowered(well, veil, IVec2::new(x as i32, z as i32)) {
+                last = Some(x as i32);
+            }
+            *cell = last.map(|last| x as i32 - last);
+        }
+        let mut next: Option<i32> = None;
+        for x in (0..w).rev() {
+            if row[x] == Some(0) {
+                next = Some(x as i32);
+            }
+            let after = next.map(|next| next - x as i32);
+            row[x] = match (row[x], after) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            }
+            .filter(|&dx| dx <= reach);
+        }
+    }
+    let mut amounts = Vec::with_capacity(w * h);
+    for z in 0..h as i32 {
+        for x in 0..w as i32 {
+            let nearest = (-reach..=reach)
+                .filter_map(|dz| {
+                    let row = z + dz;
+                    if row < 0 || row >= h as i32 {
+                        return None;
+                    }
+                    along[row as usize * w + x as usize].map(|dx| dx * dx + dz * dz)
+                })
+                .min()
+                .map_or(f32::MAX, |squared| (squared as f32).sqrt());
+            let past = ((nearest - SPREAD as f32) / EDGE).clamp(0., 1.);
+            amounts.push(1. - past * past * (3. - 2. * past));
+        }
+    }
+    amounts
+}
+
 /// What the pass knows of the sea of a well that does not change with the time: where its field
 /// lies and the heights of the veil, where it turns around (`VeilParams`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -235,7 +288,7 @@ pub fn sea_field(well: &SkyWell, veil: &Veil) -> (Vec<u8>, UVec2, SeaPlace) {
             .map(f)
             .collect()
     };
-    let covered = cells(&|cell| sea_amount(well, veil, cell));
+    let covered = sea_amounts(well, veil);
     // the rim: most of the pack's surfaces that rise over the veil, the walls', not the
     // highest of them, which may be a spire's
     let mut high: Vec<i32> = well
@@ -503,8 +556,31 @@ fn repeating(image: &mut Image) {
     });
 }
 
+/// The noises of the seas (`veil_noise`): the plane and the cube.
+static NOISES: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+
+/// The noises of the seas, made at once if no thread made them (`start_making_the_noises`),
+/// or once the one making them is done.
+fn noises() -> &'static (Vec<u8>, Vec<u8>) {
+    NOISES.get_or_init(|| (veil_noise::plane(), veil_noise::cube()))
+}
+
+/// Starts making the noises of the seas on a thread of their own while a world loads, so that
+/// the first world with a veil does not wait for them on the frame it builds its seas: tens of
+/// milliseconds of the CPU, many more in a build for debugging.
+fn start_making_the_noises() {
+    if NOISES.get().is_none() {
+        let _ = std::thread::Builder::new()
+            .name("veil noises".into())
+            .spawn(|| {
+                noises();
+            });
+    }
+}
+
 /// The noises of the seas, made the first time a world has one.
 fn noise_images(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
+    let (plane_noise, cube_noise) = noises();
     let side = veil_noise::PLANE as u32;
     let mut plane = Image::new(
         Extent3d {
@@ -513,7 +589,7 @@ fn noise_images(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        veil_noise::plane(),
+        plane_noise.clone(),
         TextureFormat::Rgba8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );
@@ -526,7 +602,7 @@ fn noise_images(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
             depth_or_array_layers: side,
         },
         TextureDimension::D3,
-        veil_noise::cube(),
+        cube_noise.clone(),
         TextureFormat::R8Unorm,
         RenderAssetUsages::RENDER_WORLD,
     );
@@ -921,6 +997,46 @@ mod tests {
     /// `EDGE` (9) cells from `(1, 1)`.
     fn long_well_reaches(cell: IVec2) -> bool {
         (0..3).contains(&cell.y) && cell.x >= 0 && cell.x <= 9
+    }
+
+    /// The amounts of the sea over every cell found by rows (`sea_amounts`) are those found
+    /// cell by cell (`sea_amount`), to the bit: on the wells of the tests, and on a well with
+    /// lowered cells scattered over it, near its edges too.
+    #[test]
+    fn the_amounts_of_the_sea_by_rows_are_those_cell_by_cell() {
+        let mut scattered = SkyWell {
+            zones: Vec::new(),
+            min: IVec2::new(40, -24),
+            size: IVec2::new(37, 29),
+            surfaces: vec![SkyWell::KEEP; 37 * 29],
+            veil: Some(VEIL),
+        };
+        let mut seed = 7u64;
+        for surface in &mut scattered.surfaces {
+            seed = shared::world::splitmix64(seed);
+            *surface = match seed % 23 {
+                0 => -200,
+                1 => -60,
+                2 => 30,
+                _ => SkyWell::KEEP,
+            };
+        }
+        for well in [well(Some(VEIL)), long_well(), scattered] {
+            let veil = well.veil.unwrap();
+            let amounts = sea_amounts(&well, &veil);
+            assert_eq!(amounts.len(), (well.size.x * well.size.y) as usize);
+            for cz in 0..well.size.y {
+                for cx in 0..well.size.x {
+                    let cell = IVec2::new(cx, cz);
+                    let amount = amounts[(cz * well.size.x + cx) as usize];
+                    assert_eq!(
+                        amount.to_bits(),
+                        sea_amount(&well, &veil, cell).to_bits(),
+                        "{cell}"
+                    );
+                }
+            }
+        }
     }
 
     /// The texel of the field of `long_well` in the middle of the cell `cell`.

@@ -1194,19 +1194,28 @@ fn end_gpu_frame_timer(
 /// Times the frames of `app` on the GPU from now on, with `gpu_frame_ms`.
 pub(crate) fn time_gpu_frames(render_app: &mut SubApp) {
     use bevy::render::renderer::{RenderGraph, RenderGraphSystems, RenderQueue};
+    use bevy::render::{Render, RenderSystems};
     let world = render_app.world_mut();
     let timer = GpuFrameTimer::new(
         world.resource::<RenderDevice>(),
         world.resource::<RenderQueue>(),
     );
     world.insert_resource(timer);
-    render_app.add_systems(
-        RenderGraph,
-        (
-            start_gpu_frame_timer.in_set(RenderGraphSystems::Begin),
+    // Started before the first work of the frame on the GPU, which comes before the render
+    // graph: Bevy filters the environment map of the sky in the `Render` schedule, its commands
+    // queued ahead of the graph's (as `perf_report::timing` does)
+    render_app
+        .add_systems(
+            Render,
+            start_gpu_frame_timer
+                .after(RenderSystems::PrepareBindGroups)
+                .before(bevy::pbr::generate::downsampling_system)
+                .before(RenderSystems::Render),
+        )
+        .add_systems(
+            RenderGraph,
             end_gpu_frame_timer.after(RenderGraphSystems::Submit),
-        ),
-    );
+        );
 }
 
 /// The time the GPU took to draw the last frame of the render world `world`, in ms
