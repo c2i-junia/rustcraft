@@ -872,7 +872,9 @@
             model: "models/animated/Fireball.glb",
             // it tumbles as it flies
             clips: [Attack, Idle, Walk],
-            sounds: "ember",
+            // voiceless (`audio::sounds::CreatureCall::of`): the mod that launches it plays its
+            // roar
+            sounds: "fireball",
         ),
     },
 )

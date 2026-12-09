@@ -227,12 +227,17 @@ impl CreatureCall {
     pub fn of(kind: MobKind) -> &'static [CreatureCall] {
         if matches!(
             kind,
-            MobKind::Arrow | MobKind::Bobber | MobKind::ThrownPotion | MobKind::ThrownPearl
+            MobKind::Arrow
+                | MobKind::Bobber
+                | MobKind::ThrownPotion
+                | MobKind::ThrownPearl
+                | MobKind::Fireball
         ) || kind.is_vehicle()
             || kind.is_dummy()
         {
             // `creatures::creature_calls` gives the arrow other sounds, `mob::sync` the float
-            // its own; a boat and a dummy have no voice
+            // its own, and the mod that launches a fireball plays its roar; a boat and a dummy
+            // have no voice
             &[]
         } else if kind.is_villager() {
             &[CreatureCall::Cry, CreatureCall::Hurt]
@@ -1105,6 +1110,7 @@ mod tests {
                             | MobKind::Bobber
                             | MobKind::ThrownPotion
                             | MobKind::ThrownPearl
+                            | MobKind::Fireball
                     )
                     || kind.is_vehicle()
                     || kind.is_dummy(),
