@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-Everything in the repository is in English: code, comments, commits, `CHANGELOG.txt`.
+Everything in the repository is in English: code, comments, commits, the changelog.
 
 This file is the one source of the rules for every agent (Claude Code, Codex, Gemini CLI...):
 `CLAUDE.md` and `GEMINI.md` only import it. Edit this one.
@@ -41,10 +41,16 @@ files above the root of the repository reads it before anything else, if it exis
 - Commit messages follow Conventional Commits; the types are in `CONTRIBUTING.md`.
 - Never put yourself as a co-author of a commit: no `Co-Authored-By` line, no line naming
   the agent or its session. Keep the git identity already configured.
-- A change players or operators can see gets an entry at the top of `CHANGELOG.txt`.
-- A change of the network protocol increments `PROTOCOL_ID` (`crates/protocol/src/lib.rs`).
-  With several branches at once, the number is the one after main's when the branch is merged,
-  not when it starts: a branch that took it early conflicts with every other one that did.
+- A change players or operators can see adds a file to `changelog.d/` (`<date>-<slug>.md`: a
+  header with `kind` and `area`, then the text for the players; format in `changelog.d/README.md`).
+  `just xtask changelog` checks the fragments and shows the next version. Never edit
+  `CHANGELOG.md` or `docs/releases/`: `cargo xtask release <version>` generates them.
+- A change of the network protocol adds a file to `crates/protocol/changes/` (a short kebab-case
+  name, one paragraph that says what changed; its `README.md`). Never write a number: the build
+  counts the files into `PROTOCOL_ID` and hashes their names into `PROTOCOL_HASH`, which is what
+  a client and a server compare, so two branches never conflict and never take each other for
+  the same version. `docs/reference/protocol.md` is generated from the folder at each release
+  (`just xtask protocol`): leave it out of a feature branch.
 
 ## Builds
 

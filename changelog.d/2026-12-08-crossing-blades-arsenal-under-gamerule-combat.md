@@ -1,0 +1,5 @@
+---
+kind: feature
+area: ui
+---
+Crossing blades, the arsenal: under /gamerule combat crossed each weapon fights its own way. Sword: a full blow on the ground also sweeps the players beside its target, a third each. Axe: held, a chop that drains a guard fast (two break a full guard, which no other weapon does in two blows; the sword's lunge now takes 45 posture instead of 65); its plunge is a ground smash; the use button hooks instead of guarding, pulling a raised guard or shield aside for 1.5 s (every 2.5 s). Spear: held, a charge that hurts up to twice as hard at speed; its plunge is a narrower, harder dive; its guard pushes the striker back. Mace: held, a quake that shakes everything within 3 blocks; its plunge crushes harder from higher (up to twice); no guard, but the blows it takes from its charge to 0.35 s after its blow neither stun nor throw it. New Dagger (iron ingot over a stick): 3 damage every 0.3 s, twice as hard in the back, thrown by its held blow (it falls back as itself), a 2-block dodge. A shield in hand bashes (a push and a 0.25 s stagger), a bare hand shoves (1 point, a big push). The classic rules are unchanged, but for the new dagger.

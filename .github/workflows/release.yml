@@ -28,8 +28,9 @@ jobs:
             exit 1
           }
         done
-        grep -qxE "Version: ${version%.0} *|Version: $version *" CHANGELOG.txt || {
-          echo "::error::CHANGELOG.txt has no version $version"
+        # `cargo xtask release` writes the version's page, named as the tag (x.y when z is 0)
+        test -f "docs/releases/${version%.0}.md" || {
+          echo "::error::docs/releases has no page for version $version (cargo xtask release $version)"
           exit 1
         }
 
@@ -74,18 +75,18 @@ jobs:
       run: |
         tar -tzf "dist/rustcraft-$GITHUB_REF_NAME-linux-x86_64.tar.gz" > linux.txt
         unzip -Z1 "dist/rustcraft-$GITHUB_REF_NAME-windows-x86_64.zip" > windows.txt
-        for name in LICENSE.txt CHANGELOG.txt ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft bin/rustcraft-server; do
+        for name in LICENSE.txt CHANGELOG.md ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft bin/rustcraft-server; do
           grep -qxE "(\./)?$name" linux.txt || { echo "::error::$name is not in the Linux archive"; exit 1; }
         done
-        for name in LICENSE.txt CHANGELOG.txt ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft.exe bin/rustcraft-server.exe; do
+        for name in LICENSE.txt CHANGELOG.md ASSETS.md data/credits.txt data/content/abyss/gameplay.wasm data/content/abyss/worldgen.wasm bin/rustcraft.exe bin/rustcraft-server.exe; do
           grep -qxE "(\./)?$name" windows.txt || { echo "::error::$name is not in the Windows archive"; exit 1; }
         done
 
     - name: Write the notes
       run: |
-        # what the changelog says of the version for the players: between its Summary and its
-        # Changes, the first Summary of the file (the Unreleased section above has none)
-        awk '/^  Summary:/ { on = 1; next } on && /^  Changes:/ { exit } on { sub(/^    /, ""); print }' CHANGELOG.txt > notes.md
+        # the version's page for the players, without its title (the release has its own)
+        version="${GITHUB_REF_NAME#v}"
+        tail -n +2 "docs/releases/${version%.0}.md" > notes.md
         test -s notes.md
         {
           echo
@@ -99,4 +100,4 @@ jobs:
         (cd dist && sha256sum rustcraft-* > SHA256SUMS.txt)
         gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
           --title "$GITHUB_REF_NAME" --notes-file notes.md \
-          dist/* LICENSE.txt docs/ASSETS.md CHANGELOG.txt
+          dist/* LICENSE.txt docs/ASSETS.md CHANGELOG.md

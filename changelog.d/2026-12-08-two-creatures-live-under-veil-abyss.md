@@ -1,0 +1,5 @@
+---
+kind: feature
+area: abyss
+---
+Two creatures live under the Veil of the Abyss. The Garden Tortoise, a giant of the Lagoon and the widest terraces with a little garden on its shell, grazes slowly round its home; right-click it once a day for the crop of its garden (glowcaps, deep blossom and now and then a lantern fruit; before the next day nothing is ripe), and once a day it lays an egg on the grass beside it, which breaks into an egg to eat. The Weaver, a long-legged spinner with a glowing amber abdomen, lives on the roots and hangs a great orb web between them and the rock, a strand at a time, up to about 150 cells across 20 blocks, and mends it when a cell is broken: the web is see-through, breaks a fall and drops a silk (three silks make two ropes). It attacks only a player who breaks its web or hurts it, for 30 seconds. At most 2 tortoises and 1 weaver appear around a player under the Veil. Operators can put a creature of the Abyss anywhere with /summon \<creature> \<x> \<y> \<z>.

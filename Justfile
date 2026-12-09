@@ -78,7 +78,7 @@ generate-release-folder: build-mods
     touch release/servers.ron
 
     # add other files 
-    cp CHANGELOG.txt release/
+    cp CHANGELOG.md release/
     cp LICENSE.txt release/
     cp docs/ASSETS.md release/
 
@@ -106,11 +106,20 @@ generate-release-folder-server: build-mods
     rm -rf release/data/content/*/mod
 
     # add other files 
-    cp CHANGELOG.txt release/
+    cp CHANGELOG.md release/
     cp LICENSE.txt release/
 
     # copy paste binaries 
     cp target/release/server release/bin/rustcraft-server
+
+# The tasks of the repository written in Rust (tools/xtask), also `cargo xtask <task>`:
+#   just xtask changelog          checks the fragments of changelog.d/ and prints the next version
+#   just xtask release 0.27.0     assembles them into docs/releases/, CHANGELOG.md and the version
+#                                 of the crates; no commit, no tag, no pull request
+#   just xtask protocol [--check] regenerates docs/reference/protocol.md from crates/protocol/changes/
+#                                 (a release does it too)
+xtask *args:
+    cargo run --quiet --package xtask -- {{args}}
 
 # Installs the icon and the launcher of the game for this user: on Wayland, GNOME and KDE show
 # the icon of a window only through the desktop file named after its app id (`rustcraft`). The

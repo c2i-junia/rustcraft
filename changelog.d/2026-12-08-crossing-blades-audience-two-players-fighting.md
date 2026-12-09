@@ -1,0 +1,5 @@
+---
+kind: feature
+area: ui
+---
+Crossing blades, for the audience: two players fighting alone get duel bars at the top of the screen (names, health, posture, the hits each has chained), for them and for those who watch near; a feed on the left names the highlights of the fights near (a parry punished, a guard broken, a splat, a plunge, a ring out); the spectator camera of the mini-games frames a duel from the side, closes in on a perfect parry and slows on the killing blow; slain by another player, you see the last 3 seconds again through its eyes before the death screen (jump or click skips it). New training dummy (a Creative spawn egg): it never falls, tells the damage of each blow and how it kept the golden window, and, sneak and right-click it, strikes back slowly to practise the guard and the parry. The Cage: the option Rules: Duel makes a game of two a duel under crossing blades, the best of 3, to the death, health not coming back, the duels won counted in its side panel; the frost kit now holds a spear, the ember kit a stone axe and the bow kit a dagger.

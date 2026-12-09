@@ -1,0 +1,5 @@
+---
+kind: fix
+area: audio
+---
+The sound no longer saturates nor hurts: every sound now plays through one mix, on five buses (effects, creatures, ambience and weather, interface, music) under a limiter that keeps the output at -1 dBFS, where three or four loud sounds together used to go past full scale and be cut flat (a blast in a storm reached +10.8 dBFS). The music and the ambience give way for a moment to a blast, a close thunder or a close fight. Only a few sounds of a kind play at once, the nearest (3 blocks broken, 2 critical blows, 2 calls of one kind of creature...), a sound fades by 6 dB each time its distance doubles from 2 blocks (was 12 dB from 4 blocks) and grows duller farther off, a sound on one side is no longer half as loud in the other ear, the player's own sounds are softer, each sound varies a little in pitch (4 %) and volume (2 dB) and never plays the same variant twice in a row, and the clicks of the interface come at most one each 50 ms. The default volumes are now 70 % for the master and 40 % for the music (the saved settings are kept).

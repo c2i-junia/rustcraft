@@ -1,0 +1,205 @@
+//! `cargo xtask <task>`: the tasks of the repository that need logic (the `Justfile` keeps the
+//! aliases). Standard library only.
+
+mod fragments;
+mod protocol;
+mod release;
+
+// the same file the build script of `crates/protocol` compiles: one definition of the number
+#[allow(dead_code)]
+#[path = "../../../crates/protocol/src/version.rs"]
+mod protocol_version;
+
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+const HELP: &str = "\
+cargo xtask <task>
+
+Tasks:
+  changelog [--check | --regenerate]
+      Checks the fragments of changelog.d/ (header, kind, area, text) and prints what the
+      next version's page would say. --check prints nothing but the errors. --regenerate
+      writes CHANGELOG.md and docs/releases/README.md again from the pages of the versions
+      (after a page was corrected by hand), and releases nothing.
+
+  release <version> [--date YYYY-MM-DD] [--summary <text>]
+      Assembles the fragments into a version, in the working tree only:
+        1. writes docs/releases/<version>.md, grouped by kind then area;
+        2. regenerates CHANGELOG.md (the last 5 versions), docs/releases/README.md and
+           docs/reference/protocol.md;
+        3. sets the version of the game's crates (Cargo.toml and Cargo.lock);
+        4. removes the fragments it used.
+      It creates no commit, no tag and no pull request: look at the diff, commit it as
+      `release: <version>`, then tag. <version> is x.y or x.y.z; x.y.0 is written x.y.
+
+  protocol [--check]
+      Regenerates docs/reference/protocol.md from crates/protocol/changes/. --check fails
+      when the page is not up to date, and writes nothing.
+
+  help
+      This text.
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match run(&repository(), &args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The root of the repository: two folders above this crate.
+fn repository() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("tools/xtask is two folders under the root")
+        .to_path_buf()
+}
+
+fn run(root: &Path, args: &[String]) -> Result<(), String> {
+    let (task, rest) = match args.split_first() {
+        Some((task, rest)) => (task.as_str(), rest),
+        None => ("help", &[][..]),
+    };
+    match task {
+        "changelog" => {
+            let flag = match rest {
+                [] => None,
+                [flag] if ["--check", "--regenerate"].contains(&flag.as_str()) => {
+                    Some(flag.as_str())
+                }
+                _ => {
+                    return Err(format!(
+                        "expected nothing, --check or --regenerate, got: {}",
+                        rest.join(" ")
+                    ))
+                }
+            };
+            let fragments = fragments::read_all(root)?;
+            match flag {
+                Some("--check") => {}
+                Some(_) => {
+                    release::write_changelog(root)?;
+                    println!("wrote CHANGELOG.md and {}/README.md", release::RELEASES);
+                }
+                None => print!(
+                    "{}",
+                    release::preview(&fragments, protocol::version(root)?.id)
+                ),
+            }
+            Ok(())
+        }
+        "release" => {
+            let options = release::Options::parse(rest)?;
+            let done = release::release(root, &options)?;
+            println!("{done}");
+            Ok(())
+        }
+        "protocol" => {
+            let check = only_flag(rest, "--check")?;
+            protocol::write_page(root, check).map(|message| println!("{message}"))
+        }
+        "help" | "--help" | "-h" => {
+            print!("{HELP}");
+            Ok(())
+        }
+        other => Err(format!("unknown task `{other}`\n\n{HELP}")),
+    }
+}
+
+/// Whether `args` is the single flag `flag`; nothing else is taken.
+fn only_flag(args: &[String], flag: &str) -> Result<bool, String> {
+    match args {
+        [] => Ok(false),
+        [one] if one == flag => Ok(true),
+        _ => Err(format!(
+            "expected nothing or {flag}, got: {}",
+            args.join(" ")
+        )),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        sync::atomic::{AtomicU32, Ordering},
+    };
+
+    /// A folder of its own under the temporary folder of the system, removed when dropped.
+    pub struct Scratch(pub PathBuf);
+
+    impl Scratch {
+        pub fn new() -> Self {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let path = std::env::temp_dir().join(format!(
+                "rustcraft-xtask-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        /// Writes `text` to the file `relative` of the folder, with its parents.
+        pub fn write(&self, relative: &str, text: &str) {
+            let path = self.0.join(relative);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        pub fn read(&self, relative: &str) -> String {
+            fs::read_to_string(self.0.join(relative))
+                .unwrap_or_else(|err| panic!("{relative}: {err}"))
+        }
+
+        pub fn exists(&self, relative: &str) -> bool {
+            self.0.join(relative).exists()
+        }
+
+        pub fn root(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| word.to_string()).collect()
+    }
+
+    #[test]
+    fn an_unknown_task_or_a_stray_argument_is_refused_with_the_reason() {
+        let scratch = testing::Scratch::new();
+
+        let unknown = run(scratch.root(), &args(&["relase"])).unwrap_err();
+        assert!(unknown.contains("relase"), "{unknown}");
+        let stray = run(scratch.root(), &args(&["protocol", "--chek"])).unwrap_err();
+        assert!(stray.contains("--chek"), "{stray}");
+    }
+
+    #[test]
+    fn the_help_says_that_a_release_creates_no_tag_and_no_pull_request() {
+        // the promise of the task: whoever runs it must read it before running it
+        assert!(HELP.contains("no tag"));
+        assert!(HELP.contains("no pull request"));
+    }
+}

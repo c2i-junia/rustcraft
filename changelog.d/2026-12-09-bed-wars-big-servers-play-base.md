@@ -1,0 +1,5 @@
+---
+kind: feature
+area: bedwars
+---
+Bed Wars as the big servers play it: each base has two keepers, the shopkeeper for the items and a keeper of the team's upgrades and traps, each with its name over it; the forges and the diamond and crystal generators carry floating labels (tier in roman numerals, seconds to the next drop), and the iron and gold of a forge are shared with the teammates standing by. BED DESTROYED and FINAL KILL titles, four wordings of each kind of death, TEAM ELIMINATED, VICTORY or GAME OVER with a fanfare and a summary of the top killers, a pointer to the nearest teammate in the action bar, and a side panel with each team's bed and players. New wares: the Dream Defender (a guardian that keeps the base for 4 minutes), the Bed Bug (thrown, a pest that bites for 15 s), Magic Milk (30 s safe from the traps), the compact tower, and Dragon Buff; at 10:30 a dragon per team standing flies over the islands, hunts the players and tears down the blocks they placed, before the void rises from 11:15. The Quick Buy can be edited for the round (its last card, or /qb). A round of sixteen no longer loses messages at its start.

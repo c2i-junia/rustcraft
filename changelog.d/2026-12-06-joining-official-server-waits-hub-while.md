@@ -1,0 +1,5 @@
+---
+kind: fix
+area: hub
+---
+Joining the official server no longer waits for the hub. While the Multiplayer screen shows with the official server selected (as it is when the screen opens) for a second, and Video → "Preload in the background" is on, the game asks the hub for the lobby behind the screen, which wakes a lobby that was asleep, waits for the lobby to answer, and asks again every 45 seconds while the card stays selected (the hub's ticket lives a minute and opens one connection). Join, or Try again, then connects in the same frame: the hub's answer and the lobby's status were 0.3 to 0.9 s of each join with the lobby awake, and 10 s and more with the lobby asleep. A join clicked while the lobby is being found takes that search over rather than asking the hub a second time. Nothing is asked of the hub before Join with the setting off, logged out, or with another server selected. The game also keeps one connection to the hub for all its calls (joining, transfers, the account, hosted worlds), opened at launch when you are logged in and the setting is on, so a call no longer pays for a new secure connection (up to 0.9 s).

@@ -8,6 +8,7 @@ members = [
     "crates/protocol",
     "crates/codex",
     "crates/game",
+    "tools/xtask",
 ]
 
 # What every crate of the workspace says the same way. The version of the game stays in

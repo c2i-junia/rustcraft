@@ -1,0 +1,5 @@
+---
+kind: feature
+area: official-network
+---
+The mini-game bench, for the authors of the official network's games: Home → Mini-game bench (shown only when the game runs from a checkout of its sources) lists the games of data/network/, and each opens on this computer, without the hub or the official server, on a void world of its own, with a hub of the bench answering the profiles, the queue, the results and the ghosts. One player may start any round alone, a game of teams included. While `just mod-dev \<game>` runs, each build of the game's mod is swapped into the running game within a second, the round going on where it was, and a toast tells it, or the compiler's first error. The pause menu restarts the game on a new world or goes back to the bench. The lobby of the network is on the bench too: its portals open their game, and Back to lobby comes back to it. `just bench \<game>` opens it from the command line, `just bench \<game> N` runs a dedicated bench server and N clients that join it (the client's new `--join ADDRESS`; the server's `--bench`). Mods: network.bench() is added to the mod API. Not a change of the game's protocol.

@@ -1,0 +1,6 @@
+---
+kind: feature
+area: movement
+protocol: true
+---
+The body: press Sneak while you sprint and you slide, low, braked little by the ground: from a sprint you slide about 6 blocks in a second before you sneak on, farther with more speed, and a slope speeds you up going down it (up to 16 blocks/s) and slows you going up; let go of Sneak and you run on. A slide may take you off an edge, a sneak still does not. Jump out of a slide for a long jump, a tenth faster (up to twice a sprint). Run or jump into a ledge one or two blocks high with room on top and no ceiling, and you climb onto it in a fifth of a second, keeping three quarters of your speed; never into a portal, a fence or a wall, nor in flight, in water, riding or on the wings. Press Jump in the air against a wall and you kick off it, up a little higher than a jump and away from it, twice before you touch the ground again; it comes before the wings. A press of Jump that opened the wings no longer jumps when you land just after. The others see you slide, climb and kick; a slide scrapes, a climb steps onto the ledge, a kick swishes, and each kicks up a little dust. On a gravity crystal's face, you slide along it, climb its ledges and kick off its walls. The Codex's Controls says so. Protocol 126, as the momentum.

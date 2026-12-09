@@ -27,7 +27,8 @@ extend-exclude = [
     "data/fonts/",
     "client/tests/golden/",
     # History: an entry is not rewritten after its release
-    "CHANGELOG.txt",
+    "CHANGELOG.md",
+    "docs/releases/archive/",
 ]
 
 [default]

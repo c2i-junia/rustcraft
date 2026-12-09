@@ -1,0 +1,6 @@
+---
+kind: feature
+area: abyss
+protocol: true
+---
+The falls of the Abyss are real water. The rivers' curtains, the basins' sheets and the needles' pools spilled as a decorative cascade, which you could not swim in and which never flowed; now each is falling water, as the game's flow leaves it: a river runs out over the shaft on a spout of limestone and falls from its end, a block thick, into its first basin; each basin spills through its notch into a fall down to the next, the last onto the Lagoon (into its water, or into a rim of travertine on its grass); and each needle's pool spills into a chain of short falls and travertine vasques down its side to the Lagoon. Nothing floods: the water stays as it is laid until you open a way for it, breaking a vasque's rim or a basin's lip. Falling water anywhere is drawn sliding down, streaked with foam, and heard as a waterfall. Falling water carries you down at about 6 blocks a second: swimming or jumping only slows that, so a waterfall cannot be climbed. Worlds already generated keep their chunks; what they saved of the old cascade is read as falling water, which drains away where nothing feeds it. Mods: a worldgen may give the levels of the liquids it lays (Cells::set_level, FALLING_LEVEL). Protocol 127.

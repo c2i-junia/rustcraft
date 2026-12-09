@@ -1,0 +1,5 @@
+---
+kind: feature
+area: server
+---
+The blows have weight. A blow the server confirms holds the picture of the two fighters and of your camera a moment (55 ms, 95 for a critical blow, 115 for a shield knocked down, 170 for a killing blow, then a quarter of the speed for 250 ms when it is yours to strike or take; 40 to 70 ms for your blows on creatures, whose clip holds too); only the picture holds, never the game. A blow on a player bursts on the side facing its striker: white sparks, golden for a critical or killing blow, blue when a shield stops it, wooden shards when the shield is knocked down. A blow you take kicks your camera the way it came (not with Reduce motion) and shows its side as a red mark around the crosshair, which follows the striker as you turn. Each sword, axe, spear and mace whooshes as it swings, yours at the click and the others' as their arm strikes, and leaves a trail of its blade, in the colour of the swinger's team or a pale steel; a blow sounds of the armour it lands on (none, leather, bronze or iron, diamond), a guard clashes as it stops a blow and cracks as it is knocked down, heard where they are.

@@ -1,6 +1,6 @@
 # The categories of the release notes GitHub generates ("Generate release notes"), from the
 # labels of the merged pull requests. A configuration, not a workflow: the release workflow is
-# .github/workflows/release.yml. The notes written for the players stay in CHANGELOG.txt.
+# .github/workflows/release.yml. The notes written for the players are the pages of docs/releases/.
 changelog:
   exclude:
     labels:

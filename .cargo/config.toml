@@ -29,3 +29,7 @@ codegen-backend = "llvm"
 [profile.dev.package.shared]
 codegen-backend = "llvm"
 opt-level = 3
+
+# `cargo xtask <task>`: the tasks of the repository written in Rust (tools/xtask).
+[alias]
+xtask = "run --quiet --package xtask --"
