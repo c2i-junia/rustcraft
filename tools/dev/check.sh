@@ -114,6 +114,8 @@ native=(
     "target/mods/network-overload games/overload/mod/Cargo.toml -p common"
     # The room of The Room Without Up, its weightless zone, its starts and the scoring
     "target/mods/network-weightless games/weightless/mod/Cargo.toml -p common"
+    # The cube of Vertigo, its crystals and the ways between its faces, the combo and the medals
+    "target/mods/network-vertigo games/vertigo/mod/Cargo.toml -p common"
     # The camp and the five levels of The Descent, their pickups and pads, the ember, the loot and
     # the revives
     "target/mods/network-descent games/descent/mod/Cargo.toml -p common"
