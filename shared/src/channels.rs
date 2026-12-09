@@ -1,5 +1,5 @@
 //! The renet channels of the game, and which channel each message travels on
-//! (`docs/design/netcode-v2.md`, §2). A reliable ordered channel holds every message after a lost
+//! (`docs/rfcs/netcode-v2.md`, §2). A reliable ordered channel holds every message after a lost
 //! one until it is sent again: what goes at every tick (the inputs, the snapshots of the players
 //! and the motions of the mobs) is unreliable, a lost one followed by the next, and the reliable
 //! messages are split by how long they may wait, so that a burst of chunks never holds a block
@@ -68,7 +68,7 @@ pub const STC_CHANNELS: [u8; 5] = [
 ];
 
 /// The most inputs sent before the new ones of a frame that each packet of inputs carries
-/// again (`docs/design/netcode-v2.md`, §2): up to that many packets lost in a row lose no input.
+/// again (`docs/rfcs/netcode-v2.md`, §2): up to that many packets lost in a row lose no input.
 pub const INPUT_REDUNDANCY: usize = 4;
 
 fn reliable_ordered_channel(channel_id: u8, resend_ms: u64) -> ChannelConfig {

@@ -1,4 +1,4 @@
-//! The families of a content file (`docs/design/content-registry.md`, 2.3): definitions written
+//! The families of a content file (`docs/rfcs/content-registry.md`, 2.3): definitions written
 //! once for each member of a list, such as the slabs and stairs of each wood.
 //!
 //! ```ron

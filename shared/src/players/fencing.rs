@@ -1,4 +1,4 @@
-//! The duel's language under crossing blades (`CombatStyle::Crossed`, `docs/design/combat.md`,
+//! The duel's language under crossing blades (`CombatStyle::Crossed`, `docs/rfcs/combat.md`,
 //! C1 to C5): the cadence of the blows, the held blow, the guard and its perfect parry, the
 //! posture, and the stun of a blow taken.
 //!

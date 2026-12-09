@@ -47,7 +47,7 @@ pub struct Content {
     /// more at each `install`. What the caches built from the content watch.
     pub generation: u32,
     /// The name of each block, by `BlockId::index`, as the files and the commands name it:
-    /// `oak_log`. What a world saves its blocks as (`docs/design/content-registry.md`, 3).
+    /// `oak_log`. What a world saves its blocks as (`docs/rfcs/content-registry.md`, 3).
     pub block_names: Vec<String>,
     /// The Rust name of each block, by `BlockId::index`, which names its textures and which RON
     /// writes it as: `OakLog`.

@@ -1,4 +1,4 @@
-//! The bars of a duel at the top of the screen (`docs/design/combat.md`, F1): once two players
+//! The bars of a duel at the top of the screen (`docs/rfcs/combat.md`, F1): once two players
 //! fought alone long enough (`player::duel`), they and those who watch near see their names,
 //! their health and their posture (the posture under crossing blades only), and the blows each
 //! one landed in a row, under the bar of a round when one shows. The bars of the one on the left

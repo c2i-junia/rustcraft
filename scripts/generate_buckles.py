@@ -1,4 +1,4 @@
-"""Draws the two harness buckles, 16x16 each (docs/design/accessories.md): a square buckle frame
+"""Draws the two harness buckles, 16x16 each (docs/rfcs/accessories.md): a square buckle frame
 with its centre bar and tongue, on a leather strap that runs through it, in iron for the Iron
 Buckle and in the reds of a Mother's Ember for the Ember Buckle, an ember set in its strap.
 Pixel Perfection has none (Minecraft has none), so they are drawn here, in the leather and iron

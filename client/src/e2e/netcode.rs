@@ -1,4 +1,4 @@
-//! Netcode v2 end to end (`docs/design/netcode-v2.md`): the real client, joined over UDP to a
+//! Netcode v2 end to end (`docs/rfcs/netcode-v2.md`): the real client, joined over UDP to a
 //! real server on this machine, and, for the tests of the others, a second player (`RawClient`)
 //! that plays as a game does.
 //!

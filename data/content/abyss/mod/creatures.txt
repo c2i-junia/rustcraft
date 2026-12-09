@@ -1,4 +1,4 @@
-# The creatures under the Veil of seed 42 (docs/design/abyss-creatures.md), for the e2e
+# The creatures under the Veil of seed 42 (docs/rfcs/abyss-creatures.md), for the e2e
 # `places` pictures (client/src/e2e/places.rs), in --release:
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/creatures.txt scripts/headless.sh 1500 cargo test --release -p client --lib -- --ignored --exact e2e::places::snapshot_the_places_of_a_file
 # Each creature is summoned (`summon`, the gameplay's `/summon`) at a spot of the plan of seed 42

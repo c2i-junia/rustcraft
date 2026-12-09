@@ -1,4 +1,4 @@
-//! What the server sends each client of the players (`docs/design/netcode-v2.md`, §2).
+//! What the server sends each client of the players (`docs/rfcs/netcode-v2.md`, §2).
 //!
 //! At each tick, on the unreliable snapshot channel (`PlayerSnapshot`): the motion of the
 //! client's own player, for its prediction, and those of the other players in view, at a rate

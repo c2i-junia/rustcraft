@@ -195,7 +195,7 @@ Rules of the contract:
 - **No re-entrance**: a host function never calls back into the guest.
 - **Cells of worldgen** carry a block number only. Where the module changes a number, the
   host writes that block facing front; the cells it leaves keep their direction and level.
-- **0.2.0** (the Abyss, Act I, `docs/design/abyss-act1.md`) added `terrain::reserved` and the
+- **0.2.0** (the Abyss, Act I, `docs/rfcs/abyss-act1.md`) added `terrain::reserved` and the
   worldgen export `surface` (the SDK defaults it to none). A gameplay mod's `init` reads the
   ground of the world (its seed, settings and lair), the same as its worldgen's; under 0.1.0 it
   read the ground of seed 0 until the server made its generator.

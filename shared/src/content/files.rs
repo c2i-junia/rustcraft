@@ -1,6 +1,6 @@
 //! The content files: each `*.ron` of a folder such as `data/content/rustcraft/` defines some of
 //! the blocks and items, named as the commands name them (`oak_log`), in the vocabulary of
-//! `docs/design/content-registry.md` (2.1-2.2). A file holds a map of blocks and a map of
+//! `docs/rfcs/content-registry.md` (2.1-2.2). A file holds a map of blocks and a map of
 //! items; every field of a definition may be left out, for its default:
 //!
 //! ```ron

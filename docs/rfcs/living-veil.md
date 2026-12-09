@@ -73,7 +73,7 @@ by a pass of its own, after the concept "Le Voile" (artifact, 2026-12-03) and th
 - **The fog of distance** of the chunks (`DistanceFog`) is applied to the clouds too, so that
   rock and clouds fade into the same air.
 - The quality of the shaders sets the number of steps (Off and Low fewer, Ultra the most).
-- **The light under it** (`docs/design/abyss-depths.md`, lot 7): once a frame, before the
+- **The light under it** (`docs/rfcs/abyss-depths.md`, lot 7): once a frame, before the
   views, the sea whose field holds the camera draws its shade map (128², `shade_map` in
   `veil.wgsl`): over each column, how thick its clouds are along the light from the veil's
   bottom up (12 steps of the same clouds, `cloud_density`, without the erosion), and the shade of

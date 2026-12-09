@@ -3,7 +3,7 @@
 **Status:** lots 1 to 4 built on `feat/orb` (worktree `../orb`), 2026-12-09; not merged. As built: below.
 
 A team game of the official network made to show every spell of the wizards
-(`docs/design/` has none for the spells; see `data/codex/guides/spells.en.md` and
+(`docs/rfcs/` has none for the spells; see `data/codex/guides/spells.en.md` and
 `shared/src/players/spells/`). Two teams, Braise and Givre, each wizard with a staff and every
 glyph, push an orb of ether into the other team's goal. Nothing touches the orb but spells and
 bodies: every spell has a job on the pitch.

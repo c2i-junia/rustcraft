@@ -1,8 +1,8 @@
 # The Abyss of seed 42, for the e2e `places` pictures (client/src/e2e/places.rs):
 # UI_SNAPSHOTS=1 RUSTCRAFT_PLACES=$PWD/data/content/abyss/mod/places.txt cargo test -p client e2e::places -- --ignored
-# The shots are the vision's (docs/design/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
+# The shots are the vision's (docs/rfcs/abyss-rim-v2.md, scripts/abyss_concept/site/shots/),
 # those of the Green Deep under the Veil, and those of the life of the precipice
-# (docs/design/abyss-life.md), placed on the plan of seed 42 that the pack's example `plan`
+# (docs/rfcs/abyss-life.md), placed on the plan of seed 42 that the pack's example `plan`
 # prints (data/content/abyss/mod/common/examples/plan.rs says how). The shots are at noon, but
 # for the vision's `soir` and `matin` and the Green Deep's `deep_across_soir`, which set the
 # clock (`time`), and the life's dusk and night, whose stands start at their hour. The world
@@ -56,7 +56,7 @@ stand -186 80 -87
 time 7
 shot matin -178 96 -81 -60 50 0
 
-# under the Veil, the Green Deep (docs/design/abyss-depths.md), placed on the plan's needles,
+# under the Veil, the Green Deep (docs/rfcs/abyss-depths.md), placed on the plan's needles,
 # terraces, root bridges and basins. Each stand is under its shots: the chunks under it reach the
 # Lagoon. Across the shaft from y -108 near the west wall, looking south-east: the
 # stair of river 1 (253 degrees) on the left, the needles 2 (-86, -7) and 9 (-77, -56) with
@@ -157,7 +157,7 @@ wait 100
 shot life_night -60 60 80 -130 15 175
 shot life_night_stair -60 30 110 -132 15 175
 
-# The deep under the Lagoon (docs/design/inverted-forest.md), at noon: la Fenêtre's centre is
+# The deep under the Lagoon (docs/rfcs/inverted-forest.md), at noon: la Fenêtre's centre is
 # at (-38, -46) from the centre, the hall's door at (-8, -10), one of the biggest eyes at
 # (-46, 174), a gallery between the eyes' chambers at (-66, -273, 31), the cathedral of the
 # drowned caves at (125, -334, -30). The forest's shots are upside down, as its player sees it

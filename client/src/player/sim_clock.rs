@@ -1,4 +1,4 @@
-//! The fixed step of the local player (`docs/design/netcode-v2.md`, §1). The client simulates
+//! The fixed step of the local player (`docs/rfcs/netcode-v2.md`, §1). The client simulates
 //! its player at the server's real-time rate, `REALTIME_TICKS_PER_SECOND`, whatever its frame
 //! rate: each frame runs as many fixed steps as the time since the last one holds (none at
 //! 240 fps three frames in four, two at 30 fps), each one input for the server of exactly one

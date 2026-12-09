@@ -145,7 +145,7 @@ pub fn toward(base: usize) -> i32 {
 }
 
 /// The five kits, each chosen on its pedestal before a round. Their weapons are the arsenal of
-/// crossing blades (`docs/design/combat.md`): the sword's tempo, the dagger to flank, the spear
+/// crossing blades (`docs/rfcs/combat.md`): the sword's tempo, the dagger to flank, the spear
 /// to hold the distance, the axe to break guards, the sword and shield to hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kit {

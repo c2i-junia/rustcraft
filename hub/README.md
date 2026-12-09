@@ -14,7 +14,7 @@ certificates, the list of revoked ones, public profiles and hosted worlds, which
 runs in Docker containers. Its admins update it from the game (`/v1/update`, "Updates from the
 game" below).
 The design, with the routes and their limits, is in
-`docs/design/hub.md`.
+`docs/rfcs/hub.md`.
 
 ## Accounts
 
@@ -1045,7 +1045,7 @@ cargo test -p rustcraft-realm-agent --test docker -- --ignored
 
 The games whose player turned Video → "Send performance data" on, and the servers of the hub,
 send what the performance report measures to the hub each minute (the design:
-`docs/superpowers/specs/2026-12-03-perf-telemetry-design.md`; the shared types:
+`docs/rfcs/2026-12-03-perf-telemetry-design.md`; the shared types:
 `crates/protocol/src/telemetry.rs`; the code: `src/telemetry/`, tables of migration
 `0024_telemetry.sql`). A session is one stay in a world; its batches are numbered from 0 and the
 first carries its header (build, machine, kind of world, settings).

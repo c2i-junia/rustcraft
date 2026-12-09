@@ -1,6 +1,6 @@
 //! The course of The Skyway and its rules of play, shared by its worldgen and its gameplay: a race
 //! from a gold start to a gold finish through three light blue checkpoints, as in The Maze, each
-//! of its four sections asking for a move of the mobility overhaul (`docs/design/skyway.md`):
+//! of its four sections asking for a move of the mobility overhaul (`docs/rfcs/skyway.md`):
 //!
 //! 1. **La Piste** (lime): the body. Gaps only a slide's long jump clears, walls of two only a
 //!    mantle climbs, a high step where a roll saves time.
@@ -208,7 +208,7 @@ pub fn kit(checkpoint: usize) -> Vec<Gear> {
         .collect()
 }
 
-/// The accessories of the body a runner wears from `checkpoint` (`docs/design/accessories.md`),
+/// The accessories of the body a runner wears from `checkpoint` (`docs/rfcs/accessories.md`),
 /// beside its kit: the mantle, the slide and the wall-kick all the way, the roll until the ice
 /// axes take its passive slot. The reference runs (`runs/`) are run with them.
 pub fn body(checkpoint: usize) -> &'static [&'static str] {

@@ -1,4 +1,4 @@
-"""Draws the four passive accessories of the body, 16x16 each (docs/design/accessories.md): the
+"""Draws the four passive accessories of the body, 16x16 each (docs/rfcs/accessories.md): the
 knee pads (two leather shells padded with wool), the grip gloves (a leather glove laced with
 rope), the slide greaves (two iron shin plates on leather straps) and the crampon soles (a
 leather sole on iron spikes, seen from the side). Pixel Perfection has none of them (Minecraft

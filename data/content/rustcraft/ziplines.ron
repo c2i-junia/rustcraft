@@ -1,4 +1,4 @@
-// The ziplines and the bounce mushrooms of the mobility (`docs/design/mobility.md`, lot 5). Their
+// The ziplines and the bounce mushrooms of the mobility (`docs/rfcs/mobility.md`, lot 5). Their
 // behaviour is the engine's: a zipline cable used on a post, then on another post within 48
 // blocks and in sight of it, strings a zipline between them (`shared/src/world/zipline.rs`), which
 // a player hangs from by a press of use next to it (`shared/src/players/zipline.rs`); a player who

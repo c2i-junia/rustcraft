@@ -1,7 +1,7 @@
 # The Forêt renversée: the Abyss under the Lagoon
 
 Spec of the Abyss's third stage, under the Lagoon (y -256) of the Green Deep
-(`docs/design/abyss-depths.md`). The owner approved the concept artifact "La Forêt renversée"
+(`docs/rfcs/abyss-depths.md`). The owner approved the concept artifact "La Forêt renversée"
 (https://claude.ai/artifact/CBxx9Rh6WtDjooM1RQTirE) and its six recommendations on 2026-12-08
 ("très bien, tu vas implémenter tout ça"), asking that it be truly majestic. Its renders, from a
 voxel prototype in Blender, are in `inverted-forest/`: `eye.webp` (a blue hole in the Lagoon),
@@ -118,7 +118,7 @@ So the walk through la Fenêtre is: on the hall's floor (down) → over the rim 
 side (a crystal's horizontal pull, 90°) → round the bottom edge onto la Dalle's underside (a
 crystal pulling up, 90°) → out of the crystals' fields, the zone's up keeps the player there.
 Back the same way. Gravity crystals: `shared/src/world/crystals.rs` and
-`docs/superpowers/specs/2026-12-04-gravity-crystals-design.md`. A crystal pulls toward the block
+`docs/rfcs/2026-12-04-gravity-crystals-design.md`. A crystal pulls toward the block
 that holds it; its field is 9×9 cells across the pull, 4 deep away from its holder; a body keeps
 its gravity while a field of that pull holds it (the sticky rule), else takes the nearest field's.
 In the shape, a crystal is `Material::GravityCrystal(Pull)`, put in an air cell beside its holder

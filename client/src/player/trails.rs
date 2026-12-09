@@ -1,4 +1,4 @@
-//! The trail of a blade (`docs/design/combat.md`, B4): for a moment after each swing of a weapon
+//! The trail of a blade (`docs/rfcs/combat.md`, B4): for a moment after each swing of a weapon
 //! (`blows::Swung`), small glowing specks are left along the path of its tip, in the colour of
 //! the swinger's team (`PlayerTeams`), or a pale neutral one. Everyone sees the trails of the
 //! others' swings on their models; the local player sees its own along the item of its view model

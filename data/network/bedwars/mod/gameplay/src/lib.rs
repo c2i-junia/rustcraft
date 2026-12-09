@@ -1462,7 +1462,7 @@ impl Game for BedWars {
         let most = common::max_players(2) as u32;
         let map = self.map();
         let mut settings = Settings::new("bedwars.name", least, most, vec3(common::WAITING_SPAWN));
-        // The roll and the slide, lent and locked (`docs/design/accessories.md`)
+        // The roll and the slide, lent and locked (`docs/rfcs/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = vec3([0.5, common::FEET_Y, 0.5]);
         settings.stage_radius = map.stage_radius();

@@ -1,4 +1,4 @@
-//! The sounds of the blows between players, in layers (`docs/design/combat.md`, B3): the whoosh
+//! The sounds of the blows between players, in layers (`docs/rfcs/combat.md`, B3): the whoosh
 //! of each swing of a weapon, the local player's at its click and the others' as their arm
 //! strikes; then, once the server confirms it (`PlayerStruck`), the impact on the armour the
 //! target wears, the clash of a guard that stopped the blow, or the crack of one knocked down

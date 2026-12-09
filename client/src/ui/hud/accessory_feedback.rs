@@ -1,4 +1,4 @@
-//! What the local player is told of its accessories (`docs/design/accessories.md`, Feedback): a
+//! What the local player is told of its accessories (`docs/rfcs/accessories.md`, Feedback): a
 //! toast for each move its accessories grant it for the first time in the session ("New move:
 //! Roll — sneak just before a hard landing") and for each passive slot a harness buckle opens;
 //! over the hotbar, that a buckle of a kind already used opens nothing.

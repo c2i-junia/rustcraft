@@ -1,5 +1,5 @@
 //! The stats of the mobs, how they are drawn and heard, as the content files define them, one
-//! entry by kind (`docs/design/content-registry.md`, 2.4):
+//! entry by kind (`docs/rfcs/content-registry.md`, 2.4):
 //!
 //! ```ron
 //! (

@@ -1,5 +1,5 @@
 //! The Orb's gameplay, as the pack's `gameplay.wasm`: a match of the kit of the mini-games
-//! (`docs/MINIGAMES.md`, `docs/design/orb.md`). Braise against Givre, every wizard with a staff
+//! (`docs/MINIGAMES.md`, `docs/rfcs/orb.md`). Braise against Givre, every wizard with a staff
 //! and every glyph: they push the orb of ether (`MobKind::EtherOrb`, which only spells and bodies
 //! move) into the other side's goal.
 //!
@@ -407,7 +407,7 @@ impl Game for Match {
         let spawn = vec3(common::WAITING_SPAWN);
         let mut settings = Settings::new("orb.name", 2, 8, spawn);
         // The roll and the slide, lent and locked: no wings nor boots of one's own
-        // (`docs/design/accessories.md`)
+        // (`docs/rfcs/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = middle();
         settings.stage_radius = (common::HALF_LENGTH + 4) as f32;

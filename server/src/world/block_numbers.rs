@@ -1,4 +1,4 @@
-//! The numbers a world saves its blocks and its items as (`docs/design/content-registry.md`,
+//! The numbers a world saves its blocks and its items as (`docs/rfcs/content-registry.md`,
 //! 3.2): `world.ron` lists the name of each, by number, and the chunk files hold those numbers
 //! of the blocks, the files of the chests and the furnaces those of the items and of the blocks
 //! they place. What is read is turned to the numbers of the process, and what is written back to

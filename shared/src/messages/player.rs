@@ -416,7 +416,7 @@ pub const STRUCK_SEEN: f32 = 64.0;
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct PlayerFrameInput {
     /// The number of the input, from 1, one more for each input the client simulates (`InputSeq`
-    /// of `docs/design/netcode-v2.md`): the server drops one not after the last it simulated, and
+    /// of `docs/rfcs/netcode-v2.md`): the server drops one not after the last it simulated, and
     /// acknowledges by it (`OwnMotion::last_ack_seq`). 0 for an input of no client (a
     /// bot's, a test's), which is never dropped.
     pub seq: u32,
@@ -437,7 +437,7 @@ pub struct PlayerFrameInput {
     pub remote_tick: Option<f64>,
     /// When, within the fixed step of this input, its first instant action happened (a click, a
     /// jump or glide press, a slide, an accessory press), in 256ths of the step from the step
-    /// before (`docs/design/netcode-v2.md`, §1, sub-tick): the client samples the keys and the
+    /// before (`docs/rfcs/netcode-v2.md`, §1, sub-tick): the client samples the keys and the
     /// mouse at every frame and simulates at the fixed rate, and tells where between two steps
     /// the frame that saw the action ran. 0 without one. The movement is integrated per whole
     /// step; the server judges a blow `1 - subtick_frac / 256` of a tick before `remote_tick`.
@@ -450,7 +450,7 @@ pub struct PlayerFrameInput {
     pub interpolation_ms: u8,
     /// The cell whose block the client's prediction of this input changed (broke, placed,
     /// poured into...), if any: the server restates it once it simulated the input, whatever it
-    /// did there (`docs/design/netcode-v2.md`, §5), so that the client's ledger of its predicted
+    /// did there (`docs/rfcs/netcode-v2.md`, §5), so that the client's ledger of its predicted
     /// edits (`BlockPredictionLedger`) settles it with the block updates that acknowledge the
     /// input (`BlockUpdates::ack_input_seq`): no predicted block outlives its acknowledgement.
     pub predicted_block: Option<IVec3>,

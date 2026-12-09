@@ -11,7 +11,7 @@
 //! rounds; an even count from four, two teams to 3 rounds won; an odd count, each for itself.
 //! The option Length of the waiting room makes it short: 2 rounds won, whatever the count.
 //!
-//! The option Rules of the waiting room plays a Duel instead (`docs/design/combat.md`, F4): two
+//! The option Rules of the waiting room plays a Duel instead (`docs/rfcs/combat.md`, F4): two
 //! players under crossing blades, the best of 3 rounds, each fought to the death on the same
 //! cage with the same kits, without the knock back of the hits nor the centre; at the time, the
 //! one with more health takes the round. The side panel keeps the duels each player won on this
@@ -656,7 +656,7 @@ impl Game for Cages {
 
     fn settings(&self) -> Settings {
         let mut settings = Settings::new("arena.name", 2, 4, vec3(common::WAITING_SPAWN));
-        // The roll and the slide, lent and locked (`docs/design/accessories.md`)
+        // The roll and the slide, lent and locked (`docs/rfcs/accessories.md`)
         settings.loadout = Some(loadouts::RUNNER.map(item).to_vec());
         settings.stage = MIDDLE;
         settings.stage_radius = (common::HALF + 4) as f32;

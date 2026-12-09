@@ -12,7 +12,7 @@ use serde::{ser, Deserialize, Deserializer, Serialize, Serializer};
 /// the chunks hold and the network carries. The blocks the engine names have a constant each,
 /// spelled as the variants of the enum it once was (`BlockId::Stone`), and numbered at compile
 /// time by `engine_blocks!`; the blocks that only the content files define are numbered after
-/// them as the files are read (`docs/design/content-registry.md`, 1.3 and 3.1).
+/// them as the files are read (`docs/rfcs/content-registry.md`, 1.3 and 3.1).
 ///
 /// The number of a block is the process's own: a world saves its blocks by name
 /// (`LEGACY_BLOCK_NAMES` for the worlds saved before), and a client takes the numbers of its

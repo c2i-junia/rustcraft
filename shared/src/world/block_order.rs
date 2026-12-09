@@ -1,5 +1,5 @@
 //! The order of the block updates against the copies of their chunks a client is sent
-//! (`docs/design/netcode-v2.md`, §2). A block update travels on the gameplay channel and is
+//! (`docs/rfcs/netcode-v2.md`, §2). A block update travels on the gameplay channel and is
 //! applied as it comes; a chunk travels on its own channel, behind the chunks before it, and is
 //! decoded on a task: either may come first. Each copy of a chunk sent has its generation
 //! (`WorldUpdate::generation`), and each update names the copy it was made on

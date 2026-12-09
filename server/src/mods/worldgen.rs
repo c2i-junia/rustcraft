@@ -1,4 +1,4 @@
-//! The worldgen mods (`docs/design/wasm-mods.md`, 7): the `worldgen.wasm` of a pack, a pure
+//! The worldgen mods (`docs/rfcs/wasm-mods.md`, 7): the `worldgen.wasm` of a pack, a pure
 //! component that changes the chunks of its regions once the engine made them. One compiled
 //! component per pack is shared; each thread that generates chunks makes its own instance on
 //! first use, and makes it again when the pack's component was replaced. A trap disables the

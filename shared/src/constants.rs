@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 pub use rustcraft_protocol::{DEFAULT_PORT, PROTOCOL_HASH, PROTOCOL_ID, PROTOCOL_VERSION};
 
-/// The real-time rate of a server (`docs/design/netcode-v2.md`, §1): its fixed step runs this
+/// The real-time rate of a server (`docs/rfcs/netcode-v2.md`, §1): its fixed step runs this
 /// many times a second, and each of them takes one input of each client, moves the players,
 /// lands their blows, flies the projectiles and sends the snapshot. The clients predict their
 /// player at the same rate.

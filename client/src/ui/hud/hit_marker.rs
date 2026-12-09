@@ -1,4 +1,4 @@
-//! The marks of the blows the local player receives (`docs/design/combat.md`, B2): a short bar
+//! The marks of the blows the local player receives (`docs/rfcs/combat.md`, B2): a short bar
 //! on a ring around the reticle, on the side the blow came from (ahead at the top, behind at the
 //! bottom), which follows its striker as the view turns and fades out. Red for a blow that hurt,
 //! pale blue for one a guard stopped.

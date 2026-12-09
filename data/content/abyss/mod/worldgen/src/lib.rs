@@ -305,7 +305,7 @@ impl Worldgen for Abyss {
         common::column(self.shape, x, z, ground).surface(ground)
     }
 
-    /// The zones of the Forêt renversée (docs/design/inverted-forest.md): la Fenêtre's column,
+    /// The zones of the Forêt renversée (docs/rfcs/inverted-forest.md): la Fenêtre's column,
     /// where the gravity pulls away from its axis onto the hole's side (a jump down its middle
     /// lands on its side, never in the lake), then the cavern under la Dalle, where it pulls up,
     /// down to la Ligne de partage; the cavern's look and reach down to the lake, the Salle du Seuil's,

@@ -1,5 +1,5 @@
 //! The gravity crystals and their fields: which gravity pulls a body, and where its body goes
-//! when the gravity turns (`docs/superpowers/specs/2026-12-04-gravity-crystals-design.md`).
+//! when the gravity turns (`docs/rfcs/2026-12-04-gravity-crystals-design.md`).
 //!
 //! A crystal in the cell `c` is held by the block it faces, and pulls toward it. Its field is the
 //! cells 4 or fewer away from `c` across the pull (9×9 cells), and 0 to 3 cells away from `c`

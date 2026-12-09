@@ -1,4 +1,4 @@
-//! The accessories (`docs/design/accessories.md`): items worn in six slots of their own, after
+//! The accessories (`docs/rfcs/accessories.md`): items worn in six slots of their own, after
 //! the off hand in the numbering of the inventory actions, that grant the moves beyond the base
 //! body. One back slot takes the wings, one active slot what the key of the accessory triggers,
 //! and four passive slots what changes the existing keys, of which `OPEN_PASSIVES` are open at

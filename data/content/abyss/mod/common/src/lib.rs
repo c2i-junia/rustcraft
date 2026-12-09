@@ -69,7 +69,7 @@ pub const LIQUID_MARGIN: i32 = 4;
 /// the ledges of the Hanging Woods stood.
 pub const LEDGE_TOPS: [i32; 4] = [-104, -144, -184, -224];
 
-// The Forêt renversée (docs/design/inverted-forest.md): under the Lagoon, the drowned caves
+// The Forêt renversée (docs/rfcs/inverted-forest.md): under the Lagoon, the drowned caves
 // (`drowned`) lead down from three blue holes in its floor, les Yeux, to the Salle du Seuil, a dry
 // hall on la Dalle (`threshold`); a hole through la Dalle, la Fenêtre, turns the player onto its
 // underside, where the forest hangs over a void under a gravity that pulls up, down to la Ligne de

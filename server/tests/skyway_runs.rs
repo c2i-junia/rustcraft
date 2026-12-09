@@ -1,4 +1,4 @@
-//! The reference runs of The Skyway (`docs/design/skyway.md`, lot 3): one scripted run per module
+//! The reference runs of The Skyway (`docs/rfcs/skyway.md`, lot 3): one scripted run per module
 //! of the pack and per line, replayed through the game's own movement simulation.
 //!
 //! Each module (`data/network/skyway/maps/<module>.ron`) is laid alone in an empty world, its

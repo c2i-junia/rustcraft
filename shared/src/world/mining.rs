@@ -1,4 +1,4 @@
-//! The cracks of the blocks being mined (`docs/design/netcode-v2.md`, §5): an overlay of the
+//! The cracks of the blocks being mined (`docs/rfcs/netcode-v2.md`, §5): an overlay of the
 //! chunks (`ChunkMap::cracks`), never a part of their blocks. A hit changes no block, so it
 //! sends no block update, meshes nothing but at a new stage, and no update of the server that
 //! comes late puts a crack back on a block the client sees broken: a crack is only ever laid

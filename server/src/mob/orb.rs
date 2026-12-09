@@ -1,4 +1,4 @@
-//! The orb of ether (`MobKind::EtherOrb`), the ball of The Orb (`docs/design/orb.md`): it has no
+//! The orb of ether (`MobKind::EtherOrb`), the ball of The Orb (`docs/rfcs/orb.md`): it has no
 //! will and nothing hurts it. It falls lightly, bounces off the blocks, rolls and slows on the
 //! ground; the spells push it (`struck`, from `spells::bodies` and the blows of `combat::wound`),
 //! and so do the bodies of the players who run into it (`step`). A rime freezes it where it is,

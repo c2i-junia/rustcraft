@@ -1,4 +1,4 @@
-//! The Lagoon: the floor of the shaft, a forest-lagoon (`docs/design/abyss-depths.md`, 1).
+//! The Lagoon: the floor of the shaft, a forest-lagoon (`docs/rfcs/abyss-depths.md`, 1).
 //!
 //! Its ground `G(x, z) = -251 + round(4 n) + T`, `n = 0.65 V(x, z; 56) + 0.35 V(x, z; 19)`, the
 //! talus `T = round(14 t²)`, `t = clamp((r - (Rw(θ, -245) - 45)) / 45, 0, 1)`; where `n <

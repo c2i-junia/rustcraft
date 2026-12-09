@@ -1,4 +1,4 @@
-//! The engine that runs the mods (`docs/design/wasm-mods.md`, 3 and 10): one `Engine` and the
+//! The engine that runs the mods (`docs/rfcs/wasm-mods.md`, 3 and 10): one `Engine` and the
 //! thread that ticks its epoch, and for each pack its `Store` and instance, whose calls are
 //! timed against the budget of `ModLimits`. A call is never cut short, whatever it takes: one
 //! cut in the middle would leave what it changed half done.
@@ -48,7 +48,7 @@ const STILL_RUNNING_EVERY: Duration = Duration::from_secs(10);
 pub(super) const STILL_RUNNING_EPOCHS: u64 =
     (STILL_RUNNING_EVERY.as_millis() / EPOCH_TICK.as_millis()) as u64;
 
-/// The budget of the mods. Each field is a limit of `docs/design/wasm-mods.md`, 10; the tests
+/// The budget of the mods. Each field is a limit of `docs/rfcs/wasm-mods.md`, 10; the tests
 /// tighten or loosen them. A time over its budget is told to the operators: the call is never
 /// cut, and the pack never disabled for it.
 #[derive(Clone, Copy, Debug)]

@@ -358,7 +358,7 @@ pub struct MoveStart {
 }
 
 /// The first part of `simulate_player_movement`, in one order on the client and the server
-/// (`docs/design/netcode-v2.md`, symmetric simulation): the spell of the input is cast, as a
+/// (`docs/rfcs/netcode-v2.md`, symmetric simulation): the spell of the input is cast, as a
 /// shadow step moves the player, then the blows of the duel and the dash of a lunge are stepped
 /// (`fencing::step_player`). The server lands the input's blow between it and the move
 /// (`finish_move`), from where the player stood.

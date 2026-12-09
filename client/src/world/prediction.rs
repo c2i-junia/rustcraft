@@ -1,5 +1,5 @@
 //! The block edits the client predicted and the server has not settled yet
-//! (`docs/design/netcode-v2.md`, §5): the ledger of the cells its own player changed, and of the
+//! (`docs/rfcs/netcode-v2.md`, §5): the ledger of the cells its own player changed, and of the
 //! cracks it is laying.
 //!
 //! A block the client breaks or places is changed at once (`player::interactions`), and the

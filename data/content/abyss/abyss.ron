@@ -1,10 +1,10 @@
 // The Abyss: a shaft 400 blocks across somewhere in each world, whose worldgen (`mod/worldgen`)
 // carves the Rim, a sheer banded wall over a cloud sea with needles of rock rising out of it,
-// and the Green Deep under it (docs/design/abyss-depths.md): the needles' terraces of grass and
+// and the Green Deep under it (docs/rfcs/abyss-depths.md): the needles' terraces of grass and
 // trees, roots wrapping the needles and bridging them, stairs of travertine basins down the wall
 // under the rivers' curtains, galleries opening on the wall over cradles of roots, and on the
 // floor at y -256 the Lagoon, a forest of grass, channels and islands of stone round a plunge
-// pool under the centre. The Rim lives (docs/design/abyss-life.md): the worldgen grows bracket
+// pool under the centre. The Rim lives (docs/rfcs/abyss-life.md): the worldgen grows bracket
 // fungus staircases down its wall with cliff beard under them, plumes on its ledges, leaning
 // trees at the lip, lantern fruits under the giants' crowns and the wyverns' nests on the
 // needles; the gameplay (`mod/gameplay`) brings its creatures around the players: wyverns over
@@ -38,7 +38,7 @@
             light: 7,
             drops: [(1, "abyss_glowcap", 1)],
         ),
-        // The Forêt renversée (docs/design/inverted-forest.md). The light crystals of the
+        // The Forêt renversée (docs/rfcs/inverted-forest.md). The light crystals of the
         // drowned caves, solid and in clusters: teal along the way, amber near an air bell,
         // violet in a dead end; each breaks into itself
         "abyss_crystal_teal": (
@@ -190,7 +190,7 @@
             sway: None,
             drops: [(1, "abyss_chain", 1)],
         ),
-        // the life of the precipice (docs/design/abyss-life.md)
+        // the life of the precipice (docs/rfcs/abyss-life.md)
         // a fungus shelf on the cliff: a landing on it takes no fall damage, its gills glow
         "abyss_bracket": (
             name: (en: "Bracket Fungus", fr: "Amadouvier"),
@@ -258,7 +258,7 @@
             shape: Box,
             drops: [(1, "abyss_wyvern_egg", 1)],
         ),
-        // the creatures under the Veil (docs/design/abyss-creatures.md)
+        // the creatures under the Veil (docs/rfcs/abyss-creatures.md)
         // laid by a garden tortoise on the grass beside it: broken, an egg to eat
         "abyss_tortoise_egg": (
             name: (en: "Garden Tortoise Egg", fr: "Œuf de tortue-jardin"),
@@ -403,7 +403,7 @@
             sounds: "abyss_parasol",
             drops: [(item: "abyss_parasol_silk", count: Range(1, 2))],
         ),
-        // the creatures under the Veil (docs/design/abyss-creatures.md): their models are their
+        // the creatures under the Veil (docs/rfcs/abyss-creatures.md): their models are their
         // whole bodies, the tortoise's garden standing over its box
         "abyss_tortoise": (
             name: (en: "Garden Tortoise", fr: "Tortue-jardin"),

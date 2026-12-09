@@ -789,7 +789,7 @@ fight, the rounds won by Braise and Givre and each player's knock back % (`arena
 rounds won by the player's side (`arena.results.rounds`).
 
 The option Rules of the waiting room (`arena.option.rules`: `cage`, the default, or `duel`)
-makes a game of two players a **Duel** (`docs/design/combat.md`, F4): the rule `combat` set to
+makes a game of two players a **Duel** (`docs/rfcs/combat.md`, F4): the rule `combat` set to
 `crossed` and `natural_regen` off for the game (`rules::set_choice`, `rules::set`), the best of 3
 rounds (`SHORT_WINS`), a hit wounding without throwing anyone (no `players::launch`), the centre
 taking nothing, and a round won by the last standing or, at the time, by more health
@@ -1181,7 +1181,7 @@ the mod enchants (`players::enchant`) show their gem and their glint as any ench
 The Skyway (`data/network/skyway/`, La Haute Voie in French, 1 to 16 players) is a race like The
 Maze, on the kit's race (`rustcraft_minigame_kit::race`, above): a course from a meadow into the
 sky in four sections, each asking for one move of the mobility, with more gear at each checkpoint.
-Its design is `docs/design/skyway.md`. The rules are The Maze's: no fight, hunger, mobs, drops or
+Its design is `docs/rfcs/skyway.md`. The rules are The Maze's: no fight, hunger, mobs, drops or
 fall damage, adventure, a death eliminates no one, gates for a race of three or more, a round of
 4 minutes at most (`TIME_LIMIT_SECS`), and the same standings and rewards.
 
@@ -1273,7 +1273,7 @@ Skyblock (`data/network/skyblock/`, Skyblock in both languages, 1 to 8 players, 
 round: no Match) is a race of islands over the void. Every player, or every pair, starts on the
 same tiny island, with a tree, a stone generator and a merchant: mine, farm, smelt, trade, take on
 challenges and the sky's orders. Every block placed on the island raises its level, and the
-highest level wins when the clock runs out. Its design is `docs/design/skyblock.md`.
+highest level wins when the clock runs out. Its design is `docs/rfcs/skyblock.md`.
 
 **The rules.** No PvP, no hunger, no mob spawning, no fall damage, the items dropped, a warm
 morning held (no daylight cycle, no weather), no accessory (an empty loadout: nothing flies from
@@ -1467,7 +1467,7 @@ lobby has its islet, the tenth of the ring (see "The hub: Le Brasier").
 ## The Orb
 
 The Orb (`data/network/orb/`, L'Orbe in French, 2 to 8 players) is spell football, made to show
-every spell of the wizards (`docs/design/orb.md`): Braise (west goal) and Givre (east goal) push
+every spell of the wizards (`docs/rfcs/orb.md`): Braise (west goal) and Givre (east goal) push
 the orb of ether, a mob of the engine (`MobKind::EtherOrb`, `server/src/mob/orb.rs`) that only
 spells, blows, blasts and bodies move, into the other side's goal.
 

@@ -71,7 +71,7 @@ A field left out takes its default:
 | `opacity: 0..15` | Light it takes | from `look` (decoration and glass 0, solid and other 1) |
 | `collision`, `outline` | `FullBlock`, `None` or `Aabb((min: (x, y, z), max: (x, y, z)))`, inside the cell, up to 1.5 high | `FullBlock`; `outline` is `collision` |
 | `usable`, `replaceable`, `tall`, `glass`, `container`, `submerged`, `hangs`, `cushion`, `climb`, `bounce` | The flags: right click uses it, placing replaces it, fence-high, glass panes reach it, holds items, grows under water, hangs from above, a landing on it takes no fall damage whatever the height, it is climbed as a ladder (slow fall, climb by jumping or walking against it, hold on by sneaking), a landing on it takes no fall damage and throws the player back up about 14 blocks, higher from higher, unless it sneaks | false |
-| `behaviour` | `None`, `Furnace(lit: false)` or `Scripted` (a right click on it goes to the mod of its pack, `docs/design/wasm-mods.md`); any other behaviour is a Rust change | `None` |
+| `behaviour` | `None`, `Furnace(lit: false)` or `Scripted` (a right click on it goes to the mod of its pack, `docs/rfcs/wasm-mods.md`); any other behaviour is a Rust change | `None` |
 | `sapling`, `soil: [..]`, `toggled`, `top`, `hardens` | Block or item names for leaves, plants, doors and gates, concrete | none |
 | `palette: (form, base, item)` | A slab, stairs, door, trapdoor or gate of a base block (`Form`) | none |
 | `ambience: "sound"` | A loop the block is heard by, `data/sounds/<sound>.ogg` (`"waterfall"`): the client counts these blocks in each chunk it draws and plays the loop from their middle, from up to 4 of the nearest such chunks within 64 blocks, louder the nearer and the more blocks; the loops of one sound together are no louder than the loudest of them. A liquid is heard where it falls only (water: `"waterfall"`) | none |
@@ -145,7 +145,7 @@ and `default_type` (`Generic`, or `Tool(wear: 0)` for an item that wears out). `
 the `Tool` type, as in `tools.ron`; the loader does not enforce it.
 
 `accessory` makes the item an accessory, worn in the accessory slots of the inventory
-(`docs/design/accessories.md`): `(slot, grants)`, with `slot` the kind of slot it goes in
+(`docs/rfcs/accessories.md`): `(slot, grants)`, with `slot` the kind of slot it goes in
 (`Back`, `Active` or `Passive`) and `grants` the moves of the engine it gives while worn there
 (`Roll`, `Slide`, `Mantle`, `WallKick`, `Climb`, `Glide`, `Grapple`, `Blink`, `RisingColumn`,
 `EtherBridge`, `AirJump`, `Rocket`, `SlowFall`, `ChargedJump`, `Slam`, `Gust`, `Dash`), at least one and each once. An accessory is worn alone: it needs `stack: 1`.

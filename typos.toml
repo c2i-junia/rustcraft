@@ -12,8 +12,7 @@ extend-exclude = [
     "crates/habitants/src/speech/",
     # Studies and design notes kept as they were written, which quote French
     "scripts/abyss_concept/",
-    "docs/design/",
-    "docs/superpowers/",
+    "docs/rfcs/",
     "docs/ressources.txt",
     # Lockfiles, generated code and binary-like data
     "*.lock",

@@ -1,4 +1,4 @@
-//! The mods of the packs (`docs/design/wasm-mods.md`): the `gameplay.wasm` of each folder of
+//! The mods of the packs (`docs/rfcs/wasm-mods.md`): the `gameplay.wasm` of each folder of
 //! packs, a wasm component the server runs on its own thread, within a budget of memory, and
 //! of time the operators are warned past (`ModLimits`). A mod reads and changes the world
 //! through its imports (`crates/modapi/wit/modapi.wit`); what it asks of the network is sent

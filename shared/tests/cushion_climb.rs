@@ -1,4 +1,4 @@
-//! Landing on a cushioning block and climbing a climbable one (`docs/design/abyss-life.md`).
+//! Landing on a cushioning block and climbing a climbable one (`docs/rfcs/abyss-life.md`).
 //! These tests install content with two blocks of their own, so they are alone in their file
 //! and its process: beside the tests of the crate, which compare the content of the process
 //! with the game's, the install would race them.

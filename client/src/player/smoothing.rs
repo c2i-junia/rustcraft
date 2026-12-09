@@ -1,4 +1,4 @@
-//! The corrections of the local player's prediction drawn smoothly (`docs/design/netcode-v2.md`,
+//! The corrections of the local player's prediction drawn smoothly (`docs/rfcs/netcode-v2.md`,
 //! §3). Where the server puts the player and where the client predicted it differ by a little
 //! now and then (a push the client did not foresee): the simulation takes the server's place at
 //! once, but the player is drawn from where it was, the gap shrinking over a few frames

@@ -1,4 +1,4 @@
-"""Draws the textures of the air accessories (docs/design/air-accessories.md), 16x16 items in
+"""Draws the textures of the air accessories (docs/rfcs/air-accessories.md), 16x16 items in
 data/graphics/base_textures/items/ and a 9x9 HUD icon:
 
 - GustFeather.png: the Feather of the pack, blown pale blue, a streak of wind by its tip.

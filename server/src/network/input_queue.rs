@@ -1,4 +1,4 @@
-//! The jitter buffer of the inputs of each client (`docs/design/netcode-v2.md`, §3).
+//! The jitter buffer of the inputs of each client (`docs/rfcs/netcode-v2.md`, §3).
 //!
 //! A client simulates its player at the real-time rate and sends one input per fixed step,
 //! numbered (`PlayerFrameInput::seq`). They come over the network unevenly: two in a packet, none

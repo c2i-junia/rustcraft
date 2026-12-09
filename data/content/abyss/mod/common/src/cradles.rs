@@ -1,5 +1,5 @@
 //! The cradles: under each gallery's mouth, where its ledge stood, a bowl of roots and soil
-//! hugging the wall (`docs/design/abyss-depths.md`, 2).
+//! hugging the wall (`docs/rfcs/abyss-depths.md`, 2).
 //!
 //! Its top is a block under the gallery's floor; its plan a half-ellipse out of the wall, 7 to 10
 //! along it either side of the ray of the mouth (where the gallery enters the rock) and 6 to 9
@@ -221,7 +221,7 @@ const BRIDGE_TREE_AT: f32 = 0.45;
 const BRIDGE_FERN_ONE_IN: u64 = 6;
 const BRIDGE_GRASS_ONE_IN: u64 = 4;
 
-/// Plants a cradle on a root bridge (`roots`, `docs/design/abyss-depths.md`, 5): a bowl as at a
+/// Plants a cradle on a root bridge (`roots`, `docs/rfcs/abyss-depths.md`, 5): a bowl as at a
 /// gallery's mouth, but a whole ellipse, centred on `(x, z)` with its grass at `top`, reaching
 /// `along` either side along the world angle `angle` and `across` either side of it; its soil of
 /// `rank` (over the bridge's roots); a broad oak or a flowering tree to one side of the crest,

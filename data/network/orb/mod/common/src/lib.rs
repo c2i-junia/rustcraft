@@ -1,5 +1,5 @@
 //! The stadium of The Orb and the rules of its matches, shared by its worldgen and its gameplay
-//! (`docs/design/orb.md`).
+//! (`docs/rfcs/orb.md`).
 //!
 //! A pitch of grass, 61 blocks long (x) and 35 wide (z), walled all around: Braise (ember orange)
 //! defends the goal of the west end, Givre (frost cyan) that of the east. Each goal is a mouth of

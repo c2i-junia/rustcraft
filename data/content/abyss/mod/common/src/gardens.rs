@@ -1,4 +1,4 @@
-//! The needles' gardens under the Veil (`docs/design/abyss-depths.md`, 3): terraces on the
+//! The needles' gardens under the Veil (`docs/rfcs/abyss-depths.md`, 3): terraces on the
 //! needles and the islands.
 //!
 //! A terrace is an arc around a needle's axis at a height `y`, from the angle `from` over `span`

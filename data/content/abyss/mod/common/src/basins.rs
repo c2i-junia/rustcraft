@@ -1,4 +1,4 @@
-//! The Basins (`docs/design/abyss-depths.md`, 4): under each river's curtain, a stair of
+//! The Basins (`docs/rfcs/abyss-depths.md`, 4): under each river's curtain, a stair of
 //! travertine basins from y -98 down to the Lagoon, the curtain ending in the first one's water.
 //!
 //! Tier `i` (0 to 7) has its water's top at `y_i`: `y_0 = -98` (lower, 2 at a time, where a

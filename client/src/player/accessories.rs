@@ -1,4 +1,4 @@
-//! The accessories on the models of the players (`docs/design/accessories.md`): small boxes for
+//! The accessories on the models of the players (`docs/rfcs/accessories.md`): small boxes for
 //! the ones worn in the open passive slots, after the move each grants: pads on the knees,
 //! gloves on the hands, plates on the shins, soles under the feet, the ice axes hung at the back
 //! of the belt, a band round the ankles with a feather hanging from it, iron boots on copper

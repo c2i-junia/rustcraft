@@ -118,7 +118,7 @@ pub enum CombatStyle {
     /// The blows as they always were: hurried blows, jump crits, a moment untouchable after a
     /// hit, a knockback that overwrites the speed, a shield an axe knocks down.
     Classic,
-    /// Crossing blades (`docs/design/combat.md`): the duel's cadence, held blows, guard,
+    /// Crossing blades (`docs/rfcs/combat.md`): the duel's cadence, held blows, guard,
     /// posture and hitstun (`players::fencing`); the living knockback comes in a later lot.
     #[default]
     Crossed,

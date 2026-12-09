@@ -1,4 +1,4 @@
-"""Draws the outlines of the empty accessory slots of the inventory (`docs/design/accessories.md`):
+"""Draws the outlines of the empty accessory slots of the inventory (`docs/rfcs/accessories.md`):
 the wings of the back slot, the hook of the active slot, the buckle of the passive slots, and the
 padlock of a closed passive slot, 16x16, faint as those of the armour slots.
 

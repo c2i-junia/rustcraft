@@ -628,7 +628,7 @@ fn the_first_player_to_join_is_sent_the_sky_well_and_the_place_of_locate() {
     assert_eq!(well_surface(&wells, centre.x + 300, centre.z + 300), None);
 }
 
-/// The deep under the Lagoon (`docs/design/inverted-forest.md`): the zones sent with the sky
+/// The deep under the Lagoon (`docs/rfcs/inverted-forest.md`): the zones sent with the sky
 /// well, la Fenêtre's column pulling onto its side within the forest's cavern pulling up, and the
 /// gravity crystals of the window's bays, each facing the block that holds it.
 #[test]

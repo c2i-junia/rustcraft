@@ -1,4 +1,4 @@
-//! The weight of the blows (`docs/design/combat.md`, B1 and B2). A blow the server confirms
+//! The weight of the blows (`docs/rfcs/combat.md`, B1 and B2). A blow the server confirms
 //! (`PlayerStruck`, or the hurt of a mob the local player just struck) holds the drawn poses of
 //! the two bodies and the local camera a moment (the hitstop, `hold_ms`); a killing blow then
 //! slows the local view a little; a blow received kicks the camera the way it came. Only the
@@ -61,7 +61,7 @@ pub fn mob_hold_ms(critical: bool) -> u32 {
 pub const KILL_SLOW_MS: u32 = 250;
 pub const KILL_SLOW_RATE: f32 = 0.25;
 /// How long the bodies of a duel the spectator camera follows go slowed after its killing blow,
-/// in ms (`camera::staging`, F2 of `docs/design/combat.md`).
+/// in ms (`camera::staging`, F2 of `docs/rfcs/combat.md`).
 pub const WATCHED_KILL_SLOW_MS: u32 = 1200;
 
 /// How long after a swing of the local player the hurt of a mob within its reach is taken for

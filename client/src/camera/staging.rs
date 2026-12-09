@@ -6,7 +6,7 @@
 //!
 //! While the player it follows is in a duel (`player::duel`), the camera frames both fighters from
 //! the side (`duel_pose`), closes in a moment on a perfect parry, and eases slowly through the
-//! blow that ends it, whose bodies hold and slow (`player::blows`) (`docs/design/combat.md`, F2).
+//! blow that ends it, whose bodies hold and slow (`player::blows`) (`docs/rfcs/combat.md`, F2).
 //!
 //! The camera is moved after the simulation placed it (`stage_the_camera`), and given back at the
 //! start of the next frame (`give_the_staged_eye_back`), as the view through a portal is: the

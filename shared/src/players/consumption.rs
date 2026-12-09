@@ -1,7 +1,7 @@
 //! What the prediction of an input used up of the inventory (a block placed, an arrow shot, a
 //! food eaten, a bucket poured), kept with the input (`PlayerFrameInput::consumed`) and replayed
 //! on each inventory of the server until the server acknowledges the input
-//! (`docs/design/netcode-v2.md`, §5): a client that places the blocks of a stack faster than a
+//! (`docs/rfcs/netcode-v2.md`, §5): a client that places the blocks of a stack faster than a
 //! round trip never sees the count it placed come back, and never predicts a block past an
 //! empty stack. The inventory actions (the clicks on the slots) are replayed on their own, from
 //! the input (`inventory::simulate_inventory_actions`).

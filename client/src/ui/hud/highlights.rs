@@ -1,4 +1,4 @@
-//! The feed of the highlights of the fights near (`docs/design/combat.md`, F3): a perfect parry
+//! The feed of the highlights of the fights near (`docs/rfcs/combat.md`, F3): a perfect parry
 //! answered by a riposte, a guard broken, a wall splat, a plunge, a ring out (`player::duel`),
 //! each a line on the left of the screen, its word in its colour and who did it to whom, for
 //! `LINE_SECONDS`. A player sees those it is in, those of the player its spectator camera

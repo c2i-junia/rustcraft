@@ -1,4 +1,4 @@
-//! The killcam (`docs/design/combat.md`, F3): slain by another player under crossing blades,
+//! The killcam (`docs/rfcs/combat.md`, F3): slain by another player under crossing blades,
 //! this player sees the last `TAPE_SECONDS` before its death again from its killer's eyes,
 //! before the death screen. The client keeps them itself: a sample of every player it sees each
 //! `SAMPLE_SECONDS` (`Tape`), with the blows of the moment (`PlayerStruckSeen`). At the death, the

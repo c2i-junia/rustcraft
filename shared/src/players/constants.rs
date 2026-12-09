@@ -172,7 +172,7 @@ pub const THERMAL_FADE: f32 = 16.0;
 /// How long a glider rides a thermal for each flap it gives back, in ms of input.
 pub const THERMAL_RECHARGE_MS: u32 = 800;
 
-// The chain grapple (`grapple`, `docs/design/grapple.md`): a press of the key of the accessory
+// The chain grapple (`grapple`, `docs/rfcs/grapple.md`): a press of the key of the accessory
 // throws a hook along the look, which holds on its own; held, the chain pulls the player in.
 /// How far the hook reaches from the eyes, in blocks.
 pub const GRAPPLE_REACH: f32 = 18.0;
@@ -330,7 +330,7 @@ pub const CLIMB_SLIP_MS: u32 = 1500;
 /// client hears and shows each bite, and each wears both axes a point.
 pub const CLIMB_BITE_MS: u32 = 500;
 
-// The air accessories (`air_moves`, `docs/design/air-accessories.md`): the Gust Anklet's air
+// The air accessories (`air_moves`, `docs/rfcs/air-accessories.md`): the Gust Anklet's air
 // jump and the Rocket Boots' thrust.
 /// How many air jumps the Gust Anklet gives before the player touches the ground again, or a
 /// wall-kick, a bounce, a ladder, a liquid, a hooked grapple, a zipline or the ice axes give

@@ -1,4 +1,4 @@
-//! The moves of the air accessories (`docs/design/air-accessories.md`): the air jump of the Gust
+//! The moves of the air accessories (`docs/rfcs/air-accessories.md`): the air jump of the Gust
 //! Anklet and the thrust of the Rocket Boots, both worn in a passive slot. All on the jump key,
 //! in the order of the "air chain": on the ground the jump; a press in the air with an air jump
 //! left the air jump (`air_jump`); held in the air, rising slowly or falling, the rockets

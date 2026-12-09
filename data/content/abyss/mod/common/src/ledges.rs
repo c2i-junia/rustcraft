@@ -1,5 +1,5 @@
 //! The plan of the ledges of the Hanging Woods and the root bridges between them. No cell of
-//! theirs is left (the Green Deep has none: `docs/design/abyss-depths.md`), but their plan stays:
+//! theirs is left (the Green Deep has none: `docs/rfcs/abyss-depths.md`), but their plan stays:
 //! a gallery is drawn behind each ledge and a cradle holds its mouth where the ledge stood, and
 //! the needles keep clear of where the ledges and bridges were, so that they stand where they
 //! always stood.

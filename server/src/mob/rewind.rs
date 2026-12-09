@@ -1,5 +1,5 @@
 //! A blow, an arrow or a fireball is judged where its striker saw its target, not where the
-//! target is when it reaches the server (`docs/design/combat.md`, A1; `docs/design/netcode-v2.md`,
+//! target is when it reaches the server (`docs/rfcs/combat.md`, A1; `docs/rfcs/netcode-v2.md`,
 //! §4).
 //!
 //! A client draws the other players and the mobs a little in the past, between the states the
@@ -63,7 +63,7 @@ pub fn interpolation_secs(told_ms: u8) -> f64 {
 /// with the jitter of its link, `interpolation_secs`) and half its round trip behind the server,
 /// and its click takes the other half to come, then waits in the queue of its inputs for its
 /// tick (`INPUT_BUFFER_SECS`); with the jitter's margin, between `MIN_REWIND_SECS` and
-/// `MAX_REWIND_SECS` (`docs/design/netcode-v2.md`, §4). A client whose round trip is not known
+/// `MAX_REWIND_SECS` (`docs/rfcs/netcode-v2.md`, §4). A client whose round trip is not known
 /// (a bot, a server without a network) gets the most.
 pub fn rewind_cap_secs(rtt_secs: Option<f64>, interpolation_ms: u8) -> f64 {
     rtt_secs

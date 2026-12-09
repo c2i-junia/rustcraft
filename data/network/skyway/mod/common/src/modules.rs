@@ -7,7 +7,7 @@
 //! it. Both leave from a fork across their rows at the start, and meet again on a merge before the
 //! checkpoint, or on an islet or a landing their section names. The builder notes each move a line
 //! asks for as a [`Feat`], which the tests check against the physics of the moves
-//! (`docs/design/mobility.md`); the map is then cut to what it holds.
+//! (`docs/rfcs/mobility.md`); the map is then cut to what it holds.
 
 use super::{Map, CHECKPOINT, COLOURS, GOLD, SECTIONS};
 

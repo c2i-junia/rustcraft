@@ -114,7 +114,7 @@ The properties of the blocks, the items, the recipes, the smelting, the fuels, t
 items and the mobs are data, `data/content/rustcraft/*.ron`, read into one table, `Content`
 (`shared/src/content/`: `files.rs` reads the files, `blocks.rs`, `items.rs`, `recipes.rs`,
 `families.rs`, `mobs.rs` and `look.rs` hold what they define). `docs/CONTENT.md` documents the
-files, and `docs/design/content-registry.md` the design.
+files, and `docs/rfcs/content-registry.md` the design.
 
 - **The table of the process**: `content()` reads it, and the getters of `BlockId`, `ItemId`
   and `MobKind` read it in turn, on any thread. It is a snapshot never changed in place:
@@ -160,7 +160,7 @@ the server with wasmtime (`server/src/mods/`). A pack, a folder of `content/` be
 (`Content::load_packs`), and up to two components, built from its `mod/` by `just build-mods`
 and not committed: `gameplay.wasm` and `worldgen.wasm`. The contract is
 `crates/modapi/wit/modapi.wit` (`rustcraft:modapi@0.3.0`), the guest SDK `crates/modapi`. How
-to write one: `docs/MODS.md`; the design: `docs/design/wasm-mods.md`.
+to write one: `docs/MODS.md`; the design: `docs/rfcs/wasm-mods.md`.
 
 - **Network packs** (`data/network/<pack>/`): the maps and games of the official network,
   packs with a `mod/` and its `gameplay.wasm` and `worldgen.wasm` but no content (Decision 6).
@@ -481,7 +481,7 @@ blocks but an overlay of the chunks (`shared/src/world/mining.rs`), sent on thei
 a hit changes no block, and a client draws its own player's cracks as it predicts them. The
 flow of the liquids is not predicted: the client only receives the cells it changes. The
 lag compensation of the blows, the arrows and the fireballs is in `server/src/mob/rewind.rs`
-(`WorldHistory`); the whole netcode is summed up in `docs/design/netcode-v2.md`
+(`WorldHistory`); the whole netcode is summed up in `docs/rfcs/netcode-v2.md`
 ("Final architecture").
 
 The portals are placed with the portal gun (`ItemId::PortalGun`): held in the selected slot,

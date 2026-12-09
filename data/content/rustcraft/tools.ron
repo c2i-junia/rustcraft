@@ -83,7 +83,7 @@
         "grip_gloves": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Mantle])),
         "slide_greaves": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Slide])),
         "crampon_soles": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [WallKick])),
-        // The air accessories (docs/design/air-accessories.md, shared/src/players/air_moves.rs):
+        // The air accessories (docs/rfcs/air-accessories.md, shared/src/players/air_moves.rs):
         // one more jump in the air, and the thrust of a held jump
         "gust_anklet": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [AirJump])),
         "rocket_boots": (stack: 1, category: Tools, accessory: (slot: Passive, grants: [Rocket])),

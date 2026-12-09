@@ -1,4 +1,4 @@
-//! A right click on a `Scripted` block (`docs/design/wasm-mods.md`, 6), as the client predicts
+//! A right click on a `Scripted` block (`docs/rfcs/wasm-mods.md`, 6), as the client predicts
 //! it and as the server simulates it. These tests install content with a block of their own,
 //! `probe_seal`, so they are alone in their file and its process: beside the tests of the crate,
 //! which compare the content of the process with the game's, the install would race them.

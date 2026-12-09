@@ -1,5 +1,5 @@
 //! The recipes, what a furnace smelts and burns, and the families of items (tags) they take, as
-//! the content files define them (`docs/design/content-registry.md`, 2.2):
+//! the content files define them (`docs/rfcs/content-registry.md`, 2.2):
 //!
 //! ```ron
 //! (

@@ -4,7 +4,7 @@
 //! player in. A press of jump lets go, with a hop. Nothing happens that the player did not ask
 //! for: the length of the press chooses the verb, never where the hook caught.
 //!
-//! What makes it readable and forgiving (`docs/design/grapple.md`):
+//! What makes it readable and forgiving (`docs/rfcs/grapple.md`):
 //! - the hook catches on the first block a player cannot walk through within the tier's reach,
 //!   along the look, or, when that ray catches nothing, on the nearest point within a narrow cone
 //!   around it (`aim_hook`);

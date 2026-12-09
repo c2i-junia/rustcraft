@@ -1,4 +1,4 @@
-//! The training dummy (`MobKind::TrainingDummy`, `docs/design/combat.md` F4): a sack of straw on
+//! The training dummy (`MobKind::TrainingDummy`, `docs/rfcs/combat.md` F4): a sack of straw on
 //! a post, put down by its spawn egg, to practise the duel on. It never dies (each hurt is healed
 //! at once), never moves, takes no breath between blows (a blow every 300 ms of a dagger lands),
 //! and tells the player who strikes it, over its hotbar, the damage of each blow and how its

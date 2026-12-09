@@ -4,7 +4,7 @@ Spec of the first slice of the Abyss mod (`data/content/abyss/`). Checked agains
 1aeb9bc5 and `feat/ombilic` a68c76f3.
 
 > **Superseded in part.** The Rim of this spec (its tiers, ramps, consoles and waterfalls) is
-> replaced by the precipice of `docs/design/abyss-rim-v2.md`, which also moves the Hanging Woods
+> replaced by the precipice of `docs/rfcs/abyss-rim-v2.md`, which also moves the Hanging Woods
 > under a cloud sea (their two upper ledges go). The rest stands as written here.
 
 ## Intent
@@ -59,7 +59,7 @@ surface height is enough for the first, and one new import gives the second.
 
 ### The Rim, y >= 0
 
-Superseded by `docs/design/abyss-rim-v2.md`.
+Superseded by `docs/rfcs/abyss-rim-v2.md`.
 
 | Value | |
 |---|---|

@@ -8,7 +8,7 @@
 // the thickness of the clouds above the step. The colour comes premultiplied by how much the
 // clouds hide what is behind; the depth written is that of where they hide most of it, so that
 // what the transmissive and transparent passes draw behind stays under them.
-// `docs/design/living-veil.md` says what it is for.
+// `docs/rfcs/living-veil.md` says what it is for.
 //
 // With `SHADE_MAP`, the same clouds make the shade map of the sea instead (`shade_map`): how
 // thick they are along the light over each column, which the chunks under the veil are lit by

@@ -1,4 +1,4 @@
-//! The content files of the server (`docs/design/content-registry.md`, 4.1): read at start, then
+//! The content files of the server (`docs/rfcs/content-registry.md`, 4.1): read at start, then
 //! again on `/reload` and, when they are watched, a moment after one of them is saved. A set of
 //! files with an error changes nothing; a good one is installed and sent to every player. The
 //! watcher also sees the mods of the packs (`*.wasm`), which `crate::mods::reload_mods_system`

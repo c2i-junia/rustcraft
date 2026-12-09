@@ -1,4 +1,4 @@
-//! Netcode v2 (`docs/design/netcode-v2.md`): a deterministic simulator of a network path
+//! Netcode v2 (`docs/rfcs/netcode-v2.md`): a deterministic simulator of a network path
 //! (`NetPipe`) and the baselines that Phases 1 to 5 tighten.
 //!
 //! `NetPipe` carries packets one way with a one-way delay, a seeded jitter, a seeded loss and,

@@ -105,7 +105,7 @@ pub fn setup_resources_and_events(app: &mut App) {
 /// holds every change made until then, which is why the broadcast (it drains the change log
 /// into the dirty chunks) comes before it.
 ///
-/// A tick is a real-time tick (`REALTIME_TICKS_PER_SECOND`, `docs/design/netcode-v2.md`, §1):
+/// A tick is a real-time tick (`REALTIME_TICKS_PER_SECOND`, `docs/rfcs/netcode-v2.md`, §1):
 /// at every one, the messages are read (the inputs into the queue of each client), one input of
 /// each client is taken and simulated with the bots' (the moves, the blows and their landing,
 /// the clicks on the blocks), the arrows and the pearls fly, and each client is sent its

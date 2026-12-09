@@ -1,4 +1,4 @@
-//! The duel under crossing blades (`docs/design/combat.md`, C1 to C5), played through the
+//! The duel under crossing blades (`docs/rfcs/combat.md`, C1 to C5), played through the
 //! server's ticks (`server::testing`): a perfect parry staggers its striker, who then takes a
 //! riposte; an axe breaks a guard; the hits of a chain scale down and a team mate's blow counts
 //! during the hitstun, where the classic rules leave the target untouchable for half a second.

@@ -1,6 +1,6 @@
 //! The Skyway's gameplay, as the pack's `gameplay.wasm`: a race of the kit of the mini-games
 //! (`docs/MINIGAMES.md`) as The Maze's, on a course of four modules, one a section, each asking
-//! for a move of the mobility overhaul (`common`, `docs/design/skyway.md`).
+//! for a move of the mobility overhaul (`common`, `docs/rfcs/skyway.md`).
 //!
 //! The modules are saved maps of the pack, three a section: the month's seed picks one of each
 //! (`common::layout_of_month`), placed when the server starts and put back before each round (the

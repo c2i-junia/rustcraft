@@ -1,4 +1,4 @@
-//! The physics of the moves, as `shared::players` has them (`docs/design/mobility.md`, "As
+//! The physics of the moves, as `shared::players` has them (`docs/rfcs/mobility.md`, "As
 //! built"), and how far each one takes a runner, with the margins the modules are built with: what
 //! the tests check each module's moves against, and the numbers the reference runs of lot 3 start
 //! from. A copy, since the pack does not import the game: when the game's numbers change, these

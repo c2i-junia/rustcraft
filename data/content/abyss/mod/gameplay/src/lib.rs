@@ -5,7 +5,7 @@
 //! orders this carries out). A wyvern fed `TAME_FEEDS` lantern fruits by a player is tamed for
 //! them (`mobs::tame`): it then waits where it is, out of the life of the precipice, and carries
 //! its owner, and anyone behind, as a flying mount of the engine (`mount: true`). Under the
-//! Veil (docs/design/abyss-creatures.md), the garden tortoises graze, give their garden to a
+//! Veil (docs/rfcs/abyss-creatures.md), the garden tortoises graze, give their garden to a
 //! right click once a day and lay their eggs, the weavers weave their webs and attack only
 //! whoever breaks one or hurts them, the root prowlers stalk the players on the roots and pounce
 //! at a back turned, and at night the mist snatchers drag down into the Veil whoever holds no

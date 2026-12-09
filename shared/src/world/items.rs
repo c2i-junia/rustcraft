@@ -12,7 +12,7 @@ use bevy::math::IVec3;
 /// spelled as the variants of the enum it once was (`ItemId::Stick`), and numbered at compile
 /// time by `engine_items!`; the items that only the content files define, as the item of a
 /// block only they define, are numbered after them as the files are read
-/// (`docs/design/content-registry.md`, 1.3 and 3.1).
+/// (`docs/rfcs/content-registry.md`, 1.3 and 3.1).
 ///
 /// The number of an item is the process's own: a world saves its items by name
 /// (`LEGACY_ITEM_NAMES` for the worlds saved before), and a client takes the numbers of its

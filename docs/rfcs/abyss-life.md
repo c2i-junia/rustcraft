@@ -2,7 +2,7 @@
 
 Spec of the first slice of the third Abyss vision, "L'Abîme habité": the plants, blocks and
 creatures of the first layer (the Rim, from the lip down to the Veil). It builds on the shape of
-`docs/design/abyss-rim-v2.md`, which it does not change. Checked against `main` 45743b07. The
+`docs/rfcs/abyss-rim-v2.md`, which it does not change. Checked against `main` 45743b07. The
 vision is the artifact
 https://claude.ai/artifact/RotwjiRQ91qwUZzHkvTdbu (renders of voxel models placed on the
 prototype of the second vision; its scripts are in `scripts/abyss_life/`).

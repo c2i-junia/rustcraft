@@ -1,4 +1,4 @@
-//! The fairness of the blows between players over the network (`docs/design/combat.md`, A3):
+//! The fairness of the blows between players over the network (`docs/rfcs/combat.md`, A3):
 //! a striker with a simulated ping strikes a target that circles it, walking, sprinting, jumping
 //! and sliding, on a server without a network (`server::testing`). The striker clicks only on
 //! what its screen shows: the target drawn as a client draws it (`RemoteClock`, between the

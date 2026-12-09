@@ -3,7 +3,7 @@
 //! bottom and over those within `SPREAD` cells of them. It is a volume, drawn by a pass of its
 //! own (`veil_render.rs`, `veil.wgsl`) that marches the rays of the eye through it up to the
 //! rock: no face, so nothing to fight with the rock's. It turns slowly around the well with the
-//! world clock, the same for every player (`docs/design/living-veil.md`). Its clouds part
+//! world clock, the same for every player (`docs/rfcs/living-veil.md`). Its clouds part
 //! around the camera, in a bubble that only shows where it meets them (`VeilParams::bubble`).
 
 use bevy::{

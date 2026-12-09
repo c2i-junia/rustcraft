@@ -1,4 +1,4 @@
-//! The Roots (`docs/design/abyss-depths.md`, 5): the roots of the trees above, come down through
+//! The Roots (`docs/rfcs/abyss-depths.md`, 5): the roots of the trees above, come down through
 //! the Veil, wrapping the needles, bridging them, and hanging straight to the Lagoon.
 //!
 //! Every root is a line of balls of `abyss_root` stamped along a path, a ball every `max(0.5,

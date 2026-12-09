@@ -1,4 +1,4 @@
-//! The reload of the mods (`docs/design/wasm-mods.md`, 10): a `gameplay.wasm` saved again, or
+//! The reload of the mods (`docs/rfcs/wasm-mods.md`, 10): a `gameplay.wasm` saved again, or
 //! `/reload`, puts a new instance in place of the running one, with its state, at a tick
 //! boundary. The states are also kept with the world, in `<world>/mods/<pack>.state`. A
 //! `worldgen.wasm` saved again, or added, is used by the chunks generated from then on.

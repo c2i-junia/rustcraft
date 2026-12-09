@@ -1,4 +1,4 @@
-//! The Veil Serpent, one in the shaft (docs/design/abyss-creatures.md). While a player is within
+//! The Veil Serpent, one in the shaft (docs/rfcs/abyss-creatures.md). While a player is within
 //! `NEAR_VEIL` of the Veil and no serpent is in the shaft, one appears on its ring (`Ring`), the
 //! widest circle round the shaft's centre that keeps clear of the needles and the wall inside the
 //! Veil, up the ring from the player (`entry`), so that it swims past them; the shaft calls for

@@ -1,4 +1,4 @@
-//! The duels this client sees, and their highlights (`docs/design/combat.md`, F1 to F3), read
+//! The duels this client sees, and their highlights (`docs/rfcs/combat.md`, F1 to F3), read
 //! from the blows of the players on each other the server tells of (`PlayerStruck`).
 //!
 //! Two players who exchange blows within `DUEL_REACH` of each other, nobody else trading blows

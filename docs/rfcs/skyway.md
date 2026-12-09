@@ -3,7 +3,7 @@
 **Status:** all four lots are built (2026-12-05), on `feat/skyway`; see "As built".
 
 A race of the official network that strings together every move of the mobility overhaul
-(`docs/design/mobility.md`). It is a variant of The Maze, which climbs into the sky.
+(`docs/rfcs/mobility.md`). It is a variant of The Maze, which climbs into the sky.
 
 Concept artifact, with the concept art: https://claude.ai/artifact/NvL75QQSjpE1bmGGrrVTdU. On
 2026-12-05 the owner approved it as drawn, with every recommendation it made.
@@ -212,7 +212,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
     cannot ask for a slide. The Piste asks for the slide through its long jump instead: every gap
     of 4 is one column wider than a sprinting jump clears.
 - **The physics** the modules are checked against are in `common::physics`: a copy of the
-  game's numbers (`docs/design/mobility.md`) and the margins the modules are built with.
+  game's numbers (`docs/rfcs/mobility.md`) and the margins the modules are built with.
 
   | Move | Game's number | Margin built with |
   |---|---|---|
@@ -511,7 +511,7 @@ The lots run one at a time on `feat/skyway`, and the branch is rebased onto main
 The owner found the chain grapple hard to control and asked for a study, then for its
 recommendations built, Les Îles crochets made fun on the new grapple, and a second, far longer
 route of twelve checkpoints or more using every move of the game. The grapple's own design is
-`docs/design/grapple.md`.
+`docs/rfcs/grapple.md`.
 
 ### Les Îles crochets on the new grapple
 

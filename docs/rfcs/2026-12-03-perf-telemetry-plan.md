@@ -8,7 +8,7 @@
 
 **Tech Stack:** Rust (Bevy 0.19 client, axum 0.8 + sqlx 0.8 + Postgres 17 hub), `flate2` (gzip, already in the root lock) and `sysinfo` 0.38 (already in the root lock), SvelteKit 5 admin + uPlot.
 
-**Spec:** `docs/superpowers/specs/2026-12-03-perf-telemetry-design.md`
+**Spec:** `docs/rfcs/2026-12-03-perf-telemetry-design.md`
 
 ## Global Constraints
 

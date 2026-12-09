@@ -1,5 +1,5 @@
 //! The names of the items as the worlds saved before they had their own list of names knew
-//! them (`docs/design/content-registry.md`, 3.2).
+//! them (`docs/rfcs/content-registry.md`, 3.2).
 
 /// The name of each item of the worlds saved before they had their own list of names, by the
 /// number their chest and furnace files and the network gave it: the variants of the former

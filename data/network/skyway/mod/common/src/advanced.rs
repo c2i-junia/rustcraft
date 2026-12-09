@@ -1,4 +1,4 @@
-//! The advanced route of The Skyway (`Route::Advanced`, `docs/design/skyway.md`): thirteen
+//! The advanced route of The Skyway (`Route::Advanced`, `docs/rfcs/skyway.md`): thirteen
 //! sections, one module each, laid for good in a lane of their own north of the classic course,
 //! twelve checkpoints and the gold finish. Each section is a **stage** ([`STAGES`]) that lends its
 //! own gear, locked in the accessory slots as the classic course's kit, and asks for the moves of
