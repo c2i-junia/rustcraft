@@ -311,3 +311,38 @@ hot *dx_args: create-game-folders
     dx serve --hot-patch {{dx_args}} \
         -p rustcraft-game --bin client --no-default-features --features hot \
         "--args=--game-folder-path {{justfile_directory()}}/appdata/client-1 --assets-folder-path {{justfile_directory()}}/data --player-name PlayerOne"
+
+# --- Hygiene tools, local only: none of them runs in the CI. Each says how to install its tool.
+
+# Spelling of the code and of the docs (typos.toml). `just typos -w` writes the corrections.
+typos *args:
+    #!/usr/bin/env bash
+    set -eu
+    command -v typos >/dev/null || { echo "typos: not installed; cargo install typos-cli --locked (or a release of https://github.com/crate-ci/typos)" >&2; exit 127; }
+    typos {{args}}
+
+# Formatting of the root workspace's manifests and of the tools' configurations (taplo.toml).
+# `just toml-fmt --fix` rewrites them.
+toml-fmt *args:
+    #!/usr/bin/env bash
+    set -eu
+    command -v taplo >/dev/null || { echo "toml-fmt: taplo is not installed; cargo install taplo-cli --locked (or a release of https://github.com/tamasfe/taplo)" >&2; exit 127; }
+    if [ "{{args}}" = "--fix" ]; then taplo fmt; else taplo fmt --check --diff {{args}}; fi
+
+# Advisories, licenses and sources of the dependencies (deny.toml). Compiles nothing, reads the
+# advisory database from the network. The hub: `just deny --manifest-path hub/Cargo.toml`.
+deny *args:
+    #!/usr/bin/env bash
+    set -eu
+    cargo deny --version >/dev/null 2>&1 || { echo "deny: cargo-deny is not installed; cargo install cargo-deny --locked (or a release of https://github.com/EmbarkStudios/cargo-deny)" >&2; exit 127; }
+    cargo deny --locked {{args}} check
+
+# Dependencies a crate declares and never uses. Reads the sources, compiles nothing.
+machete *args:
+    #!/usr/bin/env bash
+    set -eu
+    cargo machete --version >/dev/null 2>&1 || { echo "machete: cargo-machete is not installed; cargo install cargo-machete --locked" >&2; exit 127; }
+    cargo machete {{args}}
+
+# The three that need no build, one after the other; the first missing tool stops it.
+hygiene: typos toml-fmt deny

@@ -1,0 +1,55 @@
+# The dependencies of the root workspace, checked by cargo-deny
+# (https://github.com/EmbarkStudios/cargo-deny): `just deny`. Local only for now: nothing in the
+# CI runs it. The hub has its own lockfile: `just deny --manifest-path hub/Cargo.toml`.
+
+[graph]
+# What the game is released for
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+all-features = false
+
+[advisories]
+# A crate without a maintainer is reported, not refused: most come with Bevy
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# The code is MIT (LICENSE.txt); these are the licenses a dependency may have beside it
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "BSL-1.0",
+    # The fonts egui embeds
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unlicense",
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+
+[licenses.private]
+# Our own crates are not published
+ignore = true
+
+[bans]
+# Bevy brings several versions of many crates: listed by `cargo deny check bans -W duplicate`,
+# not refused
+multiple-versions = "allow"
+wildcards = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

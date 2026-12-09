@@ -1,0 +1,90 @@
+# Spelling, checked by typos (https://github.com/crate-ci/typos): `just typos`.
+# The repository is in English; what is French, generated or not ours is left out.
+
+[files]
+extend-exclude = [
+    # French texts: the language file, the Codex's guides, the wiki's data exported from them,
+    # the speech of the villagers
+    "data/lang/fr.ron",
+    "data/codex/guides/*.fr.md",
+    "wiki/src/lib/data/",
+    "crates/habitants/src/speech/bank_fr.rs",
+    "crates/habitants/src/speech/",
+    # Studies and design notes kept as they were written, which quote French
+    "scripts/abyss_concept/",
+    "docs/design/",
+    "docs/superpowers/",
+    "docs/ressources.txt",
+    # Lockfiles, generated code and binary-like data
+    "*.lock",
+    "*.svg",
+    "*.vox",
+    "*.wit",
+    "data/graphics/",
+    "data/models/",
+    "data/sounds/",
+    "data/music/",
+    "data/fonts/",
+    "client/tests/golden/",
+    # History: an entry is not rewritten after its release
+    "CHANGELOG.txt",
+]
+
+[default]
+extend-ignore-re = [
+    # A line that ends with `// typos: ignore`, or `# typos: ignore`
+    "(?Rm)^.*(//|#)\\s*typos:\\s*ignore$",
+    # Hashes, keys and seeds written in hexadecimal or base64
+    "\\b[0-9a-fA-F]{16,}\\b",
+    "\\b[A-Za-z0-9+/_-]{32,}={0,2}",
+]
+
+# Words of the game and of its tools that a dictionary takes for mistakes
+[default.extend-words]
+# level of detail
+lod = "lod"
+# a throw that is teched (the duels)
+teched = "teched"
+# misspellings the tests of the content's suggestions type on purpose
+tourch = "tourch"
+stik = "stik"
+# sound synthesis, compression, congestion control
+formant = "formant"
+flate = "flate"
+aimd = "aimd"
+# short names in code and in tests
+ines = "ines"
+ths = "ths"
+thr = "thr"
+iz = "iz"
+ot = "ot"
+fo = "fo"
+pn = "pn"
+ege = "ege"
+nd = "nd"
+ba = "ba"
+noe = "noe"
+mor = "mor"
+thos = "thos"
+gud = "gud"
+# plural of a critical hit
+criticals = "criticals"
+# French words of the names and descriptions that sit beside the English ones (packs, guides, the villagers)
+sur = "sur"
+raison = "raison"
+toi = "toi"
+sais = "sais"
+adresse = "adresse"
+classe = "classe"
+maintenant = "maintenant"
+reponds = "reponds"
+cristal = "cristal"
+pont = "pont"
+accessoires = "accessoires"
+commandes = "commandes"
+glyphes = "glyphes"
+objets = "objets"
+complet = "complet"
+mouvement = "mouvement"
+exemple = "exemple"
+lits = "lits"

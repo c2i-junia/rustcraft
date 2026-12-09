@@ -1,0 +1,32 @@
+# The formatting of the TOML files, checked by taplo (https://taplo.tamasfe.dev): `just toml-fmt`
+# checks, `just toml-fmt --fix` rewrites. Only the manifests of the root workspace and the
+# configurations of the tools: the hub, the mods and the packs' data keep their own layout, and
+# `.cargo/config.toml` is left alone (a change of it rebuilds every dependency).
+include = [
+    "Cargo.toml",
+    "client/Cargo.toml",
+    "server/Cargo.toml",
+    "shared/Cargo.toml",
+    "crates/protocol/Cargo.toml",
+    "crates/codex/Cargo.toml",
+    "crates/game/Cargo.toml",
+    ".config/nextest.toml",
+    "rust-toolchain.toml",
+    "deny.toml",
+    "taplo.toml",
+    "typos.toml",
+]
+
+# As little as possible is rewritten: no key is reordered and nothing is aligned, so that a
+# line keeps its history.
+[formatting]
+column_width = 100
+indent_string = "    "
+array_auto_expand = false
+array_auto_collapse = false
+reorder_keys = false
+reorder_arrays = false
+align_entries = false
+align_comments = false
+allowed_blank_lines = 2
+trailing_newline = true
